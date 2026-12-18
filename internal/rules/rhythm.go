@@ -78,6 +78,35 @@ func slotOf(r model.Rhythm, d model.Date) (model.Date, bool) {
 	return s, abs(s.DaysTo(d)) <= shift(r.Every)
 }
 
+// run is a rhythm a payment came in, from the first day it came in it.
+type run struct {
+	model.Rhythm
+	since model.Date
+}
+
+// runsOf finds every rhythm a payment came in, so that one that moves for good to another day keeps the periods
+// it brought before. Each rhythm found takes the days that fit it, and the next is looked for in the days left.
+func runsOf(days []model.Date) []run {
+	var out []run
+	for {
+		r, ok := rhythmOf(days)
+		if !ok {
+			return out
+		}
+		var left []model.Date
+		since := model.Date("")
+		for _, d := range days {
+			if _, fits := slotOf(r, d); !fits {
+				left = append(left, d)
+			} else if since == "" {
+				since = d
+			}
+		}
+		out = append(out, run{r, since})
+		days = left
+	}
+}
+
 // rhythmOf finds how a payment repeats, from the days it came on: every day, on one weekday or on one day of the
 // month, each the day it came on most often, the earliest of equals. It must have come three times, mostly one
 // period apart, so that a fortnightly or a monthly habit is not taken for a weekly one.

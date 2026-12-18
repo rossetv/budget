@@ -72,11 +72,6 @@ type stream struct {
 	model.Rhythm
 }
 
-func (s stream) id() string {
-	sum := sha256.Sum256([]byte(s.source))
-	return fmt.Sprintf("%s/%d/%s", s.Every, s.Day, hex.EncodeToString(sum[:6]))
-}
-
 // reign is the time from which one stream is the top-up, until the next reign begins.
 type reign struct {
 	stream
@@ -89,49 +84,95 @@ type topUp struct {
 	amount model.Cents
 }
 
-// payments knows every arrival, and in which rhythm each source sends each amount.
+// payments knows every arrival, and in which rhythms each source sends each amount.
 type payments struct {
-	all     []arrival
-	regular map[string]map[model.Cents]model.Rhythm
-	today   model.Date
+	all      []arrival
+	regular  map[string]map[model.Cents][]run
+	days     map[string]map[model.Cents][]model.Date // of each source and amount, in order
+	bySource map[string][]arrival                    // in the order of all
+	today    model.Date
+	listed   []stream
+	ids      map[stream]string // of those listed
+	chosen   []reign
+	topUps   []topUp
 }
 
 func newPayments(all []arrival, today model.Date) *payments {
-	days := map[string]map[model.Cents][]model.Date{}
-	for _, a := range all {
-		if days[a.source] == nil {
-			days[a.source] = map[model.Cents][]model.Date{}
-		}
-		if d := days[a.source][a.amount]; len(d) == 0 || d[len(d)-1] != a.day {
-			days[a.source][a.amount] = append(d, a.day)
-		}
+	p := &payments{
+		all: all, regular: map[string]map[model.Cents][]run{}, days: map[string]map[model.Cents][]model.Date{},
+		bySource: map[string][]arrival{}, ids: map[stream]string{}, today: today,
 	}
-	p := &payments{all: all, regular: map[string]map[model.Cents]model.Rhythm{}, today: today}
-	for source, amounts := range days {
+	for _, a := range all {
+		if p.days[a.source] == nil {
+			p.days[a.source] = map[model.Cents][]model.Date{}
+		}
+		if d := p.days[a.source][a.amount]; len(d) == 0 || d[len(d)-1] != a.day {
+			p.days[a.source][a.amount] = append(d, a.day)
+		}
+		p.bySource[a.source] = append(p.bySource[a.source], a)
+	}
+	for source, amounts := range p.days {
 		for amount, on := range amounts {
-			if r, ok := rhythmOf(on); ok {
+			if runs := runsOf(on); len(runs) > 0 {
 				if p.regular[source] == nil {
-					p.regular[source] = map[model.Cents]model.Rhythm{}
+					p.regular[source] = map[model.Cents][]run{}
 				}
-				p.regular[source][amount] = r
+				p.regular[source][amount] = runs
 			}
 		}
 	}
+	for source, amounts := range p.regular {
+		for _, runs := range amounts {
+			for _, r := range runs {
+				if s := (stream{source, r.Rhythm}); p.ids[s] == "" {
+					p.ids[s] = p.id(s)
+					p.listed = append(p.listed, s)
+				}
+			}
+		}
+	}
+	slices.SortFunc(p.listed, func(a, b stream) int { return strings.Compare(p.ids[a], p.ids[b]) })
+	p.chosen, p.topUps = p.choose()
 	return p
 }
 
 // streams lists every regular payment once.
-func (p *payments) streams() []stream {
-	var out []stream
-	for source, amounts := range p.regular {
-		for _, r := range amounts {
-			if s := (stream{source, r}); !slices.Contains(out, s) {
-				out = append(out, s)
+func (p *payments) streams() []stream { return p.listed }
+
+// regularIn says whether a source sends an amount in a rhythm.
+func (p *payments) regularIn(s stream, amount model.Cents) bool {
+	return slices.ContainsFunc(p.regular[s.source][amount], func(r run) bool { return r.Rhythm == s.Rhythm })
+}
+
+// came says whether a source sent an amount on a day.
+func (p *payments) came(source string, amount model.Cents, day model.Date) bool {
+	_, ok := slices.BinarySearch(p.days[source][amount], day)
+	return ok
+}
+
+// id names a stream by what stays as payments come: where it comes from, how often, and the day it first came.
+// The day it comes on most often can change, and is left out.
+func (p *payments) id(s stream) string {
+	if id, ok := p.ids[s]; ok {
+		return id
+	}
+	since := model.Date("")
+	for _, runs := range p.regular[s.source] {
+		for _, r := range runs {
+			if r.Rhythm == s.Rhythm && (since == "" || r.since < since) {
+				since = r.since
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b stream) int { return strings.Compare(a.id(), b.id()) })
-	return out
+	// One that is not regular yet is named by the first payment from its source that fits it.
+	from := p.bySource[s.source]
+	for i := 0; since == "" && i < len(from); i++ {
+		if _, ok := slotOf(s.Rhythm, from[i].day); ok {
+			since = from[i].day
+		}
+	}
+	sum := sha256.Sum256([]byte(s.source + "\x00" + string(since)))
+	return fmt.Sprintf("%s/%s", s.Every, hex.EncodeToString(sum[:6]))
 }
 
 // candidate says whether an arrival can be the top-up of a reign, and for which period. A changed amount counts
@@ -144,7 +185,7 @@ func (p *payments) candidate(r reign, a arrival) (model.Date, bool) {
 	if !ok || slot < r.from {
 		return "", false
 	}
-	return slot, slot == a.day || p.regular[r.source][a.amount] == r.Rhythm
+	return slot, slot == a.day || p.regularIn(r.stream, a.amount)
 }
 
 // pick gives the one top-up of each period in which the stream then in force brought anything.
@@ -158,22 +199,26 @@ func (p *payments) pick(chain []reign) []topUp {
 	var slots []model.Date
 	firstSeen := map[model.Cents]model.Date{}
 	for _, a := range p.all {
-		for i := len(chain) - 1; i >= 0; i-- {
+		// Only a reign that begins within the furthest shift of the arrival, or the last before that, can take it.
+		latest, earliest := a.day.AddDays(shift(model.Monthly)), a.day.AddDays(-shift(model.Monthly))
+		i, exact := slices.BinarySearchFunc(chain, latest, func(r reign, d model.Date) int { return cmp.Compare(r.from, d) })
+		if !exact {
+			i--
+		}
+		for ; i >= 0; i-- {
 			slot, ok := p.candidate(chain[i], a)
-			if !ok {
-				continue
+			if ok && (i+1 == len(chain) || slot < chain[i+1].from) {
+				if bySlot[slot] == nil {
+					slots = append(slots, slot)
+				}
+				bySlot[slot] = append(bySlot[slot], found{a, slot, i})
+				if _, seen := firstSeen[a.amount]; !seen {
+					firstSeen[a.amount] = a.day
+				}
 			}
-			if i+1 < len(chain) && slot >= chain[i+1].from {
+			if ok || chain[i].from <= earliest {
 				break
 			}
-			if bySlot[slot] == nil {
-				slots = append(slots, slot)
-			}
-			bySlot[slot] = append(bySlot[slot], found{a, slot, i})
-			if _, seen := firstSeen[a.amount]; !seen {
-				firstSeen[a.amount] = a.day
-			}
-			break
 		}
 	}
 	usual := make([]int, len(chain))
@@ -184,14 +229,15 @@ func (p *payments) pick(chain []reign) []topUp {
 	var out []topUp
 	for _, slot := range slots {
 		all := bySlot[slot]
-		// Shifted ones count only where nothing came on the day itself.
-		if slices.ContainsFunc(all, func(f found) bool { return f.day == slot }) {
+		regular := func(f found) bool { return p.regularIn(chain[f.reign].stream, f.amount) }
+		// Shifted ones count only where the usual amount did not come on the day itself.
+		if slices.ContainsFunc(all, func(f found) bool { return f.day == slot && regular(f) }) {
 			all = slices.DeleteFunc(slices.Clone(all), func(f found) bool { return f.day != slot })
 		}
 		// The amount that came before wins over a new one, and any regular one over a stray. Only then does the time decide.
 		rank := func(f found) int {
-			switch r := chain[f.reign]; {
-			case p.regular[r.source][f.amount] != r.Rhythm:
+			switch {
+			case !regular(f):
 				return 2
 			case firstSeen[f.amount] == f.day:
 				return 1
@@ -214,8 +260,8 @@ func (p *payments) pick(chain []reign) []topUp {
 // usualMinute is the middle time of day of the regular amount of a reign that came most often.
 func (p *payments) usualMinute(r reign) int {
 	minutes := map[model.Cents][]int{}
-	for _, a := range p.all {
-		if a.source == r.source && a.minute != noMinute && p.regular[r.source][a.amount] == r.Rhythm {
+	for _, a := range p.bySource[r.source] {
+		if a.minute != noMinute && p.regularIn(r.stream, a.amount) {
 			minutes[a.amount] = append(minutes[a.amount], a.minute)
 		}
 	}
@@ -252,13 +298,18 @@ func (p *payments) successor(chain []reign, topUps []topUp) (reign, bool) {
 	now := chain[len(chain)-1]
 	var next reign
 	var decided model.Date
+	// The first top-up on the day of each arrival or later; arrivals come in order of their days.
+	before := 0
 	for _, a := range p.all {
+		// A move is decided no earlier than its first day, so none after the one found is decided sooner.
+		if next.source != "" && a.day > decided {
+			break
+		}
 		if !a.own || a.day <= now.from {
 			continue
 		}
-		before := slices.IndexFunc(topUps, func(t topUp) bool { return t.day >= a.day })
-		if before < 0 {
-			before = len(topUps)
+		for before < len(topUps) && topUps[before].day < a.day {
+			before++
 		}
 		if before == 0 || topUps[before-1].slot < now.from {
 			continue
@@ -272,9 +323,8 @@ func (p *payments) successor(chain []reign, topUps []topUp) (reign, bool) {
 		if !ok || (stream{a.source, r} == now.stream) {
 			continue
 		}
-		if times == regularTimes && slices.ContainsFunc(p.all, func(b arrival) bool {
-			return b.source == a.source && b.amount == a.amount && b.day >= now.from && b.day <= old.day
-		}) {
+		days := p.days[a.source][a.amount]
+		if i, _ := slices.BinarySearch(days, now.from); times == regularTimes && i < len(days) && days[i] <= old.day {
 			continue
 		}
 		last := a.day
@@ -284,10 +334,7 @@ func (p *payments) successor(chain []reign, topUps []topUp) (reign, bool) {
 		// The old one must have missed the day it was next due, and that day, with its shift, must be over.
 		due := nextStart(now.Rhythm, old.slot).AddDays(shift(now.Every))
 		at := max(last, due)
-		if at > last && at >= p.today || slices.ContainsFunc(p.all, func(b arrival) bool {
-			_, ok := p.candidate(now, b)
-			return ok && b.day >= a.day && b.day <= at
-		}) {
+		if at > last && at >= p.today || p.cameBetween(now, a.day, at) {
 			continue
 		}
 		if next.source == "" || at < decided {
@@ -297,6 +344,21 @@ func (p *payments) successor(chain []reign, topUps []topUp) (reign, bool) {
 	return next, next.source != ""
 }
 
+// cameBetween says whether a reign's top-up could have come from first to last.
+func (p *payments) cameBetween(r reign, first, last model.Date) bool {
+	from := p.bySource[r.source]
+	i, _ := slices.BinarySearchFunc(from, first, func(a arrival, d model.Date) int { return cmp.Compare(a.day, d) })
+	for _, b := range from[i:] {
+		if b.day > last {
+			return false
+		}
+		if _, ok := p.candidate(r, b); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // running finds the rhythm in which a payment came times periods running from a, on the day each was due.
 func (p *payments) running(a arrival, times int) (model.Rhythm, bool) {
 	_, _, day := dateParts(a.day)
@@ -304,7 +366,7 @@ func (p *payments) running(a arrival, times int) (model.Rhythm, bool) {
 		due, ok := a.day, true
 		for range times - 1 {
 			due = nextStart(r, due)
-			ok = ok && slices.ContainsFunc(p.all, func(b arrival) bool { return b.source == a.source && b.amount == a.amount && b.day == due })
+			ok = ok && p.came(a.source, a.amount, due)
 		}
 		if ok {
 			return r, true
@@ -323,7 +385,9 @@ func total(topUps []topUp) model.Cents {
 
 // choice is what the app follows by itself: of the owner's own regular transfers, the one that brings the most,
 // with every move it made since.
-func (p *payments) choice() ([]reign, []topUp, bool) {
+func (p *payments) choice() ([]reign, []topUp, bool) { return p.chosen, p.topUps, p.chosen != nil }
+
+func (p *payments) choose() ([]reign, []topUp) {
 	var best []reign
 	var bestTopUps []topUp
 	for _, s := range p.streams() {
@@ -335,18 +399,16 @@ func (p *payments) choice() ([]reign, []topUp, bool) {
 			best, bestTopUps = chain, topUps
 		}
 	}
-	return best, bestTopUps, best != nil
+	return best, bestTopUps
 }
 
 func (p *payments) own(source string) bool {
-	return slices.ContainsFunc(p.all, func(a arrival) bool { return a.source == source && a.own })
+	return slices.ContainsFunc(p.bySource[source], func(a arrival) bool { return a.own })
 }
 
 func (p *payments) fromOf(source string) string {
-	for i := len(p.all) - 1; i >= 0; i-- {
-		if p.all[i].source == source {
-			return p.all[i].from
-		}
+	if from := p.bySource[source]; len(from) > 0 {
+		return from[len(from)-1].from
 	}
 	return ""
 }

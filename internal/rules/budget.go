@@ -203,7 +203,7 @@ func (r *Rules) followed(b model.Budget) ([]reign, []topUp, bool) {
 		return r.payments.choice()
 	}
 	for _, s := range r.payments.streams() {
-		if s.id() == b.Pick {
+		if r.payments.id(s) == b.Pick {
 			chain := []reign{{stream: s}}
 			return chain, r.payments.pick(chain), true
 		}
@@ -292,20 +292,28 @@ func (r *Rules) Budget() model.BudgetStatus {
 	}
 	choice := ""
 	if chain, _, ok := r.payments.choice(); ok {
-		choice = chain[len(chain)-1].id()
+		choice = r.payments.id(chain[len(chain)-1].stream)
 	}
-	listed := r.payments.streams()
+	listed := slices.Clone(r.payments.streams())
+	regular := len(listed)
 	if r.stream != nil && !slices.Contains(listed, *r.stream) {
 		listed = append(listed, *r.stream)
 	}
-	for _, s := range listed {
-		topUps := r.payments.pick([]reign{{stream: s}})
+	// What each brought on its own orders the list; one that is not regular yet goes last.
+	brought := map[string]model.Cents{}
+	for i, s := range listed {
+		alone := r.payments.pick([]reign{{stream: s}})
+		topUps := alone
 		if r.stream != nil && s == *r.stream {
 			topUps = r.topUps
 		}
 		t := model.RegularTransfer{
-			ID: s.id(), Rhythm: s.Rhythm, From: r.payments.fromOf(s.source), Own: r.payments.own(s.source),
-			Choice: s.id() == choice, InUse: r.stream != nil && s == *r.stream,
+			ID: r.payments.id(s), Rhythm: s.Rhythm, From: r.payments.fromOf(s.source), Own: r.payments.own(s.source),
+			InUse: r.stream != nil && s == *r.stream,
+		}
+		t.Choice = t.ID == choice
+		if i < regular {
+			brought[t.ID] = total(alone)
 		}
 		if n := len(topUps); n > 0 {
 			t.Amount, t.Last = topUps[n-1].amount, topUps[n-1].day
@@ -313,18 +321,9 @@ func (r *Rules) Budget() model.BudgetStatus {
 		status.Transfers = append(status.Transfers, t)
 	}
 	slices.SortStableFunc(status.Transfers, func(a, b model.RegularTransfer) int {
-		return cmp.Or(cmp.Compare(r.brought(b), r.brought(a)), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(brought[b.ID], brought[a.ID]), cmp.Compare(a.ID, b.ID))
 	})
 	return status
-}
-
-func (r *Rules) brought(t model.RegularTransfer) model.Cents {
-	for _, s := range r.payments.streams() {
-		if s.id() == t.ID {
-			return total(r.payments.pick([]reign{{stream: s}}))
-		}
-	}
-	return 0
 }
 
 // Keep gives the moves, and every period before the current one once a budget has been known.
@@ -357,8 +356,8 @@ func (r *Rules) Change(c model.BudgetChange) (model.Budget, model.Kept, error) {
 	var rhythm model.Rhythm
 	if c.Matched {
 		chain, _, ok := r.payments.choice()
-		if c.Pick != "" && (!ok || c.Pick != chain[len(chain)-1].id()) {
-			i := slices.IndexFunc(r.payments.streams(), func(s stream) bool { return s.id() == c.Pick })
+		if c.Pick != "" && (!ok || c.Pick != r.payments.id(chain[len(chain)-1].stream)) {
+			i := slices.IndexFunc(r.payments.streams(), func(s stream) bool { return r.payments.id(s) == c.Pick })
 			if i < 0 {
 				return model.Budget{}, model.Kept{}, model.ErrNotFound
 			}

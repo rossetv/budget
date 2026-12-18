@@ -303,12 +303,71 @@ func TestRegularPaymentsAreListedAndOnlyTheOwnerCanBeChosen(t *testing.T) {
 	}
 }
 
-func TestAChangedAmountOnTheDayWinsOverTheUsualOneComingEarly(t *testing.T) {
+func TestTheUsualAmountWithinTheShiftWinsOverAnotherOnTheDay(t *testing.T) {
+	cases := []struct {
+		name  string
+		build func(h *history)
+		asOf  string
+		want  []model.Cents
+	}{
+		{"early, before a changed amount", func(h *history) {
+			h.weekly(firstWednesday, "07:10", 45000, 45000, 45000, 45000)
+			h.pocketIn("savings", "2026-03-30 07:10", 45000)
+			h.pocketIn("savings", "2026-04-01 07:10", 46000)
+		}, "2026-04-02 12:00", []model.Cents{45000, 45000, 45000, 45000, 45000}},
+		{"late, after a small transfer on a holiday", func(h *history) {
+			h.weekly("2026-03-02", "07:10", 60000, 60000, 60000, 60000)
+			h.pocketIn("savings", "2026-03-30 09:00", 5000)
+			h.pocketIn("savings", "2026-03-31 07:10", 60000)
+		}, "2026-04-01 12:00", []model.Cents{60000, 60000, 60000, 60000, 60000}},
+	}
+	for _, c := range cases {
+		h := newHistory(t)
+		c.build(h)
+		if got := budgets(h.asOf(c.asOf)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: budgets %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestATopUpThatMovesToAnotherWeekdayKeepsItsEarlierWeeks(t *testing.T) {
+	const e = model.Cents(45000)
 	h := usual(t)
-	h.pocketIn("savings", "2026-03-30 07:10", 45000)
-	h.pocketIn("savings", "2026-04-01 07:10", 46000)
-	if got := budgets(h.asOf("2026-04-02 12:00")); got[4] != 46000 {
-		t.Errorf("budgets %v", got)
+	h.weekly("2026-04-04", "07:10", e, e, e, e, e)
+	r := h.asOf("2026-05-03 12:00")
+	wantFirsts := []model.Date{"2026-03-04", "2026-03-11", "2026-03-18", "2026-03-25", "2026-04-01", "2026-04-04", "2026-04-11", "2026-04-18", "2026-04-25", "2026-05-02"}
+	if got := budgets(r); !slices.Equal(got, []model.Cents{e, e, e, e, 0, e, e, e, e, e}) || !slices.Equal(firsts(r), wantFirsts) {
+		t.Errorf("budgets %v from %v", got, firsts(r))
+	}
+}
+
+func TestAPickStillHoldsOnceItsTransferComesMostOftenOnAnotherDay(t *testing.T) {
+	const e = model.Cents(45000)
+	cases := []struct {
+		name          string
+		before, after []model.Date // Wednesdays come first
+		asOf          string
+	}{
+		{"one a weekend cannot explain", []model.Date{"2026-04-04", "2026-04-11", "2026-04-18", "2026-04-25"}, []model.Date{"2026-05-02"}, "2026-05-03 12:00"},
+		{"one a weekend can explain", []model.Date{"2026-03-30", "2026-04-06", "2026-04-13"}, []model.Date{"2026-04-20", "2026-04-27"}, "2026-04-28 12:00"},
+	}
+	for _, c := range cases {
+		h := usual(t)
+		for _, d := range c.before {
+			h.pocketIn("savings", string(d)+" 07:10", e)
+		}
+		status := h.asOf(string(c.before[len(c.before)-1]) + " 12:00").Budget()
+		wed := slices.IndexFunc(status.Transfers, func(t model.RegularTransfer) bool { return t.Day == 3 })
+		if wed < 0 {
+			t.Fatalf("%s: no Wednesday transfer in %+v", c.name, status.Transfers)
+		}
+		h.Budget.Pick = status.Transfers[wed].ID
+		for _, d := range c.after {
+			h.pocketIn("savings", string(d)+" 07:10", e)
+		}
+		if got := budgets(h.asOf(c.asOf)); !slices.Contains(got, e) {
+			t.Errorf("%s: the pick lost every budget: %v", c.name, got)
+		}
 	}
 }
 
@@ -343,5 +402,34 @@ func TestTheUsualTimeOfTwoAmountsThatWeighTheSameIsAlwaysTheSame(t *testing.T) {
 		if got := budgets(h.asOf("2026-05-01 12:00")); !slices.Equal(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
+	}
+}
+
+// Every request works the figures out again, so ten years of a top-up that moves twice a year must still be quick.
+func TestTenYearsOfTopUpsAreMatchedQuickly(t *testing.T) {
+	h := newHistory(t)
+	const weeks = 52 * 10
+	for i := range weeks {
+		monday := model.Date("2016-01-04").AddDays(7 * i)
+		h.pocketIn("savings", string(monday)+" 09:00", 10000)
+		h.pocketIn([]string{"savings", "holidays"}[i/26%2], string(monday.AddDays(2))+" 07:10", 45000)
+		h.pocketIn("holidays", string(monday.AddDays(4))+" 09:00", 2000)
+		h.pocketIn("holidays", string(monday.AddDays(6))+" 10:00", 5000)
+	}
+	// Loose enough for the race detector on a busy machine: matching that grows with the square of the history
+	// takes several seconds even without it.
+	const bound = 2 * time.Second
+	start := time.Now()
+	r := h.asOf("2025-12-23 12:00")
+	if took := time.Since(start); took > bound {
+		t.Errorf("working the figures out took %v", took)
+	}
+	start = time.Now()
+	status := r.Budget()
+	if took := time.Since(start); took > bound {
+		t.Errorf("listing the transfers took %v", took)
+	}
+	if got := budgets(r); status.Amount == nil || *status.Amount != 45000 || len(got) != weeks+1 || slices.ContainsFunc(got[1:], func(c model.Cents) bool { return c != 45000 }) {
+		t.Errorf("%d weeks, budget %+v, weeks without the top-up: %d", len(got), status.Amount, slices.IndexFunc(got[1:], func(c model.Cents) bool { return c != 45000 }))
 	}
 }
