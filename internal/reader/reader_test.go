@@ -165,6 +165,38 @@ func TestARefusalHoldsForEveryoneThroughARestartAndAnotherAccount(t *testing.T) 
 	}, savings)
 }
 
+func TestARefusalWaitsUntilTheTimeTheBankGivesWithinLimits(t *testing.T) {
+	for name, c := range map[string]struct {
+		given func(now time.Time) time.Time
+		want  time.Duration
+	}{
+		"a time given":       {func(now time.Time) time.Time { return now.Add(2 * time.Hour) }, 2 * time.Hour},
+		"no time given":      {func(time.Time) time.Time { return time.Time{} }, 6 * time.Hour},
+		"a time in the past": {func(now time.Time) time.Time { return now.Add(-time.Hour) }, 15 * time.Minute},
+		"a time far ahead":   {func(now time.Time) time.Time { return now.AddDate(1, 0, 0) }, 24 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			connected(t, func(t *testing.T, a *app) {
+				a.bank.fail(fmt.Errorf("429: %w", &model.RefusedError{RetryAt: c.given(time.Now())}))
+				wantErr(t, a.refresh(), model.ErrRefused)
+				equal(t, time.Until(a.sync().NextTry), c.want)
+				asked := len(a.bank.calls)
+				a.bank.fail(nil)
+
+				a.restart()
+				must(t, a.ChooseAccount(t.Context(), savings.Hash, phone))
+				synctest.Wait()
+				time.Sleep(c.want - time.Second)
+				wantErr(t, a.refresh(), model.ErrNotYet)
+				equal(t, len(a.bank.calls), asked)
+
+				time.Sleep(time.Second)
+				must(t, a.refresh())
+			}, savings)
+		})
+	}
+}
+
 func TestAFailureWaitsLongerEachTimeUpToALimit(t *testing.T) {
 	connected(t, func(t *testing.T, a *app) {
 		a.bank.fail(errors.New("connection reset"))

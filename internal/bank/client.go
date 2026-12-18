@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -78,12 +79,6 @@ func New(application string, key *rsa.PrivateKey, site string, opts ...Option) *
 	}
 	return c
 }
-
-// RefusedError is a refusal for asking too often. RetryAt is zero when the bank gave no time.
-type RefusedError struct{ RetryAt time.Time }
-
-func (e *RefusedError) Error() string { return model.ErrRefused.Error() }
-func (e *RefusedError) Unwrap() error { return model.ErrRefused }
 
 func (c *Client) token() (string, error) {
 	now := c.now()
@@ -173,7 +168,7 @@ func (c *Client) failure(resp *http.Response, raw []byte) error {
 	}
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests || code == "ASPSP_RATE_LIMIT_EXCEEDED":
-		return &RefusedError{RetryAt: c.retryAt(resp.Header.Get("Retry-After"))}
+		return &model.RefusedError{RetryAt: c.retryAt(resp.Header.Get("Retry-After"))}
 	case code == "EXPIRED_SESSION", code == "CLOSED_SESSION", code == "REVOKED_SESSION", code == "WRONG_SESSION_STATUS":
 		return model.ErrAccessEnded
 	case resp.StatusCode >= 500, code == "ASPSP_ERROR", code == "ASPSP_TIMEOUT", resp.StatusCode == http.StatusRequestTimeout:
@@ -189,7 +184,9 @@ func (c *Client) retryAt(h string) time.Time {
 	if h == "" {
 		return time.Time{}
 	}
-	if s, err := strconv.Atoi(h); err == nil && s >= 0 {
+	if s, err := strconv.ParseInt(h, 10, 64); err == nil && s >= 0 {
+		// More seconds than a Duration holds would wrap round into the past.
+		s = min(s, int64(math.MaxInt64/time.Second))
 		return c.now().Add(time.Duration(s) * time.Second)
 	}
 	if t, err := http.ParseTime(h); err == nil {

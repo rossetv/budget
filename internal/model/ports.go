@@ -23,6 +23,13 @@ var (
 	ErrNoAccount     = errors.New("no euro account was approved, or not the one shown")
 )
 
+// RefusedError is an ErrRefused that can carry the time the bank gave for the next try.
+// RetryAt is zero when it gave none.
+type RefusedError struct{ RetryAt time.Time }
+
+func (e *RefusedError) Error() string { return ErrRefused.Error() }
+func (e *RefusedError) Unwrap() error { return ErrRefused }
+
 // Store is the app's own copy of everything. Each method is one transaction.
 type Store interface {
 	Installation(ctx context.Context) (Installation, error)
@@ -71,6 +78,7 @@ type Store interface {
 }
 
 // Bank is Enable Banking, read only. Its errors wrap ErrRefused, ErrAccessEnded or ErrUnavailable.
+// A refusal for which the bank gave a time is a *RefusedError.
 // A nil Visitor means nobody is waiting.
 type Bank interface {
 	Banks(ctx context.Context) ([]BankInfo, error)

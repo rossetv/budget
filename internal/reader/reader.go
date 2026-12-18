@@ -16,8 +16,11 @@ const (
 	// allow. The minutes over six hours keep a fifth out when the calls take unequal time to arrive.
 	backgroundGap = 6*time.Hour + 5*time.Minute
 	checkEvery    = 5 * time.Minute
-	// refusalWait is what Enable Banking advises.
+	// refusalWait is what Enable Banking advises. It is for a refusal that gives no time.
 	refusalWait = 6 * time.Hour
+	// A time the bank gives is held between these, so that a bad one neither hammers it nor stops the app for days.
+	minRefusalWait = 15 * time.Minute
+	maxRefusalWait = 24 * time.Hour
 	// readLimit frees those waiting when the bank never answers.
 	readLimit = 5 * time.Minute
 )
@@ -245,6 +248,22 @@ func (r *Reader) settle(ctx context.Context, rd *read, p plan, got *model.Read, 
 	return nil
 }
 
+// afterRefusal gives the time of the next try.
+func afterRefusal(cause error, now time.Time) time.Time {
+	var refused *model.RefusedError
+	if !errors.As(cause, &refused) || refused.RetryAt.IsZero() {
+		return now.Add(refusalWait)
+	}
+	earliest, latest := now.Add(minRefusalWait), now.Add(maxRefusalWait)
+	switch {
+	case refused.RetryAt.Before(earliest):
+		return earliest
+	case refused.RetryAt.After(latest):
+		return latest
+	}
+	return refused.RetryAt
+}
+
 // note saves why the bank did not answer, and until when it is left alone.
 func (r *Reader) note(ctx context.Context, account string, cause error, now time.Time) error {
 	for {
@@ -264,7 +283,7 @@ func (r *Reader) note(ctx context.Context, account string, cause error, now time
 		details := []any{"err", cause}
 		switch {
 		case refused:
-			y.NextTry, y.Failures = now.Add(refusalWait), 0
+			y.NextTry, y.Failures = afterRefusal(cause, now), 0
 			outcome = "the bank refused because it was asked too often; it is left alone until the next try"
 		case errors.Is(cause, model.ErrAccessEnded):
 			y.Ended, y.Failures = true, 0

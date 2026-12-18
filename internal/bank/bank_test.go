@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -524,6 +525,7 @@ func TestEachFailureHasItsKind(t *testing.T) {
 func TestARefusalCarriesTheTimeTheBankGives(t *testing.T) {
 	for retry, want := range map[string]time.Time{
 		"3600":                          readAt.Add(time.Hour),
+		"10000000000":                   readAt.Add(math.MaxInt64 / time.Second * time.Second), // as far ahead as can be said
 		"Tue, 04 May 2027 18:00:00 GMT": time.Date(2027, 5, 4, 18, 0, 0, 0, time.UTC),
 		"":                              {},
 		"soon":                          {},
@@ -535,7 +537,7 @@ func TestARefusalCarriesTheTimeTheBankGives(t *testing.T) {
 			return true
 		}
 		_, err := f.client().Balance(t.Context(), main1, nil)
-		var r *RefusedError
+		var r *model.RefusedError
 		if !errors.As(err, &r) || !r.RetryAt.Equal(want) || !errors.Is(err, model.ErrRefused) {
 			t.Errorf("%q: got %v", retry, err)
 		}
