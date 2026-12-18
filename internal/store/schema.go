@@ -148,6 +148,35 @@ CREATE TABLE periods (
 	currency TEXT NOT NULL,
 	matched  INTEGER NOT NULL
 ) STRICT;
+`, `
+ALTER TABLE installation ADD COLUMN track_from TEXT NOT NULL DEFAULT '';
+ALTER TABLE installation ADD COLUMN tracking_asked INTEGER NOT NULL DEFAULT 0;
+UPDATE installation SET tracking_asked = set_up;
+ALTER TABLE people ADD COLUMN currency TEXT NOT NULL DEFAULT '';
+
+-- first is empty for the budget that holds from the beginning.
+CREATE TABLE budgets (
+	first    TEXT PRIMARY KEY,
+	matched  INTEGER NOT NULL DEFAULT 1,
+	pick     TEXT NOT NULL DEFAULT '',
+	amount   INTEGER NOT NULL DEFAULT 0,
+	currency TEXT NOT NULL DEFAULT '',
+	every    TEXT NOT NULL DEFAULT '',
+	day      INTEGER NOT NULL DEFAULT 0,
+	CHECK (matched = 1 OR amount > 0 AND currency <> '' AND every IN ('day', 'week', 'month'))
+) STRICT;
+INSERT INTO budgets (first, matched, pick, amount, currency, every, day)
+	SELECT coalesce((SELECT date(max(last), '+1 day') FROM periods), ''), matched, pick, amount, currency, every, day FROM budget;
+DROP TABLE budget;
+
+-- A day the source answered for without rates is in rate_days only.
+CREATE TABLE rate_days (day TEXT PRIMARY KEY) STRICT;
+CREATE TABLE rates (
+	day      TEXT NOT NULL REFERENCES rate_days (day) ON DELETE CASCADE,
+	currency TEXT NOT NULL,
+	per_unit REAL NOT NULL,
+	PRIMARY KEY (day, currency)
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")
