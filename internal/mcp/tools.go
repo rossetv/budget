@@ -104,7 +104,7 @@ func problemOf(err error) problem {
 	switch {
 	case errors.As(err, &untracked):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: untracked.From,
-			Message: "Tracking began on " + string(untracked.From) + ", so nothing older is kept and nothing older can be given."}
+			Message: "Tracking began on " + string(untracked.From) + ", so nothing older is shown or can be given; it comes back if the start moves earlier."}
 	case errors.As(err, &beyond):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: beyond.Since,
 			Message: "This person can see back to " + string(beyond.Since) + " only, so nothing older can be given."}
@@ -414,9 +414,10 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 		said = fmt.Sprintf("%s, %s in all.", plural(len(out.Purchases), "purchase"), sum)
 	}
 	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil {
-		said += " Each purchase is translated at the rate of the period it falls in, which its rate gives."
 		if list.Purchases[0].Rate.Why != "" {
 			said += " " + rateOf(list.Purchases[0].Rate).Said
+		} else {
+			said += " Each purchase is translated at the rate of the period it falls in, which its rate gives."
 		}
 	}
 	if list.Since != "" && from < list.Since {

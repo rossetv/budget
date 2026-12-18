@@ -409,3 +409,61 @@ func TestPaceIsNotWorkedOutFromTranslatedFigures(t *testing.T) {
 		t.Errorf("Sam's pace %+v, Alex's %+v", sam.Pace, alex.Pace)
 	}
 }
+
+// moneyBack is a refund to the card, named after the shop.
+func moneyBack(day model.Date, card string, amount model.Cents) model.Entry {
+	e := bought(day, card, amount)
+	e.Credit, e.Creditor, e.Debtor = true, model.Party{}, model.Party{Name: "Corner Grocer"}
+	return e
+}
+
+func TestEveryFigureOfAnOverspentWeekAndOfMoneyBackIsTranslatedOnItsOwn(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-05-03", "2222", 30840),
+		bought("2027-04-27", "2222", 50000),
+		moneyBack("2027-04-28", "2222", 1000),
+	)
+	h.weekly(40000)
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-05-02": 500, "2027-05-04": 503})
+
+	last := h.period(h.sam, 1).Period
+	if last.Spent != 245000 || last.LeftOver == nil || *last.LeftOver != -45000 || *last.Budget != 200000 {
+		t.Errorf("last week: spent %d, left over %v, budget %v; want 245000, -45000, 200000", last.Spent, last.LeftOver, last.Budget)
+	}
+	if len(last.Days) != 2 || last.Days[0].Total != -5000 || last.Days[1].Total != 250000 || last.Days[0].Purchases[0].Amount != -5000 {
+		t.Errorf("days %+v", last.Days)
+	}
+	if got := *h.period(h.sam, 1).Period.LeftOver; got != -45000 {
+		t.Errorf("an overspent week is %d", got)
+	}
+	now := h.period(h.sam, 0).Period.Now
+	if now.Balance != 503000 || now.BudgetLeft != 46075 || now.Extra != 456925 {
+		t.Errorf("balance %d, budget left %d, extra %d; want 503000, 46075, 456925", now.Balance, now.BudgetLeft, now.Extra)
+	}
+}
+
+func TestAMembersCardUsedOnlyBeforeTheStartIsLeftOutAndCounted(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-05-03", "1111", 2000),
+		bought("2027-04-20", "2222", 700),
+	)
+	h.trackFrom("2027-04-30")
+	profile, err := h.Profile(t.Context(), h.sam)
+	h.must(err)
+	if len(profile.Ways) != 0 {
+		t.Errorf("Sam is shown %+v, a card used only before the start", profile.Ways)
+	}
+	settings, err := h.Settings(t.Context())
+	h.must(err)
+	if settings.OlderWays != 1 {
+		t.Errorf("%d older ways, want Sam's card counted", settings.OlderWays)
+	}
+	for _, w := range settings.Ways {
+		if w.Last4 == "2222" {
+			t.Errorf("listed as %+v", w)
+		}
+	}
+}

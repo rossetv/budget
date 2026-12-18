@@ -11,6 +11,7 @@ import (
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/view"
 )
 
@@ -125,5 +126,88 @@ func TestClaudeIsNeverGivenWhatTrackingLeavesOut(t *testing.T) {
 	call(t, alex, "get_purchase", map[string]any{"id": "no-such-purchase"}, &never)
 	if hidden != never || hidden.Error.Code != model.ProblemOutOfReach {
 		t.Errorf("a hidden purchase %+v can be told from none %+v", hidden, never)
+	}
+}
+
+// alsoRead adds entries to what the household has read.
+func (h *home) alsoRead(entries ...model.Entry) {
+	h.t.Helper()
+	l, err := h.store.Ledger(h.t.Context())
+	h.must(err)
+	h.must(h.store.SaveRead(h.t.Context(), model.Read{Connection: l.Connections[0].ID, At: noon.Add(-time.Minute), Accounts: []model.AccountRead{{
+		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: entries,
+	}}}))
+}
+
+func (h *home) chooseTenge() {
+	h.t.Helper()
+	code := "KZT"
+	h.must(h.store.ChangePerson(h.t.Context(), h.sam.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(fiveHundred{}))
+}
+
+func pairOf(t *testing.T, what string, m *money, amount, inAccount string) {
+	t.Helper()
+	if m == nil || m.Currency != "KZT" || m.Amount != amount || m.InAccount == nil || m.InAccount.Currency != "EUR" || m.InAccount.Amount != inAccount {
+		t.Errorf("%s is %+v, want KZT %s beside EUR %s", what, m, amount, inAccount)
+	}
+}
+
+func TestEachAmountOfAnOverspentWeekWithMoneyBackHasItsOwnAccountAmountBeside(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	refund := bought("2027-04-29", "1111", 3000)
+	refund.Credit, refund.Creditor, refund.Debtor = true, model.Party{}, model.Party{Name: "Corner Grocer"}
+	h.alsoRead(bought("2027-04-28", "1111", 50000), refund)
+	h.chooseTenge()
+	sam := h.claude("sam@example.com")
+
+	var f figures
+	call(t, sam, "get_period", map[string]any{"ago": 1}, &f)
+	pairOf(t, "spent", f.Spent, "660000", "1320.00")
+	pairOf(t, "budget", f.Budget, "150000", "300.00")
+	pairOf(t, "left over", f.LeftOver, "-510000", "-1020.00")
+	if len(f.Days) != 3 {
+		t.Fatalf("days %+v", f.Days)
+	}
+	pairOf(t, "the rent's day", &f.Days[0].Total, "425000", "850.00")
+	pairOf(t, "money back's day", &f.Days[1].Total, "-15000", "-30.00")
+	pairOf(t, "the purchase's day", &f.Days[2].Total, "250000", "500.00")
+	if back := f.Days[1].Purchases[0]; !back.MoneyBack {
+		t.Errorf("not money back: %+v", back)
+	} else {
+		pairOf(t, "money back", &back.Amount, "-15000", "-30.00")
+	}
+
+	var list purchases
+	call(t, sam, "list_purchases", map[string]any{"from": "2027-04-26", "to": "2027-05-02"}, &list)
+	pairOf(t, "the list's total", list.Total, "660000", "1320.00")
+}
+
+func TestTheBudgetLeftAndTheExtraEachHaveTheirOwnAccountAmountBeside(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	edit := model.BudgetEdit{Op: model.BudgetOpChange, Input: model.BudgetInput{Amount: 150000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}
+	h.must(h.store.ChangeBudgets(t.Context(), func(l model.Ledger) (model.BudgetPlan, error) {
+		return rules.New(l, noon).Plan(edit)
+	}))
+	h.chooseTenge()
+	var f figures
+	call(t, h.claude("sam@example.com"), "get_budget", nil, &f)
+	pairOf(t, "balance", &f.Balance.money, "250000", "500.00")
+	pairOf(t, "budget left", f.BudgetLeft, "225130", "450.26")
+	pairOf(t, "extra", f.Extra, "24870", "49.74")
+}
+
+func TestWithNoRateTheListSaysNothingWasTranslated(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &code}))
+	h.served()
+	var list purchases
+	said, _ := call(t, h.claude("sam@example.com"), "list_purchases", map[string]any{"from": "2027-05-03"}, &list)
+	if strings.Contains(said, "is translated at") || !strings.Contains(said, "not translated") {
+		t.Errorf("said: %s", said)
 	}
 }

@@ -71,7 +71,7 @@ func (m money) reach() int {
 // the look-back reaches as far as the tracking start, it is the start that is named.
 func (m money) period(ago int) (model.PeriodSum, error) {
 	switch {
-	case m.since != "" && ago > m.reach() && m.reach() <= m.rules.Oldest() && !(m.reach() == m.rules.Oldest() && m.cut()):
+	case m.since != "" && ago > m.reach() && m.reach() <= m.rules.Oldest() && (m.reach() != m.rules.Oldest() || !m.cut()):
 		return model.PeriodSum{}, &OutOfReachError{Since: m.since}
 	case ago > m.rules.Oldest() && m.cut():
 		return model.PeriodSum{}, &model.NotTrackedError{From: m.track}
