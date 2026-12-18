@@ -55,7 +55,8 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 	if e.Periods == 0 {
 		e.Rhythm = s.Rhythm
 	}
-	if !s.matched {
+	// Periods frozen in another rhythm had no budget, and the transfer's amount is not theirs.
+	if !s.matched || e.Periods > 0 && e.Rhythm.Every != s.Every {
 		return e
 	}
 	e.Source = r.payments.fromOf(s.source)
@@ -125,11 +126,12 @@ func (r *Rules) edited(e model.BudgetEdit) (*Rules, error) {
 	}
 	after := *r
 	after.ledger.Budgets, after.items, after.hindsight = items, items, true
-	// A matched budget that keeps its transfer changes only on the days it gains or loses.
+	// A matched budget that keeps its transfer changes only on the days it gains or loses, and on those frozen in another
+	// rhythm than its own, which are the days from before its transfer was known.
 	following := old != nil && b != nil && old.Matched && b.Matched && r.samePick(old.Pick, b.Pick)
-	after.ledger.Kept.Periods = after.refrozen(r.Keep().Periods, func(d model.Date) bool {
-		before, now := old != nil && holds(was, d), b != nil && holds(is, d)
-		return before != now || now && !following
+	after.ledger.Kept.Periods = after.refrozen(r.Keep().Periods, func(k model.KeptPeriod) bool {
+		before, now := old != nil && holds(was, k.First), b != nil && holds(is, k.First)
+		return before != now || now && !(following && k.Every == b.Every)
 	})
 	if old != nil {
 		after.rejoin(old.First)
@@ -161,7 +163,7 @@ func (r *Rules) samePick(old, now string) bool {
 
 // refrozen leaves out the days to be worked out again, but for those whose amount a lost transfer gave. A period that
 // two budgets share now is divided between them.
-func (r *Rules) refrozen(rows []model.KeptPeriod, again func(model.Date) bool) []model.KeptPeriod {
+func (r *Rules) refrozen(rows []model.KeptPeriod, again func(model.KeptPeriod) bool) []model.KeptPeriod {
 	var out []model.KeptPeriod
 	for _, k := range rows {
 		for end := k.Last; k.First <= end; k.First = k.Last.AddDays(1) {
@@ -169,7 +171,7 @@ func (r *Rules) refrozen(rows []model.KeptPeriod, again func(model.Date) bool) [
 			for next := k.Last.AddDays(1); next <= end && r.itemOn(next) == r.itemOn(k.First); next = next.AddDays(1) {
 				k.Last = next
 			}
-			if !again(k.First) || r.lost(k) {
+			if !again(k) || r.lost(k) {
 				out = append(out, k)
 			}
 		}
