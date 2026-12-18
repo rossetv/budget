@@ -3,10 +3,10 @@ package main
 import (
 	"crypto/rand"
 	"crypto/rsa"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,16 +45,12 @@ func open(t *testing.T, start time.Time) *household {
 
 // shown is what the app has stored, and what its rules make of it.
 type shown struct {
-	t       *testing.T
-	start   time.Time
-	people  []model.Person
-	owners  map[model.Way]int64
-	chosen  model.Installation
-	session *model.Session // nil before the first approval
-	sync    model.Sync
-	entries []model.Entry
-	budget  *rules.Budget
-	now     model.Now
+	t      *testing.T
+	start  time.Time
+	people []model.Person
+	owners map[model.Way]int64
+	model.Ledger
+	rules model.Rules
 }
 
 func look(t *testing.T, h *household) shown {
@@ -72,22 +68,9 @@ func look(t *testing.T, h *household) shown {
 	ok()
 	s.owners, err = h.store.Owners(ctx)
 	ok()
-	s.chosen, err = h.store.Installation(ctx)
+	s.Ledger, err = h.store.Ledger(ctx)
 	ok()
-	s.sync, err = h.store.Sync(ctx)
-	ok()
-	s.entries, err = h.store.Entries(ctx, s.chosen.Main)
-	ok()
-	traces, err := h.store.Traces(ctx, s.chosen.Main)
-	ok()
-	stored := rules.Stored{Entries: s.entries, Traces: traces}
-	if session, err := h.store.Session(ctx); err == nil {
-		s.session, stored.Accounts = &session, session.Accounts
-	} else if !errors.Is(err, model.ErrNotFound) {
-		t.Fatal(err)
-	}
-	s.budget = rules.New(stored, devbank.Zone, h.start)
-	s.now = s.budget.Now(s.sync.Balance)
+	s.rules = rules.New(s.Ledger, h.start.In(devbank.Zone))
 	return s
 }
 
@@ -106,54 +89,76 @@ func (s shown) about(what string, got, want time.Time) {
 	}
 }
 
+func (s shown) account(hash string) model.Account {
+	s.t.Helper()
+	for _, a := range s.Accounts {
+		if a.Hash == hash {
+			return a
+		}
+	}
+	s.t.Fatalf("there is no account %s", hash)
+	return model.Account{}
+}
+
+func (s shown) connection(bank string) model.Connection {
+	s.t.Helper()
+	for _, c := range s.Connections {
+		if c.Bank.Name == bank {
+			return c
+		}
+	}
+	s.t.Fatalf("%s is not connected", bank)
+	return model.Connection{}
+}
+
 func (s shown) pace(kind model.PaceKind) {
 	s.t.Helper()
-	s.about("the last read", s.sync.LastSuccess, s.start)
-	if s.now.Pace.Kind != kind {
-		s.t.Errorf("the pace is %+v, with %+v", *s.now.Pace, s.now)
+	s.about("the last read", s.account(devbank.Main).LastRead, s.start)
+	now := s.rules.Now()
+	if now.Pace == nil || now.Pace.Kind != kind {
+		s.t.Errorf("the pace is %+v, with %+v", now.Pace, now)
 	}
-	s.is("the week has its top-up", s.budget.Week(0).TopUp != nil)
+	s.is("the week has its top-up", s.rules.Period(0).TopUp)
 }
 
 func (s shown) leftOver(ago int, right func(model.Cents) bool) {
 	s.t.Helper()
-	left := s.budget.Week(ago).LeftOver
+	left := s.rules.Period(ago).LeftOver
 	if left == nil || !right(*left) {
-		s.t.Errorf("%d weeks back, the week is %+v", ago, s.budget.Week(ago))
+		s.t.Errorf("%d weeks back, the week is %+v", ago, s.rules.Period(ago))
 	}
 }
 
 func usualWeek(s shown) {
 	s.pace(model.PaceLeft)
-	s.is("the later balance", s.sync.Balance == 568_33)
-	s.is("each entry once, and the cancelled one gone", len(s.entries) == 199)
+	s.is("the later balance", s.rules.Now().Balance == 568_33)
+	s.is("each entry once, the three of pay among them, and the cancelled one gone", len(s.Entries) == 202)
+	s.is("setup is over", s.Installation.SetUp)
 }
 
 func earlier(s shown) {
 	s.leftOver(1, func(c model.Cents) bool { return c > 0 })
 	s.leftOver(2, func(c model.Cents) bool { return c < 0 })
 	s.leftOver(3, func(c model.Cents) bool { return c > 0 })
-	s.is("nothing was bought 3 weeks back", len(s.budget.Week(3).Days) == 0)
-	s.is("no top-up 4 weeks back", s.budget.Week(4).TopUp == nil && s.budget.Week(4).Spent > 0)
+	s.is("nothing was bought 3 weeks back", s.rules.Period(3).Spent == 0)
+	s.is("no top-up, so no budget, 4 weeks back", s.rules.Period(4).Budget == nil && s.rules.Period(4).Spent > 0)
 	s.leftOver(5, func(c model.Cents) bool { return c == 0 })
 }
 
 func oneOfEach(s shown) {
 	s.pace(model.PaceLeft)
-	s.is("the budget and Extra add up as before", s.now.BudgetLeft == 122_25 && s.now.Extra == extraBefore)
-	var codes []string
+	now := s.rules.Now()
+	s.is("the budget and Extra add up as before", now.BudgetLeft == 122_25 && now.Extra == extraBefore)
+	period := s.rules.Period(0)
 	var ways []model.WayKind
 	var inAnotherCurrency, pending bool
-	for _, day := range s.budget.Week(0).Days {
-		for _, p := range day.Purchases {
-			codes, ways = append(codes, p.Code), append(ways, p.Way.Kind)
-			pending = pending || p.Status == model.StatusPending
-			paid := rules.PaidIn(p.Entry)
-			inAnotherCurrency = inAnotherCurrency || paid != nil && paid.Amount != ""
+	for _, p := range s.rules.Spending() {
+		if p.Day() < period.First {
+			continue
 		}
-	}
-	for _, code := range []string{"CARD_PAYMENT", "CARD_REFUND", "ATM", "CHARGE", "REV_PAYMENT"} {
-		s.is("there is a "+code, slices.Contains(codes, code))
+		ways = append(ways, p.Way.Kind)
+		pending = pending || p.Status == model.StatusPending
+		inAnotherCurrency = inAnotherCurrency || p.Original != nil && p.Original.Amount != ""
 	}
 	for _, way := range []model.WayKind{model.WayCard, model.WayDebit, model.WayTransfer, model.WayOther} {
 		s.is("something was paid by "+string(way), slices.Contains(ways, way))
@@ -164,19 +169,25 @@ func oneOfEach(s shown) {
 
 func nobodyYet(s shown) { s.is("nobody has claimed the site", len(s.people) == 0) }
 
+func household3(s shown) {
+	s.is("Alex, Sam and Jamie are there", len(s.people) == 3 && s.people[0].Admin && s.people[0].Name == "Alex" &&
+		s.people[1].Name == "Sam" && s.people[2].Name == "Jamie" && s.people[2].LookBack == model.LookBackPeriod)
+}
+
 func noBankYet(s shown) {
-	s.is("Alex and Sam are there", len(s.people) == 2 && s.people[0].Admin && s.people[0].Name == "Alex" && s.people[1].Name == "Sam")
-	s.is("no bank is chosen", s.chosen.Bank == model.BankID{} && s.chosen.TimeZone != "")
+	household3(s)
+	s.is("no bank is chosen", s.Installation.Bank == model.BankID{} && s.Installation.TimeZone != "" && len(s.Connections) == 0)
 }
 
 func accessEnded(s shown) {
-	s.about("the last read", s.sync.LastSuccess, s.start.Add(-19*time.Hour))
-	s.is("access has ended", s.sync.Ended)
-	s.is("the figures are still there", len(s.entries) > 0 && s.sync.Balance > 0)
+	s.about("the last read", s.account(devbank.Main).LastRead, s.start.Add(-19*time.Hour))
+	s.is("access has ended", s.connection(devbank.Example).Ended)
+	s.is("the figures are still there", len(s.Entries) > 0 && s.rules.Now().Balance > 0)
 }
 
 func accessEndedUnread(s shown) {
-	s.is("access has ended before a read", s.sync.Ended && s.sync.LastSuccess.IsZero() && s.chosen.Main != "")
+	main := s.account(devbank.Main)
+	s.is("access has ended before a read", s.connection(devbank.Example).Ended && main.Counts && main.LastRead.IsZero())
 }
 
 func tickedWays(s shown) {
@@ -184,42 +195,141 @@ func tickedWays(s shown) {
 	s.is("Sam has two cards and the direct debits", len(s.owners) == 3)
 }
 
+// atSample is a household whose one account is at Sample Savings, in this currency, with a budget by hand.
+func atSample(currency model.Currency) func(shown) {
+	return func(s shown) {
+		s.is("the currency is the account's", s.rules.Currency() == currency)
+		now := s.rules.Now()
+		s.is("the balance is the booked one", now.Booked && now.Balance == 1412_77)
+		b := s.rules.Budget()
+		s.is("the budget is set by hand, weekly from Friday", !b.Matched && b.Every == model.Weekly && b.Day == 5)
+		s.is("nothing comes regularly", len(b.Transfers) == 0 && b.Looked)
+		spending := s.rules.Spending()
+		s.is("there are purchases", len(spending) > 10)
+		for _, p := range spending {
+			if !p.At.IsZero() || p.Way.Kind == model.WayCard {
+				s.t.Errorf("a purchase of %s has a time or a card: %+v", p.Day(), p)
+				return
+			}
+		}
+	}
+}
+
+func bankWithoutApproval(s shown) {
+	s.is("a bank is chosen and not approved", s.Installation.Bank.Name == devbank.Example && len(s.Connections) == 0)
+}
+
+// atBudgetStep has the current account counting and read, and setup not over.
+func atBudgetStep(s shown) {
+	s.is("setup waits for the budget", !s.Installation.SetUp && s.account(devbank.Main).InFigures())
+}
+
+func transfers(s shown) (own, outside []model.RegularTransfer) {
+	for _, t := range s.rules.Budget().Transfers {
+		if t.Own {
+			own = append(own, t)
+		} else {
+			outside = append(outside, t)
+		}
+	}
+	return own, outside
+}
+
+func found(s shown) {
+	atBudgetStep(s)
+	own, outside := transfers(s)
+	s.is("the weekly top-up is the choice, and the monthly pay is listed", len(own) == 1 && own[0].Choice &&
+		own[0].Every == model.Weekly && len(outside) == 1 && outside[0].Every == model.Monthly && outside[0].Amount == 1750_00)
+}
+
+func monthly(s shown) {
+	p := s.rules.Period(0)
+	s.is("the budget is the monthly pay", p.Every == model.Monthly && p.Budget != nil && *p.Budget == 1750_00)
+	s.is("it was picked", s.Budget.Matched && s.Budget.Pick != "")
+}
+
+func withSampleLeftOut(s shown) {
+	s.is("Sample Savings is connected, its account in dollars left out",
+		!s.connection(devbank.Sample).Ended && !s.account(devbank.Everyday).Counts && s.account(devbank.Everyday).Currency == "USD")
+	s.is("Example Bank's approval lasts longer than Sample Savings'",
+		s.connection(devbank.Example).AccessEnds.After(s.connection(devbank.Sample).AccessEnds.Add(80*24*time.Hour)))
+}
+
 // promises is what each state must come to. Every state has one.
 var promises = map[string]func(shown){
-	"usual": usualWeek, "menu": usualWeek, "settings": usualWeek, "sam": usualWeek, "ticking": usualWeek,
+	"usual": usualWeek, "menu": usualWeek, "sam": usualWeek, "ticking": usualWeek,
 	"saved": usualWeek, "profile-admin": usualWeek, "profile-member": usualWeek, "setup-done": usualWeek,
 	"ticked": tickedWays, "bottom": tickedWays, "alex": tickedWays,
 	"refresh": func(s shown) {
-		s.is("the first figures are there, from yesterday", s.sync.Balance == 563_13 &&
-			model.DateOf(s.sync.LastSuccess.In(devbank.Zone)) == s.budget.Today().AddDays(-1))
+		main := s.account(devbank.Main)
+		s.is("the first figures are there, from yesterday", main.Balance.Amount == 563_13 &&
+			model.DateOf(main.LastRead.In(devbank.Zone)) == s.rules.Today().AddDays(-1))
 	},
 
 	"pace": func(s shown) { s.pace(model.PaceLeft) }, "computer": func(s shown) { s.pace(model.PaceLeft) },
 	"fast": func(s shown) {
 		s.pace(model.PaceRunsOut)
-		s.is("it runs out two days before the top-up", s.now.Pace.DaysBefore == 2 && s.now.Extra == 0)
+		now := s.rules.Now()
+		s.is("it runs out two days before the top-up", now.Pace.DaysBefore == 2 && now.Extra == 0)
 	},
 	"extra": func(s shown) { s.pace(model.PaceUseExtra) },
 	"gone":  func(s shown) { s.pace(model.PaceSpent) },
 	"monday": func(s shown) {
-		s.pace(model.PaceNewWeek)
-		s.is("the week began today with nothing spent", s.budget.Week(0).Start == s.budget.Today() && s.budget.Week(0).Spent == 0)
+		s.pace(model.PaceNewPeriod)
+		p := s.rules.Period(0)
+		s.is("the week began today with nothing spent", p.First == s.rules.Today() && p.Spent == 0)
 	},
 	"hours": func(s shown) {
-		s.about("the last read", s.sync.LastSuccess, s.start.Add(-5*time.Hour))
-		s.is("the bank may be asked", s.sync.NextTry.IsZero())
+		s.about("the last read", s.account(devbank.Main).LastRead, s.start.Add(-5*time.Hour))
+		s.is("the bank may be asked", s.connection(devbank.Example).NextTry.IsZero())
 	},
 	"limit": func(s shown) {
-		s.about("the last read", s.sync.LastSuccess, s.start.Add(-5*time.Hour))
-		s.about("the next try", s.sync.NextTry, s.start.Add(6*time.Hour-10*time.Minute))
+		s.about("the last read", s.account(devbank.Main).LastRead, s.start.Add(-5*time.Hour))
+		s.about("the next try", s.connection(devbank.Example).NextTry, s.start.Add(6*time.Hour-10*time.Minute))
 	},
 	"soon": func(s shown) {
 		s.pace(model.PaceLeft)
-		left := s.session.ValidUntil.Sub(s.start)
+		left := s.connection(devbank.Example).AccessEnds.Sub(s.start)
 		s.is("access ends in 5 days", left > 4*24*time.Hour && left <= 5*24*time.Hour+time.Hour)
 	},
 	"slow": func(s shown) {
-		s.is("an account is shown and not read yet", s.chosen.Main != "" && s.sync.LastSuccess.IsZero() && !s.sync.Ended)
+		main := s.account(devbank.Main)
+		s.is("an account counts and is not read yet", main.Counts && main.LastRead.IsZero() && !s.connection(devbank.Example).Ended)
+	},
+	"no-budget": func(s shown) {
+		own, outside := transfers(s)
+		s.is("no budget, and only pay from outside comes regularly", s.rules.Period(0).Budget == nil && len(own) == 0 && len(outside) == 1)
+	},
+	"day": func(s shown) {
+		p := s.rules.Period(0)
+		own, _ := transfers(s)
+		s.is("a budget of a day, matched with the move each morning", p.Every == model.Daily && p.First == s.rules.Today() &&
+			len(own) == 1 && own[0].InUse && own[0].Every == model.Daily && own[0].Amount == 40_00)
+	},
+	"month": monthly, "earlier-month": monthly,
+	"by-hand": func(s shown) {
+		atSample(model.CurrencyOf("USD"))(s)
+		s.is("Alex is alone", len(s.people) == 1)
+		s.is("the budget is 170 a week", s.rules.Period(0).Budget != nil && *s.rules.Period(0).Budget == 170_00)
+	},
+	"plain": atSample(model.CurrencyOf("USD")), "booked": atSample(model.CurrencyOf("USD")),
+	"yen": atSample(model.Currency{Code: "JPY"}),
+	"two-accounts": func(s shown) {
+		s.is("both accounts are in the figures", s.account(devbank.Main).InFigures() && s.account(devbank.Everyday).InFigures())
+		s.is("the balance is the sum, booked at one bank", s.rules.Now().Balance == 563_13+1412_77 && s.rules.Now().Booked)
+		s.is("in euro", s.rules.Currency().Code == "EUR")
+	},
+	"two-banks-refused": func(s shown) {
+		s.about("Example Bank's read", s.account(devbank.Main).LastRead, s.start)
+		s.about("Sample Savings' read", s.account(devbank.Everyday).LastRead, s.start.Add(-3*time.Hour))
+		s.about("Sample Savings' next try", s.connection(devbank.Sample).NextTry, s.start.Add(2*time.Hour))
+		s.is("Example Bank's new balance", s.account(devbank.Main).Balance.Amount == 568_33)
+	},
+	"closed": func(s shown) {
+		s.about("the current account's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute))
+		pocket := s.account(devbank.Pocket)
+		s.is("the pocket still counts and cannot be read", pocket.Counts && pocket.State != model.AccountOpen)
+		s.is("the current account is still in the figures", s.account(devbank.Main).InFigures() && s.rules.Now().Balance > 0)
 	},
 
 	"purchases": oneOfEach, "details": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
@@ -228,17 +338,36 @@ var promises = map[string]func(shown){
 	"new-admin": noBankYet, "new-member": noBankYet, "setup-people": noBankYet, "banks": noBankYet,
 	"disconnected-admin": accessEnded, "disconnected-member": accessEnded,
 	"disconnected-unread-admin": accessEndedUnread, "disconnected-unread-member": accessEndedUnread,
+	"reconnect-admin": func(s shown) {
+		s.is("Sample Savings has ended", s.connection(devbank.Sample).Ended)
+		s.about("Example Bank's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute))
+	},
+	"settings": func(s shown) { usualWeek(s); withSampleLeftOut(s) },
+	"settings-by-hand": func(s shown) {
+		withSampleLeftOut(s)
+		b := s.rules.Budget()
+		s.is("the budget is 1,800 a month from the 20th, by hand", !b.Matched && b.Amount != nil && *b.Amount == 1800_00 &&
+			b.Rhythm == model.Rhythm{Every: model.Monthly, Day: 20})
+	},
 
 	"setup": nobodyYet, "setup-claim": nobodyYet,
 	"setup-admin": func(s shown) { s.is("Alex is the admin without a name", len(s.people) == 1 && s.people[0].Name == "") },
 	"setup-bank":  bankWithoutApproval, "bank": bankWithoutApproval,
-	"setup-account": func(s shown) {
-		s.is("two accounts wait for a choice", len(s.session.Accounts) == 2 && s.chosen.Main == "")
+	"setup-accounts": func(s shown) {
+		household3(s)
+		s.is("two accounts wait to be ticked", len(s.Accounts) == 2 && !s.Accounts[0].Counts && !s.Accounts[1].Counts)
 	},
-}
-
-func bankWithoutApproval(s shown) {
-	s.is("a bank is chosen and not approved", s.chosen.Bank.Name == devbank.Name && s.session == nil)
+	"setup-budget-found": found, "setup-budget-several": found,
+	"setup-budget-outside": func(s shown) {
+		atBudgetStep(s)
+		own, outside := transfers(s)
+		s.is("only pay from outside comes regularly, and is not chosen", len(own) == 0 && len(outside) == 1 && !outside[0].Choice)
+	},
+	"setup-budget-none": func(s shown) {
+		b := s.rules.Budget()
+		s.is("the one account counts by itself, and nothing comes regularly", s.account(devbank.Everyday).InFigures() &&
+			!s.Installation.SetUp && len(b.Transfers) == 0 && b.Looked)
+	},
 }
 
 func TestEachStateShowsWhatItsNameSays(t *testing.T) {
@@ -294,13 +423,14 @@ func TestAFixedDayGivesTheSameFiguresWhateverDayItIs(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.clock.set(o.start)
-			if err := h.reader.Refresh(t.Context(), visitor); err != nil {
+			if err := h.read(t.Context()); err != nil {
 				t.Fatalf("the reader cannot go on from there: %v", err)
 			}
 			s := look(t, h)
 			s.pace(model.PaceLeft)
-			if s.budget.Today() != model.Date(day) || s.now.BudgetLeft != 177_33 || s.now.Extra != 385_80 || s.now.Pace.Amount != 488_06 {
-				t.Errorf("on %s it shows %+v, %+v", s.budget.Today(), s.now, *s.now.Pace)
+			now := s.rules.Now()
+			if s.rules.Today() != model.Date(day) || now.BudgetLeft != 177_33 || now.Extra != 385_80 || now.Pace.Amount != 488_06 {
+				t.Errorf("on %s it shows %+v, %+v", s.rules.Today(), now, now.Pace)
 			}
 		})
 	}
@@ -312,28 +442,30 @@ func TestARefusalHoldsInTheHouseholdsOwnTime(t *testing.T) {
 	if err := now(devbank.First)(t.Context(), h); err != nil {
 		t.Fatal(err)
 	}
-	h.bank.Refuse(2 * time.Hour)
-	if err := h.read(t.Context(), model.ErrRefused); err != nil {
+	h.bank.Refuse(devbank.Example, 2*time.Hour)
+	h.clock.set(h.start.Add(time.Minute))
+	if err := h.read(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	look(t, h).about("the next try", look(t, h).sync.NextTry, h.start.Add(2*time.Hour))
-	h.bank.Recover()
-	if err := h.read(t.Context(), model.ErrNotYet); err != nil {
-		t.Error(err)
+	s := look(t, h)
+	s.about("the next try", s.connection(devbank.Example).NextTry, h.start.Add(2*time.Hour+time.Minute))
+	h.bank.Recover(devbank.Example)
+	if err := h.read(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	h.clock.set(h.start.Add(2*time.Hour + time.Minute))
-	if err := h.read(t.Context(), nil); err != nil {
-		t.Error(err)
+	look(t, h).about("the last read, as the bank was not asked again", look(t, h).account(devbank.Main).LastRead, h.start)
+	h.clock.set(h.start.Add(2*time.Hour + 2*time.Minute))
+	if err := h.read(t.Context()); err != nil {
+		t.Fatal(err)
 	}
+	look(t, h).about("the last read", look(t, h).account(devbank.Main).LastRead, h.start.Add(2*time.Hour+2*time.Minute))
 }
 
-func TestTheBrowserIsSentToThePretendApprovalPage(t *testing.T) {
-	t.Parallel()
-	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
-	if err := settledIn(t.Context(), h); err != nil {
-		t.Fatal(err)
-	}
-	state, err := h.chooseBank(t.Context())
+// connectFromThePage goes the way the page does, from the address the app sends the browser to, to
+// the answer it gets back from the pretend bank.
+func connectFromThePage(t *testing.T, h *household, bank string, connection int64) (added bool) {
+	t.Helper()
+	state, err := h.choose(t.Context(), bank, connection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,12 +478,64 @@ func TestTheBrowserIsSentToThePretendApprovalPage(t *testing.T) {
 	})
 	w := httptest.NewRecorder()
 	h.toPretendBank(app).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/connect/start?state="+state, nil))
-	page, err := http.Get(w.Header().Get("Location"))
+	browser := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	page, err := browser.Get(w.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = page.Body.Close()
 	if page.StatusCode != http.StatusOK {
-		t.Errorf("%s answered %d", w.Header().Get("Location"), page.StatusCode)
+		t.Fatalf("%s answered %d", w.Header().Get("Location"), page.StatusCode)
 	}
+	sent, err := browser.PostForm(w.Header().Get("Location"), url.Values{"answer": {"yes"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sent.Body.Close()
+	back, err := sent.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(back.String(), site+"/connect/callback?") {
+		t.Fatalf("the bank leads back to %s", back)
+	}
+	added, err = h.reader.Finish(t.Context(), back.Query().Get("state"), back.Query().Get("code"), visitor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.read(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return added
+}
+
+func TestASecondBankIsConnectedFromTheAppsOwnPages(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	if err := usual(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	if !connectFromThePage(t, h, devbank.Sample, 0) {
+		t.Error("the approval was not taken as another bank")
+	}
+	s := look(t, h)
+	usualWeek(s)
+	withSampleLeftOut(s)
+}
+
+func TestRenewingFromThePagesKeepsWhatCounts(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	if err := soon(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	before := look(t, h).connection(devbank.Example)
+	if connectFromThePage(t, h, devbank.Example, before.ID) {
+		t.Error("the renewal was taken as another bank")
+	}
+	s := look(t, h)
+	after := s.connection(devbank.Example)
+	s.is("one connection, renewed for 180 days", len(s.Connections) == 1 && after.ID == before.ID &&
+		after.AccessEnds.Sub(h.start) > 179*24*time.Hour)
+	s.is("the current account still counts", s.account(devbank.Main).Counts && !s.account(devbank.Pocket).Counts)
 }

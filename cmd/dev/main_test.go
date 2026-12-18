@@ -42,6 +42,7 @@ func TestAsChoosesWhoIsSignedIn(t *testing.T) {
 	}{
 		{[]string{"-state", "week-fast"}, sam},
 		{[]string{"-state", "week-fast", "-as", "alex"}, alex},
+		{[]string{"-state", "day", "-as", "jamie"}, jamie},
 	} {
 		if o, err := parse(tc.args, t.Output()); err != nil || o.as != tc.want {
 			t.Errorf("%q signs in %q (%v)", tc.args, o.as, err)

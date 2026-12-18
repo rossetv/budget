@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rsa"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/reader"
+	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
 )
 
@@ -22,11 +22,12 @@ const (
 	application = "00000000-0000-4000-8000-000000000001"
 	alex        = "alex@example.com"
 	sam         = "sam@example.com"
+	jamie       = "jamie@example.com"
 )
 
 var visitor = model.Visitor{IP: "192.0.2.1", UserAgent: "cmd/dev"}
 
-// household is the app's real store, reader and bank client, with a pretend bank at the other end.
+// household is the app's real store, reader and bank client, with the pretend banks at the other end.
 type household struct {
 	start  time.Time // the household's time when the program began
 	clock  *clock
@@ -54,9 +55,12 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	h.bankServer = &http.Server{Handler: h.bank, ReadHeaderTimeout: time.Minute}
 	go func() { _ = h.bankServer.Serve(listener) }()
 	client := bank.New(application, key, site, bank.WithBaseURL(h.bankAddress), bank.WithClock(h.clock.now))
-	h.reader = reader.New(storeInTime{h.store, h.clock}, bankInTime{client, h.clock}, log)
+	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
 	return h, nil
 }
+
+// figures is rules.New as the reader takes it.
+func figures(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 
 func (h *household) close() error {
 	done, cancel := context.WithCancel(context.Background())
@@ -65,8 +69,21 @@ func (h *household) close() error {
 	return errors.Join(h.bankServer.Close(), h.store.Close())
 }
 
-// moveIn makes Alex the admin and adds Sam, who pays with one card.
+// moveIn makes Alex the admin, and adds Sam, who pays with one card, and Jamie, who sees only the
+// current period.
 func (h *household) moveIn(ctx context.Context) error {
+	if err := h.alone(ctx); err != nil {
+		return err
+	}
+	if _, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Sam", Email: sam, LookBack: model.LookBackMonth, Last4: "2222"}); err != nil {
+		return err
+	}
+	_, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Jamie", Email: jamie, LookBack: model.LookBackPeriod})
+	return err
+}
+
+// alone makes Alex the admin of a household of one.
+func (h *household) alone(ctx context.Context) error {
 	admin, err := h.store.Claim(ctx, alex)
 	if err != nil {
 		return err
@@ -75,18 +92,28 @@ func (h *household) moveIn(ctx context.Context) error {
 	if err := h.store.ChangePerson(ctx, admin.ID, model.PersonChange{Name: &name}); err != nil {
 		return err
 	}
-	if _, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Sam", Email: sam, LookBack: model.LookBackMonth, Last4: "2222"}); err != nil {
-		return err
-	}
 	return h.store.UpdateInstallation(ctx, func(i *model.Installation) { i.TimeZone = devbank.Zone.String() })
 }
 
-func (h *household) chooseBank(ctx context.Context) (state string, err error) {
-	return h.reader.Prepare(ctx, model.BankID{Country: devbank.Country, Name: devbank.Name})
+// settle ends setup, as its last step does.
+func (h *household) settle(ctx context.Context) error {
+	return h.store.UpdateInstallation(ctx, func(i *model.Installation) { i.SetUp = true })
 }
 
-func (h *household) approve(ctx context.Context) error {
-	state, err := h.chooseBank(ctx)
+// choose picks a bank to connect, or with a connection one to renew, as the page does.
+func (h *household) choose(ctx context.Context, bank string, connection int64) (state string, err error) {
+	return h.reader.Prepare(ctx, model.ConnectRequest{
+		Connection: connection, BankID: model.BankID{Country: devbank.Country, Name: bank},
+	})
+}
+
+// approve says yes at the bank, and waits for the read that the approval starts.
+func (h *household) approve(ctx context.Context, bank string) error {
+	return h.approveAgain(ctx, bank, 0)
+}
+
+func (h *household) approveAgain(ctx context.Context, bank string, connection int64) error {
+	state, err := h.choose(ctx, bank, connection)
 	if err != nil {
 		return err
 	}
@@ -102,36 +129,71 @@ func (h *household) approve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return h.reader.Finish(ctx, u.Query().Get("state"), u.Query().Get("code"), visitor)
+	if _, err := h.reader.Finish(ctx, u.Query().Get("state"), u.Query().Get("code"), visitor); err != nil {
+		return err
+	}
+	return h.read(ctx)
 }
 
-// show chooses the main account, which starts its first read.
-func (h *household) show(ctx context.Context) error {
-	session, err := h.store.Session(ctx)
+// renew approves the bank again for its connection.
+func (h *household) renew(ctx context.Context, bank string) error {
+	c, err := h.connection(ctx, bank)
 	if err != nil {
 		return err
 	}
-	return h.reader.ChooseAccount(ctx, session.Accounts[0].Hash, visitor)
+	return h.approveAgain(ctx, bank, c.ID)
 }
 
-// connect goes from nothing to a first read at this moment of what the bank then knows.
+// count ticks these accounts and no others, and waits for the read that starts.
+func (h *household) count(ctx context.Context, accounts ...string) error {
+	if err := h.reader.Count(ctx, accounts, visitor); err != nil {
+		return err
+	}
+	return h.read(ctx)
+}
+
+// read asks every bank that may be asked, and joins a read already running. How each bank answered is
+// in the store.
+func (h *household) read(ctx context.Context) error { return h.reader.Refresh(ctx, visitor) }
+
+func (h *household) connection(ctx context.Context, bank string) (model.Connection, error) {
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return model.Connection{}, err
+	}
+	for _, c := range l.Connections {
+		if c.Bank.Name == bank {
+			return c, nil
+		}
+	}
+	return model.Connection{}, model.ErrNotFound
+}
+
+// connect goes from nothing to a first read at this moment of what the bank then knows, with the
+// current account at Example Bank counting.
 func (h *household) connect(ctx context.Context, at time.Time, l devbank.Ledger) error {
 	h.clock.set(at)
 	h.bank.Serve(l.At(at))
-	if err := errors.Join(h.moveIn(ctx), h.approve(ctx), h.show(ctx)); err != nil {
-		return err
-	}
-	return h.read(ctx, nil)
+	return inTurn(ctx, h.moveIn, h.approveExample, h.countMain, h.settle)
 }
 
-// read reads the bank and expects this answer.
-func (h *household) read(ctx context.Context, want error) error {
-	err := h.reader.Refresh(ctx, visitor)
-	switch {
-	case want == nil:
-		return err
-	case errors.Is(err, want):
-		return nil
+func (h *household) approveExample(ctx context.Context) error { return h.approve(ctx, devbank.Example) }
+func (h *household) approveSample(ctx context.Context) error  { return h.approve(ctx, devbank.Sample) }
+func (h *household) countMain(ctx context.Context) error      { return h.count(ctx, devbank.Main) }
+
+// weekly sets the budget by hand, so much a week from Friday.
+func (h *household) weekly(amount model.Cents) func(context.Context) error {
+	return func(ctx context.Context) error {
+		return h.reader.SetBudget(ctx, model.BudgetChange{Amount: amount, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}})
 	}
-	return errors.Join(fmt.Errorf("the pretend bank did not answer with %w", want), err)
+}
+
+// inTurn takes the steps in turn, and stops at the first that fails.
+func inTurn(ctx context.Context, steps ...func(context.Context) error) error {
+	for _, step := range steps {
+		if err := step(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -55,7 +55,7 @@ func parse(args []string, errs io.Writer) (options, error) {
 	flags := flag.NewFlagSet("dev", flag.ContinueOnError)
 	flags.SetOutput(errs)
 	name := flags.String("state", "usual", "what to show; a wrong name lists them all")
-	as := flags.String("as", "", "who is signed in, alex or sam (default: whoever the state is about)")
+	as := flags.String("as", "", "who is signed in: alex, sam or jamie (default: whoever the state is about)")
 	day := flags.String("day", "", "the day it is, such as 2027-05-04, at 12:30 (default: now)")
 	port := flags.Int("port", 8080, "the port on 127.0.0.1; 0 takes a free one")
 	if err := flags.Parse(args); err != nil {
@@ -81,8 +81,10 @@ func parse(args []string, errs io.Writer) (options, error) {
 		o.as = alex
 	case "sam":
 		o.as = sam
+	case "jamie":
+		o.as = jamie
 	default:
-		return o, fmt.Errorf("-as is alex or sam, not %q", *as)
+		return o, fmt.Errorf("-as is alex, sam or jamie, not %q", *as)
 	}
 	if *day != "" {
 		d, err := model.ParseDate(*day)

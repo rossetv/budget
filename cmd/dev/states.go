@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 // state is something the app can show, and how the household got there.
@@ -29,10 +31,20 @@ var states = []state{
 	{"monday", sam, "/", "", now(firstDay)},
 	{"hours", sam, "/", "the bank is slow, so the old figures stay for about a minute", hours},
 	{"limit", sam, "/", "", limit},
-	{"soon", alex, "/", "", soon},
+	{"soon", alex, "/", "renew Example Bank from Settings", soon},
 	{"slow", sam, "/", "the first read takes about a minute", slow},
 	{"purchases", alex, "/", "", now(purchases)},
 	{"computer", sam, "/", "make the window wide", now(devbank.First)},
+	{"no-budget", sam, "/", "", now(devbank.First().NoTopUps)},
+	{"day", sam, "/", "", now(daily)},
+	{"month", alex, "/", "", month},
+	{"by-hand", alex, "/", "", byHand},
+	{"plain", sam, "/", "", plain("USD")},
+	{"booked", sam, "/", "", plain("USD")},
+	{"yen", sam, "/", "", plain("JPY")},
+	{"two-accounts", sam, "/", "", twoBanks},
+	{"two-banks-refused", sam, "/", "", twoBanksRefused},
+	{"closed", alex, "/", "", closed},
 
 	{"earlier", sam, "/", "step back a week", now(earlierWeeks)},
 	{"earlier-1", sam, "/", "step back 1 week, to one with money left over", now(earlierWeeks)},
@@ -40,6 +52,7 @@ var states = []state{
 	{"earlier-3", sam, "/", "step back 3 weeks, to one with nothing spent", now(earlierWeeks)},
 	{"earlier-4", sam, "/", "step back 4 weeks, to one without a top-up", now(earlierWeeks)},
 	{"earlier-5", alex, "/", "step back 5 weeks, to one that spent its budget exactly", now(earlierWeeks)},
+	{"earlier-month", alex, "/", "step back a month", month},
 
 	{"new-admin", alex, "/", "", settledIn},
 	{"new-member", sam, "/", "", settledIn},
@@ -47,13 +60,15 @@ var states = []state{
 	{"disconnected-member", sam, "/", "", disconnected},
 	{"disconnected-unread-admin", alex, "/", "", disconnectedUnread},
 	{"disconnected-unread-member", sam, "/", "", disconnectedUnread},
+	{"reconnect-admin", alex, "/", "renew Sample Savings from the line about it", reconnect},
 
 	{"menu", alex, "/", "open the menu", usual},
 	{"details", sam, "/", "open a purchase", now(purchases)},
 	{"debit", alex, "/", "open the direct debit", now(purchases)},
 	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
 	{"refund", alex, "/", "open the money back", now(purchases)},
-	{"settings", alex, "/", "open Settings from the menu", usual},
+	{"settings", alex, "/", "open Settings from the menu, where another bank can be connected", withSample},
+	{"settings-by-hand", alex, "/", "open Settings from the menu", settingsByHand},
 	{"sam", alex, "/", "open Sam in Settings", usual},
 	{"ticking", alex, "/", "open Sam in Settings and tick a card", usual},
 	{"ticked", alex, "/", "open Sam in Settings", ticked},
@@ -63,14 +78,18 @@ var states = []state{
 	{"profile-admin", alex, "/", "open the profile from the menu", usual},
 	{"profile-member", sam, "/", "open the profile from the menu", usual},
 
-	{"setup", alex, "/setup", "the code is in the log", fresh},
+	{"setup", alex, "/setup", "nothing is set up or connected; the code is in the log", fresh},
 	{"setup-claim", alex, "/setup", "the code is in the log", fresh},
 	{"setup-admin", alex, "/setup", "", claimed},
-	{"setup-people", alex, "/setup", "", settledIn},
-	{"banks", alex, "/setup", "go on to the choice of bank", settledIn},
+	{"setup-people", alex, "/setup", "", movedIn},
+	{"banks", alex, "/setup", "go on to the choice of bank", movedIn},
 	{"setup-bank", alex, "/setup", "", bankChosen},
 	{"bank", alex, "/setup", "go on to the bank's own page", bankChosen},
-	{"setup-account", alex, "/setup", "", approved},
+	{"setup-accounts", alex, "/setup", "", approved},
+	{"setup-budget-found", alex, "/setup", "", budgetStep(devbank.First)},
+	{"setup-budget-several", alex, "/setup", "", budgetStep(devbank.First)},
+	{"setup-budget-outside", alex, "/setup", "", budgetStep(devbank.First().NoTopUps)},
+	{"setup-budget-none", alex, "/setup", "", budgetStepPlain},
 	{"setup-done", alex, "/setup?connect=done", "", usual},
 }
 
@@ -102,22 +121,38 @@ func claimed(ctx context.Context, h *household) error {
 	return err
 }
 
-func settledIn(ctx context.Context, h *household) error { return h.moveIn(ctx) }
+func movedIn(ctx context.Context, h *household) error { return h.moveIn(ctx) }
+
+// settledIn has gone through setup, and no bank is connected.
+func settledIn(ctx context.Context, h *household) error { return inTurn(ctx, h.moveIn, h.settle) }
 
 func bankChosen(ctx context.Context, h *household) error {
 	if err := h.moveIn(ctx); err != nil {
 		return err
 	}
-	_, err := h.chooseBank(ctx)
+	_, err := h.choose(ctx, devbank.Example, 0)
 	return err
 }
 
+// approved has both of Example Bank's accounts approved, and neither counts.
 func approved(ctx context.Context, h *household) error {
-	if err := h.moveIn(ctx); err != nil {
-		return err
+	h.bank.Serve(devbank.First().At(h.clock.now()))
+	return inTurn(ctx, h.moveIn, h.approveExample)
+}
+
+// budgetStep has the current account counting, and setup waits for the budget.
+func budgetStep(what func() devbank.Ledger) func(context.Context, *household) error {
+	return func(ctx context.Context, h *household) error {
+		h.bank.Serve(what().At(h.start))
+		return inTurn(ctx, h.moveIn, h.approveExample, h.countMain)
 	}
-	h.bank.Serve(devbank.First().At(h.start))
-	return h.approve(ctx)
+}
+
+// budgetStepPlain has the one account at Sample Savings, which counts by itself, and nothing that
+// comes regularly.
+func budgetStepPlain(ctx context.Context, h *household) error {
+	h.bank.Serve(devbank.Plain("USD").At(h.start))
+	return inTurn(ctx, h.moveIn, h.approveSample)
 }
 
 // now connects the bank and reads it at once.
@@ -140,14 +175,14 @@ func usual(ctx context.Context, h *household) error {
 		return err
 	}
 	h.clock.set(h.start)
-	return h.read(ctx, nil)
+	return h.read(ctx)
 }
 
 func refresh(ctx context.Context, h *household) error {
 	if err := yesterday(ctx, h); err != nil {
 		return err
 	}
-	h.bank.SlowDown(500 * time.Millisecond)
+	h.bank.SlowDown(devbank.Example, 500*time.Millisecond)
 	return nil
 }
 
@@ -172,7 +207,7 @@ func hours(ctx context.Context, h *household) error {
 	if err := h.connect(ctx, h.start.Add(-5*time.Hour), devbank.First()); err != nil {
 		return err
 	}
-	h.bank.SlowDown(slowRead)
+	h.bank.SlowDown(devbank.Example, slowRead)
 	return nil
 }
 
@@ -181,8 +216,8 @@ func limit(ctx context.Context, h *household) error {
 		return err
 	}
 	h.clock.set(h.start.Add(-10 * time.Minute))
-	h.bank.Refuse(0)
-	return h.read(ctx, model.ErrRefused)
+	h.bank.Refuse(devbank.Example, 0)
+	return h.read(ctx)
 }
 
 // soon has an approval of 180 days that was given 175 days ago.
@@ -192,18 +227,17 @@ func soon(ctx context.Context, h *household) error {
 		return err
 	}
 	h.clock.set(h.start)
-	if err := h.show(ctx); err != nil {
-		return err
-	}
-	return h.read(ctx, nil)
+	h.bank.Serve(devbank.First().At(h.start))
+	return inTurn(ctx, h.countMain, h.settle)
 }
 
+// slow has the current account just ticked, and its first read under way.
 func slow(ctx context.Context, h *household) error {
-	if err := approved(ctx, h); err != nil {
+	if err := inTurn(ctx, func(ctx context.Context) error { return approved(ctx, h) }, h.settle); err != nil {
 		return err
 	}
-	h.bank.SlowDown(slowRead)
-	return h.show(ctx)
+	h.bank.SlowDown(devbank.Example, slowRead)
+	return h.reader.Count(ctx, []string{devbank.Main}, visitor)
 }
 
 func disconnected(ctx context.Context, h *household) error {
@@ -211,19 +245,112 @@ func disconnected(ctx context.Context, h *household) error {
 		return err
 	}
 	h.clock.set(h.start.Add(-18 * time.Hour))
-	h.bank.EndAccess()
-	return h.read(ctx, model.ErrAccessEnded)
+	h.bank.EndAccess(devbank.Example)
+	return h.read(ctx)
 }
 
 func disconnectedUnread(ctx context.Context, h *household) error {
 	if err := approved(ctx, h); err != nil {
 		return err
 	}
-	h.bank.EndAccess()
-	if err := h.show(ctx); err != nil {
+	h.bank.EndAccess(devbank.Example)
+	return inTurn(ctx, h.countMain, h.settle)
+}
+
+// withSample has Sample Savings connected beside Example Bank, its account in dollars left out.
+func withSample(ctx context.Context, h *household) error {
+	if err := usual(ctx, h); err != nil {
 		return err
 	}
-	return h.read(ctx, model.ErrAccessEnded)
+	h.bank.Serve(devbank.Plain("USD").At(h.start))
+	return h.approveSample(ctx)
+}
+
+// reconnect has the approval of Sample Savings ended, with nothing behind it that counts.
+func reconnect(ctx context.Context, h *household) error {
+	if err := withSample(ctx, h); err != nil {
+		return err
+	}
+	h.bank.EndAccess(devbank.Sample)
+	h.clock.set(h.start.Add(time.Minute))
+	return h.read(ctx)
+}
+
+func settingsByHand(ctx context.Context, h *household) error {
+	if err := withSample(ctx, h); err != nil {
+		return err
+	}
+	return h.reader.SetBudget(ctx, model.BudgetChange{Amount: 1800_00, Rhythm: model.Rhythm{Every: model.Monthly, Day: 20}})
+}
+
+// twoBanksAt has an account counting at each bank, both in euro, read at this moment.
+func twoBanksAt(ctx context.Context, h *household, at time.Time) error {
+	h.clock.set(at)
+	h.bank.Serve(devbank.First().At(at))
+	h.bank.Serve(devbank.Plain("EUR").At(at))
+	return inTurn(ctx, h.moveIn, h.approveExample,
+		h.approveSample, func(ctx context.Context) error { return h.count(ctx, devbank.Main, devbank.Everyday) },
+		h.settle)
+}
+
+func twoBanks(ctx context.Context, h *household) error { return twoBanksAt(ctx, h, h.start) }
+
+// twoBanksRefused has Sample Savings refuse for two hours, while Example Bank gives what is new.
+func twoBanksRefused(ctx context.Context, h *household) error {
+	if err := twoBanksAt(ctx, h, h.start.Add(-3*time.Hour)); err != nil {
+		return err
+	}
+	h.clock.set(h.start)
+	h.bank.Serve(devbank.Later().At(h.start))
+	h.bank.Refuse(devbank.Sample, 2*time.Hour)
+	return h.read(ctx)
+}
+
+// closed has both of Example Bank's accounts counting, and the pocket closed since. The bank was read
+// after that, and approved again, which lists the pocket without a way to read it.
+func closed(ctx context.Context, h *household) error {
+	h.bank.Serve(devbank.First().At(h.start))
+	if err := inTurn(ctx, h.moveIn, h.approveExample,
+		func(ctx context.Context) error { return h.count(ctx, devbank.Main, devbank.Pocket) }, h.settle); err != nil {
+		return err
+	}
+	h.bank.Close(devbank.Pocket)
+	h.clock.set(h.start.Add(time.Minute))
+	if err := h.read(ctx); err != nil {
+		return err
+	}
+	return h.renew(ctx, devbank.Example)
+}
+
+// plain is a household at Sample Savings alone, whose budget is set by hand.
+func plain(currency string) func(context.Context, *household) error {
+	return func(ctx context.Context, h *household) error {
+		h.bank.Serve(devbank.Plain(currency).At(h.start))
+		return inTurn(ctx, h.moveIn, h.approveSample, h.weekly(250_00), h.settle)
+	}
+}
+
+// byHand is Alex alone, with one account and no pockets, and a budget set by hand from Fridays.
+func byHand(ctx context.Context, h *household) error {
+	h.bank.Serve(devbank.Plain("USD").At(h.start))
+	return inTurn(ctx, h.alone, h.approveSample, h.weekly(170_00), h.settle)
+}
+
+// month has the admin pick the pay that comes monthly from outside as the budget.
+func month(ctx context.Context, h *household) error {
+	if err := h.connect(ctx, h.start, devbank.First()); err != nil {
+		return err
+	}
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range rules.New(l, h.clock.now().In(devbank.Zone)).Budget().Transfers {
+		if t.Every == model.Monthly {
+			return h.reader.SetBudget(ctx, model.BudgetChange{Matched: true, Pick: t.ID})
+		}
+	}
+	return errors.New("the monthly pay was not found")
 }
 
 // Made-up entries to repeat, by the start of their reference.
@@ -262,6 +389,9 @@ func gone() devbank.Ledger {
 }
 
 func firstDay() devbank.Ledger { return devbank.First().Until(in2027(time.April, 30, 9, 50)) }
+
+// daily has the pocket send 40 each morning.
+func daily() devbank.Ledger { return devbank.First().Daily(40_00) }
 
 // purchases has one of each kind in this week.
 func purchases() devbank.Ledger {
