@@ -376,8 +376,8 @@ func TestChangesThatLoseEntriesKeepWhatWasWorkedOutFromThemFirst(t *testing.T) {
 	// The moves went with their accounts; the periods stay.
 	equal(t, ledger(t, s).Kept, model.Kept{Periods: []model.KeptPeriod{week("2026-02-23")}})
 
-	err := s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
-		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-09"), week("2026-02-14")}}, nil
+	err := s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true}}}, Periods: []model.KeptPeriod{week("2026-02-09"), week("2026-02-14")}}, nil
 	})
 	if err == nil {
 		t.Fatal("overlapping periods were kept")
@@ -401,17 +401,19 @@ func TestAMoveOnceRecognisedKeepsTheOtherSideFirstFound(t *testing.T) {
 func TestTheBudgetIsMatchedUntilSetAndAFailedChangeKeepsIt(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	equal(t, ledger(t, s).Budget, model.Budget{Matched: true})
+	equal(t, ledger(t, s).Budgets, []model.BudgetItem{{Budget: model.Budget{Matched: true}}})
 	byHand := model.Budget{Amount: 15000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}
 	set := func(b model.Budget, err error) error {
-		return s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) { return b, model.Kept{}, err })
+		return s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+			return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: b}}}, err
+		})
 	}
 	must(t, set(byHand, nil))
 	wantErr(t, set(model.Budget{Matched: true}, model.ErrNotFound), model.ErrNotFound)
 	if set(model.Budget{Currency: "EUR", Rhythm: byHand.Rhythm}, nil) == nil {
 		t.Error("a budget of nothing was saved")
 	}
-	equal(t, ledger(t, s).Budget, byHand)
+	equal(t, ledger(t, s).Budgets, []model.BudgetItem{{Budget: byHand}})
 }
 
 func TestDisconnectingDeletesTheBanksDataAndSessionOnly(t *testing.T) {

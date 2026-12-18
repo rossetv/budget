@@ -45,5 +45,8 @@
   "unusable": [],
   "oldest": 0,
   "limited": false,
-  "period": null
+  "trackFrom": "",
+  "rate": null,
+  "period": null,
+  "inAccount": null
 }

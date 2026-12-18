@@ -37,6 +37,20 @@
   "unusable": [],
   "oldest": 5,
   "limited": true,
+  "trackFrom": "",
+  "rate": {
+    "from": {
+      "code": "EUR",
+      "decimals": 2
+    },
+    "to": {
+      "code": "KZT",
+      "decimals": 0
+    },
+    "rate": 0,
+    "day": "",
+    "why": "none"
+  },
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -44,6 +58,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "week",
+    "nextTopUp": true,
     "budget": 60000,
     "spent": 12000,
     "leftOver": null,
@@ -71,6 +87,8 @@
             "time": "13:20",
             "name": "Green Basket",
             "amount": 2340,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -81,8 +99,7 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           },
           {
             "id": "dcdb12f42d73f472807a369d4da91144",
@@ -91,6 +108,8 @@
             "time": "08:45",
             "name": "Corner Coffee",
             "amount": 860,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -101,8 +120,7 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           }
         ]
       },
@@ -117,6 +135,8 @@
             "time": "17:10",
             "name": "Harbour Pharmacy",
             "amount": 1890,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -127,8 +147,7 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           },
           {
             "id": "a3917b72549398ecf972a71a14b236ce",
@@ -137,6 +156,8 @@
             "time": "13:05",
             "name": "Noodle House",
             "amount": 3360,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -147,8 +168,7 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           },
           {
             "id": "440a8d9066a4b31e9150c7c64045a460",
@@ -157,6 +177,8 @@
             "time": "09:05",
             "name": "City Trams",
             "amount": 720,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -170,8 +192,7 @@
               "amount": "6.00"
             },
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           }
         ]
       },
@@ -186,6 +207,8 @@
             "time": "21:15",
             "name": "Quick Courier",
             "amount": 1830,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -199,8 +222,7 @@
               "amount": ""
             },
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           },
           {
             "id": "6a21efc57f2ba8aa045004f2f18eb222",
@@ -209,6 +231,8 @@
             "time": "10:30",
             "name": "Seaside Books",
             "amount": 1000,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -219,28 +243,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": "",
-            "paid": null
+            "iban": ""
           }
         ]
       }
-    ],
-    "nextEvery": "week",
-    "nextTopUp": true
+    ]
   },
-  "trackFrom": "",
-  "inAccount": null,
-  "rate": {
-    "from": {
-      "code": "EUR",
-      "decimals": 2
-    },
-    "to": {
-      "code": "KZT",
-      "decimals": 0
-    },
-    "rate": 0,
-    "day": "",
-    "why": "none"
-  }
+  "inAccount": null
 }

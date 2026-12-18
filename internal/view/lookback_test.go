@@ -50,7 +50,7 @@ func TestALimitEndsWithThePeriodItsLastDayFallsIn(t *testing.T) {
 			t.Parallel()
 			h, _ := oneAccount(t, c.now, 0, daily...)
 			if c.budget != nil {
-				h.setBudget(model.BudgetChange{Amount: 3000, Rhythm: *c.budget})
+				h.setBudget(*c.budget)
 			}
 			h.limit(h.sam, c.limit)
 			last := h.period(h.sam, h.period(h.sam, 0).Oldest)
@@ -120,8 +120,6 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				for _, id := range ids {
 					values = append(values, id)
 				}
-			case reflect.TypeFor[model.BudgetChange]():
-				values = []any{model.BudgetChange{Matched: true}}
 			default:
 				t.Fatalf("%s takes a %s: give it one here, so that this test covers it", name, want)
 			}

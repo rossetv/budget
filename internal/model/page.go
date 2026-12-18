@@ -368,15 +368,6 @@ type AccountsChange struct {
 	Accounts []string `json:"accounts"` // AccountChoice.ID
 }
 
-// BudgetChange is the whole of the new budget.
-type BudgetChange struct {
-	Matched bool   `json:"matched"`
-	Pick    string `json:"pick"` // RegularTransfer.ID, or empty to leave the choice to the app
-	// Set by hand, and left alone when matched:
-	Amount Cents `json:"amount"` // more than zero
-	Rhythm
-}
-
 // BudgetInput is a budget as the admin gives it, to add or to put in place of another.
 type BudgetInput struct {
 	First   Date   `json:"first"` // empty for "from the beginning"; a past, present or future day otherwise
@@ -411,11 +402,6 @@ type BudgetOutlook struct {
 
 // BudgetBeginning is the word that stands for an empty first day in the address of a budget.
 const BudgetBeginning = "beginning"
-
-// BudgetPreview says what a BudgetChange would do.
-type BudgetPreview struct {
-	From Date `json:"from"` // the day it counts from; empty when it reaches back over everything
-}
 
 // ConnectRequest renews a connection, or connects another bank when Connection is 0. The bank is then needed.
 type ConnectRequest struct {

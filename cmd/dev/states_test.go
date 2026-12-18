@@ -253,7 +253,7 @@ func found(s shown) {
 func monthly(s shown) {
 	p := s.rules.Period(0)
 	s.is("the budget is the monthly pay", p.Every == model.Monthly && p.Budget != nil && *p.Budget == 1750_00)
-	s.is("it was picked", s.Budget.Matched && s.Budget.Pick != "")
+	s.is("it was picked", len(s.Budgets) == 1 && s.Budgets[0].Matched && s.Budgets[0].Pick != "")
 }
 
 func withSampleLeftOut(s shown) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -37,7 +36,6 @@ func (s *Store) ledger(ctx context.Context, tx *sql.Tx) (l model.Ledger, err err
 	if l.Budgets, err = budgets(ctx, tx); err != nil {
 		return l, err
 	}
-	l.Budget = currentBudget(l.Budgets, model.DateOf(time.Now()))
 	l.Kept, err = kept(ctx, tx)
 	return l, err
 }
@@ -78,17 +76,6 @@ func saveKept(ctx context.Context, tx *sql.Tx, k model.Kept) error {
 	return nil
 }
 
-// currentBudget is the newest budget that has begun by today, for the callers of the single budget.
-func currentBudget(items []model.BudgetItem, today model.Date) model.Budget {
-	b := model.Budget{Matched: true}
-	for _, item := range items {
-		if item.First <= today {
-			b = item.Budget
-		}
-	}
-	return b
-}
-
 func budgets(ctx context.Context, tx *sql.Tx) ([]model.BudgetItem, error) {
 	return list(ctx, tx, func(scan func(...any) error) (i model.BudgetItem, err error) {
 		return i, scan(&i.First, &i.Matched, &i.Pick, &i.Amount, &i.Currency, &i.Every, &i.Day)
@@ -106,28 +93,6 @@ func saveBudgets(ctx context.Context, tx *sql.Tx, items []model.BudgetItem) erro
 		}
 	}
 	return nil
-}
-
-// SetBudget keeps one budget, from the day after the last kept period.
-func (s *Store) SetBudget(ctx context.Context, change func(model.Ledger) (model.Budget, model.Kept, error)) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		l, err := s.ledger(ctx, tx)
-		if err != nil {
-			return err
-		}
-		b, k, err := change(l)
-		if err != nil {
-			return err
-		}
-		if err := saveKept(ctx, tx, k); err != nil {
-			return err
-		}
-		var first model.Date
-		if n := len(k.Periods); n > 0 {
-			first = k.Periods[n-1].Last.AddDays(1)
-		}
-		return saveBudgets(ctx, tx, []model.BudgetItem{{First: first, Budget: b}})
-	})
 }
 
 func (s *Store) ChangeBudgets(ctx context.Context, change func(model.Ledger) (model.BudgetPlan, error)) error {

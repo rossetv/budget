@@ -20,7 +20,6 @@ import (
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/devaccess"
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
 	"github.com/rossetv/budget/internal/view"
 )
@@ -104,9 +103,8 @@ func newHome(t *testing.T) *home {
 			shop(bought("2026-12-10", "1111", 3000), "Winter Market"),
 		},
 	}}}))
-	h.must(s.SetBudget(ctx, func(l model.Ledger) (model.Budget, model.Kept, error) {
-		loc, _ := time.LoadLocation("Europe/Dublin")
-		return rules.New(l, noon.In(loc)).Change(model.BudgetChange{Amount: 30000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}})
+	h.must(s.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 30000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
 	}))
 
 	log := slog.New(slog.NewTextHandler(h.log, &slog.HandlerOptions{Level: slog.LevelDebug}))

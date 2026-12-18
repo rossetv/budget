@@ -37,6 +37,8 @@
   "unusable": [],
   "oldest": 5,
   "limited": true,
+  "trackFrom": "",
+  "rate": null,
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -44,6 +46,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "",
+    "nextTopUp": false,
     "budget": 60000,
     "spent": 50000,
     "leftOver": null,
@@ -71,6 +75,8 @@
             "time": "12:40",
             "name": "Green Basket",
             "amount": 11240,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -96,6 +102,8 @@
             "time": "18:15",
             "name": "Tall Trees Furniture",
             "amount": 24900,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -115,6 +123,8 @@
             "time": "10:05",
             "name": "Blue Door Clothing",
             "amount": -2000,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -140,6 +150,8 @@
             "time": "20:30",
             "name": "Elm Street Kitchen",
             "amount": 7860,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -165,6 +177,8 @@
             "time": "17:45",
             "name": "Ring Road Fuel",
             "amount": 5500,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -190,6 +204,8 @@
             "time": "10:10",
             "name": "Corner Bakery",
             "amount": 2500,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -205,5 +221,6 @@
         ]
       }
     ]
-  }
+  },
+  "inAccount": null
 }

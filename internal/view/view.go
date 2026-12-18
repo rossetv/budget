@@ -240,18 +240,6 @@ func (v *View) Setup(ctx context.Context) (model.Setup, error) {
 	return out, nil
 }
 
-func (v *View) PreviewBudget(ctx context.Context, c model.BudgetChange) (model.BudgetPreview, error) {
-	l, at, err := v.ledger(ctx)
-	if err != nil {
-		return model.BudgetPreview{}, err
-	}
-	_, kept, err := v.rulesOn(l, at).Change(c)
-	if err != nil || len(kept.Periods) == 0 {
-		return model.BudgetPreview{}, err
-	}
-	return model.BudgetPreview{From: kept.Periods[len(kept.Periods)-1].Last.AddDays(1)}, nil
-}
-
 func (v *View) PreviewBudgets(ctx context.Context, e model.BudgetEdit) (model.BudgetOutlook, error) {
 	l, at, err := v.ledger(ctx)
 	if err != nil {

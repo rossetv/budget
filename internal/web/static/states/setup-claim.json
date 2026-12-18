@@ -4,5 +4,7 @@
     "country": "",
     "name": ""
   },
-  "settings": null
+  "settings": null,
+  "today": "",
+  "earliest": ""
 }

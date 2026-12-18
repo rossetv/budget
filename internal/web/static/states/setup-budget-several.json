@@ -118,7 +118,8 @@
         "colour": 0,
         "picture": "",
         "email": "alex@example.com",
-        "lookBack": "all"
+        "lookBack": "all",
+        "currency": ""
       },
       {
         "id": 2,
@@ -127,7 +128,8 @@
         "colour": 1,
         "picture": "",
         "email": "sam@example.com",
-        "lookBack": "1m"
+        "lookBack": "1m",
+        "currency": ""
       }
     ],
     "ways": [
@@ -136,6 +138,8 @@
         "last4": "2222",
         "network": "",
         "lastUsed": "",
+        "lastShop": "",
+        "shops": [],
         "person": 2
       },
       {
@@ -143,6 +147,8 @@
         "last4": "",
         "network": "",
         "lastUsed": "",
+        "lastShop": "",
+        "shops": [],
         "person": 1
       },
       {
@@ -150,8 +156,19 @@
         "last4": "",
         "network": "",
         "lastUsed": "",
+        "lastShop": "",
+        "shops": [],
         "person": 1
       }
-    ]
-  }
+    ],
+    "olderWays": 0,
+    "trackFrom": "",
+    "budgets": {
+      "entries": [],
+      "current": null,
+      "next": null
+    }
+  },
+  "today": "",
+  "earliest": ""
 }

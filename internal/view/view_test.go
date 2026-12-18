@@ -2,6 +2,7 @@ package view
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -663,32 +664,19 @@ func TestSetupIsPickedUpWhereItWasLeft(t *testing.T) {
 	}
 }
 
-func TestABudgetPreviewSaysFromWhenItWouldCount(t *testing.T) {
+func TestABudgetPreviewRefusesAnUnknownPickAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	h := withBankRows(t)
-	byHand := model.BudgetChange{Amount: 200000, Rhythm: model.Rhythm{Every: model.Monthly, Day: 25}}
-	for _, c := range []struct {
-		change model.BudgetChange
-		from   model.Date
-	}{
-		{byHand, "2027-04-25"},
-		{model.BudgetChange{Amount: 3000, Rhythm: model.Rhythm{Every: model.Daily}}, "2027-05-04"},
-		{model.BudgetChange{Matched: true}, "2027-04-30"},
-	} {
-		got, err := h.PreviewBudget(t.Context(), c.change)
-		if err != nil || got.From != c.from {
-			t.Errorf("%+v counts from %q, %v; want %s", c.change, got.From, err, c.from)
-		}
-	}
-	if _, err := h.PreviewBudget(t.Context(), model.BudgetChange{Matched: true, Pick: "no such transfer"}); !errors.Is(err, model.ErrNotFound) {
+	before, _ := h.Settings(t.Context())
+	_, err := h.PreviewBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd, Input: model.BudgetInput{First: "2027-05-10", Matched: true, Pick: "no such transfer"}})
+	if !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("an unknown pick gives %v", err)
 	}
-	if s, _ := h.Settings(t.Context()); s.Budget.Every != model.Weekly {
-		t.Errorf("a preview changed the budget to %+v", s.Budget)
+	if _, err := h.PreviewBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd, Input: model.BudgetInput{First: "2027-05-10", Amount: 3000, Rhythm: model.Rhythm{Every: model.Daily}}}); err != nil {
+		t.Fatal(err)
 	}
-	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = false }))
-	if got, err := h.PreviewBudget(t.Context(), byHand); err != nil || got.From != "" {
-		t.Errorf("the first budget counts from %q, %v; want everything", got.From, err)
+	if after, _ := h.Settings(t.Context()); !reflect.DeepEqual(after.Budgets, before.Budgets) {
+		t.Errorf("a preview changed the budgets to %+v", after.Budgets)
 	}
 }
 

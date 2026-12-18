@@ -6,7 +6,8 @@
     "colour": 0,
     "picture": "",
     "email": "alex@example.com",
-    "lookBack": "all"
+    "lookBack": "all",
+    "currency": ""
   },
   "people": [
     {
@@ -30,6 +31,8 @@
       "last4": "2222",
       "network": "mastercard",
       "lastUsed": "2027-02-10",
+      "lastShop": "",
+      "shops": [],
       "person": 2
     },
     {
@@ -37,6 +40,8 @@
       "last4": "1111",
       "network": "visa",
       "lastUsed": "2027-02-10",
+      "lastShop": "",
+      "shops": [],
       "person": 1
     },
     {
@@ -44,6 +49,8 @@
       "last4": "3333",
       "network": "mastercard",
       "lastUsed": "2027-02-09",
+      "lastShop": "",
+      "shops": [],
       "person": 1
     },
     {
@@ -51,6 +58,8 @@
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-09",
+      "lastShop": "",
+      "shops": [],
       "person": 1
     },
     {
@@ -58,6 +67,8 @@
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
+      "lastShop": "",
+      "shops": [],
       "person": 1
     },
     {
@@ -65,7 +76,14 @@
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
+      "lastShop": "",
+      "shops": [],
       "person": 1
     }
-  ]
+  ],
+  "accountCurrency": {
+    "code": "",
+    "decimals": 0
+  },
+  "rate": null
 }

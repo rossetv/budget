@@ -6,7 +6,8 @@
     "colour": 1,
     "picture": "",
     "email": "sam@example.com",
-    "lookBack": "1m"
+    "lookBack": "1m",
+    "currency": ""
   },
   "people": [
     {
@@ -23,7 +24,14 @@
       "last4": "2222",
       "network": "mastercard",
       "lastUsed": "2027-02-10",
+      "lastShop": "",
+      "shops": [],
       "person": 2
     }
-  ]
+  ],
+  "accountCurrency": {
+    "code": "",
+    "decimals": 0
+  },
+  "rate": null
 }

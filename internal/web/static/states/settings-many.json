@@ -432,37 +432,37 @@
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-09",
-      "person": 1,
       "lastShop": "Sample Energy",
       "shops": [
         "Sample Energy"
-      ]
+      ],
+      "person": 1
     },
     {
       "kind": "transfer",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1,
       "lastShop": "Sample Energy",
       "shops": [
         "Sample Energy"
-      ]
+      ],
+      "person": 1
     },
     {
       "kind": "other",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1,
       "lastShop": "Sample Energy",
       "shops": [
         "Sample Energy"
-      ]
+      ],
+      "person": 1
     }
   ],
-  "trackFrom": "2027-01-04",
   "olderWays": 9,
+  "trackFrom": "2027-01-04",
   "budgets": {
     "entries": [
       {

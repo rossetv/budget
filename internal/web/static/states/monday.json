@@ -37,6 +37,8 @@
   "unusable": [],
   "oldest": 5,
   "limited": true,
+  "trackFrom": "",
+  "rate": null,
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -44,6 +46,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "",
+    "nextTopUp": false,
     "budget": 60000,
     "spent": 0,
     "leftOver": null,
@@ -60,5 +64,6 @@
       }
     },
     "days": []
-  }
+  },
+  "inAccount": null
 }

@@ -37,6 +37,8 @@
   "unusable": [],
   "oldest": 5,
   "limited": false,
+  "trackFrom": "",
+  "rate": null,
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -44,6 +46,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "",
+    "nextTopUp": false,
     "budget": 60000,
     "spent": 12000,
     "leftOver": null,
@@ -71,6 +75,8 @@
             "time": "11:00",
             "name": "Blue Door Clothing",
             "amount": -1500,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -90,6 +96,8 @@
             "time": "09:05",
             "name": "City Trams",
             "amount": 720,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -112,6 +120,8 @@
             "time": "",
             "name": "Green Basket",
             "amount": 2340,
+            "paid": null,
+            "rate": null,
             "pending": true,
             "by": 2,
             "way": {
@@ -137,6 +147,8 @@
             "time": "21:15",
             "name": "Quick Courier",
             "amount": 1830,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -159,6 +171,8 @@
             "time": "08:00",
             "name": "Example Phone Company",
             "amount": 3500,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -184,6 +198,8 @@
             "time": "20:12",
             "name": "Robin Example",
             "amount": 4000,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -203,6 +219,8 @@
             "time": "12:00",
             "name": "Account fee",
             "amount": 110,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -222,6 +240,8 @@
             "time": "10:30",
             "name": "Seaside Books",
             "amount": 1000,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -237,5 +257,6 @@
         ]
       }
     ]
-  }
+  },
+  "inAccount": null
 }

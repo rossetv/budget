@@ -37,6 +37,20 @@
   "unusable": [],
   "oldest": 5,
   "limited": true,
+  "trackFrom": "",
+  "rate": {
+    "from": {
+      "code": "EUR",
+      "decimals": 2
+    },
+    "to": {
+      "code": "KZT",
+      "decimals": 0
+    },
+    "rate": 503.1,
+    "day": "",
+    "why": ""
+  },
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -44,6 +58,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "week",
+    "nextTopUp": true,
     "budget": 226350000,
     "spent": 119513000,
     "leftOver": null,
@@ -72,6 +88,7 @@
             "name": "Corner Grocer",
             "amount": 11242000,
             "paid": 2235000,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -92,6 +109,7 @@
             "name": "City Trams",
             "amount": 3773000,
             "paid": 750000,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -118,6 +136,7 @@
             "name": "Green Basket",
             "amount": 20724000,
             "paid": 4120000,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -132,23 +151,7 @@
           }
         ]
       }
-    ],
-    "nextEvery": "week",
-    "nextTopUp": true
+    ]
   },
-  "trackFrom": "",
-  "inAccount": null,
-  "rate": {
-    "from": {
-      "code": "EUR",
-      "decimals": 2
-    },
-    "to": {
-      "code": "KZT",
-      "decimals": 0
-    },
-    "rate": 503.1,
-    "day": "",
-    "why": ""
-  }
+  "inAccount": null
 }

@@ -45,6 +45,8 @@
   "unusable": [],
   "oldest": 5,
   "limited": true,
+  "trackFrom": "",
+  "rate": null,
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -52,6 +54,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "",
+    "nextTopUp": false,
     "budget": 60000,
     "spent": 12000,
     "leftOver": null,
@@ -74,6 +78,8 @@
             "time": "13:20",
             "name": "Green Basket",
             "amount": 2340,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -93,6 +99,8 @@
             "time": "08:45",
             "name": "Corner Coffee",
             "amount": 860,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -118,6 +126,8 @@
             "time": "17:10",
             "name": "Harbour Pharmacy",
             "amount": 1890,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -137,6 +147,8 @@
             "time": "13:05",
             "name": "Noodle House",
             "amount": 3360,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -156,6 +168,8 @@
             "time": "09:05",
             "name": "City Trams",
             "amount": 720,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -184,6 +198,8 @@
             "time": "21:15",
             "name": "Quick Courier",
             "amount": 1830,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -206,6 +222,8 @@
             "time": "10:30",
             "name": "Seaside Books",
             "amount": 1000,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -221,5 +239,6 @@
         ]
       }
     ]
-  }
+  },
+  "inAccount": null
 }

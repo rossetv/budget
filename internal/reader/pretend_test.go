@@ -155,10 +155,6 @@ type pretendRules struct {
 
 func (r pretendRules) Keep() model.Kept { return r.app.kept }
 
-func (r pretendRules) Change(model.BudgetChange) (model.Budget, model.Kept, error) {
-	return r.app.budget, r.app.kept, r.app.changeErr
-}
-
 func (r pretendRules) Plan(model.BudgetEdit) (model.BudgetPlan, error) {
 	if r.app.mu.TryLock() {
 		r.app.mu.Unlock()
@@ -181,8 +177,6 @@ type app struct {
 	ledgers    []model.Ledger
 	times      []time.Time
 	kept       model.Kept
-	budget     model.Budget
-	changeErr  error
 	plan       model.BudgetPlan
 	planErr    error
 	planLocked bool // the reader's lock was held while the plan was worked out

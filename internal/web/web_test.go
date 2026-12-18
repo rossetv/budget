@@ -141,11 +141,6 @@ func (f *fakeReader) Disconnect(context.Context, int64, model.Visitor) error {
 	return nil
 }
 
-func (f *fakeReader) SetBudget(context.Context, model.BudgetChange) error {
-	f.called("budget")
-	return nil
-}
-
 // fakeRates counts how often the rates were woken, and knows no rate.
 type fakeRates struct{ woken atomic.Int32 }
 

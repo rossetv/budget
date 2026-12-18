@@ -215,19 +215,6 @@ func TestDisconnectingDoesNotAskABankThatRefused(t *testing.T) {
 	})
 }
 
-func TestTheBudgetIsWhatTheRulesWorkOutNowWhereTheHouseholdIs(t *testing.T) {
-	home(t, func(t *testing.T, a *app) {
-		must(t, a.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TimeZone = "Asia/Tokyo" }))
-		a.budget = model.Budget{Amount: 15000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}
-		must(t, a.SetBudget(t.Context(), model.BudgetChange{}))
-		equal(t, a.ledger().Budget, a.budget)
-		equal(t, a.times[0].Location().String(), "Asia/Tokyo")
-
-		a.changeErr = model.ErrNotFound
-		wantErr(t, a.SetBudget(t.Context(), model.BudgetChange{Matched: true, Pick: "gone"}), model.ErrNotFound)
-	})
-}
-
 func TestOnlyAnApprovalJustStartedIsTaken(t *testing.T) {
 	start := func(a *app, state string) error {
 		_, err := a.Start(a.t.Context(), state)
@@ -383,7 +370,9 @@ func TestTheTrackingStartIsSavedAndNeverAfterToday(t *testing.T) {
 func TestChangingBudgetsSavesThePlanUnderTheLockOfTheReads(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.plan = model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 7000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}}}}
+		must(t, a.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TimeZone = "Asia/Tokyo" }))
 		must(t, a.ChangeBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd}))
+		equal(t, a.times[0].Location().String(), "Asia/Tokyo")
 		equal(t, a.planLocked, true)
 		equal(t, a.ledger().Budgets[0].Amount, model.Cents(7000))
 

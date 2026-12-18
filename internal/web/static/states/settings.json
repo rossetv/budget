@@ -132,68 +132,68 @@
       "last4": "2222",
       "network": "mastercard",
       "lastUsed": "2027-02-10",
-      "person": 2,
       "lastShop": "Corner Grocer",
       "shops": [
         "Corner Grocer",
         "Tidy Chemist"
-      ]
+      ],
+      "person": 2
     },
     {
       "kind": "card",
       "last4": "1111",
       "network": "visa",
       "lastUsed": "2027-02-10",
-      "person": 1,
       "lastShop": "Harbour Cafe",
       "shops": [
         "Harbour Cafe"
-      ]
+      ],
+      "person": 1
     },
     {
       "kind": "card",
       "last4": "3333",
       "network": "mastercard",
       "lastUsed": "2027-02-09",
-      "person": 1,
       "lastShop": "Noodle House",
       "shops": [
         "Noodle House",
         "City Trams"
-      ]
+      ],
+      "person": 1
     },
     {
       "kind": "debit",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-09",
-      "person": 1,
       "lastShop": "Sample Energy",
       "shops": [
         "Sample Energy"
-      ]
+      ],
+      "person": 1
     },
     {
       "kind": "transfer",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1,
       "lastShop": "",
-      "shops": []
+      "shops": [],
+      "person": 1
     },
     {
       "kind": "other",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1,
       "lastShop": "",
-      "shops": []
+      "shops": [],
+      "person": 1
     }
   ],
-  "trackFrom": "2026-10-05",
   "olderWays": 0,
+  "trackFrom": "2026-10-05",
   "budgets": {
     "entries": [
       {

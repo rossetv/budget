@@ -37,6 +37,8 @@
   "unusable": [],
   "oldest": 3,
   "limited": false,
+  "trackFrom": "",
+  "rate": null,
   "period": {
     "ago": 0,
     "first": "2027-02-05",
@@ -44,6 +46,8 @@
     "next": "2027-02-12",
     "every": "week",
     "topUp": false,
+    "nextEvery": "",
+    "nextTopUp": false,
     "budget": 15000,
     "spent": 9640,
     "leftOver": null,
@@ -71,6 +75,8 @@
             "time": "17:45",
             "name": "Corner Grocer",
             "amount": 2140,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -96,6 +102,8 @@
             "time": "08:00",
             "name": "Example Phone Company",
             "amount": 4500,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -121,6 +129,8 @@
             "time": "11:05",
             "name": "Tidy Chemist",
             "amount": 3000,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -136,5 +146,6 @@
         ]
       }
     ]
-  }
+  },
+  "inAccount": null
 }

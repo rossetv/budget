@@ -61,39 +61,11 @@ func decode[T any](t *testing.T, raw []byte) T {
 	if err := json.Unmarshal(again, &got); err != nil {
 		t.Fatal(err)
 	}
-	dropNew(want, got)
 	if !reflect.DeepEqual(want, got) {
 		t.Errorf("the file leaves out a field; in full it is\n%s", again)
 	}
 	checkValues(t, reflect.ValueOf(v), "")
 	return v
-}
-
-// newKeys are fields of the page's JSON that the state files do not carry yet. Where a file lacks one, it is
-// not held against the file.
-var newKeys = []string{"trackFrom", "rate", "inAccount", "paid", "nextEvery", "nextTopUp", "currency",
-	"accountCurrency", "lastShop", "shops", "olderWays", "budgets", "today", "earliest"}
-
-// newSlices are the Go names of lists among them, which a file that lacks them leaves null.
-var newSlices = []string{"Shops", "Entries"}
-
-func dropNew(want, got any) {
-	switch w := want.(type) {
-	case map[string]any:
-		g, _ := got.(map[string]any)
-		for k, gv := range g {
-			if wv, ok := w[k]; ok {
-				dropNew(wv, gv)
-			} else if slices.Contains(newKeys, k) {
-				delete(g, k)
-			}
-		}
-	case []any:
-		g, _ := got.([]any)
-		for i := range min(len(w), len(g)) {
-			dropNew(w[i], g[i])
-		}
-	}
 }
 
 var known = map[reflect.Type][]string{
@@ -119,7 +91,7 @@ func checkValues(t *testing.T, v reflect.Value, path string) {
 			checkValues(t, v.Elem(), path)
 		}
 	case reflect.Slice:
-		if v.IsNil() && !slices.ContainsFunc(newSlices, func(n string) bool { return strings.HasSuffix(path, "."+n) }) {
+		if v.IsNil() {
 			t.Errorf("%s is null, not an empty list", path)
 		}
 		for i := range v.Len() {

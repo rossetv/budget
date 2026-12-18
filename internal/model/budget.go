@@ -33,8 +33,7 @@ type Period struct {
 	NextTopUp bool   `json:"nextTopUp"`
 }
 
-// Budget is how the admin wants the budget known from the day after the last KeptPeriod on. While there
-// is none, it reaches back over everything stored.
+// Budget is how the admin wants the budget known, for the days of one BudgetItem.
 type Budget struct {
 	Matched bool   // worked out from a regular transfer, and then only Pick says more
 	Pick    string // RegularTransfer.ID of the one the admin picked; empty leaves the choice to the app
@@ -113,7 +112,6 @@ type Ledger struct {
 	Accounts     []Account
 	Entries      []Entry // of the accounts in the figures, see Account.InFigures
 	Traces       []Trace // of every other account, its booked entries from when it counted included
-	Budget       Budget
 	Budgets      []BudgetItem
 	Kept         Kept
 }

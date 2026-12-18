@@ -206,16 +206,6 @@ func (r *Reader) Disconnect(ctx context.Context, connection int64, v model.Visit
 	return nil
 }
 
-func (r *Reader) SetBudget(ctx context.Context, c model.BudgetChange) error {
-	at, err := r.clock(ctx)
-	if err != nil {
-		return err
-	}
-	return r.store.SetBudget(ctx, func(l model.Ledger) (model.Budget, model.Kept, error) {
-		return r.rules(l, at).Change(c)
-	})
-}
-
 // SetTracking only hides purchases before the day: nothing is asked of the bank or deleted because of it.
 func (r *Reader) SetTracking(ctx context.Context, from model.Date) error {
 	at, err := r.clock(ctx)

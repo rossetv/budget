@@ -85,9 +85,6 @@ type Store interface {
 	// Disconnect deletes the connection, its session and the accounts no other connection reaches, with
 	// all their entries and traces. It first saves what keep gives, as Count does.
 	Disconnect(ctx context.Context, connection int64, keep func(Ledger) Kept) error
-	// SetBudget saves what change gives: Rules.Change.
-	SetBudget(ctx context.Context, change func(Ledger) (Budget, Kept, error)) error
-
 	// ChangeBudgets saves the plan that change gives from the Ledger as it is inside the transaction: the new
 	// list in place of the old, and the frozen periods the plan holds in place of the old. ErrNotFound, ErrSameDay and
 	// ErrOnlyBudget are what Rules.Plan gives, passed on.
@@ -168,8 +165,6 @@ type Reader interface {
 	// Disconnect is Store.Disconnect. A read of that bank under way is dropped. An account that then starts
 	// to count is read for the admin, as in Count, without waiting for it.
 	Disconnect(ctx context.Context, connection int64, v Visitor) error
-	// SetBudget is Store.SetBudget with Rules.Change.
-	SetBudget(ctx context.Context, c BudgetChange) error
 	// SetTracking sets the tracking start, or clears it for an empty day, and marks that setup asked. ErrFuture
 	// for a day after today, in the installation's time zone. Nothing stored is changed or deleted.
 	SetTracking(ctx context.Context, from Date) error
@@ -195,10 +190,6 @@ type Rules interface {
 	// Keep gives every move recognised so far, and the periods before the current one. During setup, and
 	// until a budget has been known, it gives no periods, so that the first one reaches back over everything.
 	Keep() Kept
-	// Change works out which period of the new budget holds today, and is the only place that does. The kept
-	// periods it gives end the day before that one. ErrNotFound for a Pick that is not among the regular transfers.
-	Change(c BudgetChange) (Budget, Kept, error)
-
 	// Budgets lists the budgets as BudgetEntry: those of Ledger.Budgets, and the runs of like frozen periods
 	// that win over them.
 	Budgets() BudgetList
@@ -235,8 +226,6 @@ type View interface {
 	// The rest is the admin's; the caller checks that.
 	Settings(ctx context.Context) (Settings, error)
 	Setup(ctx context.Context) (Setup, error)
-	// PreviewBudget changes nothing. Its errors are those of Rules.Change.
-	PreviewBudget(ctx context.Context, c BudgetChange) (BudgetPreview, error)
 	// PreviewBudgets changes nothing. Its errors are those of Rules.Outlook.
 	PreviewBudgets(ctx context.Context, e BudgetEdit) (BudgetOutlook, error)
 	// PreviewTracking changes nothing. ErrFuture for a day after today.

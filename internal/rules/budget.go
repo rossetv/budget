@@ -110,14 +110,6 @@ func (r *Rules) Hidden(from model.Date) int {
 	return len(r.all) - i
 }
 
-// lastRhythm cuts periods while no budget is known: as the last kept one was, or a week from Monday.
-func (r *Rules) lastRhythm() model.Rhythm {
-	if k := r.ledger.Kept.Periods; len(k) > 0 {
-		return k[len(k)-1].Rhythm
-	}
-	return model.DefaultRhythm
-}
-
 func (r *Rules) Today() model.Date { return r.today }
 
 func (r *Rules) Currency() model.Currency { return r.currency }
@@ -255,45 +247,3 @@ func (r *Rules) known() bool {
 }
 
 var errNoAmount = errors.New("rules: a budget set by hand needs an amount")
-
-// Change gives the budget to save and the periods to keep, which end the day before the period of the new budget
-// that holds today.
-func (r *Rules) Change(c model.BudgetChange) (model.Budget, model.Kept, error) {
-	b := model.Budget{Matched: c.Matched}
-	var rhythm model.Rhythm
-	if c.Matched {
-		chain, _, ok := r.payments.choice()
-		if c.Pick != "" && (!ok || c.Pick != r.payments.id(chain[len(chain)-1].stream)) {
-			i := slices.IndexFunc(r.payments.streams(), func(s stream) bool { return r.payments.id(s) == c.Pick })
-			if i < 0 {
-				return model.Budget{}, model.Kept{}, model.ErrNotFound
-			}
-			b.Pick, rhythm = c.Pick, r.payments.streams()[i].Rhythm
-		} else {
-			rhythm = r.lastRhythm()
-			if ok {
-				rhythm = chain[len(chain)-1].Rhythm
-			}
-		}
-	} else {
-		if c.Amount <= 0 {
-			return model.Budget{}, model.Kept{}, errNoAmount
-		}
-		if err := validRhythm(c.Rhythm); err != nil {
-			return model.Budget{}, model.Kept{}, err
-		}
-		b.Amount, b.Currency, b.Rhythm, rhythm = c.Amount, r.currency.Code, c.Rhythm, c.Rhythm
-	}
-	k := model.Kept{Moves: slices.Clone(r.moves)}
-	if !r.known() {
-		return b, k, nil
-	}
-	from := startOf(rhythm, r.today)
-	for _, p := range r.whole {
-		if p.First >= from {
-			break
-		}
-		k.Periods = append(k.Periods, r.kept(p, min(p.Last, from.AddDays(-1))))
-	}
-	return b, k, nil
-}

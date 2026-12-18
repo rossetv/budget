@@ -37,6 +37,8 @@
   "unusable": [],
   "oldest": 5,
   "limited": true,
+  "trackFrom": "",
+  "rate": null,
   "period": {
     "ago": 0,
     "first": "2027-02-08",
@@ -44,6 +46,8 @@
     "next": "2027-02-15",
     "every": "week",
     "topUp": true,
+    "nextEvery": "",
+    "nextTopUp": false,
     "budget": 60000,
     "spent": 60000,
     "leftOver": null,
@@ -71,6 +75,8 @@
             "time": "18:40",
             "name": "Green Basket",
             "amount": 9635,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -96,6 +102,8 @@
             "time": "20:05",
             "name": "Noodle House",
             "amount": 6450,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -121,6 +129,8 @@
             "time": "12:15",
             "name": "Tall Trees Furniture",
             "amount": 21490,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -146,6 +156,8 @@
             "time": "17:50",
             "name": "Ring Road Fuel",
             "amount": 5840,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -165,6 +177,8 @@
             "time": "13:20",
             "name": "Harbour Pharmacy",
             "amount": 2745,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 2,
             "way": {
@@ -190,6 +204,8 @@
             "time": "18:30",
             "name": "Family Market",
             "amount": 13840,
+            "paid": null,
+            "rate": null,
             "pending": false,
             "by": 1,
             "way": {
@@ -205,5 +221,6 @@
         ]
       }
     ]
-  }
+  },
+  "inAccount": null
 }

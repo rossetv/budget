@@ -105,10 +105,11 @@ func (h *home) setUp() {
 	h.must(h.store.UpdateInstallation(h.t.Context(), func(i *model.Installation) { i.SetUp = true }))
 }
 
-func (h *home) setBudget(c model.BudgetChange) {
+// setBudget makes the one budget of the household a sum of 30 in this rhythm, from the beginning.
+func (h *home) setBudget(r model.Rhythm) {
 	h.t.Helper()
-	h.must(h.store.SetBudget(h.t.Context(), func(l model.Ledger) (model.Budget, model.Kept, error) {
-		return rules.New(l, h.here()).Change(c)
+	h.must(h.store.ChangeBudgets(h.t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 3000, Currency: "EUR", Rhythm: r}}}}, nil
 	}))
 }
 
