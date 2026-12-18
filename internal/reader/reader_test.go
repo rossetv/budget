@@ -133,10 +133,11 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 	for name, c := range map[string]struct {
 		err   error
 		state model.AccountState
+		wait  time.Duration // until the bank is asked again; 0 for no wait
 	}{
-		"it cannot be read":    {model.ErrUnreadable, model.AccountUnreadable},
-		"it cannot be reached": {model.ErrUnavailable, model.AccountOpen},
-		"an entry is unusable": {errors.New("an entry has no day"), model.AccountOpen},
+		"it cannot be read":    {model.ErrUnreadable, model.AccountUnreadable, 0},
+		"it cannot be reached": {model.ErrUnavailable, model.AccountOpen, time.Minute},
+		"an entry is unusable": {errors.New("an entry has no day"), model.AccountOpen, time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
@@ -151,7 +152,11 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 				equal(t, a.traced(savings), []string{"top-up"})
 				equal(t, a.account(pocket).State, c.state)
 				equal(t, a.account(pocket).LastRead, time.Time{})
-				equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
+				want := model.Try{LastTry: time.Now().UTC()}
+				if c.wait > 0 {
+					want.NextTry, want.Failures = time.Now().Add(c.wait).UTC(), 1
+				}
+				equal(t, a.connection(id).Try, want)
 			})
 		})
 	}
@@ -370,6 +375,27 @@ func TestTheTimerLoadsEverythingOnlyWhenABankIsDue(t *testing.T) {
 		if n := a.loads.Load(); n > 4 {
 			t.Errorf("everything stored was loaded %d times", n)
 		}
+		equal(t, len(a.bank.reads(household)), 2)
+	})
+}
+
+func TestAReadWithoutABalanceIsTriedAgainOnlyAfterAWait(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.bank.ask = func(_ context.Context, c call) error {
+			if c.what == "balance" {
+				return fmt.Errorf("no balance the app can use: %w", model.ErrUnavailable)
+			}
+			return nil
+		}
+		a.refresh()
+		asked := len(a.bank.calls)
+		time.Sleep(time.Minute - time.Second)
+		a.refresh()
+		equal(t, len(a.bank.calls), asked)
+
+		time.Sleep(time.Second)
+		a.refresh()
 		equal(t, len(a.bank.reads(household)), 2)
 	})
 }

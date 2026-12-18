@@ -85,8 +85,8 @@ func since(lastRead time.Time, unbooked, today model.Date, loc *time.Location) m
 }
 
 // ask reads every account of the plan it can. It stops at a refusal or the end of access, which it gives
-// with what it read before. An account the bank cannot be reached for is left out of the read, and its
-// error given only when no account answered.
+// with what it read before. An account the bank cannot be reached for, or gives no balance for, is read
+// again only after the wait a failure brings, so it gives that error too.
 func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
 	got := model.Read{Connection: p.connection, At: p.at}
 	var failure error
@@ -102,21 +102,20 @@ func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
 			r.log.Warn("a bank answers, but not for one of its accounts", "connection", p.connection, "counts", a.Counts, "err", err)
 			got.Accounts = append(got.Accounts, model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountUnreadable})
 			continue
+		case ar.NoBalance:
+			got.Accounts = append(got.Accounts, ar)
 		}
 		failure = err
 	}
-	if failure == nil {
-		return got, nil
+	if failure != nil && len(got.Accounts) > 0 {
+		r.log.Warn("an account of a bank could not be read in full; the rest was", "connection", p.connection, "err", failure)
 	}
-	if len(got.Accounts) == 0 {
-		return got, failure
-	}
-	r.log.Warn("an account of a bank could not be read; the others were", "connection", p.connection, "err", failure)
-	return got, nil
+	return got, failure
 }
 
 // askAccount reads the balance of an account that counts only, as the store keeps nothing else of the others
-// than the traces it makes of their entries.
+// than the traces it makes of their entries. A balance the bank cannot give leaves a read marked NoBalance,
+// which comes with the error.
 func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.AccountRead, error) {
 	ar := model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountOpen}
 	entries, err := r.bank.Entries(ctx, a.Account, a.since, p.loc, p.visitor)
@@ -136,9 +135,8 @@ func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.Accou
 		return ar, err
 	}
 	// Some banks give no balance the app can use. The entries are good without one.
-	r.log.Warn("a bank gave the entries of an account but no balance; the last one stays", "connection", p.connection, "err", err)
 	ar.NoBalance = true
-	return ar, nil
+	return ar, err
 }
 
 // known makes sure an error is one of those that say what to do next.
