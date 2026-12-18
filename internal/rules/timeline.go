@@ -263,7 +263,7 @@ func (r *Rules) cutItem(i int) []segment {
 		s.Rhythm = b.Rhythm
 	}
 	for _, k := range r.keptNow() {
-		if k.Last.AddDays(1) >= b.First && (to == "" || k.First <= to) && (k.Budget != nil || validRhythm(b.Rhythm) != nil) {
+		if k.Last.AddDays(1) >= b.First && (to == "" || k.First <= to) && (k.Budget != nil || !b.Matched || validRhythm(b.Rhythm) != nil) {
 			s.Rhythm = k.Rhythm
 		}
 	}

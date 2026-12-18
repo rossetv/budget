@@ -167,3 +167,12 @@ func TestTheWeekOfATypedBudgetStaysAWeekWhenMadeAutomaticWithoutATransfer(t *tes
 		t.Errorf("this week is %q", last)
 	}
 }
+
+func TestDaysStayDaysWhenATypedBudgetAfterThemIsNotInTheCountedCurrency(t *testing.T) {
+	h := typedWithoutTransfer(t)
+	h.Budgets[0].Currency = "USD"
+	got := figures(h.asOf(sunday))
+	if last := got[len(got)-1]; !strings.HasPrefix(last, "2026-12-19 2026-12-19 day") {
+		t.Errorf("today is %q, the days before it were kept as single days", last)
+	}
+}
