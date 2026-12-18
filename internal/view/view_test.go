@@ -653,6 +653,8 @@ func TestSetupIsPickedUpWhereItWasLeft(t *testing.T) {
 	h.approve(conn, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""), account("other", "Other", ""))
 	step(model.SetupAccounts)
 	h.count("main")
+	step(model.SetupTracking)
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackingAsked = true }))
 	step(model.SetupBudget)
 	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
 	step(model.SetupDone)

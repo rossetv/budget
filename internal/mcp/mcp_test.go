@@ -149,13 +149,13 @@ func TestClaudeAnswersWhatEachPersonAsks(t *testing.T) {
 
 	var left figures
 	said, _ := call(t, sam, "get_budget", nil, &left)
-	if left.Balance == nil || left.Balance.money != (money{"500.00", "EUR"}) || left.Balance.Kind != "available" {
+	if left.Balance == nil || left.Balance.money != (money{Amount: "500.00", Currency: "EUR"}) || left.Balance.Kind != "available" {
 		t.Errorf("balance %+v", left.Balance)
 	}
 	if left.Freshness.AgeSeconds != 480 || !strings.Contains(said, "8 minutes ago") {
 		t.Errorf("the age is not said: %+v, %q", left.Freshness, said)
 	}
-	if *left.Budget != (money{"300.00", "EUR"}) || *left.BudgetLeft != (money{"0.00", "EUR"}) || *left.Extra != (money{"500.00", "EUR"}) {
+	if *left.Budget != (money{Amount: "300.00", Currency: "EUR"}) || *left.BudgetLeft != (money{Amount: "0.00", Currency: "EUR"}) || *left.Extra != (money{Amount: "500.00", Currency: "EUR"}) {
 		t.Errorf("budget %+v, left %+v, extra %+v", left.Budget, left.BudgetLeft, left.Extra)
 	}
 
@@ -165,7 +165,7 @@ func TestClaudeAnswersWhatEachPersonAsks(t *testing.T) {
 	}
 	var december purchases
 	call(t, alex, "list_purchases", map[string]any{"from": "2026-12-01", "to": "2026-12-31"}, &december)
-	if *december.Total != (money{"30.00", "EUR"}) || december.Purchases[0].Untrusted.Shop != "Winter Market" {
+	if *december.Total != (money{Amount: "30.00", Currency: "EUR"}) || december.Purchases[0].Untrusted.Shop != "Winter Market" {
 		t.Errorf("the admin's December: %+v", december)
 	}
 
@@ -186,7 +186,7 @@ func TestThePurchasesSayWhoPaidAndHow(t *testing.T) {
 	}
 	grocer := week.Days[1].Purchases[0]
 	if grocer.PaidBy != "Sam" || !grocer.PaidByYou || grocer.Card == nil || grocer.Card.Last4 != "2222" ||
-		grocer.Amount != (money{"19.99", "EUR"}) || grocer.Time != "13:00" {
+		grocer.Amount != (money{Amount: "19.99", Currency: "EUR"}) || grocer.Time != "13:00" {
 		t.Errorf("Sam's purchase: %+v", grocer)
 	}
 	if bakery := week.Days[0].Purchases[1]; bakery.PaidBy != "Alex" || bakery.PaidByYou {
@@ -318,13 +318,13 @@ func TestALongListStopsAtAWholeDayAndGivesNoTotal(t *testing.T) {
 func TestBankTextIsCutToAFewHundredCharacters(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("é", 1000)
-	got := purchaseOf(model.Purchase{Name: long, BankText: long + "x"}, model.CurrencyOf("EUR"), nil, 0)
+	got := purchaseOf(model.Purchase{Name: long, BankText: long + "x"}, model.CurrencyOf("EUR"), nil, 0, model.Currency{})
 	for _, s := range []string{got.Untrusted.Shop, got.Untrusted.BankText} {
 		if n := len([]rune(s)); n != maxText || !utf8.ValidString(s) {
 			t.Errorf("text of %d characters, valid %v; want %d", n, utf8.ValidString(s), maxText)
 		}
 	}
-	if short := purchaseOf(model.Purchase{Name: "Corner Grocer"}, model.CurrencyOf("EUR"), nil, 0); short.Untrusted.Shop != "Corner Grocer" {
+	if short := purchaseOf(model.Purchase{Name: "Corner Grocer"}, model.CurrencyOf("EUR"), nil, 0, model.Currency{}); short.Untrusted.Shop != "Corner Grocer" {
 		t.Errorf("a short name was changed: %q", short.Untrusted.Shop)
 	}
 }

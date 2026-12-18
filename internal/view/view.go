@@ -30,6 +30,7 @@ type View struct {
 	store model.Store
 	now   func() time.Time
 	rates *rates.Table // nil for the packed table
+	fx    model.Rates  // the daily rates amounts are translated at; nil knows none
 }
 
 var _ model.View = (*View)(nil)
@@ -39,6 +40,10 @@ type Option func(*View)
 
 // WithRates names the currency a purchase was paid in from the given table of exchange rates instead of the packed one.
 func WithRates(t rates.Table) Option { return func(v *View) { v.rates = &t } }
+
+// WithFX gives the exchange rates a person's own currency is translated at. Without them every amount stays in
+// the account's currency.
+func WithFX(r model.Rates) Option { return func(v *View) { v.fx = r } }
 
 func New(store model.Store, now func() time.Time, opts ...Option) *View {
 	v := &View{store: store, now: now}
@@ -56,6 +61,15 @@ func (v *View) rulesOn(l model.Ledger, at time.Time) *rules.Rules {
 }
 
 func (v *View) Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error) {
+	return v.period(ctx, p, ago, false)
+}
+
+// PeriodBoth is for Claude, who gets the account's own amounts beside the translated ones.
+func (v *View) PeriodBoth(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error) {
+	return v.period(ctx, p, ago, true)
+}
+
+func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (model.PeriodPage, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
 		return model.PeriodPage{}, err
@@ -77,6 +91,7 @@ func (v *View) Period(ctx context.Context, p model.Person, ago int) (model.Perio
 		Due:       s.due(),
 		Access:    s.access(),
 		Unusable:  []string{},
+		TrackFrom: s.ledger.Installation.TrackFrom,
 	}
 	if s.me.Admin {
 		page.Unusable = s.accountNames(func(a model.Account) bool { return a.Counts && a.State != model.AccountOpen })
@@ -84,6 +99,15 @@ func (v *View) Period(ctx context.Context, p model.Person, ago int) (model.Perio
 	if s.inFigures() {
 		page.Oldest, page.Limited = s.money.oldest(), s.money.limited()
 		page.Period = s.figures(sum)
+		c, err := s.conversion(ctx, s.stands(ago, sum.Last))
+		if err != nil {
+			return model.PeriodPage{}, err
+		}
+		page.Rate, page.Currency = c.line, c.currency(page.Currency)
+		if c.active() && both {
+			page.InAccount = page.Period
+		}
+		page.Period = c.figures(page.Period)
 	}
 	return page, nil
 }
@@ -102,6 +126,8 @@ func (v *View) Purchase(ctx context.Context, p model.Person, id string) (model.P
 	switch {
 	case err != nil || len(list.Purchases) > 0:
 		return list, err
+	case list.Since != "" && list.Since == list.TrackFrom:
+		return model.PurchaseList{}, &model.NotTrackedError{From: list.TrackFrom}
 	case list.Since != "":
 		return model.PurchaseList{}, &OutOfReachError{Since: list.Since}
 	}
@@ -114,14 +140,56 @@ func (v *View) list(ctx context.Context, p model.Person, wanted func(model.Spend
 		return model.PurchaseList{}, err
 	}
 	list := model.PurchaseList{
-		Freshness: s.freshness(), Currency: s.money.rules.Currency(), Since: s.money.since, Purchases: []model.Purchase{},
+		Freshness: s.freshness(), Currency: s.money.rules.Currency(), Since: s.money.from(),
+		TrackFrom: s.ledger.Installation.TrackFrom, Purchases: []model.Purchase{},
 	}
 	for _, b := range s.money.spending() {
 		if wanted(b) {
 			list.Purchases = append(list.Purchases, s.purchase(b))
 		}
 	}
-	return list, nil
+	return list, s.translate(ctx, &list)
+}
+
+// translate gives each purchase the rate of the period it falls in. When any of them has none, all stay in the
+// account's currency and say why, so that one list never mixes two.
+func (s *sight) translate(ctx context.Context, list *model.PurchaseList) error {
+	if _, ok := s.wanted(); !ok {
+		return nil
+	}
+	rates := map[int]conv{}
+	each := make([]conv, len(list.Purchases))
+	for i, p := range list.Purchases {
+		ago := max(s.money.rules.Ago(p.Date), 0)
+		c, seen := rates[ago]
+		if !seen {
+			var err error
+			if c, err = s.conversion(ctx, s.stands(ago, s.money.rules.Period(ago).Last)); err != nil {
+				return err
+			}
+			rates[ago] = c
+		}
+		if !c.active() {
+			for j := range list.Purchases {
+				list.Purchases[j].Rate = c.line
+			}
+			return nil
+		}
+		each[i] = c
+	}
+	if len(each) == 0 {
+		c, err := s.conversion(ctx, s.money.rules.Today())
+		if err == nil && c.active() {
+			list.Currency = c.line.To
+		}
+		return err
+	}
+	for i, c := range each {
+		list.Purchases[i] = c.purchase(list.Purchases[i])
+		list.Purchases[i].Rate = c.line
+	}
+	list.Currency = each[0].line.To
+	return nil
 }
 
 // Profile gives the admin every way of paying, as Settings does; a member only their own.
@@ -130,11 +198,22 @@ func (v *View) Profile(ctx context.Context, p model.Person) (model.Profile, erro
 	if err != nil {
 		return model.Profile{}, err
 	}
+	out := model.Profile{Person: detail(s.me), People: faces([]model.Person{s.me}), AccountCurrency: s.money.rules.Currency()}
 	if s.me.Admin {
-		return model.Profile{Person: detail(s.me), People: faces(s.people), Ways: s.ways(s.money.everything())}, nil
+		out.People = faces(s.people)
+		out.Ways, _ = s.ways(s.money.everything())
+	} else {
+		out.Ways, _ = s.ways(s.money.spending())
+		out.Ways = slices.DeleteFunc(out.Ways, func(w model.OwnedWay) bool { return w.Person != s.me.ID })
 	}
-	ways := slices.DeleteFunc(s.ways(s.money.spending()), func(w model.OwnedWay) bool { return w.Person != s.me.ID })
-	return model.Profile{Person: detail(s.me), People: faces([]model.Person{s.me}), Ways: ways}, nil
+	if _, ok := s.wanted(); ok {
+		c, err := s.conversion(ctx, s.money.rules.Today())
+		if err != nil {
+			return model.Profile{}, err
+		}
+		out.Rate = c.line
+	}
+	return out, nil
 }
 
 func (v *View) Settings(ctx context.Context) (model.Settings, error) {
@@ -154,7 +233,11 @@ func (v *View) Setup(ctx context.Context) (model.Setup, error) {
 		return model.Setup{}, err
 	}
 	settings := s.settings()
-	return model.Setup{Step: s.setupStep(), Bank: s.ledger.Installation.Bank, Settings: &settings}, nil
+	out := model.Setup{Step: s.setupStep(), Bank: s.ledger.Installation.Bank, Settings: &settings, Earliest: s.earliest}
+	if s.ledger.Installation.TimeZone != "" {
+		out.Today = s.money.rules.Today()
+	}
+	return out, nil
 }
 
 func (v *View) PreviewBudget(ctx context.Context, c model.BudgetChange) (model.BudgetPreview, error) {
@@ -167,4 +250,24 @@ func (v *View) PreviewBudget(ctx context.Context, c model.BudgetChange) (model.B
 		return model.BudgetPreview{}, err
 	}
 	return model.BudgetPreview{From: kept.Periods[len(kept.Periods)-1].Last.AddDays(1)}, nil
+}
+
+func (v *View) PreviewBudgets(ctx context.Context, e model.BudgetEdit) (model.BudgetOutlook, error) {
+	l, at, err := v.ledger(ctx)
+	if err != nil {
+		return model.BudgetOutlook{}, err
+	}
+	return v.rulesOn(l, at).Outlook(e)
+}
+
+func (v *View) PreviewTracking(ctx context.Context, c model.TrackingChange) (model.TrackingPreview, error) {
+	l, at, err := v.ledger(ctx)
+	if err != nil {
+		return model.TrackingPreview{}, err
+	}
+	r := v.rulesOn(l, at)
+	if c.From > r.Today() {
+		return model.TrackingPreview{}, model.ErrFuture
+	}
+	return model.TrackingPreview{Hidden: r.Hidden(c.From)}, nil
 }

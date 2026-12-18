@@ -24,6 +24,11 @@ type sight struct {
 	me     model.Person
 	at     time.Time // in the household's time zone
 	money  money
+	rates  model.Rates // nil: no rate is known
+	// earliest is the oldest day any entry read so far has; usedBefore the ways of the purchases the tracking
+	// start leaves out.
+	earliest   model.Date
+	usedBefore map[model.Way]bool
 }
 
 func isAdmin(p model.Person) bool { return p.Admin }
@@ -50,8 +55,25 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		return nil, err
 	}
 	r := v.rulesOn(l, at)
-	l.Entries, l.Traces = nil, nil
-	return &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, money: within(people[me].LookBack, r)}, nil
+	s := &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
+		money: within(people[me].LookBack, r, l.Installation.TrackFrom)}
+	for _, e := range l.Entries {
+		if s.earliest == "" || e.Day() < s.earliest {
+			s.earliest = e.Day()
+		}
+	}
+	if from := l.Installation.TrackFrom; from != "" && r.Hidden(from) > 0 {
+		whole := l
+		whole.Installation.TrackFrom = ""
+		s.usedBefore = map[model.Way]bool{}
+		for _, b := range v.rulesOn(whole, at).Spending() {
+			if b.Day() < from {
+				s.usedBefore[b.Way] = true
+			}
+		}
+	}
+	s.ledger.Entries, s.ledger.Traces = nil, nil
+	return s, nil
 }
 
 // ledger gives what is stored, and the moment in the household's time zone.
@@ -256,5 +278,5 @@ func faces(people []model.Person) []model.Face {
 }
 
 func detail(p model.Person) model.PersonDetail {
-	return model.PersonDetail{Face: face(p), Email: p.Email, LookBack: p.LookBack}
+	return model.PersonDetail{Face: face(p), Email: p.Email, LookBack: p.LookBack, Currency: p.Currency}
 }

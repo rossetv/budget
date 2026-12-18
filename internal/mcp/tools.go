@@ -33,9 +33,9 @@ func knownTool(name string) string {
 }
 
 func (t *tools) register(s *sdk.Server) {
-	add(s, toolNames[0], "The budget now: the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
-	add(s, toolNames[1], "One period's figures and every purchase in it, by day. ago 0 is the current period, 1 the one before, and so on.", t.period)
-	add(s, toolNames[2], "The purchases between two days, newest first, with the total. Use it for a month or any stretch of days.", t.purchases)
+	add(s, toolNames[0], "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
+	add(s, toolNames[1], "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
+	add(s, toolNames[2], "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
 	add(s, toolNames[3], "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN and the transaction id.", t.purchase)
 	add(s, toolNames[4], "What the figures leave out: accounts not in them yet, and the money that is never counted as spending.", t.notCounted)
 }
@@ -99,8 +99,12 @@ func (e badInput) Error() string { return e.message }
 // problemOf says nothing an error may carry from the store or the bank.
 func problemOf(err error) problem {
 	var beyond *view.OutOfReachError
+	var untracked *model.NotTrackedError
 	var bad badInput
 	switch {
+	case errors.As(err, &untracked):
+		return problem{Code: model.ProblemOutOfReach, VisibleFrom: untracked.From,
+			Message: "Tracking began on " + string(untracked.From) + ", so nothing older is kept and nothing older can be given."}
 	case errors.As(err, &beyond):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: beyond.Since,
 			Message: "This person can see back to " + string(beyond.Since) + " only, so nothing older can be given."}
@@ -124,6 +128,8 @@ type figures struct {
 	State      model.PageState `json:"state"`
 	Today      model.Date      `json:"today"`
 	Freshness  freshness       `json:"freshness"`
+	Rate       *rate           `json:"rate,omitempty"` // how the amounts were translated; absent when they are in the account's currency
+	TrackFrom  model.Date      `json:"trackingBegan,omitempty"`
 	Period     *period         `json:"period"` // null while there are no figures
 	Budget     *money          `json:"budget"` // the whole period's; null when it has none
 	Spent      *money          `json:"spent"`  // money back taken off
@@ -164,7 +170,7 @@ type day struct {
 }
 
 func (t *tools) budget(ctx context.Context, _ struct{}) (any, string, error) {
-	page, err := t.view.Period(ctx, t.me, 0)
+	page, err := t.view.PeriodBoth(ctx, t.me, 0)
 	if err != nil {
 		return nil, "", err
 	}
@@ -180,7 +186,7 @@ func (t *tools) period(ctx context.Context, in agoIn) (any, string, error) {
 	if in.Ago < 0 {
 		return nil, "", badInput{"ago", "ago counts back from 0."}
 	}
-	page, err := t.view.Period(ctx, t.me, in.Ago)
+	page, err := t.view.PeriodBoth(ctx, t.me, in.Ago)
 	if errors.Is(err, model.ErrNotFound) {
 		return nil, "", t.reaching(ctx, err)
 	}
@@ -214,7 +220,7 @@ func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) 
 	f := figures{
 		State: page.State, Today: page.Today, Freshness: fresh(page.Freshness),
 		Accounts: page.Accounts, Missing: page.Missing, Access: []bankAccess{}, Unusable: page.Unusable,
-		Reach: reach{OldestAgo: page.Oldest, Limited: page.Limited},
+		Reach: reach{OldestAgo: page.Oldest, Limited: page.Limited}, Rate: rateOf(page.Rate), TrackFrom: page.TrackFrom,
 	}
 	for _, a := range page.Access {
 		f.Access = append(f.Access, bankAccess{Bank: a.Bank, Ended: a.Ended, DaysLeft: a.DaysLeft})
@@ -223,16 +229,27 @@ func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) 
 	if page.Period == nil {
 		return f, said + " " + f.Freshness.Said
 	}
-	p := page.Period
+	p, q := page.Period, page.InAccount
+	var from model.Currency
+	var inAccount model.PeriodFigures
+	if q != nil {
+		from, inAccount = page.Rate.From, *q
+	}
+	pair := func(c model.Cents, account func(model.PeriodFigures) *model.Cents) money {
+		if q == nil {
+			return amount(c, cur)
+		}
+		return both(c, cur, account(inAccount), from)
+	}
 	per := periodOf(p.Period)
-	spent := amount(p.Spent, cur)
+	spent := pair(p.Spent, func(a model.PeriodFigures) *model.Cents { return &a.Spent })
 	f.Period, f.Spent = &per, &spent
 	if p.Budget != nil {
-		b := amount(*p.Budget, cur)
+		b := pair(*p.Budget, func(a model.PeriodFigures) *model.Cents { return a.Budget })
 		f.Budget = &b
 	}
 	if p.LeftOver != nil {
-		l := amount(*p.LeftOver, cur)
+		l := pair(*p.LeftOver, func(a model.PeriodFigures) *model.Cents { return a.LeftOver })
 		f.LeftOver = &l
 	}
 	if n := p.Now; n != nil {
@@ -240,9 +257,14 @@ func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) 
 		if n.Booked {
 			kind = "booked"
 		}
-		left, extra := amount(n.BudgetLeft, cur), amount(n.Extra, cur)
-		f.Balance = &balance{money: amount(n.Balance, cur), Kind: kind}
-		f.BudgetLeft, f.Extra, f.Pace = &left, &extra, paceOf(n.Pace, p.Period, cur)
+		var accNow model.Now
+		if q != nil && q.Now != nil {
+			accNow = *q.Now
+		}
+		left := pair(n.BudgetLeft, func(model.PeriodFigures) *model.Cents { return &accNow.BudgetLeft })
+		extra := pair(n.Extra, func(model.PeriodFigures) *model.Cents { return &accNow.Extra })
+		f.Balance = &balance{money: pair(n.Balance, func(model.PeriodFigures) *model.Cents { return &accNow.Balance }), Kind: kind}
+		f.BudgetLeft, f.Extra, f.Pace = &left, &extra, paceOf(n.Pace, p.Period, cur, accNow.Pace, from)
 		said += fmt.Sprintf("Balance %s (%s). %s ", f.Balance.money, kind, f.Freshness.Said)
 		if f.Budget != nil {
 			said += fmt.Sprintf("%s budget: %s left of %s; extra %s.", whose(p.Every), left, f.Budget, extra)
@@ -258,25 +280,33 @@ func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) 
 		case f.LeftOver == nil:
 			said += ", with no budget."
 		case *p.LeftOver < 0:
-			said += fmt.Sprintf(", %s over its budget of %s.", amount(-*p.LeftOver, cur), f.Budget)
+			over := pair(-*p.LeftOver, func(a model.PeriodFigures) *model.Cents { return negated(a.LeftOver) })
+			said += fmt.Sprintf(", %s over its budget of %s.", over, f.Budget)
 		default:
 			said += fmt.Sprintf(", %s left over of its budget of %s.", f.LeftOver, f.Budget)
 		}
 		said += " " + f.Freshness.Said
 	}
+	if f.Rate != nil {
+		said += " " + f.Rate.Said
+	}
 	if withDays {
 		who := names(page.People)
 		f.Days = []day{}
 		count := 0
-		for _, d := range p.Days {
+		for i, d := range p.Days {
 			if count+len(d.Purchases) > maxPurchases {
 				f.Truncated = true
 				said += " The list stops early: ask list_purchases for fewer days."
 				break
 			}
-			out := day{Date: d.Date, Total: amount(d.Total, cur), Purchases: []purchase{}}
+			total := amount(d.Total, cur)
+			if q != nil {
+				total = both(d.Total, cur, &inAccount.Days[i].Total, from)
+			}
+			out := day{Date: d.Date, Total: total, Purchases: []purchase{}}
 			for _, b := range d.Purchases {
-				out.Purchases = append(out.Purchases, purchaseOf(b, cur, who, page.Me))
+				out.Purchases = append(out.Purchases, purchaseOf(b, cur, who, page.Me, from))
 			}
 			count += len(d.Purchases)
 			f.Days = append(f.Days, out)
@@ -286,6 +316,14 @@ func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) 
 		}
 	}
 	return f, said
+}
+
+func negated(c *model.Cents) *model.Cents {
+	if c == nil {
+		return nil
+	}
+	n := -*c
+	return &n
 }
 
 const noAccount = "No account counts yet, so there are no figures."
@@ -336,6 +374,9 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 		return nil, "", err
 	}
 	if list.Since != "" && to != "" && to < list.Since {
+		if list.Since == list.TrackFrom {
+			return nil, "", &model.NotTrackedError{From: list.TrackFrom}
+		}
 		return nil, "", &view.OutOfReachError{Since: list.Since}
 	}
 	out := purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
@@ -347,26 +388,44 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 		return nil, "", err
 	}
 	out = purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
-	var total model.Cents
+	var total, account model.Cents
+	translated := false
 	for i, b := range list.Purchases {
 		if i == maxPurchases {
 			out.Truncated = true
 			break
 		}
 		total += b.Amount
-		out.Purchases = append(out.Purchases, purchaseOf(b, list.Currency, who, t.me.ID))
+		if b.Paid != nil {
+			translated = true
+			account += *b.Paid
+		}
+		out.Purchases = append(out.Purchases, purchaseOf(b, list.Currency, who, t.me.ID, model.Currency{}))
 	}
 	var said string
 	if out.Truncated {
 		said = fmt.Sprintf("The first %d purchases, newest first; ask for fewer days for the rest.", maxPurchases)
 	} else {
 		sum := amount(total, list.Currency)
+		if translated {
+			sum = both(total, list.Currency, &account, list.Purchases[0].Rate.From)
+		}
 		out.Total = &sum
 		said = fmt.Sprintf("%s, %s in all.", plural(len(out.Purchases), "purchase"), sum)
 	}
+	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil {
+		said += " Each purchase is translated at the rate of the period it falls in, which its rate gives."
+		if list.Purchases[0].Rate.Why != "" {
+			said += " " + rateOf(list.Purchases[0].Rate).Said
+		}
+	}
 	if list.Since != "" && from < list.Since {
 		out.VisibleFrom = list.Since
-		said += " This person can see back to " + string(list.Since) + " only, so nothing before it is included."
+		if list.Since == list.TrackFrom {
+			said += " Tracking began on " + string(list.Since) + ", so nothing before it is included."
+		} else {
+			said += " This person can see back to " + string(list.Since) + " only, so nothing before it is included."
+		}
 	}
 	return out, said + " " + out.Freshness.Said, nil
 }
@@ -403,7 +462,7 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID)
+	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID, model.Currency{})
 	out := onePurchase{Freshness: fresh(list.Freshness), Purchase: p}
 	said := fmt.Sprintf("A %s of %s on %s, paid by %s.", p.Kind, p.Amount, p.Date, p.PaidBy)
 	if p.MoneyBack {

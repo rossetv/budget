@@ -8,55 +8,87 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-const numberEnding = 4
+const (
+	numberEnding = 4
+	// maxShops is how many names a way is searched by.
+	maxShops = 50
+)
 
-// ways lists the cards used, newest first, then those given to a member and not used, then direct debits,
-// bank transfers, and everything else where it was used or given.
-func (s *sight) ways(spending []model.Spending) []model.OwnedWay {
+// ways lists the cards used since the tracking start, newest first, then those given to a member and not used,
+// then direct debits, bank transfers, and everything else where it was used or given. A card used only before
+// the start is left out, and older gives how many.
+func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older int) {
 	var cards, unused []model.OwnedWay
-	debit := model.OwnedWay{Way: model.Way{Kind: model.WayDebit}}
-	transfer := model.OwnedWay{Way: model.Way{Kind: model.WayTransfer}}
-	other := model.OwnedWay{Way: model.Way{Kind: model.WayOther}}
-	seen := map[model.Way]bool{}
+	rows := map[model.Way]*model.OwnedWay{}
+	var seenCards []model.Way
+	blank := func(w model.Way) model.OwnedWay { return model.OwnedWay{Way: w, Shops: []string{}} }
+	debit, transfer, other := blank(model.Way{Kind: model.WayDebit}), blank(model.Way{Kind: model.WayTransfer}), blank(model.Way{Kind: model.WayOther})
+	rows[debit.Way], rows[transfer.Way], rows[other.Way] = &debit, &transfer, &other
 	for _, b := range spending {
-		if seen[b.Way] {
-			continue
+		row := rows[b.Way]
+		if row == nil {
+			row = &model.OwnedWay{Way: b.Way, Shops: []string{}}
+			rows[b.Way] = row
+			if b.Way.Kind == model.WayCard {
+				seenCards = append(seenCards, b.Way)
+			}
 		}
-		seen[b.Way] = true
-		switch b.Way.Kind {
-		case model.WayCard:
-			cards = append(cards, model.OwnedWay{Way: b.Way, Network: b.Card.Network, LastUsed: b.Day()})
-		case model.WayDebit:
-			debit.LastUsed = b.Day()
-		case model.WayTransfer:
-			transfer.LastUsed = b.Day()
-		case model.WayOther:
-			other.LastUsed = b.Day()
+		name := s.purchase(b).Name
+		if row.LastUsed == "" {
+			row.LastUsed, row.LastShop = b.Day(), name
+			if b.Way.Kind == model.WayCard {
+				row.Network = b.Card.Network
+			}
+		}
+		if name != "" && len(row.Shops) < maxShops && !slices.Contains(row.Shops, name) {
+			row.Shops = append(row.Shops, name)
 		}
 	}
+	// Those used since the start, whatever the look-back leaves out of the given purchases.
+	since := map[model.Way]bool{}
+	if len(s.usedBefore) > 0 {
+		for _, b := range s.money.rules.Spending() {
+			since[b.Way] = true
+		}
+	}
+	for w := range s.usedBefore {
+		if w.Kind == model.WayCard && !since[w] {
+			older++
+		}
+	}
+	for _, w := range seenCards {
+		cards = append(cards, *rows[w])
+	}
 	for w := range s.owners {
-		if w.Kind == model.WayCard && !seen[w] {
-			unused = append(unused, model.OwnedWay{Way: w})
+		if _, seen := rows[w]; w.Kind == model.WayCard && !seen && (!s.usedBefore[w] || since[w]) {
+			unused = append(unused, blank(w))
 		}
 	}
 	slices.SortFunc(unused, func(a, b model.OwnedWay) int { return cmp.Compare(a.Last4, b.Last4) })
 	all := slices.Concat(cards, unused, []model.OwnedWay{debit, transfer})
-	if _, given := s.owners[other.Way]; given || seen[other.Way] {
+	if _, given := s.owners[other.Way]; given || other.LastUsed != "" {
 		all = append(all, other)
 	}
 	for i := range all {
 		all[i].Person = s.owner(all[i].Way)
 	}
-	return all
+	return all, older
 }
 
 func (s *sight) settings() model.Settings {
+	ways, older := s.ways(s.money.everything())
 	out := model.Settings{
-		Budget:   s.money.rules.Budget(),
-		Banks:    []model.BankStatus{},
-		TimeZone: s.ledger.Installation.TimeZone,
-		People:   []model.PersonDetail{},
-		Ways:     s.ways(s.money.everything()),
+		Budget:    s.money.rules.Budget(),
+		Banks:     []model.BankStatus{},
+		TimeZone:  s.ledger.Installation.TimeZone,
+		People:    []model.PersonDetail{},
+		Ways:      ways,
+		OlderWays: older,
+		TrackFrom: s.ledger.Installation.TrackFrom,
+		Budgets:   s.money.rules.Budgets(),
+	}
+	if out.Budgets.Entries == nil {
+		out.Budgets.Entries = []model.BudgetEntry{}
 	}
 	if out.Budget.Transfers == nil {
 		out.Budget.Transfers = []model.RegularTransfer{}
@@ -112,6 +144,8 @@ func (s *sight) setupStep() model.SetupStep {
 		return model.SetupBank
 	case len(s.counting()) == 0:
 		return model.SetupAccounts
+	case !l.Installation.TrackingAsked:
+		return model.SetupTracking
 	}
 	return model.SetupBudget
 }

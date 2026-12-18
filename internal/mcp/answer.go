@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ const staleAfter = 3 * time.Hour
 type money struct {
 	Amount   string `json:"amount"` // a decimal number such as "-12.50"
 	Currency string `json:"currency"`
+	// InAccount is the same amount in the account's own currency, set only when this one is translated.
+	InAccount *money `json:"inAccount,omitempty"`
 }
 
 func amount(c model.Cents, cur model.Currency) money {
@@ -31,7 +34,48 @@ func amount(c model.Cents, cur model.Currency) money {
 	return money{Amount: sign + whole, Currency: cur.Code}
 }
 
-func (m money) String() string { return m.Currency + " " + m.Amount }
+// both gives a translated amount with the account's own beside it; account is null where nothing is translated.
+func both(c model.Cents, cur model.Currency, account *model.Cents, from model.Currency) money {
+	m := amount(c, cur)
+	if account != nil {
+		a := amount(*account, from)
+		m.InAccount = &a
+	}
+	return m
+}
+
+func (m money) String() string {
+	if m.InAccount != nil {
+		return m.Currency + " " + m.Amount + " (" + m.InAccount.String() + " in the account)"
+	}
+	return m.Currency + " " + m.Amount
+}
+
+// rate says how amounts were translated, so that Claude names the rate and its day.
+type rate struct {
+	From string     `json:"from"` // the account's currency
+	To   string     `json:"to"`   // the currency the person chose
+	Rate float64    `json:"rate"` // 1 From is this many To; 0 when there is none
+	Day  model.Date `json:"day,omitempty"`
+	Said string     `json:"said"`
+}
+
+func rateOf(r *model.RateLine) *rate {
+	if r == nil {
+		return nil
+	}
+	out := &rate{From: r.From.Code, To: r.To.Code, Rate: r.Rate, Day: r.Day}
+	if r.Why != "" {
+		out.Said = "No exchange rate is known, so amounts stay in " + r.From.Code + ", the account's currency, and are not translated."
+		return out
+	}
+	out.Said = "Amounts are translated from " + r.From.Code + ", the account's currency, to " + r.To.Code + " at 1 " + r.From.Code + " = " +
+		strconv.FormatFloat(r.Rate, 'f', -1, 64) + " " + r.To.Code + "; each has the account's own amount in inAccount."
+	if r.Day != "" {
+		out.Said += " The rate is from " + string(r.Day) + ", the last one known."
+	}
+	return out
+}
 
 type freshness struct {
 	Updated    *time.Time `json:"updated"` // the last successful read of the bank; null when it was never read
@@ -109,7 +153,7 @@ type pace struct {
 	About      *money         `json:"about,omitempty"` // a projection at the pace so far, not a figure from the bank
 }
 
-func paceOf(p *model.Pace, per model.Period, cur model.Currency) *pace {
+func paceOf(p *model.Pace, per model.Period, cur model.Currency, account *model.Pace, from model.Currency) *pace {
 	if p == nil {
 		return nil
 	}
@@ -127,17 +171,24 @@ func paceOf(p *model.Pace, per model.Period, cur model.Currency) *pace {
 		out.RunsOut, out.DaysBefore = p.RunsOut, p.DaysBefore
 		out.Said = fmt.Sprintf("At this pace, the money runs out on %s, %s before %s.", p.RunsOut, plural(p.DaysBefore, "day"), next)
 	case model.PaceUseExtra:
-		about := amount(p.Amount, cur)
+		about := both(p.Amount, cur, paceAmount(account), from)
 		out.About = &about
 		out.Said = fmt.Sprintf("At this pace, about %s of the extra will be used by %s.", about, per.Next)
 	case model.PaceLeft:
-		about := amount(p.Amount, cur)
+		about := both(p.Amount, cur, paceAmount(account), from)
 		out.About = &about
 		out.Said = fmt.Sprintf("At this pace, about %s will be left on %s.", about, per.Next)
 	case model.PaceBudgetGone:
 		out.Said = "Today's budget is used up; the extra is being used."
 	}
 	return out
+}
+
+func paceAmount(p *model.Pace) *model.Cents {
+	if p == nil {
+		return nil
+	}
+	return &p.Amount
 }
 
 // purchase holds everything the purchase's details on the page show.
@@ -153,7 +204,8 @@ type purchase struct {
 	Card          *card      `json:"card"`
 	PaidBy        string     `json:"paidBy"`
 	PaidByYou     bool       `json:"paidByYou"`
-	Account       string     `json:"account"` // the name of the account it was paid from
+	Rate          *rate      `json:"rate,omitempty"` // how Amount was translated, for a purchase in a list
+	Account       string     `json:"account"`        // the name of the account it was paid from
 	Original      *original  `json:"original"`
 	IBAN          string     `json:"iban"` // the other side's, empty when the bank gives none
 	Untrusted     strangers  `json:"untrusted"`
@@ -189,11 +241,18 @@ func shortened(s string) string {
 	return s
 }
 
-func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me int64) purchase {
+// purchaseOf takes from, the account's currency, for a purchase of a page, whose own rate is not on it.
+func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me int64, from model.Currency) purchase {
 	out := purchase{
-		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur),
+		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
 		Account: p.Account, IBAN: p.IBAN, Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
+	}
+	if p.Paid != nil {
+		if p.Rate != nil {
+			from = p.Rate.From
+		}
+		out.Amount = both(p.Amount, cur, p.Paid, from)
 	}
 	if p.Way.Kind == model.WayCard {
 		out.Card = &card{Last4: p.Way.Last4, Network: p.Network}

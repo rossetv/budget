@@ -6,24 +6,34 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// money is the only way to the stored entries, and lets out nothing from before since.
+// money is the only way to the stored entries, and lets out nothing from before since. The rules have
+// already left out what is before the tracking start.
 type money struct {
 	rules model.Rules
 	since model.Date // the first day of the oldest period in reach; empty without a limit
+	track model.Date // the tracking start; empty without one
 }
 
 // within counts whole periods: one is in reach if any of its days is. A limit that reaches past everything
 // stored starts on its own first day.
-func within(l model.LookBack, r model.Rules) money {
+func within(l model.LookBack, r model.Rules, track model.Date) money {
 	if l == model.LookBackEverything {
-		return money{rules: r}
+		return money{rules: r, track: track}
 	}
 	first := firstDay(l, r.Today())
 	if ago := r.Ago(first); ago <= r.Oldest() {
 		first = r.Period(ago).First
 	}
-	return money{rules: r, since: first}
+	return money{rules: r, since: first, track: track}
 }
+
+// cut says that the tracking start is where the periods end.
+func (m money) cut() bool {
+	return m.track != "" && m.rules.Period(m.rules.Oldest()).First == min(m.track, m.rules.Today())
+}
+
+// from is the first day this person may see: the later of the look-back and the tracking start.
+func (m money) from() model.Date { return max(m.since, m.track) }
 
 // firstDay takes a limit it does not know for the shortest.
 func firstDay(l model.LookBack, today model.Date) model.Date {
@@ -57,11 +67,14 @@ func (m money) reach() int {
 	return m.rules.Ago(m.since)
 }
 
-// period checks the limit first, so that a person past it cannot tell whether anything is stored there.
+// period checks the limit first, so that a person past it cannot tell whether anything is stored there. Where
+// the look-back reaches as far as the tracking start, it is the start that is named.
 func (m money) period(ago int) (model.PeriodSum, error) {
 	switch {
-	case m.since != "" && ago > m.reach() && m.reach() <= m.rules.Oldest():
+	case m.since != "" && ago > m.reach() && m.reach() <= m.rules.Oldest() && !(m.reach() == m.rules.Oldest() && m.cut()):
 		return model.PeriodSum{}, &OutOfReachError{Since: m.since}
+	case ago > m.rules.Oldest() && m.cut():
+		return model.PeriodSum{}, &model.NotTrackedError{From: m.track}
 	case ago < 0 || ago > m.rules.Oldest():
 		return model.PeriodSum{}, model.ErrNotFound
 	}
@@ -86,4 +99,4 @@ func (m money) oldest() int { return min(m.rules.Oldest(), m.reach()) }
 
 // limited says that the look-back is where the periods end. That holds as well when the store ends there
 // too, because the difference would tell whether something older exists.
-func (m money) limited() bool { return m.since != "" && m.rules.Oldest() >= m.reach() }
+func (m money) limited() bool { return m.since != "" && m.rules.Oldest() >= m.reach() || m.cut() }
