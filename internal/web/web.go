@@ -1,0 +1,223 @@
+// Package web serves the page, its API and the bank's way back, and decides who may do what.
+// docs/contract.md lists every path.
+package web
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/model"
+)
+
+// Parts is what the handler is built from.
+type Parts struct {
+	Store  model.Store
+	Reader model.Reader
+	View   model.View
+	Access *access.Checker
+	Site   string // such as https://budget.example.test
+	// Code claims the site for its admin. Whoever starts the app makes it with SetupCode and writes it in
+	// the log; an empty one claims nothing.
+	Code string
+	Log  *slog.Logger
+}
+
+type server struct {
+	store  model.Store
+	reader model.Reader
+	view   model.View
+	access *access.Checker
+	claim  *claim
+	log    *slog.Logger
+}
+
+// New gives the handler for every path but /mcp and /health.
+func New(p Parts) (http.Handler, error) {
+	s := &server{
+		store: p.Store, reader: p.Reader, view: p.View, access: p.Access,
+		claim: &claim{code: plainCode(p.Code)}, log: p.Log,
+	}
+	guard := http.NewCrossOriginProtection()
+	if err := guard.AddTrustedOrigin(p.Site); err != nil {
+		return nil, fmt.Errorf("the site's address: %w", err)
+	}
+	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeProblem(w, http.StatusForbidden, model.ProblemForbidden, "")
+	}))
+	return s.logged(secured(guard.Handler(s.routes()))), nil
+}
+
+func (s *server) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /setup", s.setupPage)
+	mux.HandleFunc("GET /static/", s.static)
+	mux.HandleFunc("GET /privacy", legal(privacyPage))
+	mux.HandleFunc("GET /terms", legal(termsPage))
+	mux.HandleFunc("GET /connect/start", s.connectStart)
+	mux.HandleFunc("GET /connect/callback", s.connectReturn)
+
+	mux.Handle("GET /api/period", s.person(s.period))
+	mux.Handle("POST /api/refresh", s.person(s.refresh))
+	mux.Handle("GET /api/profile", s.person(s.profile))
+	mux.Handle("PATCH /api/people/{id}", s.person(s.changePerson))
+	mux.Handle("GET /api/people/{id}/picture", s.person(s.picture))
+	mux.Handle("PUT /api/people/{id}/picture", s.person(s.savePicture))
+	mux.Handle("DELETE /api/people/{id}/picture", s.person(s.removePicture))
+	mux.Handle("POST /api/people", s.admin(s.addPerson))
+	mux.Handle("DELETE /api/people/{id}", s.admin(s.removePerson))
+	mux.Handle("GET /api/settings", s.admin(s.settings))
+	mux.Handle("PATCH /api/settings", s.admin(s.changeSettings))
+	mux.Handle("PUT /api/accounts", s.admin(s.count))
+	mux.Handle("PUT /api/budget", s.admin(s.setBudget))
+	mux.Handle("POST /api/budget/preview", s.admin(s.previewBudget))
+	mux.Handle("GET /api/banks", s.admin(s.banks))
+	mux.Handle("DELETE /api/banks/{id}", s.admin(s.disconnect))
+	mux.Handle("POST /api/connect", s.admin(s.connect))
+	mux.HandleFunc("GET /api/setup", s.setup)
+	mux.HandleFunc("POST /api/setup/claim", s.claimSite)
+	mux.Handle("POST /api/setup/admin", s.admin(s.setupAdmin))
+	mux.Handle("POST /api/setup/done", s.admin(s.setupDone))
+	// Anything else under /api, a known path with another method included, is a Problem too.
+	mux.Handle("/api/", s.person(func(http.ResponseWriter, *http.Request, model.Person) error {
+		return problemOf(http.StatusNotFound, model.ProblemNotFound, "")
+	}))
+	return mux
+}
+
+// NewServer gives the server for the handler. Its write timeout lets a refresh wait out the reader's own
+// limit on a read.
+func NewServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Minute,
+		WriteTimeout:      6 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+}
+
+// pageRules allows only the site's own files, and the page's own picture drafts.
+const pageRules = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
+	"img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+// secured puts the headers every answer carries. Handlers change them where they need to.
+func secured(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", pageRules)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// logged writes one line for each request. The query is left out: the bank's one-time code is in it.
+func (s *server) logged(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler { //nolint:errorlint // the server itself panics with this very value
+					panic(v)
+				}
+				// The value can hold anything the handler had, so it is not written.
+				s.log.Error("a request failed in the app itself", "method", r.Method, "path", r.URL.Path)
+				if sw.status == 0 {
+					writeProblem(sw, http.StatusInternalServerError, model.ProblemInternal, "")
+				}
+			}
+			if sw.status == 0 {
+				sw.status = http.StatusOK
+			}
+			s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+				"duration", time.Since(start).Round(time.Millisecond))
+		}()
+		next.ServeHTTP(sw, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// errStranger is a request without a valid proof, or from an address that is nobody's.
+var errStranger = errors.New("no valid proof, or nobody's address")
+
+// caller is whoever sent a request.
+type caller struct {
+	model.Person
+	email   string
+	known   bool // one of the people
+	claimed bool // the site has an admin
+}
+
+func (s *server) caller(r *http.Request, part access.Part) (caller, error) {
+	email, err := s.access.Email(r.Header, part)
+	if err != nil {
+		// The error names no address or proof, and says when an audience tag is wrong.
+		s.log.Info("refused a sign-in", "path", r.URL.Path, "err", err)
+		return caller{}, errStranger
+	}
+	p, err := s.store.PersonByEmail(r.Context(), email)
+	switch {
+	case err == nil:
+		return caller{Person: p, email: email, known: true, claimed: true}, nil
+	case !errors.Is(err, model.ErrNotFound):
+		return caller{}, err
+	}
+	people, err := s.store.People(r.Context())
+	return caller{email: email, claimed: len(people) > 0}, err
+}
+
+// visitor is the person waiting, for the bank. Cloudflare names the browser's address.
+func visitor(r *http.Request) model.Visitor {
+	ip := r.Header.Get("Cf-Connecting-Ip")
+	if net.ParseIP(ip) == nil {
+		ip, _, _ = net.SplitHostPort(r.RemoteAddr)
+	}
+	return model.Visitor{IP: ip, UserAgent: r.UserAgent()}
+}
+
+// back is the page the bank's approval leads back to.
+func (s *server) back(r *http.Request) (string, error) {
+	i, err := s.store.Installation(r.Context())
+	if err != nil {
+		return "", err
+	}
+	if i.SetUp {
+		return "/", nil
+	}
+	return "/setup", nil
+}
