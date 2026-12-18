@@ -62,7 +62,15 @@
   // The bank asked, or the banks, whose accounts count.
   const checking = () => (view.page.banks.length > 1 ? 'your banks' : view.page.banks[0] || 'the bank');
   const periodAt = (ago) => (ago ? earlierPeriods.get(ago)?.period : view.page.period);
-  const kindOf = (page) => (page.period ? 'period' : page.state === 'loading' ? 'loading' : 'first');
+  // Read, but with no balance yet, is 'pending': the page waits for the next update as when it is stuck.
+  const kindOf = (page) =>
+    page.period
+      ? 'period'
+      : page.state === 'live'
+        ? 'pending'
+        : page.state === 'loading'
+          ? 'loading'
+          : 'first';
   const named = (period) => periodOf(period?.every);
   const cash = (amount, whole) => kit.cash(amount, view.page.currency, whole);
   // A budget is written without decimals when it has none.
@@ -1009,7 +1017,8 @@
   function show() {
     const kind = kindOf(view.page);
     if (kind === 'period') open();
-    else if (kind === 'loading') {
+    else if (kind === 'loading' || kind === 'pending') {
+      stuck ||= kind === 'pending';
       week.classList.remove('blank');
       placeholder();
     } else notYet();
@@ -1033,7 +1042,7 @@
       if (!ago) relist();
       else if (JSON.stringify(before.people) !== JSON.stringify(page.people)) relist();
       paint(budget.stack.length > 0);
-    } else if (kindOf(page) === 'loading') placeholder();
+    } else if (kindOf(page) !== 'first') placeholder();
     else if (JSON.stringify(before) !== JSON.stringify(page)) notYet();
     prefetch();
   }

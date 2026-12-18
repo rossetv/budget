@@ -32,6 +32,7 @@
     'booked',
     'yen',
     'plain',
+    'pending',
   ];
   const address = new URLSearchParams(location.search);
   const state = STATES.includes(address.get('state')) ? address.get('state') : 'pace';
