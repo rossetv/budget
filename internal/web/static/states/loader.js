@@ -154,8 +154,9 @@
       return { person, people: people.map(face), ways: ways.filter((way) => isAdmin || way.person === me) };
     }
     if (path === '/api/connect') {
-      // Another bank, after setup, comes back with its accounts still to tick.
-      const setup = address.get('setup');
+      // Back from the bank, setup goes on to the accounts to tick; another bank, after setup, comes back
+      // with its accounts still to tick on its own page.
+      const setup = address.get('setup') && 'accounts';
       const result = !setup && !JSON.parse(body).connection ? 'added' : 'done';
       return { url: `?state=${state}&as=admin${setup ? `&setup=${setup}` : ''}&connect=${result}` };
     }
