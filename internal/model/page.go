@@ -25,12 +25,35 @@ type PeriodPage struct {
 	People   []Face    `json:"people"` // the admin first
 	Today    Date      `json:"today"`
 	Freshness
-	Due      bool           `json:"due"`      // a bank may be asked now, and its figures are missing or over 15 minutes old
-	Access   []BankAccess   `json:"access"`   // the banks to speak of
-	Unusable []string       `json:"unusable"` // accounts that count and can no longer be read; only for the admin, who should choose again
-	Oldest   int            `json:"oldest"`   // the largest "ago" this person can ask for
-	Limited  bool           `json:"limited"`  // the look-back ends the periods here, also where the stored ones end there too, so that nobody learns whether older ones exist
-	Period   *PeriodFigures `json:"period"`   // null until an account that counts has been read, even when disconnected
+	Due      bool         `json:"due"`      // a bank may be asked now, and its figures are missing or over 15 minutes old
+	Access   []BankAccess `json:"access"`   // the banks to speak of
+	Unusable []string     `json:"unusable"` // accounts that count and can no longer be read; only for the admin, who should choose again
+	Oldest   int          `json:"oldest"`   // the largest "ago" this person can ask for
+	Limited  bool         `json:"limited"`  // the look-back or the tracking start ends the periods here, also where the stored ones end there too, so that nobody learns whether older ones exist
+	// TrackFrom is the day tracking starts, empty when everything is shown. Oldest stops at the period holding it.
+	TrackFrom Date `json:"trackFrom"`
+	// Rate is null while this person's amounts are in the account's currency by their own choice. Otherwise it
+	// says at what rate they are translated, or why they are not.
+	Rate   *RateLine      `json:"rate"`
+	Period *PeriodFigures `json:"period"` // null until an account that counts has been read, even when disconnected
+	// InAccount holds the same figures in the account's currency. It is set by View.PeriodBoth, for Claude, and
+	// only when the amounts above are translated; it is null in the page's own answer.
+	InAccount *PeriodFigures `json:"inAccount"`
+}
+
+// RateWhy is why amounts stay in the account's currency although another was chosen.
+type RateWhy string
+
+const RateNone RateWhy = "none" // no rate for this pair is known at all
+
+// RateLine says how the amounts were translated: 1 unit of From is Rate units of To. The page then shows
+// Currency as To. With no rate, Why is set, Rate is 0, and the amounts are in From.
+type RateLine struct {
+	From Currency `json:"from"` // the account's
+	To   Currency `json:"to"`   // the one this person chose, shown with Shown's decimals
+	Rate float64  `json:"rate"`
+	Day  Date     `json:"day"` // the day the rate is from, set only when that is over 3 days before the day it stands for; empty otherwise
+	Why  RateWhy  `json:"why"`
 }
 
 // Freshness goes with every answer about money. With several accounts it is of the one read longest ago,
@@ -117,6 +140,7 @@ type Purchase struct {
 	Time      string    `json:"time"`      // 15:04, or empty when the bank gives no time on that date
 	Name      string    `json:"name"`
 	Amount    Cents     `json:"amount"` // negative for money back
+	Paid      *Cents    `json:"paid"`   // what the account was charged, in RateLine.From; null unless Amount is translated
 	Pending   bool      `json:"pending"`
 	By        int64     `json:"by"` // Person.ID
 	Way       Way       `json:"way"`
@@ -136,30 +160,42 @@ type Original struct {
 type PurchaseList struct {
 	Freshness
 	Currency  Currency   `json:"currency"`
-	Since     Date       `json:"since"` // the first day this person may see; empty without a limit
+	Since     Date       `json:"since"`     // the first day this person may see, the later of their look-back and the tracking start; empty without a limit
+	TrackFrom Date       `json:"trackFrom"` // the tracking start, empty when there is none, so that Claude can say when tracking began
+	Rate      *RateLine  `json:"rate"`      // as PeriodPage.Rate
 	Purchases []Purchase `json:"purchases"`
 }
 
 // Profile answers GET /api/profile. A member gets only their own ways and face.
 type Profile struct {
-	Person PersonDetail `json:"person"`
-	People []Face       `json:"people"`
-	Ways   []OwnedWay   `json:"ways"`
+	Person          PersonDetail `json:"person"`
+	People          []Face       `json:"people"`
+	Ways            []OwnedWay   `json:"ways"`
+	AccountCurrency Currency     `json:"accountCurrency"` // empty code while no account counts
+	// Rate is the rate of today for this person's own currency, or why there is none; null while they have not chosen one.
+	Rate *RateLine `json:"rate"`
 }
 
 type PersonDetail struct {
 	Face
 	Email    string   `json:"email"`
 	LookBack LookBack `json:"lookBack"`
+	Currency string   `json:"currency"` // the code they chose from OwnCurrencies or the account's own; empty until they choose
 }
 
 // OwnedWay is a row of "Pays with": the cards seen or given to a member, last used first,
 // then direct debits, then bank transfers, then everything else.
+//
+// Only what was used since the tracking start counts here. A way used before it and never since is not in
+// the list at all, and Settings.OlderWays counts it. A way never used, as a card given by its digits, is in
+// it with LastUsed empty.
 type OwnedWay struct {
 	Way
-	Network  string `json:"network"`  // empty until the card is used
-	LastUsed Date   `json:"lastUsed"` // empty until used
-	Person   int64  `json:"person"`
+	Network  string   `json:"network"`  // empty until the card is used
+	LastUsed Date     `json:"lastUsed"` // empty until used
+	LastShop string   `json:"lastShop"` // the name of the purchase of LastUsed, as Purchase.Name; empty until used
+	Shops    []string `json:"shops"`    // each name it was used at since the start, once, newest use first, at most 50; for searching
+	Person   int64    `json:"person"`
 }
 
 // Settings answers GET /api/settings.
@@ -169,6 +205,44 @@ type Settings struct {
 	TimeZone string         `json:"timeZone"`
 	People   []PersonDetail `json:"people"`
 	Ways     []OwnedWay     `json:"ways"`
+	// OlderWays is how many ways, ticked for anybody or not, are left out of Ways because nobody used them
+	// since the tracking start. It is 0 without a start.
+	OlderWays int `json:"olderWays"`
+	// TrackFrom is the day tracking starts, empty when everything is shown.
+	TrackFrom Date `json:"trackFrom"`
+	// Budgets are the budgets over time; Budget above describes the one in use, with the transfers to choose from.
+	Budgets BudgetList `json:"budgets"`
+}
+
+// BudgetPhase says where a budget stands against today.
+type BudgetPhase string
+
+const (
+	BudgetLater   BudgetPhase = "later"   // its first day has not come
+	BudgetNow     BudgetPhase = "now"     // it holds today
+	BudgetEarlier BudgetPhase = "earlier" // the next one has begun
+)
+
+// BudgetEntry is a row of the list of budgets. A run of frozen periods that are alike shows as one.
+type BudgetEntry struct {
+	First    Date        `json:"first"` // empty for "from the beginning"; also what names it in the routes
+	Last     Date        `json:"last"`  // the day before the next one begins; empty while it runs on
+	Phase    BudgetPhase `json:"phase"`
+	Matched  bool        `json:"matched"`
+	Pick     string      `json:"pick"`   // RegularTransfer.ID, as stored: empty for one set by hand, and for the last matched one that leaves the choice to the app
+	Amount   *Cents      `json:"amount"` // set by hand: the amount; matched: the latest transfer it follows by its last day or today, null when there is none
+	Source   string      `json:"source"` // matched: RegularTransfer.From of that transfer; otherwise empty
+	Currency Currency    `json:"currency"`
+	Rhythm
+	Periods int `json:"periods"` // how many periods it has covered so far, cut short ones included; 0 for a later one
+}
+
+// BudgetList is every budget, newest first, with the two the Settings row names. Both are null when none is.
+// Next is the one that begins soonest after today.
+type BudgetList struct {
+	Entries []BudgetEntry `json:"entries"`
+	Current *BudgetEntry  `json:"current"`
+	Next    *BudgetEntry  `json:"next"`
 }
 
 // BudgetStatus is the budget in use, matched or set by hand. The fields for setting it by hand start from it.
@@ -221,6 +295,7 @@ const (
 	SetupPeople   SetupStep = "people"   // no bank chosen yet
 	SetupBank     SetupStep = "bank"     // chosen, not approved
 	SetupAccounts SetupStep = "accounts" // approved, none counts yet
+	SetupTracking SetupStep = "tracking" // an account counts and Installation.TrackingAsked is not set
 	SetupBudget   SetupStep = "budget"
 	SetupDone     SetupStep = "done" // for good, even when every bank is disconnected later
 )
@@ -231,6 +306,8 @@ type Setup struct {
 	Step     SetupStep `json:"step"`
 	Bank     BankID    `json:"bank"`     // the one last chosen, or empty
 	Settings *Settings `json:"settings"` // null at the claim step, which must give nothing away
+	Today    Date      `json:"today"`    // in the installation's time zone; empty until it is set
+	Earliest Date      `json:"earliest"` // the oldest day any entry read so far has; empty until one is read
 }
 
 // BankList answers GET /api/banks.
@@ -267,7 +344,8 @@ type PersonChange struct {
 	Name     *string    `json:"name"`
 	Email    *string    `json:"email"`
 	LookBack *LookBack  `json:"lookBack"`
-	Pays     []WayOwner `json:"pays"` // only the ways that change hands
+	Currency *string    `json:"currency"` // "" goes back to the account's currency; a member may change only their own
+	Pays     []WayOwner `json:"pays"`     // only the ways that change hands
 }
 
 // WayOwner gives a way of paying to a person. A card that was never used can be given too.
@@ -294,6 +372,41 @@ type BudgetChange struct {
 	Amount Cents `json:"amount"` // more than zero
 	Rhythm
 }
+
+// BudgetInput is a budget as the admin gives it, to add or to put in place of another.
+type BudgetInput struct {
+	First   Date   `json:"first"` // empty for "from the beginning"; a past, present or future day otherwise
+	Matched bool   `json:"matched"`
+	Pick    string `json:"pick"` // RegularTransfer.ID, or empty to leave the choice to the app
+	// Set by hand, and left alone when matched:
+	Amount Cents `json:"amount"` // more than zero
+	// Every is always given. Day is taken from First when there is one (the weekday, or the day of the month,
+	// 31 staying 31), and ignored; with no First it is the weekday or the day of the month the periods begin on.
+	Rhythm
+}
+
+// TrackingChange is the new tracking start.
+type TrackingChange struct {
+	From Date `json:"from"` // empty goes back to tracking everything; never after today
+}
+
+// TrackingPreview says what a TrackingChange would do.
+type TrackingPreview struct {
+	Hidden int `json:"hidden"` // the purchases dated before From, whatever the start is now; the balance does not change
+}
+
+// BudgetOutlook says what a BudgetInput would do. For one that is not valid it is not given: the error is.
+type BudgetOutlook struct {
+	Rhythm       // the days periods of it begin on; for a matched one, those of its transfer
+	Before  Date `json:"before"`  // the day the budget before it ends, the day before its first; empty when none comes before
+	Until   Date `json:"until"`   // the day it ends, the day before the next one's first; empty while it runs on
+	Opens   Date `json:"opens"`   // matched, with a first day that is not one of its transfer's: the first day of its first full period, after a short one; otherwise empty
+	Changes int  `json:"changes"` // how many periods already made it would change
+	Span    Span `json:"span"`    // the days of those periods, empty when Changes is 0
+}
+
+// BudgetBeginning is the word that stands for an empty first day in the address of a budget.
+const BudgetBeginning = "beginning"
 
 // BudgetPreview says what a BudgetChange would do.
 type BudgetPreview struct {
@@ -326,6 +439,9 @@ const (
 	ProblemNoneCounts  ProblemCode = "none-counts"   // 409, no account ticked
 	ProblemCurrencies  ProblemCode = "currencies"    // 409, the accounts ticked are not all in one currency
 	ProblemUnusable    ProblemCode = "unusable"      // 409, an account ticked anew cannot be read
+	ProblemFuture      ProblemCode = "future"        // 400 with Field "from": a tracking start after today
+	ProblemSameDay     ProblemCode = "same-day"      // 409 with Field "first": another budget begins on that day
+	ProblemOnlyBudget  ProblemCode = "only-budget"   // 409, the only budget cannot be removed
 	ProblemNotPicture  ProblemCode = "not-a-picture" // 415
 	ProblemTooLarge    ProblemCode = "too-large"     // 413
 	ProblemUnavailable ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer

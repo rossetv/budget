@@ -26,6 +26,11 @@ type Period struct {
 	Next  Date   `json:"next"`  // the first day of the period after it
 	Every Length `json:"every"` // the last one before a change of budget can be shorter than this
 	TopUp bool   `json:"topUp"` // matched with a transfer, so the words may speak of the next one
+	// NextEvery and NextTopUp are of the period after it, which can be of another budget: another length,
+	// matched or not. NextEvery is empty when no period follows, which is so for the budget being the last
+	// and the day being past today.
+	NextEvery Length `json:"nextEvery"`
+	NextTopUp bool   `json:"nextTopUp"`
 }
 
 // Budget is how the admin wants the budget known from the day after the last KeptPeriod on. While there
@@ -37,6 +42,44 @@ type Budget struct {
 	Amount   Cents
 	Currency string
 	Rhythm
+}
+
+// BudgetItem is one budget of the list the admin keeps. It holds from First until the day before the next
+// one's First, or without an end for the last. The list is ordered by First, the one with none first, and no
+// two share a First. Each rhythm is stored whole: a monthly one on the 31st stays on the 31st.
+type BudgetItem struct {
+	First Date // empty: from the beginning
+	Budget
+}
+
+// BudgetOp is what a BudgetEdit does.
+type BudgetOp string
+
+const (
+	BudgetOpAdd    BudgetOp = "add"
+	BudgetOpChange BudgetOp = "change"
+	BudgetOpRemove BudgetOp = "remove"
+)
+
+// BudgetEdit is one change to the list. Was names the budget a change or a removal is about by its First,
+// empty for the one from the beginning. Input is not used by a removal, and Was not by an addition.
+type BudgetEdit struct {
+	Op    BudgetOp
+	Was   Date
+	Input BudgetInput
+}
+
+// Span is a run of days. From is empty from the beginning, To without an end.
+type Span struct {
+	From Date `json:"from"`
+	To   Date `json:"to"`
+}
+
+// BudgetPlan is what a BudgetEdit comes to: the whole new list, and the days whose frozen periods are
+// deleted (every one that has a day inside Forget). Frozen periods elsewhere stay, so gaps are allowed.
+type BudgetPlan struct {
+	Budgets []BudgetItem
+	Forget  Span
 }
 
 // KeptPeriod is an earlier period whose budget no longer depends on what is stored.
@@ -70,5 +113,6 @@ type Ledger struct {
 	Entries      []Entry // of the accounts in the figures, see Account.InFigures
 	Traces       []Trace // of every other account, its booked entries from when it counted included
 	Budget       Budget
+	Budgets      []BudgetItem
 	Kept         Kept
 }

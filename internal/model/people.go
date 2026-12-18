@@ -19,7 +19,11 @@ type Person struct {
 	LookBack LookBack
 	Colour   int    // 0 for the admin; a new member gets the lowest number nobody has
 	Picture  string // changes whenever the picture does; empty without one
+	Currency string // the code they chose to see amounts in, from OwnCurrencies or the account's own; empty until they choose
 }
+
+// OwnCurrencies are the currencies a person may choose, besides the account's own.
+var OwnCurrencies = []string{"EUR", "USD", "GBP", "KZT"}
 
 type WayKind string
 
@@ -41,4 +45,9 @@ type Installation struct {
 	TimeZone string // such as Europe/Dublin; empty until setup asks for it
 	Bank     BankID // the one last sent for approval, so that setup can be picked up again
 	SetUp    bool   // the admin went through every step; it stays so
+	// TrackFrom is the first day purchases are shown; empty shows everything. Never after the day it was set.
+	TrackFrom Date
+	// TrackingAsked says setup has asked "Track from when?", whatever the answer. An installation that was
+	// set up before the question existed has it set.
+	TrackingAsked bool
 }

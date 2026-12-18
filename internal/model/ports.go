@@ -23,7 +23,17 @@ var (
 	ErrNoneCounts    = errors.New("at least one account must count")
 	ErrCurrencies    = errors.New("the accounts that count must share one currency")
 	ErrUnusable      = errors.New("an account that is not open, or holds several currencies, cannot be made to count")
+	ErrFuture        = errors.New("the tracking start is after today")
+	ErrSameDay       = errors.New("another budget begins on that day")
+	ErrOnlyBudget    = errors.New("the only budget cannot be removed")
+	ErrNoRate        = errors.New("no rate is known for these currencies")
 )
+
+// NotTrackedError is an ErrOutOfReach for a day before the tracking start, which From is.
+type NotTrackedError struct{ From Date }
+
+func (e *NotTrackedError) Error() string { return "before tracking started on " + string(e.From) }
+func (e *NotTrackedError) Unwrap() error { return ErrOutOfReach }
 
 // RefusedError is an ErrRefused that can carry the time the bank gave for the next try.
 // RetryAt is zero when it gave none.
@@ -77,6 +87,43 @@ type Store interface {
 	Disconnect(ctx context.Context, connection int64, keep func(Ledger) Kept) error
 	// SetBudget saves what change gives: Rules.Change.
 	SetBudget(ctx context.Context, change func(Ledger) (Budget, Kept, error)) error
+
+	// ChangeBudgets saves the plan that change gives from the Ledger as it is inside the transaction: the new
+	// list in place of the old, and the deletion of the frozen periods in Forget. ErrNotFound, ErrSameDay and
+	// ErrOnlyBudget are what Rules.Plan gives, passed on.
+	ChangeBudgets(ctx context.Context, change func(Ledger) (BudgetPlan, error)) error
+
+	// SaveRates keeps what the source gave for one day: each currency's worth of one unit in tenge. A day
+	// the source answered for without rates is kept with none, so that it is not asked again. A day already
+	// kept is left as it is unless overwrite, which fx sets only for today and later days.
+	SaveRates(ctx context.Context, r DayRates, overwrite bool) error
+	// RatesOn gives the latest day kept on or before day that has rates, or ErrNotFound when there is none.
+	RatesOn(ctx context.Context, day Date) (DayRates, error)
+	// RateDays gives the days from from to to, both included, that are kept, those without rates too.
+	RateDays(ctx context.Context, from, to Date) ([]Date, error)
+}
+
+// DayRates holds the rates of one day.
+type DayRates struct {
+	Day     Date
+	PerUnit map[string]float64 // tenge for one unit of each currency, by code; KZT itself is not in it
+}
+
+// Rate is what one unit of one currency is worth in another. Day is the day it is from, which is the day
+// asked for or the last one before it that has one.
+type Rate struct {
+	Value float64
+	Day   Date
+}
+
+// Rates is internal/fx, which fetches rates from the public source and gives them from the Store.
+type Rates interface {
+	// Rate never asks the source: it reads what the Store holds, going through the tenge for any pair.
+	// ErrNoRate when it holds none that is on or before day, for either currency.
+	Rate(ctx context.Context, from, to string, day Date) (Rate, error)
+	// Wake starts fetching now, when someone has chosen a currency other than the account's. It does not wait.
+	// Fetching goes on daily by itself, and only while somebody has made such a choice.
+	Wake()
 }
 
 // Bank is Enable Banking, read only. Its errors wrap ErrRefused, ErrAccessEnded, ErrUnavailable or, where
@@ -123,6 +170,11 @@ type Reader interface {
 	Disconnect(ctx context.Context, connection int64, v Visitor) error
 	// SetBudget is Store.SetBudget with Rules.Change.
 	SetBudget(ctx context.Context, c BudgetChange) error
+	// SetTracking sets the tracking start, or clears it for an empty day, and marks that setup asked. ErrFuture
+	// for a day after today, in the installation's time zone. Nothing stored is changed or deleted.
+	SetTracking(ctx context.Context, from Date) error
+	// ChangeBudgets is Store.ChangeBudgets with Rules.Plan.
+	ChangeBudgets(ctx context.Context, e BudgetEdit) error
 }
 
 // Rules is what internal/rules works out of a Ledger as of one moment: rules.New(l, now) gives one, with
@@ -146,6 +198,19 @@ type Rules interface {
 	// Change works out which period of the new budget holds today, and is the only place that does. The kept
 	// periods it gives end the day before that one. ErrNotFound for a Pick that is not among the regular transfers.
 	Change(c BudgetChange) (Budget, Kept, error)
+
+	// Budgets lists the budgets as BudgetEntry: those of Ledger.Budgets, and the runs of like frozen periods
+	// that win over them.
+	Budgets() BudgetList
+	// Plan works out an edit: ErrNotFound for a Was that is no entry or a Pick that is not among the regular
+	// transfers, ErrSameDay when the new first day is another entry's, ErrOnlyBudget for removing the last
+	// one. The edit makes every period worked out again from the new list.
+	Plan(e BudgetEdit) (BudgetPlan, error)
+	// Outlook is what the edit would do, with the errors of Plan.
+	Outlook(e BudgetEdit) (BudgetOutlook, error)
+	// Hidden counts the purchases dated before from, whatever the tracking start is. Spending gives only
+	// those from the start on.
+	Hidden(from Date) int
 }
 
 // Spending is a purchase, or money back for one.
@@ -160,7 +225,8 @@ type Spending struct {
 
 // View gives what one person may see, for the page and for Claude alike.
 type View interface {
-	// Period gives ErrOutOfReach past the person's look-back, and ErrNotFound past the oldest one stored.
+	// Period gives ErrOutOfReach past the person's look-back, a *NotTrackedError (also an ErrOutOfReach) past
+	// the tracking start, and ErrNotFound past the oldest one stored.
 	Period(ctx context.Context, p Person, ago int) (PeriodPage, error)
 	// Purchases leaves out the days the person may not see; PurchaseList.Since says where those end.
 	Purchases(ctx context.Context, p Person, from, to Date) (PurchaseList, error)
@@ -170,4 +236,10 @@ type View interface {
 	Setup(ctx context.Context) (Setup, error)
 	// PreviewBudget changes nothing. Its errors are those of Rules.Change.
 	PreviewBudget(ctx context.Context, c BudgetChange) (BudgetPreview, error)
+	// PreviewBudgets changes nothing. Its errors are those of Rules.Outlook.
+	PreviewBudgets(ctx context.Context, e BudgetEdit) (BudgetOutlook, error)
+	// PreviewTracking changes nothing. ErrFuture for a day after today.
+	PreviewTracking(ctx context.Context, c TrackingChange) (TrackingPreview, error)
+	// PeriodBoth is Period with PeriodPage.InAccount set when the amounts are translated.
+	PeriodBoth(ctx context.Context, p Person, ago int) (PeriodPage, error)
 }

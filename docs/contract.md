@@ -16,7 +16,7 @@ types cannot say.
 | Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key |
 | Putting a copy back | stop the app, delete a leftover `budget.db-journal`, put the copy in the place of `budget.db`; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
-| Outgoing | `api.enablebanking.com` and the Access team's host, both over HTTPS, through `HTTPS_PROXY` when set |
+| Outgoing | `api.enablebanking.com`, the Access team's host and `nationalbank.kz`, all over HTTPS, through `HTTPS_PROXY` when set. The last is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
 
 Every setting is required. One that is missing or malformed is named in the log and the app exits.
@@ -46,7 +46,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile` |
-| `PATCH /api/people/{id}` | site | admin; a person for their own `name` only | `PersonChange` | 204 |
+| `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
 | `PUT /api/people/{id}/picture` | site | admin, or the person | JPEG or PNG | 204 |
 | `DELETE /api/people/{id}/picture` | site | admin, or the person | | 204 |
@@ -55,8 +55,13 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
 | `PUT /api/accounts` | site | admin | `AccountsChange` | 204; 409 `none-counts`, `currencies` or `unusable` |
-| `PUT /api/budget` | site | admin | `BudgetChange` | 204; 400 with the field at fault; 404 for a `pick` not in the list |
-| `POST /api/budget/preview` | site | admin | `BudgetChange` | `BudgetPreview`, as `PUT /api/budget` would do it |
+| `PUT /api/tracking` | site | admin | `TrackingChange` | 204; 400 `future` with field `from` for a day after today. An empty `from` tracks everything. Also marks that setup asked |
+| `POST /api/tracking/preview` | site | admin | `TrackingChange` | `TrackingPreview`; 400 `future` as above |
+| `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
+| `PUT /api/budgets/{first}` | site | admin | `BudgetInput` | 204, in place of that budget; errors as for `POST` |
+| `DELETE /api/budgets/{first}` | site | admin | | 204; 404; 409 `only-budget` |
+| `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
+| `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
 | `DELETE /api/banks/{id}` | site | admin | | 204: disconnects `BankStatus.ID` |
 | `POST /api/connect` | site | admin | `ConnectRequest` | `ConnectResponse` |
@@ -68,6 +73,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
 | `/mcp` | mcp | person | | Claude's tools |
 
+- `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
 - Every other error under `/api` is a `Problem`. After a 204 the page reads again what it shows.
 - Removing the admin, or changing their address, is refused by the store as well, and answers 409 `admin-fixed`.
@@ -155,27 +161,120 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 ## The budget
 
 - `Period` is what one budget covers, and `Rhythm` which days start one: a weekday from 1, Monday, to 7, or a
-  day of the month, whose last day stands for one it lacks. Until a budget is known it is a week from Monday.
-  After a matched budget stops being found, periods go on as the last kept one did.
-- What would be lost with entries is kept: `Kept.Moves` (own transfers recognised, so they stay so) and
-  `Kept.Periods` (the earlier periods with their days and budget). Ticking, unticking and disconnecting save
-  `Rules.Keep` first, and a change of budget saves what `Rules.Change` gives. The current `Budget` counts from
-  the day after the last kept period, and over everything stored while there is none. During setup, and until
-  a budget is first known, nothing is kept, so the first budget reaches back over all of it.
-- `Rules.Change` alone works out which period of a new budget holds today; `POST /api/budget/preview` shows it
-  before saving. A pick equal to the app's own choice is saved as no pick.
+  day of the month, whose last day stands for one it lacks. A monthly rhythm keeps the day it was given: a 31st
+  stays a 31st. Until a budget is known it is a week from Monday.
+- The budgets are `Ledger.Budgets`, ordered by `First`, the one with none first, and no two share a `First`.
+  Each holds from its `First` until the day before the next one's, the last without an end. An empty `First`
+  is "from the beginning". A typed budget takes its rhythm from its first day: weeks begin on that weekday,
+  months on that day of the month. With no first day, the rhythm sent is used. Time before the first budget is
+  divided in its rhythm carried backwards, and has no budget.
+- `Kept.Periods` are the frozen periods: earlier periods whose budget no longer depends on what is stored.
+  Ticking, unticking and disconnecting save `Rules.Keep` first, which freezes matched periods only; a typed
+  one is always worked out. A frozen period wins over the list for the days it covers, and runs of alike
+  frozen periods show as one `BudgetEntry`. Frozen periods may have gaps.
+- `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
+  the preview shows. The store saves a `BudgetPlan` whole and in one transaction: the new list, and the
+  deletion of the frozen periods that have a day inside `Forget`. `Forget` covers the days of the budgets
+  the edit changes, as they were and as they become. Nothing else of the stored data changes.
+- A budget is changed, or removed, as one entry: `Was` names it by its first day, which may itself be changed.
+  After a removal the budget before it carries on; with none before it, those days have no budget. The only
+  budget can be changed and not removed (`ErrOnlyBudget`). A first day another budget has is `ErrSameDay`, and
+  saves nothing.
+- A period is made from its whole rhythm, and its budget is the one holding its uncut first day. It is then
+  cut where that budget ends: the period in which another budget begins ends the day before and keeps its
+  whole budget, and pace and "left by" use that end. Then it is cut at the tracking start. No period after
+  the one holding today is made, so a budget that begins later changes nothing before its day.
+- A matched budget follows its transfer's own days. When its first day is not one of them, it opens with a short
+  period up to the next, whose budget is the latest such transfer before the first day, or none. `Opens` of
+  `BudgetOutlook` is where the first full period begins.
+- A matched budget followed by another keeps its transfer by `Pick`, which is then always set (the choice of
+  the app resolved when it was saved). The last matched budget keeps the app's choice when `Pick` is empty.
+  A pick equal to the app's own choice is saved as no pick only for the last budget.
 - An amount kept in another currency than the accounts that count now is no budget.
 - `RegularTransfer.ID` is made by `internal/rules`, holds the length and a hash (for example `week/<hash>`) and no longer the weekday, and is the same each time it is worked out. A pick keeps working when the most common weekday changes.
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
   be set by hand or left to matching; with one from the owner's own accounts, it is the app's `choice` and
   `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
+- `Settings.budgets` lists every `BudgetEntry` newest first: those that begin later, the one that holds today,
+  the earlier ones. `current` and `next` are what the Settings row names, `next` the one that begins soonest
+  after today. A matched entry's `amount` is its transfer's latest by its last day or today, null with none.
+- Setup's budget step adds the first budget with `POST /api/budgets`, with or without a first day.
+
+### Who does what
+
+| | Does |
+|---|---|
+| `internal/store` | saves `Ledger.Budgets`, `Kept`, rates and what a person or the installation holds; knows no rule. `ChangeBudgets` runs the function it is given on the ledger inside its transaction |
+| `internal/rules` | works out every period, budget, plan and outlook from the whole `Ledger`, the tracking start applied last; knows nothing of who is looking or of currencies |
+| `internal/reader` | `SetTracking` and `ChangeBudgets`: checks the day, takes the clock and time zone, and joins `Store` and `Rules`; frozen periods are saved as before |
+| `internal/view` | what each person sees: hides what the tracking start and the look-back hide, translates, and fills `Settings` and the previews |
+| `internal/web` | checks each field of input, who may ask, and turns errors into `Problem`s |
+
+## Tracking start
+
+- `Installation.TrackFrom` is the first day purchases are shown, empty for all. `Ledger.Installation` carries
+  it to rules, which gives them the whole ledger and clips spending and periods last. The balance, the
+  matching of budgets and the telling of own transfers from spending still use everything stored.
+- A purchase before it appears nowhere for anyone, the admin included: not in the page, a total, an earlier
+  period, a card list (`OwnedWay`, `Settings.olderWays`) or Claude's answers. Nothing is deleted, so moving
+  it earlier or removing it brings everything back as it was.
+- A period that holds the tracking start begins on it and keeps its whole budget. `Oldest` stops there, and
+  `ago` past it is a `*NotTrackedError`, which `/api/period` answers as 404 `not-found`. `PeriodPage.trackFrom`
+  and `PurchaseList.trackFrom` give the day, so that the page can say that one cannot go further back and
+  Claude can say when tracking began; `PurchaseList.since` is the later of that and the look-back.
+- `Reader.SetTracking` refuses a day after today in the installation's time zone with `ErrFuture`, and sets
+  `Installation.TrackingAsked` whatever the day. `TrackingPreview.hidden` is `Rules.Hidden(from)`.
+
+## Cards
+
+- A way is listed (`OwnedWay`) only when it was used since the tracking start, or never used. A way used only
+  before the start is not listed, and `Settings.olderWays` counts such ways. One never used, as a card given by
+  its digits, is listed with `lastUsed` empty: that is how "never used" differs from "used only before the start".
+- `lastShop` is the name of the purchase of `lastUsed`; `shops` are the names it was used at since the start,
+  each once, newest first, at most 50. Searching matches digits or any of `shops`.
+- A way that is not listed still belongs to its person. A `PersonChange.pays` never changes the owner of a way
+  it does not name, so saving a list does not untick what the list did not show.
+
+## Each person's currency
+
+- `Person.Currency` is a code from `OwnCurrencies` or the account's own, empty until chosen (then amounts are
+  in the account's currency). A person sets their own through `PATCH /api/people/{id}`; the admin sets anyone's.
+  A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
+- Everything is worked out in the account's currency; `internal/view` translates last, each amount by itself,
+  rounded half away from zero, with one rate for a whole period: today's for the current one, the last day's
+  for a finished one. `Shown` gives the decimals as shown (tenge none). Settings stays in the account's currency.
+- `Rates.Rate(from, to, day)` is a pair worked out through the tenge from the days `Store.RatesOn` holds, and
+  `Rate.Day` is the day it is really from. It never asks the source. With none, `ErrNoRate`: amounts stay in
+  the account's currency and `RateLine.why` is `none`.
+- `internal/fx` asks the source for every day of the last 400 days, newest first, about one a second, then
+  once a day, and only while somebody has a currency other than the account's. `Rates.Wake` starts it at once
+  and never waits. Each day is saved for every currency the source gives, in tenge per unit, by
+  `Store.SaveRates`. A day before today already saved is never overwritten; a day answered without rates is saved
+  with none, so it is not asked again; a day the source did not answer is asked again later.
+- `RateLine.day` is set only when the rate is from over 3 days before the day it stands for.
+
+## Setup's tracking step
+
+- The step `tracking` comes after `accounts` and before `budget`: an account counts and
+  `Installation.TrackingAsked` is not set. It is answered with `PUT /api/tracking`, which sets it for any day,
+  empty included. `Setup.today` and `Setup.earliest` give the page "this month" and "everything the bank gives".
+- An installation that was set up before the step existed has `TrackingAsked` and `SetUp` set by the update,
+  so it is never asked, and nothing it shows changes until somebody chooses a start, a budget or a currency.
+- `Profile.rate` is today's rate for the person's own currency, or why there is none, and `Profile.accountCurrency`
+  the account's, for the list "Show amounts in".
 
 ## The page
 
 - `ago` counts periods back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest period
   stored 404 `not-found`.
 - Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in
-  whole units.
+  whole units. For a person who chose another currency and has a rate, `currency` is theirs, `rate` says how the
+  amounts were translated (`from` the account's, `to` theirs) and each purchase has `paid`, the account's own
+  amount, for the details. Without a rate the amounts stay in the account's currency and `rate.why` says so.
+  `inAccount` is null except in `View.PeriodBoth`, for Claude, which gets each amount in both currencies and
+  the rate.
+- `Period.nextEvery` and `Period.nextTopUp` say what the period after is: the length and whether it is matched,
+  which can differ from this one's when another budget begins there. They are empty and false when none follows.
 - The figures are those of the accounts in them: an account that counts is left out, and listed in `missing`,
   until it has been read since it was ticked and has given a balance. A bank that gives no balance for some of
   its accounts keeps the others, with their balances, in the figures. The state is `loading` while none is in

@@ -25,3 +25,12 @@ func CurrencyOf(code string) Currency {
 	}
 	return Currency{Code: code, Decimals: n}
 }
+
+// Shown is the currency of an amount as the page shows it. The tenge has two decimals as a bank gives it and
+// none as shown, since a cent of it is worth nothing.
+func Shown(code string) Currency {
+	if code == "KZT" {
+		return Currency{Code: code}
+	}
+	return CurrencyOf(code)
+}
