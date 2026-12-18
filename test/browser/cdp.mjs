@@ -1,7 +1,7 @@
 // Drives an installed Chrome through the DevTools protocol, and starts the development program, with
 // nothing but Node itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -189,6 +189,12 @@ class Page {
   // settled waits until the page has asked for nothing for half a second.
   settled() {
     return this.until(() => this.inFlight.size === 0 && Date.now() - this.lastNetwork > 500, 'the page to stop asking');
+  }
+
+  // shot saves a picture of the window as a PNG.
+  async shot(path) {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(path, Buffer.from(data, 'base64'));
   }
 
   close() {

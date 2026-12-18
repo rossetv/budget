@@ -2,7 +2,7 @@
 // a phone's size and a computer's, light and dark. Run it from anywhere: node test/browser/run.mjs
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,9 @@ import { findChrome, launchChrome, startDev } from './cdp.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const phone = { width: 390, height: 844 };
 const computer = { width: 1280, height: 800 };
+// With SHOTS=a folder, the screens these checks walk through are saved there as pictures.
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
 
 const chromePath = findChrome();
 if (!chromePath) {
@@ -40,6 +43,7 @@ const failures = [];
 let checks = 0;
 
 async function check(name, work) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   checks++;
   try {
     await work();
@@ -65,6 +69,7 @@ try {
   // open gives a page at an address, ready once a heading shows, with the helpers above.
   async function open(address, size, dark = false) {
     const page = await browser.newPage({ ...size, dark });
+    page.look = `${dark ? 'dark' : 'light'}-${size.width}`;
     await page.open(address);
     await page.run(PAGE_HELPERS);
     await page.until(`!!document.querySelector('#app h1, #app h2')`, `a heading at ${address}`);
@@ -88,6 +93,90 @@ try {
     if (!ok) throw new Error(what);
   }
 
+  const quoted = JSON.stringify;
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  // tap clicks the button or label on the screen on top that has the text, once it shows.
+  async function tap(page, selector, text, within = 'top_()') {
+    const find = `byText_(${quoted(selector)}, ${quoted(text)}, ${within})`;
+    await page.until(`!!${find}`, `${text} on ${await page.run('heading_()')}`);
+    await page.run(`${find}.click()`);
+  }
+
+  // type puts a value in a field of the screen on top, as typing or choosing it would.
+  const type = (page, selector, value) =>
+    page.run(`(() => {
+      const input = top_().querySelector(${quoted(selector)});
+      input.value = ${quoted(String(value))};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+
+  // dayFrom is the day a number of days from the one a date field stops at, or from today.
+  const dayFrom = (page, selector, days) =>
+    page.run(`(() => {
+      const input = top_().querySelector(${quoted(selector)});
+      const day = new Date((input.max || input.value || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');
+      day.setUTCDate(day.getUTCDate() + ${days});
+      return day.toISOString().slice(0, 10);
+    })()`);
+
+  // snap saves the screen as it stands, named by what it shows and by the size and theme.
+  async function snap(page, name) {
+    if (!shots) return;
+    await pause(900);
+    await page.shot(join(shots, `${name}-${page.look}.png`));
+  }
+
+  // asks the server as the page does, and gives the answer's status and text.
+  const ask = (page, method, path, body) =>
+    page.run(`fetch(${quoted(path)}, {
+      method: ${quoted(method)},
+      headers: { 'Content-Type': 'application/json' },
+      body: ${body === undefined ? 'undefined' : quoted(JSON.stringify(body))},
+    }).then(async (r) => [r.status, await r.text()])`);
+
+  async function asJson(page, path) {
+    const [status, text] = await ask(page, 'GET', path);
+    expect(status === 200, `${path} answered ${status}`);
+    return JSON.parse(text);
+  }
+
+  // periods are the figures of every period there is, newest first.
+  async function periods(page) {
+    const found = [];
+    for (let ago = 0; ; ago++) {
+      const [status, text] = await ask(page, 'GET', `/api/period?ago=${ago}`);
+      if (status !== 200) break;
+      const { period, trackFrom } = JSON.parse(text);
+      if (!period) break;
+      found.push({ first: period.first, last: period.last, budget: period.budget, spent: period.spent, trackFrom });
+    }
+    return found;
+  }
+
+  // everyLook runs a check, each time on a program of its own, at a phone's size and a computer's, light and dark.
+  async function everyLook(name, state, as, work) {
+    for (const size of [phone, computer]) {
+      for (const dark of [false, true]) {
+        if (process.env.ONLY && !new RegExp(process.env.ONLY).test(`${name} at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`)) continue;
+        await withState(state, as, (dev) =>
+          check(`${name} at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`, () => work(dev, size, dark)),
+        );
+      }
+    }
+  }
+
+  // inSettings opens Settings from the menu of the admin's page.
+  async function inSettings(page) {
+    await page.until(`!!document.querySelector('button.me')`, 'the page');
+    await page.run(`document.querySelector('button.me').click()`);
+    await page.until(`!!byText_('[role=menuitem]', 'Settings')`, 'the menu');
+    await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
+    await page.until(`heading_() === 'Settings'`, 'Settings');
+    await page.until(`!!top_().querySelector('button.row')`, 'the rows of Settings');
+  }
+
   // ---- every size and theme, with nothing wider than the window and no error
 
   const looks = [
@@ -97,6 +186,11 @@ try {
     ['disconnected-unread-member', ''],
     ['new-member', ''],
     ['setup', ''],
+    ['tenge', ''],
+    ['tenge-long', ''],
+    ['no-rate', ''],
+    ['short', ''],
+    ['settings-many', ''],
   ];
   for (const [state, as] of looks) {
     await withState(state, as, async (dev) => {
@@ -109,6 +203,27 @@ try {
             await finished(page);
           });
         }
+      }
+    });
+  }
+
+  // ---- the figure of the balance fits in its panel, however many digits a currency needs
+
+  for (const state of ['tenge', 'tenge-long']) {
+    await withState(state, '', async (dev) => {
+      for (const size of [phone, computer]) {
+        await check(`the balance in ${state} is whole at ${size.width} wide`, async () => {
+          const page = await open(dev.address, size);
+          await page.until(`!!document.querySelector('.big .num .a')?.children.length`, 'the balance');
+          await page.settled();
+          const [shown, room] = await page.run(`(() => {
+            const big = document.querySelector('.big');
+            const [from, to] = [big.querySelector('.num').getBoundingClientRect(), big.parentElement.getBoundingClientRect()];
+            return [from.right, to.right - 8];
+          })()`);
+          expect(shown <= room, `the balance reaches ${Math.round(shown)} where the panel allows ${Math.round(room)}`);
+          await finished(page);
+        });
       }
     });
   }
@@ -259,10 +374,292 @@ try {
     });
   });
 
+  // ---- the tracking start: older purchases go, and come back with the start
+
+  await everyLook('the admin sets the tracking start, and moves it back', 'usual', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    const before = await asJson(page, '/api/period?ago=0');
+    await inSettings(page);
+    await tap(page, 'button.row', 'Tracking everything');
+    await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
+    const from = await dayFrom(page, 'input[name=from]', -3);
+    await type(page, 'input[name=from]', from);
+    await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the count of purchases to hide');
+    const note = await page.run(`top_().querySelector('.note').innerText`);
+    expect(/stay stored/.test(note) && /balance does not change/.test(note), `the note says: ${note}`);
+    await fits(page);
+    await snap(page, 'tracking-from');
+    await page.run(`top_().querySelector('button.save').click()`);
+    await page.until(`heading_() === 'Settings' && !!byText_('button.row', 'Tracking from', top_())`, 'the row that names the start');
+    await snap(page, 'settings-tracking');
+
+    for (const found of await periods(page)) {
+      expect(found.trackFrom === from, `a period says tracking starts ${found.trackFrom}, not ${from}`);
+    }
+    const after = await asJson(page, '/api/period?ago=0');
+    const dates = after.period.days.flatMap((day) => day.purchases.map((one) => one.date));
+    expect(dates.length > 0 && dates.every((date) => date >= from), `a purchase before ${from} is still shown: ${dates}`);
+    expect(dates.length < before.period.days.flatMap((day) => day.purchases).length, 'no purchase was hidden');
+    const [status] = await ask(page, 'GET', `/api/period?ago=${(await periods(page)).length}`);
+    expect(status === 404, `going back past the start answered ${status}`);
+
+    await tap(page, 'button.row', 'Tracking from');
+    await page.until(`heading_() === 'Tracking from'`, 'the tracking screen again');
+    await tap(page, 'button', 'Track everything instead');
+    await page.run(`top_().querySelector('button.save').click()`);
+    await page.until(`heading_() === 'Settings' && !!byText_('button.row', 'Tracking everything', top_())`, 'tracking everything again');
+    const back = await asJson(page, '/api/period?ago=0');
+    expect(JSON.stringify(back.period.days) === JSON.stringify(before.period.days), 'the purchases did not come back as they were');
+    await fits(page);
+    await finished(page, ['status of 404']);
+  });
+
+  // ---- budgets over time
+
+  await everyLook('the admin adds, changes and removes budgets, and past weeks stay', 'usual', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    const base = await periods(page);
+    expect(base.length > 5, 'too little history to tell');
+    const same = (found) => JSON.stringify(found) === JSON.stringify(base);
+    // The weeks that ended before a day are as they were: those of base, by their first day.
+    const before = (found, day) => {
+      const ended = base.filter((one) => one.last < day);
+      return ended.length > 4 && ended.every((one) => JSON.stringify(found.find((it) => it.first === one.first)) === JSON.stringify(one));
+    };
+    await inSettings(page);
+
+    const openBudgets = async () => {
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+    };
+    const group = (name) => page.run(`!!byText_('h2, h3, .sec, .group', ${quoted(name)}, top_())`);
+    async function newBudget(daysFromToday, amount) {
+      await tap(page, 'button', 'Add a budget');
+      await page.until(`heading_() === 'New budget'`, 'the new budget screen');
+      const first = await dayFrom(page, 'input[name=first]', daysFromToday);
+      await type(page, 'input[name=first]', first);
+      await type(page, 'input[name=amount]', amount);
+      await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
+      await page.until(`!!top_().querySelector('.note') && !top_().querySelector('.note').hidden`, 'what the screen says of it');
+      return first;
+    }
+    const save = async () => {
+      await page.run(`top_().querySelector('button.save').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list again');
+      await pause(500);
+    };
+
+    // a later one changes nothing that has been
+    await openBudgets();
+    await snap(page, 'budgets');
+    await newBudget(14, '500');
+    await fits(page);
+    await snap(page, 'budget-new');
+    await save();
+    expect(await group('Later'), 'no later group in the list');
+    expect(/€500 a week/.test(await page.run(`top_().innerText`)), 'the later budget is not listed');
+    expect(same(await periods(page)), 'a budget that begins later changed a period');
+    await snap(page, 'budgets-later');
+
+    // an earlier one covers the weeks since its day and no others
+    const first = await newBudget(-21, '400');
+    await save();
+    expect(await group('Earlier'), 'no earlier group in the list');
+    const found = await periods(page);
+    expect(found[0].budget === 40000, `this week has ${found[0].budget}, not 40000`);
+    expect(before(found, first), 'a week before the new budget changed');
+    await snap(page, 'budgets-earlier');
+
+    // changing it changes its weeks
+    await tap(page, 'button.row', '€400 a week');
+    await page.until(`heading_() === '€400 a week'`, 'the screen of that budget');
+    await type(page, 'input[name=amount]', '420');
+    await page.until(`/Changes the \\d+ weeks?/.test(top_().innerText)`, 'what the change would do');
+    await snap(page, 'budget-change');
+    await save();
+    expect(/€420 a week/.test(await page.run(`top_().innerText`)), 'the changed amount is not listed');
+    const changed = await periods(page);
+    expect(changed[0].budget === 42000 && before(changed, first), 'changing it changed more or less than its weeks');
+
+    // removing it lets the one before carry on
+    await tap(page, 'button.row', '€420 a week');
+    await page.until(`heading_() === '€420 a week'`, 'the screen of that budget again');
+    await tap(page, 'button', 'Remove this budget');
+    await tap(page, 'button', 'Remove budget', 'document');
+    await page.until(`heading_() === 'Budgets' && !/€420/.test(top_().innerText)`, 'the list without it');
+    const removed = await periods(page);
+    expect(before(removed, first), 'removing it changed a week it did not cover');
+    expect(removed[0].budget === base[0].budget, `this week has ${removed[0].budget} after the removal, not ${base[0].budget}`);
+    await fits(page);
+    await finished(page, ['status of 404']);
+  });
+
+  // ---- choosing among 25 cards
+
+  await everyLook('the admin chooses cards among many, by search and by digits', 'settings-many', 'alex', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    await inSettings(page);
+    await tap(page, 'button.row', 'Sam');
+    await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+    const older = () => page.run(`+(top_().innerText.match(/(\\d+) older cards? (?:aren|isn)’t listed/) || [])[1]`);
+    const olderBefore = await older();
+    expect(olderBefore === 6, `Sam’s page counts ${olderBefore} older cards, not 6`);
+    await snap(page, 'person-cards');
+    await tap(page, 'button', 'Choose cards');
+    await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards');
+    await fits(page);
+
+    const rows = () => page.run(`[...top_().querySelectorAll('label.way, .way')].filter((r) => r.offsetParent && r.querySelector('input[type=checkbox]')).map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+    const done = () => page.run(`byText_('button.btn.main', 'Done', top_()).textContent.trim()`);
+    const tickedRows = () => page.run(`[...top_().querySelectorAll('input[type=checkbox]')].filter((i) => i.offsetParent && i.checked).length`);
+    const all = await rows();
+    expect(all.length >= 19, `only ${all.length} cards are listed of the 19 that were used lately or are Sam’s`);
+    expect((await done()) === 'Done, 6 cards', `the button says ${await done()}`);
+    const inReach = await page.run(`(() => { const b = byText_('button.btn.main', 'Done', top_()).getBoundingClientRect(); return b.bottom <= innerHeight && b.top >= 0; })()`);
+    expect(inReach, 'the button that finishes is out of reach of the window');
+    await snap(page, 'cards');
+
+    // by the name of a shop: only the cards used at one of that name
+    await type(page, 'input.search', 'tide');
+    await page.until(`/cards? used at a shop like/.test(top_().innerText)`, 'the search to narrow the list');
+    const found = await rows();
+    expect(found.some((row) => /4113/.test(row)) && !found.some((row) => /4101/.test(row)), `searching tide found ${JSON.stringify(found)}`);
+    await snap(page, 'cards-search');
+    // by digits, and a tick made during a search is kept
+    await type(page, 'input.search', '4107');
+    await page.until(`/Lantern Books/.test(top_().innerText) && !/Mastercard 4113/.test(top_().innerText)`, 'the search by digits');
+    expect((await rows()).length === 1, `searching 4107 found ${JSON.stringify(await rows())}`);
+    await page.run(`top_().querySelector('input[type=checkbox]:not(:checked)').click()`);
+    expect((await done()) === 'Done, 7 cards', `after a tick the button says ${await done()}`);
+    // nothing fits
+    await type(page, 'input.search', 'zzzzq');
+    await page.until(`/nothing|no card|No card/i.test(top_().innerText)`, 'the line that nothing fits');
+    await snap(page, 'cards-none');
+    await type(page, 'input.search', '');
+    await page.until(`/Mastercard 4101/.test(top_().innerText)`, 'the whole list again');
+    expect((await tickedRows()) === 7 && (await done()) === 'Done, 7 cards', 'the ticks made before and during the search were not all kept');
+    await page.run(`byText_('button.btn.main', 'Done', top_()).click()`);
+    await page.until(`heading_() === 'Sam'`, 'Sam’s page again');
+    await page.run(`top_().querySelector('button.save').click()`);
+    await page.until(`heading_() === 'Settings'`, 'Settings after saving');
+
+    // the cards of Sam now include it, and the older ones are still not listed, or ticked away
+    await tap(page, 'button.row', 'Sam');
+    await page.until(`heading_() === 'Sam' && /Card 4107|Mastercard 4107/.test(top_().innerText)`, 'the card on Sam’s page');
+    expect((await older()) === 6, 'saving the list changed how many older cards there are');
+    await fits(page);
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await page.until(`heading_() === 'Settings'`, 'Settings');
+
+    // a later tracking start leaves more cards out, and says so
+    await tap(page, 'button.row', 'Tracking from');
+    await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
+    await type(page, 'input[name=from]', await dayFrom(page, 'input[name=from]', 0));
+    await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the note');
+    await page.run(`top_().querySelector('button.save').click()`);
+    await page.until(`heading_() === 'Settings'`, 'Settings after the start');
+    await tap(page, 'button.row', 'Sam');
+    await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+    const now = await older();
+    expect(now > 6, `with tracking from today, ${now} older cards are not listed`);
+    await finished(page);
+  });
+
+  // ---- one person's own currency
+
+  await everyLook('Sam sees everything in tenge, and Alex still sees euros', 'usual', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    // Cookies are not kept apart by port, so the next program would open as the person left signed in here.
+    const signOut = () => page.run(`document.cookie = 'dev-as=; path=/; max-age=0'`);
+    const as = async (email) => {
+      await page.run(`document.cookie = 'dev-as=${email}; path=/'`);
+      await page.open(dev.address);
+      await page.run(PAGE_HELPERS);
+      await page.until(`!!document.querySelector('.big .num .a')?.children.length`, 'the balance');
+      await page.settled();
+    };
+    const balance = () => page.run(`document.querySelector('.big').getAttribute('aria-label')`);
+    try {
+      await as('sam@example.com');
+      expect(/^€/.test(await balance()), 'Sam sees something else than euros before choosing');
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await tap(page, 'label', 'Kazakhstani tenge');
+      await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
+      await fits(page);
+      await snap(page, 'profile-currency');
+      await page.run(`top_().querySelector('button.save').click()`);
+      // The rate is fetched as soon as it is chosen, and the page does not wait: it shows tenge once it is kept.
+      for (let tries = 0; !/^₸/.test(await balance()); tries++) {
+        expect(tries < 40, `Sam still sees ${await balance()} after choosing tenge`);
+        await pause(500);
+        await as('sam@example.com');
+      }
+      await page.settled();
+
+      // every figure of the page, the details of a purchase included
+      const text = await page.run(`document.querySelector('.screen').innerText`);
+      const euros = await page.run(`(() => {
+        const shown = [document.querySelector('#app > .screen')];
+        return shown.map((e) => e.innerText).join('\\n').match(/^(?!Translated from).*€.*/gm);
+      })()`);
+      expect(!euros, `euros are left on a page in tenge: ${euros}`);
+      expect(/Translated from euros, €1 = ₸\d+/.test(text), 'the page does not say that it is translated, and at what rate');
+      expect(!/₸\d+\.\d\d\b/.test(text), 'tenge is shown with decimals');
+      await fits(page);
+      await snap(page, 'week-tenge');
+      await page.run(`document.querySelector('.list button.buy').click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the details');
+      await pause(700);
+      const sheet = await page.run(`document.getElementById('sheet').innerText`);
+      expect(/₸[\d,]+/.test(sheet) && /Taken from the account: €\d+\.\d\d/.test(sheet), `the details read: ${sheet.split('\\n').slice(0, 4)}`);
+      expect(!/rate/i.test(sheet.replace(/Taken from the account/, '')), 'the details have a row for a rate');
+      await snap(page, 'purchase-tenge');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the details to close');
+      expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
+
+      // another person's page is as it was
+      await as('alex@example.com');
+      expect(/^€/.test(await balance()), `Alex sees ${await balance()}`);
+      expect(!/₸/.test(await page.run(`document.querySelector('.screen').innerText`)), 'tenge shows on the admin’s page');
+      await snap(page, 'week-admin-euros');
+      await inSettings(page);
+      expect(/€/.test(await page.run(`top_().innerText`)) && !/₸/.test(await page.run(`top_().innerText`)), 'Settings is not in euros');
+    } finally {
+      await signOut();
+    }
+    await fits(page);
+    await finished(page);
+  });
+
+  // ---- where there is no rate for the period, it stays in the account's currency
+
+  await everyLook('a purchase one period back with no rate shows euros', 'tenge-earlier', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`/^₸/.test(document.querySelector('.big')?.getAttribute('aria-label') || '')`, 'tenge for this week');
+    await page.settled();
+    await page.run(`document.querySelector('button[aria-label="Earlier week"]').click()`);
+    await page.until(`/^€/.test(document.querySelector('.big')?.getAttribute('aria-label') || '') && !!document.querySelector('.list button.buy')`, 'the week before, in euros');
+    await page.settled();
+    await page.run(`document.querySelector('.list button.buy').click()`);
+    await page.until(`!document.getElementById('sheet').hidden`, 'the details');
+    await pause(700);
+    const sheet = await page.run(`document.getElementById('sheet').innerText`);
+    expect(/€\d/.test(sheet) && !/₸/.test(sheet), `the details read: ${sheet.split('\\n').slice(0, 4)}`);
+    await snap(page, 'purchase-earlier-euros');
+    await fits(page);
+    await finished(page);
+  });
+
   // ---- a member
 
   await withState('usual', 'sam', async (dev) => {
-    await check('a member has no Settings, and the server refuses them', async () => {
+    await check('a member has no Settings, and the server refuses what is the admin’s', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
       await page.run(`document.querySelector('button.me').click()`);
@@ -270,7 +667,19 @@ try {
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
       expect(answer.status === 403, `the server answered ${answer.status} for Settings`);
-      await finished(page);
+      // What is the admin's is refused to a member, and nothing is changed.
+      for (const [method, path, body] of [
+        ['PUT', '/api/tracking', { from: '2026-12-01' }],
+        ['POST', '/api/tracking/preview', { from: '2026-12-01' }],
+        ['POST', '/api/budgets', { first: '2027-01-04', amount: 50000, every: 'week', day: 1 }],
+        ['DELETE', '/api/budgets/beginning'],
+        ['PATCH', '/api/people/1', { currency: 'GBP' }],
+      ]) {
+        const [status] = await ask(page, method, path, body);
+        expect(status === 403, `${method} ${path} answered ${status} to a member`);
+      }
+      expect((await asJson(page, '/api/period?ago=0')).trackFrom === '', 'a member set the tracking start');
+      await finished(page, ['status of 403']);
     });
   });
 
@@ -287,77 +696,94 @@ try {
     });
   });
 
-  // ---- setup from the start
+  // ---- setup from the start, with the question about where to track from
 
-  await withState('setup', '', async (dev) => {
-    await check('setup goes from the code through the bank to the budget', async () => {
-      const page = await open(dev.address, phone);
-      const type = (code) =>
-        page.run(`(() => {
-          const input = document.querySelector('input[name=code]');
-          input.value = ${JSON.stringify(code)};
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          input.form.requestSubmit();
-        })()`);
-      await type('AAAAAAAA');
-      await page.until(`!document.querySelector('p.wrong').hidden`, 'a wrong code to be refused');
-      await page.until(() => dev.code(), 'the code in the log');
-      await type(dev.code());
-      await page.until(`heading_() === 'You’re the admin'`, 'the admin step');
+  await everyLook('setup goes from the code through the bank, the tracking start and the budget', 'setup', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    const typeCode = (code) =>
+      page.run(`(() => {
+        const input = document.querySelector('input[name=code]');
+        input.value = ${quoted(code)};
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.form.requestSubmit();
+      })()`);
+    await typeCode('AAAAAAAA');
+    await page.until(`!document.querySelector('p.wrong').hidden`, 'a wrong code to be refused');
+    await page.until(() => dev.code(), 'the code in the log');
+    await typeCode(dev.code());
+    await page.until(`heading_() === 'You’re the admin'`, 'the admin step');
 
-      await page.run(`(() => {
-        const name = top_().querySelector('input[name=name]');
-        name.value = 'Alex';
-        name.dispatchEvent(new Event('input', { bubbles: true }));
-        name.form.requestSubmit();
-      })()`);
-      await page.until(`heading_() === 'Who else can see it?'`, 'the people step');
-      await page.run(`byText_('button.btn.main', 'Continue', top_()).click()`);
-      await page.until(`heading_() === 'Where is the account?'`, 'the bank step');
-      await page.until(`!!top_().querySelector('select[name=country]')`, 'the list of countries');
-      await page.run(`(() => {
-        const country = top_().querySelector('select[name=country]');
-        country.value = 'IE';
-        country.dispatchEvent(new Event('change', { bubbles: true }));
-      })()`);
-      await page.until(`!!top_().querySelector('label.way[data-name="Example Bank"] input')`, 'the list of banks');
-      await fits(page);
-      await page.run(`(() => {
-        const bank = top_().querySelector('label.way[data-name="Example Bank"] input');
-        bank.click();
-        bank.form.requestSubmit();
-      })()`);
+    await page.run(`(() => {
+      const name = top_().querySelector('input[name=name]');
+      name.value = 'Alex';
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+      name.form.requestSubmit();
+    })()`);
+    await page.until(`heading_() === 'Who else can see it?'`, 'the people step');
+    await page.run(`byText_('button.btn.main', 'Continue', top_()).click()`);
+    await page.until(`heading_() === 'Where is the account?'`, 'the bank step');
+    await page.until(`!!top_().querySelector('select[name=country]')`, 'the list of countries');
+    await page.run(`(() => {
+      const country = top_().querySelector('select[name=country]');
+      country.value = 'IE';
+      country.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await page.until(`!!top_().querySelector('label.way[data-name="Example Bank"] input')`, 'the list of banks');
+    await fits(page);
+    await page.run(`(() => {
+      const bank = top_().querySelector('label.way[data-name="Example Bank"] input');
+      bank.click();
+      bank.form.requestSubmit();
+    })()`);
 
-      await page.until(`location.origin !== ${JSON.stringify(dev.site)}`, 'the bank’s approval page');
-      await page.until(`!!document.querySelector('button[value=yes]')`, 'the Allow button');
-      await page.run(`document.querySelector('button[value=yes]').click()`);
-      await page.until(`location.origin === ${JSON.stringify(dev.site)} && location.pathname === '/setup'`, 'the way back');
-      await page.run(PAGE_HELPERS);
+    await page.until(`location.origin !== ${quoted(dev.site)}`, 'the bank’s approval page');
+    await page.until(`!!document.querySelector('button[value=yes]')`, 'the Allow button');
+    await page.run(`document.querySelector('button[value=yes]').click()`);
+    await page.until(`location.origin === ${quoted(dev.site)} && location.pathname === '/setup'`, 'the way back');
+    await page.run(PAGE_HELPERS);
 
-      await page.until(`heading_() === 'Which accounts do you spend from?' || /budget/i.test(heading_())`, 'the accounts or the budget');
-      if ((await page.run('heading_()')) === 'Which accounts do you spend from?') {
-        await page.run(`(() => {
-          const first = top_().querySelector('label.way input:not(:disabled)');
-          if (!first.checked) first.click();
-          first.form.requestSubmit();
-        })()`);
-      }
-      await page.until(`!!top_().querySelector('form button[type=submit]:not(:disabled), button.btn.main')
-        && heading_() !== 'Looking for your budget' && heading_() !== 'Which accounts do you spend from?'`, 'the budget step');
-      await fits(page);
+    await page.until(`['Which accounts do you spend from?', 'Track from when?'].includes(heading_())`, 'the accounts or the tracking question');
+    if ((await page.run('heading_()')) === 'Which accounts do you spend from?') {
       await page.run(`(() => {
-        const form = top_().querySelector('form');
-        const submit = form?.querySelector('button[type=submit]:not(:disabled)');
-        if (submit) form.requestSubmit(submit);
-        else byText_('button.btn.main', '', top_()).click();
+        const first = top_().querySelector('label.way input:not(:disabled)');
+        if (!first.checked) first.click();
+        first.form.requestSubmit();
       })()`);
-      await page.until(`heading_() === 'Everything is ready'`, 'the end of setup');
-      await page.run(`byText_('button', 'Open the budget').click()`);
-      await page.until(`location.pathname === '/' && !!document.querySelector('.list, .first')`, 'the budget page');
-      await page.run(PAGE_HELPERS);
-      await fits(page);
-      await finished(page, ['403 (Forbidden) ' + dev.site + '/api/setup/claim']);
-    });
+    }
+    await page.until(`heading_() === 'Track from when?'`, 'the tracking question');
+    await pause(500);
+    const question = await page.run(`top_().innerText`);
+    for (const option of ['This month', 'Everything the bank gives', 'Another day']) {
+      expect(question.includes(option), `the question does not offer “${option}”`);
+    }
+    expect(await page.run(`top_().querySelector('input[name=tracking][value=month]').checked`), 'this month is not chosen to begin with');
+    await fits(page);
+    await snap(page, 'setup-tracking');
+    await tap(page, 'label', 'Another day');
+    await page.until(`!!top_().querySelector('input[name=from]')?.offsetParent`, 'the field for the day');
+    const from = await dayFrom(page, 'input[name=from]', -2);
+    await type(page, 'input[name=from]', from);
+    await snap(page, 'setup-tracking-day');
+    await page.run(`top_().querySelector('form').requestSubmit()`);
+
+    await page.until(`!!top_().querySelector('form button[type=submit]:not(:disabled), button.btn.main')
+      && !['Looking for your budget', 'Track from when?', 'Which accounts do you spend from?'].includes(heading_())`, 'the budget step');
+    await fits(page);
+    await snap(page, 'setup-budget');
+    await page.run(`(() => {
+      const form = top_().querySelector('form');
+      const submit = form?.querySelector('button[type=submit]:not(:disabled)');
+      if (submit) form.requestSubmit(submit);
+      else byText_('button.btn.main', '', top_()).click();
+    })()`);
+    await page.until(`heading_() === 'Everything is ready'`, 'the end of setup');
+    await page.run(`byText_('button', 'Open the budget').click()`);
+    await page.until(`location.pathname === '/' && !!document.querySelector('.list, .first')`, 'the budget page');
+    await page.run(PAGE_HELPERS);
+    await fits(page);
+    const [status, body] = await ask(page, 'GET', '/api/settings');
+    expect(status === 200 && JSON.parse(body).trackFrom === from, `the tracking start is ${status === 200 && JSON.parse(body).trackFrom}, not ${from}`);
+    await finished(page, ['403 (Forbidden) ' + dev.site + '/api/setup/claim']);
   });
 } finally {
   await browser?.close();
