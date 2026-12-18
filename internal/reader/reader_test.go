@@ -3,6 +3,7 @@ package reader
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -135,6 +136,7 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 	}{
 		"it cannot be read":    {model.ErrUnreadable, model.AccountUnreadable},
 		"it cannot be reached": {model.ErrUnavailable, model.AccountOpen},
+		"an entry is unusable": {errors.New("an entry has no day"), model.AccountOpen},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
@@ -319,5 +321,52 @@ func TestTheReaderGoesByTheClockItIsGiven(t *testing.T) {
 		a.refresh()
 		equal(t, a.connection(id).LastTry, ahead.UTC())
 		equal(t, a.account(household).LastRead, ahead.UTC())
+	})
+}
+
+func TestAnUnusableBalanceKeepsTheEntriesAndTheLastBalance(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.refresh()
+		time.Sleep(time.Hour)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.bank.balances[household.UID] = 777
+		a.bank.ask = func(_ context.Context, c call) error {
+			if c.what == "balance" {
+				return fmt.Errorf("no balance the app can use: %w", model.ErrUnavailable)
+			}
+			return nil
+		}
+		a.refresh()
+		equal(t, a.stored(household), []string{"bread"})
+		equal(t, a.account(household).Amount, model.Cents(12345))
+		equal(t, a.account(household).State, model.AccountOpen)
+	})
+}
+
+func TestAReadThatWaitsForAnEarlierOneHasItsOwnTimeLimit(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, pocket)
+		a.tick(household)
+		a.bank.hold(pocket, nil) // never let go: the first read runs to its limit
+		waiting := a.refreshing(t.Context())
+		must(t, a.Count(t.Context(), []string{household.Hash, pocket.Hash}, phone))
+		must(t, <-waiting)
+		equal(t, a.account(pocket).InFigures(), true)
+	})
+}
+
+func TestTheTimerLoadsEverythingOnlyWhenABankIsDue(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.refresh()
+		a.loads.Store(0)
+		ctx, end := context.WithTimeout(t.Context(), 12*time.Hour)
+		defer end()
+		a.Run(ctx) // 144 ticks, in which the bank is due once
+		if n := a.loads.Load(); n > 4 {
+			t.Errorf("everything stored was loaded %d times", n)
+		}
+		equal(t, len(a.bank.reads(household)), 2)
 	})
 }

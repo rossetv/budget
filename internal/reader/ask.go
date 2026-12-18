@@ -21,6 +21,7 @@ const (
 // plan is all a read of one bank needs to know before it asks.
 type plan struct {
 	connection int64
+	try        model.Try // as noted when the read began
 	at         time.Time
 	loc        *time.Location
 	visitor    *model.Visitor
@@ -99,7 +100,7 @@ func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
 			return got, err
 		case errors.Is(err, model.ErrUnreadable):
 			r.log.Warn("a bank answers, but not for one of its accounts", "connection", p.connection, "counts", a.Counts, "err", err)
-			got.Accounts = append(got.Accounts, model.AccountRead{Account: a.Hash, Counted: a.Counts, State: model.AccountUnreadable})
+			got.Accounts = append(got.Accounts, model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountUnreadable})
 			continue
 		}
 		failure = err
@@ -117,17 +118,26 @@ func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
 // askAccount reads the balance of an account that counts only, as the store keeps nothing else of the others
 // than the traces it makes of their entries.
 func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.AccountRead, error) {
-	ar := model.AccountRead{Account: a.Hash, Counted: a.Counts, State: model.AccountOpen}
+	ar := model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountOpen}
 	entries, err := r.bank.Entries(ctx, a.Account, a.since, p.loc, p.visitor)
 	if err != nil {
 		return ar, known(err)
 	}
 	ar.Entries = entries
-	if a.Counts {
-		if ar.Balance, err = r.bank.Balance(ctx, a.Account, p.visitor); err != nil {
-			return ar, known(err)
-		}
+	if !a.Counts {
+		return ar, nil
 	}
+	balance, err := r.bank.Balance(ctx, a.Account, p.visitor)
+	if err == nil {
+		ar.Balance = balance
+		return ar, nil
+	}
+	if err = known(err); !errors.Is(err, model.ErrUnavailable) || ctx.Err() != nil {
+		return ar, err
+	}
+	// Some banks give no balance the app can use. The entries are good without one.
+	r.log.Warn("a bank gave the entries of an account but no balance; the last one stays", "connection", p.connection, "err", err)
+	ar.Balance = a.Balance
 	return ar, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -165,6 +166,7 @@ type app struct {
 	bank  *pretendBank
 	logs  *bytes.Buffer
 	clock func() time.Time
+	loads atomic.Int64 // of the whole Ledger
 
 	// For the rules:
 	ledgers   []model.Ledger
@@ -202,7 +204,18 @@ func (a *app) restart() {
 		a.ledgers, a.times = append(a.ledgers, l), append(a.times, now)
 		return pretendRules{app: a}
 	}
-	a.Reader = New(a.store, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }))
+	a.Reader = New(countedStore{a.store, &a.loads}, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }))
+}
+
+// countedStore counts how often everything stored is loaded.
+type countedStore struct {
+	model.Store
+	loads *atomic.Int64
+}
+
+func (s countedStore) Ledger(ctx context.Context) (model.Ledger, error) {
+	s.loads.Add(1)
+	return s.Store.Ledger(ctx)
 }
 
 // connect stores an approval of another bank, as Finish does, and ticks those given.
