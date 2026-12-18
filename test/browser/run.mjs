@@ -113,6 +113,34 @@ try {
     });
   }
 
+  // ---- the age line under the budget wraps where it is long, and is never cut
+
+  for (const state of ['hours', 'two-banks-refused', 'two-accounts']) {
+    await withState(state, '', async (dev) => {
+      for (const dark of [false, true]) {
+        await check(`the age line is whole in ${state} at 390 wide, ${dark ? 'dark' : 'light'}`, async () => {
+          const page = await open(dev.address, phone, dark);
+          await page.until(`!!document.querySelector('.sync > span')?.offsetParent`, 'the age line');
+          // The longest line there is: the bank's next turn is on another day.
+          const longest = '12 hours old, next update after 00:06 tomorrow';
+          const read = `(() => {
+            const line = document.querySelector('.sync > span');
+            if (!line || !line.offsetParent) return [];
+            const own = [line.textContent, line.scrollWidth > line.clientWidth];
+            line.textContent = ${JSON.stringify(longest)};
+            const big = document.querySelector('.big').getBoundingClientRect();
+            const low = line.getBoundingClientRect().bottom;
+            return [own, [line.textContent, line.scrollWidth > line.clientWidth], [low, big.top]];
+          })()`;
+          const [own, long, geometry] = await page.run(read);
+          expect(own && !own[1], `the age line is cut: ${own?.[0]}`);
+          expect(!long[1], `the longest age line is cut: ${long[0]}`);
+          await finished(page);
+        });
+      }
+    });
+  }
+
   // ---- the week page and what opens from it, for the admin
 
   await withState('usual', '', async (dev) => {

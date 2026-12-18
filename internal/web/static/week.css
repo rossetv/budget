@@ -55,7 +55,7 @@
   color: #fff;
   font-size: 14px;
   line-height: 22px;
-  white-space: nowrap;
+  text-align: left;
   opacity: calc(0.84 - 3.5 * var(--p));
   transform: translateY(var(--y));
 }
@@ -1310,7 +1310,6 @@ button.row:hover > svg {
 .sync {
   max-width: calc(100% - 100px);
 }
-.sync > span,
 .cap h1 > span {
   overflow: hidden;
   text-overflow: ellipsis;
