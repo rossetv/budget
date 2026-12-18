@@ -17,8 +17,9 @@ const (
 	StatusPending = "PDNG"
 )
 
-// Entry is one line of an account. Only those of the shown account are stored. Account and Reference
-// together identify it: both sides of a transfer between two accounts carry the same reference.
+// Entry is one line of an account. It is stored only while its account is the shown one, and kept
+// when another account is shown later. Account and Reference together identify it: both sides of a
+// transfer between two accounts carry the same reference.
 type Entry struct {
 	Account     string // Account.Hash
 	Reference   string // empty only before booking, when the bank has not given it a lasting one
@@ -27,7 +28,7 @@ type Entry struct {
 	Amount      Cents  // never negative; Credit gives the direction
 	Currency    string // always EUR in the shown account
 	Code        string // the bank's kind of entry, such as CARD_PAYMENT, TRANSFER or EXCHANGE
-	BookingDate Date
+	BookingDate Date   // never empty: Bank.Entries fills it when the bank sends none
 	ValueDate   Date
 	Creditor    Party
 	Debtor      Party
@@ -58,9 +59,8 @@ type Exchange struct {
 	InstructedAmount   string
 }
 
-// Trace is all the app stores of an entry read while its account is not the shown one. It has no place
-// for a shop, a name or a text, because those must not be stored. An account that was shown
-// earlier keeps the full entries from that time, and they are not shown.
+// Trace is all the app stores of an entry read while its account is not the shown one. Only booked
+// entries leave one. It has no place for a shop, a name or a text, because those must not be stored.
 // Amounts are compared only within one currency.
 type Trace struct {
 	Account     string

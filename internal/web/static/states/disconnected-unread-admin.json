@@ -1,0 +1,30 @@
+{
+  "state": "disconnected",
+  "bank": "Example Bank",
+  "account": "Main account",
+  "me": 1,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-11",
+  "updated": null,
+  "ageSeconds": 0,
+  "nextTry": null,
+  "accessDaysLeft": null,
+  "oldest": 0,
+  "limited": false,
+  "week": null
+}

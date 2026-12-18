@@ -28,8 +28,9 @@ type Store interface {
 	Installation(ctx context.Context) (Installation, error)
 	// UpdateInstallation ignores a change to Main.
 	UpdateInstallation(ctx context.Context, change func(*Installation)) error
-	// SetMain also clears Sync when the account differs from the one before. Only a euro account may be
-	// given; the caller checks that.
+	// SetMain also clears Sync.LastSuccess and Sync.Balance when the account differs from the one before.
+	// The rest of Sync stays, so that a refusal still holds. Only a euro account may be given; the
+	// caller checks that.
 	SetMain(ctx context.Context, hash string) error
 
 	// People gives the admin first, then the others in the order they were added.
@@ -38,7 +39,8 @@ type Store interface {
 	// Claim makes the admin, who may look back at everything. ErrClaimed when there is one.
 	Claim(ctx context.Context, email string) (Person, error)
 	AddPerson(ctx context.Context, p NewPerson) (Person, error)
-	// ChangePerson applies all of the change or none of it. ErrAdminFixed for a different address for the admin.
+	// ChangePerson applies all of the change or none of it. ErrAdminFixed for a different address for the
+	// admin: the admin command changes that through a method of the store itself, not of this interface.
 	ChangePerson(ctx context.Context, id int64, c PersonChange) error
 	// RemovePerson leaves what they paid with to the admin. ErrAdminFixed for the admin.
 	RemovePerson(ctx context.Context, id int64) error
@@ -49,19 +51,20 @@ type Store interface {
 	Owners(ctx context.Context) (map[Way]int64, error)
 
 	Entries(ctx context.Context, account string) ([]Entry, error)
-	// Traces covers every account except main, one that was shown earlier included.
+	// Traces covers every account except main. For one that was shown earlier that includes its booked entries.
 	Traces(ctx context.Context, main string) ([]Trace, error)
 	// SaveRead saves nothing and gives ErrNotShown when account is no longer the shown one.
 	// Otherwise it removes every entry of the account that is not booked, then adds those of the read,
 	// updating by reference. An empty reference matches nothing, so each such entry is added. A booked
-	// entry is never removed, and only a booked one updates it. Traces are added or updated by account
-	// and reference, and never removed. It sets LastSuccess, LastTry and Balance and clears
-	// NextTry, Failures and Ended.
+	// entry is never removed, and only a booked one updates it. Traces, which the caller makes from booked
+	// entries only, are added or updated by account and reference, and never removed. It sets
+	// LastSuccess, LastTry and Balance and clears NextTry, Failures and Ended.
 	SaveRead(ctx context.Context, account string, r Read) error
 
 	Sync(ctx context.Context) (Sync, error)
-	// SaveSync is for the Reader alone, which never runs it beside SetMain.
-	SaveSync(ctx context.Context, s Sync) error
+	// SaveSync saves nothing and gives ErrNotShown when account is no longer the shown one. A refusal holds
+	// for every account, so the Reader then gets Sync again and saves it with the refusal added.
+	SaveSync(ctx context.Context, account string, s Sync) error
 	// Session gives ErrNotFound before the first approval. It is kept out of the backups.
 	Session(ctx context.Context) (Session, error)
 	SaveSession(ctx context.Context, s Session) error
@@ -77,8 +80,10 @@ type Bank interface {
 	OpenSession(ctx context.Context, code string) (Session, error)
 	Balance(ctx context.Context, a Account, v *Visitor) (Cents, error)
 	// Entries gives everything from a day on, or the longest history the bank has when since is empty.
-	// A booked entry without a reference could not be told from its double, so it gives ErrUnavailable.
-	Entries(ctx context.Context, a Account, since Date, v *Visitor) ([]Entry, error)
+	// Where the bank sends no booking date, docs/contract.md says which day takes its place, in loc.
+	// A booked entry without a reference could not be told from its double, and one without any date
+	// has no week, so either gives an error that wraps ErrUnavailable and names the cause.
+	Entries(ctx context.Context, a Account, since Date, loc *time.Location, v *Visitor) ([]Entry, error)
 }
 
 // Reader decides when the bank is asked, and runs approvals.
@@ -93,11 +98,12 @@ type Reader interface {
 	Prepare(ctx context.Context, bank BankID) (state string, err error)
 	// Start gives the address of the bank's approval page.
 	Start(ctx context.Context, state string) (string, error)
-	// Finish checks the state before anything else. It stores the approval, picks the account when none
-	// is shown yet and only one is in euro, and starts a read without waiting for it. An empty code
-	// means the person said no. After any error the approval from before stays in use.
+	// Finish checks the state before anything else. It stores the approval, clears Sync.Ended, picks the
+	// account when none is shown yet and only one is in euro, and starts a read without waiting for it.
+	// An empty code means the person said no. After any error the approval from before stays in use.
 	Finish(ctx context.Context, state, code string) error
-	// ChooseAccount gives ErrNotFound for an account that is not approved or not in euro.
+	// ChooseAccount starts a read without waiting for it, as Finish does. It gives ErrNotFound for an
+	// account that is not approved or not in euro.
 	ChooseAccount(ctx context.Context, hash string) error
 }
 

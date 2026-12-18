@@ -15,7 +15,7 @@ For whoever changes one part of the app without reading the others. The types ar
 | Copies | one a day into `backups/`, the newest 14 kept, with neither the bank session nor the bank key |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com` and the Access team's host, both over HTTPS, through `HTTPS_PROXY` when set |
-| Lost admin account | `budget admin <new address>`, run in the container |
+| Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
 
 Every setting is required. One that is missing or malformed is named in the log and the app exits.
 
@@ -64,7 +64,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
 - Every other error under `/api` is a `Problem`. After a 204 the page reads again what it shows.
-- Removing the admin, or changing their address, answers 409 `admin-fixed`.
+- Removing the admin, or changing their address, is refused by the store as well, and answers 409 `admin-fixed`.
 - Changes are refused when they come from another site (`http.CrossOriginProtection`). The two
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
@@ -80,9 +80,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `ErrRefused` | 200, the old figures and `nextTry`, about 6 hours on |
 | `ErrUnavailable` | 200, the old figures and `nextTry`, after 1 minute, then 1, 2 and 4 hours |
 | `ErrNotYet` | 200, the old figures and `nextTry`; the bank was not asked |
-| `ErrAccessEnded` | 200, state `disconnected` with the last known figures |
+| `ErrAccessEnded` | 200, state `disconnected` with the last known figures, or a null week when the account was never read; the bank may not have been asked |
 | `ErrNotFound` | 200, state `new`, or `disconnected` when figures are stored |
-| `ErrNotShown` | 200, state `loading`: the admin chose another account during the read |
+| `ErrNotShown` | 200, state `loading`: the admin chose another account during the read, and its own read follows |
 | anything else | 500 `internal` |
 
 The body of each 200 is what `View.Week` gives after the read. 502 `unavailable` is only for `/api/banks`
@@ -90,20 +90,31 @@ and `/api/connect`.
 
 ## Entries and days
 
-- A purchase's `date` is the bank's booking date, for pending entries too. It decides the day and the week,
+- A purchase's `date` is the entry's booking date, pending or not. It decides the day and the week,
   for the top-up as well.
-- `time` comes from the entry's reference: its first 8 characters, read as a hexadecimal number, are a Unix
-  time. It is turned into the installation's time zone and used only when it falls on the booking date there.
-  Otherwise, or when there is no such number, `time` is empty and the date stays the booking date. The bank does
-  not document this.
+- `internal/bank` fills the booking date when the bank sends none, so it is never empty elsewhere. It takes the
+  first of these: the day of the time in the reference, if that lies in the 31 days before the read; the value
+  date; the day of the read. The last is for entries not yet booked only.
+- A booked entry without a reference, or without any of those dates, makes the read fail as `ErrUnavailable`.
+  The error says which of the two it was in plain words, `internal/reader` logs it, and neither holds
+  anything from the entry.
+- The time in a reference is its first 8 characters, read as a hexadecimal number: a Unix time, taken in the
+  installation's time zone. The bank does not document this.
+- A purchase's `time` is that time when it falls on the booking date. Otherwise, or without a reference, it
+  is empty and only the day shows.
 - Within a day, purchases without a time come last.
 
 ## The page
 
-- `ago` counts weeks back. Asking past the look-back gives 403 `out-of-reach`.
+- `ago` counts weeks back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest week stored
+  404 `not-found`.
 - The page calls `POST /api/refresh` itself when it opens and `ageSeconds` is over 15 minutes or the
-  state is `loading`, unless `nextTry` is set. It never does so while `disconnected` or `new`. The age counts on from `ageSeconds` while the page is
-  open, never from the device's clock. It turns yellow from 3 hours.
+  state is `loading`, unless `nextTry` is set. It never does so while `disconnected` or `new`. When the answer is
+  still `loading` without `nextTry`, it asks again after 2 seconds, at most 5 times, and then waits for the
+  person to pull or open the page again.
+- The age counts on from `ageSeconds` while the page is open, never from the device's clock. It turns yellow
+  from 3 hours.
+- `disconnected` with a null week shows the words for reconnecting and no figures.
 - With `nextTry` set the age line always names that time, however fresh the figures are.
 - Details come with each purchase, so opening one asks the server for nothing.
 - The `/connect` pages lead back with `connect=` in the address: `done`, `cancelled`, `failed` or `no-account`. They lead
@@ -133,8 +144,8 @@ dark use the same values.
 
 `internal/web/static/states` has one made-up answer per file, for opening the page without a server. The
 name says which: `setup-*` is `Setup`, `profile-*` is `Profile`, `settings` and `banks` are themselves and
-the rest are `WeekPage`. `earlier-1` to `earlier-5` answer `ago=1` to `ago=5` beside any of them, and `purchases`
-has one purchase of each kind.
+the rest are `WeekPage`. `earlier-1` to `earlier-5` answer `ago=1` to `ago=5` beside any of them, `purchases`
+has one purchase of each kind, and `disconnected-unread-*` is access that ended before the first read.
 
 They never reach the program. `internal/web` embeds files by kind (`static/*.html`, `static/*.css`, `static/*.js`,
 `static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.

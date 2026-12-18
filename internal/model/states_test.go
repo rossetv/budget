@@ -113,8 +113,14 @@ func checkSums(t *testing.T, p WeekPage) {
 	var spent Cents
 	for _, d := range w.Days {
 		var total Cents
-		for _, b := range d.Purchases {
+		for i, b := range d.Purchases {
 			total += b.Amount
+			if i > 0 && b.Time > d.Purchases[i-1].Time {
+				t.Errorf("%s is out of order: newest first, then those without a time", b.Name)
+			}
+			if b.ID == "" && (b.Time != "" || !b.Pending) {
+				t.Errorf("%s has no id, so it must be pending and without a time", b.Name)
+			}
 			if b.Date != d.Date {
 				t.Errorf("%s is dated %s under %s", b.Name, b.Date, d.Date)
 			}

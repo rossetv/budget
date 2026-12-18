@@ -51,23 +51,6 @@
         "total": 1560,
         "purchases": [
           {
-            "id": "",
-            "date": "2027-02-10",
-            "time": "13:20",
-            "name": "Green Basket",
-            "amount": 2340,
-            "pending": true,
-            "by": 2,
-            "way": {
-              "kind": "card",
-              "last4": "2222"
-            },
-            "network": "mastercard",
-            "original": null,
-            "bankText": "",
-            "iban": ""
-          },
-          {
             "id": "6b6c4330-0000-4000-8000-00000000001c",
             "date": "2027-02-10",
             "time": "11:00",
@@ -101,6 +84,23 @@
               "currency": "GBP",
               "amount": "6.00"
             },
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "",
+            "date": "2027-02-10",
+            "time": "",
+            "name": "Green Basket",
+            "amount": 2340,
+            "pending": true,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
             "bankText": "",
             "iban": ""
           }

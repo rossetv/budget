@@ -8,10 +8,10 @@ import "time"
 type PageState string
 
 const (
-	StateNew          PageState = "new"     // the bank is not connected yet, or no account is chosen
-	StateLoading      PageState = "loading" // connected, first read not finished
+	StateNew          PageState = "new"     // the bank was never connected, or no account is chosen
+	StateLoading      PageState = "loading" // connected, the shown account not read yet
 	StateLive         PageState = "live"
-	StateDisconnected PageState = "disconnected" // access has ended; the figures are the last known ones
+	StateDisconnected PageState = "disconnected" // access has ended; any figures are the last known ones
 )
 
 // WeekPage answers GET /api/week and POST /api/refresh.
@@ -26,7 +26,7 @@ type WeekPage struct {
 	AccessDaysLeft *int  `json:"accessDaysLeft"` // only for the admin, and only in the last 7 days
 	Oldest         int   `json:"oldest"`         // the largest "ago" this person can ask for
 	Limited        bool  `json:"limited"`        // older weeks are stored, and the look-back hides them
-	Week           *Week `json:"week"`           // null while new or loading
+	Week           *Week `json:"week"`           // null until the shown account has been read, even when disconnected
 }
 
 // Freshness goes with every answer about money.
@@ -86,13 +86,13 @@ type Pace struct {
 type Day struct {
 	Date      Date       `json:"date"`
 	Total     Cents      `json:"total"`
-	Purchases []Purchase `json:"purchases"` // newest first
+	Purchases []Purchase `json:"purchases"` // newest first, then those without a time
 }
 
 // Purchase carries everything its details sheet shows. Name and BankText are written by strangers.
 type Purchase struct {
-	ID       string    `json:"id"`   // the bank's reference, shown as the transaction id; empty for some pending ones
-	Date     Date      `json:"date"` // the booking date, which also decides the week
+	ID       string    `json:"id"`   // the bank's reference, shown as the transaction id; empty for some pending ones, which have no time either
+	Date     Date      `json:"date"` // Entry.BookingDate, which also decides the week
 	Time     string    `json:"time"` // 15:04, or empty when the bank gives no time on that date
 	Name     string    `json:"name"`
 	Amount   Cents     `json:"amount"` // negative for money back
