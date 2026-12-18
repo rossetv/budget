@@ -54,6 +54,9 @@ async function check(name, work) {
   }
 }
 
+// The word on the way back of the screen on top.
+const backWord = (page) => page.run(`top_().querySelector('button.backto').textContent.trim()`);
+
 // withState runs the program in a state for the checks given, and stops it after.
 async function withState(state, as, checks) {
   const dev = await startDev(binary, root, state, as);
@@ -458,6 +461,7 @@ try {
     await fits(page);
     await snap(page, 'budget-new');
     await save();
+    expect((await backWord(page)) === 'Settings', `the list of budgets leads back to ${await backWord(page)} after adding one`);
     expect(await group('Later'), 'no later group in the list');
     expect(/€500 a week/.test(await page.run(`top_().innerText`)), 'the later budget is not listed');
     expect(same(await periods(page)), 'a budget that begins later changed a period');
@@ -477,6 +481,12 @@ try {
     await page.until(`heading_() === '€400 a week'`, 'the screen of that budget');
     await type(page, 'input[name=amount]', '420');
     await page.until(`/Changes the \\d+ weeks?/.test(top_().innerText)`, 'what the change would do');
+    // another length changes the days periods begin on, and the count still says what the periods are
+    await page.run(`top_().querySelector('input[name=every][value=month]').click()`);
+    await page.until(`/A new month starts/.test(top_().innerText)`, 'the words about the new length');
+    expect(/Changes the \d+ weeks?/.test(await page.run(`top_().innerText`)), 'the count of periods changed by a month budget is not in weeks');
+    await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
+    await page.until(`/Changes the \\d+ weeks?/.test(top_().innerText) && !/A new month starts/.test(top_().innerText)`, 'the words for the same length');
     await snap(page, 'budget-change');
     await save();
     expect(/€420 a week/.test(await page.run(`top_().innerText`)), 'the changed amount is not listed');
@@ -507,6 +517,7 @@ try {
     const older = () => page.run(`+(top_().innerText.match(/(\\d+) older cards? (?:aren|isn)’t listed/) || [])[1]`);
     const olderBefore = await older();
     expect(olderBefore === 6, `Sam’s page counts ${olderBefore} older cards, not 6`);
+    expect((await backWord(page)) === 'Settings', `a person’s page leads back to ${await backWord(page)}`);
     await snap(page, 'person-cards');
     await tap(page, 'button', 'Choose cards');
     await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards');
@@ -565,6 +576,14 @@ try {
     await page.until(`heading_() === 'Sam'`, 'Sam’s page');
     const now = await older();
     expect(now > 6, `with tracking from today, ${now} older cards are not listed`);
+
+    // the digits of an older card say that it was used before, and whose it is
+    await tap(page, 'button', 'Choose cards');
+    await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards again');
+    await type(page, 'input.digits', '4101');
+    await page.until(`/Mastercard 4101/.test(top_().innerText)`, 'the older card in the list');
+    const said = await page.run(`byText_('label.way', '4101', top_()).innerText.replace(/\\s+/g, ' ')`);
+    expect(/before tracking began/.test(said) && /Alex/.test(said) && !/Not used yet/.test(said), `the older card reads: ${said}`);
     await finished(page);
   });
 

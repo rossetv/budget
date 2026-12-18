@@ -119,7 +119,7 @@
 
   // ---- what a page holds
 
-  const page = (title, parts, action, back = 'Back') =>
+  const page = (title, parts, action, back = backTo()) =>
     h(
       '.in',
       h('.lead', h('button.backto', { onclick: () => leave() }, icons.arrow(), back), action),
@@ -127,8 +127,10 @@
       parts,
     );
   // The pages that Settings leads to say where they lead back to.
+  // It reads the page being drawn, which may not be the one on top: a form can be open above it.
+  let drawing = null;
   function backTo() {
-    const under = stack.at(-2);
+    const under = stack[stack.indexOf(drawing) - 1];
     if (under?.name === 'settings') return 'Settings';
     if (under?.name === 'budgets') return 'Budgets';
     return under?.name === 'person' ? under.who.name : 'Back';
@@ -164,10 +166,13 @@
     }
     p.waits = false;
     // A page that cannot be drawn says so and can still be left, never leaving the one under it shut.
+    drawing = p;
     try {
       p.el.replaceChildren(VIEWS[p.name](p));
     } catch {
       p.el.replaceChildren(page('Settings', h('.none', h('h3', 'This didn’t open'), 'Go back and try again.')));
+    } finally {
+      drawing = null;
     }
   }
 
@@ -254,9 +259,8 @@
     for (const way of house.ways) draft.owners.set(keyOf(way), way.person);
 
     const usual = who.admin ? (members.length === 1 ? members[0] : null) : admin;
-    const older = house.olderWays
-      ? ` ${house.olderWays} older ${house.olderWays === 1 ? 'card isn’t' : 'cards aren’t'} listed.`
-      : '';
+    const unlisted = house.olderWays?.length || 0;
+    const older = unlisted ? ` ${unlisted} older ${unlisted === 1 ? 'card isn’t' : 'cards aren’t'} listed.` : '';
     return {
       admin: admin.id,
       ways: () => [...house.ways, ...draft.added],
@@ -365,7 +369,12 @@
         parent.changed();
       });
       const found = wanted && way.shops?.find((shop) => shop.toLowerCase().includes(wanted));
-      const used = way.lastUsed ? capital(lastDay(way.lastUsed)) : 'Not used yet';
+      const owner = way.older && house.people.find((one) => one.id === way.person);
+      const used = way.lastUsed
+        ? capital(lastDay(way.lastUsed))
+        : way.older
+          ? `Used before tracking began${owner && owner.id !== who.id ? `. It is ${owner.name}’s and will move to ${who.name}` : ''}`
+          : 'Not used yet';
       return h(
         `label.way.plain${other ? '' : '.off'}`,
         { 'data-way': key },
@@ -437,7 +446,17 @@
       digits.addEventListener('input', () => {
         digits.value = digits.value.replace(/\D/g, '');
         if (digits.value.length < 4) return;
-        const way = { kind: 'card', last4: digits.value, network: '', lastUsed: '', lastShop: '', shops: [], person: rules.admin };
+        const before = house.olderWays?.find((one) => one.last4 === digits.value);
+        const way = {
+          kind: 'card',
+          last4: digits.value,
+          network: before?.network || '',
+          lastUsed: '',
+          lastShop: '',
+          shops: [],
+          person: before?.person || rules.admin,
+          older: Boolean(before),
+        };
         digits.value = '';
         let there = $(`[data-way="${keyOf(way)}"]`, list);
         if (!there) {
@@ -467,7 +486,7 @@
 
     draw();
     total();
-    const older = house.olderWays;
+    const older = house.olderWays?.length || 0;
     return page(
       `${parent.name === 'profile' ? 'Your' : `${who.name}’s`} cards`,
       [
@@ -998,7 +1017,6 @@
       'Tracking from',
       [h('p.hint.under', 'The app ignores everything before this day.'), form],
       act,
-      backTo(),
     );
   }
 
@@ -1046,8 +1064,12 @@
     entry.amount === null
       ? 'No regular transfer yet'
       : `${wholeCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
-  const entryKind = (entry) =>
-    entry.matched ? `Matched automatically${entry.source ? `, from ${entry.source}` : ''}` : 'Set by hand';
+  // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
+  const entryKind = (entry, all = []) => {
+    const short = entry.source?.split(', ')[0];
+    const alike = all.some((one) => one !== entry && one.source?.split(', ')[0] === short);
+    return entry.matched ? `Matched automatically${short ? `, from ${alike ? entry.source : short}` : ''}` : 'Set by hand';
+  };
   function entryDays(entry) {
     const { first, last, phase } = entry;
     if (phase === 'later') return `From ${weekdayDay(first)}`;
@@ -1058,7 +1080,7 @@
   function budgetsPage() {
     const { entries } = house.budgets;
     const row = (entry) =>
-      goRow('budget', keyOfBudget(entry), null, entryTitle(entry), [entryDays(entry), entryKind(entry)]);
+      goRow('budget', keyOfBudget(entry), null, entryTitle(entry), [entryDays(entry), entryKind(entry, entries)]);
     const group = (title, phase) => {
       const them = entries.filter((entry) => entry.phase === phase);
       return (
@@ -1084,7 +1106,6 @@
         h('.adds', add),
       ],
       null,
-      backTo(),
     );
   }
 
@@ -1102,7 +1123,6 @@
         'Budget',
         h('.none', h('h3', 'This budget is no longer here')),
         null,
-        backTo(),
       );
     }
     const now = house.budget;
@@ -1204,17 +1224,27 @@
         .sort((a, b) => a.first.localeCompare(b.first))
         .at(-1);
     function outlookWords(o) {
-      const every = o.every === 'day' ? 'day' : o.every;
       const words = [];
       if (o.changes) {
+        const unit = o.length || 'period';
         words.push(
           'Changes the ',
-          h('b', `${o.changes} ${o.changes === 1 ? every : `${every}s`}`),
+          h('b', `${o.changes} ${o.changes === 1 ? unit : `${unit}s`}`),
           o.span ? ` from ${longDay(o.span.from)}${o.span.to ? ` to ${longDay(o.span.to)}` : ''}. ` : '. ',
         );
+        if (o.hidden) {
+          const some = o.hidden === o.changes ? (o.changes === 1 ? 'It is' : 'All of them are') : `${o.hidden} of them ${o.hidden === 1 ? 'is' : 'are'}`;
+          words.push(`${some} before the tracking start, so not shown now. `);
+        }
       }
-      // Where the budget begins matters when it is new or moves; otherwise only what it changes does.
-      if (!isNew && draft.first === entry.first) return words;
+      // Where the budget begins matters when it is new or when its periods would begin on other days.
+      const same =
+        !isNew &&
+        draft.first === entry.first &&
+        draft.matched === entry.matched &&
+        o.every === entry.every &&
+        o.day === entry.day;
+      if (same) return words;
       if (o.every === 'day') words.push('Every day is a period of its own. ');
       else if (o.every === 'week') {
         words.push('A new week starts every ', h('b', WEEKDAYS[o.day - 1]));
@@ -1446,7 +1476,7 @@
     );
     swap(true);
     if (isNew) p.changed();
-    return page(isNew ? 'New budget' : entryTitle(entry), [form, !isNew && h('div', remove)], act, backTo());
+    return page(isNew ? 'New budget' : entryTitle(entry), [form, !isNew && h('div', remove)], act);
   }
 
   function removeBudget(entry, button) {
@@ -1550,7 +1580,6 @@
         h('button.quiet.leave', { onclick: () => disconnect(bank) }, `Disconnect ${bank.name}`),
       ],
       act,
-      backTo(),
     );
   }
 
@@ -1677,7 +1706,6 @@
       house.banks.length ? 'Connect another bank' : 'Connect a bank',
       [h('p.hint.under', 'The app can read it. It can never move money.'), form],
       null,
-      backTo(),
     );
   }
 

@@ -202,7 +202,11 @@
         h('h2', { id: 'sheet-title' }, p.name),
         h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + budget.cashFor(p, Math.abs(p.amount))),
         h('p.orig', aboutPayment(p)),
-        taken && h('p.orig.taken', 'Taken from the account: ', h('b', kit.cash(p.paid, taken))),
+        taken && h(
+            'p.orig.taken',
+            back ? 'Back to the account: ' : 'Taken from the account: ',
+            h('b', (back ? '+' : '') + kit.cash(Math.abs(p.paid), taken)),
+          ),
         h(
           '.who',
           face(person),
