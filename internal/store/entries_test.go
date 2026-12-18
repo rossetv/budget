@@ -38,7 +38,7 @@ func readOf(t *testing.T, s *Store, connection int64, entries ...model.Entry) mo
 		if a.Connection != connection {
 			continue
 		}
-		ar := model.AccountRead{Account: a.Hash, Counted: a.Counts, State: model.AccountOpen, Entries: []model.Entry{}}
+		ar := model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountOpen, Entries: []model.Entry{}}
 		if a.Counts {
 			ar.Balance = model.Balance{Amount: 5000}
 		}
@@ -281,6 +281,14 @@ func TestAReadThatNoLongerFitsSavesNothing(t *testing.T) {
 	wantErr(t, s.SaveRead(t.Context(), late), model.ErrNotShown)
 	must(t, s.Count(t.Context(), []string{main}, nothingKept))
 
+	// Unticked and ticked again while it ran: the read may have covered only a recent stretch.
+	late = readOf(t, s, id, entry("c", "BOOK", 300))
+	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
+	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	wantErr(t, s.SaveRead(t.Context(), late), model.ErrNotShown)
+	read(t, s, id, entry("a", "BOOK", 100), entry("b", "PDNG", 200))
+	before = ledger(t, s)
+
 	wrong := readOf(t, s, id, entry("c", "BOOK", 300))
 	wrong.Connection = other
 	wantErr(t, s.SaveRead(t.Context(), wrong), model.ErrNotShown)
@@ -336,4 +344,32 @@ func TestEveryFieldOfAnEntryIsKept(t *testing.T) {
 	var raw []byte
 	must(t, s.db.QueryRow(`SELECT raw FROM entries WHERE key = 'full'`).Scan(&raw))
 	equal(t, string(raw), string(sent.Raw))
+}
+
+func TestAReferenceTheBankGivesAgainLaterIsAnotherEntry(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	rent := func(day model.Date) model.Entry {
+		e := entry("RENT", "BOOK", 90000)
+		e.BookingDate, e.Kind, e.Card = day, model.EntryTransfer, model.Card{}
+		return e
+	}
+	read(t, s, id, rent("2026-01-05"))
+	read(t, s, id, rent("2026-02-05"))
+	var days []model.Date
+	for _, e := range ledger(t, s).Entries {
+		days = append(days, e.BookingDate)
+	}
+	equal(t, days, []model.Date{"2026-01-05", "2026-02-05"})
+}
+
+func TestTwoEntriesAlikeButForTheirShopAreTwo(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	other := entry("batch", "BOOK", 350)
+	other.Creditor.Name = "Harbour Cafe"
+	for range 2 {
+		read(t, s, id, entry("batch", "BOOK", 350), other)
+	}
+	equal(t, len(brief(t, s)), 2)
 }

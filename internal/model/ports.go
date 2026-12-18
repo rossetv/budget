@@ -62,8 +62,8 @@ type Store interface {
 	SaveApproval(ctx context.Context, connection int64, bank BankID, s Session) (int64, error)
 	// SaveTry gives ErrNotFound for a connection that is no longer there.
 	SaveTry(ctx context.Context, connection int64, t Try) error
-	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked,
-	// or is no longer reached through this connection. Otherwise it removes every entry of those accounts
+	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked
+	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
 	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
 	// removed, and only a booked one updates it. Of a left-out account it keeps only traces. It sets LastTry
 	// and clears the rest of Try.

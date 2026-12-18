@@ -64,14 +64,16 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 	slices.SortFunc(ways, better)
 	found, err := list(ctx, tx, func(scan func(...any) error) (a model.Account, err error) {
 		var read int64
-		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &read, &a.Amount, &a.Booked)
+		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Ticks, &read, &a.Amount, &a.Booked)
 		a.LastRead = fromMicros(read)
 		if i := slices.IndexFunc(ways, func(w reach) bool { return w.account == a.Hash }); i >= 0 {
 			a.Connection, a.State = ways[i].connection.ID, ways[i].state
-			a.UID = sessions[a.Connection].UIDs[a.Hash]
+			if !ways[i].connection.Ended {
+				a.UID = sessions[a.Connection].UIDs[a.Hash]
+			}
 		}
 		return a, err
-	}, `SELECT hash, holder, name, kind, iban, other_id, currency, counts, last_read, balance, booked FROM accounts ORDER BY rowid`)
+	}, `SELECT hash, holder, name, kind, iban, other_id, currency, counts, ticks, last_read, balance, booked FROM accounts ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +186,7 @@ func (s *Store) Count(ctx context.Context, ticked []string, keep func(model.Ledg
 				continue
 			}
 			// The balance is as old as the last read that looked at it, and the history may have a gap.
-			if err := changeOne(ctx, tx, `UPDATE accounts SET counts = ?, last_read = 0, balance = 0, booked = 0 WHERE hash = ?`, counts, a.Hash); err != nil {
+			if err := changeOne(ctx, tx, `UPDATE accounts SET counts = ?, ticks = ticks + 1, last_read = 0, balance = 0, booked = 0 WHERE hash = ?`, counts, a.Hash); err != nil {
 				return err
 			}
 		}

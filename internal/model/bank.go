@@ -131,7 +131,7 @@ const (
 type Account struct {
 	Hash       string
 	Connection int64  // the approval it is read through; Store picks it
-	UID        string // what Bank asks with, empty when access has ended
+	UID        string // what Bank asks with, empty once the bank has ended access or its session is gone
 	Holder     string // the owner's name, which recognises their accounts at other banks
 	Name       string // never empty: Bank makes one up from the kind and the number
 	Kind       AccountKind
@@ -141,6 +141,7 @@ type Account struct {
 	State      AccountState
 
 	Counts   bool
+	Ticks    int64     // goes up each time it is ticked or unticked, so that a read can tell it began before
 	LastRead time.Time // zero until it was read in full since it was last ticked or unticked
 	Balance
 }
@@ -212,7 +213,7 @@ type Read struct {
 // booked, because saving it drops those it does not hold.
 type AccountRead struct {
 	Account string // Account.Hash
-	Counted bool   // when the read began
+	Ticks   int64  // Account.Ticks when the read began
 	State   AccountState
 	Balance         // of an account that counts
 	Entries []Entry // none unless State is open

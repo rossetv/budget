@@ -143,7 +143,7 @@ func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]mod
 	}
 	for _, read := range r.Accounts {
 		i := slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == read.Account })
-		if i < 0 || accounts[i].Connection != r.Connection || accounts[i].Counts != read.Counted {
+		if i < 0 || accounts[i].Connection != r.Connection || accounts[i].Ticks != read.Ticks {
 			return nil, model.ErrNotShown
 		}
 	}

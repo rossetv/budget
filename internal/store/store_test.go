@@ -211,6 +211,15 @@ func TestABankWhoseSessionIsMissingHasEnded(t *testing.T) {
 	}
 }
 
+func TestABankThatEndedAccessIsNotAskedAboutItsAccounts(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	must(t, s.SaveTry(t.Context(), id, model.Try{Ended: true}))
+	equal(t, find(t, s, main).UID, "")
+	get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank, approval("renewal", account(main, "Main", "EUR"))))
+	equal(t, find(t, s, main).UID, "uid-"+main)
+}
+
 func TestRenewingKeepsWhatCountsAndAWaitAndMarksWhatIsNoLongerApproved(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
@@ -310,7 +319,7 @@ func TestWhatCountsMustBeOpenAndInOneCurrency(t *testing.T) {
 func TestAnAccountThatCountsMayGoOnCountingOnceItCannotBeRead(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
-	must(t, s.SaveRead(t.Context(), model.Read{Connection: id, At: noon, Accounts: []model.AccountRead{{Account: main, Counted: true, State: model.AccountBlocked}}}))
+	must(t, s.SaveRead(t.Context(), model.Read{Connection: id, At: noon, Accounts: []model.AccountRead{{Account: main, Ticks: 1, State: model.AccountBlocked}}}))
 	equal(t, find(t, s, main).State, model.AccountBlocked)
 	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
 }
@@ -398,7 +407,7 @@ func TestDisconnectingDeletesTheBanksDataAndSessionOnly(t *testing.T) {
 	read(t, s, first, entry("mine", "BOOK", 100), traced(savings, "pocket", 200))
 	jointEntry := entry("theirs", "BOOK", 300)
 	jointEntry.Account = joint
-	must(t, s.SaveRead(t.Context(), model.Read{Connection: second, At: noon, Accounts: []model.AccountRead{{Account: joint, Counted: true, State: model.AccountOpen, Entries: []model.Entry{jointEntry}}}}))
+	must(t, s.SaveRead(t.Context(), model.Read{Connection: second, At: noon, Accounts: []model.AccountRead{{Account: joint, Ticks: 1, State: model.AccountOpen, Entries: []model.Entry{jointEntry}}}}))
 	must(t, s.Count(t.Context(), []string{joint}, func(model.Ledger) model.Kept {
 		return model.Kept{Moves: []model.Move{{Account: joint, Key: "theirs", Other: main}, {Account: main, Key: "mine"}}}
 	}))

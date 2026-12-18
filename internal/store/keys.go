@@ -27,15 +27,16 @@ const pendingKey = "pending/"
 type storedKey struct {
 	key       string
 	reference string
-	base      string // the key without its count, as if the reference were shared
-	content   string // empty for a trace, which keeps none
+	base      string     // the key without its count, as if the reference were shared
+	day       model.Date // the booking date
+	content   string     // empty for a trace, which keeps none
 	movable   bool
 }
 
 func storedKeys(ctx context.Context, tx *sql.Tx, account string) ([]storedKey, error) {
 	entries, err := list(ctx, tx, func(scan func(...any) error) (storedKey, error) {
 		e, err := scanEntry(scan)
-		return storedKey{key: e.Key, reference: e.Reference, base: alike(e.Reference, e), content: content(e), movable: movable(e)}, err
+		return storedKey{key: e.Key, reference: e.Reference, base: alike(e.Reference, e), day: e.BookingDate, content: content(e), movable: movable(e)}, err
 	}, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status = ? ORDER BY key`, account, model.StatusBooked)
 	if err != nil {
 		return nil, err
@@ -43,7 +44,7 @@ func storedKeys(ctx context.Context, tx *sql.Tx, account string) ([]storedKey, e
 	traces, err := list(ctx, tx, func(scan func(...any) error) (storedKey, error) {
 		t, err := scanTrace(scan)
 		e := model.Entry{Reference: t.Reference, Credit: t.Credit, Amount: t.Amount, Currency: t.Currency, BookingDate: t.BookingDate}
-		return storedKey{key: t.Key, reference: t.Reference, base: alike(t.Reference, e), movable: true}, err
+		return storedKey{key: t.Key, reference: t.Reference, base: alike(t.Reference, e), day: t.BookingDate, movable: true}, err
 	}, `SELECT `+traceColumns+` FROM traces WHERE account = ? ORDER BY key`, account)
 	for _, t := range traces {
 		if !slices.ContainsFunc(entries, func(e storedKey) bool { return e.key == t.key }) {
@@ -77,19 +78,22 @@ func alike(reference string, e model.Entry) string {
 // that is also there booked. renamed holds stored keys that must change, as their reference turned out
 // to be given to several entries.
 func assignKeys(read []model.Entry, stored []storedKey) (keyed []model.Entry, renamed map[string]string) {
+	// A reference is shared once two entries that differ carry it. The same entry twice in one read is one.
 	shared := map[string]bool{}
-	sameReference := map[string]map[string]bool{}
+	first := map[string]model.Entry{}
 	for _, e := range read {
-		if e.Status == model.StatusBooked && e.Reference != "" {
-			if sameReference[e.Reference] == nil {
-				sameReference[e.Reference] = map[string]bool{}
-			}
-			sameReference[e.Reference][alike("", e)] = true
-			shared[e.Reference] = shared[e.Reference] || len(sameReference[e.Reference]) > 1
+		if e.Status != model.StatusBooked || e.Reference == "" {
+			continue
+		}
+		if f, ok := first[e.Reference]; !ok {
+			first[e.Reference] = e
+		} else if alike("", f) != alike("", e) || content(f) != content(e) {
+			shared[e.Reference] = true
 		}
 	}
 	for _, s := range stored {
-		if s.reference != "" && s.key != s.reference {
+		// Booked on another day than the one stored, it is another entry, as when a standing order keeps its reference.
+		if f, ok := first[s.reference]; s.reference != "" && (s.key != s.reference || ok && f.BookingDate != s.day) {
 			shared[s.reference] = true
 		}
 	}
