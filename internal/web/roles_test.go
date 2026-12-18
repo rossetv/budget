@@ -140,3 +140,28 @@ func TestBeforeTheClaimOnlySetupAnswers(t *testing.T) {
 		t.Errorf("setup before the claim gave %s", w.Body.String())
 	}
 }
+
+func TestSomeoneRemovedIsRefusedAtTheVeryNextRequest(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	s.setUp(t)
+	own := fmt.Sprintf("/api/people/%d/picture", s.sam.ID)
+	if w := s.serve(s.putPicture(t, s.sam.ID, sam, "image/png", photo(t, 20, 20))); w.Code != http.StatusNoContent {
+		t.Fatalf("before the removal: %d", w.Code)
+	}
+	for _, path := range []string{"/api/profile", "/api/period?ago=0", own} {
+		if w := s.do(t, "GET", path, sam, ""); w.Code != http.StatusOK {
+			t.Fatalf("before the removal, %s gave %d", path, w.Code)
+		}
+	}
+	if w := s.do(t, "DELETE", fmt.Sprintf("/api/people/%d", s.sam.ID), alex, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("the removal gave %d", w.Code)
+	}
+	for _, path := range []string{"/api/profile", "/api/period?ago=0", own} {
+		wantEmptyForbidden(t, s.do(t, "GET", path, sam, ""))
+	}
+	wantEmptyForbidden(t, s.serve(s.putPicture(t, s.sam.ID, sam, "image/png", photo(t, 20, 20))))
+	if _, err := s.store.Picture(t.Context(), s.sam.ID); err == nil {
+		t.Error("a picture of someone removed was kept")
+	}
+}

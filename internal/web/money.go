@@ -51,6 +51,8 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request, me model.Person
 			return err
 		}
 	case <-wait.C:
+	case <-r.Context().Done():
+		return nil // nobody is left to answer, and the read goes on
 	}
 	page, err := s.view.Period(r.Context(), me, 0)
 	if err != nil {

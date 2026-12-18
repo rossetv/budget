@@ -36,14 +36,14 @@ gives is not lost.</li>
 <li>Of other approved accounts, only what tells a transfer between the household's own accounts from
 spending: the date, the amount and its direction, the bank's reference, and a fingerprint of the other
 side's account number. No shop, name or text.</li>
-<li>The name, Google address and picture of each person the admin let in, and which card belongs to
+<li>The name, email address and picture of each person the admin let in, and which card belongs to
 whom.</li>
 </ul>
 <p>All of it stays on the household's server, with a copy made each day and kept for two weeks. Nothing is
 sold or passed on, and there is no advertising or tracking.</p>
 
 <h2>Who sees what</h2>
-<p>Only the people the household's admin added, each signing in with their own Google account. Each sees
+<p>Only the people the household's admin added, each signing in with their own account. Each sees
 the balance and the spending as far back as the admin allows. Only the admin sees the settings and can
 connect a bank. The two companies the app works through see what they need: Enable Banking, to reach the
 bank, and Cloudflare, to sign people in.</p>
@@ -75,7 +75,7 @@ bank's own statements are the record that counts. The app is offered as it is, w
 is right or always there.</p>
 
 <h2>Signing in</h2>
-<p>Each person signs in with their own Google account and keeps it to themselves. The admin decides who may
+<p>Each person signs in with their own account and keeps it to themselves. The admin decides who may
 use the app and how far back each person sees, and can end anyone's use at any time.</p>
 
 <p>How the app treats what it reads is on the <a href="/privacy">privacy page</a>.</p>

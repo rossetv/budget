@@ -4,7 +4,9 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -122,6 +124,9 @@ func TestPublicPagesOpenToEveryoneAndLoadNothingElse(t *testing.T) {
 			t.Fatalf("%s gave %d", path, w.Code)
 		}
 		body := strings.ToLower(w.Body.String())
+		if strings.Contains(body, "google") {
+			t.Errorf("%s names one sign-in, though another household may use another", path)
+		}
 		for _, loads := range []string{"<script", "<link", "src=", "url(", "@import", "://", "style=", "<img", "<iframe"} {
 			if strings.Contains(body, loads) {
 				t.Errorf("%s holds %q", path, loads)
@@ -191,6 +196,26 @@ func TestThePeriod(t *testing.T) {
 	})
 }
 
+// serveBy serves in the background, so that a handler that never returns fails the test instead of hanging it.
+func serveBy(t *testing.T, s *site, r *http.Request, release func()) *httptest.ResponseRecorder {
+	t.Helper()
+	var w *httptest.ResponseRecorder
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w = s.serve(r)
+	}()
+	select {
+	case <-done:
+		return w
+	case <-time.After(5 * time.Second):
+		release()
+		<-done
+		t.Fatal("the request was still waiting after 5 seconds")
+		return nil
+	}
+}
+
 // Not parallel: it shortens the wait every refresh is built with.
 func TestASlowRefreshAnswersWithThePeriodAsItStandsAndReadsOn(t *testing.T) {
 	was := refreshWait
@@ -198,9 +223,10 @@ func TestASlowRefreshAnswersWithThePeriodAsItStandsAndReadsOn(t *testing.T) {
 	t.Cleanup(func() { refreshWait = was })
 	s := household(t, pageOf{page: model.PeriodPage{State: model.StateLoading, Banks: []string{}, Accounts: []string{}}})
 	s.reader.hold = make(chan struct{})
-	defer close(s.reader.hold)
+	release := sync.OnceFunc(func() { close(s.reader.hold) })
+	defer release()
 	ctx, leave := context.WithCancel(t.Context())
-	w := s.serve(request(t, "POST", "/api/refresh", sam, "").WithContext(ctx))
+	w := serveBy(t, s, request(t, "POST", "/api/refresh", sam, "").WithContext(ctx), release)
 	leave()
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"loading"`) {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
@@ -213,4 +239,23 @@ func TestASlowRefreshAnswersWithThePeriodAsItStandsAndReadsOn(t *testing.T) {
 	if s.reader.readCtx == nil || s.reader.readCtx.Err() != nil {
 		t.Error("the read was not left running once the person had their answer")
 	}
+}
+
+// Not parallel: it lengthens the wait every refresh is built with.
+func TestARefreshIsLetGoWhenThePersonLeaves(t *testing.T) {
+	was := refreshWait
+	refreshWait = time.Hour
+	t.Cleanup(func() { refreshWait = was })
+	s := household(t, pageOf{page: model.PeriodPage{State: model.StateLoading, Banks: []string{}, Accounts: []string{}}})
+	s.reader.hold = make(chan struct{})
+	ctx, leave := context.WithCancel(t.Context())
+	release := sync.OnceFunc(func() { close(s.reader.hold) })
+	defer release()
+	go func() {
+		for ctx.Err() == nil && len(s.reader.asked()) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		leave()
+	}()
+	serveBy(t, s, request(t, "POST", "/api/refresh", sam, "").WithContext(ctx), release)
 }
