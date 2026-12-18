@@ -87,10 +87,10 @@ func (r *Rules) Plan(e model.BudgetEdit) (model.BudgetPlan, error) {
 	if err != nil {
 		return model.BudgetPlan{}, err
 	}
-	return model.BudgetPlan{Budgets: after.ledger.Budgets, Periods: after.Keep().Periods}, nil
+	return model.BudgetPlan{Budgets: after.ledger.Budgets, Periods: after.ledger.Kept.Periods}, nil
 }
 
-// edited gives the figures as they are right after an edit.
+// edited gives the figures as they are once an edit is saved.
 func (r *Rules) edited(e model.BudgetEdit) (*Rules, error) {
 	items := slices.Clone(r.items)
 	// Until setup is done there is only the first budget, which setting it again replaces.
@@ -138,17 +138,17 @@ func (r *Rules) edited(e model.BudgetEdit) (*Rules, error) {
 		return k.Last >= r.today && !slices.Contains(r.ledger.Kept.Periods, k) && !after.lost(k)
 	})
 	after.divide()
-	// Later on, the period of today is cut by what was known as it went. Where that would cut it otherwise than it
+	saved := after
+	saved.ledger.Kept.Periods, saved.hindsight = after.Keep().Periods, false
+	saved.divide()
+	// From now on the period of today is cut by what was known as it went. Where that would cut it otherwise than it
 	// shows now, because the transfer was recognised only since, it is frozen too.
-	later := after
-	later.ledger.Kept.Periods, later.hindsight = after.Keep().Periods, false
-	later.divide()
 	now := after.whole[len(after.whole)-1]
-	if !now.frozen && !sameFigures(now, later.whole[len(later.whole)-1]) {
-		after.ledger.Kept.Periods = append(later.ledger.Kept.Periods, after.kept(now, now.Last))
-		after.divide()
+	if !now.frozen && now.budget != nil && !sameFigures(now, saved.whole[len(saved.whole)-1]) {
+		saved.ledger.Kept.Periods = append(saved.ledger.Kept.Periods, after.kept(now, now.Last))
+		saved.divide()
 	}
-	return &after, nil
+	return &saved, nil
 }
 
 func holds(s model.Span, d model.Date) bool { return d >= s.From && (s.To == "" || d <= s.To) }
@@ -159,27 +159,20 @@ func (r *Rules) samePick(old, now string) bool {
 	return old == now || now == "" && ok && old == r.payments.id(chain[len(chain)-1].stream)
 }
 
-// refrozen leaves of each frozen period the days before and after those to be worked out again. One that would
-// have to be worked out from a lost transfer stays.
+// refrozen leaves out the days to be worked out again, but for those whose amount a lost transfer gave. A period that
+// two budgets share now is divided between them.
 func (r *Rules) refrozen(rows []model.KeptPeriod, again func(model.Date) bool) []model.KeptPeriod {
 	var out []model.KeptPeriod
 	for _, k := range rows {
-		first, last := k.First, k.Last
-		for first <= last && again(first) {
-			first = first.AddDays(1)
-		}
-		if first > last {
-			if r.lost(k) && k.Last <= cmp.Or(endOf(r.items, r.itemOn(k.First)), k.Last) {
+		for end := k.Last; k.First <= end; k.First = k.Last.AddDays(1) {
+			k.Last = k.First
+			for next := k.Last.AddDays(1); next <= end && r.itemOn(next) == r.itemOn(k.First); next = next.AddDays(1) {
+				k.Last = next
+			}
+			if !again(k.First) || r.lost(k) {
 				out = append(out, k)
 			}
-			continue
 		}
-		day := first
-		for day <= last && !again(day) {
-			day = day.AddDays(1)
-		}
-		k.First, k.Last = first, day.AddDays(-1)
-		out = append(out, k)
 	}
 	return out
 }
@@ -217,6 +210,17 @@ func (r *Rules) rejoin(at model.Date) {
 		// A matched budget opened here with an earlier amount. Its first period is worked out again.
 		r.ledger.Kept.Periods = slices.Delete(rows, i, i+1)
 		return
+	}
+	// It takes in the other part of itself, and stops at any period that is only partly inside.
+	for _, k := range rows {
+		switch {
+		case k.First < whole.First && k.Last >= whole.First:
+			whole.First = k.Last.AddDays(1)
+		case k.First <= whole.Last && k.Last > whole.Last:
+			whole.Last = k.First.AddDays(-1)
+		case k.First >= whole.First && k.Last <= whole.Last && whole.Budget == nil:
+			whole.Budget, whole.Matched = k.Budget, k.Matched
+		}
 	}
 	rows = slices.DeleteFunc(rows, func(k model.KeptPeriod) bool { return k.First >= whole.First && k.Last <= whole.Last })
 	i, _ = slices.BinarySearchFunc(rows, whole.First, func(k model.KeptPeriod, d model.Date) int { return cmp.Compare(k.First, d) })

@@ -23,6 +23,7 @@ type Rules struct {
 	spending []model.Spending // from the tracking start on
 	payments *payments
 	balance  model.Now
+	read     model.Date // the day up to which every account that counts was read
 	first    model.Date // the oldest day with an entry, empty without any
 
 	items    []model.BudgetItem // the whole list, see budgetItems
@@ -61,7 +62,11 @@ func NewWith(l model.Ledger, now time.Time, packed rates.Table) *Rules {
 	if published, err := time.Parse(time.DateOnly, packed.Date); err == nil && r.today <= model.DateOf(published.AddDate(0, ratesMonths, 0)) {
 		list = packed.Currencies
 	}
+	r.read = r.today
 	for _, a := range l.Accounts {
+		if a.Counts {
+			r.read = min(r.read, model.DateOf(a.LastRead.In(now.Location())))
+		}
 		if a.Counts && a.Currency != "" {
 			r.currency = model.CurrencyOf(a.Currency)
 		}
@@ -219,23 +224,21 @@ func (r *Rules) Budget() model.BudgetStatus {
 }
 
 // Keep gives the moves, what is kept already, and once a budget has been known every period of a matched one before
-// the current one. Those set by hand can always be worked out again.
+// the current one. Those set by hand can always be worked out again, and one without an amount may still get it from
+// what its bank has not been read for yet.
 func (r *Rules) Keep() model.Kept {
 	k := model.Kept{Moves: slices.Clone(r.moves), Periods: slices.Clone(r.ledger.Kept.Periods)}
 	if !r.known() {
 		return k
 	}
 	for _, p := range r.whole[:len(r.whole)-1] {
-		if r.keeps(p) {
+		if !p.frozen && p.item != noItem && r.items[p.item].Matched && (p.budget != nil || p.Last < r.read) {
 			k.Periods = append(k.Periods, r.kept(p, p.Last))
 		}
 	}
 	slices.SortFunc(k.Periods, func(a, b model.KeptPeriod) int { return cmp.Compare(a.First, b.First) })
 	return k
 }
-
-// keeps says whether a period is to be frozen once it is over.
-func (r *Rules) keeps(p period) bool { return !p.frozen && p.item != noItem && r.items[p.item].Matched }
 
 func (r *Rules) kept(p period, last model.Date) model.KeptPeriod {
 	return model.KeptPeriod{First: p.First, Last: last, Rhythm: p.rhythm, Budget: p.budget, Currency: r.currency.Code, Matched: p.matched}

@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,6 +15,8 @@ type history struct {
 	t   *testing.T
 	loc *time.Location
 	model.Ledger
+	// unread is the day the bank was last read, at noon, while it is not read any more.
+	unread model.Date
 }
 
 const ownIBAN = "IE29AIBK93115212345678"
@@ -88,7 +91,17 @@ func (h *history) weeklyFrom(pocket string, first model.Date, clock string, amou
 
 func (h *history) balance(amount model.Cents) { h.Accounts[0].Amount = amount }
 
-func (h *history) asOf(at string) *Rules { return New(h.Ledger, h.clock(at)) }
+func (h *history) asOf(at string) *Rules {
+	l := h.Ledger
+	l.Accounts = slices.Clone(l.Accounts)
+	l.Accounts[0].LastRead = h.clock(at)
+	if h.unread != "" {
+		l.Accounts[0].LastRead = h.clock(string(h.unread) + " 12:00")
+		l.Entries = slices.DeleteFunc(slices.Clone(l.Entries), func(e model.Entry) bool { return e.Day() > h.unread })
+		l.Traces = slices.DeleteFunc(slices.Clone(l.Traces), func(t model.Trace) bool { return t.Day > h.unread })
+	}
+	return New(l, h.clock(at))
+}
 
 // budgets lists the budget of every stored period, oldest first, with 0 for none.
 func budgets(r *Rules) []model.Cents {

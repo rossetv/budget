@@ -24,6 +24,11 @@ func (h *history) edit(at string, e model.BudgetEdit) *Rules {
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	for i, k := range p.Periods {
+		if k.First > k.Last || i > 0 && k.First <= p.Periods[i-1].Last {
+			h.t.Fatalf("after %+v the store would refuse %+v beside the one before it", e, k)
+		}
+	}
 	h.Budgets = p.Budgets
 	h.Kept.Periods = p.Periods
 	return h.asOf(at)
@@ -490,12 +495,15 @@ func TestAnEditLeavesFrozenBudgetsThatCannotBeWorkedOutAgain(t *testing.T) {
 	const now = "2026-12-18 12:00"
 	h := savingsGone(t)
 	before := figures(h.asOf(now))
-	r := h.edit(now, adding(byHand("2026-12-10", 20000, model.Weekly)))
-	same(t, "a week cut short", last(r, 3), []string{
-		"2026-12-07 2026-12-09 week true 45000 0 45000", "2026-12-10 2026-12-16 week false 20000 0 20000", "2026-12-17 2026-12-23 week false 30000 0 -",
-	})
-	same(t, "and whole again", last(h.edit(now, removing("2026-12-10")), 3)[:1], []string{"2026-12-07 2026-12-13 week true 45000 0 45000"})
-	same(t, "elsewhere", figures(h.asOf(now))[:13], before[:13])
+	add := adding(byHand("2026-12-10", 20000, model.Weekly))
+	// What is put over a finished period takes its place for good, and is counted.
+	if o, err := h.asOf(now).Outlook(add); err != nil || o.Changes != 2 || *o.Span != (model.Span{From: "2026-12-07", To: "2026-12-16"}) {
+		t.Errorf("outlook %+v, %v", o, err)
+	}
+	same(t, "a week cut short", figures(h.edit(now, add)), append(slices.Clone(before[:13]),
+		"2026-12-07 2026-12-09 week true 45000 0 45000", "2026-12-10 2026-12-16 week false 20000 0 20000", before[15]))
+	same(t, "and whole again", figures(h.edit(now, removing("2026-12-10"))), append(slices.Clone(before[:14]),
+		"2026-12-14 2026-12-16 week false - 0 -", before[15]))
 
 	h = savingsGone(t)
 	same(t, "up to today", last(h.edit(now, removing("2026-12-17")), 1), []string{"2026-12-14 2026-12-20 week true 45000 0 -"})
@@ -504,7 +512,7 @@ func TestAnEditLeavesFrozenBudgetsThatCannotBeWorkedOutAgain(t *testing.T) {
 	h = savingsGone(t)
 	h.edit(now, adding(model.BudgetInput{First: "2026-10-05", Matched: true}))
 	h.edit(now, adding(byHand("2026-09-21", 10000, model.Weekly)))
-	r = h.edit(now, changing("2026-09-21", byHand("2026-12-16", 10000, model.Weekly)))
+	r := h.edit(now, changing("2026-09-21", byHand("2026-12-16", 10000, model.Weekly)))
 	if got := budgets(r)[4:14]; slices.Min(got) != 45000 {
 		t.Errorf("the budget passed by has %v", got)
 	}
@@ -525,6 +533,45 @@ func TestAMatchedBudgetWhoseTransferIsGoneCanBeginOnAnotherDay(t *testing.T) {
 	same(t, "from its Monday", figures(r)[1:2], []string{"2026-09-14 2026-09-20 week true 45000 0 45000"})
 }
 
+func TestWeeksTheBankWasNotReadForGetTheirBudgetOnceItIs(t *testing.T) {
+	h := mondays(t, 18)
+	h.unread = "2026-11-20"
+	r := h.edit("2026-12-18 12:00", adding(byHand("2027-01-04", 50000, model.Weekly)))
+	if got := budgets(r); !slices.Equal(got[10:], []model.Cents{45000, 0, 0, 0, 0}) {
+		t.Errorf("while it is not read, the budgets are %v", got)
+	}
+	h.Kept = r.Keep()
+	h.unread = ""
+	if got := budgets(h.asOf("2026-12-19 12:00")); slices.Min(got) != 45000 {
+		t.Errorf("once it is, the budgets are %v", got)
+	}
+}
+
+func TestAWeekCutWhileItsTransferIsLostKeepsItsAmountInBothParts(t *testing.T) {
+	const now = "2026-12-18 12:00"
+	h := mondays(t, 15)
+	h.edit(now, adding(model.BudgetInput{First: "2026-11-02", Matched: true}))
+	before := figures(h.asOf(now))[:14]
+	h.Entries, h.Traces = nil, nil
+	r := h.edit(now, changing("2026-11-02", model.BudgetInput{First: "2026-12-09", Matched: true}))
+	same(t, "cut", last(r, 3)[:2], []string{"2026-12-07 2026-12-08 week true 45000 0 45000", "2026-12-09 2026-12-13 week true 45000 0 45000"})
+	same(t, "whole", figures(h.edit(now, removing("2026-12-09")))[:14], before)
+}
+
+func TestAPeriodMadeWholeStopsAtTheNextOne(t *testing.T) {
+	for _, e := range []model.BudgetEdit{removing("2026-09-10"), changing("2026-09-10", model.BudgetInput{First: "2026-10-06", Matched: true})} {
+		h := newHistory(t)
+		h.buy("2026-09-01 12:00", 100)
+		h.Budgets[0].Rhythm = model.DefaultRhythm
+		h.weekly("2026-09-08", "07:10", 45000, 45000)
+		h.edit("2026-09-17 12:00", adding(model.BudgetInput{First: "2026-09-10", Matched: true}))
+		h.weekly("2026-09-22", "07:10", 45000, 45000, 45000, 45000, 45000)
+		h.Kept = h.asOf("2026-10-25 12:00").Keep()
+		h.Entries, h.Traces = h.Entries[:1], nil
+		h.edit("2026-10-25 12:00", e) // which checks the rows
+	}
+}
+
 func TestTheWeekOfTodayGoesOnWaitingForItsTransferAfterABudgetWasAddedAndRemoved(t *testing.T) {
 	h := mondays(t, 10)
 	h.edit("2026-11-18 12:00", adding(byHand("2026-11-18", 100, model.Weekly)))
@@ -542,6 +589,16 @@ func TestAWeekDividedBetweenTwoLostTransfersIsJoinedAgain(t *testing.T) {
 		h.Entries, h.Traces = nil, nil
 		same(t, "joined", last(h.edit(now, e), 2)[:1], []string{"2026-12-07 2026-12-13 week true 45000 0 45000"})
 	}
+}
+
+func TestAWeekMadeWholeKeepsTheAmountOneOfItsPartsHad(t *testing.T) {
+	const now = "2026-12-18 12:00"
+	h := mondays(t, 13)
+	h.weekly("2026-12-14", "07:10", 45000)
+	h.edit(now, adding(model.BudgetInput{First: "2026-12-10", Matched: true}))
+	h.Entries, h.Traces = nil, nil
+	same(t, "divided", last(h.asOf(now), 3)[:2], []string{"2026-12-07 2026-12-09 week true - 0 -", "2026-12-10 2026-12-13 week true 45000 0 45000"})
+	same(t, "joined", last(h.edit(now, removing("2026-12-10")), 2)[:1], []string{"2026-12-07 2026-12-13 week true 45000 0 45000"})
 }
 
 func TestAMatchedBudgetMovedToTheDayOfItsTransferNoLongerOpensWithAnEarlierOne(t *testing.T) {
@@ -593,6 +650,7 @@ func TestAFinishedPeriodNeverChangesByItself(t *testing.T) {
 		h := newHistory(t)
 		day, due, amount := model.Date("2026-09-07"), model.Date("2026-09-07"), model.Cents(45000)
 		other := day.AddDays(g.IntN(20))
+		h.buy("2026-09-01 12:00", 100)
 		pass := func(days int) {
 			for range days {
 				day = day.AddDays(1)
@@ -615,6 +673,24 @@ func TestAFinishedPeriodNeverChangesByItself(t *testing.T) {
 		pass(20 + g.IntN(30))
 		for range 4 {
 			r := h.asOf(at())
+			switch g.IntN(6) {
+			case 0:
+				h.unread = day // and perhaps approved again later
+			case 1, 2:
+				h.unread = ""
+			case 3:
+				// The bank is disconnected, and another one's transfers may come.
+				h.Kept = r.Keep()
+				h.Entries, h.Traces, h.unread = h.Entries[:1], nil, ""
+				amount += 1000
+				gone := figures(h.asOf(at()))
+				for i, p := range r.periods[:len(r.periods)-1] {
+					if p.budget != nil && !slices.Contains(gone, figures(r)[i]) {
+						t.Fatalf("seed %d: without the bank %s is not in %q", seed, figures(r)[i], gone)
+					}
+				}
+			}
+			r = h.asOf(at())
 			in := byHand(day.AddDays(g.IntN(60)-35), model.Cents(1000+g.IntN(90000)), []model.Length{model.Daily, model.Weekly, model.Monthly}[g.IntN(3)])
 			in.Matched = g.IntN(2) == 0
 			one := r.items[g.IntN(len(r.items))]
@@ -658,12 +734,16 @@ func TestAFinishedPeriodNeverChangesByItself(t *testing.T) {
 					if ok && was != all[i] {
 						t.Fatalf("seed %d, on %s after %+v: %q became %q\nlist %+v", seed, day, e, was, all[i], h.Budgets)
 					}
+					// One without a budget that ended while the bank was not read may still get it.
+					if p.budget == nil && h.unread != "" && p.Last >= h.unread {
+						continue
+					}
 					if p.frozen || p.item != len(r.items)-1 || !r.items[p.item].Matched {
 						seen[p.First] = all[i]
 					}
 				}
 				for _, e := range r.Budgets().Entries {
-					if e.Phase != model.BudgetEarlier {
+					if e.Phase != model.BudgetEarlier || h.unread != "" {
 						continue
 					}
 					amount := model.Cents(0)
