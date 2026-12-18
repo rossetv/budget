@@ -1,6 +1,5 @@
 {
- "session_id": "527446d2-9a8f-47e5-a134-3a038ce2cdec",
- "accounts": [
+ "Example Bank": [
   {
    "account_id": {
     "iban": "IE29AIBK93115212345678",
@@ -29,8 +28,6 @@
    "credit_limit": null,
    "legal_age": null,
    "postal_address": null,
-   "uid": "8d4f4e49-da18-4590-aeb2-b61bf591680c",
-   "identification_hash": "WwpbCiJsZWRnZXJzIiwKImxlZGdlcnNfbm8iLAoiY29kZSIKXSwKWwoibGVkZ2VycyIsCiJjb2lua2luZCIKXQpd.MvFb6QtZsWLFLiTCPIDuBWXy7VoEgwff7xTf+LtauAA=",
    "identification_hashes": [
     "WwpbCiJsZWRnZXJzIiwKImxlZGdlcnNfbm8iLAoiY29kZSIKXQpd.7t5UZJwmeoeMrmD/cNdtb2fqeK3IyLx12nGNhwAnuRA=",
     "WwpbCiJsZWRnZXJzIiwKImxlZGdlcnNfbm8iLAoiY29kZSIKXQpd.7t5UZJwmeoeMrmD/cNdtb2fqeK3IyLx12nGNhwAnuRA=",
@@ -52,7 +49,7 @@
    "all_account_ids": [],
    "account_servicer": null,
    "name": "Alex Robin Sample",
-   "details": "Savings",
+   "details": "Holidays",
    "usage": "PRIV",
    "cash_account_type": "SVGS",
    "product": null,
@@ -61,24 +58,41 @@
    "credit_limit": null,
    "legal_age": null,
    "postal_address": null,
-   "uid": "fd626473-4a91-4852-9fb9-a4a8b16b2288",
-   "identification_hash": "WwpbCiJob3VzZV9uYW1lIgpdLApbCiJob3VzZV9jb3VudHJ5IgpdLApbCiJsZWRnZXJzIiwKImxlZGdlcnNfbm8iLAoiZXh0cmEiLAoibWV0aG9kX25hbWUiCl0sClsKImxlZGdlcnMiLAoibGVkZ2Vyc19ubyIsCiJleHRyYSIsCiJkaXN0aW5ndWlzaGluZyIKXQpd.J+m7M/jS14Qw/4caCVd1+hyIVmXOmRabYJBOYNzerP8=",
    "identification_hashes": [
     "WwpbCiJob3VzZV9uYW1lIgpdLApbCiJob3VzZV9jb3VudHJ5IgpdLApbCiJsZWRnZXJzIiwKImludGVybmFsX25vIgpdCl0=.J+m7M/jS14Qw/4caCVd1+hyIVmXOmRabYJBOYNzerP8=",
     "WwpbCiJob3VzZV9uYW1lIgpdLApbCiJob3VzZV9jb3VudHJ5IgpdLApbCiJsZWRnZXJzIiwKInRleHQiCl0KXQ==.q05IV9QDfmGxLQjOsceqiu3lbpSmSZmmTt/owhzpaoY="
    ]
   }
  ],
- "aspsp": {
-  "name": "Example Bank",
-  "country": "IE"
- },
- "psu_type": "personal",
- "access": {
-  "accounts": null,
-  "balances": true,
-  "transactions": true,
-  "transactions_extended_history": true,
-  "valid_until": "2027-10-31T11:24:08Z"
- }
+ "Sample Savings": [
+  {
+   "account_id": {
+    "iban": null,
+    "other": {
+     "identification": "90000012345678",
+     "scheme_name": "BBAN",
+     "issuer": null
+    }
+   },
+   "all_account_ids": [
+    {
+     "identification": "90000012345678",
+     "scheme_name": "BBAN",
+     "issuer": null
+    }
+   ],
+   "account_servicer": null,
+   "name": "SAMPLE ALEX ROBIN",
+   "details": "Everyday",
+   "usage": "PRIV",
+   "cash_account_type": "CACC",
+   "product": null,
+   "currency": null,
+   "psu_status": null,
+   "credit_limit": null,
+   "legal_age": null,
+   "postal_address": null,
+   "identification_hashes": []
+  }
+ ]
 }

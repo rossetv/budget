@@ -1,5 +1,5 @@
-// Package devbank plays Enable Banking and a bank behind it, with made-up accounts. Only the
-// development program and tests use it.
+// Package devbank plays Enable Banking and two made-up banks behind it, which differ in nearly everything
+// a bank can differ in. Only the development program and tests use it.
 package devbank
 
 import (
@@ -9,8 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,8 +29,9 @@ const (
 	ApprovalSite = "https://auth.bank.example"
 	approvalPath = "/ais/start"
 
-	// Name and Country are the bank the made-up household uses.
-	Name    = "Example Bank"
+	// The banks with made-up accounts, both in Country. The other banks on the list approve no account.
+	Example = "Example Bank"
+	Sample  = "Sample Savings"
 	Country = "IE"
 
 	pageSize = 50
@@ -44,41 +45,48 @@ type Settings struct {
 	Now         func() time.Time
 }
 
-// Bank answers everything internal/bank asks, over HTTP. It starts with First.
+// Bank answers everything internal/bank asks, over HTTP. It starts with First and Plain("USD").
 type Bank struct {
-	set  Settings
-	mux  *http.ServeMux
-	mu   sync.Mutex
-	book Ledger
+	set Settings
+	mux *http.ServeMux
 
-	approvals map[string]approval // waiting for the person, by the id in the page's address
-	codes     map[string]approval // given, and not yet traded for a session
-	accounts  map[string]*account // by uid
-	sessions  int
+	mu        sync.Mutex
+	tellers   map[string]*teller   // by the bank's name
+	approvals map[string]approval  // waiting for the person, by the id in the page's address
+	codes     map[string]approval  // given, and not yet traded for a session
+	accounts  map[string]*approved // by uid
+	closed    map[string]bool      // by Account.Hash
+}
 
-	down    bool
+// teller is one bank, and the trouble it is in.
+type teller struct {
+	book    Ledger
 	refuses bool
 	retryAt time.Time // zero when the refusal does not say
+	down    bool
 	delay   time.Duration
 }
 
 type approval struct {
 	state string
-	bank  map[string]any
+	bank  model.BankID
 	until time.Time
 }
 
-// account is one account under one approval.
-type account struct {
-	savings bool
-	until   time.Time
-	ended   bool
+// approved is one account under one approval.
+type approved struct {
+	bank  string
+	hash  string
+	until time.Time
+	ended bool
 }
 
 func New(set Settings) *Bank {
 	b := &Bank{
-		set: set, mux: http.NewServeMux(), book: First(),
-		approvals: map[string]approval{}, codes: map[string]approval{}, accounts: map[string]*account{},
+		set: set, mux: http.NewServeMux(),
+		tellers:   map[string]*teller{Example: {book: First()}, Sample: {book: Plain("USD")}},
+		approvals: map[string]approval{}, codes: map[string]approval{}, accounts: map[string]*approved{},
+		closed: map[string]bool{},
 	}
 	b.mux.HandleFunc("GET /aspsps", b.signed(b.banks))
 	b.mux.HandleFunc("POST /auth", b.signed(b.startApproval))
@@ -92,57 +100,65 @@ func New(set Settings) *Bank {
 
 func (b *Bank) ServeHTTP(w http.ResponseWriter, r *http.Request) { b.mux.ServeHTTP(w, r) }
 
-func (b *Bank) change(do func()) {
+// at changes one bank. A bank without made-up accounts cannot be changed.
+func (b *Bank) at(bank string, do func(*teller)) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	do()
+	t := b.tellers[bank]
+	if t == nil {
+		panic("there is no made-up bank " + bank)
+	}
+	do(t)
 }
 
-// Serve replaces what the bank knows.
-func (b *Bank) Serve(l Ledger) { b.change(func() { b.book = l }) }
+// Serve replaces what the ledger's bank knows.
+func (b *Bank) Serve(l Ledger) { b.at(l.bank, func(t *teller) { t.book = l }) }
 
-// Refuse turns down every read of an account for having asked too often. With a time it says
+// Refuse turns down every read of the bank's accounts for having asked too often. With a time it says
 // when to come back and relents then; with 0 it says nothing and lasts until Recover.
-func (b *Bank) Refuse(after time.Duration) {
-	b.change(func() {
-		b.refuses, b.retryAt = true, time.Time{}
+func (b *Bank) Refuse(bank string, after time.Duration) {
+	b.at(bank, func(t *teller) {
+		t.refuses, t.retryAt = true, time.Time{}
 		if after > 0 {
-			b.retryAt = b.set.Now().Add(after)
+			t.retryAt = b.set.Now().Add(after)
 		}
 	})
 }
 
-// GoDown fails every call.
-func (b *Bank) GoDown() { b.change(func() { b.down = true }) }
+// GoDown fails every read of the bank's accounts.
+func (b *Bank) GoDown(bank string) { b.at(bank, func(t *teller) { t.down = true }) }
 
-// SlowDown makes each read of an account take this long.
-func (b *Bank) SlowDown(by time.Duration) { b.change(func() { b.delay = by }) }
+// SlowDown makes each read of one of the bank's accounts take this long.
+func (b *Bank) SlowDown(bank string, by time.Duration) { b.at(bank, func(t *teller) { t.delay = by }) }
 
 // Recover ends Refuse, GoDown and SlowDown.
-func (b *Bank) Recover() {
-	b.change(func() { b.down, b.refuses, b.delay = false, false, 0 })
+func (b *Bank) Recover(bank string) {
+	b.at(bank, func(t *teller) { t.down, t.refuses, t.delay = false, false, 0 })
 }
 
-// EndAccess ends every approval given so far. Only a new one gives access again.
-func (b *Bank) EndAccess() {
-	b.change(func() {
-		for _, a := range b.accounts {
+// EndAccess ends every approval the bank gave so far. Only a new one gives access again.
+func (b *Bank) EndAccess(bank string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, a := range b.accounts {
+		if a.bank == bank {
 			a.ended = true
 		}
-	})
+	}
+}
+
+// Close closes an account for good: it can no longer be read, and a new approval lists it without a
+// uid, as Enable Banking does for an account that is closed or blocked.
+func (b *Bank) Close(account string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed[account] = true
 }
 
 func (b *Bank) signed(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := b.checkSignature(r); err != nil {
 			fail(w, http.StatusUnauthorized, "INVALID_TOKEN", err.Error())
-			return
-		}
-		b.mu.Lock()
-		down := b.down
-		b.mu.Unlock()
-		if down {
-			fail(w, http.StatusServiceUnavailable, "ASPSP_ERROR", "the pretend bank is down")
 			return
 		}
 		next(w, r)
@@ -199,12 +215,9 @@ func (b *Bank) startApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := rand.Text()
-	b.change(func() {
-		b.approvals[id] = approval{
-			state: ask.State, until: ask.Access.Until,
-			bank: map[string]any{"name": ask.Bank.Name, "country": ask.Bank.Country},
-		}
-	})
+	b.mu.Lock()
+	b.approvals[id] = approval{state: ask.State, until: ask.Access.Until, bank: ask.Bank}
+	b.mu.Unlock()
 	answer(w, http.StatusOK, map[string]any{
 		"url":              ApprovalSite + approvalPath + "?sessionid=" + id,
 		"authorization_id": id,
@@ -238,7 +251,7 @@ func (b *Bank) approvalPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = page.Execute(w, a.bank["name"])
+	_ = page.Execute(w, a.bank.Name)
 }
 
 func (b *Bank) approvalAnswer(w http.ResponseWriter, r *http.Request) {
@@ -297,62 +310,84 @@ func (b *Bank) openSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(b.codes, ask.Code)
-	b.sessions++
-	s := unpack[map[string]any]("session.json")
-	s["session_id"] = b.renewed(s["session_id"])
-	s["aspsp"] = a.bank
-	s["access"].(map[string]any)["valid_until"] = a.until.UTC().Format(time.RFC3339)
-	for i, one := range s["accounts"].([]any) {
-		one := one.(map[string]any)
-		uid := b.renewed(one["uid"])
-		one["uid"] = uid
-		b.accounts[uid] = &account{savings: i > 0, until: a.until}
+	accounts := []any{}
+	if t := b.tellers[a.bank.Name]; t != nil && a.bank.Country == Country {
+		for _, book := range t.book.accounts {
+			one := maps.Clone(book.about)
+			one["uid"] = nil
+			hash := one["identification_hash"].(string)
+			if !b.closed[hash] {
+				uid := rand.Text()
+				one["uid"] = uid
+				b.accounts[uid] = &approved{bank: a.bank.Name, hash: hash, until: a.until}
+			}
+			accounts = append(accounts, one)
+		}
 	}
-	answer(w, http.StatusOK, s)
+	answer(w, http.StatusOK, map[string]any{
+		"session_id": rand.Text(),
+		"accounts":   accounts,
+		"aspsp":      map[string]any{"name": a.bank.Name, "country": a.bank.Country},
+		"psu_type":   "personal",
+		"access": map[string]any{
+			"accounts": nil, "balances": true, "transactions": true, "transactions_extended_history": true,
+			"valid_until": a.until.UTC().Format(time.RFC3339),
+		},
+	})
 }
-
-// renewed gives an id that is new with each approval, as the bank's are.
-func (b *Bank) renewed(id any) string { return fmt.Sprintf("%s%04x", id.(string)[:32], b.sessions) }
 
 type reading struct {
 	uid     string
-	entries []entry
-	balance model.Cents
+	book    Ledger
+	place   int
+	balance string // the bank's code for the kind of balance it gives
 }
 
 func (b *Bank) ofAccount(next func(http.ResponseWriter, *http.Request, reading)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		uid := r.PathValue("uid")
 		b.mu.Lock()
-		delay := b.delay
+		var delay time.Duration
+		if a := b.accounts[uid]; a != nil {
+			delay = b.tellers[a.bank].delay
+		}
 		b.mu.Unlock()
 		if !pause(r.Context(), delay) {
 			return
 		}
-		uid := r.PathValue("uid")
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		now := b.set.Now()
 		a := b.accounts[uid]
-		switch {
-		case a == nil:
+		if a == nil {
 			fail(w, http.StatusNotFound, "ACCOUNT_DOES_NOT_EXIST", "there is no such account")
 			return
+		}
+		t := b.tellers[a.bank]
+		place := t.book.place(a.hash)
+		switch {
 		case a.ended || !now.Before(a.until):
 			fail(w, http.StatusUnauthorized, "EXPIRED_SESSION", "the approval has ended")
 			return
-		case b.refuses && (b.retryAt.IsZero() || now.Before(b.retryAt)):
-			if !b.retryAt.IsZero() {
-				left := (b.retryAt.Sub(now) + time.Second - 1) / time.Second
+		case t.refuses && (t.retryAt.IsZero() || now.Before(t.retryAt)):
+			if !t.retryAt.IsZero() {
+				left := (t.retryAt.Sub(now) + time.Second - 1) / time.Second
 				w.Header().Set("Retry-After", strconv.Itoa(int(left)))
 			}
 			fail(w, http.StatusTooManyRequests, "ASPSP_RATE_LIMIT_EXCEEDED", "asked too often")
 			return
+		case t.down:
+			fail(w, http.StatusServiceUnavailable, "ASPSP_ERROR", "the pretend bank is down")
+			return
+		case b.closed[a.hash] || place < 0:
+			fail(w, http.StatusUnprocessableEntity, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "the account cannot be read")
+			return
 		}
-		read := reading{uid, b.book.main, b.book.balance}
-		if a.savings {
-			read.entries, read.balance = b.book.savings, b.book.saved
+		kind := "ITAV"
+		if t.book.booked {
+			kind = "CLBD"
 		}
-		next(w, r, read)
+		next(w, r, reading{uid: uid, book: t.book, place: place, balance: kind})
 	}
 }
 
@@ -371,10 +406,14 @@ func pause(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+var balanceNames = map[string]string{"ITAV": "Interim available", "CLBD": "Closing booked"}
+
 func (b *Bank) balances(w http.ResponseWriter, _ *http.Request, read reading) {
 	answer(w, http.StatusOK, map[string]any{"balances": []any{map[string]any{
-		"name": "Interim available", "balance_amount": money(read.balance), "balance_type": "ITAV",
-		"last_change_date_time": nil, "reference_date": nil, "last_committed_transaction": nil,
+		"name":           balanceNames[read.balance],
+		"balance_amount": money(read.book.accounts[read.place].balance, read.book.currency()),
+		"balance_type":   read.balance, "last_change_date_time": nil, "reference_date": nil,
+		"last_committed_transaction": nil,
 	}}})
 }
 
@@ -404,8 +443,8 @@ func (b *Bank) transactions(w http.ResponseWriter, r *http.Request, read reading
 	}
 
 	found := []entry{}
-	for _, e := range read.entries {
-		if model.Date(e["booking_date"].(string)) >= at.From {
+	for _, e := range read.book.lines(read.place) {
+		if day := filed(e); day == "" || model.Date(day) >= at.From {
 			found = append(found, e)
 		}
 	}

@@ -1,10 +1,10 @@
 package devbank_test
 
 import (
-	"context"
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
-	"errors"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rossetv/budget/internal/bank"
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
 )
@@ -26,9 +27,10 @@ const (
 )
 
 var (
-	theBank = model.BankID{Country: devbank.Country, Name: devbank.Name}
-	noon    = time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone)
-	keys    = sync.OnceValue(func() [2]*rsa.PrivateKey { return [2]*rsa.PrivateKey{newKey(), newKey()} })
+	noon = time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone)
+	keys = sync.OnceValue(func() [2]*rsa.PrivateKey { return [2]*rsa.PrivateKey{newKey(), newKey()} })
+	// The longest approval each bank gives, as its entry in the list says.
+	longest = map[string]time.Duration{devbank.Example: 180 * 24 * time.Hour, devbank.Sample: 90 * 24 * time.Hour, "Pocketful": 90 * 24 * time.Hour}
 )
 
 func newKey() *rsa.PrivateKey {
@@ -39,20 +41,18 @@ func newKey() *rsa.PrivateKey {
 	return k
 }
 
-// visit is the app's own client before a pretend bank.
+// visit calls the pretend bank as Enable Banking's clients do.
 type visit struct {
-	*bank.Client
 	bank   *devbank.Bank
 	server *httptest.Server
-	ahead  atomic.Int64 // how far the clock of both has moved on from noon
+	ahead  atomic.Int64 // how far the clock has moved on from noon
 	pages  atomic.Int64 // the pages of entries asked for
 }
 
 func start(t *testing.T) *visit {
 	t.Helper()
 	v := &visit{}
-	now := func() time.Time { return noon.Add(time.Duration(v.ahead.Load())) }
-	v.bank = devbank.New(devbank.Settings{Application: application, Key: &keys()[0].PublicKey, Site: site, Now: now})
+	v.bank = devbank.New(devbank.Settings{Application: application, Key: &keys()[0].PublicKey, Site: site, Now: v.now})
 	v.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/transactions") {
 			v.pages.Add(1)
@@ -60,16 +60,91 @@ func start(t *testing.T) *visit {
 		v.bank.ServeHTTP(w, r)
 	}))
 	t.Cleanup(v.server.Close)
-	v.Client = bank.New(application, keys()[0], site, bank.WithBaseURL(v.server.URL), bank.WithClock(now))
 	return v
 }
 
-// answer opens the bank's page as a browser does, presses a button and gives the address it leads to.
-func (v *visit) answer(t *testing.T, button string) url.Values {
+func (v *visit) now() time.Time { return noon.Add(time.Duration(v.ahead.Load())) }
+
+func token(key *rsa.PrivateKey, app string, at time.Time) string {
+	t := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
+		Issuer: "enablebanking.com", Audience: jwt.ClaimStrings{"api.enablebanking.com"},
+		IssuedAt: jwt.NewNumericDate(at), ExpiresAt: jwt.NewNumericDate(at.Add(5 * time.Minute)),
+	})
+	t.Header["kid"] = app
+	s, err := t.SignedString(key)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// reply is what the bank answered: its status, its Retry-After and its error code, if any.
+type reply struct {
+	status     int
+	retryAfter string
+	code       string
+}
+
+// call makes one request signed as the app signs it, and decodes a good answer into out.
+func (v *visit) call(t *testing.T, method, path string, body, out any) reply {
 	t.Helper()
-	address, err := v.Authorise(t.Context(), theBank, "a-state", noon.AddDate(0, 0, 90))
+	return v.callAs(t, token(keys()[0], application, v.now()), method, path, body, out)
+}
+
+func (v *visit) callAs(t *testing.T, tok, method, path string, body, out any) reply {
+	t.Helper()
+	var payload bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&payload).Encode(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, v.server.URL+path, &payload)
 	if err != nil {
 		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	got := reply{status: resp.StatusCode, retryAfter: resp.Header.Get("Retry-After")}
+	if resp.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&e)
+		got.code = e.Error
+		return got
+	}
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return got
+}
+
+func (v *visit) authorise(t *testing.T, bank string, until time.Time) (string, reply) {
+	t.Helper()
+	var out struct {
+		URL string `json:"url"`
+	}
+	r := v.call(t, http.MethodPost, "/auth", map[string]any{
+		"access": map[string]any{"valid_until": until.UTC().Format(time.RFC3339)},
+		"aspsp":  map[string]any{"name": bank, "country": devbank.Country},
+		"state":  "a-state", "redirect_url": site + "/connect/callback", "psu_type": "personal",
+	}, &out)
+	return out.URL, r
+}
+
+// answer opens the bank's page as a browser does, presses a button and gives the address it leads to.
+func (v *visit) answer(t *testing.T, bank, button string) url.Values {
+	t.Helper()
+	address, r := v.authorise(t, bank, v.now().Add(longest[bank]))
+	if r.status != http.StatusOK {
+		t.Fatalf("the approval was refused: %+v", r)
 	}
 	path, ok := strings.CutPrefix(address, devbank.ApprovalSite)
 	if !ok {
@@ -99,58 +174,232 @@ func (v *visit) answer(t *testing.T, button string) url.Values {
 	return back.Query()
 }
 
-func (v *visit) connect(t *testing.T) model.Session {
-	t.Helper()
-	s, err := v.OpenSession(t.Context(), v.answer(t, "yes").Get("code"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
+type session struct {
+	Accounts []struct {
+		UID      *string `json:"uid"`
+		Hash     string  `json:"identification_hash"`
+		Currency string  `json:"currency"`
+	} `json:"accounts"`
+	Access struct {
+		ValidUntil time.Time `json:"valid_until"`
+	} `json:"access"`
 }
 
-func (v *visit) entries(t *testing.T, a model.Account, since model.Date) []model.Entry {
+func (v *visit) open(t *testing.T, code string) (session, reply) {
 	t.Helper()
-	got, err := v.Entries(t.Context(), a, since, devbank.Zone, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return got
+	var s session
+	r := v.call(t, http.MethodPost, "/sessions", map[string]string{"code": code}, &s)
+	return s, r
 }
 
-func TestTheAppReadsThePretendBankFromTheApprovalToTheLastPage(t *testing.T) {
+// connect approves the bank and gives the uid of each account, by its lasting name.
+func (v *visit) connect(t *testing.T, bank string) map[string]string {
+	t.Helper()
+	s, r := v.open(t, v.answer(t, bank, "yes").Get("code"))
+	if r.status != http.StatusOK {
+		t.Fatalf("no session: %+v", r)
+	}
+	uids := map[string]string{}
+	for _, a := range s.Accounts {
+		if a.UID != nil {
+			uids[a.Hash] = *a.UID
+		}
+	}
+	return uids
+}
+
+type entry = map[string]any
+
+// read gives every entry of an account from a day on, following the continuation keys.
+func (v *visit) read(t *testing.T, uid, from string) ([]entry, reply) {
+	t.Helper()
+	var all []entry
+	q := url.Values{}
+	if from != "" {
+		q.Set("date_from", from)
+	}
+	for {
+		var page struct {
+			Transactions []entry `json:"transactions"`
+			More         *string `json:"continuation_key"`
+		}
+		if r := v.call(t, http.MethodGet, "/accounts/"+uid+"/transactions?"+q.Encode(), nil, &page); r.status != http.StatusOK {
+			return nil, r
+		}
+		all = append(all, page.Transactions...)
+		if page.More == nil {
+			return all, reply{status: http.StatusOK}
+		}
+		q = url.Values{"continuation_key": {*page.More}}
+	}
+}
+
+func (v *visit) entries(t *testing.T, uid string) []entry {
+	t.Helper()
+	all, r := v.read(t, uid, "")
+	if r.status != http.StatusOK {
+		t.Fatalf("the entries were refused: %+v", r)
+	}
+	return all
+}
+
+type balance struct {
+	Kind   string `json:"balance_type"`
+	Amount struct {
+		Currency string `json:"currency"`
+		Amount   string `json:"amount"`
+	} `json:"balance_amount"`
+}
+
+func (v *visit) balances(t *testing.T, uid string) []balance {
+	t.Helper()
+	var out struct {
+		Balances []balance `json:"balances"`
+	}
+	if r := v.call(t, http.MethodGet, "/accounts/"+uid+"/balances", nil, &out); r.status != http.StatusOK {
+		t.Fatalf("the balance was refused: %+v", r)
+	}
+	return out.Balances
+}
+
+func str(e entry, key string) string { s, _ := e[key].(string); return s }
+
+func amount(e entry) string { return e["transaction_amount"].(map[string]any)["amount"].(string) }
+
+func name(e entry, side string) string { s, _ := e[side].(map[string]any)["name"].(string); return s }
+
+func TestEachBankApprovesItsOwnAccountsForItsOwnTime(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	q := v.answer(t, "yes")
-	if q.Get("state") != "a-state" {
-		t.Errorf("the state came back as %q", q.Get("state"))
+	for _, tc := range []struct {
+		bank       string
+		accounts   []string
+		currencies string
+	}{
+		{devbank.Example, []string{devbank.Main, devbank.Pocket}, "EUR EUR"},
+		{devbank.Sample, []string{devbank.Everyday}, "USD"},
+		{"Pocketful", nil, ""},
+	} {
+		q := v.answer(t, tc.bank, "yes")
+		if q.Get("state") != "a-state" {
+			t.Errorf("%s: the state came back as %q", tc.bank, q.Get("state"))
+		}
+		s, r := v.open(t, q.Get("code"))
+		if r.status != http.StatusOK {
+			t.Fatalf("%s: no session: %+v", tc.bank, r)
+		}
+		var hashes, currencies []string
+		for _, a := range s.Accounts {
+			hashes, currencies = append(hashes, a.Hash), append(currencies, a.Currency)
+			if a.UID == nil {
+				t.Errorf("%s: an account has no uid", tc.bank)
+			}
+		}
+		if strings.Join(hashes, " ") != strings.Join(tc.accounts, " ") || strings.Join(currencies, " ") != tc.currencies {
+			t.Errorf("%s approved %v in %v", tc.bank, hashes, currencies)
+		}
+		if !s.Access.ValidUntil.Equal(noon.Add(longest[tc.bank])) {
+			t.Errorf("%s gives access until %s", tc.bank, s.Access.ValidUntil)
+		}
+		if _, r := v.open(t, q.Get("code")); r.status == http.StatusOK {
+			t.Errorf("%s: the code worked twice", tc.bank)
+		}
 	}
-	s, err := v.OpenSession(t.Context(), q.Get("code"))
-	if err != nil {
-		t.Fatal(err)
+	if _, r := v.authorise(t, devbank.Sample, noon.Add(longest[devbank.Example])); r.status == http.StatusOK {
+		t.Error("Sample Savings gave access for longer than it can")
 	}
-	if len(s.Accounts) != 2 || !s.ValidUntil.Equal(noon.AddDate(0, 0, 90)) {
-		t.Fatalf("the approval covers %d accounts until %s", len(s.Accounts), s.ValidUntil)
-	}
-	if _, err := v.OpenSession(t.Context(), q.Get("code")); err == nil {
-		t.Error("the code worked twice")
-	}
+}
 
-	for i, want := range []struct {
-		balance        model.Cents
+func TestTheAppReadsEveryPageOfEachAccount(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	uids := v.connect(t, devbank.Example)
+	for _, want := range []struct {
+		account        string
+		balance        string
 		entries, pages int
-	}{{563_13, 198, 4}, {5212_49, 57, 2}} {
+	}{{devbank.Main, "563.13", 201, 5}, {devbank.Pocket, "5212.49", 57, 2}} {
 		v.pages.Store(0)
-		balance, err := v.Balance(t.Context(), s.Accounts[i], nil)
-		if err != nil || balance != want.balance {
-			t.Errorf("account %d has the balance %d (%v), not %d", i, balance, err, want.balance)
+		got := v.balances(t, uids[want.account])
+		if len(got) != 1 || got[0].Kind != "ITAV" || got[0].Amount.Amount != want.balance || got[0].Amount.Currency != "EUR" {
+			t.Errorf("%s has the balances %+v", want.account, got)
 		}
 		references := map[string]bool{}
-		for _, e := range v.entries(t, s.Accounts[i], "") {
-			references[e.Reference] = true
+		for _, e := range v.entries(t, uids[want.account]) {
+			references[str(e, "entry_reference")] = true
 		}
 		if len(references) != want.entries || int(v.pages.Load()) != want.pages {
-			t.Errorf("account %d gave %d different entries on %d pages, not %d on %d",
-				i, len(references), v.pages.Load(), want.entries, want.pages)
+			t.Errorf("%s gave %d different entries on %d pages, not %d on %d",
+				want.account, len(references), v.pages.Load(), want.entries, want.pages)
+		}
+	}
+}
+
+func TestSampleSavingsSaysLessThanExampleBank(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	uid := v.connect(t, devbank.Sample)[devbank.Everyday]
+	if got := v.balances(t, uid); len(got) != 1 || got[0].Kind != "CLBD" || got[0].Amount.Currency != "USD" {
+		t.Errorf("the balances are %+v", got)
+	}
+	all := v.entries(t, uid)
+	shared := map[string]int{}
+	alike := map[string]int{}
+	var pending, valueOnly int
+	for _, e := range all {
+		if ref := str(e, "entry_reference"); ref != "" {
+			shared[ref]++
+		}
+		code := e["bank_transaction_code"].(map[string]any)["code"].(string)
+		if _, err := strconv.Atoi(code); err != nil {
+			t.Errorf("the code %q is not a number", code)
+		}
+		if e["transaction_amount"].(map[string]any)["currency"] != "USD" {
+			t.Errorf("an entry is in %v", e["transaction_amount"])
+		}
+		if e["debtor_account_additional_identification"] != nil || e["creditor_account_additional_identification"] != nil {
+			t.Error("an entry names a card")
+		}
+		if str(e, "transaction_date") == "" {
+			t.Error("an entry does not say when it was made")
+		}
+		switch {
+		case e["status"] == model.StatusPending:
+			pending++
+			if e["booking_date"] != nil {
+				t.Error("a pending entry is booked")
+			}
+		case e["booking_date"] == nil && str(e, "value_date") != "":
+			valueOnly++
+		}
+		raw, _ := json.Marshal(e)
+		alike[string(raw)]++
+	}
+	if len(shared) != 1 || shared["0000004471"] != 2 {
+		t.Errorf("the references given are %v", shared)
+	}
+	var twins int
+	for _, n := range alike {
+		if n > 1 {
+			twins++
+		}
+	}
+	if pending == 0 || valueOnly != 1 || twins == 0 || len(all) < 100 {
+		t.Errorf("of %d entries, %d are pending, %d booked with only a value date, and %d come twice", len(all), pending, valueOnly, twins)
+	}
+}
+
+func TestAnAccountInYenHasNoDecimals(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	v.bank.Serve(devbank.Plain("JPY"))
+	uid := v.connect(t, devbank.Sample)[devbank.Everyday]
+	if got := v.balances(t, uid); got[0].Amount.Amount != "141277" || got[0].Amount.Currency != "JPY" {
+		t.Errorf("the balance is %+v", got[0].Amount)
+	}
+	for _, e := range v.entries(t, uid) {
+		if strings.Contains(amount(e), ".") {
+			t.Fatalf("an entry is of %s", amount(e))
 		}
 	}
 }
@@ -158,11 +407,14 @@ func TestTheAppReadsThePretendBankFromTheApprovalToTheLastPage(t *testing.T) {
 func TestAReadFromADayLeavesOutWhatIsOlder(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	main := v.connect(t).Accounts[0]
-	got := v.entries(t, main, "2027-03-01")
+	main := v.connect(t, devbank.Example)[devbank.Main]
+	got, r := v.read(t, main, "2027-03-01")
+	if r.status != http.StatusOK {
+		t.Fatal(r)
+	}
 	for _, e := range got {
-		if e.BookingDate < "2027-03-01" {
-			t.Fatalf("an entry of %s came too", e.BookingDate)
+		if str(e, "booking_date") < "2027-03-01" {
+			t.Fatalf("an entry of %s came too", str(e, "booking_date"))
 		}
 	}
 	// More than one page, so that the day must hold on the later ones as well.
@@ -173,7 +425,7 @@ func TestAReadFromADayLeavesOutWhatIsOlder(t *testing.T) {
 
 func TestSayingNoGivesNoCode(t *testing.T) {
 	t.Parallel()
-	q := start(t).answer(t, "no")
+	q := start(t).answer(t, devbank.Sample, "no")
 	if q.Has("code") || q.Get("error") == "" || q.Get("state") != "a-state" {
 		t.Errorf("the bank led back with %v", q)
 	}
@@ -182,20 +434,20 @@ func TestSayingNoGivesNoCode(t *testing.T) {
 func TestTheBankMovesOnADay(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	main := v.connect(t).Accounts[0]
+	main := v.connect(t, devbank.Example)[devbank.Main]
 	before := map[string]string{}
-	for _, e := range v.entries(t, main, "") {
-		before[e.Reference] = e.Status
+	for _, e := range v.entries(t, main) {
+		before[str(e, "entry_reference")] = str(e, "status")
 	}
 	v.bank.Serve(devbank.Later())
 	var added, booked int
-	for _, e := range v.entries(t, main, "") {
-		was, known := before[e.Reference]
-		delete(before, e.Reference)
+	for _, e := range v.entries(t, main) {
+		was, known := before[str(e, "entry_reference")]
+		delete(before, str(e, "entry_reference"))
 		switch {
 		case !known:
 			added++
-		case was != e.Status:
+		case was != str(e, "status"):
 			booked++
 		}
 	}
@@ -204,133 +456,187 @@ func TestTheBankMovesOnADay(t *testing.T) {
 	}
 }
 
-func TestEachTroubleGivesTheClientItsError(t *testing.T) {
+func TestTroubleAtOneBankLeavesTheOtherAlone(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		trouble func(*visit)
-		want    error
-		retryAt time.Time
+		want    reply
 	}{
-		{"refused without a time", func(v *visit) { v.bank.Refuse(0) }, model.ErrRefused, time.Time{}},
-		{"refused with a time", func(v *visit) { v.bank.Refuse(2 * time.Hour) }, model.ErrRefused, noon.Add(2 * time.Hour)},
-		{"access ended", func(v *visit) { v.bank.EndAccess() }, model.ErrAccessEnded, time.Time{}},
-		{"access ran out", func(v *visit) { v.ahead.Store(int64(91 * 24 * time.Hour)) }, model.ErrAccessEnded, time.Time{}},
-		{"down", func(v *visit) { v.bank.GoDown() }, model.ErrUnavailable, time.Time{}},
-		{"slower than anyone waits", func(v *visit) { v.bank.SlowDown(time.Hour) }, model.ErrUnavailable, time.Time{}},
+		{"refused without a time", func(v *visit) { v.bank.Refuse(devbank.Example, 0) }, reply{http.StatusTooManyRequests, "", "ASPSP_RATE_LIMIT_EXCEEDED"}},
+		{"refused with a time", func(v *visit) { v.bank.Refuse(devbank.Example, 2*time.Hour) }, reply{http.StatusTooManyRequests, "7200", "ASPSP_RATE_LIMIT_EXCEEDED"}},
+		{"access ended", func(v *visit) { v.bank.EndAccess(devbank.Example) }, reply{http.StatusUnauthorized, "", "EXPIRED_SESSION"}},
+		{"down", func(v *visit) { v.bank.GoDown(devbank.Example) }, reply{http.StatusServiceUnavailable, "", "ASPSP_ERROR"}},
+		{"closed", func(v *visit) { v.bank.Close(devbank.Main) }, reply{http.StatusUnprocessableEntity, "", "ASPSP_ACCOUNT_NOT_ACCESSIBLE"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			v := start(t)
-			main := v.connect(t).Accounts[0]
+			main := v.connect(t, devbank.Example)[devbank.Main]
+			other := v.connect(t, devbank.Sample)[devbank.Everyday]
 			tc.trouble(v)
-			ctx := t.Context()
-			if errors.Is(tc.want, model.ErrUnavailable) {
-				short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-				defer cancel()
-				ctx = short
+			if _, got := v.read(t, main, ""); got != tc.want {
+				t.Errorf("Example Bank answered %+v, not %+v", got, tc.want)
 			}
-			_, err := v.Entries(ctx, main, "", devbank.Zone, nil)
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("the client gave %v, not %v", err, tc.want)
-			}
-			var refused *model.RefusedError
-			if errors.As(err, &refused) && !refused.RetryAt.Equal(tc.retryAt) {
-				t.Errorf("the next try may be at %s, not %s", refused.RetryAt, tc.retryAt)
-			}
+			v.entries(t, other)
 		})
+	}
+}
+
+func TestARefusalWithATimeRelentsThen(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	main := v.connect(t, devbank.Example)[devbank.Main]
+	v.bank.Refuse(devbank.Example, 2*time.Hour)
+	v.ahead.Store(int64(2 * time.Hour))
+	v.entries(t, main)
+}
+
+func TestASlowBankHoldsBackOnlyItsOwnReads(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	main := v.connect(t, devbank.Example)[devbank.Main]
+	other := v.connect(t, devbank.Sample)[devbank.Everyday]
+	v.bank.SlowDown(devbank.Example, time.Hour)
+	v.balances(t, other)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, v.server.URL+"/accounts/"+main+"/balances", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token(keys()[0], application, v.now()))
+	if resp, err := (&http.Client{Timeout: 100 * time.Millisecond}).Do(req); err == nil {
+		_ = resp.Body.Close()
+		t.Errorf("the slow bank answered %d at once", resp.StatusCode)
 	}
 }
 
 func TestTroubleIsOverOnceTheBankRecovers(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	main := v.connect(t).Accounts[0]
-	v.bank.Refuse(0)
-	v.bank.GoDown()
-	v.bank.SlowDown(time.Hour)
-	v.bank.Recover()
-	v.entries(t, main, "")
+	main := v.connect(t, devbank.Example)[devbank.Main]
+	v.bank.Refuse(devbank.Example, 0)
+	v.bank.GoDown(devbank.Example)
+	v.bank.SlowDown(devbank.Example, time.Hour)
+	v.bank.Recover(devbank.Example)
+	v.entries(t, main)
+}
+
+func TestEachApprovalEndsAtItsOwnTime(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	main := v.connect(t, devbank.Example)[devbank.Main]
+	other := v.connect(t, devbank.Sample)[devbank.Everyday]
+	v.ahead.Store(int64(longest[devbank.Sample]))
+	if _, got := v.read(t, other, ""); got.code != "EXPIRED_SESSION" {
+		t.Errorf("after its 90 days Sample Savings answered %+v", got)
+	}
+	v.entries(t, main)
 }
 
 func TestOnlyANewApprovalGivesAccessBack(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	old := v.connect(t).Accounts[0]
-	v.bank.EndAccess()
-	renewed := v.connect(t).Accounts[0]
-	if renewed.Hash != old.Hash {
-		t.Error("the account is not the same one after a new approval")
+	old := v.connect(t, devbank.Example)[devbank.Main]
+	v.bank.EndAccess(devbank.Example)
+	renewed := v.connect(t, devbank.Example)[devbank.Main]
+	if renewed == "" || renewed == old {
+		t.Fatalf("the new approval gave the uid %q", renewed)
 	}
-	v.entries(t, renewed, "")
-	if _, err := v.Balance(t.Context(), old, nil); !errors.Is(err, model.ErrAccessEnded) {
-		t.Errorf("under the old approval the client gave %v", err)
+	v.entries(t, renewed)
+	if _, got := v.read(t, old, ""); got.code != "EXPIRED_SESSION" {
+		t.Errorf("under the old approval the bank answered %+v", got)
 	}
+}
+
+func TestAClosedAccountIsApprovedWithoutAUid(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	v.connect(t, devbank.Example)
+	v.bank.Close(devbank.Pocket)
+	s, _ := v.open(t, v.answer(t, devbank.Example, "yes").Get("code"))
+	if len(s.Accounts) != 2 || s.Accounts[0].UID == nil || s.Accounts[1].Hash != devbank.Pocket || s.Accounts[1].UID != nil {
+		t.Fatalf("the approval lists %+v", s.Accounts)
+	}
+	v.entries(t, *s.Accounts[0].UID)
 }
 
 func TestABadlySignedRequestIsTurnedDown(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	at := func(d time.Duration) bank.Option {
-		return bank.WithClock(func() time.Time { return noon.Add(d) })
-	}
-	for name, client := range map[string]*bank.Client{
-		"another key":         bank.New(application, keys()[1], site, bank.WithBaseURL(v.server.URL), at(0)),
-		"another application": bank.New("00000000-0000-4000-8000-000000000002", keys()[0], site, bank.WithBaseURL(v.server.URL), at(0)),
-		"signed an hour ago":  bank.New(application, keys()[0], site, bank.WithBaseURL(v.server.URL), at(-time.Hour)),
+	for name, tok := range map[string]string{
+		"another key":         token(keys()[1], application, noon),
+		"another application": token(keys()[0], "00000000-0000-4000-8000-000000000002", noon),
+		"signed an hour ago":  token(keys()[0], application, noon.Add(-time.Hour)),
 	} {
-		if _, err := client.Banks(t.Context()); err == nil {
-			t.Errorf("%s: the bank answered", name)
+		if r := v.callAs(t, tok, http.MethodGet, "/aspsps", nil, nil); r.status != http.StatusUnauthorized {
+			t.Errorf("%s: the bank answered %d", name, r.status)
 		}
 	}
-	if banks, err := v.Banks(t.Context()); err != nil || len(banks) == 0 {
-		t.Errorf("the right one got %d banks and %v", len(banks), err)
+	if r := v.call(t, http.MethodGet, "/aspsps", nil, nil); r.status != http.StatusOK {
+		t.Errorf("the right one got %d", r.status)
 	}
 }
 
 func TestTheBankLeadsBackOnlyToTheRegisteredSite(t *testing.T) {
 	t.Parallel()
 	v := start(t)
-	elsewhere := bank.New(application, keys()[0], "https://elsewhere.example", bank.WithBaseURL(v.server.URL),
-		bank.WithClock(func() time.Time { return noon }))
-	if _, err := elsewhere.Authorise(t.Context(), theBank, "a-state", noon.AddDate(0, 0, 90)); err == nil {
+	r := v.call(t, http.MethodPost, "/auth", map[string]any{
+		"access": map[string]any{"valid_until": noon.AddDate(0, 0, 90).UTC().Format(time.RFC3339)},
+		"aspsp":  map[string]any{"name": devbank.Example, "country": devbank.Country},
+		"state":  "a-state", "redirect_url": "https://elsewhere.example/connect/callback", "psu_type": "personal",
+	}, nil)
+	if r.status == http.StatusOK {
 		t.Error("the bank would lead back to a site that is not registered")
 	}
 }
 
-// read gives what the client makes of a ledger at its moment: the main account, then the savings.
-func read(t *testing.T, l devbank.Ledger) (balance model.Cents, main, savings []model.Entry) {
+// served gives the balance of the current account and the entries of both accounts of Example Bank.
+func served(t *testing.T, l devbank.Ledger) (string, []entry, []entry) {
 	t.Helper()
 	v := start(t)
-	s := v.connect(t)
+	uids := v.connect(t, devbank.Example)
 	v.bank.Serve(l)
-	balance, err := v.Balance(t.Context(), s.Accounts[0], nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return balance, v.entries(t, s.Accounts[0], ""), v.entries(t, s.Accounts[1], "")
+	return v.balances(t, uids[devbank.Main])[0].Amount.Amount, v.entries(t, uids[devbank.Main]), v.entries(t, uids[devbank.Pocket])
 }
 
-func at(e model.Entry) time.Time {
-	seconds, err := strconv.ParseInt(e.Reference[:8], 16, 64)
+func at(e entry) time.Time {
+	seconds, err := strconv.ParseInt(str(e, "entry_reference")[:8], 16, 64)
 	if err != nil {
 		panic(err)
 	}
 	return time.Unix(seconds, 0).In(devbank.Zone)
 }
 
+func isPay(e entry) bool { return name(e, "debtor") == "Lakeside Studio Ltd" }
+
+func without(all []entry, drop func(entry) bool) (kept, dropped []entry) {
+	for _, e := range all {
+		if drop(e) {
+			dropped = append(dropped, e)
+		} else {
+			kept = append(kept, e)
+		}
+	}
+	return kept, dropped
+}
+
+var moments = []time.Time{
+	time.Date(2026, time.January, 14, 6, 0, 0, 0, devbank.Zone),
+	time.Date(2027, time.March, 24, 23, 0, 0, 0, devbank.Zone),
+	time.Date(2027, time.July, 6, 0, 20, 0, 0, devbank.Zone),
+}
+
 func TestAMovedLedgerEndsAtItsMoment(t *testing.T) {
 	t.Parallel()
-	_, before, _ := read(t, devbank.First())
-	for _, moment := range []time.Time{
-		time.Date(2026, time.January, 14, 6, 0, 0, 0, devbank.Zone),
-		time.Date(2027, time.July, 6, 0, 20, 0, 0, devbank.Zone),
-	} {
+	_, first, _ := served(t, devbank.First())
+	before, _ := without(first, isPay)
+	for _, moment := range moments {
 		t.Run(string(model.DateOf(moment)), func(t *testing.T) {
 			t.Parallel()
-			balance, main, savings := read(t, devbank.First().At(moment))
-			if balance != 563_13 || len(main) != len(before) {
-				t.Fatalf("the balance is %d, with %d entries", balance, len(main))
+			balance, all, savings := served(t, devbank.First().At(moment))
+			main, _ := without(all, isPay)
+			if balance != "563.13" || len(main) != len(before) {
+				t.Fatalf("the balance is %s, with %d entries", balance, len(main))
 			}
 			days := model.Date("2027-05-04").DaysTo(model.DateOf(moment))
 			own := map[string]bool{}
@@ -339,17 +645,17 @@ func TestAMovedLedgerEndsAtItsMoment(t *testing.T) {
 				if is.After(moment) || model.DateOf(is) != model.DateOf(was).AddDays(days) {
 					t.Errorf("the entry of %s is now of %s", was, is)
 				}
-				if e.Amount != before[i].Amount {
+				if amount(e) != amount(before[i]) {
 					t.Errorf("the entry of %s has another amount", was)
 				}
-				own[e.Reference] = true
+				own[str(e, "entry_reference")] = true
 			}
-			if main[0].BookingDate != model.DateOf(moment) {
-				t.Errorf("the last purchase is booked on %s", main[0].BookingDate)
+			if str(main[0], "booking_date") != string(model.DateOf(moment)) {
+				t.Errorf("the last purchase is booked on %s", str(main[0], "booking_date"))
 			}
 			shared := 0
 			for _, e := range savings {
-				if own[e.Reference] {
+				if own[str(e, "entry_reference")] {
 					shared++
 				}
 			}
@@ -360,13 +666,62 @@ func TestAMovedLedgerEndsAtItsMoment(t *testing.T) {
 	}
 }
 
+func TestPayComesOnThe25thOfEachOfTheLastThreeMonthsWherever(t *testing.T) {
+	t.Parallel()
+	for _, moment := range moments {
+		_, all, _ := served(t, devbank.First().At(moment))
+		pay, _ := without(all, func(e entry) bool { return !isPay(e) })
+		var months []time.Month
+		for _, e := range pay {
+			day := at(e)
+			if day.Day() != 25 || !day.Before(moment) || moment.Sub(day) > 91*24*time.Hour || amount(e) != "1750.00" {
+				t.Errorf("at %s pay came on %s", moment, day)
+			}
+			months = append(months, day.Month())
+		}
+		if len(months) != 3 || months[0] == months[1] || months[1] == months[2] {
+			t.Errorf("at %s pay came in %v", moment, months)
+		}
+	}
+}
+
+func TestDailyTopUpsComeEachMorningInPlaceOfTheOthers(t *testing.T) {
+	t.Parallel()
+	moment := moments[1]
+	_, main, savings := served(t, devbank.First().Daily(40_00).At(moment))
+	out := map[string]bool{}
+	for _, e := range savings {
+		if e["credit_debit_indicator"] == "DBIT" {
+			out[str(e, "entry_reference")] = true
+		}
+	}
+	days := map[string]int{}
+	for _, e := range main {
+		if e["credit_debit_indicator"] == "CRDT" && out[str(e, "entry_reference")] {
+			if amount(e) != "40.00" {
+				t.Errorf("a top-up of %s came on %s", amount(e), str(e, "booking_date"))
+			}
+			days[str(e, "booking_date")]++
+		}
+	}
+	if len(days) != 91 {
+		t.Errorf("top-ups came on %d days", len(days))
+	}
+	for day, n := range days {
+		if n != 1 {
+			t.Errorf("%d top-ups came on %s", n, day)
+		}
+	}
+}
+
 func TestGoingBackGivesTheBalanceOfThen(t *testing.T) {
 	t.Parallel()
-	for end, want := range map[model.Date]model.Cents{"2027-04-29": 403_80, "2027-03-11": 685_26} {
+	for end, want := range map[model.Date]string{"2027-04-29": "403.80", "2027-03-11": "685.26"} {
 		last, _ := time.ParseInLocation("2006-01-02 15:04", string(end)+" 23:59", devbank.Zone)
-		balance, main, _ := read(t, devbank.First().Until(last))
+		balance, all, _ := served(t, devbank.First().Until(last))
+		main, _ := without(all, isPay)
 		if balance != want || at(main[0]).After(last) {
-			t.Errorf("at the end of %s the balance is %d, not %d, and the last entry is of %s", end, balance, want, at(main[0]))
+			t.Errorf("at the end of %s the balance is %s, not %s, and the last entry is of %s", end, balance, want, at(main[0]))
 		}
 	}
 }
