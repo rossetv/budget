@@ -136,7 +136,8 @@
   // Reads an earlier period, once for every answer about this one.
   function load(ago) {
     const known = earlierPeriods.get(ago);
-    if (ago < 1 || ago > view.page.oldest || (known && !known.old)) return;
+    // An answer without a rate is not kept: the rates arrive later, and it would stay in euros till then.
+    if (ago < 1 || ago > view.page.oldest || (known && !known.old && !known.rate?.why)) return;
     const key = `${answers}/${ago}`;
     if (asking.has(key)) return;
     const asked = api('GET', `/api/period?ago=${ago}`)
@@ -186,6 +187,21 @@
     return (digit[c] = +(pen.measureText(c).width / 100).toFixed(3));
   }
   const widthOf = (c, tight) => (digit[c] ?? measure(c)) - tight + 'em';
+
+  // The class gives the size for the characters' number; where the panel is narrower than that needs, the
+  // size is the one that fits, set at once from the value it is going to hold, so that it never moves while
+  // the digits roll.
+  function fitBig() {
+    big.style.fontSize = '';
+    if (!big.value) return;
+    const [, whole, decimals = ''] = /^(.*?)(?:\.(\d+))?$/.exec(big.value);
+    const em = (text, tight) => [...text].reduce((sum, c) => sum + (digit[c] ?? measure(c)) - tight, 0);
+    const wide = em(whole, 0.02) + (decimals ? 0.5 * em('.' + decimals, 0.02) : 0);
+    const style = getComputedStyle(big);
+    const room = big.parentElement.clientWidth - 2 * parseFloat(style.left);
+    const size = parseFloat(style.fontSize);
+    if (room > 0 && size * wide > room) big.style.fontSize = Math.floor((room / wide) * 10) / 10 + 'px';
+  }
 
   // Puts characters in a box. Each is [key, character, turn]: the same key keeps its element and rolls.
   function put(box, chars, tight, still) {
@@ -258,6 +274,7 @@
       tight,
       isStill,
     );
+    if (el === big) fitBig();
     if (isStill) {
       num.offsetWidth;
       num.classList.remove('still');
@@ -838,9 +855,12 @@
         note,
       ].filter(Boolean);
     }
-    return ago
-      ? [h('.none', h('h3', 'Nothing was spent'), said.noPurchases)]
-      : [h('.none', icons.sun(), h('h3', 'Nothing spent yet'), said.soon)];
+    return [
+      ago
+        ? h('.none', h('h3', 'Nothing was spent'), said.noPurchases)
+        : h('.none', icons.sun(), h('h3', 'Nothing spent yet'), said.soon),
+      note,
+    ].filter(Boolean);
   }
 
   function bones() {
@@ -1500,6 +1520,8 @@
     for (const c of Object.keys(digit)) measure(c);
     for (const s of $$('.num s'))
       if (!s.dead) vars(s, { width: widthOf(s.char, s.closest('.big') ? 0.02 : 0) });
+    fitBig();
   });
+  new ResizeObserver(fitBig).observe(cap);
   placeholder();
 }

@@ -853,7 +853,7 @@
       });
     }
 
-    return step(
+    const screen = step(
       5,
       {
         back: () => show(accountsStep(), -1),
@@ -865,6 +865,27 @@
       line,
       button,
     );
+
+    // The first day is known only once the first reading has landed: ask again, only to fill in its line.
+    const fill = () => {
+      if (!setup.earliest) return;
+      const t = $('[value=all]', list).closest('label').querySelector('.t');
+      const hint = $('.hint', t) || t.appendChild(h('span.hint'));
+      hint.textContent = `Back to ${long(setup.earliest)}`;
+    };
+    const wait = () => {
+      if (setup.earliest) return;
+      setTimeout(async () => {
+        if (current !== screen) return;
+        try {
+          await reread();
+          fill();
+        } catch {}
+        wait();
+      }, 4000);
+    };
+    wait();
+    return screen;
   }
 
   // ---- the budget

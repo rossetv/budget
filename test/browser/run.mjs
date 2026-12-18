@@ -231,6 +231,80 @@ try {
     });
   }
 
+  // ---- the figure of the balance fits at every width, for six, seven and nine digits
+
+  await withState('tenge', '', async (dev) => {
+    for (const width of [320, 360, 390, 1280]) {
+      for (const digits of [6, 7, 9]) {
+        for (const dark of [false, true]) {
+          await check(`a balance of ${digits} digits is whole at ${width} wide, ${dark ? 'dark' : 'light'}`, async () => {
+            const amount = 10 ** (digits - 1) + 234567 - (digits === 6 ? 134567 : 0);
+            const page = await browser.newPage({ width, height: width > 600 ? 800 : 700, dark });
+            await page.send('Page.addScriptToEvaluateOnNewDocument', {
+              source: `(() => {
+                const ask = window.fetch;
+                window.fetch = async (...args) => {
+                  const answer = await ask(...args);
+                  if (!String(args[0]?.url || args[0]).includes('/api/period?ago=0')) return answer;
+                  const body = await answer.json();
+                  if (body.period?.now) body.period.now.balance = ${amount};
+                  return new Response(JSON.stringify(body), answer);
+                };
+              })()`,
+            });
+            page.look = `${dark ? 'dark' : 'light'}-${width}`;
+            await page.open(dev.address);
+            await page.run(PAGE_HELPERS);
+            await page.until(`!!document.querySelector('.big .num .a')?.children.length`, 'the balance');
+            await page.until(`document.querySelector('.big').value?.replace(/[^0-9]/g, '').length === ${digits}`, 'the amount');
+            await page.settled();
+            await page.run(`new Promise((done) => setTimeout(done, 900))`);
+            const [shown, left, panel, size, own] = await page.run(`(() => {
+              const big = document.querySelector('.big');
+              const from = big.querySelector('.num').getBoundingClientRect();
+              const to = big.parentElement.getBoundingClientRect();
+              return [from.right, from.left, to.right, parseFloat(getComputedStyle(big).fontSize), big.style.fontSize];
+            })()`);
+            const margin = left - (await page.run(`document.querySelector('.big').parentElement.getBoundingClientRect().left`));
+            expect(shown <= panel - margin + 0.5, `${digits} digits reach ${Math.round(shown)} where the panel allows ${Math.round(panel - margin)}`);
+            if (shots) await page.shot(join(shots, `balance-${digits}-${page.look}.png`));
+            await finished(page);
+          });
+        }
+      }
+    }
+  });
+
+  // euro amounts keep the size their length gives on a phone and on a computer
+
+  await withState('usual', '', async (dev) => {
+    for (const width of [390, 1280]) {
+      for (const cents of [123456, 1234567, 12345678, 123456789]) {
+        await check(`a balance of ${cents} cents keeps its size at ${width} wide`, async () => {
+          const page = await browser.newPage({ width, height: width > 600 ? 800 : 700 });
+          await page.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `(() => {
+              const ask = window.fetch;
+              window.fetch = async (...args) => {
+                const answer = await ask(...args);
+                if (!String(args[0]?.url || args[0]).includes('/api/period?ago=0')) return answer;
+                const body = await answer.json();
+                if (body.period?.now) body.period.now.balance = ${cents};
+                return new Response(JSON.stringify(body), answer);
+              };
+            })()`,
+          });
+          await page.open(dev.address);
+          await page.until(`document.querySelector('.big')?.value?.includes('€')`, 'the amount');
+          await page.settled();
+          const own = await page.run(`document.querySelector('.big').style.fontSize`);
+          expect(own === '', `the size was changed to ${own}`);
+          await finished(page);
+        });
+      }
+    }
+  });
+
   // ---- the age line under the budget wraps where it is long, and is never cut
 
   for (const state of ['hours', 'two-banks-refused', 'two-accounts']) {
