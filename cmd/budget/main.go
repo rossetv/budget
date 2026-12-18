@@ -1,12 +1,220 @@
-// Command budget serves the weekly budget page.
+// Command budget serves the weekly budget page. docs/contract.md says how it runs.
+//
+//	budget                    serves the site, with every setting in the environment
+//	budget health             asks the running app whether it is well, and exits 0 or 1
+//	budget admin <address>    gives the admin a new address, for one who lost theirs
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/mail"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+	_ "time/tzdata" // the image has no zone files, and the installation names its own zone
+
+	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/bank"
+	"github.com/rossetv/budget/internal/config"
+	"github.com/rossetv/budget/internal/mcp"
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/reader"
+	"github.com/rossetv/budget/internal/rules"
+	"github.com/rossetv/budget/internal/store"
+	"github.com/rossetv/budget/internal/view"
+	"github.com/rossetv/budget/internal/web"
+)
+
+const (
+	dataFolder    = "/data"
+	siteAddress   = ":8080"
+	healthAddress = "127.0.0.1:8081"
+	// backupEvery only looks for the day's copy, which is made once.
+	backupEvery = time.Hour
+	// shutdownWait lets requests under way finish; a refresh still waiting on a bank is cut.
+	shutdownWait = 15 * time.Second
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "budget is not ready to run yet")
-	os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if err := run(ctx, os.Args[1:], log); err != nil {
+		log.Error("budget stopped", "err", err)
+		stop()
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, log *slog.Logger) error {
+	switch {
+	case len(args) == 0:
+		return start(ctx, log)
+	case args[0] == "health" && len(args) == 1:
+		return health(ctx, "http://"+healthAddress+"/health")
+	case args[0] == "admin" && len(args) == 2:
+		if err := setAdmin(ctx, dataFolder, args[1]); err != nil {
+			return err
+		}
+		log.Info("the admin's address is changed")
+		return nil
+	}
+	return errors.New("budget takes no arguments, or health, or admin <address>")
+}
+
+func start(ctx context.Context, log *slog.Logger) error {
+	c, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("the settings are not all right:\n%w", err)
+	}
+	site, err := net.Listen("tcp", siteAddress)
+	if err != nil {
+		return err
+	}
+	well, err := net.Listen("tcp", healthAddress)
+	if err != nil {
+		return errors.Join(err, site.Close())
+	}
+	return serve(ctx, c, dataFolder, site, well, log)
+}
+
+// serve runs the app on these listeners until ctx is done, and closes them.
+func serve(ctx context.Context, c config.Config, dir string, site, well net.Listener, log *slog.Logger) (err error) {
+	defer func() { _ = site.Close(); _ = well.Close() }()
+	s, err := store.Open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+
+	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
+	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log)
+	v := view.New(s, time.Now)
+	check := access.New(c.Team, c.Audiences)
+
+	i, err := s.Installation(ctx)
+	if err != nil {
+		return err
+	}
+	var code string
+	if !i.SetUp {
+		code = web.SetupCode()
+		log.Info("setup is not done: claim the site with this code", "code", code)
+	}
+	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Access: check, Site: c.Site, Code: code, Log: log})
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/", page)
+	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, check, log))
+	server := web.NewServer("", mux, log)
+	healthServer := &http.Server{Handler: healthHandler(s), ReadHeaderTimeout: 5 * time.Second}
+
+	// The reader outlives the servers, as a request under way may still use it.
+	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopBackground()
+	running := make(chan struct{}, 2)
+	go func() { rd.Run(background); running <- struct{}{} }()
+	go func() { backUp(background, s, log); running <- struct{}{} }()
+	served := make(chan error, 2)
+	go func() { served <- server.Serve(site) }()
+	go func() { served <- healthServer.Serve(well) }()
+	log.Info("serving", "site", c.Site)
+
+	select {
+	case <-ctx.Done():
+	case err = <-served:
+		err = fmt.Errorf("a server stopped: %w", err)
+	}
+	closing, done := context.WithTimeout(context.Background(), shutdownWait)
+	defer done()
+	if server.Shutdown(closing) != nil {
+		_ = server.Close()
+	}
+	if healthServer.Shutdown(closing) != nil {
+		_ = healthServer.Close()
+	}
+	stopBackground()
+	<-running
+	<-running
+	log.Info("stopped")
+	return err
+}
+
+// healthHandler is well while the database answers.
+func healthHandler(s *store.Store) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if _, err := s.Installation(ctx); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, "ok\n")
+	})
+	return mux
+}
+
+// backUp makes the day's copy at start and then once each day, until ctx is done.
+func backUp(ctx context.Context, s *store.Store, log *slog.Logger) {
+	tick := time.NewTicker(backupEvery)
+	defer tick.Stop()
+	for {
+		if err := s.Backup(ctx, model.DateOf(time.Now())); err != nil && ctx.Err() == nil {
+			log.Error("the day's copy of the data failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// health asks the running app, for the image's health check, which has no shell to do it with.
+func health(ctx context.Context, address string) error {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("the app answered %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// setAdmin is for an admin who lost their account. It runs beside the app, which the store allows.
+func setAdmin(ctx context.Context, dir, address string) (err error) {
+	if a, err := mail.ParseAddress(address); err != nil || a.Address != address {
+		return errors.New("admin takes one plain email address, such as alex@example.com")
+	}
+	s, err := store.Open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	switch err := s.SetAdminEmail(ctx, address); {
+	case errors.Is(err, model.ErrNotFound):
+		return errors.New("there is no admin yet: claim the site with the setup code from the log")
+	case errors.Is(err, model.ErrEmailTaken):
+		return errors.New("that address is another person's: remove them on the page first")
+	default:
+		return err
+	}
 }
