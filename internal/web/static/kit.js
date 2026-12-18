@@ -196,10 +196,11 @@
     const value = Number(match[1] + (match[2] || '').padEnd(decimals, '0'));
     return Number.isSafeInteger(value) ? value : null;
   }
-  // The amount is a decimal number as text; it keeps the digits it came with.
-  function money(currency, amount) {
+  // The amount is a decimal number as text; it keeps the digits it came with. Only the household's own
+  // currency, own, gets its plainest symbol: another "$" could be any dollar, so it is written CA$ or US$.
+  function money(currency, amount, own) {
     const digits = amount.split('.')[1]?.length || 0;
-    return format(currency, digits, 'narrowSymbol').format(amount);
+    return format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol').format(amount);
   }
 
   // A day is text such as 2006-01-02, and counted in UTC, where every day has 24 hours.

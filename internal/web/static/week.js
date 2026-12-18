@@ -714,7 +714,8 @@
   }
   const keysOf = (period) => period.days.flatMap((d) => d.purchases).map((p) => keys.get(p));
 
-  const paidAs = ({ currency, amount }) => (amount ? money(currency, amount) : `in ${currency}`);
+  const paidAs = ({ currency, amount }) =>
+    amount ? money(currency, amount, view.page.currency.code) : `in ${currency}`;
 
   function row(p) {
     const back = p.amount < 0;
