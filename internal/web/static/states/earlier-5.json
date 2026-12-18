@@ -1,7 +1,16 @@
 {
   "state": "live",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 2,
   "people": [
     {
@@ -23,25 +32,30 @@
   "updated": "2027-02-10T14:05:00Z",
   "ageSeconds": 240,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
   "oldest": 5,
   "limited": true,
-  "week": {
+  "period": {
     "ago": 5,
-    "start": "2027-01-04",
-    "end": "2027-01-10",
-    "nextTopUp": "2027-01-11",
-    "topUp": 60000,
+    "first": "2027-01-04",
+    "last": "2027-01-10",
+    "next": "2027-01-11",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
     "spent": 60000,
-    "now": null,
     "leftOver": 0,
+    "now": null,
     "days": [
       {
         "date": "2027-01-10",
         "total": 1450,
         "purchases": [
           {
-            "id": "6b4379c8-0000-4000-8000-000000000038",
+            "id": "fb8346974c17bda106f331d00debd645",
+            "reference": "6b4379c8-0000-4000-8000-000000000038",
             "date": "2027-01-10",
             "time": "12:30",
             "name": "Corner Bakery",
@@ -53,6 +67,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -64,7 +79,8 @@
         "total": 15650,
         "purchases": [
           {
-            "id": "6b428860-0000-4000-8000-000000000039",
+            "id": "d6820b0d9504c168e2bcdbff00cb3e15",
+            "reference": "6b428860-0000-4000-8000-000000000039",
             "date": "2027-01-09",
             "time": "19:20",
             "name": "Elm Street Kitchen",
@@ -76,12 +92,14 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b4216b4-0000-4000-8000-00000000003a",
+            "id": "bcc56ce8d706a338e62259f04eefbac0",
+            "reference": "6b4216b4-0000-4000-8000-00000000003a",
             "date": "2027-01-09",
             "time": "11:15",
             "name": "Green Basket",
@@ -93,6 +111,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -104,7 +123,8 @@
         "total": 5815,
         "purchases": [
           {
-            "id": "6b3fd3cc-0000-4000-8000-00000000003b",
+            "id": "000bfb6596812c31abac6ebc58f5b870",
+            "reference": "6b3fd3cc-0000-4000-8000-00000000003b",
             "date": "2027-01-07",
             "time": "18:05",
             "name": "Ring Road Fuel",
@@ -116,6 +136,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -127,7 +148,8 @@
         "total": 790,
         "purchases": [
           {
-            "id": "6b3dfde0-0000-4000-8000-00000000003c",
+            "id": "2b96bba4afe26aee4f5ad5dcd0ad4415",
+            "reference": "6b3dfde0-0000-4000-8000-00000000003c",
             "date": "2027-01-06",
             "time": "08:40",
             "name": "Corner Coffee",
@@ -139,6 +161,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -150,7 +173,8 @@
         "total": 1605,
         "purchases": [
           {
-            "id": "6b3d2190-0000-4000-8000-00000000003d",
+            "id": "f11692d7528a95f5a516d0a9b37a2371",
+            "reference": "6b3d2190-0000-4000-8000-00000000003d",
             "date": "2027-01-05",
             "time": "17:00",
             "name": "Harbour Pharmacy",
@@ -162,6 +186,7 @@
               "last4": "3333"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -173,7 +198,8 @@
         "total": 34690,
         "purchases": [
           {
-            "id": "6b3be528-0000-4000-8000-00000000003e",
+            "id": "849dd81848c9e334fd384edf21765f8e",
+            "reference": "6b3be528-0000-4000-8000-00000000003e",
             "date": "2027-01-04",
             "time": "18:30",
             "name": "Family Market",
@@ -185,6 +211,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""

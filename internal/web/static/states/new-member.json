@@ -1,7 +1,12 @@
 {
   "state": "new",
-  "bank": "",
-  "account": "",
+  "banks": [],
+  "accounts": [],
+  "missing": [],
+  "currency": {
+    "code": "",
+    "decimals": 0
+  },
   "me": 2,
   "people": [
     {
@@ -23,8 +28,10 @@
   "updated": null,
   "ageSeconds": 0,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
   "oldest": 0,
   "limited": false,
-  "week": null
+  "period": null
 }

@@ -1,5 +1,6 @@
 // Opens the page on the made-up answers in this folder, with no server: open index.html from disk and
-// choose a state. The address can name one too: index.html?state=fast&as=member
+// choose a state. The address can name one too: index.html?state=fast&as=member, and a step of
+// setup for /api/setup: index.html?setup=budget-several
 // Changes are kept in memory until the page is loaded again.
 {
   ('use strict');
@@ -20,6 +21,16 @@
     'disconnected-unread-member',
     'new-admin',
     'new-member',
+    'month',
+    'day',
+    'by-hand',
+    'no-budget',
+    'two-accounts',
+    'two-banks-refused',
+    'reconnect-admin',
+    'booked',
+    'yen',
+    'plain',
   ];
   const address = new URLSearchParams(location.search);
   const state = STATES.includes(address.get('state')) ? address.get('state') : 'pace';
@@ -66,7 +77,7 @@
 
   // ---- the answers, with what has been changed since
 
-  const changes = { people: {}, removed: [], added: [], owners: {}, settings: {} };
+  const changes = { people: {}, removed: [], added: [], owners: {}, settings: {}, disconnected: [] };
   let refreshes = 0;
 
   const patched = (people) =>
@@ -79,23 +90,26 @@
     return changes.removed.includes(now) ? 1 : now;
   };
 
-  async function week(ago, isRefresh) {
-    let name = ago ? `earlier-${ago}` : state;
+  async function period(ago, isRefresh) {
+    let name = ago ? `earlier-${state === 'month' ? 'month' : ago}` : state;
     if (!ago && refreshes && state === 'hours') name = 'pace';
     if (!ago && refreshes > 1 && state === 'slow') name = 'pace';
     const page = await read(name);
     page.me = me;
     page.people = patched(page.people).map(face);
-    if (!isAdmin) page.accessDaysLeft = null;
-    if (isRefresh && page.state === 'live' && !page.nextTry) page.ageSeconds = 0;
-    for (const day of page.week?.days || []) {
+    if (!isAdmin) {
+      page.access = page.access.filter((bank) => bank.ended && bank.counts);
+      page.unusable = [];
+    }
+    if (isRefresh && page.state === 'live' && !page.nextTry) [page.ageSeconds, page.due] = [0, false];
+    for (const day of page.period?.days || []) {
       for (const purchase of day.purchases) purchase.by = owner(purchase.way, purchase.by);
     }
     return page;
   }
 
   async function settings() {
-    const all = await read('settings');
+    const all = await read(state === 'by-hand' ? 'settings-by-hand' : 'settings');
     all.people = patched(all.people);
     const ways = all.ways.map((way) => ({ ...way, person: owner(way, way.person) }));
     const known = new Set(ways.map((way) => `${way.kind}/${way.last4}`));
@@ -105,20 +119,27 @@
     }
     all.ways = ways;
     all.timeZone = changes.settings.timeZone || all.timeZone;
-    for (const account of all.accounts) {
-      if (changes.settings.account) account.shown = account.id === changes.settings.account;
+    all.banks = all.banks.filter((bank) => !changes.disconnected.includes(bank.id));
+    for (const account of all.banks.flatMap((bank) => bank.accounts)) {
+      if (changes.counted) account.counts = changes.counted.includes(account.id);
     }
+    if (changes.budget) Object.assign(all.budget, changes.budget);
     return all;
   }
 
   async function answer(method, path, body) {
     const id = +path.split('/')[3];
-    if (path.startsWith('/api/week')) return week(+path.split('=')[1]);
+    if (path.startsWith('/api/period')) return period(+path.split('=')[1]);
     if (path === '/api/refresh') {
       refreshes++;
       await new Promise((done) => setTimeout(done, 1300));
-      return week(0, true);
+      return period(0, true);
     }
+    if (path.startsWith('/api/setup')) return read(`setup-${address.get('setup') || 'done'}`);
+    if (path === '/api/accounts') return void (changes.counted = JSON.parse(body).accounts);
+    if (path === '/api/budget/preview') return { from: (await period(0)).period?.first || '' };
+    if (path === '/api/budget') return void (changes.budget = JSON.parse(body));
+    if (path.startsWith('/api/banks/')) return void changes.disconnected.push(id);
     if (path === '/api/settings' && method === 'GET') return settings();
     if (path === '/api/settings') return void Object.assign(changes.settings, JSON.parse(body));
     if (path === '/api/profile') {
@@ -126,7 +147,7 @@
       const person = people.find((one) => one.id === me);
       return { person, people: people.map(face), ways: ways.filter((way) => isAdmin || way.person === me) };
     }
-    if (path === '/api/connect') return { url: '?state=pace&as=admin&connect=done' };
+    if (path === '/api/connect') return { url: `?state=${state}&as=admin&connect=done` };
     if (path.endsWith('/picture')) {
       changes.people[id] = {
         ...changes.people[id],

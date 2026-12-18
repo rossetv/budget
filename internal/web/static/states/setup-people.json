@@ -1,14 +1,23 @@
 {
   "step": "people",
+  "bank": {
+    "country": "",
+    "name": ""
+  },
   "settings": {
-    "bank": {
-      "country": "",
-      "name": "",
-      "connected": false,
-      "accessEnds": "",
-      "updated": null
+    "budget": {
+      "currency": {
+        "code": "",
+        "decimals": 0
+      },
+      "matched": true,
+      "amount": null,
+      "every": "week",
+      "day": 1,
+      "looked": false,
+      "transfers": []
     },
-    "accounts": [],
+    "banks": [],
     "timeZone": "Europe/Dublin",
     "people": [
       {

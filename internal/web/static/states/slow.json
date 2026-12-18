@@ -1,7 +1,16 @@
 {
   "state": "loading",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 2,
   "people": [
     {
@@ -23,8 +32,10 @@
   "updated": null,
   "ageSeconds": 0,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": true,
+  "access": [],
+  "unusable": [],
   "oldest": 0,
   "limited": false,
-  "week": null
+  "period": null
 }

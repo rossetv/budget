@@ -1,7 +1,16 @@
 {
   "state": "live",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 2,
   "people": [
     {
@@ -23,18 +32,22 @@
   "updated": "2027-02-10T14:05:00Z",
   "ageSeconds": 240,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
   "oldest": 5,
   "limited": true,
-  "week": {
+  "period": {
     "ago": 3,
-    "start": "2027-01-18",
-    "end": "2027-01-24",
-    "nextTopUp": "2027-01-25",
-    "topUp": 60000,
+    "first": "2027-01-18",
+    "last": "2027-01-24",
+    "next": "2027-01-25",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
     "spent": 0,
-    "now": null,
     "leftOver": 60000,
+    "now": null,
     "days": []
   }
 }

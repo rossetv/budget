@@ -1,0 +1,133 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
+  "me": 1,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 3,
+  "limited": false,
+  "period": {
+    "ago": 0,
+    "first": "2027-02-05",
+    "last": "2027-02-11",
+    "next": "2027-02-12",
+    "every": "week",
+    "topUp": false,
+    "budget": 15000,
+    "spent": 9640,
+    "leftOver": null,
+    "now": {
+      "balance": 41230,
+      "booked": false,
+      "budgetLeft": 5360,
+      "extra": 35870,
+      "pace": {
+        "kind": "left",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 39623
+      }
+    },
+    "days": [
+      {
+        "date": "2027-02-10",
+        "total": 2140,
+        "purchases": [
+          {
+            "id": "8986a1f65b59448db9a146c650d86adf",
+            "reference": "6b046000-0000-4000-8000-000000000046",
+            "date": "2027-02-10",
+            "time": "17:45",
+            "name": "Corner Grocer",
+            "amount": 2140,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-08",
+        "total": 4500,
+        "purchases": [
+          {
+            "id": "dcdccd4a2bf37c5ae063d44a0e4bacd7",
+            "reference": "6b047000-0000-4000-8000-000000000047",
+            "date": "2027-02-08",
+            "time": "08:00",
+            "name": "Example Phone Company",
+            "amount": 4500,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "debit",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-06",
+        "total": 3000,
+        "purchases": [
+          {
+            "id": "bc46250a2caafd01c27fd714f2f3c131",
+            "reference": "6b048000-0000-4000-8000-000000000048",
+            "date": "2027-02-06",
+            "time": "11:05",
+            "name": "Tidy Chemist",
+            "amount": 3000,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

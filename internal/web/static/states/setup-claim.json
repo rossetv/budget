@@ -1,4 +1,8 @@
 {
   "step": "claim",
+  "bank": {
+    "country": "",
+    "name": ""
+  },
   "settings": null
 }

@@ -1,0 +1,104 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 0,
+  "limited": true,
+  "period": {
+    "ago": 0,
+    "first": "2027-02-10",
+    "last": "2027-02-10",
+    "next": "2027-02-11",
+    "every": "day",
+    "topUp": false,
+    "budget": 3000,
+    "spent": 1200,
+    "leftOver": null,
+    "now": {
+      "balance": 10000,
+      "booked": false,
+      "budgetLeft": 1800,
+      "extra": 8200,
+      "pace": null
+    },
+    "days": [
+      {
+        "date": "2027-02-10",
+        "total": 1200,
+        "purchases": [
+          {
+            "id": "539cfbb061d63aca0e7fd91584675178",
+            "reference": "6b03c000-0000-4000-8000-00000000003c",
+            "date": "2027-02-10",
+            "time": "09:15",
+            "name": "City Trams",
+            "amount": 750,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "14165f7942e5976b35686d5762dbfafd",
+            "reference": "6b03d000-0000-4000-8000-00000000003d",
+            "date": "2027-02-10",
+            "time": "08:20",
+            "name": "Harbour Cafe",
+            "amount": 450,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

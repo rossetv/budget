@@ -1,34 +1,90 @@
 {
   "step": "done",
+  "bank": {
+    "country": "IE",
+    "name": "Example Bank"
+  },
   "settings": {
-    "bank": {
-      "country": "IE",
-      "name": "Example Bank",
-      "connected": true,
-      "accessEnds": "2027-06-16",
-      "updated": null
+    "budget": {
+      "currency": {
+        "code": "EUR",
+        "decimals": 2
+      },
+      "matched": true,
+      "amount": 45000,
+      "every": "week",
+      "day": 1,
+      "looked": true,
+      "transfers": [
+        {
+          "id": "week/1/holidays-450",
+          "amount": 45000,
+          "every": "week",
+          "day": 1,
+          "from": "Holidays",
+          "own": true,
+          "last": "2027-02-08",
+          "choice": true,
+          "inUse": true
+        }
+      ]
     },
-    "accounts": [
+    "banks": [
       {
-        "id": "example-account-1",
-        "name": "Main account",
-        "ending": "0001",
-        "currency": "EUR",
-        "shown": true
+        "id": 1,
+        "country": "IE",
+        "name": "Example Bank",
+        "connected": true,
+        "accessEnds": "2027-08-09",
+        "updated": "2027-02-10T14:05:00Z",
+        "accounts": [
+          {
+            "id": "example-account-1",
+            "name": "Main account",
+            "kind": "current",
+            "ending": "0001",
+            "currency": "EUR",
+            "state": "open",
+            "counts": true
+          },
+          {
+            "id": "example-account-2",
+            "name": "Holidays",
+            "kind": "savings",
+            "ending": "0003",
+            "currency": "EUR",
+            "state": "open",
+            "counts": false
+          }
+        ]
       },
       {
-        "id": "example-account-2",
-        "name": "Holidays",
-        "ending": "0002",
-        "currency": "EUR",
-        "shown": false
-      },
-      {
-        "id": "example-account-3",
-        "name": "Dollars",
-        "ending": "",
-        "currency": "USD",
-        "shown": false
+        "id": 2,
+        "country": "IE",
+        "name": "Sample Savings",
+        "connected": true,
+        "accessEnds": "2027-03-02",
+        "updated": "2027-02-10T14:05:00Z",
+        "accounts": [
+          {
+            "id": "sample-account-1",
+            "name": "Joint account",
+            "kind": "current",
+            "ending": "0002",
+            "currency": "EUR",
+            "state": "open",
+            "counts": false
+          },
+          {
+            "id": "sample-account-2",
+            "name": "Dollars",
+            "kind": "current",
+            "ending": "",
+            "currency": "USD",
+            "state": "open",
+            "counts": false
+          }
+        ]
       }
     ],
     "timeZone": "Europe/Dublin",
@@ -56,22 +112,43 @@
       {
         "kind": "card",
         "last4": "2222",
-        "network": "",
-        "lastUsed": "",
+        "network": "mastercard",
+        "lastUsed": "2027-02-10",
         "person": 2
+      },
+      {
+        "kind": "card",
+        "last4": "1111",
+        "network": "visa",
+        "lastUsed": "2027-02-10",
+        "person": 1
+      },
+      {
+        "kind": "card",
+        "last4": "3333",
+        "network": "mastercard",
+        "lastUsed": "2027-02-09",
+        "person": 1
       },
       {
         "kind": "debit",
         "last4": "",
         "network": "",
-        "lastUsed": "",
+        "lastUsed": "2027-02-09",
         "person": 1
       },
       {
         "kind": "transfer",
         "last4": "",
         "network": "",
-        "lastUsed": "",
+        "lastUsed": "2027-02-08",
+        "person": 1
+      },
+      {
+        "kind": "other",
+        "last4": "",
+        "network": "",
+        "lastUsed": "2027-02-08",
         "person": 1
       }
     ]

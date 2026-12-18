@@ -1,7 +1,16 @@
 {
   "state": "live",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 2,
   "people": [
     {
@@ -23,18 +32,24 @@
   "updated": "2027-02-12T16:20:00Z",
   "ageSeconds": 60,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
   "oldest": 5,
   "limited": true,
-  "week": {
+  "period": {
     "ago": 0,
-    "start": "2027-02-08",
-    "end": "2027-02-14",
-    "nextTopUp": "2027-02-15",
-    "topUp": 60000,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
     "spent": 50000,
+    "leftOver": null,
     "now": {
       "balance": 28000,
+      "booked": false,
       "budgetLeft": 10000,
       "extra": 18000,
       "pace": {
@@ -44,14 +59,14 @@
         "amount": 10000
       }
     },
-    "leftOver": null,
     "days": [
       {
         "date": "2027-02-12",
         "total": 11240,
         "purchases": [
           {
-            "id": "6b6efda0-0000-4000-8000-00000000000f",
+            "id": "15d68226412f5acdb83e204fd54b05c2",
+            "reference": "6b6efda0-0000-4000-8000-00000000000f",
             "date": "2027-02-12",
             "time": "12:40",
             "name": "Green Basket",
@@ -63,6 +78,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -74,7 +90,8 @@
         "total": 22900,
         "purchases": [
           {
-            "id": "6b6dfaa4-0000-4000-8000-000000000010",
+            "id": "5465a9dbba9790bdba875947d399d054",
+            "reference": "6b6dfaa4-0000-4000-8000-000000000010",
             "date": "2027-02-11",
             "time": "18:15",
             "name": "Tall Trees Furniture",
@@ -86,12 +103,14 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b6d87cc-0000-4000-8000-000000000011",
+            "id": "a7a367264ecd75e36ddfa35c00b0e766",
+            "reference": "6b6d87cc-0000-4000-8000-000000000011",
             "date": "2027-02-11",
             "time": "10:05",
             "name": "Blue Door Clothing",
@@ -103,6 +122,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -114,7 +134,8 @@
         "total": 7860,
         "purchases": [
           {
-            "id": "6b6cc8c8-0000-4000-8000-000000000012",
+            "id": "873b872e5347e96077cf4eba7990c0a5",
+            "reference": "6b6cc8c8-0000-4000-8000-000000000012",
             "date": "2027-02-10",
             "time": "20:30",
             "name": "Elm Street Kitchen",
@@ -126,6 +147,7 @@
               "last4": "3333"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -137,7 +159,8 @@
         "total": 5500,
         "purchases": [
           {
-            "id": "6b6b509c-0000-4000-8000-000000000013",
+            "id": "ee5b39b6cb1bbe34bab9099ecd67c1f8",
+            "reference": "6b6b509c-0000-4000-8000-000000000013",
             "date": "2027-02-09",
             "time": "17:45",
             "name": "Ring Road Fuel",
@@ -149,6 +172,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -160,7 +184,8 @@
         "total": 2500,
         "purchases": [
           {
-            "id": "6b699478-0000-4000-8000-000000000014",
+            "id": "95e94b4a77d23a35a43f55a940f475fa",
+            "reference": "6b699478-0000-4000-8000-000000000014",
             "date": "2027-02-08",
             "time": "10:10",
             "name": "Corner Bakery",
@@ -172,6 +197,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""

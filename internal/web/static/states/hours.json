@@ -1,7 +1,16 @@
 {
   "state": "live",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 2,
   "people": [
     {
@@ -23,18 +32,24 @@
   "updated": "2027-02-10T09:20:00Z",
   "ageSeconds": 18000,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": true,
+  "access": [],
+  "unusable": [],
   "oldest": 5,
   "limited": true,
-  "week": {
+  "period": {
     "ago": 0,
-    "start": "2027-02-08",
-    "end": "2027-02-14",
-    "nextTopUp": "2027-02-15",
-    "topUp": 60000,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
     "spent": 9660,
+    "leftOver": null,
     "now": {
       "balance": 56340,
+      "booked": false,
       "budgetLeft": 50340,
       "extra": 6000,
       "pace": {
@@ -44,14 +59,14 @@
         "amount": 43460
       }
     },
-    "leftOver": null,
     "days": [
       {
         "date": "2027-02-10",
         "total": 860,
         "purchases": [
           {
-            "id": "6b6c238c-0000-4000-8000-000000000002",
+            "id": "dcdb12f42d73f472807a369d4da91144",
+            "reference": "6b6c238c-0000-4000-8000-000000000002",
             "date": "2027-02-10",
             "time": "08:45",
             "name": "Corner Coffee",
@@ -63,6 +78,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -74,7 +90,8 @@
         "total": 5970,
         "purchases": [
           {
-            "id": "6b6b4868-0000-4000-8000-000000000003",
+            "id": "75b3ed968b9d1a61aa617fb3b269745a",
+            "reference": "6b6b4868-0000-4000-8000-000000000003",
             "date": "2027-02-09",
             "time": "17:10",
             "name": "Harbour Pharmacy",
@@ -86,12 +103,14 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b6b0efc-0000-4000-8000-000000000004",
+            "id": "a3917b72549398ecf972a71a14b236ce",
+            "reference": "6b6b0efc-0000-4000-8000-000000000004",
             "date": "2027-02-09",
             "time": "13:05",
             "name": "Noodle House",
@@ -103,12 +122,14 @@
               "last4": "3333"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b6ad6bc-0000-4000-8000-000000000005",
+            "id": "440a8d9066a4b31e9150c7c64045a460",
+            "reference": "6b6ad6bc-0000-4000-8000-000000000005",
             "date": "2027-02-09",
             "time": "09:05",
             "name": "City Trams",
@@ -120,6 +141,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": {
               "currency": "GBP",
               "amount": "6.00"
@@ -134,7 +156,8 @@
         "total": 2830,
         "purchases": [
           {
-            "id": "6b6a3054-0000-4000-8000-000000000006",
+            "id": "917467ec30e3bef94eae1764feb7da4f",
+            "reference": "6b6a3054-0000-4000-8000-000000000006",
             "date": "2027-02-08",
             "time": "21:15",
             "name": "Quick Courier",
@@ -146,6 +169,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": {
               "currency": "KZT",
               "amount": ""
@@ -154,7 +178,8 @@
             "iban": ""
           },
           {
-            "id": "6b699928-0000-4000-8000-000000000007",
+            "id": "6a21efc57f2ba8aa045004f2f18eb222",
+            "reference": "6b699928-0000-4000-8000-000000000007",
             "date": "2027-02-08",
             "time": "10:30",
             "name": "Seaside Books",
@@ -166,6 +191,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""

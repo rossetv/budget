@@ -1,7 +1,16 @@
 {
   "state": "disconnected",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 1,
   "people": [
     {
@@ -23,8 +32,18 @@
   "updated": null,
   "ageSeconds": 0,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [
+    {
+      "connection": 1,
+      "bank": "Example Bank",
+      "ended": true,
+      "daysLeft": 0,
+      "counts": true
+    }
+  ],
+  "unusable": [],
   "oldest": 0,
   "limited": false,
-  "week": null
+  "period": null
 }

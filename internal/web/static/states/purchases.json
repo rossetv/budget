@@ -1,7 +1,16 @@
 {
   "state": "live",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 1,
   "people": [
     {
@@ -23,18 +32,24 @@
   "updated": "2027-02-10T14:05:00Z",
   "ageSeconds": 240,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
   "oldest": 5,
   "limited": false,
-  "week": {
+  "period": {
     "ago": 0,
-    "start": "2027-02-08",
-    "end": "2027-02-14",
-    "nextTopUp": "2027-02-15",
-    "topUp": 60000,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
     "spent": 12000,
+    "leftOver": null,
     "now": {
       "balance": 54000,
+      "booked": false,
       "budgetLeft": 48000,
       "extra": 6000,
       "pace": {
@@ -44,14 +59,14 @@
         "amount": 38000
       }
     },
-    "leftOver": null,
     "days": [
       {
         "date": "2027-02-10",
         "total": 1560,
         "purchases": [
           {
-            "id": "6b6c4330-0000-4000-8000-00000000001c",
+            "id": "27d29fa88f5aeb40b0d28e701f13b34d",
+            "reference": "6b6c4330-0000-4000-8000-00000000001c",
             "date": "2027-02-10",
             "time": "11:00",
             "name": "Blue Door Clothing",
@@ -63,12 +78,14 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "BLUE DOOR CLOTHING 0042",
             "iban": ""
           },
           {
-            "id": "6b6c283c-0000-4000-8000-00000000001d",
+            "id": "28b522cf4c2f5a34adaaf0fb9994cd67",
+            "reference": "6b6c283c-0000-4000-8000-00000000001d",
             "date": "2027-02-10",
             "time": "09:05",
             "name": "City Trams",
@@ -80,6 +97,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": {
               "currency": "GBP",
               "amount": "6.00"
@@ -88,7 +106,8 @@
             "iban": ""
           },
           {
-            "id": "",
+            "id": "2845a471007706d6e54b3369f7aa019d",
+            "reference": "",
             "date": "2027-02-10",
             "time": "",
             "name": "Green Basket",
@@ -100,6 +119,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -111,7 +131,8 @@
         "total": 5330,
         "purchases": [
           {
-            "id": "6b6b81d4-0000-4000-8000-00000000001e",
+            "id": "fda3503ee389f9f679767c4218c38e80",
+            "reference": "6b6b81d4-0000-4000-8000-00000000001e",
             "date": "2027-02-09",
             "time": "21:15",
             "name": "Quick Courier",
@@ -123,6 +144,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": {
               "currency": "KZT",
               "amount": ""
@@ -131,7 +153,8 @@
             "iban": ""
           },
           {
-            "id": "6b6ac780-0000-4000-8000-00000000001f",
+            "id": "0727214948a50e7486f139fcb5be7ebd",
+            "reference": "6b6ac780-0000-4000-8000-00000000001f",
             "date": "2027-02-09",
             "time": "08:00",
             "name": "Example Phone Company",
@@ -143,6 +166,7 @@
               "last4": ""
             },
             "network": "",
+            "account": "Main account",
             "original": null,
             "bankText": "Bill 1000001",
             "iban": ""
@@ -154,7 +178,8 @@
         "total": 5110,
         "purchases": [
           {
-            "id": "6b6a2190-0000-4000-8000-000000000020",
+            "id": "85503ef1cdaf0f9148e688ea30c0caae",
+            "reference": "6b6a2190-0000-4000-8000-000000000020",
             "date": "2027-02-08",
             "time": "20:12",
             "name": "Robin Example",
@@ -166,12 +191,14 @@
               "last4": ""
             },
             "network": "",
+            "account": "Main account",
             "original": null,
             "bankText": "Dinner on Saturday",
             "iban": "DE89370400440532013000"
           },
           {
-            "id": "6b69ae40-0000-4000-8000-000000000021",
+            "id": "5a8a141b48565e53e97b1c31c351788b",
+            "reference": "6b69ae40-0000-4000-8000-000000000021",
             "date": "2027-02-08",
             "time": "12:00",
             "name": "Account fee",
@@ -183,12 +210,14 @@
               "last4": ""
             },
             "network": "",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b699928-0000-4000-8000-000000000022",
+            "id": "b38beae343c98d63f839ef389adfef2d",
+            "reference": "6b699928-0000-4000-8000-000000000022",
             "date": "2027-02-08",
             "time": "10:30",
             "name": "Seaside Books",
@@ -200,6 +229,7 @@
               "last4": "3333"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""

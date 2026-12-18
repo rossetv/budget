@@ -1,0 +1,217 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
+  "me": 1,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-20",
+  "updated": "2027-02-20T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 2,
+  "limited": false,
+  "period": {
+    "ago": 1,
+    "first": "2027-01-01",
+    "last": "2027-01-31",
+    "next": "2027-02-01",
+    "every": "month",
+    "topUp": false,
+    "budget": 200000,
+    "spent": 186120,
+    "leftOver": 13880,
+    "now": null,
+    "days": [
+      {
+        "date": "2027-01-30",
+        "total": 5210,
+        "purchases": [
+          {
+            "id": "7b5710df7fa1a5c4efb9837f2c2454be",
+            "reference": "6b032000-0000-4000-8000-000000000032",
+            "date": "2027-01-30",
+            "time": "18:05",
+            "name": "Corner Grocer",
+            "amount": 3820,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "185c70e95b06df5b727643ca9ae86c67",
+            "reference": "6b033000-0000-4000-8000-000000000033",
+            "date": "2027-01-30",
+            "time": "12:40",
+            "name": "Noodle House",
+            "amount": 1390,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-29",
+        "total": 2460,
+        "purchases": [
+          {
+            "id": "e32eeccc0d13ac5d4a765cda703375ee",
+            "reference": "6b034000-0000-4000-8000-000000000034",
+            "date": "2027-01-29",
+            "time": "11:15",
+            "name": "Harbour Cafe",
+            "amount": 980,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "ad937a606795d5be033603d860687d51",
+            "reference": "6b035000-0000-4000-8000-000000000035",
+            "date": "2027-01-29",
+            "time": "10:30",
+            "name": "Tidy Chemist",
+            "amount": 1480,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-18",
+        "total": 66450,
+        "purchases": [
+          {
+            "id": "f450d2050d643a539caa8ddd3c357944",
+            "reference": "6b036000-0000-4000-8000-000000000036",
+            "date": "2027-01-18",
+            "time": "17:10",
+            "name": "Green Basket",
+            "amount": 66450,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-12",
+        "total": 12000,
+        "purchases": [
+          {
+            "id": "c894a4772807168b574de8d3055f4fbb",
+            "reference": "6b037000-0000-4000-8000-000000000037",
+            "date": "2027-01-12",
+            "time": "07:30",
+            "name": "Example Energy",
+            "amount": 12000,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "debit",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-04",
+        "total": 100000,
+        "purchases": [
+          {
+            "id": "d69e250552959ef9a46b4bac83aa30a7",
+            "reference": "6b038000-0000-4000-8000-000000000038",
+            "date": "2027-01-04",
+            "time": "09:00",
+            "name": "Robin Example",
+            "amount": 100000,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "transfer",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "Rent January",
+            "iban": "DE89370400440532013000"
+          }
+        ]
+      }
+    ]
+  }
+}

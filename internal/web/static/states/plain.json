@@ -1,0 +1,222 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 5,
+  "limited": true,
+  "period": {
+    "ago": 0,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
+    "spent": 12000,
+    "leftOver": null,
+    "now": {
+      "balance": 54000,
+      "booked": false,
+      "budgetLeft": 48000,
+      "extra": 6000,
+      "pace": {
+        "kind": "left",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 38000
+      }
+    },
+    "days": [
+      {
+        "date": "2027-02-10",
+        "total": 3200,
+        "purchases": [
+          {
+            "id": "a5323e5fdb153b15e5444e662285b64d",
+            "reference": "",
+            "date": "2027-02-10",
+            "time": "",
+            "name": "Green Basket",
+            "amount": 2340,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "dcdb12f42d73f472807a369d4da91144",
+            "reference": "",
+            "date": "2027-02-10",
+            "time": "",
+            "name": "Corner Coffee",
+            "amount": 860,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-09",
+        "total": 5970,
+        "purchases": [
+          {
+            "id": "75b3ed968b9d1a61aa617fb3b269745a",
+            "reference": "",
+            "date": "2027-02-09",
+            "time": "",
+            "name": "Harbour Pharmacy",
+            "amount": 1890,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "a3917b72549398ecf972a71a14b236ce",
+            "reference": "",
+            "date": "2027-02-09",
+            "time": "",
+            "name": "Noodle House",
+            "amount": 3360,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "440a8d9066a4b31e9150c7c64045a460",
+            "reference": "",
+            "date": "2027-02-09",
+            "time": "",
+            "name": "City Trams",
+            "amount": 720,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": {
+              "currency": "GBP",
+              "amount": "6.00"
+            },
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-08",
+        "total": 2830,
+        "purchases": [
+          {
+            "id": "917467ec30e3bef94eae1764feb7da4f",
+            "reference": "",
+            "date": "2027-02-08",
+            "time": "",
+            "name": "Quick Courier",
+            "amount": 1830,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": {
+              "currency": "KZT",
+              "amount": ""
+            },
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "6a21efc57f2ba8aa045004f2f18eb222",
+            "reference": "",
+            "date": "2027-02-08",
+            "time": "",
+            "name": "Seaside Books",
+            "amount": 1000,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "other",
+              "last4": ""
+            },
+            "network": "",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,14 +1,23 @@
 {
   "step": "bank",
+  "bank": {
+    "country": "IE",
+    "name": "Example Bank"
+  },
   "settings": {
-    "bank": {
-      "country": "IE",
-      "name": "Example Bank",
-      "connected": false,
-      "accessEnds": "",
-      "updated": null
+    "budget": {
+      "currency": {
+        "code": "",
+        "decimals": 0
+      },
+      "matched": true,
+      "amount": null,
+      "every": "week",
+      "day": 1,
+      "looked": false,
+      "transfers": []
     },
-    "accounts": [],
+    "banks": [],
     "timeZone": "Europe/Dublin",
     "people": [
       {

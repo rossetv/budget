@@ -10,17 +10,19 @@ var (
 	ErrNotFound      = errors.New("not found")
 	ErrClaimed       = errors.New("the site already has an admin")
 	ErrAdminFixed    = errors.New("the admin cannot be removed or given another address here")
-	ErrNotShown      = errors.New("this account is no longer the shown one")
+	ErrNotShown      = errors.New("what counts has changed since the read began")
 	ErrEmailTaken    = errors.New("another person has this address")
 	ErrOutOfReach    = errors.New("older than this person may see")
 	ErrRefused       = errors.New("the bank refused: too many reads")
 	ErrAccessEnded   = errors.New("the bank's access has ended")
 	ErrUnavailable   = errors.New("the bank cannot be reached")
-	ErrNotYet        = errors.New("the bank may not be asked again yet")
-	ErrBankFixed     = errors.New("the bank cannot be changed once connected")
+	ErrUnreadable    = errors.New("the bank does not let this account be read")
 	ErrNotApproved   = errors.New("the approval was cancelled")
 	ErrUnknownReturn = errors.New("this is not the answer to an approval just started")
-	ErrNoAccount     = errors.New("no euro account was approved, or not the one shown")
+	ErrNoAccount     = errors.New("no account was approved")
+	ErrNoneCounts    = errors.New("at least one account must count")
+	ErrCurrencies    = errors.New("the accounts that count must share one currency")
+	ErrUnusable      = errors.New("an account that is not open, or holds several currencies, cannot be made to count")
 )
 
 // RefusedError is an ErrRefused that can carry the time the bank gave for the next try.
@@ -30,15 +32,11 @@ type RefusedError struct{ RetryAt time.Time }
 func (e *RefusedError) Error() string { return ErrRefused.Error() }
 func (e *RefusedError) Unwrap() error { return ErrRefused }
 
-// Store is the app's own copy of everything. Each method is one transaction.
+// Store is the app's own copy of everything. Each method is one transaction. A function given to it runs
+// inside that transaction, so it must not call the store.
 type Store interface {
 	Installation(ctx context.Context) (Installation, error)
-	// UpdateInstallation ignores a change to Main.
 	UpdateInstallation(ctx context.Context, change func(*Installation)) error
-	// SetMain also clears Sync.LastSuccess and Sync.Balance when the account differs from the one before.
-	// The rest of Sync stays, so that a refusal still holds. Only a euro account may be given; the
-	// caller checks that.
-	SetMain(ctx context.Context, hash string) error
 
 	// People gives the admin first, then the others in the order they were added.
 	People(ctx context.Context) ([]Person, error)
@@ -57,75 +55,118 @@ type Store interface {
 	// Owners holds only what belongs to a member. Everything missing from it is the admin's.
 	Owners(ctx context.Context) (map[Way]int64, error)
 
-	Entries(ctx context.Context, account string) ([]Entry, error)
-	// Traces covers every account except main. For one that was shown earlier that includes its booked entries.
-	Traces(ctx context.Context, main string) ([]Trace, error)
-	// SaveRead saves nothing and gives ErrNotShown when account is no longer the shown one.
-	// Otherwise it removes every entry of the account that is not booked, then adds those of the read,
-	// updating by reference. An empty reference matches nothing, so each such entry is added. A booked
-	// entry is never removed, and only a booked one updates it. Traces, which the caller makes from booked
-	// entries only, are added or updated by account and reference, and never removed. It sets
-	// LastSuccess, LastTry and Balance and clears NextTry, Failures and Ended.
-	SaveRead(ctx context.Context, account string, r Read) error
+	Ledger(ctx context.Context) (Ledger, error)
+	// SaveApproval takes in a new bank when connection is 0, and renews that connection otherwise, which
+	// keeps what is ticked and leaves NextTry alone. It gives the connection's id, or ErrNotFound when it
+	// was disconnected meanwhile. While none counts, the only account that can be ticked counts by itself.
+	SaveApproval(ctx context.Context, connection int64, bank BankID, s Session) (int64, error)
+	// SaveTry gives ErrNotFound for a connection that is no longer there.
+	SaveTry(ctx context.Context, connection int64, t Try) error
+	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked,
+	// or is no longer reached through this connection. Otherwise it removes every entry of those accounts
+	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
+	// removed, and only a booked one updates it. Of a left-out account it keeps only traces. It sets LastTry
+	// and clears the rest of Try.
+	SaveRead(ctx context.Context, r Read) error
 
-	Sync(ctx context.Context) (Sync, error)
-	// SaveSync saves nothing and gives ErrNotShown when account is no longer the shown one. A refusal holds
-	// for every account, so the Reader then gets Sync again and saves it with the refusal added.
-	SaveSync(ctx context.Context, account string, s Sync) error
-	// Session gives ErrNotFound before the first approval. It is kept out of the backups.
-	Session(ctx context.Context) (Session, error)
-	SaveSession(ctx context.Context, s Session) error
+	// Count ticks these accounts and no others. ErrNoneCounts, ErrCurrencies, ErrUnusable for one ticked
+	// anew, or ErrNotFound. It first saves what keep gives: Rules.Keep of the Ledger as it was.
+	Count(ctx context.Context, accounts []string, keep func(Ledger) Kept) error
+	// Disconnect deletes the connection, its session and the accounts no other connection reaches, with
+	// all their entries and traces. It first saves what keep gives, as Count does.
+	Disconnect(ctx context.Context, connection int64, keep func(Ledger) Kept) error
+	// SetBudget saves what change gives: Rules.Change.
+	SetBudget(ctx context.Context, change func(Ledger) (Budget, Kept, error)) error
 }
 
-// Bank is Enable Banking, read only. Its errors wrap ErrRefused, ErrAccessEnded or ErrUnavailable.
+// Bank is Enable Banking, read only. Its errors wrap ErrRefused, ErrAccessEnded, ErrUnavailable or, where
+// the bank answers but not for this account, ErrUnreadable.
 // A refusal for which the bank gave a time is a *RefusedError.
 // A nil Visitor means nobody is waiting.
 type Bank interface {
 	Banks(ctx context.Context) ([]BankInfo, error)
 	// Authorise gives the address of the bank's approval page.
 	Authorise(ctx context.Context, bank BankID, state string, until time.Time) (string, error)
-	// OpenSession trades the code of a finished approval.
+	// OpenSession trades the code of a finished approval. An account that cannot be read is in the
+	// Session too, with its State.
 	OpenSession(ctx context.Context, code string) (Session, error)
-	Balance(ctx context.Context, a Account, v *Visitor) (Cents, error)
-	// Entries gives everything from a day on, or the longest history the bank has when since is empty.
-	// Where the bank sends no booking date, docs/contract.md says which day takes its place, in loc.
-	// A booked entry without a reference could not be told from its double, and one without any date
-	// has no week, so either gives an error that wraps ErrUnavailable and names the cause.
+	Balance(ctx context.Context, a Account, v *Visitor) (Balance, error)
+	// Entries gives everything booked from a day on and everything not yet booked, or the longest history
+	// the bank has when since is empty. Where the bank sends no booking date, docs/contract.md says which
+	// day takes its place, in loc. Entry.Key is left empty.
 	Entries(ctx context.Context, a Account, since Date, loc *time.Location, v *Visitor) ([]Entry, error)
 }
 
-// Reader decides when the bank is asked, and runs approvals.
+// Reader decides when each bank is asked, runs approvals, and carries out what the admin changes about the
+// banks, the accounts and the budget.
 type Reader interface {
-	// Refresh returns when the read is done, joining one already running.
-	// Without asking the bank, it gives ErrNotYet before Sync.NextTry, ErrAccessEnded once access has ended,
-	// and ErrNotFound when no account is shown or no approval is stored.
+	// Refresh asks every bank that may be asked now, and returns when all have answered or failed, joining
+	// a read already running. How each bank answered is in the Store, so an error is the app's own.
 	Refresh(ctx context.Context, v Visitor) error
 	// Banks lists every country, and the banks of one when country is not empty.
 	Banks(ctx context.Context, country string) (BankList, error)
-	// Prepare remembers the bank and gives the one-time state for Start. An empty bank means the stored one.
-	Prepare(ctx context.Context, bank BankID) (state string, err error)
+	// Prepare gives the one-time state for Start. ErrNotFound for a bank or a connection that is not there.
+	Prepare(ctx context.Context, c ConnectRequest) (state string, err error)
 	// Start gives the address of the bank's approval page.
 	Start(ctx context.Context, state string) (string, error)
-	// Finish checks the state before anything else. It stores the approval, clears Sync.Ended, picks the
-	// account when none is shown yet and only one is in euro, and starts a read without waiting for it.
-	// That read never joins one begun under the earlier approval, and an ErrAccessEnded from such an
-	// earlier read is not saved, because it would end the new approval.
+	// Finish checks the state before anything else. It stores the approval and starts a read of that bank
+	// without waiting for it. That read never joins one begun under the earlier approval, and an
+	// ErrAccessEnded from such an earlier read is not saved, because it would end the new approval.
 	// An empty code means the person said no. After any error the approval from before stays in use.
 	// The Visitor is the admin, so that the bank does not count the read as a background one.
-	Finish(ctx context.Context, state, code string, v Visitor) error
-	// ChooseAccount starts a read for the admin without waiting for it, as Finish does. It gives
-	// ErrNotFound for an account that is not approved or not in euro.
-	ChooseAccount(ctx context.Context, hash string, v Visitor) error
+	// added says that the approval was for another bank and not a renewal.
+	Finish(ctx context.Context, state, code string, v Visitor) (added bool, err error)
+	// Count is Store.Count, and then starts a read for the admin without waiting for it, as Finish does.
+	Count(ctx context.Context, accounts []string, v Visitor) error
+	// Disconnect is Store.Disconnect. A read of that bank under way is dropped.
+	Disconnect(ctx context.Context, connection int64) error
+	// SetBudget is Store.SetBudget with Rules.Change.
+	SetBudget(ctx context.Context, c BudgetChange) error
+}
+
+// Rules is what internal/rules works out of a Ledger as of one moment: rules.New(l, now) gives one, with
+// days and times in the time zone of now. It knows nothing of who is looking.
+type Rules interface {
+	Today() Date
+	Currency() Currency
+	// Period gives the current period for 0 and earlier ones for more. Past Oldest it is empty.
+	Period(ago int) PeriodSum
+	// Ago counts how many periods back a day lies.
+	Ago(d Date) int
+	// Oldest is how many periods back the stored entries reach.
+	Oldest() int
+	// Spending gives all of it, newest first, and within a day those without a time last.
+	Spending() []Spending
+	Now() Now
+	Budget() BudgetStatus
+	// Keep gives every move recognised so far, and the periods before the current one. During setup, and
+	// until a budget has been known, it gives no periods, so that the first one reaches back over everything.
+	Keep() Kept
+	// Change works out which period of the new budget holds today, and is the only place that does. The kept
+	// periods it gives end the day before that one. ErrNotFound for a Pick that is not among the regular transfers.
+	Change(c BudgetChange) (Budget, Kept, error)
+}
+
+// Spending is a purchase, or money back for one.
+type Spending struct {
+	Entry
+	Cost     Cents // negative for money back
+	Way      Way
+	Other    Party     // the other side, as Account.OtherSide
+	At       time.Time // zero when the bank gives no time on Entry.Day
+	Original *Original // as Purchase.Original
 }
 
 // View gives what one person may see, for the page and for Claude alike.
 type View interface {
-	// Week gives ErrOutOfReach past the person's look-back, and ErrNotFound past the oldest week stored.
-	Week(ctx context.Context, p Person, ago int) (WeekPage, error)
+	// Period gives ErrOutOfReach past the person's look-back, and ErrNotFound past the oldest one stored.
+	Period(ctx context.Context, p Person, ago int) (PeriodPage, error)
 	// Purchases leaves out the days the person may not see; PurchaseList.Since says where those end.
 	Purchases(ctx context.Context, p Person, from, to Date) (PurchaseList, error)
 	Profile(ctx context.Context, p Person) (Profile, error)
-	// Settings and Setup are the admin's; the caller checks that.
+	// The rest is the admin's; the caller checks that.
 	Settings(ctx context.Context) (Settings, error)
 	Setup(ctx context.Context) (Setup, error)
+	// PreviewBudget changes nothing. Its errors are those of Rules.Change.
+	PreviewBudget(ctx context.Context, c BudgetChange) (BudgetPreview, error)
 }

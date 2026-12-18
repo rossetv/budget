@@ -2,7 +2,8 @@
 
 For whoever changes one part of the app without reading the others. The types are in
 [internal/model](../internal/model): `page.go` is the JSON, `ports.go` the interfaces, `bank.go` and
-`people.go` what is stored. This page holds only what types cannot say.
+`people.go`, `budget.go` and `own.go` what is stored and how accounts are told apart. This page holds only what
+types cannot say.
 
 ## Running it
 
@@ -11,8 +12,8 @@ For whoever changes one part of the app without reading the others. The types ar
 | Port | 8080, plain HTTP, every address |
 | Health | `GET /health` on 127.0.0.1:8081 only, so nothing outside the container reaches it. `budget health` asks it and exits 0 or 1, as the image has no shell |
 | User | 65532:65532 |
-| Data folder | `/data`: `budget.db`, `session.json` (the bank session) and `backups/` |
-| Copies | one a day into `backups/`, the newest 14 kept, with neither the bank session nor the bank key |
+| Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank) and `backups/` |
+| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key. A bank put back from a copy needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com` and the Access team's host, both over HTTPS, through `HTTPS_PROXY` when set |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
@@ -39,11 +40,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | Path | Proof | Who | Takes | Gives |
 |---|---|---|---|---|
 | `GET /` | site | person | | the page; to `/setup` for the admin until the step is `done` |
-| `GET /setup` | site | anyone until claimed, then the admin | | the setup page; to `/` once done, unless the address has `connect=done` |
+| `GET /setup` | site | anyone until claimed, then the admin | | the setup page; to `/` once done |
 | `GET /static/…` | site | anyone until claimed, then a person | | scripts, styles, fonts |
 | `GET /privacy`, `GET /terms` | none | everyone | | a page that loads nothing else |
-| `GET /api/week?ago=0` | site | person | | `WeekPage` |
-| `POST /api/refresh` | site | person | | `WeekPage` of this week, once the read is over |
+| `GET /api/period?ago=0` | site | person | | `PeriodPage` |
+| `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over |
 | `GET /api/profile` | site | person | | `Profile` |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name` only | `PersonChange` | 204 |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
@@ -53,13 +54,18 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
+| `PUT /api/accounts` | site | admin | `AccountsChange` | 204; 409 `none-counts`, `currencies` or `unusable` |
+| `PUT /api/budget` | site | admin | `BudgetChange` | 204; 400 with the field at fault; 404 for a `pick` not in the list |
+| `POST /api/budget/preview` | site | admin | `BudgetChange` | `BudgetPreview`, as `PUT /api/budget` would do it |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
-| `POST /api/connect` | site | admin | `BankID`, both fields empty to renew | `ConnectResponse` |
+| `DELETE /api/banks/{id}` | site | admin | | 204: disconnects `BankStatus.ID` |
+| `POST /api/connect` | site | admin | `ConnectRequest` | `ConnectResponse` |
 | `GET /connect/start?state=…` | connect | admin | | to the bank's approval page |
 | `GET /connect/callback` | connect | admin | the bank's `code` and `state`, or `error` | to `/` or `/setup`, see below |
 | `GET /api/setup` | site | anyone until claimed, then the admin | | `Setup` |
 | `POST /api/setup/claim` | site | anyone until claimed | `ClaimRequest` | 204 |
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
+| `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
 | `/mcp` | mcp | person | | Claude's tools |
 
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
@@ -72,54 +78,107 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
 
-### What a refresh answers
+### A refresh
 
-| `Reader.Refresh` gives | `POST /api/refresh` answers |
-|---|---|
-| no error | 200, the fresh figures |
-| `ErrRefused` | 200, the old figures and `nextTry`: the time the bank gives, held between 15 minutes and 24 hours from now, or about 6 hours on when it gives none |
-| `ErrUnavailable` | 200, the old figures and `nextTry`, after 1 minute, then 1, 2 and 4 hours |
-| `ErrNotYet` | 200, the old figures and `nextTry`; the bank was not asked |
-| `ErrAccessEnded` | 200, state `disconnected` with the last known figures, or a null week when the account was never read; the bank may not have been asked |
-| `ErrNotFound` | 200, state `new` when no account is shown, otherwise `disconnected`, with a null week when that account was never read |
-| `ErrNotShown` | 200, state `loading`: the admin chose another account during the read, and its own read follows |
-| anything else | 500 `internal` |
+`Reader.Refresh` asks each bank on its own, so that one that refuses or is down holds back no other. The
+answer is always 200 with what `View.Period` gives after it, or 500 `internal`; 502 `unavailable` is only for
+`/api/banks` and `/api/connect`. For each bank:
 
-The body of each 200 is what `View.Week` gives after the read. 502 `unavailable` is only for `/api/banks`
-and `/api/connect`.
+| The bank | What is stored | What the page shows |
+|---|---|---|
+| answers | the read, and `Try` cleared | fresh figures |
+| refuses | `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none | the old figures, and `nextTry` if they are the oldest |
+| cannot be reached | `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
+| ends access | `Ended` | `disconnected` when an account that counts is behind it, otherwise a line for the admin only |
+| answers, but not for one account | that account's `State`; the others are saved | for an account that counts, `unusable` to the admin |
+| is not asked: before `NextTry`, once ended, or with no account | nothing | the old figures |
+
+A read is dropped (`ErrNotShown`) when an account of it was ticked or unticked, or its bank disconnected, while
+it ran.
+
+## Accounts and banks
+
+- An account is one however many approvals reach it, by `Account.Hash`, the bank's own lasting name for it.
+  It is read through the approval that still works and lasts longest; Settings lists it under that bank only.
+- Ticks belong to the account, so renewing keeps them. An account the renewal leaves out stays, with the state
+  `not-approved`; Settings does not list one that is left out as well.
+- At least one account counts once any does, all in one currency, and only an `open` one in a single currency
+  can be ticked anew. One that counts may stay ticked once it cannot be read: its last balance stays in the sum
+  and its age shows. While none counts, the only account that can be ticked counts by itself.
+- A ticked or unticked account is not in the figures until its next read (`Account.InFigures`), which takes
+  its whole history again.
+- Disconnecting deletes the bank's session, its accounts that no other approval reaches, and their entries,
+  traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it back.
 
 ## Entries and days
 
-- A purchase's `date` is the entry's booking date, pending or not. It decides the day and the week,
-  for the top-up as well.
-- `internal/bank` fills the booking date when the bank sends none, so it is never empty elsewhere. It takes the
-  first of these: the day of the time in the reference, if that lies in the 31 days before the read; the value
-  date; the day of the read. The last is for entries not yet booked only.
-- A booked entry without a reference, or without any of those dates, makes the read fail as `ErrUnavailable`.
-  The error says which of the two it was in plain words, `internal/reader` logs it, and neither holds
-  anything from the entry.
+- `internal/bank` fills the booking date when the bank sends none. It takes the first of these: the day of the
+  time in the reference, if that lies in the 31 days before the read; the value date; for an entry not yet
+  booked, the day of the read. A booked entry with none of them makes that account's read fail as
+  `ErrUnreadable`, without anything from the entry in the error. It gives the bank's `HOLD` as pending, and
+  the bank's codes as `Entry.Kind`.
+- `Entry.Day` is the day an entry counts on: the transaction date where the bank gives one, otherwise the booking
+  date. It decides the day of a purchase and its period, the day of a top-up, and how far apart the two sides
+  of a transfer are. The booking date is used only for the key and for how far back each read goes.
 - The time in a reference is its first 8 characters, read as a hexadecimal number: a Unix time, taken in the
-  installation's time zone. The bank does not document this.
-- A purchase's `time` is that time when it falls on the booking date. Otherwise, or without a reference, it
-  is empty and only the day shows.
-- Within a day, purchases without a time come last.
+  installation's time zone. The bank does not document this. A purchase's `time` is that time when it falls on
+  its `Day`. Otherwise it is empty and only the day shows. Within a day, purchases without a time come last.
+- `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
+  where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`
+  counting among entries alike in all of that, which are told apart by the rest of their content. A pending
+  entry's key starts with `pending/`: every read replaces all that is not booked, so one that completes is
+  not counted twice. `internal/store` alone makes keys.
+- `Purchase.id` is `Entry.ID`, made from the account and the key; `reference` is the bank's, shown as the
+  transaction id.
+
+### Traces
+
+Of a left-out account the store keeps only booked entries that could be a transfer: not a card purchase, cash,
+a direct debit or a fee, and not of nothing. A trace holds the key, the reference, the direction, amount,
+currency, booking date and day, whether the other side is named as an account holder, as someone else or not
+at all, and `MarkNumber` of the other side's account number: a SHA-256 of the trace's own account and the
+number, so that a mark can be checked against a known account but not read, nor compared across accounts.
+The bank's reference is kept as it is, as both sides of a transfer can carry it; the time of day of an
+arrival comes from the entry in the account that counts. Traces are never shown as purchases.
+
+## The budget
+
+- `Period` is what one budget covers, and `Rhythm` which days start one: a weekday from 1, Monday, to 7, or a
+  day of the month, whose last day stands for one it lacks. Until a budget is known it is a week from Monday.
+  After a matched budget stops being found, periods go on as the last kept one did.
+- What would be lost with entries is kept: `Kept.Moves` (own transfers recognised, so they stay so) and
+  `Kept.Periods` (the earlier periods with their days and budget). Ticking, unticking and disconnecting save
+  `Rules.Keep` first, and a change of budget saves what `Rules.Change` gives. The current `Budget` counts from
+  the day after the last kept period, and over everything stored while there is none. During setup, and until
+  a budget is first known, nothing is kept, so the first budget reaches back over all of it.
+- `Rules.Change` alone works out which period of a new budget holds today; `POST /api/budget/preview` shows it
+  before saving. A pick equal to the app's own choice is saved as no pick.
+- An amount kept in another currency than the accounts that count now is no budget.
+- `RegularTransfer.ID` is made by `internal/rules`, holds the rhythm, and is the same each time it is worked out.
+- Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
+  be set by hand or left to matching; with one from the owner's own accounts, it is the app's `choice` and
+  `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
 
 ## The page
 
-- `ago` counts weeks back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest week stored
-  404 `not-found`.
-- The page calls `POST /api/refresh` itself when it opens and `ageSeconds` is over 15 minutes or the
-  state is `loading`, unless `nextTry` is set. It never does so while `disconnected` or `new`. When the answer is
-  still `loading` without `nextTry`, it asks again after 2 seconds, at most 5 times, and then waits for the
-  person to pull or open the page again.
+- `ago` counts periods back. Asking past the look-back gives 403 `out-of-reach`, and past the oldest period
+  stored 404 `not-found`.
+- Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in
+  whole units.
+- The figures are those of the accounts in them. The age is that of the one read longest ago, and `nextTry`
+  that of its bank. The page calls `POST /api/refresh` itself when it opens and `due` is set or the state is
+  `loading`, unless `nextTry` is set. When the answer is still `loading` without `nextTry`, it asks again after
+  2 seconds, at most 5 times, and then waits for the person to pull or open the page again.
 - The age counts on from `ageSeconds` while the page is open, never from the device's clock. It turns yellow
   from 3 hours.
-- `disconnected` with a null week shows the words for reconnecting and no figures.
+- `disconnected` with a null period shows the words for reconnecting and no figures. `access` names the banks to
+  speak of, already cut to what this person may hear.
 - With `nextTry` set the age line always names that time, however fresh the figures are.
-- Details come with each purchase, so opening one asks the server for nothing.
-- The `/connect` pages lead back with `connect=` in the address: `done`, `cancelled`, `failed` or `no-account`. They lead
-  to `/setup` while setup is unfinished or was finished by this approval, otherwise to `/`. Setup shows
-  its last screen for the step `done` with `connect=done`, and after choosing the account.
+- Details come with each purchase, so opening one asks the server for nothing. With several `accounts`, it
+  names the account.
+- The `/connect` pages lead back with `connect=` in the address: `done`, `added` (another bank, whose accounts
+  are to be ticked), `cancelled`, `failed` or `no-account`. They lead to `/setup` while setup is unfinished,
+  otherwise to `/`.
 - The setup code is eight characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`. Case, spaces and dashes do not matter.
   The fifth wrong one locks it.
 - Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
@@ -143,9 +202,10 @@ dark use the same values.
 ## State files
 
 `internal/web/static/states` has one made-up answer per file, for opening the page without a server. The
-name says which: `setup-*` is `Setup`, `profile-*` is `Profile`, `settings` and `banks` are themselves and
-the rest are `WeekPage`. `earlier-1` to `earlier-5` answer `ago=1` to `ago=5` beside any of them, `purchases`
-has one purchase of each kind, and `disconnected-unread-*` is access that ended before the first read.
+name says which: `setup-*` is `Setup`, `profile-*` is `Profile`, `settings*` is `Settings`, `banks` is itself and
+the rest are `PeriodPage`. `earlier-1` to `earlier-5` answer `ago=1` to `ago=5` beside any weekly one, and
+`earlier-month` beside `month`; `purchases` has one purchase of each kind, `disconnected-unread-*` is access that
+ended before the first read, and `plain` a bank that gives no card numbers, times or references.
 
 They never reach the program. `internal/web` embeds files by kind (`static/*.html`, `static/*.css`, `static/*.js`,
 `static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.

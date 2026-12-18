@@ -28,14 +28,14 @@ func TestStateFilesMatchThePageTypes(t *testing.T) {
 			switch {
 			case name == "banks":
 				decode[BankList](t, raw)
-			case name == "settings":
+			case strings.HasPrefix(name, "settings"):
 				decode[Settings](t, raw)
 			case strings.HasPrefix(name, "profile-"):
 				decode[Profile](t, raw)
 			case strings.HasPrefix(name, "setup-"):
 				decode[Setup](t, raw)
 			default:
-				checkSums(t, decode[WeekPage](t, raw))
+				checkSums(t, decode[PeriodPage](t, raw))
 			}
 		})
 	}
@@ -69,11 +69,14 @@ func decode[T any](t *testing.T, raw []byte) T {
 }
 
 var known = map[reflect.Type][]string{
-	reflect.TypeFor[PageState](): {string(StateNew), string(StateLoading), string(StateLive), string(StateDisconnected)},
-	reflect.TypeFor[SetupStep](): {string(SetupClaim), string(SetupAdmin), string(SetupPeople), string(SetupBank), string(SetupAccount), string(SetupDone)},
-	reflect.TypeFor[PaceKind]():  {string(PaceSpent), string(PaceNewWeek), string(PaceRunsOut), string(PaceUseExtra), string(PaceLeft)},
-	reflect.TypeFor[WayKind]():   {string(WayCard), string(WayDebit), string(WayTransfer), string(WayOther)},
-	reflect.TypeFor[LookBack]():  {string(LookBackWeek), string(LookBackMonth), string(LookBackQuarter), string(LookBackYear), string(LookBackEverything)},
+	reflect.TypeFor[PageState]():    {string(StateNew), string(StateLoading), string(StateLive), string(StateDisconnected)},
+	reflect.TypeFor[SetupStep]():    {string(SetupClaim), string(SetupAdmin), string(SetupPeople), string(SetupBank), string(SetupAccounts), string(SetupBudget), string(SetupDone)},
+	reflect.TypeFor[PaceKind]():     {string(PaceSpent), string(PaceNewPeriod), string(PaceRunsOut), string(PaceUseExtra), string(PaceLeft), string(PaceBudgetGone)},
+	reflect.TypeFor[WayKind]():      {string(WayCard), string(WayDebit), string(WayTransfer), string(WayOther)},
+	reflect.TypeFor[LookBack]():     {string(LookBackPeriod), string(LookBackMonth), string(LookBackQuarter), string(LookBackYear), string(LookBackEverything)},
+	reflect.TypeFor[Length]():       {string(Daily), string(Weekly), string(Monthly)},
+	reflect.TypeFor[AccountKind]():  {string(AccountOther), string(AccountCurrent), string(AccountSavings)},
+	reflect.TypeFor[AccountState](): {string(AccountOpen), string(AccountClosed), string(AccountBlocked), string(AccountUnreadable), string(AccountNotApproved)},
 }
 
 // checkValues finds null where the page expects a list, and words that are none of the constants.
@@ -104,42 +107,54 @@ func checkValues(t *testing.T, v reflect.Value, path string) {
 	}
 }
 
-func checkSums(t *testing.T, p WeekPage) {
+func checkSums(t *testing.T, p PeriodPage) {
 	t.Helper()
-	w := p.Week
-	if w == nil {
+	if p.Currency != CurrencyOf(p.Currency.Code) {
+		t.Errorf("%s does not have %d decimals", p.Currency.Code, p.Currency.Decimals)
+	}
+	f := p.Period
+	if f == nil {
 		return
 	}
+	if f.First > f.Last || f.Last.AddDays(1) != f.Next {
+		t.Errorf("the period %s to %s does not end the day before %s", f.First, f.Last, f.Next)
+	}
 	var spent Cents
-	for _, d := range w.Days {
+	for _, d := range f.Days {
 		var total Cents
 		for i, b := range d.Purchases {
 			total += b.Amount
 			if i > 0 && b.Time > d.Purchases[i-1].Time {
 				t.Errorf("%s is out of order: newest first, then those without a time", b.Name)
 			}
-			if b.ID == "" && (b.Time != "" || !b.Pending) {
-				t.Errorf("%s has no id, so it must be pending and without a time", b.Name)
+			if b.ID == "" || b.Reference == "" && b.Time != "" {
+				t.Errorf("%s has no id, or a time without a reference", b.Name)
 			}
 			if b.Date != d.Date {
 				t.Errorf("%s is dated %s under %s", b.Name, b.Date, d.Date)
+			}
+			if len(p.Accounts) > 0 && !slices.Contains(p.Accounts, b.Account) {
+				t.Errorf("%s was paid from %q, which does not count", b.Name, b.Account)
 			}
 		}
 		if total != d.Total {
 			t.Errorf("%s adds up to %d, not %d", d.Date, total, d.Total)
 		}
-		if d.Date < w.Start || d.Date > w.End {
-			t.Errorf("%s is outside the week", d.Date)
+		if d.Date < f.First || d.Date > f.Last {
+			t.Errorf("%s is outside the period", d.Date)
 		}
 		spent += d.Total
 	}
-	if spent != w.Spent {
-		t.Errorf("the days add up to %d, not %d", spent, w.Spent)
+	if spent != f.Spent {
+		t.Errorf("the days add up to %d, not %d", spent, f.Spent)
 	}
-	if w.Now != nil && w.Now.BudgetLeft+w.Now.Extra != w.Now.Balance {
+	if f.Now != nil && f.Now.BudgetLeft+f.Now.Extra != f.Now.Balance {
 		t.Errorf("budget and extra do not add up to the balance")
 	}
-	if w.LeftOver != nil && (w.TopUp == nil || *w.LeftOver != *w.TopUp-w.Spent) {
-		t.Errorf("left over is not the top-up less what was spent")
+	if f.LeftOver != nil && (f.Budget == nil || *f.LeftOver != *f.Budget-f.Spent) {
+		t.Errorf("left over is not the budget less what was spent")
+	}
+	if (f.Now == nil) != (f.Ago > 0) {
+		t.Errorf("only the current period has the state of the balance")
 	}
 }

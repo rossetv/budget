@@ -1,7 +1,16 @@
 {
   "state": "live",
-  "bank": "Example Bank",
-  "account": "Main account",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
   "me": 2,
   "people": [
     {
@@ -23,18 +32,24 @@
   "updated": "2027-02-11T11:40:00Z",
   "ageSeconds": 720,
   "nextTry": null,
-  "accessDaysLeft": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
   "oldest": 5,
   "limited": true,
-  "week": {
+  "period": {
     "ago": 0,
-    "start": "2027-02-08",
-    "end": "2027-02-14",
-    "nextTopUp": "2027-02-15",
-    "topUp": 60000,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
     "spent": 40000,
+    "leftOver": null,
     "now": {
       "balance": 20000,
+      "booked": false,
       "budgetLeft": 20000,
       "extra": 0,
       "pace": {
@@ -44,14 +59,14 @@
         "amount": 0
       }
     },
-    "leftOver": null,
     "days": [
       {
         "date": "2027-02-11",
         "total": 6130,
         "purchases": [
           {
-            "id": "6b6d7c14-0000-4000-8000-000000000008",
+            "id": "3aa7db6a390263ca37af66bf77b93f00",
+            "reference": "6b6d7c14-0000-4000-8000-000000000008",
             "date": "2027-02-11",
             "time": "09:15",
             "name": "Ring Road Fuel",
@@ -63,6 +78,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -74,7 +90,8 @@
         "total": 14025,
         "purchases": [
           {
-            "id": "6b6cbd10-0000-4000-8000-000000000009",
+            "id": "a67c7d9ef4181d49056cfddd37ea6b47",
+            "reference": "6b6cbd10-0000-4000-8000-000000000009",
             "date": "2027-02-10",
             "time": "19:40",
             "name": "Green Basket",
@@ -86,12 +103,14 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b6ca5a0-0000-4000-8000-00000000000a",
+            "id": "cdf04b124067acde9e6856a4f6509ba6",
+            "reference": "6b6ca5a0-0000-4000-8000-00000000000a",
             "date": "2027-02-10",
             "time": "18:00",
             "name": "Palace Cinema",
@@ -103,12 +122,14 @@
               "last4": "3333"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
           },
           {
-            "id": "6b6c11f8-0000-4000-8000-00000000000b",
+            "id": "633b1b3497e0e16402a1152c32125f79",
+            "reference": "6b6c11f8-0000-4000-8000-00000000000b",
             "date": "2027-02-10",
             "time": "07:30",
             "name": "Paper Lantern Books",
@@ -120,6 +141,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": {
               "currency": "USD",
               "amount": "22.01"
@@ -134,7 +156,8 @@
         "total": 5220,
         "purchases": [
           {
-            "id": "6b6b7310-0000-4000-8000-00000000000c",
+            "id": "680587dff2efd996eb45380ed8998fc5",
+            "reference": "6b6b7310-0000-4000-8000-00000000000c",
             "date": "2027-02-09",
             "time": "20:12",
             "name": "Robin Example",
@@ -146,12 +169,14 @@
               "last4": ""
             },
             "network": "",
+            "account": "Main account",
             "original": null,
             "bankText": "To Robin Example",
             "iban": "DE89370400440532013000"
           },
           {
-            "id": "6b6b059c-0000-4000-8000-00000000000d",
+            "id": "e55ab6318b9c5f9f9c574f8e29ad4a08",
+            "reference": "6b6b059c-0000-4000-8000-00000000000d",
             "date": "2027-02-09",
             "time": "12:25",
             "name": "Harbour Pharmacy",
@@ -163,6 +188,7 @@
               "last4": "2222"
             },
             "network": "mastercard",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""
@@ -174,7 +200,8 @@
         "total": 14625,
         "purchases": [
           {
-            "id": "6b6a09a8-0000-4000-8000-00000000000e",
+            "id": "07d9b79ef49f62ed146b579349abe011",
+            "reference": "6b6a09a8-0000-4000-8000-00000000000e",
             "date": "2027-02-08",
             "time": "18:30",
             "name": "Tall Trees Furniture",
@@ -186,6 +213,7 @@
               "last4": "1111"
             },
             "network": "visa",
+            "account": "Main account",
             "original": null,
             "bankText": "",
             "iban": ""

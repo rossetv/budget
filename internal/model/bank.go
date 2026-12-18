@@ -7,51 +7,74 @@ import (
 	"time"
 )
 
-// Cents is an amount in hundredths of its currency, which is the euro unless a Currency beside it says otherwise.
-type Cents int64
-
 // The bank's own status codes. A booked entry is kept for good. Entries with any other status last until
-// the next read of their account, which replaces them. Only booked and pending ones are counted.
+// the next read of their account, which replaces them. Only booked and pending ones are counted; Bank gives
+// an amount the bank only holds as pending.
 const (
 	StatusBooked  = "BOOK"
 	StatusPending = "PDNG"
 )
 
-// Entry is one line of an account. It is stored only while its account is the shown one, and kept
-// when another account is shown later. Account and Reference together identify it: both sides of a
-// transfer between two accounts carry the same reference.
+// EntryKind is what the bank's codes say an entry is. Bank works it out, as each bank has its own codes.
+type EntryKind string
+
+const (
+	EntryUnknown  EntryKind = "" // no code, or one nobody knows
+	EntryCard     EntryKind = "card"
+	EntryCash     EntryKind = "cash"
+	EntryDebit    EntryKind = "debit" // only where the bank itself marks direct debits
+	EntryTransfer EntryKind = "transfer"
+	EntryExchange EntryKind = "exchange"
+	EntryOther    EntryKind = "other" // known to be none of these, such as a fee
+)
+
+// Entry is one line of an account. It is stored only when read while its account counts, and kept
+// when the account is left out later.
 type Entry struct {
-	Account     string // Account.Hash
-	Reference   string // empty only before booking, when the bank has not given it a lasting one
-	Status      string
-	Credit      bool   // money coming in
-	Amount      Cents  // never negative; Credit gives the direction
-	Currency    string // always EUR in the shown account
-	Code        string // the bank's kind of entry, such as CARD_PAYMENT, TRANSFER or EXCHANGE
-	BookingDate Date   // never empty: Bank.Entries fills it when the bank sends none
-	ValueDate   Date
-	Creditor    Party
-	Debtor      Party
-	Card        Card
-	Text        []string // the bank's free text, written by strangers
-	Exchange    *Exchange
-	Raw         json.RawMessage // exactly what the bank sent; not filled by Store.Entries
+	Account         string // Account.Hash
+	Key             string // tells it from the account's other entries. Store.SaveRead fills it
+	Reference       string // the bank's, which some banks leave empty or give to several entries
+	Status          string
+	Credit          bool  // money coming in
+	Amount          Cents // never negative; Credit gives the direction
+	Currency        string
+	Kind            EntryKind
+	BookingDate     Date // never empty: Bank.Entries fills it when the bank sends none
+	TransactionDate Date // the day it was made, empty when the bank does not say
+	ValueDate       Date
+	Creditor        Party
+	Debtor          Party
+	Card            Card
+	Text            []string // the bank's free text, written by strangers
+	Exchange        *Exchange
+	Raw             json.RawMessage // exactly what the bank sent; not filled by Store.Ledger
 }
+
+// Day is the day an entry counts on.
+func (e Entry) Day() Date {
+	if e.TransactionDate != "" {
+		return e.TransactionDate
+	}
+	return e.BookingDate
+}
+
+// ID names an entry of any account, for the page and for Claude. It changes when a pending one is booked.
+func (e Entry) ID() string { return digest(e.Account, e.Key) }
 
 type Party struct {
 	Name    string
 	IBAN    string
-	OtherID string // the account's id where the bank gives no IBAN
+	OtherID string // the account's number where the bank gives no IBAN
 }
 
-// Card is empty when the entry was not made with a card.
+// Card is empty when the entry was not made with a card, or the bank does not say with which.
 type Card struct {
 	Last4   string
 	Network string // "visa", "mastercard", or the bank's own word in lower case
 }
 
-// Exchange is the rate of a purchase in another currency.
-// The bank may name EUR as the currency and give no original amount, whatever was paid.
+// Exchange is the rate of a purchase in another currency, and what was paid in it.
+// The bank may name the account's own currency and give no original amount, whatever was paid.
 type Exchange struct {
 	Currency           string
 	Rate               string // a decimal number, as sent
@@ -59,33 +82,86 @@ type Exchange struct {
 	InstructedAmount   string
 }
 
-// Trace is all the app stores of an entry read while its account is not the shown one. Only booked
-// entries leave one. It has no place for a shop, a name or a text, because those must not be stored.
-// Amounts are compared only within one currency.
+// Trace is all the app stores of an entry read while its account is left out: enough to find the other
+// side of an own transfer, and no shop, name, text or account number. Only a booked entry that can be a
+// transfer leaves one.
 type Trace struct {
 	Account     string
-	Reference   string
+	Key         string // as Entry.Key
+	Reference   string // as Entry.Reference: both sides of a transfer can carry the same
 	Credit      bool
 	Amount      Cents
 	Currency    string
 	BookingDate Date
+	Day         Date   // as Entry.Day
+	Named       Named  // whom the bank names on the other side
+	Other       string // MarkNumber of the other side's account number, empty when the bank gives none
 }
 
-// Account is one account the bank approved. UID changes with each approval; Hash does not.
+// Named says whom an entry names on its other side, without keeping the name.
+type Named string
+
+const (
+	NamedNobody  Named = ""
+	NamedOwner   Named = "owner" // the holder of an approved account
+	NamedSomeone Named = "someone"
+)
+
+type AccountKind string
+
+const (
+	AccountOther   AccountKind = ""
+	AccountCurrent AccountKind = "current"
+	AccountSavings AccountKind = "savings"
+)
+
+// AccountState says whether an account can be read.
+type AccountState string
+
+const (
+	AccountOpen        AccountState = "open"
+	AccountClosed      AccountState = "closed"
+	AccountBlocked     AccountState = "blocked"
+	AccountUnreadable  AccountState = "unreadable"   // the bank answers, but not for this account
+	AccountNotApproved AccountState = "not-approved" // the latest approval leaves it out
+)
+
+// Account is one account the bank approved. It is one however many approvals reach it: UID is of one
+// approval, Hash is the bank's own and lasts.
 type Account struct {
-	UID      string
-	Hash     string
-	Holder   string // the owner's name, which recognises their accounts at other banks
-	Name     string
-	IBAN     string
-	Currency string
+	Hash       string
+	Connection int64  // the approval it is read through; Store picks it
+	UID        string // what Bank asks with, empty when access has ended
+	Holder     string // the owner's name, which recognises their accounts at other banks
+	Name       string // never empty: Bank makes one up from the kind and the number
+	Kind       AccountKind
+	IBAN       string
+	OtherID    string // the account's number where there is no IBAN
+	Currency   string // empty for an account that holds several, which cannot count
+	State      AccountState
+
+	Counts   bool
+	LastRead time.Time // zero until it was read in full since it was last ticked or unticked
+	Balance
 }
 
-// Session is one approval by the bank.
+// Number is what other accounts' entries name this one by.
+func (a Account) Number() string { return Party{IBAN: a.IBAN, OtherID: a.OtherID}.Number() }
+
+// InFigures is false as well for an account ticked a moment ago, whose balance is not known yet.
+func (a Account) InFigures() bool { return a.Counts && !a.LastRead.IsZero() }
+
+// Balance is kept only for an account that counts.
+type Balance struct {
+	Amount Cents
+	Booked bool // the bank gives no available balance, so this is the booked one
+}
+
+// Session is one finished approval.
 type Session struct {
 	ID         string
 	ValidUntil time.Time
-	Accounts   []Account
+	Accounts   []Account // what the store knows better, such as Counts, is empty
 }
 
 type BankID struct {
@@ -98,6 +174,25 @@ type BankInfo struct {
 	MaxAccess time.Duration // the longest approval the bank gives
 }
 
+// Connection is one bank's approval, renewed or not. A bank can have two, for two people's logins.
+type Connection struct {
+	ID         int64 // never given to another one
+	Bank       BankID
+	AccessEnds time.Time
+	Try
+}
+
+// Connected says whether the bank may still be read.
+func (c Connection) Connected(now time.Time) bool { return !c.Ended && now.Before(c.AccessEnds) }
+
+// Try is where asking one bank stands. When it last answered is Account.LastRead.
+type Try struct {
+	LastTry  time.Time
+	NextTry  time.Time // set only after a refusal or a failure: nobody asks this bank before it
+	Failures int       // in a row
+	Ended    bool      // the bank ended access, possibly before AccessEnds, or its session is not here
+}
+
 // Visitor is the person waiting for a read. The bank counts reads without one as
 // background reads and allows only a few of those a day.
 type Visitor struct {
@@ -105,21 +200,20 @@ type Visitor struct {
 	UserAgent string
 }
 
-// Read is what one complete read of the bank gave. It must reach back to the oldest stored entry
-// that is not booked, because saving it drops those it does not hold.
+// Read is what one read of one bank gave. An account the bank did not get to answer for is not in it.
 type Read struct {
-	At      time.Time
-	Balance Cents // the available balance
-	Entries []Entry
-	Traces  []Trace
+	Connection int64
+	At         time.Time
+	Accounts   []AccountRead
 }
 
-// Sync is where reading the bank stands.
-type Sync struct {
-	LastSuccess time.Time // zero until the shown account has been read in full
-	LastTry     time.Time
-	NextTry     time.Time // set only after a refusal or a failure: nobody asks the bank before it
-	Failures    int       // in a row
-	Ended       bool      // the bank ended access, possibly before Session.ValidUntil
-	Balance     Cents     // from the last success
+// AccountRead holds the entries of left-out accounts in full too: Store.SaveRead makes the traces.
+// It must hold whole booking days, and reach back to the account's oldest stored entry that is not
+// booked, because saving it drops those it does not hold.
+type AccountRead struct {
+	Account string // Account.Hash
+	Counted bool   // when the read began
+	State   AccountState
+	Balance         // of an account that counts
+	Entries []Entry // none unless State is open
 }

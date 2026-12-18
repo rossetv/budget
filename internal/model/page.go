@@ -8,32 +8,47 @@ import "time"
 type PageState string
 
 const (
-	StateNew          PageState = "new"     // the bank was never connected, or no account is chosen
-	StateLoading      PageState = "loading" // connected, the shown account not read yet
+	StateNew          PageState = "new"     // no account counts: no bank is connected, or none is ticked yet
+	StateLoading      PageState = "loading" // none of the accounts that count has been read yet
 	StateLive         PageState = "live"
-	StateDisconnected PageState = "disconnected" // access has ended; any figures are the last known ones
+	StateDisconnected PageState = "disconnected" // access to an account that counts has ended; any figures are the last known ones
 )
 
-// WeekPage answers GET /api/week and POST /api/refresh.
-type WeekPage struct {
-	State   PageState `json:"state"`
-	Bank    string    `json:"bank"`    // empty until one is chosen
-	Account string    `json:"account"` // the shown account's name
-	Me      int64     `json:"me"`
-	People  []Face    `json:"people"` // the admin first
-	Today   Date      `json:"today"`
+// PeriodPage answers GET /api/period and POST /api/refresh.
+type PeriodPage struct {
+	State    PageState `json:"state"`
+	Banks    []string  `json:"banks"`    // of the accounts that count; while new, the one the admin chose, if any
+	Accounts []string  `json:"accounts"` // the names of those that count
+	Missing  []string  `json:"missing"`  // those of them not in the figures, as they have not been read since they were ticked
+	Currency Currency  `json:"currency"` // of every amount here
+	Me       int64     `json:"me"`
+	People   []Face    `json:"people"` // the admin first
+	Today    Date      `json:"today"`
 	Freshness
-	AccessDaysLeft *int  `json:"accessDaysLeft"` // only for the admin, and only in the last 7 days
-	Oldest         int   `json:"oldest"`         // the largest "ago" this person can ask for
-	Limited        bool  `json:"limited"`        // older weeks are stored, and the look-back hides them
-	Week           *Week `json:"week"`           // null until the shown account has been read, even when disconnected
+	Due      bool           `json:"due"`      // a bank may be asked now, and its figures are missing or over 15 minutes old
+	Access   []BankAccess   `json:"access"`   // the banks to speak of
+	Unusable []string       `json:"unusable"` // accounts that count and can no longer be read; only for the admin, who should choose again
+	Oldest   int            `json:"oldest"`   // the largest "ago" this person can ask for
+	Limited  bool           `json:"limited"`  // older periods are stored, and the look-back hides them
+	Period   *PeriodFigures `json:"period"`   // null until an account that counts has been read, even when disconnected
 }
 
-// Freshness goes with every answer about money.
+// Freshness goes with every answer about money. With several accounts it is of the one read longest ago,
+// and of its bank.
 type Freshness struct {
 	Updated    *time.Time `json:"updated"` // the last successful read
 	AgeSeconds int64      `json:"ageSeconds"`
-	NextTry    *time.Time `json:"nextTry"` // set only while the bank may not be asked
+	NextTry    *time.Time `json:"nextTry"` // set only while that bank may not be asked
+}
+
+// BankAccess is a bank whose access has ended or ends within 7 days. Everyone is told of one that ended
+// with an account that counts behind it, and only the admin of the others.
+type BankAccess struct {
+	Connection int64  `json:"connection"` // for ConnectRequest
+	Bank       string `json:"bank"`
+	Ended      bool   `json:"ended"`
+	DaysLeft   int    `json:"daysLeft"` // 0 when ended
+	Counts     bool   `json:"counts"`   // an account that counts is behind it
 }
 
 // Face is what everyone may know about a person.
@@ -45,34 +60,39 @@ type Face struct {
 	Picture string `json:"picture"` // an address, new whenever the picture changes
 }
 
-type Week struct {
-	Ago       int    `json:"ago"` // 0 is this week
-	Start     Date   `json:"start"`
-	End       Date   `json:"end"`       // the last day
-	NextTopUp Date   `json:"nextTopUp"` // the day after End
-	TopUp     *Cents `json:"topUp"`     // the week's whole budget; null without a top-up
-	Spent     Cents  `json:"spent"`     // refunds taken off, so it can be negative
-	Now       *Now   `json:"now"`       // this week only
-	LeftOver  *Cents `json:"leftOver"`  // earlier weeks with a top-up only; negative when more was spent
-	Days      []Day  `json:"days"`      // newest first, only days with purchases
+// PeriodFigures is one period and its money.
+type PeriodFigures struct {
+	PeriodSum
+	Now  *Now  `json:"now"`  // the current period only
+	Days []Day `json:"days"` // newest first, only days with purchases
+}
+
+type PeriodSum struct {
+	Period
+	Budget   *Cents `json:"budget"`   // the whole of it; null when there is none
+	Spent    Cents  `json:"spent"`    // refunds taken off, so it can be negative
+	LeftOver *Cents `json:"leftOver"` // earlier periods with a budget only; negative when more was spent
 }
 
 // Now is the state of the balance. BudgetLeft and Extra always add up to Balance.
 type Now struct {
-	Balance    Cents `json:"balance"`
+	Balance    Cents `json:"balance"` // of all the accounts in the figures
+	Booked     bool  `json:"booked"`  // a bank gives only the booked balance
 	BudgetLeft Cents `json:"budgetLeft"`
 	Extra      Cents `json:"extra"`
-	Pace       *Pace `json:"pace"` // null when disconnected
+	Pace       *Pace `json:"pace"` // null when there is nothing to say, as when disconnected
 }
 
 type PaceKind string
 
+// {Next} is Period.Next. A top-up is named only where Period.TopUp is set.
 const (
-	PaceSpent    PaceKind = "spent"     // Everything is spent. The next top-up is on {NextTopUp}
-	PaceNewWeek  PaceKind = "new-week"  // The new week has started
-	PaceRunsOut  PaceKind = "runs-out"  // At this pace, the money runs out on {RunsOut}, {DaysBefore} days before {NextTopUp}'s top-up
-	PaceUseExtra PaceKind = "use-extra" // At this pace, you'll use about {Amount} of the extra by {NextTopUp}
-	PaceLeft     PaceKind = "left"      // At this pace, about {Amount} will be left on {NextTopUp}
+	PaceSpent      PaceKind = "spent"       // Everything is spent. The next top-up is on {Next}
+	PaceNewPeriod  PaceKind = "new-period"  // The new week has started; never in a period of one day
+	PaceRunsOut    PaceKind = "runs-out"    // At this pace, the money runs out on {RunsOut}, {DaysBefore} days before {Next}'s top-up
+	PaceUseExtra   PaceKind = "use-extra"   // At this pace, you'll use about {Amount} of the extra by {Next}
+	PaceLeft       PaceKind = "left"        // At this pace, about {Amount} will be left on {Next}
+	PaceBudgetGone PaceKind = "budget-gone" // Today's budget is used up; only in a period of one day
 )
 
 // Pace says which sentence applies, with its values. Spent and runs-out turn the page orange.
@@ -80,7 +100,7 @@ type Pace struct {
 	Kind       PaceKind `json:"kind"`
 	RunsOut    Date     `json:"runsOut"` // worded "today" or "tomorrow" when it is
 	DaysBefore int      `json:"daysBefore"`
-	Amount     Cents    `json:"amount"` // shown without cents
+	Amount     Cents    `json:"amount"` // shown in whole units
 }
 
 type Day struct {
@@ -91,18 +111,20 @@ type Day struct {
 
 // Purchase carries everything its details sheet shows. Name and BankText are written by strangers.
 type Purchase struct {
-	ID       string    `json:"id"`   // the bank's reference, shown as the transaction id; empty for some pending ones, which have no time either
-	Date     Date      `json:"date"` // Entry.BookingDate, which also decides the week
-	Time     string    `json:"time"` // 15:04, or empty when the bank gives no time on that date
-	Name     string    `json:"name"`
-	Amount   Cents     `json:"amount"` // negative for money back
-	Pending  bool      `json:"pending"`
-	By       int64     `json:"by"` // Person.ID
-	Way      Way       `json:"way"`
-	Network  string    `json:"network"` // as Card.Network
-	Original *Original `json:"original"`
-	BankText string    `json:"bankText"` // empty when it says the same as Name
-	IBAN     string    `json:"iban"`     // the other side's
+	ID        string    `json:"id"`        // Entry.ID
+	Reference string    `json:"reference"` // shown as the transaction id; empty when the bank gives none
+	Date      Date      `json:"date"`      // Entry.Day
+	Time      string    `json:"time"`      // 15:04, or empty when the bank gives no time on that date
+	Name      string    `json:"name"`
+	Amount    Cents     `json:"amount"` // negative for money back
+	Pending   bool      `json:"pending"`
+	By        int64     `json:"by"` // Person.ID
+	Way       Way       `json:"way"`
+	Network   string    `json:"network"` // as Card.Network
+	Account   string    `json:"account"` // the name of the account it was paid from
+	Original  *Original `json:"original"`
+	BankText  string    `json:"bankText"` // empty when it says the same as Name
+	IBAN      string    `json:"iban"`     // the other side's
 }
 
 type Original struct {
@@ -113,6 +135,7 @@ type Original struct {
 // PurchaseList is for Claude.
 type PurchaseList struct {
 	Freshness
+	Currency  Currency   `json:"currency"`
 	Since     Date       `json:"since"` // the first day this person may see; empty without a limit
 	Purchases []Purchase `json:"purchases"`
 }
@@ -131,7 +154,7 @@ type PersonDetail struct {
 }
 
 // OwnedWay is a row of "Pays with": the cards seen or given to a member, last used first,
-// then direct debits, then bank transfers.
+// then direct debits, then bank transfers, then everything else.
 type OwnedWay struct {
 	Way
 	Network  string `json:"network"`  // empty until the card is used
@@ -141,43 +164,72 @@ type OwnedWay struct {
 
 // Settings answers GET /api/settings.
 type Settings struct {
-	Bank     BankStatus      `json:"bank"`
-	Accounts []AccountChoice `json:"accounts"`
-	TimeZone string          `json:"timeZone"`
-	People   []PersonDetail  `json:"people"`
-	Ways     []OwnedWay      `json:"ways"`
+	Budget   BudgetStatus   `json:"budget"`
+	Banks    []BankStatus   `json:"banks"` // in the order they were connected
+	TimeZone string         `json:"timeZone"`
+	People   []PersonDetail `json:"people"`
+	Ways     []OwnedWay     `json:"ways"`
+}
+
+// BudgetStatus is the budget in use, matched or set by hand. The fields for setting it by hand start from it.
+type BudgetStatus struct {
+	Currency  Currency          `json:"currency"`
+	Matched   bool              `json:"matched"`
+	Amount    *Cents            `json:"amount"` // null while none is known
+	Rhythm                      // DefaultRhythm while none is known
+	Looked    bool              `json:"looked"`    // every account that counts was read, so no transfers means that none was found
+	Transfers []RegularTransfer `json:"transfers"` // those that bring the most first
+}
+
+// RegularTransfer is a payment that keeps coming into the accounts that count. The one in use stays in the
+// list when it no longer comes.
+type RegularTransfer struct {
+	ID     string `json:"id"` // the same each time it is worked out, and made by internal/rules alone
+	Amount Cents  `json:"amount"`
+	Rhythm
+	From   string `json:"from"`   // in the bank's words, or empty
+	Own    bool   `json:"own"`    // from a left-out account of the owner's
+	Last   Date   `json:"last"`   // when it last came
+	Choice bool   `json:"choice"` // what the app would choose by itself: at most one, and always an own one
+	InUse  bool   `json:"inUse"`  // the budget now: at most one, and none while the budget is set by hand
 }
 
 type BankStatus struct {
+	ID int64 `json:"id"` // Connection.ID
 	BankID
-	Connected  bool       `json:"connected"`
-	AccessEnds Date       `json:"accessEnds"` // empty before the first approval
-	Updated    *time.Time `json:"updated"`
+	Connected  bool            `json:"connected"`
+	AccessEnds Date            `json:"accessEnds"`
+	Updated    *time.Time      `json:"updated"`  // of its accounts that count the one read longest ago, or of all when none counts
+	Accounts   []AccountChoice `json:"accounts"` // those read through it, so that each account is in one place only
 }
 
 type AccountChoice struct {
-	ID       string `json:"id"` // Account.Hash
-	Name     string `json:"name"`
-	Ending   string `json:"ending"`   // the IBAN's last four characters, or empty
-	Currency string `json:"currency"` // only EUR can be chosen
-	Shown    bool   `json:"shown"`
+	ID       string       `json:"id"` // Account.Hash
+	Name     string       `json:"name"`
+	Kind     AccountKind  `json:"kind"`
+	Ending   string       `json:"ending"`   // the number's last four characters, or empty
+	Currency string       `json:"currency"` // empty for an account in several, which cannot be ticked
+	State    AccountState `json:"state"`    // only an open one can be ticked
+	Counts   bool         `json:"counts"`
 }
 
 type SetupStep string
 
 const (
-	SetupClaim   SetupStep = "claim"   // no admin yet
-	SetupAdmin   SetupStep = "admin"   // the admin has no name yet
-	SetupPeople  SetupStep = "people"  // no bank chosen yet
-	SetupBank    SetupStep = "bank"    // chosen, not approved
-	SetupAccount SetupStep = "account" // approved, no account shown yet
-	SetupDone    SetupStep = "done"
+	SetupClaim    SetupStep = "claim"    // no admin yet
+	SetupAdmin    SetupStep = "admin"    // the admin has no name yet
+	SetupPeople   SetupStep = "people"   // no bank chosen yet
+	SetupBank     SetupStep = "bank"     // chosen, not approved
+	SetupAccounts SetupStep = "accounts" // approved, none counts yet
+	SetupBudget   SetupStep = "budget"
+	SetupDone     SetupStep = "done" // for good, even when every bank is disconnected later
 )
 
 // Setup answers GET /api/setup. The step is worked out from what is stored, so setup can be
 // left and picked up again.
 type Setup struct {
 	Step     SetupStep `json:"step"`
+	Bank     BankID    `json:"bank"`     // the one last chosen, or empty
 	Settings *Settings `json:"settings"` // null at the claim step, which must give nothing away
 }
 
@@ -227,7 +279,31 @@ type WayOwner struct {
 // SettingsChange leaves alone what is missing.
 type SettingsChange struct {
 	TimeZone *string `json:"timeZone"`
-	Account  *string `json:"account"` // AccountChoice.ID
+}
+
+// AccountsChange holds every account that counts from now on.
+type AccountsChange struct {
+	Accounts []string `json:"accounts"` // AccountChoice.ID
+}
+
+// BudgetChange is the whole of the new budget.
+type BudgetChange struct {
+	Matched bool   `json:"matched"`
+	Pick    string `json:"pick"` // RegularTransfer.ID, or empty to leave the choice to the app
+	// Set by hand, and left alone when matched:
+	Amount Cents `json:"amount"` // more than zero
+	Rhythm
+}
+
+// BudgetPreview says what a BudgetChange would do.
+type BudgetPreview struct {
+	From Date `json:"from"` // the day it counts from; empty when it reaches back over everything
+}
+
+// ConnectRequest renews a connection, or connects another bank when Connection is 0. The bank is then needed.
+type ConnectRequest struct {
+	Connection int64 `json:"connection"` // BankStatus.ID
+	BankID
 }
 
 type ConnectResponse struct {
@@ -247,7 +323,9 @@ const (
 	ProblemAdminFixed  ProblemCode = "admin-fixed"   // 409, removing the admin or changing their address
 	ProblemClaimed     ProblemCode = "claimed"       // 409
 	ProblemEmailTaken  ProblemCode = "email-taken"   // 409
-	ProblemBankFixed   ProblemCode = "bank-fixed"    // 409
+	ProblemNoneCounts  ProblemCode = "none-counts"   // 409, no account ticked
+	ProblemCurrencies  ProblemCode = "currencies"    // 409, the accounts ticked are not all in one currency
+	ProblemUnusable    ProblemCode = "unusable"      // 409, an account ticked anew cannot be read
 	ProblemNotPicture  ProblemCode = "not-a-picture" // 415
 	ProblemTooLarge    ProblemCode = "too-large"     // 413
 	ProblemUnavailable ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer

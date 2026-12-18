@@ -4,7 +4,7 @@ package model
 type LookBack string
 
 const (
-	LookBackWeek       LookBack = "week"
+	LookBackPeriod     LookBack = "period" // the current one only
 	LookBackMonth      LookBack = "1m"
 	LookBackQuarter    LookBack = "3m"
 	LookBackYear       LookBack = "12m"
@@ -24,10 +24,10 @@ type Person struct {
 type WayKind string
 
 const (
-	WayCard     WayKind = "card"
+	WayCard     WayKind = "card" // only with its last four digits
 	WayDebit    WayKind = "debit"
 	WayTransfer WayKind = "transfer"
-	WayOther    WayKind = "other" // such as a bank fee; always the admin's and never in a list of ways
+	WayOther    WayKind = "other" // everything else, such as a bank fee or a card without its digits
 )
 
 // Way is a way of paying. Last4 is set for cards only.
@@ -39,6 +39,6 @@ type Way struct {
 // Installation is what the admin chose for the whole site.
 type Installation struct {
 	TimeZone string // such as Europe/Dublin; empty until setup asks for it
-	Bank     BankID
-	Main     string // Account.Hash of the shown account; changed only by Store.SetMain
+	Bank     BankID // the one last sent for approval, so that setup can be picked up again
+	SetUp    bool   // the admin went through every step; it stays so
 }
