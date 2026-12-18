@@ -100,6 +100,8 @@ type Reader interface {
 	Start(ctx context.Context, state string) (string, error)
 	// Finish checks the state before anything else. It stores the approval, clears Sync.Ended, picks the
 	// account when none is shown yet and only one is in euro, and starts a read without waiting for it.
+	// That read never joins one begun under the earlier approval, and an ErrAccessEnded from such an
+	// earlier read is not saved, because it would end the new approval.
 	// An empty code means the person said no. After any error the approval from before stays in use.
 	Finish(ctx context.Context, state, code string) error
 	// ChooseAccount starts a read without waiting for it, as Finish does. It gives ErrNotFound for an

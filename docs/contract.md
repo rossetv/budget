@@ -81,7 +81,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `ErrUnavailable` | 200, the old figures and `nextTry`, after 1 minute, then 1, 2 and 4 hours |
 | `ErrNotYet` | 200, the old figures and `nextTry`; the bank was not asked |
 | `ErrAccessEnded` | 200, state `disconnected` with the last known figures, or a null week when the account was never read; the bank may not have been asked |
-| `ErrNotFound` | 200, state `new`, or `disconnected` when figures are stored |
+| `ErrNotFound` | 200, state `new` when no account is shown, otherwise `disconnected`, with a null week when that account was never read |
 | `ErrNotShown` | 200, state `loading`: the admin chose another account during the read, and its own read follows |
 | anything else | 500 `internal` |
 
