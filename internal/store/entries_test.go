@@ -279,6 +279,7 @@ func TestAReadThatNoLongerFitsSavesNothing(t *testing.T) {
 	late := readOf(t, s, id, entry("c", "BOOK", 300))
 	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
 	wantErr(t, s.SaveRead(t.Context(), late), model.ErrNotShown)
+	equal(t, ledger(t, s).Entries, before.Entries)
 	must(t, s.Count(t.Context(), []string{main}, nothingKept))
 
 	// Unticked and ticked again while it ran: the read may have covered only a recent stretch.
@@ -361,6 +362,19 @@ func TestAReferenceTheBankGivesAgainLaterIsAnotherEntry(t *testing.T) {
 		days = append(days, e.BookingDate)
 	}
 	equal(t, days, []model.Date{"2026-01-05", "2026-02-05"})
+}
+
+func TestAnEntryTheBankMovesToTheNextDayIsStillOne(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	first := entry("REF1", "BOOK", 4500)
+	moved := first
+	moved.BookingDate = "2026-03-02"
+	read(t, s, id, first)
+	read(t, s, id, moved)
+	got := ledger(t, s).Entries
+	equal(t, len(got), 1)
+	equal(t, got[0].BookingDate, moved.BookingDate)
 }
 
 func TestTwoEntriesAlikeButForTheirShopAreTwo(t *testing.T) {

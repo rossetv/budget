@@ -29,6 +29,7 @@ type storedKey struct {
 	reference string
 	base      string     // the key without its count, as if the reference were shared
 	day       model.Date // the booking date
+	money     string     // the direction, amount and currency
 	content   string     // empty for a trace, which keeps none
 	movable   bool
 }
@@ -36,7 +37,7 @@ type storedKey struct {
 func storedKeys(ctx context.Context, tx *sql.Tx, account string) ([]storedKey, error) {
 	entries, err := list(ctx, tx, func(scan func(...any) error) (storedKey, error) {
 		e, err := scanEntry(scan)
-		return storedKey{key: e.Key, reference: e.Reference, base: alike(e.Reference, e), day: e.BookingDate, content: content(e), movable: movable(e)}, err
+		return storedKey{key: e.Key, reference: e.Reference, base: alike(e.Reference, e), day: e.BookingDate, money: money(e), content: content(e), movable: movable(e)}, err
 	}, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status = ? ORDER BY key`, account, model.StatusBooked)
 	if err != nil {
 		return nil, err
@@ -44,7 +45,7 @@ func storedKeys(ctx context.Context, tx *sql.Tx, account string) ([]storedKey, e
 	traces, err := list(ctx, tx, func(scan func(...any) error) (storedKey, error) {
 		t, err := scanTrace(scan)
 		e := model.Entry{Reference: t.Reference, Credit: t.Credit, Amount: t.Amount, Currency: t.Currency, BookingDate: t.BookingDate}
-		return storedKey{key: t.Key, reference: t.Reference, base: alike(t.Reference, e), day: t.BookingDate, movable: true}, err
+		return storedKey{key: t.Key, reference: t.Reference, base: alike(t.Reference, e), day: t.BookingDate, money: money(e), movable: true}, err
 	}, `SELECT `+traceColumns+` FROM traces WHERE account = ? ORDER BY key`, account)
 	for _, t := range traces {
 		if !slices.ContainsFunc(entries, func(e storedKey) bool { return e.key == t.key }) {
@@ -67,11 +68,23 @@ func content(e model.Entry) string {
 
 // alike is what entries without a usable reference are told apart by.
 func alike(reference string, e model.Entry) string {
+	return fmt.Sprintf("%s/%s/%s", reference, e.BookingDate, money(e))
+}
+
+func money(e model.Entry) string {
 	sign := "+"
 	if !e.Credit {
 		sign = "-"
 	}
-	return fmt.Sprintf("%s/%s/%s%d/%s", reference, e.BookingDate, sign, e.Amount, e.Currency)
+	return fmt.Sprintf("%s%d/%s", sign, e.Amount, e.Currency)
+}
+
+// sameEntry says whether a stored entry and one read with its reference on another booking day are one
+// entry that the bank moved, as it does by a day or so, or two, as when a standing order keeps its
+// reference: the shortest a standing order repeats is a week.
+func sameEntry(s storedKey, e model.Entry) bool {
+	days := s.day.DaysTo(e.BookingDate)
+	return days > -7 && days < 7 && s.money == money(e) && (s.content == "" || s.content == content(e))
 }
 
 // assignKeys gives the entries of one read of one account their keys, and leaves out a pending entry
@@ -92,8 +105,7 @@ func assignKeys(read []model.Entry, stored []storedKey) (keyed []model.Entry, re
 		}
 	}
 	for _, s := range stored {
-		// Booked on another day than the one stored, it is another entry, as when a standing order keeps its reference.
-		if f, ok := first[s.reference]; s.reference != "" && (s.key != s.reference || ok && f.BookingDate != s.day) {
+		if f, ok := first[s.reference]; s.reference != "" && (s.key != s.reference || ok && f.BookingDate != s.day && !sameEntry(s, f)) {
 			shared[s.reference] = true
 		}
 	}
