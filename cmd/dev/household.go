@@ -69,7 +69,7 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	client := bank.New(application, key, site, bank.WithBaseURL(h.bankAddress), bank.WithClock(h.clock.now))
 	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
 	// The rates come from the pretend source beside the banks, never from the real one.
-	h.rates = fx.New(h.store, h.bankAddress, func() model.Date { return model.DateOf(h.clock.now().In(devbank.Zone)) })
+	h.rates = fx.New(h.store, h.bankAddress, func() model.Date { return model.DateOf(h.clock.now().In(devbank.Zone)) }, log)
 	h.view = view.New(h.store, h.clock.now, view.WithRates(ratesOn(start)), view.WithFX(h.rates))
 	return h, nil
 }
