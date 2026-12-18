@@ -292,14 +292,21 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 			}
 		}
 	}
-	for _, p := range r.periods {
-		if slices.ContainsFunc(after.periods, func(q period) bool { return sameFigures(p, q) }) {
+	shown := min(r.ledger.Installation.TrackFrom, r.today)
+	for _, p := range r.whole {
+		if slices.ContainsFunc(after.whole, func(q period) bool { return sameFigures(p, q) }) {
 			continue
 		}
 		if out.Changes++; out.Span == nil {
 			out.Span = &model.Span{From: p.First}
+			out.Length = p.Every
+		} else if out.Length != p.Every {
+			out.Length = ""
 		}
 		out.Span.To = p.Last
+		if shown != "" && p.Last < shown {
+			out.Hidden++
+		}
 	}
 	return out, nil
 }

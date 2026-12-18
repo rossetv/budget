@@ -52,3 +52,18 @@ func TestAStartInsideThePeriodOfTodayKeepsItsWholeMatchedBudget(t *testing.T) {
 		t.Errorf("with a start after today the period is %+v", p)
 	}
 }
+
+func TestAnOutlookCountsPeriodsBeforeTheTrackingStartAndSaysHowManyAreHidden(t *testing.T) {
+	const now = "2026-12-16 12:00"
+	h := upgraded(t)
+	change := changing("2026-10-25", byHand("2026-10-25", 170000, model.Monthly))
+	o, err := h.asOf(now).Outlook(change)
+	if err != nil || o.Changes != 2 || o.Hidden != 0 || o.Length != model.Monthly {
+		t.Fatalf("outlook without a start %+v, %v", o, err)
+	}
+	h.Installation.TrackFrom = "2026-11-25"
+	o, err = h.asOf(now).Outlook(change)
+	if err != nil || o.Changes != 2 || o.Hidden != 1 || *o.Span != (model.Span{From: "2026-10-25", To: "2026-11-29"}) {
+		t.Errorf("outlook with a start %+v, %v", o, err)
+	}
+}
