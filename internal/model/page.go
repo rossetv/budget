@@ -8,9 +8,9 @@ import "time"
 type PageState string
 
 const (
-	StateNew          PageState = "new"     // no account counts: no bank is connected, or none is ticked yet
-	StateLoading      PageState = "loading" // none of the accounts that count has been read yet
-	StateLive         PageState = "live"
+	StateNew          PageState = "new"          // no account counts: no bank is connected, or none is ticked yet
+	StateLoading      PageState = "loading"      // none is in the figures, and one that counts has not been read since it was ticked
+	StateLive         PageState = "live"         // with a null Period when every account that counts was read and none gave a balance
 	StateDisconnected PageState = "disconnected" // access to an account that counts has ended; any figures are the last known ones
 )
 
@@ -19,7 +19,7 @@ type PeriodPage struct {
 	State    PageState `json:"state"`
 	Banks    []string  `json:"banks"`    // of the accounts that count; while new, the one the admin chose, if any
 	Accounts []string  `json:"accounts"` // the names of those that count
-	Missing  []string  `json:"missing"`  // those of them not in the figures, as they have not been read since they were ticked
+	Missing  []string  `json:"missing"`  // those of them not in the figures: not read since they were ticked, or read without a balance
 	Currency Currency  `json:"currency"` // of every amount here
 	Me       int64     `json:"me"`
 	People   []Face    `json:"people"` // the admin first

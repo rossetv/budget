@@ -177,9 +177,13 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   stored 404 `not-found`.
 - Every amount is in `currency`, with `decimals` digits after the point; an amount said "without cents" is in
   whole units.
-- The figures are those of the accounts in them. The age is that of the one read longest ago, and `nextTry`
-  that of its bank. The page calls `POST /api/refresh` itself when it opens and `due` is set or the state is
-  `loading`, unless `nextTry` is set. When the answer is still `loading` without `nextTry`, it asks again after
+- The figures are those of the accounts in them: an account that counts is left out, and listed in `missing`,
+  until it has been read since it was ticked and has given a balance. A bank that gives no balance for some of
+  its accounts keeps the others, with their balances, in the figures. The state is `loading` while none is in
+  the figures and one has not been read yet, and `live` with a null period when every one was read and none
+  gave a balance.
+- The age is that of the one read longest ago, and `nextTry` that of its bank. The page calls
+  `POST /api/refresh` itself when it opens and `due` is set or the state is `loading`, unless `nextTry` is set. When the answer is still `loading` without `nextTry`, it asks again after
   2 seconds, at most 5 times, and then waits for the person to pull or open the page again.
 - The age counts on from `ageSeconds` while the page is open, never from the device's clock. It turns yellow
   from 3 hours.

@@ -81,7 +81,11 @@ func money(e model.Entry) string {
 
 // sameEntry says whether a stored entry and one read with its reference on another booking day are one
 // entry that the bank moved, as it does by a day or so, or two, as when a standing order keeps its
-// reference: the shortest a standing order repeats is a week.
+// reference: the shortest a standing order repeats is a week. A reference the bank gives again within six
+// days, with the same money and content, is therefore taken for the same entry when the older one is not in
+// the newer read; that can happen only at the edge of the 14 days each read goes back over what is stored.
+// It applies to an entry keyed by its reference alone: entries without one, or whose reference is shared,
+// are told apart by what they are, so two alike on consecutive days stay two.
 func sameEntry(s storedKey, e model.Entry) bool {
 	days := s.day.DaysTo(e.BookingDate)
 	return days > -7 && days < 7 && s.money == money(e) && (s.content == "" || s.content == content(e))
