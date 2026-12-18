@@ -3,8 +3,10 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -91,6 +93,12 @@ func TestTheProgramServesAStateAndLeavesNothingBehind(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("%s answered %d", addresses[len(addresses)-1], resp.StatusCode)
 	}
+	for _, a := range addresses {
+		if strings.Contains(a, "/static/states/limit.json") {
+			checkStateFile(t, client, a)
+		}
+	}
+	checkMCPInitialize(t, client, origin(t, addresses[0])+"/mcp")
 	if kept, _ := os.ReadDir(temp); len(kept) != 1 {
 		t.Errorf("%d folders hold its data", len(kept))
 	}
@@ -120,4 +128,47 @@ func TestTheAppHoldsNothingOfTheDevelopmentProgram(t *testing.T) {
 			t.Errorf("the app depends on %s", p)
 		}
 	}
+}
+
+func checkStateFile(t *testing.T, client *http.Client, address string) {
+	t.Helper()
+	resp, err := client.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var answer map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("%s answered %d and %v", address, resp.StatusCode, err)
+	}
+}
+
+func checkMCPInitialize(t *testing.T, client *http.Client, address string) {
+	t.Helper()
+	//nolint:misspell // the protocol's own method name
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(answer), "protocolVersion") {
+		t.Errorf("%s answered %d: %.200s", address, resp.StatusCode, answer)
+	}
+}
+
+func origin(t *testing.T, address string) string {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.Scheme + "://" + u.Host
 }

@@ -38,8 +38,8 @@ const (
 	healthAddress = "127.0.0.1:8081"
 	// backupEvery only looks for the day's copy, which is made once.
 	backupEvery = time.Hour
-	// shutdownWait lets requests under way finish; a refresh still waiting on a bank is cut.
-	shutdownWait = 15 * time.Second
+	// shutdownWait lets requests under way finish; a refresh still waiting on a bank is cut. It stays under the 10 seconds docker stop allows.
+	shutdownWait = 8 * time.Second
 )
 
 func main() {

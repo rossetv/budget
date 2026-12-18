@@ -191,11 +191,6 @@ class Page {
     return this.until(() => this.inFlight.size === 0 && Date.now() - this.lastNetwork > 500, 'the page to stop asking');
   }
 
-  async screenshot() {
-    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
-    return Buffer.from(data, 'base64');
-  }
-
   close() {
     return this.browser.send('Target.closeTarget', { targetId: this.targetId });
   }
@@ -212,6 +207,7 @@ export async function startDev(binary, root, state, as) {
   const ended = new Promise((resolve) => dev.once('exit', resolve));
   const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`).catch(
     (err) => {
+      dev.kill('SIGKILL');
       throw new Error(`${err.message}\n${log}`);
     },
   );
@@ -219,7 +215,6 @@ export async function startDev(binary, root, state, as) {
     address,
     site: new URL(address).origin,
     code: () => log.match(/code=([A-Z2-9]{8})/)?.[1],
-    log: () => log,
     stop: () => {
       dev.kill('SIGINT');
       return ended;
