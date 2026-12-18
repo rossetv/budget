@@ -72,6 +72,11 @@
       20,
       1.7,
     ),
+    more: icon(
+      '<circle cx="4.5" cy="10" r=".9"></circle><circle cx="10" cy="10" r=".9"></circle><circle cx="15.5" cy="10" r=".9"></circle>',
+      20,
+      2.4,
+    ),
     chip: drawing(
       '<svg viewBox="0 0 26 18" aria-hidden="true"><rect x="2" y="1" width="22" height="16" rx="4.5" fill="rgb(255 255 255/.8)"></rect><path d="M2 9h6.5m9 0H24M8.5 1v16M17.5 1v16" stroke="currentColor" stroke-opacity=".4" stroke-width="1.3"></path></svg>',
     ),
@@ -168,6 +173,12 @@
     return formats.get(key);
   }
   const euro = (cents, digits = 2) => format('EUR', digits).format(cents / 100);
+  // An amount in the smallest unit of a currency { code, decimals }, such as cents, or yen. whole leaves
+  // the decimals out. Its own currency is the household's only one, so its plainest symbol is clear.
+  function cash(amount, { code, decimals }, whole = false) {
+    const value = amount / 10 ** decimals;
+    return format(code, whole ? 0 : decimals, 'narrowSymbol').format(whole ? Math.round(value) : value);
+  }
   // The amount is a decimal number as text; it keeps the digits it came with.
   function money(currency, amount) {
     const digits = amount.split('.')[1]?.length || 0;
@@ -189,36 +200,63 @@
     list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
   const capital = (text) => text.slice(0, 1).toUpperCase() + text.slice(1);
 
-  // Every word that names the budget's week.
-  const WEEK = {
-    now: 'This week',
-    back: 'Back to this week',
-    earlier: 'Earlier week',
-    later: 'Later week',
-    started: 'The new week has started',
-    budget: 'This week’s budget',
-    pastBudget: 'That week’s budget',
-    noTopUp: 'There was no top-up that week',
-    allSpent: 'All of that week’s budget was spent',
-    overspent: ' more than the week’s budget',
-    noPurchases: 'There were no purchases that week.',
-    soon: 'Purchases show up here through the week.',
-    failed: 'This week didn’t load',
-    only: 'This week only',
-    seesOnly: 'Sees this week only',
-    hidden: 'Older weeks stay hidden',
-    begins: 'Decides when a day and a week begin',
+  // Every word that names the budget's period: a day, a week or a month.
+  function periodWords(unit, now, only) {
+    return {
+      unit,
+      units: `${unit}s`,
+      now: capital(now),
+      back: `Back to ${now}`,
+      earlier: `Earlier ${unit}`,
+      later: `Later ${unit}`,
+      started: `The new ${unit} has started`,
+      budget: `${capital(now)}’s budget`,
+      pastBudget: `That ${unit}’s budget`,
+      noTopUp: `There was no top-up that ${unit}`,
+      noBudget: `There was no budget that ${unit}`,
+      allSpent: `All of that ${unit}’s budget was spent`,
+      overspent: ` more than the ${unit}’s budget`,
+      noPurchases: `There were no purchases that ${unit}.`,
+      soon: `Purchases show up here through the ${unit}.`,
+      failed: `${capital(now)} didn’t load`,
+      only: `${capital(only)} only`,
+      seesOnly: `Sees ${only} only`,
+      hidden: `Older ${unit}s stay hidden`,
+      begins: `Decides when a day${unit === 'day' ? '' : ` and a ${unit}`} begins`,
+    };
+  }
+  const PERIODS = {
+    day: periodWords('day', 'today', 'today'),
+    week: periodWords('week', 'this week', 'this week'),
+    month: periodWords('month', 'this month', 'this month'),
   };
+  const WEEK = PERIODS.week;
+  // Until a budget is known, a period is a week.
+  const periodOf = (every) => PERIODS[every] || WEEK;
+
+  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  function ordinal(n) {
+    const tens = n % 100;
+    const end = tens > 10 && tens < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th';
+    return `${n}${end}`;
+  }
+  // When a budget comes: "every Monday", "on the 28th", "every day".
+  function rhythm({ every, day }) {
+    if (every === 'day') return 'every day';
+    if (every === 'month') return `on the ${ordinal(day)}`;
+    return `every ${WEEKDAYS[day - 1]}`;
+  }
 
   // ---- people
 
-  const LOOK_BACK = [
-    ['week', WEEK.only],
+  const lookBacks = (every) => [
+    ['period', periodOf(every).only],
     ['1m', '1 month'],
     ['3m', '3 months'],
     ['12m', '1 year'],
     ['all', 'Everything'],
   ];
+  const LOOK_BACK = lookBacks('week');
   // The style sheet has the first 14 colours; after those, the ones from 2 repeat.
   const colour = (person) => `c${person.colour < 14 ? person.colour : 2 + ((person.colour - 2) % 12)}`;
 
@@ -334,6 +372,8 @@
     name: 'Enter a name of 1 to 30 characters.',
     email: 'Enter a whole email address.',
     last4: 'Enter the card’s last four digits.',
+    amount: 'Enter an amount more than zero.',
+    day: 'Choose the day it starts on.',
   };
   const WORDS = {
     offline: 'The site can’t be reached. Check your connection and try again.',
@@ -346,6 +386,9 @@
     'too-large': 'That picture is too large.',
     unavailable: 'The bank can’t be reached right now. Try again in a few minutes.',
     'bad-request': 'Something here can’t be used. Check it and try again.',
+    'none-counts': 'Tick at least one account.',
+    currencies: 'The accounts that count must all be in one currency.',
+    unusable: 'The bank can’t read that account. Choose another one.',
   };
   const words = (failure) =>
     (failure.code === 'bad-request' && FIELDS[failure.field]) ||
@@ -368,17 +411,18 @@
       icons.down(),
     );
 
-  // A list to pick one from. Each item is { value, title, hint, off }.
+  // A list to pick one from. Each item is { value, title, hint, off }, and lead, an element before it.
   const choices = (name, items, chosen) =>
     h(
       '.ways',
       { role: 'radiogroup' },
       items.map((item) =>
         item.off
-          ? h('.way.plain.off', h('span.t', h('b', item.title), item.hint && h('span.hint', item.hint)))
+          ? h('.way.plain.off', item.lead, h('span.t', h('b', item.title), item.hint && h('span.hint', item.hint)))
           : h(
               'label.way.plain',
               h('input', { type: 'radio', name, value: item.value, checked: item.value === chosen }),
+              item.lead,
               h('span.t', h('b', item.title), item.hint && h('span.hint', item.hint)),
               h('span.tickbox', icons.tick()),
             ),
@@ -416,8 +460,8 @@
   });
 
   // The form that adds a person. save gets a NewPerson and returns a promise; the form shows what it
-  // throws, or a tick.
-  function personForm(save) {
+  // throws, or a tick. every is the length of the budget's period, for the look-back's words.
+  function personForm(save, every = 'week') {
     const label = h('span', 'Add');
     const button = h('button.btn.main.wide', label, icons.tick());
     const text = (name, attributes) => h('input', { type: 'text', name, autocomplete: 'off', ...attributes });
@@ -433,10 +477,10 @@
       'form.adding',
       { novalidate: true },
       field('Name', name),
-      field('Google address', email),
+      field('Email address', email),
       h(
         '.two',
-        field('Can look back', select({ name: 'lookBack' }, LOOK_BACK, '1m')),
+        field('Can look back', select({ name: 'lookBack' }, lookBacks(every), '1m')),
         field('Card ending', last4),
       ),
       h(
@@ -509,6 +553,7 @@
     POP,
     EASE,
     euro,
+    cash,
     money,
     addDays,
     daysBetween,
@@ -518,7 +563,13 @@
     both,
     capital,
     WEEK,
+    PERIODS,
+    periodOf,
+    WEEKDAYS,
+    ordinal,
+    rhythm,
     LOOK_BACK,
+    lookBacks,
     colour,
     face,
     shrink,
