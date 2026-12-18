@@ -1246,6 +1246,10 @@ button.row:hover > svg {
     top: calc(50cqh - 150px);
     font-size: 88px;
   }
+  /* eight characters, which the phone's size holds, are too wide for the panel at 88 */
+  .big.long {
+    font-size: 78px;
+  }
   .big.four {
     font-size: 76px;
   }

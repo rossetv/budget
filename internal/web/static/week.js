@@ -490,7 +490,7 @@
 
     const amount = cash(past ? w.spent : w.now.balance);
     const { length } = amount;
-    big.className = 'big' + (length > 11 ? ' six' : length > 9 ? ' five' : length > 8 ? ' four' : '');
+    big.className = 'big' + (length > 11 ? ' six' : length > 9 ? ' five' : length > 8 ? ' four' : '') + (length === 8 ? ' long' : '');
     roll(big, amount, still);
     const sentence = !known
       ? ' '
