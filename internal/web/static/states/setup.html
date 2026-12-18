@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-IE">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1d3fd1" />
+    <title>Setup, with made-up answers</title>
+    <link rel="stylesheet" href="../base.css" />
+    <link rel="stylesheet" href="../setup.css" />
+    <style>
+      #states {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        z-index: 60;
+        font-size: 13px;
+        color: #fff;
+        background: #14161c;
+        border-radius: 10px;
+        padding: 6px 10px;
+      }
+      #states [hidden] {
+        display: none;
+      }
+    </style>
+    <script src="loader.js" defer></script>
+    <script src="../kit.js" defer></script>
+    <script src="../setup.js" defer></script>
+  </head>
+  <body>
+    <main id="app"></main>
+    <!-- The loader looks for these. The step comes from the address: setup.html?setup=budget-several -->
+    <details id="states" hidden>
+      <summary>States</summary>
+      <select name="state"></select>
+      <select name="as">
+        <option value="admin">the admin</option>
+      </select>
+      <label hidden
+        >Choose the folder “states” once, as this browser can’t read files by itself
+        <input type="file" webkitdirectory
+      /></label>
+    </details>
+  </body>
+</html>
