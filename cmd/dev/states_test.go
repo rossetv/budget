@@ -325,7 +325,7 @@ var promises = map[string]func(shown){
 		s.is("Example Bank's new balance", s.account(devbank.Main).Amount == 568_33)
 	},
 	"closed": func(s shown) {
-		s.about("the current account's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute))
+		s.about("the current account's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute+time.Second))
 		pocket := s.account(devbank.Pocket)
 		s.is("the pocket still counts and cannot be read", pocket.Counts && pocket.State != model.AccountOpen)
 		s.is("the current account is still in the figures", s.account(devbank.Main).InFigures() && s.rules.Now().Balance > 0)
@@ -344,7 +344,7 @@ var promises = map[string]func(shown){
 	"disconnected-unread-admin": accessEndedUnread, "disconnected-unread-member": accessEndedUnread,
 	"reconnect-admin": func(s shown) {
 		s.is("Sample Savings has ended", s.connection(devbank.Sample).Ended)
-		s.about("Example Bank's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute))
+		s.about("Example Bank's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute+time.Second))
 	},
 	"settings": func(s shown) { usualWeek(s); withSampleLeftOut(s) },
 	"settings-by-hand": func(s shown) {
@@ -493,12 +493,12 @@ func TestARefusalHoldsInTheHouseholdsOwnTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.bank.Refuse(devbank.Example, 2*time.Hour)
-	h.clock.set(h.start.Add(time.Minute))
+	h.clock.set(h.start.Add(time.Minute + time.Second))
 	if err := h.read(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	s := look(t, h)
-	s.about("the next try", s.connection(devbank.Example).NextTry, h.start.Add(2*time.Hour+time.Minute))
+	s.about("the next try", s.connection(devbank.Example).NextTry, h.start.Add(2*time.Hour+time.Minute+time.Second))
 	h.bank.Recover(devbank.Example)
 	if err := h.read(t.Context()); err != nil {
 		t.Fatal(err)

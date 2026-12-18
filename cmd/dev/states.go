@@ -272,7 +272,7 @@ func reconnect(ctx context.Context, h *household) error {
 		return err
 	}
 	h.bank.EndAccess(devbank.Sample)
-	h.clock.set(h.start.Add(time.Minute))
+	h.clock.set(h.start.Add(time.Minute + time.Second))
 	return h.read(ctx)
 }
 
@@ -315,7 +315,7 @@ func closed(ctx context.Context, h *household) error {
 		return err
 	}
 	h.bank.Close(devbank.Pocket)
-	h.clock.set(h.start.Add(time.Minute))
+	h.clock.set(h.start.Add(time.Minute + time.Second))
 	if err := h.read(ctx); err != nil {
 		return err
 	}
