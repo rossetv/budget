@@ -152,7 +152,7 @@ func approved(ctx context.Context, h *household) error {
 func budgetStep(what func() devbank.Ledger) func(context.Context, *household) error {
 	return func(ctx context.Context, h *household) error {
 		h.bank.Serve(what().At(h.start))
-		return inTurn(ctx, h.moveIn, h.approveExample, h.countMain)
+		return inTurn(ctx, h.moveIn, h.approveExample, h.countMain, h.trackEverything)
 	}
 }
 
@@ -160,7 +160,7 @@ func budgetStep(what func() devbank.Ledger) func(context.Context, *household) er
 // comes regularly.
 func budgetStepPlain(ctx context.Context, h *household) error {
 	h.bank.Serve(devbank.Plain("USD").At(h.start))
-	return inTurn(ctx, h.moveIn, h.approveSample)
+	return inTurn(ctx, h.moveIn, h.approveSample, h.trackEverything)
 }
 
 // now connects the bank and reads it at once.

@@ -260,6 +260,9 @@ func (h *household) sees(ctx context.Context, currency string) error {
 	return h.store.ChangePerson(ctx, p.ID, model.PersonChange{Currency: &currency})
 }
 
+// trackEverything answers setup's question about where to track from, with everything.
+func (h *household) trackEverything(ctx context.Context) error { return h.reader.SetTracking(ctx, "") }
+
 // inTurn takes the steps in turn, and stops at the first that fails.
 func inTurn(ctx context.Context, steps ...func(context.Context) error) error {
 	for _, step := range steps {
