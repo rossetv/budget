@@ -19,10 +19,16 @@ type Rules struct {
 	currency model.Currency
 	sorter   *sorter
 	moves    []model.Move
-	spending []model.Spending
+	all      []model.Spending // whatever the tracking start
+	spending []model.Spending // from the tracking start on
 	payments *payments
-	periods  []period // oldest first, the current one last
 	balance  model.Now
+	first    model.Date // the oldest day with an entry, empty without any
+
+	items    []model.BudgetItem // the whole list, see budgetItems
+	segments []segment
+	whole    []period // oldest first, the current one last, whatever the tracking start
+	periods  []period // those from the tracking start on
 	// what the budget in use follows
 	stream  *stream
 	topUps  []topUp
@@ -36,6 +42,8 @@ type period struct {
 	rhythm  model.Rhythm
 	budget  *model.Cents
 	matched bool
+	item    int  // into Rules.items, or noItem
+	frozen  bool // kept, and not worked out again
 }
 
 // ratesMonths is how long after they were published the packed exchange rates still name a currency.
@@ -71,145 +79,32 @@ func NewWith(l model.Ledger, now time.Time, packed rates.Table) *Rules {
 		if x.kind == kindRefund {
 			cost = -cost
 		}
-		r.spending = append(r.spending, model.Spending{
+		r.all = append(r.all, model.Spending{
 			Entry: x.Entry, Cost: cost, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
 			Original: paidIn(x.Entry, r.currency, list),
 		})
 	}
-	slices.SortFunc(r.spending, func(a, b model.Spending) int {
+	slices.SortFunc(r.all, func(a, b model.Spending) int {
 		return cmp.Or(cmp.Compare(b.Day(), a.Day()), b.At.Compare(a.At), cmp.Compare(a.Account, b.Account), cmp.Compare(a.Key, b.Key))
 	})
 	r.payments = newPayments(r.sorter.arrivals(all, r.today), r.today)
-	r.periods = r.timeline(l.Budget, oldest(all, l.Kept))
+	for _, x := range all {
+		if x.kind != kindIgnored && (r.first == "" || x.Day() < r.first) {
+			r.first = x.Day()
+		}
+	}
+	r.spending = r.all[:len(r.all)-r.Hidden(l.Installation.TrackFrom)]
+	r.divide()
 	return r
 }
 
-func oldest(all []sorted, k model.Kept) model.Date {
-	var first model.Date
-	for _, x := range all {
-		if x.kind != kindIgnored && (first == "" || x.Day() < first) {
-			first = x.Day()
-		}
+// Hidden relies on the purchases being newest first.
+func (r *Rules) Hidden(from model.Date) int {
+	i := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() < from })
+	if i < 0 {
+		return 0
 	}
-	if len(k.Periods) > 0 && (first == "" || k.Periods[0].First < first) {
-		first = k.Periods[0].First
-	}
-	return first
-}
-
-// segment is a stretch of days whose periods are cut by one rhythm and get their budget one way.
-type segment struct {
-	from, to model.Date // to is empty for the one that holds today
-	model.Rhythm
-	amount  *model.Cents // set by hand
-	topUps  []topUp      // matched
-	matched bool
-}
-
-// timeline cuts every day from the oldest into periods: the kept ones as they were, then those of the budget in use.
-func (r *Rules) timeline(b model.Budget, first model.Date) []period {
-	var out []period
-	kept := r.ledger.Kept.Periods
-	// Entries dated after today leave no day to cut from, so the first period never starts later than today's.
-	reach := min(cmp.Or(first, r.today), r.today)
-	from := model.Date("")
-	if len(kept) > 0 {
-		if first != "" && first < kept[0].First {
-			out = r.cut(out, segment{from: startOf(kept[0].Rhythm, first), to: kept[0].First.AddDays(-1), Rhythm: kept[0].Rhythm})
-		}
-		for _, k := range kept {
-			p := period{Period: model.Period{First: k.First, Last: k.Last, Next: k.Last.AddDays(1), Every: k.Every, TopUp: k.Matched}, rhythm: k.Rhythm, matched: k.Matched}
-			if k.Budget != nil && k.Currency == r.currency.Code {
-				amount := *k.Budget
-				p.budget = &amount
-			}
-			out = append(out, p)
-		}
-		from = kept[len(kept)-1].Last.AddDays(1)
-	}
-	for _, s := range r.current(b) {
-		if s.to != "" && from != "" && s.to < from {
-			continue
-		}
-		switch {
-		case from != "" && s.from < from:
-			s.from = from
-		case from == "" && s.from == "":
-			s.from = startOf(s.Rhythm, reach)
-		}
-		out = r.cut(out, s)
-		from = ""
-	}
-	// A clock set back can leave nothing that holds today.
-	if len(out) == 0 || out[len(out)-1].Last < r.today {
-		out = r.cut(out, segment{from: startOf(r.lastRhythm(), r.today), Rhythm: r.lastRhythm()})
-	}
-	for i := range out {
-		out[i].Ago = len(out) - 1 - i
-	}
-	return out
-}
-
-// cut adds the periods of a segment, the last of which holds its last day, or today for the one in use.
-func (r *Rules) cut(out []period, s segment) []period {
-	for day := s.from; s.to == "" && day <= r.today || s.to != "" && day <= s.to; {
-		last := nextStart(s.Rhythm, day).AddDays(-1)
-		if s.to != "" && last > s.to {
-			last = s.to
-		}
-		p := period{Period: model.Period{First: day, Last: last, Next: last.AddDays(1), Every: s.Every, TopUp: s.matched}, rhythm: s.Rhythm, matched: s.matched}
-		p.budget = s.amount
-		for _, t := range s.topUps {
-			if t.slot >= p.First && t.slot <= p.Last {
-				amount := t.amount
-				p.budget = &amount
-			}
-		}
-		out = append(out, p)
-		day = last.AddDays(1)
-	}
-	return out
-}
-
-// current gives the segments of the budget in use, oldest first. The first one's from is empty: it reaches back
-// as far as it is let.
-func (r *Rules) current(b model.Budget) []segment {
-	if !b.Matched {
-		if b.Currency != r.currency.Code || validRhythm(b.Rhythm) != nil || b.Amount <= 0 {
-			return []segment{{Rhythm: r.lastRhythm()}}
-		}
-		amount := b.Amount
-		return []segment{{Rhythm: b.Rhythm, amount: &amount}}
-	}
-	chain, topUps, ok := r.followed(b)
-	if !ok {
-		return []segment{{Rhythm: r.lastRhythm()}}
-	}
-	last := chain[len(chain)-1]
-	r.stream, r.topUps, r.matched = &last.stream, topUps, true
-	var out []segment
-	for i, reign := range chain {
-		s := segment{from: reign.from, Rhythm: reign.Rhythm, topUps: topUps, matched: true}
-		if i+1 < len(chain) {
-			s.to = chain[i+1].from.AddDays(-1)
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
-// followed is the stream the budget in use follows: the one picked, which only changes its amount, or the app's own choice.
-func (r *Rules) followed(b model.Budget) ([]reign, []topUp, bool) {
-	if b.Pick == "" {
-		return r.payments.choice()
-	}
-	for _, s := range r.payments.streams() {
-		if r.payments.id(s) == b.Pick {
-			chain := []reign{{stream: s}}
-			return chain, r.payments.pick(chain), true
-		}
-	}
-	return nil, nil, false
+	return len(r.all) - i
 }
 
 // lastRhythm cuts periods while no budget is known: as the last kept one was, or a week from Monday.
@@ -277,14 +172,15 @@ func budgetLeft(budget *model.Cents, spent, balance model.Cents) model.Cents {
 }
 
 func (r *Rules) Budget() model.BudgetStatus {
-	b := r.ledger.Budget
-	cur := r.periods[len(r.periods)-1]
-	status := model.BudgetStatus{Currency: r.currency, Matched: b.Matched, Rhythm: cur.rhythm, Looked: true}
+	cur := r.whole[len(r.whole)-1]
+	now := r.itemOn(r.today)
+	matched := now != noItem && r.items[now].Matched
+	status := model.BudgetStatus{Currency: r.currency, Matched: matched, Rhythm: cur.rhythm, Looked: true}
 	for _, a := range r.ledger.Accounts {
 		status.Looked = status.Looked && (!a.Counts || a.InFigures())
 	}
 	switch {
-	case !b.Matched && cur.budget != nil:
+	case !matched && cur.budget != nil:
 		amount := *cur.budget
 		status.Amount = &amount
 	case r.matched && len(r.topUps) > 0:
@@ -327,15 +223,19 @@ func (r *Rules) Budget() model.BudgetStatus {
 	return status
 }
 
-// Keep gives the moves, and every period before the current one once a budget has been known.
+// Keep gives the moves, what is kept already, and once a budget has been known every period of a matched one before
+// the current one. Those set by hand can always be worked out again.
 func (r *Rules) Keep() model.Kept {
-	k := model.Kept{Moves: slices.Clone(r.moves)}
+	k := model.Kept{Moves: slices.Clone(r.moves), Periods: slices.Clone(r.ledger.Kept.Periods)}
 	if !r.known() {
 		return k
 	}
-	for _, p := range r.periods[:len(r.periods)-1] {
-		k.Periods = append(k.Periods, r.kept(p, p.Last))
+	for _, p := range r.whole[:len(r.whole)-1] {
+		if !p.frozen && p.item != noItem && r.items[p.item].Matched {
+			k.Periods = append(k.Periods, r.kept(p, p.Last))
+		}
 	}
+	slices.SortFunc(k.Periods, func(a, b model.KeptPeriod) int { return cmp.Compare(a.First, b.First) })
 	return k
 }
 
@@ -345,7 +245,7 @@ func (r *Rules) kept(p period, last model.Date) model.KeptPeriod {
 
 // known says whether a budget has ever been known; until then the first one reaches back over everything.
 func (r *Rules) known() bool {
-	return r.ledger.Installation.SetUp && slices.ContainsFunc(r.periods, func(p period) bool { return p.budget != nil })
+	return r.ledger.Installation.SetUp && slices.ContainsFunc(r.whole, func(p period) bool { return p.budget != nil })
 }
 
 var errNoAmount = errors.New("rules: a budget set by hand needs an amount")
@@ -383,7 +283,7 @@ func (r *Rules) Change(c model.BudgetChange) (model.Budget, model.Kept, error) {
 		return b, k, nil
 	}
 	from := startOf(rhythm, r.today)
-	for _, p := range r.periods {
+	for _, p := range r.whole {
 		if p.First >= from {
 			break
 		}

@@ -61,7 +61,7 @@ func TestThePaceSaysWhatThisWeekLeadsTo(t *testing.T) {
 
 func TestADayHasNoPaceButSaysWhenItsBudgetIsGone(t *testing.T) {
 	byHand := func(h *history) {
-		h.Budget = model.Budget{Amount: 3500, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}
+		h.Budgets[0].Budget = model.Budget{Amount: 3500, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}
 	}
 	cases := []struct {
 		name    string
@@ -93,7 +93,7 @@ func TestADayHasNoPaceButSaysWhenItsBudgetIsGone(t *testing.T) {
 
 func TestAMonthIsCarriedForwardOverItsOwnDays(t *testing.T) {
 	h := newHistory(t)
-	h.Budget = model.Budget{Amount: 200000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}
+	h.Budgets[0].Budget = model.Budget{Amount: 200000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}
 	h.buy("2026-02-03 09:00", 50000)
 	h.balance(240000)
 	// February has 28 days, so its month runs from the 28th to 30 March.

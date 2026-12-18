@@ -28,7 +28,7 @@ func newHistory(t *testing.T) *history {
 			{Hash: "savings", Connection: 1, Holder: "Alex Example", Name: "Sample Savings", OtherID: "S-1", Currency: "EUR", State: model.AccountOpen},
 			{Hash: "holidays", Connection: 1, Holder: "Alex Example", Name: "Holidays", OtherID: "S-2", Currency: "EUR", State: model.AccountOpen},
 		},
-		Budget: model.Budget{Matched: true},
+		Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true}}},
 	}}
 }
 

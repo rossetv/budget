@@ -259,11 +259,11 @@ func TestAPickFollowsItsAmountButNeverMoves(t *testing.T) {
 	if savings < 0 || status.Transfers[savings].InUse {
 		t.Fatalf("transfers %+v", status.Transfers)
 	}
-	h.Budget.Pick = status.Transfers[savings].ID
+	h.Budgets[0].Pick = status.Transfers[savings].ID
 	if got := budgets(h.asOf("2026-04-16 12:00")); !slices.Equal(got, []model.Cents{45000, 45000, 45000, 45000, 48000, 0, 0}) {
 		t.Errorf("the pick gives %v", got)
 	}
-	h.Budget.Pick = "week/3/gone"
+	h.Budgets[0].Pick = "week/3/gone"
 	if got := budgets(h.asOf("2026-04-16 12:00")); slices.ContainsFunc(got, func(c model.Cents) bool { return c != 0 }) {
 		t.Errorf("a pick no longer found still has a budget: %v", got)
 	}
@@ -361,7 +361,7 @@ func TestAPickStillHoldsOnceItsTransferComesMostOftenOnAnotherDay(t *testing.T) 
 		if wed < 0 {
 			t.Fatalf("%s: no Wednesday transfer in %+v", c.name, status.Transfers)
 		}
-		h.Budget.Pick = status.Transfers[wed].ID
+		h.Budgets[0].Pick = status.Transfers[wed].ID
 		for _, d := range c.after {
 			h.pocketIn("savings", string(d)+" 07:10", e)
 		}
