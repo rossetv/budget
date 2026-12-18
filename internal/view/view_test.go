@@ -556,7 +556,7 @@ card 3333 visa 2027-04-06 1
 card 7777   2
 debit   2027-05-04 2
 transfer   2027-05-01 1
-other   2027-04-09 1`
+other   2027-04-08 1`
 	// The admin's own look-back cuts the figures, not the list of what the household pays with.
 	h.limit(h.alex, model.LookBackPeriod)
 	alex, err := h.Profile(t.Context(), h.alex)

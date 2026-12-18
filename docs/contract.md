@@ -166,7 +166,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `Rules.Change` alone works out which period of a new budget holds today; `POST /api/budget/preview` shows it
   before saving. A pick equal to the app's own choice is saved as no pick.
 - An amount kept in another currency than the accounts that count now is no budget.
-- `RegularTransfer.ID` is made by `internal/rules`, holds the rhythm, and is the same each time it is worked out.
+- `RegularTransfer.ID` is made by `internal/rules`, holds the length and a hash (for example `week/<hash>`) and no longer the weekday, and is the same each time it is worked out. A pick keeps working when the most common weekday changes.
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
   be set by hand or left to matching; with one from the owner's own accounts, it is the app's `choice` and
   `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
