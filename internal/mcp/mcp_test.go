@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,8 @@ import (
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/store"
+	"github.com/rossetv/budget/internal/view"
 )
 
 const askBudget = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_budget","arguments":{}}}`
@@ -333,5 +337,61 @@ func TestBeforeSetupNothingCountsAndNothingSaysEverythingIs(t *testing.T) {
 		if strings.Contains(said, "Every account that counts is in the figures") || said != stateSaid(page) {
 			t.Errorf("state %s says %q", state, said)
 		}
+	}
+}
+
+func TestAnUnreadBalanceIsSaidPlainlyAndNeverAsARefusal(t *testing.T) {
+	t.Parallel()
+	next := noon.Add(15 * time.Minute)
+	page := model.PeriodPage{State: model.StateLive, Freshness: model.Freshness{NextTry: &next}}
+	_, said := (&tools{}).figures(page, false)
+	for _, wrong := range []string{"refused", "bank has not been read", "none gave a balance"} {
+		if strings.Contains(said, wrong) {
+			t.Errorf("%q in %q", wrong, said)
+		}
+	}
+	for _, right := range []string{"No balance has been read yet", "not asked again before 2027-05-05 11:15"} {
+		if !strings.Contains(said, right) {
+			t.Errorf("%q missing from %q", right, said)
+		}
+	}
+}
+
+func TestWithNoAccountCountingTheListOfPurchasesSaysSoAndGivesNoTotal(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	h := &home{t: t, store: s, view: view.New(s, func() time.Time { return noon }), log: &syncBuffer{}}
+	h.alex, err = s.Claim(ctx, "alex@example.com")
+	h.must(err)
+	srv := httptest.NewServer(New(h.view, h.find, access.New(team, audiences), slog.New(slog.DiscardHandler)))
+	t.Cleanup(srv.Close)
+	h.url = srv.URL
+
+	var out purchases
+	said, failed := call(t, h.claude("alex@example.com"), "list_purchases", nil, &out)
+	if failed || out.Total != nil || !strings.HasPrefix(said, "No account counts yet, so there are no figures.") || strings.Contains(said, "  ") {
+		t.Errorf("failed %v, total %+v, said %q", failed, out.Total, said)
+	}
+}
+
+func TestAPeriodNothingIsStoredForStillSaysHowFarBackThePersonCanSee(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	year := model.LookBackYear
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{LookBack: &year}))
+	var r refusal
+	_, failed := call(t, h.claude("sam@example.com"), "get_period", map[string]any{"ago": 40}, &r)
+	if !failed || r.Error.Code != model.ProblemNotFound || r.Error.VisibleFrom != "2026-05-05" || !strings.Contains(r.Error.Message, "2026-05-05") {
+		t.Errorf("%+v", r)
+	}
+	var admin refusal
+	call(t, h.claude("alex@example.com"), "get_period", map[string]any{"ago": 40}, &admin)
+	if admin.Error.Code != model.ProblemNotFound || admin.Error.VisibleFrom != "" {
+		t.Errorf("someone with no limit is told a limit: %+v", admin)
 	}
 }

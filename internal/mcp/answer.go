@@ -37,7 +37,7 @@ type freshness struct {
 	Updated    *time.Time `json:"updated"` // the last successful read of the bank; null when it was never read
 	AgeSeconds int64      `json:"ageSeconds"`
 	Old        bool       `json:"old"`     // three hours or more: say so
-	NextTry    *time.Time `json:"nextTry"` // the bank refused, and is not asked again before this
+	NextTry    *time.Time `json:"nextTry"` // the bank is not asked again before this
 	Said       string     `json:"said"`
 }
 
@@ -46,14 +46,14 @@ func fresh(f model.Freshness) freshness {
 		Old: time.Duration(f.AgeSeconds)*time.Second >= staleAfter}
 	switch {
 	case f.Updated == nil:
-		out.Said = "The bank has not been read yet."
+		out.Said = "No balance has been read yet."
 	case f.AgeSeconds < 60:
 		out.Said = "Updated just now."
 	default:
 		out.Said = "Updated " + ago(f.AgeSeconds) + " ago."
 	}
 	if f.NextTry != nil {
-		out.Said += " The bank refused to answer; the next update is after " + f.NextTry.Format("2006-01-02 15:04") + "."
+		out.Said += " The bank is not asked again before " + f.NextTry.Format("2006-01-02 15:04") + "."
 	} else if out.Old {
 		out.Said += " These figures are old: opening the budget page asks the bank again."
 	}

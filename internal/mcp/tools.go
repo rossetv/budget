@@ -105,7 +105,13 @@ func problemOf(err error) problem {
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: beyond.Since,
 			Message: "This person can see back to " + string(beyond.Since) + " only, so nothing older can be given."}
 	case errors.Is(err, model.ErrNotFound):
-		return problem{Code: model.ProblemNotFound, Message: "There is nothing stored for that."}
+		p := problem{Code: model.ProblemNotFound, Message: "There is nothing stored for that."}
+		var since notFoundSince
+		if errors.As(err, &since) {
+			p.VisibleFrom = since.since
+			p.Message += " This person can see back to " + string(since.since) + " only."
+		}
+		return p
 	case errors.Is(err, view.ErrNobody):
 		return problem{Code: model.ProblemForbidden, Message: "This person is no longer one of the people of this budget."}
 	case errors.As(err, &bad):
@@ -175,12 +181,33 @@ func (t *tools) period(ctx context.Context, in agoIn) (any, string, error) {
 		return nil, "", badInput{"ago", "ago counts back from 0."}
 	}
 	page, err := t.view.Period(ctx, t.me, in.Ago)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, "", t.reaching(ctx, err)
+	}
 	if err != nil {
 		return nil, "", err
 	}
 	f, said := t.figures(page, true)
 	return f, said, nil
 }
+
+// reaching adds how far back this person can see to a period nothing is stored for, as it does for a
+// period past their limit. The first day they may see tells nothing about what is stored.
+func (t *tools) reaching(ctx context.Context, err error) error {
+	list, lerr := t.view.Purchases(ctx, t.me, "9999-12-31", "")
+	if lerr != nil || list.Since == "" {
+		return err
+	}
+	return notFoundSince{since: list.Since, err: err}
+}
+
+type notFoundSince struct {
+	since model.Date
+	err   error
+}
+
+func (e notFoundSince) Error() string { return e.err.Error() }
+func (e notFoundSince) Unwrap() error { return e.err }
 
 func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) {
 	cur := page.Currency
@@ -261,16 +288,18 @@ func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) 
 	return f, said
 }
 
+const noAccount = "No account counts yet, so there are no figures."
+
 func stateSaid(page model.PeriodPage) string {
 	switch {
 	case page.State == model.StateNew:
-		return "No account counts yet, so there are no figures."
+		return noAccount
 	case page.State == model.StateLoading:
 		return "No figures yet: no account that counts has been read."
 	case page.State == model.StateDisconnected:
 		return "A bank's access has ended: these are the last known figures, and the real balance may be lower. "
 	case page.Period == nil:
-		return "Every account that counts was read, and none gave a balance."
+		return "The entries were read, but no account has given a balance, so there are no figures yet."
 	}
 	return ""
 }
@@ -309,11 +338,15 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	if list.Since != "" && to != "" && to < list.Since {
 		return nil, "", &view.OutOfReachError{Since: list.Since}
 	}
-	who, err := t.names(ctx)
+	out := purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
+	if list.Currency.Code == "" { // no account counts, so there is no currency to state a total in
+		return out, noAccount + " " + out.Freshness.Said, nil
+	}
+	who, err := t.names(ctx, len(list.Purchases))
 	if err != nil {
 		return nil, "", err
 	}
-	out := purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
+	out = purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
 	var total model.Cents
 	for i, b := range list.Purchases {
 		if i == maxPurchases {
@@ -366,7 +399,7 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	who, err := t.names(ctx)
+	who, err := t.names(ctx, len(list.Purchases))
 	if err != nil {
 		return nil, "", err
 	}
@@ -379,8 +412,11 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	return out, said + " " + out.Freshness.Said, nil
 }
 
-// names come with the current period, which everyone may see.
-func (t *tools) names(ctx context.Context) (map[int64]string, error) {
+// names come with the current period, which everyone may see. With no purchase to name them for, they are not asked.
+func (t *tools) names(ctx context.Context, purchases int) (map[int64]string, error) {
+	if purchases == 0 {
+		return nil, nil
+	}
 	page, err := t.view.Period(ctx, t.me, 0)
 	if err != nil {
 		return nil, err
