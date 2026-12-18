@@ -126,7 +126,7 @@ func (s *sight) banks() []string {
 	return names
 }
 
-// oldestRead is of the accounts in the figures the one read longest ago, or while none is any that counts.
+// oldestRead is of the accounts in the figures the one whose balance was read longest ago, or while none is any that counts.
 func (s *sight) oldestRead() (model.Account, bool) {
 	in := slices.DeleteFunc(s.counting(), func(a model.Account) bool { return !a.InFigures() })
 	if len(in) == 0 {
@@ -135,7 +135,7 @@ func (s *sight) oldestRead() (model.Account, bool) {
 	if len(in) == 0 {
 		return model.Account{}, false
 	}
-	return slices.MinFunc(in, func(a, b model.Account) int { return a.LastRead.Compare(b.LastRead) }), true
+	return slices.MinFunc(in, func(a, b model.Account) int { return a.BalanceRead.Compare(b.BalanceRead) }), true
 }
 
 func (s *sight) updated(read time.Time) *time.Time {
@@ -153,8 +153,8 @@ func (s *sight) freshness() model.Freshness {
 	}
 	f := model.Freshness{}
 	if a.InFigures() {
-		f.Updated = s.updated(a.LastRead)
-		f.AgeSeconds = max(0, int64(s.at.Sub(a.LastRead)/time.Second))
+		f.Updated = s.updated(a.BalanceRead)
+		f.AgeSeconds = max(0, int64(s.at.Sub(a.BalanceRead)/time.Second))
 	}
 	if c, ok := s.connection(a.Connection); ok && c.Connected(s.at) && s.at.Before(c.NextTry) {
 		next := c.NextTry.In(s.at.Location())
@@ -167,7 +167,7 @@ func (s *sight) freshness() model.Freshness {
 func (s *sight) due() bool {
 	for _, a := range s.counting() {
 		c, ok := s.connection(a.Connection)
-		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" && s.at.Sub(a.LastRead) > staleAfter {
+		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" && s.at.Sub(a.BalanceRead) > staleAfter {
 			return true
 		}
 	}

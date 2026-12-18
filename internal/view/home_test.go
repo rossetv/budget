@@ -77,13 +77,23 @@ func (h *home) here() time.Time {
 	return h.now.In(loc)
 }
 
+// read gives each account read the ticks it has now, as a read begun after the last tick would.
 func (h *home) read(connection int64, accounts ...model.AccountRead) {
 	h.t.Helper()
+	l, err := h.store.Ledger(h.t.Context())
+	h.must(err)
+	for i, read := range accounts {
+		for _, a := range l.Accounts {
+			if a.Hash == read.Account {
+				accounts[i].Ticks = a.Ticks
+			}
+		}
+	}
 	h.must(h.store.SaveRead(h.t.Context(), model.Read{Connection: connection, At: h.now, Accounts: accounts}))
 }
 
 func counted(hash string, balance model.Cents, entries ...model.Entry) model.AccountRead {
-	return model.AccountRead{Account: hash, Counted: true, State: model.AccountOpen, Balance: model.Balance{Amount: balance}, Entries: entries}
+	return model.AccountRead{Account: hash, State: model.AccountOpen, Balance: model.Balance{Amount: balance}, Entries: entries}
 }
 
 func leftOut(hash string, entries ...model.Entry) model.AccountRead {

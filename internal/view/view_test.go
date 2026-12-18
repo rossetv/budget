@@ -2,12 +2,14 @@ package view
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rates"
 )
 
 func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
@@ -22,16 +24,16 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		{Reference: "6bd60e65-6f30", Date: "2027-05-01", Time: "17:55", Name: "Toby Marsh", Amount: 3600, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayTransfer}, IBAN: "NL91ABNA0417164300"},
 		{Reference: "6bd76dc2-0997", Date: "2027-05-02", Time: "18:54", Name: "Quickdish.example", Amount: 1663, By: h.sam.ID,
-			Way: card("2222"), Network: "mastercard", Original: &model.Original{Currency: "KZT"}},
+			Way: card("2222"), Network: "mastercard"},
 		{Reference: "6bcae1e1-82d3", Date: "2027-04-23", Time: "06:30", Name: "Cloudnest", Amount: 1856, By: h.alex.ID,
-			Way: card("1111"), Network: "mastercard", Original: &model.Original{Currency: "USD", Amount: "20.00"}},
+			Way: card("1111"), Network: "mastercard"},
 		{Reference: "6bc9d6f2-7138", Date: "2027-04-22", Time: "11:31", Name: "Longmeadow Garden Cent", Amount: 3620, By: h.alex.ID,
 			Way: card("1111"), Network: "mastercard", BankText: "Longmeadow Garden Centre"},
 		{Reference: "6bbe28cd-2820", Date: "2027-04-13", Time: "14:53", Name: "Lantern  Books", Amount: 1540, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
 		{Reference: "6bc3645a-9181", Date: "2027-04-17", Time: "14:08", Name: "Aruna Vale", Amount: 7086, By: h.alex.ID,
-			Way: model.Way{Kind: model.WayTransfer}, Original: &model.Original{Currency: "KZT"}},
+			Way: model.Way{Kind: model.WayTransfer}},
 		{Reference: "6bb233e4-7252", Date: "2027-04-04", Time: "13:13", Name: "Cash at Atm10000003", Amount: 4987, By: h.alex.ID,
-			Way: card("1111"), Network: "mastercard", Original: &model.Original{Currency: "KZT"}},
+			Way: card("1111"), Network: "mastercard"},
 		{Reference: "6b77b3e7-55f3", Date: "2027-02-19", Time: "03:15", Name: "Plus plan fee", Amount: 349, By: h.alex.ID, Way: model.Way{Kind: model.WayOther}},
 		{Reference: "6b831153-b979", Date: "2027-02-27", Time: "18:09", Name: "Toby Marsh", Amount: 4200, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayTransfer}, BankText: "Sent from Example Bank ", IBAN: "NL91ABNA0417164300"},
@@ -48,13 +50,29 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		if err != nil || len(one.Purchases) != 1 || one.Updated == nil {
 			t.Fatalf("%s asked for by its id: %+v, %v", want.Name, one, err)
 		}
-		want.ID, want.Reference, want.Account = got.ID, got.Reference, "Main"
+		// Whether the rules name an original currency depends on how recent their rates are: see the test below.
+		want.ID, want.Reference, want.Account, want.Original = got.ID, got.Reference, "Main", got.Original
 		if a, b := asJSON(t, one.Purchases[0]), asJSON(t, want); a != b {
 			t.Errorf("got  %s\nwant %s", a, b)
 		}
 	}
 	if _, err := h.Purchase(t.Context(), h.alex, "no such purchase"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("an unknown id gives %v", err)
+	}
+}
+
+func TestAPurchaseInAnotherCurrencyNamesIt(t *testing.T) {
+	t.Parallel()
+	packed, err := rates.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(packed.Currencies, func(c rates.Currency) bool { return c.Code == "GBP" })
+	abroad := bought(model.Date(packed.Date), "1111", 1000)
+	abroad.Exchange = &model.Exchange{Currency: "EUR", Rate: packed.Currencies[i].PerEuro.FloatString(6)}
+	h, _ := oneAccount(t, packed.Date+"T12:00:00Z", 1000, abroad)
+	if got := h.purchases(h.alex).Purchases[0].Original; got == nil || got.Currency != "GBP" {
+		t.Errorf("paid in %+v, want GBP", got)
 	}
 }
 
@@ -117,6 +135,25 @@ func TestAWayOfPayingThatChangesHandsTakesItsEarlierPurchasesAlong(t *testing.T)
 	h.must(h.store.RemovePerson(t.Context(), h.sam.ID))
 	if got := buyers(model.Way{Kind: model.WayCard, Last4: "3333"}); len(got) != 1 || got[h.alex.ID] < 2 {
 		t.Errorf("after Sam was removed: %v", got)
+	}
+}
+
+func TestTheAgeIsThatOfTheBalanceWhenOnlyTheEntriesWereReadSince(t *testing.T) {
+	t.Parallel()
+	h, conn := oneAccount(t, "2027-05-04T11:30:00Z", 1000, bought("2027-05-04", "1111", 100))
+	h.now = h.now.Add(5 * time.Hour)
+	h.read(conn, model.AccountRead{Account: "main", State: model.AccountOpen, NoBalance: true, Entries: []model.Entry{bought("2027-05-04", "1111", 200)}})
+	page := h.period(h.sam, 0)
+	if want := `{"updated":"2027-05-04T12:30:00+01:00","ageSeconds":18000,"nextTry":null}`; asJSON(t, page.Freshness) != want || !page.Due {
+		t.Errorf("the page says %s, due %v; want %s and due", asJSON(t, page.Freshness), page.Due, want)
+	}
+	if page.Period.Spent != 300 || page.Period.Now.Balance != 1000 {
+		t.Errorf("spent %d of a balance of %d, want 300 of 1000", page.Period.Spent, page.Period.Now.Balance)
+	}
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if got := s.Banks[0].Updated.Format(time.RFC3339); got != "2027-05-04T12:30:00+01:00" {
+		t.Errorf("Settings says the bank was read at %s", got)
 	}
 }
 
@@ -228,7 +265,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true, missing: "Pocket"}},
 		{"an account that counts can no longer be read", func(t *testing.T) *home {
 			b := twoBanks(t)
-			b.read(b.sample, model.AccountRead{Account: "joint", Counted: true, State: model.AccountUnreadable}, leftOut("pocket"))
+			b.read(b.sample, model.AccountRead{Account: "joint", State: model.AccountUnreadable}, leftOut("pocket"))
 			return b.home
 		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true, unusable: "Joint account"}},
 		{"access to a bank that counts ends in seven days", func(t *testing.T) *home {

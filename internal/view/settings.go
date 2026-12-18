@@ -85,9 +85,9 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 			ID: a.Hash, Name: a.Name, Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
-		reads = append(reads, a.LastRead)
+		reads = append(reads, a.BalanceRead)
 		if a.Counts {
-			counted = append(counted, a.LastRead)
+			counted = append(counted, a.BalanceRead)
 		}
 	}
 	if len(counted) > 0 {
