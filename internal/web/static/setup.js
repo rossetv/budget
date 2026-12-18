@@ -5,7 +5,7 @@
   const { $, $$, h, drawing, icons, calm, wait, move, spring, POP, day, both, WEEKDAYS, ordinal, rhythm } =
     kit;
   const { lookBacks, periodOf, face, api, words, field, select, choices, timeZones, shake, explain } = kit;
-  const { personForm, toast } = kit;
+  const { personForm, toast, wholeCash, parseAmount, currencySymbol, KINDS, tile, sky, bankCountry } = kit;
 
   const app = $('#app');
   const toastBox = $('#toast');
@@ -24,18 +24,6 @@
   };
   const say = (failure) => SAY[failure.code] || words(failure);
 
-  // A whole amount is written without the digits after the point, as in "€450 every Monday".
-  const cash = (amount, currency = budget().currency) =>
-    kit.cash(amount, currency, amount % 10 ** currency.decimals === 0);
-  // What someone typed, in the currency's smallest unit, or null when it is not an amount.
-  function cents(typed, decimals) {
-    const plain = typed.replace(/[\s,]/g, '').replace(/^[^\d.]+/, '');
-    const match = /^(\d+)(?:\.(\d*))?$/.exec(plain);
-    if (!match || (match[2] || '').length > decimals) return null;
-    const value = Number(match[1] + (match[2] || '').padEnd(decimals, '0'));
-    return Number.isSafeInteger(value) ? value : null;
-  }
-
   const regions = new Intl.DisplayNames(['en-IE'], { type: 'region' });
   const country = (code) => {
     try {
@@ -44,7 +32,6 @@
       return code;
     }
   };
-  const KINDS = { current: 'Current account', savings: 'Savings' };
   const STATES = {
     closed: 'Closed',
     blocked: 'Blocked by the bank',
@@ -67,10 +54,7 @@
   const search = drawing(
     '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"></circle><path d="m20 20-4.5-4.5"></path></svg>',
   );
-  const sky = () => h('.sky', { 'aria-hidden': 'true' }, h('i.glow.a'), h('i.glow.b'));
   const stroke = (width) => kit.vars(h('i.bone.linebone'), { width: `${width}%` });
-  const tile = (name) =>
-    h('span.tile', { 'aria-hidden': 'true' }, ([...name.trim()][0] || '?').toUpperCase());
 
   // ---- screens: each step is pushed in from the side, and back the other way
 
@@ -184,6 +168,10 @@
 
   // ---- the parts of a step
 
+  // A form someone has typed in keeps the page from reloading when the sign-in runs out, so nothing is lost.
+  const changed = (e) => (e.currentTarget.dataset.changed = '');
+  const saved = (form) => delete form?.dataset.changed;
+
   const dots = (n) =>
     h(
       '.dots',
@@ -198,7 +186,7 @@
     const lead = h('.lead', back && backButton(back), dots(n));
     return h(
       '.screen.step',
-      h(form ? 'form.in' : '.in', form ? { novalidate: true, onsubmit: form } : {}, lead, [
+      h(form ? 'form.in' : '.in', form ? { novalidate: true, onsubmit: form, oninput: changed } : {}, lead, [
         h('h1', heading),
         intro && h('p.intro', intro),
         ...parts,
@@ -305,6 +293,7 @@
       await busy(button, async () => {
         try {
           await api('POST', '/api/setup/claim', { code: input.value });
+          saved(e.target);
         } catch (failure) {
           tell(line, failure);
           if (['code-locked', 'claimed'].includes(failure.code)) input.disabled = true;
@@ -324,7 +313,7 @@
 
     const full = h(
       'form.full',
-      { novalidate: true, onsubmit: send },
+      { novalidate: true, onsubmit: send, oninput: changed },
       h('.art', art),
       h('h1', 'Set up your budget'),
       h('p', 'Enter the setup code from the app’s log on your server.'),
@@ -360,6 +349,7 @@
       await busy(button, async () => {
         try {
           await api('POST', '/api/setup/admin', { name: typed, timeZone: form.elements.timeZone.value });
+          saved(form);
           await reread();
         } catch (failure) {
           return explain(failure, form);
@@ -402,10 +392,19 @@
     const card = owned.length ? `, ${owned.length > 1 ? 'cards' : 'card'} ${both(owned)}` : '';
     return [person.email, h('br'), seen + card];
   }
+  // Until a budget is known, so is not how long its period is, and the words do not name one.
+  const known = () => budget().amount !== null;
+  const looks = () =>
+    lookBacks(budget().every).map(([key, words]) => [
+      key,
+      key === 'period' && !known() ? CURRENT.only : words,
+    ]);
+  const CURRENT = { only: 'Current budget only', seesOnly: 'Sees the current budget only' };
+
   function looking(value) {
-    if (value === 'period') return periodOf(budget().every).seesOnly;
-    const known = lookBacks(budget().every).find(([key]) => key === value);
-    return `Can look back ${(known ? known[1] : value).toLowerCase()}`;
+    if (value === 'period') return (known() ? periodOf(budget().every) : CURRENT).seesOnly;
+    const seen = looks().find(([key]) => key === value);
+    return `Can look back ${(seen ? seen[1] : value).toLowerCase()}`;
   }
 
   function peopleStep() {
@@ -450,6 +449,7 @@
       if (current === screen) show(peopleStep(), -1);
     }, budget().every);
     $('input', form).dataset.first = '';
+    if (!known()) $('option[value=period]', form).textContent = CURRENT.only;
     const screen = page(() => show(peopleStep(), -1), 'Add a person', form);
     return screen;
   }
@@ -466,7 +466,6 @@
       spellcheck: 'false',
     });
     const last4 = text('last4', owned, { inputmode: 'numeric', maxlength: 4, placeholder: 'Optional' });
-    const looks = lookBacks(budget().every);
     const chosen = person.lookBack;
     const button = go('Save');
     const sure = h('.note.sure', { hidden: true });
@@ -523,6 +522,7 @@
       await busy(button, async () => {
         try {
           await api('PATCH', `/api/people/${person.id}`, change);
+          saved(form);
           await reread();
         } catch (failure) {
           return explain(failure, form);
@@ -535,12 +535,12 @@
 
     const form = h(
       'form.adding',
-      { novalidate: true, onsubmit: send },
+      { novalidate: true, onsubmit: send, oninput: changed },
       field('Name', name),
       field('Email address', email),
       h(
         '.two',
-        field('Can look back', select({ name: 'lookBack' }, looks, chosen)),
+        field('Can look back', select({ name: 'lookBack' }, looks(), chosen)),
         field('Card ending', last4),
       ),
       h(
@@ -557,16 +557,6 @@
   }
 
   // ---- the bank
-
-  // The country the device is set to, where the list has it.
-  function guess(countries) {
-    if (countries.includes(setup.bank.country)) return setup.bank.country;
-    for (const language of navigator.languages || []) {
-      const region = /-([A-Z]{2})\b/.exec(language)?.[1];
-      if (countries.includes(region)) return region;
-    }
-    return '';
-  }
 
   // another is set when a bank is already connected and this one comes beside it.
   function bankStep(another) {
@@ -627,7 +617,7 @@
       }
       if (where !== code) return;
       if (!code || !answer.countries.includes(code)) {
-        const better = guess(answer.countries);
+        const better = bankCountry(answer.countries, setup.bank.country);
         if (better && better !== code) return load(better);
       }
       const names = answer.countries
@@ -780,6 +770,7 @@
       await busy(button, async () => {
         try {
           await api('PUT', '/api/accounts', { accounts: ticked });
+          saved(e.target);
           await reread();
         } catch (failure) {
           return tell(line, failure);
@@ -875,7 +866,7 @@
           '.grow',
           h(
             '.found',
-            h('b', cash(choice.amount)),
+            h('b', wholeCash(choice.amount, budget().currency)),
             h('span', rhythm(choice) + (choice.from ? `, from ${choice.from}` : '')),
             choice.last &&
               h(
@@ -894,7 +885,7 @@
     const picked = transfers.find((one) => one.inUse) || choice;
     const items = transfers.map((one) => ({
       value: one.id,
-      title: `${cash(one.amount)} ${rhythm(one)}`,
+      title: `${wholeCash(one.amount, budget().currency)} ${rhythm(one)}`,
       hint: [one.from && `From ${one.from}`, one.choice && 'The app’s choice'].filter(Boolean).join(' · '),
     }));
     const list = choices('transfer', items, picked?.id);
@@ -966,15 +957,7 @@
       'data-first': true,
       value: status.amount ? String(status.amount / unit) : '',
     });
-    const symbol = currency.code
-      ? new Intl.NumberFormat('en-IE', {
-          style: 'currency',
-          currency: currency.code,
-          currencyDisplay: 'narrowSymbol',
-        })
-          .formatToParts(0)
-          .find((part) => part.type === 'currency').value
-      : '';
+    const symbol = currencySymbol(currency.code);
     const often = [
       ['day', 'Daily'],
       ['week', 'Weekly'],
@@ -1028,7 +1011,7 @@
     const change = () => ({
       matched: false,
       pick: '',
-      amount: cents(amount.value, currency.decimals) || 0,
+      amount: parseAmount(amount.value, currency.decimals) || 0,
       every,
       day: every === 'day' ? 0 : first,
     });
@@ -1060,7 +1043,7 @@
           h(
             'small.wrong',
             { role: 'alert' },
-            `Enter an amount above zero, such as ${cash(150 * unit, currency)}.`,
+            `Enter an amount above zero, such as ${wholeCash(150 * unit, currency)}.`,
           ),
         );
         return shake(amount);
@@ -1075,7 +1058,7 @@
       'Set the budget',
       h(
         'form.adding',
-        { novalidate: true, onsubmit: send },
+        { novalidate: true, onsubmit: send, oninput: changed },
         field('Amount', h('span.money', symbol && h('span.unit', { 'aria-hidden': 'true' }, symbol), amount)),
         h('.field.tall', h('b', 'How often'), seg),
         starts,
@@ -1091,6 +1074,7 @@
       try {
         await api('PUT', '/api/budget', change);
         await api('POST', '/api/setup/done');
+        saved(button.form);
         await reread().catch(() => {});
       } catch (failure) {
         tell(line, failure);
@@ -1110,8 +1094,10 @@
   function done(change) {
     const status = budget();
     let what = 'The budget appears once the app has seen the same transfer arrive regularly.';
-    if (!change.matched) what = `The budget is ${cash(change.amount)} ${rhythm(change)}.`;
-    else if (status.amount) what = `The budget is ${cash(status.amount)} ${rhythm(status)}.`;
+    if (!change.matched)
+      what = `The budget is ${wholeCash(change.amount, budget().currency)} ${rhythm(change)}.`;
+    else if (status.amount)
+      what = `The budget is ${wholeCash(status.amount, budget().currency)} ${rhythm(status)}.`;
     return h(
       '.screen.brand.done',
       sky(),
