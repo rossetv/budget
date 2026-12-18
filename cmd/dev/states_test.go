@@ -687,7 +687,7 @@ func ratesRun(t *testing.T, h *household, enough int64) {
 func TestTheRatesAreAskedOfThePretendSourceAndKeptForEveryDay(t *testing.T) {
 	t.Parallel()
 	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
-	if err := inTenge(usual)(t.Context(), h); err != nil {
+	if err := inTenge(usual, 60)(t.Context(), h); err != nil {
 		t.Fatal(err)
 	}
 	ratesRun(t, h, 2)

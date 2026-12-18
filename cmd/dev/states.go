@@ -39,10 +39,10 @@ var states = []state{
 	{"month", alex, "/", "", month},
 	{"settings-many", alex, "/", "open Settings: 25 cards, 6 of them used only before tracking began", manyCards},
 	{"short", sam, "/", "", short},
-	{"tenge", sam, "/", "", inTenge(usual)},
-	{"tenge-long", sam, "/", "", inTenge(rich)},
-	{"tenge-earlier", sam, "/", "step back a week", inTenge(now(earlierWeeks))},
-	{"tenge-earlier-1", sam, "/", "step back 1 week", inTenge(now(earlierWeeks))},
+	{"tenge", sam, "/", "", inTenge(usual, 60)},
+	{"tenge-long", sam, "/", "", inTenge(rich, 60)},
+	{"tenge-earlier", sam, "/", "step back a week, where the source had no rate: it stays in euros", inTenge(now(earlierWeeks), 1)},
+	{"tenge-earlier-1", sam, "/", "step back 1 week, where the source had no rate: it stays in euros", inTenge(now(earlierWeeks), 1)},
 	{"no-rate", sam, "/", "", noRate},
 	{"by-hand", alex, "/", "", byHand},
 	{"plain", sam, "/", "", plain("USD")},
@@ -385,13 +385,13 @@ func short(ctx context.Context, h *household) error {
 	}})
 }
 
-// inTenge is a state where Sam sees amounts in tenge, at the made-up rates of the 60 days up to today.
-func inTenge(seed func(context.Context, *household) error) func(context.Context, *household) error {
+// inTenge is a state where Sam sees amounts in tenge, at the made-up rates of the days up to today.
+func inTenge(seed func(context.Context, *household) error, days int) func(context.Context, *household) error {
 	return func(ctx context.Context, h *household) error {
 		if err := seed(ctx, h); err != nil {
 			return err
 		}
-		if err := h.saveRates(ctx, 60); err != nil {
+		if err := h.saveRates(ctx, days); err != nil {
 			return err
 		}
 		return h.sees(ctx, "KZT")

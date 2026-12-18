@@ -41,8 +41,10 @@ type source struct {
 func newSource(base string) *source {
 	return &source{
 		base: base,
-		// The default transport goes through HTTPS_PROXY.
+		// Through HTTPS_PROXY, and by a transport of its own, as the bank's client is, so that nothing
+		// else that replaces the default one can stand between the app and the source.
 		client: &http.Client{
+			Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment},
 			Timeout:       fetchTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
