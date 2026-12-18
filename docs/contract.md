@@ -127,7 +127,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   read; for an entry not yet booked, the day of the read. A booked entry with none of them, like any entry it
   cannot read, makes that account's read fail as `ErrUnavailable`, without anything from the entry in the
   error. `ErrUnreadable` is kept for a bank that will not give the account. It gives the bank's `HOLD` as
-  pending, and works out `Entry.Kind` from the bank's codes, its description and the other side.
+  pending, and works out `Entry.Kind` from the bank's codes, its description and the other side. A code with the word `REFUND` gives the card kind, so that a credit with it is money back for a purchase.
 - `Entry.Day` is the day an entry counts on: the transaction date where the bank gives one, otherwise the booking
   date. It decides the day of a purchase and its period, the day of a top-up, and how far apart the two sides
   of a transfer are. The booking date is used only for the key and for how far back each read goes.

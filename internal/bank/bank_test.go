@@ -1003,20 +1003,23 @@ func TestTheKindComesFromWhateverTheBankSays(t *testing.T) {
 		over map[string]any
 		want model.EntryKind
 	}{
-		"plain words":                  {code("CARD_PAYMENT", nil, nil), model.EntryCard},
-		"ISO codes in one":             {code("PMNT-IDDT-ESDD", nil, nil), model.EntryDebit},
-		"ISO family and sub-family":    {code("ICDT", "ESCT", nil), model.EntryTransfer},
-		"cash with a card is cash":     {code("CCRD", "CWDL", nil), model.EntryCash},
-		"a card's fee is a fee":        {code("CCRD", "CHRG", nil), model.EntryOther},
-		"the description":              {code("17", "3", "SEPA Direct Debit"), model.EntryDebit},
-		"debit alone says nothing":     {code(nil, nil, "Card debit"), model.EntryCard},
-		"exchange":                     {code("EXCHANGE", nil, nil), model.EntryExchange},
-		"a merchant category":          {with(code("17", nil, nil), "merchant_category_code", "5411"), model.EntryCard},
-		"a cash machine's category":    {with(code(nil, nil, nil), "merchant_category_code", "6011"), model.EntryCash},
-		"an account on the other side": {with(code("17", nil, nil), "creditor_account", account), model.EntryTransfer},
-		"only the entry's own account": {with(code("17", nil, nil), "debtor_account", account), model.EntryUnknown},
-		"a card without digits":        {with(code(nil, nil, nil), "debtor_account_additional_identification", []any{map[string]any{"scheme_name": "CPAN"}}), model.EntryCard},
-		"nothing":                      {code(nil, nil, nil), model.EntryUnknown},
+		"plain words":                     {code("CARD_PAYMENT", nil, nil), model.EntryCard},
+		"ISO codes in one":                {code("PMNT-IDDT-ESDD", nil, nil), model.EntryDebit},
+		"ISO family and sub-family":       {code("ICDT", "ESCT", nil), model.EntryTransfer},
+		"cash with a card is cash":        {code("CCRD", "CWDL", nil), model.EntryCash},
+		"a card's fee is a fee":           {code("CCRD", "CHRG", nil), model.EntryOther},
+		"the description":                 {code("17", "3", "SEPA Direct Debit"), model.EntryDebit},
+		"debit alone says nothing":        {code(nil, nil, "Card debit"), model.EntryCard},
+		"a refund of a bank app purchase": {code("REV_PAYMENT_REFUND", nil, nil), model.EntryCard},
+		"a lower case refund":             {code("rev_payment_refund", nil, nil), model.EntryCard},
+		"a commission on a refund":        {code("REFUND_COMM", nil, nil), model.EntryOther},
+		"exchange":                        {code("EXCHANGE", nil, nil), model.EntryExchange},
+		"a merchant category":             {with(code("17", nil, nil), "merchant_category_code", "5411"), model.EntryCard},
+		"a cash machine's category":       {with(code(nil, nil, nil), "merchant_category_code", "6011"), model.EntryCash},
+		"an account on the other side":    {with(code("17", nil, nil), "creditor_account", account), model.EntryTransfer},
+		"only the entry's own account":    {with(code("17", nil, nil), "debtor_account", account), model.EntryUnknown},
+		"a card without digits":           {with(code(nil, nil, nil), "debtor_account_additional_identification", []any{map[string]any{"scheme_name": "CPAN"}}), model.EntryCard},
+		"nothing":                         {code(nil, nil, nil), model.EntryUnknown},
 	} {
 		e, err := readOne(t, tc.over)
 		if err != nil || e.Kind != tc.want {

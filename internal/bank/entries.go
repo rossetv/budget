@@ -234,7 +234,8 @@ func entry(raw json.RawMessage, a model.Account, now time.Time, loc *time.Locati
 
 // kindWords are the words that say what an entry is: those of ISO 20022's transaction codes, which many
 // banks use, and plain English ones. The first kind whose words appear wins, so that a cash withdrawal
-// with a card is cash and a card's fee is a fee.
+// with a card is cash and a card's fee is a fee. A refund is a card kind: the rules count a credit of that
+// kind as money back for a payment.
 var kindWords = []struct {
 	kind  model.EntryKind
 	words []string
@@ -243,7 +244,7 @@ var kindWords = []struct {
 	{model.EntryExchange, []string{"EXCHANGE", "FORX"}},
 	{model.EntryOther, []string{"FEE", "FEES", "CHARGE", "CHARGES", "CHRG", "COMM", "COMMISSION", "INTEREST", "INTR"}},
 	{model.EntryDebit, []string{"DD", "SDD", "IDDT", "RDDT", "ESDD", "BBDD", "PMDD", "UPDD", "OODD", "DIRECTDEBIT"}},
-	{model.EntryCard, []string{"CARD", "CCRD", "MCRD", "POS", "POSD", "POSC"}},
+	{model.EntryCard, []string{"CARD", "CCRD", "MCRD", "POS", "POSD", "POSC", "REFUND"}},
 	{model.EntryTransfer, []string{"TRANSFER", "TRF", "ICDT", "RCDT", "ESCT", "SCT", "DMCT", "XBCT", "STDO", "AUTT"}},
 }
 

@@ -266,6 +266,7 @@ func TestOnlyMoneyBackOnACardOrForADirectDebitIsARefund(t *testing.T) {
 		cost model.Cents // 0 when it is not listed
 	}{
 		{"cash paid in", model.Entry{Kind: model.EntryCash, Credit: true, Amount: 20000}, 0},
+		{"a refund of a purchase made in the bank's app", model.Entry{Kind: model.EntryCard, Credit: true, Amount: 2500, Debtor: model.Party{Name: "Harbour Cafe"}}, -2500},
 		{"interest", model.Entry{Kind: model.EntryOther, Credit: true, Amount: 312}, 0},
 		{"a direct debit paid back", model.Entry{Kind: model.EntryDebit, Credit: true, Amount: 4100, Debtor: model.Party{Name: "Northlight Energy"}}, -4100},
 	}
