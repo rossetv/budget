@@ -22,15 +22,18 @@ func versionOne(t *testing.T, statements string) string {
 		INSERT INTO entries (account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
 			creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange)
 			VALUES ('h', 'k', 'r', 'BOOK', 0, 500, 'EUR', 'card', '2026-01-05', '', '', '', '', '', '', '', '', '', '', '[]', 'null');
+		INSERT INTO moves (account, key, other) VALUES ('h', 'k', 'g'), ('h', 'm', '');
+		INSERT INTO ways (kind, last4, person) VALUES ('card', '1111', 1);
 		UPDATE installation SET set_up = 1, time_zone = 'Europe/Dublin';` + statements)
 	must(t, err)
 	return dir
 }
 
+const frozen = `INSERT INTO periods (first, last, every, day, budget, currency, matched) VALUES
+	('2026-01-05', '2026-01-11', 'week', 1, 60000, 'EUR', %s), ('2026-01-12', '2026-01-31', 'month', 31, 60000, 'EUR', %s);`
+
 func TestAVersionOneDatabaseComesThroughWithTheBudgetFromTheRightDay(t *testing.T) {
 	t.Parallel()
-	const frozen = `INSERT INTO periods (first, last, every, day, budget, currency, matched) VALUES
-		('2026-01-05', '2026-01-11', 'week', 1, 60000, 'EUR', %s), ('2026-01-12', '2026-01-31', 'month', 31, 60000, 'EUR', %s);`
 	byHand := model.Budget{Amount: 15000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}
 	for name, c := range map[string]struct {
 		sql  string
@@ -68,6 +71,57 @@ func TestAVersionOneDatabaseComesThroughWithTheBudgetFromTheRightDay(t *testing.
 			}
 		})
 	}
+}
+
+// untouched are the tables, and in people and installation the columns, the migration must leave as they were.
+var untouched = []string{
+	`SELECT * FROM moves ORDER BY account, key`,
+	`SELECT * FROM periods ORDER BY first`,
+	`SELECT * FROM accounts ORDER BY hash`,
+	`SELECT * FROM entries ORDER BY id`,
+	`SELECT * FROM ways ORDER BY kind, last4`,
+	`SELECT id, admin, name, email, look_back, colour, picture, picture_version FROM people ORDER BY id`,
+	`SELECT id, time_zone, bank_country, bank_name, set_up FROM installation`,
+}
+
+func dump(t *testing.T, db *sql.DB) (out []string) {
+	t.Helper()
+	for _, query := range untouched {
+		rows, err := db.Query(query)
+		must(t, err)
+		cols, err := rows.Columns()
+		must(t, err)
+		for rows.Next() {
+			values := make([]any, len(cols))
+			for i := range values {
+				values[i] = new(any)
+			}
+			must(t, rows.Scan(values...))
+			line := query + ":"
+			for _, v := range values {
+				line += fmt.Sprintf(" %v", *v.(*any))
+			}
+			out = append(out, line)
+		}
+		must(t, rows.Err())
+		must(t, rows.Close())
+	}
+	return out
+}
+
+func TestTheMigrationChangesNothingItWasNotMeantTo(t *testing.T) {
+	t.Parallel()
+	dir := versionOne(t, fmt.Sprintf(`UPDATE budget SET pick = 'x';`+frozen+
+		`INSERT INTO periods (first, last, every, day, budget, currency, matched) VALUES ('2026-02-01', '2026-02-01', 'day', 0, NULL, '', 0);`, "1", "0"))
+	old, err := sql.Open("sqlite", filepath.Join(dir, databaseFile))
+	must(t, err)
+	before := dump(t, old)
+	must(t, old.Close())
+	equal(t, len(before) > 6, true)
+
+	s := open(t, dir)
+	equal(t, dump(t, s.db), before)
+	equal(t, len(ledger(t, s).Kept.Moves), 2)
 }
 
 func TestAnInstallationNotSetUpIsStillToBeAsked(t *testing.T) {
@@ -126,6 +180,8 @@ func TestARateOnceKeptIsNeverOverwrittenExceptOnRequest(t *testing.T) {
 	got := get[model.DayRates](t)(s.RatesOn(t.Context(), "2026-03-05"))
 	equal(t, got, model.DayRates{Day: "2026-03-01", PerUnit: map[string]float64{"EUR": 500}})
 	equal(t, get[[]model.Date](t)(s.RateDays(t.Context(), "2026-03-01", "2026-03-31")), []model.Date{"2026-03-01", "2026-03-02"})
+	equal(t, get[[]model.Date](t)(s.RateDays(t.Context(), "2026-03-02", "2026-03-02")), []model.Date{"2026-03-02"})
+	equal(t, get[[]model.Date](t)(s.RateDays(t.Context(), "2026-02-01", "2026-03-01")), []model.Date{"2026-03-01"})
 	must(t, s.SaveRates(t.Context(), model.DayRates{Day: "2026-03-01", PerUnit: map[string]float64{"EUR": 510}}, true))
 	equal(t, get[model.DayRates](t)(s.RatesOn(t.Context(), "2026-03-01")).PerUnit["EUR"], 510.0)
 }
@@ -166,9 +222,11 @@ func TestKeptPeriodsWithAGapAreSavedAgainByEveryPathThatSavesThem(t *testing.T) 
 	equal(t, ledger(t, s).Kept.Periods, gapped)
 
 	overlap := model.Kept{Periods: []model.KeptPeriod{week("2026-02-02"), week("2026-02-08")}}
-	if s.Count(t.Context(), []string{main}, func(model.Ledger) model.Kept { return overlap }) == nil {
-		t.Error("overlapping periods were kept")
+	// One day shared is overlap too.
+	if s.SetBudget(t.Context(), func(l model.Ledger) (model.Budget, model.Kept, error) { return l.Budget, overlap, nil }) == nil {
+		t.Error("periods sharing a day were kept")
 	}
+	equal(t, ledger(t, s).Kept.Periods, gapped)
 }
 
 func week(first model.Date) model.KeptPeriod {
