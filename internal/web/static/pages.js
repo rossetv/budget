@@ -3,7 +3,7 @@
 {
   const { $, $$, h, vars, icons, wait, move, spring, POP, day, both, capital, periodOf, lookBacks } = kit;
   const { colour, face, shrink, api, words, choices, shake, explain, toast, rhythm, ordinal, WEEKDAYS } = kit;
-  const { yearOf, wholeCash, tile, KINDS } = kit;
+  const { yearOf, wholeCash, tile, KINDS, cardMark } = kit;
   const { view, app, home, pill, sheet, me, when } = budget;
 
   const stack = [];
@@ -205,9 +205,7 @@
       if (way.kind === 'debit') return icons.calendar();
       if (way.kind === 'transfer') return icons.exchange();
       if (way.kind === 'other') return icons.more();
-      if (isLarge) return icons.chip();
-      if (way.network === 'mastercard') return icons.mastercard();
-      return way.network === 'visa' ? h('em', 'VISA') : icons.chip();
+      return isLarge ? icons.chip() : cardMark(way.network);
     };
     return h(
       `span.mini.${colour(person)}${isLarge ? '.large' : ''}`,

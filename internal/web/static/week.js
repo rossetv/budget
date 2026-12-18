@@ -118,12 +118,15 @@
   const seconds = () =>
     view.page.ageSeconds + Math.max(performance.now() - heard.steady, Date.now() - heard.clock, 0) / 1000;
 
-  // The time the bank may be asked again, until it has passed.
+  // The time the bank may be asked again, with its day when that is not today, until it has passed.
+  // Without a read to count from, the device's clock is all there is.
   function nextTry() {
-    const { updated, nextTry: next } = view.page;
+    const { updated, nextTry: next, today } = view.page;
     if (!next) return '';
-    const left = updated ? Date.parse(next) - Date.parse(updated) - seconds() * 1000 : 1;
-    return left > 0 ? clock(next) : '';
+    const left = Date.parse(next) - (updated ? Date.parse(updated) + seconds() * 1000 : Date.now());
+    if (left <= 0) return '';
+    const date = next.slice(0, 10);
+    return daysBetween(today, date) > 0 ? `${clock(next)} ${on(date)}` : clock(next);
   }
 
   // Reads an earlier period, once for every answer about this one.
@@ -315,22 +318,24 @@
   const spentIn = (period) =>
     `Spent ${period.first === period.last ? 'on ' : isMonth(period) ? 'in ' : ''}${span(period)}`;
 
-  // "today", "tomorrow", a weekday up to six days off, and further off the date.
-  function dayCalled(date) {
+  // "today", "tomorrow", a weekday up to six days off, and further off the date. The first day of a
+  // month is named by its date, as a weekday would not say which month.
+  function dayCalled(date, every) {
     const ahead = daysBetween(view.page.today, date);
     if (ahead <= 0) return 'today';
     if (ahead === 1) return 'tomorrow';
-    if (ahead <= 6) return weekday(date);
+    if (ahead <= 6 && every !== 'month') return weekday(date);
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
-  const on = (date) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date);
+  const on = (date, every) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date, every);
 
   // "today", "yesterday" or the date, for when the figures are from
   function when(time) {
     const date = time.slice(0, 10);
     const ago = daysBetween(date, view.page.today);
     if (ago <= 0) return clock(time);
-    return `${ago === 1 ? 'yesterday' : day(date, { day: 'numeric', month: 'long' })} at ${clock(time)}`;
+    const long = { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) };
+    return `${ago === 1 ? 'yesterday' : day(date, long)} at ${clock(time)}`;
   }
 
   function oldness(s) {
@@ -364,12 +369,12 @@
     const { kind, runsOut, daysBefore, amount } = period.now.pace;
     const unit = period.every;
     const said = named(period);
-    const next = dayCalled(period.next);
+    const next = dayCalled(period.next, unit);
     if (kind === 'spent') {
-      if (period.topUp) return `Everything is spent. The next top-up is ${on(period.next)}`;
+      if (period.topUp) return `Everything is spent. The next top-up is ${on(period.next, unit)}`;
       return unit === 'day'
         ? 'Everything is spent'
-        : `Everything is spent. The new ${unit} starts ${on(period.next)}`;
+        : `Everything is spent. The new ${unit} starts ${on(period.next, unit)}`;
     }
     if (kind === 'new-period') return said.started;
     if (kind === 'budget-gone') return `${said.budget} is used up`;
@@ -381,10 +386,16 @@
     }
     const about = bold(cash(amount, true));
     if (kind === 'use-extra') return ['At this pace, you’ll use about ', about, ` of the extra by ${next}`];
-    return ['At this pace, about ', about, ` will be left ${on(period.next)}`];
+    return ['At this pace, about ', about, ` will be left ${on(period.next, unit)}`];
   }
 
   const isOld = () => view.page?.state === 'disconnected';
+  // A bank whose access has ended leaves the figures old, while another that counts can still be asked.
+  const canAsk = (page = view.page) =>
+    page.state !== 'disconnected' ||
+    page.banks.some(
+      (bank) => !page.access.some((ended) => ended.ended && ended.counts && ended.bank === bank),
+    );
   const SKIN = { ok: '#1d3fd1', fast: '#b5360b', old: '#4a5160', past: '#22306b' };
   function toneOf(period) {
     if (view.ago) return 'past';
@@ -463,7 +474,7 @@
       dir ? 0 : 6,
       still,
     );
-    cap.classList.toggle('bare', past || isOld());
+    cap.classList.toggle('bare', past || !canAsk());
     sayAge(still);
 
     const amount = cash(past ? w.spent : w.now.balance);
@@ -520,7 +531,7 @@
   }
 
   function sayAge(still) {
-    const quiet = view.ago > 0 || isOld();
+    const quiet = view.ago > 0 || !canAsk();
     age.hidden = quiet;
     if (quiet) return;
     const now = ageWords();
@@ -555,12 +566,17 @@
       page.access,
       page.unusable,
       page.missing,
+      page.state,
       admin().name,
     ]);
     if (notice.key === full) return;
     notice.key = full;
-    // An account that can't be read is not in the figures either: the admin is told about it once.
-    const missing = page.missing.filter((name) => !(isAdmin && page.unusable.includes(name)));
+    // An account that can't be read is not in the figures either: the admin is told about it once. While
+    // the first figures are still coming, none is in them, and that says nothing.
+    const missing =
+      page.state === 'loading'
+        ? []
+        : page.missing.filter((name) => !(isAdmin && page.unusable.includes(name)));
     const lean = (heading, body, button) =>
       h('.warn.lean', h('div', h('b', heading), body && h('p', body)), button);
     const boxes = ago
@@ -1130,7 +1146,7 @@
     const { state, due } = view.page;
     if (nextTry()) {
       if (state === 'loading') giveUp();
-    } else if (state === 'loading' || (state === 'live' && due)) refresh(false);
+    } else if (state === 'loading' || (due && (state === 'live' || (isOld() && canAsk())))) refresh(false);
   }
   function giveUp() {
     stuck = true;
@@ -1144,7 +1160,7 @@
 
   async function refresh(byPerson) {
     const before = view.page;
-    if (view.busy || !before || isOld() || kindOf(before) === 'first') return;
+    if (view.busy || !before || !canAsk(before) || kindOf(before) === 'first') return;
     if (byPerson && (view.ago || budget.stack.length)) return;
     const justNow = seconds() < 60;
     view.busy = true;
@@ -1165,7 +1181,8 @@
     await Promise.all([asked, byPerson && wait(700)]);
     view.busy = false;
     const isLoading = page?.state === 'loading';
-    const isFresh = page?.state === 'live' && !page.nextTry;
+    const isFresh =
+      (page?.state === 'live' || (page?.state === 'disconnected' && canAsk(page))) && !page.nextTry;
     if (isLoading && !page.nextTry && tries < 5) {
       tries++;
       setTimeout(() => refresh(false), 2000);
@@ -1364,7 +1381,9 @@
     budget.sheet.hidden &&
     !view.busy &&
     !view.ago &&
-    (view.page?.state === 'live' || (view.page?.state === 'loading' && stuck)) &&
+    (view.page?.state === 'live' ||
+      (isOld() && view.page.period && canAsk()) ||
+      (view.page?.state === 'loading' && stuck)) &&
     home.scrollTop <= 0;
   function pullTo(distance) {
     const y = distance <= 0 ? 0 : 110 * (1 - Math.exp(-distance / 190));

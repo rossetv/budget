@@ -1,7 +1,7 @@
 'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  const { $, $$, h, icons, move, spring, EASE, day, capital, face } = kit;
+  const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark } = kit;
   const { view, app, home, pill, wide, buyer, paidAs, cash } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
@@ -172,13 +172,10 @@
 
   // ---- one purchase
 
-  const NETWORKS = { mastercard: () => icons.mastercard() };
-  const network = (name) => (NETWORKS[name] ? NETWORKS[name]() : name ? `${capital(name)} ` : '');
-
   function paidWith(p) {
     if (p.way.kind === 'transfer') return 'Bank transfer';
     if (p.way.kind === 'debit') return 'Direct debit';
-    return p.way.kind === 'card' ? [network(p.network), p.way.last4] : null;
+    return p.way.kind === 'card' ? [cardMark(p.network), p.way.last4] : null;
   }
 
   // With several accounts that count, the line names the one it was paid from or back to.

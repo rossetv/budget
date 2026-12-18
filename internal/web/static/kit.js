@@ -90,6 +90,9 @@
       `<svg width="220" height="112" viewBox="0 0 220 112" aria-hidden="true"><defs><clipPath id="horizon"><path d="M0 0h220v96H0z"></path></clipPath></defs><g clip-path="url(#horizon)"><g class="rays" stroke="#ffd166" stroke-width="6" stroke-linecap="round">${[-75, -50, -25, 0, 25, 50, 75].map((turn) => `<path d="M110 40V26" transform="rotate(${turn} 110 96)"></path>`).join('')}</g><circle class="sun" cx="110" cy="96" r="40" fill="#ffd166"></circle></g><path class="ground" d="M22 99h176" stroke-width="4" stroke-linecap="round"></path></svg>`,
     ),
   };
+  // A card's network, drawn the same wherever a card shows; a chip for one without a drawing.
+  const cardMark = (network) =>
+    network === 'mastercard' ? icons.mastercard() : network === 'visa' ? h('em', 'VISA') : icons.chip();
 
   // ---- motion: one spring for things you hold, two curves for things that move by themselves
 
@@ -584,6 +587,7 @@
     vars,
     drawing,
     icons,
+    cardMark,
     calm,
     wait,
     move,
