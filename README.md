@@ -43,7 +43,7 @@ docker compose -f deploy/docker-compose.example.yml up -d
 
 [deploy/docker-compose.example.yml](deploy/docker-compose.example.yml) runs it read-only, as user 65532, with
 no capabilities and no new privileges, the key mounted read-only at `/run/secrets/bank-key.pem` and the data
-in the `/data` volume. Compose outside Swarm ignores the uid and mode of a file secret, so the key keeps the
+in the `/data` volume. Compose outside Swarm ignores the uid, gid and mode of a file secret, so the key keeps the
 host file's owner and mode: `chmod 0444` it, or `chown 65532` it.
 
 Every setting is required; a missing or malformed one is named in the log and the app exits.
@@ -71,10 +71,17 @@ Bank approval pages are reached only through `/connect`, so only the owner can l
 audiences also means a sign-in proof for one part opens no other. In the Enable Banking application,
 register `https://budget.example.test/connect/callback` as the return address.
 
-For Claude's sign-in, the `/mcp` application needs **OAuth for MCP clients** (Managed OAuth) switched on, and
-a long session length (for example 30 days) so people are not asked to sign in again every day. Someone
-removed in the app loses Claude at their next call. Someone removed only in Cloudflare keeps it until
-Cloudflare's own tokens expire.
+For Claude's sign-in, switch on **Managed OAuth** for the `/mcp` application (Zero Trust > Access controls >
+Applications > the `/mcp` application > Edit > Advanced settings). It is off by default. The app already checks
+the Access token in the `Cf-Access-Jwt-Assertion` header, and Claude supports the RFC 8707 that Managed OAuth needs.
+
+What keeps Claude signed in is the grant's session duration (the refresh token): set it as long as you are
+comfortable with. The access token itself lasts 15 minutes by default, and an ordinary Access session is
+capped at one month.
+
+Someone removed in the app loses Claude at their next call. Someone removed only from the Cloudflare policy
+is cut off when their access token next refreshes (policies are checked at each refresh, about every 15
+minutes by default). Revoking the user in Cloudflare cuts them off at once.
 
 ### First setup
 
