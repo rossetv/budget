@@ -291,3 +291,18 @@ func TestAnAccountConnectedTwiceIsAlwaysNamedTheSame(t *testing.T) {
 		}
 	}
 }
+
+func TestAHandedInTableNamesACurrencyOnlyWhileRecent(t *testing.T) {
+	h := newHistory(t)
+	h.add(h.clock("2027-08-02 09:00"), model.Entry{Kind: model.EntryCard, Amount: 2945, Card: model.Card{Last4: "1111"}, Exchange: &model.Exchange{Currency: "EUR", Rate: "0.8500000000000000"}})
+	for _, c := range []struct {
+		date  string
+		named bool
+	}{{"2027-08-02", true}, {"2027-02-01", false}} {
+		table := reference()
+		table.Date = c.date
+		if got := NewWith(h.Ledger, h.clock("2027-08-02 12:00"), table).Spending()[0].Original; (got != nil) != c.named {
+			t.Errorf("a table of %s gives %+v", c.date, got)
+		}
+	}
+}

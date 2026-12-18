@@ -105,7 +105,7 @@ func TestEveryBankEntryIsListedOrLeftOutAsItShould(t *testing.T) {
 		// The rates as if renewed on the day of the read.
 		packed := reference()
 		packed.Date = read.Now.Format(time.DateOnly)
-		for _, s := range build(read.Ledger, read.Now, packed).Spending() {
+		for _, s := range NewWith(read.Ledger, read.Now, packed).Spending() {
 			got[s.Reference[:13]] = s
 		}
 		for _, row := range table(t, "entries.tsv") {

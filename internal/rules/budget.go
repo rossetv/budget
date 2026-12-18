@@ -42,9 +42,10 @@ type period struct {
 const ratesMonths = 6
 
 // New works everything out as of now, with days and times in now's time zone.
-func New(l model.Ledger, now time.Time) *Rules { return build(l, now, reference()) }
+func New(l model.Ledger, now time.Time) *Rules { return NewWith(l, now, reference()) }
 
-func build(l model.Ledger, now time.Time, packed rates.Table) *Rules {
+// NewWith is New with a table of exchange rates handed in instead of the packed one.
+func NewWith(l model.Ledger, now time.Time, packed rates.Table) *Rules {
 	r := &Rules{ledger: l, today: model.DateOf(now)}
 	var list []rates.Currency
 	if published, err := time.Parse(time.DateOnly, packed.Date); err == nil && r.today <= model.DateOf(published.AddDate(0, ratesMonths, 0)) {
