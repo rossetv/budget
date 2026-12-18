@@ -77,7 +77,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `Reader.Refresh` gives | `POST /api/refresh` answers |
 |---|---|
 | no error | 200, the fresh figures |
-| `ErrRefused` | 200, the old figures and `nextTry`, about 6 hours on |
+| `ErrRefused` | 200, the old figures and `nextTry`: the time the bank gives, held between 15 minutes and 24 hours from now, or about 6 hours on when it gives none |
 | `ErrUnavailable` | 200, the old figures and `nextTry`, after 1 minute, then 1, 2 and 4 hours |
 | `ErrNotYet` | 200, the old figures and `nextTry`; the bank was not asked |
 | `ErrAccessEnded` | 200, state `disconnected` with the last known figures, or a null week when the account was never read; the bank may not have been asked |
