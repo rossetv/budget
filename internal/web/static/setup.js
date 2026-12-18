@@ -1088,6 +1088,8 @@
     }
     seg.addEventListener('change', (e) => {
       every = e.target.value;
+      // A weekday's number means nothing in a month, nor a day of the month in a week.
+      first = every === status.every ? status.day : 1;
       days();
     });
 

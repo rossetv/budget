@@ -405,6 +405,27 @@ try {
     });
   });
 
+  await withState('setup-budget-none', '', async (dev) => {
+    await check('setup does not carry a weekday over as a day of the month or back', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!byText_('button', 'Set it myself')`, 'the way to set it by hand');
+      await page.run(`byText_('button', 'Set it myself').click()`);
+      await page.until(`!!top_().querySelector('input[name=every]')`, 'the lengths');
+      const day = () => page.run(`top_().querySelector('select[name=day]').selectedOptions[0].textContent`);
+      const pick = (every) => page.run(`top_().querySelector('input[name=every][value=${every}]').click()`);
+      const choose = () => page.run(`(() => { const s = top_().querySelector('select[name=day]'); s.value = '7'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await pick('week');
+      await choose();
+      expect((await day()) === 'Sunday', `the weekly day is ${await day()}, not Sunday`);
+      await pick('month');
+      expect((await day()) === 'The 1st', `from Sunday, monthly starts on ${await day()}, not The 1st`);
+      await choose();
+      await pick('week');
+      expect((await day()) === 'Monday', `from the 7th, weekly starts on ${await day()}, not Monday`);
+      await finished(page);
+    });
+  });
+
   // ---- the week page and what opens from it, for the admin
 
   await withState('usual', '', async (dev) => {
