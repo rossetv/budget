@@ -144,7 +144,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	level.Set(slog.LevelInfo)
 
 	app := newApp(parts{
-		store: h.store, reader: h.reader, access: access.New(team, audiences),
+		store: h.store, reader: h.reader, view: h.view, access: access.New(team, audiences),
 		site: site, now: h.clock.now, log: log,
 	})
 	server := &http.Server{

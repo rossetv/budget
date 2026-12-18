@@ -394,6 +394,32 @@ func TestEachStateShowsWhatItsNameSays(t *testing.T) {
 	}
 }
 
+// The page gets its purchases from the view, which holds its own table of exchange rates.
+func TestThePageNamesTheCurrencyOfAPurchaseMadeAbroad(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2027, time.July, 6, 0, 20, 0, 0, devbank.Zone)
+	h := open(t, start)
+	purchases, _ := find("purchases")
+	if err := purchases.seed(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	people, err := h.store.People(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(people, func(p model.Person) bool { return p.Email == alex })
+	if i < 0 {
+		t.Fatal("Alex is not there")
+	}
+	list, err := h.view.Purchases(t.Context(), people[i], "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list.Purchases, func(p model.Purchase) bool { return p.Original != nil && p.Original.Currency != "" }) {
+		t.Error("no purchase names the currency it was paid in")
+	}
+}
+
 func TestEveryStateFileHasItsState(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("../../internal/web/static/states/*.json")

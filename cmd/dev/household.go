@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
+	"github.com/rossetv/budget/internal/view"
 )
 
 const (
@@ -35,6 +36,7 @@ type household struct {
 	bank   *devbank.Bank
 	store  *store.Store
 	reader *reader.Reader
+	view   *view.View
 
 	bankAddress string
 	bankServer  *http.Server
@@ -57,18 +59,22 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	go func() { _ = h.bankServer.Serve(listener) }()
 	client := bank.New(application, key, site, bank.WithBaseURL(h.bankAddress), bank.WithClock(h.clock.now))
 	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
+	h.view = view.New(h.store, h.clock.now, view.WithRates(ratesOn(start)))
 	return h, nil
 }
 
-// figures is rules.New as the reader takes it. The made-up days lie years from the packed exchange rates, so
-// the rates are taken as published that day, as they would be in a running app.
-func figures(l model.Ledger, now time.Time) model.Rules {
+// figures is rules.New as the reader takes it.
+func figures(l model.Ledger, now time.Time) model.Rules { return rules.NewWith(l, now, ratesOn(now)) }
+
+// ratesOn is the packed exchange rates taken as published on the day of at. The made-up days lie years from
+// the day the packed ones were, and a running app would hold rates published nearer.
+func ratesOn(at time.Time) rates.Table {
 	packed, err := rates.Load()
 	if err != nil {
 		panic(err)
 	}
-	packed.Date = now.Format(time.DateOnly)
-	return rules.NewWith(l, now, packed)
+	packed.Date = at.Format(time.DateOnly)
+	return packed
 }
 
 func (h *household) close() error {
