@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,6 +62,7 @@ type home struct {
 	alex, sam model.Person
 	log       *syncBuffer
 	url       string
+	shut      atomic.Bool
 }
 
 func newHome(t *testing.T) *home {
@@ -107,10 +110,18 @@ func newHome(t *testing.T) *home {
 	}))
 
 	log := slog.New(slog.NewTextHandler(h.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	srv := httptest.NewServer(New(h.view, s.PersonByEmail, access.New(team, audiences), log))
+	srv := httptest.NewServer(New(h.view, h.find, access.New(team, audiences), log))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
 	return h
+}
+
+// find answers for Alex from memory once the store is shut, so a call can get past the sign-in and meet the failure.
+func (h *home) find(ctx context.Context, email string) (model.Person, error) {
+	if h.shut.Load() && email == h.alex.Email {
+		return h.alex, nil
+	}
+	return h.store.PersonByEmail(ctx, email)
 }
 
 func (h *home) must(err error) {

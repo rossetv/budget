@@ -53,11 +53,25 @@ func add[In any](s *sdk.Server, name, description string, run func(context.Conte
 		out, said, err := run(ctx, in)
 		if err != nil {
 			p := problemOf(err)
+			if n, ok := ctx.Value(noteKey{}).(*note); ok {
+				n.code = p.Code
+				if p.Code == model.ProblemInternal {
+					n.err = err
+				}
+			}
 			return result(p.Message, map[string]problem{"error": p}, true), nil, nil
 		}
 		return result(said, out, false), out, nil
 	})
 }
+
+// note carries what a refused call tells the log, which cannot read the answer's code from the client's side.
+type note struct {
+	code model.ProblemCode
+	err  error
+}
+
+type noteKey struct{}
 
 func result(said string, out any, failed bool) *sdk.CallToolResult {
 	data, err := json.Marshal(out)
@@ -393,9 +407,15 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 		return nil, "", err
 	}
 	out := notCounted{Freshness: fresh(page.Freshness), Missing: page.Missing, NeverSpending: neverSpending}
-	said := "Every account that counts is in the figures."
-	if len(page.Missing) > 0 {
-		said = "Some accounts that count are not in the figures yet: see missing."
+	return out, countedSaid(page), nil
+}
+
+func countedSaid(page model.PeriodPage) string {
+	switch {
+	case page.State == model.StateNew || page.State == model.StateLoading:
+		return stateSaid(page)
+	case len(page.Missing) > 0:
+		return "Some accounts that count are not in the figures yet: see missing."
 	}
-	return out, said, nil
+	return "Every account that counts is in the figures."
 }

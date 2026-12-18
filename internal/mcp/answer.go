@@ -179,11 +179,21 @@ var kinds = map[model.WayKind]string{
 	model.WayCard: "card", model.WayDebit: "direct debit", model.WayTransfer: "bank transfer", model.WayOther: "other",
 }
 
+// maxText keeps one purchase's bank text from filling an answer the purchase count cannot bound.
+const maxText = 300
+
+func shortened(s string) string {
+	if r := []rune(s); len(r) > maxText {
+		return string(r[:maxText])
+	}
+	return s
+}
+
 func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me int64) purchase {
 	out := purchase{
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
-		Account: p.Account, IBAN: p.IBAN, Untrusted: strangers{Shop: p.Name, BankText: p.BankText},
+		Account: p.Account, IBAN: p.IBAN, Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
 	}
 	if p.Way.Kind == model.WayCard {
 		out.Card = &card{Last4: p.Way.Last4, Network: p.Network}

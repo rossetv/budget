@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -231,6 +233,105 @@ func TestAmountsKeepTheirCurrencysDecimals(t *testing.T) {
 	} {
 		if got := amount(c.cents, model.CurrencyOf(c.code)); got.Amount != c.want || got.Currency != c.code {
 			t.Errorf("%d %s gives %+v, want %s", c.cents, c.code, got, c.want)
+		}
+	}
+}
+
+func TestARefusedCallLogsItsProblemCodeAndAnInternalOneItsError(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	alex := h.claude("alex@example.com")
+	var r refusal
+	call(t, alex, "list_purchases", map[string]any{"from": "not a day"}, &r)
+	call(t, alex, "get_purchase", map[string]any{"id": "no-such-purchase"}, &r)
+	call(t, h.claude("sam@example.com"), "get_period", map[string]any{"ago": 10}, &r)
+	log := h.log.String()
+	for _, code := range []string{"problem=bad-request", "problem=not-found", "problem=out-of-reach"} {
+		if !strings.Contains(log, code) {
+			t.Errorf("the log lacks %s:\n%s", code, log)
+		}
+	}
+	if strings.Contains(log, "level=ERROR") {
+		t.Errorf("a refusal that is the caller's is logged as an error:\n%s", log)
+	}
+
+	h.shut.Store(true)
+	h.must(h.store.Close())
+	if _, failed := call(t, alex, "get_budget", nil, &r); !failed || r.Error.Code != model.ProblemInternal {
+		t.Fatalf("a closed store gave %+v", r)
+	}
+	log = h.log.String()
+	if !strings.Contains(log, "level=ERROR") || !strings.Contains(log, "problem=internal") {
+		t.Errorf("the internal error is not logged:\n%s", log)
+	}
+	for _, secret := range []string{canaryShop, "987.65", rentIBAN, "Sample Lettings", "example.com", "Alex"} {
+		if strings.Contains(log, secret) {
+			t.Errorf("the log holds %q:\n%s", secret, log)
+		}
+	}
+}
+
+// crowd adds n card purchases on one day, each from a shop with a long name.
+func (h *home) crowd(day model.Date, n int, shopName string) {
+	h.t.Helper()
+	ctx := h.t.Context()
+	l, err := h.store.Ledger(ctx)
+	h.must(err)
+	var entries []model.Entry
+	for i := range n {
+		e := shop(bought(day, "1111", model.Cents(100+i)), shopName)
+		entries = append(entries, e)
+	}
+	h.must(h.store.SaveRead(ctx, model.Read{Connection: l.Connections[0].ID, At: noon.Add(-5 * time.Minute), Accounts: []model.AccountRead{{
+		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: entries,
+	}}}))
+}
+
+func TestALongListStopsAtAWholeDayAndGivesNoTotal(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.crowd("2027-05-04", 200, "Corner Grocer") // 202 that day, 100 and one more the day before
+	h.crowd("2027-05-03", 100, "Corner Grocer")
+	alex := h.claude("alex@example.com")
+
+	var week figures
+	call(t, alex, "get_period", nil, &week)
+	got := 0
+	for _, d := range week.Days {
+		got += len(d.Purchases)
+	}
+	if !week.Truncated || len(week.Days) != 1 || got != 202 {
+		t.Errorf("the week gave %d days and %d purchases, truncated %v; want the first whole day only", len(week.Days), got, week.Truncated)
+	}
+
+	var list map[string]any
+	call(t, alex, "list_purchases", map[string]any{"from": "2027-05-03", "to": "2027-05-04"}, &list)
+	if list["truncated"] != true || list["total"] != nil || len(list["purchases"].([]any)) != maxPurchases {
+		t.Errorf("the list: truncated %v, total %v, %d purchases", list["truncated"], list["total"], len(list["purchases"].([]any)))
+	}
+}
+
+func TestBankTextIsCutToAFewHundredCharacters(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("é", 1000)
+	got := purchaseOf(model.Purchase{Name: long, BankText: long + "x"}, model.CurrencyOf("EUR"), nil, 0)
+	for _, s := range []string{got.Untrusted.Shop, got.Untrusted.BankText} {
+		if n := len([]rune(s)); n != maxText || !utf8.ValidString(s) {
+			t.Errorf("text of %d characters, valid %v; want %d", n, utf8.ValidString(s), maxText)
+		}
+	}
+	if short := purchaseOf(model.Purchase{Name: "Corner Grocer"}, model.CurrencyOf("EUR"), nil, 0); short.Untrusted.Shop != "Corner Grocer" {
+		t.Errorf("a short name was changed: %q", short.Untrusted.Shop)
+	}
+}
+
+func TestBeforeSetupNothingCountsAndNothingSaysEverythingIs(t *testing.T) {
+	t.Parallel()
+	for _, state := range []model.PageState{model.StateNew, model.StateLoading} {
+		page := model.PeriodPage{State: state}
+		said := countedSaid(page)
+		if strings.Contains(said, "Every account that counts is in the figures") || said != stateSaid(page) {
+			t.Errorf("state %s says %q", state, said)
 		}
 	}
 }

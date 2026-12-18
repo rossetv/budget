@@ -87,7 +87,8 @@ func logged(log *slog.Logger) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 			start := time.Now()
-			res, err := next(ctx, method, req)
+			n := &note{}
+			res, err := next(context.WithValue(ctx, noteKey{}, n), method, req)
 			attrs := []any{"method", method}
 			if call, ok := req.(*sdk.CallToolRequest); ok {
 				attrs = append(attrs, "tool", knownTool(call.Params.Name))
@@ -98,6 +99,12 @@ func logged(log *slog.Logger) sdk.Middleware {
 			}
 			if err != nil {
 				status = "error"
+			}
+			if n.code != "" {
+				attrs = append(attrs, "problem", string(n.code))
+			}
+			if n.err != nil {
+				log.Error("mcp tool failed", "method", method, "problem", string(n.code), "error", n.err)
 			}
 			log.Info("mcp", append(attrs, "status", status, "duration", time.Since(start).Round(time.Microsecond))...)
 			return res, err
