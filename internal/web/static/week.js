@@ -559,6 +559,8 @@
     ]);
     if (notice.key === full) return;
     notice.key = full;
+    // An account that can't be read is not in the figures either: the admin is told about it once.
+    const missing = page.missing.filter((name) => !(isAdmin && page.unusable.includes(name)));
     const lean = (heading, body, button) =>
       h('.warn.lean', h('div', h('b', heading), body && h('p', body)), button);
     const boxes = ago
@@ -596,9 +598,9 @@
             ),
           // The bank may refuse an account, or never give its balance, so nobody is promised it comes;
           // the admin, who can act on it, is led to the accounts.
-          page.missing.length > 0 &&
+          missing.length > 0 &&
             lean(
-              `${both(page.missing)} ${page.missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
+              `${both(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
               isAdmin && 'Settings, under Banks, shows each account',
               isAdmin &&
                 h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Open Banks')),
