@@ -21,10 +21,11 @@ func backups(t *testing.T, s *Store) []string {
 
 func TestACopyPutInPlaceOfTheDatabaseHasTheData(t *testing.T) {
 	t.Parallel()
-	s, _, sam := household(t)
-	must(t, s.SetMain(t.Context(), shown))
+	s, id := connected(t)
+	get[model.Person](t)(s.Claim(t.Context(), "alex@example.com"))
+	sam := add(t, s, "Sam", "2222")
 	must(t, s.SavePicture(t.Context(), sam.ID, []byte("picture")))
-	read(t, s, entry("a", "BOOK", 100), entry("", "PDNG", 200))
+	read(t, s, id, entry("a", "BOOK", 100), entry("", "PDNG", 200))
 	must(t, s.Backup(t.Context(), "2026-03-02"))
 	people, entries := get[[]model.Person](t)(s.People(t.Context())), brief(t, s)
 
@@ -39,17 +40,19 @@ func TestACopyPutInPlaceOfTheDatabaseHasTheData(t *testing.T) {
 	equal(t, get[[]model.Person](t)(restored.People(t.Context())), people)
 	equal(t, brief(t, restored), entries)
 	equal(t, string(get[[]byte](t)(restored.Picture(t.Context(), sam.ID))), "picture")
-	equal(t, get[model.Sync](t)(restored.Sync(t.Context())), get[model.Sync](t)(s.Sync(t.Context())))
-	read(t, restored, entry("a", "BOOK", 100), entry("b", "BOOK", 300))
+	// A copy comes without the session, so the bank must be approved again.
+	equal(t, ledger(t, restored).Connections[0].Ended, true)
+	read(t, restored, id, entry("a", "BOOK", 100), entry("b", "BOOK", 300))
 	equal(t, len(brief(t, restored)), 2)
 }
 
-func TestTheSessionIsInNoCopy(t *testing.T) {
+func TestTheSessionsAreInNoCopy(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
-	session := model.Session{ID: "secret-approval-id", Accounts: []model.Account{{UID: "secret-account-uid", Hash: shown}}}
-	must(t, s.SaveSession(t.Context(), session))
-	read(t, s, entry("a", "BOOK", 100))
+	s, id := connected(t)
+	session := approval("secret-approval-id", account(main, "Main", "EUR"))
+	session.Accounts[0].UID = "secret-account-uid"
+	get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank, session))
+	read(t, s, id, entry("a", "BOOK", 100))
 	must(t, s.Backup(t.Context(), "2026-03-02"))
 
 	holding := 0

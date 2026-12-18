@@ -1,108 +1,207 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/rossetv/budget/internal/model"
 )
 
-// Entries gives the oldest day first.
-func (s *Store) Entries(ctx context.Context, account string) ([]model.Entry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT account, reference, status, credit, amount, currency, code, booking_date, value_date,
-			creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other,
-			card_last4, card_network, text, exchange
-		FROM entries WHERE account = ? ORDER BY booking_date, id`, account)
-	if err != nil {
-		return nil, err
+const entryColumns = `account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
+	creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange`
+
+func scanEntry(scan func(...any) error) (e model.Entry, err error) {
+	var text, exchange []byte
+	if err := scan(&e.Account, &e.Key, &e.Reference, &e.Status, &e.Credit, &e.Amount, &e.Currency, &e.Kind,
+		&e.BookingDate, &e.TransactionDate, &e.ValueDate,
+		&e.Creditor.Name, &e.Creditor.IBAN, &e.Creditor.OtherID, &e.Debtor.Name, &e.Debtor.IBAN, &e.Debtor.OtherID,
+		&e.Card.Last4, &e.Card.Network, &text, &exchange); err != nil {
+		return e, err
 	}
-	defer func() { _ = rows.Close() }()
-	var entries []model.Entry
-	for rows.Next() {
-		var e model.Entry
-		var text, exchange []byte
-		if err := rows.Scan(&e.Account, &e.Reference, &e.Status, &e.Credit, &e.Amount, &e.Currency, &e.Code, &e.BookingDate, &e.ValueDate,
-			&e.Creditor.Name, &e.Creditor.IBAN, &e.Creditor.OtherID, &e.Debtor.Name, &e.Debtor.IBAN, &e.Debtor.OtherID,
-			&e.Card.Last4, &e.Card.Network, &text, &exchange); err != nil {
-			return nil, err
-		}
-		if err := errors.Join(json.Unmarshal(text, &e.Text), json.Unmarshal(exchange, &e.Exchange)); err != nil {
-			return nil, err
-		}
-		entries = append(entries, e)
-	}
-	return entries, rows.Err()
+	return e, errors.Join(json.Unmarshal(text, &e.Text), json.Unmarshal(exchange, &e.Exchange))
 }
 
-func (s *Store) Traces(ctx context.Context, main string) ([]model.Trace, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT account, reference, credit, amount, currency, booking_date FROM traces WHERE account <> ?1
-		UNION ALL
-		SELECT account, reference, credit, amount, currency, booking_date FROM entries AS e
-		WHERE account <> ?1 AND status = 'BOOK' AND NOT EXISTS
-			(SELECT 1 FROM traces AS t WHERE t.account = e.account AND t.reference = e.reference)
-		ORDER BY booking_date, account, reference`, main)
+const traceColumns = `account, key, reference, credit, amount, currency, booking_date, day, named, other`
+
+func scanTrace(scan func(...any) error) (t model.Trace, err error) {
+	err = scan(&t.Account, &t.Key, &t.Reference, &t.Credit, &t.Amount, &t.Currency, &t.BookingDate, &t.Day, &t.Named, &t.Other)
+	return t, err
+}
+
+// history gives the entries of the accounts in the figures, and the traces of all others, those that an
+// earlier entry of theirs leaves included. Both are in the order of their days.
+func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries []model.Entry, traces []model.Trace, err error) {
+	inFigures := map[string]bool{}
+	for _, a := range accounts {
+		inFigures[a.Hash] = a.InFigures()
+	}
+	stored, err := list(ctx, tx, scanTrace, `SELECT `+traceColumns+` FROM traces`)
+	if err != nil {
+		return nil, nil, err
+	}
+	have := map[[2]string]bool{}
+	for _, t := range stored {
+		have[[2]string{t.Account, t.Key}] = true
+		if !inFigures[t.Account] {
+			traces = append(traces, t)
+		}
+	}
+	all, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries ORDER BY booking_date, id`)
+	if err != nil {
+		return nil, nil, err
+	}
+	holders := holdersOf(accounts)
+	for _, e := range all {
+		switch {
+		case inFigures[e.Account]:
+			entries = append(entries, e)
+		case !have[[2]string{e.Account, e.Key}]:
+			a := accounts[slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == e.Account })]
+			if t, ok := traceOf(e, a, holders); ok {
+				traces = append(traces, t)
+			}
+		}
+	}
+	slices.SortFunc(traces, func(a, b model.Trace) int {
+		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Account, b.Account), cmp.Compare(a.Key, b.Key))
+	})
+	return entries, traces, nil
+}
+
+func holdersOf(accounts []model.Account) []string {
+	var names []string
+	for _, a := range accounts {
+		names = append(names, a.Holder)
+	}
+	return names
+}
+
+// traceOf keeps only an entry that can be one side of an own transfer.
+func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, bool) {
+	if !movable(e) {
+		return model.Trace{}, false
+	}
+	other := a.OtherSide(e)
+	named := model.NamedNobody
+	if other.Name != "" {
+		named = model.NamedSomeone
+		if slices.ContainsFunc(holders, func(h string) bool { return model.SameName(h, other.Name) }) {
+			named = model.NamedOwner
+		}
+	}
+	return model.Trace{
+		Account: e.Account, Key: e.Key, Reference: e.Reference, Credit: e.Credit, Amount: e.Amount, Currency: e.Currency,
+		BookingDate: e.BookingDate, Day: e.Day(), Named: named, Other: model.MarkNumber(e.Account, other.Number()),
+	}, true
+}
+
+func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		accounts, err := s.accountsOf(ctx, tx, r)
+		if err != nil {
+			return err
+		}
+		holders := holdersOf(accounts)
+		for _, read := range r.Accounts {
+			a := accounts[slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == read.Account })]
+			if err := saveState(ctx, tx, r.Connection, a.Hash, read.State); err != nil {
+				return err
+			}
+			if read.State != model.AccountOpen {
+				continue
+			}
+			if err := saveAccountRead(ctx, tx, a, read, holders); err != nil {
+				return fmt.Errorf("save the entries: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?, balance = ?, booked = ? WHERE hash = ?`,
+				toMicros(r.At), read.Amount, read.Booked, a.Hash); err != nil {
+				return err
+			}
+		}
+		return saveTry(ctx, tx, r.Connection, model.Try{LastTry: r.At})
+	})
+}
+
+// accountsOf gives ErrNotShown when the read no longer fits what is stored.
+func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]model.Account, error) {
+	sessions, err := s.sessions()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	var traces []model.Trace
-	for rows.Next() {
-		var t model.Trace
-		if err := rows.Scan(&t.Account, &t.Reference, &t.Credit, &t.Amount, &t.Currency, &t.BookingDate); err != nil {
-			return nil, err
-		}
-		traces = append(traces, t)
+	all, err := connections(ctx, tx, sessions)
+	if err != nil {
+		return nil, err
 	}
-	return traces, rows.Err()
+	accounts, err := accounts(ctx, tx, all, sessions)
+	if err != nil {
+		return nil, err
+	}
+	for _, read := range r.Accounts {
+		i := slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == read.Account })
+		if i < 0 || accounts[i].Connection != r.Connection || accounts[i].Counts != read.Counted {
+			return nil, model.ErrNotShown
+		}
+	}
+	return accounts, nil
+}
+
+func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, holders []string) error {
+	for _, e := range read.Entries {
+		if e.Account != a.Hash {
+			return errors.New("an entry belongs to another account")
+		}
+		if e.BookingDate == "" {
+			return errors.New("an entry has no day")
+		}
+	}
+	if a.Counts {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
+			return err
+		}
+	}
+	stored, err := storedKeys(ctx, tx, a.Hash)
+	if err != nil {
+		return err
+	}
+	entries, renamed := assignKeys(read.Entries, stored)
+	for old, key := range renamed {
+		for _, table := range []string{"entries", "traces", "moves"} {
+			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
+				return err
+			}
+		}
+	}
+	if a.Counts {
+		return saveEntries(ctx, tx, entries)
+	}
+	return saveTraces(ctx, tx, a, entries, holders)
 }
 
 // The last line keeps a booked entry from going back to pending, where a later read could remove it.
-const upsertEntry = `
-INSERT INTO entries (account, reference, status, credit, amount, currency, code, booking_date, value_date,
-	creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other,
-	card_last4, card_network, text, exchange, raw)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (account, reference) WHERE reference <> '' DO UPDATE SET
-	status = excluded.status, credit = excluded.credit, amount = excluded.amount, currency = excluded.currency, code = excluded.code,
-	booking_date = excluded.booking_date, value_date = excluded.value_date,
+const upsertEntry = `INSERT INTO entries (` + entryColumns + `, raw)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (account, key) DO UPDATE SET
+	reference = excluded.reference, status = excluded.status, credit = excluded.credit, amount = excluded.amount,
+	currency = excluded.currency, kind = excluded.kind,
+	booking_date = excluded.booking_date, transaction_date = excluded.transaction_date, value_date = excluded.value_date,
 	creditor_name = excluded.creditor_name, creditor_iban = excluded.creditor_iban, creditor_other = excluded.creditor_other,
 	debtor_name = excluded.debtor_name, debtor_iban = excluded.debtor_iban, debtor_other = excluded.debtor_other,
 	card_last4 = excluded.card_last4, card_network = excluded.card_network,
 	text = excluded.text, exchange = excluded.exchange, raw = excluded.raw
 WHERE entries.status <> 'BOOK' OR excluded.status = 'BOOK'`
 
-func (s *Store) SaveRead(ctx context.Context, account string, r model.Read) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := stillShown(ctx, tx, account); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> 'BOOK'`, account); err != nil {
-			return err
-		}
-		if err := saveEntries(ctx, tx, account, r.Entries); err != nil {
-			return fmt.Errorf("save the entries: %w", err)
-		}
-		if err := saveTraces(ctx, tx, r.Traces); err != nil {
-			return fmt.Errorf("save the other accounts' entries: %w", err)
-		}
-		return saveSync(ctx, tx, model.Sync{LastSuccess: r.At, LastTry: r.At, Balance: r.Balance})
-	})
-}
-
-func saveEntries(ctx context.Context, tx *sql.Tx, account string, entries []model.Entry) error {
+func saveEntries(ctx context.Context, tx *sql.Tx, entries []model.Entry) error {
 	upsert, err := tx.PrepareContext(ctx, upsertEntry)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = upsert.Close() }()
 	for _, e := range entries {
-		if e.Account != account {
-			return errors.New("an entry belongs to another account")
-		}
 		text, err := json.Marshal(e.Text)
 		if err != nil {
 			return err
@@ -111,7 +210,8 @@ func saveEntries(ctx context.Context, tx *sql.Tx, account string, entries []mode
 		if err != nil {
 			return err
 		}
-		if _, err := upsert.ExecContext(ctx, e.Account, e.Reference, e.Status, e.Credit, e.Amount, e.Currency, e.Code, e.BookingDate, e.ValueDate,
+		if _, err := upsert.ExecContext(ctx, e.Account, e.Key, e.Reference, e.Status, e.Credit, e.Amount, e.Currency, e.Kind,
+			e.BookingDate, e.TransactionDate, e.ValueDate,
 			e.Creditor.Name, e.Creditor.IBAN, e.Creditor.OtherID, e.Debtor.Name, e.Debtor.IBAN, e.Debtor.OtherID,
 			e.Card.Last4, e.Card.Network, string(text), string(exchange), []byte(e.Raw)); err != nil {
 			return err
@@ -120,20 +220,22 @@ func saveEntries(ctx context.Context, tx *sql.Tx, account string, entries []mode
 	return nil
 }
 
-func saveTraces(ctx context.Context, tx *sql.Tx, traces []model.Trace) error {
-	upsert, err := tx.PrepareContext(ctx, `INSERT INTO traces (account, reference, credit, amount, currency, booking_date)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (account, reference) DO UPDATE SET
-		credit = excluded.credit, amount = excluded.amount, currency = excluded.currency, booking_date = excluded.booking_date`)
+func saveTraces(ctx context.Context, tx *sql.Tx, a model.Account, entries []model.Entry, holders []string) error {
+	upsert, err := tx.PrepareContext(ctx, `INSERT INTO traces (`+traceColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (account, key) DO UPDATE SET reference = excluded.reference, credit = excluded.credit,
+			amount = excluded.amount, currency = excluded.currency, booking_date = excluded.booking_date,
+			day = excluded.day, named = excluded.named, other = excluded.other`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = upsert.Close() }()
-	for _, t := range traces {
-		// Only the reference ties a trace to its other side.
-		if t.Reference == "" {
+	for _, e := range entries {
+		t, ok := traceOf(e, a, holders)
+		if !ok {
 			continue
 		}
-		if _, err := upsert.ExecContext(ctx, t.Account, t.Reference, t.Credit, t.Amount, t.Currency, t.BookingDate); err != nil {
+		if _, err := upsert.ExecContext(ctx, t.Account, t.Key, t.Reference, t.Credit, t.Amount, t.Currency,
+			t.BookingDate, t.Day, t.Named, t.Other); err != nil {
 			return err
 		}
 	}

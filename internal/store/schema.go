@@ -15,21 +15,44 @@ CREATE TABLE installation (
 	time_zone    TEXT NOT NULL DEFAULT '',
 	bank_country TEXT NOT NULL DEFAULT '',
 	bank_name    TEXT NOT NULL DEFAULT '',
-	main         TEXT NOT NULL DEFAULT ''
+	set_up       INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 INSERT INTO installation (id) VALUES (1);
 
+-- AUTOINCREMENT keeps the id of a disconnected bank from being given again.
 -- Times are microseconds since 1970, and 0 when there is none.
-CREATE TABLE sync (
-	id           INTEGER PRIMARY KEY CHECK (id = 1),
-	last_success INTEGER NOT NULL DEFAULT 0,
+CREATE TABLE connections (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	bank_country TEXT NOT NULL,
+	bank_name    TEXT NOT NULL,
+	access_ends  INTEGER NOT NULL,
 	last_try     INTEGER NOT NULL DEFAULT 0,
 	next_try     INTEGER NOT NULL DEFAULT 0,
 	failures     INTEGER NOT NULL DEFAULT 0,
-	ended        INTEGER NOT NULL DEFAULT 0,
-	balance      INTEGER NOT NULL DEFAULT 0
+	ended        INTEGER NOT NULL DEFAULT 0
 ) STRICT;
-INSERT INTO sync (id) VALUES (1);
+
+CREATE TABLE accounts (
+	hash      TEXT PRIMARY KEY,
+	holder    TEXT NOT NULL,
+	name      TEXT NOT NULL,
+	kind      TEXT NOT NULL,
+	iban      TEXT NOT NULL,
+	other_id  TEXT NOT NULL,
+	currency  TEXT NOT NULL,
+	counts    INTEGER NOT NULL DEFAULT 0,
+	last_read INTEGER NOT NULL DEFAULT 0,
+	balance   INTEGER NOT NULL DEFAULT 0,
+	booked    INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- Two approvals can reach one account.
+CREATE TABLE reached (
+	connection INTEGER NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
+	account    TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	state      TEXT NOT NULL,
+	PRIMARY KEY (connection, account)
+) STRICT;
 
 -- AUTOINCREMENT is what keeps a removed person's id from being given again.
 CREATE TABLE people (
@@ -37,7 +60,7 @@ CREATE TABLE people (
 	admin           INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
 	name            TEXT NOT NULL,
 	email           TEXT NOT NULL UNIQUE CHECK (email <> ''),
-	look_back       TEXT NOT NULL CHECK (look_back IN ('week', '1m', '3m', '12m', 'all')),
+	look_back       TEXT NOT NULL CHECK (look_back IN ('period', '1m', '3m', '12m', 'all')),
 	colour          INTEGER NOT NULL UNIQUE,
 	picture         BLOB,
 	picture_version TEXT NOT NULL DEFAULT ''
@@ -50,19 +73,21 @@ CREATE TABLE ways (
 	last4  TEXT NOT NULL,
 	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
 	PRIMARY KEY (kind, last4),
-	CHECK (kind = 'card' AND last4 GLOB '[0-9][0-9][0-9][0-9]' OR kind IN ('debit', 'transfer') AND last4 = '')
+	CHECK (kind = 'card' AND last4 GLOB '[0-9][0-9][0-9][0-9]' OR kind IN ('debit', 'transfer', 'other') AND last4 = '')
 ) STRICT;
 
 CREATE TABLE entries (
 	id               INTEGER PRIMARY KEY,
-	account          TEXT NOT NULL,
+	account          TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key              TEXT NOT NULL,
 	reference        TEXT NOT NULL,
 	status           TEXT NOT NULL,
 	credit           INTEGER NOT NULL,
 	amount           INTEGER NOT NULL CHECK (amount >= 0),
 	currency         TEXT NOT NULL,
-	code             TEXT NOT NULL,
-	booking_date     TEXT NOT NULL,
+	kind             TEXT NOT NULL,
+	booking_date     TEXT NOT NULL CHECK (booking_date <> ''),
+	transaction_date TEXT NOT NULL,
 	value_date       TEXT NOT NULL,
 	creditor_name    TEXT NOT NULL,
 	creditor_iban    TEXT NOT NULL,
@@ -75,20 +100,51 @@ CREATE TABLE entries (
 	text             TEXT NOT NULL, -- a JSON list
 	exchange         TEXT NOT NULL, -- JSON, null without one
 	raw              BLOB,
-	-- Without a reference a booked entry would be stored again at each read.
-	CHECK (status <> 'BOOK' OR reference <> '')
+	UNIQUE (account, key)
 ) STRICT;
-CREATE UNIQUE INDEX entry_key ON entries (account, reference) WHERE reference <> '';
 
--- Entries of the accounts that are not shown: no shop, name or text.
+-- Entries read while their account was left out: no shop, name, text or account number.
 CREATE TABLE traces (
-	account      TEXT NOT NULL,
+	account      TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key          TEXT NOT NULL,
 	reference    TEXT NOT NULL,
 	credit       INTEGER NOT NULL,
 	amount       INTEGER NOT NULL,
 	currency     TEXT NOT NULL,
 	booking_date TEXT NOT NULL,
-	PRIMARY KEY (account, reference)
+	day          TEXT NOT NULL,
+	named        TEXT NOT NULL,
+	other        TEXT NOT NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
+
+CREATE TABLE budget (
+	id       INTEGER PRIMARY KEY CHECK (id = 1),
+	matched  INTEGER NOT NULL DEFAULT 1,
+	pick     TEXT NOT NULL DEFAULT '',
+	amount   INTEGER NOT NULL DEFAULT 0,
+	currency TEXT NOT NULL DEFAULT '',
+	every    TEXT NOT NULL DEFAULT '',
+	day      INTEGER NOT NULL DEFAULT 0,
+	CHECK (matched = 1 OR amount > 0 AND currency <> '' AND every IN ('day', 'week', 'month'))
+) STRICT;
+INSERT INTO budget (id) VALUES (1);
+
+-- What was worked out from entries and must outlast them. The other account may be gone.
+CREATE TABLE moves (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	other   TEXT NOT NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
+CREATE TABLE periods (
+	first    TEXT PRIMARY KEY,
+	last     TEXT NOT NULL CHECK (last >= first),
+	every    TEXT NOT NULL CHECK (every IN ('day', 'week', 'month')),
+	day      INTEGER NOT NULL,
+	budget   INTEGER, -- null without one
+	currency TEXT NOT NULL,
+	matched  INTEGER NOT NULL
 ) STRICT;
 `}
 

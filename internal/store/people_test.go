@@ -93,20 +93,20 @@ func TestAWayOfPayingHasOneOwner(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
 	robin := add(t, s, "Robin", "")
-	debit := model.Way{Kind: model.WayDebit}
+	debit, rest := model.Way{Kind: model.WayDebit}, model.Way{Kind: model.WayOther}
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{
-		{Way: card("2222"), Person: robin.ID}, {Way: card("3333"), Person: sam.ID}, {Way: debit, Person: sam.ID},
+		{Way: card("2222"), Person: robin.ID}, {Way: card("3333"), Person: sam.ID}, {Way: debit, Person: sam.ID}, {Way: rest, Person: robin.ID},
 	}}))
-	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): sam.ID, debit: sam.ID})
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): sam.ID, debit: sam.ID, rest: robin.ID})
 
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
-	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, debit: sam.ID})
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, debit: sam.ID, rest: robin.ID})
 }
 
 func TestAChangeToAPersonIsMadeWholeOrNotAtAll(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
-	name, email, lookBack := "Samantha", "New@example.com", model.LookBackWeek
+	name, email, lookBack := "Samantha", "New@example.com", model.LookBackPeriod
 	change := model.PersonChange{Name: &name, Email: &email, LookBack: &lookBack, Pays: []model.WayOwner{
 		{Way: card("3333"), Person: sam.ID}, {Way: card("4444"), Person: 99},
 	}}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,54 +12,82 @@ import (
 
 func entry(reference, status string, amount model.Cents) model.Entry {
 	return model.Entry{
-		Account: shown, Reference: reference, Status: status, Amount: amount, Currency: "EUR",
-		BookingDate: "2026-03-01", Creditor: model.Party{Name: "Corner Bakery"},
+		Account: main, Reference: reference, Status: status, Amount: amount, Currency: "EUR", Kind: model.EntryCard,
+		BookingDate: "2026-03-01", Creditor: model.Party{Name: "Corner Bakery"}, Card: model.Card{Last4: "1111"},
 	}
 }
 
-func showing(t *testing.T, account string) *Store {
-	t.Helper()
-	s := open(t, t.TempDir())
-	must(t, s.SetMain(t.Context(), account))
-	return s
+// traced is an entry of the left-out account that could be a transfer.
+func traced(account, reference string, amount model.Cents) model.Entry {
+	return model.Entry{
+		Account: account, Reference: reference, Status: model.StatusBooked, Credit: true, Amount: amount, Currency: "EUR",
+		Kind: model.EntryTransfer, BookingDate: "2026-03-01", Debtor: model.Party{Name: "Alex Example", IBAN: "IE00EXMP" + main},
+	}
 }
 
-func read(t *testing.T, s *Store, entries ...model.Entry) {
+// read reads the bank with the given entries, whichever account they are of.
+func read(t *testing.T, s *Store, connection int64, entries ...model.Entry) {
 	t.Helper()
-	must(t, s.SaveRead(t.Context(), shown, model.Read{At: noon, Balance: 5000, Entries: entries}))
+	must(t, s.SaveRead(t.Context(), readOf(t, s, connection, entries...)))
 }
 
-// brief lists the entries as reference, status and amount, which is what the tests below change.
+func readOf(t *testing.T, s *Store, connection int64, entries ...model.Entry) model.Read {
+	t.Helper()
+	r := model.Read{Connection: connection, At: noon}
+	for _, a := range ledger(t, s).Accounts {
+		if a.Connection != connection {
+			continue
+		}
+		ar := model.AccountRead{Account: a.Hash, Counted: a.Counts, State: model.AccountOpen, Entries: []model.Entry{}}
+		if a.Counts {
+			ar.Balance = model.Balance{Amount: 5000}
+		}
+		for _, e := range entries {
+			if e.Account == a.Hash {
+				ar.Entries = append(ar.Entries, e)
+			}
+		}
+		r.Accounts = append(r.Accounts, ar)
+	}
+	return r
+}
+
+// brief lists the entries of Main as key, status and amount, which is what the tests below change.
 func brief(t *testing.T, s *Store) []model.Entry {
 	t.Helper()
 	var list []model.Entry
-	for _, e := range get[[]model.Entry](t)(s.Entries(t.Context(), shown)) {
-		list = append(list, model.Entry{Reference: e.Reference, Status: e.Status, Amount: e.Amount})
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main {
+			list = append(list, model.Entry{Key: e.Key, Status: e.Status, Amount: e.Amount})
+		}
 	}
 	return list
 }
 
 func TestReadingAgainUpdatesWithoutDoublesAndKeepsWhatTheBankNoLongerGives(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
-	read(t, s, entry("old", "BOOK", 100), entry("recent", "BOOK", 200))
-	read(t, s, entry("recent", "BOOK", 250), entry("new", "BOOK", 300))
+	s, id := connected(t)
+	read(t, s, id, entry("old", "BOOK", 100), entry("recent", "BOOK", 200))
+	read(t, s, id, entry("recent", "BOOK", 250), entry("new", "BOOK", 300))
 	equal(t, brief(t, s), []model.Entry{
-		{Reference: "old", Status: "BOOK", Amount: 100},
-		{Reference: "recent", Status: "BOOK", Amount: 250},
-		{Reference: "new", Status: "BOOK", Amount: 300},
+		{Key: "old", Status: "BOOK", Amount: 100},
+		{Key: "recent", Status: "BOOK", Amount: 250},
+		{Key: "new", Status: "BOOK", Amount: 300},
 	})
 }
 
 func TestAPendingEntryThatCompletesIsOneBookedEntry(t *testing.T) {
 	t.Parallel()
-	done := []model.Entry{{Reference: "final", Status: "BOOK", Amount: 120}}
+	done := []model.Entry{{Key: "final", Status: "BOOK", Amount: 120}}
 	for name, pending := range map[string]string{"same reference": "final", "another reference": "temporary", "no reference": ""} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s := showing(t, shown)
-			read(t, s, entry(pending, "PDNG", 100))
-			read(t, s, entry("final", "BOOK", 120))
+			s, id := connected(t)
+			read(t, s, id, entry(pending, "PDNG", 100))
+			read(t, s, id, entry("final", "BOOK", 120))
+			equal(t, brief(t, s), done)
+			// Some banks list it both ways for a while.
+			read(t, s, id, entry("final", "BOOK", 120), entry("final", "PDNG", 120))
 			equal(t, brief(t, s), done)
 		})
 	}
@@ -65,132 +95,245 @@ func TestAPendingEntryThatCompletesIsOneBookedEntry(t *testing.T) {
 
 func TestWhatIsNotBookedLastsUntilTheNextRead(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
-	read(t, s, entry("booked", "BOOK", 100), entry("gone", "PDNG", 200), entry("", "PDNG", 300), entry("refused", "RJCT", 400))
-	if n := len(brief(t, s)); n != 4 {
-		t.Fatalf("%d entries were stored, want 4", n)
+	s, id := connected(t)
+	read(t, s, id, entry("booked", "BOOK", 100), entry("gone", "PDNG", 200), entry("", "PDNG", 300), entry("", "PDNG", 300), entry("refused", "RJCT", 400))
+	if n := len(brief(t, s)); n != 5 {
+		t.Fatalf("%d entries were stored, want 5", n)
 	}
-	read(t, s)
-	equal(t, brief(t, s), []model.Entry{{Reference: "booked", Status: "BOOK", Amount: 100}})
-}
-
-func TestPendingEntriesWithoutAReferenceAreNeverMatched(t *testing.T) {
-	t.Parallel()
-	s := showing(t, shown)
-	twice := []model.Entry{{Status: "PDNG", Amount: 350}, {Status: "PDNG", Amount: 350}}
-	for range 2 {
-		read(t, s, entry("", "PDNG", 350), entry("", "PDNG", 350))
-		equal(t, brief(t, s), twice)
-	}
+	read(t, s, id)
+	equal(t, brief(t, s), []model.Entry{{Key: "booked", Status: "BOOK", Amount: 100}})
 }
 
 func TestABookedEntryNeverGoesBackToPending(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
-	read(t, s, entry("a", "BOOK", 100))
-	read(t, s, entry("a", "PDNG", 90))
-	read(t, s)
-	equal(t, brief(t, s), []model.Entry{{Reference: "a", Status: "BOOK", Amount: 100}})
+	s, id := connected(t)
+	read(t, s, id, entry("a", "BOOK", 100))
+	read(t, s, id, entry("a", "PDNG", 90))
+	read(t, s, id)
+	equal(t, brief(t, s), []model.Entry{{Key: "a", Status: "BOOK", Amount: 100}})
 }
 
-func TestOneReferenceOnTwoAccountsIsTwoEntries(t *testing.T) {
-	t.Parallel()
-	s := showing(t, shown)
-	out := entry("move", "BOOK", 60000)
-	in := out
-	in.Account, in.Credit = other, true
-	must(t, s.SaveRead(t.Context(), shown, model.Read{At: noon, Entries: []model.Entry{out}, Traces: []model.Trace{
-		{Account: other, Reference: "move", Credit: true, Amount: 60000, Currency: "EUR", BookingDate: "2026-03-01"},
-		{Account: "hash-third", Reference: "move", Amount: 70000, Currency: "USD", BookingDate: "2026-03-01"},
-	}}))
-	equal(t, len(get[[]model.Trace](t)(s.Traces(t.Context(), shown))), 2)
-
-	must(t, s.SetMain(t.Context(), other))
-	must(t, s.SaveRead(t.Context(), other, model.Read{At: noon, Entries: []model.Entry{in}}))
-	equal(t, get[[]model.Entry](t)(s.Entries(t.Context(), shown)), []model.Entry{out})
-	equal(t, get[[]model.Entry](t)(s.Entries(t.Context(), other)), []model.Entry{in})
-}
-
-func TestAnAccountShownEarlierKeepsItsEntriesAndIsTracedOnce(t *testing.T) {
-	t.Parallel()
-	s := showing(t, shown)
-	read(t, s, entry("earlier", "BOOK", 100), entry("both", "BOOK", 200), entry("unfinished", "PDNG", 300))
-	must(t, s.SetMain(t.Context(), other))
-	trace := func(reference string, amount model.Cents) model.Trace {
-		return model.Trace{Account: shown, Reference: reference, Amount: amount, Currency: "EUR", BookingDate: "2026-03-01"}
+func keys(t *testing.T, s *Store) []string {
+	t.Helper()
+	var all []string
+	for _, e := range brief(t, s) {
+		all = append(all, e.Key)
 	}
-	third := trace("earlier", 100)
-	third.Account = "hash-third"
+	slices.Sort(all)
+	return all
+}
+
+func TestEntriesWithoutAReferenceAreKeptOnceByWhatTheyAre(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	coffee := func(day model.Date, shop string) model.Entry {
+		e := entry("", "BOOK", 350)
+		e.BookingDate, e.Creditor.Name = day, shop
+		return e
+	}
+	a, b, c := coffee("2026-02-27", "Harbour Cafe"), coffee("2026-03-01", "Harbour Cafe"), coffee("2026-03-01", "Noodle House")
+	read(t, s, id, a, b, c)
+	shops := func() map[string]string {
+		all := map[string]string{}
+		for _, e := range ledger(t, s).Entries {
+			all[e.Key] = e.Creditor.Name
+		}
+		return all
+	}
+	first := shops()
+	equal(t, len(first), 3)
+
+	// The next read starts later, lists the day's two the other way round, and calls one shop otherwise.
+	c.Creditor.Name = "A NOODLE HOUSE"
+	read(t, s, id, c, b)
+	for key, shop := range first {
+		if shop == "Noodle House" {
+			first[key] = c.Creditor.Name
+		}
+	}
+	equal(t, shops(), first)
+}
+
+func TestAReferenceGivenToTwoEntriesKeepsBoth(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	purchase := entry("shared", "BOOK", 1000)
+	fee := entry("shared", "BOOK", 150)
+	fee.Kind, fee.Card = model.EntryOther, model.Card{}
+	read(t, s, id, purchase)
+	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), []string{main, savings}, func(model.Ledger) model.Kept {
+		return model.Kept{Moves: []model.Move{{Account: main, Key: "shared"}}}
+	}))
+	read(t, s, id, purchase)
+
+	// The fee shows that the reference is not the purchase's alone.
+	read(t, s, id, purchase, fee)
+	read(t, s, id, fee, purchase)
+	got := brief(t, s)
+	equal(t, len(got), 2)
+	for _, e := range got {
+		if !strings.HasPrefix(e.Key, "shared/2026-03-01/") {
+			t.Errorf("the key %s is not made of what the entry is", e.Key)
+		}
+	}
+	moves := ledger(t, s).Kept.Moves
+	if len(moves) != 1 || moves[0].Key == "shared" || !slices.ContainsFunc(got, func(e model.Entry) bool { return e.Key == moves[0].Key && e.Amount == 1000 }) {
+		t.Errorf("the recognised move did not follow its entry: %+v", moves)
+	}
+}
+
+func TestTheSameEntryTwiceInOneReadIsOne(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("a", "BOOK", 100), entry("a", "BOOK", 100))
+	equal(t, len(brief(t, s)), 1)
+}
+
+func TestALeftOutAccountLeavesTracesWithNothingToTellWhoOrWhere(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	in := traced(savings, "", 60000)
+	in.Text = []string{"Weekly money"}
+	in.Credit, in.Debtor, in.Creditor = false, model.Party{}, model.Party{Name: "Robin Example", IBAN: "DE89370400440532013000"}
+	in.TransactionDate = "2026-02-28"
+	card := entry("card", "BOOK", 999)
+	card.Account = savings
+	pending := traced(savings, "later", 100)
+	pending.Status = model.StatusPending
+	read(t, s, id, in, card, pending, traced(savings, "own", 2000))
+
+	got := ledger(t, s).Traces
+	equal(t, len(got), 2)
+	equal(t, got[0], model.Trace{
+		Account: savings, Key: "/2026-03-01/-60000/EUR#1", Amount: 60000, Currency: "EUR", BookingDate: "2026-03-01", Day: "2026-02-28",
+		Named: model.NamedSomeone, Other: model.MarkNumber(savings, "DE89 3704 0044 0532 0130 00"),
+	})
+	equal(t, got[1].Named, model.NamedOwner)
+	equal(t, got[1].Other, model.MarkNumber(savings, "IE00EXMP"+main))
+
+	var stored string
+	must(t, s.db.QueryRow(`SELECT group_concat(account || key || reference || named || other) FROM traces`).Scan(&stored))
+	for _, secret := range []string{"Robin", "DE89", "Weekly", "Corner", "1111"} {
+		if strings.Contains(stored, secret) {
+			t.Errorf("a trace holds %q", secret)
+		}
+	}
+}
+
+func TestAnUntickedAccountKeepsItsEntriesAndIsTracedOnce(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	move := traced(main, "move", 300)
+	read(t, s, id, entry("earlier", "BOOK", 100), move)
+	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
 	for range 2 {
-		must(t, s.SaveRead(t.Context(), other, model.Read{At: noon, Traces: []model.Trace{trace("both", 200), trace("later", 400), trace("", 500), third}}))
+		read(t, s, id, move, traced(main, "later", 400))
 	}
-	equal(t, get[[]model.Trace](t)(s.Traces(t.Context(), other)), []model.Trace{trace("both", 200), trace("earlier", 100), trace("later", 400), third})
-	equal(t, len(brief(t, s)), 3)
-	equal(t, get[[]model.Trace](t)(s.Traces(t.Context(), shown)), []model.Trace{third})
+	var traces []string
+	for _, tr := range ledger(t, s).Traces {
+		traces = append(traces, tr.Key)
+	}
+	equal(t, traces, []string{"later", "move"})
+
+	// Ticked again, its purchases are back once it has been read, and what it left as traces only if the bank gives it.
+	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	equal(t, len(brief(t, s)), 0)
+	read(t, s, id, move)
+	equal(t, keys(t, s), []string{"earlier", "move"})
+	read(t, s, id, move, traced(main, "later", 400))
+	equal(t, keys(t, s), []string{"earlier", "later", "move"})
 }
 
-func TestAReadThatFailsPartWayChangesNothing(t *testing.T) {
+func TestAnAccountTickedLaterKeepsTheKeysOfItsTraces(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
-	read(t, s, entry("a", "BOOK", 100), entry("b", "PDNG", 200))
-	entries, sync := brief(t, s), get[model.Sync](t)(s.Sync(t.Context()))
+	s, id := connected(t)
+	alike := func(card bool, name string) model.Entry {
+		e := traced(savings, "", 500)
+		e.Debtor.Name = name
+		if card {
+			e.Kind, e.Card = model.EntryCard, model.Card{Last4: "3333"}
+		}
+		return e
+	}
+	moveIn, purchase := alike(false, "Alex Example"), alike(true, "A Shop")
+	read(t, s, id, purchase, moveIn)
+	traceKey := ledger(t, s).Traces[0].Key
+
+	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
+	read(t, s, id, purchase, moveIn)
+	for _, e := range ledger(t, s).Entries {
+		if (e.Key == traceKey) != (e.Kind == model.EntryTransfer) {
+			t.Errorf("the key of the trace went to another entry: %+v", e)
+		}
+	}
+}
+
+func TestAReadThatNoLongerFitsSavesNothing(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	other := get[int64](t)(s.SaveApproval(t.Context(), 0, sampleBank, approval("second", account(joint, "Joint", "EUR"))))
+	read(t, s, id, entry("a", "BOOK", 100), entry("b", "PDNG", 200))
+	before := ledger(t, s)
+
+	late := readOf(t, s, id, entry("c", "BOOK", 300))
+	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
+	wantErr(t, s.SaveRead(t.Context(), late), model.ErrNotShown)
+	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+
+	wrong := readOf(t, s, id, entry("c", "BOOK", 300))
+	wrong.Connection = other
+	wantErr(t, s.SaveRead(t.Context(), wrong), model.ErrNotShown)
 
 	elsewhere := entry("d", "BOOK", 400)
-	elsewhere.Account = other
-	for name, bad := range map[string]model.Entry{
-		"a booked entry without a reference": entry("", "BOOK", 400),
-		"an entry of another account":        elsewhere,
-	} {
-		err := s.SaveRead(t.Context(), shown, model.Read{
-			At: noon.Add(time.Hour), Balance: 1, Entries: []model.Entry{entry("a", "BOOK", 150), entry("c", "BOOK", 300), bad},
-			Traces: []model.Trace{{Account: other, Reference: "t"}},
-		})
-		if err == nil {
-			t.Fatalf("%s was accepted", name)
-		}
-		equal(t, brief(t, s), entries)
-		equal(t, get[model.Sync](t)(s.Sync(t.Context())), sync)
+	elsewhere.Account = savings
+	broken := readOf(t, s, id, entry("c", "BOOK", 300))
+	broken.Accounts[0].Entries = append(broken.Accounts[0].Entries, elsewhere)
+	if s.SaveRead(t.Context(), broken) == nil {
+		t.Fatal("an entry of another account was accepted")
 	}
+
+	after := ledger(t, s)
+	equal(t, after.Entries, before.Entries)
+	equal(t, after.Connections, before.Connections)
 }
 
-func TestAReadThatEndsAfterAnotherAccountWasChosenLeavesNoMark(t *testing.T) {
+func TestAnAccountThatCannotBeReadHoldsBackNoOther(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
-	must(t, s.SetMain(t.Context(), other))
-	err := s.SaveRead(t.Context(), shown, model.Read{At: noon, Balance: 5000, Entries: []model.Entry{entry("a", "BOOK", 100)}})
-	wantErr(t, err, model.ErrNotShown)
-	wantErr(t, s.SaveSync(t.Context(), shown, model.Sync{LastTry: noon, NextTry: noon.Add(time.Hour), Failures: 1}), model.ErrNotShown)
-	equal(t, len(brief(t, s)), 0)
-	equal(t, get[model.Sync](t)(s.Sync(t.Context())), model.Sync{})
-}
+	s, id := connected(t)
+	must(t, s.SaveTry(t.Context(), id, model.Try{LastTry: noon.Add(-time.Hour), NextTry: noon.Add(time.Hour), Failures: 3, Ended: true}))
+	r := readOf(t, s, id, entry("a", "BOOK", 100))
+	r.Accounts[1].State = model.AccountUnreadable
+	must(t, s.SaveRead(t.Context(), r))
 
-func TestASavedReadEndsARowOfFailures(t *testing.T) {
-	t.Parallel()
-	s := showing(t, shown)
-	must(t, s.SaveSync(t.Context(), shown, model.Sync{LastTry: noon.Add(-time.Hour), NextTry: noon.Add(time.Hour), Failures: 3, Ended: true}))
-	read(t, s)
-	equal(t, get[model.Sync](t)(s.Sync(t.Context())), model.Sync{LastSuccess: noon, LastTry: noon, Balance: 5000})
+	l := ledger(t, s)
+	equal(t, l.Connections[0].Try, model.Try{LastTry: noon})
+	equal(t, len(l.Entries), 1)
+	equal(t, find(t, s, savings).State, model.AccountUnreadable)
+	main := find(t, s, main)
+	equal(t, main.LastRead, noon)
+	equal(t, main.Balance, model.Balance{Amount: 5000})
 }
 
 func TestEveryFieldOfAnEntryIsKept(t *testing.T) {
 	t.Parallel()
-	s := showing(t, shown)
+	s, id := connected(t)
 	full := model.Entry{
-		Account: shown, Reference: "full", Status: "BOOK", Credit: true, Amount: 1234, Currency: "EUR", Code: "CARD_PAYMENT",
-		BookingDate: "2026-03-01", ValueDate: "2026-03-02",
+		Account: main, Key: "full", Reference: "full", Status: "BOOK", Credit: true, Amount: 1234, Currency: "EUR", Kind: model.EntryCard,
+		BookingDate: "2026-03-01", TransactionDate: "2026-02-28", ValueDate: "2026-03-02",
 		Creditor: model.Party{Name: "Corner Bakery", IBAN: "IE29AIBK93115212345678", OtherID: "creditor-id"},
 		Debtor:   model.Party{Name: "Alex Example", IBAN: "DE89370400440532013000", OtherID: "debtor-id"},
 		Card:     model.Card{Last4: "1111", Network: "visa"},
 		Text:     []string{"two", "lines; 'quoted'"},
 		Exchange: &model.Exchange{Currency: "GBP", Rate: "1.1500", InstructedCurrency: "EUR", InstructedAmount: "12.34"},
 	}
-	plain := model.Entry{Account: shown, Reference: "plain", Status: "BOOK", Currency: "EUR", BookingDate: "2026-03-02"}
+	plain := model.Entry{Account: main, Key: "plain", Reference: "plain", Status: "BOOK", Currency: "EUR", BookingDate: "2026-03-02"}
 	sent := full
 	sent.Raw = json.RawMessage(`{ "a_field_nobody_knows": 1.10 }`)
-	read(t, s, sent, plain)
-	equal(t, get[[]model.Entry](t)(s.Entries(t.Context(), shown)), []model.Entry{full, plain})
+	read(t, s, id, sent, plain)
+	equal(t, ledger(t, s).Entries, []model.Entry{full, plain})
 
 	var raw []byte
-	must(t, s.db.QueryRow(`SELECT raw FROM entries WHERE reference = 'full'`).Scan(&raw))
+	must(t, s.db.QueryRow(`SELECT raw FROM entries WHERE key = 'full'`).Scan(&raw))
 	equal(t, string(raw), string(sent.Raw))
 }

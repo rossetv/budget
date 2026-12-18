@@ -1,0 +1,240 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"slices"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// connections counts one whose session is not here as ended, as after a copy was put back.
+func connections(ctx context.Context, tx *sql.Tx, sessions map[int64]session) ([]model.Connection, error) {
+	return list(ctx, tx, func(scan func(...any) error) (c model.Connection, err error) {
+		var ends, last, next int64
+		err = scan(&c.ID, &c.Bank.Country, &c.Bank.Name, &ends, &last, &next, &c.Failures, &c.Ended)
+		c.AccessEnds, c.LastTry, c.NextTry = fromMicros(ends), fromMicros(last), fromMicros(next)
+		if _, ok := sessions[c.ID]; !ok {
+			c.Ended = true
+		}
+		return c, err
+	}, `SELECT id, bank_country, bank_name, access_ends, last_try, next_try, failures, ended FROM connections ORDER BY id`)
+}
+
+// reach is one way to an account.
+type reach struct {
+	connection model.Connection
+	account    string
+	state      model.AccountState
+}
+
+// better puts a connection that still works first, and of those the one that will for longest.
+func better(a, b reach) int {
+	return cmp.Or(
+		worse(a.connection.Ended, b.connection.Ended),
+		worse(a.state != model.AccountOpen, b.state != model.AccountOpen),
+		b.connection.AccessEnds.Compare(a.connection.AccessEnds),
+		cmp.Compare(a.connection.ID, b.connection.ID),
+	)
+}
+
+func worse(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions map[int64]session) ([]model.Account, error) {
+	ways, err := list(ctx, tx, func(scan func(...any) error) (w reach, err error) {
+		var id int64
+		err = scan(&id, &w.account, &w.state)
+		if i := slices.IndexFunc(all, func(c model.Connection) bool { return c.ID == id }); i >= 0 {
+			w.connection = all[i]
+		}
+		return w, err
+	}, `SELECT connection, account, state FROM reached`)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(ways, better)
+	found, err := list(ctx, tx, func(scan func(...any) error) (a model.Account, err error) {
+		var read int64
+		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &read, &a.Amount, &a.Booked)
+		a.LastRead = fromMicros(read)
+		if i := slices.IndexFunc(ways, func(w reach) bool { return w.account == a.Hash }); i >= 0 {
+			a.Connection, a.State = ways[i].connection.ID, ways[i].state
+			a.UID = sessions[a.Connection].UIDs[a.Hash]
+		}
+		return a, err
+	}, `SELECT hash, holder, name, kind, iban, other_id, currency, counts, last_read, balance, booked FROM accounts ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(found, func(a, b model.Account) int { return cmp.Compare(a.Connection, b.Connection) })
+	return found, nil
+}
+
+func (s *Store) SaveApproval(ctx context.Context, connection int64, bank model.BankID, approved model.Session) (int64, error) {
+	id := connection
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		ends := toMicros(approved.ValidUntil)
+		if id == 0 {
+			if err := tx.QueryRowContext(ctx, `INSERT INTO connections (bank_country, bank_name, access_ends) VALUES (?, ?, ?) RETURNING id`,
+				bank.Country, bank.Name, ends).Scan(&id); err != nil {
+				return err
+			}
+		} else if err := changeOne(ctx, tx, `UPDATE connections SET access_ends = ?, failures = 0, ended = 0 WHERE id = ?`, ends, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE reached SET state = ? WHERE connection = ?`, model.AccountNotApproved, id); err != nil {
+			return err
+		}
+		this := session{ID: approved.ID, UIDs: map[string]string{}}
+		for _, a := range approved.Accounts {
+			this.UIDs[a.Hash] = a.UID
+			if err := saveAccount(ctx, tx, id, a); err != nil {
+				return err
+			}
+		}
+		if err := countTheOnlyOne(ctx, tx); err != nil {
+			return err
+		}
+		// The file comes before the commit: if the app stops between the two, the bank only has to be
+		// approved again.
+		return s.changeSessions(ctx, tx, func(all map[int64]session) { all[id] = this })
+	})
+	if err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func saveAccount(ctx context.Context, tx *sql.Tx, connection int64, a model.Account) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts (hash, holder, name, kind, iban, other_id, currency) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (hash) DO UPDATE SET holder = excluded.holder, name = excluded.name, kind = excluded.kind,
+			iban = excluded.iban, other_id = excluded.other_id, currency = excluded.currency`,
+		a.Hash, a.Holder, a.Name, a.Kind, a.IBAN, a.OtherID, a.Currency); err != nil {
+		return err
+	}
+	return saveState(ctx, tx, connection, a.Hash, a.State)
+}
+
+func saveState(ctx context.Context, tx *sql.Tx, connection int64, account string, state model.AccountState) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO reached (connection, account, state) VALUES (?, ?, ?)
+		ON CONFLICT (connection, account) DO UPDATE SET state = excluded.state`, connection, account, state)
+	return err
+}
+
+func countTheOnlyOne(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `WITH open AS (SELECT hash FROM accounts WHERE currency <> ''
+			AND EXISTS (SELECT 1 FROM reached WHERE account = hash AND state = ?))
+		UPDATE accounts SET counts = 1 WHERE hash IN (SELECT hash FROM open)
+			AND (SELECT count(*) FROM open) = 1 AND NOT EXISTS (SELECT 1 FROM accounts WHERE counts = 1)`, model.AccountOpen)
+	return err
+}
+
+// changeSessions also drops the sessions of connections that are gone.
+func (s *Store) changeSessions(ctx context.Context, tx *sql.Tx, change func(map[int64]session)) error {
+	all, err := s.sessions()
+	if err != nil {
+		return err
+	}
+	change(all)
+	known, err := connections(ctx, tx, all)
+	if err != nil {
+		return err
+	}
+	for id := range all {
+		if !slices.ContainsFunc(known, func(c model.Connection) bool { return c.ID == id }) {
+			delete(all, id)
+		}
+	}
+	return s.saveSessions(all)
+}
+
+func (s *Store) SaveTry(ctx context.Context, connection int64, t model.Try) error {
+	return s.write(ctx, func(tx *sql.Tx) error { return saveTry(ctx, tx, connection, t) })
+}
+
+func saveTry(ctx context.Context, tx *sql.Tx, connection int64, t model.Try) error {
+	return changeOne(ctx, tx, `UPDATE connections SET last_try = ?, next_try = ?, failures = ?, ended = ? WHERE id = ?`,
+		toMicros(t.LastTry), toMicros(t.NextTry), t.Failures, t.Ended, connection)
+}
+
+func (s *Store) Count(ctx context.Context, ticked []string, keep func(model.Ledger) model.Kept) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		l, err := s.ledger(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := canCount(l.Accounts, ticked); err != nil {
+			return err
+		}
+		if err := saveKept(ctx, tx, keep(l)); err != nil {
+			return err
+		}
+		for _, a := range l.Accounts {
+			counts := slices.Contains(ticked, a.Hash)
+			if counts == a.Counts {
+				continue
+			}
+			// The balance is as old as the last read that looked at it, and the history may have a gap.
+			if err := changeOne(ctx, tx, `UPDATE accounts SET counts = ?, last_read = 0, balance = 0, booked = 0 WHERE hash = ?`, counts, a.Hash); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func canCount(all []model.Account, ticked []string) error {
+	if len(ticked) == 0 {
+		return model.ErrNoneCounts
+	}
+	currency := ""
+	for _, hash := range ticked {
+		i := slices.IndexFunc(all, func(a model.Account) bool { return a.Hash == hash })
+		if i < 0 {
+			return model.ErrNotFound
+		}
+		a := all[i]
+		// One that counts already may stay, so that its purchases need not leave the page.
+		if !a.Counts && (a.State != model.AccountOpen || a.Currency == "") {
+			return model.ErrUnusable
+		}
+		if currency != "" && a.Currency != currency {
+			return model.ErrCurrencies
+		}
+		currency = a.Currency
+	}
+	return nil
+}
+
+func (s *Store) Disconnect(ctx context.Context, connection int64, keep func(model.Ledger) model.Kept) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		l, err := s.ledger(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(l.Connections, func(c model.Connection) bool { return c.ID == connection }) {
+			return model.ErrNotFound
+		}
+		if err := saveKept(ctx, tx, keep(l)); err != nil {
+			return err
+		}
+		// What hangs on the accounts goes with them.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE hash IN (SELECT account FROM reached WHERE connection = ?1)
+			AND NOT EXISTS (SELECT 1 FROM reached WHERE account = hash AND connection <> ?1 AND state <> ?2)`, connection, model.AccountNotApproved); err != nil {
+			return err
+		}
+		if err := changeOne(ctx, tx, `DELETE FROM connections WHERE id = ?`, connection); err != nil {
+			return err
+		}
+		return s.changeSessions(ctx, tx, func(all map[int64]session) { delete(all, connection) })
+	})
+}
