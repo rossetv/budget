@@ -685,6 +685,33 @@ try {
     });
   });
 
+  await withState('updated', '', async (dev) => {
+    const toNew = async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await inSettings(page);
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+      await tap(page, 'button', 'Add a budget');
+      await page.until(`heading_() === 'New budget'`, 'the new budget screen');
+      return page;
+    };
+    await check('the first day of a budget that cannot start from the beginning does not say it can', async () => {
+      const page = await toNew();
+      await type(page, 'input[name=first]', '');
+      expect(!/From the beginning/.test(await page.run(`top_().querySelector('.shown').textContent`)), 'the empty first day offers the beginning');
+    });
+    await check('the preview does not say a budget without an amount ends', async () => {
+      const page = await toNew();
+      await type(page, 'input[name=first]', '2026-10-05');
+      await type(page, 'input[name=amount]', '200');
+      await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
+      await page.until(`/Changes the \\d+/.test(top_().innerText)`, 'what the change would do');
+      const said = await page.run(`top_().innerText`);
+      expect(!/No budget ends on/.test(said), `the preview says: ${said}`);
+    });
+  });
+
   // ---- choosing among 25 cards
 
   await everyLook('the admin chooses cards among many, by search and by digits', 'settings-many', 'alex', async (dev, size, dark) => {

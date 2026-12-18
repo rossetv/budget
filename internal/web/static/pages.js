@@ -1262,8 +1262,8 @@
             : ', the day you picked. In a shorter month, it starts on its last day. ',
         );
       }
-      if (o.before) {
-        const was = earlier();
+      const was = earlier();
+      if (o.before && !(was && was.amount === null)) {
         words.push(`${was ? entryTitle(was) : 'The budget before it'} ends on ${weekdayDay(o.before)}. `);
       }
       if (o.opens) {
@@ -1284,7 +1284,7 @@
     });
     note.id = 'budget-note';
     const first = input;
-    const field = dayField('Starts from', input, 'From the beginning');
+    const field = dayField('Starts from', input, mayBlank ? 'From the beginning' : 'Choose a day');
     input.addEventListener('input', () => {
       draft.first = input.value;
       startsOn();
