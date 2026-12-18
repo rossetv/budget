@@ -1,4 +1,4 @@
-.PHONY: check secrets test build dev rates hooks
+.PHONY: check secrets test build dev browser rates hooks
 
 # Everything the publishing job runs, and the formatting, vet and lint checks besides.
 check: secrets
@@ -18,6 +18,11 @@ build:
 
 dev:
 	go run ./cmd/dev
+
+# Opens the app in a headless Chrome, at a phone's size and a computer's, light and dark. It skips
+# without an installed Chrome.
+browser:
+	node test/browser/run.mjs
 
 # Renews the packed exchange rates, by hand about every three months. It uses the network, so
 # nothing automatic calls it.
