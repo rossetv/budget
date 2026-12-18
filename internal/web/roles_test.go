@@ -27,8 +27,16 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 		{"GET", "/api/settings", ""},
 		{"PATCH", "/api/settings", `{"timeZone":"Europe/Dublin"}`},
 		{"PUT", "/api/accounts", `{"accounts":["hash-main"]}`},
-		{"PUT", "/api/budget", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
-		{"POST", "/api/budget/preview", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
+		{"POST", "/api/budgets", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
+		{"POST", "/api/budgets/preview", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
+		{"PUT", "/api/tracking", `{"from":"2027-01-04"}`},
+		{"POST", "/api/tracking/preview", `{"from":"2027-01-04"}`},
+		{"PUT", "/api/budgets/beginning", `{"matched":false,"amount":15000,"every":"week","day":1}`},
+		{"PUT", "/api/budgets/2027-01-04", `{"first":"2027-01-04","matched":false,"amount":15000,"every":"week"}`},
+		{"DELETE", "/api/budgets/2027-01-04", ""},
+		{"POST", "/api/budgets/2027-01-04/preview", `{"matched":true}`},
+		{"PATCH", fmt.Sprintf("/api/people/%d", a), `{"currency":"USD"}`},
+		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"name":"Sam","currency":"USD","lookBack":"all"}`},
 		{"GET", "/api/banks?country=IE", ""},
 		{"DELETE", "/api/banks/1", ""},
 		{"POST", "/api/connect", `{"connection":0,"country":"IE","name":"Example Bank"}`},
@@ -87,7 +95,10 @@ func TestStrangersAndWrongProofsGetAnEmptyForbidden(t *testing.T) {
 	paths := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/setup"}, {"GET", "/static/base.css"}, {"GET", "/api/period?ago=0"},
 		{"GET", "/api/setup"}, {"POST", "/api/setup/claim"}, {"GET", "/api/nothing-here"},
-		{"POST", "/api/refresh"}, {"GET", "/connect/start?state=state-1"}, {"GET", "/connect/callback?state=state-1&code=x"},
+		{"POST", "/api/refresh"}, {"PUT", "/api/tracking"}, {"POST", "/api/tracking/preview"},
+		{"POST", "/api/budgets"}, {"PUT", "/api/budgets/beginning"}, {"DELETE", "/api/budgets/beginning"},
+		{"POST", "/api/budgets/preview"}, {"POST", "/api/budgets/beginning/preview"}, {"PATCH", "/api/people/1"},
+		{"GET", "/connect/start?state=state-1"}, {"GET", "/connect/callback?state=state-1&code=x"},
 	}
 	for _, p := range paths {
 		home := access.Site
@@ -136,7 +147,7 @@ func TestBeforeTheClaimOnlySetupAnswers(t *testing.T) {
 		}
 	}
 	w := s.do(t, "GET", "/api/setup", stranger, "")
-	if want := `{"step":"claim","bank":{"country":"","name":""},"settings":null}`; w.Body.String() != want+"\n" {
+	if want := `{"step":"claim","bank":{"country":"","name":""},"settings":null,"today":"","earliest":""}`; w.Body.String() != want+"\n" {
 		t.Errorf("setup before the claim gave %s", w.Body.String())
 	}
 }

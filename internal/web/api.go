@@ -48,6 +48,7 @@ var conflicts = []struct {
 	{model.ErrNoneCounts, model.ProblemNoneCounts},
 	{model.ErrCurrencies, model.ProblemCurrencies},
 	{model.ErrUnusable, model.ProblemUnusable},
+	{model.ErrOnlyBudget, model.ProblemOnlyBudget},
 }
 
 // fail answers an error under /api. Only the app's own errors are logged, by their text, which holds no
@@ -61,8 +62,17 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errStranger), errors.Is(err, view.ErrNobody):
 		w.WriteHeader(http.StatusForbidden)
 		return
+	case errors.As(err, new(*model.NotTrackedError)):
+		writeProblem(w, http.StatusNotFound, model.ProblemNotFound, "")
+		return
 	case errors.Is(err, model.ErrOutOfReach):
 		writeProblem(w, http.StatusForbidden, model.ProblemOutOfReach, "")
+		return
+	case errors.Is(err, model.ErrFuture):
+		writeProblem(w, http.StatusBadRequest, model.ProblemFuture, "from")
+		return
+	case errors.Is(err, model.ErrSameDay):
+		writeProblem(w, http.StatusConflict, model.ProblemSameDay, "first")
 		return
 	case errors.Is(err, model.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, model.ProblemNotFound, "")

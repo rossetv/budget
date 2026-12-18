@@ -37,6 +37,13 @@ var states = []state{
 	{"no-budget", sam, "/", "", now(devbank.First().NoTopUps)},
 	{"day", sam, "/", "", now(daily)},
 	{"month", alex, "/", "", month},
+	{"settings-many", alex, "/", "open Settings: 25 cards, 6 of them used only before tracking began", manyCards},
+	{"short", sam, "/", "", short},
+	{"tenge", sam, "/", "", inTenge(usual)},
+	{"tenge-long", sam, "/", "", inTenge(rich)},
+	{"tenge-earlier", sam, "/", "step back a week", inTenge(now(earlierWeeks))},
+	{"tenge-earlier-1", sam, "/", "step back 1 week", inTenge(now(earlierWeeks))},
+	{"no-rate", sam, "/", "", noRate},
 	{"by-hand", alex, "/", "", byHand},
 	{"plain", sam, "/", "", plain("USD")},
 	{"booked", sam, "/", "", plain("USD")},
@@ -86,6 +93,7 @@ var states = []state{
 	{"setup-bank", alex, "/setup", "", bankChosen},
 	{"bank", alex, "/setup", "go on to the bank's own page", bankChosen},
 	{"setup-accounts", alex, "/setup", "", approved},
+	{"setup-tracking", alex, "/setup", "", trackingStep},
 	{"setup-budget-found", alex, "/setup", "", budgetStep(devbank.First)},
 	{"setup-budget-several", alex, "/setup", "", budgetStep(devbank.First)},
 	{"setup-budget-outside", alex, "/setup", "", budgetStep(devbank.First().NoTopUps)},
@@ -280,7 +288,9 @@ func settingsByHand(ctx context.Context, h *household) error {
 	if err := withSample(ctx, h); err != nil {
 		return err
 	}
-	return h.reader.SetBudget(ctx, model.BudgetChange{Amount: 1800_00, Rhythm: model.Rhythm{Every: model.Monthly, Day: 20}})
+	return h.reader.ChangeBudgets(ctx, model.BudgetEdit{Op: model.BudgetOpChange, Input: model.BudgetInput{
+		Amount: 1800_00, Rhythm: model.Rhythm{Every: model.Monthly, Day: 20},
+	}})
 }
 
 // twoBanksAt has an account counting at each bank, both in euro, read at this moment.
@@ -338,6 +348,69 @@ func noBalance(ctx context.Context, h *household) error {
 	return inTurn(ctx, h.moveIn, h.approveSample, h.settle)
 }
 
+// manyCards has 25 cards at Example Bank: 14 used lately, 6 only before tracking began 8 weeks ago, and 5
+// never, which belong to Sam.
+func manyCards(ctx context.Context, h *household) error {
+	if err := h.connect(ctx, h.start, devbank.First().WithCards()); err != nil {
+		return err
+	}
+	people, err := h.store.People(ctx)
+	if err != nil {
+		return err
+	}
+	var pays []model.WayOwner
+	for _, last4 := range devbank.Cards[20:] {
+		pays = append(pays, model.WayOwner{Way: model.Way{Kind: model.WayCard, Last4: last4}, Person: people[1].ID})
+	}
+	if err := h.store.ChangePerson(ctx, people[1].ID, model.PersonChange{Pays: pays}); err != nil {
+		return err
+	}
+	return h.reader.SetTracking(ctx, model.DateOf(h.start.In(devbank.Zone)).AddDays(-56))
+}
+
+// trackingStep has the current account counting, and setup waits for where to track from.
+func trackingStep(ctx context.Context, h *household) error {
+	h.bank.Serve(devbank.First().At(h.start))
+	return inTurn(ctx, h.moveIn, h.approveExample, h.countMain)
+}
+
+// short has a second budget begin tomorrow, so that this week is cut short and ends today.
+func short(ctx context.Context, h *household) error {
+	if err := usual(ctx, h); err != nil {
+		return err
+	}
+	first := model.DateOf(h.start.In(devbank.Zone)).AddDays(1)
+	return h.reader.ChangeBudgets(ctx, model.BudgetEdit{Op: model.BudgetOpAdd, Input: model.BudgetInput{
+		First: first, Amount: 250_00, Rhythm: model.Rhythm{Every: model.Weekly, Day: 1},
+	}})
+}
+
+// inTenge is a state where Sam sees amounts in tenge, at the made-up rates of the 60 days up to today.
+func inTenge(seed func(context.Context, *household) error) func(context.Context, *household) error {
+	return func(ctx context.Context, h *household) error {
+		if err := seed(ctx, h); err != nil {
+			return err
+		}
+		if err := h.saveRates(ctx, 60); err != nil {
+			return err
+		}
+		return h.sees(ctx, "KZT")
+	}
+}
+
+// noRate is a state where Sam chose dollars and no rate is known.
+func noRate(ctx context.Context, h *household) error {
+	if err := usual(ctx, h); err != nil {
+		return err
+	}
+	return h.sees(ctx, "USD")
+}
+
+// rich is a household whose balance, and so whatever is made of it, runs into millions of tenge.
+func rich(ctx context.Context, h *household) error {
+	return h.connect(ctx, h.start, devbank.First().WithBalance(1_550_000_00))
+}
+
 // byHand is Alex alone, with one account and no pockets, and a budget set by hand from Fridays.
 func byHand(ctx context.Context, h *household) error {
 	h.bank.Serve(devbank.Plain("USD").At(h.start))
@@ -355,7 +428,7 @@ func month(ctx context.Context, h *household) error {
 	}
 	for _, t := range figures(l, h.clock.now().In(devbank.Zone)).Budget().Transfers {
 		if t.Every == model.Monthly {
-			return h.reader.SetBudget(ctx, model.BudgetChange{Matched: true, Pick: t.ID})
+			return h.reader.ChangeBudgets(ctx, model.BudgetEdit{Op: model.BudgetOpChange, Input: model.BudgetInput{Matched: true, Pick: t.ID}})
 		}
 	}
 	return errors.New("the monthly pay was not found")

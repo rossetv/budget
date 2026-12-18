@@ -303,3 +303,15 @@ func TestAdminGivesTheAdminANewAddressAndNoOneElse(t *testing.T) {
 		return err
 	})
 }
+
+// Without the rates the view never translates, and no page would show it.
+func TestTheViewIsGivenTheRates(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "view.New(s, time.Now, view.WithFX(rates))") {
+		t.Error("the view is built without the rates")
+	}
+}

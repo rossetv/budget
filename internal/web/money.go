@@ -18,9 +18,6 @@ const maxAgo = 100_000
 // figures are still loading.
 var refreshWait = 90 * time.Second
 
-// maxBudget is far above any household's budget, in minor units, and keeps sums of it from overflowing.
-const maxBudget = 1_000_000_000_000
-
 func (s *server) period(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	ago := 0
 	if text := r.URL.Query().Get("ago"); text != "" {
@@ -103,57 +100,6 @@ func (s *server) count(w http.ResponseWriter, r *http.Request, _ model.Person) e
 		return err
 	}
 	return noContent(w)
-}
-
-func (s *server) setBudget(w http.ResponseWriter, r *http.Request, _ model.Person) error {
-	c, err := budgetChange(r)
-	if err != nil {
-		return err
-	}
-	if err := s.reader.SetBudget(r.Context(), c); err != nil {
-		return err
-	}
-	return noContent(w)
-}
-
-func (s *server) previewBudget(w http.ResponseWriter, r *http.Request, _ model.Person) error {
-	c, err := budgetChange(r)
-	if err != nil {
-		return err
-	}
-	preview, err := s.view.PreviewBudget(r.Context(), c)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, preview)
-}
-
-// budgetChange checks what the rules would refuse, so that the page learns which field is at fault.
-func budgetChange(r *http.Request) (model.BudgetChange, error) {
-	var c model.BudgetChange
-	if err := decode(r, &c); err != nil || c.Matched {
-		return c, err
-	}
-	if c.Amount <= 0 || c.Amount > maxBudget {
-		return c, badField("amount")
-	}
-	switch c.Every {
-	case model.Daily:
-		if c.Day != 0 {
-			return c, badField("day")
-		}
-	case model.Weekly:
-		if c.Day < 1 || c.Day > 7 {
-			return c, badField("day")
-		}
-	case model.Monthly:
-		if c.Day < 1 || c.Day > 31 {
-			return c, badField("day")
-		}
-	default:
-		return c, badField("every")
-	}
-	return c, nil
 }
 
 // bankFailure is a bank or Enable Banking that did not answer, which only the admin's own asking reports.

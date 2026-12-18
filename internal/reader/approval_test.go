@@ -363,3 +363,44 @@ func TestTheLogSaysWhatHappenedAndNothingPrivate(t *testing.T) {
 		}
 	})
 }
+
+func TestTheTrackingStartIsSavedAndNeverAfterToday(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		today := model.Date(time.Now().In(time.FixedZone("Dublin", 0)).Format(time.DateOnly))
+		wantErr(t, a.SetTracking(t.Context(), "9999-01-01"), model.ErrFuture)
+		equal(t, a.ledger().Installation.TrackingAsked, false)
+
+		must(t, a.SetTracking(t.Context(), today))
+		equal(t, a.ledger().Installation.TrackFrom, today)
+		equal(t, a.ledger().Installation.TrackingAsked, true)
+
+		must(t, a.SetTracking(t.Context(), ""))
+		equal(t, a.ledger().Installation.TrackFrom, model.Date(""))
+		equal(t, a.ledger().Installation.TrackingAsked, true)
+	})
+}
+
+func TestChangingBudgetsSavesThePlanUnderTheLockOfTheReads(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.plan = model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 7000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}}}}
+		must(t, a.ChangeBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd}))
+		equal(t, a.planLocked, true)
+		equal(t, a.ledger().Budgets[0].Amount, model.Cents(7000))
+
+		a.planErr = model.ErrSameDay
+		wantErr(t, a.ChangeBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd}), model.ErrSameDay)
+		equal(t, len(a.ledger().Budgets), 1)
+	})
+}
+
+func TestTheTrackingStartHidesNothingFromTheRead(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		must(t, a.SetTracking(t.Context(), model.DateOf(time.Now())))
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "old", today().AddDays(-40))}
+		a.refresh()
+		equal(t, a.stored(household), []string{"old"})
+		equal(t, a.bank.reads(household)[0].since, "")
+	})
+}

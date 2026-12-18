@@ -216,6 +216,34 @@ func (r *Reader) SetBudget(ctx context.Context, c model.BudgetChange) error {
 	})
 }
 
+// SetTracking only hides purchases before the day: nothing is asked of the bank or deleted because of it.
+func (r *Reader) SetTracking(ctx context.Context, from model.Date) error {
+	at, err := r.clock(ctx)
+	if err != nil {
+		return err
+	}
+	if from != "" && from > model.Date(at.Format(time.DateOnly)) {
+		return model.ErrFuture
+	}
+	return r.store.UpdateInstallation(ctx, func(i *model.Installation) {
+		i.TrackFrom = from
+		i.TrackingAsked = true
+	})
+}
+
+// ChangeBudgets holds the lock so that a read being saved cannot undo what the plan was worked out from.
+func (r *Reader) ChangeBudgets(ctx context.Context, e model.BudgetEdit) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at, err := r.clock(ctx)
+	if err != nil {
+		return err
+	}
+	return r.store.ChangeBudgets(ctx, func(l model.Ledger) (model.BudgetPlan, error) {
+		return r.rules(l, at).Plan(e)
+	})
+}
+
 // keep gives what a change of the accounts must save first.
 func (r *Reader) keep(ctx context.Context) (func(model.Ledger) model.Kept, error) {
 	at, err := r.clock(ctx)

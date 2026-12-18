@@ -725,3 +725,76 @@ func TestGoingBackGivesTheBalanceOfThen(t *testing.T) {
 		}
 	}
 }
+
+func TestTwentyFiveCardsAreUsedLatelyOrLongAgoOrNever(t *testing.T) {
+	t.Parallel()
+	_, all, _ := served(t, devbank.First().WithCards())
+	first, last := map[string]time.Time{}, map[string]time.Time{}
+	shops := map[string]bool{}
+	for _, e := range all {
+		ids, _ := e["debtor_account_additional_identification"].([]any)
+		if len(ids) == 0 {
+			continue
+		}
+		card := str(ids[0].(map[string]any), "identification")
+		day := at(e)
+		if day.After(noon) {
+			t.Errorf("card %s paid on %s, after the moment", card, day)
+		}
+		if l, ok := last[card]; !ok || day.After(l) {
+			last[card] = day
+		}
+		if f, ok := first[card]; !ok || day.Before(f) {
+			first[card] = day
+		}
+		shops[str(e["creditor"].(map[string]any), "name")] = true
+	}
+	if len(devbank.Cards) != 25 {
+		t.Fatalf("there are %d cards", len(devbank.Cards))
+	}
+	lately, long, used := 0, 0, 0
+	for _, card := range devbank.Cards {
+		if _, ok := last[card]; ok {
+			used++
+		}
+		switch l, ok := last[card]; {
+		case !ok:
+		case noon.Sub(l) < 42*24*time.Hour:
+			lately++
+		case noon.Sub(first[card]) > 60*24*time.Hour:
+			long++
+		default:
+			t.Errorf("card %s was last used on %s and first on %s", card, l, first[card])
+		}
+	}
+	if lately != 14 || long != 6 || used != 20 {
+		t.Errorf("%d cards lately, %d only long ago, %d used at all", lately, long, used)
+	}
+	if len(shops) < 10 {
+		t.Errorf("only %d shops", len(shops))
+	}
+}
+
+func TestThePretendRateSourceAnswersAnyDay(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(devbank.Rates())
+	t.Cleanup(server.Close)
+	resp, err := http.Get(server.URL + devbank.RatesPath + "?fdate=04.05.2027")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var body bytes.Buffer
+	_, _ = body.ReadFrom(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body.String(), "<title>EUR</title>") {
+		t.Errorf("got %d %q", resp.StatusCode, body.String())
+	}
+	bad, err := http.Get(server.URL + devbank.RatesPath + "?fdate=yesterday")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = bad.Body.Close()
+	if bad.StatusCode != http.StatusBadRequest {
+		t.Errorf("a bad day gave %d", bad.StatusCode)
+	}
+}

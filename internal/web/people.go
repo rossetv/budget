@@ -14,8 +14,8 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// changePerson lets a member change their own name and nothing else. What they pay with, their address and
-// how far they look back are the admin's to change.
+// changePerson lets a member change their own name and currency and nothing else. What they pay with,
+// their address, how far they look back and anyone else's currency are the admin's to change.
 func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id, err := pathID(r)
 	if err != nil {
@@ -48,6 +48,12 @@ func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.P
 	if c.LookBack != nil && !validLookBack(*c.LookBack) {
 		return badField("lookBack")
 	}
+	wake := false
+	if c.Currency != nil {
+		if *c.Currency, wake, err = s.ownCurrency(r, *c.Currency); err != nil {
+			return err
+		}
+	}
 	for _, way := range c.Pays {
 		if !validWay(way.Way) || way.Person <= 0 {
 			return badField("pays")
@@ -56,7 +62,36 @@ func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.P
 	if err := s.store.ChangePerson(r.Context(), id, c); err != nil {
 		return err
 	}
+	if wake {
+		s.rates.Wake()
+	}
 	return noContent(w)
+}
+
+// ownCurrency checks a person's choice. The account's own currency is kept as empty, which is the account's
+// currency whatever it becomes. wake says that rates are needed.
+func (s *server) ownCurrency(r *http.Request, code string) (string, bool, error) {
+	if code == "" {
+		return "", false, nil
+	}
+	l, err := s.store.Ledger(r.Context())
+	if err != nil {
+		return "", false, err
+	}
+	own := ""
+	for _, a := range l.Accounts {
+		if a.Counts {
+			own = a.Currency
+			break
+		}
+	}
+	switch {
+	case code == own:
+		return "", false, nil
+	case slices.Contains(model.OwnCurrencies, code):
+		return code, true, nil
+	}
+	return "", false, badField("currency")
 }
 
 // addressFixed refuses the admin another address here. The store refuses it too.

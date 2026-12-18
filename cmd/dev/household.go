@@ -15,6 +15,7 @@ import (
 
 	"github.com/rossetv/budget/internal/bank"
 	"github.com/rossetv/budget/internal/devbank"
+	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/rates"
 	"github.com/rossetv/budget/internal/reader"
@@ -40,6 +41,7 @@ type household struct {
 	store  *store.Store
 	reader *reader.Reader
 	view   *view.View
+	rates  *fx.Service
 
 	noBalances atomic.Bool // the banks answer every balance with none
 
@@ -64,7 +66,9 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	go func() { _ = h.bankServer.Serve(listener) }()
 	client := bank.New(application, key, site, bank.WithBaseURL(h.bankAddress), bank.WithClock(h.clock.now))
 	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
-	h.view = view.New(h.store, h.clock.now, view.WithRates(ratesOn(start)))
+	// The rates come from the pretend source beside the banks, never from the real one.
+	h.rates = fx.New(h.store, h.bankAddress, func() model.Date { return model.DateOf(h.clock.now().In(devbank.Zone)) })
+	h.view = view.New(h.store, h.clock.now, view.WithRates(ratesOn(start)), view.WithFX(h.rates))
 	return h, nil
 }
 
@@ -84,7 +88,12 @@ func ratesOn(at time.Time) rates.Table {
 
 // bankHandler is the pretend banks, which can be made to say that they have no balance to give.
 func (h *household) bankHandler() http.Handler {
+	rates := devbank.Rates()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == devbank.RatesPath {
+			rates.ServeHTTP(w, r)
+			return
+		}
 		if h.noBalances.Load() && strings.HasSuffix(r.URL.Path, "/balances") {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"balances":[]}`)
@@ -216,8 +225,32 @@ func (h *household) countMain(ctx context.Context) error      { return h.count(c
 // weekly sets the budget by hand, so much a week from Friday.
 func (h *household) weekly(amount model.Cents) func(context.Context) error {
 	return func(ctx context.Context) error {
-		return h.reader.SetBudget(ctx, model.BudgetChange{Amount: amount, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}})
+		return h.reader.ChangeBudgets(ctx, model.BudgetEdit{Op: model.BudgetOpAdd, Input: model.BudgetInput{
+			Amount: amount, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5},
+		}})
 	}
+}
+
+// saveRates keeps made-up rates, in tenge, for each of the days up to today.
+func (h *household) saveRates(ctx context.Context, days int) error {
+	today := model.DateOf(h.start.In(devbank.Zone))
+	for back := range days {
+		day := today.AddDays(-back)
+		rates := map[string]float64{"EUR": 540 + float64(back%5), "USD": 500 + float64(back%7)/2, "GBP": 630}
+		if err := h.store.SaveRates(ctx, model.DayRates{Day: day, PerUnit: rates}, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sees has Sam choose the currency amounts show in.
+func (h *household) sees(ctx context.Context, currency string) error {
+	p, err := h.store.PersonByEmail(ctx, sam)
+	if err != nil {
+		return err
+	}
+	return h.store.ChangePerson(ctx, p.ID, model.PersonChange{Currency: &currency})
 }
 
 // inTurn takes the steps in turn, and stops at the first that fails.

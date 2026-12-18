@@ -149,7 +149,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 		return err
 	}
 	app, err := newApp(parts{
-		store: h.store, reader: h.reader, view: h.view, access: access.New(team, audiences),
+		store: h.store, reader: h.reader, view: h.view, rates: h.rates, access: access.New(team, audiences),
 		site: site, code: code, log: log,
 	})
 	if err != nil {
@@ -162,6 +162,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	var running sync.WaitGroup
 	defer running.Wait()
 	running.Go(func() { h.reader.Run(ctx) })
+	running.Go(func() { h.rates.Run(ctx) })
 	running.Go(func() { <-ctx.Done(); _ = server.Close() })
 
 	announce(out, o, site)

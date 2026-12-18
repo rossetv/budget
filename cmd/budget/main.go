@@ -23,6 +23,7 @@ import (
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/bank"
 	"github.com/rossetv/budget/internal/config"
+	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/reader"
@@ -96,7 +97,8 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log)
-	v := view.New(s, time.Now)
+	rates := fx.New(s, fx.DefaultBase, func() model.Date { return today(s) })
+	v := view.New(s, time.Now, view.WithFX(rates))
 	check := access.New(c.Team, c.Audiences)
 
 	i, err := s.Installation(ctx)
@@ -108,7 +110,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 		code = web.SetupCode()
 		log.Info("setup is not done: claim the site with this code", "code", code)
 	}
-	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Access: check, Site: c.Site, Code: code, Log: log})
+	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Access: check, Site: c.Site, Code: code, Log: log})
 	if err != nil {
 		return err
 	}
@@ -121,8 +123,9 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	// The reader outlives the servers, as a request under way may still use it.
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBackground()
-	running := make(chan struct{}, 2)
+	running := make(chan struct{}, 3)
 	go func() { rd.Run(background); running <- struct{}{} }()
+	go func() { rates.Run(background); running <- struct{}{} }()
 	go func() { backUp(background, s, log); running <- struct{}{} }()
 	served := make(chan error, 2)
 	go func() { served <- server.Serve(site) }()
@@ -145,8 +148,20 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	stopBackground()
 	<-running
 	<-running
+	<-running
 	log.Info("stopped")
 	return err
+}
+
+// today is the day in the installation's time zone, which is UTC while none is set.
+func today(s *store.Store) model.Date {
+	loc := time.UTC
+	if i, err := s.Installation(context.Background()); err == nil {
+		if l, err := time.LoadLocation(i.TimeZone); err == nil {
+			loc = l
+		}
+	}
+	return model.DateOf(time.Now().In(loc))
 }
 
 // healthHandler is well while the database answers.

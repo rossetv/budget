@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,6 +61,25 @@ type fakeReader struct {
 	refresh error
 	hold    chan struct{} // when set, Refresh waits for it to close
 	readCtx context.Context
+	failure error // what SetTracking and ChangeBudgets answer
+	edit    model.BudgetEdit
+	from    model.Date
+}
+
+func (f *fakeReader) SetTracking(_ context.Context, from model.Date) error {
+	f.called("tracking")
+	f.mu.Lock()
+	f.from = from
+	f.mu.Unlock()
+	return f.failure
+}
+
+func (f *fakeReader) ChangeBudgets(_ context.Context, e model.BudgetEdit) error {
+	f.called("budgets")
+	f.mu.Lock()
+	f.edit = e
+	f.mu.Unlock()
+	return f.failure
 }
 
 func (f *fakeReader) called(what string) {
@@ -126,6 +146,14 @@ func (f *fakeReader) SetBudget(context.Context, model.BudgetChange) error {
 	return nil
 }
 
+// fakeRates counts how often the rates were woken, and knows no rate.
+type fakeRates struct{ woken atomic.Int32 }
+
+func (f *fakeRates) Rate(context.Context, string, string, model.Date) (model.Rate, error) {
+	return model.Rate{}, model.ErrNoRate
+}
+func (f *fakeRates) Wake() { f.woken.Add(1) }
+
 // logs keeps what the app wrote.
 type logs struct {
 	mu  sync.Mutex
@@ -148,6 +176,7 @@ type site struct {
 	h      http.Handler
 	store  *store.Store
 	reader *fakeReader
+	rates  *fakeRates
 	logs   *logs
 	alex   model.Person
 	sam    model.Person
@@ -161,13 +190,13 @@ func newSite(t *testing.T, v ...model.View) *site {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	s := &site{store: st, reader: &fakeReader{start: "https://bank.example.test/approve"}, logs: &logs{}}
-	var shown model.View = view.New(st, func() time.Time { return noon })
+	s := &site{store: st, reader: &fakeReader{start: "https://bank.example.test/approve"}, logs: &logs{}, rates: &fakeRates{}}
+	var shown model.View = view.New(st, func() time.Time { return noon }, view.WithFX(s.rates))
 	if len(v) > 0 {
 		shown = v[0]
 	}
 	s.h, err = New(Parts{
-		Store: st, Reader: s.reader, View: shown, Access: access.New(team, audiences),
+		Store: st, Reader: s.reader, View: shown, Rates: s.rates, Access: access.New(team, audiences),
 		Site: siteURL, Code: code, Log: slog.New(slog.NewTextHandler(s.logs, nil)),
 	})
 	if err != nil {

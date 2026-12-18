@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,7 @@ func open(t *testing.T, start time.Time) *household {
 // shown is what the app has stored, and what its rules make of it.
 type shown struct {
 	t      *testing.T
+	store  model.Store
 	start  time.Time
 	people []model.Person
 	owners map[model.Way]int64
@@ -55,7 +57,7 @@ type shown struct {
 func look(t *testing.T, h *household) shown {
 	t.Helper()
 	ctx := t.Context()
-	s := shown{t: t, start: h.start}
+	s := shown{t: t, store: h.store, start: h.start}
 	var err error
 	ok := func() {
 		t.Helper()
@@ -164,6 +166,12 @@ func oneOfEach(s shown) {
 	}
 	s.is("one is pending", pending)
 	s.is("one has its price in another currency", inAnotherCurrency)
+}
+
+func inTenge1(s shown) {
+	s.is("Sam chose tenge", s.people[1].Name == "Sam" && s.people[1].Currency == "KZT")
+	_, err := s.store.RatesOn(s.t.Context(), s.rules.Today())
+	s.is("a rate is kept for today", err == nil)
 }
 
 func nobodyYet(s shown) { s.is("nobody has claimed the site", len(s.people) == 0) }
@@ -352,6 +360,22 @@ var promises = map[string]func(shown){
 		b := s.rules.Budget()
 		s.is("the budget is 1,800 a month from the 20th, by hand", !b.Matched && b.Amount != nil && *b.Amount == 1800_00 &&
 			b.Rhythm == model.Rhythm{Every: model.Monthly, Day: 20})
+	},
+
+	"settings-many": func(s shown) { s.is("tracking began", s.Installation.TrackFrom != "") },
+	"short": func(s shown) {
+		p := s.rules.Period(0)
+		s.is("this week ends today, as another budget begins tomorrow", p.Last == s.rules.Today() && len(s.Ledger.Budgets) == 2)
+	},
+	"tenge": inTenge1, "tenge-long": inTenge1, "tenge-earlier": inTenge1, "tenge-earlier-1": inTenge1,
+	"no-rate": func(s shown) {
+		sam := s.people[1]
+		_, err := s.store.RatesOn(s.t.Context(), "2100-01-01")
+		s.is("Sam chose dollars and no rate is kept", sam.Name == "Sam" && sam.Currency == "USD" && errors.Is(err, model.ErrNotFound))
+	},
+	"setup-tracking": func(s shown) {
+		atBudgetStep(s)
+		s.is("setup has not asked where to track from", !s.Installation.TrackingAsked && s.Installation.TrackFrom == "")
 	},
 
 	"setup": nobodyYet, "setup-claim": nobodyYet,
@@ -597,8 +621,8 @@ func TestABudgetSetByHandHoldsWhenTheBankSaysNothingUntilLater(t *testing.T) {
 	if err := inTurn(t.Context(), h.moveIn, h.approveExample, h.countMain); err != nil {
 		t.Fatal(err)
 	}
-	change := model.BudgetChange{Amount: 15000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}
-	if err := h.reader.SetBudget(t.Context(), change); err != nil {
+	change := model.BudgetInput{Amount: 15000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}
+	if err := h.reader.ChangeBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd, Input: change}); err != nil {
 		t.Fatal(err)
 	}
 	settings, err := h.view.Settings(t.Context())
@@ -608,5 +632,50 @@ func TestABudgetSetByHandHoldsWhenTheBankSaysNothingUntilLater(t *testing.T) {
 	b := settings.Budget
 	if b.Matched || b.Amount == nil || *b.Amount != 15000 || b.Rhythm != change.Rhythm {
 		t.Errorf("the budget shown is %+v", b)
+	}
+}
+
+func TestTheManyCardsStateHasCardsLatelyLongAgoAndNever(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	if err := manyCards(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	s := look(t, h)
+	used := map[string]model.Date{}
+	for _, e := range s.Entries {
+		if e.Card.Last4 != "" {
+			used[e.Card.Last4] = max(used[e.Card.Last4], e.Day())
+		}
+	}
+	lately, long, never := 0, 0, 0
+	for _, card := range devbank.Cards {
+		switch last, ok := used[card]; {
+		case !ok:
+			never++
+			s.is("a card never used is Sam's", s.owners[model.Way{Kind: model.WayCard, Last4: card}] == s.people[1].ID)
+		case last >= s.Installation.TrackFrom:
+			lately++
+		default:
+			long++
+		}
+	}
+	s.is("14 cards used since tracking began, 6 only before, 5 never", lately == 14 && long == 6 && never == 5)
+	s.is("tracking began 8 weeks ago", s.Installation.TrackFrom == "2027-03-09" && s.Installation.TrackingAsked)
+}
+
+func TestThePretendRatesAreAskedOfTheLocalSourceAndNeverTheRealOne(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	if err := usual(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(h.bankAddress + devbank.RatesPath + "?fdate=04.05.2027")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the pretend source gave %d", resp.StatusCode)
 	}
 }

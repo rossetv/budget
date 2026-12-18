@@ -159,6 +159,15 @@ func (r pretendRules) Change(model.BudgetChange) (model.Budget, model.Kept, erro
 	return r.app.budget, r.app.kept, r.app.changeErr
 }
 
+func (r pretendRules) Plan(model.BudgetEdit) (model.BudgetPlan, error) {
+	if r.app.mu.TryLock() {
+		r.app.mu.Unlock()
+	} else {
+		r.app.planLocked = true
+	}
+	return r.app.plan, r.app.planErr
+}
+
 type app struct {
 	*Reader
 	t     *testing.T
@@ -169,11 +178,14 @@ type app struct {
 	loads atomic.Int64 // of the whole Ledger
 
 	// For the rules:
-	ledgers   []model.Ledger
-	times     []time.Time
-	kept      model.Kept
-	budget    model.Budget
-	changeErr error
+	ledgers    []model.Ledger
+	times      []time.Time
+	kept       model.Kept
+	budget     model.Budget
+	changeErr  error
+	plan       model.BudgetPlan
+	planErr    error
+	planLocked bool // the reader's lock was held while the plan was worked out
 }
 
 // home runs a test in a bubble with its own clock, on a site with no bank yet.

@@ -16,6 +16,7 @@ type parts struct {
 	store  model.Store
 	reader model.Reader
 	view   *view.View
+	rates  model.Rates
 	access *access.Checker
 	site   string
 	code   string // the setup code, empty once setup is done
@@ -29,7 +30,7 @@ const pages = "internal/web/static"
 // newApp is the app as cmd/budget puts it together, with the made-up answers beside it.
 func newApp(p parts) (http.Handler, error) {
 	page, err := web.New(web.Parts{
-		Store: p.store, Reader: p.reader, View: p.view, Access: p.access, Site: p.site, Code: p.code, Log: p.log,
+		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Access: p.access, Site: p.site, Code: p.code, Log: p.log,
 	})
 	if err != nil {
 		return nil, err

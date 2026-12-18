@@ -19,6 +19,7 @@ type Parts struct {
 	Store  model.Store
 	Reader model.Reader
 	View   model.View
+	Rates  model.Rates
 	Access *access.Checker
 	Site   string // such as https://budget.example.test
 	// Code claims the site for its admin. Whoever starts the app makes it with SetupCode and writes it in
@@ -31,6 +32,7 @@ type server struct {
 	store  model.Store
 	reader model.Reader
 	view   model.View
+	rates  model.Rates
 	access *access.Checker
 	claim  *claim
 	log    *slog.Logger
@@ -39,7 +41,7 @@ type server struct {
 // New gives the handler for every path but /mcp and /health.
 func New(p Parts) (http.Handler, error) {
 	s := &server{
-		store: p.Store, reader: p.Reader, view: p.View, access: p.Access,
+		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, access: p.Access,
 		claim: &claim{code: plainCode(p.Code)}, log: p.Log,
 	}
 	guard := http.NewCrossOriginProtection()
@@ -77,8 +79,13 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("GET /api/settings", s.admin(s.settings))
 	mux.Handle("PATCH /api/settings", s.admin(s.changeSettings))
 	mux.Handle("PUT /api/accounts", s.admin(s.count))
-	mux.Handle("PUT /api/budget", s.admin(s.setBudget))
-	mux.Handle("POST /api/budget/preview", s.admin(s.previewBudget))
+	mux.Handle("PUT /api/tracking", s.admin(s.setTracking))
+	mux.Handle("POST /api/tracking/preview", s.admin(s.previewTracking))
+	mux.Handle("POST /api/budgets", s.admin(s.addBudget))
+	mux.Handle("PUT /api/budgets/{first}", s.admin(s.changeBudget))
+	mux.Handle("DELETE /api/budgets/{first}", s.admin(s.removeBudget))
+	mux.Handle("POST /api/budgets/preview", s.admin(s.previewAddBudget))
+	mux.Handle("POST /api/budgets/{first}/preview", s.admin(s.previewChangeBudget))
 	mux.Handle("GET /api/banks", s.admin(s.banks))
 	mux.Handle("DELETE /api/banks/{id}", s.admin(s.disconnect))
 	mux.Handle("POST /api/connect", s.admin(s.connect))
