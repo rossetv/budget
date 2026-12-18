@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
@@ -188,4 +189,28 @@ func TestThePeriod(t *testing.T) {
 			t.Errorf("the reader was asked %v", got)
 		}
 	})
+}
+
+// Not parallel: it shortens the wait every refresh is built with.
+func TestASlowRefreshAnswersWithThePeriodAsItStandsAndReadsOn(t *testing.T) {
+	was := refreshWait
+	refreshWait = 20 * time.Millisecond
+	t.Cleanup(func() { refreshWait = was })
+	s := household(t, pageOf{page: model.PeriodPage{State: model.StateLoading, Banks: []string{}, Accounts: []string{}}})
+	s.reader.hold = make(chan struct{})
+	defer close(s.reader.hold)
+	ctx, leave := context.WithCancel(t.Context())
+	w := s.serve(request(t, "POST", "/api/refresh", sam, "").WithContext(ctx))
+	leave()
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"state":"loading"`) {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	for i := 0; i < 1000 && len(s.reader.asked()) == 0; i++ {
+		time.Sleep(time.Millisecond)
+	}
+	s.reader.mu.Lock()
+	defer s.reader.mu.Unlock()
+	if s.reader.readCtx == nil || s.reader.readCtx.Err() != nil {
+		t.Error("the read was not left running once the person had their answer")
+	}
 }

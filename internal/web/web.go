@@ -46,7 +46,12 @@ func New(p Parts) (http.Handler, error) {
 	if err := guard.AddTrustedOrigin(p.Site); err != nil {
 		return nil, fmt.Errorf("the site's address: %w", err)
 	}
-	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	// A stranger learns nothing more from a change sent from elsewhere than from any other request.
+	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := s.caller(r, access.Site); errors.Is(err, errStranger) || (err == nil && c.claimed && !c.known) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		writeProblem(w, http.StatusForbidden, model.ProblemForbidden, "")
 	}))
 	return s.logged(secured(guard.Handler(s.routes()))), nil
@@ -90,15 +95,14 @@ func (s *server) routes() *http.ServeMux {
 	return mux
 }
 
-// NewServer gives the server for the handler. Its write timeout lets a refresh wait out the reader's own
-// limit on a read.
+// NewServer gives the server for the handler. Its write timeout leaves a refresh its whole wait.
 func NewServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
-		WriteTimeout:      6 * time.Minute,
+		WriteTimeout:      refreshWait + 10*time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),

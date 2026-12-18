@@ -97,6 +97,8 @@ func TestStrangersAndWrongProofsGetAnEmptyForbidden(t *testing.T) {
 		}
 		for name, r := range map[string]*http.Request{
 			"no proof":        requestFor(t, p.method, p.path, "", home, `{"code":"ABCD2345"}`),
+			"cross-site":      fromElsewhere(requestFor(t, p.method, p.path, "", home, `{"code":"ABCD2345"}`)),
+			"nobody's, cross": fromElsewhere(requestFor(t, p.method, p.path, stranger, home, `{"code":"ABCD2345"}`)),
 			"nobody's":        requestFor(t, p.method, p.path, stranger, home, `{"code":"ABCD2345"}`),
 			"other part":      requestFor(t, p.method, p.path, alex, other, `{"code":"ABCD2345"}`),
 			"Claude's proof":  requestFor(t, p.method, p.path, alex, access.MCP, `{"code":"ABCD2345"}`),
@@ -113,6 +115,11 @@ func TestStrangersAndWrongProofsGetAnEmptyForbidden(t *testing.T) {
 	if got := s.reader.asked(); len(got) > 0 {
 		t.Errorf("a refused request reached the bank side: %v", got)
 	}
+}
+
+func fromElsewhere(r *http.Request) *http.Request {
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	return r
 }
 
 func TestBeforeTheClaimOnlySetupAnswers(t *testing.T) {

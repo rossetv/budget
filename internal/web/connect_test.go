@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ func TestTheBanksReturnLeadsBackWithWhatCameOfIt(t *testing.T) {
 		{"another bank", "state=state-1&code=one-time", true, nil, true, "/?connect=added"},
 		{"during setup", "state=state-1&code=one-time", false, nil, false, "/setup?connect=done"},
 		{"said no", "state=state-1&error=access_denied&code=one-time", false, model.ErrNotApproved, true, "/?connect=cancelled"},
+		{"bank failed", "state=state-1&error=server_error&code=one-time", false, model.ErrNotApproved, true, "/?connect=failed"},
 		{"no account", "state=state-1&code=one-time", false, model.ErrNoAccount, false, "/setup?connect=no-account"},
 		{"not ours", "state=made-up&code=one-time", false, model.ErrUnknownReturn, true, "/?connect=failed"},
 		{"bank down", "state=state-1&code=one-time", false, fmt.Errorf("open: %w", model.ErrUnavailable), true, "/?connect=failed"},
@@ -103,6 +105,7 @@ func TestWhatIsSentIsChecked(t *testing.T) {
 		{"PATCH", samPath, `{"pays":[{"kind":"card","last4":"","person":2}]}`, "pays"},
 		{"PATCH", samPath, `{"name":"Sam","colour":3}`, ""},
 		{"PUT", "/api/budget", `{"matched":false,"amount":0,"every":"week","day":1}`, "amount"},
+		{"PUT", "/api/budget", `{"matched":false,"amount":1000000000001,"every":"week","day":1}`, "amount"},
 		{"PUT", "/api/budget", `{"matched":false,"amount":15000,"every":"week","day":8}`, "day"},
 		{"PUT", "/api/budget", `{"matched":false,"amount":15000,"every":"year","day":1}`, "every"},
 		{"POST", "/api/budget/preview", `{"matched":false,"amount":15000,"every":"day","day":3}`, "day"},
@@ -115,8 +118,26 @@ func TestWhatIsSentIsChecked(t *testing.T) {
 			t.Errorf("%s %s: the field is %q, want %q", c.method, c.body, got, c.field)
 		}
 	}
+	tooLong := `{"name":"` + strings.Repeat("a", maxJSON) + `","email":"jamie@example.com"}`
+	wantProblem(t, s.do(t, "POST", "/api/people", alex, tooLong), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
 	if got := s.reader.asked(); len(got) > 0 {
 		t.Errorf("the bank side was asked: %v", got)
+	}
+}
+
+// panicky fails in the middle of a request, holding something personal.
+type panicky struct{ model.View }
+
+func (panicky) Period(context.Context, model.Person, int) (model.PeriodPage, error) {
+	panic("PANIC-CANARY-7731")
+}
+
+func TestAFailureInTheAppItselfIsAnsweredWithoutWhatItHeld(t *testing.T) {
+	t.Parallel()
+	s := household(t, panicky{})
+	wantProblem(t, s.do(t, "GET", "/api/period?ago=0", sam, ""), http.StatusInternalServerError, model.ProblemInternal)
+	if strings.Contains(s.logs.String(), "CANARY") {
+		t.Errorf("the log holds what the failure held: %s", s.logs.String())
 	}
 }
 

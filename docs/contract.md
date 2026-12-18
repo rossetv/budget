@@ -45,7 +45,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /static/…` | site | anyone until claimed, then a person | | scripts, styles, fonts |
 | `GET /privacy`, `GET /terms` | none | everyone | | a page that loads nothing else |
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
-| `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over |
+| `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile` |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name` only | `PersonChange` | 204 |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |

@@ -206,6 +206,10 @@ func (s *server) connectReturn(w http.ResponseWriter, r *http.Request) {
 	case added:
 		result = "added"
 	}
+	// Only access_denied is the person saying no; any other error is the bank failing.
+	if e := q.Get("error"); e != "" && e != "access_denied" {
+		result = "failed"
+	}
 	s.returnTo(w, r, result)
 }
 

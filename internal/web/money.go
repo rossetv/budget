@@ -1,16 +1,25 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
 
 // maxAgo is past any history a bank gives, so that a bigger number is a mistake.
 const maxAgo = 100_000
+
+// refreshWait stays under the time Cloudflare gives the app to answer. The page asks again while the
+// figures are still loading.
+var refreshWait = 90 * time.Second
+
+// maxBudget is far above any household's budget, in minor units, and keeps sums of it from overflowing.
+const maxBudget = 1_000_000_000_000
 
 func (s *server) period(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	ago := 0
@@ -27,11 +36,21 @@ func (s *server) period(w http.ResponseWriter, r *http.Request, me model.Person)
 	return writeJSON(w, page)
 }
 
-// refresh answers with the figures once every bank has answered or failed. How each did is in the store,
-// so an error here is the app's own.
+// refresh answers with the figures once every bank has answered or failed, or as they stand when that takes
+// too long; the read then goes on without the request. How each bank did is in the store, so an error here
+// is the app's own.
 func (s *server) refresh(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	if err := s.reader.Refresh(r.Context(), visitor(r)); err != nil {
-		return err
+	read := make(chan error, 1)
+	v := visitor(r)
+	go func() { read <- s.reader.Refresh(context.WithoutCancel(r.Context()), v) }()
+	wait := time.NewTimer(refreshWait)
+	defer wait.Stop()
+	select {
+	case err := <-read:
+		if err != nil {
+			return err
+		}
+	case <-wait.C:
 	}
 	page, err := s.view.Period(r.Context(), me, 0)
 	if err != nil {
@@ -113,7 +132,7 @@ func budgetChange(r *http.Request) (model.BudgetChange, error) {
 	if err := decode(r, &c); err != nil || c.Matched {
 		return c, err
 	}
-	if c.Amount <= 0 {
+	if c.Amount <= 0 || c.Amount > maxBudget {
 		return c, badField("amount")
 	}
 	switch c.Every {

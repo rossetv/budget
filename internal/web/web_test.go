@@ -58,6 +58,8 @@ type fakeReader struct {
 	finish  error
 	added   bool
 	refresh error
+	hold    chan struct{} // when set, Refresh waits for it to close
+	readCtx context.Context
 }
 
 func (f *fakeReader) called(what string) {
@@ -72,8 +74,14 @@ func (f *fakeReader) asked() []string {
 	return append([]string(nil), f.calls...)
 }
 
-func (f *fakeReader) Refresh(context.Context, model.Visitor) error {
+func (f *fakeReader) Refresh(ctx context.Context, _ model.Visitor) error {
+	f.mu.Lock()
+	f.readCtx = ctx
+	f.mu.Unlock()
 	f.called("refresh")
+	if f.hold != nil {
+		<-f.hold
+	}
 	return f.refresh
 }
 
