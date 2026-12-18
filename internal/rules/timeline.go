@@ -3,7 +3,6 @@ package rules
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -11,9 +10,6 @@ import (
 const (
 	// noItem stands for the days no budget covers.
 	noItem = -1
-	// withMoves ends the stored pick that came of the app's own choice: the rest names the stream it began with,
-	// and every move since is followed. A pick of the admin's stays with its one stream.
-	withMoves = "+moves"
 	// goneStream is the pick of a kept matched budget whose transfer is no longer known.
 	goneStream = "gone"
 )
@@ -31,7 +27,6 @@ type segment struct {
 
 // divide works out the list of budgets and every period, and applies the tracking start last.
 func (r *Rules) divide() {
-	r.items = r.budgetItems()
 	r.stream, r.topUps, r.matched = nil, nil, false
 	if i := r.itemOn(r.today); i != noItem && r.items[i].Matched {
 		if chain, topUps, ok := r.followed(r.items[i]); ok {
@@ -160,21 +155,95 @@ func (r *Rules) keptNow() []model.KeptPeriod {
 func (r *Rules) cutList() []segment {
 	var out []segment
 	for i := range r.items {
-		out = append(out, r.cutItem(i)...)
+		out = append(out, r.cutSettled(i)...)
 	}
-	first := r.items[0].First
+	first, saved := r.items[0].First, r.items[0].Rhythm
 	// Days older than all that is kept are cut as the oldest kept period was, and have no budget.
 	kept := r.keptNow()
 	old := len(kept) > 0 && (len(r.items) == 1 || kept[0].First < r.items[1].First)
 	switch {
-	case first != "" && old:
+	case first != "" && old && kept[0].First < first:
 		out = append([]segment{{to: first.AddDays(-1), Rhythm: kept[0].Rhythm, item: noItem}}, out...)
 	case first != "":
-		out = append([]segment{{to: first.AddDays(-1), Rhythm: out[0].Rhythm, item: noItem}}, out...)
+		if !r.items[0].Matched || validRhythm(saved) != nil {
+			saved = out[0].Rhythm
+		}
+		out = append([]segment{{to: first.AddDays(-1), Rhythm: saved, item: noItem}}, out...)
 	case old:
 		out = slices.DeleteFunc(out, func(s segment) bool { return s.to != "" && s.to < kept[0].First })
 		out[0].from = kept[0].First
 		out = append([]segment{{to: kept[0].First.AddDays(-1), Rhythm: kept[0].Rhythm}}, out...)
+	}
+	return out
+}
+
+// asKnown is what was known of the transfers by the last day of a budget that has ended, and is now of another.
+func (r *Rules) asKnown(i int) *Rules {
+	to := endOf(r.items, i)
+	if to == "" || to >= r.today || r.hindsight {
+		return r
+	}
+	return r.asOf(to)
+}
+
+func (r *Rules) asOf(d model.Date) *Rules {
+	then := *r
+	all := r.payments.all
+	n, _ := slices.BinarySearchFunc(all, d.AddDays(1), func(a arrival, d model.Date) int { return cmp.Compare(a.day, d) })
+	then.payments = newPayments(all[:n:n], d)
+	return &then
+}
+
+// cutSettled cuts a matched budget that another follows so that its finished periods stay as they showed on the
+// day each ended: what comes later does not change them, though nothing saved them since the list was changed.
+func (r *Rules) cutSettled(i int) []segment {
+	b, to := r.items[i], endOf(r.items, i)
+	if !b.Matched || to == "" || r.hindsight {
+		return r.cutItem(i)
+	}
+	var out []segment
+	kept := r.keptNow()
+	from := max(b.First, r.reach())
+	if b.First == "" && len(kept) > 0 {
+		from = max(from, kept[0].First)
+	}
+	opened := false
+	for d := from; d < r.today && from <= to; d = d.AddDays(1) {
+		if d < from {
+			continue
+		}
+		// Every period that is over by the end of the day, of which a change of rhythm can make two.
+		for segments := r.asOf(d).cutItem(i); from <= d; {
+			for _, k := range kept {
+				if k.First <= from && k.Last >= from {
+					from, opened = k.Last.AddDays(1), true
+				}
+			}
+			if from > d {
+				break
+			}
+			s := segments[slices.IndexFunc(segments, func(s segment) bool { return s.to == "" || s.to >= from })]
+			start := from
+			if !opened {
+				start = max(b.First, startOf(s.Rhythm, from))
+			}
+			p := r.period(s, max(s.from, start))
+			if p.Last > d {
+				break
+			}
+			s.from, s.to, s.amount, s.topUps = p.First, p.Last, p.budget, nil
+			out = append(out, s)
+			from, opened = p.Last.AddDays(1), true
+		}
+	}
+	for _, s := range r.asKnown(i).cutItem(i) {
+		if s.to != "" && s.to < from && len(out) > 0 {
+			continue
+		}
+		if len(out) > 0 {
+			s.from = max(s.from, from)
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -240,30 +309,28 @@ func (r *Rules) followed(b model.BudgetItem) ([]reign, []topUp, bool) {
 	if b.Pick == "" {
 		return r.payments.choice()
 	}
-	id, moves := strings.CutSuffix(b.Pick, withMoves)
 	for _, s := range r.payments.streams() {
-		if r.payments.id(s) != id {
-			continue
-		}
-		chain := []reign{{stream: s}}
-		if !moves {
+		if r.payments.id(s) == b.Pick {
+			chain := []reign{{stream: s}}
 			return chain, r.payments.pick(chain), true
 		}
-		chain, topUps := r.payments.follow(s)
-		return chain, topUps, true
 	}
 	return nil, nil, false
+}
+
+// reach is the oldest day that needs a period. Entries dated after today leave none, so it is never later than that.
+func (r *Rules) reach() model.Date {
+	reach := min(cmp.Or(r.first, r.today), r.today)
+	if kept := r.keptNow(); len(kept) > 0 {
+		reach = min(reach, kept[0].First)
+	}
+	return reach
 }
 
 // timeline divides every day from the oldest to today into periods: the kept ones as they were, and between and
 // after them those of the list.
 func (r *Rules) timeline() []period {
-	kept := r.keptNow()
-	// Entries dated after today leave no day to cut from, so the first period never starts later than today's.
-	reach := min(cmp.Or(r.first, r.today), r.today)
-	if len(kept) > 0 {
-		reach = min(reach, kept[0].First)
-	}
+	kept, reach := r.keptNow(), r.reach()
 	var out []period
 	from := model.Date("")
 	for _, k := range kept {
@@ -313,16 +380,22 @@ func (r *Rules) fill(out []period, from, to, reach model.Date) []period {
 // cut adds the periods of a segment, none of which begins after today.
 func (r *Rules) cut(out []period, s segment) []period {
 	for day := s.from; day <= r.today && (s.to == "" || day <= s.to); {
-		last := earlier(s.to, nextStart(s.Rhythm, day).AddDays(-1))
-		p := period{Period: model.Period{First: day, Last: last, Every: s.Every, TopUp: s.matched}, rhythm: s.Rhythm, budget: s.amount, matched: s.matched, item: s.item}
-		for _, t := range s.topUps {
-			if t.slot >= p.First && t.slot <= p.Last {
-				amount := t.amount
-				p.budget = &amount
-			}
-		}
+		p := r.period(s, day)
 		out = append(out, p)
-		day = last.AddDays(1)
+		day = p.Last.AddDays(1)
 	}
 	return out
+}
+
+// period is the one of a segment that begins on a day.
+func (r *Rules) period(s segment, day model.Date) period {
+	last := earlier(s.to, nextStart(s.Rhythm, day).AddDays(-1))
+	p := period{Period: model.Period{First: day, Last: last, Every: s.Every, TopUp: s.matched}, rhythm: s.Rhythm, budget: s.amount, matched: s.matched, item: s.item}
+	for _, t := range s.topUps {
+		if t.slot >= p.First && t.slot <= p.Last {
+			amount := t.amount
+			p.budget = &amount
+		}
+	}
+	return p
 }

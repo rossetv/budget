@@ -27,8 +27,10 @@ type Rules struct {
 
 	items    []model.BudgetItem // the whole list, see budgetItems
 	segments []segment
-	whole    []period // oldest first, the current one last, whatever the tracking start
-	periods  []period // those from the tracking start on
+	// hindsight works every period out by what is known today, as while the list is being changed.
+	hindsight bool
+	whole     []period // oldest first, the current one last, whatever the tracking start
+	periods   []period // those from the tracking start on
 	// what the budget in use follows
 	stream  *stream
 	topUps  []topUp
@@ -94,6 +96,7 @@ func NewWith(l model.Ledger, now time.Time, packed rates.Table) *Rules {
 		}
 	}
 	r.spending = r.all[:len(r.all)-r.Hidden(l.Installation.TrackFrom)]
+	r.items = r.budgetItems()
 	r.divide()
 	return r
 }
@@ -231,13 +234,16 @@ func (r *Rules) Keep() model.Kept {
 		return k
 	}
 	for _, p := range r.whole[:len(r.whole)-1] {
-		if !p.frozen && p.item != noItem && r.items[p.item].Matched {
+		if r.keeps(p) {
 			k.Periods = append(k.Periods, r.kept(p, p.Last))
 		}
 	}
 	slices.SortFunc(k.Periods, func(a, b model.KeptPeriod) int { return cmp.Compare(a.First, b.First) })
 	return k
 }
+
+// keeps says whether a period is to be frozen once it is over.
+func (r *Rules) keeps(p period) bool { return !p.frozen && p.item != noItem && r.items[p.item].Matched }
 
 func (r *Rules) kept(p period, last model.Date) model.KeptPeriod {
 	return model.KeptPeriod{First: p.First, Last: last, Rhythm: p.rhythm, Budget: p.budget, Currency: r.currency.Code, Matched: p.matched}

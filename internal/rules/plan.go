@@ -3,7 +3,6 @@ package rules
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -51,7 +50,7 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 		e.Amount, e.Currency = &b.Amount, model.CurrencyOf(b.Currency)
 		return e
 	}
-	e.Pick, e.Amount = strings.TrimSuffix(b.Pick, withMoves), latest.budget
+	e.Pick, e.Amount = b.Pick, latest.budget
 	s := r.lastSegment(i)
 	if e.Periods == 0 {
 		e.Rhythm = s.Rhythm
@@ -61,7 +60,7 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 	}
 	e.Source = r.payments.fromOf(s.source)
 	// The transfer may have come for a period that has not begun, or before this budget did.
-	_, topUps, _ := r.followed(b)
+	_, topUps, _ := r.asKnown(i).followed(b)
 	for _, t := range topUps {
 		if t.slot > latest.Last && (e.Last == "" || t.slot <= e.Last) {
 			amount := t.amount
@@ -81,63 +80,147 @@ func (r *Rules) lastSegment(item int) segment {
 	return last
 }
 
-// Plan works out the new list, and which kept periods are to be worked out again.
+// Plan works out the new list. Every finished period of a matched budget is frozen as it shows, so that no later
+// transfer touches it; only those the changed budget governs are worked out again first.
 func (r *Rules) Plan(e model.BudgetEdit) (model.BudgetPlan, error) {
+	after, err := r.edited(e)
+	if err != nil {
+		return model.BudgetPlan{}, err
+	}
+	return model.BudgetPlan{Budgets: after.ledger.Budgets, Periods: after.Keep().Periods}, nil
+}
+
+// edited gives the figures as they are right after an edit.
+func (r *Rules) edited(e model.BudgetEdit) (*Rules, error) {
 	items := slices.Clone(r.items)
 	// Until setup is done there is only the first budget, which setting it again replaces.
 	if e.Op == model.BudgetOpAdd && !r.ledger.Installation.SetUp {
 		items = nil
 	}
-	var old *model.BudgetItem
-	var spans []model.Span
+	var old, b *model.BudgetItem
+	var was, is model.Span // the days it governed and those it governs now
 	if e.Op != model.BudgetOpAdd {
 		i := slices.IndexFunc(items, func(b model.BudgetItem) bool { return b.First == e.Was })
 		if i < 0 {
-			return model.BudgetPlan{}, model.ErrNotFound
+			return nil, model.ErrNotFound
 		}
 		if e.Op == model.BudgetOpRemove && len(items) == 1 {
-			return model.BudgetPlan{}, model.ErrOnlyBudget
+			return nil, model.ErrOnlyBudget
 		}
-		was := items[i]
-		old = &was
-		spans = append(spans, model.Span{From: was.First, To: endOf(items, i)})
+		item := items[i]
+		old, was = &item, model.Span{From: item.First, To: endOf(items, i)}
 		items = slices.Delete(items, i, i+1)
 	}
 	if e.Op != model.BudgetOpRemove {
-		b, err := r.itemFrom(e.Input, old)
+		item, err := r.itemFrom(e.Input, old)
 		if err != nil {
-			return model.BudgetPlan{}, err
+			return nil, err
 		}
-		i, taken := slices.BinarySearchFunc(items, b.First, func(b model.BudgetItem, d model.Date) int { return cmp.Compare(b.First, d) })
+		i, taken := slices.BinarySearchFunc(items, item.First, func(b model.BudgetItem, d model.Date) int { return cmp.Compare(b.First, d) })
 		if taken {
-			return model.BudgetPlan{}, model.ErrSameDay
+			return nil, model.ErrSameDay
 		}
-		items = slices.Insert(items, i, b)
-		spans = append(spans, model.Span{From: b.First, To: endOf(items, i)})
+		items = slices.Insert(items, i, item)
+		b, is = &item, model.Span{From: item.First, To: endOf(items, i)}
 	}
-	// A period that a budget cut short is whole again once that budget no longer begins there.
-	if old != nil && old.First != "" && (e.Op == model.BudgetOpRemove || e.Input.First > old.First) {
-		for _, k := range r.ledger.Kept.Periods {
-			if k.Last.AddDays(1) == old.First && nextStart(k.Rhythm, k.First) > old.First {
-				spans[0].From = k.First
-			}
-		}
+	after := *r
+	after.ledger.Budgets, after.items, after.hindsight = items, items, true
+	// A matched budget that keeps its transfer changes only on the days it gains or loses.
+	following := old != nil && b != nil && old.Matched && b.Matched && r.samePick(old.Pick, b.Pick)
+	after.ledger.Kept.Periods = after.refrozen(r.Keep().Periods, func(d model.Date) bool {
+		before, now := old != nil && holds(was, d), b != nil && holds(is, d)
+		return before != now || now && !following
+	})
+	if old != nil {
+		after.rejoin(old.First)
 	}
-	r.settlePicks(items)
-	plan := model.BudgetPlan{Budgets: items}
-	forget := spans[0]
-	for _, s := range spans[1:] {
-		forget.From = min(forget.From, s.From)
-		if s.To == "" || forget.To != "" && s.To > forget.To {
-			forget.To = s.To
-		}
+	after.ledger.Kept.Periods = slices.DeleteFunc(after.ledger.Kept.Periods, func(k model.KeptPeriod) bool {
+		return k.Last >= r.today && !slices.Contains(r.ledger.Kept.Periods, k) && !after.lost(k)
+	})
+	after.divide()
+	// Later on, the period of today is cut by what was known as it went. Where that would cut it otherwise than it
+	// shows now, because the transfer was recognised only since, it is frozen too.
+	later := after
+	later.ledger.Kept.Periods, later.hindsight = after.Keep().Periods, false
+	later.divide()
+	now := after.whole[len(after.whole)-1]
+	if !now.frozen && !sameFigures(now, later.whole[len(later.whole)-1]) {
+		after.ledger.Kept.Periods = append(later.ledger.Kept.Periods, after.kept(now, now.Last))
+		after.divide()
 	}
-	plan.Periods = slices.DeleteFunc(slices.Clone(r.ledger.Kept.Periods), func(k model.KeptPeriod) bool { return touches(forget, k) })
-	return plan, nil
+	return &after, nil
 }
 
-func touches(s model.Span, k model.KeptPeriod) bool {
-	return k.Last >= s.From && (s.To == "" || k.First <= s.To)
+func holds(s model.Span, d model.Date) bool { return d >= s.From && (s.To == "" || d <= s.To) }
+
+// samePick also takes the app's choice for the same as the transfer it has chosen.
+func (r *Rules) samePick(old, now string) bool {
+	chain, _, ok := r.payments.choice()
+	return old == now || now == "" && ok && old == r.payments.id(chain[len(chain)-1].stream)
+}
+
+// refrozen leaves of each frozen period the days before and after those to be worked out again. One that would
+// have to be worked out from a lost transfer stays.
+func (r *Rules) refrozen(rows []model.KeptPeriod, again func(model.Date) bool) []model.KeptPeriod {
+	var out []model.KeptPeriod
+	for _, k := range rows {
+		first, last := k.First, k.Last
+		for first <= last && again(first) {
+			first = first.AddDays(1)
+		}
+		if first > last {
+			if r.lost(k) && k.Last <= cmp.Or(endOf(r.items, r.itemOn(k.First)), k.Last) {
+				out = append(out, k)
+			}
+			continue
+		}
+		day := first
+		for day <= last && !again(day) {
+			day = day.AddDays(1)
+		}
+		k.First, k.Last = first, day.AddDays(-1)
+		out = append(out, k)
+	}
+	return out
+}
+
+// lost says that a frozen period has an amount its budget can no longer give.
+func (r *Rules) lost(k model.KeptPeriod) bool {
+	i := r.itemOn(k.First)
+	if !k.Matched || k.Budget == nil || i == noItem || !r.items[i].Matched {
+		return false
+	}
+	_, _, ok := r.followed(r.items[i])
+	return !ok
+}
+
+// rejoin makes whole again the frozen period that was cut where a budget began, once none begins there.
+func (r *Rules) rejoin(at model.Date) {
+	if at == "" || slices.ContainsFunc(r.items, func(b model.BudgetItem) bool { return b.First == at }) {
+		return
+	}
+	rows := r.ledger.Kept.Periods
+	i := slices.IndexFunc(rows, func(k model.KeptPeriod) bool {
+		return k.Last.AddDays(1) == at && nextStart(k.Rhythm, k.First) > at || k.First == at && startOf(k.Rhythm, at) < at
+	})
+	if i < 0 {
+		return
+	}
+	whole := rows[i]
+	item := r.itemOn(whole.First)
+	switch {
+	case whole.Last < at:
+		whole.Last = earlier(nextStart(whole.Rhythm, whole.First).AddDays(-1), endOf(r.items, max(item, 0)))
+	case r.lost(whole):
+		whole.First = max(startOf(whole.Rhythm, at), r.items[item].First)
+	default:
+		// A matched budget opened here with an earlier amount. Its first period is worked out again.
+		r.ledger.Kept.Periods = slices.Delete(rows, i, i+1)
+		return
+	}
+	rows = slices.DeleteFunc(rows, func(k model.KeptPeriod) bool { return k.First >= whole.First && k.Last <= whole.Last })
+	i, _ = slices.BinarySearchFunc(rows, whole.First, func(k model.KeptPeriod, d model.Date) int { return cmp.Compare(k.First, d) })
+	r.ledger.Kept.Periods = slices.Insert(rows, i, whole)
 }
 
 // itemFrom checks a budget as given. old is the one it takes the place of, if any.
@@ -149,17 +232,18 @@ func (r *Rules) itemFrom(in model.BudgetInput, old *model.BudgetItem) (model.Bud
 		}
 	}
 	if in.Matched {
-		chain, _, ok := r.payments.choice()
-		switch {
-		case old != nil && old.Matched && in.Pick != "" && in.Pick == strings.TrimSuffix(old.Pick, withMoves):
-			b.Pick = old.Pick
-		case in.Pick != "" && (!ok || in.Pick != r.payments.id(chain[len(chain)-1].stream)):
+		if !r.samePick(in.Pick, "") {
 			b.Pick = in.Pick
 		}
 		// Without a transfer to go by yet, weeks from Monday are assumed, as everywhere.
 		b.Rhythm = model.DefaultRhythm
 		if chain, _, ok := r.followed(b); ok {
 			b.Rhythm = chain[len(chain)-1].Rhythm
+		} else if old != nil && old.Matched && b.Pick == old.Pick {
+			// Its transfer is gone, yet its days can change.
+			if validRhythm(old.Rhythm) == nil {
+				b.Rhythm = old.Rhythm
+			}
 		} else if b.Pick != "" {
 			return b, model.ErrNotFound
 		}
@@ -184,33 +268,12 @@ func (r *Rules) itemFrom(in model.BudgetInput, old *model.BudgetItem) (model.Bud
 	return b, validRhythm(b.Rhythm)
 }
 
-// settlePicks ties every matched budget that another follows to the transfer it follows now, so that a later choice
-// of the app leaves it alone. The last one goes on with the app's choice while that is the same.
-func (r *Rules) settlePicks(items []model.BudgetItem) {
-	chain, _, ok := r.payments.choice()
-	if !ok {
-		return
-	}
-	settled := r.payments.id(chain[0].stream) + withMoves
-	for i := range items {
-		b, last := &items[i], i == len(items)-1
-		switch {
-		case !b.Matched:
-		case !last && b.Pick == "":
-			b.Pick = settled
-		case last && b.Pick == settled:
-			b.Pick = ""
-		}
-	}
-}
-
 // Outlook compares the periods there are with those after the edit.
 func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
-	plan, err := r.Plan(e)
+	after, err := r.edited(e)
 	if err != nil {
 		return model.BudgetOutlook{}, err
 	}
-	after := r.with(plan)
 	var out model.BudgetOutlook
 	if e.Op != model.BudgetOpRemove {
 		i := slices.IndexFunc(after.items, func(b model.BudgetItem) bool { return b.First == e.Input.First })
@@ -240,13 +303,4 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 func sameFigures(p, q period) bool {
 	return p.First == q.First && p.Last == q.Last && p.Every == q.Every && p.matched == q.matched &&
 		(p.budget == nil) == (q.budget == nil) && (p.budget == nil || *p.budget == *q.budget)
-}
-
-// with gives the figures once a plan is saved.
-func (r *Rules) with(plan model.BudgetPlan) *Rules {
-	after := *r
-	after.ledger.Budgets = plan.Budgets
-	after.ledger.Kept.Periods = plan.Periods
-	after.divide()
-	return &after
 }
