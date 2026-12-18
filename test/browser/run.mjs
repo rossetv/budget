@@ -141,6 +141,78 @@ try {
     });
   }
 
+  // ---- a long age line on two lines keeps off the balance
+
+  await withState('limit', 'sam', async (dev) => {
+    for (const dark of [false, true]) {
+      await check(`a wrapped age line leaves room above the balance at 390 wide, ${dark ? 'dark' : 'light'}`, async () => {
+        const page = await open(dev.address, phone, dark);
+        await page.until(`!!document.querySelector('.sync > span')?.offsetParent`, 'the age line');
+        await page.settled();
+        const [height, low, top] = await page.run(`(() => {
+          const line = document.querySelector('.sync').getBoundingClientRect();
+          return [line.height, line.bottom, document.querySelector('.big').getBoundingClientRect().top];
+        })()`);
+        expect(height > 30, 'the age line no longer wraps here, so this check shows nothing');
+        expect(top >= low - 4, `the balance starts at ${top} under an age line that ends at ${low}`);
+        await finished(page);
+      });
+    }
+  });
+
+  // ---- the balance is read as its amount, not as ten digits for every place
+
+  await withState('usual', '', async (dev) => {
+    await check('the balance names its amount for a screen reader', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.big .num .a')?.children.length`, 'the balance');
+      const [label, rolling] = await page.run(`(() => {
+        const big = document.querySelector('.big');
+        return [big.getAttribute('aria-label'), big.querySelector('.num').getAttribute('aria-hidden')];
+      })()`);
+      expect(/^\D*[\d,]+\.\d\d$/.test(label || ''), `the balance is labelled ${JSON.stringify(label)}`);
+      expect(rolling === 'true', 'the rolling digits are read out');
+      await finished(page);
+    });
+  });
+
+  // ---- coming back from the bank's page unapproved says so
+
+  await withState('disconnected-unread-admin', '', async (dev) => {
+    await check('refusing the approval of a bank that needs reconnecting is told', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!byText_('button', 'Reconnect')`, 'the Reconnect button');
+      await page.run(`byText_('button', 'Reconnect').click()`);
+      await page.until(`location.origin !== ${JSON.stringify(dev.site)}`, 'the bank’s approval page');
+      await page.until(`!!document.querySelector('button[value=no]')`, 'the Not now button');
+      await page.run(`document.querySelector('button[value=no]').click()`);
+      await page.until(`location.origin === ${JSON.stringify(dev.site)}`, 'the way back');
+      await page.run(PAGE_HELPERS);
+      await page.until(`document.getElementById('toast')?.textContent.includes('Not approved')`, 'the notice');
+      await finished(page);
+    });
+  });
+
+  // ---- the budget's amount
+
+  await withState('setup-budget-none', '', async (dev) => {
+    await check('a negative amount is refused, not read as a positive one', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!byText_('button', 'Set it myself')`, 'the way to set it by hand');
+      await page.run(`byText_('button', 'Set it myself').click()`);
+      await page.until(`!!top_().querySelector('input[name=amount]')`, 'the amount');
+      await page.run(`(() => {
+        const input = top_().querySelector('input[name=amount]');
+        input.value = '-5';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.form.requestSubmit();
+      })()`);
+      await page.until(`!!top_().querySelector('.wrong')`, 'the amount to be refused');
+      expect((await page.run('heading_()')) !== 'Everything is ready', 'the budget was saved');
+      await finished(page);
+    });
+  });
+
   // ---- the week page and what opens from it, for the admin
 
   await withState('usual', '', async (dev) => {

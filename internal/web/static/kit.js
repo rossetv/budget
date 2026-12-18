@@ -192,8 +192,9 @@
           .find((part) => part.type === 'currency').value
       : '';
   // What someone typed, such as "€1,250.50", in the currency's smallest unit, or null when it is no amount.
+  // Only a currency's symbol or code may come before the digits, so "-5" is refused, not read as 5.
   function parseAmount(typed, decimals) {
-    const plain = typed.replace(/[\s,]/g, '').replace(/^[^\d.]+/, '');
+    const plain = typed.replace(/[\s,]/g, '').replace(/^[\p{Sc}\p{L}]+/u, '');
     const match = /^(\d+)(?:\.(\d*))?$/.exec(plain);
     if (!match || (match[2] || '').length > decimals) return null;
     const value = Number(match[1] + (match[2] || '').padEnd(decimals, '0'));

@@ -77,7 +77,15 @@
   top: 72px;
   font: 600 76px/1.1 var(--head);
   transform-origin: 0 0;
-  transform: translateY(calc(var(--y) + var(--p) * -44px)) scale(calc(1 - 0.64 * var(--p)));
+  transform: translateY(calc(var(--y) + var(--p) * -44px + var(--room, 0px) * max(0, 1 - 4 * var(--p))))
+    scale(calc(1 - 0.64 * var(--p)));
+}
+/* The age line on two lines would touch the figure: it is set closer and the figure gives way. */
+.cap.wraps {
+  --room: 8px;
+}
+.cap.wraps .sync {
+  line-height: 18px;
 }
 .big.four {
   font-size: 68px;

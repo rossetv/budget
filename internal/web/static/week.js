@@ -16,6 +16,7 @@
   const big = h('.big');
   const corner = h('.acct');
   const cap = h('.cap', h('.capbg'), ring, title, age, big, corner);
+  new ResizeObserver(() => cap.classList.toggle('wraps', age.offsetHeight > 30)).observe(age);
   const say = h('p.say', { 'aria-live': 'polite' });
   const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'));
   const split = h('dl.split');
@@ -226,12 +227,14 @@
   // value is an amount as written, such as -€1,234.56, ¥5,400 or CHF 12.50.
   function roll(el, value, still) {
     if (!el.firstChild) {
-      el.append(h('span.sr'), h('span.num', { 'aria-hidden': 'true' }, h('span.a'), h('small')));
+      el.append(h('span.sr', { 'aria-hidden': 'true' }), h('span.num', { 'aria-hidden': 'true' }, h('span.a'), h('small')));
+      el.setAttribute('role', 'img');
     }
     const num = $('.num', el);
     const [, whole, decimals = ''] = /^(.*?)(?:\.(\d+))?$/.exec(value);
     const tight = el === big ? 0.02 : 0;
     $('.sr', el).textContent = value;
+    el.setAttribute('aria-label', value);
     el.value = value;
     num.classList.toggle('still', !!still || calm());
     const isStill = num.classList.contains('still');
