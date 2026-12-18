@@ -262,7 +262,7 @@ var promises = map[string]func(shown){
 	"ticked": tickedWays, "bottom": tickedWays, "alex": tickedWays,
 	"refresh": func(s shown) {
 		main := s.account(devbank.Main)
-		s.is("the first figures are there, from yesterday", main.Balance.Amount == 563_13 &&
+		s.is("the first figures are there, from yesterday", main.Amount == 563_13 &&
 			model.DateOf(main.LastRead.In(devbank.Zone)) == s.rules.Today().AddDays(-1))
 	},
 
@@ -323,7 +323,7 @@ var promises = map[string]func(shown){
 		s.about("Example Bank's read", s.account(devbank.Main).LastRead, s.start)
 		s.about("Sample Savings' read", s.account(devbank.Everyday).LastRead, s.start.Add(-3*time.Hour))
 		s.about("Sample Savings' next try", s.connection(devbank.Sample).NextTry, s.start.Add(2*time.Hour))
-		s.is("Example Bank's new balance", s.account(devbank.Main).Balance.Amount == 568_33)
+		s.is("Example Bank's new balance", s.account(devbank.Main).Amount == 568_33)
 	},
 	"closed": func(s shown) {
 		s.about("the current account's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute))
