@@ -138,3 +138,22 @@ type notTracked struct{ model.View }
 func (notTracked) Period(context.Context, model.Person, int) (model.PeriodPage, error) {
 	return model.PeriodPage{}, &model.NotTrackedError{From: "2027-01-04"}
 }
+
+func TestTheAccountsOwnCurrencyIsKeptAsEmptyAndWakesNothing(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	main := model.Account{Hash: "main", UID: "uid-main", Holder: "Alex Example", Name: "Main", Kind: model.AccountCurrent,
+		IBAN: "IE29AIBK93115212345678", Currency: "EUR", State: model.AccountOpen}
+	_, err := s.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Example Bank"},
+		model.Session{ID: "approval", ValidUntil: noon.AddDate(0, 3, 0), Accounts: []model.Account{main}})
+	must(t, err)
+	must(t, s.store.Count(t.Context(), []string{"main"}, func(model.Ledger) model.Kept { return model.Kept{} }))
+	own := fmt.Sprintf("/api/people/%d", s.sam.ID)
+	s.do(t, "PATCH", own, sam, `{"currency":"USD"}`)
+	if w := s.do(t, "PATCH", own, sam, `{"currency":"EUR"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	if p, _ := s.store.PersonByEmail(t.Context(), sam); p.Currency != "" || s.rates.woken.Load() != 1 {
+		t.Errorf("the currency is %q, woken %d times", p.Currency, s.rates.woken.Load())
+	}
+}

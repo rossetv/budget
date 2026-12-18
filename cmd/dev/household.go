@@ -44,6 +44,8 @@ type household struct {
 	rates  *fx.Service
 
 	noBalances atomic.Bool // the banks answer every balance with none
+	noRates    atomic.Bool // the rate source answers every day without rates
+	ratesAsked atomic.Int64
 
 	bankAddress string
 	bankServer  *http.Server
@@ -91,6 +93,11 @@ func (h *household) bankHandler() http.Handler {
 	rates := devbank.Rates()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == devbank.RatesPath {
+			h.ratesAsked.Add(1)
+			if h.noRates.Load() {
+				_, _ = io.WriteString(w, `<rates><info>no rates</info></rates>`)
+				return
+			}
 			rates.ServeHTTP(w, r)
 			return
 		}

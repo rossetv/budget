@@ -43,6 +43,9 @@ const (
 	shutdownWait = 8 * time.Second
 )
 
+// ratesBase is where the exchange rates are asked for; tests put a local source in its place.
+var ratesBase = fx.DefaultBase
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -97,7 +100,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log)
-	rates := fx.New(s, fx.DefaultBase, func() model.Date { return today(s) })
+	rates := fx.New(s, ratesBase, func() model.Date { return today(s) })
 	v := view.New(s, time.Now, view.WithFX(rates))
 	check := access.New(c.Team, c.Audiences)
 

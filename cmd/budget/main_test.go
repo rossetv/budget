@@ -5,10 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +23,8 @@ import (
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/config"
 	"github.com/rossetv/budget/internal/devaccess"
+	"github.com/rossetv/budget/internal/devbank"
+	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/store"
 )
@@ -304,14 +309,103 @@ func TestAdminGivesTheAdminANewAddressAndNoOneElse(t *testing.T) {
 	})
 }
 
-// Without the rates the view never translates, and no page would show it.
-func TestTheViewIsGivenTheRates(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("main.go")
+// apart sends the sign-in's keys to the pretend sign-in and every other address, the local rate source
+// included, to the network.
+type apart struct {
+	signIn *devaccess.Access
+	local  string // the only other host that is called
+	other  http.RoundTripper
+}
+
+func (a apart) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == team {
+		return a.signIn.RoundTrip(r)
+	}
+	if r.URL.Host != a.local {
+		return nil, fmt.Errorf("a call to %s, which no test may make", r.URL.Host)
+	}
+	return a.other.RoundTrip(r)
+}
+
+func TestAPersonWhoChoosesAnotherCurrencyGetsTheirPageTranslatedAtTheSourcesRates(t *testing.T) {
+	if ratesBase != "https://nationalbank.kz" {
+		t.Fatalf("the rates are asked of %s", ratesBase)
+	}
+	sign := signIn(t)
+	asked := make(chan struct{}, 1)
+	source := devbank.Rates()
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		source.ServeHTTP(w, r)
+	}))
+	t.Cleanup(local.Close)
+	http.DefaultTransport = apart{signIn: sign, local: strings.TrimPrefix(local.URL, "http://"), other: &http.Transport{}}
+	ratesBase = local.URL
+	t.Cleanup(func() { ratesBase = fx.DefaultBase })
+
+	dir := t.TempDir()
+	var admin model.Person
+	withStore(t, dir, func(ctx context.Context, s *store.Store) error {
+		var err error
+		if admin, err = s.Claim(ctx, alex); err != nil {
+			return err
+		}
+		main := model.Account{Hash: "main", UID: "uid-main", Holder: "Alex Example", Name: "Main", Kind: model.AccountCurrent,
+			IBAN: "IE29AIBK93115212345678", Currency: "EUR", State: model.AccountOpen}
+		id, err := s.SaveApproval(ctx, 0, model.BankID{Country: "IE", Name: "Example Bank"},
+			model.Session{ID: "approval", ValidUntil: time.Now().AddDate(0, 3, 0), Accounts: []model.Account{main}})
+		if err != nil {
+			return err
+		}
+		if err := s.Count(ctx, []string{"main"}, func(model.Ledger) model.Kept { return model.Kept{} }); err != nil {
+			return err
+		}
+		l, err := s.Ledger(ctx)
+		if err != nil {
+			return err
+		}
+		if err := s.SaveRead(ctx, model.Read{Connection: id, At: time.Now(), Accounts: []model.AccountRead{{
+			Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 5000},
+			Entries: []model.Entry{},
+		}}}); err != nil {
+			return err
+		}
+		return s.UpdateInstallation(ctx, func(i *model.Installation) {
+			i.SetUp, i.TrackingAsked, i.TimeZone = true, true, "Europe/Dublin"
+		})
+	})
+	a := startApp(t, dir)
+	proof, err := sign.Proof(alex, access.Site)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "view.New(s, time.Now, view.WithFX(rates))") {
-		t.Error("the view is built without the rates")
+	currency := func() string {
+		_, body := send(t, "GET", a.site+"/api/period?ago=0", proof, "")
+		var page model.PeriodPage
+		if err := json.Unmarshal([]byte(body), &page); err != nil {
+			t.Fatalf("the page is %q", body)
+		}
+		return page.Currency.Code
+	}
+	if got := currency(); got != "EUR" {
+		t.Fatalf("before the choice the page is in %s", got)
+	}
+	if status, body := send(t, "PATCH", fmt.Sprintf("%s/api/people/%d", a.site, admin.ID), proof, `{"currency":"KZT"}`); status != http.StatusNoContent {
+		t.Fatalf("the choice answered %d %q", status, body)
+	}
+	for range 500 {
+		if currency() == "KZT" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case <-asked:
+		t.Error("the source was asked and the page is still not translated")
+	default:
+		t.Error("the source was never asked")
 	}
 }

@@ -398,8 +398,9 @@ func inTenge(seed func(context.Context, *household) error) func(context.Context,
 	}
 }
 
-// noRate is a state where Sam chose dollars and no rate is known.
+// noRate is a state where Sam chose dollars and the source never has a rate.
 func noRate(ctx context.Context, h *household) error {
+	h.noRates.Store(true)
 	if err := usual(ctx, h); err != nil {
 		return err
 	}

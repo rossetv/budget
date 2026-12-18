@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -365,7 +366,7 @@ var promises = map[string]func(shown){
 	"settings-many": func(s shown) { s.is("tracking began", s.Installation.TrackFrom != "") },
 	"short": func(s shown) {
 		p := s.rules.Period(0)
-		s.is("this week ends today, as another budget begins tomorrow", p.Last == s.rules.Today() && len(s.Ledger.Budgets) == 2)
+		s.is("this week ends today, as another budget begins tomorrow", p.Last == s.rules.Today() && len(s.Budgets) == 2)
 	},
 	"tenge": inTenge1, "tenge-long": inTenge1, "tenge-earlier": inTenge1, "tenge-earlier-1": inTenge1,
 	"no-rate": func(s shown) {
@@ -664,18 +665,45 @@ func TestTheManyCardsStateHasCardsLatelyLongAgoAndNever(t *testing.T) {
 	s.is("tracking began 8 weeks ago", s.Installation.TrackFrom == "2027-03-09" && s.Installation.TrackingAsked)
 }
 
-func TestThePretendRatesAreAskedOfTheLocalSourceAndNeverTheRealOne(t *testing.T) {
+// ratesRun runs the household's rates for a while, and gives how many days the pretend source was asked for.
+func ratesRun(t *testing.T, h *household, enough int64) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { h.rates.Run(ctx); close(done) }()
+	for range 600 {
+		if h.ratesAsked.Load() >= enough {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if h.ratesAsked.Load() < enough {
+		t.Fatalf("the pretend source was asked for %d days, not %d", h.ratesAsked.Load(), enough)
+	}
+}
+
+func TestTheRatesAreAskedOfThePretendSourceAndKeptForEveryDay(t *testing.T) {
 	t.Parallel()
 	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
-	if err := usual(t.Context(), h); err != nil {
+	if err := inTenge(usual)(t.Context(), h); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Get(h.bankAddress + devbank.RatesPath + "?fdate=04.05.2027")
-	if err != nil {
+	ratesRun(t, h, 2)
+	if r, err := h.store.RatesOn(t.Context(), "2027-05-04"); err != nil || r.PerUnit["EUR"] == 0 {
+		t.Errorf("no rate kept for today: %v", err)
+	}
+}
+
+func TestInTheNoRateStateTheSourceNeverHasARate(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	if err := noRate(t.Context(), h); err != nil {
 		t.Fatal(err)
 	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the pretend source gave %d", resp.StatusCode)
+	ratesRun(t, h, 3)
+	if _, err := h.store.RatesOn(t.Context(), "2027-05-04"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a rate was kept: %v", err)
 	}
 }
