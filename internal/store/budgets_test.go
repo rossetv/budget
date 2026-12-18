@@ -76,50 +76,36 @@ func TestAnInstallationNotSetUpIsStillToBeAsked(t *testing.T) {
 	equal(t, ledger(t, s).Installation.TrackingAsked, false)
 }
 
-func TestAPlanReplacesTheListAndForgetsOnlyTheFrozenPeriodsItCovers(t *testing.T) {
+func TestAPlanReplacesTheListAndThePeriodsExactly(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	week := func(first model.Date) model.KeptPeriod {
-		return model.KeptPeriod{First: first, Last: first.AddDays(6), Rhythm: model.DefaultRhythm, Matched: true}
-	}
-	must(t, s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
-		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-02"), week("2026-02-09"), week("2026-02-16")}}, nil
-	}))
-	items := []model.BudgetItem{{Budget: model.Budget{Matched: true}}, {First: "2026-03-01", Budget: model.Budget{Amount: 100, Currency: "EUR", Rhythm: model.DefaultRhythm}}}
-	must(t, s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: items, Forget: &model.Span{From: "2026-02-11", To: "2026-02-12"}}, nil
-	}))
-	l := ledger(t, s)
-	equal(t, l.Budgets, items)
-	equal(t, l.Kept.Periods, []model.KeptPeriod{week("2026-02-02"), week("2026-02-16")})
-	equal(t, l.Budget.Amount, model.Cents(100)) // the newest that has begun
-}
-
-func TestAPlanThatForgetsNothingKeepsEveryFrozenPeriod(t *testing.T) {
-	t.Parallel()
-	s := open(t, t.TempDir())
-	kept := []model.KeptPeriod{{First: "2026-02-02", Last: "2026-02-08", Rhythm: model.DefaultRhythm, Matched: true}}
+	kept := []model.KeptPeriod{week("2026-02-02"), week("2026-02-09"), week("2026-02-16"), week("2026-02-23")}
 	must(t, s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
 		return model.Budget{Matched: true}, model.Kept{Periods: kept}, nil
 	}))
-	future := []model.BudgetItem{{Budget: model.Budget{Matched: true}}, {First: "2099-01-04", Budget: model.Budget{Amount: 100, Currency: "EUR", Rhythm: model.DefaultRhythm}}}
+	items := []model.BudgetItem{{Budget: model.Budget{Matched: true}}, {First: "2026-03-01", Budget: model.Budget{Amount: 100, Currency: "EUR", Rhythm: model.DefaultRhythm}}}
+	cut := week("2026-02-09")
+	cut.Last, cut.Matched = "2026-02-12", false
+	after := []model.KeptPeriod{kept[0], cut, kept[3]} // one kept, one shortened, one dropped
 	must(t, s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: future}, nil
+		return model.BudgetPlan{Budgets: items, Periods: after}, nil
 	}))
-	equal(t, ledger(t, s).Kept.Periods, kept)
+	l := ledger(t, s)
+	equal(t, l.Budgets, items)
+	equal(t, l.Kept.Periods, after)
+	equal(t, l.Budget.Amount, model.Cents(100)) // the newest that has begun
 }
 
 func TestAFailedPlanLeavesTheListAndPeriodsAsTheyWere(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	before := ledger(t, s)
 	must(t, s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
-		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{{First: "2026-02-02", Last: "2026-02-08", Rhythm: model.DefaultRhythm}}}, nil
+		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-02")}}, nil
 	}))
-	before = ledger(t, s)
+	before := ledger(t, s)
 	bad := model.BudgetItem{First: "2026-03-01", Budget: model.Budget{Currency: "EUR"}} // a budget of nothing
 	if s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: []model.BudgetItem{{}, bad}}, nil
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{}, bad}, Periods: nil}, nil
 	}) == nil {
 		t.Fatal("a plan with a budget of nothing was saved")
 	}
@@ -164,15 +150,12 @@ func TestTheTrackingChoiceIsKept(t *testing.T) {
 
 func TestKeptPeriodsWithAGapAreSavedAgainByEveryPathThatSavesThem(t *testing.T) {
 	t.Parallel()
-	week := func(first model.Date) model.KeptPeriod {
-		return model.KeptPeriod{First: first, Last: first.AddDays(6), Rhythm: model.DefaultRhythm, Matched: true}
-	}
 	s, id := connected(t)
 	must(t, s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
 		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-02"), week("2026-02-09"), week("2026-02-16")}}, nil
 	}))
 	must(t, s.ChangeBudgets(t.Context(), func(l model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: l.Budgets, Forget: &model.Span{From: "2026-02-09", To: "2026-02-15"}}, nil
+		return model.BudgetPlan{Budgets: l.Budgets, Periods: []model.KeptPeriod{week("2026-02-02"), week("2026-02-16")}}, nil
 	}))
 	gapped := []model.KeptPeriod{week("2026-02-02"), week("2026-02-16")}
 	same := func(l model.Ledger) model.Kept { return model.Kept{Periods: l.Kept.Periods} }
@@ -186,4 +169,8 @@ func TestKeptPeriodsWithAGapAreSavedAgainByEveryPathThatSavesThem(t *testing.T) 
 	if s.Count(t.Context(), []string{main}, func(model.Ledger) model.Kept { return overlap }) == nil {
 		t.Error("overlapping periods were kept")
 	}
+}
+
+func week(first model.Date) model.KeptPeriod {
+	return model.KeptPeriod{First: first, Last: first.AddDays(6), Rhythm: model.DefaultRhythm, Matched: true}
 }

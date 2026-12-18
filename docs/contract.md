@@ -177,10 +177,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
-  the preview shows. The store saves a `BudgetPlan` whole and in one transaction: the new list, and the
-  deletion of the frozen periods that have a day inside `Forget`, both ends included, none when it is nil (a budget
-  that begins after every frozen period forgets nothing). `Forget` covers the days of the budgets
-  the edit changes, as they were and as they become. Nothing else of the stored data changes.
+  the preview shows. The store saves a `BudgetPlan` whole and in one transaction: the new list, and
+  the whole list of frozen periods as it must be after the change (`Periods`, oldest first, gaps allowed), in
+  place of the old. A period the edit touches is left out or cut; the others are as they were. Nothing else of
+  the stored data changes.
 - A budget is changed, or removed, as one entry: `Was` names it by its first day, which may itself be changed.
   After a removal the budget before it carries on; with none before it, those days have no budget. The only
   budget can be changed and not removed (`ErrOnlyBudget`). A first day another budget has is `ErrSameDay`, and

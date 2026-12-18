@@ -75,11 +75,12 @@ type Span struct {
 	To   Date `json:"to"`
 }
 
-// BudgetPlan is what a BudgetEdit comes to: the whole new list, and the days whose frozen periods are
-// deleted (every one that has a day inside Forget). Frozen periods elsewhere stay, so gaps are allowed.
+// BudgetPlan is what a BudgetEdit comes to: the whole new list, and the whole list of frozen periods as it
+// must be after the change, oldest first. Periods the change drops or shortens are not in it as they were;
+// gaps are allowed.
 type BudgetPlan struct {
 	Budgets []BudgetItem
-	Forget  *Span // nil forgets nothing, as for a budget that begins after every frozen period
+	Periods []KeptPeriod
 }
 
 // KeptPeriod is an earlier period whose budget no longer depends on what is stored.

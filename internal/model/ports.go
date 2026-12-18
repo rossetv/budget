@@ -89,7 +89,7 @@ type Store interface {
 	SetBudget(ctx context.Context, change func(Ledger) (Budget, Kept, error)) error
 
 	// ChangeBudgets saves the plan that change gives from the Ledger as it is inside the transaction: the new
-	// list in place of the old, and the deletion of the frozen periods in Forget. ErrNotFound, ErrSameDay and
+	// list in place of the old, and the frozen periods the plan holds in place of the old. ErrNotFound, ErrSameDay and
 	// ErrOnlyBudget are what Rules.Plan gives, passed on.
 	ChangeBudgets(ctx context.Context, change func(Ledger) (BudgetPlan, error)) error
 

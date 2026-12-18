@@ -132,9 +132,7 @@ func (r *Rules) Plan(e model.BudgetEdit) (model.BudgetPlan, error) {
 			forget.To = s.To
 		}
 	}
-	if slices.ContainsFunc(r.ledger.Kept.Periods, func(k model.KeptPeriod) bool { return touches(forget, k) }) {
-		plan.Forget = &forget
-	}
+	plan.Periods = slices.DeleteFunc(slices.Clone(r.ledger.Kept.Periods), func(k model.KeptPeriod) bool { return touches(forget, k) })
 	return plan, nil
 }
 
@@ -248,9 +246,7 @@ func sameFigures(p, q period) bool {
 func (r *Rules) with(plan model.BudgetPlan) *Rules {
 	after := *r
 	after.ledger.Budgets = plan.Budgets
-	after.ledger.Kept.Periods = slices.DeleteFunc(slices.Clone(r.ledger.Kept.Periods), func(k model.KeptPeriod) bool {
-		return plan.Forget != nil && touches(*plan.Forget, k)
-	})
+	after.ledger.Kept.Periods = plan.Periods
 	after.divide()
 	return &after
 }
