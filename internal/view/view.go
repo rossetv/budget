@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rates"
 	"github.com/rossetv/budget/internal/rules"
 )
 
@@ -28,11 +29,31 @@ func (e *OutOfReachError) Unwrap() error { return model.ErrOutOfReach }
 type View struct {
 	store model.Store
 	now   func() time.Time
+	rates *rates.Table // nil for the packed table
 }
 
 var _ model.View = (*View)(nil)
 
-func New(store model.Store, now func() time.Time) *View { return &View{store: store, now: now} }
+// Option changes how New builds a View.
+type Option func(*View)
+
+// WithRates names the currency a purchase was paid in from the given table of exchange rates instead of the packed one.
+func WithRates(t rates.Table) Option { return func(v *View) { v.rates = &t } }
+
+func New(store model.Store, now func() time.Time, opts ...Option) *View {
+	v := &View{store: store, now: now}
+	for _, o := range opts {
+		o(v)
+	}
+	return v
+}
+
+func (v *View) rulesOn(l model.Ledger, at time.Time) *rules.Rules {
+	if v.rates == nil {
+		return rules.New(l, at)
+	}
+	return rules.NewWith(l, at, *v.rates)
+}
 
 func (v *View) Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error) {
 	s, err := v.look(ctx, p)
@@ -141,7 +162,7 @@ func (v *View) PreviewBudget(ctx context.Context, c model.BudgetChange) (model.B
 	if err != nil {
 		return model.BudgetPreview{}, err
 	}
-	_, kept, err := rules.New(l, at).Change(c)
+	_, kept, err := v.rulesOn(l, at).Change(c)
 	if err != nil || len(kept.Periods) == 0 {
 		return model.BudgetPreview{}, err
 	}

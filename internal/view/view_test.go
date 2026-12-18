@@ -107,6 +107,32 @@ func TestTheBankRowsPaidAbroadNameWhatTheyWerePaidIn(t *testing.T) {
 	}
 }
 
+func TestAViewGivenRatesOfItsOwnNamesWhatWasPaidIn(t *testing.T) {
+	t.Parallel()
+	h := withBankRows(t)
+	cloudnest := func(v *View) *model.Original {
+		list, err := v.Purchases(t.Context(), h.alex, "2027-04-23", "2027-04-23")
+		h.must(err)
+		i := slices.IndexFunc(list.Purchases, func(p model.Purchase) bool { return p.Name == "Cloudnest" })
+		if i < 0 {
+			t.Fatalf("no Cloudnest in %+v", list.Purchases)
+		}
+		return list.Purchases[i].Original
+	}
+	if got := cloudnest(h.View); got != nil {
+		t.Errorf("the packed rates are too old for these days, yet it was paid in %+v", got)
+	}
+	dated, err := rates.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated.Date = string(model.DateOf(h.now))
+	own := New(h.store, func() time.Time { return h.now }, WithRates(dated))
+	if a, b := asJSON(t, cloudnest(own)), `{"currency":"USD","amount":"20.00"}`; a != b {
+		t.Errorf("paid in %s, want %s", a, b)
+	}
+}
+
 func TestMoneyBackIsNamedAfterTheSideThatIsNotTheHousehold(t *testing.T) {
 	t.Parallel()
 	refund := func(day model.Date, creditor, debtor model.Party, text string) model.Entry {

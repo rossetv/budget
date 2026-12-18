@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -50,7 +49,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if err != nil {
 		return nil, err
 	}
-	r := rules.New(l, at)
+	r := v.rulesOn(l, at)
 	l.Entries, l.Traces = nil, nil
 	return &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, money: within(people[me].LookBack, r)}, nil
 }
