@@ -170,10 +170,14 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   divided in its rhythm carried backwards, and has no budget.
 - `Kept.Periods` are the frozen periods: earlier periods whose budget no longer depends on what is stored.
   Ticking, unticking and disconnecting save `Rules.Keep` first, which freezes matched periods only; a typed
-  one is always worked out. A frozen period wins over the list for the days it covers, and runs of alike
+  one is always worked out. Each budget change (`Rules.Plan`) freezes every finished period of a matched budget
+  as it shows, so that no later transfer touches it; only the periods the changed budget governs are worked out
+  again first. A frozen period wins over the list for the days it covers, and runs of alike
   frozen periods show as one `BudgetEntry`. Frozen periods may have gaps, where a change of budget forgot some.
   A listed run of frozen periods that is not in `Ledger.Budgets` is changed and removed like any other entry,
-  named by its first day; only a first that names neither gives `ErrNotFound`.
+  named by its first day; only a first that names neither gives `ErrNotFound`. The `pick` of such an entry is
+  `gone` when no transfer known now brought its amount; its periods stay as frozen, and a change of the entry
+  keeps them where its transfer would have to work them out again.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
@@ -192,9 +196,9 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A matched budget follows its transfer's own days. When its first day is not one of them, it opens with a short
   period up to the next, whose budget is the latest such transfer before the first day, or none. `Opens` of
   `BudgetOutlook` is where the first full period begins.
-- A matched budget followed by another keeps its transfer by `Pick`, which is then always set (the choice of
-  the app resolved when it was saved). The last matched budget keeps the app's choice when `Pick` is empty.
-  A pick equal to the app's own choice is saved as no pick only for the last budget.
+- A matched budget keeps its transfer by `Pick`. An empty `Pick` leaves the choice to the app, and a pick equal
+  to the app's own choice is saved empty, whether or not another budget follows. Where one does, what the budget
+  brought is not left to later transfers: see the frozen periods above.
 - An amount kept in another currency than the accounts that count now is no budget.
 - `RegularTransfer.ID` is made by `internal/rules`, holds the length and a hash (for example `week/<hash>`) and no longer the weekday, and is the same each time it is worked out. A pick keeps working when the most common weekday changes.
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
@@ -211,7 +215,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 |---|---|
 | `internal/store` | saves `Ledger.Budgets`, `Kept`, rates and what a person or the installation holds; knows no rule. `ChangeBudgets` runs the function it is given on the ledger inside its transaction |
 | `internal/rules` | works out every period, budget, plan and outlook from the whole `Ledger`, the tracking start applied last; knows nothing of who is looking or of currencies |
-| `internal/reader` | `SetTracking` and `ChangeBudgets`: checks the day, takes the clock and time zone, and joins `Store` and `Rules`; frozen periods are saved as before |
+| `internal/reader` | `SetTracking` and `ChangeBudgets`: checks the day, takes the clock and time zone, and joins `Store` and `Rules`; the frozen periods saved are those `Plan` gives |
 | `internal/view` | what each person sees: hides what the tracking start and the look-back hide, translates, and fills `Settings` and the previews |
 | `internal/web` | checks each field of input, who may ask, and turns errors into `Problem`s |
 

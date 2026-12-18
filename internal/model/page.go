@@ -233,7 +233,7 @@ type BudgetEntry struct {
 	Last     Date        `json:"last"`  // the day before the next one begins; empty while it runs on
 	Phase    BudgetPhase `json:"phase"`
 	Matched  bool        `json:"matched"`
-	Pick     string      `json:"pick"`   // RegularTransfer.ID, as stored: empty for one set by hand, and for the last matched one that leaves the choice to the app
+	Pick     string      `json:"pick"`   // RegularTransfer.ID, as stored: empty for one set by hand, and for a matched one that leaves the choice to the app; "gone" for an old frozen budget whose transfer is lost
 	Amount   *Cents      `json:"amount"` // set by hand: the amount; matched: the latest transfer it follows by its last day or today, null when there is none
 	Source   string      `json:"source"` // matched: RegularTransfer.From of that transfer; otherwise empty
 	Currency Currency    `json:"currency"`
