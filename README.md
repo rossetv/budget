@@ -37,14 +37,16 @@ Access in front. Build it with `docker build -t example/budget .`, or use the on
 ```
 cp deploy/.env.example deploy/.env                    # fill it in
 cp /path/to/your/key.pem deploy/bank-key.pem          # the Enable Banking application's private key
-chmod 0444 deploy/bank-key.pem                        # user 65532 must be able to read it
+sudo chown 65532 deploy/bank-key.pem                  # user 65532 must be able to read it
+chmod 0400 deploy/bank-key.pem
 docker compose -f deploy/docker-compose.example.yml up -d
 ```
 
 [deploy/docker-compose.example.yml](deploy/docker-compose.example.yml) runs it read-only, as user 65532, with
 no capabilities and no new privileges, the key mounted read-only at `/run/secrets/bank-key.pem` and the data
 in the `/data` volume. Compose outside Swarm ignores the uid, gid and mode of a file secret, so the key keeps the
-host file's owner and mode: `chmod 0444` it, or `chown 65532` it.
+host file's owner and mode: `chown 65532` it and keep mode 0400. Only where `chown` is not possible, use
+`chmod 0444`, which lets every user on the host read the key.
 
 Every setting is required; a missing or malformed one is named in the log and the app exits.
 
@@ -129,15 +131,46 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 
 ## Limits
 
-- English only.
-- Personal accounts only; not for credit cards or overdrafts.
-- One currency: accounts from several banks count together, but only in one currency.
-- Only one real bank and one currency (euro) have been tried with a real bank.
-- A purchase's original currency is named only up to 6 months after the packed rates table, and 21 of the
-  40 currencies are never named.
+Banks and matching
+- Only Revolut in Ireland, with a euro account, has been tried with a real bank.
+- The rules for top-ups, direct debits, times of day and original currencies were worked out from Revolut's data; another bank may be recognised less.
+- Only about 90 days of history are read at first; older history builds up from then on.
+- The direct-debit rule is a pattern, not something the bank documents.
+- The time of day comes from the start of the bank's entry reference, which is undocumented. Where it does not fit the booking date, only the day shows.
+- A bank that gives no references: entries are told apart by content, so one the bank later changes can count twice or go missing for a while.
+- At some banks a second approval with the same login ends the first.
+- An account in several currencies at once cannot be chosen.
+- Entries with no way of paying (bank fees, purchases made inside Revolut) show nothing at the right of their details.
+- Some currencies are never named, because their rates sit too close to another's; the rest are named only when exactly one currency fits. A rare currency can be named as a common one.
+- The packed rates stop naming original currencies 6 months after their date. Run `make rates` and release a new image to renew.
 - The bank sets the pace. Background reads happen at most four times a day for each bank; the page also
   reads when opened with figures older than 15 minutes, and on refresh. A bank that refuses is left alone
   until the time it names (else about 6 hours).
+
+Money and periods
+- English only.
+- Personal accounts only; not for credit cards or overdrafts.
+- One currency: accounts from several banks count together, but only in one currency.
+- Automatic matching needs the same transfer three times, so a monthly budget is found after about 3 months. Until then set it by hand.
+- Changing a budget's length or first day cuts the last earlier period short.
+- If the top-up is missing and another transfer from the same pocket arrives, it is taken for a changed top-up.
+- A top-up moved for good by a day or two is read as a late one until the new day has occurred more often than the old; then earlier periods are re-dated (amounts unchanged).
+- A shifted top-up shows the small transfer as the week's budget for up to two days.
+- A transfer between counted accounts can skew the balance until both banks show it.
+- A transfer to your own account at another bank shows as spending until the other side arrives.
+- Topping up with another account's card counts as spending.
+- Two unrelated payments of the same amount a few days apart can be taken for an own transfer.
+- With a booked balance, Extra is too high until pending purchases book.
+- An account unticked for longer than the bank's history keeps a gap.
+
+Sign-in and Claude
+- Claude's sign-in was proved on a test server only.
+- A well-formed but wrong audience tag shows only when a sign-in is refused; the log then says so.
+
+Publishing
+- The pre-push check runs on the developer's machine and can be skipped; the publish check stops the image, not the code upload.
+- The Sigstore log names the repository and that an image was published, even while the repository is private.
+- Checked at phone sizes in a browser only, not on a real phone.
 
 ## Privacy
 
