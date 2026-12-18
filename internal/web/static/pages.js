@@ -163,7 +163,12 @@
       return;
     }
     p.waits = false;
-    p.el.replaceChildren(VIEWS[p.name](p));
+    // A page that cannot be drawn says so and can still be left, never leaving the one under it shut.
+    try {
+      p.el.replaceChildren(VIEWS[p.name](p));
+    } catch {
+      p.el.replaceChildren(page('Settings', h('.none', h('h3', 'This didn’t open'), 'Go back and try again.')));
+    }
   }
 
   // A newer answer is drawn where nobody is typing or choosing.
@@ -435,9 +440,12 @@
         const way = { kind: 'card', last4: digits.value, network: '', lastUsed: '', lastShop: '', shops: [], person: rules.admin };
         digits.value = '';
         let there = $(`[data-way="${keyOf(way)}"]`, list);
-        if (!there && !rules.ways().some((one) => keyOf(one) === keyOf(way))) {
-          draft.owners.set(keyOf(way), way.person);
-          draft.added.push(way);
+        if (!there) {
+          if (!rules.ways().some((one) => keyOf(one) === keyOf(way))) {
+            draft.owners.set(keyOf(way), way.person);
+            draft.added.push(way);
+          }
+          // A search may hide it: the whole list shows, so that its tick can be seen.
           search.value = '';
           draw();
           there = $(`[data-way="${keyOf(way)}"]`, list);
@@ -467,6 +475,7 @@
         list,
         !who.admin && newCard(),
         older > 0 &&
+          house.trackFrom &&
           h(
             '.note',
             `${older} older ${older === 1 ? 'card is' : 'cards are'} not listed: nobody used ${older === 1 ? 'it' : 'them'} since ${longDay(house.trackFrom)}, when tracking starts.`,
@@ -640,7 +649,7 @@
         .find((part) => part.type === 'currency').value;
     const paint = () => {
       const chosen = list.querySelector(':checked')?.value;
-      note.hidden = !chosen || chosen === account;
+      note.hidden = !account || !chosen || chosen === account;
       if (note.hidden) return;
       const line = self && (house.rate || view.page.rate);
       const rate = line?.to.code === chosen && !line.why && line.rate;
