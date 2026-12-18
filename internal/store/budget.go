@@ -143,9 +143,13 @@ func (s *Store) ChangeBudgets(ctx context.Context, change func(model.Ledger) (mo
 		if err := saveBudgets(ctx, tx, plan.Budgets); err != nil {
 			return err
 		}
+		if plan.Forget == nil {
+			return nil
+		}
 		// A period is forgotten when any of its days is inside the span; an empty end is no end.
+		f := *plan.Forget
 		_, err = tx.ExecContext(ctx, `DELETE FROM periods WHERE (? = '' OR last >= ?) AND (? = '' OR first <= ?)`,
-			plan.Forget.From, plan.Forget.From, plan.Forget.To, plan.Forget.To)
+			f.From, f.From, f.To, f.To)
 		return err
 	})
 }

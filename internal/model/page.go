@@ -20,7 +20,7 @@ type PeriodPage struct {
 	Banks    []string  `json:"banks"`    // of the accounts that count; while new, the connected banks
 	Accounts []string  `json:"accounts"` // the names of those that count
 	Missing  []string  `json:"missing"`  // those of them not in the figures: not read since they were ticked, or read without a balance
-	Currency Currency  `json:"currency"` // of every amount here
+	Currency Currency  `json:"currency"` // of every amount here, as Shown gives it
 	Me       int64     `json:"me"`
 	People   []Face    `json:"people"` // the admin first
 	Today    Date      `json:"today"`
@@ -32,8 +32,8 @@ type PeriodPage struct {
 	Limited  bool         `json:"limited"`  // the look-back or the tracking start ends the periods here, also where the stored ones end there too, so that nobody learns whether older ones exist
 	// TrackFrom is the day tracking starts, empty when everything is shown. Oldest stops at the period holding it.
 	TrackFrom Date `json:"trackFrom"`
-	// Rate is null while this person's amounts are in the account's currency by their own choice. Otherwise it
-	// says at what rate they are translated, or why they are not.
+	// Rate is null while amounts are in the account's currency with nothing to translate: no currency chosen, or
+	// the one chosen is the account's. Otherwise it says at what rate they are translated, or why they are not.
 	Rate   *RateLine      `json:"rate"`
 	Period *PeriodFigures `json:"period"` // null until an account that counts has been read, even when disconnected
 	// InAccount holds the same figures in the account's currency. It is set by View.PeriodBoth, for Claude, and
@@ -47,7 +47,11 @@ type RateWhy string
 const RateNone RateWhy = "none" // no rate for this pair is known at all
 
 // RateLine says how the amounts were translated: 1 unit of From is Rate units of To. The page then shows
-// Currency as To. With no rate, Why is set, Rate is 0, and the amounts are in From.
+// Currency as To. A Cents counts the smallest unit of its own Currency, 10^-Decimals of the unit, so a
+// translated amount is round(a * Rate * 10^To.Decimals / 10^From.Decimals) for the account's amount a, half
+// away from zero, taken for each shown amount on its own. A translated total can therefore differ from the sum
+// of its translated rows by the last digit. Tenge are whole tenge (Decimals 0), yen whole yen. The original
+// amount of a purchase, Original, keeps the bank's own currency and decimals. With no rate, Why is set, Rate is 0, and the amounts are in From.
 type RateLine struct {
 	From Currency `json:"from"` // the account's
 	To   Currency `json:"to"`   // the one this person chose, shown with Shown's decimals
@@ -141,6 +145,7 @@ type Purchase struct {
 	Name      string    `json:"name"`
 	Amount    Cents     `json:"amount"` // negative for money back
 	Paid      *Cents    `json:"paid"`   // what the account was charged, in RateLine.From; null unless Amount is translated
+	Rate      *RateLine `json:"rate"`   // in a PurchaseList only: the rate of the period this purchase falls in; null in a page, which has its own
 	Pending   bool      `json:"pending"`
 	By        int64     `json:"by"` // Person.ID
 	Way       Way       `json:"way"`
@@ -162,7 +167,6 @@ type PurchaseList struct {
 	Currency  Currency   `json:"currency"`
 	Since     Date       `json:"since"`     // the first day this person may see, the later of their look-back and the tracking start; empty without a limit
 	TrackFrom Date       `json:"trackFrom"` // the tracking start, empty when there is none, so that Claude can say when tracking began
-	Rate      *RateLine  `json:"rate"`      // as PeriodPage.Rate
 	Purchases []Purchase `json:"purchases"`
 }
 
@@ -397,12 +401,12 @@ type TrackingPreview struct {
 
 // BudgetOutlook says what a BudgetInput would do. For one that is not valid it is not given: the error is.
 type BudgetOutlook struct {
-	Rhythm       // the days periods of it begin on; for a matched one, those of its transfer
-	Before  Date `json:"before"`  // the day the budget before it ends, the day before its first; empty when none comes before
-	Until   Date `json:"until"`   // the day it ends, the day before the next one's first; empty while it runs on
-	Opens   Date `json:"opens"`   // matched, with a first day that is not one of its transfer's: the first day of its first full period, after a short one; otherwise empty
-	Changes int  `json:"changes"` // how many periods already made it would change
-	Span    Span `json:"span"`    // the days of those periods, empty when Changes is 0
+	Rhythm        // the days periods of it begin on; for a matched one, those of its transfer
+	Before  Date  `json:"before"`  // the day the budget before it ends, the day before its first; empty when none comes before
+	Until   Date  `json:"until"`   // the day it ends, the day before the next one's first; empty while it runs on
+	Opens   Date  `json:"opens"`   // matched, with a first day that is not one of its transfer's: the first day of its first full period, after a short one; otherwise empty
+	Changes int   `json:"changes"` // how many periods already made it would change
+	Span    *Span `json:"span"`    // the days of those periods, both ends included; null when Changes is 0
 }
 
 // BudgetBeginning is the word that stands for an empty first day in the address of a budget.

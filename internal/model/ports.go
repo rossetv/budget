@@ -204,7 +204,8 @@ type Rules interface {
 	Budgets() BudgetList
 	// Plan works out an edit: ErrNotFound for a Was that is no entry or a Pick that is not among the regular
 	// transfers, ErrSameDay when the new first day is another entry's, ErrOnlyBudget for removing the last
-	// one. The edit makes every period worked out again from the new list.
+	// one. A Was that names a listed run of frozen periods, though it is not in Ledger.Budgets, is as good as
+	// any other entry; ErrNotFound is only for a Was that names neither. The edit makes every period worked out again from the new list.
 	Plan(e BudgetEdit) (BudgetPlan, error)
 	// Outlook is what the edit would do, with the errors of Plan.
 	Outlook(e BudgetEdit) (BudgetOutlook, error)

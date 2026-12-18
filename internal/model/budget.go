@@ -26,9 +26,9 @@ type Period struct {
 	Next  Date   `json:"next"`  // the first day of the period after it
 	Every Length `json:"every"` // the last one before a change of budget can be shorter than this
 	TopUp bool   `json:"topUp"` // matched with a transfer, so the words may speak of the next one
-	// NextEvery and NextTopUp are of the period after it, which can be of another budget: another length,
-	// matched or not. NextEvery is empty when no period follows, which is so for the budget being the last
-	// and the day being past today.
+	// NextEvery and NextTopUp are the rhythm and kind of the budget that covers the day after this period
+	// (Next), which can be another budget than this one's: another length, matched or not. For the last
+	// budget it is its own. NextEvery is empty only when no budget covers that day.
 	NextEvery Length `json:"nextEvery"`
 	NextTopUp bool   `json:"nextTopUp"`
 }
@@ -69,7 +69,7 @@ type BudgetEdit struct {
 	Input BudgetInput
 }
 
-// Span is a run of days. From is empty from the beginning, To without an end.
+// Span is a run of days, both ends included. From is empty from the beginning, To without an end.
 type Span struct {
 	From Date `json:"from"`
 	To   Date `json:"to"`
@@ -79,7 +79,7 @@ type Span struct {
 // deleted (every one that has a day inside Forget). Frozen periods elsewhere stay, so gaps are allowed.
 type BudgetPlan struct {
 	Budgets []BudgetItem
-	Forget  Span
+	Forget  *Span // nil forgets nothing, as for a budget that begins after every frozen period
 }
 
 // KeptPeriod is an earlier period whose budget no longer depends on what is stored.
@@ -102,7 +102,7 @@ type Move struct {
 // Kept is what must outlast the entries it was worked out from.
 type Kept struct {
 	Moves   []Move
-	Periods []KeptPeriod // oldest first, without gaps
+	Periods []KeptPeriod // oldest first; there may be gaps, where a change of budget forgot some
 }
 
 // Ledger is everything the figures are worked out from, all of one moment.

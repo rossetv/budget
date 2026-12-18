@@ -171,10 +171,15 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `Kept.Periods` are the frozen periods: earlier periods whose budget no longer depends on what is stored.
   Ticking, unticking and disconnecting save `Rules.Keep` first, which freezes matched periods only; a typed
   one is always worked out. A frozen period wins over the list for the days it covers, and runs of alike
-  frozen periods show as one `BudgetEntry`. Frozen periods may have gaps.
+  frozen periods show as one `BudgetEntry`. Frozen periods may have gaps, where a change of budget forgot some.
+  A listed run of frozen periods that is not in `Ledger.Budgets` is changed and removed like any other entry,
+  named by its first day; only a first that names neither gives `ErrNotFound`.
+- The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
+  empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
   the preview shows. The store saves a `BudgetPlan` whole and in one transaction: the new list, and the
-  deletion of the frozen periods that have a day inside `Forget`. `Forget` covers the days of the budgets
+  deletion of the frozen periods that have a day inside `Forget`, both ends included, none when it is nil (a budget
+  that begins after every frozen period forgets nothing). `Forget` covers the days of the budgets
   the edit changes, as they were and as they become. Nothing else of the stored data changes.
 - A budget is changed, or removed, as one entry: `Was` names it by its first day, which may itself be changed.
   After a removal the budget before it carries on; with none before it, those days have no budget. The only
@@ -240,9 +245,18 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `Person.Currency` is a code from `OwnCurrencies` or the account's own, empty until chosen (then amounts are
   in the account's currency). A person sets their own through `PATCH /api/people/{id}`; the admin sets anyone's.
   A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
-- Everything is worked out in the account's currency; `internal/view` translates last, each amount by itself,
-  rounded half away from zero, with one rate for a whole period: today's for the current one, the last day's
-  for a finished one. `Shown` gives the decimals as shown (tenge none). Settings stays in the account's currency.
+- Everything is worked out in the account's currency; `internal/view` translates last, each shown amount on
+  its own, rounded half away from zero, so a translated total can differ from the sum of its rows by the last
+  digit. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
+  Each purchase is translated at the rate of the period it falls in, so a `PurchaseList` over several periods has
+  no one rate and each of its purchases carries its own `rate`. In the page `rate` is the page's.
+- A `Cents` is a count of the smallest unit of its own `Currency`, 10^-`decimals` of the unit. A translated
+  amount is `round(a * rate * 10^to.decimals / 10^from.decimals)`, half away from zero, for the account's amount
+  `a`. `Shown` gives the decimals as shown: tenge none, so a translated tenge amount is whole tenge. A purchase's
+  `original` keeps the bank's own currency and decimals. When the person's currency is the account's, nothing is
+  translated: no `rate`, decimals as they are. The same holds for `from == to`. Settings stays in the account's currency.
+- A currency equal to the account's own is stored as empty. While no account counts, any of `OwnCurrencies` is
+  allowed. If the account's currency later becomes the one chosen, nothing is translated.
 - `Rates.Rate(from, to, day)` is a pair worked out through the tenge from the days `Store.RatesOn` holds, and
   `Rate.Day` is the day it is really from. It never asks the source. With none, `ErrNoRate`: amounts stay in
   the account's currency and `RateLine.why` is `none`.
@@ -273,8 +287,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   amount, for the details. Without a rate the amounts stay in the account's currency and `rate.why` says so.
   `inAccount` is null except in `View.PeriodBoth`, for Claude, which gets each amount in both currencies and
   the rate.
-- `Period.nextEvery` and `Period.nextTopUp` say what the period after is: the length and whether it is matched,
-  which can differ from this one's when another budget begins there. They are empty and false when none follows.
+- `Period.nextEvery` and `Period.nextTopUp` are the rhythm and kind of the budget that covers the day after the
+  period, which can differ from this one's when another budget begins there; for the last budget they are its
+  own. `nextEvery` is empty only when no budget covers that day.
+- `BudgetOutlook.span` holds both ends and is null when `changes` is 0.
 - The figures are those of the accounts in them: an account that counts is left out, and listed in `missing`,
   until it has been read since it was ticked and has given a balance. A bank that gives no balance for some of
   its accounts keeps the others, with their balances, in the figures. The state is `loading` while none is in

@@ -87,12 +87,26 @@ func TestAPlanReplacesTheListAndForgetsOnlyTheFrozenPeriodsItCovers(t *testing.T
 	}))
 	items := []model.BudgetItem{{Budget: model.Budget{Matched: true}}, {First: "2026-03-01", Budget: model.Budget{Amount: 100, Currency: "EUR", Rhythm: model.DefaultRhythm}}}
 	must(t, s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: items, Forget: model.Span{From: "2026-02-11", To: "2026-02-12"}}, nil
+		return model.BudgetPlan{Budgets: items, Forget: &model.Span{From: "2026-02-11", To: "2026-02-12"}}, nil
 	}))
 	l := ledger(t, s)
 	equal(t, l.Budgets, items)
 	equal(t, l.Kept.Periods, []model.KeptPeriod{week("2026-02-02"), week("2026-02-16")})
 	equal(t, l.Budget.Amount, model.Cents(100)) // the newest that has begun
+}
+
+func TestAPlanThatForgetsNothingKeepsEveryFrozenPeriod(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	kept := []model.KeptPeriod{{First: "2026-02-02", Last: "2026-02-08", Rhythm: model.DefaultRhythm, Matched: true}}
+	must(t, s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
+		return model.Budget{Matched: true}, model.Kept{Periods: kept}, nil
+	}))
+	future := []model.BudgetItem{{Budget: model.Budget{Matched: true}}, {First: "2099-01-04", Budget: model.Budget{Amount: 100, Currency: "EUR", Rhythm: model.DefaultRhythm}}}
+	must(t, s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: future}, nil
+	}))
+	equal(t, ledger(t, s).Kept.Periods, kept)
 }
 
 func TestAFailedPlanLeavesTheListAndPeriodsAsTheyWere(t *testing.T) {
@@ -105,7 +119,7 @@ func TestAFailedPlanLeavesTheListAndPeriodsAsTheyWere(t *testing.T) {
 	before = ledger(t, s)
 	bad := model.BudgetItem{First: "2026-03-01", Budget: model.Budget{Currency: "EUR"}} // a budget of nothing
 	if s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
-		return model.BudgetPlan{Budgets: []model.BudgetItem{{}, bad}, Forget: model.Span{}}, nil
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{}, bad}}, nil
 	}) == nil {
 		t.Fatal("a plan with a budget of nothing was saved")
 	}
