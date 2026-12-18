@@ -761,3 +761,33 @@ func TestAFinishedPeriodNeverChangesByItself(t *testing.T) {
 		}
 	}
 }
+
+func TestAPeriodMadeWholeStopsAtOneThatIsOnlyPartlyInside(t *testing.T) {
+	const now = "2026-12-18 12:00"
+	h := newHistory(t)
+	h.weekly("2026-09-03", "07:10", slices.Repeat([]model.Cents{45000}, 16)...)
+	h.weeklyFrom("holidays", "2026-09-01", "08:00", slices.Repeat([]model.Cents{20000}, 16)...)
+	var holidays string
+	for _, tr := range h.asOf(now).Budget().Transfers {
+		if tr.Amount == 20000 {
+			holidays = tr.ID
+		}
+	}
+	h.edit(now, adding(model.BudgetInput{First: "2026-10-08", Matched: true, Pick: holidays}))
+	h.Kept = h.asOf(now).Keep()
+	h.Entries, h.Traces = nil, nil
+	h.edit(now, removing("2026-10-08")) // which checks the rows
+}
+
+func TestTheWeekOfTodayWithoutAnAmountStillTakesTheTransferThatComesLater(t *testing.T) {
+	const now = "2026-11-11 12:00"
+	h := newHistory(t)
+	h.weekly("2026-09-03", "07:10", slices.Repeat([]model.Cents{45000}, 8)...)
+	h.edit(now, adding(byHand("2026-10-27", 100, model.Weekly)))
+	h.Kept = h.asOf(now).Keep()
+	h.Entries, h.Traces = nil, nil
+	h.edit(now, changing("2026-10-27", model.BudgetInput{First: "2026-11-10", Matched: true}))
+	h.weekly("2026-11-12", "07:10", 45000, 45000, 45000)
+	same(t, "the week of its transfer", last(h.asOf("2026-11-27 12:00"), 4)[:2], []string{
+		"2026-11-10 2026-11-11 week true - 0 -", "2026-11-12 2026-11-18 week true 45000 0 45000"})
+}
