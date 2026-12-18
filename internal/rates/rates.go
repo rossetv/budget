@@ -20,6 +20,7 @@ type Currency struct {
 	Code     string
 	Decimals int      // digits after the point in the currency's smallest unit
 	PerEuro  *big.Rat // units of this currency for one euro
+	Margin   *big.Rat // how far, as a fraction of PerEuro, a real rate may sit from it
 }
 
 // Table is the whole list with where it came from.
@@ -39,6 +40,7 @@ type fileItem struct {
 	Code     string `json:"code"`
 	Decimals int    `json:"decimals"`
 	PerEuro  string `json:"per_euro"`
+	Margin   string `json:"margin"`
 }
 
 // Load reads the packed table.
@@ -52,10 +54,11 @@ func parse(data []byte) (Table, error) {
 	t := Table{Source: f.Source, Date: f.Date}
 	for _, it := range f.Currencies {
 		r, ok := new(big.Rat).SetString(it.PerEuro)
-		if !ok || r.Sign() <= 0 || it.Decimals < 0 || it.Decimals > 4 {
+		m, mok := new(big.Rat).SetString(it.Margin)
+		if !ok || !mok || r.Sign() <= 0 || m.Sign() <= 0 || it.Decimals < 0 || it.Decimals > 4 {
 			return Table{}, fmt.Errorf("rates: bad entry for %q", it.Code)
 		}
-		t.Currencies = append(t.Currencies, Currency{Code: it.Code, Decimals: it.Decimals, PerEuro: r})
+		t.Currencies = append(t.Currencies, Currency{Code: it.Code, Decimals: it.Decimals, PerEuro: r, Margin: m})
 	}
 	return t, nil
 }
@@ -93,66 +96,114 @@ var wanted = []listed{
 	{"BRL", 2, "Brazil-Real"},
 }
 
-// Build turns the Treasury's rows into a table against the euro. Only the
-// newest publication day is used. A currency with several rows that day is
-// given the mean of them.
-func Build(rows []Row) (Table, error) {
-	var date string
+const (
+	// Quarters is how many publications a reference rate may be behind the
+	// bank's rate: the file is renewed about every quarter and the newest
+	// publication is already a little old.
+	Quarters = 2
+	markup   = "0.01"  // the bank's own mark-up on top of the market move
+	floor    = "0.015" // the smallest margin of any currency
+)
+
+// Build turns the Treasury's rows, which should reach back some years, into a
+// table against the euro. The rates are those of the newest publication day;
+// a currency with several rows that day is given the mean of them. Each
+// currency's margin is its largest move against the euro over up to Quarters
+// publications in the rows, plus the mark-up, never below the floor.
+func Build(rows []Row) (Table, error) { return build(rows, Quarters) }
+
+func build(rows []Row, quarters int) (Table, error) {
+	sum := map[string]map[string]*big.Rat{} // date, then Treasury name
+	cnt := map[string]map[string]int64{}
+	var dates []string
 	for _, r := range rows {
-		if r.Date > date {
-			date = r.Date
-		}
-	}
-	if date == "" {
-		return Table{}, fmt.Errorf("rates: no rows")
-	}
-	sum := map[string]*big.Rat{}
-	n := map[string]int64{}
-	for _, r := range rows {
-		if r.Date != date {
-			continue
-		}
 		v, ok := new(big.Rat).SetString(strings.TrimSpace(r.Rate))
 		if !ok || v.Sign() <= 0 {
 			continue
 		}
-		if sum[r.Desc] == nil {
-			sum[r.Desc] = new(big.Rat)
+		if sum[r.Date] == nil {
+			sum[r.Date], cnt[r.Date] = map[string]*big.Rat{}, map[string]int64{}
+			dates = append(dates, r.Date)
 		}
-		sum[r.Desc].Add(sum[r.Desc], v)
-		n[r.Desc]++
-	}
-	perUSD := func(desc string) (*big.Rat, bool) {
-		if desc == "" {
-			return big.NewRat(1, 1), true
+		if sum[r.Date][r.Desc] == nil {
+			sum[r.Date][r.Desc] = new(big.Rat)
 		}
-		s, ok := sum[desc]
-		if !ok {
-			return nil, false
+		sum[r.Date][r.Desc].Add(sum[r.Date][r.Desc], v)
+		cnt[r.Date][r.Desc]++
+	}
+	if len(dates) == 0 {
+		return Table{}, fmt.Errorf("rates: no rows")
+	}
+	sort.Strings(dates)
+	// perEuro is nil when the Treasury did not give the currency or the euro that day.
+	perEuro := func(date, desc string) *big.Rat {
+		get := func(d string) *big.Rat {
+			if d == "" {
+				return big.NewRat(1, 1)
+			}
+			s, ok := sum[date][d]
+			if !ok {
+				return nil
+			}
+			return new(big.Rat).Quo(s, big.NewRat(cnt[date][d], 1))
 		}
-		return new(big.Rat).Quo(s, big.NewRat(n[desc], 1)), true
+		v, e := get(desc), get(euroDesc)
+		if v == nil || e == nil {
+			return nil
+		}
+		return v.Quo(v, e)
 	}
-	euro, ok := perUSD(euroDesc)
-	if !ok {
-		return Table{}, fmt.Errorf("rates: no euro rate on %s", date)
-	}
-	t := Table{Source: "US Treasury, Treasury Reporting Rates of Exchange", Date: date}
+	last := dates[len(dates)-1]
+	mark, _ := new(big.Rat).SetString(markup)
+	flr, _ := new(big.Rat).SetString(floor)
+	t := Table{Source: "US Treasury, Treasury Reporting Rates of Exchange", Date: last}
 	for _, w := range wanted {
-		v, ok := perUSD(w.desc)
-		if !ok {
-			return Table{}, fmt.Errorf("rates: no %s rate on %s", w.code, date)
+		now := perEuro(last, w.desc)
+		if now == nil {
+			return Table{}, fmt.Errorf("rates: no %s rate on %s", w.code, last)
 		}
-		t.Currencies = append(t.Currencies, Currency{w.code, w.decimals, v.Quo(v, euro)})
+		series := make([]*big.Rat, len(dates))
+		for i, d := range dates {
+			series[i] = perEuro(d, w.desc)
+		}
+		move := new(big.Rat)
+		for i := range series {
+			for lag := 1; lag <= quarters && lag <= i; lag++ {
+				if series[i] == nil || series[i-lag] == nil {
+					continue
+				}
+				m := new(big.Rat).Quo(series[i], series[i-lag])
+				m.Sub(m, big.NewRat(1, 1)).Abs(m)
+				if m.Cmp(move) > 0 {
+					move = m
+				}
+			}
+		}
+		margin := move.Add(move, mark)
+		if margin.Cmp(flr) < 0 {
+			margin = flr
+		}
+		t.Currencies = append(t.Currencies, Currency{w.code, w.decimals, now, roundUp(margin, 4)})
 	}
 	sort.Slice(t.Currencies, func(i, j int) bool { return t.Currencies[i].Code < t.Currencies[j].Code })
 	return t, nil
+}
+
+func roundUp(x *big.Rat, places int) *big.Rat {
+	scale := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil))
+	y := new(big.Rat).Mul(x, scale)
+	n := new(big.Int).Div(y.Num(), y.Denom())
+	if !y.IsInt() {
+		n.Add(n, big.NewInt(1))
+	}
+	return new(big.Rat).Quo(new(big.Rat).SetInt(n), scale)
 }
 
 // Marshal writes the table as the data file.
 func (t Table) Marshal() ([]byte, error) {
 	f := file{Source: t.Source, Date: t.Date}
 	for _, c := range t.Currencies {
-		f.Currencies = append(f.Currencies, fileItem{c.Code, c.Decimals, c.PerEuro.FloatString(4)})
+		f.Currencies = append(f.Currencies, fileItem{c.Code, c.Decimals, c.PerEuro.FloatString(4), c.Margin.FloatString(4)})
 	}
 	return json.MarshalIndent(f, "", "  ")
 }

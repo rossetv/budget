@@ -15,10 +15,6 @@ type Original struct {
 	Amount   string // a plain decimal such as "12.30", with the currency's own number of decimals
 }
 
-// driftPercent is how far a rate may sit from the reference rate of its
-// currency: the reference is renewed only every few months.
-const driftPercent = 7
-
 var reference = sync.OnceValue(func() rates.Table {
 	t, err := rates.Load()
 	if err != nil {
@@ -29,8 +25,8 @@ var reference = sync.OnceValue(func() rates.Table {
 
 // OriginalCurrency tells what a purchase was paid in from its euro amount and
 // the bank's rate, given as units of the other currency for one euro. The
-// euro amount is in cents, rounded up. It names a currency only when exactly
-// one in the packed list lies within the drift of the rate, and the amount only
+// euro amount is in cents, rounded up. It names a currency only when the rate
+// lies within the margin of exactly one in the packed list, and the amount only
 // when exactly one amount fits. ok is false when nothing can be said.
 func OriginalCurrency(euro, rate string) (Original, bool) {
 	return originalCurrency(reference().Currencies, euro, rate)
@@ -42,12 +38,12 @@ func originalCurrency(list []rates.Currency, euro, rate string) (Original, bool)
 		return Original{}, false
 	}
 	var match *rates.Currency
-	lo := big.NewRat(100-driftPercent, 100)
-	hi := big.NewRat(100+driftPercent, 100)
+	one := big.NewRat(1, 1)
 	for i := range list {
 		c := &list[i]
-		ratio := new(big.Rat).Quo(r, c.PerEuro)
-		if ratio.Cmp(lo) < 0 || ratio.Cmp(hi) > 0 {
+		off := new(big.Rat).Quo(r, c.PerEuro)
+		off.Sub(off, one).Abs(off)
+		if off.Cmp(c.Margin) > 0 {
 			continue
 		}
 		if match != nil {

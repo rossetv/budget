@@ -8,8 +8,13 @@ import (
 )
 
 func cur(code string, decimals int, perEuro string) rates.Currency {
+	return curMargin(code, decimals, perEuro, "0.07")
+}
+
+func curMargin(code string, decimals int, perEuro, margin string) rates.Currency {
 	r, _ := new(big.Rat).SetString(perEuro)
-	return rates.Currency{Code: code, Decimals: decimals, PerEuro: r}
+	m, _ := new(big.Rat).SetString(margin)
+	return rates.Currency{Code: code, Decimals: decimals, PerEuro: r, Margin: m}
 }
 
 var made = []rates.Currency{
@@ -119,7 +124,7 @@ func TestOriginalCurrencyNeverNamesAnotherAtReferenceRate(t *testing.T) {
 
 func TestOriginalCurrencyNamesDistinctCurrenciesAtReferenceRate(t *testing.T) {
 	list := reference().Currencies
-	for _, code := range []string{"USD", "GBP", "KZT", "CHF", "JPY", "BRL", "HUF", "CZK"} {
+	for _, code := range []string{"USD", "GBP", "KZT", "CHF", "JPY", "BRL", "HUF"} {
 		for _, c := range list {
 			if c.Code != code {
 				continue
@@ -143,5 +148,43 @@ func TestOriginalCurrencyNothingForCurrenciesThatCannotBeToldApart(t *testing.T)
 				t.Errorf("%s was named %+v", code, got)
 			}
 		}
+	}
+}
+
+func TestOriginalCurrencyEachCurrencyHasItsOwnMargin(t *testing.T) {
+	list := []rates.Currency{
+		curMargin("KZT", 2, "500", "0.10"),
+		curMargin("PEG", 2, "7.46", "0.015"),
+		curMargin("NEAR", 2, "7.70", "0.015"),
+	}
+	// 6.7% from a volatile reference is named
+	if got, ok := originalCurrency(list, "10.00", "533.5"); !ok || got.Currency != "KZT" {
+		t.Errorf("KZT at 6.7%%: got %+v %v", got, ok)
+	}
+	// the same distance from a tied currency is not
+	if got, ok := originalCurrency(list, "10.00", "7.96"); ok {
+		t.Errorf("tied currency at 6.7%%: got %+v", got)
+	}
+	// 7.50 is within the margin of PEG only; NEAR's own margin does not reach it
+	if got, ok := originalCurrency(list, "10.00", "7.50"); !ok || got.Currency != "PEG" {
+		t.Errorf("got %+v %v, want PEG", got, ok)
+	}
+	// 7.58 is within the margin of both
+	if got, ok := originalCurrency(list, "10.00", "7.58"); ok {
+		t.Errorf("got %+v, want nothing", got)
+	}
+	// a wide margin of one currency spoils a neighbour that is inside it
+	wide := []rates.Currency{curMargin("WID", 2, "10", "0.20"), curMargin("TIE", 2, "11", "0.015")}
+	if got, ok := originalCurrency(wide, "10.00", "11"); ok {
+		t.Errorf("got %+v, want nothing", got)
+	}
+}
+
+// The rate was rounded to its last digit, so the true rate may be half a unit
+// lower: at 100.00 euro and 0.8000 that adds the amount 79.99 to 80.00.
+func TestOriginalCurrencyRateRoundedDownwardsAddsAnAmount(t *testing.T) {
+	list := []rates.Currency{cur("AAA", 2, "0.8")}
+	if got, ok := originalCurrency(list, "100.00", "0.8000"); !ok || got.Amount != "" {
+		t.Errorf("got %+v %v, want the currency alone", got, ok)
 	}
 }

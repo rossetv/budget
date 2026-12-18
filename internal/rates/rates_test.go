@@ -1,6 +1,7 @@
 package rates
 
 import (
+	"math/big"
 	"strings"
 	"testing"
 )
@@ -98,12 +99,62 @@ func TestRateMarshalRoundTrips(t *testing.T) {
 
 func TestRateParseRefusesBadEntries(t *testing.T) {
 	for _, bad := range []string{
-		`{"currencies":[{"code":"X","decimals":2,"per_euro":"0"}]}`,
-		`{"currencies":[{"code":"X","decimals":9,"per_euro":"1"}]}`,
-		`{"currencies":[{"code":"X","decimals":2,"per_euro":"x"}]}`,
+		`{"currencies":[{"code":"X","decimals":2,"per_euro":"0","margin":"0.1"}]}`,
+		`{"currencies":[{"code":"X","decimals":9,"per_euro":"1","margin":"0.1"}]}`,
+		`{"currencies":[{"code":"X","decimals":2,"per_euro":"x","margin":"0.1"}]}`,
+		`{"currencies":[{"code":"X","decimals":2,"per_euro":"1","margin":"0"}]}`,
+		`{"currencies":[{"code":"X","decimals":2,"per_euro":"1"}]}`,
 	} {
 		if _, err := parse([]byte(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
+	}
+}
+
+func TestRatePackedMarginsAreSane(t *testing.T) {
+	tab, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range tab.Currencies {
+		if c.Margin.Cmp(big.NewRat(15, 1000)) < 0 || c.Margin.Cmp(big.NewRat(1, 1)) > 0 {
+			t.Errorf("%s margin %v", c.Code, c.Margin.FloatString(4))
+		}
+	}
+}
+
+// history gives KZT 800, 1000 and 1100 per euro over three publications (the
+// euro itself at 0.5 to the dollar throughout) and holds JPY still.
+func history() []Row {
+	var r []Row
+	for _, d := range []struct{ date, kzt string }{{"2029-09-30", "400"}, {"2029-12-31", "500"}, {"2030-03-31", "550"}} {
+		r = append(r, Row{euroDesc, "0.5", d.date}, Row{"Kazakhstan-Tenge", d.kzt, d.date}, Row{"Japan-Yen", "150", d.date})
+	}
+	r = append(r, Row{"Brazil-Real", "4", "2030-03-31"})
+	return append(r, rows("2030-03-31")[6:]...)
+}
+
+func TestRateMarginIsTheLargestMoveOverTheQuartersPlusMarkup(t *testing.T) {
+	margins := func(quarters int) map[string]string {
+		tab, err := build(history(), quarters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, c := range tab.Currencies {
+			m[c.Code] = c.Margin.FloatString(4)
+		}
+		return m
+	}
+	// one quarter: 800 to 1000 is 25%; two quarters: 800 to 1100 is 37.5%
+	if m := margins(1); m["KZT"] != "0.2600" {
+		t.Errorf("one quarter: %v", m["KZT"])
+	}
+	if m := margins(2); m["KZT"] != "0.3850" {
+		t.Errorf("two quarters: %v", m["KZT"])
+	}
+	// a currency that did not move gets the floor, not the bare mark-up
+	if m := margins(2); m["JPY"] != "0.0150" {
+		t.Errorf("floor: %v", m["JPY"])
 	}
 }

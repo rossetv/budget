@@ -13,8 +13,11 @@ import (
 	"github.com/rossetv/budget/internal/rates"
 )
 
-const url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/rates_of_exchange" +
-	"?fields=country_currency_desc,exchange_rate,record_date&sort=-record_date&page%5Bsize%5D=400"
+const endpoint = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/rates_of_exchange" +
+	"?fields=country_currency_desc,exchange_rate,record_date&sort=-record_date&page%5Bsize%5D=10000&filter=record_date:gte:"
+
+// historyYears is how far back the margins are measured.
+const historyYears = 5
 
 func main() {
 	if err := run("internal/rates/rates.json"); err != nil {
@@ -24,7 +27,7 @@ func main() {
 }
 
 func run(out string) error {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequest(http.MethodGet, endpoint+time.Now().AddDate(-historyYears, -1, 0).Format("2006-01-02"), nil)
 	if err != nil {
 		return err
 	}
