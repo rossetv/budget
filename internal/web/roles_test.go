@@ -1,0 +1,135 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/model"
+)
+
+func TestAMemberCanDoNoAdminAction(t *testing.T) {
+	t.Parallel()
+	// Every household is made alike, so the ids are the same in each.
+	first := household(t)
+	a, m := first.alex.ID, first.sam.ID
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", "/api/people", `{"name":"Jamie","email":"jamie@example.com","lookBack":"1m","last4":""}`},
+		{"DELETE", fmt.Sprintf("/api/people/%d", m), ""},
+		{"PATCH", fmt.Sprintf("/api/people/%d", a), `{"name":"Lex"}`},
+		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"email":"sam2@example.com"}`},
+		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"lookBack":"all"}`},
+		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"pays":[{"kind":"card","last4":"1111","person":` + fmt.Sprint(m) + `}]}`},
+		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"name":"Sam","pays":[{"kind":"debit","last4":"","person":` + fmt.Sprint(m) + `}]}`},
+		{"DELETE", fmt.Sprintf("/api/people/%d/picture", a), ""},
+		{"GET", "/api/settings", ""},
+		{"PATCH", "/api/settings", `{"timeZone":"Europe/Dublin"}`},
+		{"PUT", "/api/accounts", `{"accounts":["hash-main"]}`},
+		{"PUT", "/api/budget", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
+		{"POST", "/api/budget/preview", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
+		{"GET", "/api/banks?country=IE", ""},
+		{"DELETE", "/api/banks/1", ""},
+		{"POST", "/api/connect", `{"connection":0,"country":"IE","name":"Example Bank"}`},
+		{"POST", "/api/setup/admin", `{"name":"Sam","timeZone":"Europe/Dublin"}`},
+		{"POST", "/api/setup/done", ""},
+		{"GET", "/api/setup", ""},
+	} {
+		t.Run(c.method+" "+c.path+" "+c.body, func(t *testing.T) {
+			t.Parallel()
+			s := household(t)
+			wantProblem(t, s.do(t, c.method, c.path, sam, c.body), http.StatusForbidden, model.ProblemForbidden)
+			if got := s.reader.asked(); len(got) > 0 {
+				t.Errorf("the member's request reached the bank side: %v", got)
+			}
+			people, err := s.store.People(t.Context())
+			must(t, err)
+			if len(people) != 2 || people[0].Name != "Alex" || people[1].Email != sam || people[1].LookBack != model.LookBackMonth {
+				t.Errorf("the member changed the people: %+v", people)
+			}
+			// The same request is the admin's to make, so the refusal above is the role's.
+			if w := s.do(t, c.method, c.path, alex, c.body); w.Code == http.StatusForbidden {
+				t.Errorf("the admin was refused too: %q", w.Body.String())
+			}
+		})
+	}
+}
+
+func TestAMemberChangesTheirOwnName(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	if w := s.do(t, "PATCH", fmt.Sprintf("/api/people/%d", s.sam.ID), sam, `{"name":"  Samira "}`); w.Code != http.StatusNoContent {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	p, err := s.store.PersonByEmail(t.Context(), sam)
+	must(t, err)
+	if p.Name != "Samira" {
+		t.Errorf("the name is %q", p.Name)
+	}
+}
+
+func TestTheAdminCannotBeRemovedOrReaddressed(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	path := fmt.Sprintf("/api/people/%d", s.alex.ID)
+	wantProblem(t, s.do(t, "DELETE", path, alex, ""), http.StatusConflict, model.ProblemAdminFixed)
+	wantProblem(t, s.do(t, "PATCH", path, alex, `{"email":"alex2@example.com"}`), http.StatusConflict, model.ProblemAdminFixed)
+	if _, err := s.store.PersonByEmail(t.Context(), alex); err != nil {
+		t.Errorf("the admin is gone or moved: %v", err)
+	}
+}
+
+func TestStrangersAndWrongProofsGetAnEmptyForbidden(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	s.setUp(t)
+	paths := []struct{ method, path string }{
+		{"GET", "/"}, {"GET", "/setup"}, {"GET", "/static/base.css"}, {"GET", "/api/period?ago=0"},
+		{"GET", "/api/setup"}, {"POST", "/api/setup/claim"}, {"GET", "/api/nothing-here"},
+		{"POST", "/api/refresh"}, {"GET", "/connect/start?state=state-1"}, {"GET", "/connect/callback?state=state-1&code=x"},
+	}
+	for _, p := range paths {
+		home := access.Site
+		other := access.Connect
+		if strings.HasPrefix(p.path, "/connect/") {
+			home, other = access.Connect, access.Site
+		}
+		for name, r := range map[string]*http.Request{
+			"no proof":        requestFor(t, p.method, p.path, "", home, `{"code":"ABCD2345"}`),
+			"nobody's":        requestFor(t, p.method, p.path, stranger, home, `{"code":"ABCD2345"}`),
+			"other part":      requestFor(t, p.method, p.path, alex, other, `{"code":"ABCD2345"}`),
+			"Claude's proof":  requestFor(t, p.method, p.path, alex, access.MCP, `{"code":"ABCD2345"}`),
+			"member, connect": requestFor(t, p.method, p.path, sam, access.Connect, ""),
+		} {
+			if name == "member, connect" && home != access.Connect {
+				continue
+			}
+			t.Run(p.method+" "+p.path+" "+name, func(t *testing.T) {
+				wantEmptyForbidden(t, s.serve(r))
+			})
+		}
+	}
+	if got := s.reader.asked(); len(got) > 0 {
+		t.Errorf("a refused request reached the bank side: %v", got)
+	}
+}
+
+func TestBeforeTheClaimOnlySetupAnswers(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	wantProblem(t, s.do(t, "GET", "/api/period?ago=0", stranger, ""), http.StatusConflict, model.ProblemSetup)
+	wantProblem(t, s.do(t, "GET", "/api/profile", stranger, ""), http.StatusConflict, model.ProblemSetup)
+	if w := s.do(t, "GET", "/", stranger, ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/setup" {
+		t.Errorf("/ gave %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	for _, path := range []string{"/setup", "/static/setup.js", "/api/setup"} {
+		if w := s.do(t, "GET", path, stranger, ""); w.Code != http.StatusOK {
+			t.Errorf("%s gave %d", path, w.Code)
+		}
+	}
+	w := s.do(t, "GET", "/api/setup", stranger, "")
+	if want := `{"step":"claim","bank":{"country":"","name":""},"settings":null}`; w.Body.String() != want+"\n" {
+		t.Errorf("setup before the claim gave %s", w.Body.String())
+	}
+}
