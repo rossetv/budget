@@ -225,10 +225,11 @@
     el.value = value;
     num.classList.toggle('still', !!still || calm());
     const isStill = num.classList.contains('still');
-    // Digits and commas are known by their place from the right, so that they roll; a symbol by itself.
-    const key = (c, right) => (/\d/.test(c) ? 'i' + right : c === ',' ? 'c' + right : 's' + c);
+    // Digits and commas are known by their place from the right, so that they roll; the rest, such as the
+    // currency's symbol, by its place from the left.
+    const key = (c, i, right) => (/\d/.test(c) ? 'i' + right : c === ',' ? 'c' + right : 's' + i);
     const chars = [...whole].map((c, i, all) => [
-      key(c, all.length - i),
+      key(c, i, all.length - i),
       c,
       Math.max(0, 5 - (all.length - i)),
     ]);
@@ -479,8 +480,11 @@
     if (past) roll(figures[0], round(w.budget || 0), still);
     else {
       if (w.budget !== null) {
-        roll(figures[0], cash(w.now.budgetLeft), still);
+        const left = cash(w.now.budgetLeft);
+        roll(figures[0], left, still);
         $('.of', split).textContent = `of ${round(w.budget)}`;
+        // Longer figures, as in yen or past a thousand, still fit on one line on a phone.
+        split.classList.toggle('tight', left.length + round(w.budget).length > 13);
       }
       roll(figures.at(-1), cash(w.now.extra), still);
     }

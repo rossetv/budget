@@ -99,13 +99,15 @@
 
   // ---- what a page holds
 
-  const page = (title, parts, action) =>
+  const page = (title, parts, action, back = 'Back') =>
     h(
       '.in',
-      h('.lead', h('button.backto', { onclick: () => pop() }, icons.arrow(), 'Back'), action),
+      h('.lead', h('button.backto', { onclick: () => pop() }, icons.arrow(), back), action),
       h('h1', title),
       parts,
     );
+  // The pages that Settings leads to say where they lead back to.
+  const backTo = () => (stack.at(-2)?.name === 'settings' ? 'Settings' : 'Back');
   const saveButton = () =>
     h('button.btn.main.save', { form: 'save', disabled: true }, h('span', 'Save'), icons.tick());
 
@@ -717,7 +719,7 @@
       pick: usual,
       amount: now.amount,
       every: now.every,
-      day: now.day || 1,
+      day: now.day,
     };
     const act = saveButton();
     const change = () => ({
@@ -924,7 +926,8 @@
         draft.every,
         (every) => {
           draft.every = every;
-          if (every === 'week' && draft.day > 7) draft.day = 1;
+          if (every === 'day') draft.day = 0;
+          else if (!draft.day || (every === 'week' && draft.day > 7)) draft.day = 1;
           startsOn();
           move(starts, [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
           p.changed();
@@ -974,7 +977,7 @@
       part,
     );
     swap(true);
-    return page('Budget', form, act);
+    return page('Budget', form, act, backTo());
   }
 
   // ---- one bank: which of its accounts count, its access, and disconnecting it
@@ -1059,6 +1062,7 @@
         h('button.quiet.leave', { onclick: () => disconnect(bank) }, `Disconnect ${bank.name}`),
       ],
       act,
+      backTo(),
     );
   }
 
@@ -1175,10 +1179,12 @@
       if (name) budget.connect(go, { country, name });
     });
     load(known);
-    return page('Connect another bank', [
-      h('p.hint.under', 'The app can read it. It can never move money.'),
-      form,
-    ]);
+    return page(
+      house.banks.length ? 'Connect another bank' : 'Connect a bank',
+      [h('p.hint.under', 'The app can read it. It can never move money.'), form],
+      null,
+      backTo(),
+    );
   }
 
   function zone(p) {

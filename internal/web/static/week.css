@@ -1410,6 +1410,13 @@ button.row.add > svg {
   margin-bottom: 26px;
 }
 
+.split.tight dt {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.split.tight dd {
+  font-size: 15px;
+}
 /* a day has no pace to tell */
 .say.empty {
   min-height: 0;

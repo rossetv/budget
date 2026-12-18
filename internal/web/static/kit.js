@@ -222,7 +222,7 @@
       only: `${capital(only)} only`,
       seesOnly: `Sees ${only} only`,
       hidden: `Older ${unit}s stay hidden`,
-      begins: `Decides when a day${unit === 'day' ? '' : ` and a ${unit}`} begins`,
+      begins: unit === 'day' ? 'Decides when a day begins' : `Decides when a day and a ${unit} begin`,
     };
   }
   const PERIODS = {

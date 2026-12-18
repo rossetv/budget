@@ -659,10 +659,10 @@ input::placeholder {
 .tickbox.square {
   border-radius: 8px;
 }
-.way.off .tickbox {
+.way.plain.off .tickbox {
   opacity: 0.4;
 }
-.way.off b {
+.way.plain.off b {
   color: var(--mute);
 }
 /* a bank, by its first letter */
