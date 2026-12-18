@@ -166,3 +166,40 @@ func TestAnUpdateThatCannotBeCopiedDoesNotStart(t *testing.T) {
 		t.Errorf("the database went to version %d", have)
 	}
 }
+
+func TestACopyBeforeAnUpdateOfADatabaseLeftByACrashHoldsTheDataBeforeTheCrash(t *testing.T) {
+	t.Parallel()
+	dir := versionOne(t, ``)
+	// A transaction that spills to the file is cut off by copying the files while it runs.
+	db := get[*sql.DB](t)(sql.Open("sqlite", filepath.Join(dir, databaseFile)))
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	_, err := db.Exec(`PRAGMA cache_size = 1`)
+	must(t, err)
+	tx := get[*sql.Tx](t)(db.Begin())
+	_, err = tx.Exec(`CREATE TABLE junk (b TEXT)`)
+	must(t, err)
+	for range 200 {
+		_, err = tx.Exec(`INSERT INTO junk VALUES (?)`, strings.Repeat("x", 500))
+		must(t, err)
+	}
+	crashed := t.TempDir()
+	for _, name := range []string{databaseFile, databaseFile + "-journal"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(crashed, name), data, 0o600))
+	}
+	must(t, tx.Rollback())
+	if _, err := os.Stat(filepath.Join(crashed, databaseFile+"-journal")); err != nil {
+		t.Fatal("no journal was left")
+	}
+	open(t, crashed)
+	copied := get[[]byte](t)(os.ReadFile(filepath.Join(crashed, backupFolder, "budget-version-1.db")))
+	again := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(again, databaseFile), copied, 0o600))
+	var junk int
+	must(t, open(t, again).db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'junk'`).Scan(&junk))
+	if junk != 0 {
+		t.Error("the copy holds what the cut-off transaction wrote")
+	}
+}
