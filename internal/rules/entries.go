@@ -242,7 +242,9 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 			moves = append(moves, model.Move{Account: e.Account, Key: e.Key, Other: other})
 		case !e.Credit:
 			x.kind = kindSpending
-		case e.Card.Last4 != "" || e.Kind == model.EntryCard || e.Kind == model.EntryCash || e.Kind == model.EntryDebit || e.Kind == model.EntryOther:
+		// Money back is known only where the bank ties it to a payment: on a card, or a direct debit paid back.
+		// Cash paid in, interest and other credits are no spending at all.
+		case e.Card.Last4 != "" || e.Kind == model.EntryCard || e.Kind == model.EntryDebit:
 			x.kind = kindRefund
 		default:
 			x.kind = kindMoneyIn
@@ -301,11 +303,18 @@ func timeOf(e model.Entry, loc *time.Location) time.Time {
 	return at
 }
 
-// paidIn says what a purchase was paid in, or nil when nothing certain can be said. The amount stays empty where
-// the account's amount is not simply the price rounded up: when it holds a fee, and when money comes back.
+// paidIn says what a purchase was paid in, or nil when nothing certain can be said: what the bank says it was,
+// else, for an account in euro alone, what the rate tells. A worked-out amount stays empty where the account's
+// amount is not simply the price rounded up: when it holds a fee, and when money comes back.
 func paidIn(e model.Entry, base model.Currency, list []rates.Currency) *model.Original {
 	x := e.Exchange
-	if x == nil || x.Currency != base.Code || x.InstructedCurrency != "" && x.InstructedCurrency != base.Code {
+	if x == nil {
+		return nil
+	}
+	if x.InstructedCurrency != "" && x.InstructedCurrency != base.Code {
+		return stated(x.InstructedCurrency, x.InstructedAmount)
+	}
+	if base.Code != "EUR" || x.Currency != base.Code {
 		return nil
 	}
 	found, ok := originalIn(list, base, decimal(e.Amount, base.Decimals), x.Rate)
@@ -316,6 +325,20 @@ func paidIn(e model.Entry, base model.Currency, list []rates.Currency) *model.Or
 		found.Amount = ""
 	}
 	return &found
+}
+
+// stated is the original the bank gives, with no amount where it sends none that fits the currency.
+func stated(currency, amount string) *model.Original {
+	if len(currency) != 3 || strings.ContainsFunc(currency, func(r rune) bool { return r < 'A' || r > 'Z' }) {
+		return nil
+	}
+	out := &model.Original{Currency: currency}
+	n, ok := new(big.Rat).SetString(amount)
+	decimals := model.CurrencyOf(currency).Decimals
+	if ok && new(big.Rat).Mul(n, new(big.Rat).SetInt(pow10(decimals))).IsInt() {
+		out.Amount = n.Abs(n).FloatString(decimals)
+	}
+	return out
 }
 
 func hasFee(e model.Entry, base model.Currency) bool {

@@ -2,6 +2,7 @@ package rules
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -220,18 +221,70 @@ func TestAnOriginalAmountIsNeverGuessed(t *testing.T) {
 	}
 }
 
-func TestAnOriginalIsFoundFromAnAccountInAnotherCurrency(t *testing.T) {
-	pounds := model.CurrencyOf("GBP")
-	// In the packed list a pound buys about 209 yen.
-	if got, ok := originalIn(reference().Currencies, pounds, "10.00", "208.89"); !ok || got.Currency != "JPY" || got.Amount != "" {
-		t.Errorf("yen from pounds: got %+v %v", got, ok)
+func TestNothingIsGuessedForAnAccountInAnotherCurrency(t *testing.T) {
+	// In the packed list a pound buys about 209 yen, so a guess would name the yen.
+	e := model.Entry{Kind: model.EntryCard, Amount: 1000, Exchange: &model.Exchange{Currency: "GBP", Rate: "208.89"}}
+	if got := paidIn(e, model.CurrencyOf("GBP"), reference().Currencies); got != nil {
+		t.Errorf("from a rate alone: %+v", got)
 	}
-	// The list has no rate for the euro itself, which is too close to the Swiss franc to name from another currency.
-	if got, ok := originalIn(reference().Currencies, pounds, "10.00", "1.1715"); ok {
-		t.Errorf("euro from pounds: got %+v", got)
+}
+
+func TestTheBanksOwnOriginalAmountIsShown(t *testing.T) {
+	dollars := func(change func(*model.Entry)) model.Entry {
+		e := model.Entry{Kind: model.EntryCard, Amount: 1150, Exchange: &model.Exchange{
+			Currency: "EUR", Rate: "1.0730", InstructedCurrency: "USD", InstructedAmount: "12.34",
+		}}
+		change(&e)
+		return e
 	}
-	if _, ok := originalIn(reference().Currencies, model.CurrencyOf("XXX"), "10.00", "208.89"); ok {
-		t.Error("an account in a currency the list lacks named one")
+	cases := []struct {
+		name string
+		e    model.Entry
+		base string
+		want *model.Original
+	}{
+		{"with a rate", dollars(func(*model.Entry) {}), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
+		{"without a rate", dollars(func(e *model.Entry) { e.Exchange.Rate = "" }), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
+		{"money back", dollars(func(e *model.Entry) { e.Credit = true }), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
+		{"to fewer decimals than the currency has", dollars(func(e *model.Entry) { e.Exchange.InstructedAmount = "12.5" }), "EUR", &model.Original{Currency: "USD", Amount: "12.50"}},
+		{"an amount that is no number", dollars(func(e *model.Entry) { e.Exchange.InstructedAmount = "twelve" }), "EUR", &model.Original{Currency: "USD"}},
+		{"from an account in pounds", dollars(func(e *model.Entry) { e.Exchange.Currency = "GBP" }), "GBP", &model.Original{Currency: "USD", Amount: "12.34"}},
+		{"a currency that is no code", dollars(func(e *model.Entry) { e.Exchange.InstructedCurrency = "us dollar" }), "EUR", nil},
+	}
+	for _, c := range cases {
+		got := paidIn(c.e, model.CurrencyOf(c.base), reference().Currencies)
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestOnlyMoneyBackOnACardOrForADirectDebitIsARefund(t *testing.T) {
+	cases := []struct {
+		name string
+		e    model.Entry
+		cost model.Cents // 0 when it is not listed
+	}{
+		{"cash paid in", model.Entry{Kind: model.EntryCash, Credit: true, Amount: 20000}, 0},
+		{"interest", model.Entry{Kind: model.EntryOther, Credit: true, Amount: 312}, 0},
+		{"a direct debit paid back", model.Entry{Kind: model.EntryDebit, Credit: true, Amount: 4100, Debtor: model.Party{Name: "Northlight Energy"}}, -4100},
+	}
+	for _, c := range cases {
+		h := newHistory(t)
+		h.add(h.clock("2026-05-11 09:00"), model.Entry{Kind: model.EntryDebit, Amount: 4100, Creditor: model.Party{Name: "Northlight Energy"}})
+		h.add(h.clock("2026-05-13 10:00"), c.e)
+		r := h.asOf("2026-05-13 12:00")
+		var costs []model.Cents
+		for _, s := range r.Spending() {
+			costs = append(costs, s.Cost)
+		}
+		want := []model.Cents{4100}
+		if c.cost != 0 {
+			want = []model.Cents{c.cost, 4100}
+		}
+		if !slices.Equal(costs, want) || r.Period(0).Spent != 4100+c.cost {
+			t.Errorf("%s: listed %v and spent %d, want %v", c.name, costs, r.Period(0).Spent, want)
+		}
 	}
 }
 

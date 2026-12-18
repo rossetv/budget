@@ -2,7 +2,6 @@ package rules
 
 import (
 	"math/big"
-	"slices"
 	"strings"
 	"sync"
 
@@ -18,23 +17,14 @@ var reference = sync.OnceValue(func() rates.Table {
 	return t
 })
 
-// originalIn tells what a purchase was paid in from the account's amount and the bank's rate, given as units of
-// the other currency for one unit of the account's. The amount is in the account's smallest unit, rounded up. It
-// names a currency only when the rate lies within the margin of exactly one in the list, and the amount only when
-// exactly one amount fits. ok is false when nothing can be said.
+// originalIn tells what a purchase was paid in from an account's amount in euro and the bank's rate, given as
+// units of the other currency for one euro. The amount is in cents, rounded up. It names a currency only when the
+// rate lies within the margin of exactly one in the list, and the amount only when exactly one amount fits. ok is
+// false when nothing can be said, and always for an account in another currency.
 func originalIn(list []rates.Currency, base model.Currency, amount, rate string) (model.Original, bool) {
 	r, ok := new(big.Rat).SetString(rate)
-	if !ok || r.Sign() <= 0 {
+	if !ok || r.Sign() <= 0 || base.Code != "EUR" {
 		return model.Original{}, false
-	}
-	perEuro, slack := new(big.Rat).Set(r), new(big.Rat)
-	if base.Code != "EUR" {
-		i := slices.IndexFunc(list, func(c rates.Currency) bool { return c.Code == base.Code })
-		if i < 0 {
-			return model.Original{}, false
-		}
-		perEuro.Mul(perEuro, list[i].PerEuro)
-		slack.Set(list[i].Margin)
 	}
 	var match *rates.Currency
 	one := big.NewRat(1, 1)
@@ -43,9 +33,9 @@ func originalIn(list []rates.Currency, base model.Currency, amount, rate string)
 		if c.Code == base.Code {
 			continue
 		}
-		off := new(big.Rat).Quo(perEuro, c.PerEuro)
+		off := new(big.Rat).Quo(r, c.PerEuro)
 		off.Sub(off, one).Abs(off)
-		if off.Cmp(new(big.Rat).Add(c.Margin, slack)) > 0 {
+		if off.Cmp(c.Margin) > 0 {
 			continue
 		}
 		if match != nil {
