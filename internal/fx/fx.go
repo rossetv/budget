@@ -126,8 +126,8 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // sweep asks for every day of the range, newest first, that is not kept; today is asked for always.
-// It stops after giveUp failures in a row, and tells whether it did not: a day that alone fails is
-// asked again by the next sweep and does not hold back the retry. A failed sweep is logged.
+// It stops after giveUp failures in a row, and tells whether no day failed: a day that did is asked
+// again by the next sweep, and a day the source has no rates for is no failure. Failures are logged once.
 func (s *Service) sweep(ctx context.Context) bool {
 	today := s.today()
 	have, err := s.store.RateDays(ctx, today.AddDays(1-rangeDays), today)
@@ -173,7 +173,7 @@ func (s *Service) sweep(ctx context.Context) bool {
 	if failed > 0 {
 		s.log.Error("exchange rates were not fetched", "days", failed, "err", last)
 	}
-	return row < giveUp
+	return failed == 0
 }
 
 // wanted tells whether somebody has chosen a currency other than the account's.

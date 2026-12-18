@@ -224,8 +224,8 @@ func TestAFailedDayIsAskedAgainAndNeverBlocksTheOthers(t *testing.T) {
 	st := newStore(model.Person{Currency: "USD"})
 	var logged strings.Builder
 	s := serviceLogging(st, base, slog.New(slog.NewTextHandler(&logged, nil)))
-	if !s.sweep(context.Background()) {
-		t.Fatal("one day that fails held the retry back")
+	if s.sweep(context.Background()) {
+		t.Fatal("a sweep with a failed day was reported as done")
 	}
 	if _, ok := st.days["2026-12-10"]; ok || len(st.days) != rangeDays-1 {
 		t.Fatalf("kept %d", len(st.days))
@@ -238,6 +238,35 @@ func TestAFailedDayIsAskedAgainAndNeverBlocksTheOthers(t *testing.T) {
 	mu.Unlock()
 	if !s.sweep(context.Background()) || len(st.days) != rangeDays {
 		t.Fatal("the failed day was not made good")
+	}
+}
+
+func TestTodayIsAskedAgainAfterTheRetryWaitWhenItAloneFails(t *testing.T) {
+	var asked atomic.Int32
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) == 1 {
+			http.Error(w, "no", http.StatusGatewayTimeout)
+			return
+		}
+		write(w, feedOf(offered))
+	})
+	st := newStore(model.Person{Currency: "USD"})
+	for i := 1; i < rangeDays; i++ {
+		st.days[today.AddDays(-i)] = map[string]float64{"USD": 1}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { service(st, base).Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if r, err := st.RatesOn(ctx, today); err == nil && r.Day == today {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("today has no rates after %d requests", asked.Load())
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
