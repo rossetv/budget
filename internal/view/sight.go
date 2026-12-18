@@ -1,0 +1,256 @@
+package view
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
+)
+
+const (
+	// lastDays is when the admin starts to hear that a bank's access is ending.
+	lastDays = 7
+	// staleAfter is how old figures may be before the page asks for fresh ones by itself.
+	staleAfter = 15 * time.Minute
+)
+
+// sight is everything as one person may see it at one moment.
+type sight struct {
+	ledger model.Ledger // without entries or traces: only money reaches those
+	people []model.Person
+	owners map[model.Way]int64
+	me     model.Person
+	at     time.Time // in the household's time zone
+	money  money
+}
+
+func isAdmin(p model.Person) bool { return p.Admin }
+
+func (v *View) look(ctx context.Context, p model.Person) (*sight, error) {
+	return v.lookAs(ctx, func(one model.Person) bool { return one.ID == p.ID })
+}
+
+func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight, error) {
+	people, err := v.store.People(ctx)
+	if err != nil {
+		return nil, err
+	}
+	me := slices.IndexFunc(people, who)
+	if me < 0 {
+		return nil, ErrNobody
+	}
+	owners, err := v.store.Owners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l, at, err := v.ledger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := rules.New(l, at)
+	l.Entries, l.Traces = nil, nil
+	return &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, money: within(people[me].LookBack, r)}, nil
+}
+
+// ledger gives what is stored, and the moment in the household's time zone.
+func (v *View) ledger(ctx context.Context) (model.Ledger, time.Time, error) {
+	l, err := v.store.Ledger(ctx)
+	if err != nil {
+		return l, time.Time{}, err
+	}
+	loc, err := time.LoadLocation(l.Installation.TimeZone)
+	if err != nil {
+		return l, time.Time{}, err
+	}
+	return l, v.now().In(loc), nil
+}
+
+func (s *sight) connection(id int64) (model.Connection, bool) {
+	i := slices.IndexFunc(s.ledger.Connections, func(c model.Connection) bool { return c.ID == id })
+	if i < 0 {
+		return model.Connection{}, false
+	}
+	return s.ledger.Connections[i], true
+}
+
+func (s *sight) reachable(a model.Account) bool {
+	c, ok := s.connection(a.Connection)
+	return ok && c.Connected(s.at)
+}
+
+func (s *sight) counting() []model.Account {
+	return slices.DeleteFunc(slices.Clone(s.ledger.Accounts), func(a model.Account) bool { return !a.Counts })
+}
+
+func (s *sight) inFigures() bool {
+	return slices.ContainsFunc(s.ledger.Accounts, model.Account.InFigures)
+}
+
+func (s *sight) state() model.PageState {
+	counting := s.counting()
+	switch {
+	case len(counting) == 0:
+		return model.StateNew
+	case slices.ContainsFunc(counting, func(a model.Account) bool { return !s.reachable(a) }):
+		return model.StateDisconnected
+	case !s.inFigures():
+		return model.StateLoading
+	}
+	return model.StateLive
+}
+
+func (s *sight) accountNames(which func(model.Account) bool) []string {
+	names := []string{}
+	for _, a := range s.ledger.Accounts {
+		if which(a) {
+			names = append(names, a.Name)
+		}
+	}
+	return names
+}
+
+// banks names those of the accounts that count, or while none does the one the admin chose.
+func (s *sight) banks() []string {
+	names := []string{}
+	for _, c := range s.ledger.Connections {
+		if slices.ContainsFunc(s.counting(), func(a model.Account) bool { return a.Connection == c.ID }) && !slices.Contains(names, c.Bank.Name) {
+			names = append(names, c.Bank.Name)
+		}
+	}
+	if len(s.counting()) == 0 && s.ledger.Installation.Bank.Name != "" {
+		names = append(names, s.ledger.Installation.Bank.Name)
+	}
+	return names
+}
+
+// oldestRead is of the accounts in the figures the one read longest ago, or while none is any that counts.
+func (s *sight) oldestRead() (model.Account, bool) {
+	in := slices.DeleteFunc(s.counting(), func(a model.Account) bool { return !a.InFigures() })
+	if len(in) == 0 {
+		in = s.counting()
+	}
+	if len(in) == 0 {
+		return model.Account{}, false
+	}
+	return slices.MinFunc(in, func(a, b model.Account) int { return a.LastRead.Compare(b.LastRead) }), true
+}
+
+func (s *sight) updated(read time.Time) *time.Time {
+	if read.IsZero() {
+		return nil
+	}
+	t := read.In(s.at.Location()).Truncate(time.Second)
+	return &t
+}
+
+func (s *sight) freshness() model.Freshness {
+	a, ok := s.oldestRead()
+	if !ok {
+		return model.Freshness{}
+	}
+	f := model.Freshness{}
+	if a.InFigures() {
+		f.Updated = s.updated(a.LastRead)
+		f.AgeSeconds = max(0, int64(s.at.Sub(a.LastRead)/time.Second))
+	}
+	if c, ok := s.connection(a.Connection); ok && c.Connected(s.at) && s.at.Before(c.NextTry) {
+		next := c.NextTry.In(s.at.Location())
+		f.NextTry = &next
+	}
+	return f
+}
+
+// due says that a bank may be asked now for an account that counts whose figures are missing or old.
+func (s *sight) due() bool {
+	for _, a := range s.counting() {
+		c, ok := s.connection(a.Connection)
+		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" && s.at.Sub(a.LastRead) > staleAfter {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *sight) accessEnds(c model.Connection) model.Date {
+	if c.AccessEnds.IsZero() {
+		return ""
+	}
+	return model.DateOf(c.AccessEnds.In(s.at.Location()))
+}
+
+// access names the banks whose access has ended or is ending. Only the admin hears of one with no
+// account that counts behind it, or of one that has not ended yet.
+func (s *sight) access() []model.BankAccess {
+	out := []model.BankAccess{}
+	for _, c := range s.ledger.Connections {
+		if !slices.ContainsFunc(s.ledger.Accounts, func(a model.Account) bool { return a.Connection == c.ID }) {
+			continue
+		}
+		b := model.BankAccess{
+			Connection: c.ID, Bank: c.Bank.Name, Ended: !c.Connected(s.at),
+			Counts: slices.ContainsFunc(s.counting(), func(a model.Account) bool { return a.Connection == c.ID }),
+		}
+		if !b.Ended {
+			b.DaysLeft = model.DateOf(s.at).DaysTo(s.accessEnds(c))
+		}
+		if (b.Ended || b.DaysLeft <= lastDays) && (s.me.Admin || b.Ended && b.Counts) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func (s *sight) figures(sum model.PeriodSum) *model.PeriodFigures {
+	out := &model.PeriodFigures{PeriodSum: sum, Days: []model.Day{}}
+	for _, b := range s.money.spending() {
+		if b.Day() < sum.First || b.Day() > sum.Last {
+			continue
+		}
+		if n := len(out.Days); n == 0 || out.Days[n-1].Date != b.Day() {
+			out.Days = append(out.Days, model.Day{Date: b.Day()})
+		}
+		day := &out.Days[len(out.Days)-1]
+		day.Purchases = append(day.Purchases, s.purchase(b))
+		day.Total += b.Cost
+	}
+	if sum.Ago == 0 {
+		now := s.money.rules.Now()
+		if s.state() == model.StateDisconnected {
+			now.Pace = nil
+		}
+		out.Now = &now
+	}
+	return out
+}
+
+// owner is worked out anew each time, so that a way of paying that changes hands takes its earlier purchases along.
+func (s *sight) owner(w model.Way) int64 {
+	id, ok := s.owners[w]
+	if ok && slices.ContainsFunc(s.people, func(p model.Person) bool { return p.ID == id }) {
+		return id
+	}
+	return s.people[0].ID // the admin
+}
+
+func face(p model.Person) model.Face {
+	f := model.Face{ID: p.ID, Name: p.Name, Admin: p.Admin, Colour: p.Colour}
+	if p.Picture != "" {
+		f.Picture = fmt.Sprintf("/api/people/%d/picture?v=%s", p.ID, p.Picture)
+	}
+	return f
+}
+
+func faces(people []model.Person) []model.Face {
+	out := make([]model.Face, 0, len(people))
+	for _, p := range people {
+		out = append(out, face(p))
+	}
+	return out
+}
+
+func detail(p model.Person) model.PersonDetail {
+	return model.PersonDetail{Face: face(p), Email: p.Email, LookBack: p.LookBack}
+}
