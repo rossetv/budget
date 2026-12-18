@@ -580,6 +580,37 @@ try {
     await finished(page, ['status of 404']);
   });
 
+  // ---- a budget from the beginning names the day its periods start on
+
+  await withState('usual', '', async (dev) => {
+    await check('the day a budget starts on is not carried from a week to a month or back', async () => {
+      const page = await open(dev.address, phone);
+      const day = () => page.run(`top_().querySelector('select[name=day]').selectedOptions[0].textContent`);
+      const pick = (every) => page.run(`top_().querySelector('input[name=every][value=${every}]').click()`);
+      for (const [every, saved, other, start] of [
+        ['week', 'Sunday', 'month', 'The 1st'],
+        ['month', 'The 7th', 'week', 'Monday'],
+      ]) {
+        const budget = { first: '', matched: false, pick: '', amount: 40000, every, day: 7 };
+        const [status] = await ask(page, 'PUT', '/api/budgets/beginning', budget);
+        expect(status === 204, `saving the budget answered ${status}`);
+        await page.open(`${dev.site}/`);
+        await page.run(PAGE_HELPERS);
+        await inSettings(page);
+        await page.run(`top_().querySelector('button.row').click()`);
+        await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+        await tap(page, 'button.row', '€400');
+        await page.until(`!!top_().querySelector('select[name=day]')`, 'the day it starts on');
+        expect((await day()) === saved, `a budget that starts on ${saved} shows ${await day()}`);
+        await pick(other);
+        expect((await day()) === start, `from ${saved}, another length starts on ${await day()}, not ${start}`);
+        await pick(every);
+        expect((await day()) === saved, `back at the saved length it starts on ${await day()}, not ${saved}`);
+      }
+      await finished(page);
+    });
+  });
+
   // ---- choosing among 25 cards
 
   await everyLook('the admin chooses cards among many, by search and by digits', 'settings-many', 'alex', async (dev, size, dark) => {

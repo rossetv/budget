@@ -1418,8 +1418,8 @@
         draft.every,
         (every) => {
           draft.every = every;
-          if (every === 'day') draft.day = 0;
-          else if (!draft.day || (every === 'week' && draft.day > 7)) draft.day = 1;
+          // A weekday's number means nothing in a month, nor a day of the month in a week.
+          draft.day = every === 'day' ? 0 : every === entry?.every ? entry.day : 1;
           startsOn();
           move(starts, [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
           p.changed();
