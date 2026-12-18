@@ -362,6 +362,20 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			h.read(conn, model.AccountRead{Account: "main", State: model.AccountUnreadable})
 			return h
 		}, want{state: model.StateLive, missing: "Main", unusable: "Main"}},
+		{"the bank refused the only account twenty minutes ago", func(t *testing.T) *home {
+			h := newHome(t, "2027-05-04T11:30:00Z")
+			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+			h.count("main")
+			h.read(conn, model.AccountRead{Account: "main", State: model.AccountUnreadable})
+			h.now = h.now.Add(20 * time.Minute)
+			return h
+		}, want{state: model.StateLive, missing: "Main", unusable: "Main"}},
+		{"an account was refused twenty minutes ago and the other is old", func(t *testing.T) *home {
+			b := twoBanks(t)
+			b.read(b.example, model.AccountRead{Account: "main", State: model.AccountUnreadable})
+			b.now = b.now.Add(20 * time.Minute)
+			return b.home
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true, unusable: "Main account"}},
 		{"a third account ticked and not read yet", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.count("main", "joint", "pocket")

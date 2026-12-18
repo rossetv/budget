@@ -167,11 +167,11 @@ func (s *sight) freshness() model.Freshness {
 
 // due says that a bank may be asked now for an account that counts whose figures are missing or old. It goes by
 // the entries and by the bank's last try: a bank asked just now that gave no balance, or nothing for an account,
-// would give the same again.
+// would give the same again. An account the bank refuses waits for the admin, not for another try.
 func (s *sight) due() bool {
 	for _, a := range s.counting() {
 		c, ok := s.connection(a.Connection)
-		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" &&
+		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" && a.State == model.AccountOpen &&
 			s.at.Sub(a.LastRead) > staleAfter && s.at.Sub(c.LastTry) > staleAfter {
 			return true
 		}
