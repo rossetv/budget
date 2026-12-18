@@ -85,16 +85,19 @@ func since(lastRead time.Time, unbooked, today model.Date, loc *time.Location) m
 }
 
 // ask reads every account of the plan it can. It stops at a refusal or the end of access, which it gives
-// with what it read before. An account the bank cannot be reached for, or gives no balance for, is read
-// again only after the wait a failure brings, so it gives that error too.
+// with what it read before. An account the bank cannot be reached for, or gives no balance for, is left as
+// it was or marked NoBalance. Its error is given only when no account that counts came back whole, so
+// that the bank is left alone for a while then, and only then.
 func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
 	got := model.Read{Connection: p.connection, At: p.at}
 	var failure error
+	whole := false
 	for _, a := range p.accounts {
 		ar, err := r.askAccount(ctx, p, a)
 		switch {
 		case err == nil:
 			got.Accounts = append(got.Accounts, ar)
+			whole = whole || a.Counts
 			continue
 		case errors.Is(err, model.ErrRefused), errors.Is(err, model.ErrAccessEnded), ctx.Err() != nil:
 			return got, err
@@ -109,6 +112,9 @@ func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
 	}
 	if failure != nil && len(got.Accounts) > 0 {
 		r.log.Warn("an account of a bank could not be read in full; the rest was", "connection", p.connection, "err", failure)
+	}
+	if whole {
+		return got, nil
 	}
 	return got, failure
 }

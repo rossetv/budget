@@ -133,11 +133,10 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 	for name, c := range map[string]struct {
 		err   error
 		state model.AccountState
-		wait  time.Duration // until the bank is asked again; 0 for no wait
 	}{
-		"it cannot be read":    {model.ErrUnreadable, model.AccountUnreadable, 0},
-		"it cannot be reached": {model.ErrUnavailable, model.AccountOpen, time.Minute},
-		"an entry is unusable": {errors.New("an entry has no day"), model.AccountOpen, time.Minute},
+		"it cannot be read":    {model.ErrUnreadable, model.AccountUnreadable},
+		"it cannot be reached": {model.ErrUnavailable, model.AccountOpen},
+		"an entry is unusable": {errors.New("an entry has no day"), model.AccountOpen},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
@@ -152,11 +151,7 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 				equal(t, a.traced(savings), []string{"top-up"})
 				equal(t, a.account(pocket).State, c.state)
 				equal(t, a.account(pocket).LastRead, time.Time{})
-				want := model.Try{LastTry: time.Now().UTC()}
-				if c.wait > 0 {
-					want.NextTry, want.Failures = time.Now().Add(c.wait).UTC(), 1
-				}
-				equal(t, a.connection(id).Try, want)
+				equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
 			})
 		})
 	}
@@ -379,22 +374,40 @@ func TestTheTimerLoadsEverythingOnlyWhenABankIsDue(t *testing.T) {
 	})
 }
 
-func TestAReadWithoutABalanceIsTriedAgainOnlyAfterAWait(t *testing.T) {
+func TestABankThatGivesNoAccountThatCountsWholeIsTriedAgainOnlyAfterAWait(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
-		a.connect(exampleBank, household)
+		id := a.connect(exampleBank, household)
 		a.bank.ask = func(_ context.Context, c call) error {
 			if c.what == "balance" {
 				return fmt.Errorf("no balance the app can use: %w", model.ErrUnavailable)
 			}
 			return nil
 		}
-		a.refresh()
-		asked := len(a.bank.calls)
-		time.Sleep(time.Minute - time.Second)
-		a.refresh()
-		equal(t, len(a.bank.calls), asked)
+		for _, wait := range []time.Duration{time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour} {
+			a.refresh()
+			equal(t, time.Until(a.connection(id).NextTry), wait)
+			asked := len(a.bank.calls)
+			time.Sleep(wait - time.Second)
+			a.refresh()
+			equal(t, len(a.bank.calls), asked)
+			time.Sleep(time.Second)
+		}
+	})
+}
 
-		time.Sleep(time.Second)
+func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainAtOnce(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household, pocket)
+		a.tick(household, pocket)
+		a.bank.ask = func(_ context.Context, c call) error {
+			if c.what == "balance" && c.account == pocket.UID {
+				return fmt.Errorf("no balance the app can use: %w", model.ErrUnavailable)
+			}
+			return nil
+		}
+		a.refresh()
+		equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
+		equal(t, a.account(pocket).LastRead, time.Now().UTC())
 		a.refresh()
 		equal(t, len(a.bank.reads(household)), 2)
 	})
