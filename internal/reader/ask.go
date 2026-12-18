@@ -11,83 +11,68 @@ import (
 )
 
 const (
-	// overlapDays is how far each read goes back over what is stored, for entries booked late.
+	// overlapDays is how far each read goes back over the last one, for entries booked late.
 	overlapDays = 14
 	// historyDays is about what banks keep. Asking from an older day may be an error, so the
 	// longest history is asked for instead.
 	historyDays = 80
 )
 
-// plan is all a read needs to know before it asks the bank.
+// plan is all a read of one bank needs to know before it asks.
 type plan struct {
-	at      time.Time
-	loc     *time.Location
-	visitor *model.Visitor
-	account model.Account
-	since   model.Date
-	others  []other
-	// settled holds the references of booked entries already stored, of any account.
-	settled map[string]bool
+	connection int64
+	at         time.Time
+	loc        *time.Location
+	visitor    *model.Visitor
+	accounts   []planned // those that count first
 }
 
-// other is an approved account that is not the shown one.
-type other struct {
+type planned struct {
 	model.Account
 	since model.Date
 }
 
-func (r *Reader) plan(ctx context.Context, i model.Installation, session model.Session, now time.Time) (plan, error) {
-	loc, err := time.LoadLocation(i.TimeZone)
+func planFor(l model.Ledger, connection int64, now time.Time) (plan, error) {
+	loc, err := time.LoadLocation(l.Installation.TimeZone)
 	if err != nil {
 		return plan{}, err
 	}
-	stored, err := r.store.Entries(ctx, i.Main)
-	if err != nil {
-		return plan{}, err
-	}
-	traces, err := r.store.Traces(ctx, i.Main)
-	if err != nil {
-		return plan{}, err
-	}
-
-	p := plan{at: now, loc: loc, settled: make(map[string]bool)}
 	today := model.DateOf(now.In(loc))
-	var newest, unbooked model.Date
-	for _, e := range stored {
-		if e.Status == model.StatusBooked {
-			newest = max(newest, e.BookingDate)
-			p.settled[e.Reference] = true
-		} else if unbooked == "" || e.BookingDate < unbooked {
-			unbooked = e.BookingDate
+	unbooked := map[string]model.Date{}
+	for _, e := range l.Entries {
+		if e.Status != model.StatusBooked {
+			if d, ok := unbooked[e.Account]; !ok || e.BookingDate < d {
+				unbooked[e.Account] = e.BookingDate
+			}
 		}
 	}
-	p.since = since(newest, unbooked, today)
-
-	newestOf := make(map[string]model.Date)
-	for _, t := range traces {
-		newestOf[t.Account] = max(newestOf[t.Account], t.BookingDate)
-		p.settled[t.Reference] = true
+	p := plan{connection: connection, at: now, loc: loc}
+	for _, a := range readable(l, connection) {
+		p.accounts = append(p.accounts, planned{a, since(a.LastRead, unbooked[a.Hash], today, loc)})
 	}
-	for _, a := range session.Accounts {
-		if a.Hash == i.Main {
-			p.account = a
-		} else {
-			p.others = append(p.others, other{a, since(newestOf[a.Hash], "", today)})
-		}
-	}
-	if p.account.Hash == "" {
-		return plan{}, fmt.Errorf("the shown account is not among the approved ones: %w", model.ErrNotFound)
-	}
+	slices.SortStableFunc(p.accounts, func(a, b planned) int { return worse(!a.Counts, !b.Counts) })
 	return p, nil
 }
 
-// since gives the day to read from, and no day for all the history there is. newest is the last
-// booked day stored, and unbooked the day of the oldest entry still waiting, if any.
-func since(newest, unbooked, today model.Date) model.Date {
-	if newest == "" {
+// worse puts false before true.
+func worse(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+// since gives the day to read from, and no day for all the history there is: for an account never read
+// in full since it was ticked or unticked, which is also one of a bank just added. unbooked is the day of
+// its oldest stored entry still waiting, if any.
+func since(lastRead time.Time, unbooked, today model.Date, loc *time.Location) model.Date {
+	if lastRead.IsZero() {
 		return ""
 	}
-	from := min(newest, today)
+	from := min(model.DateOf(lastRead.In(loc)), today)
 	if unbooked != "" {
 		from = min(from, unbooked)
 	}
@@ -98,98 +83,60 @@ func since(newest, unbooked, today model.Date) model.Date {
 	return from
 }
 
-// ask gives a read only when it is fit to save, and then an error as well if the bank refused or
-// ended access after the shown account was read.
-func (r *Reader) ask(ctx context.Context, p plan) (*model.Read, error) {
-	entries, err := r.bank.Entries(ctx, p.account, p.since, p.loc, p.visitor)
-	if err != nil {
-		return nil, unreadable(err)
-	}
-	balance, err := r.bank.Balance(ctx, p.account, p.visitor)
-	if err != nil {
-		return nil, unreadable(err)
-	}
-	got := &model.Read{At: p.at, Balance: balance, Entries: entries}
-
-	// The others come after, so that the other side of every move in entries is there by now.
-	var unread []other
+// ask reads every account of the plan it can. It stops at a refusal or the end of access, which it gives
+// with what it read before. An account the bank cannot be reached for is left out of the read, and its
+// error given only when no account answered.
+func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
+	got := model.Read{Connection: p.connection, At: p.at}
 	var failure error
-	for n, o := range p.others {
-		theirs, err := r.bank.Entries(ctx, o.Account, o.since, p.loc, p.visitor)
-		if err == nil {
-			got.Traces = append(got.Traces, traces(o.Hash, theirs)...)
+	for _, a := range p.accounts {
+		ar, err := r.askAccount(ctx, p, a)
+		switch {
+		case err == nil:
+			got.Accounts = append(got.Accounts, ar)
+			continue
+		case errors.Is(err, model.ErrRefused), errors.Is(err, model.ErrAccessEnded), ctx.Err() != nil:
+			return got, err
+		case errors.Is(err, model.ErrUnreadable):
+			r.log.Warn("a bank answers, but not for one of its accounts", "connection", p.connection, "counts", a.Counts, "err", err)
+			got.Accounts = append(got.Accounts, model.AccountRead{Account: a.Hash, Counted: a.Counts, State: model.AccountUnreadable})
 			continue
 		}
-		failure = unreadable(err)
-		if !errors.Is(failure, model.ErrUnavailable) {
-			unread = append(unread, p.others[n:]...)
-			break
-		}
-		unread = append(unread, o)
+		failure = err
 	}
 	if failure == nil {
 		return got, nil
 	}
-	if mayHideMove(got, p.settled, unread) {
-		return nil, fmt.Errorf("another approved account could not be read, and a new entry may be a move to or from it: %w", failure)
+	if len(got.Accounts) == 0 {
+		return got, failure
 	}
-	if errors.Is(failure, model.ErrUnavailable) {
-		r.log.Warn("another approved account could not be read; the shown one was", "err", failure)
-		return got, nil
-	}
-	return got, failure
+	r.log.Warn("an account of a bank could not be read; the others were", "connection", p.connection, "err", failure)
+	return got, nil
 }
 
-// unreadable makes sure an error is one of the three that say what to do next.
-func unreadable(err error) error {
-	for _, known := range []error{model.ErrRefused, model.ErrAccessEnded, model.ErrUnavailable} {
-		if errors.Is(err, known) {
+// askAccount reads the balance of an account that counts only, as the store keeps nothing else of the others
+// than the traces it makes of their entries.
+func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.AccountRead, error) {
+	ar := model.AccountRead{Account: a.Hash, Counted: a.Counts, State: model.AccountOpen}
+	entries, err := r.bank.Entries(ctx, a.Account, a.since, p.loc, p.visitor)
+	if err != nil {
+		return ar, known(err)
+	}
+	ar.Entries = entries
+	if a.Counts {
+		if ar.Balance, err = r.bank.Balance(ctx, a.Account, p.visitor); err != nil {
+			return ar, known(err)
+		}
+	}
+	return ar, nil
+}
+
+// known makes sure an error is one of those that say what to do next.
+func known(err error) error {
+	for _, k := range []error{model.ErrRefused, model.ErrAccessEnded, model.ErrUnavailable, model.ErrUnreadable} {
+		if errors.Is(err, k) {
 			return err
 		}
 	}
 	return fmt.Errorf("%w: %w", model.ErrUnavailable, err)
-}
-
-// traces keeps of another account's entries only what recognises a move between the two.
-func traces(account string, entries []model.Entry) []model.Trace {
-	var kept []model.Trace
-	for _, e := range entries {
-		if e.Status != model.StatusBooked {
-			continue
-		}
-		kept = append(kept, model.Trace{
-			Account:     account,
-			Reference:   e.Reference,
-			Credit:      e.Credit,
-			Amount:      e.Amount,
-			Currency:    e.Currency,
-			BookingDate: e.BookingDate,
-		})
-	}
-	return kept
-}
-
-// mayHideMove says whether a new entry could be one side of a move whose other side is in an
-// unread account. Saved now, it would count as spending, or as money that is not the top-up.
-func mayHideMove(got *model.Read, settled map[string]bool, unread []other) bool {
-	found := make(map[string]bool)
-	for _, t := range got.Traces {
-		found[t.Reference] = true
-	}
-	for _, e := range got.Entries {
-		if e.Amount == 0 || e.Card != (model.Card{}) {
-			continue
-		}
-		if e.Reference != "" && (settled[e.Reference] || found[e.Reference]) {
-			continue
-		}
-		side := e.Creditor
-		if e.Credit {
-			side = e.Debtor
-		}
-		if side.IBAN == "" || slices.ContainsFunc(unread, func(o other) bool { return o.IBAN == side.IBAN }) {
-			return true
-		}
-	}
-	return false
 }

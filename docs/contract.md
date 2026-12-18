@@ -80,21 +80,28 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 
 ### A refresh
 
-`Reader.Refresh` asks each bank on its own, so that one that refuses or is down holds back no other. The
-answer is always 200 with what `View.Period` gives after it, or 500 `internal`; 502 `unavailable` is only for
-`/api/banks` and `/api/connect`. For each bank:
+`Reader.Refresh` asks each bank on its own, so that one that refuses or is down holds back no other, and
+returns once all have answered or failed. With nobody waiting, each bank is read at most four times in 24
+hours. The answer is always 200 with what `View.Period` gives after it, or 500 `internal`; 502 `unavailable` is
+only for `/api/banks` and `/api/connect`. For each bank:
 
 | The bank | What is stored | What the page shows |
 |---|---|---|
 | answers | the read, and `Try` cleared | fresh figures |
-| refuses | `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none | the old figures, and `nextTry` if they are the oldest |
-| cannot be reached | `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
-| ends access | `Ended` | `disconnected` when an account that counts is behind it, otherwise a line for the admin only |
-| answers, but not for one account | that account's `State`; the others are saved | for an account that counts, `unusable` to the admin |
-| is not asked: before `NextTry`, once ended, or with no account | nothing | the old figures |
+| refuses | the accounts it answered for before, and `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none. It holds for reading accounts only: the admin can still list banks, connect and renew | the old figures, and `nextTry` if they are the oldest |
+| cannot be reached for every account asked about | `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
+| cannot be reached for some accounts | the others, and `Try` cleared | for those, the old figures and their age |
+| ends access | the accounts it answered for before, and `Ended` | `disconnected` when an account that counts is behind it, otherwise a line for the admin only |
+| answers, but not for one account | that account's `State`, `unreadable`, and the others | for an account that counts, `unusable` to the admin |
+| is not asked: before `NextTry`, once ended, or with no account it can be asked about | nothing | the old figures |
 
-A read is dropped (`ErrNotShown`) when an account of it was ticked or unticked, or its bank disconnected, while
-it ran.
+Of an account left out, only the entries are asked for, never the balance. Each account is read from 14 days
+before its last read, or before its oldest entry not booked if that is older, and over all the history the
+bank gives when it has not been read since it was ticked or unticked, or that day lies over 80 days back.
+
+The accounts of a read that were ticked or unticked, or came to be read through another approval, while it ran
+are left out of it, and the rest is saved; the admin's change then reads that bank again. A renewal or a
+disconnection drops the whole read of its bank, and keeps of it only a refusal.
 
 ## Accounts and banks
 

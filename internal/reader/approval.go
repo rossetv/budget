@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"errors"
 	"slices"
 	"time"
 
@@ -16,15 +15,15 @@ const (
 	approvalLasts = 10 * time.Minute
 	// clockMargin keeps a fast clock here from asking for longer than the bank gives.
 	clockMargin = time.Hour
-	currency    = "EUR"
 )
 
 // approval is the one just started by the admin. It lives in memory only, and a new one takes its place.
 type approval struct {
-	state   string
-	bank    model.BankInfo
-	expires time.Time
-	started bool // Start has used the state; Finish removes the approval
+	state      string
+	bank       model.BankInfo
+	connection int64 // the one renewed, or 0 for another bank
+	expires    time.Time
+	started    bool // Start has used the state; Finish removes the approval
 }
 
 func (r *Reader) Banks(ctx context.Context, country string) (model.BankList, error) {
@@ -46,7 +45,8 @@ func (r *Reader) Banks(ctx context.Context, country string) (model.BankList, err
 	return list, nil
 }
 
-func (r *Reader) Prepare(ctx context.Context, bank model.BankID) (string, error) {
+// Prepare asks nothing of the accounts, so a refusal does not hold it back.
+func (r *Reader) Prepare(ctx context.Context, c model.ConnectRequest) (string, error) {
 	all, err := r.bank.Banks(ctx)
 	if err != nil {
 		r.log.Warn("cannot list the banks", "err", err)
@@ -54,47 +54,31 @@ func (r *Reader) Prepare(ctx context.Context, bank model.BankID) (string, error)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	i, err := r.store.Installation(ctx)
-	if err != nil {
-		return "", err
-	}
-	if bank == (model.BankID{}) {
-		bank = i.Bank
-	}
-	if bank != i.Bank {
-		if connected, err := r.connected(ctx, i); err != nil {
+	bank := c.BankID
+	if c.Connection != 0 {
+		l, err := r.store.Ledger(ctx)
+		if err != nil {
 			return "", err
-		} else if connected {
-			return "", model.ErrBankFixed
 		}
+		renewed, ok := find(l, c.Connection)
+		if !ok {
+			return "", model.ErrNotFound
+		}
+		bank = renewed.Bank
 	}
 	at := slices.IndexFunc(all, func(b model.BankInfo) bool { return b.BankID == bank })
 	if at < 0 {
 		return "", model.ErrNotFound
 	}
-	if bank != i.Bank {
-		if err := r.store.UpdateInstallation(ctx, func(i *model.Installation) { i.Bank = bank }); err != nil {
-			return "", err
-		}
+	if err := r.store.UpdateInstallation(ctx, func(i *model.Installation) { i.Bank = bank }); err != nil {
+		return "", err
 	}
-	r.approval = &approval{state: rand.Text(), bank: all[at], expires: time.Now().Add(approvalLasts)}
+	r.approval = &approval{state: rand.Text(), bank: all[at], connection: c.Connection, expires: r.now().Add(approvalLasts)}
 	return r.approval.state, nil
 }
 
-// connected also holds for a database put back from a copy, which comes without the session.
-func (r *Reader) connected(ctx context.Context, i model.Installation) (bool, error) {
-	if i.Main != "" {
-		return true, nil
-	}
-	_, err := r.store.Session(ctx)
-	if errors.Is(err, model.ErrNotFound) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 func (r *Reader) Start(ctx context.Context, state string) (string, error) {
-	now := time.Now()
+	now := r.now()
 	a, err := r.use(state, false, now)
 	if err != nil {
 		return "", err
@@ -126,93 +110,114 @@ func (r *Reader) use(state string, finish bool, now time.Time) (approval, error)
 	return *a, nil
 }
 
-// Finish goes on when the person closes the page, as the bank's code works only once.
-func (r *Reader) Finish(_ context.Context, state, code string, v model.Visitor) error {
-	if _, err := r.use(state, true, time.Now()); err != nil {
-		return err
+// Finish goes on when the person closes the page, as the bank's code works only once. An account that
+// counts and that the approval leaves out, as when it was closed or replaced, keeps its tick, so that
+// the admin can choose again.
+func (r *Reader) Finish(_ context.Context, state, code string, v model.Visitor) (bool, error) {
+	a, err := r.use(state, true, r.now())
+	if err != nil {
+		return false, err
 	}
 	if code == "" {
 		r.log.Info("the bank's approval was cancelled")
-		return model.ErrNotApproved
+		return false, model.ErrNotApproved
 	}
 	session, err := r.bank.OpenSession(r.ctx, code)
 	if err != nil {
 		r.log.Warn("cannot finish the bank's approval; the one from before stays in use", "err", err)
+		return false, err
+	}
+	if len(session.Accounts) == 0 {
+		r.log.Warn("the bank approved no account; the approval from before stays in use")
+		return false, model.ErrNoAccount
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id, err := r.store.SaveApproval(r.ctx, a.connection, a.bank.BankID, session)
+	if err != nil {
+		r.log.Warn("did not take the new approval", "err", err)
+		return false, err
+	}
+	r.start(id, &v, true)
+	r.log.Info("the bank approved access", "connection", id, "renewal", a.connection != 0,
+		"until", session.ValidUntil, "accounts", len(session.Accounts))
+	return a.connection == 0, nil
+}
+
+// Count reads anew only the banks of the accounts whose tick changed. A read of one already running is
+// left to end, and saves what still holds.
+func (r *Reader) Count(ctx context.Context, accounts []string, v model.Visitor) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	keep, err := r.keep(ctx)
+	if err != nil {
 		return err
 	}
-	if err := r.adopt(r.ctx, session, v); err != nil {
-		r.log.Warn("did not take the new approval; the one from before stays in use", "err", err)
+	var before model.Ledger
+	if err := r.store.Count(ctx, accounts, func(l model.Ledger) model.Kept {
+		before = l
+		return keep(l)
+	}); err != nil {
 		return err
 	}
-	r.log.Info("the bank approved access", "until", session.ValidUntil, "accounts", len(session.Accounts))
+	var changed []int64
+	for _, a := range before.Accounts {
+		if a.Counts != slices.Contains(accounts, a.Hash) && !slices.Contains(changed, a.Connection) {
+			changed = append(changed, a.Connection)
+		}
+	}
+	r.log.Info("the admin chose the accounts that count", "banks to read", len(changed))
+	for _, id := range changed {
+		if c, ok := find(before, id); ok && mayAsk(c, r.now()) == nil {
+			r.start(id, &v, false)
+		}
+	}
 	return nil
 }
 
-func (r *Reader) adopt(ctx context.Context, session model.Session, v model.Visitor) error {
+func (r *Reader) Disconnect(ctx context.Context, connection int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	i, err := r.store.Installation(ctx)
+	keep, err := r.keep(ctx)
 	if err != nil {
 		return err
 	}
-	var choices []string
-	for _, a := range session.Accounts {
-		if a.Currency == currency {
-			choices = append(choices, a.Hash)
-		}
-	}
-	if len(choices) == 0 || i.Main != "" && !slices.Contains(choices, i.Main) {
-		return model.ErrNoAccount
-	}
-
-	y, err := r.store.Sync(ctx)
-	if err != nil {
+	if err := r.store.Disconnect(ctx, connection, keep); err != nil {
 		return err
 	}
-	// This comes before the session: if the app stops between the two, the next read finds out
-	// again that access has ended, where the other order would leave a good approval marked as ended.
-	if y.Ended {
-		y.Ended = false
-		if err := r.store.SaveSync(ctx, i.Main, y); err != nil {
-			return err
-		}
-	}
-	if err := r.store.SaveSession(ctx, session); err != nil {
-		return err
-	}
-	if i.Main == "" {
-		if len(choices) > 1 {
-			return nil
-		}
-		if err := r.store.SetMain(ctx, choices[0]); err != nil {
-			return err
-		}
-	}
-	r.start(&v)
+	r.drop(connection)
+	r.log.Info("the admin disconnected a bank", "connection", connection)
 	return nil
 }
 
-func (r *Reader) ChooseAccount(ctx context.Context, hash string, v model.Visitor) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	session, err := r.store.Session(ctx)
+func (r *Reader) SetBudget(ctx context.Context, c model.BudgetChange) error {
+	at, err := r.clock(ctx)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(session.Accounts, func(a model.Account) bool { return a.Hash == hash && a.Currency == currency }) {
-		return model.ErrNotFound
+	return r.store.SetBudget(ctx, func(l model.Ledger) (model.Budget, model.Kept, error) {
+		return r.rules(l, at).Change(c)
+	})
+}
+
+// keep gives what a change of the accounts must save first.
+func (r *Reader) keep(ctx context.Context) (func(model.Ledger) model.Kept, error) {
+	at, err := r.clock(ctx)
+	if err != nil {
+		return nil, err
 	}
+	return func(l model.Ledger) model.Kept { return r.rules(l, at).Keep() }, nil
+}
+
+// clock gives the time now in the installation's time zone, as the rules need it.
+func (r *Reader) clock(ctx context.Context) (time.Time, error) {
 	i, err := r.store.Installation(ctx)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	if i.Main == hash && r.current != nil {
-		return nil
+	loc, err := time.LoadLocation(i.TimeZone)
+	if err != nil {
+		return time.Time{}, err
 	}
-	if err := r.store.SetMain(ctx, hash); err != nil {
-		return err
-	}
-	r.log.Info("the admin chose the account to show")
-	r.start(&v)
-	return nil
+	return r.now().In(loc), nil
 }

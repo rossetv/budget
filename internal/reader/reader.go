@@ -1,4 +1,5 @@
-// Package reader decides when the bank is asked, takes in what it sends, and runs its approvals.
+// Package reader decides when each bank is asked, takes in what it sends, runs its approvals, and carries
+// out what the admin changes about the banks, the accounts and the budget.
 package reader
 
 import (
@@ -12,8 +13,8 @@ import (
 )
 
 const (
-	// backgroundGap keeps reads with nobody waiting to four in any 24 hours, which is all many banks
-	// allow. The minutes over six hours keep a fifth out when the calls take unequal time to arrive.
+	// backgroundGap keeps reads of one bank with nobody waiting to four in any 24 hours, which is all many
+	// banks allow. The minutes over six hours keep a fifth out when the calls take unequal time to arrive.
 	backgroundGap = 6*time.Hour + 5*time.Minute
 	checkEvery    = 5 * time.Minute
 	// refusalWait is what Enable Banking advises. It is for a refusal that gives no time.
@@ -28,46 +29,65 @@ const (
 // failureWaits is how long to leave a bank that cannot be reached; the last one repeats.
 var failureWaits = []time.Duration{time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour}
 
-// Reader implements model.Reader. It must be the only writer of Sync and of the shown account.
+// errNotYet is for a bank that refused or failed and whose next try has not come.
+var errNotYet = errors.New("the bank may not be asked yet")
+
+// Rules gives model.Rules of a Ledger as of now, as rules.New does.
+type Rules func(l model.Ledger, now time.Time) model.Rules
+
+// Reader implements model.Reader. It must be the only writer of each connection's Try.
 type Reader struct {
 	store model.Store
 	bank  model.Bank
+	rules Rules
 	log   *slog.Logger
+	now   func() time.Time
 
 	// ctx carries the reads, so that they outlive the request that began them.
 	ctx    context.Context
 	cancel context.CancelFunc
 	reads  sync.WaitGroup
 
-	mu       sync.Mutex // never held while the bank is asked
-	current  *read
+	mu       sync.Mutex // never held while a bank is asked
+	current  map[int64]*read
 	approval *approval
 }
 
 var _ model.Reader = (*Reader)(nil)
 
-// read is one read of the bank, shared by everyone who waits for it.
+// read is one read of one bank, shared by everyone who waits for it.
 type read struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	// dropped says nothing of it is saved but a refusal, as an approval or a disconnection came meanwhile.
+	dropped bool
 	// Both are settled before done is closed.
 	err  error
-	next *read // the read that took this one's place
+	next *read // the read that came after this one, for those who waited for it
 }
 
-func New(store model.Store, bank model.Bank, log *slog.Logger) *Reader {
+type Option func(*Reader)
+
+// WithClock gives the time the reader goes by, in place of the machine's.
+func WithClock(now func() time.Time) Option { return func(r *Reader) { r.now = now } }
+
+func New(store model.Store, bank model.Bank, rules Rules, log *slog.Logger, opts ...Option) *Reader {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Reader{store: store, bank: bank, log: log, ctx: ctx, cancel: cancel}
+	r := &Reader{store: store, bank: bank, rules: rules, log: log, now: time.Now, ctx: ctx, cancel: cancel, current: map[int64]*read{}}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
 }
 
-// Run reads the bank through the day until ctx is done. It then ends any read and returns once
+// Run reads the banks through the day until ctx is done. It then ends any read and returns once
 // nothing uses the store any more. The Reader cannot be used after that.
 func (r *Reader) Run(ctx context.Context) {
 	defer r.stop()
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	for {
-		r.readWhenDue(ctx, time.Now())
+		r.readWhenDue(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -83,24 +103,93 @@ func (r *Reader) stop() {
 	r.reads.Wait()
 }
 
-// readWhenDue goes by the stored time of the last try, whoever it was for, so that a restart
+// readWhenDue goes by the stored time of each bank's last try, whoever it was for, so that a restart
 // does not use up the day's reads again.
-func (r *Reader) readWhenDue(ctx context.Context, now time.Time) {
-	y, err := r.store.Sync(ctx)
+func (r *Reader) readWhenDue(ctx context.Context) {
+	now := r.now()
+	due, err := r.askable(ctx, now, func(c model.Connection) bool { return !now.Before(c.LastTry.Add(backgroundGap)) })
 	if err != nil {
 		if ctx.Err() == nil {
-			r.log.Error("cannot tell when the bank was last read", "err", err)
+			r.log.Error("cannot tell when the banks were last read", "err", err)
 		}
 		return
 	}
-	if now.Before(y.LastTry.Add(backgroundGap)) {
-		return
-	}
-	_ = wait(ctx, r.begin(nil)) // already logged
+	_ = r.waitAll(ctx, due, nil) // already logged
 }
 
 func (r *Reader) Refresh(ctx context.Context, v model.Visitor) error {
-	return wait(ctx, r.begin(&v))
+	ids, err := r.askable(ctx, r.now(), func(model.Connection) bool { return true })
+	if err != nil {
+		return err
+	}
+	return r.waitAll(ctx, ids, &v)
+}
+
+// askable gives the connections that may be asked now, and that have an account to ask about.
+func (r *Reader) askable(ctx context.Context, now time.Time, also func(model.Connection) bool) ([]int64, error) {
+	l, err := r.store.Ledger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, c := range l.Connections {
+		if mayAsk(c, now) == nil && len(readable(l, c.ID)) > 0 && also(c) {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
+func mayAsk(c model.Connection, now time.Time) error {
+	if !c.Connected(now) {
+		return model.ErrAccessEnded
+	}
+	if now.Before(c.NextTry) {
+		return errNotYet
+	}
+	return nil
+}
+
+// readable gives the accounts read through a connection that the bank can be asked about.
+func readable(l model.Ledger, connection int64) []model.Account {
+	var found []model.Account
+	for _, a := range l.Accounts {
+		if a.Connection == connection && a.UID != "" {
+			found = append(found, a)
+		}
+	}
+	return found
+}
+
+// waitAll joins or starts a read of each connection and waits for all of them. How each bank answered
+// is in the store, so it gives only the app's own errors.
+func (r *Reader) waitAll(ctx context.Context, ids []int64, v *model.Visitor) error {
+	r.mu.Lock()
+	reads := make([]*read, len(ids))
+	for i, id := range ids {
+		reads[i] = r.current[id]
+		if reads[i] == nil {
+			reads[i] = r.start(id, v, false)
+		}
+	}
+	r.mu.Unlock()
+	var errs []error
+	for _, rd := range reads {
+		if err := wait(ctx, rd); err != nil && !banksOwn(err) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func banksOwn(err error) bool {
+	for _, known := range []error{model.ErrRefused, model.ErrAccessEnded, model.ErrUnavailable, model.ErrUnreadable,
+		model.ErrNotShown, model.ErrNotFound, errNotYet} {
+		if errors.Is(err, known) {
+			return true
+		}
+	}
+	return false
 }
 
 func wait(ctx context.Context, rd *read) error {
@@ -117,19 +206,10 @@ func wait(ctx context.Context, rd *read) error {
 	}
 }
 
-// begin joins the read that is running, or starts one.
-func (r *Reader) begin(v *model.Visitor) *read {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.current != nil {
-		return r.current
-	}
-	return r.start(v)
-}
-
-// start needs r.mu. A read already running is of an earlier approval or account: it is cut short,
-// nothing of it is kept but a refusal, and those waiting for it wait for the new one.
-func (r *Reader) start(v *model.Visitor) *read {
+// start needs r.mu. A read of that bank already running is cut short when drop is set, and nothing of it
+// is kept but a refusal; otherwise it is left to end. Either way the new one waits for it, and those
+// waiting for it wait for the new one too.
+func (r *Reader) start(connection int64, v *model.Visitor, drop bool) *read {
 	ctx, cancel := context.WithTimeout(r.ctx, readLimit)
 	rd := &read{cancel: cancel, done: make(chan struct{})}
 	if err := r.ctx.Err(); err != nil {
@@ -138,23 +218,26 @@ func (r *Reader) start(v *model.Visitor) *read {
 		close(rd.done)
 		return rd
 	}
-	old := r.current
+	old := r.current[connection]
 	if old != nil {
 		old.next = rd
-		old.cancel()
+		if drop {
+			old.dropped = true
+			old.cancel()
+		}
 	}
-	r.current = rd
+	r.current[connection] = rd
 	r.reads.Go(func() {
 		defer cancel()
 		if old != nil {
 			// It may yet bring a refusal, which holds for this read too.
 			<-old.done
 		}
-		err := r.perform(ctx, rd, v)
+		err := r.perform(ctx, rd, connection, v)
 		r.mu.Lock()
 		rd.err = err
-		if r.current == rd {
-			r.current = nil
+		if r.current[connection] == rd {
+			delete(r.current, connection)
 		}
 		r.mu.Unlock()
 		close(rd.done)
@@ -162,90 +245,127 @@ func (r *Reader) start(v *model.Visitor) *read {
 	return rd
 }
 
-func (r *Reader) perform(ctx context.Context, rd *read, v *model.Visitor) error {
-	p, err := r.prepare(ctx, v, time.Now())
+// drop needs r.mu. It cuts short the read of a connection that is gone.
+func (r *Reader) drop(connection int64) {
+	if rd := r.current[connection]; rd != nil {
+		rd.dropped = true
+		rd.cancel()
+		delete(r.current, connection)
+	}
+}
+
+func (r *Reader) perform(ctx context.Context, rd *read, connection int64, v *model.Visitor) error {
+	p, err := r.prepare(ctx, connection, v)
 	if err != nil {
-		if !withoutAsking(err) && ctx.Err() == nil {
-			r.log.Error("cannot prepare to read the bank", "err", err)
+		if !banksOwn(err) && ctx.Err() == nil {
+			r.log.Error("cannot prepare to read a bank", "connection", connection, "err", err)
 		}
 		return err
 	}
 	got, err := r.ask(ctx, p)
-	return r.settle(context.WithoutCancel(ctx), rd, p, got, err, time.Now())
-}
-
-func withoutAsking(err error) bool {
-	return errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrAccessEnded) || errors.Is(err, model.ErrNotYet)
+	return r.settle(context.WithoutCancel(ctx), rd, p, got, err)
 }
 
 // prepare gives an error when the bank may not be asked. Otherwise it notes the try before
 // anything is asked, so that it counts even if the app stops half-way.
-func (r *Reader) prepare(ctx context.Context, v *model.Visitor, now time.Time) (plan, error) {
+func (r *Reader) prepare(ctx context.Context, connection int64, v *model.Visitor) (plan, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	i, err := r.store.Installation(ctx)
+	now := r.now()
+	l, err := r.store.Ledger(ctx)
 	if err != nil {
 		return plan{}, err
 	}
-	if i.Main == "" {
+	c, ok := find(l, connection)
+	if !ok {
 		return plan{}, model.ErrNotFound
 	}
-	session, err := r.store.Session(ctx)
+	if err := mayAsk(c, now); err != nil {
+		return plan{}, err
+	}
+	p, err := planFor(l, connection, now)
 	if err != nil {
 		return plan{}, err
 	}
-	y, err := r.store.Sync(ctx)
-	if err != nil {
-		return plan{}, err
-	}
-	if y.Ended || !now.Before(session.ValidUntil) {
-		return plan{}, model.ErrAccessEnded
-	}
-	if now.Before(y.NextTry) {
-		return plan{}, model.ErrNotYet
-	}
-	p, err := r.plan(ctx, i, session, now)
-	if err != nil {
-		return plan{}, err
+	if len(p.accounts) == 0 {
+		return plan{}, model.ErrNotFound
 	}
 	p.visitor = v
-	y.LastTry = now
-	return p, r.store.SaveSync(ctx, i.Main, y)
+	c.LastTry = now
+	return p, r.store.SaveTry(ctx, connection, c.Try)
 }
 
-// settle saves what a read gave. got is nil when there is nothing fit to save; with both got and
-// err, the read is good and err is what the bank said after it.
-func (r *Reader) settle(ctx context.Context, rd *read, p plan, got *model.Read, err error, now time.Time) error {
+func find(l model.Ledger, connection int64) (model.Connection, bool) {
+	for _, c := range l.Connections {
+		if c.ID == connection {
+			return c, true
+		}
+	}
+	return model.Connection{}, false
+}
+
+// settle saves what a read gave, and then why it ended early, if it did.
+func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, cause error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	replaced := r.current != rd
+	now := r.now()
 	var saved error
 	switch {
-	case replaced:
+	case rd.dropped:
 		saved = model.ErrNotShown
-	case got != nil:
-		saved = r.store.SaveRead(ctx, p.account.Hash, *got)
+	case len(got.Accounts) > 0:
+		saved = r.save(ctx, got)
 	}
 	// A read cut short says nothing about the bank, but a refusal holds whoever was asking.
-	cut := replaced || r.ctx.Err() != nil
-	if err != nil && (!cut || errors.Is(err, model.ErrRefused)) {
-		if noted := r.note(ctx, p.account.Hash, err, now); noted != nil && !errors.Is(noted, model.ErrNotShown) {
-			r.log.Error("cannot save how the read of the bank ended", "err", noted)
-			return noted
+	cut := rd.dropped || r.ctx.Err() != nil
+	if cause != nil && (!cut || errors.Is(cause, model.ErrRefused)) {
+		if err := r.note(ctx, p.connection, cause, now); err != nil {
+			r.log.Error("cannot save how the read of a bank ended", "connection", p.connection, "err", err)
+			return err
 		}
 	}
 	switch {
 	case errors.Is(saved, model.ErrNotShown):
-		r.log.Info("dropped a read of the bank: the approval or the account changed meanwhile")
+		r.log.Info("dropped a read of a bank: its approval or accounts changed meanwhile", "connection", p.connection)
 		return saved
 	case saved != nil:
-		r.log.Error("cannot save what the bank sent", "err", saved)
+		r.log.Error("cannot save what a bank sent", "connection", p.connection, "err", saved)
 		return saved
-	case got == nil:
+	case len(got.Accounts) == 0 && r.ctx.Err() != nil:
+		return r.ctx.Err()
+	case len(got.Accounts) == 0:
+		return cause
+	}
+	r.log.Info("read a bank", "connection", p.connection, "accounts", len(got.Accounts), "person waiting", p.visitor != nil)
+	return nil
+}
+
+// save leaves out of the read each account that was ticked or unticked, or is read through another
+// approval, since it began, and saves the rest.
+func (r *Reader) save(ctx context.Context, got model.Read) error {
+	err := r.store.SaveRead(ctx, got)
+	if !errors.Is(err, model.ErrNotShown) {
 		return err
 	}
-	r.log.Info("read the bank", "person waiting", p.visitor != nil)
-	return nil
+	l, err := r.store.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	var still []model.AccountRead
+	for _, ar := range got.Accounts {
+		for _, a := range l.Accounts {
+			if a.Hash == ar.Account && a.Connection == got.Connection && a.Counts == ar.Counted {
+				still = append(still, ar)
+			}
+		}
+	}
+	if len(still) == 0 || len(still) == len(got.Accounts) {
+		return model.ErrNotShown
+	}
+	r.log.Info("left out of a read the accounts whose tick changed meanwhile", "connection", got.Connection,
+		"left out", len(got.Accounts)-len(still))
+	got.Accounts = still
+	return r.store.SaveRead(ctx, got)
 }
 
 // afterRefusal gives the time of the next try.
@@ -264,46 +384,41 @@ func afterRefusal(cause error, now time.Time) time.Time {
 	return refused.RetryAt
 }
 
-// note saves why the bank did not answer, and until when it is left alone.
-func (r *Reader) note(ctx context.Context, account string, cause error, now time.Time) error {
-	for {
-		i, err := r.store.Installation(ctx)
-		if err != nil {
-			return err
-		}
-		refused := errors.Is(cause, model.ErrRefused)
-		if i.Main != account && !refused {
-			return model.ErrNotShown
-		}
-		y, err := r.store.Sync(ctx)
-		if err != nil {
-			return err
-		}
-		var outcome string
-		details := []any{"err", cause}
-		switch {
-		case refused:
-			y.NextTry, y.Failures = afterRefusal(cause, now), 0
-			outcome = "the bank refused because it was asked too often; it is left alone until the next try"
-		case errors.Is(cause, model.ErrAccessEnded):
-			y.Ended, y.Failures = true, 0
-			outcome = "the bank's access has ended; the admin must reconnect it"
-		default:
-			y.Failures++
-			y.NextTry = now.Add(failureWaits[min(y.Failures, len(failureWaits))-1])
-			outcome = "the bank could not be read; it is left alone until the next try"
-		}
-		if !y.Ended {
-			details = append(details, "next try", y.NextTry)
-		}
-		// The account can change between the two, and the balance in y is then the old one's.
-		err = r.store.SaveSync(ctx, i.Main, y)
-		if errors.Is(err, model.ErrNotShown) {
-			continue
-		}
-		if err == nil {
-			r.log.Warn(outcome, details...)
-		}
+// note saves why the bank did not answer, and until when it is left alone. A connection that is gone
+// needs nothing.
+func (r *Reader) note(ctx context.Context, connection int64, cause error, now time.Time) error {
+	l, err := r.store.Ledger(ctx)
+	if err != nil {
 		return err
 	}
+	c, ok := find(l, connection)
+	if !ok {
+		return nil
+	}
+	t := c.Try
+	var outcome string
+	switch {
+	case errors.Is(cause, model.ErrRefused):
+		t.NextTry, t.Failures = afterRefusal(cause, now), 0
+		outcome = "a bank refused because it was asked too often; it is left alone until the next try"
+	case errors.Is(cause, model.ErrAccessEnded):
+		t.Ended, t.NextTry, t.Failures = true, time.Time{}, 0
+		outcome = "a bank's access has ended; the admin must reconnect it"
+	default:
+		t.Failures++
+		t.NextTry = now.Add(failureWaits[min(t.Failures, len(failureWaits))-1])
+		outcome = "a bank could not be read; it is left alone until the next try"
+	}
+	err = r.store.SaveTry(ctx, connection, t)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil
+	}
+	if err == nil {
+		details := []any{"connection", connection, "err", cause}
+		if !t.Ended {
+			details = append(details, "next try", t.NextTry)
+		}
+		r.log.Warn(outcome, details...)
+	}
+	return err
 }
