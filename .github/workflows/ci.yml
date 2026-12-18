@@ -13,6 +13,7 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - ".github/workflows/**"
+  workflow_dispatch:
 
 # A run that is publishing is never cancelled; a newer push waits its turn.
 concurrency:
