@@ -67,7 +67,6 @@ func TestEveryKindOfAnswerCarriesTheSecurityHeaders(t *testing.T) {
 		{"empty refusal", "GET", "/api/profile", stranger, 403, false},
 		{"redirect", "GET", "/setup", alex, 303, false},
 		{"not found", "GET", "/nothing", sam, 404, false},
-		{"public page", "GET", "/privacy", "", 200, false},
 		{"script", "GET", "/static/kit.js", sam, 200, true},
 		{"font", "GET", "/static/fonts/inter-400.woff2", sam, 200, true},
 	} {
@@ -111,30 +110,6 @@ func TestTheMadeUpStatesAreNeverPacked(t *testing.T) {
 	for _, path := range []string{"/static/states/index.html", "/static/states/loader.js", "/static/states/usual.json"} {
 		if w := s.do(t, "GET", path, alex, ""); w.Code != http.StatusNotFound {
 			t.Errorf("%s gave %d", path, w.Code)
-		}
-	}
-}
-
-func TestPublicPagesOpenToEveryoneAndLoadNothingElse(t *testing.T) {
-	t.Parallel()
-	s := newSite(t)
-	for _, path := range []string{"/privacy", "/terms"} {
-		w := s.do(t, "GET", path, "", "")
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s gave %d", path, w.Code)
-		}
-		body := strings.ToLower(w.Body.String())
-		if strings.Contains(body, "google") {
-			t.Errorf("%s names one sign-in, though another household may use another", path)
-		}
-		for _, loads := range []string{"<script", "<link", "src=", "url(", "@import", "://", "style=", "<img", "<iframe"} {
-			if strings.Contains(body, loads) {
-				t.Errorf("%s holds %q", path, loads)
-			}
-		}
-		csp := w.Header().Get("Content-Security-Policy")
-		if strings.Contains(csp, "'self'") || !strings.Contains(csp, "style-src 'sha256-") {
-			t.Errorf("%s has the policy %q", path, csp)
 		}
 	}
 }

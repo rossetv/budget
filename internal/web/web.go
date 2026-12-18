@@ -62,8 +62,6 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /setup", s.setupPage)
 	mux.HandleFunc("GET /static/", s.static)
-	mux.HandleFunc("GET /privacy", legal(privacyPage))
-	mux.HandleFunc("GET /terms", legal(termsPage))
 	mux.HandleFunc("GET /connect/start", s.connectStart)
 	mux.HandleFunc("GET /connect/callback", s.connectReturn)
 

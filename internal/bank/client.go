@@ -82,11 +82,12 @@ func New(application string, key *rsa.PrivateKey, site string, opts ...Option) *
 
 func (c *Client) token() (string, error) {
 	now := c.now()
-	t := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
-		Issuer:    issuer,
-		Audience:  jwt.ClaimStrings{audience},
-		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(tokenLife)),
+	// The bank wants "aud" as a plain string, which jwt.RegisteredClaims would write as a list.
+	t := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": issuer,
+		"aud": audience,
+		"iat": now.Unix(),
+		"exp": now.Add(tokenLife).Unix(),
 	})
 	t.Header["kid"] = c.application
 	s, err := t.SignedString(c.key)

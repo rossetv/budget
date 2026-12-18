@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"embed"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -220,15 +219,4 @@ func (s *server) returnTo(w http.ResponseWriter, r *http.Request, result string)
 		return
 	}
 	http.Redirect(w, r, back+"?"+url.Values{"connect": {result}}.Encode(), http.StatusSeeOther)
-}
-
-// legal serves a public page. Its only style is its own, allowed by its hash, so it loads nothing else.
-func legal(page string) http.HandlerFunc {
-	sum := sha256.Sum256([]byte(legalStyle))
-	rules := "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
-		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Security-Policy", rules)
-		writePage(w, []byte(page))
-	}
 }

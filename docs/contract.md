@@ -43,7 +43,6 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /` | site | person | | the page; to `/setup` for the admin until the step is `done` |
 | `GET /setup` | site | anyone until claimed, then the admin | | the setup page; to `/` once done |
 | `GET /static/…` | site | anyone until claimed, then a person | | scripts, styles, fonts |
-| `GET /privacy`, `GET /terms` | none | everyone | | a page that loads nothing else |
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile` |

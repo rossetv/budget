@@ -3,6 +3,7 @@ package bank
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -493,6 +494,10 @@ func TestRequestsAreSignedAsEnableBankingAsks(t *testing.T) {
 	if parsed.Header["kid"] != app || parsed.Header["typ"] != "JWT" || claims.Issuer != "enablebanking.com" ||
 		!slices.Equal(claims.Audience, jwt.ClaimStrings{"api.enablebanking.com"}) || life <= 0 || life > 15*time.Minute {
 		t.Fatalf("header %v claims %+v", parsed.Header, claims)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.Split(tok, ".")[1])
+	if err != nil || !strings.Contains(string(raw), `"aud":"api.enablebanking.com"`) {
+		t.Fatalf("the audience must be a plain string, not a list: %s", raw)
 	}
 }
 

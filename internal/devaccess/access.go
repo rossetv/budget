@@ -104,8 +104,6 @@ func (a *Access) Front(app http.Handler, email string) http.Handler {
 func partOf(path string) access.Part {
 	under := func(root string) bool { return path == root || strings.HasPrefix(path, root+"/") }
 	switch {
-	case path == "/privacy", path == "/terms":
-		return ""
 	case under("/connect"):
 		return access.Connect
 	case under("/mcp"):

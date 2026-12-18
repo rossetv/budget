@@ -83,20 +83,6 @@ func TestEachPageGetsTheProofOfItsPart(t *testing.T) {
 	}
 }
 
-func TestThePublicPagesGetNoProof(t *testing.T) {
-	t.Parallel()
-	for _, path := range []string{"/privacy", "/terms"} {
-		app := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			if r.Header.Get(access.Header) != "" {
-				t.Errorf("%s reached the app with a proof", path)
-			}
-		})
-		r := httptest.NewRequest(http.MethodGet, path, nil)
-		r.Header.Set(access.Header, "a proof of the visitor's own")
-		pretend.Front(app, "sam@example.com").ServeHTTP(httptest.NewRecorder(), r)
-	}
-}
-
 func TestNobodyOutsideIsCalled(t *testing.T) {
 	t.Parallel()
 	for _, address := range []string{"https://elsewhere.example/", "http://" + team + keysPath} {
