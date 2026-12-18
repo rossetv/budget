@@ -27,7 +27,7 @@ Every setting is required. One that is missing or malformed is named in the log 
 | `BUDGET_AUDIENCE_MCP` | the one for `/mcp` |
 | `BUDGET_BANK_APPLICATION` | the Enable Banking application id |
 
-The return address to register with Enable Banking is `<BUDGET_SITE>/connect/return`.
+The return address to register with Enable Banking is `<BUDGET_SITE>/connect/callback`.
 
 ## Paths
 
@@ -55,7 +55,7 @@ empty 403.
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
 | `POST /api/connect` | site | admin | `BankID`, both fields empty to renew | `ConnectResponse` |
 | `GET /connect/start?state=…` | connect | admin | | to the bank's approval page |
-| `GET /connect/return` | connect | admin | the bank's `code` and `state`, or `error` | to `/` or `/setup`, see below |
+| `GET /connect/callback` | connect | admin | the bank's `code` and `state`, or `error` | to `/` or `/setup`, see below |
 | `GET /api/setup` | site | anyone until claimed, then the admin | | `Setup` |
 | `POST /api/setup/claim` | site | anyone until claimed | `ClaimRequest` | 204 |
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
