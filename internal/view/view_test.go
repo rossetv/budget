@@ -50,8 +50,8 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		if err != nil || len(one.Purchases) != 1 || one.Updated == nil {
 			t.Fatalf("%s asked for by its id: %+v, %v", want.Name, one, err)
 		}
-		// Whether the rules name an original currency depends on how recent their rates are: see the test below.
-		want.ID, want.Reference, want.Account, want.Original = got.ID, got.Reference, "Main", got.Original
+		// These rows are dated past the time the packed rates name a currency in: see the test below.
+		want.ID, want.Reference, want.Account = got.ID, got.Reference, "Main"
 		if a, b := asJSON(t, one.Purchases[0]), asJSON(t, want); a != b {
 			t.Errorf("got  %s\nwant %s", a, b)
 		}
@@ -73,6 +73,37 @@ func TestAPurchaseInAnotherCurrencyNamesIt(t *testing.T) {
 	h, _ := oneAccount(t, packed.Date+"T12:00:00Z", 1000, abroad)
 	if got := h.purchases(h.alex).Purchases[0].Original; got == nil || got.Currency != "GBP" {
 		t.Errorf("paid in %+v, want GBP", got)
+	}
+}
+
+func TestTheBankRowsPaidAbroadNameWhatTheyWerePaidIn(t *testing.T) {
+	t.Parallel()
+	packed, err := rates.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*model.Original{
+		"6bd76dc2-0997": {Currency: "KZT"},
+		"6bcae1e1-82d3": {Currency: "USD", Amount: "20.00"},
+		"6bc3645a-9181": {Currency: "KZT"},
+		"6bb233e4-7252": {Currency: "KZT"},
+	}
+	var abroad []model.Entry
+	for _, e := range bankRows(t).Entries {
+		if _, ok := want[e.Reference[:13]]; ok {
+			e.BookingDate, e.TransactionDate = model.Date(packed.Date), ""
+			abroad = append(abroad, e)
+		}
+	}
+	h, _ := oneAccount(t, packed.Date+"T12:00:00Z", 1000, abroad...)
+	got := h.purchases(h.alex).Purchases
+	if len(got) != len(want) {
+		t.Fatalf("%d purchases, want %d", len(got), len(want))
+	}
+	for _, p := range got {
+		if a, b := asJSON(t, p.Original), asJSON(t, want[p.Reference[:13]]); a != b {
+			t.Errorf("%s paid in %s, want %s", p.Name, a, b)
+		}
 	}
 }
 
@@ -144,9 +175,15 @@ func TestTheAgeIsThatOfTheBalanceWhenOnlyTheEntriesWereReadSince(t *testing.T) {
 	h.now = h.now.Add(5 * time.Hour)
 	h.read(conn, model.AccountRead{Account: "main", State: model.AccountOpen, NoBalance: true, Entries: []model.Entry{bought("2027-05-04", "1111", 200)}})
 	page := h.period(h.sam, 0)
-	if want := `{"updated":"2027-05-04T12:30:00+01:00","ageSeconds":18000,"nextTry":null}`; asJSON(t, page.Freshness) != want || !page.Due {
-		t.Errorf("the page says %s, due %v; want %s and due", asJSON(t, page.Freshness), page.Due, want)
+	// Asking again could not bring a balance the bank has just not given.
+	if want := `{"updated":"2027-05-04T12:30:00+01:00","ageSeconds":18000,"nextTry":null}`; asJSON(t, page.Freshness) != want || page.Due {
+		t.Errorf("the page says %s, due %v; want %s and not due", asJSON(t, page.Freshness), page.Due, want)
 	}
+	h.now = h.now.Add(staleAfter + time.Second)
+	if !h.period(h.sam, 0).Due {
+		t.Errorf("not due once the entries are old too")
+	}
+	h.now = h.now.Add(-staleAfter - time.Second)
 	if page.Period.Spent != 300 || page.Period.Now.Balance != 1000 {
 		t.Errorf("spent %d of a balance of %d, want 300 of 1000", page.Period.Spent, page.Period.Now.Balance)
 	}
@@ -257,6 +294,26 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			b.must(b.store.SaveTry(t.Context(), b.example, model.Try{LastTry: b.now, Ended: true}))
 			return b.home
 		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true}},
+		{"a bank gives the entries of the only account and no balance", func(t *testing.T) *home {
+			h := newHome(t, "2027-05-04T11:30:00Z")
+			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+			h.read(conn, model.AccountRead{Account: "main", State: model.AccountOpen, NoBalance: true, Entries: []model.Entry{bought("2027-05-04", "1111", 200)}})
+			return h
+		}, want{state: model.StateLive, missing: "Main"}},
+		{"a bank gives the entries of a third account and no balance", func(t *testing.T) *home {
+			b := twoBanks(t)
+			b.count("main", "joint", "pocket")
+			b.read(b.example, counted("main", 1000))
+			b.read(b.sample, counted("joint", 3000), model.AccountRead{Account: "pocket", State: model.AccountOpen, NoBalance: true})
+			return b.home
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T12:30:00+01:00", missing: "Pocket"}},
+		{"a bank gives no balance for one account and the other is not read yet", func(t *testing.T) *home {
+			b := twoBanks(t)
+			b.count("pocket")
+			b.count("main", "joint")
+			b.read(b.example, model.AccountRead{Account: "main", State: model.AccountOpen, NoBalance: true})
+			return b.home
+		}, want{state: model.StateLoading, due: true, missing: "Main account,Joint account"}},
 		{"a third account ticked and not read yet", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.count("main", "joint", "pocket")
