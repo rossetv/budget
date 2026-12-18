@@ -1,0 +1,256 @@
+package fx
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+type fakeStore struct {
+	model.Store
+	mu     sync.Mutex
+	days   map[model.Date]map[string]float64
+	people []model.Person
+	saved  []model.Date
+	over   map[model.Date]bool
+}
+
+func newStore(people ...model.Person) *fakeStore {
+	return &fakeStore{days: map[model.Date]map[string]float64{}, over: map[model.Date]bool{}, people: people}
+}
+
+func (f *fakeStore) People(context.Context) ([]model.Person, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.people, nil
+}
+func (f *fakeStore) Ledger(context.Context) (model.Ledger, error) {
+	return model.Ledger{Accounts: []model.Account{{Counts: true, Currency: "KZT"}}}, nil
+}
+func (f *fakeStore) SaveRates(_ context.Context, r model.DayRates, overwrite bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saved = append(f.saved, r.Day)
+	f.over[r.Day] = overwrite
+	if _, kept := f.days[r.Day]; kept && !overwrite {
+		return nil
+	}
+	f.days[r.Day] = r.PerUnit
+	return nil
+}
+func (f *fakeStore) RatesOn(_ context.Context, day model.Date) (model.DayRates, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for d := day; d > day.AddDays(-30); d = d.AddDays(-1) {
+		if m := f.days[d]; len(m) > 0 {
+			return model.DayRates{Day: d, PerUnit: m}, nil
+		}
+	}
+	return model.DayRates{}, model.ErrNotFound
+}
+func (f *fakeStore) RateDays(_ context.Context, from, to model.Date) ([]model.Date, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []model.Date
+	for d := range f.days {
+		if d >= from && d <= to {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+const today = model.Date("2026-12-19")
+
+func service(st model.Store, base string) *Service {
+	s := New(st, base, func() model.Date { return today })
+	s.pace, s.retryMin = 0, time.Millisecond
+	return s
+}
+
+func item(code, tenge, quant string) string {
+	return fmt.Sprintf("<item><title>%s</title><description>%s</description><quant>%s</quant></item>", code, tenge, quant)
+}
+
+func feedOf(inner string) string { return "<rates><date>x</date>" + inner + "</rates>" }
+
+func serve(t *testing.T, h http.HandlerFunc) string {
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestTheSourceIsAskedOnlyForTheDate(t *testing.T) {
+	var got *http.Request
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		fmt.Fprint(w, feedOf(item("USD", "500.5", "1")))
+	})
+	rates, err := newSource(base).day(context.Background(), "2026-03-07")
+	if err != nil || rates["USD"] != 500.5 {
+		t.Fatalf("got %v %v", rates, err)
+	}
+	if got.URL.Path != "/rss/get_rates.cfm" || got.URL.RawQuery != "fdate=07.03.2026" || got.Header.Get("Cookie") != "" || got.Header.Get("Authorization") != "" {
+		t.Fatalf("request: %v", got.URL)
+	}
+}
+
+func TestRatesAreTengePerUnitAndBadOnesAreRefused(t *testing.T) {
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, feedOf(item("JPY", "340", "100")+item("USD", "0", "1")+item("EUR", "-5", "1")+
+			item("GBP", "abc", "1")+item("CNY", "70", "0")+item("KZT", "1", "1")))
+	})
+	rates, err := newSource(base).day(context.Background(), "2026-03-07")
+	if err != nil || len(rates) != 1 || rates["JPY"] != 3.4 {
+		t.Fatalf("got %v %v", rates, err)
+	}
+}
+
+func TestADayWithOnlyBadRatesIsAnErrorSoItIsAskedAgain(t *testing.T) {
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, feedOf(item("USD", "0", "1"))) })
+	if _, err := newSource(base).day(context.Background(), "2026-03-07"); err == nil {
+		t.Fatal("a zero rate was taken")
+	}
+}
+
+func TestADayWithoutDataIsAnswerWithNoRates(t *testing.T) {
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, feedOf("<info>no data</info>")) })
+	rates, err := newSource(base).day(context.Background(), "2026-03-07")
+	if err != nil || len(rates) != 0 {
+		t.Fatalf("got %v %v", rates, err)
+	}
+}
+
+func TestARedirectAnAnErrorAndATooLargeAnswerAreRefused(t *testing.T) {
+	var followed bool
+	other := serve(t, func(w http.ResponseWriter, r *http.Request) { followed = true })
+	redir := serve(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other, http.StatusFound) })
+	if _, err := newSource(redir).day(context.Background(), "2026-03-07"); err == nil || followed {
+		t.Fatalf("redirect: err %v followed %v", err, followed)
+	}
+	big := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, feedOf(item("USD", "5", "1")+"<!--"+strings.Repeat("x", maxBody)+"-->"))
+	})
+	if _, err := newSource(big).day(context.Background(), "2026-03-07"); err == nil {
+		t.Fatal("a huge answer was taken")
+	}
+}
+
+func TestEUROToUSDGoesThroughTheTengeFromTheDayKept(t *testing.T) {
+	st := newStore()
+	st.days["2026-12-15"] = map[string]float64{"EUR": 600, "USD": 500}
+	s := service(st, "")
+	r, err := s.Rate(context.Background(), "EUR", "USD", "2026-12-19")
+	if err != nil || r.Value != 1.2 || r.Day != "2026-12-15" {
+		t.Fatalf("got %v %v", r, err)
+	}
+	if r, _ = s.Rate(context.Background(), "KZT", "USD", "2026-12-19"); r.Value != 1.0/500 {
+		t.Fatalf("KZT: %v", r)
+	}
+	if _, err := s.Rate(context.Background(), "EUR", "GBP", "2026-12-19"); err != model.ErrNoRate {
+		t.Fatalf("a currency the day lacks: %v", err)
+	}
+	if _, err := s.Rate(context.Background(), "EUR", "USD", "2026-11-01"); err != model.ErrNoRate {
+		t.Fatalf("no day before: %v", err)
+	}
+}
+
+func TestASweepAsksForEveryDayNewestFirstAndKeepsKnownPastDays(t *testing.T) {
+	var asked []string
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Query().Get("fdate"))
+		fmt.Fprint(w, feedOf(item("USD", "500", "1")))
+	})
+	st := newStore(model.Person{Currency: "USD"})
+	st.days["2026-12-18"] = map[string]float64{"USD": 1}
+	s := service(st, base)
+	if !s.sweep(context.Background()) {
+		t.Fatal("sweep failed")
+	}
+	if len(asked) != rangeDays-1 || asked[0] != "19.12.2026" || asked[1] != "17.12.2026" {
+		t.Fatalf("asked %d, first %v", len(asked), asked[:2])
+	}
+	if st.days["2026-12-18"]["USD"] != 1 {
+		t.Fatal("a kept past day was replaced")
+	}
+	if !st.over[today] || st.over["2026-12-17"] {
+		t.Fatalf("overwrite: %v", st.over[today])
+	}
+}
+
+func TestAFailedDayIsAskedAgainAndNeverBlocksTheOthers(t *testing.T) {
+	var mu sync.Mutex
+	failing := true
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if failing && r.URL.Query().Get("fdate") == "10.12.2026" {
+			http.Error(w, "no", http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, feedOf(item("USD", "500", "1")))
+	})
+	st := newStore(model.Person{Currency: "USD"})
+	s := service(st, base)
+	if s.sweep(context.Background()) {
+		t.Fatal("a failure was not reported")
+	}
+	if _, ok := st.days["2026-12-10"]; ok || len(st.days) != rangeDays-1 {
+		t.Fatalf("kept %d", len(st.days))
+	}
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+	if !s.sweep(context.Background()) || len(st.days) != rangeDays {
+		t.Fatal("the failed day was not made good")
+	}
+}
+
+func TestNothingIsAskedWhileNobodyChoseAnotherCurrencyAndAChoiceWakesIt(t *testing.T) {
+	var mu sync.Mutex
+	n := 0
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		n++
+		mu.Unlock()
+		fmt.Fprint(w, feedOf(item("USD", "500", "1")))
+	})
+	st := newStore(model.Person{ID: 1, Currency: "KZT"}) // the account's own
+	s := service(st, base)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	if n != 0 {
+		t.Fatalf("asked %d times", n)
+	}
+	mu.Unlock()
+
+	st.mu.Lock()
+	st.people = []model.Person{{ID: 1, Currency: "USD"}}
+	st.mu.Unlock()
+	s.Wake()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st.mu.Lock()
+		got := len(st.days)
+		st.mu.Unlock()
+		if got == rangeDays {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d days after the wake", got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}

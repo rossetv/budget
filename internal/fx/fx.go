@@ -1,0 +1,191 @@
+// Package fx keeps the exchange rates: it fills the store from the public source and gives rates from it.
+package fx
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+const (
+	rangeDays = 400
+	pace      = time.Second
+	daily     = 24 * time.Hour
+	retryMin  = time.Minute
+	retryMax  = time.Hour
+	// the wish for rates is looked at again after this many days asked for
+	recheck = 50
+)
+
+// Service is a model.Rates.
+type Service struct {
+	store model.Store
+	src   *source
+	today func() model.Date
+	wake  chan struct{}
+
+	// pace and retry are fields so that tests need not wait.
+	pace, retryMin time.Duration
+}
+
+var _ model.Rates = (*Service)(nil)
+
+// New makes the service. base is the source's address, DefaultBase for the real one; today gives the
+// household's today. Nothing is fetched until Run.
+func New(store model.Store, base string, today func() model.Date) *Service {
+	return &Service{
+		store: store, src: newSource(base), today: today,
+		wake: make(chan struct{}, 1), pace: pace, retryMin: retryMin,
+	}
+}
+
+// Wake asks for fetching now. It never waits.
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Rate gives what one unit of from is worth in to, from the latest days kept on or before day.
+// Its Day is the older of the two days it was worked out from.
+func (s *Service) Rate(ctx context.Context, from, to string, day model.Date) (model.Rate, error) {
+	if from == to {
+		return model.Rate{Value: 1, Day: day}, nil
+	}
+	r := model.Rate{Day: day}
+	a, da, err := s.perUnit(ctx, from, day)
+	if err != nil {
+		return model.Rate{}, err
+	}
+	b, db, err := s.perUnit(ctx, to, day)
+	if err != nil {
+		return model.Rate{}, err
+	}
+	r.Value = a / b
+	r.Day = min(da, db)
+	return r, nil
+}
+
+func (s *Service) perUnit(ctx context.Context, code string, day model.Date) (float64, model.Date, error) {
+	if code == "KZT" {
+		return 1, day, nil
+	}
+	d, err := s.store.RatesOn(ctx, day)
+	if errors.Is(err, model.ErrNotFound) {
+		return 0, "", model.ErrNoRate
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	v, ok := d.PerUnit[code]
+	if !ok || v <= 0 {
+		return 0, "", model.ErrNoRate
+	}
+	return v, d.Day, nil
+}
+
+// Run fetches until ctx ends: every day of the last 400 days, then daily, and only while somebody
+// has chosen a currency other than the account's.
+func (s *Service) Run(ctx context.Context) {
+	back := s.retryMin
+	for {
+		wait := daily
+		if s.wanted(ctx) {
+			if s.sweep(ctx) {
+				back = s.retryMin
+			} else {
+				wait = back
+				back = min(back*2, retryMax)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+		case <-time.After(wait):
+		}
+	}
+}
+
+// sweep asks for every day of the range, newest first, that is not kept; today is asked for always.
+// It tells whether every day was answered.
+func (s *Service) sweep(ctx context.Context) bool {
+	today := s.today()
+	have, err := s.store.RateDays(ctx, today.AddDays(1-rangeDays), today)
+	if err != nil {
+		return false
+	}
+	kept := map[model.Date]bool{}
+	for _, d := range have {
+		kept[d] = true
+	}
+	ok, asked := true, 0
+	for i := 0; i < rangeDays; i++ {
+		day := today.AddDays(-i)
+		if kept[day] && day != today {
+			continue
+		}
+		if asked > 0 {
+			if !sleep(ctx, s.pace) {
+				return false
+			}
+		}
+		if asked++; asked%recheck == 0 && !s.wanted(ctx) {
+			return true
+		}
+		rates, err := s.src.day(ctx, day)
+		if err != nil {
+			ok = false
+			continue
+		}
+		if err := s.store.SaveRates(ctx, model.DayRates{Day: day, PerUnit: rates}, day >= today); err != nil {
+			ok = false
+		}
+	}
+	return ok
+}
+
+// wanted tells whether somebody has chosen a currency other than the account's.
+func (s *Service) wanted(ctx context.Context) bool {
+	people, err := s.store.People(ctx)
+	if err != nil {
+		return false
+	}
+	chosen := false
+	for _, p := range people {
+		chosen = chosen || p.Currency != ""
+	}
+	if !chosen {
+		return false
+	}
+	l, err := s.store.Ledger(ctx)
+	if err != nil {
+		return false
+	}
+	account := ""
+	for _, a := range l.Accounts {
+		if a.Counts {
+			account = a.Currency
+		}
+	}
+	for _, p := range people {
+		if p.Currency != "" && p.Currency != account {
+			return true
+		}
+	}
+	return false
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
