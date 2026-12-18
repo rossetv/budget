@@ -110,7 +110,8 @@ type segment struct {
 func (r *Rules) timeline(b model.Budget, first model.Date) []period {
 	var out []period
 	kept := r.ledger.Kept.Periods
-	reach := cmp.Or(first, r.today)
+	// Entries dated after today leave no day to cut from, so the first period never starts later than today's.
+	reach := min(cmp.Or(first, r.today), r.today)
 	from := model.Date("")
 	if len(kept) > 0 {
 		if first != "" && first < kept[0].First {

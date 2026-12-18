@@ -589,3 +589,24 @@ func TestRenewingFromThePagesKeepsWhatCounts(t *testing.T) {
 		after.AccessEnds.Sub(h.start) > 179*24*time.Hour)
 	s.is("the current account still counts", s.account(devbank.Main).Counts && !s.account(devbank.Pocket).Counts)
 }
+
+func TestABudgetSetByHandHoldsWhenTheBankSaysNothingUntilLater(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	h.bank.Serve(devbank.First().At(h.start.AddDate(5, 0, 0)))
+	if err := inTurn(t.Context(), h.moveIn, h.approveExample, h.countMain); err != nil {
+		t.Fatal(err)
+	}
+	change := model.BudgetChange{Amount: 15000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}
+	if err := h.reader.SetBudget(t.Context(), change); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := h.view.Settings(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := settings.Budget
+	if b.Matched || b.Amount == nil || *b.Amount != 15000 || b.Rhythm != change.Rhythm {
+		t.Errorf("the budget shown is %+v", b)
+	}
+}

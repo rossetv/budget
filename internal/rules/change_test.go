@@ -180,3 +180,20 @@ func TestAFirstMatchedBudgetReachesBackOnlyWhereATopUpCame(t *testing.T) {
 		t.Errorf("kept %+v, budgets %v from %v", h.Kept.Periods, got, firsts(r))
 	}
 }
+
+func TestABudgetSetByHandHoldsWhenEveryEntryIsDatedAfterToday(t *testing.T) {
+	h := newHistory(t)
+	h.Installation.SetUp = false
+	h.buy("2026-10-12 12:00", 3000)
+	r, err := h.apply(model.BudgetChange{Amount: 15000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}, "2026-09-30 12:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := r.Period(0)
+	if now.First != "2026-09-25" || now.Last != "2026-10-01" || now.Budget == nil || *now.Budget != 15000 {
+		t.Errorf("this week is %+v", now)
+	}
+	if s := r.Budget(); s.Amount == nil || *s.Amount != 15000 || s.Rhythm != (model.Rhythm{Every: model.Weekly, Day: 5}) {
+		t.Errorf("status %+v", s)
+	}
+}
