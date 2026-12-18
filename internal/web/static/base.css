@@ -656,6 +656,150 @@ input::placeholder {
 .way :checked ~ .tickbox path {
   animation: ink 0.35s 0.1s var(--ease) both;
 }
+.tickbox.square {
+  border-radius: 8px;
+}
+.way.off .tickbox {
+  opacity: 0.4;
+}
+.way.off b {
+  color: var(--mute);
+}
+/* a bank, by its first letter */
+.tile {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--well);
+  font: 700 17px var(--head);
+}
+/* the budget found, in large type */
+.found {
+  margin-top: 20px;
+  padding: 20px;
+  border-radius: 22px;
+  background: var(--tint);
+}
+.found b {
+  display: block;
+  font: 600 34px/1.1 var(--head);
+  overflow-wrap: anywhere;
+}
+.found span {
+  display: block;
+  margin-top: 4px;
+  font-weight: 500;
+}
+.found small {
+  display: block;
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--mute);
+  text-wrap: pretty;
+}
+/* an amount, with its currency's symbol in front */
+.money {
+  position: relative;
+  display: block;
+}
+.money .unit {
+  position: absolute;
+  left: 15px;
+  top: 0;
+  line-height: 48px;
+  font-weight: 600;
+  color: var(--mute);
+  pointer-events: none;
+}
+.money .unit + input {
+  padding-left: calc(24px + var(--unit, 1) * 0.6em);
+}
+input.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  border-radius: 15px;
+  background: var(--edge);
+  cursor: pointer;
+  transition: background 0.25s;
+}
+input.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0/0.3);
+  transition: translate 0.45s var(--pop);
+}
+input.switch:checked {
+  background: #1d3fd1;
+}
+input.switch:checked::after {
+  translate: 20px 0;
+}
+
+.hint {
+  display: block;
+  font-size: 14px;
+  color: var(--mute);
+  text-wrap: pretty;
+}
+/* one of a few, the chosen one on a sliding ground */
+.seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  background: var(--well);
+  border-radius: 15px;
+  padding: 4px;
+}
+.seg:before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 8px) / var(--n));
+  border-radius: 11px;
+  background: var(--lift);
+  box-shadow: 0 2px 6px rgb(10 14 40/0.16);
+  transform: translateX(calc(var(--i) * 100%));
+  transition: transform 0.5s var(--soft);
+}
+.seg label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--mute);
+  cursor: pointer;
+  transition: color 0.25s;
+}
+.seg label:has(:checked) {
+  color: var(--ink);
+  font-weight: 600;
+}
+.seg input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.seg label:has(:focus-visible) {
+  outline: 3px solid var(--blue);
+  border-radius: 11px;
+}
 
 .bone {
   border-radius: 10px;

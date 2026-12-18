@@ -139,6 +139,7 @@
     if (path === '/api/accounts') return void (changes.counted = JSON.parse(body).accounts);
     if (path === '/api/budget/preview') return { from: (await period(0)).period?.first || '' };
     if (path === '/api/budget') return void (changes.budget = JSON.parse(body));
+    if (path.startsWith('/api/banks?')) return read('banks');
     if (path.startsWith('/api/banks/')) return void changes.disconnected.push(id);
     if (path === '/api/settings' && method === 'GET') return settings();
     if (path === '/api/settings') return void Object.assign(changes.settings, JSON.parse(body));
@@ -147,7 +148,12 @@
       const person = people.find((one) => one.id === me);
       return { person, people: people.map(face), ways: ways.filter((way) => isAdmin || way.person === me) };
     }
-    if (path === '/api/connect') return { url: `?state=${state}&as=admin&connect=done` };
+    if (path === '/api/connect') {
+      // Another bank, after setup, comes back with its accounts still to tick.
+      const setup = address.get('setup');
+      const result = !setup && !JSON.parse(body).connection ? 'added' : 'done';
+      return { url: `?state=${state}&as=admin${setup ? `&setup=${setup}` : ''}&connect=${result}` };
+    }
     if (path.endsWith('/picture')) {
       changes.people[id] = {
         ...changes.people[id],
