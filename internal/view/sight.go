@@ -114,16 +114,15 @@ func (s *sight) accountNames(which func(model.Account) bool) []string {
 	return names
 }
 
-// banks names those of the accounts that count, or while none does the one the admin chose.
+// banks names those of the accounts that count, or while none does those connected.
 func (s *sight) banks() []string {
+	counting := s.counting()
 	names := []string{}
 	for _, c := range s.ledger.Connections {
-		if slices.ContainsFunc(s.counting(), func(a model.Account) bool { return a.Connection == c.ID }) && !slices.Contains(names, c.Bank.Name) {
+		named := len(counting) == 0 || slices.ContainsFunc(counting, func(a model.Account) bool { return a.Connection == c.ID })
+		if named && !slices.Contains(names, c.Bank.Name) {
 			names = append(names, c.Bank.Name)
 		}
-	}
-	if len(s.counting()) == 0 && s.ledger.Installation.Bank.Name != "" {
-		names = append(names, s.ledger.Installation.Bank.Name)
 	}
 	return names
 }

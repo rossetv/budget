@@ -258,6 +258,25 @@ func twoBanks(t *testing.T) banks {
 	return b
 }
 
+func TestWhileNothingCountsThePageNamesOnlyTheBanksConnected(t *testing.T) {
+	t.Parallel()
+	b := twoBanks(t)
+	for _, id := range []int64{b.example, b.sample} {
+		b.must(b.store.Disconnect(t.Context(), id, func(model.Ledger) model.Kept { return model.Kept{} }))
+	}
+	// As when the admin starts connecting a bank and cancels at the bank.
+	b.must(b.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.Bank = model.BankID{Country: "IE", Name: "Sample Savings"} }))
+	page := b.period(b.alex, 0)
+	if page.State != model.StateNew || len(page.Banks) != 0 {
+		t.Errorf("with no bank the page is %s and names %q", page.State, page.Banks)
+	}
+
+	b.approve(0, "Sample Savings", b.now.AddDate(0, 0, 90), account("joint", "Joint account", ""), account("pocket", "Pocket", ""))
+	if page := b.period(b.sam, 0); page.State != model.StateNew || !slices.Equal(page.Banks, []string{"Sample Savings"}) {
+		t.Errorf("with a bank connected and nothing ticked the page is %s and names %q", page.State, page.Banks)
+	}
+}
+
 func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 	t.Parallel()
 	hour := time.Hour
