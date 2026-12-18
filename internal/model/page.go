@@ -29,7 +29,7 @@ type PeriodPage struct {
 	Access   []BankAccess   `json:"access"`   // the banks to speak of
 	Unusable []string       `json:"unusable"` // accounts that count and can no longer be read; only for the admin, who should choose again
 	Oldest   int            `json:"oldest"`   // the largest "ago" this person can ask for
-	Limited  bool           `json:"limited"`  // older periods are stored, and the look-back hides them
+	Limited  bool           `json:"limited"`  // the look-back ends the periods here, also where the stored ones end there too, so that nobody learns whether older ones exist
 	Period   *PeriodFigures `json:"period"`   // null until an account that counts has been read, even when disconnected
 }
 
