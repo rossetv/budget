@@ -461,7 +461,53 @@
       "person": 1
     }
   ],
-  "olderWays": 9,
+  "olderWays": [
+    {
+      "last4": "7100",
+      "network": "visa",
+      "person": 1
+    },
+    {
+      "last4": "7111",
+      "network": "mastercard",
+      "person": 2
+    },
+    {
+      "last4": "7122",
+      "network": "",
+      "person": 1
+    },
+    {
+      "last4": "7133",
+      "network": "visa",
+      "person": 2
+    },
+    {
+      "last4": "7144",
+      "network": "mastercard",
+      "person": 1
+    },
+    {
+      "last4": "7155",
+      "network": "",
+      "person": 2
+    },
+    {
+      "last4": "7166",
+      "network": "visa",
+      "person": 1
+    },
+    {
+      "last4": "7177",
+      "network": "mastercard",
+      "person": 2
+    },
+    {
+      "last4": "7188",
+      "network": "",
+      "person": 1
+    }
+  ],
   "trackFrom": "2027-01-04",
   "budgets": {
     "entries": [

@@ -16,8 +16,8 @@ const (
 
 // ways lists the cards used since the tracking start, newest first, then those given to a member and not used,
 // then direct debits, bank transfers, and everything else where it was used or given. A card used only before
-// the start is left out, and older gives how many.
-func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older int) {
+// the start is left out, and older lists them.
+func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older []model.OlderWay) {
 	var cards, unused []model.OwnedWay
 	rows := map[model.Way]*model.OwnedWay{}
 	var seenCards []model.Way
@@ -51,16 +51,18 @@ func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older in
 			since[b.Way] = true
 		}
 	}
-	for w := range s.usedBefore {
+	older = []model.OlderWay{}
+	for w, network := range s.usedBefore {
 		if w.Kind == model.WayCard && !since[w] {
-			older++
+			older = append(older, model.OlderWay{Last4: w.Last4, Network: network, Person: s.owner(w)})
 		}
 	}
+	slices.SortFunc(older, func(a, b model.OlderWay) int { return cmp.Compare(a.Last4, b.Last4) })
 	for _, w := range seenCards {
 		cards = append(cards, *rows[w])
 	}
 	for w := range s.owners {
-		if _, seen := rows[w]; w.Kind == model.WayCard && !seen && (!s.usedBefore[w] || since[w]) {
+		if _, seen := rows[w]; w.Kind == model.WayCard && !seen && (!hasKey(s.usedBefore, w) || since[w]) {
 			unused = append(unused, blank(w))
 		}
 	}
@@ -148,4 +150,9 @@ func (s *sight) setupStep() model.SetupStep {
 		return model.SetupTracking
 	}
 	return model.SetupBudget
+}
+
+func hasKey[K comparable, V any](m map[K]V, k K) bool {
+	_, ok := m[k]
+	return ok
 }

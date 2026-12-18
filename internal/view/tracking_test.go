@@ -77,8 +77,8 @@ func TestNothingBeforeTheTrackingStartShowsAnywhere(t *testing.T) {
 	}
 	settings, err := h.Settings(t.Context())
 	h.must(err)
-	if settings.OlderWays != 1 || settings.TrackFrom != "2027-04-30" {
-		t.Errorf("older ways %d from %q, want the card used only before the start counted", settings.OlderWays, settings.TrackFrom)
+	if len(settings.OlderWays) != 1 || settings.OlderWays[0].Last4 != "3333" || settings.OlderWays[0].Person == 0 || settings.TrackFrom != "2027-04-30" {
+		t.Errorf("older ways %d from %q, want the card used only before the start listed", len(settings.OlderWays), settings.TrackFrom)
 	}
 	for _, w := range settings.Ways {
 		if w.Last4 == "3333" {
@@ -93,8 +93,8 @@ func TestNothingBeforeTheTrackingStartShowsAnywhere(t *testing.T) {
 	if n := len(h.purchases(h.alex).Purchases); n != 4 {
 		t.Errorf("%d purchases after the start was removed, want 4", n)
 	}
-	if got, _ := h.Settings(t.Context()); got.OlderWays != 0 {
-		t.Errorf("%d older ways without a start", got.OlderWays)
+	if got, _ := h.Settings(t.Context()); len(got.OlderWays) != 0 {
+		t.Errorf("%d older ways without a start", len(got.OlderWays))
 	}
 }
 
@@ -458,8 +458,8 @@ func TestAMembersCardUsedOnlyBeforeTheStartIsLeftOutAndCounted(t *testing.T) {
 	}
 	settings, err := h.Settings(t.Context())
 	h.must(err)
-	if settings.OlderWays != 1 {
-		t.Errorf("%d older ways, want Sam's card counted", settings.OlderWays)
+	if len(settings.OlderWays) != 1 {
+		t.Errorf("%d older ways, want Sam's card counted", len(settings.OlderWays))
 	}
 	for _, w := range settings.Ways {
 		if w.Last4 == "2222" {

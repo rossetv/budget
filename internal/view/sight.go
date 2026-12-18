@@ -26,9 +26,9 @@ type sight struct {
 	money  money
 	rates  model.Rates // nil: no rate is known
 	// earliest is the oldest day any entry read so far has; usedBefore the ways of the purchases the tracking
-	// start leaves out.
+	// start leaves out, each with its network when one of them says.
 	earliest   model.Date
-	usedBefore map[model.Way]bool
+	usedBefore map[model.Way]string
 }
 
 func isAdmin(p model.Person) bool { return p.Admin }
@@ -65,10 +65,12 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if from := l.Installation.TrackFrom; from != "" && r.Hidden(from) > 0 {
 		whole := l
 		whole.Installation.TrackFrom = ""
-		s.usedBefore = map[model.Way]bool{}
+		s.usedBefore = map[model.Way]string{}
 		for _, b := range v.rulesOn(whole, at).Spending() {
 			if b.Day() < from {
-				s.usedBefore[b.Way] = true
+				if s.usedBefore[b.Way] == "" {
+					s.usedBefore[b.Way] = b.Card.Network
+				}
 			}
 		}
 	}

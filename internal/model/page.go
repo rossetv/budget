@@ -191,7 +191,7 @@ type PersonDetail struct {
 // then direct debits, then bank transfers, then everything else.
 //
 // Only what was used since the tracking start counts here. A way used before it and never since is not in
-// the list at all, and Settings.OlderWays counts it. A way never used, as a card given by its digits, is in
+// the list at all, and Settings.OlderWays has it. A way never used, as a card given by its digits, is in
 // it with LastUsed empty.
 type OwnedWay struct {
 	Way
@@ -202,6 +202,13 @@ type OwnedWay struct {
 	Person   int64    `json:"person"`
 }
 
+// OlderWay is a card used only before the tracking start, so that the digits of one typed in can say whose it is.
+type OlderWay struct {
+	Last4   string `json:"last4"`
+	Network string `json:"network"` // empty when not known
+	Person  int64  `json:"person"`  // who has it: the admin when it was given to nobody
+}
+
 // Settings answers GET /api/settings.
 type Settings struct {
 	Budget   BudgetStatus   `json:"budget"`
@@ -209,9 +216,9 @@ type Settings struct {
 	TimeZone string         `json:"timeZone"`
 	People   []PersonDetail `json:"people"`
 	Ways     []OwnedWay     `json:"ways"`
-	// OlderWays is how many ways, ticked for anybody or not, are left out of Ways because nobody used them
-	// since the tracking start. It is 0 without a start.
-	OlderWays int `json:"olderWays"`
+	// OlderWays are the cards, ticked for anybody or not, left out of Ways because nobody used them since the
+	// tracking start; their count is its length. It is empty without a start.
+	OlderWays []OlderWay `json:"olderWays"`
 	// TrackFrom is the day tracking starts, empty when everything is shown.
 	TrackFrom Date `json:"trackFrom"`
 	// Budgets are the budgets over time; Budget above describes the one in use, with the transfers to choose from.
@@ -398,6 +405,10 @@ type BudgetOutlook struct {
 	Opens   Date  `json:"opens"`   // matched, with a first day that is not one of its transfer's: the first day of its first full period, after a short one; otherwise empty
 	Changes int   `json:"changes"` // how many periods already made it would change
 	Span    *Span `json:"span"`    // the days of those periods, both ends included; null when Changes is 0
+	// Hidden is how many of Changes are before the tracking start, and so not shown.
+	Hidden int `json:"hidden"`
+	// Length is the length of the periods that change: empty when they are of more than one.
+	Length Length `json:"length"`
 }
 
 // BudgetBeginning is the word that stands for an empty first day in the address of a budget.

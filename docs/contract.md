@@ -237,7 +237,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 ## Cards
 
 - A way is listed (`OwnedWay`) only when it was used since the tracking start, or never used. A way used only
-  before the start is not listed, and `Settings.olderWays` counts such ways. One never used, as a card given by
+  before the start is not listed, and `Settings.olderWays` lists such cards (digits, network when known, person), its length their count. One never used, as a card given by
   its digits, is listed with `lastUsed` empty: that is how "never used" differs from "used only before the start".
 - `lastShop` is the name of the purchase of `lastUsed`; `shops` are the names it was used at since the start,
   each once, newest first, at most 50. Searching matches digits or any of `shops`.
@@ -294,7 +294,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `Period.nextEvery` and `Period.nextTopUp` are the rhythm and kind of the budget that covers the day after the
   period, which can differ from this one's when another budget begins there; for the last budget they are its
   own. `nextEvery` is empty only when no budget covers that day.
-- `BudgetOutlook.span` holds both ends and is null when `changes` is 0.
+- `BudgetOutlook.span` holds both ends and is null when `changes` is 0. `changes` counts every period that
+  changes, `hidden` how many of them are before the tracking start, and `length` is their length, empty when mixed.
 - The figures are those of the accounts in them: an account that counts is left out, and listed in `missing`,
   until it has been read since it was ticked and has given a balance. A bank that gives no balance for some of
   its accounts keeps the others, with their balances, in the figures. The state is `loading` while none is in
