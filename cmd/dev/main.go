@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/budget/internal/devaccess"
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/web"
 )
 
 const team = "example.cloudflareaccess.com"
@@ -143,10 +144,17 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	h.clock.set(o.start)
 	level.Set(slog.LevelInfo)
 
-	app := newApp(parts{
+	code, err := setupCode(ctx, h, log)
+	if err != nil {
+		return err
+	}
+	app, err := newApp(parts{
 		store: h.store, reader: h.reader, view: h.view, access: access.New(team, audiences),
-		site: site, now: h.clock.now, log: log,
+		site: site, code: code, log: log,
 	})
+	if err != nil {
+		return err
+	}
 	server := &http.Server{
 		Handler:           signIn.Front(h.toPretendBank(app), o.as),
 		ReadHeaderTimeout: time.Minute,
@@ -163,6 +171,17 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	return nil
 }
 
+// setupCode is made and logged, as the app does, while setup is not done.
+func setupCode(ctx context.Context, h *household, log *slog.Logger) (string, error) {
+	i, err := h.store.Installation(ctx)
+	if err != nil || i.SetUp {
+		return "", err
+	}
+	code := web.SetupCode()
+	log.Info("setup is not done: claim the site with this code", "code", code)
+	return code, nil
+}
+
 func announce(out io.Writer, o options, site string) {
 	who, _, _ := strings.Cut(o.as, "@")
 	_, _ = fmt.Fprintf(out, "State %s, signed in as %s. Open:\n  %s\n", o.state.name, who, site+o.state.open)
@@ -171,6 +190,7 @@ func announce(out io.Writer, o options, site string) {
 	}
 	file := "/states/" + o.state.name + ".json"
 	if _, err := os.Stat(filepath.Join(pages, file)); err == nil {
+		file = "/static" + file
 		_, _ = fmt.Fprintf(out, "A made-up answer for it:\n  %s\n", site+file)
 	}
 	_, _ = fmt.Fprintln(out, "Ctrl+C ends it and removes its data.")

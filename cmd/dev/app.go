@@ -3,11 +3,12 @@ package main
 import (
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
+	"github.com/rossetv/budget/internal/web"
 )
 
 // parts is what the app is built from. Every check in them is the real one.
@@ -17,12 +18,25 @@ type parts struct {
 	view   *view.View
 	access *access.Checker
 	site   string
-	now    func() time.Time // the household's clock, which the figures go by
+	code   string // the setup code, empty once setup is done
 	log    *slog.Logger
 }
 
+// pages holds the page's files. Its states folder, of made-up answers, is served from disk here and never
+// by the app itself.
 const pages = "internal/web/static"
 
-// newApp is the one place where the app's handler is plugged in. While there is none, it serves the page's
-// own files, with the made-up answer of each state among them.
-func newApp(parts) http.Handler { return http.FileServer(http.Dir(pages)) }
+// newApp is the app as cmd/budget puts it together, with the made-up answers beside it.
+func newApp(p parts) (http.Handler, error) {
+	page, err := web.New(web.Parts{
+		Store: p.store, Reader: p.reader, View: p.view, Access: p.access, Site: p.site, Code: p.code, Log: p.log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/", page)
+	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, p.access, p.log))
+	mux.Handle("GET /static/states/", http.StripPrefix("/static/", http.FileServer(http.Dir(pages))))
+	return mux, nil
+}
