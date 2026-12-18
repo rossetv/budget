@@ -1459,3 +1459,14 @@ button.row.add > svg {
   inset: -26px 0 100%;
   background: var(--paper);
 }
+.rate {
+  margin: 18px 0 8px;
+  text-align: center;
+  color: var(--mute);
+  font-size: 14px;
+  text-wrap: balance;
+}
+.orig.taken b {
+  color: var(--ink);
+  font-weight: 600;
+}

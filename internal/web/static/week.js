@@ -140,8 +140,9 @@
       .then((answer) => {
         if (!key.startsWith(`${answers}/`)) return;
         if (!answer.period) throw new kit.Failure('internal');
-        const changed = JSON.stringify(answer.period) !== JSON.stringify(known?.period);
-        earlierPeriods.set(ago, { period: answer.period });
+        const changed =
+          JSON.stringify([answer.period, answer.rate]) !== JSON.stringify([known?.period, known?.rate]);
+        earlierPeriods.set(ago, { period: answer.period, rate: answer.rate });
         if (changed) arrive(ago, !!known);
       })
       .catch((failure) => {
@@ -372,24 +373,27 @@
     const { kind, runsOut, daysBefore, amount } = period.now.pace;
     const unit = period.every;
     const said = named(period);
-    const next = dayCalled(period.next, unit);
+    // A budget that ends in the middle of a period is followed by another, of its own length.
+    const after = period.nextEvery || unit;
+    const next = dayCalled(period.next, after);
+    const topUp = period.nextEvery ? period.nextTopUp : period.topUp;
     if (kind === 'spent') {
-      if (period.topUp) return `Everything is spent. The next top-up is ${on(period.next, unit)}`;
-      return unit === 'day'
+      if (topUp) return `Everything is spent. The next top-up is ${on(period.next, after)}`;
+      return after === 'day'
         ? 'Everything is spent'
-        : `Everything is spent. The new ${unit} starts ${on(period.next, unit)}`;
+        : `Everything is spent. The new ${after} starts ${on(period.next, after)}`;
     }
     if (kind === 'new-period') return said.started;
     if (kind === 'budget-gone') return `${said.budget} is used up`;
     if (kind === 'runs-out') {
       const days = `${daysBefore} ${daysBefore === 1 ? 'day' : 'days'} before`;
-      const topUp = /\d/.test(next) ? `the top-up on ${next}` : `${next}’s top-up`;
-      const before = period.topUp ? `${days} ${topUp}` : `${days} the new ${unit} starts`;
+      const topUpDay = /\d/.test(next) ? `the top-up on ${next}` : `${next}’s top-up`;
+      const before = topUp ? `${days} ${topUpDay}` : `${days} the new ${after} starts`;
       return ['At this pace, the money runs out ', bold(on(runsOut)), `, ${before}`];
     }
     const about = bold(cash(amount, true));
     if (kind === 'use-extra') return ['At this pace, you’ll use about ', about, ` of the extra by ${next}`];
-    return ['At this pace, about ', about, ` will be left ${on(period.next, unit)}`];
+    return ['At this pace, about ', about, ` will be left ${on(period.next, after)}`];
   }
 
   const isOld = () => view.page?.state === 'disconnected';
@@ -521,6 +525,12 @@
     later.setAttribute('aria-label', said.later);
     earlier.disabled = ago >= page.oldest;
     later.disabled = !ago;
+    // The oldest period begins on the tracking start when that is what ends the list.
+    const tracked = page.trackFrom && periodAt(page.oldest)?.first === page.trackFrom;
+    const since = { day: 'numeric', month: 'long', ...kit.yearOf(page.trackFrom || page.today, page.today) };
+    edge.textContent = tracked
+      ? `Tracking began on ${day(page.trackFrom, since)}`
+      : 'This is as far back as you can see';
     edge.classList.toggle('on', ago >= page.oldest && page.limited);
     if (pill.textContent !== said.back) pill.textContent = said.back;
     pill.classList.toggle('on', ago > 1);
@@ -783,19 +793,33 @@
     return isWeekday ? weekday(date) : day(date, { weekday: 'long', day: 'numeric' });
   }
 
+  // Says that the amounts are translated and at what rate, or why they are not.
+  function translated(rate) {
+    if (!rate) return null;
+    const from = kit.currencyName(rate.from.code);
+    if (rate.why) return h('p.rate', `No rate for ${rate.to.code} yet, so amounts are in ${from}`);
+    const long = { day: 'numeric', month: 'long', ...kit.yearOf(rate.day, view.page.today) };
+    const when = rate.day ? `, the rate of ${day(rate.day, long)}` : '';
+    return h('p.rate', `Translated from ${from}, ${kit.rateIs(rate)}${when}`);
+  }
+
   function sections(ago) {
     const period = periodAt(ago);
     if (!period) return bones();
     nameKeys(period);
     const said = named(period);
+    const note = translated(ago ? earlierPeriods.get(ago).rate : view.page.rate);
     if (period.days.length) {
-      return period.days.map((d) =>
-        h(
-          'section',
-          h('.day', { 'data-k': d.date }, h('h3', dayName(d.date, period)), h('span', cash(d.total))),
-          h('ul', d.purchases.map(row)),
+      return [
+        ...period.days.map((d) =>
+          h(
+            'section',
+            h('.day', { 'data-k': d.date }, h('h3', dayName(d.date, period)), h('span', cash(d.total))),
+            h('ul', d.purchases.map(row)),
+          ),
         ),
-      );
+        note,
+      ].filter(Boolean);
     }
     return ago
       ? [h('.none', h('h3', 'Nothing was spent'), said.noPurchases)]
@@ -841,7 +865,13 @@
     return list;
   }
   const madeOf = () =>
-    JSON.stringify([view.page.period.days, view.page.people, view.page.today, view.page.accounts]);
+    JSON.stringify([
+      view.page.period.days,
+      view.page.people,
+      view.page.today,
+      view.page.accounts,
+      view.page.rate,
+    ]);
 
   // The list changes: rows that stay glide to their place, new ones open up.
   function relist() {

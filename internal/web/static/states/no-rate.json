@@ -1,0 +1,246 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 5,
+  "limited": true,
+  "period": {
+    "ago": 0,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
+    "spent": 12000,
+    "leftOver": null,
+    "now": {
+      "balance": 54000,
+      "booked": false,
+      "budgetLeft": 48000,
+      "extra": 6000,
+      "pace": {
+        "kind": "left",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 38000
+      }
+    },
+    "days": [
+      {
+        "date": "2027-02-10",
+        "total": 3200,
+        "purchases": [
+          {
+            "id": "a5323e5fdb153b15e5444e662285b64d",
+            "reference": "6b6c6400-0000-4000-8000-000000000001",
+            "date": "2027-02-10",
+            "time": "13:20",
+            "name": "Green Basket",
+            "amount": 2340,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          },
+          {
+            "id": "dcdb12f42d73f472807a369d4da91144",
+            "reference": "6b6c238c-0000-4000-8000-000000000002",
+            "date": "2027-02-10",
+            "time": "08:45",
+            "name": "Corner Coffee",
+            "amount": 860,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-09",
+        "total": 5970,
+        "purchases": [
+          {
+            "id": "75b3ed968b9d1a61aa617fb3b269745a",
+            "reference": "6b6b4868-0000-4000-8000-000000000003",
+            "date": "2027-02-09",
+            "time": "17:10",
+            "name": "Harbour Pharmacy",
+            "amount": 1890,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          },
+          {
+            "id": "a3917b72549398ecf972a71a14b236ce",
+            "reference": "6b6b0efc-0000-4000-8000-000000000004",
+            "date": "2027-02-09",
+            "time": "13:05",
+            "name": "Noodle House",
+            "amount": 3360,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "3333"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          },
+          {
+            "id": "440a8d9066a4b31e9150c7c64045a460",
+            "reference": "6b6ad6bc-0000-4000-8000-000000000005",
+            "date": "2027-02-09",
+            "time": "09:05",
+            "name": "City Trams",
+            "amount": 720,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": {
+              "currency": "GBP",
+              "amount": "6.00"
+            },
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-08",
+        "total": 2830,
+        "purchases": [
+          {
+            "id": "917467ec30e3bef94eae1764feb7da4f",
+            "reference": "6b6a3054-0000-4000-8000-000000000006",
+            "date": "2027-02-08",
+            "time": "21:15",
+            "name": "Quick Courier",
+            "amount": 1830,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": {
+              "currency": "KZT",
+              "amount": ""
+            },
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          },
+          {
+            "id": "6a21efc57f2ba8aa045004f2f18eb222",
+            "reference": "6b699928-0000-4000-8000-000000000007",
+            "date": "2027-02-08",
+            "time": "10:30",
+            "name": "Seaside Books",
+            "amount": 1000,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      }
+    ],
+    "nextEvery": "week",
+    "nextTopUp": true
+  },
+  "trackFrom": "",
+  "inAccount": null,
+  "rate": {
+    "from": {
+      "code": "EUR",
+      "decimals": 2
+    },
+    "to": {
+      "code": "KZT",
+      "decimals": 0
+    },
+    "rate": 0,
+    "day": "",
+    "why": "none"
+  }
+}

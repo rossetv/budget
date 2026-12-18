@@ -31,6 +31,10 @@
     'reconnect-admin',
     'booked',
     'yen',
+    'tenge',
+    'tenge-long',
+    'no-rate',
+    'short',
     'plain',
     'pending',
   ];
@@ -141,7 +145,13 @@
       await new Promise((done) => setTimeout(done, 1300));
       return period(0, true);
     }
-    if (path.startsWith('/api/setup')) return read(`setup-${address.get('setup') || 'done'}`);
+    if (path.startsWith('/api/setup')) {
+      const named = address.get('setup') || 'done';
+      // Once the accounts are ticked, the question about where to count from comes next, until it is answered.
+      const asked = named === 'accounts' && changes.counted && !changes.tracked;
+      return read(asked ? 'setup-tracking' : `setup-${named}`);
+    }
+    if (path === '/api/tracking') return void (changes.tracked = true);
     if (path === '/api/accounts') return void (changes.counted = JSON.parse(body).accounts);
     if (path === '/api/budget/preview') return { from: (await period(0)).period?.first || '' };
     if (path === '/api/budget') return void (changes.budget = JSON.parse(body));

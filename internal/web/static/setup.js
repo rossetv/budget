@@ -175,8 +175,8 @@
   const dots = (n) =>
     h(
       '.dots',
-      { role: 'img', 'aria-label': `Step ${n} of 5` },
-      [1, 2, 3, 4, 5].map((i) => h(i <= n ? 'i.y' : 'i')),
+      { role: 'img', 'aria-label': `Step ${n} of 6` },
+      [1, 2, 3, 4, 5, 6].map((i) => h(i <= n ? 'i.y' : 'i')),
     );
   const backButton = (onclick, text = '') =>
     h('button.backto', { type: 'button', onclick, 'aria-label': text ? null : 'Back' }, icons.arrow(), text);
@@ -775,7 +775,7 @@
         } catch (failure) {
           return tell(line, failure);
         }
-        show(budgetStep());
+        show(next());
       });
     }
 
@@ -803,6 +803,70 @@
     return screen;
   }
 
+  // ---- where to count from
+
+  // The step after the accounts: asked once, so ticking other accounts later goes straight to the budget.
+  const next = () => (setup.step === 'tracking' ? trackingStep() : budgetStep());
+
+  function trackingStep() {
+    const today = setup.today || new Date().toISOString().slice(0, 10);
+    const month = `${today.slice(0, 8)}01`;
+    const long = (date) => day(date, { day: 'numeric', month: 'long', ...kit.yearOf(date, today) });
+    const items = [
+      { value: 'month', title: 'This month', hint: `From ${long(month)}` },
+      {
+        value: 'all',
+        title: 'Everything the bank gives',
+        hint: setup.earliest ? `Back to ${long(setup.earliest)}` : '',
+      },
+      { value: 'day', title: 'Another day' },
+    ];
+    const list = choices('tracking', items, 'month');
+    list.setAttribute('aria-label', 'Track from');
+    const date = h('input', { type: 'date', name: 'from', max: today, 'aria-label': 'First day' });
+    const other = h('.field.tall.other', { hidden: true }, date);
+    list.addEventListener('change', () => {
+      other.hidden = $('[name=tracking]:checked', list).value !== 'day';
+      if (!other.hidden) date.focus({ preventScroll: true });
+      date.classList.remove('bad');
+    });
+    const line = problem();
+    const button = go('Continue');
+
+    async function send(e) {
+      e.preventDefault();
+      const chosen = $('[name=tracking]:checked', list).value;
+      const from = chosen === 'month' ? month : chosen === 'day' ? date.value : '';
+      if (chosen === 'day' && (!from || from > today)) {
+        tell(line, null);
+        return shake(date);
+      }
+      await busy(button, async () => {
+        try {
+          await api('PUT', '/api/tracking', { from });
+          saved(e.target);
+          await reread();
+        } catch (failure) {
+          return tell(line, failure);
+        }
+        show(budgetStep());
+      });
+    }
+
+    return step(
+      5,
+      {
+        back: () => show(accountsStep(), -1),
+        heading: 'Track from when?',
+        intro: 'The app ignores everything before this day. You can change it later in Settings.',
+        form: send,
+      },
+      h('.grow', list, other),
+      line,
+      button,
+    );
+  }
+
   // ---- the budget
 
   let reading = null;
@@ -827,7 +891,7 @@
         icons.tick(),
       );
       return step(
-        5,
+        6,
         {
           back,
           heading: 'No regular transfer yet',
@@ -855,7 +919,7 @@
 
     if (transfers.length === 1 && choice) {
       return step(
-        5,
+        6,
         {
           back,
           heading: 'Is this your budget?',
@@ -893,7 +957,7 @@
     button.disabled = !picked;
     list.addEventListener('change', () => (button.disabled = false));
     return step(
-      5,
+      6,
       {
         back,
         heading: 'Which one is your budget?',
@@ -917,7 +981,7 @@
   // The accounts were only just ticked: the app is still reading them for a regular transfer.
   function waiting() {
     const screen = step(
-      5,
+      6,
       {
         back: () => show(accountsStep(), -1),
         heading: 'Looking for your budget',
@@ -1152,11 +1216,11 @@
     if (now === 'bank') return show(bankStep());
     const joined = ['done', 'added'].includes(result);
     if (now === 'accounts' && (await only())) {
-      return joined ? connected(setup.bank.name, () => show(budgetStep())) : show(budgetStep());
+      return joined ? connected(setup.bank.name, () => show(next())) : show(next());
     }
-    const next = () => show(now === 'accounts' || result === 'added' ? accountsStep() : budgetStep());
-    if (joined) return connected(setup.bank.name, next);
-    next();
+    const open = () => show(now === 'accounts' || result === 'added' ? accountsStep() : next());
+    if (joined) return connected(setup.bank.name, open);
+    open();
   }
 
   async function start() {
