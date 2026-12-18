@@ -65,6 +65,7 @@ type rawAccount struct {
 	IdentificationHash string `json:"identification_hash"`
 	Name               string `json:"name"`
 	Details            string `json:"details"`
+	Product            string `json:"product"`
 	CashAccountType    string `json:"cash_account_type"`
 	Currency           string `json:"currency"`
 	AccountID          *struct {
@@ -96,63 +97,98 @@ func (c *Client) OpenSession(ctx context.Context, code string) (model.Session, e
 	}
 	s := model.Session{ID: out.ID, ValidUntil: out.Access.ValidUntil}
 	seen := map[string]bool{}
+	names := map[string]int{}
 	for _, r := range out.Accounts {
 		// identification_hash is the bank's own stable name for an account. The list beside it
 		// can hold a value that two accounts share, so it is never used to tell them apart.
-		if r.UID == "" || r.IdentificationHash == "" {
-			return model.Session{}, fmt.Errorf("the bank service described an account without an identity: %w", model.ErrUnavailable)
+		// Without it the account cannot be told from any other, so it is left out.
+		if r.IdentificationHash == "" {
+			continue
 		}
 		if seen[r.IdentificationHash] {
 			return model.Session{}, fmt.Errorf("the bank service gave two accounts the same identity: %w", model.ErrUnavailable)
 		}
 		seen[r.IdentificationHash] = true
-		s.Accounts = append(s.Accounts, account(r))
+		a := account(r)
+		names[a.Name]++
+		if n := names[a.Name]; n > 1 {
+			a.Name = fmt.Sprintf("%s (%d)", a.Name, n)
+		}
+		s.Accounts = append(s.Accounts, a)
 	}
 	return s, nil
 }
 
+// noCurrency is ISO 4217's code for none, which a bank gives an account that holds several.
+const noCurrency = "XXX"
+
+func currency(code string) string {
+	if code == noCurrency {
+		return ""
+	}
+	return code
+}
+
 func account(r rawAccount) model.Account {
-	iban := ""
-	if r.AccountID != nil {
-		iban = r.AccountID.IBAN
-	}
-	if iban == "" {
-		for _, id := range r.AllAccountIDs {
-			if id.SchemeName == "IBAN" && id.Identification != "" {
-				iban = id.Identification
-				break
-			}
-		}
-	}
-	return model.Account{
+	a := model.Account{
 		UID:      r.UID,
 		Hash:     r.IdentificationHash,
 		Holder:   r.Name,
-		Name:     label(r, iban),
-		IBAN:     iban,
-		Currency: r.Currency,
+		Kind:     accountKinds[r.CashAccountType],
+		Currency: currency(r.Currency),
+		State:    model.AccountOpen,
 	}
+	// The bank leaves out the id of an account it will not give data for, such as a closed or
+	// blocked one, without saying which.
+	if r.UID == "" {
+		a.State = model.AccountUnreadable
+	}
+	if r.AccountID != nil {
+		a.IBAN = r.AccountID.IBAN
+		if r.AccountID.Other != nil {
+			a.OtherID = r.AccountID.Other.Identification
+		}
+	}
+	for _, id := range r.AllAccountIDs {
+		if id.SchemeName == "IBAN" && a.IBAN == "" {
+			a.IBAN = id.Identification
+		}
+		if id.SchemeName != "IBAN" && a.OtherID == "" {
+			a.OtherID = id.Identification
+		}
+	}
+	if a.IBAN != "" {
+		a.OtherID = ""
+	}
+	a.Name = label(r, a)
+	return a
 }
 
-var kinds = map[string]string{
+var accountKinds = map[string]model.AccountKind{
+	"CACC": model.AccountCurrent, "TRAN": model.AccountCurrent, "SVGS": model.AccountSavings,
+}
+
+var accountWords = map[string]string{
 	"CACC": "Current", "SVGS": "Savings", "CARD": "Card", "LOAN": "Loan", "CASH": "Cash", "TRAN": "Transacting",
 }
 
 // label is what a person picks an account by. The holder's name is left out on purpose: it is the
 // same on every account.
-func label(r rawAccount, iban string) string {
+func label(r rawAccount, a model.Account) string {
 	var parts []string
 	if d := strings.TrimSpace(r.Details); d != "" {
 		parts = append(parts, d)
+	} else if p := strings.TrimSpace(r.Product); p != "" {
+		parts = append(parts, p)
 	}
-	if k := kinds[r.CashAccountType]; k != "" && (len(parts) == 0 || !strings.EqualFold(parts[0], k)) {
+	if k := accountWords[r.CashAccountType]; k != "" && (len(parts) == 0 || !strings.EqualFold(parts[0], k)) {
 		parts = append(parts, k)
 	}
-	if r.Currency != "" {
-		parts = append(parts, r.Currency)
+	if a.Currency != "" {
+		parts = append(parts, a.Currency)
 	}
-	if len(iban) >= 4 {
-		parts = append(parts, "ending "+iban[len(iban)-4:])
+	if n := strings.Join(strings.Fields(a.Number()), ""); len(n) >= 4 {
+		parts = append(parts, "ending "+n[len(n)-4:])
 	}
 	if len(parts) == 0 {
 		return "Account"

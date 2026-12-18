@@ -147,7 +147,13 @@ func (c *Client) do(ctx context.Context, method, route string, query map[string]
 		return fmt.Errorf("the bank service's answer could not be read in full: %w", model.ErrUnavailable)
 	}
 	if resp.StatusCode/100 != 2 {
-		return c.failure(resp, raw)
+		err := c.failure(resp, raw)
+		// A bank that wants more visitor headers than the app has refuses the ones it gets. Enable Banking
+		// takes all the headers a bank lists, or none, so it is asked again without any.
+		if v != nil && errors.Is(err, errHeaders) {
+			return c.do(ctx, method, route, query, body, out, nil)
+		}
+		return err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("the bank service's answer was not what was expected: %w", model.ErrUnavailable)
@@ -156,6 +162,8 @@ func (c *Client) do(ctx context.Context, method, route string, query map[string]
 }
 
 var codeForm = regexp.MustCompile(`^[A-Z][A-Z_]{1,59}$`)
+
+var errHeaders = errors.New("the bank wants visitor details the app does not have")
 
 func (c *Client) failure(resp *http.Response, raw []byte) error {
 	var e struct {
@@ -171,6 +179,8 @@ func (c *Client) failure(resp *http.Response, raw []byte) error {
 		return &model.RefusedError{RetryAt: c.retryAt(resp.Header.Get("Retry-After"))}
 	case code == "EXPIRED_SESSION", code == "CLOSED_SESSION", code == "REVOKED_SESSION", code == "WRONG_SESSION_STATUS":
 		return model.ErrAccessEnded
+	case code == "PSU_HEADER_NOT_PROVIDED":
+		return fmt.Errorf("the bank service turned the request down (status %d): %w", resp.StatusCode, errHeaders)
 	case resp.StatusCode >= 500, code == "ASPSP_ERROR", code == "ASPSP_TIMEOUT", resp.StatusCode == http.StatusRequestTimeout:
 		return fmt.Errorf("the bank service or the bank failed (status %d): %w", resp.StatusCode, model.ErrUnavailable)
 	}

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -18,12 +20,16 @@ const (
 	lookBackDays = 31
 )
 
-// availableOrder is the balance types that mean money one can spend, best first.
-var availableOrder = []string{"ITAV", "CLAV", "OPAV", "FWAV"}
+// availableOrder is the balance types that mean money one can spend, best first. bookedOrder is what
+// is taken, best first, from a bank that gives none of those.
+var (
+	availableOrder = []string{"ITAV", "CLAV", "OPAV", "FWAV"}
+	bookedOrder    = []string{"CLBD", "ITBD", "XPCD", "OPBD", "PRCD"}
+)
 
-func (c *Client) Balance(ctx context.Context, a model.Account, v *model.Visitor) (model.Cents, error) {
+func (c *Client) Balance(ctx context.Context, a model.Account, v *model.Visitor) (model.Balance, error) {
 	if a.UID == "" {
-		return 0, fmt.Errorf("the account has no bank id: %w", model.ErrUnavailable)
+		return model.Balance{}, fmt.Errorf("the account has no bank id: %w", model.ErrUnavailable)
 	}
 	var out struct {
 		Balances []struct {
@@ -35,21 +41,21 @@ func (c *Client) Balance(ctx context.Context, a model.Account, v *model.Visitor)
 		} `json:"balances"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/accounts/"+url.PathEscape(a.UID)+"/balances", nil, nil, &out, v); err != nil {
-		return 0, err
+		return model.Balance{}, err
 	}
-	for _, want := range availableOrder {
+	for _, want := range slices.Concat(availableOrder, bookedOrder) {
 		for _, b := range out.Balances {
 			if b.Type != want || (a.Currency != "" && b.Amount.Currency != a.Currency) {
 				continue
 			}
-			n, err := parseCents(b.Amount.Amount, true)
+			n, err := parseCents(b.Amount.Amount, decimalsOf(b.Amount.Currency), true)
 			if err != nil {
-				return 0, fmt.Errorf("the available balance is not a readable amount: %w", model.ErrUnavailable)
+				return model.Balance{}, fmt.Errorf("the balance is not a readable amount: %w", model.ErrUnavailable)
 			}
-			return n, nil
+			return model.Balance{Amount: n, Booked: !slices.Contains(availableOrder, want)}, nil
 		}
 	}
-	return 0, fmt.Errorf("the bank gave no available balance: %w", model.ErrUnavailable)
+	return model.Balance{}, fmt.Errorf("the bank gave no balance the app can use: %w", model.ErrUnavailable)
 }
 
 // Entries reads every page or none: a failure half way gives no entries.
@@ -93,9 +99,9 @@ func (c *Client) Entries(ctx context.Context, a model.Account, since model.Date,
 
 	entries := make([]model.Entry, 0, len(raws))
 	for _, raw := range raws {
-		e, err := entry(raw, a.Hash, now, loc)
+		e, err := entry(raw, a, now, loc)
 		if err != nil {
-			return nil, fmt.Errorf("an entry could not be used: %w: %w", err, model.ErrUnavailable)
+			return nil, fmt.Errorf("an entry could not be used: %w: %w", err, model.ErrUnreadable)
 		}
 		entries = append(entries, e)
 	}
@@ -103,13 +109,13 @@ func (c *Client) Entries(ctx context.Context, a model.Account, since model.Date,
 }
 
 type party struct {
-	Name *string `json:"name"`
+	Name string `json:"name"`
 }
 
 type partyAccount struct {
-	IBAN  *string `json:"iban"`
+	IBAN  string `json:"iban"`
 	Other *struct {
-		Identification *string `json:"identification"`
+		Identification string `json:"identification"`
 	} `json:"other"`
 }
 
@@ -119,18 +125,24 @@ type extraID struct {
 	Issuer         string `json:"issuer"`
 }
 
+type amount struct {
+	Currency string `json:"currency"`
+	Amount   string `json:"amount"`
+}
+
 type rawEntry struct {
-	Reference string `json:"entry_reference"`
-	Amount    struct {
-		Currency string `json:"currency"`
-		Amount   string `json:"amount"`
-	} `json:"transaction_amount"`
-	Indicator string `json:"credit_debit_indicator"`
-	Status    string `json:"status"`
-	Booking   string `json:"booking_date"`
-	Value     string `json:"value_date"`
-	Code      struct {
-		Code *string `json:"code"`
+	Reference   string `json:"entry_reference"`
+	Amount      amount `json:"transaction_amount"`
+	Indicator   string `json:"credit_debit_indicator"`
+	Status      string `json:"status"`
+	Booking     string `json:"booking_date"`
+	Value       string `json:"value_date"`
+	Transaction string `json:"transaction_date"`
+	Merchant    string `json:"merchant_category_code"`
+	Code        struct {
+		Code        string `json:"code"`
+		SubCode     string `json:"sub_code"`
+		Description string `json:"description"`
 	} `json:"bank_transaction_code"`
 	Creditor        party         `json:"creditor"`
 	Debtor          party         `json:"debtor"`
@@ -140,27 +152,28 @@ type rawEntry struct {
 	DebtorExtra     []extraID     `json:"debtor_account_additional_identification"`
 	CreditorExtra   []extraID     `json:"creditor_account_additional_identification"`
 	Exchange        *struct {
-		Unit     string `json:"unit_currency"`
-		Rate     string `json:"exchange_rate"`
-		Instruct *struct {
-			Currency string `json:"currency"`
-			Amount   string `json:"amount"`
-		} `json:"instructed_amount"`
+		Unit     string  `json:"unit_currency"`
+		Rate     string  `json:"exchange_rate"`
+		Instruct *amount `json:"instructed_amount"`
 	} `json:"exchange_rate"`
 }
 
 // entry never puts anything of the entry into its error.
-func entry(raw json.RawMessage, account string, now time.Time, loc *time.Location) (model.Entry, error) {
+func entry(raw json.RawMessage, a model.Account, now time.Time, loc *time.Location) (model.Entry, error) {
 	var r rawEntry
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return model.Entry{}, fmt.Errorf("an entry was not in the form expected")
 	}
 	e := model.Entry{
-		Account:   account,
+		Account:   a.Hash,
 		Reference: r.Reference,
 		Status:    r.Status,
-		Currency:  r.Amount.Currency,
+		Currency:  currency(r.Amount.Currency),
 		Raw:       append(json.RawMessage(nil), raw...),
+	}
+	// A hold is money set aside for a purchase not yet booked.
+	if e.Status == "HOLD" {
+		e.Status = model.StatusPending
 	}
 	switch r.Indicator {
 	case "CRDT":
@@ -169,22 +182,21 @@ func entry(raw json.RawMessage, account string, now time.Time, loc *time.Locatio
 	default:
 		return e, fmt.Errorf("an entry did not say whether money came in or went out")
 	}
-	n, err := parseCents(r.Amount.Amount, false)
+	cur := e.Currency
+	if cur == "" {
+		cur = a.Currency
+	}
+	n, err := parseCents(r.Amount.Amount, decimalsOf(cur), false)
 	if err != nil {
 		return e, fmt.Errorf("an entry had an amount that could not be read")
 	}
 	e.Amount = n
-	if r.Code.Code != nil {
-		e.Code = *r.Code.Code
-	}
-	booked := r.Status == model.StatusBooked
-	if booked && r.Reference == "" {
-		return e, fmt.Errorf("a booked entry had no reference")
-	}
+	booked := e.Status == model.StatusBooked
 	e.ValueDate, _ = model.ParseDate(r.Value)
+	e.TransactionDate, _ = model.ParseDate(r.Transaction)
 	e.BookingDate, _ = model.ParseDate(r.Booking)
 	if e.BookingDate == "" {
-		e.BookingDate = fillDate(r.Reference, e.ValueDate, booked, now, loc)
+		e.BookingDate = fillDate(r.Reference, e.ValueDate, e.TransactionDate, booked, now, loc)
 		if e.BookingDate == "" {
 			return e, fmt.Errorf("a booked entry had no usable date")
 		}
@@ -192,12 +204,19 @@ func entry(raw json.RawMessage, account string, now time.Time, loc *time.Locatio
 
 	e.Creditor = side(r.Creditor, r.CreditorAccount)
 	e.Debtor = side(r.Debtor, r.DebtorAccount)
+	card := false
 	for _, x := range append(append([]extraID(nil), r.DebtorExtra...), r.CreditorExtra...) {
-		if x.SchemeName == "CPAN" && x.Identification != "" {
-			e.Card = model.Card{Last4: lastFour(x.Identification), Network: strings.ToLower(x.Issuer)}
+		if x.SchemeName == "CPAN" {
+			card = true
+			e.Card = model.Card{Last4: lastFour(x.Identification), Network: strings.ToLower(strings.TrimSpace(x.Issuer))}
 			break
 		}
 	}
+	other := e.Creditor
+	if e.Credit {
+		other = e.Debtor
+	}
+	e.Kind = kindOf(r.Code.Code, r.Code.SubCode, r.Code.Description, card, r.Merchant, other.Number() != "")
 	e.Text = r.Remittance
 	if x := r.Exchange; x != nil {
 		e.Exchange = &model.Exchange{Currency: x.Unit, Rate: x.Rate}
@@ -208,9 +227,54 @@ func entry(raw json.RawMessage, account string, now time.Time, loc *time.Locatio
 	return e, nil
 }
 
-// fillDate follows the contract: the day in the reference, the value date, and for an entry not yet
-// booked the day of the read.
-func fillDate(ref string, value model.Date, booked bool, now time.Time, loc *time.Location) model.Date {
+// kindWords are the words that say what an entry is: those of ISO 20022's transaction codes, which many
+// banks use, and plain English ones. The first kind whose words appear wins, so that a cash withdrawal
+// with a card is cash and a card's fee is a fee.
+var kindWords = []struct {
+	kind  model.EntryKind
+	words []string
+}{
+	{model.EntryCash, []string{"ATM", "CWDL", "CDPT", "CASH"}},
+	{model.EntryExchange, []string{"EXCHANGE", "FORX"}},
+	{model.EntryOther, []string{"FEE", "FEES", "CHARGE", "CHARGES", "CHRG", "COMM", "COMMISSION", "INTEREST", "INTR"}},
+	{model.EntryDebit, []string{"DD", "SDD", "IDDT", "RDDT", "ESDD", "BBDD", "PMDD", "UPDD", "OODD", "DIRECTDEBIT"}},
+	{model.EntryCard, []string{"CARD", "CCRD", "MCRD", "POS", "POSD", "POSC"}},
+	{model.EntryTransfer, []string{"TRANSFER", "TRF", "ICDT", "RCDT", "ESCT", "SCT", "DMCT", "XBCT", "STDO", "AUTT"}},
+}
+
+// cashMerchants are the merchant categories of cash from a machine or a counter.
+var cashMerchants = []string{"6010", "6011"}
+
+// kindOf works the kind out of the bank's codes and description, whatever words of those it uses, and
+// then of what else the entry shows: a card, a merchant category, an account on the other side.
+func kindOf(code, sub, description string, card bool, merchant string, otherAccount bool) model.EntryKind {
+	words := strings.FieldsFunc(strings.ToUpper(code+" "+sub+" "+description), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	if i := slices.Index(words, "DIRECT"); i >= 0 && i+1 < len(words) && words[i+1] == "DEBIT" {
+		words = append(words, "DIRECTDEBIT")
+	}
+	for _, k := range kindWords {
+		for _, w := range k.words {
+			if slices.Contains(words, w) {
+				return k.kind
+			}
+		}
+	}
+	switch {
+	case slices.Contains(cashMerchants, merchant):
+		return model.EntryCash
+	case card, merchant != "":
+		return model.EntryCard
+	case otherAccount:
+		return model.EntryTransfer
+	}
+	return model.EntryUnknown
+}
+
+// fillDate follows the contract: the day in the reference, the value date or the day it was made, and for
+// an entry not yet booked the day of the read.
+func fillDate(ref string, value, made model.Date, booked bool, now time.Time, loc *time.Location) model.Date {
 	if len(ref) >= 8 {
 		if secs, err := strconv.ParseUint(ref[:8], 16, 32); err == nil {
 			t := time.Unix(int64(secs), 0)
@@ -222,6 +286,9 @@ func fillDate(ref string, value model.Date, booked bool, now time.Time, loc *tim
 	if value != "" {
 		return value
 	}
+	if made != "" {
+		return made
+	}
 	if !booked {
 		return model.DateOf(now.In(loc))
 	}
@@ -229,30 +296,35 @@ func fillDate(ref string, value model.Date, booked bool, now time.Time, loc *tim
 }
 
 func side(p party, a *partyAccount) model.Party {
-	var out model.Party
-	if p.Name != nil {
-		out.Name = *p.Name
-	}
+	out := model.Party{Name: p.Name}
 	if a != nil {
-		if a.IBAN != nil {
-			out.IBAN = *a.IBAN
-		}
-		if a.Other != nil && a.Other.Identification != nil {
-			out.OtherID = *a.Other.Identification
+		out.IBAN = a.IBAN
+		if a.Other != nil {
+			out.OtherID = a.Other.Identification
 		}
 	}
 	return out
 }
 
+// lastFour gives the last four digits of a card number, masked or not, and nothing when the bank gives fewer.
 func lastFour(s string) string {
-	if len(s) > 4 {
-		return s[len(s)-4:]
+	s = strings.Join(strings.Fields(s), "")
+	if len(s) < 4 || !digits(s[len(s)-4:]) {
+		return ""
 	}
-	return s
+	return s[len(s)-4:]
 }
 
-// parseCents reads a decimal such as "22.35" into whole cents without floats.
-func parseCents(s string, signed bool) (model.Cents, error) {
+// decimalsOf takes two for an amount whose currency the bank does not name, as nearly all have two.
+func decimalsOf(code string) int {
+	if code == "" {
+		return 2
+	}
+	return model.CurrencyOf(code).Decimals
+}
+
+// parseCents reads a decimal such as "22.35" into the currency's smallest unit without floats.
+func parseCents(s string, decimals int, signed bool) (model.Cents, error) {
 	neg := false
 	if signed && strings.HasPrefix(s, "-") {
 		neg, s = true, s[1:]
@@ -261,13 +333,13 @@ func parseCents(s string, signed bool) (model.Cents, error) {
 	if whole == "" || len(whole) > 15 || len(frac) > 12 || !digits(whole) || !digits(frac) {
 		return 0, fmt.Errorf("not an amount")
 	}
-	if len(frac) > 2 {
-		if strings.Trim(frac[2:], "0") != "" {
-			return 0, fmt.Errorf("not whole cents")
+	if len(frac) > decimals {
+		if strings.Trim(frac[decimals:], "0") != "" {
+			return 0, fmt.Errorf("smaller than the currency's smallest unit")
 		}
-		frac = frac[:2]
+		frac = frac[:decimals]
 	}
-	frac += strings.Repeat("0", 2-len(frac))
+	frac += strings.Repeat("0", decimals-len(frac))
 	n, err := strconv.ParseInt(whole+frac, 10, 64)
 	if err != nil {
 		return 0, err

@@ -205,7 +205,7 @@ func TestEveryPageOfTheSampleIsRead(t *testing.T) {
 	}
 	// The first line of the sample: a card payment made with a card ending 2222.
 	e := got[0]
-	if e.Reference != "6bd9adf2-5c2c-a451-8ae8-42596108c298" || e.Amount != 2235 || e.Credit || e.Code != "CARD_PAYMENT" ||
+	if e.Reference != "6bd9adf2-5c2c-a451-8ae8-42596108c298" || e.Amount != 2235 || e.Credit || e.Kind != model.EntryCard ||
 		e.Creditor.Name != "Corner Grocer" || e.Card != (model.Card{Last4: "2222", Network: "mastercard"}) ||
 		e.BookingDate != "2027-05-04" || e.ValueDate != "2027-05-05" || !slices.Equal(e.Text, []string{"Corner Grocer"}) {
 		t.Fatalf("first entry wrong: %+v", e)
@@ -265,12 +265,31 @@ func TestAnErrorHalfWayGivesNoEntries(t *testing.T) {
 	}
 }
 
-func TestAnEntryThatCannotBeUsedFailsTheWholeRead(t *testing.T) {
+func TestAnEntryThatCannotBeUsedMakesTheAccountUnreadable(t *testing.T) {
 	f := newFake(t)
-	f.handle = pagesOf([]json.RawMessage{entryJSON(nil), entryJSON(map[string]any{"entry_reference": nil})})
+	f.handle = pagesOf([]json.RawMessage{entryJSON(nil), entryJSON(map[string]any{"credit_debit_indicator": nil})})
 	got, err := f.client().Entries(t.Context(), main1, "", dublin, nil)
-	if !errors.Is(err, model.ErrUnavailable) || got != nil || !strings.Contains(err.Error(), "no reference") {
+	if !errors.Is(err, model.ErrUnreadable) || errors.Is(err, model.ErrUnavailable) || got != nil {
 		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestEntriesWithoutAReferenceOrSharingOneAreAllKept(t *testing.T) {
+	f := newFake(t)
+	f.handle = pagesOf([]json.RawMessage{
+		entryJSON(map[string]any{"entry_reference": nil}),
+		entryJSON(map[string]any{"entry_reference": nil}),
+		entryJSON(map[string]any{"entry_reference": "shared"}),
+		entryJSON(map[string]any{"entry_reference": "shared"}),
+	})
+	got, err := f.client().Entries(t.Context(), main1, "", dublin, nil)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("got %d entries, %v", len(got), err)
+	}
+	for _, e := range got {
+		if e.Key != "" || e.BookingDate != "2027-05-04" {
+			t.Fatalf("%+v", e)
+		}
 	}
 }
 
@@ -294,8 +313,12 @@ func TestSessionKeepsAccountsApartByTheirOwnHash(t *testing.T) {
 	if m.IBAN != "IE29AIBK93115212345678" || p.IBAN != "" || m.Holder != "Alex Robin Sample" || p.Currency != "EUR" {
 		t.Fatalf("accounts %+v %+v", m, p)
 	}
-	if m.Name != "Current, EUR, ending 5678" || p.Name != "Savings, EUR" {
+	if m.Name != "Current, EUR, ending 5678" || p.Name != "Savings, EUR, ending d377" {
 		t.Fatalf("labels %q %q", m.Name, p.Name)
+	}
+	if m.Kind != model.AccountCurrent || p.Kind != model.AccountSavings || m.OtherID != "" ||
+		p.OtherID != "3ad9b48e-d31f-4efc-9a94-623de0bcd377" || m.State != model.AccountOpen || p.State != model.AccountOpen {
+		t.Fatalf("accounts %+v %+v", m, p)
 	}
 	if strings.Contains(m.Name+p.Name, "Alex") {
 		t.Fatal("the label holds the holder's name")
@@ -305,25 +328,67 @@ func TestSessionKeepsAccountsApartByTheirOwnHash(t *testing.T) {
 	}
 }
 
-func TestSessionWithoutAnIdentityOrWithTwoAlikeIsAnError(t *testing.T) {
-	for name, edit := range map[string]func(accounts []any){
-		"none": func(a []any) { a[0].(map[string]any)["identification_hash"] = "" },
-		"alike": func(a []any) {
-			a[1].(map[string]any)["identification_hash"] = a[0].(map[string]any)["identification_hash"]
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var s map[string]any
-			if err := json.Unmarshal(fixture(t, "session.json"), &s); err != nil {
-				t.Fatal(err)
-			}
-			edit(s["accounts"].([]any))
-			f := newFake(t)
-			f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool { writeJSON(w, 200, s); return true }
-			if _, err := f.client().OpenSession(t.Context(), "c"); !errors.Is(err, model.ErrUnavailable) {
-				t.Fatal(err)
-			}
-		})
+func openEdited(t *testing.T, edit func(accounts []any)) (model.Session, error) {
+	t.Helper()
+	var s map[string]any
+	if err := json.Unmarshal(fixture(t, "session.json"), &s); err != nil {
+		t.Fatal(err)
+	}
+	edit(s["accounts"].([]any))
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool { writeJSON(w, 200, s); return true }
+	return f.client().OpenSession(t.Context(), "c")
+}
+
+func TestSessionWithTwoAccountsAlikeIsAnError(t *testing.T) {
+	_, err := openEdited(t, func(a []any) {
+		a[1].(map[string]any)["identification_hash"] = a[0].(map[string]any)["identification_hash"]
+	})
+	if !errors.Is(err, model.ErrUnavailable) {
+		t.Fatal(err)
+	}
+}
+
+func TestAnAccountWithoutAnIdentityIsLeftOutAndTheRestKept(t *testing.T) {
+	s, err := openEdited(t, func(a []any) { a[0].(map[string]any)["identification_hash"] = nil })
+	if err != nil || len(s.Accounts) != 1 || s.Accounts[0].UID != "fd626473-4a91-4852-9fb9-a4a8b16b2288" {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestAClosedAccountIsKeptAsUnreadableAndTwoOfAKindAreToldApart(t *testing.T) {
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {
+		writeJSON(w, 200, fixture(t, "session-closed.json"))
+		return true
+	}
+	s, err := f.client().OpenSession(t.Context(), "c")
+	if err != nil || len(s.Accounts) != 2 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	closed, open := s.Accounts[0], s.Accounts[1]
+	if closed.State != model.AccountUnreadable || closed.UID != "" || closed.Hash == "" ||
+		open.State != model.AccountOpen || open.UID == "" {
+		t.Fatalf("%+v %+v", closed, open)
+	}
+	if closed.Name == open.Name || closed.Kind != model.AccountSavings || open.Kind != model.AccountSavings {
+		t.Fatalf("%q and %q", closed.Name, open.Name)
+	}
+}
+
+func TestAnAccountOfSeveralCurrenciesHasNoneAndEveryAccountHasAName(t *testing.T) {
+	s, err := openEdited(t, func(a []any) {
+		for _, x := range a {
+			x := x.(map[string]any)
+			x["currency"], x["details"], x["cash_account_type"], x["account_id"], x["all_account_ids"] = "XXX", nil, "OTHR", nil, nil
+		}
+	})
+	if err != nil || len(s.Accounts) != 2 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	a, b := s.Accounts[0], s.Accounts[1]
+	if a.Currency != "" || a.Kind != model.AccountOther || a.Name == "" || a.Name == b.Name || strings.Contains(a.Name, "XXX") {
+		t.Fatalf("%+v %+v", a, b)
 	}
 }
 
@@ -574,22 +639,24 @@ func TestBalanceIsTheAvailableOne(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		body []byte
-		want model.Cents
+		want model.Balance
 		fail bool
 	}{
-		"the sample":        {fixture(t, "first/balances-main.json"), 56313, false},
-		"interim wins":      {balances([2]string{"CLBD", "1.00"}, [2]string{"FWAV", "2.00"}, [2]string{"ITAV", "-3.50"}), -350, false},
-		"closing available": {balances([2]string{"OPBD", "1.00"}, [2]string{"CLAV", "4.25"}), 425, false},
-		"none is an error":  {balances([2]string{"CLBD", "1.00"}, [2]string{"XPCD", "2.00"}), 0, true},
-		"empty is an error": {balances(), 0, true},
-		"bad amount":        {balances([2]string{"ITAV", "1.2.3"}), 0, true},
+		"the sample":                   {fixture(t, "first/balances-main.json"), model.Balance{Amount: 56313}, false},
+		"interim wins":                 {balances([2]string{"CLBD", "1.00"}, [2]string{"FWAV", "2.00"}, [2]string{"ITAV", "-3.50"}), model.Balance{Amount: -350}, false},
+		"closing available":            {balances([2]string{"OPBD", "1.00"}, [2]string{"CLAV", "4.25"}), model.Balance{Amount: 425}, false},
+		"else the booked one":          {balances([2]string{"XPCD", "2.00"}, [2]string{"CLBD", "1.00"}), model.Balance{Amount: 100, Booked: true}, false},
+		"interim booked before none":   {balances([2]string{"INFO", "9.00"}, [2]string{"ITBD", "3.00"}), model.Balance{Amount: 300, Booked: true}, false},
+		"only information is an error": {balances([2]string{"INFO", "1.00"}, [2]string{"OTHR", "2.00"}), model.Balance{}, true},
+		"empty is an error":            {balances(), model.Balance{}, true},
+		"bad amount":                   {balances([2]string{"ITAV", "1.2.3"}), model.Balance{}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t)
 			f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool { writeJSON(w, 200, tc.body); return true }
 			got, err := f.client().Balance(t.Context(), main1, nil)
 			if tc.fail != (err != nil) || got != tc.want || (tc.fail && !errors.Is(err, model.ErrUnavailable)) {
-				t.Fatalf("got %d, %v", got, err)
+				t.Fatalf("got %+v, %v", got, err)
 			}
 		})
 	}
@@ -619,6 +686,18 @@ func TestAmountsAreWholeCentsWithTheSignFromTheIndicator(t *testing.T) {
 	if err != nil || !e.Credit || e.Amount != 2235 {
 		t.Fatalf("%+v %v", e, err)
 	}
+	for _, tc := range []struct {
+		currency, amount string
+		want             model.Cents
+	}{{"JPY", "1500", 1500}, {"JPY", "1500.00", 1500}, {"KWD", "1.250", 1250}, {"", "3.10", 310}} {
+		e, err := readOne(t, map[string]any{"transaction_amount": map[string]any{"currency": tc.currency, "amount": tc.amount}})
+		if err != nil || e.Amount != tc.want {
+			t.Errorf("%s %s: %+v %v", tc.currency, tc.amount, e, err)
+		}
+	}
+	if _, err := readOne(t, map[string]any{"transaction_amount": map[string]any{"currency": "JPY", "amount": "1500.5"}}); err == nil {
+		t.Error("half a yen was accepted")
+	}
 	for _, bad := range []string{"", "-1.00", "1.234", "1,50", "abc", ".5", "99999999999999999.00", "1e3"} {
 		if _, err := readOne(t, map[string]any{"transaction_amount": map[string]any{"currency": "EUR", "amount": bad}}); err == nil {
 			t.Errorf("%q was accepted", bad)
@@ -641,7 +720,7 @@ func TestEveryFieldIsKeptInRawAndUnknownOnesAreHarmless(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatal(got, err)
 	}
-	if string(got[0].Raw) != string(raw) || got[0].Code != "NEW_KIND_2030" || got[0].Status != "HOLD" {
+	if string(got[0].Raw) != string(raw) || got[0].Kind != model.EntryUnknown || got[0].Status != model.StatusPending {
 		t.Fatalf("%+v", got[0])
 	}
 }
@@ -686,14 +765,15 @@ func TestDatesFollowTheContract(t *testing.T) {
 		{"pending without a reference takes the value date", map[string]any{"status": "PDNG", "booking_date": nil, "entry_reference": nil, "value_date": "2027-05-02"}, "2027-05-02", ""},
 		{"an unusable booking date counts as none", map[string]any{"status": "PDNG", "booking_date": "04/05/2027", "entry_reference": nil}, "2027-05-04", ""},
 		{"booked takes the reference too", map[string]any{"booking_date": nil}, "2027-05-04", ""},
+		{"booked takes the day it was made last", map[string]any{"booking_date": nil, "entry_reference": nil, "transaction_date": "2027-05-01"}, "2027-05-01", ""},
 		{"booked with nothing usable fails", map[string]any{"booking_date": nil, "entry_reference": tooOld}, "", "no usable date"},
-		{"booked without a reference fails", map[string]any{"entry_reference": nil}, "", "no reference"},
+		{"booked without a reference is kept", map[string]any{"entry_reference": nil}, "2027-05-04", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e, err := readOne(t, tc.over)
 			if tc.failed != "" {
-				if !errors.Is(err, model.ErrUnavailable) || !strings.Contains(err.Error(), tc.failed) {
+				if !errors.Is(err, model.ErrUnreadable) || !strings.Contains(err.Error(), tc.failed) {
 					t.Fatalf("got %v", err)
 				}
 				return
@@ -722,7 +802,7 @@ func TestNoErrorHoldsAPrivateValue(t *testing.T) {
 	)
 	private := []string{uid, session, code, name, shop, "4242.42", "999.99"}
 	bad := entryJSON(map[string]any{
-		"entry_reference": nil, "creditor": map[string]any{"name": shop},
+		"credit_debit_indicator": nil, "creditor": map[string]any{"name": shop},
 		"transaction_amount": map[string]any{"currency": "EUR", "amount": "4242.42"},
 	})
 	f := newFake(t)
@@ -786,5 +866,126 @@ func TestTheClientHonoursTheProxySettingAndFollowsNoRedirect(t *testing.T) {
 	}
 	if _, err := f.client().Banks(t.Context()); err == nil || len(other.calls) != 0 {
 		t.Fatalf("a redirect was followed: %v, %d", err, len(other.calls))
+	}
+}
+
+// The second sample bank gives one account in kronor with no IBAN, numeric codes, no references, no times,
+// no card digits and only a booked balance.
+func TestASecondBankThatLacksAllOfThatIsStillRead(t *testing.T) {
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {
+		switch {
+		case c.Path == "/sessions":
+			writeJSON(w, 200, fixture(t, "second/session.json"))
+		case strings.HasSuffix(c.Path, "/balances"):
+			writeJSON(w, 200, fixture(t, "second/balances.json"))
+		default:
+			writeJSON(w, 200, fixture(t, "second/transactions.json"))
+		}
+		return true
+	}
+	cl := f.client()
+	s, err := cl.OpenSession(t.Context(), "c")
+	if err != nil || len(s.Accounts) != 1 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	a := s.Accounts[0]
+	if a.Currency != "SEK" || a.IBAN != "" || a.OtherID != "5000 0012 345" || a.Kind != model.AccountCurrent ||
+		a.Name != "Everyday account, Current, SEK, ending 2345" || a.State != model.AccountOpen {
+		t.Fatalf("%+v", a)
+	}
+	b, err := cl.Balance(t.Context(), a, nil)
+	if err != nil || b != (model.Balance{Amount: 1025075, Booked: true}) {
+		t.Fatalf("%+v %v", b, err)
+	}
+	got, err := cl.Entries(t.Context(), a, "", dublin, nil)
+	if err != nil || len(got) != 9 {
+		t.Fatalf("%d entries, %v", len(got), err)
+	}
+	var kinds []model.EntryKind
+	for _, e := range got {
+		kinds = append(kinds, e.Kind)
+		if e.Reference != "" || e.Key != "" || e.Currency != "SEK" || e.BookingDate == "" {
+			t.Fatalf("%+v", e)
+		}
+	}
+	want := []model.EntryKind{model.EntryCard, model.EntryCard, model.EntryCash, model.EntryTransfer, model.EntryDebit,
+		model.EntryOther, model.EntryCard, model.EntryCard, model.EntryTransfer}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("kinds %v", kinds)
+	}
+	if bakery := got[0]; bakery.Amount != 8950 || bakery.TransactionDate != "2027-05-01" || bakery.Day() != "2027-05-01" ||
+		bakery.Card != (model.Card{}) {
+		t.Fatalf("%+v", bakery)
+	}
+	if abroad := got[6]; abroad.Card != (model.Card{Network: "visa"}) || abroad.Exchange == nil ||
+		abroad.Exchange.InstructedCurrency != "EUR" || abroad.Exchange.InstructedAmount != "12.00" {
+		t.Fatalf("%+v", abroad)
+	}
+	if hold := got[7]; hold.Status != model.StatusPending || hold.BookingDate != "2027-05-04" {
+		t.Fatalf("%+v", hold)
+	}
+}
+
+func TestTheKindComesFromWhateverTheBankSays(t *testing.T) {
+	code := func(c, sub, desc any) map[string]any {
+		return map[string]any{"bank_transaction_code": map[string]any{"code": c, "sub_code": sub, "description": desc}}
+	}
+	with := func(m map[string]any, k string, v any) map[string]any { m[k] = v; return m }
+	account := map[string]any{"iban": "DE89370400440532013000"}
+	for name, tc := range map[string]struct {
+		over map[string]any
+		want model.EntryKind
+	}{
+		"plain words":                  {code("CARD_PAYMENT", nil, nil), model.EntryCard},
+		"ISO codes in one":             {code("PMNT-IDDT-ESDD", nil, nil), model.EntryDebit},
+		"ISO family and sub-family":    {code("ICDT", "ESCT", nil), model.EntryTransfer},
+		"cash with a card is cash":     {code("CCRD", "CWDL", nil), model.EntryCash},
+		"a card's fee is a fee":        {code("CCRD", "CHRG", nil), model.EntryOther},
+		"the description":              {code("17", "3", "SEPA Direct Debit"), model.EntryDebit},
+		"debit alone says nothing":     {code(nil, nil, "Card debit"), model.EntryCard},
+		"exchange":                     {code("EXCHANGE", nil, nil), model.EntryExchange},
+		"a merchant category":          {with(code("17", nil, nil), "merchant_category_code", "5411"), model.EntryCard},
+		"a cash machine's category":    {with(code(nil, nil, nil), "merchant_category_code", "6011"), model.EntryCash},
+		"an account on the other side": {with(code("17", nil, nil), "creditor_account", account), model.EntryTransfer},
+		"only the entry's own account": {with(code("17", nil, nil), "debtor_account", account), model.EntryUnknown},
+		"a card without digits":        {with(code(nil, nil, nil), "debtor_account_additional_identification", []any{map[string]any{"scheme_name": "CPAN"}}), model.EntryCard},
+		"nothing":                      {code(nil, nil, nil), model.EntryUnknown},
+	} {
+		e, err := readOne(t, tc.over)
+		if err != nil || e.Kind != tc.want {
+			t.Errorf("%s: got %q, %v", name, e.Kind, err)
+		}
+	}
+}
+
+func TestCardDigitsAreTakenOnlyWhenThereAreFour(t *testing.T) {
+	for id, want := range map[string]string{"************2222": "2222", "1111": "1111", "12": "", "": "", "XXXX": ""} {
+		e, err := readOne(t, map[string]any{"debtor_account_additional_identification": []any{
+			map[string]any{"identification": id, "scheme_name": "CPAN", "issuer": "MASTERCARD"}}})
+		if err != nil || e.Card != (model.Card{Last4: want, Network: "mastercard"}) || e.Kind != model.EntryCard {
+			t.Errorf("%q: %+v %v", id, e.Card, err)
+		}
+	}
+}
+
+func TestABankThatWantsMoreVisitorDetailsIsAskedWithNone(t *testing.T) {
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {
+		if c.Header.Get("Psu-Ip-Address") != "" {
+			writeJSON(w, 422, map[string]any{"error": "PSU_HEADER_NOT_PROVIDED"})
+			return true
+		}
+		writeJSON(w, 200, fixture(t, "first/balances-main.json"))
+		return true
+	}
+	b, err := f.client().Balance(t.Context(), main1, &model.Visitor{IP: "192.0.2.7", UserAgent: "Sample/1.0"})
+	if err != nil || b.Amount != 56313 || len(f.calls) != 2 {
+		t.Fatalf("%+v %v after %d calls", b, err, len(f.calls))
+	}
+	for k := range f.calls[1].Header {
+		if strings.HasPrefix(strings.ToLower(k), "psu-") {
+			t.Fatalf("the second try sent %s", k)
+		}
 	}
 }

@@ -1,0 +1,7 @@
+{
+ "balances": [
+  {"name": "Information", "balance_amount": {"currency": "SEK", "amount": "1.00"}, "balance_type": "INFO"},
+  {"name": "Opening booked", "balance_amount": {"currency": "SEK", "amount": "9999.00"}, "balance_type": "OPBD"},
+  {"name": "Booked", "balance_amount": {"currency": "SEK", "amount": "10250.75"}, "balance_type": "CLBD"}
+ ]
+}

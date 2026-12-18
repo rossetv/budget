@@ -1,0 +1,26 @@
+{
+ "session_id": "0b6f3c1e-2d4a-4e5f-8a9b-1c2d3e4f5a6b",
+ "accounts": [
+  {
+   "account_id": {"iban": null, "other": {"identification": "5000 0012 345", "scheme_name": "BBAN", "issuer": null}},
+   "all_account_ids": [],
+   "account_servicer": null,
+   "name": "Sam Example",
+   "details": null,
+   "usage": "PRIV",
+   "cash_account_type": "CACC",
+   "product": "Everyday account",
+   "currency": "SEK",
+   "psu_status": null,
+   "credit_limit": null,
+   "legal_age": null,
+   "postal_address": null,
+   "uid": "c3a1e7d2-0f4b-4d8e-9a6c-5b2e1f0d9c8a",
+   "identification_hash": "c2Vjb25kLWJhbmstYWNjb3VudA==.c2Vjb25k",
+   "identification_hashes": ["c2Vjb25kLWJhbmstYWNjb3VudA==.c2Vjb25k"]
+  }
+ ],
+ "aspsp": {"name": "Sample Savings", "country": "SE"},
+ "psu_type": "personal",
+ "access": {"valid_until": "2027-08-01T00:00:00Z"}
+}

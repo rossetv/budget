@@ -1,0 +1,20 @@
+{
+ "session_id": "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+ "accounts": [
+  {
+   "account_id": null, "all_account_ids": [], "name": "Alex Robin Sample", "details": null, "product": null,
+   "cash_account_type": "SVGS", "currency": "EUR",
+   "uid": null,
+   "identification_hash": "Y2xvc2VkLWFjY291bnQ=.Y2xvc2Vk"
+  },
+  {
+   "account_id": null, "all_account_ids": [], "name": "Alex Robin Sample", "details": null, "product": null,
+   "cash_account_type": "SVGS", "currency": "EUR",
+   "uid": "e5f6a7b8-c9d0-4e1f-a2b3-c4d5e6f7a8b9",
+   "identification_hash": "b3Blbi1hY2NvdW50.b3Blbg=="
+  }
+ ],
+ "aspsp": {"name": "Example Bank", "country": "IE"},
+ "psu_type": "personal",
+ "access": {"valid_until": "2027-10-31T11:24:08Z"}
+}

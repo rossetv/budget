@@ -1,0 +1,304 @@
+{
+ "transactions": [
+  {
+   "entry_reference": null,
+   "merchant_category_code": "5411",
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "89.50"
+   },
+   "creditor": {
+    "name": "Harbour Bakery"
+   },
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "105",
+    "sub_code": "01"
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-03",
+   "value_date": "2027-05-03",
+   "transaction_date": "2027-05-01",
+   "remittance_information": [
+    "HARBOUR BAKERY"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": "5411",
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "89.50"
+   },
+   "creditor": {
+    "name": "Harbour Bakery"
+   },
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "105",
+    "sub_code": "01"
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-03",
+   "value_date": "2027-05-03",
+   "transaction_date": "2027-05-01",
+   "remittance_information": [
+    "HARBOUR BAKERY"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": "6011",
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "500.00"
+   },
+   "creditor": null,
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "107",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-03",
+   "value_date": "2027-05-03",
+   "transaction_date": null,
+   "remittance_information": [
+    "Cash machine"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "250.00"
+   },
+   "creditor": {
+    "name": "Jamie Example"
+   },
+   "creditor_account": {
+    "iban": null,
+    "other": {
+     "identification": "5000 0098 765",
+     "scheme_name": "BBAN"
+    }
+   },
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "201",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-02",
+   "value_date": "2027-05-02",
+   "transaction_date": null,
+   "remittance_information": [],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "412.00"
+   },
+   "creditor": {
+    "name": "Lumen Power"
+   },
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": "Direct debit",
+    "code": "301",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-02",
+   "value_date": "2027-05-02",
+   "transaction_date": null,
+   "remittance_information": [],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "25.00"
+   },
+   "creditor": null,
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": "Monthly account fee",
+    "code": "401",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-01",
+   "value_date": "2027-05-01",
+   "transaction_date": null,
+   "remittance_information": [],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": "5812",
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "137.40"
+   },
+   "creditor": {
+    "name": "Canal Cafe"
+   },
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "105",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-30",
+   "value_date": "2027-04-30",
+   "transaction_date": "2027-04-29",
+   "remittance_information": [],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "",
+     "scheme_name": "CPAN",
+     "issuer": "VISA"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "11.45",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "12.00"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": "5411",
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "64.00"
+   },
+   "creditor": {
+    "name": "Corner Grocer"
+   },
+   "creditor_account": null,
+   "debtor": null,
+   "debtor_account": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "105",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "HOLD",
+   "booking_date": null,
+   "value_date": null,
+   "transaction_date": "2027-05-04",
+   "remittance_information": [],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": null,
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "SEK",
+    "amount": "21000.00"
+   },
+   "creditor": null,
+   "creditor_account": null,
+   "debtor": {
+    "name": "Example Employer"
+   },
+   "debtor_account": {
+    "iban": null,
+    "other": {
+     "identification": "5000 0011 111",
+     "scheme_name": "BBAN"
+    }
+   },
+   "bank_transaction_code": {
+    "description": null,
+    "code": "501",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-25",
+   "value_date": "2027-04-25",
+   "transaction_date": null,
+   "remittance_information": [],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  }
+ ],
+ "continuation_key": null
+}
