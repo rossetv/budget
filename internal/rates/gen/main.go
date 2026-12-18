@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -26,7 +27,7 @@ func main() {
 	}
 }
 
-func run(out string) error {
+func run(out string) (err error) {
 	req, err := http.NewRequest(http.MethodGet, endpoint+time.Now().AddDate(-historyYears, -1, 0).Format("2006-01-02"), nil)
 	if err != nil {
 		return err
@@ -36,7 +37,7 @@ func run(out string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("treasury answered %s", resp.Status)
 	}
