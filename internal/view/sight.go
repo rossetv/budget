@@ -95,8 +95,10 @@ func (s *sight) state() model.PageState {
 		return model.StateNew
 	case slices.ContainsFunc(counting, func(a model.Account) bool { return !s.reachable(a) }):
 		return model.StateDisconnected
-	// One whose bank gives entries and no balance is in Missing: only one not read yet is waited for.
-	case !s.inFigures() && slices.ContainsFunc(counting, func(a model.Account) bool { return a.LastRead.IsZero() }):
+	// One whose bank gives entries and no balance, or refuses it, is in Missing: only one not read yet is waited for.
+	case !s.inFigures() && slices.ContainsFunc(counting, func(a model.Account) bool {
+		return a.LastRead.IsZero() && a.State == model.AccountOpen
+	}):
 		return model.StateLoading
 	}
 	return model.StateLive
@@ -164,11 +166,13 @@ func (s *sight) freshness() model.Freshness {
 }
 
 // due says that a bank may be asked now for an account that counts whose figures are missing or old. It goes by
-// the entries: when they are fresh and the balance is not, the bank has just been asked and gave none.
+// the entries and by the bank's last try: a bank asked just now that gave no balance, or nothing for an account,
+// would give the same again.
 func (s *sight) due() bool {
 	for _, a := range s.counting() {
 		c, ok := s.connection(a.Connection)
-		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" && s.at.Sub(a.LastRead) > staleAfter {
+		if ok && c.Connected(s.at) && !s.at.Before(c.NextTry) && a.UID != "" &&
+			s.at.Sub(a.LastRead) > staleAfter && s.at.Sub(c.LastTry) > staleAfter {
 			return true
 		}
 	}
