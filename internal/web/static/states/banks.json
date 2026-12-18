@@ -1,0 +1,20 @@
+{
+  "countries": [
+    "DE",
+    "ES",
+    "FR",
+    "IE",
+    "IT",
+    "NL"
+  ],
+  "banks": [
+    {
+      "name": "Example Bank",
+      "days": 180
+    },
+    {
+      "name": "Sample Savings",
+      "days": 90
+    }
+  ]
+}

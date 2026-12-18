@@ -1,0 +1,41 @@
+{
+  "step": "admin",
+  "settings": {
+    "bank": {
+      "country": "",
+      "name": "",
+      "connected": false,
+      "accessEnds": "",
+      "updated": null
+    },
+    "accounts": [],
+    "timeZone": "",
+    "people": [
+      {
+        "id": 1,
+        "name": "",
+        "admin": true,
+        "colour": 0,
+        "picture": "",
+        "email": "alex@example.com",
+        "lookBack": "all"
+      }
+    ],
+    "ways": [
+      {
+        "kind": "debit",
+        "last4": "",
+        "network": "",
+        "lastUsed": "",
+        "person": 1
+      },
+      {
+        "kind": "transfer",
+        "last4": "",
+        "network": "",
+        "lastUsed": "",
+        "person": 1
+      }
+    ]
+  }
+}

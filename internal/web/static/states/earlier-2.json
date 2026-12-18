@@ -1,0 +1,196 @@
+{
+  "state": "live",
+  "bank": "Example Bank",
+  "account": "Main account",
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "accessDaysLeft": null,
+  "oldest": 5,
+  "limited": true,
+  "week": {
+    "ago": 2,
+    "start": "2027-01-25",
+    "end": "2027-01-31",
+    "nextTopUp": "2027-02-01",
+    "topUp": 60000,
+    "spent": 63000,
+    "now": null,
+    "leftOver": -3000,
+    "days": [
+      {
+        "date": "2027-01-31",
+        "total": 1450,
+        "purchases": [
+          {
+            "id": "6b5f2948-0000-4000-8000-00000000002a",
+            "date": "2027-01-31",
+            "time": "12:30",
+            "name": "Corner Bakery",
+            "amount": 1450,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-30",
+        "total": 15650,
+        "purchases": [
+          {
+            "id": "6b5e37e0-0000-4000-8000-00000000002b",
+            "date": "2027-01-30",
+            "time": "19:20",
+            "name": "Elm Street Kitchen",
+            "amount": 7420,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "6b5dc634-0000-4000-8000-00000000002c",
+            "date": "2027-01-30",
+            "time": "11:15",
+            "name": "Green Basket",
+            "amount": 8230,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-28",
+        "total": 5815,
+        "purchases": [
+          {
+            "id": "6b5b834c-0000-4000-8000-00000000002d",
+            "date": "2027-01-28",
+            "time": "18:05",
+            "name": "Ring Road Fuel",
+            "amount": 5815,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-27",
+        "total": 790,
+        "purchases": [
+          {
+            "id": "6b59ad60-0000-4000-8000-00000000002e",
+            "date": "2027-01-27",
+            "time": "08:40",
+            "name": "Corner Coffee",
+            "amount": 790,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-26",
+        "total": 1605,
+        "purchases": [
+          {
+            "id": "6b58d110-0000-4000-8000-00000000002f",
+            "date": "2027-01-26",
+            "time": "17:00",
+            "name": "Harbour Pharmacy",
+            "amount": 1605,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "3333"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-01-25",
+        "total": 37690,
+        "purchases": [
+          {
+            "id": "6b5794a8-0000-4000-8000-000000000030",
+            "date": "2027-01-25",
+            "time": "18:30",
+            "name": "Family Market",
+            "amount": 37690,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

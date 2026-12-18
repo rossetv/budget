@@ -1,0 +1,183 @@
+{
+  "state": "live",
+  "bank": "Example Bank",
+  "account": "Main account",
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-12",
+  "updated": "2027-02-12T19:10:00Z",
+  "ageSeconds": 180,
+  "nextTry": null,
+  "accessDaysLeft": null,
+  "oldest": 5,
+  "limited": true,
+  "week": {
+    "ago": 0,
+    "start": "2027-02-08",
+    "end": "2027-02-14",
+    "nextTopUp": "2027-02-15",
+    "topUp": 60000,
+    "spent": 60000,
+    "now": {
+      "balance": 0,
+      "budgetLeft": 0,
+      "extra": 0,
+      "pace": {
+        "kind": "spent",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 0
+      }
+    },
+    "leftOver": null,
+    "days": [
+      {
+        "date": "2027-02-12",
+        "total": 9635,
+        "purchases": [
+          {
+            "id": "6b6f5200-0000-4000-8000-000000000015",
+            "date": "2027-02-12",
+            "time": "18:40",
+            "name": "Green Basket",
+            "amount": 9635,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-11",
+        "total": 6450,
+        "purchases": [
+          {
+            "id": "6b6e146c-0000-4000-8000-000000000016",
+            "date": "2027-02-11",
+            "time": "20:05",
+            "name": "Noodle House",
+            "amount": 6450,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-10",
+        "total": 21490,
+        "purchases": [
+          {
+            "id": "6b6c54c4-0000-4000-8000-000000000017",
+            "date": "2027-02-10",
+            "time": "12:15",
+            "name": "Tall Trees Furniture",
+            "amount": 21490,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-09",
+        "total": 8585,
+        "purchases": [
+          {
+            "id": "6b6b51c8-0000-4000-8000-000000000018",
+            "date": "2027-02-09",
+            "time": "17:50",
+            "name": "Ring Road Fuel",
+            "amount": 5840,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "3333"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "6b6b1280-0000-4000-8000-000000000019",
+            "date": "2027-02-09",
+            "time": "13:20",
+            "name": "Harbour Pharmacy",
+            "amount": 2745,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-08",
+        "total": 13840,
+        "purchases": [
+          {
+            "id": "6b6a09a8-0000-4000-8000-00000000001a",
+            "date": "2027-02-08",
+            "time": "18:30",
+            "name": "Family Market",
+            "amount": 13840,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

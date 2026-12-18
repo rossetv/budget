@@ -1,0 +1,197 @@
+{
+  "state": "live",
+  "bank": "Example Bank",
+  "account": "Main account",
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-11",
+  "updated": "2027-02-11T11:40:00Z",
+  "ageSeconds": 720,
+  "nextTry": null,
+  "accessDaysLeft": null,
+  "oldest": 5,
+  "limited": true,
+  "week": {
+    "ago": 0,
+    "start": "2027-02-08",
+    "end": "2027-02-14",
+    "nextTopUp": "2027-02-15",
+    "topUp": 60000,
+    "spent": 40000,
+    "now": {
+      "balance": 20000,
+      "budgetLeft": 20000,
+      "extra": 0,
+      "pace": {
+        "kind": "runs-out",
+        "runsOut": "2027-02-13",
+        "daysBefore": 2,
+        "amount": 0
+      }
+    },
+    "leftOver": null,
+    "days": [
+      {
+        "date": "2027-02-11",
+        "total": 6130,
+        "purchases": [
+          {
+            "id": "6b6d7c14-0000-4000-8000-000000000008",
+            "date": "2027-02-11",
+            "time": "09:15",
+            "name": "Ring Road Fuel",
+            "amount": 6130,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-10",
+        "total": 14025,
+        "purchases": [
+          {
+            "id": "6b6cbd10-0000-4000-8000-000000000009",
+            "date": "2027-02-10",
+            "time": "19:40",
+            "name": "Green Basket",
+            "amount": 8875,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "6b6ca5a0-0000-4000-8000-00000000000a",
+            "date": "2027-02-10",
+            "time": "18:00",
+            "name": "Palace Cinema",
+            "amount": 3100,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "3333"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "6b6c11f8-0000-4000-8000-00000000000b",
+            "date": "2027-02-10",
+            "time": "07:30",
+            "name": "Paper Lantern Books",
+            "amount": 2050,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": {
+              "currency": "USD",
+              "amount": "22.01"
+            },
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-09",
+        "total": 5220,
+        "purchases": [
+          {
+            "id": "6b6b7310-0000-4000-8000-00000000000c",
+            "date": "2027-02-09",
+            "time": "20:12",
+            "name": "Robin Example",
+            "amount": 4000,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "transfer",
+              "last4": ""
+            },
+            "network": "",
+            "original": null,
+            "bankText": "To Robin Example",
+            "iban": "DE89370400440532013000"
+          },
+          {
+            "id": "6b6b059c-0000-4000-8000-00000000000d",
+            "date": "2027-02-09",
+            "time": "12:25",
+            "name": "Harbour Pharmacy",
+            "amount": 1220,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-08",
+        "total": 14625,
+        "purchases": [
+          {
+            "id": "6b6a09a8-0000-4000-8000-00000000000e",
+            "date": "2027-02-08",
+            "time": "18:30",
+            "name": "Tall Trees Furniture",
+            "amount": 14625,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

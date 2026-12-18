@@ -1,0 +1,57 @@
+{
+  "step": "people",
+  "settings": {
+    "bank": {
+      "country": "",
+      "name": "",
+      "connected": false,
+      "accessEnds": "",
+      "updated": null
+    },
+    "accounts": [],
+    "timeZone": "Europe/Dublin",
+    "people": [
+      {
+        "id": 1,
+        "name": "Alex",
+        "admin": true,
+        "colour": 0,
+        "picture": "",
+        "email": "alex@example.com",
+        "lookBack": "all"
+      },
+      {
+        "id": 2,
+        "name": "Sam",
+        "admin": false,
+        "colour": 1,
+        "picture": "",
+        "email": "sam@example.com",
+        "lookBack": "1m"
+      }
+    ],
+    "ways": [
+      {
+        "kind": "card",
+        "last4": "2222",
+        "network": "",
+        "lastUsed": "",
+        "person": 2
+      },
+      {
+        "kind": "debit",
+        "last4": "",
+        "network": "",
+        "lastUsed": "",
+        "person": 1
+      },
+      {
+        "kind": "transfer",
+        "last4": "",
+        "network": "",
+        "lastUsed": "",
+        "person": 1
+      }
+    ]
+  }
+}

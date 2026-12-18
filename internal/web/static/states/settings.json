@@ -1,0 +1,90 @@
+{
+  "bank": {
+    "country": "IE",
+    "name": "Example Bank",
+    "connected": true,
+    "accessEnds": "2027-06-16",
+    "updated": "2027-02-10T14:05:00Z"
+  },
+  "accounts": [
+    {
+      "id": "example-account-1",
+      "name": "Main account",
+      "ending": "0001",
+      "currency": "EUR",
+      "shown": true
+    },
+    {
+      "id": "example-account-2",
+      "name": "Holidays",
+      "ending": "0002",
+      "currency": "EUR",
+      "shown": false
+    },
+    {
+      "id": "example-account-3",
+      "name": "Dollars",
+      "ending": "",
+      "currency": "USD",
+      "shown": false
+    }
+  ],
+  "timeZone": "Europe/Dublin",
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": "",
+      "email": "alex@example.com",
+      "lookBack": "all"
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": "",
+      "email": "sam@example.com",
+      "lookBack": "1m"
+    }
+  ],
+  "ways": [
+    {
+      "kind": "card",
+      "last4": "2222",
+      "network": "mastercard",
+      "lastUsed": "2027-02-10",
+      "person": 2
+    },
+    {
+      "kind": "card",
+      "last4": "1111",
+      "network": "visa",
+      "lastUsed": "2027-02-10",
+      "person": 1
+    },
+    {
+      "kind": "card",
+      "last4": "3333",
+      "network": "mastercard",
+      "lastUsed": "2027-02-09",
+      "person": 1
+    },
+    {
+      "kind": "debit",
+      "last4": "",
+      "network": "",
+      "lastUsed": "2027-02-09",
+      "person": 1
+    },
+    {
+      "kind": "transfer",
+      "last4": "",
+      "network": "",
+      "lastUsed": "2027-02-08",
+      "person": 1
+    }
+  ]
+}

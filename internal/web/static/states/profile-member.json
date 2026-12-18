@@ -1,0 +1,29 @@
+{
+  "person": {
+    "id": 2,
+    "name": "Sam",
+    "admin": false,
+    "colour": 1,
+    "picture": "",
+    "email": "sam@example.com",
+    "lookBack": "1m"
+  },
+  "people": [
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "ways": [
+    {
+      "kind": "card",
+      "last4": "2222",
+      "network": "mastercard",
+      "lastUsed": "2027-02-10",
+      "person": 2
+    }
+  ]
+}

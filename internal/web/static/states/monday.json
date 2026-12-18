@@ -1,0 +1,50 @@
+{
+  "state": "live",
+  "bank": "Example Bank",
+  "account": "Main account",
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-08",
+  "updated": "2027-02-08T09:50:00Z",
+  "ageSeconds": 120,
+  "nextTry": null,
+  "accessDaysLeft": null,
+  "oldest": 5,
+  "limited": true,
+  "week": {
+    "ago": 0,
+    "start": "2027-02-08",
+    "end": "2027-02-14",
+    "nextTopUp": "2027-02-15",
+    "topUp": 60000,
+    "spent": 0,
+    "now": {
+      "balance": 72230,
+      "budgetLeft": 60000,
+      "extra": 12230,
+      "pace": {
+        "kind": "new-week",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 0
+      }
+    },
+    "leftOver": null,
+    "days": []
+  }
+}

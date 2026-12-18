@@ -1,0 +1,183 @@
+{
+  "state": "live",
+  "bank": "Example Bank",
+  "account": "Main account",
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-12",
+  "updated": "2027-02-12T16:20:00Z",
+  "ageSeconds": 60,
+  "nextTry": null,
+  "accessDaysLeft": null,
+  "oldest": 5,
+  "limited": true,
+  "week": {
+    "ago": 0,
+    "start": "2027-02-08",
+    "end": "2027-02-14",
+    "nextTopUp": "2027-02-15",
+    "topUp": 60000,
+    "spent": 50000,
+    "now": {
+      "balance": 28000,
+      "budgetLeft": 10000,
+      "extra": 18000,
+      "pace": {
+        "kind": "use-extra",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 10000
+      }
+    },
+    "leftOver": null,
+    "days": [
+      {
+        "date": "2027-02-12",
+        "total": 11240,
+        "purchases": [
+          {
+            "id": "6b6efda0-0000-4000-8000-00000000000f",
+            "date": "2027-02-12",
+            "time": "12:40",
+            "name": "Green Basket",
+            "amount": 11240,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-11",
+        "total": 22900,
+        "purchases": [
+          {
+            "id": "6b6dfaa4-0000-4000-8000-000000000010",
+            "date": "2027-02-11",
+            "time": "18:15",
+            "name": "Tall Trees Furniture",
+            "amount": 24900,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "6b6d87cc-0000-4000-8000-000000000011",
+            "date": "2027-02-11",
+            "time": "10:05",
+            "name": "Blue Door Clothing",
+            "amount": -2000,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-10",
+        "total": 7860,
+        "purchases": [
+          {
+            "id": "6b6cc8c8-0000-4000-8000-000000000012",
+            "date": "2027-02-10",
+            "time": "20:30",
+            "name": "Elm Street Kitchen",
+            "amount": 7860,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "3333"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-09",
+        "total": 5500,
+        "purchases": [
+          {
+            "id": "6b6b509c-0000-4000-8000-000000000013",
+            "date": "2027-02-09",
+            "time": "17:45",
+            "name": "Ring Road Fuel",
+            "amount": 5500,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-08",
+        "total": 2500,
+        "purchases": [
+          {
+            "id": "6b699478-0000-4000-8000-000000000014",
+            "date": "2027-02-08",
+            "time": "10:10",
+            "name": "Corner Bakery",
+            "amount": 2500,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ]
+  }
+}

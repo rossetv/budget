@@ -1,0 +1,64 @@
+{
+  "person": {
+    "id": 1,
+    "name": "Alex",
+    "admin": true,
+    "colour": 0,
+    "picture": "",
+    "email": "alex@example.com",
+    "lookBack": "all"
+  },
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "ways": [
+    {
+      "kind": "card",
+      "last4": "2222",
+      "network": "mastercard",
+      "lastUsed": "2027-02-10",
+      "person": 2
+    },
+    {
+      "kind": "card",
+      "last4": "1111",
+      "network": "visa",
+      "lastUsed": "2027-02-10",
+      "person": 1
+    },
+    {
+      "kind": "card",
+      "last4": "3333",
+      "network": "mastercard",
+      "lastUsed": "2027-02-09",
+      "person": 1
+    },
+    {
+      "kind": "debit",
+      "last4": "",
+      "network": "",
+      "lastUsed": "2027-02-09",
+      "person": 1
+    },
+    {
+      "kind": "transfer",
+      "last4": "",
+      "network": "",
+      "lastUsed": "2027-02-08",
+      "person": 1
+    }
+  ]
+}
