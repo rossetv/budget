@@ -33,18 +33,19 @@ CREATE TABLE connections (
 ) STRICT;
 
 CREATE TABLE accounts (
-	hash      TEXT PRIMARY KEY,
-	holder    TEXT NOT NULL,
-	name      TEXT NOT NULL,
-	kind      TEXT NOT NULL,
-	iban      TEXT NOT NULL,
-	other_id  TEXT NOT NULL,
-	currency  TEXT NOT NULL,
-	counts    INTEGER NOT NULL DEFAULT 0,
-	ticks     INTEGER NOT NULL DEFAULT 0,
-	last_read INTEGER NOT NULL DEFAULT 0,
-	balance   INTEGER NOT NULL DEFAULT 0,
-	booked    INTEGER NOT NULL DEFAULT 0
+	hash         TEXT PRIMARY KEY,
+	holder       TEXT NOT NULL,
+	name         TEXT NOT NULL,
+	kind         TEXT NOT NULL,
+	iban         TEXT NOT NULL,
+	other_id     TEXT NOT NULL,
+	currency     TEXT NOT NULL,
+	counts       INTEGER NOT NULL DEFAULT 0,
+	ticks        INTEGER NOT NULL DEFAULT 0,
+	last_read    INTEGER NOT NULL DEFAULT 0,
+	balance_read INTEGER NOT NULL DEFAULT 0,
+	balance      INTEGER NOT NULL DEFAULT 0,
+	booked       INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- Two approvals can reach one account.

@@ -140,9 +140,10 @@ type Account struct {
 	Currency   string // empty for an account that holds several, which cannot count
 	State      AccountState
 
-	Counts   bool
-	Ticks    int64     // goes up each time it is ticked or unticked, so that a read can tell it began before
-	LastRead time.Time // zero until it was read in full since it was last ticked or unticked
+	Counts      bool
+	Ticks       int64     // goes up each time it is ticked or unticked, so that a read can tell it began before
+	LastRead    time.Time // of the entries; zero until they were read in full since it was last ticked or unticked
+	BalanceRead time.Time // of Balance, which a read can leave as it was; zero alongside LastRead
 	Balance
 }
 
@@ -150,7 +151,9 @@ type Account struct {
 func (a Account) Number() string { return Party{IBAN: a.IBAN, OtherID: a.OtherID}.Number() }
 
 // InFigures is false as well for an account ticked a moment ago, whose balance is not known yet.
-func (a Account) InFigures() bool { return a.Counts && !a.LastRead.IsZero() }
+func (a Account) InFigures() bool {
+	return a.Counts && !a.LastRead.IsZero() && !a.BalanceRead.IsZero()
+}
 
 // Balance is kept only for an account that counts.
 type Balance struct {
@@ -212,9 +215,10 @@ type Read struct {
 // It must hold whole booking days, and reach back to the account's oldest stored entry that is not
 // booked, because saving it drops those it does not hold.
 type AccountRead struct {
-	Account string // Account.Hash
-	Ticks   int64  // Account.Ticks when the read began
-	State   AccountState
-	Balance         // of an account that counts
-	Entries []Entry // none unless State is open
+	Account   string // Account.Hash
+	Ticks     int64  // Account.Ticks when the read began
+	State     AccountState
+	NoBalance bool    // the entries were read and the balance was not: the stored one stays
+	Balance           // of an account that counts, unless NoBalance
+	Entries   []Entry // none unless State is open
 }

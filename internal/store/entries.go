@@ -118,7 +118,13 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
 			if err := saveAccountRead(ctx, tx, a, read, holders); err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?, balance = ?, booked = ? WHERE hash = ?`,
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
+				return err
+			}
+			if read.NoBalance {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET balance_read = ?1, balance = ?2, booked = ?3 WHERE hash = ?4`,
 				toMicros(r.At), read.Amount, read.Booked, a.Hash); err != nil {
 				return err
 			}

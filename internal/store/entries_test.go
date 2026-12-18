@@ -373,3 +373,22 @@ func TestTwoEntriesAlikeButForTheirShopAreTwo(t *testing.T) {
 	}
 	equal(t, len(brief(t, s)), 2)
 }
+
+func TestEntriesReadWithoutABalanceKeepTheBalanceAndItsTime(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	r := readOf(t, s, id)
+	r.Accounts[0].NoBalance = true
+	must(t, s.SaveRead(t.Context(), r))
+	equal(t, find(t, s, main).InFigures(), false)
+
+	read(t, s, id, entry("a", "BOOK", 100))
+	later := readOf(t, s, id, entry("a", "BOOK", 100), entry("b", "BOOK", 200))
+	later.At, later.Accounts[0].NoBalance, later.Accounts[0].Balance = noon.Add(time.Hour), true, model.Balance{}
+	must(t, s.SaveRead(t.Context(), later))
+
+	a := find(t, s, main)
+	equal(t, a.Balance, model.Balance{Amount: 5000})
+	equal(t, []time.Time{a.LastRead, a.BalanceRead}, []time.Time{noon.Add(time.Hour), noon})
+	equal(t, len(brief(t, s)), 2)
+}
