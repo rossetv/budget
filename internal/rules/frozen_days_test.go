@@ -101,7 +101,7 @@ func TestTheDaysFrozenWithoutABudgetShowNoAmountInTheList(t *testing.T) {
 	for name, h := range map[string]*history{"typed": typedAfterTheDays(t), "automatic": autoAfterTheDays(t)} {
 		list := h.asOf(sunday).Budgets().Entries
 		earlier := list[len(list)-1]
-		if earlier.Phase != model.BudgetEarlier || earlier.Amount != nil || earlier.Source != "" || earlier.Rhythm.Every != model.Daily {
+		if earlier.Phase != model.BudgetEarlier || earlier.Amount != nil || earlier.Source != "" || earlier.Every != model.Daily {
 			t.Errorf("%s: the row for the days is %+v", name, earlier)
 		}
 	}
@@ -134,5 +134,36 @@ func TestFrozenWeeksOfAnAutomaticBudgetKeepTheirAmountsWhenItsFirstDayMovesTwice
 	}
 	if got := week(r, "2026-10-12"); strings.Contains(got, "99900") {
 		t.Errorf("a week before the budget still has its amount: %q", got)
+	}
+}
+
+func TestTheRowOfDaysKeptWithoutABudgetClaimsNoAmountAfterWeeksJoinThem(t *testing.T) {
+	h := typedAfterTheDays(t)
+	h.edit(sunday, adding(byHand("2026-10-05", 30000, model.Weekly)))
+	h.edit(sunday, removing("2026-10-05"))
+	list := h.asOf(sunday).Budgets().Entries
+	earlier := list[len(list)-1]
+	if earlier.Phase != model.BudgetEarlier || earlier.Amount != nil || earlier.Source != "" || earlier.Every != model.Daily {
+		t.Errorf("the row for the days is %+v", earlier)
+	}
+}
+
+// typedWithoutTransfer is the typed weekly budget after the frozen days where no transfer is recognised.
+func typedWithoutTransfer(t *testing.T) *history {
+	h := newHistory(t)
+	frozenDays(h)
+	h.Budgets = []model.BudgetItem{{First: "2026-12-14", Budget: model.Budget{Amount: 30000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}
+	return h
+}
+
+func TestTheWeekOfATypedBudgetStaysAWeekWhenMadeAutomaticWithoutATransfer(t *testing.T) {
+	h := typedWithoutTransfer(t)
+	before := figures(h.asOf(sunday))
+	if last := before[len(before)-1]; !strings.HasPrefix(last, "2026-12-14 2026-12-20 week") {
+		t.Fatalf("right after the update the last period is %q", last)
+	}
+	after := figures(h.edit(sunday, changing("2026-12-14", model.BudgetInput{First: "2026-12-14", Matched: true})))
+	if last := after[len(after)-1]; !strings.HasPrefix(last, "2026-12-14 2026-12-20 week") {
+		t.Errorf("this week is %q", last)
 	}
 }

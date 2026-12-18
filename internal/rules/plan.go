@@ -34,6 +34,8 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 	b := r.items[i]
 	e := model.BudgetEntry{First: b.First, Last: endOf(r.items, i), Matched: b.Matched, Currency: r.currency, Rhythm: b.Rhythm}
 	var latest period // the latest with a budget
+	var stray *model.Rhythm
+	last := r.lastSegment(i)
 	for _, p := range r.whole {
 		if p.item != i {
 			continue
@@ -44,6 +46,8 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 		}
 		if p.budget != nil {
 			latest = p
+		} else if p.frozen && b.Matched && p.rhythm.Every != last.Every {
+			stray = &p.rhythm
 		}
 	}
 	if !b.Matched {
@@ -51,12 +55,17 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 		return e
 	}
 	e.Pick, e.Amount = b.Pick, latest.budget
-	s := r.lastSegment(i)
+	s := last
+	// Days kept without a budget in another rhythm than the transfer's are shown as they are: the amount is not theirs.
+	if stray != nil {
+		e.Rhythm, e.Amount = *stray, nil
+		return e
+	}
 	if e.Periods == 0 {
 		e.Rhythm = s.Rhythm
 	}
 	// Periods frozen in another rhythm had no budget, and the transfer's amount is not theirs.
-	if !s.matched || e.Periods > 0 && e.Rhythm.Every != s.Every {
+	if !s.matched || e.Periods > 0 && e.Every != s.Every {
 		return e
 	}
 	e.Source = r.payments.fromOf(s.source)
@@ -131,7 +140,7 @@ func (r *Rules) edited(e model.BudgetEdit) (*Rules, error) {
 	following := old != nil && b != nil && old.Matched && b.Matched && r.samePick(old.Pick, b.Pick)
 	after.ledger.Kept.Periods = after.refrozen(r.Keep().Periods, func(k model.KeptPeriod) bool {
 		before, now := old != nil && holds(was, k.First), b != nil && holds(is, k.First)
-		return before != now || now && !(following && k.Every == b.Every)
+		return before != now || now && (!following || k.Every != b.Every)
 	})
 	if old != nil {
 		after.rejoin(old.First)
