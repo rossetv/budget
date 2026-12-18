@@ -19,8 +19,8 @@ services:
     secrets:
       - source: bank-key
         target: bank-key.pem # appears as /run/secrets/bank-key.pem
-        uid: "65532"
-        mode: 0400
+        # uid and mode are ignored by Compose outside Swarm: the file keeps the host's owner and mode,
+        # so deploy/bank-key.pem must be readable by user 65532 (chmod 0444, or chown 65532).
     # The image's own health check applies: /budget health.
 
 secrets:

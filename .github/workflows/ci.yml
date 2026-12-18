@@ -3,9 +3,16 @@ name: ci
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
+    paths:
+      - "cmd/budget/**"
+      - "internal/**"
+      - "!**/*_test.go"
+      - "!**/testdata/**"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/**"
 
 # A run that is publishing is never cancelled; a newer push waits its turn.
 concurrency:

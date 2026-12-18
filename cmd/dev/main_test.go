@@ -93,10 +93,15 @@ func TestTheProgramServesAStateAndLeavesNothingBehind(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("%s answered %d", addresses[len(addresses)-1], resp.StatusCode)
 	}
+	checked := false
 	for _, a := range addresses {
 		if strings.Contains(a, "/static/states/limit.json") {
 			checkStateFile(t, client, a)
+			checked = true
 		}
+	}
+	if !checked {
+		t.Error("it printed no /static/states/ address")
 	}
 	checkMCPInitialize(t, client, origin(t, addresses[0])+"/mcp")
 	if kept, _ := os.ReadDir(temp); len(kept) != 1 {

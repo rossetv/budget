@@ -14,7 +14,7 @@ types cannot say.
 | User | 65532:65532 |
 | Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank) and `backups/` |
 | Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key |
-| Putting a copy back | stop the app and put the copy in the place of `budget.db`; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
+| Putting a copy back | stop the app, delete a leftover `budget.db-journal`, put the copy in the place of `budget.db`; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com` and the Access team's host, both over HTTPS, through `HTTPS_PROXY` when set |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |

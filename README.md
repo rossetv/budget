@@ -13,8 +13,12 @@ Example Bank, Sample Savings
       /data: budget.db, session.json, backups/
 ```
 
-Accounts from several banks and currencies are counted together. Each purchase sits on the day the bank
+Several banks and accounts are counted together, in one currency. Each purchase sits on the day the bank
 says it was made. Bank text is treated as untrusted.
+
+## What you need
+
+A server with Docker, a domain on Cloudflare, and an [Enable Banking](https://enablebanking.com) account.
 
 ## Try it
 
@@ -33,12 +37,14 @@ Access in front. Build it with `docker build -t example/budget .`, or use the on
 ```
 cp deploy/.env.example deploy/.env                    # fill it in
 cp /path/to/your/key.pem deploy/bank-key.pem          # the Enable Banking application's private key
+chmod 0444 deploy/bank-key.pem                        # user 65532 must be able to read it
 docker compose -f deploy/docker-compose.example.yml up -d
 ```
 
 [deploy/docker-compose.example.yml](deploy/docker-compose.example.yml) runs it read-only, as user 65532, with
 no capabilities and no new privileges, the key mounted read-only at `/run/secrets/bank-key.pem` and the data
-in the `/data` volume.
+in the `/data` volume. Compose outside Swarm ignores the uid and mode of a file secret, so the key keeps the
+host file's owner and mode: `chmod 0444` it, or `chown 65532` it.
 
 Every setting is required; a missing or malformed one is named in the log and the app exits.
 
@@ -65,9 +71,14 @@ Bank approval pages are reached only through `/connect`, so only the owner can l
 audiences also means a sign-in proof for one part opens no other. In the Enable Banking application,
 register `https://budget.example.test/connect/callback` as the return address.
 
+For Claude's sign-in, the `/mcp` application needs **OAuth for MCP clients** (Managed OAuth) switched on, and
+a long session length (for example 30 days) so people are not asked to sign in again every day. Someone
+removed in the app loses Claude at their next call. Someone removed only in Cloudflare keeps it until
+Cloudflare's own tokens expire.
+
 ### First setup
 
-1. Open the site and read the setup code (8 characters) from the app's log: `docker compose logs budget`.
+1. Open the site and read the setup code (8 characters) from the app's log: `docker compose -f deploy/docker-compose.example.yml logs budget`.
    The fifth wrong code locks it.
 2. Enter it. You become the admin. Add the others (Alex adds Sam).
 3. Pick the country and bank, and approve on the bank's page. **Link every account at that bank in the
@@ -84,13 +95,13 @@ They see only what the page lets them see.
 `/data` holds `budget.db`, `session.json` (each bank's session) and `backups/`. One copy a day goes into
 `backups/` and the newest 14 are kept. Copies hold neither the bank key nor any session.
 
-To restore: stop the app, put the copy in the place of `budget.db`, start it. Keep `session.json`; a bank
+To restore: stop the app, delete a leftover `budget.db-journal`, put the copy in the place of `budget.db`, start it. Keep `session.json`; a bank
 whose session is not in it must be approved again.
 
 ### Lost admin address
 
 ```
-docker compose exec budget /budget admin alex@example.com
+docker compose -f deploy/docker-compose.example.yml exec budget /budget admin alex@example.com
 ```
 
 Gives the admin a new address. Nothing else can change it.
@@ -113,10 +124,19 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 
 - English only.
 - Personal accounts only; not for credit cards or overdrafts.
-- The bank sets the pace: it is read about every 6 hours, at most four times a day for each bank. A bank
-  that refuses is left alone until the time it names (else about 6 hours).
+- One currency: accounts from several banks count together, but only in one currency.
+- Only one real bank and one currency (euro) have been tried with a real bank.
+- A purchase's original currency is named only up to 6 months after the packed rates table, and 21 of the
+  40 currencies are never named.
+- The bank sets the pace. Background reads happen at most four times a day for each bank; the page also
+  reads when opened with figures older than 15 minutes, and on refresh. A bank that refuses is left alone
+  until the time it names (else about 6 hours).
 
 ## Privacy
 
 Nothing leaves the machine except calls to `api.enablebanking.com` and the Cloudflare Access team host
 (`HTTPS_PROXY` is honoured). Entry text never goes into the log or an error.
+
+The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids) goes to each person's
+Claude, so it is held by Anthropic under that person's own Claude account and terms, not by this server.
+Add the connector only for people who are fine with that.
