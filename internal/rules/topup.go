@@ -13,13 +13,22 @@ const (
 	// An amount is regular once it has come this many times on one weekday, mostly a week apart.
 	// Twice can be chance, and a wrong budget is worse than none.
 	regularTimes = 3
-	// How far back rivals are compared, so that a new habit can replace an old one.
-	compareDays = 8 * 7
+	// Moving the known top-up to another pocket or another weekday takes fewer, since the amount tells it apart.
+	movedTimes = 2
+	// For this long after the first regular transfer its rivals can still turn out to be the top-up.
+	// Then it is settled, and only its own absence changes it.
+	settleDays = 8 * 7
 )
+
+// stream is everything that comes from one of the owner's other accounts on one weekday.
+type stream struct {
+	pocket  string
+	weekday time.Weekday
+}
 
 // arrival is money reaching the shown account from another of the owner's accounts.
 type arrival struct {
-	pocket string
+	stream
 	day    model.Date
 	minute int // of the day, or noMinute
 	amount model.Cents
@@ -28,65 +37,139 @@ type arrival struct {
 // noMinute is further from any time of day than another one can be.
 const noMinute = math.MaxInt32
 
-// stream is everything that comes from one pocket on one weekday.
-type stream struct {
-	pocket  string
-	weekday time.Weekday
+// reign is the time for which one stream was the top-up, until the next reign begins.
+type reign struct {
+	stream
+	from model.Date // empty for the first, which reaches back to the oldest entry
 }
 
-// learnTopUp finds the weekly top-up and gives its weekday and its amount on each day it came.
+type topUp struct {
+	day    model.Date
+	amount model.Cents
+}
+
+// learnTopUp gives the weekday of the top-up now in force, and every top-up that came, oldest first.
 // ok is false while no transfer repeats.
-func learnTopUp(arrivals []arrival) (weekday time.Weekday, amounts map[model.Date]model.Cents, ok bool) {
-	slices.SortStableFunc(arrivals, func(a, b arrival) int { return cmp.Compare(a.day, b.day) })
-	streams := map[stream]map[model.Cents][]arrival{}
-	var order []stream
+func learnTopUp(arrivals []arrival, today model.Date) (weekday time.Weekday, topUps []topUp, ok bool) {
+	// The whole order is fixed, so that the order of the entries never matters.
+	slices.SortFunc(arrivals, func(a, b arrival) int {
+		return cmp.Or(cmp.Compare(a.day, b.day), cmp.Compare(a.pocket, b.pocket), cmp.Compare(a.minute, b.minute), cmp.Compare(a.amount, b.amount))
+	})
+	type transfer struct {
+		stream
+		amount model.Cents
+	}
+	var settled model.Date
+	var starts []stream
+	seen := map[transfer][]arrival{}
 	for _, a := range arrivals {
-		s := stream{a.pocket, a.day.Weekday()}
-		if streams[s] == nil {
-			streams[s] = map[model.Cents][]arrival{}
-			order = append(order, s)
+		if settled != "" && a.day > settled {
+			break
 		}
-		streams[s][a.amount] = append(streams[s][a.amount], a)
-	}
-	var last model.Date
-	for _, s := range streams {
-		for amount, all := range s {
-			if !repeatsWeekly(all) {
-				delete(s, amount)
-				continue
+		t := transfer{a.stream, a.amount}
+		seen[t] = append(seen[t], a)
+		if repeatsWeekly(seen[t]) {
+			if settled == "" {
+				settled = a.day.AddDays(settleDays)
 			}
-			last = max(last, all[len(all)-1].day)
+			if !slices.Contains(starts, a.stream) {
+				starts = append(starts, a.stream)
+			}
 		}
-	}
-	if last == "" {
-		return 0, nil, false
 	}
 
-	since := last.AddDays(-compareDays)
-	var best stream
-	var bestWeight int64
-	var bestLast model.Date
-	for _, s := range order {
-		var recent []arrival
-		for _, all := range streams[s] {
-			recent = append(recent, after(all, since)...)
+	var best int64
+	for _, s := range starts {
+		reigns, all := follow(arrivals, s, today)
+		if w := weight(all, settled); w > best {
+			best, weekday, topUps = w, reigns[len(reigns)-1].weekday, all
 		}
-		if len(recent) == 0 {
+	}
+	return weekday, topUps, best > 0
+}
+
+// follow goes from one stream to each that took its place.
+func follow(arrivals []arrival, start stream, today model.Date) ([]reign, []topUp) {
+	reigns := []reign{{stream: start}}
+	for {
+		topUps := pick(arrivals, reigns)
+		next, ok := successor(arrivals, reigns[len(reigns)-1], topUps, today)
+		if !ok {
+			return reigns, topUps
+		}
+		reigns = append(reigns, next)
+	}
+}
+
+// successor finds the first stream that took over from the one in force: the same transfer, weeks running, while
+// the one in force stayed away.
+func successor(arrivals []arrival, now reign, topUps []topUp, today model.Date) (next reign, ok bool) {
+	var decided model.Date
+	for _, a := range arrivals {
+		if a.stream == now.stream || a.day <= now.from {
 			continue
 		}
-		on := days(recent)
-		w, l := weight(recent), on[len(on)-1]
-		if w > bestWeight || w == bestWeight && l > bestLast {
-			best, bestWeight, bestLast = s, w, l
+		later := slices.IndexFunc(topUps, func(t topUp) bool { return t.day >= a.day })
+		last := len(topUps) - 1
+		if later >= 0 {
+			last = later - 1
+		}
+		if last < 0 {
+			continue
+		}
+		old := topUps[last]
+		times := regularTimes
+		if a.amount == old.amount && (a.pocket == now.pocket || a.weekday == now.weekday) {
+			times = movedTimes
+		} else if slices.ContainsFunc(arrivals, func(b arrival) bool {
+			return b.stream == a.stream && b.amount == a.amount && b.day > now.from && b.day < old.day
+		}) {
+			// It already came beside the top-up, so it is something else.
+			continue
+		}
+		end := a.day.AddDays(7 * (times - 1))
+		if !weeksRunning(arrivals, a, times) {
+			continue
+		}
+		// The old one must have missed two of its own days too, and the second must be over.
+		at := max(end, old.day.AddDays(7*movedTimes))
+		if at > end && at >= today || later >= 0 && topUps[later].day <= at {
+			continue
+		}
+		if !ok || at < decided {
+			next, decided, ok = reign{a.stream, a.day}, at, true
 		}
 	}
+	return next, ok
+}
 
-	regular := streams[best]
-	usual := usualMinute(regular, since)
-	byDate := map[model.Date][]arrival{}
-	for _, a := range arrivals {
-		if a.pocket == best.pocket && a.day.Weekday() == best.weekday {
-			byDate[a.day] = append(byDate[a.day], a)
+func weeksRunning(arrivals []arrival, first arrival, times int) bool {
+	for i := 1; i < times; i++ {
+		day := first.day.AddDays(7 * i)
+		if !slices.ContainsFunc(arrivals, func(b arrival) bool {
+			return b.day == day && b.pocket == first.pocket && b.amount == first.amount
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// pick gives the one top-up of each day on which the stream then in force brought anything.
+func pick(arrivals []arrival, reigns []reign) []topUp {
+	parts := make([][]arrival, len(reigns))
+	regular := map[model.Cents][]arrival{}
+	for i, r := range reigns {
+		for _, a := range arrivals {
+			if a.stream == r.stream && a.day >= r.from && (i+1 == len(reigns) || a.day < reigns[i+1].from) {
+				parts[i] = append(parts[i], a)
+				regular[a.amount] = append(regular[a.amount], a)
+			}
+		}
+	}
+	for amount, all := range regular {
+		if !repeatsWeekly(all) {
+			delete(regular, amount)
 		}
 	}
 	// The amount that came before wins over a new one, and any regular one over a stray. Only then does the time decide.
@@ -100,17 +183,26 @@ func learnTopUp(arrivals []arrival) (weekday time.Weekday, amounts map[model.Dat
 		}
 		return 0
 	}
-	amounts = map[model.Date]model.Cents{}
-	for day, all := range byDate {
-		amounts[day] = slices.MinFunc(all, func(a, b arrival) int {
-			return cmp.Or(
-				cmp.Compare(rank(a), rank(b)),
-				cmp.Compare(distance(a.minute, usual), distance(b.minute, usual)),
-				cmp.Compare(b.amount, a.amount),
-			)
-		}).amount
+	var out []topUp
+	for _, part := range parts {
+		usual := usualMinute(part, regular)
+		for len(part) > 0 {
+			n := 1
+			for n < len(part) && part[n].day == part[0].day {
+				n++
+			}
+			best := slices.MinFunc(part[:n], func(a, b arrival) int {
+				return cmp.Or(
+					cmp.Compare(rank(a), rank(b)),
+					cmp.Compare(distance(a.minute, usual), distance(b.minute, usual)),
+					cmp.Compare(b.amount, a.amount),
+				)
+			})
+			out = append(out, topUp{best.day, best.amount})
+			part = part[n:]
+		}
 	}
-	return best.weekday, amounts, true
+	return out
 }
 
 // days gives each day once, oldest first.
@@ -138,40 +230,35 @@ func repeatsWeekly(all []arrival) bool {
 	return weekly*2 >= len(on)-1
 }
 
-func after(all []arrival, since model.Date) []arrival {
-	return slices.DeleteFunc(slices.Clone(all), func(a arrival) bool { return a.day <= since })
-}
-
 // weight compares rivals: the money they brought times the weeks they came. Weeks alone would let a small weekly
 // transfer win whenever the top-up skips one, and money alone a few large ones.
-func weight(all []arrival) int64 {
-	var money int64
-	for _, a := range all {
-		money += int64(a.amount)
+func weight(all []topUp, until model.Date) int64 {
+	var money, weeks int64
+	for _, t := range all {
+		if t.day <= until {
+			money += int64(t.amount)
+			weeks++
+		}
 	}
-	return money * int64(len(days(all)))
+	return money * weeks
 }
 
-// usualMinute is the middle time of day of the weightiest amount.
-func usualMinute(regular map[model.Cents][]arrival, since model.Date) int {
-	var main model.Cents
-	var mainWeight int64
-	for amount, all := range regular {
-		if w := weight(after(all, since)); w > mainWeight || w == mainWeight && amount > main {
-			main, mainWeight = amount, w
+// usualMinute is the middle time of day of the regular amount that brought the most.
+func usualMinute(part []arrival, regular map[model.Cents][]arrival) int {
+	minutes := map[model.Cents][]int{}
+	for _, a := range part {
+		if regular[a.amount] != nil && a.minute != noMinute {
+			minutes[a.amount] = append(minutes[a.amount], a.minute)
 		}
 	}
-	var minutes []int
-	for _, a := range regular[main] {
-		if a.minute != noMinute {
-			minutes = append(minutes, a.minute)
+	usual, most := noMinute, model.Cents(0)
+	for amount, all := range minutes {
+		if w := amount * model.Cents(len(all)*len(all)); w > most || w == most && all[0] < usual {
+			slices.Sort(all)
+			usual, most = all[(len(all)-1)/2], w
 		}
 	}
-	if len(minutes) == 0 {
-		return noMinute
-	}
-	slices.Sort(minutes)
-	return minutes[(len(minutes)-1)/2]
+	return usual
 }
 
 func distance(minute, usual int) int { return max(minute-usual, usual-minute) }

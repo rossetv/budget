@@ -64,9 +64,13 @@ func (h *history) pocketIn(pocket, at string, amount model.Cents) {
 
 // weekly repeats a transfer from the savings pocket, skipping the weeks whose amount is 0.
 func (h *history) weekly(first model.Date, clock string, amounts ...model.Cents) {
+	h.weeklyFrom("savings", first, clock, amounts...)
+}
+
+func (h *history) weeklyFrom(pocket string, first model.Date, clock string, amounts ...model.Cents) {
 	for i, amount := range amounts {
 		if amount > 0 {
-			h.pocketIn("savings", string(first.AddDays(7*i))+" "+clock, amount)
+			h.pocketIn(pocket, string(first.AddDays(7*i))+" "+clock, amount)
 		}
 	}
 }

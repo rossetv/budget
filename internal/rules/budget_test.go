@@ -2,6 +2,7 @@ package rules
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"testing"
 	"time"
 
@@ -169,6 +170,10 @@ func TestAnyHistoryAddsUp(t *testing.T) {
 		}
 
 		b := h.asOf(string(last) + " 20:00")
+		r.Shuffle(len(h.Entries), func(i, j int) { h.Entries[i], h.Entries[j] = h.Entries[j], h.Entries[i] })
+		if again := h.asOf(string(last) + " 20:00"); !reflect.DeepEqual(again, b) {
+			t.Fatalf("seed %d: another order of the same entries gives another answer", seed)
+		}
 		listed := map[string]bool{}
 		var spent, want model.Cents
 		for ago := 0; ago <= b.Oldest(); ago++ {

@@ -21,7 +21,7 @@ type Stored struct {
 type Budget struct {
 	today     model.Date
 	weekday   time.Weekday
-	topUps    map[model.Date]model.Cents
+	topUps    map[model.Date]model.Cents // by the first day of the week they came in
 	oldest    model.Date
 	purchases []Purchase
 }
@@ -78,19 +78,23 @@ func New(s Stored, loc *time.Location, now time.Time) *Budget {
 			if !at.IsZero() {
 				minute = at.Hour()*60 + at.Minute()
 			}
-			arrivals = append(arrivals, arrival{own.references[e.Reference], e.BookingDate, minute, e.Amount})
+			arrivals = append(arrivals, arrival{stream{own.references[e.Reference], e.BookingDate.Weekday()}, e.BookingDate, minute, e.Amount})
 		}
 	}
 	slices.SortStableFunc(b.purchases, newestFirst)
-	if weekday, topUps, ok := learnTopUp(arrivals); ok {
-		b.weekday, b.topUps = weekday, topUps
+	if weekday, topUps, ok := learnTopUp(arrivals, b.today); ok {
+		b.weekday, b.topUps = weekday, map[model.Date]model.Cents{}
+		// Where the weekday changed, one week can hold the last old one and the first new one: the later one counts.
+		for _, t := range topUps {
+			b.topUps[b.weekStart(t.day)] = t.amount
+		}
 	}
 	return b
 }
 
 // A purchase without a time has the zero time, which puts it last in its day.
 func newestFirst(a, b Purchase) int {
-	return cmp.Or(cmp.Compare(b.BookingDate, a.BookingDate), b.At.Compare(a.At))
+	return cmp.Or(cmp.Compare(b.BookingDate, a.BookingDate), b.At.Compare(a.At), cmp.Compare(a.Reference, b.Reference))
 }
 
 // Today is the household's day at the moment given to New.
