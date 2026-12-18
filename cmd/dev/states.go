@@ -8,7 +8,6 @@ import (
 
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rules"
 )
 
 // state is something the app can show, and how the household got there.
@@ -345,7 +344,7 @@ func month(ctx context.Context, h *household) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range rules.New(l, h.clock.now().In(devbank.Zone)).Budget().Transfers {
+	for _, t := range figures(l, h.clock.now().In(devbank.Zone)).Budget().Transfers {
 		if t.Every == model.Monthly {
 			return h.reader.SetBudget(ctx, model.BudgetChange{Matched: true, Pick: t.ID})
 		}

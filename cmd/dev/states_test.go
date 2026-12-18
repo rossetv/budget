@@ -16,7 +16,6 @@ import (
 
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rules"
 )
 
 const site = "http://127.0.0.1:8080"
@@ -70,7 +69,7 @@ func look(t *testing.T, h *household) shown {
 	ok()
 	s.Ledger, err = h.store.Ledger(ctx)
 	ok()
-	s.rules = rules.New(s.Ledger, h.start.In(devbank.Zone))
+	s.rules = figures(s.Ledger, h.start.In(devbank.Zone))
 	return s
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/rossetv/budget/internal/bank"
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rates"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
@@ -59,8 +60,16 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	return h, nil
 }
 
-// figures is rules.New as the reader takes it.
-func figures(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
+// figures is rules.New as the reader takes it. The made-up days lie years from the packed exchange rates, so
+// the rates are taken as published that day, as they would be in a running app.
+func figures(l model.Ledger, now time.Time) model.Rules {
+	packed, err := rates.Load()
+	if err != nil {
+		panic(err)
+	}
+	packed.Date = now.Format(time.DateOnly)
+	return rules.NewWith(l, now, packed)
+}
 
 func (h *household) close() error {
 	done, cancel := context.WithCancel(context.Background())
