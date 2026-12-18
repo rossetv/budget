@@ -594,14 +594,14 @@
               'Choose again which accounts count',
               h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Choose')),
             ),
-          // The bank may refuse an account, or never give its balance, so only the admin, who can see
-          // why in Settings, is told more.
+          // The bank may refuse an account, or never give its balance, so nobody is promised it comes;
+          // the admin, who can act on it, is led to the accounts.
           page.missing.length > 0 &&
             lean(
               `${both(page.missing)} ${page.missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
-              isAdmin && 'Settings, under Banks, says why',
+              isAdmin && 'Settings, under Banks, shows each account',
               isAdmin &&
-                h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'See why')),
+                h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Open Banks')),
             ),
         ].filter(Boolean);
     notice.replaceChildren(...boxes);
