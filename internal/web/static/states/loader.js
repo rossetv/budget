@@ -38,6 +38,7 @@
     'short',
     'plain',
     'pending',
+    'many-cards',
   ];
   const address = new URLSearchParams(location.search);
   const state = STATES.includes(address.get('state')) ? address.get('state') : 'pace';
@@ -85,6 +86,8 @@
   // ---- the answers, with what has been changed since
 
   const changes = { people: {}, removed: [], added: [], owners: {}, settings: {}, disconnected: [] };
+  // Where the cards are many, the period is the usual one.
+  const pageOf = { 'many-cards': 'pace' };
   let refreshes = 0;
 
   const patched = (people) =>
@@ -99,7 +102,7 @@
 
   async function period(ago, isRefresh) {
     const earlier = { month: 'earlier-month', 'tenge-earlier': `tenge-earlier-${ago}` }[state];
-    let name = ago ? earlier || `earlier-${ago}` : state;
+    let name = ago ? earlier || `earlier-${ago}` : pageOf[state] || state;
     if (!ago && refreshes && state === 'hours') name = 'pace';
     if (!ago && refreshes > 1 && state === 'slow') name = 'pace';
     const page = await read(name);
@@ -117,7 +120,7 @@
   }
 
   async function settings() {
-    const all = await read(state === 'by-hand' ? 'settings-by-hand' : 'settings');
+    const all = await read({ 'by-hand': 'settings-by-hand', 'many-cards': 'settings-many' }[state] || 'settings');
     all.people = patched(all.people);
     const ways = all.ways.map((way) => ({ ...way, person: owner(way, way.person) }));
     const known = new Set(ways.map((way) => `${way.kind}/${way.last4}`));
@@ -135,8 +138,77 @@
       all.budget.currency = { code: 'JPY', decimals: 0 };
       for (const account of all.banks.flatMap((bank) => bank.accounts)) account.currency = 'JPY';
     }
-    if (changes.budget) Object.assign(all.budget, changes.budget);
+    if ('trackFrom' in changes) all.trackFrom = changes.trackFrom;
+    changes.budgets ??= all.budgets.entries;
+    all.budgets = listed(changes.budgets, (await period(0)).today);
     return all;
+  }
+
+  // A refusal, as the page reads one.
+  class Refusal {
+    constructor(status, code, field = '') {
+      Object.assign(this, { status, body: { code, field, message: code } });
+    }
+  }
+
+  // The budgets as the page lists them, newest first, with the phase of each against today.
+  function listed(items, today) {
+    const newestFirst = [...items].sort((a, b) => (a.first < b.first ? 1 : -1));
+    const entries = newestFirst.map((item, i) => {
+      const later = newestFirst[i - 1];
+      const phase = item.first > today ? 'later' : !later || later.first > today ? 'now' : 'earlier';
+      return { ...item, last: later ? dayBefore(later.first) : '', phase };
+    });
+    return {
+      entries,
+      current: entries.find((e) => e.phase === 'now') || null,
+      next: entries.findLast((e) => e.phase === 'later') || null,
+    };
+  }
+  function dayBefore(day) {
+    const date = new Date(`${day}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - 1);
+    return date.toISOString().slice(0, 10);
+  }
+  // A budget as the page sends it, as an entry of the list. A day of the weekday or the month comes from the first day.
+  function budgetEntry(input, was) {
+    const entry = { first: input.first, matched: input.matched, pick: input.pick, source: was?.source || '', periods: was?.periods || 0 };
+    const currency = { code: 'EUR', decimals: 2 };
+    if (input.matched) return { ...entry, amount: was?.amount ?? 45000, currency, every: 'week', day: 1 };
+    const on = input.first && input.every !== 'day' ? new Date(`${input.first}T00:00:00Z`) : null;
+    const day = !on ? input.day : input.every === 'week' ? on.getUTCDay() || 7 : on.getUTCDate();
+    return { ...entry, amount: input.amount, currency, every: input.every, day };
+  }
+  async function budgets(method, path, body) {
+    await settings();
+    const list = changes.budgets;
+    const key = decodeURIComponent(path.split('/')[3] || '');
+    const was = list.find((item) => item.first === (key === 'beginning' ? '' : key));
+    const input = body && JSON.parse(body);
+    if (path.endsWith('/preview')) {
+      const entry = budgetEntry(input, was);
+      const others = list.filter((item) => item !== was);
+      const before = others.findLast((item) => item.first < input.first);
+      const after = others.find((item) => item.first > input.first);
+      return {
+        every: entry.every,
+        day: entry.day,
+        before: before && input.first ? dayBefore(input.first) : '',
+        until: after ? dayBefore(after.first) : '',
+        opens: '',
+        changes: 0,
+        span: null,
+      };
+    }
+    if (method === 'DELETE') {
+      if (list.length === 1) return new Refusal(409, 'only-budget');
+      list.splice(list.indexOf(was), 1);
+      return;
+    }
+    if (list.some((item) => item !== was && item.first === input.first)) return new Refusal(409, 'same-day', 'first');
+    if (method === 'PUT') list.splice(list.indexOf(was), 1);
+    list.push(budgetEntry(input, was));
+    list.sort((a, b) => (a.first < b.first ? -1 : 1));
   }
 
   async function answer(method, path, body) {
@@ -153,10 +225,17 @@
       const asked = named === 'accounts' && changes.counted && !changes.tracked;
       return read(asked ? 'setup-tracking' : `setup-${named}`);
     }
-    if (path === '/api/tracking') return void (changes.tracked = true);
+    if (path === '/api/tracking') {
+      changes.tracked = true;
+      return void (changes.trackFrom = JSON.parse(body).from);
+    }
+    if (path === '/api/tracking/preview') {
+      const { from } = JSON.parse(body);
+      const days = (await period(0)).period?.days || [];
+      return { hidden: from ? days.flatMap((day) => day.purchases).filter((one) => one.date < from).length : 0 };
+    }
+    if (path.startsWith('/api/budgets')) return budgets(method, path, body);
     if (path === '/api/accounts') return void (changes.counted = JSON.parse(body).accounts);
-    if (path === '/api/budget/preview') return { from: (await period(0)).period?.first || '' };
-    if (path === '/api/budget') return void (changes.budget = JSON.parse(body));
     if (path.startsWith('/api/banks?')) return read('banks');
     if (path.startsWith('/api/banks/')) return void changes.disconnected.push(id);
     if (path === '/api/settings' && method === 'GET') return settings();
@@ -164,7 +243,14 @@
     if (path === '/api/profile') {
       const { people, ways } = await settings();
       const person = people.find((one) => one.id === me);
-      return { person, people: people.map(face), ways: ways.filter((way) => isAdmin || way.person === me) };
+      const accountCurrency = (await settings()).budget.currency;
+      return {
+        person,
+        people: people.map(face),
+        ways: ways.filter((way) => isAdmin || way.person === me),
+        accountCurrency,
+        rate: person.currency ? rateLine(accountCurrency, person.currency) : null,
+      };
     }
     if (path === '/api/connect') {
       // Back from the bank, setup goes on to the accounts to tick; another bank, after setup, comes back
@@ -193,8 +279,18 @@
     if (last4) changes.owners[`card/${last4}`] = next;
   }
 
+  const RATES = { USD: [1.08, 2], GBP: [0.84, 2], KZT: [503.1, 0], EUR: [1, 2] };
+  const rateLine = (from, to) => ({
+    from,
+    to: { code: to, decimals: RATES[to][1] },
+    rate: RATES[to][0],
+    day: '',
+    why: '',
+  });
+
   window.fetch = async (path, { method = 'GET', body } = {}) => {
     const given = await answer(method, path, body);
+    if (given instanceof Refusal) return new Response(JSON.stringify(given.body), { status: given.status });
     return new Response(given ? JSON.stringify(given) : null, { status: given ? 200 : 204 });
   };
 }

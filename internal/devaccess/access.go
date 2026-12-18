@@ -83,14 +83,19 @@ func (a *Access) Proof(email string, part access.Part) (string, error) {
 	return t.SignedString(a.key)
 }
 
-// Front stands before the app and puts the proof of one person on everything it passes on. The two
+// Front stands before the app and puts the proof of one person on everything it passes on: email, or the
+// address in the dev-as cookie, so that one running program can be tried as each person in turn. The two
 // public pages get none, as they are open to everyone.
 func (a *Access) Front(app http.Handler, email string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.Clone(r.Context())
 		r.Header.Del(access.Header)
+		who := email
+		if c, err := r.Cookie("dev-as"); err == nil && c.Value != "" {
+			who = c.Value
+		}
 		if part := partOf(r.URL.Path); part != "" {
-			proof, err := a.Proof(email, part)
+			proof, err := a.Proof(who, part)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return

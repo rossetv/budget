@@ -1041,7 +1041,6 @@
       ),
     );
     const starts = h('.starts');
-    const note = h('.note.from', { hidden: true });
     const line = problem();
     const button = go('Use this budget');
 
@@ -1058,7 +1057,7 @@
         field(
           'Starts on',
           select(
-            { name: 'day', onchange: (e) => ((first = +e.currentTarget.value), preview()) },
+            { name: 'day', onchange: (e) => (first = +e.currentTarget.value) },
             options,
             String(first),
           ),
@@ -1069,7 +1068,6 @@
     seg.addEventListener('change', (e) => {
       every = e.target.value;
       days();
-      preview();
     });
 
     const change = () => ({
@@ -1079,24 +1077,6 @@
       every,
       day: every === 'day' ? 0 : first,
     });
-    let asked = 0;
-    async function preview() {
-      const mine = ++asked;
-      const wanted = change();
-      if (!wanted.amount) return (note.hidden = true);
-      try {
-        const { from } = await api('POST', '/api/budget/preview', wanted);
-        if (mine !== asked) return;
-        note.textContent = from
-          ? `Counts from ${day(from, { day: 'numeric', month: 'long' })}.`
-          : 'It also counts for everything the app has already read.';
-        note.hidden = false;
-      } catch {
-        if (mine === asked) note.hidden = true;
-      }
-    }
-    amount.addEventListener('change', preview);
-
     function send(e) {
       e.preventDefault();
       const wanted = change();
@@ -1116,7 +1096,6 @@
     }
 
     days();
-    if (amount.value) preview();
     return page(
       () => show(budgetStep(), -1),
       'Set the budget',
@@ -1126,7 +1105,6 @@
         field('Amount', h('span.money', symbol && h('span.unit', { 'aria-hidden': 'true' }, symbol), amount)),
         h('.field.tall', h('b', 'How often'), seg),
         starts,
-        note,
         line,
         button,
       ),
@@ -1136,7 +1114,7 @@
   async function finish(button, change, line) {
     await busy(button, async () => {
       try {
-        await api('PUT', '/api/budget', change);
+        await api('POST', '/api/budgets', { first: '', ...change });
         await api('POST', '/api/setup/done');
         saved(button.form);
         await reread().catch(() => {});

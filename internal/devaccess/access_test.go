@@ -83,6 +83,23 @@ func TestEachPageGetsTheProofOfItsPart(t *testing.T) {
 	}
 }
 
+func TestACookieSignsInAnotherPersonForThatRequestOnly(t *testing.T) {
+	t.Parallel()
+	var seen []string
+	app := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		email, _ := access.New(team, audiences).Email(r.Header, access.Site)
+		seen = append(seen, email)
+	})
+	front := pretend.Front(app, "sam@example.com")
+	as := httptest.NewRequest(http.MethodGet, "/", nil)
+	as.AddCookie(&http.Cookie{Name: "dev-as", Value: "alex@example.com"})
+	front.ServeHTTP(httptest.NewRecorder(), as)
+	front.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if len(seen) != 2 || seen[0] != "alex@example.com" || seen[1] != "sam@example.com" {
+		t.Errorf("the app saw %q", seen)
+	}
+}
+
 func TestNobodyOutsideIsCalled(t *testing.T) {
 	t.Parallel()
 	for _, address := range []string{"https://elsewhere.example/", "http://" + team + keysPath} {

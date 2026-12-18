@@ -82,8 +82,8 @@
     }
   ],
   "accountCurrency": {
-    "code": "",
-    "decimals": 0
+    "code": "EUR",
+    "decimals": 2
   },
   "rate": null
 }

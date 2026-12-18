@@ -46,7 +46,7 @@
     "next": "2027-03-01",
     "every": "month",
     "topUp": false,
-    "nextEvery": "",
+    "nextEvery": "month",
     "nextTopUp": false,
     "budget": 200000,
     "spent": 141240,

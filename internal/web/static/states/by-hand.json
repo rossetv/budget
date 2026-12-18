@@ -46,7 +46,7 @@
     "next": "2027-02-12",
     "every": "week",
     "topUp": false,
-    "nextEvery": "",
+    "nextEvery": "week",
     "nextTopUp": false,
     "budget": 15000,
     "spent": 9640,
