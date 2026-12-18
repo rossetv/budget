@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,7 +74,11 @@ func (f *fakeStore) RateDays(_ context.Context, from, to model.Date) ([]model.Da
 const today = model.Date("2026-12-19")
 
 func service(st model.Store, base string) *Service {
-	s := New(st, base, func() model.Date { return today })
+	return serviceLogging(st, base, slog.New(slog.DiscardHandler))
+}
+
+func serviceLogging(st model.Store, base string, log *slog.Logger) *Service {
+	s := New(st, base, func() model.Date { return today }, log)
 	s.pace, s.retryMin = 0, time.Millisecond
 	return s
 }
@@ -216,18 +222,55 @@ func TestAFailedDayIsAskedAgainAndNeverBlocksTheOthers(t *testing.T) {
 		write(w, feedOf(offered))
 	})
 	st := newStore(model.Person{Currency: "USD"})
-	s := service(st, base)
-	if s.sweep(context.Background()) {
-		t.Fatal("a failure was not reported")
+	var logged strings.Builder
+	s := serviceLogging(st, base, slog.New(slog.NewTextHandler(&logged, nil)))
+	if !s.sweep(context.Background()) {
+		t.Fatal("one day that fails held the retry back")
 	}
 	if _, ok := st.days["2026-12-10"]; ok || len(st.days) != rangeDays-1 {
 		t.Fatalf("kept %d", len(st.days))
+	}
+	if !strings.Contains(logged.String(), "days=1") || !strings.Contains(logged.String(), "502") {
+		t.Fatalf("log: %q", logged.String())
 	}
 	mu.Lock()
 	failing = false
 	mu.Unlock()
 	if !s.sweep(context.Background()) || len(st.days) != rangeDays {
 		t.Fatal("the failed day was not made good")
+	}
+}
+
+func TestASweepStopsAfterThreeFailuresInARowAndSaysSo(t *testing.T) {
+	var asked atomic.Int32
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		http.Error(w, "no", http.StatusServiceUnavailable)
+	})
+	var logged strings.Builder
+	s := serviceLogging(newStore(model.Person{Currency: "USD"}), base, slog.New(slog.NewTextHandler(&logged, nil)))
+	if s.sweep(context.Background()) {
+		t.Fatal("a sweep that gave up was reported as done")
+	}
+	if asked.Load() != giveUp {
+		t.Fatalf("asked %d days", asked.Load())
+	}
+	if !strings.Contains(logged.String(), "days=3") || !strings.Contains(logged.String(), "503") {
+		t.Fatalf("log: %q", logged.String())
+	}
+}
+
+func TestARecentDayWithoutRatesIsNotKeptAndAnOlderOneIs(t *testing.T) {
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) { write(w, feedOf("<info>no data</info>")) })
+	st := newStore(model.Person{Currency: "USD"})
+	if !service(st, base).sweep(context.Background()) {
+		t.Fatal("sweep failed")
+	}
+	if _, ok := st.days["2026-12-13"]; ok {
+		t.Fatal("a day of the last 7 without rates was kept")
+	}
+	if _, ok := st.days["2026-12-12"]; !ok || len(st.days) != rangeDays-recent {
+		t.Fatalf("kept %d", len(st.days))
 	}
 }
 

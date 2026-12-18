@@ -4,6 +4,7 @@ package fx
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 	"time"
 
@@ -20,6 +21,10 @@ const (
 	recheck = 50
 	// Rate looks back over at most this many kept days for a currency a day lacks.
 	lookBack = 7
+	// a sweep stops after this many failures in a row: the source is down or refuses.
+	giveUp = 3
+	// a recent day answered without rates is asked again, as the bank may publish it later.
+	recent = 7
 )
 
 // Service is a model.Rates.
@@ -28,6 +33,7 @@ type Service struct {
 	src   *source
 	today func() model.Date
 	wake  chan struct{}
+	log   *slog.Logger
 
 	// pace and retry are fields so that tests need not wait.
 	pace, retryMin time.Duration
@@ -37,9 +43,9 @@ var _ model.Rates = (*Service)(nil)
 
 // New makes the service. base is the source's address, DefaultBase for the real one; today gives the
 // household's today. Nothing is fetched until Run.
-func New(store model.Store, base string, today func() model.Date) *Service {
+func New(store model.Store, base string, today func() model.Date, log *slog.Logger) *Service {
 	return &Service{
-		store: store, src: newSource(base), today: today,
+		store: store, src: newSource(base), today: today, log: log,
 		wake: make(chan struct{}, 1), pace: pace, retryMin: retryMin,
 	}
 }
@@ -120,19 +126,22 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // sweep asks for every day of the range, newest first, that is not kept; today is asked for always.
-// It tells whether every day was answered.
+// It stops after giveUp failures in a row, and tells whether it did not: a day that alone fails is
+// asked again by the next sweep and does not hold back the retry. A failed sweep is logged.
 func (s *Service) sweep(ctx context.Context) bool {
 	today := s.today()
 	have, err := s.store.RateDays(ctx, today.AddDays(1-rangeDays), today)
 	if err != nil {
+		s.log.Error("the exchange rates could not be looked up", "err", err)
 		return false
 	}
 	kept := map[model.Date]bool{}
 	for _, d := range have {
 		kept[d] = true
 	}
-	ok, asked := true, 0
-	for i := 0; i < rangeDays; i++ {
+	asked, failed, row := 0, 0, 0
+	var last error
+	for i := 0; i < rangeDays && row < giveUp; i++ {
 		day := today.AddDays(-i)
 		if kept[day] && day != today {
 			continue
@@ -146,15 +155,25 @@ func (s *Service) sweep(ctx context.Context) bool {
 			return true
 		}
 		rates, err := s.src.day(ctx, day)
-		if err != nil {
-			ok = false
+		if err == nil && len(rates) == 0 && day > today.AddDays(-recent) {
 			continue
 		}
-		if err := s.store.SaveRates(ctx, model.DayRates{Day: day, PerUnit: rates}, day >= today); err != nil {
-			ok = false
+		if err == nil {
+			err = s.store.SaveRates(ctx, model.DayRates{Day: day, PerUnit: rates}, day >= today)
 		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return false
+			}
+			failed, row, last = failed+1, row+1, err
+			continue
+		}
+		row = 0
 	}
-	return ok
+	if failed > 0 {
+		s.log.Error("exchange rates were not fetched", "days", failed, "err", last)
+	}
+	return row < giveUp
 }
 
 // wanted tells whether somebody has chosen a currency other than the account's.

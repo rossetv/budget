@@ -39,6 +39,25 @@ func (s *Store) Backup(ctx context.Context, day model.Date) error {
 	return removeOldBackups(folder)
 }
 
+// backUpBeforeUpdate keeps a copy of the database as version it is, named for that version and never
+// thinned out, when the update is about to change its form. A new or current database has none.
+func (s *Store) backUpBeforeUpdate(ctx context.Context, versions []string) error {
+	var have int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&have); err != nil {
+		return err
+	}
+	if have == 0 || have >= len(versions) {
+		return nil
+	}
+	s.backup.Lock()
+	defer s.backup.Unlock()
+	folder := filepath.Join(s.dir, backupFolder)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	return s.copyTo(ctx, filepath.Join(folder, fmt.Sprintf("budget-version-%d.db", have)))
+}
+
 func backupName(day model.Date) string { return "budget-" + string(day) + ".db" }
 
 func (s *Store) copyTo(ctx context.Context, path string) (err error) {

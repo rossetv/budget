@@ -100,7 +100,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log)
-	rates := fx.New(s, ratesBase, func() model.Date { return today(s) })
+	rates := fx.New(s, ratesBase, func() model.Date { return today(s) }, log)
 	v := view.New(s, time.Now, view.WithFX(rates))
 	check := access.New(c.Team, c.Audiences)
 

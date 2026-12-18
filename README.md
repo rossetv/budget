@@ -115,6 +115,10 @@ They see only what the page lets them see.
 `/data` holds `budget.db`, `session.json` (each bank's session) and `backups/`. A copy goes into
 `backups/` each day, and the newest 14 are kept. Copies hold neither the bank key nor any session.
 
+Before an update changes the form of the database, the app also keeps its copy as it was, as
+`backups/budget-version-N.db`, which is never thinned out. If that copy cannot be made, the update does not start.
+An older image refuses a newer database: to go back, restore that copy as below, then start the older image.
+
 To restore:
 
 1. Stop the app.
@@ -156,7 +160,8 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 
 Nothing leaves the machine except calls to `api.enablebanking.com`, the Cloudflare Access team host and,
 while someone sees another currency, `nationalbank.kz` for the day's rates, which is sent only a date
-(`HTTPS_PROXY` is honoured). Its terms of use were not checked: read them before you run the app. Bank text is treated as untrusted, and entry text never goes into the log or
+(`HTTPS_PROXY` is honoured). The first time somebody picks another currency, the app asks for about 400 past
+days, one date each, over about 20 minutes. Its terms of use were not checked: read them before you run the app. Bank text is treated as untrusted, and entry text never goes into the log or
 an error.
 
 The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids) goes to each person's

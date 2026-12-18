@@ -2,9 +2,11 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -112,4 +114,55 @@ func TestACopyThatFailsRemovesNoOlderOneAndCanBeMadeLater(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, backupFolder, "unfinished.db"), []byte("half a copy"), 0o600))
 	must(t, open(t, dir).Backup(t.Context(), first.AddDays(14)))
 	equal(t, backups(t, s), append(before[1:], "budget-2026-03-06.db"))
+}
+
+func TestAnUpdateKeepsACopyOfTheOldFormFirstAndNotWhenThereIsNothingToUpdate(t *testing.T) {
+	t.Parallel()
+	fresh := t.TempDir()
+	open(t, fresh).Close()
+	open(t, fresh)
+	if _, err := os.Stat(filepath.Join(fresh, backupFolder)); err == nil {
+		t.Error("a new or current database was copied")
+	}
+
+	dir := versionOne(t, ``)
+	s := open(t, dir)
+	name := filepath.Join(dir, backupFolder, "budget-version-1.db")
+	copied := get[[]byte](t)(os.ReadFile(name))
+	if !strings.HasPrefix(string(copied), "SQLite format 3") {
+		t.Fatal("the copy is no database")
+	}
+	// the copy holds the old form: opening it updates it again, from version one
+	again := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(again, databaseFile), copied, 0o600))
+	var have int
+	must(t, open(t, again).db.QueryRow(`PRAGMA user_version`).Scan(&have))
+	if have != len(versions) {
+		t.Errorf("the copy was at version %d", have)
+	}
+	// it is not one of the daily ones, so it is never thinned out
+	first := model.Date("2026-03-01")
+	for i := range 20 {
+		must(t, s.Backup(t.Context(), first.AddDays(i)))
+	}
+	if _, err := os.Stat(name); err != nil {
+		t.Errorf("the copy was thinned out: %v", err)
+	}
+}
+
+func TestAnUpdateThatCannotBeCopiedDoesNotStart(t *testing.T) {
+	t.Parallel()
+	dir := versionOne(t, ``)
+	must(t, os.WriteFile(filepath.Join(dir, backupFolder), nil, 0o600))
+	if s, err := Open(t.Context(), dir); err == nil {
+		_ = s.Close()
+		t.Fatal("it updated without a copy")
+	}
+	db := get[*sql.DB](t)(sql.Open("sqlite", filepath.Join(dir, databaseFile)))
+	defer func() { _ = db.Close() }()
+	var have int
+	must(t, db.QueryRow(`PRAGMA user_version`).Scan(&have))
+	if have != 1 {
+		t.Errorf("the database went to version %d", have)
+	}
 }

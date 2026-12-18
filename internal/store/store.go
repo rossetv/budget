@@ -58,6 +58,9 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	// One connection makes callers queue, where several would poll for SQLite's lock.
 	db.SetMaxOpenConns(1)
 	s := &Store{dir: dir, db: db}
+	if err := s.backUpBeforeUpdate(ctx, versions); err != nil {
+		return nil, errors.Join(fmt.Errorf("the database is not updated, as its copy could not be made: %w", err), db.Close())
+	}
 	if err := s.migrate(ctx, versions); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the database: %w", err), db.Close())
 	}

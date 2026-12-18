@@ -14,6 +14,7 @@ types cannot say.
 | User | 65532:65532 |
 | Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank) and `backups/` |
 | Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key |
+| Before an update | the copy as it was goes into `backups/budget-version-N.db` (N the version it was), made with SQLite, never thinned out; if it cannot be made the update does not start. Nothing is copied for a new or current database |
 | Putting a copy back | stop the app, delete a leftover `budget.db-journal`, put the copy in the place of `budget.db`; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com`, the Access team's host and `nationalbank.kz`, all over HTTPS, through `HTTPS_PROXY` when set. The last is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request |
@@ -251,7 +252,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   A member who asks for another person's, or for more than their `name` and `currency`, is refused with 403.
 - Everything is worked out in the account's currency; `internal/view` translates last, each shown amount on
   its own, rounded half away from zero, so a translated total can differ from the sum of its rows by the last
-  digit. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
+  digit, and by a few units over many rows. The rate is one for a whole period: today's for the current one, the last day's for a finished one.
   Each purchase is translated at the rate of the period it falls in, so a `PurchaseList` over several periods has
   no one rate and each of its purchases carries its own `rate`. In the page `rate` is the page's.
 - A `Cents` is a count of the smallest unit of its own `Currency`, 10^-`decimals` of the unit. A translated
