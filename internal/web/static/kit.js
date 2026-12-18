@@ -1,8 +1,7 @@
+'use strict';
 // What the week page and setup share: building elements, motion, drawings, people and the server.
 // Scripts are plain ones, not modules, so that the page also opens straight from disk.
 {
-  ('use strict');
-
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -172,17 +171,35 @@
     }
     return formats.get(key);
   }
-  const euro = (cents, digits = 2) => format('EUR', digits).format(cents / 100);
   // An amount in the smallest unit of a currency { code, decimals }, such as cents, or yen. whole leaves
   // the decimals out. Its own currency is the household's only one, so its plainest symbol is clear.
   function cash(amount, { code, decimals }, whole = false) {
     const value = amount / 10 ** decimals;
     return format(code, whole ? 0 : decimals, 'narrowSymbol').format(whole ? Math.round(value) : value);
   }
+  // An amount without the digits after the point when they are all zero, as in "€450 every Monday".
+  function wholeCash(amount, currency) {
+    if (!currency.code) return (amount / 10 ** currency.decimals).toLocaleString('en-IE');
+    return cash(amount, currency, amount % 10 ** currency.decimals === 0);
+  }
+  const currencySymbol = (code) =>
+    code
+      ? format(code, 0, 'narrowSymbol')
+          .formatToParts(0)
+          .find((part) => part.type === 'currency').value
+      : '';
+  // What someone typed, such as "€1,250.50", in the currency's smallest unit, or null when it is no amount.
+  function parseAmount(typed, decimals) {
+    const plain = typed.replace(/[\s,]/g, '').replace(/^[^\d.]+/, '');
+    const match = /^(\d+)(?:\.(\d*))?$/.exec(plain);
+    if (!match || (match[2] || '').length > decimals) return null;
+    const value = Number(match[1] + (match[2] || '').padEnd(decimals, '0'));
+    return Number.isSafeInteger(value) ? value : null;
+  }
   // The amount is a decimal number as text; it keeps the digits it came with.
   function money(currency, amount) {
     const digits = amount.split('.')[1]?.length || 0;
-    return format(currency, digits, currency === 'USD' ? 'narrowSymbol' : 'symbol').format(amount);
+    return format(currency, digits, 'narrowSymbol').format(amount);
   }
 
   // A day is text such as 2006-01-02, and counted in UTC, where every day has 24 hours.
@@ -193,6 +210,8 @@
   const day = (date, options) =>
     new Intl.DateTimeFormat('en-IE', { ...options, timeZone: 'UTC' }).format(utc(date)).replace(',', '');
   const weekday = (date) => day(date, { weekday: 'long' });
+  // Options that add the year to a day of another year than today's.
+  const yearOf = (date, today) => (date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' });
   // A server's time carries its own offset: the clock is shown as written.
   const clock = (time) => time.slice(11, 16);
 
@@ -230,9 +249,8 @@
     week: periodWords('week', 'this week', 'this week'),
     month: periodWords('month', 'this month', 'this month'),
   };
-  const WEEK = PERIODS.week;
   // Until a budget is known, a period is a week.
-  const periodOf = (every) => PERIODS[every] || WEEK;
+  const periodOf = (every) => PERIODS[every] || PERIODS.week;
 
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   function ordinal(n) {
@@ -256,7 +274,6 @@
     ['12m', '1 year'],
     ['all', 'Everything'],
   ];
-  const LOOK_BACK = lookBacks('week');
   // The style sheet has the first 14 colours; after those, the ones from 2 repeat.
   const colour = (person) => `c${person.colour < 14 ? person.colour : 2 + ((person.colour - 2) % 12)}`;
 
@@ -309,6 +326,23 @@
     } finally {
       URL.revokeObjectURL(address);
     }
+  }
+
+  // ---- banks
+
+  const KINDS = { current: 'Current account', savings: 'Savings' };
+  const tile = (name) =>
+    h('span.tile', { 'aria-hidden': 'true' }, ([...name.trim()][0] || '?').toUpperCase());
+  const sky = () => h('.sky', { 'aria-hidden': 'true' }, h('i.glow.a'), h('i.glow.b'));
+  // The country whose banks to list: the one known, else the first the device is set to, where the list
+  // has it; '' when neither is, for the person to choose.
+  function bankCountry(countries, known) {
+    if (countries.includes(known)) return known;
+    for (const language of navigator.languages || []) {
+      const region = new Intl.Locale(language).region;
+      if (countries.includes(region)) return region;
+    }
+    return '';
   }
 
   // ---- the server
@@ -553,29 +587,32 @@
     wait,
     move,
     spring,
-    SOFT,
     POP,
     EASE,
-    euro,
     cash,
+    wholeCash,
+    currencySymbol,
+    parseAmount,
     money,
     addDays,
     daysBetween,
     day,
     weekday,
+    yearOf,
     clock,
     both,
     capital,
-    WEEK,
-    PERIODS,
     periodOf,
     WEEKDAYS,
     ordinal,
     rhythm,
-    LOOK_BACK,
     lookBacks,
     colour,
     face,
+    KINDS,
+    tile,
+    sky,
+    bankCountry,
     shrink,
     Failure,
     api,

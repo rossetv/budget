@@ -1,6 +1,6 @@
+'use strict';
 // Fingers, mice, wheels and keys, and then the start of the page.
 {
-  ('use strict');
   const { $$, spring } = kit;
   const { view, app, home, pager, wide, stack, sheet } = budget;
   const top = () => stack.at(-1);
@@ -112,7 +112,7 @@
     view.held = false;
     if (was.now === 'sheet') budget.drop(dy, vy, isOff);
     else if (was.now === 'back') {
-      if (!isOff && (dx > app.clientWidth * 0.36 || vx > 500)) budget.pop(Math.max(0, vx));
+      if (!isOff && (dx > app.clientWidth * 0.36 || vx > 500)) budget.leave(Math.max(0, vx));
       else {
         const page = top();
         page.stop = spring(page.x, 0, vx, (x) => budget.place(page, x), null, 260);
@@ -227,7 +227,7 @@
       else if (menu) {
         budget.menu(false);
         menu.previousSibling.focus();
-      } else if (stack.length) budget.pop();
+      } else if (stack.length) budget.leave();
     } else if (menu && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault();
       const items = [...menu.children];

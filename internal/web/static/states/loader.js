@@ -1,9 +1,10 @@
+'use strict';
 // Opens the page on the made-up answers in this folder, with no server: open index.html from disk and
 // choose a state. The address can name one too: index.html?state=fast&as=member, and a step of
 // setup for /api/setup: index.html?setup=budget-several
 // Changes are kept in memory until the page is loaded again.
+// This folder is for looking at the page by hand: the app itself never serves it.
 {
-  ('use strict');
   const STATES = [
     'pace',
     'fast',
@@ -122,6 +123,10 @@
     all.banks = all.banks.filter((bank) => !changes.disconnected.includes(bank.id));
     for (const account of all.banks.flatMap((bank) => bank.accounts)) {
       if (changes.counted) account.counts = changes.counted.includes(account.id);
+    }
+    if (state === 'yen') {
+      all.budget.currency = { code: 'JPY', decimals: 0 };
+      for (const account of all.banks.flatMap((bank) => bank.accounts)) account.currency = 'JPY';
     }
     if (changes.budget) Object.assign(all.budget, changes.budget);
     return all;

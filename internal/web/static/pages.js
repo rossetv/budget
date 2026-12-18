@@ -1,8 +1,9 @@
+'use strict';
 // Pages pushed in from the side: the profile, Settings and what they lead to.
 {
-  ('use strict');
   const { $, $$, h, vars, icons, wait, move, spring, POP, day, both, capital, periodOf, lookBacks } = kit;
   const { colour, face, shrink, api, words, choices, shake, explain, toast, rhythm, ordinal, WEEKDAYS } = kit;
+  const { yearOf, wholeCash, tile, KINDS } = kit;
   const { view, app, home, pill, sheet, me, when } = budget;
 
   const stack = [];
@@ -96,13 +97,27 @@
     };
     spring(p.x, app.clientWidth, v, (x) => place(p, x), end, 230);
   }
+  // Going back from a page with changes not saved asks first, so a key or a swipe loses nothing by itself.
+  function leave(v = 0) {
+    const p = top();
+    if (!p) return;
+    if (!$('form[data-changed]', p.el)) return pop(v);
+    p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260);
+    budget.ask({
+      heading: 'Discard your changes?',
+      body: 'What you changed on this page isn’t saved.',
+      yes: 'Discard changes',
+      no: 'Keep editing',
+      act: () => top() === p && pop(),
+    });
+  }
 
   // ---- what a page holds
 
   const page = (title, parts, action, back = 'Back') =>
     h(
       '.in',
-      h('.lead', h('button.backto', { onclick: () => pop() }, icons.arrow(), back), action),
+      h('.lead', h('button.backto', { onclick: () => leave() }, icons.arrow(), back), action),
       h('h1', title),
       parts,
     );
@@ -606,9 +621,8 @@
   // The length of the budget's period, which the words for looking back follow.
   const length = () => house.budget?.every || view.page.period?.every || 'week';
 
-  const yearOf = (date) => (date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' });
-  const shortDay = (date) => day(date, { day: 'numeric', month: 'short', ...yearOf(date) });
-  const longDay = (date) => day(date, { day: 'numeric', month: 'long', ...yearOf(date) });
+  const shortDay = (date) => day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) });
+  const longDay = (date) => day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
 
   function canSee(lookBack) {
     if (lookBack === 'all') return 'Can look back at everything';
@@ -634,25 +648,17 @@
     );
   }
 
-  // An amount of the budget, without decimals when it has none.
-  function sum(amount, currency = house.budget.currency) {
-    if (!currency.code) return (amount / 10 ** currency.decimals).toLocaleString('en-IE');
-    return kit.cash(amount, currency, amount % 10 ** currency.decimals === 0);
-  }
   const inUse = () => house.budget.transfers.find((one) => one.inUse);
   // Every payment found comes from outside, so nothing is the budget until the admin picks one.
   const mustPick = () => house.budget.transfers.length > 0 && !house.budget.transfers.some((one) => one.own);
 
   function budgetTitle() {
     const { matched, amount, looked } = house.budget;
-    if (amount !== null) return `${sum(amount)} ${rhythm(house.budget)}`;
+    if (amount !== null) return `${wholeCash(amount, house.budget.currency)} ${rhythm(house.budget)}`;
     if (!matched) return 'Not set';
     if (mustPick()) return 'Not chosen yet';
     return looked ? 'No regular transfer found yet' : 'Looking for a regular transfer';
   }
-
-  const tile = (name) =>
-    h('span.tile', { 'aria-hidden': 'true' }, ([...name.trim()][0] || '?').toUpperCase());
 
   function bankHints({ connected, accessEnds, accounts }) {
     const n = accounts.filter((account) => account.counts).length;
@@ -817,11 +823,11 @@
       return shown
         ? h(
             '.found',
-            h('b', sum(shown.amount, currency)),
+            h('b', wholeCash(shown.amount, currency)),
             h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
             h(
               'small',
-              `Last arrived on ${day(shown.last, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(shown.last) })}`,
+              `Last arrived on ${day(shown.last, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(shown.last, view.page.today) })}`,
             ),
           )
         : mustPick()
@@ -858,7 +864,7 @@
             'pick',
             now.transfers.map((one) => ({
               value: one.id,
-              title: `${sum(one.amount, currency)} ${rhythm(one)}`,
+              title: `${wholeCash(one.amount, currency)} ${rhythm(one)}`,
               hint: `${one.from ? `From ${one.from}` : one.own ? 'From one of your accounts' : 'From outside'}${one.choice ? ', the app’s choice' : ''}`,
             })),
             draft.pick,
@@ -869,15 +875,7 @@
     }
 
     function handParts() {
-      const symbol =
-        currency.code &&
-        new Intl.NumberFormat('en-IE', {
-          style: 'currency',
-          currency: currency.code,
-          currencyDisplay: 'narrowSymbol',
-        })
-          .formatToParts(0)
-          .find((part) => part.type === 'currency')?.value;
+      const symbol = kit.currencySymbol(currency.code);
       const amount = h('input', {
         type: 'text',
         name: 'amount',
@@ -887,11 +885,7 @@
         value: draft.amount ? (draft.amount / 10 ** currency.decimals).toLocaleString('en-IE') : '',
       });
       amount.addEventListener('input', () => {
-        const typed = amount.value.replace(/[\s,]/g, '');
-        const digits = currency.decimals ? `(\\.\\d{0,${currency.decimals}})?` : '';
-        draft.amount = new RegExp(`^\\d+${digits}$`).test(typed)
-          ? Math.round(parseFloat(typed) * 10 ** currency.decimals)
-          : 0;
+        draft.amount = kit.parseAmount(amount.value, currency.decimals) ?? 0;
       });
       const starts = h('div');
       const startsOn = () => {
@@ -981,8 +975,6 @@
   }
 
   // ---- one bank: which of its accounts count, its access, and disconnecting it
-
-  const KINDS = { current: 'Current account', savings: 'Savings' };
 
   function bankPage(p) {
     const bank = house.banks.find((one) => one.id === p.id);
@@ -1084,7 +1076,6 @@
   // ---- another bank, chosen from Enable Banking's list for a country
 
   function connectPage() {
-    const known = house.banks.at(-1)?.country || new Intl.Locale(navigator.language).maximize().region || '';
     const countries = h('span');
     const search = h('input.search', {
       type: 'text',
@@ -1101,7 +1092,7 @@
     const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, h('span', 'Choose a bank'));
     const form = h('form', { novalidate: true }, countries, search, list, go);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'region' });
-    let country = known;
+    let country = '';
 
     async function load(wanted) {
       country = wanted;
@@ -1119,17 +1110,24 @@
       try {
         const answer = await api('GET', `/api/banks?country=${encodeURIComponent(wanted)}`);
         if (wanted !== country) return;
-        if (!answer.countries.includes(wanted) && answer.countries.length) return load(answer.countries[0]);
+        const better = kit.bankCountry(answer.countries, wanted);
+        if (better !== wanted) return load(better);
         countries.replaceChildren(
           kit.field(
             'Country',
             kit.select(
               { name: 'country', onchange: (e) => load(e.target.value) },
-              answer.countries.map((code) => [code, named.of(code)]).sort((a, b) => a[1].localeCompare(b[1])),
+              [
+                ...(wanted ? [] : [['', 'Choose a country']]),
+                ...answer.countries
+                  .map((code) => [code, named.of(code)])
+                  .sort((a, b) => a[1].localeCompare(b[1])),
+              ],
               wanted,
             ),
           ),
         );
+        if (!wanted) return list.replaceChildren();
         list.replaceChildren(
           answer.banks.length
             ? choices(
@@ -1178,7 +1176,7 @@
       const name = form.elements.bank?.value;
       if (name) budget.connect(go, { country, name });
     });
-    load(known);
+    load(house.banks.at(-1)?.country || '');
     return page(
       house.banks.length ? 'Connect another bank' : 'Connect a bank',
       [h('p.hint.under', 'The app can read it. It can never move money.'), form],
@@ -1240,5 +1238,5 @@
     add,
   };
 
-  Object.assign(budget, { stack, push, pop, place, askHouse, forgetHouse });
+  Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse });
 }

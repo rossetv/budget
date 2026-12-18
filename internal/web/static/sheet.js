@@ -1,6 +1,6 @@
+'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  ('use strict');
   const { $, $$, h, icons, move, spring, EASE, day, capital, face } = kit;
   const { view, app, home, pill, wide, buyer, paidAs, cash } = budget;
 

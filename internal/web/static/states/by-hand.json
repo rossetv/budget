@@ -19,6 +19,13 @@
       "admin": true,
       "colour": 0,
       "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
     }
   ],
   "today": "2027-02-10",

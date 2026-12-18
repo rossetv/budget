@@ -1,9 +1,9 @@
+'use strict';
 // The budget's period, a day, a week or a month: the coloured part with the balance, the list of purchases,
 // earlier periods and asking for fresh figures.
 {
-  ('use strict');
   const { $, $$, h, vars, icons, calm, wait, move, spring, POP, money, addDays, daysBetween } = kit;
-  const { day, weekday, clock, both, capital, face, api, words, toast, periodOf } = kit;
+  const { day, weekday, yearOf, clock, both, capital, face, api, words, toast, periodOf, sky } = kit;
 
   // ---- the parts of the page
 
@@ -20,7 +20,6 @@
   const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'));
   const split = h('dl.split');
   const foot = h('.foot', bar, split);
-  const sky = () => h('.sky', { 'aria-hidden': 'true' }, h('i.glow.a'), h('i.glow.b'));
   const hero = h('header.hero', sky(), h('.stay', say, foot));
   const notice = h('.notice');
   const earlier = h('button', { onclick: () => step(1) }, icons.arrow());
@@ -67,7 +66,7 @@
   const named = (period) => periodOf(period?.every);
   const cash = (amount, whole) => kit.cash(amount, view.page.currency, whole);
   // A budget is written without decimals when it has none.
-  const round = (amount) => cash(amount, amount % 10 ** view.page.currency.decimals === 0);
+  const round = (amount) => kit.wholeCash(amount, view.page.currency);
 
   // An earlier period not read yet is drawn by stepping back from the nearest one known. Its days can be
   // other than guessed when the budget changed then; the answer puts them right.
@@ -226,8 +225,8 @@
     num.classList.toggle('still', !!still || calm());
     const isStill = num.classList.contains('still');
     // Digits and commas are known by their place from the right, so that they roll; the rest, such as the
-    // currency's symbol, by its place from the left.
-    const key = (c, i, right) => (/\d/.test(c) ? 'i' + right : c === ',' ? 'c' + right : 's' + i);
+    // currency's symbol or the minus, by its place from the left and by itself, so a sign change swaps it.
+    const key = (c, i, right) => (/\d/.test(c) ? 'i' + right : c === ',' ? 'c' + right : 's' + i + c);
     const chars = [...whole].map((c, i, all) => [
       key(c, i, all.length - i),
       c,
@@ -288,18 +287,22 @@
 
   // ---- words
 
-  const yearOf = (date) => (date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' });
   const isMonth = ({ first, last }) => first.endsWith('-01') && addDays(last, 1).endsWith('-01');
 
   // A period by its days: "7 to 13 Dec", "November", "Thursday 17 Dec".
   function span({ first, last }) {
     if (first === last)
-      return day(first, { weekday: 'long', day: 'numeric', month: 'short', ...yearOf(first) });
-    if (isMonth({ first, last })) return day(first, { month: 'long', ...yearOf(first) });
+      return day(first, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        ...yearOf(first, view.page.today),
+      });
+    if (isMonth({ first, last })) return day(first, { month: 'long', ...yearOf(first, view.page.today) });
     const sameMonth = first.slice(0, 7) === last.slice(0, 7);
     const short = { day: 'numeric', month: 'short' };
     const from = sameMonth ? day(first, { day: 'numeric' }) : day(first, short);
-    return `${from} to ${day(last, { ...short, ...yearOf(last) })}`;
+    return `${from} to ${day(last, { ...short, ...yearOf(last, view.page.today) })}`;
   }
   const spentIn = (period) =>
     `Spent ${period.first === period.last ? 'on ' : isMonth(period) ? 'in ' : ''}${span(period)}`;
@@ -310,7 +313,7 @@
     if (ahead <= 0) return 'today';
     if (ahead === 1) return 'tomorrow';
     if (ahead <= 6) return weekday(date);
-    return day(date, { day: 'numeric', month: 'long', ...yearOf(date) });
+    return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
   const on = (date) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date);
 
