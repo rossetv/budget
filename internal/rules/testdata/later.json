@@ -1,0 +1,9 @@
+{
+"Now": "2027-05-05T08:10:00Z",
+"Balance": 56833,
+"Entries": [
+{"Account": "main", "Reference": "6bdacef2-636e-afaf-8e0b-ef92f3c53453", "Status": "BOOK", "Amount": 645, "Currency": "EUR", "Code": "CARD_PAYMENT", "BookingDate": "2027-05-05", "Creditor": {"Name": "Harbour Cafe"}, "Debtor": {"Name": "ALEX ROBIN SAMPLE"}, "Text": ["Harbour Cafe"], "Card": {"Last4": "2222", "Network": "mastercard"}},
+{"Account": "main", "Reference": "6bda0d8e-ea15-a08f-a3d5-6dd0623ae0b6", "Status": "BOOK", "Amount": 1985, "Currency": "EUR", "Code": "CARD_PAYMENT", "BookingDate": "2027-05-04", "Creditor": {"Name": "Green Basket"}, "Debtor": {"Name": "ALEX ROBIN SAMPLE"}, "Text": ["Green Basket"], "Card": {"Last4": "1111", "Network": "mastercard"}},
+{"Account": "main", "Reference": "6bd9540f-64b2-aede-a520-9390cffd3322", "Status": "BOOK", "Amount": 2335, "Currency": "EUR", "Code": "TRANSFER", "BookingDate": "2027-05-04", "Creditor": {"Name": "TIDEWATER"}, "Text": ["Bill No : 100200300400", "TIDEWATER"]}
+]
+}
