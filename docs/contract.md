@@ -15,7 +15,7 @@ types cannot say.
 | Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank) and `backups/` |
 | Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key |
 | Before an update | the copy as it was goes into `backups/budget-version-N.db` (N the version it was), made with SQLite, never thinned out; if it cannot be made the update does not start. Nothing is copied for a new or current database |
-| Putting a copy back | stop the app, delete a leftover `budget.db-journal`, put the copy in the place of `budget.db`; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
+| Putting a copy back | stop the app, delete a leftover `budget.db-journal` (left by a crash; SQLite would replay it over the copy), put the copy in the place of `budget.db`, owned by user 65532; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com`, the Access team's host and `nationalbank.kz`, all over HTTPS, through `HTTPS_PROXY` when set. The last is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |

@@ -122,7 +122,7 @@ An older image refuses a newer database: to go back, restore that copy as below.
 To restore:
 
 1. Stop the app.
-2. Delete a leftover `budget.db-journal`.
+2. Delete a leftover `budget.db-journal`, left by a crash: SQLite would replay it over the copy.
 3. Put the copy in the place of `budget.db` and give it to user 65532 (`sudo chown 65532 budget.db`), or
    the app does not start. Keep `session.json`: a bank whose session is not in it must be approved again.
 4. Start the app, on the older image if you are going back.
