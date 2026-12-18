@@ -116,7 +116,7 @@ func (f *fakeReader) Count(context.Context, []string, model.Visitor) error {
 	return nil
 }
 
-func (f *fakeReader) Disconnect(context.Context, int64) error {
+func (f *fakeReader) Disconnect(context.Context, int64, model.Visitor) error {
 	f.called("disconnect")
 	return nil
 }

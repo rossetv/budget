@@ -175,7 +175,7 @@ func (r *Reader) Count(ctx context.Context, accounts []string, v model.Visitor) 
 	return nil
 }
 
-func (r *Reader) Disconnect(ctx context.Context, connection int64) error {
+func (r *Reader) Disconnect(ctx context.Context, connection int64, v model.Visitor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	keep, err := r.keep(ctx)
@@ -190,14 +190,16 @@ func (r *Reader) Disconnect(ctx context.Context, connection int64) error {
 	// The store may now count the only account left, as new, and the page has nothing to show until it is read.
 	l, err := r.store.Ledger(ctx)
 	if err != nil {
-		return err
+		// The bank is already disconnected, so the admin is not told it failed.
+		r.log.Error("the ledger could not be read after a disconnect", "error", err)
+		return nil
 	}
 	var started []int64
 	for _, a := range l.Accounts {
 		if a.Counts && a.LastRead.IsZero() && !slices.Contains(started, a.Connection) {
 			started = append(started, a.Connection)
 			if c, ok := find(l, a.Connection); ok && mayAsk(c, r.now()) == nil {
-				r.start(a.Connection, nil, false)
+				r.start(a.Connection, &v, false)
 			}
 		}
 	}

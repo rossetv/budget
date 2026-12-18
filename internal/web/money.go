@@ -183,7 +183,7 @@ func (s *server) disconnect(w http.ResponseWriter, r *http.Request, _ model.Pers
 	if err != nil {
 		return err
 	}
-	if err := s.reader.Disconnect(r.Context(), id); err != nil {
+	if err := s.reader.Disconnect(r.Context(), id, visitor(r)); err != nil {
 		return err
 	}
 	return noContent(w)

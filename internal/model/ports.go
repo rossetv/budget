@@ -118,8 +118,9 @@ type Reader interface {
 	Finish(ctx context.Context, state, code string, v Visitor) (added bool, err error)
 	// Count is Store.Count, and then starts a read for the admin without waiting for it, as Finish does.
 	Count(ctx context.Context, accounts []string, v Visitor) error
-	// Disconnect is Store.Disconnect. A read of that bank under way is dropped.
-	Disconnect(ctx context.Context, connection int64) error
+	// Disconnect is Store.Disconnect. A read of that bank under way is dropped. An account that then starts
+	// to count is read for the admin, as in Count, without waiting for it.
+	Disconnect(ctx context.Context, connection int64, v Visitor) error
 	// SetBudget is Store.SetBudget with Rules.Change.
 	SetBudget(ctx context.Context, c BudgetChange) error
 }

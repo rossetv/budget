@@ -166,14 +166,14 @@ func TestDisconnectingKeepsWhatTheRulesGiveAndDropsTheRead(t *testing.T) {
 		waiting := a.refreshing(t.Context())
 
 		disconnected := time.Now()
-		must(t, a.Disconnect(t.Context(), example))
+		must(t, a.Disconnect(t.Context(), example, phone))
 		must(t, <-waiting)
 		equal(t, time.Since(disconnected), 0) // the bank was not waited for
 		release()
 		l := a.ledger()
 		equal(t, len(l.Connections), 1)
 		equal(t, l.Kept.Moves, a.kept.Moves)
-		wantErr(t, a.Disconnect(t.Context(), example), model.ErrNotFound)
+		wantErr(t, a.Disconnect(t.Context(), example, phone), model.ErrNotFound)
 	})
 }
 
@@ -184,11 +184,16 @@ func TestDisconnectingReadsAtOnceTheAccountThatStartsToCount(t *testing.T) {
 		a.tick(household)
 		a.refresh() // the other bank was tried a moment ago
 
-		must(t, a.Disconnect(t.Context(), example))
+		must(t, a.Disconnect(t.Context(), example, phone))
 		synctest.Wait()
 		equal(t, a.account(savings).Counts, true)
 		equal(t, a.account(savings).LastRead, time.Now().UTC())
 		equal(t, a.account(savings).InFigures(), true)
+		reads := a.bank.calls
+		equal(t, len(reads) > 0, true)
+		for _, c := range reads[len(reads)-2:] {
+			equal(t, *c.visitor, phone) // the admin waits, so it is not one of the four background reads
+		}
 	})
 }
 
@@ -201,7 +206,7 @@ func TestDisconnectingDoesNotAskABankThatRefused(t *testing.T) {
 		a.refresh()
 		asked := len(a.bank.calls)
 
-		must(t, a.Disconnect(t.Context(), example))
+		must(t, a.Disconnect(t.Context(), example, phone))
 		synctest.Wait()
 		equal(t, a.account(savings).Counts, true)
 		equal(t, a.account(savings).LastRead, time.Time{})
