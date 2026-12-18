@@ -65,7 +65,7 @@ func (s *source) day(ctx context.Context, d model.Date) (map[string]float64, err
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("the source answered %d", resp.StatusCode)
 	}
@@ -91,6 +91,12 @@ func (s *source) day(ctx context.Context, d model.Date) (map[string]float64, err
 	}
 	if len(out) == 0 && (len(f.Items) > 0 || len(f.Info) == 0) {
 		return nil, errors.New("the source's answer holds no usable rate")
+	}
+	// A day that lacks a currency the app offers is asked again rather than kept as it is.
+	for _, code := range model.OwnCurrencies {
+		if _, ok := out[code]; !ok && code != "KZT" && len(out) > 0 {
+			return nil, fmt.Errorf("the source's answer holds no usable rate for %s", code)
+		}
 	}
 	return out, nil
 }

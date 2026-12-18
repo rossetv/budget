@@ -4,6 +4,7 @@ package fx
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -17,6 +18,8 @@ const (
 	retryMax  = time.Hour
 	// the wish for rates is looked at again after this many days asked for
 	recheck = 50
+	// Rate looks back over at most this many kept days for a currency a day lacks.
+	lookBack = 7
 )
 
 // Service is a model.Rates.
@@ -65,26 +68,32 @@ func (s *Service) Rate(ctx context.Context, from, to string, day model.Date) (mo
 		return model.Rate{}, err
 	}
 	r.Value = a / b
+	if math.IsInf(r.Value, 0) || math.IsNaN(r.Value) || r.Value <= 0 {
+		return model.Rate{}, model.ErrNoRate
+	}
 	r.Day = min(da, db)
 	return r, nil
 }
 
+// perUnit looks back from day for the latest day that has the currency, over at most lookBack days kept.
 func (s *Service) perUnit(ctx context.Context, code string, day model.Date) (float64, model.Date, error) {
 	if code == "KZT" {
 		return 1, day, nil
 	}
-	d, err := s.store.RatesOn(ctx, day)
-	if errors.Is(err, model.ErrNotFound) {
-		return 0, "", model.ErrNoRate
+	for range lookBack {
+		d, err := s.store.RatesOn(ctx, day)
+		if errors.Is(err, model.ErrNotFound) {
+			break
+		}
+		if err != nil {
+			return 0, "", err
+		}
+		if v := d.PerUnit[code]; v > 0 {
+			return v, d.Day, nil
+		}
+		day = d.Day.AddDays(-1)
 	}
-	if err != nil {
-		return 0, "", err
-	}
-	v, ok := d.PerUnit[code]
-	if !ok || v <= 0 {
-		return 0, "", model.ErrNoRate
-	}
-	return v, d.Day, nil
+	return 0, "", model.ErrNoRate
 }
 
 // Run fetches until ctx ends: every day of the last 400 days, then daily, and only while somebody

@@ -2,7 +2,9 @@ package fx
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -79,6 +81,11 @@ func item(code, tenge, quant string) string {
 	return fmt.Sprintf("<item><title>%s</title><description>%s</description><quant>%s</quant></item>", code, tenge, quant)
 }
 
+// offered is the three currencies the app offers, at rates that are easy to check.
+var offered = item("EUR", "600", "1") + item("USD", "500", "1") + item("GBP", "700", "1")
+
+func write(w http.ResponseWriter, s string) { _, _ = io.WriteString(w, s) }
+
 func feedOf(inner string) string { return "<rates><date>x</date>" + inner + "</rates>" }
 
 func serve(t *testing.T, h http.HandlerFunc) string {
@@ -91,7 +98,7 @@ func TestTheSourceIsAskedOnlyForTheDate(t *testing.T) {
 	var got *http.Request
 	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r
-		fmt.Fprint(w, feedOf(item("USD", "500.5", "1")))
+		write(w, feedOf(item("EUR", "600", "1")+item("USD", "500.5", "1")+item("GBP", "700", "1")))
 	})
 	rates, err := newSource(base).day(context.Background(), "2026-03-07")
 	if err != nil || rates["USD"] != 500.5 {
@@ -104,24 +111,35 @@ func TestTheSourceIsAskedOnlyForTheDate(t *testing.T) {
 
 func TestRatesAreTengePerUnitAndBadOnesAreRefused(t *testing.T) {
 	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, feedOf(item("JPY", "340", "100")+item("USD", "0", "1")+item("EUR", "-5", "1")+
-			item("GBP", "abc", "1")+item("CNY", "70", "0")+item("KZT", "1", "1")))
+		write(w, feedOf(offered+item("JPY", "340", "100")+item("CNY", "0", "1")+item("AUD", "-5", "1")+
+			item("CAD", "abc", "1")+item("CHF", "70", "0")+item("KZT", "1", "1")))
 	})
 	rates, err := newSource(base).day(context.Background(), "2026-03-07")
-	if err != nil || len(rates) != 1 || rates["JPY"] != 3.4 {
+	if err != nil || len(rates) != 4 || rates["JPY"] != 3.4 {
 		t.Fatalf("got %v %v", rates, err)
 	}
 }
 
+func TestADayMissingAnOfferedCurrencyIsAnErrorSoItIsAskedAgain(t *testing.T) {
+	for _, bad := range []string{item("EUR", "-", "1"), item("EUR", "0", "1"), ""} {
+		base := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			write(w, feedOf(bad+item("USD", "500", "1")+item("GBP", "700", "1")))
+		})
+		if _, err := newSource(base).day(context.Background(), "2026-03-07"); err == nil {
+			t.Fatalf("a day without EUR was taken (%q)", bad)
+		}
+	}
+}
+
 func TestADayWithOnlyBadRatesIsAnErrorSoItIsAskedAgain(t *testing.T) {
-	base := serve(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, feedOf(item("USD", "0", "1"))) })
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) { write(w, feedOf(item("USD", "0", "1"))) })
 	if _, err := newSource(base).day(context.Background(), "2026-03-07"); err == nil {
 		t.Fatal("a zero rate was taken")
 	}
 }
 
 func TestADayWithoutDataIsAnswerWithNoRates(t *testing.T) {
-	base := serve(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, feedOf("<info>no data</info>")) })
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) { write(w, feedOf("<info>no data</info>")) })
 	rates, err := newSource(base).day(context.Background(), "2026-03-07")
 	if err != nil || len(rates) != 0 {
 		t.Fatalf("got %v %v", rates, err)
@@ -136,7 +154,7 @@ func TestARedirectAnAnErrorAndATooLargeAnswerAreRefused(t *testing.T) {
 		t.Fatalf("redirect: err %v followed %v", err, followed)
 	}
 	big := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, feedOf(item("USD", "5", "1")+"<!--"+strings.Repeat("x", maxBody)+"-->"))
+		write(w, feedOf(item("USD", "5", "1")+"<!--"+strings.Repeat("x", maxBody)+"-->"))
 	})
 	if _, err := newSource(big).day(context.Background(), "2026-03-07"); err == nil {
 		t.Fatal("a huge answer was taken")
@@ -154,10 +172,10 @@ func TestEUROToUSDGoesThroughTheTengeFromTheDayKept(t *testing.T) {
 	if r, _ = s.Rate(context.Background(), "KZT", "USD", "2026-12-19"); r.Value != 1.0/500 {
 		t.Fatalf("KZT: %v", r)
 	}
-	if _, err := s.Rate(context.Background(), "EUR", "GBP", "2026-12-19"); err != model.ErrNoRate {
+	if _, err := s.Rate(context.Background(), "EUR", "GBP", "2026-12-19"); !errors.Is(err, model.ErrNoRate) {
 		t.Fatalf("a currency the day lacks: %v", err)
 	}
-	if _, err := s.Rate(context.Background(), "EUR", "USD", "2026-11-01"); err != model.ErrNoRate {
+	if _, err := s.Rate(context.Background(), "EUR", "USD", "2026-11-01"); !errors.Is(err, model.ErrNoRate) {
 		t.Fatalf("no day before: %v", err)
 	}
 }
@@ -166,7 +184,7 @@ func TestASweepAsksForEveryDayNewestFirstAndKeepsKnownPastDays(t *testing.T) {
 	var asked []string
 	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, r.URL.Query().Get("fdate"))
-		fmt.Fprint(w, feedOf(item("USD", "500", "1")))
+		write(w, feedOf(offered))
 	})
 	st := newStore(model.Person{Currency: "USD"})
 	st.days["2026-12-18"] = map[string]float64{"USD": 1}
@@ -195,7 +213,7 @@ func TestAFailedDayIsAskedAgainAndNeverBlocksTheOthers(t *testing.T) {
 			http.Error(w, "no", http.StatusBadGateway)
 			return
 		}
-		fmt.Fprint(w, feedOf(item("USD", "500", "1")))
+		write(w, feedOf(offered))
 	})
 	st := newStore(model.Person{Currency: "USD"})
 	s := service(st, base)
@@ -220,7 +238,7 @@ func TestNothingIsAskedWhileNobodyChoseAnotherCurrencyAndAChoiceWakesIt(t *testi
 		mu.Lock()
 		n++
 		mu.Unlock()
-		fmt.Fprint(w, feedOf(item("USD", "500", "1")))
+		write(w, feedOf(offered))
 	})
 	st := newStore(model.Person{ID: 1, Currency: "KZT"}) // the account's own
 	s := service(st, base)
@@ -253,4 +271,26 @@ func TestNothingIsAskedWhileNobodyChoseAnotherCurrencyAndAChoiceWakesIt(t *testi
 	}
 	cancel()
 	<-done
+}
+
+func TestAGapInOneCurrencyIsFilledFromTheLatestDayThatHasIt(t *testing.T) {
+	st := newStore()
+	st.days["2026-12-16"] = map[string]float64{"EUR": 600, "USD": 500}
+	st.days["2026-12-18"] = map[string]float64{"USD": 510}
+	s := service(st, "")
+	r, err := s.Rate(context.Background(), "EUR", "USD", "2026-12-19")
+	if err != nil || r.Value != 600.0/510 || r.Day != "2026-12-16" {
+		t.Fatalf("got %v %v", r, err)
+	}
+	if _, err := s.Rate(context.Background(), "GBP", "USD", "2026-12-19"); !errors.Is(err, model.ErrNoRate) {
+		t.Fatalf("a currency never kept: %v", err)
+	}
+}
+
+func TestARateThatIsNotFiniteIsRefused(t *testing.T) {
+	st := newStore()
+	st.days["2026-12-18"] = map[string]float64{"EUR": 1e308, "USD": 1e-308}
+	if _, err := service(st, "").Rate(context.Background(), "EUR", "USD", "2026-12-19"); !errors.Is(err, model.ErrNoRate) {
+		t.Fatalf("got %v", err)
+	}
 }
