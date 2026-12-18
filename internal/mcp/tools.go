@@ -1,0 +1,401 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
+)
+
+// maxPurchases keeps one answer within what a model reads well; a longer list asks for fewer days.
+const maxPurchases = 250
+
+// tools answers for one person, through the view alone, which decides what they may see.
+type tools struct {
+	view *view.View
+	me   model.Person
+}
+
+var toolNames = []string{"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted"}
+
+// knownTool keeps a name the caller made up out of the log.
+func knownTool(name string) string {
+	if slices.Contains(toolNames, name) {
+		return name
+	}
+	return "unknown"
+}
+
+func (t *tools) register(s *sdk.Server) {
+	add(s, toolNames[0], "The budget now: the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
+	add(s, toolNames[1], "One period's figures and every purchase in it, by day. ago 0 is the current period, 1 the one before, and so on.", t.period)
+	add(s, toolNames[2], "The purchases between two days, newest first, with the total. Use it for a month or any stretch of days.", t.purchases)
+	add(s, toolNames[3], "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN and the transaction id.", t.purchase)
+	add(s, toolNames[4], "What the figures leave out: accounts not in them yet, and the money that is never counted as spending.", t.notCounted)
+}
+
+var no = false
+
+// add registers a tool that only reads. Its answer is a sentence, then the same as JSON.
+func add[In any](s *sdk.Server, name, description string, run func(context.Context, In) (any, string, error)) {
+	tool := &sdk.Tool{Name: name, Description: description, Annotations: &sdk.ToolAnnotations{
+		ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &no,
+	}}
+	sdk.AddTool(s, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
+		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+		out, said, err := run(ctx, in)
+		if err != nil {
+			p := problemOf(err)
+			return result(p.Message, map[string]problem{"error": p}, true), nil, nil
+		}
+		return result(said, out, false), out, nil
+	})
+}
+
+func result(said string, out any, failed bool) *sdk.CallToolResult {
+	data, err := json.Marshal(out)
+	if err != nil {
+		data = []byte(`{"error":{"code":"internal"}}`)
+	}
+	return &sdk.CallToolResult{
+		IsError: failed, StructuredContent: json.RawMessage(data),
+		Content: []sdk.Content{&sdk.TextContent{Text: said}, &sdk.TextContent{Text: string(data)}},
+	}
+}
+
+// problem is the one shape of every refusal, with the app's own codes.
+type problem struct {
+	Code        model.ProblemCode `json:"code"`
+	Field       string            `json:"field,omitempty"`
+	VisibleFrom model.Date        `json:"visibleFrom,omitempty"` // the first day this person may see
+	Message     string            `json:"message"`
+}
+
+type badInput struct{ field, message string }
+
+func (e badInput) Error() string { return e.message }
+
+// problemOf says nothing an error may carry from the store or the bank.
+func problemOf(err error) problem {
+	var beyond *view.OutOfReachError
+	var bad badInput
+	switch {
+	case errors.As(err, &beyond):
+		return problem{Code: model.ProblemOutOfReach, VisibleFrom: beyond.Since,
+			Message: "This person can see back to " + string(beyond.Since) + " only, so nothing older can be given."}
+	case errors.Is(err, model.ErrNotFound):
+		return problem{Code: model.ProblemNotFound, Message: "There is nothing stored for that."}
+	case errors.Is(err, view.ErrNobody):
+		return problem{Code: model.ProblemForbidden, Message: "This person is no longer one of the people of this budget."}
+	case errors.As(err, &bad):
+		return problem{Code: model.ProblemBadRequest, Field: bad.field, Message: bad.message}
+	}
+	return problem{Code: model.ProblemInternal, Message: "The figures could not be read just now."}
+}
+
+type figures struct {
+	State      model.PageState `json:"state"`
+	Today      model.Date      `json:"today"`
+	Freshness  freshness       `json:"freshness"`
+	Period     *period         `json:"period"` // null while there are no figures
+	Budget     *money          `json:"budget"` // the whole period's; null when it has none
+	Spent      *money          `json:"spent"`  // money back taken off
+	LeftOver   *money          `json:"leftOver,omitempty"`
+	Balance    *balance        `json:"balance,omitempty"`
+	BudgetLeft *money          `json:"budgetLeft,omitempty"`
+	Extra      *money          `json:"extra,omitempty"`
+	Pace       *pace           `json:"pace,omitempty"`
+	Accounts   []string        `json:"accounts"` // the accounts that count together
+	Missing    []string        `json:"missing"`  // of those, the ones not in the figures yet
+	Access     []bankAccess    `json:"access"`
+	Unusable   []string        `json:"unusable,omitempty"` // only for the admin: accounts that count and can no longer be read
+	Reach      reach           `json:"reach"`
+	Days       []day           `json:"days,omitzero"`
+	Truncated  bool            `json:"truncated,omitempty"`
+}
+
+type balance struct {
+	money
+	Kind string `json:"kind"` // "available", or "booked" when the bank gives only that, so pending purchases are not yet off it
+}
+
+type bankAccess struct {
+	Bank     string `json:"bank"`
+	Ended    bool   `json:"ended"`
+	DaysLeft int    `json:"daysLeft"`
+}
+
+type reach struct {
+	OldestAgo int  `json:"oldestAgo"` // the furthest period back this person may ask for
+	Limited   bool `json:"limited"`   // their look-back ends it, not the start of what is stored
+}
+
+type day struct {
+	Date      model.Date `json:"date"`
+	Total     money      `json:"total"`
+	Purchases []purchase `json:"purchases"`
+}
+
+func (t *tools) budget(ctx context.Context, _ struct{}) (any, string, error) {
+	page, err := t.view.Period(ctx, t.me, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	f, said := t.figures(page, false)
+	return f, said, nil
+}
+
+type agoIn struct {
+	Ago int `json:"ago,omitempty" jsonschema:"how many periods back: 0 is the current one, 1 the one before"`
+}
+
+func (t *tools) period(ctx context.Context, in agoIn) (any, string, error) {
+	if in.Ago < 0 {
+		return nil, "", badInput{"ago", "ago counts back from 0."}
+	}
+	page, err := t.view.Period(ctx, t.me, in.Ago)
+	if err != nil {
+		return nil, "", err
+	}
+	f, said := t.figures(page, true)
+	return f, said, nil
+}
+
+func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) {
+	cur := page.Currency
+	f := figures{
+		State: page.State, Today: page.Today, Freshness: fresh(page.Freshness),
+		Accounts: page.Accounts, Missing: page.Missing, Access: []bankAccess{}, Unusable: page.Unusable,
+		Reach: reach{OldestAgo: page.Oldest, Limited: page.Limited},
+	}
+	for _, a := range page.Access {
+		f.Access = append(f.Access, bankAccess{Bank: a.Bank, Ended: a.Ended, DaysLeft: a.DaysLeft})
+	}
+	said := stateSaid(page)
+	if page.Period == nil {
+		return f, said + " " + f.Freshness.Said
+	}
+	p := page.Period
+	per := periodOf(p.Period)
+	spent := amount(p.Spent, cur)
+	f.Period, f.Spent = &per, &spent
+	if p.Budget != nil {
+		b := amount(*p.Budget, cur)
+		f.Budget = &b
+	}
+	if p.LeftOver != nil {
+		l := amount(*p.LeftOver, cur)
+		f.LeftOver = &l
+	}
+	if n := p.Now; n != nil {
+		kind := "available"
+		if n.Booked {
+			kind = "booked"
+		}
+		left, extra := amount(n.BudgetLeft, cur), amount(n.Extra, cur)
+		f.Balance = &balance{money: amount(n.Balance, cur), Kind: kind}
+		f.BudgetLeft, f.Extra, f.Pace = &left, &extra, paceOf(n.Pace, p.Period, cur)
+		said += fmt.Sprintf("Balance %s (%s). %s ", f.Balance.money, kind, f.Freshness.Said)
+		if f.Budget != nil {
+			said += fmt.Sprintf("%s budget: %s left of %s; extra %s.", whose(p.Every), left, f.Budget, extra)
+		} else {
+			said += fmt.Sprintf("No budget in this period, so all of it is extra: %s.", extra)
+		}
+		if f.Pace != nil {
+			said += " " + f.Pace.Said
+		}
+	} else {
+		said += fmt.Sprintf("Spent %s from %s to %s", spent, p.First, p.Last)
+		switch {
+		case f.LeftOver == nil:
+			said += ", with no budget."
+		case *p.LeftOver < 0:
+			said += fmt.Sprintf(", %s over its budget of %s.", amount(-*p.LeftOver, cur), f.Budget)
+		default:
+			said += fmt.Sprintf(", %s left over of its budget of %s.", f.LeftOver, f.Budget)
+		}
+		said += " " + f.Freshness.Said
+	}
+	if withDays {
+		who := names(page.People)
+		f.Days = []day{}
+		count := 0
+		for _, d := range p.Days {
+			if count+len(d.Purchases) > maxPurchases {
+				f.Truncated = true
+				said += " The list stops early: ask list_purchases for fewer days."
+				break
+			}
+			out := day{Date: d.Date, Total: amount(d.Total, cur), Purchases: []purchase{}}
+			for _, b := range d.Purchases {
+				out.Purchases = append(out.Purchases, purchaseOf(b, cur, who, page.Me))
+			}
+			count += len(d.Purchases)
+			f.Days = append(f.Days, out)
+		}
+		if len(f.Days) == 0 && !f.Truncated {
+			said += " Nothing was spent in it."
+		}
+	}
+	return f, said
+}
+
+func stateSaid(page model.PeriodPage) string {
+	switch {
+	case page.State == model.StateNew:
+		return "No account counts yet, so there are no figures."
+	case page.State == model.StateLoading:
+		return "No figures yet: no account that counts has been read."
+	case page.State == model.StateDisconnected:
+		return "A bank's access has ended: these are the last known figures, and the real balance may be lower. "
+	case page.Period == nil:
+		return "Every account that counts was read, and none gave a balance."
+	}
+	return ""
+}
+
+type rangeIn struct {
+	From string `json:"from,omitempty" jsonschema:"the first day, YYYY-MM-DD; leave out to start as far back as this person may see"`
+	To   string `json:"to,omitempty" jsonschema:"the last day, YYYY-MM-DD; leave out for up to today"`
+}
+
+type purchases struct {
+	Freshness   freshness  `json:"freshness"`
+	From        model.Date `json:"from"`
+	To          model.Date `json:"to"`
+	VisibleFrom model.Date `json:"visibleFrom,omitempty"` // this person may see nothing before this day
+	Total       *money     `json:"total"`                 // null when the list stops early
+	Purchases   []purchase `json:"purchases"`
+	Truncated   bool       `json:"truncated,omitempty"`
+}
+
+func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) {
+	from, err := optionalDate("from", in.From)
+	if err != nil {
+		return nil, "", err
+	}
+	to, err := optionalDate("to", in.To)
+	if err != nil {
+		return nil, "", err
+	}
+	if from != "" && to != "" && to < from {
+		return nil, "", badInput{"to", "to comes before from."}
+	}
+	list, err := t.view.Purchases(ctx, t.me, from, to)
+	if err != nil {
+		return nil, "", err
+	}
+	if list.Since != "" && to != "" && to < list.Since {
+		return nil, "", &view.OutOfReachError{Since: list.Since}
+	}
+	who, err := t.names(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	out := purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
+	var total model.Cents
+	for i, b := range list.Purchases {
+		if i == maxPurchases {
+			out.Truncated = true
+			break
+		}
+		total += b.Amount
+		out.Purchases = append(out.Purchases, purchaseOf(b, list.Currency, who, t.me.ID))
+	}
+	var said string
+	if out.Truncated {
+		said = fmt.Sprintf("The first %d purchases, newest first; ask for fewer days for the rest.", maxPurchases)
+	} else {
+		sum := amount(total, list.Currency)
+		out.Total = &sum
+		said = fmt.Sprintf("%s, %s in all.", plural(len(out.Purchases), "purchase"), sum)
+	}
+	if list.Since != "" && from < list.Since {
+		out.VisibleFrom = list.Since
+		said += " This person can see back to " + string(list.Since) + " only, so nothing before it is included."
+	}
+	return out, said + " " + out.Freshness.Said, nil
+}
+
+func optionalDate(field, s string) (model.Date, error) {
+	if s == "" {
+		return "", nil
+	}
+	d, err := model.ParseDate(s)
+	if err != nil {
+		return "", badInput{field, field + " is a day written YYYY-MM-DD."}
+	}
+	return d, nil
+}
+
+type idIn struct {
+	ID string `json:"id" jsonschema:"the purchase's id, from a list of purchases"`
+}
+
+type onePurchase struct {
+	Freshness freshness `json:"freshness"`
+	Purchase  purchase  `json:"purchase"`
+}
+
+func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
+	if in.ID == "" || len(in.ID) > 200 {
+		return nil, "", badInput{"id", "id is the id of a purchase, from a list of purchases."}
+	}
+	list, err := t.view.Purchase(ctx, t.me, in.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	who, err := t.names(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID)
+	out := onePurchase{Freshness: fresh(list.Freshness), Purchase: p}
+	said := fmt.Sprintf("A %s of %s on %s, paid by %s.", p.Kind, p.Amount, p.Date, p.PaidBy)
+	if p.MoneyBack {
+		said = fmt.Sprintf("Money back of %s on %s.", amount(-list.Purchases[0].Amount, list.Currency), p.Date)
+	}
+	return out, said + " " + out.Freshness.Said, nil
+}
+
+// names come with the current period, which everyone may see.
+func (t *tools) names(ctx context.Context) (map[int64]string, error) {
+	page, err := t.view.Period(ctx, t.me, 0)
+	if err != nil {
+		return nil, err
+	}
+	return names(page.People), nil
+}
+
+type notCounted struct {
+	Freshness     freshness `json:"freshness"`
+	Missing       []string  `json:"missing"` // accounts that count but are not in the figures yet
+	NeverSpending []string  `json:"neverSpending"`
+}
+
+var neverSpending = []string{
+	"Money moved between the owner's own accounts and pockets, an account in the owner's name at another bank included.",
+	"Currency exchanges, and card checks of nothing.",
+	"Money coming in, such as the top-up, salary or money from someone else. Only money back from a shop is listed, as negative spending.",
+	"Accounts the admin has not chosen to count: they are never shown.",
+}
+
+func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error) {
+	page, err := t.view.Period(ctx, t.me, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	out := notCounted{Freshness: fresh(page.Freshness), Missing: page.Missing, NeverSpending: neverSpending}
+	said := "Every account that counts is in the figures."
+	if len(page.Missing) > 0 {
+		said = "Some accounts that count are not in the figures yet: see missing."
+	}
+	return out, said, nil
+}
