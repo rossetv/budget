@@ -1,0 +1,206 @@
+{
+  "source": "US Treasury, Treasury Reporting Rates of Exchange",
+  "date": "2026-09-30",
+  "currencies": [
+    {
+      "code": "AED",
+      "decimals": 2,
+      "per_euro": "4.1691"
+    },
+    {
+      "code": "ALL",
+      "decimals": 2,
+      "per_euro": "91.6572"
+    },
+    {
+      "code": "AUD",
+      "decimals": 2,
+      "per_euro": "1.6288"
+    },
+    {
+      "code": "BAM",
+      "decimals": 2,
+      "per_euro": "1.9546"
+    },
+    {
+      "code": "BRL",
+      "decimals": 2,
+      "per_euro": "6.2350"
+    },
+    {
+      "code": "CAD",
+      "decimals": 2,
+      "per_euro": "1.6095"
+    },
+    {
+      "code": "CHF",
+      "decimals": 2,
+      "per_euro": "0.9478"
+    },
+    {
+      "code": "CNY",
+      "decimals": 2,
+      "per_euro": "7.6107"
+    },
+    {
+      "code": "CZK",
+      "decimals": 2,
+      "per_euro": "23.8150"
+    },
+    {
+      "code": "DKK",
+      "decimals": 2,
+      "per_euro": "7.4722"
+    },
+    {
+      "code": "EGP",
+      "decimals": 2,
+      "per_euro": "58.8990"
+    },
+    {
+      "code": "GBP",
+      "decimals": 2,
+      "per_euro": "0.8536"
+    },
+    {
+      "code": "GEL",
+      "decimals": 2,
+      "per_euro": "2.9137"
+    },
+    {
+      "code": "HKD",
+      "decimals": 2,
+      "per_euro": "8.9058"
+    },
+    {
+      "code": "HUF",
+      "decimals": 2,
+      "per_euro": "365.8797"
+    },
+    {
+      "code": "IDR",
+      "decimals": 2,
+      "per_euro": "20278.8763"
+    },
+    {
+      "code": "ILS",
+      "decimals": 2,
+      "per_euro": "3.4892"
+    },
+    {
+      "code": "INR",
+      "decimals": 2,
+      "per_euro": "108.7741"
+    },
+    {
+      "code": "ISK",
+      "decimals": 0,
+      "per_euro": "136.5834"
+    },
+    {
+      "code": "JPY",
+      "decimals": 0,
+      "per_euro": "178.3087"
+    },
+    {
+      "code": "KRW",
+      "decimals": 0,
+      "per_euro": "1538.0363"
+    },
+    {
+      "code": "KWD",
+      "decimals": 3,
+      "per_euro": "0.3496"
+    },
+    {
+      "code": "KZT",
+      "decimals": 2,
+      "per_euro": "499.4098"
+    },
+    {
+      "code": "MAD",
+      "decimals": 2,
+      "per_euro": "10.9739"
+    },
+    {
+      "code": "MXN",
+      "decimals": 2,
+      "per_euro": "20.5834"
+    },
+    {
+      "code": "MYR",
+      "decimals": 2,
+      "per_euro": "4.6243"
+    },
+    {
+      "code": "NOK",
+      "decimals": 2,
+      "per_euro": "10.8854"
+    },
+    {
+      "code": "NZD",
+      "decimals": 2,
+      "per_euro": "2.0102"
+    },
+    {
+      "code": "PHP",
+      "decimals": 2,
+      "per_euro": "71.1215"
+    },
+    {
+      "code": "PLN",
+      "decimals": 2,
+      "per_euro": "4.3655"
+    },
+    {
+      "code": "QAR",
+      "decimals": 2,
+      "per_euro": "4.1317"
+    },
+    {
+      "code": "RON",
+      "decimals": 2,
+      "per_euro": "5.2758"
+    },
+    {
+      "code": "SAR",
+      "decimals": 2,
+      "per_euro": "4.2565"
+    },
+    {
+      "code": "SEK",
+      "decimals": 2,
+      "per_euro": "11.3314"
+    },
+    {
+      "code": "SGD",
+      "decimals": 2,
+      "per_euro": "1.4495"
+    },
+    {
+      "code": "THB",
+      "decimals": 2,
+      "per_euro": "38.1158"
+    },
+    {
+      "code": "TRY",
+      "decimals": 2,
+      "per_euro": "55.6198"
+    },
+    {
+      "code": "USD",
+      "decimals": 2,
+      "per_euro": "1.1351"
+    },
+    {
+      "code": "VND",
+      "decimals": 0,
+      "per_euro": "29465.3802"
+    },
+    {
+      "code": "ZAR",
+      "decimals": 2,
+      "per_euro": "18.6073"
+    }
+  ]
+}
