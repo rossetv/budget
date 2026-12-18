@@ -117,15 +117,15 @@ They see only what the page lets them see.
 
 Before an update changes the form of the database, the app also keeps its copy as it was, as
 `backups/budget-version-N.db`, which is never thinned out. If that copy cannot be made, the update does not start.
-An older image refuses a newer database: to go back, restore that copy as below, then start the older image.
+An older image refuses a newer database: to go back, restore that copy as below.
 
 To restore:
 
 1. Stop the app.
 2. Delete a leftover `budget.db-journal`.
-3. Put the copy in the place of `budget.db`, and keep `session.json`: a bank whose session is not in it
-   must be approved again.
-4. Start the app.
+3. Put the copy in the place of `budget.db` and give it to user 65532 (`sudo chown 65532 budget.db`), or
+   the app does not start. Keep `session.json`: a bank whose session is not in it must be approved again.
+4. Start the app, on the older image if you are going back.
 
 A lost admin address can be changed only from the server:
 
