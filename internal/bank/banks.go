@@ -2,7 +2,9 @@ package bank
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,6 +13,10 @@ import (
 
 	"github.com/rossetv/budget/internal/model"
 )
+
+// usualAccess is how long an approval lasts at a bank that does not say: the 90 days every bank in the
+// European Economic Area gives at least.
+const usualAccess = 90 * 24 * time.Hour
 
 // Banks lists the banks that serve a person, from every country.
 func (c *Client) Banks(ctx context.Context) ([]model.BankInfo, error) {
@@ -30,16 +36,20 @@ func (c *Client) Banks(ctx context.Context) ([]model.BankInfo, error) {
 		if b.Name == "" || b.Country == "" || !slices.Contains(b.PSUTypes, "personal") {
 			continue
 		}
-		list = append(list, model.BankInfo{
-			BankID:    model.BankID{Country: b.Country, Name: b.Name},
-			MaxAccess: time.Duration(b.MaxValid) * time.Second,
-		})
+		access := usualAccess
+		if b.MaxValid > 0 {
+			access = time.Duration(min(b.MaxValid, int64(math.MaxInt64/time.Second))) * time.Second
+		}
+		list = append(list, model.BankInfo{BankID: model.BankID{Country: b.Country, Name: b.Name}, MaxAccess: access})
 	}
 	return list, nil
 }
 
 // Authorise gives the address of the bank's approval page.
 func (c *Client) Authorise(ctx context.Context, bank model.BankID, state string, until time.Time) (string, error) {
+	if !until.After(c.now()) {
+		return "", errors.New("an approval cannot end before it begins")
+	}
 	body := map[string]any{
 		"access":       map[string]any{"valid_until": until.UTC().Format(time.RFC3339)},
 		"aspsp":        map[string]any{"name": bank.Name, "country": bank.Country},

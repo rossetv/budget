@@ -9,7 +9,9 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,7 +56,7 @@ func fixture(t testing.TB, name string) []byte {
 
 type call struct {
 	Method, Path string
-	Query        map[string][]string
+	Query        url.Values
 	Header       http.Header
 	Body         string
 }
@@ -195,7 +197,9 @@ func TestEveryPageOfTheSampleIsRead(t *testing.T) {
 	if len(got) != want || want < 150 {
 		t.Fatalf("got %d entries, want %d", len(got), want)
 	}
-	if f.calls[0].Query["date_from"][0] != "2027-02-01" || f.calls[1].Query["continuation_key"][0] != "key-1" {
+	if f.calls[0].Query.Get("date_from") != "2027-02-01" || f.calls[1].Query.Get("continuation_key") != "key-1" ||
+		f.calls[1].Query.Get("date_from") != "2027-02-01" || f.calls[2].Query.Get("continuation_key") != "key-2" ||
+		f.calls[2].Query.Get("date_from") != "2027-02-01" {
 		t.Fatalf("queries wrong: %v %v", f.calls[0].Query, f.calls[1].Query)
 	}
 	for _, e := range got {
@@ -235,6 +239,9 @@ func TestAPageWithNoEntriesDoesNotEndTheRead(t *testing.T) {
 	if err != nil || len(got) != 2 || len(f.calls) != 3 {
 		t.Fatalf("got %d entries, %d calls, %v", len(got), len(f.calls), err)
 	}
+	if q := f.calls[2].Query; q.Get("strategy") != "longest" || q.Get("continuation_key") != "key-2" {
+		t.Fatalf("query %v", q)
+	}
 }
 
 func TestAKeyThatRepeatsIsAnErrorWithNoEntries(t *testing.T) {
@@ -265,12 +272,33 @@ func TestAnErrorHalfWayGivesNoEntries(t *testing.T) {
 	}
 }
 
-func TestAnEntryThatCannotBeUsedMakesTheAccountUnreadable(t *testing.T) {
-	f := newFake(t)
-	f.handle = pagesOf([]json.RawMessage{entryJSON(nil), entryJSON(map[string]any{"credit_debit_indicator": nil})})
-	got, err := f.client().Entries(t.Context(), main1, "", dublin, nil)
-	if !errors.Is(err, model.ErrUnreadable) || errors.Is(err, model.ErrUnavailable) || got != nil {
-		t.Fatalf("got %v, %v", got, err)
+func TestAMalformedEntryFailsTheReadWithoutMakingTheAccountUnreadable(t *testing.T) {
+	for name, over := range map[string]map[string]any{
+		"unknown direction":   {"credit_debit_indicator": "SIDEWAYS"},
+		"too many decimals":   {"transaction_amount": map[string]any{"currency": "JPY", "amount": "1500.5"}},
+		"booked with no date": {"booking_date": nil, "entry_reference": nil},
+		"not an object":       {"status": []any{1}},
+	} {
+		f := newFake(t)
+		f.handle = pagesOf([]json.RawMessage{entryJSON(nil), entryJSON(over)})
+		got, err := f.client().Entries(t.Context(), main1, "", dublin, nil)
+		if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrUnreadable) || got != nil {
+			t.Errorf("%s: got %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestASignedAmountTakesItsDirectionFromTheIndicatorElseTheSign(t *testing.T) {
+	for _, tc := range []struct {
+		indicator any
+		amount    string
+		credit    bool
+	}{{"DBIT", "-12.00", false}, {"CRDT", "-12.00", true}, {nil, "-12.00", false}, {nil, "12.00", true}, {"DBIT", "12.00", false}} {
+		e, err := readOne(t, map[string]any{"credit_debit_indicator": tc.indicator,
+			"transaction_amount": map[string]any{"currency": "EUR", "amount": tc.amount}})
+		if err != nil || e.Amount != 1200 || e.Credit != tc.credit {
+			t.Errorf("%v %s: %+v %v", tc.indicator, tc.amount, e, err)
+		}
 	}
 }
 
@@ -552,19 +580,23 @@ func TestEachFailureHasItsKind(t *testing.T) {
 		refused bool
 		ended   bool
 		unavail bool
+		account bool
 	}{
-		{"asked too often", 429, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false},
-		{"rate limit under another status", 422, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false},
-		{"expired", 401, "EXPIRED_SESSION", "", false, true, false},
-		{"closed", 403, "CLOSED_SESSION", "", false, true, false},
-		{"revoked", 400, "REVOKED_SESSION", "", false, true, false},
-		{"wrong status", 422, "WRONG_SESSION_STATUS", "", false, true, false},
-		{"bank error", 400, "ASPSP_ERROR", "", false, false, true},
-		{"bank timeout", 408, "ASPSP_TIMEOUT", "", false, false, true},
-		{"server error", 500, "", "", false, false, true},
-		{"bad gateway", 502, "", "", false, false, true},
-		{"anything else", 422, "PSU_HEADER_NOT_PROVIDED", "", false, false, false},
-		{"our own bad token is not the end of access", 401, "INVALID_TOKEN", "", false, false, false},
+		{"account not accessible", 422, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "", false, false, false, true},
+		{"account not accessible under a server error", 500, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "", false, false, false, true},
+		{"no such account", 404, "ACCOUNT_DOES_NOT_EXIST", "", false, false, false, true},
+		{"asked too often", 429, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false, false},
+		{"rate limit under another status", 422, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false, false},
+		{"expired", 401, "EXPIRED_SESSION", "", false, true, false, false},
+		{"closed", 403, "CLOSED_SESSION", "", false, true, false, false},
+		{"revoked", 400, "REVOKED_SESSION", "", false, true, false, false},
+		{"wrong status", 422, "WRONG_SESSION_STATUS", "", false, true, false, false},
+		{"bank error", 400, "ASPSP_ERROR", "", false, false, true, false},
+		{"bank timeout", 408, "ASPSP_TIMEOUT", "", false, false, true, false},
+		{"server error", 500, "", "", false, false, true, false},
+		{"bad gateway", 502, "", "", false, false, true, false},
+		{"anything else", 422, "PSU_HEADER_NOT_PROVIDED", "", false, false, false, false},
+		{"our own bad token is not the end of access", 401, "INVALID_TOKEN", "", false, false, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -577,7 +609,8 @@ func TestEachFailureHasItsKind(t *testing.T) {
 			if err == nil ||
 				errors.Is(err, model.ErrRefused) != tc.refused ||
 				errors.Is(err, model.ErrAccessEnded) != tc.ended ||
-				errors.Is(err, model.ErrUnavailable) != tc.unavail {
+				errors.Is(err, model.ErrUnavailable) != tc.unavail ||
+				errors.Is(err, model.ErrUnreadable) != tc.account {
 				t.Fatalf("got %v", err)
 			}
 			if strings.Contains(err.Error(), "uid-main") || strings.Contains(err.Error(), "Alex") {
@@ -698,7 +731,7 @@ func TestAmountsAreWholeCentsWithTheSignFromTheIndicator(t *testing.T) {
 	if _, err := readOne(t, map[string]any{"transaction_amount": map[string]any{"currency": "JPY", "amount": "1500.5"}}); err == nil {
 		t.Error("half a yen was accepted")
 	}
-	for _, bad := range []string{"", "-1.00", "1.234", "1,50", "abc", ".5", "99999999999999999.00", "1e3"} {
+	for _, bad := range []string{"", "--1.00", "1.234", "1,50", "abc", ".5", "99999999999999999.00", "1e3"} {
 		if _, err := readOne(t, map[string]any{"transaction_amount": map[string]any{"currency": "EUR", "amount": bad}}); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
@@ -758,7 +791,9 @@ func TestDatesFollowTheContract(t *testing.T) {
 		failed string
 	}{
 		{"the bank's booking date is kept", map[string]any{"booking_date": "2027-05-03"}, "2027-05-03", ""},
-		{"pending takes the day in its reference", map[string]any{"status": "PDNG", "booking_date": nil, "value_date": "2027-05-01"}, "2027-05-04", ""},
+		{"the value date comes before the reference", map[string]any{"status": "PDNG", "booking_date": nil, "value_date": "2027-05-01"}, "2027-05-01", ""},
+		{"the day it was made comes before the reference", map[string]any{"booking_date": nil, "transaction_date": "2027-05-02"}, "2027-05-02", ""},
+		{"pending takes the day in its reference", map[string]any{"status": "PDNG", "booking_date": nil}, "2027-05-04", ""},
 		{"the reference day is in the installation's zone", map[string]any{"status": "PDNG", "booking_date": nil, "entry_reference": lateNight}, "2027-04-16", ""},
 		{"an old reference gives way to the value date", map[string]any{"status": "PDNG", "booking_date": nil, "entry_reference": tooOld, "value_date": "2027-05-01"}, "2027-05-01", ""},
 		{"pending with nothing takes the day of the read", map[string]any{"status": "PDNG", "booking_date": nil, "entry_reference": tooOld}, "2027-05-04", ""},
@@ -773,7 +808,7 @@ func TestDatesFollowTheContract(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e, err := readOne(t, tc.over)
 			if tc.failed != "" {
-				if !errors.Is(err, model.ErrUnreadable) || !strings.Contains(err.Error(), tc.failed) {
+				if !errors.Is(err, model.ErrUnavailable) || !strings.Contains(err.Error(), tc.failed) {
 					t.Fatalf("got %v", err)
 				}
 				return
@@ -802,7 +837,7 @@ func TestNoErrorHoldsAPrivateValue(t *testing.T) {
 	)
 	private := []string{uid, session, code, name, shop, "4242.42", "999.99"}
 	bad := entryJSON(map[string]any{
-		"credit_debit_indicator": nil, "creditor": map[string]any{"name": shop},
+		"credit_debit_indicator": "SIDEWAYS", "creditor": map[string]any{"name": shop},
 		"transaction_amount": map[string]any{"currency": "EUR", "amount": "4242.42"},
 	})
 	f := newFake(t)
@@ -848,10 +883,41 @@ func TestNoErrorHoldsAPrivateValue(t *testing.T) {
 	}
 }
 
-func TestTheClientHonoursTheProxySettingAndFollowsNoRedirect(t *testing.T) {
+// The proxy settings are read once in a process, so the call through the proxy is made in a fresh one.
+func TestTheClientGoesToTheBankThroughTheProxyOfTheEnvironment(t *testing.T) {
+	if os.Getenv("BANK_TEST_PROXY_CHILD") != "" {
+		_, _ = New(app, testKey, "https://budget.example.test").Banks(t.Context())
+		return
+	}
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.Host)
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(proxy.Close)
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTheClientGoesToTheBankThroughTheProxyOfTheEnvironment$")
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, "NO_PROXY") && !strings.EqualFold(k, "HTTPS_PROXY") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "BANK_TEST_PROXY_CHILD=1", "HTTPS_PROXY="+proxy.URL)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(asked, []string{"CONNECT api.enablebanking.com:443"}) {
+		t.Fatalf("the proxy was asked %v", asked)
+	}
+}
+
+func TestTheClientFollowsNoRedirect(t *testing.T) {
 	cl := New(app, testKey, "https://budget.example.test")
-	tr, ok := cl.http.Transport.(*http.Transport)
-	if !ok || tr.Proxy == nil || cl.http.Timeout <= 0 || cl.base != "https://api.enablebanking.com" {
+	if cl.http.Timeout <= 0 || cl.base != "https://api.enablebanking.com" {
 		t.Fatalf("%+v", cl.http)
 	}
 	other := newFake(t)
@@ -987,5 +1053,41 @@ func TestABankThatWantsMoreVisitorDetailsIsAskedWithNone(t *testing.T) {
 		if strings.HasPrefix(strings.ToLower(k), "psu-") {
 			t.Fatalf("the second try sent %s", k)
 		}
+	}
+}
+
+func TestABankThatGivesNoLongestApprovalGetsTheUsualOne(t *testing.T) {
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {
+		writeJSON(w, 200, map[string]any{"aspsps": []any{
+			map[string]any{"name": "Example Bank", "country": "IE", "psu_types": []string{"personal"}},
+			map[string]any{"name": "Sample Savings", "country": "IE", "psu_types": []string{"personal"}, "maximum_consent_validity": 0},
+		}})
+		return true
+	}
+	list, err := f.client().Banks(t.Context())
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	for _, b := range list {
+		if b.MaxAccess != 90*24*time.Hour {
+			t.Errorf("%+v", b)
+		}
+	}
+}
+
+func TestAnApprovalThatWouldEndAlreadyIsNotAskedFor(t *testing.T) {
+	f := newFake(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, c call) bool {
+		writeJSON(w, 200, fixture(t, "auth.json"))
+		return true
+	}
+	for _, until := range []time.Time{readAt, readAt.Add(-time.Hour)} {
+		if _, err := f.client().Authorise(t.Context(), model.BankID{Country: "IE", Name: "Example Bank"}, "s", until); err == nil {
+			t.Errorf("%v was asked for", until)
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("%d calls", len(f.calls))
 	}
 }

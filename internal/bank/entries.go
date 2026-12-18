@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -68,10 +69,11 @@ func (c *Client) Entries(ctx context.Context, a model.Account, since model.Date,
 	}
 	now := c.now()
 	route := "/accounts/" + url.PathEscape(a.UID) + "/transactions"
-	query := map[string]string{"strategy": "longest"}
+	first := map[string]string{"strategy": "longest"}
 	if since != "" {
-		query = map[string]string{"date_from": string(since)}
+		first = map[string]string{"date_from": string(since)}
 	}
+	query := first
 
 	var raws []json.RawMessage
 	seen := map[string]bool{}
@@ -94,14 +96,15 @@ func (c *Client) Entries(ctx context.Context, a model.Account, since model.Date,
 			return nil, fmt.Errorf("the bank's pages do not end: %w", model.ErrUnavailable)
 		}
 		seen[*out.Continuation] = true
-		query = map[string]string{"continuation_key": *out.Continuation}
+		query = maps.Clone(first)
+		query["continuation_key"] = *out.Continuation
 	}
 
 	entries := make([]model.Entry, 0, len(raws))
 	for _, raw := range raws {
 		e, err := entry(raw, a, now, loc)
 		if err != nil {
-			return nil, fmt.Errorf("an entry could not be used: %w: %w", err, model.ErrUnreadable)
+			return nil, fmt.Errorf("an entry could not be used: %w: %w", err, model.ErrUnavailable)
 		}
 		entries = append(entries, e)
 	}
@@ -175,22 +178,24 @@ func entry(raw json.RawMessage, a model.Account, now time.Time, loc *time.Locati
 	if e.Status == "HOLD" {
 		e.Status = model.StatusPending
 	}
-	switch r.Indicator {
-	case "CRDT":
-		e.Credit = true
-	case "DBIT":
-	default:
-		return e, fmt.Errorf("an entry did not say whether money came in or went out")
-	}
 	cur := e.Currency
 	if cur == "" {
 		cur = a.Currency
 	}
-	n, err := parseCents(r.Amount.Amount, decimalsOf(cur), false)
+	n, err := parseCents(r.Amount.Amount, decimalsOf(cur), true)
 	if err != nil {
 		return e, fmt.Errorf("an entry had an amount that could not be read")
 	}
-	e.Amount = n
+	switch r.Indicator {
+	case "CRDT":
+		e.Credit = true
+	case "DBIT":
+	case "":
+		e.Credit = n >= 0
+	default:
+		return e, fmt.Errorf("an entry did not say whether money came in or went out")
+	}
+	e.Amount = max(n, -n)
 	booked := e.Status == model.StatusBooked
 	e.ValueDate, _ = model.ParseDate(r.Value)
 	e.TransactionDate, _ = model.ParseDate(r.Transaction)
@@ -272,9 +277,15 @@ func kindOf(code, sub, description string, card bool, merchant string, otherAcco
 	return model.EntryUnknown
 }
 
-// fillDate follows the contract: the day in the reference, the value date or the day it was made, and for
+// fillDate follows the contract: the value date, the day it was made, the day in the reference, and for
 // an entry not yet booked the day of the read.
 func fillDate(ref string, value, made model.Date, booked bool, now time.Time, loc *time.Location) model.Date {
+	if value != "" {
+		return value
+	}
+	if made != "" {
+		return made
+	}
 	if len(ref) >= 8 {
 		if secs, err := strconv.ParseUint(ref[:8], 16, 32); err == nil {
 			t := time.Unix(int64(secs), 0)
@@ -282,12 +293,6 @@ func fillDate(ref string, value, made model.Date, booked bool, now time.Time, lo
 				return model.DateOf(t.In(loc))
 			}
 		}
-	}
-	if value != "" {
-		return value
-	}
-	if made != "" {
-		return made
 	}
 	if !booked {
 		return model.DateOf(now.In(loc))

@@ -179,6 +179,8 @@ func (c *Client) failure(resp *http.Response, raw []byte) error {
 		return &model.RefusedError{RetryAt: c.retryAt(resp.Header.Get("Retry-After"))}
 	case code == "EXPIRED_SESSION", code == "CLOSED_SESSION", code == "REVOKED_SESSION", code == "WRONG_SESSION_STATUS":
 		return model.ErrAccessEnded
+	case code == "ASPSP_ACCOUNT_NOT_ACCESSIBLE", code == "ACCOUNT_DOES_NOT_EXIST":
+		return fmt.Errorf("the bank does not give this account (status %d, %s): %w", resp.StatusCode, code, model.ErrUnreadable)
 	case code == "PSU_HEADER_NOT_PROVIDED":
 		return fmt.Errorf("the bank service turned the request down (status %d): %w", resp.StatusCode, errHeaders)
 	case resp.StatusCode >= 500, code == "ASPSP_ERROR", code == "ASPSP_TIMEOUT", resp.StatusCode == http.StatusRequestTimeout:
