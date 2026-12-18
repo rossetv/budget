@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -27,6 +28,20 @@ func TestTrackingIsSetByTheAdminAndAFutureDayIsRefused(t *testing.T) {
 	wantProblem(t, w, http.StatusBadRequest, model.ProblemFuture)
 	if problemIn(t, w).Field != "from" {
 		t.Errorf("the field is %q", problemIn(t, w).Field)
+	}
+	s.reader.from, s.reader.failure = "2027-01-04", nil
+	for _, body := range []string{`{}`, `{"from":null}`} {
+		for _, path := range []string{"/api/tracking", "/api/tracking/preview"} {
+			method := "PUT"
+			if strings.HasSuffix(path, "preview") {
+				method = "POST"
+			}
+			w := s.do(t, method, path, alex, body)
+			wantProblem(t, w, http.StatusBadRequest, model.ProblemBadRequest)
+			if problemIn(t, w).Field != "from" || s.reader.from != "2027-01-04" {
+				t.Errorf("%s %s %s: field %q, start %q", method, path, body, problemIn(t, w).Field, s.reader.from)
+			}
+		}
 	}
 	for _, from := range []string{"yesterday", "2027-13-01", "2027-1-4"} {
 		w := s.do(t, "PUT", "/api/tracking", alex, `{"from":"`+from+`"}`)

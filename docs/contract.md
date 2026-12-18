@@ -56,7 +56,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
 | `PUT /api/accounts` | site | admin | `AccountsChange` | 204; 409 `none-counts`, `currencies` or `unusable` |
-| `PUT /api/tracking` | site | admin | `TrackingChange` | 204; 400 `future` with field `from` for a day after today. An empty `from` tracks everything. Also marks that setup asked |
+| `PUT /api/tracking` | site | admin | `TrackingChange` | 204; 400 `future` with field `from` for a day after today. An empty `from` tracks everything; a body without `from` is 400 `bad-request`. Also marks that setup asked |
 | `POST /api/tracking/preview` | site | admin | `TrackingChange` | `TrackingPreview`; 400 `future` as above |
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
 | `PUT /api/budgets/{first}` | site | admin | `BudgetInput` | 204, in place of that budget; errors as for `POST` |

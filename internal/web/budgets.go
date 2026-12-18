@@ -37,10 +37,17 @@ func (s *server) previewTracking(w http.ResponseWriter, r *http.Request, _ model
 }
 
 func trackingChange(r *http.Request) (model.TrackingChange, error) {
-	var c model.TrackingChange
-	if err := decode(r, &c); err != nil {
-		return c, err
+	var in struct {
+		From *model.Date `json:"from"`
 	}
+	if err := decode(r, &in); err != nil {
+		return model.TrackingChange{}, err
+	}
+	// Without it the body asks for nothing, and must not clear the start.
+	if in.From == nil {
+		return model.TrackingChange{}, badField("from")
+	}
+	c := model.TrackingChange{From: *in.From}
 	if c.From != "" && !validDay(c.From) {
 		return c, badField("from")
 	}
