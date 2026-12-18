@@ -40,9 +40,9 @@ func TestWithSeveralEuroAccountsTheAdminChooses(t *testing.T) {
 		equal(t, a.main(), "")
 		equal(t, len(a.bank.calls), 0)
 
-		wantErr(t, a.ChooseAccount(t.Context(), dollars.Hash), model.ErrNotFound)
-		wantErr(t, a.ChooseAccount(t.Context(), "hash-unknown"), model.ErrNotFound)
-		must(t, a.ChooseAccount(t.Context(), savings.Hash))
+		wantErr(t, a.ChooseAccount(t.Context(), dollars.Hash, phone), model.ErrNotFound)
+		wantErr(t, a.ChooseAccount(t.Context(), "hash-unknown", phone), model.ErrNotFound)
+		must(t, a.ChooseAccount(t.Context(), savings.Hash, phone))
 		synctest.Wait()
 		equal(t, a.sync().Balance, 99900)
 	})
@@ -53,7 +53,7 @@ func TestALateReadOfTheEarlierAccountIsDroppedAndItsPersonGetsTheNewOne(t *testi
 		a.bank.entries[household.UID] = []model.Entry{booked(household, "late", today())}
 		a.bank.hold(nil)
 		waiting := a.refreshing(t.Context())
-		must(t, a.ChooseAccount(t.Context(), savings.Hash))
+		must(t, a.ChooseAccount(t.Context(), savings.Hash, phone))
 		must(t, <-waiting)
 		equal(t, a.sync().Balance, 99900)
 		equal(t, a.stored(household), nil)
@@ -64,7 +64,7 @@ func TestARefusalOfAReadCutShortStillHolds(t *testing.T) {
 	connected(t, func(t *testing.T, a *app) {
 		a.bank.hold(model.ErrRefused)
 		waiting := a.refreshing(t.Context())
-		must(t, a.ChooseAccount(t.Context(), savings.Hash))
+		must(t, a.ChooseAccount(t.Context(), savings.Hash, phone))
 		wantErr(t, <-waiting, model.ErrNotYet)
 		equal(t, a.sync().NextTry, time.Now().Add(6*time.Hour).UTC())
 		equal(t, len(a.bank.reads(savings)), 0)
@@ -115,7 +115,7 @@ func TestAnApprovalThatCannotBeUsedLeavesTheOldOne(t *testing.T) {
 				must(t, err)
 				_, err = a.Start(t.Context(), state)
 				must(t, err)
-				wantErr(t, a.Finish(t.Context(), state, c.code), c.want)
+				wantErr(t, a.Finish(t.Context(), state, c.code, phone), c.want)
 				equal(t, a.session(), "first")
 				equal(t, a.main(), household.Hash)
 				must(t, a.refresh())
@@ -136,7 +136,7 @@ func TestOnlyAnApprovalJustStartedIsTaken(t *testing.T) {
 		_, err := a.Start(a.t.Context(), state)
 		return err
 	}
-	finish := func(a *app, state string) error { return a.Finish(a.t.Context(), state, "code") }
+	finish := func(a *app, state string) error { return a.Finish(a.t.Context(), state, "code", phone) }
 	for name, use := range map[string]func(t *testing.T, a *app, state string) error{
 		"a return before the start":   func(_ *testing.T, a *app, state string) error { return finish(a, state) },
 		"a start with another state":  func(_ *testing.T, a *app, _ string) error { return start(a, "made-up") },
@@ -145,7 +145,7 @@ func TestOnlyAnApprovalJustStartedIsTaken(t *testing.T) {
 		"a return with another state": func(t *testing.T, a *app, state string) error { must(t, start(a, state)); return finish(a, "made-up") },
 		"a cancelled one, made up": func(t *testing.T, a *app, state string) error {
 			must(t, start(a, state))
-			return a.Finish(t.Context(), "made-up", "")
+			return a.Finish(t.Context(), "made-up", "", phone)
 		},
 		"a start after ten minutes": func(_ *testing.T, a *app, state string) error { time.Sleep(10 * time.Minute); return start(a, state) },
 		"a return after ten minutes": func(t *testing.T, a *app, state string) error {
@@ -222,11 +222,34 @@ func TestTheBankCannotBeChangedOnceConnected(t *testing.T) {
 	})
 }
 
+func TestReadsForTheAdminDoNotUseUpTheBackgroundOnes(t *testing.T) {
+	connected(t, func(t *testing.T, a *app) {
+		ctx, end := context.WithCancel(t.Context())
+		defer end()
+		go a.Run(ctx)
+		time.Sleep(20 * time.Hour) // the timer has used all four by now
+		asked := len(a.bank.calls)
+
+		must(t, a.approve(approvalOf("second", household, savings)))
+		synctest.Wait()
+		must(t, a.ChooseAccount(t.Context(), savings.Hash, phone))
+		synctest.Wait()
+		equal(t, a.sync().Balance, 99900)
+		forAdmin := a.bank.calls[asked:]
+		equal(t, len(forAdmin), 6) // two reads: both accounts' entries and one balance each
+		for _, c := range forAdmin {
+			if c.visitor == nil || *c.visitor != phone {
+				t.Errorf("asked for the %s of %s as a background read", c.what, c.account)
+			}
+		}
+	}, savings)
+}
+
 func TestChoosingTheShownAccountLeavesItsReadAlone(t *testing.T) {
 	connected(t, func(t *testing.T, a *app) {
 		release := a.bank.hold(nil)
 		waiting := a.refreshing(t.Context())
-		must(t, a.ChooseAccount(t.Context(), household.Hash))
+		must(t, a.ChooseAccount(t.Context(), household.Hash, phone))
 		release()
 		must(t, <-waiting)
 		equal(t, len(a.bank.reads(household)), 1)
@@ -242,7 +265,7 @@ func TestAnApprovalIsTakenEvenWhenThePersonLeft(t *testing.T) {
 		must(t, err)
 		ctx, leave := context.WithCancel(t.Context())
 		leave()
-		must(t, a.Finish(ctx, state, "code"))
+		must(t, a.Finish(ctx, state, "code", phone))
 		equal(t, a.session(), "first")
 	})
 }
@@ -262,7 +285,7 @@ func TestTheLogSaysWhatHappenedAndNothingPrivate(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.bank.entries[household.UID] = []model.Entry{booked(household, "reference-1", today())}
 		must(t, a.approve(approvalOf("session-secret", household, savings, dollars)))
-		must(t, a.ChooseAccount(t.Context(), household.Hash))
+		must(t, a.ChooseAccount(t.Context(), household.Hash, phone))
 		synctest.Wait()
 		a.bank.fail(model.ErrUnavailable, savings)
 		must(t, a.refresh())
@@ -271,7 +294,7 @@ func TestTheLogSaysWhatHappenedAndNothingPrivate(t *testing.T) {
 			wantErr(t, a.refresh(), failure)
 			time.Sleep(6 * time.Hour)
 		}
-		wantErr(t, a.Finish(t.Context(), "made-up-state", "one-time-code"), model.ErrUnknownReturn)
+		wantErr(t, a.Finish(t.Context(), "made-up-state", "one-time-code", phone), model.ErrUnknownReturn)
 
 		log := a.logs.String()
 		for _, said := range []string{"approved access", "read the bank", "could not be read", "refused", "access has ended", "does not belong"} {

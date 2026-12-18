@@ -218,7 +218,7 @@ func (a *app) approve(s model.Session) error {
 	must(a.t, err)
 	_, err = a.Start(a.t.Context(), state)
 	must(a.t, err)
-	return a.Finish(a.t.Context(), state, "one-time-code")
+	return a.Finish(a.t.Context(), state, "one-time-code", phone)
 }
 
 func approvalOf(id string, accounts ...model.Account) model.Session {

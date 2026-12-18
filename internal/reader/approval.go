@@ -127,7 +127,7 @@ func (r *Reader) use(state string, finish bool, now time.Time) (approval, error)
 }
 
 // Finish goes on when the person closes the page, as the bank's code works only once.
-func (r *Reader) Finish(_ context.Context, state, code string) error {
+func (r *Reader) Finish(_ context.Context, state, code string, v model.Visitor) error {
 	if _, err := r.use(state, true, time.Now()); err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func (r *Reader) Finish(_ context.Context, state, code string) error {
 		r.log.Warn("cannot finish the bank's approval; the one from before stays in use", "err", err)
 		return err
 	}
-	if err := r.adopt(r.ctx, session); err != nil {
+	if err := r.adopt(r.ctx, session, v); err != nil {
 		r.log.Warn("did not take the new approval; the one from before stays in use", "err", err)
 		return err
 	}
@@ -148,7 +148,7 @@ func (r *Reader) Finish(_ context.Context, state, code string) error {
 	return nil
 }
 
-func (r *Reader) adopt(ctx context.Context, session model.Session) error {
+func (r *Reader) adopt(ctx context.Context, session model.Session, v model.Visitor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	i, err := r.store.Installation(ctx)
@@ -188,11 +188,11 @@ func (r *Reader) adopt(ctx context.Context, session model.Session) error {
 			return err
 		}
 	}
-	r.start(nil)
+	r.start(&v)
 	return nil
 }
 
-func (r *Reader) ChooseAccount(ctx context.Context, hash string) error {
+func (r *Reader) ChooseAccount(ctx context.Context, hash string, v model.Visitor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	session, err := r.store.Session(ctx)
@@ -213,6 +213,6 @@ func (r *Reader) ChooseAccount(ctx context.Context, hash string) error {
 		return err
 	}
 	r.log.Info("the admin chose the account to show")
-	r.start(nil)
+	r.start(&v)
 	return nil
 }

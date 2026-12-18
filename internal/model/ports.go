@@ -103,10 +103,11 @@ type Reader interface {
 	// That read never joins one begun under the earlier approval, and an ErrAccessEnded from such an
 	// earlier read is not saved, because it would end the new approval.
 	// An empty code means the person said no. After any error the approval from before stays in use.
-	Finish(ctx context.Context, state, code string) error
-	// ChooseAccount starts a read without waiting for it, as Finish does. It gives ErrNotFound for an
-	// account that is not approved or not in euro.
-	ChooseAccount(ctx context.Context, hash string) error
+	// The Visitor is the admin, so that the bank does not count the read as a background one.
+	Finish(ctx context.Context, state, code string, v Visitor) error
+	// ChooseAccount starts a read for the admin without waiting for it, as Finish does. It gives
+	// ErrNotFound for an account that is not approved or not in euro.
+	ChooseAccount(ctx context.Context, hash string, v Visitor) error
 }
 
 // View gives what one person may see, for the page and for Claude alike.

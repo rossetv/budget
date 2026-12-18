@@ -150,7 +150,7 @@ func TestARefusalHoldsForEveryoneThroughARestartAndAnotherAccount(t *testing.T) 
 		a.bank.fail(nil)
 
 		a.restart()
-		must(t, a.ChooseAccount(t.Context(), savings.Hash))
+		must(t, a.ChooseAccount(t.Context(), savings.Hash, phone))
 		synctest.Wait()
 		wantErr(t, a.refresh(), model.ErrNotYet)
 		must(t, a.approve(approvalOf("second", household, savings)))
