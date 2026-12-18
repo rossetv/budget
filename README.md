@@ -151,11 +151,11 @@ Money and periods
 - English only.
 - Personal accounts only; not for credit cards or overdrafts.
 - One currency: accounts from several banks count together, but only in one currency.
-- Automatic matching needs the same transfer three times, so a monthly budget is found after about 3 months. Until then set it by hand.
-- Changing a budget's length or first day cuts the last earlier period short.
+- Automatic matching needs the same transfer three times, so a monthly budget is found after about 3 months. Until then set it by hand. A top-up shifted by more than a weekend or holiday would explain may not be matched, and its period then shows no budget.
+- Changing a budget's length or first day cuts the last earlier period short. Changing back does not restore the periods the first change replaced.
 - If the top-up is missing and another transfer from the same pocket arrives, it is taken for a changed top-up.
 - A top-up moved for good by a day or two is read as a late one until the new day has occurred more often than the old; then earlier periods are re-dated (amounts unchanged).
-- A shifted top-up shows the small transfer as the week's budget for up to two days.
+- While a top-up arrives late, a smaller transfer from the same account that arrived on the due day is shown as that period's budget until the usual one arrives (up to two days).
 - A transfer between counted accounts can skew the balance until both banks show it.
 - A transfer to your own account at another bank shows as spending until the other side arrives.
 - Topping up with another account's card counts as spending.
@@ -170,6 +170,7 @@ Sign-in and Claude
 Publishing
 - The pre-push check runs on the developer's machine and can be skipped; the publish check stops the image, not the code upload.
 - The Sigstore log names the repository and that an image was published, even while the repository is private.
+- The owner's GitHub and Docker Hub account name stays visible in the repository address, the image name, the signature and the commits.
 - Checked at phone sizes in a browser only, not on a real phone.
 
 ## Privacy
