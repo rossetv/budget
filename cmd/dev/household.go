@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/rsa"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/budget/internal/bank"
@@ -38,6 +41,8 @@ type household struct {
 	reader *reader.Reader
 	view   *view.View
 
+	noBalances atomic.Bool // the banks answer every balance with none
+
 	bankAddress string
 	bankServer  *http.Server
 }
@@ -55,7 +60,7 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 		return nil, errors.Join(err, listener.Close())
 	}
 	h.bankAddress = "http://" + listener.Addr().String()
-	h.bankServer = &http.Server{Handler: h.bank, ReadHeaderTimeout: time.Minute}
+	h.bankServer = &http.Server{Handler: h.bankHandler(), ReadHeaderTimeout: time.Minute}
 	go func() { _ = h.bankServer.Serve(listener) }()
 	client := bank.New(application, key, site, bank.WithBaseURL(h.bankAddress), bank.WithClock(h.clock.now))
 	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
@@ -75,6 +80,18 @@ func ratesOn(at time.Time) rates.Table {
 	}
 	packed.Date = at.Format(time.DateOnly)
 	return packed
+}
+
+// bankHandler is the pretend banks, which can be made to say that they have no balance to give.
+func (h *household) bankHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.noBalances.Load() && strings.HasSuffix(r.URL.Path, "/balances") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"balances":[]}`)
+			return
+		}
+		h.bank.ServeHTTP(w, r)
+	})
 }
 
 func (h *household) close() error {

@@ -330,6 +330,11 @@ var promises = map[string]func(shown){
 		s.is("the pocket still counts and cannot be read", pocket.Counts && pocket.State != model.AccountOpen)
 		s.is("the current account is still in the figures", s.account(devbank.Main).InFigures() && s.rules.Now().Balance > 0)
 	},
+	"pending": func(s shown) {
+		a := s.account(devbank.Everyday)
+		s.is("the account counts and was read, without a balance", a.Counts && !a.LastRead.IsZero() && a.BalanceRead.IsZero() && !a.InFigures())
+		s.is("its entries were read, and are only traces until a balance comes", len(s.Entries) == 0 && len(s.Traces) > 0)
+	},
 
 	"purchases": oneOfEach, "details": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
 	"earlier": earlier, "earlier-1": earlier, "earlier-2": earlier, "earlier-3": earlier, "earlier-4": earlier, "earlier-5": earlier,
@@ -417,6 +422,26 @@ func TestThePageNamesTheCurrencyOfAPurchaseMadeAbroad(t *testing.T) {
 	}
 	if !slices.ContainsFunc(list.Purchases, func(p model.Purchase) bool { return p.Original != nil && p.Original.Currency != "" }) {
 		t.Error("no purchase names the currency it was paid in")
+	}
+}
+
+func TestTheViewWaitsForABalanceThatIsNotComing(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.February, 10, 9, 0, 0, 0, devbank.Zone))
+	pending, _ := find("pending")
+	if err := pending.seed(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := h.store.PersonByEmail(t.Context(), alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := h.view.Period(t.Context(), admin, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.State != model.StateLive || page.Period != nil || len(page.Missing) != 1 {
+		t.Errorf("the page is %q, with period %v and %q missing", page.State, page.Period, page.Missing)
 	}
 }
 

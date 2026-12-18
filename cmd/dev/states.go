@@ -44,6 +44,7 @@ var states = []state{
 	{"two-accounts", sam, "/", "", twoBanks},
 	{"two-banks-refused", sam, "/", "", twoBanksRefused},
 	{"closed", alex, "/", "", closed},
+	{"pending", alex, "/", "", noBalance},
 
 	{"earlier", sam, "/", "step back a week", now(earlierWeeks)},
 	{"earlier-1", sam, "/", "step back 1 week, to one with money left over", now(earlierWeeks)},
@@ -327,6 +328,14 @@ func plain(currency string) func(context.Context, *household) error {
 		h.bank.Serve(devbank.Plain(currency).At(h.start))
 		return inTurn(ctx, h.moveIn, h.approveSample, h.weekly(250_00), h.settle)
 	}
+}
+
+// noBalance is a household at Sample Savings alone, whose entries are read and whose balance the bank
+// does not give, so that nothing can be added up yet.
+func noBalance(ctx context.Context, h *household) error {
+	h.noBalances.Store(true)
+	h.bank.Serve(devbank.Plain("EUR").At(h.start))
+	return inTurn(ctx, h.moveIn, h.approveSample, h.settle)
 }
 
 // byHand is Alex alone, with one account and no pockets, and a budget set by hand from Fridays.
