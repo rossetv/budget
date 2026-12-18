@@ -8,9 +8,6 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// 4 March 2026 is a Wednesday.
-const firstWednesday = model.Date("2026-03-04")
-
 func TestTheTopUpIsLearntFromItsHistory(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -65,17 +62,17 @@ func TestTheTopUpIsLearntFromItsHistory(t *testing.T) {
 			h.weekly(firstWednesday.AddDays(1), "09:00", 2000, 2000, 2000, 2000, 2000, 2000)
 			h.weekly(firstWednesday, "07:10", 45000, 45000, 0, 45000, 45000, 0)
 		}, "2026-04-09 12:00", []model.Cents{45000, 45000, 0, 45000, 45000, 0}},
-		{"a few large transfers do not win over a long habit", func(h *history) {
+		{"a few larger transfers that brought less in all do not win", func(h *history) {
 			h.weekly(firstWednesday, "07:10", 45000, 45000, 45000, 45000, 45000, 45000)
-			h.weekly(firstWednesday.AddDays(2), "09:00", 120000, 120000, 120000)
+			h.weekly(firstWednesday.AddDays(2), "09:00", 80000, 80000, 80000)
 		}, "2026-04-08 12:00", []model.Cents{45000, 45000, 45000, 45000, 45000, 45000}},
 	}
 	for _, c := range cases {
 		h := newHistory(t)
 		c.build(h)
-		b := h.asOf(c.asOf)
-		if got := budgets(b); !slices.Equal(got, c.want) || b.Week(0).Start.Weekday() != time.Wednesday {
-			t.Errorf("%s: got %v from %s, want %v", c.name, got, b.Week(0).Start.Weekday(), c.want)
+		r := h.asOf(c.asOf)
+		if got := budgets(r); !slices.Equal(got, c.want) || r.Period(0).First.Weekday() != time.Wednesday {
+			t.Errorf("%s: got %v from %s, want %v", c.name, got, r.Period(0).First.Weekday(), c.want)
 		}
 	}
 }
@@ -100,12 +97,13 @@ func TestNothingClaimsABudgetUntilATransferRepeatsWeekly(t *testing.T) {
 	for _, c := range cases {
 		h := newHistory(t)
 		c.build(h)
-		b := h.asOf("2026-04-16 12:00")
-		now := b.Now(52000)
-		if b.Week(0).Start != "2026-04-13" || now.BudgetLeft != 0 || now.Extra != 52000 {
-			t.Errorf("%s: the week starts on %s with %d of %d left", c.name, b.Week(0).Start, now.BudgetLeft, now.Balance)
+		h.balance(52000)
+		r := h.asOf("2026-04-16 12:00")
+		now := r.Now()
+		if r.Period(0).First != "2026-04-13" || now.BudgetLeft != 0 || now.Extra != 52000 {
+			t.Errorf("%s: the week starts on %s with %d of %d left", c.name, r.Period(0).First, now.BudgetLeft, now.Balance)
 		}
-		for i, amount := range budgets(b) {
+		for i, amount := range budgets(r) {
 			if amount != 0 {
 				t.Errorf("%s: week %d claims %d", c.name, i, amount)
 			}
@@ -113,113 +111,204 @@ func TestNothingClaimsABudgetUntilATransferRepeatsWeekly(t *testing.T) {
 	}
 }
 
-func TestAMovedTopUpKeepsTheBudgetsOfEarlierWeeks(t *testing.T) {
+func TestADailyTopUpGivesDailyPeriods(t *testing.T) {
+	h := newHistory(t)
+	for i := range 5 {
+		h.pocketIn("savings", string(model.Date("2026-06-01").AddDays(i))+" 06:00", 4000)
+	}
+	h.buy("2026-06-05 09:00", 1500)
+	h.balance(9000)
+	r := h.asOf("2026-06-05 12:00")
+	p, now := r.Period(0), r.Now()
+	if p.First != "2026-06-05" || p.Every != model.Daily || p.Budget == nil || *p.Budget != 4000 || now.BudgetLeft != 2500 || now.Pace != nil {
+		t.Errorf("period %+v, now %+v", p, now)
+	}
+	if r.Budget().Rhythm != (model.Rhythm{Every: model.Daily}) {
+		t.Errorf("rhythm %+v", r.Budget().Rhythm)
+	}
+}
+
+func TestAMonthlyTopUpKeepsItsDayThroughWeekendsAndHolidays(t *testing.T) {
+	h := newHistory(t)
+	// Meant for the 28th: a Saturday in February and in March 2026, so once early and once late.
+	for _, day := range []string{"2026-01-28", "2026-02-27", "2026-03-30", "2026-04-28"} {
+		h.pocketIn("savings", day+" 07:00", 150000)
+	}
+	r := h.asOf("2026-05-02 12:00")
+	if got, want := firsts(r), []model.Date{"2026-01-28", "2026-02-28", "2026-03-28", "2026-04-28"}; !slices.Equal(got, want) {
+		t.Errorf("months start on %v, want %v", got, want)
+	}
+	if got := budgets(r); !slices.Equal(got, []model.Cents{150000, 150000, 150000, 150000}) {
+		t.Errorf("budgets %v", got)
+	}
+	if rh := r.Budget().Rhythm; rh != (model.Rhythm{Every: model.Monthly, Day: 28}) {
+		t.Errorf("rhythm %+v", rh)
+	}
+	// 28 June 2026 is a Sunday, so its top-up comes on the Friday before, and is Extra until the month begins.
+	h.pocketIn("savings", "2026-05-28 07:00", 150000)
+	h.pocketIn("savings", "2026-06-26 07:00", 150000)
+	h.balance(170000)
+	early := h.asOf("2026-06-26 18:00")
+	if p := early.Period(0); p.First != "2026-05-28" || *p.Budget != 150000 || early.Now().BudgetLeft != 150000 || early.Now().Extra != 20000 {
+		t.Errorf("on the 26th the month is %+v with %+v", p, early.Now())
+	}
+	if p := h.asOf("2026-06-28 18:00").Period(0); p.First != "2026-06-28" || *p.Budget != 150000 {
+		t.Errorf("on the 28th the month is %+v", p)
+	}
+}
+
+func TestAShiftCountsOnlyForTheSameAmountWithNoneOnTheDay(t *testing.T) {
+	h := newHistory(t)
+	h.weekly(firstWednesday, "07:10", 45000, 45000, 45000)
+	h.pocketIn("savings", "2026-03-24 09:00", 6000)  // a stray the day before
+	h.pocketIn("savings", "2026-03-26 09:00", 45000) // the usual amount, late
+	h.pocketIn("savings", "2026-03-31 09:00", 45000) // early, the day before its own
+	h.pocketIn("savings", "2026-04-01 07:10", 45000)
+	r := h.asOf("2026-04-02 12:00")
+	if got := budgets(r); !slices.Equal(got, []model.Cents{45000, 45000, 45000, 45000, 45000}) {
+		t.Errorf("budgets %v", got)
+	}
+}
+
+func TestATopUpThatMovesCountsFromTheFirstOfTwo(t *testing.T) {
 	const e = model.Cents(45000)
 	// Four Wednesdays, the last on 25 March.
 	cases := []struct {
-		name  string
-		build func(h *history)
-		asOf  string
-		day   time.Weekday
-		want  []model.Cents
+		name   string
+		build  func(h *history)
+		asOf   string
+		firsts []model.Date
+		want   []model.Cents
 	}{
-		{"another pocket, one week in", func(h *history) {
+		{"another pocket, once", func(h *history) {
 			h.weeklyFrom("holidays", "2026-04-01", "09:00", e)
-		}, "2026-04-01 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0}},
-		{"another pocket, two weeks in", func(h *history) {
+		}, "2026-04-02 12:00", nil, []model.Cents{e, e, e, e, 0}},
+		{"another pocket, twice", func(h *history) {
 			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, e)
-		}, "2026-04-08 12:00", time.Wednesday, []model.Cents{e, e, e, e, e, e}},
-		{"another pocket beside the old one", func(h *history) {
-			h.weekly("2026-04-01", "07:10", 0, 46000)
-			h.weeklyFrom("holidays", "2026-04-01", "07:10", e, e, 0)
-		}, "2026-04-15 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, 46000, 0}},
-		{"another pocket with a gap between its two", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, 0, e)
-		}, "2026-04-15 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, 0, 0}},
-		{"another pocket, then a new amount from it", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, e, 48000)
-		}, "2026-04-15 12:00", time.Wednesday, []model.Cents{e, e, e, e, e, e, 48000}},
-		{"another pocket and back", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, e, e)
-			h.weekly("2026-04-22", "07:10", e, e)
-		}, "2026-04-29 12:00", time.Wednesday, []model.Cents{e, e, e, e, e, e, e, e, e}},
-		{"a later weekday, one week in", func(h *history) {
-			h.weekly("2026-04-03", "07:10", e)
-		}, "2026-04-04 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0}},
-		{"a later weekday, where the pocket had sent something else before", func(h *history) {
-			h.pocketIn("savings", "2026-03-13 09:00", 13000)
+		}, "2026-04-09 12:00", nil, []model.Cents{e, e, e, e, e, e}},
+		{"another pocket, while the old one still comes", func(h *history) {
+			h.weekly("2026-04-01", "07:10", e, e)
+			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, e)
+		}, "2026-04-09 12:00", nil, []model.Cents{e, e, e, e, e, e}},
+		{"two days later, which a weekend explains", func(h *history) {
 			h.weekly("2026-04-03", "07:10", e, e)
-		}, "2026-04-10 12:00", time.Friday, []model.Cents{e, e, e, e, 0, e, e}},
-		{"a later weekday, two weeks in", func(h *history) {
-			h.weekly("2026-04-03", "07:10", e, e)
-		}, "2026-04-10 12:00", time.Friday, []model.Cents{e, e, e, e, 0, e, e}},
-		{"an earlier weekday, while the old day is not over", func(h *history) {
-			h.weekly("2026-03-30", "07:10", e, e)
-		}, "2026-04-08 06:00", time.Wednesday, []model.Cents{e, e, e, e, 0, 0}},
-		{"an earlier weekday, once the old day is over", func(h *history) {
-			h.weekly("2026-03-30", "07:10", e, e)
-		}, "2026-04-09 12:00", time.Monday, []model.Cents{e, e, e, e, e, e}},
-		{"an earlier weekday, but the old one comes back in the second week", func(h *history) {
-			h.weekly("2026-03-30", "07:10", e, e)
-			h.weekly("2026-04-08", "07:10", e)
-		}, "2026-04-12 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, e}},
-		{"another weekday and back", func(h *history) {
-			h.weekly("2026-04-03", "07:10", e, e, e)
-			h.weekly("2026-04-22", "07:10", e, e)
-		}, "2026-05-02 12:00", time.Wednesday, []model.Cents{e, e, e, e, e, e, e, e, e}},
-		{"a week that holds the last old one and the first new one", func(h *history) {
-			h.weekly("2026-03-27", "07:10", 48000, 48000, 48000)
-			h.weekly("2026-04-13", "07:10", 48000, 48000)
-		}, "2026-04-25 12:00", time.Monday, []model.Cents{e, e, e, 48000, 48000, 48000, 48000, 48000}},
-		{"another pocket, weekday and amount, after two weeks", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-03", "07:10", 52000, 52000)
-		}, "2026-04-14 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, 0}},
-		{"another pocket, weekday and amount, after three weeks", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-03", "07:10", 52000, 52000, 52000)
-		}, "2026-04-17 12:00", time.Friday, []model.Cents{e, e, e, e, 0, 52000, 52000, 52000}},
-		{"another pocket and weekday with the same amount, after two weeks", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-03", "07:10", e, e)
-		}, "2026-04-14 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, 0}},
-		{"another pocket, weekday and amount, and back", func(h *history) {
-			h.weeklyFrom("holidays", "2026-04-03", "07:10", 52000, 52000, 52000)
-			h.weekly("2026-04-22", "07:10", e, e, e)
-		}, "2026-05-07 12:00", time.Wednesday, []model.Cents{e, e, e, e, 52000, 52000, 52000, e, e, e}},
-		{"missing for a week", func(h *history) {
-			h.weekly("2026-04-08", "07:10", e)
-		}, "2026-04-08 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, e}},
-		{"missing for three weeks, with an odd transfer and a small weekly one beside it", func(h *history) {
-			h.weekly("2026-03-05", "09:00", 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000)
-			h.weekly("2026-04-10", "07:10", e)
-			h.weekly("2026-04-22", "07:10", e)
-		}, "2026-04-23 12:00", time.Wednesday, []model.Cents{e, e, e, e, 0, 0, 0, e}},
+		}, "2026-04-11 12:00", nil, []model.Cents{e, e, e, e, e, e}},
+		{"another weekday, twice", func(h *history) {
+			h.weekly("2026-04-04", "07:10", e, e)
+		}, "2026-04-12 12:00", []model.Date{"2026-03-04", "2026-03-11", "2026-03-18", "2026-03-25", "2026-04-01", "2026-04-04", "2026-04-11"}, []model.Cents{e, e, e, e, 0, e, e}},
+		{"another weekday, while the old one comes back between", func(h *history) {
+			h.weekly("2026-03-28", "07:10", e, e)
+			h.weekly("2026-04-01", "07:10", e)
+		}, "2026-04-05 12:00", nil, []model.Cents{e, e, e, e, e}},
+		{"someone else, twice", func(h *history) {
+			h.paid("Sample Studio", "2026-04-01 09:00", e)
+			h.paid("Sample Studio", "2026-04-08 09:00", e)
+		}, "2026-04-09 12:00", nil, []model.Cents{e, e, e, e, 0, 0}},
+		{"another pocket, twice, the second before the old one's shift is over", func(h *history) {
+			h.weeklyFrom("holidays", "2026-03-26", "09:00", e, e)
+		}, "2026-04-02 12:00", []model.Date{"2026-03-04", "2026-03-11", "2026-03-18", "2026-03-25", "2026-04-01"}, []model.Cents{e, e, e, e, 0}},
+		{"another pocket, twice, once the old one's shift is over", func(h *history) {
+			h.weeklyFrom("holidays", "2026-03-26", "09:00", e, e)
+		}, "2026-04-04 12:00", []model.Date{"2026-03-04", "2026-03-11", "2026-03-18", "2026-03-25", "2026-03-26", "2026-04-02"}, []model.Cents{e, e, e, e, e, e}},
+		{"the old one comes once after the new one took over", func(h *history) {
+			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, e)
+			h.weekly("2026-04-15", "07:10", e)
+		}, "2026-04-16 12:00", nil, []model.Cents{e, e, e, e, e, e, 0}},
+		{"two others, the first to run twice wins", func(h *history) {
+			h.Accounts = append(h.Accounts, model.Account{Hash: "spare", Connection: 1, Holder: "Alex Example", Name: "Spare", OtherID: "S-3", Currency: "EUR", State: model.AccountOpen})
+			h.weeklyFrom("spare", "2026-04-03", "09:00", e, e)
+			h.weeklyFrom("holidays", "2026-04-01", "09:00", e, e)
+		}, "2026-04-12 12:00", []model.Date{"2026-03-04", "2026-03-11", "2026-03-18", "2026-03-25", "2026-04-01", "2026-04-08"}, []model.Cents{e, e, e, e, e, e}},
+		{"another pocket and amount, three times", func(h *history) {
+			h.weeklyFrom("holidays", "2026-04-01", "09:00", 52000, 52000, 52000)
+		}, "2026-04-16 12:00", nil, []model.Cents{e, e, e, e, 52000, 52000, 52000}},
+		{"another pocket and amount, after coming beside it", func(h *history) {
+			h.weeklyFrom("holidays", "2026-03-25", "09:00", 30000, 30000, 30000, 30000)
+		}, "2026-04-16 12:00", nil, []model.Cents{e, e, e, e, 0, 0, 0}},
 	}
 	for _, c := range cases {
 		h := newHistory(t)
 		h.weekly(firstWednesday, "07:10", e, e, e, e)
-		before := budgets(h.asOf("2026-03-26 12:00"))
 		c.build(h)
-		b := h.asOf(c.asOf)
-		got := budgets(b)
-		if !slices.Equal(got, c.want) || b.Week(0).Start.Weekday() != c.day {
-			t.Errorf("%s: got %v from %s, want %v", c.name, got, b.Week(0).Start.Weekday(), c.want)
-		}
-		if c.name != "a week that holds the last old one and the first new one" && !slices.Equal(got[:4], before) {
-			t.Errorf("%s: the first weeks had %v and now have %v", c.name, before, got[:4])
+		r := h.asOf(c.asOf)
+		if got := budgets(r); !slices.Equal(got, c.want) || c.firsts != nil && !slices.Equal(firsts(r), c.firsts) {
+			t.Errorf("%s: got %v from %v, want %v", c.name, got, firsts(r), c.want)
 		}
 	}
 }
 
-func TestALongSettledTopUpIsNotReplacedByALargerTransferBesideIt(t *testing.T) {
-	// What the rival stream brought in the first weeks, before it became large and weekly.
-	for _, early := range [][]model.Cents{{2000000, 2000000}, {100000, 100000, 100000}} {
-		h := newHistory(t)
-		h.weekly(firstWednesday, "07:10", slices.Repeat([]model.Cents{45000}, 30)...)
-		h.weekly(firstWednesday.AddDays(2), "07:10", early...)
-		h.weekly(firstWednesday.AddDays(86), "07:10", slices.Repeat([]model.Cents{2000000}, 18)...)
-		for _, amount := range budgets(h.asOf("2026-09-25 12:00")) {
-			if amount != 45000 {
-				t.Fatalf("after %v a week has the budget %d, want 45000", early, amount)
-			}
+func TestAPickFollowsItsAmountButNeverMoves(t *testing.T) {
+	h := usual(t)
+	h.weekly("2026-04-01", "07:10", 48000)
+	h.weeklyFrom("holidays", "2026-04-08", "07:10", 48000, 48000)
+	if got := budgets(h.asOf("2026-04-16 12:00")); !slices.Equal(got, []model.Cents{45000, 45000, 45000, 45000, 48000, 48000, 48000}) {
+		t.Errorf("the app's own choice gives %v", got)
+	}
+	status := h.asOf("2026-04-16 12:00").Budget()
+	savings := slices.IndexFunc(status.Transfers, func(t model.RegularTransfer) bool { return t.From == "Sample Savings" })
+	if savings < 0 || status.Transfers[savings].InUse {
+		t.Fatalf("transfers %+v", status.Transfers)
+	}
+	h.Budget.Pick = status.Transfers[savings].ID
+	if got := budgets(h.asOf("2026-04-16 12:00")); !slices.Equal(got, []model.Cents{45000, 45000, 45000, 45000, 48000, 0, 0}) {
+		t.Errorf("the pick gives %v", got)
+	}
+	h.Budget.Pick = "week/3/gone"
+	if got := budgets(h.asOf("2026-04-16 12:00")); slices.ContainsFunc(got, func(c model.Cents) bool { return c != 0 }) {
+		t.Errorf("a pick no longer found still has a budget: %v", got)
+	}
+}
+
+func TestATopUpThatBecomesMonthlyCountsFromItsFirstMonth(t *testing.T) {
+	const e = model.Cents(45000)
+	h := newHistory(t)
+	h.weekly("2026-01-07", "07:10", e, e, e, e)
+	// The 28th of February and of March 2026 are Saturdays, too far from a Wednesday for a weekend to explain.
+	h.pocketIn("savings", "2026-02-28 07:10", e)
+	h.pocketIn("savings", "2026-03-28 07:10", e)
+	r := h.asOf("2026-03-29 12:00")
+	want := []model.Date{"2026-01-07", "2026-01-14", "2026-01-21", "2026-01-28", "2026-02-04", "2026-02-11", "2026-02-18", "2026-02-25", "2026-02-28", "2026-03-28"}
+	if got := firsts(r); !slices.Equal(got, want) || r.Period(1).Last != "2026-03-27" || r.Period(2).Last != "2026-02-27" || r.Period(0).Every != model.Monthly {
+		t.Errorf("periods start on %v", got)
+	}
+	if got := budgets(r); !slices.Equal(got, []model.Cents{e, e, e, e, 0, 0, 0, 0, e, e}) {
+		t.Errorf("budgets %v", got)
+	}
+}
+
+func TestRegularPaymentsAreListedAndOnlyTheOwnerCanBeChosen(t *testing.T) {
+	h := newHistory(t)
+	for _, day := range []string{"2026-01-28", "2026-02-27", "2026-03-30", "2026-04-28"} {
+		h.paid("Sample Studio", day+" 09:00", 150000)
+	}
+	r := h.asOf("2026-05-02 12:00")
+	status := r.Budget()
+	if len(status.Transfers) != 1 || status.Transfers[0].Own || status.Transfers[0].Choice || status.Transfers[0].InUse || status.Amount != nil || status.Transfers[0].From != "Sample Studio" {
+		t.Errorf("with only outside payments: %+v", status)
+	}
+	h.weekly("2026-04-01", "07:10", 45000, 45000, 45000, 45000)
+	status = h.asOf("2026-05-02 12:00").Budget()
+	if len(status.Transfers) != 2 || !status.Transfers[1].Choice || !status.Transfers[1].InUse || *status.Amount != 45000 || status.Transfers[1].Last != "2026-04-22" {
+		t.Errorf("with one of the owner's own: %+v", status)
+	}
+}
+
+func TestAChangedAmountOnTheDayWinsOverTheUsualOneComingEarly(t *testing.T) {
+	h := usual(t)
+	h.pocketIn("savings", "2026-03-30 07:10", 45000)
+	h.pocketIn("savings", "2026-04-01 07:10", 46000)
+	if got := budgets(h.asOf("2026-04-02 12:00")); got[4] != 46000 {
+		t.Errorf("budgets %v", got)
+	}
+}
+
+func TestWhatIsDatedAfterTodayIsNotYetKnown(t *testing.T) {
+	h := newHistory(t)
+	h.weekly(firstWednesday, "07:10", 45000, 45000, 45000)
+	h.weeklyFrom("holidays", "2026-03-25", "07:10", 45000, 45000, 45000)
+	for _, tr := range h.asOf("2026-03-19 12:00").Budget().Transfers {
+		if tr.InUse != (tr.From == "Sample Savings") || tr.Last > "2026-03-19" {
+			t.Errorf("as of 19 March: %+v", tr)
 		}
 	}
 }

@@ -6,10 +6,12 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
+const someIBAN = "DE89370400440532013000"
+
 func TestOnlyWhatLeavesTheHouseholdIsSpending(t *testing.T) {
 	const at = "2026-05-13 10:00"
 	transfer := func(to model.Party, text ...string) model.Entry {
-		return model.Entry{Code: "TRANSFER", Amount: 4100, Creditor: to, Text: text}
+		return model.Entry{Kind: model.EntryTransfer, Amount: 4100, Creditor: to, Text: text}
 	}
 	cases := []struct {
 		name string
@@ -17,23 +19,28 @@ func TestOnlyWhatLeavesTheHouseholdIsSpending(t *testing.T) {
 		cost model.Cents // 0 when it is not listed
 		way  model.WayKind
 	}{
-		{"own name at another bank, in other letters", transfer(model.Party{Name: "ROBIN  EXAMPLE", IBAN: "DE89370400440532013000"}), 0, ""},
-		{"own name abroad, in the text alone", transfer(model.Party{}, "Robin Example"), 0, ""},
-		{"an approved account's IBAN", transfer(model.Party{Name: "Joint", IBAN: "IE29AIBK93115212345678"}), 0, ""},
-		{"a pocket that is not approved", transfer(model.Party{}, "To EUR Holidays"), 0, ""},
+		{"the owner at another bank, in other letters", transfer(model.Party{Name: "EXAMPLE  alex", IBAN: someIBAN}), 0, ""},
+		{"the owner abroad, named in the text alone", model.Entry{Kind: model.EntryUnknown, Amount: 4100, Creditor: model.Party{Name: "Alex Example"}}, 0, ""},
+		{"an approved account's number", transfer(model.Party{Name: "Joint", OtherID: "S-2"}), 0, ""},
+		{"a pocket that is not approved, in an approved account's currency", transfer(model.Party{}, "To EUR Holidays"), 0, ""},
+		{"words like a pocket in a currency no account has", transfer(model.Party{}, "To GBP Trip"), 4100, model.WayTransfer},
 		{"a person whose name is like a currency", transfer(model.Party{}, "To ANA Example"), 4100, model.WayTransfer},
-		{"a person who has an account, with an odd note", transfer(model.Party{Name: "Ana", OtherID: "x1"}, "To EUR"), 4100, model.WayTransfer},
-		{"a company without an account", transfer(model.Party{Name: "Northlight Energy"}, "Bill 12"), 4100, model.WayDebit},
-		{"a company with an account", transfer(model.Party{Name: "Harbour Joinery", IBAN: "DE89370400440532013000"}), 4100, model.WayTransfer},
-		{"a card payment turned round", model.Entry{Code: "CARD_PAYMENT", Credit: true, Amount: 900, Card: model.Card{Last4: "2222"}}, -900, model.WayCard},
-		{"money from someone else", model.Entry{Code: "TRANSFER", Credit: true, Amount: 900, Debtor: model.Party{Name: "Ana"}}, 0, ""},
-		{"a declined entry", model.Entry{Code: "CARD_PAYMENT", Status: "RJCT", Amount: 900}, 0, ""},
-		{"a pending entry", model.Entry{Code: "CARD_PAYMENT", Status: "PDNG", Amount: 900}, 900, model.WayOther},
+		{"a person with an account and an odd note", transfer(model.Party{Name: "Ana", OtherID: "x1"}, "To EUR"), 4100, model.WayTransfer},
+		{"a direct debit the bank marks", model.Entry{Kind: model.EntryDebit, Amount: 4100, Creditor: model.Party{Name: "Northlight Energy"}}, 4100, model.WayDebit},
+		{"money back on a card the bank gives no kind for", model.Entry{Credit: true, Amount: 900, Card: model.Card{Last4: "2222"}}, -900, model.WayCard},
+		{"a card payment turned round", model.Entry{Kind: model.EntryCard, Credit: true, Amount: 900, Card: model.Card{Last4: "2222"}}, -900, model.WayCard},
+		{"a card without its digits", model.Entry{Kind: model.EntryCard, Amount: 900}, 900, model.WayOther},
+		{"a fee", model.Entry{Kind: model.EntryOther, Amount: 300}, 300, model.WayOther},
+		{"money from someone else", model.Entry{Kind: model.EntryTransfer, Credit: true, Amount: 900, Debtor: model.Party{Name: "Jamie"}}, 0, ""},
+		{"an exchange", model.Entry{Kind: model.EntryExchange, Amount: 900}, 0, ""},
+		{"a card check", model.Entry{Kind: model.EntryCard, Card: model.Card{Last4: "1111"}}, 0, ""},
+		{"a declined entry", model.Entry{Kind: model.EntryCard, Status: "RJCT", Amount: 900}, 0, ""},
+		{"a pending entry", model.Entry{Kind: model.EntryCard, Status: model.StatusPending, Amount: 900}, 900, model.WayOther},
 	}
 	for _, c := range cases {
 		h := newHistory(t)
 		h.add(h.clock(at), c.e)
-		list := h.asOf(at).Purchases()
+		list := h.asOf(at).Spending()
 		if c.cost == 0 {
 			if len(list) != 0 {
 				t.Errorf("%s: listed as %+v", c.name, list[0].Way)
@@ -46,40 +53,147 @@ func TestOnlyWhatLeavesTheHouseholdIsSpending(t *testing.T) {
 	}
 }
 
-func TestWhatTheBankLeavesOutMatchesNoOwnAccount(t *testing.T) {
+func TestADirectDebitIsGuessedOnlyWhereTheBankNamesAccountsAndMarksNoDebits(t *testing.T) {
+	bill := model.Entry{Kind: model.EntryTransfer, Amount: 4100, Creditor: model.Party{Name: "Northlight Energy"}}
+	cases := []struct {
+		name  string
+		other model.Entry
+		want  model.WayKind
+	}{
+		{"names accounts", model.Entry{Kind: model.EntryTransfer, Amount: 1000, Creditor: model.Party{Name: "Jamie", IBAN: someIBAN}}, model.WayDebit},
+		{"names none", model.Entry{Kind: model.EntryTransfer, Amount: 1000, Creditor: model.Party{Name: "Jamie"}}, model.WayTransfer},
+		{"marks direct debits", model.Entry{Kind: model.EntryDebit, Amount: 1000, Creditor: model.Party{Name: "Gym", IBAN: someIBAN}}, model.WayTransfer},
+	}
+	for _, c := range cases {
+		h := newHistory(t)
+		h.add(h.clock("2026-05-12 09:00"), c.other)
+		h.add(h.clock("2026-05-13 09:00"), bill)
+		if got := h.asOf("2026-05-13 12:00").Spending()[0].Way.Kind; got != c.want {
+			t.Errorf("a bank that %s: the bill is %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAMatchingEntryElsewhereMakesAnOwnTransfer(t *testing.T) {
+	out := model.Entry{Kind: model.EntryTransfer, Amount: 6000, Reference: "shared"}
+	trace := func(change func(*model.Trace)) model.Trace {
+		x := model.Trace{Account: "savings", Key: "in", Credit: true, Amount: 6000, Currency: "EUR", Day: "2026-05-14"}
+		change(&x)
+		return x
+	}
+	cases := []struct {
+		name   string
+		traces []model.Trace
+		listed int
+	}{
+		{"a few days apart", []model.Trace{trace(func(*model.Trace) {})}, 0},
+		{"too far apart", []model.Trace{trace(func(x *model.Trace) { x.Day = "2026-05-18" })}, 1},
+		{"the same way round", []model.Trace{trace(func(x *model.Trace) { x.Credit = false })}, 1},
+		{"another amount", []model.Trace{trace(func(x *model.Trace) { x.Amount = 6001 })}, 1},
+		{"another currency", []model.Trace{trace(func(x *model.Trace) { x.Currency = "GBP" })}, 1},
+		{"from someone named", []model.Trace{trace(func(x *model.Trace) { x.Named = model.NamedSomeone })}, 1},
+		{"from an account that is not the owner's", []model.Trace{trace(func(x *model.Trace) { x.Other = model.MarkNumber("savings", someIBAN) })}, 1},
+		{"paid to someone named", []model.Trace{trace(func(x *model.Trace) { x.Credit, x.Account = false, "main" })}, 1},
+		{"from the owner's account by its mark", []model.Trace{trace(func(x *model.Trace) { x.Other = model.MarkNumber("savings", ownIBAN) })}, 0},
+	}
+	for _, c := range cases {
+		h := newHistory(t)
+		h.add(h.clock("2026-05-12 09:00"), out)
+		h.Traces = c.traces
+		if n := len(h.asOf("2026-05-14 12:00").Spending()); n != c.listed {
+			t.Errorf("%s: %d listed, want %d", c.name, n, c.listed)
+		}
+	}
 	h := newHistory(t)
-	h.Entries = []model.Entry{{Status: "PDNG", Code: "TRANSFER", Amount: 700, BookingDate: "2026-05-13", Creditor: model.Party{OtherID: "x1"}}}
-	h.Traces = []model.Trace{{Account: "savings", Amount: 700, BookingDate: "2026-05-13"}}
-	h.Accounts = append(h.Accounts, model.Account{Hash: "savings"})
-	if n := len(h.asOf("2026-05-13 10:00").Purchases()); n != 1 {
-		t.Errorf("%d purchases, want 1", n)
+	h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000, Creditor: model.Party{Name: "Jamie"}})
+	h.Traces = []model.Trace{trace(func(*model.Trace) {})}
+	if n := len(h.asOf("2026-05-14 12:00").Spending()); n != 1 {
+		t.Errorf("a payment to someone named was taken for an own transfer")
+	}
+}
+
+func TestOnlyAnOutAndAnInMakeAPair(t *testing.T) {
+	h := newHistory(t)
+	h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000})
+	h.add(h.clock("2026-05-12 10:00"), model.Entry{Kind: model.EntryTransfer, Credit: true, Amount: 6000})
+	h.add(h.clock("2026-05-12 11:00"), model.Entry{Kind: model.EntryTransfer, Credit: true, Amount: 7000})
+	h.Traces = []model.Trace{{Account: "savings", Key: "in", Credit: true, Amount: 7000, Currency: "EUR", Day: "2026-05-12"}}
+	r := h.asOf("2026-05-14 12:00")
+	if len(r.Spending()) != 1 || len(r.Keep().Moves) != 0 {
+		t.Errorf("listed %d, moves %+v", len(r.Spending()), r.Keep().Moves)
+	}
+}
+
+func TestEachSideMatchesOnce(t *testing.T) {
+	h := newHistory(t)
+	h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000})
+	h.add(h.clock("2026-05-13 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000})
+	h.Traces = []model.Trace{{Account: "savings", Key: "in", Credit: true, Amount: 6000, Currency: "EUR", Day: "2026-05-13"}}
+	list := h.asOf("2026-05-14 12:00").Spending()
+	if len(list) != 1 || list[0].Day() != "2026-05-12" {
+		t.Errorf("listed %+v, want the one a day off", list)
+	}
+}
+
+func TestTheNearestPairIsTakenAndTheSameReferenceFirst(t *testing.T) {
+	h := newHistory(t)
+	out := h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000})
+	h.Traces = []model.Trace{
+		{Account: "holidays", Key: "a", Reference: "another", Credit: true, Amount: 6000, Currency: "EUR", Day: "2026-05-13"},
+		{Account: "savings", Key: "b", Reference: out.Reference, Credit: true, Amount: 6000, Currency: "EUR", Day: "2026-05-13"},
+		// Two traces alone are never a pair, though nearer to each other.
+		{Account: "holidays", Key: "c", Amount: 6000, Currency: "EUR", Day: "2026-05-13"},
+	}
+	moves := h.asOf("2026-05-14 12:00").Keep().Moves
+	if len(moves) != 2 || moves[0] != (model.Move{Account: "savings", Key: "b", Other: "main"}) || moves[1] != (model.Move{Account: "main", Key: out.Key, Other: "savings"}) {
+		t.Errorf("moves %+v", moves)
+	}
+}
+
+func TestASharedReferenceAloneIsNoTransfer(t *testing.T) {
+	h := newHistory(t)
+	h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryCard, Amount: 6000, Card: model.Card{Last4: "1111"}})
+	h.Traces = []model.Trace{{Account: "savings", Key: "in", Reference: h.Entries[0].Reference, Credit: true, Amount: 6000, Currency: "EUR", Day: "2026-05-12"}}
+	if n := len(h.asOf("2026-05-14 12:00").Spending()); n != 1 {
+		t.Errorf("%d listed, want the card purchase", n)
+	}
+}
+
+func TestAMoveOnceRecognisedStaysSo(t *testing.T) {
+	h := newHistory(t)
+	e := h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000})
+	h.Kept.Moves = []model.Move{{Account: "main", Key: e.Key, Other: "gone"}}
+	r := h.asOf("2026-05-14 12:00")
+	if len(r.Spending()) != 0 || len(r.Keep().Moves) != 1 {
+		t.Errorf("spending %+v, moves %+v", r.Spending(), r.Keep().Moves)
 	}
 }
 
 func TestPurchasesWithoutATimeComeLastInTheirDay(t *testing.T) {
 	h := newHistory(t)
-	noReference := model.Entry{Status: "PDNG", Code: "CARD_PAYMENT", Amount: 1, BookingDate: "2026-05-13"}
-	h.Entries = append(h.Entries, noReference)
+	h.Entries = append(h.Entries, model.Entry{Account: "main", Key: "a", Status: model.StatusPending, Kind: model.EntryCard, Amount: 1, Currency: "EUR", BookingDate: "2026-05-13"})
 	h.buy("2026-05-13 09:00", 2)
 	h.buy("2026-05-14 00:20", 3) // booked the day before, since the bank counts days in UTC
 	h.buy("2026-05-13 18:00", 4)
 	h.buy("2026-05-14 08:00", 5)
-	h.Entries = append(h.Entries, model.Entry{Reference: "not a time", Status: "BOOK", Code: "CARD_PAYMENT", Amount: 6, BookingDate: "2026-05-13"})
-	b := h.asOf("2026-05-14 12:00")
-	want := []model.Cents{5, 4, 2, 1, 3, 6}
-	for i, p := range b.Purchases() {
-		if p.Cost != want[i] || p.At.IsZero() != (i > 2) {
-			t.Errorf("place %d: %d at %v, want %d", i, p.Cost, p.At, want[i])
+	h.Entries = append(h.Entries, model.Entry{Account: "main", Key: "b", Reference: "not a time", Status: model.StatusBooked, Kind: model.EntryCard, Amount: 6, Currency: "EUR", BookingDate: "2026-05-13"})
+	made := h.add(h.clock("2026-05-14 08:30"), model.Entry{Kind: model.EntryCard, Amount: 7})
+	h.Entries[len(h.Entries)-1].TransactionDate = "2026-05-12"
+	r := h.asOf("2026-05-14 12:00")
+	want := []model.Cents{5, 4, 2, 3, 1, 6, 7}
+	for i, s := range r.Spending() {
+		if s.Cost != want[i] || s.At.IsZero() != (i > 2) {
+			t.Errorf("place %d: %d at %v, want %d", i, s.Cost, s.At, want[i])
 		}
 	}
-	if days := b.Week(0).Days; len(days) != 2 || days[0].Total != 5 || days[1].Total != 16 {
-		t.Errorf("days %+v", days)
+	if r.Spending()[6].Day() != "2026-05-12" || made.Day() == "2026-05-12" {
+		t.Errorf("the day the purchase was made is not its day")
 	}
 }
 
 func TestAnOriginalAmountIsNeverGuessed(t *testing.T) {
 	pounds := func(change func(*model.Entry)) model.Entry {
-		e := model.Entry{Code: "CARD_PAYMENT", Amount: 2945, Exchange: &model.Exchange{
+		e := model.Entry{Kind: model.EntryCard, Amount: 2945, Exchange: &model.Exchange{
 			Currency: "EUR", Rate: "0.8500000000000000", InstructedCurrency: "EUR", InstructedAmount: "29.45",
 		}}
 		change(&e)
@@ -91,15 +205,30 @@ func TestAnOriginalAmountIsNeverGuessed(t *testing.T) {
 		want *model.Original
 	}{
 		{"a plain purchase", pounds(func(*model.Entry) {}), &model.Original{Currency: "GBP", Amount: "25.03"}},
-		{"a fee inside the euro amount", pounds(func(e *model.Entry) { e.Exchange.InstructedAmount = "28.00" }), &model.Original{Currency: "GBP"}},
-		{"money back", pounds(func(e *model.Entry) { e.Code, e.Credit = "CARD_REFUND", true }), &model.Original{Currency: "GBP"}},
+		{"a fee inside the amount", pounds(func(e *model.Entry) { e.Exchange.InstructedAmount = "28.00" }), &model.Original{Currency: "GBP"}},
+		{"money back", pounds(func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "GBP"}},
 		{"a rate the other way round", pounds(func(e *model.Entry) { e.Exchange.Currency = "GBP" }), nil},
 		{"no rate", pounds(func(e *model.Entry) { e.Exchange = nil }), nil},
 	}
 	for _, c := range cases {
-		got := PaidIn(c.e)
+		got := paidIn(c.e, model.CurrencyOf("EUR"))
 		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestAnOriginalIsFoundFromAnAccountInAnotherCurrency(t *testing.T) {
+	pounds := model.CurrencyOf("GBP")
+	// In the packed list a pound buys about 209 yen.
+	if got, ok := originalIn(reference().Currencies, pounds, "10.00", "208.89"); !ok || got.Currency != "JPY" || got.Amount != "" {
+		t.Errorf("yen from pounds: got %+v %v", got, ok)
+	}
+	// The list has no rate for the euro itself, which is too close to the Swiss franc to name from another currency.
+	if got, ok := originalIn(reference().Currencies, pounds, "10.00", "1.1715"); ok {
+		t.Errorf("euro from pounds: got %+v", got)
+	}
+	if _, ok := originalIn(reference().Currencies, model.CurrencyOf("XXX"), "10.00", "208.89"); ok {
+		t.Error("an account in a currency the list lacks named one")
 	}
 }

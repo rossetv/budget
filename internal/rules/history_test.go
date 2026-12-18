@@ -8,28 +8,28 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// history builds made-up entries the way the bank sends them: the time inside the reference, and the
-// booking date counted in UTC.
+// history builds made-up entries the way a bank sends them: the time inside the reference, and the booking date
+// counted in UTC. Main counts; the two pockets are left out, so only their traces are known.
 type history struct {
 	t   *testing.T
 	loc *time.Location
-	Stored
+	model.Ledger
 }
+
+const ownIBAN = "IE29AIBK93115212345678"
 
 func newHistory(t *testing.T) *history {
 	t.Helper()
-	return &history{t: t, loc: zone(t, "Europe/Dublin"), Stored: Stored{
-		Accounts: []model.Account{{Hash: "main", Holder: "Robin Example", IBAN: "IE29AIBK93115212345678"}},
+	read := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	return &history{t: t, loc: zone(t, "Europe/Dublin"), Ledger: model.Ledger{
+		Installation: model.Installation{TimeZone: "Europe/Dublin", SetUp: true},
+		Accounts: []model.Account{
+			{Hash: "main", Connection: 1, Holder: "Alex Example", Name: "Main", IBAN: ownIBAN, Currency: "EUR", State: model.AccountOpen, Counts: true, LastRead: read},
+			{Hash: "savings", Connection: 1, Holder: "Alex Example", Name: "Sample Savings", OtherID: "S-1", Currency: "EUR", State: model.AccountOpen},
+			{Hash: "holidays", Connection: 1, Holder: "Alex Example", Name: "Holidays", OtherID: "S-2", Currency: "EUR", State: model.AccountOpen},
+		},
+		Budget: model.Budget{Matched: true},
 	}}
-}
-
-func zone(t *testing.T, name string) *time.Location {
-	t.Helper()
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
 }
 
 func (h *history) clock(at string) time.Time {
@@ -41,25 +41,36 @@ func (h *history) clock(at string) time.Time {
 	return v
 }
 
-func (h *history) add(at time.Time, e model.Entry) {
-	e.Account, e.Currency = "main", "EUR"
+func (h *history) add(at time.Time, e model.Entry) model.Entry {
+	if e.Account == "" {
+		e.Account = "main"
+	}
+	if e.Currency == "" {
+		e.Currency = "EUR"
+	}
 	e.Reference = fmt.Sprintf("%08x-%04x", at.Unix(), len(h.Entries))
+	e.Key = e.Reference
 	e.BookingDate = model.DateOf(at.UTC())
 	if e.Status == "" {
 		e.Status = model.StatusBooked
 	}
 	h.Entries = append(h.Entries, e)
+	return e
 }
 
 func (h *history) buy(at string, amount model.Cents) {
-	h.add(h.clock(at), model.Entry{Code: "CARD_PAYMENT", Amount: amount, Creditor: model.Party{Name: "Corner Grocer"}, Card: model.Card{Last4: "1111"}})
+	h.add(h.clock(at), model.Entry{Kind: model.EntryCard, Amount: amount, Creditor: model.Party{Name: "Corner Grocer"}, Card: model.Card{Last4: "1111"}})
 }
 
-// pocketIn brings money from one of the owner's pockets, and leaves the pocket's own side behind as a trace.
+// pocketIn brings money from a pocket, and leaves the pocket's own side behind as a trace.
 func (h *history) pocketIn(pocket, at string, amount model.Cents) {
-	h.add(h.clock(at), model.Entry{Code: "TRANSFER", Credit: true, Amount: amount, Text: []string{"To EUR"}})
-	e := h.Entries[len(h.Entries)-1]
-	h.Traces = append(h.Traces, model.Trace{Account: pocket, Reference: e.Reference, Amount: amount, Currency: "EUR", BookingDate: e.BookingDate})
+	e := h.add(h.clock(at), model.Entry{Kind: model.EntryTransfer, Credit: true, Amount: amount, Text: []string{"To EUR"}})
+	h.Traces = append(h.Traces, model.Trace{Account: pocket, Key: "t-" + e.Key, Amount: amount, Currency: "EUR", BookingDate: e.BookingDate, Day: e.Day()})
+}
+
+// paid brings money from someone outside, such as an employer.
+func (h *history) paid(from, at string, amount model.Cents) {
+	h.add(h.clock(at), model.Entry{Kind: model.EntryTransfer, Credit: true, Amount: amount, Debtor: model.Party{Name: from, IBAN: "DE89370400440532013000"}})
 }
 
 // weekly repeats a transfer from the savings pocket, skipping the weeks whose amount is 0.
@@ -75,17 +86,28 @@ func (h *history) weeklyFrom(pocket string, first model.Date, clock string, amou
 	}
 }
 
-func (h *history) asOf(at string) *Budget { return New(h.Stored, h.loc, h.clock(at)) }
+func (h *history) balance(amount model.Cents) { h.Accounts[0].Amount = amount }
 
-// budgets lists the top-up of every stored week, oldest first, with 0 for none.
-func budgets(b *Budget) []model.Cents {
+func (h *history) asOf(at string) *Rules { return New(h.Ledger, h.clock(at)) }
+
+// budgets lists the budget of every stored period, oldest first, with 0 for none.
+func budgets(r *Rules) []model.Cents {
 	var out []model.Cents
-	for ago := b.Oldest(); ago >= 0; ago-- {
+	for ago := r.Oldest(); ago >= 0; ago-- {
 		amount := model.Cents(0)
-		if w := b.Week(ago); w.TopUp != nil {
-			amount = *w.TopUp
+		if p := r.Period(ago); p.Budget != nil {
+			amount = *p.Budget
 		}
 		out = append(out, amount)
+	}
+	return out
+}
+
+// firsts lists the first day of every stored period, oldest first.
+func firsts(r *Rules) []model.Date {
+	var out []model.Date
+	for ago := r.Oldest(); ago >= 0; ago-- {
+		out = append(out, r.Period(ago).First)
 	}
 	return out
 }
