@@ -559,7 +559,8 @@
     ]);
     if (notice.key === full) return;
     notice.key = full;
-    const lean = (heading, body, button) => h('.warn.lean', h('div', h('b', heading), h('p', body)), button);
+    const lean = (heading, body, button) =>
+      h('.warn.lean', h('div', h('b', heading), body && h('p', body)), button);
     const boxes = ago
       ? []
       : [
@@ -593,10 +594,14 @@
               'Choose again which accounts count',
               h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Choose')),
             ),
+          // The bank may refuse an account, or never give its balance, so only the admin, who can see
+          // why in Settings, is told more.
           page.missing.length > 0 &&
             lean(
-              `${both(page.missing)} ${page.missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures yet`,
-              `${page.missing.length > 1 ? 'They show' : 'It shows'} after the next update`,
+              `${both(page.missing)} ${page.missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
+              isAdmin && 'Settings, under Banks, says why',
+              isAdmin &&
+                h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'See why')),
             ),
         ].filter(Boolean);
     notice.replaceChildren(...boxes);

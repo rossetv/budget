@@ -31,9 +31,9 @@
     }
   ],
   "today": "2027-02-10",
-  "updated": "2027-02-10T14:05:00Z",
-  "ageSeconds": 240,
-  "nextTry": null,
+  "updated": null,
+  "ageSeconds": 0,
+  "nextTry": "2027-02-10T20:05:00Z",
   "due": false,
   "access": [],
   "unusable": [],
