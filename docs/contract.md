@@ -13,7 +13,8 @@ types cannot say.
 | Health | `GET /health` on 127.0.0.1:8081 only, so nothing outside the container reaches it. `budget health` asks it and exits 0 or 1, as the image has no shell |
 | User | 65532:65532 |
 | Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank) and `backups/` |
-| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key. A bank put back from a copy needs approving again |
+| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key |
+| Putting a copy back | stop the app and put the copy in the place of `budget.db`; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com` and the Access team's host, both over HTTPS, through `HTTPS_PROXY` when set |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
@@ -115,7 +116,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A ticked or unticked account is not in the figures until its next read (`Account.InFigures`), which takes
   its whole history again.
 - Disconnecting deletes the bank's session, its accounts that no other approval reaches, and their entries,
-  traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it back.
+  traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it back, and the bank then needs
+  approving again.
 
 ## Entries and days
 
@@ -144,7 +146,8 @@ Of a left-out account the store keeps only booked entries that could be a transf
 a direct debit or a fee, and not of nothing. A trace holds the key, the reference, the direction, amount,
 currency, booking date and day, whether the other side is named as an account holder, as someone else or not
 at all, and `MarkNumber` of the other side's account number: a SHA-256 of the trace's own account and the
-number, so that a mark can be checked against a known account but not read, nor compared across accounts.
+number, so that marks cannot be compared across accounts. It has no key, so whoever holds the database or a
+copy of it can find the number by trying every one; that is why the copies stay on the home server.
 The bank's reference is kept as it is, as both sides of a transfer can carry it; the time of day of an
 arrival comes from the entry in the account that counts. Traces are never shown as purchases.
 
