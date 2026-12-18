@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en-IE">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1d3fd1" />
+    <title>Weekly budget, with made-up answers</title>
+    <link rel="stylesheet" href="../base.css" />
+    <link rel="stylesheet" href="../week.css" />
+    <style>
+      #states {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        z-index: 60;
+        font-size: 13px;
+        color: #fff;
+        background: #14161c;
+        border-radius: 10px;
+        padding: 6px 10px;
+      }
+      #states summary {
+        cursor: pointer;
+      }
+      #states label {
+        display: block;
+        margin: 8px 0;
+      }
+      #states select {
+        display: block;
+        color: #14161c;
+        background: #fff;
+      }
+    </style>
+    <script src="loader.js" defer></script>
+    <script src="../kit.js" defer></script>
+    <script src="../week.js" defer></script>
+    <script src="../sheet.js" defer></script>
+    <script src="../pages.js" defer></script>
+    <script src="../touch.js" defer></script>
+  </head>
+  <body>
+    <main id="app"></main>
+    <details id="states">
+      <summary>States</summary>
+      <label>State<select name="state"></select></label>
+      <label>
+        Signed in as
+        <select name="as">
+          <option value="admin">the admin</option>
+          <option value="member">a member</option>
+        </select>
+      </label>
+      <label hidden
+        >Choose the folder “states” once, as this browser can’t read files by itself
+        <input type="file" webkitdirectory
+      /></label>
+    </details>
+  </body>
+</html>
