@@ -1,0 +1,31 @@
+# Replace example/budget with the image you publish or build (see the README).
+services:
+  budget:
+    image: example/budget:latest
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080" # plain HTTP: put the tunnel or proxy in front
+    volumes:
+      - budget-data:/data
+    secrets:
+      - source: bank-key
+        target: bank-key.pem # appears as /run/secrets/bank-key.pem
+        uid: "65532"
+        mode: 0400
+    # The image's own health check applies: /budget health.
+
+secrets:
+  bank-key:
+    file: ./bank-key.pem
+
+volumes:
+  budget-data:
