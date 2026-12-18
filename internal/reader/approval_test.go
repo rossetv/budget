@@ -177,6 +177,39 @@ func TestDisconnectingKeepsWhatTheRulesGiveAndDropsTheRead(t *testing.T) {
 	})
 }
 
+func TestDisconnectingReadsAtOnceTheAccountThatStartsToCount(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		example := a.connect(exampleBank, household)
+		a.connect(sampleBank, savings)
+		a.tick(household)
+		a.refresh() // the other bank was tried a moment ago
+
+		must(t, a.Disconnect(t.Context(), example))
+		synctest.Wait()
+		equal(t, a.account(savings).Counts, true)
+		equal(t, a.account(savings).LastRead, time.Now().UTC())
+		equal(t, a.account(savings).InFigures(), true)
+	})
+}
+
+func TestDisconnectingDoesNotAskABankThatRefused(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		example := a.connect(exampleBank, household)
+		sample := a.connect(sampleBank, savings)
+		a.tick(household)
+		a.bank.fail(&model.RefusedError{RetryAt: time.Now().Add(2 * time.Hour)}, savings)
+		a.refresh()
+		asked := len(a.bank.calls)
+
+		must(t, a.Disconnect(t.Context(), example))
+		synctest.Wait()
+		equal(t, a.account(savings).Counts, true)
+		equal(t, a.account(savings).LastRead, time.Time{})
+		equal(t, len(a.bank.calls), asked)
+		equal(t, a.connection(sample).NextTry, time.Now().Add(2*time.Hour).UTC())
+	})
+}
+
 func TestTheBudgetIsWhatTheRulesWorkOutNowWhereTheHouseholdIs(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		must(t, a.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TimeZone = "Asia/Tokyo" }))
