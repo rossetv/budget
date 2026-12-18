@@ -377,10 +377,10 @@ func TestChangesThatLoseEntriesKeepWhatWasWorkedOutFromThemFirst(t *testing.T) {
 	equal(t, ledger(t, s).Kept, model.Kept{Periods: []model.KeptPeriod{week("2026-02-23")}})
 
 	err := s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
-		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-09"), week("2026-02-23")}}, nil
+		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-09"), week("2026-02-14")}}, nil
 	})
 	if err == nil {
-		t.Fatal("periods with a gap between them were kept")
+		t.Fatal("overlapping periods were kept")
 	}
 }
 

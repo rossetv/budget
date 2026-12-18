@@ -161,3 +161,29 @@ func TestTheTrackingChoiceIsKept(t *testing.T) {
 	equal(t, i.TrackFrom, model.Date("2026-01-01"))
 	equal(t, i.TrackingAsked, true)
 }
+
+func TestKeptPeriodsWithAGapAreSavedAgainByEveryPathThatSavesThem(t *testing.T) {
+	t.Parallel()
+	week := func(first model.Date) model.KeptPeriod {
+		return model.KeptPeriod{First: first, Last: first.AddDays(6), Rhythm: model.DefaultRhythm, Matched: true}
+	}
+	s, id := connected(t)
+	must(t, s.SetBudget(t.Context(), func(model.Ledger) (model.Budget, model.Kept, error) {
+		return model.Budget{Matched: true}, model.Kept{Periods: []model.KeptPeriod{week("2026-02-02"), week("2026-02-09"), week("2026-02-16")}}, nil
+	}))
+	must(t, s.ChangeBudgets(t.Context(), func(l model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: l.Budgets, Forget: &model.Span{From: "2026-02-09", To: "2026-02-15"}}, nil
+	}))
+	gapped := []model.KeptPeriod{week("2026-02-02"), week("2026-02-16")}
+	same := func(l model.Ledger) model.Kept { return model.Kept{Periods: l.Kept.Periods} }
+	must(t, s.Count(t.Context(), []string{main}, same))
+	must(t, s.Count(t.Context(), []string{main, savings}, same))
+	must(t, s.SetBudget(t.Context(), func(l model.Ledger) (model.Budget, model.Kept, error) { return l.Budget, same(l), nil }))
+	must(t, s.Disconnect(t.Context(), id, same))
+	equal(t, ledger(t, s).Kept.Periods, gapped)
+
+	overlap := model.Kept{Periods: []model.KeptPeriod{week("2026-02-02"), week("2026-02-08")}}
+	if s.Count(t.Context(), []string{main}, func(model.Ledger) model.Kept { return overlap }) == nil {
+		t.Error("overlapping periods were kept")
+	}
+}

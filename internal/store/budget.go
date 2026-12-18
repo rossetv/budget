@@ -67,8 +67,8 @@ func saveKept(ctx context.Context, tx *sql.Tx, k model.Kept) error {
 		return err
 	}
 	for i, p := range k.Periods {
-		if i > 0 && p.First != k.Periods[i-1].Last.AddDays(1) {
-			return errors.New("the earlier periods do not follow each other")
+		if i > 0 && p.First <= k.Periods[i-1].Last {
+			return errors.New("the earlier periods overlap or are out of order")
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO periods (first, last, every, day, budget, currency, matched) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			p.First, p.Last, p.Every, p.Day, p.Budget, p.Currency, p.Matched); err != nil {
@@ -146,10 +146,11 @@ func (s *Store) ChangeBudgets(ctx context.Context, change func(model.Ledger) (mo
 		if plan.Forget == nil {
 			return nil
 		}
-		// A period is forgotten when any of its days is inside the span; an empty end is no end.
-		f := *plan.Forget
-		_, err = tx.ExecContext(ctx, `DELETE FROM periods WHERE (? = '' OR last >= ?) AND (? = '' OR first <= ?)`,
-			f.From, f.From, f.To, f.To)
+		if f := plan.Forget; f != nil {
+			// A period is forgotten when any of its days is inside the span; an empty end is no end.
+			_, err = tx.ExecContext(ctx, `DELETE FROM periods WHERE (? = '' OR last >= ?) AND (? = '' OR first <= ?)`,
+				f.From, f.From, f.To, f.To)
+		}
 		return err
 	})
 }
