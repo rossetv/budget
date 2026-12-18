@@ -132,10 +132,12 @@ func saveState(ctx context.Context, tx *sql.Tx, connection int64, account string
 	return err
 }
 
+// countTheOnlyOne ticks it as Count does, as it may have been read while it did not count.
 func countTheOnlyOne(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `WITH open AS (SELECT hash FROM accounts WHERE currency <> ''
 			AND EXISTS (SELECT 1 FROM reached WHERE account = hash AND state = ?))
-		UPDATE accounts SET counts = 1 WHERE hash IN (SELECT hash FROM open)
+		UPDATE accounts SET counts = 1, ticks = ticks + 1, last_read = 0, balance_read = 0, balance = 0, booked = 0
+		WHERE hash IN (SELECT hash FROM open)
 			AND (SELECT count(*) FROM open) = 1 AND NOT EXISTS (SELECT 1 FROM accounts WHERE counts = 1)`, model.AccountOpen)
 	return err
 }
@@ -235,6 +237,9 @@ func (s *Store) Disconnect(ctx context.Context, connection int64, keep func(mode
 			return err
 		}
 		if err := changeOne(ctx, tx, `DELETE FROM connections WHERE id = ?`, connection); err != nil {
+			return err
+		}
+		if err := countTheOnlyOne(ctx, tx); err != nil {
 			return err
 		}
 		return s.changeSessions(ctx, tx, func(all map[int64]session) { delete(all, connection) })

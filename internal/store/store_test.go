@@ -292,6 +292,21 @@ func TestTheOnlyAccountThatCanCountCountsByItself(t *testing.T) {
 	}
 }
 
+func TestTheOnlyAccountLeftAfterADisconnectionCountsByItselfAndIsReadWhole(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	first := get[int64](t)(s.SaveApproval(t.Context(), 0, exampleBank, approval("first", account(main, "Main", "EUR"))))
+	second := get[int64](t)(s.SaveApproval(t.Context(), 0, sampleBank, approval("second", account(joint, "Joint", "EUR"))))
+	read(t, s, second)
+	before := find(t, s, joint)
+
+	must(t, s.Disconnect(t.Context(), first, nothingKept))
+	after := find(t, s, joint)
+	equal(t, after.Counts, true)
+	equal(t, after.Ticks, before.Ticks+1)
+	equal(t, after.LastRead, time.Time{})
+}
+
 func TestWhatCountsMustBeOpenAndInOneCurrency(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
