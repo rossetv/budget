@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="836" viewBox="0 0 830 836" role="img" aria-label="How a request reaches the budget app and is answered">
+<style>
+svg{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}
+.page,.bg{fill:#ffffff}.tint{fill:#ddf4ff}.bd{stroke:#d1d9e0}.blue-s{stroke:#0969da}.blue{fill:#0969da}
+.tx{fill:#1f2328}.q{fill:#59636e}.failt{fill:#cf222e}
+.ln{stroke:#6e7781;stroke-width:1.25;fill:none}.ah{stroke:#6e7781;fill:none}
+.dot{fill:#1f2328}.fail{fill:#cf222e}
+.hl{fill:none;stroke:#1f2328;stroke-width:2;opacity:0}.hlr{fill:none;stroke:#cf222e;stroke-width:2;opacity:0}
+circle.mv{opacity:0}
+.mv,text[style]{animation-duration:16s;animation-timing-function:linear;animation-iteration-count:infinite}
+circle.mv{animation-timing-function:linear}
+@keyframes k0{0%,100%{opacity:0}}
+@keyframes k1{0%{opacity:0}0%{opacity:0}0.5%{opacity:1}24.5%{opacity:1}25%{opacity:0}100%{opacity:0}}
+@keyframes k2{0%{opacity:0;transform:translate(290px,194px)}1.3%{opacity:0;transform:translate(290px,194px)}1.5%{opacity:1}3.1999999999999997%{opacity:1}3.4%{opacity:0;transform:translate(290px,252px)}100%{opacity:0;transform:translate(290px,252px)}}
+@keyframes k3{0%{opacity:0}3.4%{opacity:0}3.6999999999999997%{opacity:1}4.4%{opacity:1}4.7%{opacity:0}100%{opacity:0}}
+@keyframes k4{0%{opacity:0;transform:translate(290px,336px)}4.7%{opacity:0;transform:translate(290px,336px)}4.9%{opacity:1}6.7%{opacity:1}6.9%{opacity:0;transform:translate(290px,394px)}100%{opacity:0;transform:translate(290px,394px)}}
+@keyframes k5{0%{opacity:0}6.9%{opacity:0}7.2%{opacity:1}7.8%{opacity:1}8.1%{opacity:0}100%{opacity:0}}
+@keyframes k6{0%{opacity:0;transform:translate(290px,460px)}8.1%{opacity:0;transform:translate(290px,460px)}8.299999999999999%{opacity:1}10.100000000000001%{opacity:1}10.3%{opacity:0;transform:translate(290px,518px)}100%{opacity:0;transform:translate(290px,518px)}}
+@keyframes k7{0%{opacity:0}10.3%{opacity:0}10.600000000000001%{opacity:1}11.299999999999999%{opacity:1}11.6%{opacity:0}100%{opacity:0}}
+@keyframes k8{0%{opacity:0;transform:translate(180px,620px)}11.6%{opacity:0;transform:translate(180px,620px)}11.799999999999999%{opacity:1}13.5%{opacity:1}13.7%{opacity:0;transform:translate(180px,678px)}100%{opacity:0;transform:translate(180px,678px)}}
+@keyframes k9{0%{opacity:0}13.7%{opacity:0}14%{opacity:1}14.7%{opacity:1}15%{opacity:0}100%{opacity:0}}
+@keyframes k10{0%{opacity:0;transform:translate(180px,678px)}15%{opacity:0;transform:translate(180px,678px)}15.2%{opacity:1}17%{opacity:1}17.2%{opacity:0;transform:translate(180px,620px)}100%{opacity:0;transform:translate(180px,620px)}}
+@keyframes k11{0%{opacity:0}17.2%{opacity:0}17.5%{opacity:1}18.099999999999998%{opacity:1}18.4%{opacity:0}100%{opacity:0}}
+@keyframes k12{0%{opacity:0;transform:translate(60px,518px)}18.4%{opacity:0;transform:translate(60px,518px)}18.599999999999998%{opacity:1}20.400000000000002%{opacity:1}20.6%{opacity:0;transform:translate(60px,194px)}100%{opacity:0;transform:translate(60px,194px)}}
+@keyframes k13{0%{opacity:0}20.6%{opacity:0}20.900000000000002%{opacity:1}22.8%{opacity:1}23.1%{opacity:0}100%{opacity:0}}
+@keyframes k14{0%{opacity:0}25%{opacity:0}25.5%{opacity:1}49.5%{opacity:1}50%{opacity:0}100%{opacity:0}}
+@keyframes k15{0%{opacity:0}26.3%{opacity:0}26.6%{opacity:1}27.8%{opacity:1}28.1%{opacity:0}100%{opacity:0}}
+@keyframes k16{0%{opacity:0;transform:translate(590px,620px)}28.1%{opacity:0;transform:translate(590px,620px)}28.3%{opacity:1}30.1%{opacity:1}30.3%{opacity:0;transform:translate(590px,678px)}100%{opacity:0;transform:translate(590px,678px)}}
+@keyframes k17{0%{opacity:0}30.3%{opacity:0}30.6%{opacity:1}31.900000000000002%{opacity:1}32.2%{opacity:0}100%{opacity:0}}
+@keyframes k18{0%{opacity:0;transform:translate(590px,678px)}32.2%{opacity:0;transform:translate(590px,678px)}32.400000000000006%{opacity:1}34.199999999999996%{opacity:1}34.4%{opacity:0;transform:translate(590px,620px)}100%{opacity:0;transform:translate(590px,620px)}}
+@keyframes k19{0%{opacity:0}34.4%{opacity:0}34.699999999999996%{opacity:1}35.300000000000004%{opacity:1}35.6%{opacity:0}100%{opacity:0}}
+@keyframes k20{0%{opacity:0;transform:translate(180px,620px)}35.6%{opacity:0;transform:translate(180px,620px)}35.800000000000004%{opacity:1}37.599999999999994%{opacity:1}37.8%{opacity:0;transform:translate(180px,678px)}100%{opacity:0;transform:translate(180px,678px)}}
+@keyframes k21{0%{opacity:0}37.8%{opacity:0}38.099999999999994%{opacity:1}38.800000000000004%{opacity:1}39.1%{opacity:0}100%{opacity:0}}
+@keyframes k22{0%{opacity:0;transform:translate(180px,678px)}39.1%{opacity:0;transform:translate(180px,678px)}39.300000000000004%{opacity:1}41%{opacity:1}41.2%{opacity:0;transform:translate(180px,620px)}100%{opacity:0;transform:translate(180px,620px)}}
+@keyframes k23{0%{opacity:0;transform:translate(60px,518px)}41.2%{opacity:0;transform:translate(60px,518px)}41.400000000000006%{opacity:1}43.199999999999996%{opacity:1}43.4%{opacity:0;transform:translate(60px,194px)}100%{opacity:0;transform:translate(60px,194px)}}
+@keyframes k24{0%{opacity:0}43.4%{opacity:0}43.699999999999996%{opacity:1}45.6%{opacity:1}45.9%{opacity:0}100%{opacity:0}}
+@keyframes k25{0%{opacity:0}50%{opacity:0}50.5%{opacity:1}60.8%{opacity:1}61.3%{opacity:0}100%{opacity:0}}
+@keyframes k26{0%{opacity:0}51.2%{opacity:0}51.5%{opacity:1}52.800000000000004%{opacity:1}53.1%{opacity:0}100%{opacity:0}}
+@keyframes k27{0%{opacity:0;transform:translate(290px,460px)}53.1%{opacity:0;transform:translate(290px,460px)}53.300000000000004%{opacity:1}55.099999999999994%{opacity:1}55.3%{opacity:0;transform:translate(290px,518px)}100%{opacity:0;transform:translate(290px,518px)}}
+@keyframes k28{0%{opacity:0}55.3%{opacity:0}55.599999999999994%{opacity:1}60.6%{opacity:1}60.9%{opacity:0}100%{opacity:0}}
+@keyframes k29{0%{opacity:0}55.3%{opacity:0}55.599999999999994%{opacity:1}60.6%{opacity:1}60.9%{opacity:0}100%{opacity:0}}
+@keyframes k30{0%{opacity:0}61.3%{opacity:0}61.8%{opacity:1}75.8%{opacity:1}76.3%{opacity:0}100%{opacity:0}}
+@keyframes k31{0%{opacity:0;transform:translate(590px,620px)}61.9%{opacity:0;transform:translate(590px,620px)}62.1%{opacity:1}63.89999999999999%{opacity:1}64.1%{opacity:0;transform:translate(590px,678px)}100%{opacity:0;transform:translate(590px,678px)}}
+@keyframes k32{0%{opacity:0}64.1%{opacity:0}64.39999999999999%{opacity:1}65.3%{opacity:1}65.6%{opacity:0}100%{opacity:0}}
+@keyframes k33{0%{opacity:0;transform:translate(590px,678px)}65.6%{opacity:0;transform:translate(590px,678px)}65.8%{opacity:1}67.6%{opacity:1}67.8%{opacity:0;transform:translate(590px,620px)}100%{opacity:0;transform:translate(590px,620px)}}
+@keyframes k34{0%{opacity:0}67.8%{opacity:0}68.1%{opacity:1}71.9%{opacity:1}72.2%{opacity:0}100%{opacity:0}}
+@keyframes k35{0%{opacity:0}67.8%{opacity:0}68.1%{opacity:1}71.9%{opacity:1}72.2%{opacity:0}100%{opacity:0}}
+@keyframes k36{0%{opacity:0;transform:translate(60px,518px)}72.2%{opacity:0;transform:translate(60px,518px)}72.4%{opacity:1}74.2%{opacity:1}74.4%{opacity:0;transform:translate(60px,194px)}100%{opacity:0;transform:translate(60px,194px)}}
+@keyframes k37{0%{opacity:0}74.4%{opacity:0}74.7%{opacity:1}76%{opacity:1}76.3%{opacity:0}100%{opacity:0}}
+@keyframes k38{0%{opacity:0}76.3%{opacity:0}76.8%{opacity:1}99.5%{opacity:1}100%{opacity:0}100%{opacity:0}}
+@keyframes k39{0%{opacity:0;transform:translate(620px,194px)}76.9%{opacity:0;transform:translate(620px,194px)}77.10000000000001%{opacity:1}78.6%{opacity:1}78.8%{opacity:0;transform:translate(620px,252px)}100%{opacity:0;transform:translate(620px,252px)}}
+@keyframes k40{0%{opacity:0}78.8%{opacity:0}79.1%{opacity:1}79.4%{opacity:1}79.7%{opacity:0}100%{opacity:0}}
+@keyframes k41{0%{opacity:0;transform:translate(290px,336px)}79.7%{opacity:0;transform:translate(290px,336px)}79.9%{opacity:1}81.39999999999999%{opacity:1}81.6%{opacity:0;transform:translate(290px,394px)}100%{opacity:0;transform:translate(290px,394px)}}
+@keyframes k42{0%{opacity:0}81.6%{opacity:0}81.89999999999999%{opacity:1}82.2%{opacity:1}82.5%{opacity:0}100%{opacity:0}}
+@keyframes k43{0%{opacity:0;transform:translate(290px,460px)}82.5%{opacity:0;transform:translate(290px,460px)}82.7%{opacity:1}84.2%{opacity:1}84.4%{opacity:0;transform:translate(290px,518px)}100%{opacity:0;transform:translate(290px,518px)}}
+@keyframes k44{0%{opacity:0}84.4%{opacity:0}84.7%{opacity:1}85%{opacity:1}85.3%{opacity:0}100%{opacity:0}}
+@keyframes k45{0%{opacity:0;transform:translate(180px,620px)}85.3%{opacity:0;transform:translate(180px,620px)}85.5%{opacity:1}87%{opacity:1}87.2%{opacity:0;transform:translate(180px,678px)}100%{opacity:0;transform:translate(180px,678px)}}
+@keyframes k46{0%{opacity:0}87.2%{opacity:0}87.5%{opacity:1}87.8%{opacity:1}88.1%{opacity:0}100%{opacity:0}}
+@keyframes k47{0%{opacity:0;transform:translate(180px,678px)}88.1%{opacity:0;transform:translate(180px,678px)}88.3%{opacity:1}89.8%{opacity:1}90%{opacity:0;transform:translate(180px,620px)}100%{opacity:0;transform:translate(180px,620px)}}
+@keyframes k48{0%{opacity:0}90%{opacity:0}90.3%{opacity:1}90.60000000000001%{opacity:1}90.9%{opacity:0}100%{opacity:0}}
+@keyframes k49{0%{opacity:0;transform:translate(290px,518px)}90.9%{opacity:0;transform:translate(290px,518px)}91.10000000000001%{opacity:1}92.6%{opacity:1}92.8%{opacity:0;transform:translate(290px,460px)}100%{opacity:0;transform:translate(290px,460px)}}
+@keyframes k50{0%{opacity:0;transform:translate(290px,394px)}92.8%{opacity:0;transform:translate(290px,394px)}93%{opacity:1}94.5%{opacity:1}94.7%{opacity:0;transform:translate(290px,336px)}100%{opacity:0;transform:translate(290px,336px)}}
+@keyframes k51{0%{opacity:0;transform:translate(620px,252px)}94.7%{opacity:0;transform:translate(620px,252px)}94.9%{opacity:1}96.39999999999999%{opacity:1}96.6%{opacity:0;transform:translate(620px,194px)}100%{opacity:0;transform:translate(620px,194px)}}
+@keyframes k52{0%{opacity:0}96.6%{opacity:0}96.89999999999999%{opacity:1}97.5%{opacity:1}97.8%{opacity:0}100%{opacity:0}}
+@media (prefers-color-scheme: dark){
+.page,.bg{fill:#0d1117}.tint{fill:#121d2f}.bd{stroke:#3d444d}.blue-s{stroke:#4493f8}.blue{fill:#4493f8}
+.tx{fill:#f0f6fc}.q{fill:#9198a1}.failt{fill:#f85149}
+.ln,.ah{stroke:#7d8590}
+.dot{fill:#f0f6fc}.fail{fill:#f85149}
+.hl{stroke:#f0f6fc}.hlr{stroke:#f85149}
+}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1 1.5 L9 5 L1 8.5" class="ah" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect width="830" height="836" class="page"/>
+<text x="20" y="36" font-size="20" font-weight="600" class="tx" text-anchor="start" textLength="245.9" lengthAdjust="spacingAndGlyphs">How a request is answered</text>
+<text x="20" y="62" font-size="14" font-weight="400" class="q" text-anchor="start" textLength="592" lengthAdjust="spacingAndGlyphs" style="animation-name:k0">Four stories play in turn: opening the page, figures are old, the bank says no, asking Claude.</text>
+<g>
+<line x1="290" y1="194" x2="290" y2="251" class="ln" marker-end="url(#arrow)"/>
+<line x1="620" y1="195" x2="620" y2="251" class="ln" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<line x1="290" y1="336" x2="290" y2="393" class="ln" marker-end="url(#arrow)"/>
+<line x1="290" y1="460" x2="290" y2="517" class="ln" marker-end="url(#arrow)"/>
+<line x1="180" y1="621" x2="180" y2="677" class="ln" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<line x1="590" y1="621" x2="590" y2="677" class="ln" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<line x1="60" y1="518" x2="60" y2="195" class="ln" marker-end="url(#arrow)"/>
+<text x="300" y="227.5" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="115.2" lengthAdjust="spacingAndGlyphs">sign in with Google</text>
+<text x="630" y="219" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="106.4" lengthAdjust="spacingAndGlyphs">question / answer</text>
+<text x="630" y="236" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="65.7" lengthAdjust="spacingAndGlyphs">(read only)</text>
+<text x="300" y="369.5" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="171.5" lengthAdjust="spacingAndGlyphs">page request + signed proof</text>
+<text x="300" y="493.5" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="93.7" lengthAdjust="spacingAndGlyphs">request + proof</text>
+<text x="190" y="653.5" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="146.5" lengthAdjust="spacingAndGlyphs">purchases and balances</text>
+<text x="600" y="645" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="77" lengthAdjust="spacingAndGlyphs">ask the bank</text>
+<text x="600" y="662" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="119.8" lengthAdjust="spacingAndGlyphs">(key on server only)</text>
+<text x="70" y="360.5" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="66.2" lengthAdjust="spacingAndGlyphs">what is left</text>
+</g>
+<rect x="20" y="92" width="380" height="102" rx="8" class="bg bd" stroke-width="1"/>
+<text x="36" y="122" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="137" lengthAdjust="spacingAndGlyphs">Phone or computer</text>
+<text x="36" y="143" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="311.4" lengthAdjust="spacingAndGlyphs">Alex, the owner, or Sam opens budget.example.org,</text>
+<text x="36" y="161" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="184.3" lengthAdjust="spacingAndGlyphs">or asks Claude on their phone.</text>
+<rect x="430" y="92" width="380" height="102" rx="8" class="bg bd" stroke-width="1"/>
+<text x="446" y="122" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="224.1" lengthAdjust="spacingAndGlyphs">Claude, signed in as the person</text>
+<text x="446" y="143" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="242.9" lengthAdjust="spacingAndGlyphs">Reaches /mcp through the person’s own</text>
+<text x="446" y="161" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="293.4" lengthAdjust="spacingAndGlyphs">Cloudflare Access sign-in. It can read, and never</text>
+<text x="446" y="179" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="110.7" lengthAdjust="spacingAndGlyphs">changes anything.</text>
+<rect x="170" y="252" width="640" height="84" rx="8" class="bg blue-s" stroke-width="1"/>
+<text x="186" y="282" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="129.7" lengthAdjust="spacingAndGlyphs">Cloudflare Access</text>
+<text x="186" y="303" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="513.4" lengthAdjust="spacingAndGlyphs">Signs each person in with their own Google account and stamps every request with a</text>
+<text x="186" y="321" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="341.5" lengthAdjust="spacingAndGlyphs">signed proof. Three apps and a policy are set up for this.</text>
+<rect x="170" y="394" width="640" height="66" rx="8" class="bg blue-s" stroke-width="1"/>
+<text x="186" y="424" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="181" lengthAdjust="spacingAndGlyphs">nginx on the home server</text>
+<text x="186" y="445" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="356.1" lengthAdjust="spacingAndGlyphs">Passes requests on to the app and keeps the proof header.</text>
+<rect x="20" y="518" width="790" height="102" rx="8" class="tint blue-s" stroke-width="1"/>
+<text x="36" y="548" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="82.6" lengthAdjust="spacingAndGlyphs">Budget app</text>
+<text x="36" y="569" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="659.8" lengthAdjust="spacingAndGlyphs">One Go container. It checks the proof itself: the site, bank connecting and Claude each have their own check,</text>
+<text x="36" y="587" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="667.8" lengthAdjust="spacingAndGlyphs">and no proof or a wrong one gets an empty 403. It works out what is left from the stored purchases and shows</text>
+<text x="36" y="605" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="223.8" lengthAdjust="spacingAndGlyphs">each person only what they may see.</text>
+<rect x="20" y="678" width="320" height="120" rx="8" class="tint blue-s" stroke-width="1"/>
+<text x="36" y="708" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="171" lengthAdjust="spacingAndGlyphs">Its own copy of the data</text>
+<text x="36" y="729" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="233.9" lengthAdjust="spacingAndGlyphs">A SQLite file in a volume on the server:</text>
+<text x="36" y="747" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="224.8" lengthAdjust="spacingAndGlyphs">purchases, settings and people. Kept</text>
+<text x="36" y="765" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="241.5" lengthAdjust="spacingAndGlyphs">even when the bank cannot be reached,</text>
+<text x="36" y="783" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="101.8" lengthAdjust="spacingAndGlyphs">with 14 backups.</text>
+<rect x="370" y="678" width="440" height="138" rx="8" class="bg bd" stroke-width="1"/>
+<text x="386" y="708" font-size="15" font-weight="600" class="tx" text-anchor="start" textLength="110" lengthAdjust="spacingAndGlyphs">Enable Banking</text>
+<text x="386" y="729" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="306.4" lengthAdjust="spacingAndGlyphs">The bank connection. The app reads accounts and</text>
+<text x="386" y="747" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="354.4" lengthAdjust="spacingAndGlyphs">purchases through it with a key that stays on the server: at</text>
+<text x="386" y="765" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="366.2" lengthAdjust="spacingAndGlyphs">most four times a day per bank in the background, and when</text>
+<text x="386" y="783" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="361.3" lengthAdjust="spacingAndGlyphs">someone opens the page with figures older than 15 minutes</text>
+<text x="386" y="801" font-size="13" font-weight="400" class="q" text-anchor="start" textLength="110.7" lengthAdjust="spacingAndGlyphs">or pulls to refresh.</text>
+<text x="20" y="62" font-size="14" font-weight="400" class="q" text-anchor="start" textLength="534.6" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k1">1 of 4 · Opening the page: the app answers from its own copy, “updated 3 min ago”</text>
+<text x="20" y="62" font-size="14" font-weight="400" class="q" text-anchor="start" textLength="551.5" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k14">2 of 4 · Figures are old: the app asks the bank, new purchases land, the page updates</text>
+<text x="20" y="62" font-size="14" font-weight="400" class="q" text-anchor="start" textLength="469" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k25">3 of 4 · The sign-in is wrong: no proof, so the app answers an empty 403</text>
+<text x="280" y="493.5" font-size="13" font-weight="400" class="failt" text-anchor="end" textLength="66.1" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k28">empty 403</text>
+<text x="20" y="62" font-size="14" font-weight="400" class="q" text-anchor="start" textLength="493.6" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k30">3 of 4 · The bank says no: the old figures stay, with their age and the next try</text>
+<text x="580" y="645" font-size="13" font-weight="400" class="failt" text-anchor="end" textLength="82.6" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k34">bank says no:</text>
+<text x="580" y="662" font-size="13" font-weight="400" class="failt" text-anchor="end" textLength="103.7" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k34">keeps old figures</text>
+<text x="20" y="62" font-size="14" font-weight="400" class="q" text-anchor="start" textLength="517.6" lengthAdjust="spacingAndGlyphs" style="opacity:0;animation-name:k38">4 of 4 · Asking Claude: its own sign-in, and only that person’s figures come back</text>
+<circle r="5" class="dot mv" style="animation-name:k2"/>
+<rect x="170" y="252" width="640" height="84" rx="8" class="hl mv" style="animation-name:k3"/>
+<circle r="5" class="dot mv" style="animation-name:k4"/>
+<rect x="170" y="394" width="640" height="66" rx="8" class="hl mv" style="animation-name:k5"/>
+<circle r="5" class="dot mv" style="animation-name:k6"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hl mv" style="animation-name:k7"/>
+<circle r="5" class="dot mv" style="animation-name:k8"/>
+<rect x="20" y="678" width="320" height="120" rx="8" class="hl mv" style="animation-name:k9"/>
+<circle r="5" class="dot mv" style="animation-name:k10"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hl mv" style="animation-name:k11"/>
+<circle r="5" class="dot mv" style="animation-name:k12"/>
+<rect x="20" y="92" width="380" height="102" rx="8" class="hl mv" style="animation-name:k13"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hl mv" style="animation-name:k15"/>
+<circle r="5" class="dot mv" style="animation-name:k16"/>
+<rect x="370" y="678" width="440" height="138" rx="8" class="hl mv" style="animation-name:k17"/>
+<circle r="5" class="dot mv" style="animation-name:k18"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hl mv" style="animation-name:k19"/>
+<circle r="5" class="dot mv" style="animation-name:k20"/>
+<rect x="20" y="678" width="320" height="120" rx="8" class="hl mv" style="animation-name:k21"/>
+<circle r="5" class="dot mv" style="animation-name:k22"/>
+<circle r="5" class="dot mv" style="animation-name:k23"/>
+<rect x="20" y="92" width="380" height="102" rx="8" class="hl mv" style="animation-name:k24"/>
+<rect x="170" y="394" width="640" height="66" rx="8" class="hlr mv" style="animation-name:k26"/>
+<circle r="5" class="fail mv" style="animation-name:k27"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hlr mv" style="animation-name:k29"/>
+<circle r="5" class="dot mv" style="animation-name:k31"/>
+<rect x="370" y="678" width="440" height="138" rx="8" class="hl mv" style="animation-name:k32"/>
+<circle r="5" class="fail mv" style="animation-name:k33"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hlr mv" style="animation-name:k35"/>
+<circle r="5" class="dot mv" style="animation-name:k36"/>
+<rect x="20" y="92" width="380" height="102" rx="8" class="hl mv" style="animation-name:k37"/>
+<circle r="5" class="dot mv" style="animation-name:k39"/>
+<rect x="170" y="252" width="640" height="84" rx="8" class="hl mv" style="animation-name:k40"/>
+<circle r="5" class="dot mv" style="animation-name:k41"/>
+<rect x="170" y="394" width="640" height="66" rx="8" class="hl mv" style="animation-name:k42"/>
+<circle r="5" class="dot mv" style="animation-name:k43"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hl mv" style="animation-name:k44"/>
+<circle r="5" class="dot mv" style="animation-name:k45"/>
+<rect x="20" y="678" width="320" height="120" rx="8" class="hl mv" style="animation-name:k46"/>
+<circle r="5" class="dot mv" style="animation-name:k47"/>
+<rect x="20" y="518" width="790" height="102" rx="8" class="hl mv" style="animation-name:k48"/>
+<circle r="5" class="dot mv" style="animation-name:k49"/>
+<circle r="5" class="dot mv" style="animation-name:k50"/>
+<circle r="5" class="dot mv" style="animation-name:k51"/>
+<rect x="430" y="92" width="380" height="102" rx="8" class="hl mv" style="animation-name:k52"/>
+<rect x="727" y="243" width="67" height="18" rx="9" class="bg blue-s" stroke-width="1"/>
+<text x="760.5" y="256" font-size="12" font-weight="600" class="blue" text-anchor="middle" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="727" y="385" width="67" height="18" rx="9" class="bg blue-s" stroke-width="1"/>
+<text x="760.5" y="398" font-size="12" font-weight="600" class="blue" text-anchor="middle" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="753.8" y="509" width="40.2" height="18" rx="9" class="tint blue-s" stroke-width="1"/>
+<text x="773.9" y="522" font-size="12" font-weight="600" class="blue" text-anchor="middle" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<rect x="283.8" y="669" width="40.2" height="18" rx="9" class="tint blue-s" stroke-width="1"/>
+<text x="303.9" y="682" font-size="12" font-weight="600" class="blue" text-anchor="middle" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+</svg>
