@@ -178,7 +178,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   A listed run of frozen periods that is not in `Ledger.Budgets` is changed and removed like any other entry,
   named by its first day; only a first that names neither gives `ErrNotFound`. The `pick` of such an entry is
   `gone` when no transfer known now brought its amount; its periods stay as frozen, and a change of the entry
-  keeps them where its transfer would have to work them out again.
+  keeps them where its transfer would have to work them out again. Frozen periods of another rhythm than the
+  budget that holds them are worked out again whenever that budget is changed, or saved as it is: so are the
+  single days without a budget that an update from before the list leaves, and they become its periods. A run of
+  them has no `amount`, whichever transfer is known now.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what

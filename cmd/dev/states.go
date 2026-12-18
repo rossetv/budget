@@ -75,6 +75,7 @@ var states = []state{
 	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
 	{"refund", alex, "/", "open the money back", now(purchases)},
 	{"settings", alex, "/", "open Settings from the menu, where another bank can be connected", withSample},
+	{"updated", alex, "/", "open Settings, then the budgets: the days before this Monday are single days with no budget", updated},
 	{"settings-by-hand", alex, "/", "open Settings from the menu", settingsByHand},
 	{"sam", alex, "/", "open Sam in Settings", usual},
 	{"ticking", alex, "/", "open Sam in Settings and tick a card", usual},
@@ -282,6 +283,25 @@ func reconnect(ctx context.Context, h *household) error {
 	h.bank.EndAccess(devbank.Sample)
 	h.clock.set(h.start.Add(time.Minute + time.Second))
 	return h.read(ctx)
+}
+
+// updated is an installation from before there was a list of budgets: the days up to last Sunday are kept as single
+// days without a budget, and the one budget, typed in, begins this Monday.
+func updated(ctx context.Context, h *household) error {
+	if err := usual(ctx, h); err != nil {
+		return err
+	}
+	today := model.DateOf(h.start.In(devbank.Zone))
+	monday := today.AddDays(-((int(today.Weekday()) + 6) % 7))
+	return h.store.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
+		plan := model.BudgetPlan{Budgets: []model.BudgetItem{{First: monday, Budget: model.Budget{
+			Amount: 300_00, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1},
+		}}}}
+		for d := monday.AddDays(-98); d < monday; d = d.AddDays(1) {
+			plan.Periods = append(plan.Periods, model.KeptPeriod{First: d, Last: d, Rhythm: model.Rhythm{Every: model.Daily}, Currency: "EUR", Matched: true})
+		}
+		return plan, nil
+	})
 }
 
 func settingsByHand(ctx context.Context, h *household) error {

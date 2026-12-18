@@ -356,6 +356,12 @@ var promises = map[string]func(shown){
 		s.about("Example Bank's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute+time.Second))
 	},
 	"settings": func(s shown) { usualWeek(s); withSampleLeftOut(s) },
+	"updated": func(s shown) {
+		days := slices.IndexFunc(s.Kept.Periods, func(k model.KeptPeriod) bool { return k.First != k.Last })
+		s.is("the days before this Monday are single days with no budget, and one budget typed in begins on it",
+			days < 0 && len(s.Kept.Periods) == 98 && len(s.Budgets) == 1 && !s.Budgets[0].Matched && s.Budgets[0].First != "" &&
+				s.Kept.Periods[0].Budget == nil && s.rules.Period(0).First == s.Budgets[0].First)
+	},
 	"settings-by-hand": func(s shown) {
 		withSampleLeftOut(s)
 		b := s.rules.Budget()

@@ -632,6 +632,59 @@ try {
     });
   });
 
+  // ---- an installation from before the list of budgets keeps its finished days as single days
+
+  await withState('updated', '', async (dev) => {
+    const toBudgets = async (page) => {
+      await inSettings(page);
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+    };
+    const saved = async (page) => {
+      await page.run(`top_().querySelector('button.save').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list again');
+    };
+    await check('days kept without a budget claim no amount, and turn into weeks once the transfer is saved', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const days = (await periods(page)).filter((one) => one.first === one.last);
+      expect(days.length > 50 && days.every((one) => one.budget === null), `${days.length} single days, with budgets`);
+      await toBudgets(page);
+      const row = await page.run(`byText_('.row', 'The beginning to', top_()).innerText`);
+      expect(/No budget/.test(row) && !/€|every day/.test(row), `the row for the days reads: ${row}`);
+      await tap(page, 'button.row', 'No budget');
+      await page.until(`!!top_().querySelector('#matched')`, 'the screen of those days');
+      expect(await page.run(`top_().querySelector('#matched').checked`), 'matching is not on for the days');
+      expect(await page.run(`!top_().querySelector('button.save').disabled`), 'the weekly transfer cannot be saved over the days');
+      await page.until(`/Changes the \\d+ (days|weeks)/.test(top_().innerText)`, 'what the change would do');
+      await saved(page);
+      const after = await periods(page);
+      // The week of the transfer is cut where the budget after it begins, so one day can be left.
+      expect(after.filter((one) => one.first === one.last).length <= 1, 'single days are left');
+    });
+  });
+
+  await withState('updated', '', async (dev) => {
+    await check('the days kept without a budget, set by hand, start from weeks', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await inSettings(page);
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+      await tap(page, 'button.row', 'No budget');
+      await page.until(`!!top_().querySelector('#matched')`, 'the screen of those days');
+      await page.run(`top_().querySelector('#matched').click()`);
+      await page.until(`!!top_().querySelector('input[name=every]')`, 'the fields by hand');
+      expect(await page.run(`top_().querySelector('input[name=every]:checked').value`) === 'week', 'it does not start on weeks');
+      await type(page, 'input[name=amount]', '400');
+      await page.run(`top_().querySelector('button.save').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list again');
+      const after = await periods(page);
+      expect(after.filter((one) => one.first === one.last).length <= 1, 'single days are left');
+      expect(after.at(-1).budget === 40000, `the first week has ${after.at(-1).budget}, not 40000`);
+    });
+  });
+
   // ---- choosing among 25 cards
 
   await everyLook('the admin chooses cards among many, by search and by digits', 'settings-many', 'alex', async (dev, size, dark) => {

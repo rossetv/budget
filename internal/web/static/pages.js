@@ -1062,7 +1062,9 @@
   const keyOfBudget = (entry) => entry.first || BEGINNING;
   const entryTitle = (entry) =>
     entry.amount === null
-      ? 'No regular transfer yet'
+      ? entry.phase === 'earlier'
+        ? 'No budget'
+        : 'No regular transfer yet'
       : `${wholeCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
   // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
   const entryKind = (entry, all = []) => {
@@ -1134,7 +1136,8 @@
       matched: entry?.matched ?? false,
       pick: entry?.pick || usual,
       amount: entry && !entry.matched ? entry.amount : null,
-      every: entry?.every || 'week',
+      // Set by hand, an automatic budget starts from its weeks, as the days it was frozen in were never its own.
+      every: entry && !entry.matched ? entry.every : entry?.every === 'month' ? 'month' : 'week',
       day: entry?.day || 1,
     };
     // Only the budget that has no first day may go without one.
@@ -1160,7 +1163,9 @@
         : draft.first !== entry.first ||
           draft.matched !== entry.matched ||
           (draft.matched
-            ? draft.pick !== (entry.pick || usual)
+            ? draft.pick !== (entry.pick || usual) ||
+              // Days frozen before its transfer was known have another rhythm than the transfer's.
+              (entry.matched && !!transfer() && transfer().every !== entry.every)
             : draft.amount !== entry.amount || draft.every !== entry.every || draft.day !== entry.day);
 
     const act = saveButton(isNew ? 'Add' : 'Save');
@@ -1475,7 +1480,7 @@
       note,
     );
     swap(true);
-    if (isNew) p.changed();
+    if (isNew || isChanged()) p.changed();
     return page(isNew ? 'New budget' : entryTitle(entry), [form, !isNew && h('div', remove)], act);
   }
 
