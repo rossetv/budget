@@ -340,6 +340,23 @@ func TestBeforeSetupNothingCountsAndNothingSaysEverythingIs(t *testing.T) {
 	}
 }
 
+func TestWhatIsNotCountedSaysWhenTrackingBegan(t *testing.T) {
+	t.Parallel()
+	page := model.PeriodPage{State: model.StateLive, TrackFrom: "2027-05-03"}
+	for _, missing := range [][]string{nil, {"Current account"}} {
+		page.Missing = missing
+		if said := countedSaid(page); !strings.Contains(said, "Tracking began on 2027-05-03") {
+			t.Errorf("missing %v says %q", missing, said)
+		}
+	}
+	if !slices.ContainsFunc(neverSpending, func(s string) bool { return strings.Contains(s, "before the day tracking began") }) {
+		t.Errorf("the start is not among %q", neverSpending)
+	}
+	if said := countedSaid(model.PeriodPage{State: model.StateLive}); strings.Contains(said, "Tracking") {
+		t.Errorf("no start, yet %q", said)
+	}
+}
+
 func TestAnUnreadBalanceIsSaidPlainlyAndNeverAsARefusal(t *testing.T) {
 	t.Parallel()
 	next := noon.Add(15 * time.Minute)

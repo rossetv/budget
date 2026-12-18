@@ -177,6 +177,10 @@ func TestEachAmountOfAnOverspentWeekWithMoneyBackHasItsOwnAccountAmountBeside(t 
 		t.Errorf("not money back: %+v", back)
 	} else {
 		pairOf(t, "money back", &back.Amount, "-15000", "-30.00")
+		var one struct{}
+		if said, _ := call(t, sam, "get_purchase", map[string]any{"id": back.ID}, &one); !strings.Contains(said, "Money back of KZT 15000 (EUR 30.00 in the account)") {
+			t.Errorf("the sentence of the money back is %q", said)
+		}
 	}
 
 	var list purchases

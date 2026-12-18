@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -467,7 +468,14 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	out := onePurchase{Freshness: fresh(list.Freshness), Purchase: p}
 	said := fmt.Sprintf("A %s of %s on %s, paid by %s.", p.Kind, p.Amount, p.Date, p.PaidBy)
 	if p.MoneyBack {
-		said = fmt.Sprintf("Money back of %s on %s.", amount(-list.Purchases[0].Amount, list.Currency), p.Date)
+		back := p.Amount
+		back.Amount = strings.TrimPrefix(back.Amount, "-")
+		if back.InAccount != nil {
+			in := *back.InAccount
+			in.Amount = strings.TrimPrefix(in.Amount, "-")
+			back.InAccount = &in
+		}
+		said = fmt.Sprintf("Money back of %s on %s.", back, p.Date)
 	}
 	return out, said + " " + out.Freshness.Said, nil
 }
@@ -491,6 +499,7 @@ type notCounted struct {
 }
 
 var neverSpending = []string{
+	"Anything dated before the day tracking began, when the admin chose one: it is not shown, and comes back if the start moves earlier.",
 	"Money moved between the owner's own accounts and pockets, an account in the owner's name at another bank included.",
 	"Currency exchanges, and card checks of nothing.",
 	"Money coming in, such as the top-up, salary or money from someone else. Only money back from a shop is listed, as negative spending.",
@@ -507,11 +516,15 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 }
 
 func countedSaid(page model.PeriodPage) string {
-	switch {
-	case page.State == model.StateNew || page.State == model.StateLoading:
+	if page.State == model.StateNew || page.State == model.StateLoading {
 		return stateSaid(page)
-	case len(page.Missing) > 0:
-		return "Some accounts that count are not in the figures yet: see missing."
 	}
-	return "Every account that counts is in the figures."
+	said := "Every account that counts is in the figures."
+	if len(page.Missing) > 0 {
+		said = "Some accounts that count are not in the figures yet: see missing."
+	}
+	if page.TrackFrom != "" {
+		said += " Tracking began on " + string(page.TrackFrom) + ", so nothing before it is counted."
+	}
+	return said
 }
