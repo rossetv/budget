@@ -42,15 +42,8 @@ jobs:
           sudo install "${RUNNER_TEMP}/gitleaks" /usr/local/bin/gitleaks
           rm gitleaks.tar.gz
 
-      - name: Look for secrets in what was pushed
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          range=""
-          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            range="${BEFORE}..${GITHUB_SHA}"
-          fi
-          scripts/hooks/scan "${range}"
+      - name: Look for secrets in the whole history
+        run: scripts/hooks/scan
 
       - run: go test ./...
 
