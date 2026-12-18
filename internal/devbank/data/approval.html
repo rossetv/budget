@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{{.}} (pretend)</title>
+<style>
+body { max-width: 22rem; margin: 20vh auto 0; padding: 0 1.5rem; font: 1rem/1.5 system-ui; color: #fff; background: #0c0d10 }
+button { display: block; width: 100%; margin-top: .75rem; padding: .9rem; border: 0; border-radius: 1rem; font: inherit; color: #fff; background: #2b2c31 }
+button[value=yes] { color: #000; background: #fff }
+</style>
+<h1>Allow Weekly budget to see your account?</h1>
+<p>On the real site this step happens in the {{.}} app.</p>
+<p>It can read your balance and payments. It can’t move money.</p>
+<form method="post">
+<button name="answer" value="yes">Allow</button>
+<button name="answer" value="no">Not now</button>
+</form>
+</html>

@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/rossetv/budget/internal/devbank"
+	"github.com/rossetv/budget/internal/model"
+)
+
+// state is something the app can show, and how the household got there.
+type state struct {
+	name string
+	as   string // who opens it unless the command line says
+	open string
+	then string // what to do on the page to see it, if opening it is not enough
+	seed func(context.Context, *household) error
+}
+
+var states = []state{
+	{"usual", alex, "/", "", usual},
+	{"refresh", alex, "/", "yesterday's figures are there, and today's arrive as the page asks the bank", refresh},
+
+	{"pace", sam, "/", "", now(devbank.First)},
+	{"fast", sam, "/", "", now(fast)},
+	{"extra", sam, "/", "", now(extra)},
+	{"gone", sam, "/", "", now(gone)},
+	{"monday", sam, "/", "", now(firstDay)},
+	{"hours", sam, "/", "the bank is slow, so the old figures stay for about a minute", hours},
+	{"limit", sam, "/", "", limit},
+	{"soon", alex, "/", "", soon},
+	{"slow", sam, "/", "the first read takes about a minute", slow},
+	{"purchases", alex, "/", "", now(purchases)},
+	{"computer", sam, "/", "make the window wide", now(devbank.First)},
+
+	{"earlier", sam, "/", "step back a week", now(earlierWeeks)},
+	{"earlier-1", sam, "/", "step back 1 week, to one with money left over", now(earlierWeeks)},
+	{"earlier-2", sam, "/", "step back 2 weeks, to one that passed its budget", now(earlierWeeks)},
+	{"earlier-3", sam, "/", "step back 3 weeks, to one with nothing spent", now(earlierWeeks)},
+	{"earlier-4", sam, "/", "step back 4 weeks, to one without a top-up", now(earlierWeeks)},
+	{"earlier-5", alex, "/", "step back 5 weeks, to one that spent its budget exactly", now(earlierWeeks)},
+
+	{"new-admin", alex, "/", "", settledIn},
+	{"new-member", sam, "/", "", settledIn},
+	{"disconnected-admin", alex, "/", "", disconnected},
+	{"disconnected-member", sam, "/", "", disconnected},
+	{"disconnected-unread-admin", alex, "/", "", disconnectedUnread},
+	{"disconnected-unread-member", sam, "/", "", disconnectedUnread},
+
+	{"menu", alex, "/", "open the menu", usual},
+	{"details", sam, "/", "open a purchase", now(purchases)},
+	{"debit", alex, "/", "open the direct debit", now(purchases)},
+	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
+	{"refund", alex, "/", "open the money back", now(purchases)},
+	{"settings", alex, "/", "open Settings from the menu", usual},
+	{"sam", alex, "/", "open Sam in Settings", usual},
+	{"ticking", alex, "/", "open Sam in Settings and tick a card", usual},
+	{"ticked", alex, "/", "open Sam in Settings", ticked},
+	{"saved", alex, "/", "open Sam in Settings, tick a card and save", usual},
+	{"bottom", alex, "/", "open Sam in Settings and scroll down", ticked},
+	{"alex", alex, "/", "open Alex in Settings", ticked},
+	{"profile-admin", alex, "/", "open the profile from the menu", usual},
+	{"profile-member", sam, "/", "open the profile from the menu", usual},
+
+	{"setup", alex, "/setup", "the code is in the log", fresh},
+	{"setup-claim", alex, "/setup", "the code is in the log", fresh},
+	{"setup-admin", alex, "/setup", "", claimed},
+	{"setup-people", alex, "/setup", "", settledIn},
+	{"banks", alex, "/setup", "go on to the choice of bank", settledIn},
+	{"setup-bank", alex, "/setup", "", bankChosen},
+	{"bank", alex, "/setup", "go on to the bank's own page", bankChosen},
+	{"setup-account", alex, "/setup", "", approved},
+	{"setup-done", alex, "/setup?connect=done", "", usual},
+}
+
+// otherNames are those of the approved pictures, where they differ.
+var otherNames = map[string]string{
+	"home": "usual", "small": "alex",
+	"newA": "new-admin", "newS": "new-member", "oldA": "disconnected-admin", "oldS": "disconnected-member",
+	"aprofile": "profile-admin", "sprofile": "profile-member",
+}
+
+// find takes the name of a picture as well, such as week-fast or screen-menu.
+func find(name string) (state, bool) {
+	short := strings.TrimPrefix(strings.TrimPrefix(name, "week-"), "screen-")
+	if other, ok := otherNames[short]; ok {
+		short = other
+	}
+	for _, s := range states {
+		if s.name == short {
+			return s, true
+		}
+	}
+	return state{}, false
+}
+
+func fresh(context.Context, *household) error { return nil }
+
+func claimed(ctx context.Context, h *household) error {
+	_, err := h.store.Claim(ctx, alex)
+	return err
+}
+
+func settledIn(ctx context.Context, h *household) error { return h.moveIn(ctx) }
+
+func bankChosen(ctx context.Context, h *household) error {
+	if err := h.moveIn(ctx); err != nil {
+		return err
+	}
+	_, err := h.chooseBank(ctx)
+	return err
+}
+
+func approved(ctx context.Context, h *household) error {
+	if err := h.moveIn(ctx); err != nil {
+		return err
+	}
+	h.bank.Serve(devbank.First().At(h.start))
+	return h.approve(ctx)
+}
+
+// now connects the bank and reads it at once.
+func now(what func() devbank.Ledger) func(context.Context, *household) error {
+	return func(ctx context.Context, h *household) error { return h.connect(ctx, h.start, what()) }
+}
+
+// yesterday was the first read, and the bank has moved on since.
+func yesterday(ctx context.Context, h *household) error {
+	y, m, d := h.start.In(devbank.Zone).Date()
+	if err := h.connect(ctx, time.Date(y, m, d-1, 12, 30, 0, 0, devbank.Zone), devbank.First()); err != nil {
+		return err
+	}
+	h.bank.Serve(devbank.Later().At(h.start))
+	return nil
+}
+
+func usual(ctx context.Context, h *household) error {
+	if err := yesterday(ctx, h); err != nil {
+		return err
+	}
+	h.clock.set(h.start)
+	return h.read(ctx, nil)
+}
+
+func refresh(ctx context.Context, h *household) error {
+	if err := yesterday(ctx, h); err != nil {
+		return err
+	}
+	h.bank.SlowDown(500 * time.Millisecond)
+	return nil
+}
+
+func ticked(ctx context.Context, h *household) error {
+	if err := usual(ctx, h); err != nil {
+		return err
+	}
+	p, err := h.store.PersonByEmail(ctx, sam)
+	if err != nil {
+		return err
+	}
+	return h.store.ChangePerson(ctx, p.ID, model.PersonChange{Pays: []model.WayOwner{
+		{Way: model.Way{Kind: model.WayCard, Last4: "3333"}, Person: p.ID},
+		{Way: model.Way{Kind: model.WayDebit}, Person: p.ID},
+	}})
+}
+
+// slowRead makes a whole read, of about eight calls, take a minute or so.
+const slowRead = 7 * time.Second
+
+func hours(ctx context.Context, h *household) error {
+	if err := h.connect(ctx, h.start.Add(-5*time.Hour), devbank.First()); err != nil {
+		return err
+	}
+	h.bank.SlowDown(slowRead)
+	return nil
+}
+
+func limit(ctx context.Context, h *household) error {
+	if err := h.connect(ctx, h.start.Add(-5*time.Hour), devbank.First()); err != nil {
+		return err
+	}
+	h.clock.set(h.start.Add(-10 * time.Minute))
+	h.bank.Refuse(0)
+	return h.read(ctx, model.ErrRefused)
+}
+
+// soon has an approval of 180 days that was given 175 days ago.
+func soon(ctx context.Context, h *household) error {
+	h.clock.set(h.start.AddDate(0, 0, -175))
+	if err := approved(ctx, h); err != nil {
+		return err
+	}
+	h.clock.set(h.start)
+	if err := h.show(ctx); err != nil {
+		return err
+	}
+	return h.read(ctx, nil)
+}
+
+func slow(ctx context.Context, h *household) error {
+	if err := approved(ctx, h); err != nil {
+		return err
+	}
+	h.bank.SlowDown(slowRead)
+	return h.show(ctx)
+}
+
+func disconnected(ctx context.Context, h *household) error {
+	if err := h.connect(ctx, h.start.Add(-19*time.Hour), devbank.First()); err != nil {
+		return err
+	}
+	h.clock.set(h.start.Add(-18 * time.Hour))
+	h.bank.EndAccess()
+	return h.read(ctx, model.ErrAccessEnded)
+}
+
+func disconnectedUnread(ctx context.Context, h *household) error {
+	if err := approved(ctx, h); err != nil {
+		return err
+	}
+	h.bank.EndAccess()
+	if err := h.show(ctx); err != nil {
+		return err
+	}
+	return h.read(ctx, model.ErrAccessEnded)
+}
+
+// Made-up entries to repeat, by the start of their reference.
+const (
+	furniture   = "6b9ad1f8"
+	moneyBack   = "6b87fc95"
+	cash        = "6b955c62"
+	fee         = "6b77b3e7"
+	inPounds    = "6b7b3b6d"
+	inTheBank   = "6b9ff4e0"
+	sameAmount  = 0
+	extraBefore = 385_80
+)
+
+// in2027 is a moment of the made-up weeks. The last one runs from Friday 30 April to Thursday 6 May.
+func in2027(month time.Month, day, hour, minute int) time.Time {
+	return time.Date(2027, month, day, hour, minute, 0, 0, devbank.Zone)
+}
+
+func fast() devbank.Ledger {
+	return devbank.First().Until(in2027(time.May, 3, 12, 30)).
+		Again(furniture, in2027(time.May, 1, 15, 10), 110_00).
+		WithBalance(113_03)
+}
+
+func extra() devbank.Ledger {
+	return devbank.First().
+		Again(furniture, in2027(time.May, 2, 11, 20), 150_00).
+		WithBalance(187_33)
+}
+
+func gone() devbank.Ledger {
+	return devbank.First().
+		Again(furniture, in2027(time.May, 2, 11, 20), 177_33).
+		WithBalance(0)
+}
+
+func firstDay() devbank.Ledger { return devbank.First().Until(in2027(time.April, 30, 9, 50)) }
+
+// purchases has one of each kind in this week.
+func purchases() devbank.Ledger {
+	return devbank.First().
+		Again(fee, in2027(time.May, 1, 3, 15), sameAmount).
+		Again(inPounds, in2027(time.May, 1, 19, 30), sameAmount).
+		Again(cash, in2027(time.May, 2, 12, 0), sameAmount).
+		Again(moneyBack, in2027(time.May, 3, 10, 20), sameAmount).
+		Again(inTheBank, in2027(time.May, 3, 16, 3), sameAmount).
+		WithBalance(122_25 + extraBefore)
+}
+
+func earlierWeeks() devbank.Ledger {
+	return devbank.First().
+		Again(furniture, in2027(time.April, 17, 11, 0), sameAmount).
+		Without(in2027(time.April, 9, 8, 0), in2027(time.April, 16, 0, 30)).
+		Without(in2027(time.April, 2, 0, 0), in2027(time.April, 2, 16, 0)).
+		Again(furniture, in2027(time.March, 27, 11, 0), 89_47)
+}

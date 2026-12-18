@@ -1,0 +1,152 @@
+{
+ "aspsps": [
+  {
+   "name": "Sample Savings",
+   "country": "IE",
+   "logo": "https://logos.example/IE/SampleSavings/",
+   "psu_types": [
+    "personal",
+    "business"
+   ],
+   "auth_methods": [
+    {
+     "psu_type": "personal",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    },
+    {
+     "psu_type": "business",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    }
+   ],
+   "maximum_consent_validity": 7776000,
+   "beta": true
+  },
+  {
+   "name": "Example Bank",
+   "country": "IE",
+   "logo": "https://logos.example/IE/ExampleBank/",
+   "psu_types": [
+    "personal",
+    "business"
+   ],
+   "auth_methods": [
+    {
+     "psu_type": "personal",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    },
+    {
+     "psu_type": "business",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    }
+   ],
+   "maximum_consent_validity": 15552000,
+   "beta": false,
+   "bic": "EXMPIE21"
+  },
+  {
+   "name": "Lantern Business Bank",
+   "country": "IE",
+   "logo": "https://logos.example/IE/LanternBusinessBank/",
+   "psu_types": [
+    "business"
+   ],
+   "auth_methods": [
+    {
+     "psu_type": "business",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    }
+   ],
+   "maximum_consent_validity": 15552000,
+   "beta": true
+  },
+  {
+   "name": "Pocketful",
+   "country": "IE",
+   "logo": "https://logos.example/IE/Pocketful/",
+   "psu_types": [
+    "personal",
+    "business"
+   ],
+   "auth_methods": [
+    {
+     "psu_type": "personal",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    },
+    {
+     "psu_type": "business",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    }
+   ],
+   "maximum_consent_validity": 15552000,
+   "beta": false,
+   "required_psu_headers": [
+    "psu-user-agent"
+   ]
+  },
+  {
+   "name": "Harbour Credit Union",
+   "country": "IE",
+   "logo": "https://logos.example/IE/HarbourCreditUnion/",
+   "psu_types": [
+    "business",
+    "personal"
+   ],
+   "auth_methods": [
+    {
+     "psu_type": "business",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    },
+    {
+     "psu_type": "personal",
+     "approach": "REDIRECT",
+     "hidden_method": false
+    }
+   ],
+   "maximum_consent_validity": 15552000,
+   "beta": false,
+   "bic": "HRBRIE21",
+   "required_psu_headers": [
+    "psu-ip-address"
+   ]
+  },
+  {
+   "name": "Tapwallet",
+   "country": "IE",
+   "logo": "https://logos.example/IE/Tapwallet/",
+   "psu_types": [
+    "personal"
+   ],
+   "auth_methods": [
+    {
+     "name": "MOBILE_APP",
+     "title": "MOBILE_APP",
+     "psu_type": "personal",
+     "credentials": [
+      {
+       "name": "email",
+       "title": "E-mail",
+       "required": true
+      },
+      {
+       "name": "postalCode",
+       "title": "Postal code",
+       "required": true
+      }
+     ],
+     "approach": "DECOUPLED",
+     "hidden_method": false
+    }
+   ],
+   "maximum_consent_validity": 15552000,
+   "beta": true
+  }
+ ]
+}
