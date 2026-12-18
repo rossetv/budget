@@ -11,7 +11,8 @@ For whoever changes one part of the app without reading the others. The types ar
 | Port | 8080, plain HTTP, every address |
 | Health | `GET /health` on 127.0.0.1:8081 only, so nothing outside the container reaches it. `budget health` asks it and exits 0 or 1, as the image has no shell |
 | User | 65532:65532 |
-| Data folder | `/data`: `budget.db`, `session.json` (the bank session, never in a copy) and `backups/` |
+| Data folder | `/data`: `budget.db`, `session.json` (the bank session) and `backups/` |
+| Copies | one a day into `backups/`, the newest 14 kept, with neither the bank session nor the bank key |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
 | Outgoing | `api.enablebanking.com` and the Access team's host, both over HTTPS, through `HTTPS_PROXY` when set |
 | Lost admin account | `budget admin <new address>`, run in the container |
@@ -32,8 +33,8 @@ The return address to register with Enable Banking is `<BUDGET_SITE>/connect/cal
 ## Paths
 
 The proof is the `Cf-Access-Jwt-Assertion` header. "Person" is anyone in the app, the admin included.
-Without a valid proof for that part of the site, or for an address that is nobody's, the answer is an
-empty 403.
+Without a valid proof for that part of the site, or for an address that is nobody's, the answer is a 403
+with an empty body, under `/api` too. That is the one error there that is not a `Problem`.
 
 | Path | Proof | Who | Takes | Gives |
 |---|---|---|---|---|
@@ -62,8 +63,8 @@ empty 403.
 | `/mcp` | mcp | person | | Claude's tools |
 
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
-- Errors under `/api` are a `Problem`. After a 204 the page reads again what it shows.
-- A refresh the bank refuses is not an error: the answer is 200 with the old figures and `nextTry`.
+- Every other error under `/api` is a `Problem`. After a 204 the page reads again what it shows.
+- Removing the admin, or changing their address, answers 409 `admin-fixed`.
 - Changes are refused when they come from another site (`http.CrossOriginProtection`). The two
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
@@ -71,11 +72,37 @@ empty 403.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
 
+### What a refresh answers
+
+| `Reader.Refresh` gives | `POST /api/refresh` answers |
+|---|---|
+| no error | 200, the fresh figures |
+| `ErrRefused` | 200, the old figures and `nextTry`, about 6 hours on |
+| `ErrUnavailable` | 200, the old figures and `nextTry`, after 1 minute, then 1, 2 and 4 hours |
+| `ErrNotYet` | 200, the old figures and `nextTry`; the bank was not asked |
+| `ErrAccessEnded` | 200, state `disconnected` with the last known figures |
+| `ErrNotFound` | 200, state `new`, or `disconnected` when figures are stored |
+| `ErrNotShown` | 200, state `loading`: the admin chose another account during the read |
+| anything else | 500 `internal` |
+
+The body of each 200 is what `View.Week` gives after the read. 502 `unavailable` is only for `/api/banks`
+and `/api/connect`.
+
+## Entries and days
+
+- A purchase's `date` is the bank's booking date, for pending entries too. It decides the day and the week,
+  for the top-up as well.
+- `time` comes from the entry's reference: its first 8 characters, read as a hexadecimal number, are a Unix
+  time. It is turned into the installation's time zone and used only when it falls on the booking date there.
+  Otherwise, or when there is no such number, `time` is empty and the date stays the booking date. The bank does
+  not document this.
+- Within a day, purchases without a time come last.
+
 ## The page
 
 - `ago` counts weeks back. Asking past the look-back gives 403 `out-of-reach`.
 - The page calls `POST /api/refresh` itself when it opens and `ageSeconds` is over 15 minutes or the
-  state is `loading`, unless `nextTry` is set. The age counts on from `ageSeconds` while the page is
+  state is `loading`, unless `nextTry` is set. It never does so while `disconnected` or `new`. The age counts on from `ageSeconds` while the page is
   open, never from the device's clock. It turns yellow from 3 hours.
 - With `nextTry` set the age line always names that time, however fresh the figures are.
 - Details come with each purchase, so opening one asks the server for nothing.
@@ -91,15 +118,16 @@ empty 403.
 
 ### A person's colour
 
-`colour` 0 is the design's blue and 1 its pink. From 2 on, the hue is entry `(colour - 2) % 6` of
-145, 35, 275, 185, 65, 5:
+| `colour` | Picture ground | Picture letter | Card ground | Card letter |
+|---|---|---|---|---|
+| 0, blue | `linear-gradient(150deg, #d3e0ff, #a5bfff)` | `#142c94` | `#8fafff` | `#122a8c` |
+| 1, pink | `linear-gradient(150deg, #ffe0ec, #ffb9d4)` | `#8f1150` | `#ff9fc4` | `#7d0c44` |
+| 2 to 7 | `linear-gradient(150deg, hsl(h 100% 92%), hsl(h 90% 80%))` | `hsl(h 75% 24%)` | `hsl(h 100% 80%)` | `hsl(h 80% 22%)` |
+| 8 to 13 | `hsl(h 75% 24%)` | `hsl(h 100% 92%)` | `hsl(h 80% 22%)` | `hsl(h 100% 80%)` |
 
-| | Picture without a photo | Card |
-|---|---|---|
-| Ground | `linear-gradient(150deg, hsl(h 100% 92%), hsl(h 90% 80%))` | `hsl(h 100% 80%)` |
-| Letter | `hsl(h 75% 24%)` | `hsl(h 80% 22%)` |
-
-From 8 on, ground and letter change places, with the letter's colour flat. After 14 people colours repeat.
+The hue `h` is entry `(colour - 2) % 6` of 145, 35, 275, 185, 65, 5. From 14 on the colours from 2 repeat. Every
+card has `linear-gradient(135deg, rgb(255 255 255/.5), rgb(255 255 255/.06))` over its ground. Light and
+dark use the same values.
 
 ## State files
 

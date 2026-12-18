@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStateFilesMatchThePageTypes(t *testing.T) {
@@ -60,9 +62,46 @@ func decode[T any](t *testing.T, raw []byte) T {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(want, got) {
-		t.Errorf("the file leaves out a field or has null for a list; in full it is\n%s", again)
+		t.Errorf("the file leaves out a field; in full it is\n%s", again)
 	}
+	checkValues(t, reflect.ValueOf(v), "")
 	return v
+}
+
+var known = map[reflect.Type][]string{
+	reflect.TypeFor[PageState](): {string(StateNew), string(StateLoading), string(StateLive), string(StateDisconnected)},
+	reflect.TypeFor[SetupStep](): {string(SetupClaim), string(SetupAdmin), string(SetupPeople), string(SetupBank), string(SetupAccount), string(SetupDone)},
+	reflect.TypeFor[PaceKind]():  {string(PaceSpent), string(PaceNewWeek), string(PaceRunsOut), string(PaceUseExtra), string(PaceLeft)},
+	reflect.TypeFor[WayKind]():   {string(WayCard), string(WayDebit), string(WayTransfer), string(WayOther)},
+	reflect.TypeFor[LookBack]():  {string(LookBackWeek), string(LookBackMonth), string(LookBackQuarter), string(LookBackYear), string(LookBackEverything)},
+}
+
+// checkValues finds null where the page expects a list, and words that are none of the constants.
+func checkValues(t *testing.T, v reflect.Value, path string) {
+	t.Helper()
+	if words, ok := known[v.Type()]; ok && !slices.Contains(words, v.String()) {
+		t.Errorf("%s has the unknown value %q", path, v)
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			checkValues(t, v.Elem(), path)
+		}
+	case reflect.Slice:
+		if v.IsNil() {
+			t.Errorf("%s is null, not an empty list", path)
+		}
+		for i := range v.Len() {
+			checkValues(t, v.Index(i), path)
+		}
+	case reflect.Struct:
+		if v.Type() == reflect.TypeFor[time.Time]() {
+			return
+		}
+		for i := range v.NumField() {
+			checkValues(t, v.Field(i), path+"."+v.Type().Field(i).Name)
+		}
+	}
 }
 
 func checkSums(t *testing.T, p WeekPage) {

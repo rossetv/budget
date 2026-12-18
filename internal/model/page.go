@@ -91,9 +91,9 @@ type Day struct {
 
 // Purchase carries everything its details sheet shows. Name and BankText are written by strangers.
 type Purchase struct {
-	ID       string    `json:"id"` // the bank's reference, shown as the transaction id; empty for some pending ones
-	Date     Date      `json:"date"`
-	Time     string    `json:"time"` // 15:04, or empty when not known
+	ID       string    `json:"id"`   // the bank's reference, shown as the transaction id; empty for some pending ones
+	Date     Date      `json:"date"` // the booking date, which also decides the week
+	Time     string    `json:"time"` // 15:04, or empty when the bank gives no time on that date
 	Name     string    `json:"name"`
 	Amount   Cents     `json:"amount"` // negative for money back
 	Pending  bool      `json:"pending"`
@@ -244,6 +244,7 @@ const (
 	ProblemCodeLocked  ProblemCode = "code-locked"   // 403, until the app is started again
 	ProblemNotFound    ProblemCode = "not-found"     // 404
 	ProblemSetup       ProblemCode = "setup"         // 409, the site has no admin yet
+	ProblemAdminFixed  ProblemCode = "admin-fixed"   // 409, removing the admin or changing their address
 	ProblemClaimed     ProblemCode = "claimed"       // 409
 	ProblemEmailTaken  ProblemCode = "email-taken"   // 409
 	ProblemBankFixed   ProblemCode = "bank-fixed"    // 409
@@ -253,7 +254,8 @@ const (
 	ProblemInternal    ProblemCode = "internal"      // 500
 )
 
-// Problem is the body of every error under /api. The page does the wording.
+// Problem is the body of every error under /api. The page does the wording. The one exception is the
+// 403 without a valid proof or for an address that is nobody's: its body is empty.
 type Problem struct {
 	Code  ProblemCode `json:"code"`
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty

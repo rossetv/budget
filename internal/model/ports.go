@@ -9,6 +9,8 @@ import (
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrClaimed       = errors.New("the site already has an admin")
+	ErrAdminFixed    = errors.New("the admin cannot be removed or given another address here")
+	ErrNotShown      = errors.New("this account is no longer the shown one")
 	ErrEmailTaken    = errors.New("another person has this address")
 	ErrOutOfReach    = errors.New("older than this person may see")
 	ErrRefused       = errors.New("the bank refused: too many reads")
@@ -26,7 +28,8 @@ type Store interface {
 	Installation(ctx context.Context) (Installation, error)
 	// UpdateInstallation ignores a change to Main.
 	UpdateInstallation(ctx context.Context, change func(*Installation)) error
-	// SetMain also clears Sync when the account differs from the one before.
+	// SetMain also clears Sync when the account differs from the one before. Only a euro account may be
+	// given; the caller checks that.
 	SetMain(ctx context.Context, hash string) error
 
 	// People gives the admin first, then the others in the order they were added.
@@ -35,9 +38,9 @@ type Store interface {
 	// Claim makes the admin, who may look back at everything. ErrClaimed when there is one.
 	Claim(ctx context.Context, email string) (Person, error)
 	AddPerson(ctx context.Context, p NewPerson) (Person, error)
-	// ChangePerson applies all of the change or none of it.
+	// ChangePerson applies all of the change or none of it. ErrAdminFixed for a different address for the admin.
 	ChangePerson(ctx context.Context, id int64, c PersonChange) error
-	// RemovePerson leaves what they paid with to the admin.
+	// RemovePerson leaves what they paid with to the admin. ErrAdminFixed for the admin.
 	RemovePerson(ctx context.Context, id int64) error
 	Picture(ctx context.Context, id int64) ([]byte, error)
 	// SavePicture stores a JPEG; nil removes the picture.
@@ -48,12 +51,16 @@ type Store interface {
 	Entries(ctx context.Context, account string) ([]Entry, error)
 	// Traces covers every account except main, one that was shown earlier included.
 	Traces(ctx context.Context, main string) ([]Trace, error)
-	// SaveRead adds or updates by account and reference, and removes every entry of the shown
-	// account that is not booked and not in this read. It sets LastSuccess, LastTry and Balance
-	// and clears NextTry, Failures and Ended. It never removes a booked entry.
+	// SaveRead saves nothing and gives ErrNotShown when account is no longer the shown one.
+	// Otherwise it removes every entry of the account that is not booked, then adds those of the read,
+	// updating by reference. An empty reference matches nothing, so each such entry is added. A booked
+	// entry is never removed, and only a booked one updates it. Traces are added or updated by account
+	// and reference, and never removed. It sets LastSuccess, LastTry and Balance and clears
+	// NextTry, Failures and Ended.
 	SaveRead(ctx context.Context, account string, r Read) error
 
 	Sync(ctx context.Context) (Sync, error)
+	// SaveSync is for the Reader alone, which never runs it beside SetMain.
 	SaveSync(ctx context.Context, s Sync) error
 	// Session gives ErrNotFound before the first approval. It is kept out of the backups.
 	Session(ctx context.Context) (Session, error)
@@ -70,13 +77,15 @@ type Bank interface {
 	OpenSession(ctx context.Context, code string) (Session, error)
 	Balance(ctx context.Context, a Account, v *Visitor) (Cents, error)
 	// Entries gives everything from a day on, or the longest history the bank has when since is empty.
+	// A booked entry without a reference could not be told from its double, so it gives ErrUnavailable.
 	Entries(ctx context.Context, a Account, since Date, v *Visitor) ([]Entry, error)
 }
 
 // Reader decides when the bank is asked, and runs approvals.
 type Reader interface {
 	// Refresh returns when the read is done, joining one already running.
-	// It gives ErrNotYet, without asking the bank, before Sync.NextTry.
+	// Without asking the bank, it gives ErrNotYet before Sync.NextTry, ErrAccessEnded once access has ended,
+	// and ErrNotFound when no account is shown or no approval is stored.
 	Refresh(ctx context.Context, v Visitor) error
 	// Banks lists every country, and the banks of one when country is not empty.
 	Banks(ctx context.Context, country string) (BankList, error)

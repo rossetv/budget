@@ -7,23 +7,25 @@ import (
 	"time"
 )
 
-// Cents is an amount in euro cents.
+// Cents is an amount in hundredths of its currency, which is the euro unless a Currency beside it says otherwise.
 type Cents int64
 
-// The bank's own status codes. Entries with any other status are kept and never counted.
+// The bank's own status codes. A booked entry is kept for good. Entries with any other status last until
+// the next read of their account, which replaces them. Only booked and pending ones are counted.
 const (
 	StatusBooked  = "BOOK"
 	StatusPending = "PDNG"
 )
 
-// Entry is one line of the shown account. Account and Reference together identify it:
-// both sides of a transfer between two accounts carry the same reference.
+// Entry is one line of an account. Only those of the shown account are stored. Account and Reference
+// together identify it: both sides of a transfer between two accounts carry the same reference.
 type Entry struct {
 	Account     string // Account.Hash
-	Reference   string // empty only while pending, when the bank has not given it a lasting one
+	Reference   string // empty only before booking, when the bank has not given it a lasting one
 	Status      string
 	Credit      bool   // money coming in
 	Amount      Cents  // never negative; Credit gives the direction
+	Currency    string // always EUR in the shown account
 	Code        string // the bank's kind of entry, such as CARD_PAYMENT, TRANSFER or EXCHANGE
 	BookingDate Date
 	ValueDate   Date
@@ -56,13 +58,16 @@ type Exchange struct {
 	InstructedAmount   string
 }
 
-// Trace is all that is kept of an entry in an account that is not shown. It has
-// no place for a shop, a name or a text, because those must not be stored.
+// Trace is all the app stores of an entry read while its account is not the shown one. It has no place
+// for a shop, a name or a text, because those must not be stored. An account that was shown
+// earlier keeps the full entries from that time, and they are not shown.
+// Amounts are compared only within one currency.
 type Trace struct {
 	Account     string
 	Reference   string
 	Credit      bool
 	Amount      Cents
+	Currency    string
 	BookingDate Date
 }
 
@@ -100,7 +105,8 @@ type Visitor struct {
 	UserAgent string
 }
 
-// Read is what one complete read of the bank gave.
+// Read is what one complete read of the bank gave. It must reach back to the oldest stored entry
+// that is not booked, because saving it drops those it does not hold.
 type Read struct {
 	At      time.Time
 	Balance Cents // the available balance
