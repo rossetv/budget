@@ -1,8 +1,9 @@
-// The week: the coloured part with the balance, the list of purchases, other weeks and asking for fresh figures.
+// The budget's period, a day, a week or a month: the coloured part with the balance, the list of purchases,
+// earlier periods and asking for fresh figures.
 {
   ('use strict');
-  const { $, $$, h, vars, icons, calm, wait, move, spring, POP, euro, money, addDays, daysBetween } = kit;
-  const { day, weekday, clock, capital, face, api, words, toast, WEEK } = kit;
+  const { $, $$, h, vars, icons, calm, wait, move, spring, POP, money, addDays, daysBetween } = kit;
+  const { day, weekday, clock, both, capital, face, api, words, toast, periodOf } = kit;
 
   // ---- the parts of the page
 
@@ -22,8 +23,8 @@
   const sky = () => h('.sky', { 'aria-hidden': 'true' }, h('i.glow.a'), h('i.glow.b'));
   const hero = h('header.hero', sky(), h('.stay', say, foot));
   const notice = h('.notice');
-  const earlier = h('button', { 'aria-label': WEEK.earlier, onclick: () => step(1) }, icons.arrow());
-  const later = h('button', { 'aria-label': WEEK.later, onclick: () => step(-1) }, icons.arrow());
+  const earlier = h('button', { onclick: () => step(1) }, icons.arrow());
+  const later = h('button', { onclick: () => step(-1) }, icons.arrow());
   const which = h('h2');
   const steps = h('.step', earlier, which, later);
   const edge = h('p.edge', 'This is as far back as you can see');
@@ -32,16 +33,12 @@
   const week = h('.week.blank', { 'data-tone': 'ok' }, cap, hero, paper);
   const first = h('.first', { 'data-tone': 'ok' });
   const home = h('.screen', { id: 'home' }, week, first);
-  const pill = h(
-    'button.now',
-    {
-      onclick: () => {
-        turn(0);
-        home.focus({ preventScroll: true });
-      },
+  const pill = h('button.now', {
+    onclick: () => {
+      turn(0);
+      home.focus({ preventScroll: true });
     },
-    WEEK.back,
-  );
+  });
   const app = $('#app');
   app.prepend(home, pill);
 
@@ -50,9 +47,9 @@
 
   // ---- what the server said
 
-  // What is shown: the last answer for this week, how many weeks back, and what is moving.
+  // What is shown: the last answer for this period, how many periods back, and what is moving.
   const view = { page: null, ago: 0, busy: false, slide: null, settle: null, held: false };
-  const earlierWeeks = new Map();
+  const earlierPeriods = new Map();
   const asking = new Map();
   const gone = new Set();
   let answers = 0;
@@ -63,16 +60,50 @@
   const me = () => view.page.people.find((person) => person.id === view.page.me);
   const admin = () => view.page.people.find((person) => person.admin);
   const buyer = (id) => view.page.people.find((person) => person.id === id) || admin();
-  const bank = () => view.page.bank || 'the bank';
-  const weekAt = (ago) => (ago ? earlierWeeks.get(ago)?.week : view.page.week);
-  const startOf = (ago) => addDays(view.page.week.start, -7 * ago);
-  const kindOf = (page) => (page.week ? 'week' : page.state === 'loading' ? 'loading' : 'first');
+  // The bank asked, or the banks, whose accounts count.
+  const checking = () => (view.page.banks.length > 1 ? 'your banks' : view.page.banks[0] || 'the bank');
+  const periodAt = (ago) => (ago ? earlierPeriods.get(ago)?.period : view.page.period);
+  const kindOf = (page) => (page.period ? 'period' : page.state === 'loading' ? 'loading' : 'first');
+  const named = (period) => periodOf(period?.every);
+  const cash = (amount, whole) => kit.cash(amount, view.page.currency, whole);
+  // A budget is written without decimals when it has none.
+  const round = (amount) => cash(amount, amount % 10 ** view.page.currency.decimals === 0);
+
+  // An earlier period not read yet is drawn by stepping back from the nearest one known. Its days can be
+  // other than guessed when the budget changed then; the answer puts them right.
+  function guess(ago) {
+    let from = ago - 1;
+    while (from > 0 && !periodAt(from)) from--;
+    const known = periodAt(from);
+    let { first, last } = known;
+    for (let i = from; i < ago; i++) {
+      last = addDays(first, -1);
+      first = known.every === 'day' ? last : known.every === 'month' ? monthBefore(first) : addDays(last, -6);
+    }
+    return {
+      ...known,
+      ago,
+      first,
+      last,
+      next: addDays(last, 1),
+      spent: 0,
+      leftOver: null,
+      now: null,
+      days: [],
+    };
+  }
+  // The same day a month earlier, or the last day of that month when it is shorter.
+  function monthBefore(date) {
+    const [y, m, d] = date.split('-').map(Number);
+    const days = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 2, Math.min(d, days))).toISOString().slice(0, 10);
+  }
 
   function take(page) {
     view.page = page;
     answers++;
     heard = { steady: performance.now(), clock: Date.now() };
-    for (const known of earlierWeeks.values()) known.old = true;
+    for (const known of earlierPeriods.values()) known.old = true;
   }
 
   // Some devices stop the steady clock while they sleep. The longer of the two counts, so that old
@@ -88,23 +119,23 @@
     return left > 0 ? clock(next) : '';
   }
 
-  // Reads an earlier week, once for every answer about this one.
+  // Reads an earlier period, once for every answer about this one.
   function load(ago) {
-    const known = earlierWeeks.get(ago);
+    const known = earlierPeriods.get(ago);
     if (ago < 1 || ago > view.page.oldest || (known && !known.old)) return;
     const key = `${answers}/${ago}`;
     if (asking.has(key)) return;
-    const asked = api('GET', `/api/week?ago=${ago}`)
+    const asked = api('GET', `/api/period?ago=${ago}`)
       .then((answer) => {
         if (!key.startsWith(`${answers}/`)) return;
-        if (!answer.week) throw new kit.Failure('internal');
-        const changed = JSON.stringify(answer.week) !== JSON.stringify(known?.week);
-        earlierWeeks.set(ago, { week: answer.week });
+        if (!answer.period) throw new kit.Failure('internal');
+        const changed = JSON.stringify(answer.period) !== JSON.stringify(known?.period);
+        earlierPeriods.set(ago, { period: answer.period });
         if (changed) arrive(ago, !!known);
       })
       .catch((failure) => {
         if (!key.startsWith(`${answers}/`)) return;
-        // The look-back has become shorter, or older weeks are gone: this week's answer says how far it goes now.
+        // The look-back has become shorter, or older periods are gone: this answer says how far it goes now.
         if (['out-of-reach', 'not-found'].includes(failure.code) && !gone.has(ago)) {
           gone.add(ago);
           return reread();
@@ -131,13 +162,14 @@
 
   // ---- a number whose digits roll to their new value
 
+  // How wide each character is, in em, measured when first needed: a currency can bring any symbol.
   const digit = {};
-  function measure() {
-    const pen = document.createElement('canvas').getContext('2d');
+  const pen = document.createElement('canvas').getContext('2d');
+  function measure(c) {
     pen.font = '600 100px "Space Grotesk",ui-rounded,system-ui,sans-serif';
-    for (const c of '0123456789€.,-') digit[c] = +(pen.measureText(c).width / 100).toFixed(3);
+    return (digit[c] = +(pen.measureText(c).width / 100).toFixed(3));
   }
-  const widthOf = (c, tight) => digit[c] - tight + 'em';
+  const widthOf = (c, tight) => (digit[c] ?? measure(c)) - tight + 'em';
 
   // Puts characters in a box. Each is [key, character, turn]: the same key keeps its element and rolls.
   function put(box, chars, tight, still) {
@@ -181,18 +213,20 @@
     }
   }
 
+  // value is an amount as written, such as -€1,234.56, ¥5,400 or CHF 12.50.
   function roll(el, value, still) {
     if (!el.firstChild) {
       el.append(h('span.sr'), h('span.num', { 'aria-hidden': 'true' }, h('span.a'), h('small')));
     }
     const num = $('.num', el);
-    const [whole, cents] = value.split('.');
+    const [, whole, decimals = ''] = /^(.*?)(?:\.(\d+))?$/.exec(value);
     const tight = el === big ? 0.02 : 0;
     $('.sr', el).textContent = value;
     el.value = value;
     num.classList.toggle('still', !!still || calm());
     const isStill = num.classList.contains('still');
-    const key = (c, right) => (c === '€' ? 'e' : c === '-' ? 'm' : (c === ',' ? 'c' : 'i') + right);
+    // Digits and commas are known by their place from the right, so that they roll; a symbol by itself.
+    const key = (c, right) => (/\d/.test(c) ? 'i' + right : c === ',' ? 'c' + right : 's' + c);
     const chars = [...whole].map((c, i, all) => [
       key(c, all.length - i),
       c,
@@ -201,13 +235,7 @@
     put($('.a', num), chars, tight, isStill);
     put(
       $('small', num),
-      cents === undefined
-        ? []
-        : [
-            ['dot', '.', 4],
-            ['tens', cents[0], 5],
-            ['ones', cents[1], 6],
-          ],
+      decimals ? [['dot', '.', 4], ...[...decimals].map((c, i) => [`d${i}`, c, 5 + i])] : [],
       tight,
       isStill,
     );
@@ -259,13 +287,31 @@
 
   // ---- words
 
-  function span(week) {
-    const sameMonth = week.start.slice(0, 7) === week.end.slice(0, 7);
+  const yearOf = (date) => (date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' });
+  const isMonth = ({ first, last }) => first.endsWith('-01') && addDays(last, 1).endsWith('-01');
+
+  // A period by its days: "7 to 13 Dec", "November", "Thursday 17 Dec".
+  function span({ first, last }) {
+    if (first === last)
+      return day(first, { weekday: 'long', day: 'numeric', month: 'short', ...yearOf(first) });
+    if (isMonth({ first, last })) return day(first, { month: 'long', ...yearOf(first) });
+    const sameMonth = first.slice(0, 7) === last.slice(0, 7);
     const short = { day: 'numeric', month: 'short' };
-    const year = week.end.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
-    const from = sameMonth ? day(week.start, { day: 'numeric' }) : day(week.start, short);
-    return `${from} to ${day(week.end, { ...short, ...year })}`;
+    const from = sameMonth ? day(first, { day: 'numeric' }) : day(first, short);
+    return `${from} to ${day(last, { ...short, ...yearOf(last) })}`;
   }
+  const spentIn = (period) =>
+    `Spent ${period.first === period.last ? 'on ' : isMonth(period) ? 'in ' : ''}${span(period)}`;
+
+  // "today", "tomorrow", a weekday up to six days off, and further off the date.
+  function dayCalled(date) {
+    const ahead = daysBetween(view.page.today, date);
+    if (ahead <= 0) return 'today';
+    if (ahead === 1) return 'tomorrow';
+    if (ahead <= 6) return weekday(date);
+    return day(date, { day: 'numeric', month: 'long', ...yearOf(date) });
+  }
+  const on = (date) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date);
 
   // "today", "yesterday" or the date, for when the figures are from
   function when(time) {
@@ -284,7 +330,7 @@
 
   const isLate = () => seconds() >= 3 * 3600;
   function ageWords() {
-    if (view.busy) return `Checking ${bank()}…`;
+    if (view.busy) return `Checking ${checking()}…`;
     const next = nextTry();
     if (!view.page.updated) return next ? `Next update after ${next}` : 'Nothing yet, pull down to refresh';
     if (next) return `${oldness(seconds())} old, next update after ${next}`;
@@ -292,35 +338,46 @@
     return seconds() < 60 ? 'Updated just now' : `Updated ${oldness(seconds())} ago`;
   }
 
-  function pastWords(week) {
-    if (week.topUp === null) return WEEK.noTopUp;
-    if (week.leftOver === 0) return WEEK.allSpent;
-    if (week.leftOver < 0) return [bold(euro(-week.leftOver)), WEEK.overspent];
-    return [bold(euro(week.leftOver)), ' was left over'];
+  function pastWords(period) {
+    const said = named(period);
+    if (period.budget === null) return period.topUp ? said.noTopUp : said.noBudget;
+    if (period.leftOver === 0) return said.allSpent;
+    if (period.leftOver < 0) return [bold(cash(-period.leftOver)), said.overspent];
+    return [bold(cash(period.leftOver)), ' was left over'];
   }
 
-  function paceWords(week) {
-    const { kind, runsOut, daysBefore, amount } = week.now.pace;
-    const next = weekday(week.nextTopUp);
-    if (kind === 'spent') return `Everything is spent. The next top-up is on ${next}`;
-    if (kind === 'new-week') return WEEK.started;
-    if (kind === 'runs-out') {
-      const ahead = daysBetween(view.page.today, runsOut);
-      const end = ahead <= 0 ? 'today' : ahead === 1 ? 'tomorrow' : `on ${weekday(runsOut)}`;
-      const before = `${daysBefore} ${daysBefore === 1 ? 'day' : 'days'} before ${next}’s top-up`;
-      return ['At this pace, the money runs out ', bold(end), `, ${before}`];
+  // Only a budget matched with a transfer speaks of a top-up.
+  function paceWords(period) {
+    if (!period.now.pace) return '';
+    const { kind, runsOut, daysBefore, amount } = period.now.pace;
+    const unit = period.every;
+    const said = named(period);
+    const next = dayCalled(period.next);
+    if (kind === 'spent') {
+      if (period.topUp) return `Everything is spent. The next top-up is ${on(period.next)}`;
+      return unit === 'day'
+        ? 'Everything is spent'
+        : `Everything is spent. The new ${unit} starts ${on(period.next)}`;
     }
-    const about = bold(euro(amount, 0));
+    if (kind === 'new-period') return said.started;
+    if (kind === 'budget-gone') return `${said.budget} is used up`;
+    if (kind === 'runs-out') {
+      const days = `${daysBefore} ${daysBefore === 1 ? 'day' : 'days'} before`;
+      const topUp = /\d/.test(next) ? `the top-up on ${next}` : `${next}’s top-up`;
+      const before = period.topUp ? `${days} ${topUp}` : `${days} the new ${unit} starts`;
+      return ['At this pace, the money runs out ', bold(on(runsOut)), `, ${before}`];
+    }
+    const about = bold(cash(amount, true));
     if (kind === 'use-extra') return ['At this pace, you’ll use about ', about, ` of the extra by ${next}`];
-    return ['At this pace, about ', about, ` will be left on ${next}`];
+    return ['At this pace, about ', about, ` will be left ${on(period.next)}`];
   }
 
   const isOld = () => view.page?.state === 'disconnected';
   const SKIN = { ok: '#1d3fd1', fast: '#b5360b', old: '#4a5160', past: '#22306b' };
-  function toneOf(week) {
+  function toneOf(period) {
     if (view.ago) return 'past';
     if (isOld()) return 'old';
-    return ['spent', 'runs-out'].includes(week.now.pace?.kind) ? 'fast' : 'ok';
+    return ['spent', 'runs-out'].includes(period.now.pace?.kind) ? 'fast' : 'ok';
   }
   function tint(tone) {
     $('meta[name=theme-color]').content = SKIN[tone];
@@ -342,23 +399,22 @@
   addEventListener('resize', fit);
 
   // The shares of the bar. The whole is what the week began with: its budget and the extra from before.
-  function shares(week) {
-    if (view.ago)
-      return [week.topUp > 0 ? Math.min(100, (Math.max(0, week.spent) / week.topUp) * 100) : 0, 0];
-    const { budgetLeft, extra } = week.now;
-    const topUp = week.topUp || 0;
-    const begun = topUp + Math.max(0, extra + (topUp ? Math.max(0, week.spent - topUp) : 0));
+  function shares(period) {
+    const budget = period.budget || 0;
+    if (view.ago) return [budget > 0 ? Math.min(100, (Math.max(0, period.spent) / budget) * 100) : 0, 0];
+    const { budgetLeft, extra } = period.now;
+    const begun = budget + Math.max(0, extra + (budget ? Math.max(0, period.spent - budget) : 0));
     return begun ? [(budgetLeft / begun) * 100, (Math.max(0, extra) / begun) * 100] : [0, 0];
   }
 
-  function rowsOfSplit(kind, still) {
-    if (split.kind === kind) return;
-    split.kind = kind;
+  function rowsOfSplit(kind, said, still) {
+    if (split.kind === kind + said.budget) return;
+    split.kind = kind + said.budget;
     const row = (name, label) =>
       h(`div${name}`, h('dt', label), h('dd', h('span.n'), name ? null : h('span.of')));
     const rows = {
-      past: [row('', WEEK.pastBudget)],
-      budget: [row('', WEEK.budget), row('.x', 'Extra')],
+      past: [row('', said.pastBudget)],
+      budget: [row('', said.budget), row('.x', 'Extra')],
       extra: [row('.x', 'Extra')],
     }[kind];
     split.replaceChildren(...rows);
@@ -377,24 +433,20 @@
     );
   }
 
-  // still changes at once; dir is where another week comes from.
+  // still changes at once; dir is where another period comes from.
   function paint(still, dir = 0) {
     const { page, ago } = view;
-    const known = weekAt(ago);
+    const known = periodAt(ago);
     const past = ago > 0;
-    const w = known || {
-      start: startOf(ago),
-      end: addDays(startOf(ago), 6),
-      topUp: page.week.topUp,
-      spent: 0,
-    };
+    const w = known || guess(ago);
+    const said = named(page.period);
     const top = paper.getBoundingClientRect().top;
     const tone = toneOf(w);
     week.dataset.tone = tone;
     week.classList.toggle('wait', !known);
     text(
       title,
-      past ? `Spent ${span(w)}` : isOld() ? 'Last known amount' : 'Balance',
+      past ? spentIn(w) : isOld() ? 'Last known amount' : w.now.booked ? 'Booked balance' : 'Balance',
       dir * -14,
       dir ? 0 : 6,
       still,
@@ -402,46 +454,46 @@
     cap.classList.toggle('bare', past || isOld());
     sayAge(still);
 
-    const amount = euro(past ? w.spent : w.now.balance);
+    const amount = cash(past ? w.spent : w.now.balance);
     const { length } = amount;
     big.className = 'big' + (length > 11 ? ' six' : length > 9 ? ' five' : length > 8 ? ' four' : '');
     roll(big, amount, still);
-    text(
-      say,
-      !known
-        ? ' '
-        : past
-          ? pastWords(w)
-          : isOld()
-            ? `Not updated since ${when(page.updated)}. The real amount may be lower.`
-            : paceWords(w),
-      0,
-      8,
-      still,
-    );
+    const sentence = !known
+      ? ' '
+      : past
+        ? pastWords(w)
+        : isOld()
+          ? `Not updated since ${when(page.updated)}. The real amount may be lower.`
+          : paceWords(w);
+    // A day has no pace to tell, and then nothing stands between the amount and the bar.
+    say.classList.toggle('empty', !sentence);
+    text(say, sentence || ' ', 0, 8, still);
 
     const [budget, extra] = shares(w);
-    foot.hidden = past && w.topUp === null;
+    foot.hidden = past && w.budget === null;
     bar.classList.toggle('two', extra > 0 && budget > 0);
     vars(bar.children[0], { '--v': `${budget}%` });
     vars(bar.children[1], { '--l': `${budget}%`, '--v': `${extra}%` });
-    rowsOfSplit(past ? 'past' : w.topUp === null ? 'extra' : 'budget', still);
+    rowsOfSplit(past ? 'past' : w.budget === null ? 'extra' : 'budget', named(w), still);
     const figures = $$('.n', split);
-    if (past) roll(figures[0], euro(w.topUp || 0, 0), still);
+    if (past) roll(figures[0], round(w.budget || 0), still);
     else {
-      if (w.topUp !== null) {
-        roll(figures[0], euro(w.now.budgetLeft), still);
-        $('.of', split).textContent = `of ${euro(w.topUp, 0)}`;
+      if (w.budget !== null) {
+        roll(figures[0], cash(w.now.budgetLeft), still);
+        $('.of', split).textContent = `of ${round(w.budget)}`;
       }
-      roll(figures.at(-1), euro(w.now.extra), still);
+      roll(figures.at(-1), cash(w.now.extra), still);
     }
 
     warn(still);
     steps.hidden = !page.oldest;
-    text(which, past ? span(w) : WEEK.now, dir * -26, 0, still);
+    text(which, past ? span(w) : said.now, dir * -26, 0, still);
+    earlier.setAttribute('aria-label', said.earlier);
+    later.setAttribute('aria-label', said.later);
     earlier.disabled = ago >= page.oldest;
     later.disabled = !ago;
     edge.classList.toggle('on', ago >= page.oldest && page.limited);
+    if (pill.textContent !== said.back) pill.textContent = said.back;
     pill.classList.toggle('on', ago > 1);
     account();
     fit();
@@ -462,43 +514,79 @@
     age.classList.toggle('aged', isLate() && !view.busy);
   }
   setInterval(() => {
-    if ((view.page?.week || stuck) && !('on' in age.dataset)) sayAge();
+    if ((view.page?.period || stuck) && !('on' in age.dataset)) sayAge();
   }, 5000);
 
-  const reconnect = (label, kind = 'main') =>
-    h(`button.btn.${kind.replace(' ', '.')}`, { onclick: connect }, h('span', label));
+  // Renews the approval of a bank, through its own page.
+  const reconnect = (label, connection, kind = 'main') =>
+    h(
+      `button.btn.${kind.replace(' ', '.')}`,
+      { onclick: (e) => connect(e.currentTarget, { connection }) },
+      h('span', label),
+    );
 
+  // A bank is named where more than one could be meant.
+  const speaksOf = (name) => view.page.banks.length !== 1 || view.page.banks[0] !== name;
+
+  // What needs doing about the banks: one that has to be reconnected, access that ends soon, accounts
+  // that can no longer be read and accounts not in the figures yet.
   function warn(still) {
     const { page, ago } = view;
     const isAdmin = me().admin;
-    const key = ago
-      ? ''
-      : isOld()
-        ? 'old'
-        : page.accessDaysLeft !== null
-          ? `soon ${page.accessDaysLeft}`
-          : '';
-    const full = JSON.stringify([key, isAdmin, page.bank, admin().name]);
+    const full = JSON.stringify([
+      ago > 0,
+      isOld(),
+      isAdmin,
+      page.access,
+      page.unusable,
+      page.missing,
+      admin().name,
+    ]);
     if (notice.key === full) return;
     notice.key = full;
-    const n = page.accessDaysLeft;
-    const ends = n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
-    const box = !key
-      ? null
-      : isOld()
-        ? h(
-            '.warn',
-            h('.small', icons.link()),
-            h('div', h('h2', `${capital(bank())} needs reconnecting`), h('p', reconnectWords())),
-            isAdmin && reconnect(`Reconnect ${bank()}`),
-          )
-        : h(
-            '.warn.lean',
-            h('div', h('b', `Access ends ${ends}`), h('p', 'Approving it again takes about a minute')),
-            reconnect('Renew'),
-          );
-    notice.replaceChildren(...(box ? [box] : []));
-    if (box && !still) {
+    const lean = (heading, body, button) => h('.warn.lean', h('div', h('b', heading), h('p', body)), button);
+    const boxes = ago
+      ? []
+      : [
+          ...page.access.map((bank) => {
+            if (bank.ended && bank.counts && isOld()) {
+              return h(
+                '.warn',
+                h('.small', icons.link()),
+                h('div', h('h2', `${capital(bank.bank)} needs reconnecting`), h('p', reconnectWords())),
+                isAdmin && reconnect(`Reconnect ${bank.bank}`, bank.connection),
+              );
+            }
+            if (!isAdmin) return null;
+            const again = 'Approving it again takes about a minute';
+            if (bank.ended) {
+              return lean(
+                `${capital(bank.bank)} needs reconnecting`,
+                again,
+                reconnect('Reconnect', bank.connection),
+              );
+            }
+            const n = bank.daysLeft;
+            const ends = n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
+            const which = speaksOf(bank.bank) ? ` to ${bank.bank}` : '';
+            return lean(`Access${which} ends ${ends}`, again, reconnect('Renew', bank.connection));
+          }),
+          isAdmin &&
+            page.unusable.length > 0 &&
+            lean(
+              `${both(page.unusable)} can’t be read any more`,
+              'Choose again which accounts count',
+              h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Choose')),
+            ),
+          page.missing.length > 0 &&
+            lean(
+              `${both(page.missing)} ${page.missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures yet`,
+              `${page.missing.length > 1 ? 'They show' : 'It shows'} after the next update`,
+            ),
+        ].filter(Boolean);
+    notice.replaceChildren(...boxes);
+    if (still) return;
+    boxes.forEach((box, i) =>
       move(
         box,
         [
@@ -507,10 +595,10 @@
         ],
         {
           duration: 600,
-          delay: 120,
+          delay: 120 + i * 60,
         },
-      );
-    }
+      ),
+    );
   }
   const reconnectWords = () =>
     me().admin
@@ -609,15 +697,15 @@
 
   // The same purchase keeps its key when it is booked, so its row stays where it is.
   const keys = new WeakMap();
-  function nameKeys(week) {
+  function nameKeys(period) {
     const seen = {};
-    for (const p of week.days.flatMap((d) => d.purchases).reverse()) {
+    for (const p of period.days.flatMap((d) => d.purchases).reverse()) {
       const key = [p.date, p.name, p.amount].join('|');
       seen[key] = (seen[key] || 0) + 1;
       keys.set(p, `${key}|${seen[key]}`);
     }
   }
-  const keysOf = (week) => week.days.flatMap((d) => d.purchases).map((p) => keys.get(p));
+  const keysOf = (period) => period.days.flatMap((d) => d.purchases).map((p) => keys.get(p));
 
   const paidAs = ({ currency, amount }) => (amount ? money(currency, amount) : `in ${currency}`);
 
@@ -637,39 +725,39 @@
         ),
         h(
           'span.sum',
-          h(`em${back ? '.back' : ''}`, (back ? '+' : '') + euro(Math.abs(p.amount))),
+          h(`em${back ? '.back' : ''}`, (back ? '+' : '') + cash(Math.abs(p.amount))),
           p.original && h('small', paidAs(p.original)),
         ),
       ),
     );
   }
 
-  function dayName(date) {
+  // In a week gone by its weekdays are enough. Otherwise the date shows, in this period from a week back.
+  function dayName(date, period) {
     const ago = daysBetween(date, view.page.today);
-    return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : weekday(date);
+    const isWeekday = period.ago ? period.every === 'week' : ago < 7;
+    if (!period.ago && ago === 0) return 'Today';
+    if (!period.ago && ago === 1) return 'Yesterday';
+    return isWeekday ? weekday(date) : day(date, { weekday: 'long', day: 'numeric' });
   }
 
   function sections(ago) {
-    const week = weekAt(ago);
-    if (!week) return bones();
-    nameKeys(week);
-    if (week.days.length) {
-      return week.days.map((d) =>
+    const period = periodAt(ago);
+    if (!period) return bones();
+    nameKeys(period);
+    const said = named(period);
+    if (period.days.length) {
+      return period.days.map((d) =>
         h(
           'section',
-          h(
-            '.day',
-            { 'data-k': d.date },
-            h('h3', ago ? weekday(d.date) : dayName(d.date)),
-            h('span', euro(d.total)),
-          ),
+          h('.day', { 'data-k': d.date }, h('h3', dayName(d.date, period)), h('span', cash(d.total))),
           h('ul', d.purchases.map(row)),
         ),
       );
     }
     return ago
-      ? [h('.none', h('h3', 'Nothing was spent'), WEEK.noPurchases)]
-      : [h('.none', icons.sun(), h('h3', 'Nothing spent yet'), WEEK.soon)];
+      ? [h('.none', h('h3', 'Nothing was spent'), said.noPurchases)]
+      : [h('.none', icons.sun(), h('h3', 'Nothing spent yet'), said.soon)];
   }
 
   function bones() {
@@ -690,7 +778,7 @@
   const failed = (ago) =>
     h(
       '.none',
-      h('h3', WEEK.failed),
+      h('h3', named(view.page.period).failed),
       'Check your connection and try again.',
       h(
         'button.btn',
@@ -710,7 +798,8 @@
     if (!ago) list.made = madeOf();
     return list;
   }
-  const madeOf = () => JSON.stringify([view.page.week.days, view.page.people, view.page.today]);
+  const madeOf = () =>
+    JSON.stringify([view.page.period.days, view.page.people, view.page.today, view.page.accounts]);
 
   // The list changes: rows that stay glide to their place, new ones open up.
   function relist() {
@@ -824,11 +913,12 @@
     week.classList.toggle('stuck', stuck);
     cap.classList.remove('bare');
     text(title, 'Balance', 0, 6, true);
+    say.classList.remove('empty');
     text(say, ' ', 0, 8, true);
     age.hidden = !stuck;
     foot.hidden = false;
     for (const part of bar.children) vars(part, { '--l': '0%', '--v': '0%' });
-    rowsOfSplit('budget', true);
+    rowsOfSplit('budget', named(view.page?.period), true);
     pill.classList.remove('on');
     if (view.page) {
       warn(true);
@@ -867,45 +957,70 @@
 
   function notYet() {
     const isAdmin = me().admin;
-    if (isOld()) {
+    const ended = view.page.access.find((bank) => bank.ended && bank.counts);
+    if (isOld() && ended) {
       return screen({
         tone: 'old',
-        heading: `${capital(bank())} needs reconnecting`,
+        heading: `${capital(ended.bank)} needs reconnecting`,
         body: reconnectWords(),
-        button: isAdmin && reconnect(`Reconnect ${bank()}`, 'white wide'),
+        button: isAdmin && reconnect(`Reconnect ${ended.bank}`, ended.connection, 'white wide'),
         withAccount: true,
       });
     }
-    const connectIt = `Connect ${view.page.bank || 'your bank'}`;
+    const chosen = view.page.banks[0];
+    const connectIt = `Connect ${chosen || 'your bank'}`;
     screen({
       heading: isAdmin ? `${connectIt} to start` : 'Nearly ready',
       body: isAdmin
-        ? 'The balance and the purchases of your account show up here. This page can read them, and can’t move money.'
-        : `${admin().name} still has to connect ${bank()}. The balance shows up here after that.`,
-      button: isAdmin && reconnect(connectIt, 'white wide'),
+        ? 'The balance and the purchases of your accounts show up here. This page can read them, and can’t move money.'
+        : `${admin().name} still has to connect ${chosen || 'the bank'}. The balance shows up here after that.`,
+      button:
+        isAdmin &&
+        h('button.btn.white.wide', { onclick: (e) => firstBank(e.currentTarget) }, h('span', connectIt)),
     });
+  }
+
+  // Setup is over, so the bank chosen there is approved again from here. When it is connected and only
+  // waits for its accounts to be ticked, or when there is none, Settings has the rest.
+  async function firstBank(button) {
+    button.disabled = true;
+    try {
+      const { banks } = await budget.askHouse();
+      const chosen = banks.find((bank) => bank.name === view.page.banks[0]);
+      if (chosen && !(chosen.connected && chosen.accounts.length)) {
+        return await connect(button, { connection: chosen.id, country: chosen.country, name: chosen.name });
+      }
+      button.disabled = false;
+      budget.push(chosen ? 'bank' : 'connect', chosen?.id);
+    } catch (failure) {
+      button.disabled = false;
+      toast(words(failure));
+    }
   }
 
   function show() {
     const kind = kindOf(view.page);
-    if (kind === 'week') open();
+    if (kind === 'period') open();
     else if (kind === 'loading') {
       week.classList.remove('blank');
       placeholder();
     } else notYet();
   }
 
-  // A fresh answer for this week goes in where the old one was.
+  // A fresh answer for this period goes in where the old one was.
   function apply(page) {
     const before = view.page;
     take(page);
     budget.forgetHouse();
-    const isSame = kindOf(page) === kindOf(before) && page.week?.start === before.week?.start;
+    const isSame =
+      kindOf(page) === kindOf(before) &&
+      page.period?.first === before.period?.first &&
+      JSON.stringify(page.currency) === JSON.stringify(before.currency);
     if (!isSame || view.ago > page.oldest) {
       stuck = false;
-      earlierWeeks.clear();
+      earlierPeriods.clear();
       show();
-    } else if (page.week) {
+    } else if (page.period) {
       const { ago } = view;
       if (!ago) relist();
       else if (JSON.stringify(before.people) !== JSON.stringify(page.people)) relist();
@@ -915,9 +1030,9 @@
     prefetch();
   }
 
-  // The weeks beside the one shown, so that a swipe has something to bring in, and the profile.
+  // The periods beside the one shown, so that a swipe has something to bring in, and the profile.
   function prefetch() {
-    if (view.page.week) for (const ago of [view.ago, view.ago + 1, view.ago - 1]) load(ago);
+    if (view.page.period) for (const ago of [view.ago, view.ago + 1, view.ago - 1]) load(ago);
     budget.askHouse();
   }
 
@@ -944,7 +1059,7 @@
   async function start() {
     const slow = setTimeout(() => week.classList.remove('blank'), 350);
     try {
-      take(await api('GET', '/api/week?ago=0'));
+      take(await api('GET', '/api/period?ago=0'));
     } catch (failure) {
       // Nobody has claimed the site yet, so this page has nothing to show.
       if (failure.code === 'setup') return location.replace('/setup');
@@ -975,7 +1090,7 @@
   // Reads what the server has, without the bank.
   async function reread() {
     try {
-      const page = await api('GET', '/api/week?ago=0');
+      const page = await api('GET', '/api/period?ago=0');
       whenStill(() => {
         apply(page);
         askBank();
@@ -988,10 +1103,10 @@
   // On opening, the page itself asks the bank for figures that are missing or no longer fresh.
   function askBank() {
     tries = 0;
-    const { state } = view.page;
+    const { state, due } = view.page;
     if (nextTry()) {
       if (state === 'loading') giveUp();
-    } else if (state === 'loading' || (state === 'live' && seconds() > 15 * 60)) refresh(false);
+    } else if (state === 'loading' || (state === 'live' && due)) refresh(false);
   }
   function giveUp() {
     stuck = true;
@@ -1015,7 +1130,7 @@
       vars(ring, { opacity: 1 });
       toY(56);
     }
-    if (before.week || stuck) sayAge();
+    if (before.period || stuck) sayAge();
     let page;
     let failure;
     const asked = api('POST', '/api/refresh').then(
@@ -1030,18 +1145,18 @@
     if (isLoading && !page.nextTry && tries < 5) {
       tries++;
       setTimeout(() => refresh(false), 2000);
-    } else if (isLoading || (failure && !before.week)) stuck = true;
+    } else if (isLoading || (failure && !before.period)) stuck = true;
 
     if (byPerson) {
-      if (isFresh && before.week && before.week.start === page.week.start) {
-        tellNews(before.week, page.week, justNow ? 'the last check' : when(before.updated));
+      if (isFresh && before.period && before.period.first === page.period?.first) {
+        tellNews(before.period, page.period, justNow ? 'the last check' : when(before.updated));
       } else if (failure) toast(words(failure));
       if (isFresh) ring.dataset.s = 'done';
       else ringOff();
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
     }
     if (page) whenStill(() => apply(page));
-    else if (before.week) sayAge();
+    else if (before.period) sayAge();
     else placeholder();
   }
 
@@ -1052,17 +1167,16 @@
     const news = fresh.days.flatMap((d) => d.purchases).filter((p) => !known.has(keys.get(p)));
     if (news.length > 1) toast(`${news.length} new purchases`, true);
     else if (!news.length) toast(`Nothing new since ${since}`, true);
-    else if (news[0].amount < 0) toast(`Money back, ${euro(-news[0].amount)}`, true);
-    else toast(`1 new purchase, ${euro(news[0].amount)}`, true);
+    else if (news[0].amount < 0) toast(`Money back, ${cash(-news[0].amount)}`, true);
+    else toast(`1 new purchase, ${cash(news[0].amount)}`, true);
   }
 
-  // To the bank's own page for approving access, which leads back here.
-  async function connect(e) {
-    const button = e.currentTarget;
-    if (!view.page.bank) return location.assign('/setup');
+  // To the bank's own page for approving access, which leads back here. request is a ConnectRequest:
+  // the connection to renew, or a bank to connect anew.
+  async function connect(button, { connection = 0, country = '', name = '' }) {
     button.disabled = true;
     try {
-      const { url } = await api('POST', '/api/connect', { country: '', name: '' });
+      const { url } = await api('POST', '/api/connect', { connection, country, name });
       location.assign(url);
     } catch (failure) {
       button.disabled = false;
@@ -1077,10 +1191,19 @@
     if (!result) return;
     address.searchParams.delete('connect');
     history.replaceState(null, '', address);
-    if (result === 'done') toast(`${capital(bank())} connected`, true);
-    else if (result === 'cancelled') toast('Not approved. Nothing has changed.');
+    const { banks } = view.page;
+    if (result === 'done') toast(banks.length === 1 ? `${capital(banks[0])} connected` : 'Connected', true);
+    else if (result === 'added') {
+      toast('Connected. Tick the accounts that count.', true);
+      // Its accounts are ticked on its own page in Settings; it is the one connected last.
+      if (me().admin) {
+        budget.askHouse().then(({ banks: all }) => {
+          if (all.length && !budget.stack.length) budget.push('bank', all.at(-1).id);
+        });
+      }
+    } else if (result === 'cancelled') toast('Not approved. Nothing has changed.');
     else if (result === 'no-account')
-      toast('The account shown here wasn’t approved. Try again and include it.');
+      toast('An account that counts wasn’t approved. Try again and include it.');
     else toast('The approval didn’t go through. Try again.');
   }
 
@@ -1099,7 +1222,7 @@
     comeBack();
   });
 
-  // ---- another week: by arrow, by key or by dragging the page sideways
+  // ---- another period: by arrow, by key or by dragging the page sideways
 
   const dock = () =>
     pager.getBoundingClientRect().top -
@@ -1130,7 +1253,7 @@
 
   function turn(to, x = 0, v = 0) {
     view.settle?.();
-    if (!view.page?.week) return;
+    if (!view.page?.period) return;
     to = Math.max(0, Math.min(view.page.oldest, to));
     if (to === view.ago) return;
     const dir = to > view.ago ? 1 : -1;
@@ -1250,11 +1373,11 @@
     cap,
     pill,
     wide,
-    weekAt,
+    periodAt,
     me,
     admin,
     buyer,
-    bank,
+    cash,
     when,
     paidAs,
     menu,
@@ -1278,9 +1401,8 @@
     start,
   };
 
-  measure();
   document.fonts.load('600 76px "Space Grotesk"').then(() => {
-    measure();
+    for (const c of Object.keys(digit)) measure(c);
     for (const s of $$('.num s'))
       if (!s.dead) vars(s, { width: widthOf(s.char, s.closest('.big') ? 0.02 : 0) });
   });

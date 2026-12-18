@@ -1,8 +1,8 @@
 // Pages pushed in from the side: the profile, Settings and what they lead to.
 {
   ('use strict');
-  const { $, $$, h, vars, icons, wait, move, spring, POP, day, both, capital } = kit;
-  const { WEEK, LOOK_BACK, colour, face, shrink, api, words, choices, shake, explain, toast } = kit;
+  const { $, $$, h, vars, icons, wait, move, spring, POP, day, both, capital, periodOf, lookBacks } = kit;
+  const { colour, face, shrink, api, words, choices, shake, explain, toast, rhythm, ordinal, WEEKDAYS } = kit;
   const { view, app, home, pill, sheet, me, when } = budget;
 
   const stack = [];
@@ -163,6 +163,7 @@
   function nameOf(way) {
     if (way.kind === 'debit') return 'Direct debits';
     if (way.kind === 'transfer') return 'Bank transfers';
+    if (way.kind === 'other') return 'Everything else';
     return `${way.network ? capital(way.network) : 'Card'} ${way.last4}`;
   }
 
@@ -186,6 +187,7 @@
     const mark = () => {
       if (way.kind === 'debit') return icons.calendar();
       if (way.kind === 'transfer') return icons.exchange();
+      if (way.kind === 'other') return icons.more();
       if (isLarge) return icons.chip();
       if (way.network === 'mastercard') return icons.mastercard();
       return way.network === 'visa' ? h('em', 'VISA') : icons.chip();
@@ -343,10 +345,11 @@
 
   // ---- one person
 
-  function segments(name, options, chosen, onpick) {
+  // One of a few, as a list, or in a row with across.
+  function segments(name, options, chosen, onpick, label, across) {
     const box = h(
-      '.seg.col',
-      { role: 'radiogroup', 'aria-label': 'Can look back' },
+      `.seg${across ? '' : '.col'}`,
+      { role: 'radiogroup', 'aria-label': label },
       options.map(([value, label], i) =>
         h(
           'label',
@@ -357,11 +360,11 @@
             checked: value === chosen,
             onchange: () => {
               vars(box, { '--i': i });
-              onpick();
+              onpick(value);
             },
           }),
           h('span', label),
-          icons.tick(),
+          !across && icons.tick(),
         ),
       ),
     );
@@ -517,15 +520,15 @@
       ...[
         h('.row', h('label.t', { for: 'name' }, h('b', 'Name')), name),
         canMove &&
-          kit.field('Google address', email, 'A new address must be allowed in Cloudflare Access too'),
-        !self && who.admin && h('.row', h('span.t', h('b', 'Google address'), h('span.hint.any', who.email))),
+          kit.field('Email address', email, 'A new address must be allowed in Cloudflare Access too'),
+        !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
         isAdmin ? picker(p, who) : ownWays(who),
         !self &&
           h(
             '.field',
             h('b', 'Can look back'),
-            h('span.hint', WEEK.hidden),
-            segments('lookBack', LOOK_BACK, who.lookBack, p.changed),
+            h('span.hint', periodOf(length()).hidden),
+            segments('lookBack', lookBacks(length()), who.lookBack, p.changed, 'Can look back'),
           ),
       ]
         .flat(2)
@@ -598,15 +601,17 @@
 
   // ---- Settings
 
-  function shortDay(date) {
-    const year = date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
-    return day(date, { day: 'numeric', month: 'short', ...year });
-  }
+  // The length of the budget's period, which the words for looking back follow.
+  const length = () => house.budget?.every || view.page.period?.every || 'week';
+
+  const yearOf = (date) => (date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' });
+  const shortDay = (date) => day(date, { day: 'numeric', month: 'short', ...yearOf(date) });
+  const longDay = (date) => day(date, { day: 'numeric', month: 'long', ...yearOf(date) });
 
   function canSee(lookBack) {
     if (lookBack === 'all') return 'Can look back at everything';
-    if (lookBack === 'week') return WEEK.seesOnly;
-    return `Can look back ${LOOK_BACK.find(([value]) => value === lookBack)[1]}`;
+    if (lookBack === 'period') return periodOf(length()).seesOnly;
+    return `Can look back ${lookBacks(length()).find(([value]) => value === lookBack)?.[1] || ''}`;
   }
 
   function goRow(name, id, start, title, hints) {
@@ -627,23 +632,48 @@
     );
   }
 
-  function bankHint({ connected, accessEnds, updated }) {
-    if (!connected) return accessEnds ? 'Access has run out' : 'Not approved yet';
-    const year = accessEnds.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
-    const until = `Access lasts until ${day(accessEnds, { day: 'numeric', month: 'long', ...year })}, then you approve it again`;
-    return updated ? `Last update ${when(updated)}. ${until}` : until;
+  // An amount of the budget, without decimals when it has none.
+  function sum(amount, currency = house.budget.currency) {
+    if (!currency.code) return (amount / 10 ** currency.decimals).toLocaleString('en-IE');
+    return kit.cash(amount, currency, amount % 10 ** currency.decimals === 0);
+  }
+  const inUse = () => house.budget.transfers.find((one) => one.inUse);
+  // Every payment found comes from outside, so nothing is the budget until the admin picks one.
+  const mustPick = () => house.budget.transfers.length > 0 && !house.budget.transfers.some((one) => one.own);
+
+  function budgetTitle() {
+    const { matched, amount, looked } = house.budget;
+    if (amount !== null) return `${sum(amount)} ${rhythm(house.budget)}`;
+    if (!matched) return 'Not set';
+    if (mustPick()) return 'Not chosen yet';
+    return looked ? 'No regular transfer found yet' : 'Looking for a regular transfer';
   }
 
-  const accountName = ({ name, ending }) => (ending ? `${name}, ending ${ending}` : name);
+  const tile = (name) =>
+    h('span.tile', { 'aria-hidden': 'true' }, ([...name.trim()][0] || '?').toUpperCase());
+
+  function bankHints({ connected, accessEnds, accounts }) {
+    const n = accounts.filter((account) => account.counts).length;
+    const counting = n ? `${n} ${n === 1 ? 'account counts' : 'accounts count'}` : 'No account counts';
+    if (!connected) return [counting, accessEnds ? 'Needs reconnecting' : 'Not approved yet'];
+    return [counting, `Access until ${longDay(accessEnds)}`];
+  }
 
   function settings() {
-    const { bank, accounts, people, timeZone } = house;
-    const shown = accounts.find((account) => account.shown);
-    const canChoose = accounts.length > 1;
+    const { banks, people, timeZone, budget: wanted } = house;
     const add = goRow('add', null, h('span.av.plus', icons.plus()), 'Add a person', []);
     add.classList.add('add');
+    const another = goRow('connect', null, h('span.av.plus', icons.plus()), 'Connect another bank', []);
+    another.classList.add('add');
     return page('Settings', [
-      h('h2.sec.one', 'People'),
+      h('h2.sec.one', 'Budget'),
+      h(
+        'div',
+        goRow('budget', null, null, budgetTitle(), [
+          wanted.matched ? 'Matched automatically' : 'Set by hand',
+        ]),
+      ),
+      h('h2.sec', 'People'),
       h(
         'div',
         people.map((who) =>
@@ -651,18 +681,11 @@
         ),
         add,
       ),
-      h('h2.sec', bank.name || 'The bank'),
+      h('h2.sec', 'Banks'),
       h(
         'div',
-        h(
-          '.row',
-          h(`i.dot${bank.connected ? '' : '.off'}`),
-          h('span.t', h('b', bank.connected ? 'Connected' : 'Not connected'), h('span.hint', bankHint(bank))),
-          h('button.btn', { onclick: budget.connect }, h('span', bank.accessEnds ? 'Reconnect' : 'Connect')),
-        ),
-        canChoose
-          ? goRow('account', null, null, 'Account shown', [shown ? accountName(shown) : 'None yet'])
-          : shown && h('.row', h('span.t', h('b', 'Account shown'), h('span.hint', accountName(shown)))),
+        banks.map((bank) => goRow('bank', bank.id, tile(bank.name), bank.name, bankHints(bank))),
+        another,
       ),
       h('h2.sec', 'Time'),
       h('div', goRow('zone', null, null, 'Time zone', [place_(timeZone)])),
@@ -682,22 +705,480 @@
     return page(title, [h('p.hint.under', hint), form], act);
   }
 
-  function account(p) {
-    return pickPage(p, {
-      title: 'Account shown',
-      hint: 'Its balance is the amount everyone sees',
-      name: 'account',
-      chosen: house.accounts.find((one) => one.shown)?.id ?? '',
-      items: house.accounts.map((one) => ({
-        value: one.id,
-        title: one.name,
-        off: one.currency !== 'EUR',
-        hint:
-          one.currency !== 'EUR'
-            ? 'Only accounts in euro can be shown'
-            : one.ending && `Ending ${one.ending}`,
-      })),
+  // ---- the budget: matched with a regular transfer, or set by hand
+
+  function budgetPage(p) {
+    const now = house.budget;
+    const { currency } = now;
+    // The transfer in use, or the one the app would follow once matching is on again.
+    const usual = (inUse() || now.transfers.find((one) => one.choice))?.id || '';
+    const draft = {
+      matched: now.matched,
+      pick: usual,
+      amount: now.amount,
+      every: now.every,
+      day: now.day || 1,
+    };
+    const act = saveButton();
+    const change = () => ({
+      matched: draft.matched,
+      pick: draft.matched ? pickOf(draft.pick) : '',
+      amount: draft.matched ? 0 : draft.amount || 0,
+      every: draft.every,
+      day: draft.every === 'day' ? 0 : draft.day,
     });
+    // Accepting the app's own choice is no pick: it goes on following that transfer.
+    const pickOf = (id) => (now.transfers.find((one) => one.id === id)?.choice ? '' : id);
+    const isChanged = () =>
+      draft.matched !== now.matched ||
+      (draft.matched
+        ? draft.pick !== usual
+        : draft.amount !== now.amount || draft.every !== now.every || draft.day !== now.day);
+
+    const form = saving(p, act, {
+      check: () => {
+        if (draft.matched || draft.amount > 0) return true;
+        explain(new kit.Failure('bad-request', 'amount'), form);
+        return false;
+      },
+      save: () => api('PUT', '/api/budget', change()),
+    });
+    const note = h('.note', { hidden: true, 'aria-live': 'polite' });
+    p.changed = () => {
+      marks(form, act, isChanged());
+      preview();
+    };
+
+    // What the change would do, from the server, as it alone works out the period that holds today.
+    let asked = 0;
+    let timer;
+    function preview() {
+      clearTimeout(timer);
+      const mine = ++asked;
+      if (!isChanged() || (!draft.matched && !(draft.amount > 0))) {
+        note.hidden = true;
+        return;
+      }
+      timer = setTimeout(async () => {
+        try {
+          const { from } = await api('POST', '/api/budget/preview', change());
+          if (mine !== asked) return;
+          const before = `The ${periodOf(view.page.period?.every).units} before`;
+          note.textContent = from
+            ? `Counts from ${longDay(from)}. ${before} keep the budget they had.`
+            : 'Counts for everything stored so far.';
+          if (note.hidden) {
+            note.hidden = false;
+            move(note, [
+              { opacity: 0, transform: 'translateY(8px)' },
+              { opacity: 1, transform: 'none' },
+            ]);
+          }
+        } catch {
+          if (mine === asked) note.hidden = true;
+        }
+      }, 250);
+    }
+
+    const toggle = h('input.switch', {
+      type: 'checkbox',
+      role: 'switch',
+      id: 'matched',
+      checked: draft.matched,
+    });
+    toggle.addEventListener('change', () => {
+      draft.matched = toggle.checked;
+      // Set by hand, the fields start from what was matched.
+      if (!draft.matched && draft.amount === null) draft.amount = inUse()?.amount ?? null;
+      swap();
+      p.changed();
+    });
+    const part = h('div');
+    function swap(still) {
+      part.replaceChildren(...(draft.matched ? matchedParts() : handParts()));
+      if (still) return;
+      [...part.children].forEach((el, i) =>
+        move(
+          el,
+          [
+            { opacity: 0, translate: '0 14px' },
+            { opacity: 1, translate: '0 0' },
+          ],
+          { duration: 520, delay: i * 45 },
+        ),
+      );
+    }
+
+    // The transfer that is the budget, or would be once saved.
+    function found() {
+      const shown = now.transfers.find((one) => one.id === draft.pick);
+      return shown
+        ? h(
+            '.found',
+            h('b', sum(shown.amount, currency)),
+            h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
+            h(
+              'small',
+              `Last arrived on ${day(shown.last, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(shown.last) })}`,
+            ),
+          )
+        : mustPick()
+          ? h(
+              '.found',
+              h('b', 'Pick one'),
+              h('span', 'Only payments from outside come regularly'),
+              h(
+                'small',
+                'Nothing is the budget until you pick the one that is. You can also set it by hand.',
+              ),
+            )
+          : h(
+              '.found',
+              h('b', now.looked ? 'None yet' : 'Looking'),
+              h(
+                'span',
+                now.looked ? 'No regular transfer has been found' : 'The accounts are still being read',
+              ),
+              h(
+                'small',
+                'Until one is found, the whole balance is Extra. You can also set the budget by hand.',
+              ),
+            );
+    }
+
+    function matchedParts() {
+      const several = now.transfers.length > 1 || mustPick();
+      return [
+        found(),
+        several && h('h2.sec', 'Regular transfers found'),
+        several &&
+          choices(
+            'pick',
+            now.transfers.map((one) => ({
+              value: one.id,
+              title: `${sum(one.amount, currency)} ${rhythm(one)}`,
+              hint: `${one.from ? `From ${one.from}` : one.own ? 'From one of your accounts' : 'From outside'}${one.choice ? ', the app’s choice' : ''}`,
+            })),
+            draft.pick,
+          ),
+        several && h('p.hint.after', 'If its amount changes, the budget follows.'),
+        note,
+      ];
+    }
+
+    function handParts() {
+      const symbol =
+        currency.code &&
+        new Intl.NumberFormat('en-IE', {
+          style: 'currency',
+          currency: currency.code,
+          currencyDisplay: 'narrowSymbol',
+        })
+          .formatToParts(0)
+          .find((part) => part.type === 'currency')?.value;
+      const amount = h('input', {
+        type: 'text',
+        name: 'amount',
+        inputmode: currency.decimals ? 'decimal' : 'numeric',
+        autocomplete: 'off',
+        'aria-label': 'Amount',
+        value: draft.amount ? (draft.amount / 10 ** currency.decimals).toLocaleString('en-IE') : '',
+      });
+      amount.addEventListener('input', () => {
+        const typed = amount.value.replace(/[\s,]/g, '');
+        const digits = currency.decimals ? `(\\.\\d{0,${currency.decimals}})?` : '';
+        draft.amount = new RegExp(`^\\d+${digits}$`).test(typed)
+          ? Math.round(parseFloat(typed) * 10 ** currency.decimals)
+          : 0;
+      });
+      const starts = h('div');
+      const startsOn = () => {
+        if (draft.every === 'day') return starts.replaceChildren();
+        const isMonth = draft.every === 'month';
+        const days = isMonth
+          ? Array.from({ length: 31 }, (_, i) => [String(i + 1), `The ${ordinal(i + 1)}`])
+          : WEEKDAYS.map((name, i) => [String(i + 1), name]);
+        const control = kit.select(
+          {
+            name: 'day',
+            onchange: (e) => {
+              draft.day = +e.target.value;
+              p.changed();
+            },
+          },
+          days,
+          String(draft.day),
+        );
+        starts.replaceChildren(
+          kit.field('Starts on', control, isMonth && 'In a shorter month, its last day'),
+        );
+      };
+      startsOn();
+      const often = segments(
+        'every',
+        [
+          ['day', 'Daily'],
+          ['week', 'Weekly'],
+          ['month', 'Monthly'],
+        ],
+        draft.every,
+        (every) => {
+          draft.every = every;
+          if (every === 'week' && draft.day > 7) draft.day = 1;
+          startsOn();
+          move(starts, [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+          p.changed();
+        },
+        'How often',
+        true,
+      );
+      return [
+        kit.field(
+          'Amount',
+          vars(h('span.money', symbol && h('span.unit', { 'aria-hidden': 'true' }, symbol), amount), {
+            '--unit': symbol ? symbol.length : 0,
+          }),
+        ),
+        h('.field', h('b', 'How often'), often),
+        starts,
+        note,
+      ];
+    }
+
+    form.addEventListener('change', (e) => {
+      if (e.target.name !== 'pick') return;
+      draft.pick = e.target.value;
+      const card = found();
+      $('.found', part).replaceWith(card);
+      move(
+        card,
+        [
+          { opacity: 0.4, scale: 0.97 },
+          { opacity: 1, scale: 1 },
+        ],
+        { duration: 420, easing: POP },
+      );
+      p.changed();
+    });
+    form.append(
+      h(
+        '.row',
+        h(
+          'label.t',
+          { for: 'matched' },
+          h('b', 'Match automatically'),
+          h('span.hint', 'Finds the regular transfer into the accounts that count'),
+        ),
+        toggle,
+      ),
+      part,
+    );
+    swap(true);
+    return page('Budget', form, act);
+  }
+
+  // ---- one bank: which of its accounts count, its access, and disconnecting it
+
+  const KINDS = { current: 'Current account', savings: 'Savings' };
+
+  function bankPage(p) {
+    const bank = house.banks.find((one) => one.id === p.id);
+    if (!bank) return page('Bank', h('.none', h('h3', 'This bank is no longer connected')));
+    // What counts at the other banks stays as it is.
+    const elsewhere = house.banks
+      .filter((one) => one !== bank)
+      .flatMap((one) => one.accounts)
+      .filter((account) => account.counts);
+    const theirs = elsewhere[0]?.currency;
+    const act = saveButton();
+    const ticked = () => $$('input[name=account]:checked', form).map((input) => input.value);
+    const was = bank.accounts.filter((account) => account.counts).map((account) => account.id);
+    const form = saving(p, act, {
+      save: () => api('PUT', '/api/accounts', { accounts: [...elsewhere.map((one) => one.id), ...ticked()] }),
+    });
+    p.changed = () => marks(form, act, ticked().sort().join() !== [...was].sort().join());
+
+    function why(account) {
+      if (!account.currency) return 'In several currencies, so it can’t count';
+      if (account.state !== 'open') return 'Can’t be read';
+      if (theirs && account.currency !== theirs)
+        return `In ${account.currency}, and the others count in ${theirs}`;
+      return '';
+    }
+    const rows = bank.accounts.map((account) => {
+      const reason = why(account);
+      const kind = KINDS[account.kind] || 'Account';
+      const off = !!reason && !account.counts;
+      return h(
+        `label.way.plain${off ? '.off' : ''}`,
+        h('input', {
+          type: 'checkbox',
+          name: 'account',
+          value: account.id,
+          checked: account.counts,
+          disabled: off,
+        }),
+        h(
+          'span.t',
+          h('b', account.name || kind),
+          h('span.hint', reason || (account.ending ? `${kind} ending ${account.ending}` : kind)),
+        ),
+        h('span.tickbox.square', icons.tick()),
+      );
+    });
+    form.append(h('.ways', rows));
+
+    const access = bank.connected
+      ? `Access lasts until ${longDay(bank.accessEnds)}, then you approve it again`
+      : bank.accessEnds
+        ? 'Access has run out'
+        : 'Not approved yet';
+    return page(
+      bank.name,
+      [
+        h(
+          'p.hint.under',
+          'Ticked accounts count together, as one balance and one list of purchases. The others are never shown.',
+        ),
+        form,
+        h('h2.sec', 'Access'),
+        h(
+          '.row',
+          h(`i.dot${bank.connected ? '' : '.off'}`),
+          h(
+            'span.t',
+            h('b', bank.connected ? 'Connected' : 'Not connected'),
+            h('span.hint', bank.updated ? [`Last update ${when(bank.updated)}`, h('br'), access] : access),
+          ),
+          h(
+            'button.btn',
+            { onclick: (e) => budget.connect(e.currentTarget, { connection: bank.id }) },
+            h('span', bank.accessEnds ? 'Reconnect' : 'Connect'),
+          ),
+        ),
+        h('button.quiet.leave', { onclick: () => disconnect(bank) }, `Disconnect ${bank.name}`),
+      ],
+      act,
+    );
+  }
+
+  function disconnect(bank) {
+    const periods = periodOf(view.page.period?.every).units;
+    budget.ask({
+      heading: `Disconnect ${bank.name}?`,
+      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts. Their purchases leave earlier ${periods} too, so what those show as spent falls. What was recognised as your own transfers or top-ups stays so. ${bank.name} may not give older entries again, and the copies on the server keep them for about two weeks.`,
+      yes: `Disconnect ${bank.name}`,
+      no: 'Keep it',
+      act: async () => {
+        await api('DELETE', `/api/banks/${bank.id}`);
+        await readAgain();
+        setTimeout(pop, 420);
+      },
+    });
+  }
+
+  // ---- another bank, chosen from Enable Banking's list for a country
+
+  function connectPage() {
+    const known = house.banks.at(-1)?.country || new Intl.Locale(navigator.language).maximize().region || '';
+    const countries = h('span');
+    const search = h('input.search', {
+      type: 'text',
+      placeholder: 'Search banks',
+      autocomplete: 'off',
+      'aria-label': 'Search banks',
+      oninput: () => {
+        const wanted = search.value.trim().toLowerCase();
+        for (const row of $$('.way', list)) row.hidden = !row.textContent.toLowerCase().includes(wanted);
+      },
+      onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
+    });
+    const list = h('div');
+    const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, h('span', 'Choose a bank'));
+    const form = h('form', { novalidate: true }, countries, search, list, go);
+    const named = new Intl.DisplayNames(['en-IE'], { type: 'region' });
+    let country = known;
+
+    async function load(wanted) {
+      country = wanted;
+      go.disabled = true;
+      go.firstChild.textContent = 'Choose a bank';
+      list.replaceChildren(
+        ...[60, 44, 52].map((width) =>
+          h(
+            '.bones',
+            vars(h('i.bone'), { width: '42px', height: '42px', 'border-radius': '12px' }),
+            h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` })),
+          ),
+        ),
+      );
+      try {
+        const answer = await api('GET', `/api/banks?country=${encodeURIComponent(wanted)}`);
+        if (wanted !== country) return;
+        if (!answer.countries.includes(wanted) && answer.countries.length) return load(answer.countries[0]);
+        countries.replaceChildren(
+          kit.field(
+            'Country',
+            kit.select(
+              { name: 'country', onchange: (e) => load(e.target.value) },
+              answer.countries.map((code) => [code, named.of(code)]).sort((a, b) => a[1].localeCompare(b[1])),
+              wanted,
+            ),
+          ),
+        );
+        list.replaceChildren(
+          answer.banks.length
+            ? choices(
+                'bank',
+                answer.banks.map((one) => ({
+                  value: one.name,
+                  title: one.name,
+                  hint: `Access lasts up to ${one.days} days`,
+                  lead: tile(one.name),
+                })),
+              )
+            : h('.none', h('h3', 'No banks here'), 'Enable Banking lists none for this country.'),
+        );
+        $$('.way', list).forEach((row, i) =>
+          move(
+            row,
+            [
+              { opacity: 0, translate: '0 10px' },
+              { opacity: 1, translate: '0 0' },
+            ],
+            {
+              duration: 460,
+              delay: i * 30,
+            },
+          ),
+        );
+      } catch (failure) {
+        if (wanted !== country) return;
+        list.replaceChildren(
+          h(
+            '.none',
+            h('h3', 'The banks didn’t load'),
+            words(failure),
+            h('button.btn', { type: 'button', onclick: () => load(country) }, h('span', 'Try again')),
+          ),
+        );
+      }
+    }
+    form.addEventListener('change', (e) => {
+      if (e.target.name !== 'bank') return;
+      go.disabled = false;
+      go.firstChild.textContent = `Go to ${e.target.value}`;
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = form.elements.bank?.value;
+      if (name) budget.connect(go, { country, name });
+    });
+    load(known);
+    return page('Connect another bank', [
+      h('p.hint.under', 'The app can read it. It can never move money.'),
+      form,
+    ]);
   }
 
   function zone(p) {
@@ -717,7 +1198,7 @@
     });
     return pickPage(p, {
       title: 'Time zone',
-      hint: WEEK.begins,
+      hint: periodOf(length()).begins,
       name: 'timeZone',
       chosen: now,
       items: zones.map((one) => ({ value: one, title: place_(one) })),
@@ -729,7 +1210,7 @@
     const form = kit.personForm(async (body) => {
       await api('POST', '/api/people', body);
       Promise.all([readAgain(), wait(700)]).then(() => top() === p && pop());
-    });
+    }, length());
     return page('Add a person', form);
   }
 
@@ -746,7 +1227,9 @@
         house.people.find((one) => one.id === p.id),
       ),
     settings,
-    account,
+    budget: budgetPage,
+    bank: bankPage,
+    connect: connectPage,
     zone,
     add,
   };

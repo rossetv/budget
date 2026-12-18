@@ -418,7 +418,11 @@
       { role: 'radiogroup' },
       items.map((item) =>
         item.off
-          ? h('.way.plain.off', item.lead, h('span.t', h('b', item.title), item.hint && h('span.hint', item.hint)))
+          ? h(
+              '.way.plain.off',
+              item.lead,
+              h('span.t', h('b', item.title), item.hint && h('span.hint', item.hint)),
+            )
           : h(
               'label.way.plain',
               h('input', { type: 'radio', name, value: item.value, checked: item.value === chosen }),

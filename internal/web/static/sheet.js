@@ -1,8 +1,8 @@
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
   ('use strict');
-  const { $, $$, h, icons, move, spring, EASE, euro, day, capital, face } = kit;
-  const { view, app, home, pill, wide, buyer, paidAs } = budget;
+  const { $, $$, h, icons, move, spring, EASE, day, capital, face } = kit;
+  const { view, app, home, pill, wide, buyer, paidAs, cash } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
@@ -181,11 +181,14 @@
     return p.way.kind === 'card' ? [network(p.network), p.way.last4] : null;
   }
 
+  // With several accounts that count, the line names the one it was paid from or back to.
   function aboutPayment(p) {
+    const several = view.page.accounts.length > 1 && p.account;
     const paid = p.original && `paid ${p.original.amount ? 'as ' : ''}${paidAs(p.original)}`;
-    const back = p.amount < 0 && 'money back';
-    const sent = p.way.kind === 'transfer' && !back && `sent from ${view.page.account}`;
-    return capital([back, sent, paid, p.pending && 'pending'].filter(Boolean).join(', '));
+    const back = p.amount < 0 && (several ? `money back to ${p.account}` : 'money back');
+    const isSent = p.way.kind === 'transfer' && !back && p.account;
+    const from = isSent ? `sent from ${p.account}` : !back && several && `from ${p.account}`;
+    return capital([back, from, paid, p.pending && 'pending'].filter(Boolean).join(', '));
   }
 
   function details(p, row) {
@@ -194,11 +197,11 @@
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
     const back = p.amount < 0;
-    const small = [p.bankText, p.iban.replace(/(.{4})(?=.)/g, '$1 '), p.id].filter(Boolean);
+    const small = [p.bankText, p.iban.replace(/(.{4})(?=.)/g, '$1 '), p.reference].filter(Boolean);
     raise(
       [
         h('h2', { id: 'sheet-title' }, p.name),
-        h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + euro(Math.abs(p.amount))),
+        h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + cash(Math.abs(p.amount))),
         h('p.orig', aboutPayment(p)),
         h(
           '.who',

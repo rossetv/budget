@@ -53,9 +53,9 @@
       top().stop?.();
       return 'back';
     }
-    if (isSideways && view.page?.week) {
+    if (isSideways && view.page?.period) {
       view.settle?.();
-      return 'week';
+      return 'period';
     }
     if (press.canDrag && dy > 0) {
       budget.stopPull();
@@ -64,7 +64,7 @@
     return null;
   }
 
-  function dragWeek(dx) {
+  function dragPeriod(dx) {
     const dir = dx > 0 ? 1 : -1;
     const to = view.ago + dir;
     press.dx = dx;
@@ -97,7 +97,7 @@
     if (press.now === 'sheet') budget.drag(dy);
     else if (press.now === 'back') budget.place(top(), Math.max(0, dx));
     else if (press.now === 'pull') budget.pullTo(dy);
-    else dragWeek(dx);
+    else dragPeriod(dx);
   });
 
   function lift(e) {
@@ -164,7 +164,7 @@
       const aside = Math.abs(e.touches[0].clientX - startX);
       if (!isPulling) {
         if (Math.max(Math.abs(down), aside) < 5) return;
-        if (down <= 0 || aside > down || press?.now === 'week') return (startY = null);
+        if (down <= 0 || aside > down || press?.now === 'period') return (startY = null);
         isPulling = view.held = true;
         budget.stopPull();
       }
