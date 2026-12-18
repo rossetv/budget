@@ -90,11 +90,11 @@ only for `/api/banks` and `/api/connect`. For each bank:
 |---|---|---|
 | answers | the read, and `Try` cleared | fresh figures |
 | refuses | the accounts it answered for before, and `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none. It holds for reading accounts only: the admin can still list banks, connect and renew | the old figures, and `nextTry` if they are the oldest |
-| cannot be reached for every account asked about | `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
-| cannot be reached for some accounts | the others, and the bank waits as for a failure: `NextTry` after 1 minute, then 1, 2 and 4 hours | for those, the old figures and their age |
+| leaves an account unread or without a usable balance, and comes back whole for no account that counts | what it gave, and `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
+| cannot be reached for some accounts, and comes back whole for one that counts | the others, and `Try` cleared | for those, the old figures and their age |
 | ends access | the accounts it answered for before, and `Ended` | `disconnected` when an account that counts is behind it, otherwise a line for the admin only |
 | answers, but not for one account | that account's `State`, `unreadable`, and the others | for an account that counts, `unusable` to the admin |
-| gives an account's entries but no usable balance | the entries (`AccountRead.NoBalance`), and the bank waits as for a failure; the balance stays with its own time, `Account.BalanceRead` | the new purchases, and the balance with its own age |
+| gives an account's entries but no usable balance | the entries (`AccountRead.NoBalance`), with `Try` as in the two rows above; the balance stays with its own time, `Account.BalanceRead` | the new purchases, and the balance with its own age |
 | is not asked: before `NextTry`, once ended, or with no account it can be asked about | nothing | the old figures |
 
 Of an account left out, only the entries are asked for, never the balance. Each account is read from 14 days
