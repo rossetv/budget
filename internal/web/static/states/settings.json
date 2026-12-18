@@ -112,7 +112,8 @@
       "colour": 0,
       "picture": "",
       "email": "alex@example.com",
-      "lookBack": "all"
+      "lookBack": "all",
+      "currency": ""
     },
     {
       "id": 2,
@@ -121,7 +122,8 @@
       "colour": 1,
       "picture": "",
       "email": "sam@example.com",
-      "lookBack": "1m"
+      "lookBack": "1m",
+      "currency": ""
     }
   ],
   "ways": [
@@ -130,42 +132,150 @@
       "last4": "2222",
       "network": "mastercard",
       "lastUsed": "2027-02-10",
-      "person": 2
+      "person": 2,
+      "lastShop": "Corner Grocer",
+      "shops": [
+        "Corner Grocer",
+        "Tidy Chemist"
+      ]
     },
     {
       "kind": "card",
       "last4": "1111",
       "network": "visa",
       "lastUsed": "2027-02-10",
-      "person": 1
+      "person": 1,
+      "lastShop": "Harbour Cafe",
+      "shops": [
+        "Harbour Cafe"
+      ]
     },
     {
       "kind": "card",
       "last4": "3333",
       "network": "mastercard",
       "lastUsed": "2027-02-09",
-      "person": 1
+      "person": 1,
+      "lastShop": "Noodle House",
+      "shops": [
+        "Noodle House",
+        "City Trams"
+      ]
     },
     {
       "kind": "debit",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-09",
-      "person": 1
+      "person": 1,
+      "lastShop": "Sample Energy",
+      "shops": [
+        "Sample Energy"
+      ]
     },
     {
       "kind": "transfer",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1
+      "person": 1,
+      "lastShop": "",
+      "shops": []
     },
     {
       "kind": "other",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1
+      "person": 1,
+      "lastShop": "",
+      "shops": []
     }
-  ]
+  ],
+  "trackFrom": "2026-10-05",
+  "olderWays": 0,
+  "budgets": {
+    "entries": [
+      {
+        "first": "2027-03-01",
+        "last": "",
+        "phase": "later",
+        "matched": false,
+        "pick": "",
+        "amount": 50000,
+        "source": "",
+        "currency": {
+          "code": "EUR",
+          "decimals": 2
+        },
+        "every": "week",
+        "day": 1,
+        "periods": 0
+      },
+      {
+        "first": "2026-11-02",
+        "last": "",
+        "phase": "now",
+        "matched": true,
+        "pick": "",
+        "amount": 45000,
+        "source": "Holidays",
+        "currency": {
+          "code": "EUR",
+          "decimals": 2
+        },
+        "every": "week",
+        "day": 1,
+        "periods": 14
+      },
+      {
+        "first": "2026-10-05",
+        "last": "2026-11-01",
+        "phase": "earlier",
+        "matched": false,
+        "pick": "",
+        "amount": 40000,
+        "source": "",
+        "currency": {
+          "code": "EUR",
+          "decimals": 2
+        },
+        "every": "week",
+        "day": 1,
+        "periods": 4
+      }
+    ],
+    "current": {
+      "first": "2026-11-02",
+      "last": "",
+      "phase": "now",
+      "matched": true,
+      "pick": "",
+      "amount": 45000,
+      "source": "Holidays",
+      "currency": {
+        "code": "EUR",
+        "decimals": 2
+      },
+      "every": "week",
+      "day": 1,
+      "periods": 14
+    },
+    "next": {
+      "first": "2027-03-01",
+      "last": "",
+      "phase": "later",
+      "matched": false,
+      "pick": "",
+      "amount": 50000,
+      "source": "",
+      "currency": {
+        "code": "EUR",
+        "decimals": 2
+      },
+      "every": "week",
+      "day": 1,
+      "periods": 0
+    }
+  }
 }

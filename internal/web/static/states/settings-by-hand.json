@@ -112,7 +112,8 @@
       "colour": 0,
       "picture": "",
       "email": "alex@example.com",
-      "lookBack": "all"
+      "lookBack": "all",
+      "currency": ""
     },
     {
       "id": 2,
@@ -121,7 +122,8 @@
       "colour": 1,
       "picture": "",
       "email": "sam@example.com",
-      "lookBack": "1m"
+      "lookBack": "1m",
+      "currency": ""
     }
   ],
   "ways": [
@@ -130,42 +132,103 @@
       "last4": "2222",
       "network": "mastercard",
       "lastUsed": "2027-02-10",
-      "person": 2
+      "person": 2,
+      "lastShop": "Corner Grocer",
+      "shops": [
+        "Corner Grocer",
+        "Tidy Chemist"
+      ]
     },
     {
       "kind": "card",
       "last4": "1111",
       "network": "visa",
       "lastUsed": "2027-02-10",
-      "person": 1
+      "person": 1,
+      "lastShop": "Harbour Cafe",
+      "shops": [
+        "Harbour Cafe"
+      ]
     },
     {
       "kind": "card",
       "last4": "3333",
       "network": "mastercard",
       "lastUsed": "2027-02-09",
-      "person": 1
+      "person": 1,
+      "lastShop": "Noodle House",
+      "shops": [
+        "Noodle House",
+        "City Trams"
+      ]
     },
     {
       "kind": "debit",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-09",
-      "person": 1
+      "person": 1,
+      "lastShop": "Sample Energy",
+      "shops": [
+        "Sample Energy"
+      ]
     },
     {
       "kind": "transfer",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1
+      "person": 1,
+      "lastShop": "",
+      "shops": []
     },
     {
       "kind": "other",
       "last4": "",
       "network": "",
       "lastUsed": "2027-02-08",
-      "person": 1
+      "person": 1,
+      "lastShop": "",
+      "shops": []
     }
-  ]
+  ],
+  "trackFrom": "",
+  "olderWays": 0,
+  "budgets": {
+    "entries": [
+      {
+        "first": "",
+        "last": "",
+        "phase": "now",
+        "matched": false,
+        "pick": "",
+        "amount": 200000,
+        "source": "",
+        "currency": {
+          "code": "EUR",
+          "decimals": 2
+        },
+        "every": "month",
+        "day": 25,
+        "periods": 9
+      }
+    ],
+    "current": {
+      "first": "",
+      "last": "",
+      "phase": "now",
+      "matched": false,
+      "pick": "",
+      "amount": 200000,
+      "source": "",
+      "currency": {
+        "code": "EUR",
+        "decimals": 2
+      },
+      "every": "month",
+      "day": 25,
+      "periods": 9
+    },
+    "next": null
+  }
 }

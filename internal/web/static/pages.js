@@ -3,7 +3,7 @@
 {
   const { $, $$, h, vars, icons, wait, move, spring, POP, day, both, capital, periodOf, lookBacks } = kit;
   const { colour, face, shrink, api, words, choices, shake, explain, toast, rhythm, ordinal, WEEKDAYS } = kit;
-  const { yearOf, wholeCash, tile, KINDS, cardMark } = kit;
+  const { yearOf, wholeCash, tile, KINDS, cardMark, addDays, currencySymbol } = kit;
   const { view, app, home, pill, sheet, me, when } = budget;
 
   const stack = [];
@@ -21,7 +21,12 @@
     if (asked) return asked;
     const mine = (asked = me().admin
       ? api('GET', '/api/settings')
-      : api('GET', '/api/profile').then(({ person, ways }) => ({ people: [person], ways })));
+      : api('GET', '/api/profile').then(({ person, ways, accountCurrency, rate }) => ({
+          people: [person],
+          ways,
+          accountCurrency,
+          rate,
+        })));
     mine.then(
       (answer) => {
         if (asked !== mine) return;
@@ -122,9 +127,14 @@
       parts,
     );
   // The pages that Settings leads to say where they lead back to.
-  const backTo = () => (stack.at(-2)?.name === 'settings' ? 'Settings' : 'Back');
-  const saveButton = () =>
-    h('button.btn.main.save', { form: 'save', disabled: true }, h('span', 'Save'), icons.tick());
+  function backTo() {
+    const under = stack.at(-2);
+    if (under?.name === 'settings') return 'Settings';
+    if (under?.name === 'budgets') return 'Budgets';
+    return under?.name === 'person' ? under.who.name : 'Back';
+  }
+  const saveButton = (label = 'Save') =>
+    h('button.btn.main.save', { form: 'save', disabled: true }, h('span', label), icons.tick());
 
   function fill(p) {
     if (!house) {
@@ -162,7 +172,7 @@
       if (p.waits) {
         fill(p);
         arrive(p);
-      } else if (p.name === 'settings') {
+      } else if (p.name === 'settings' || p.name === 'budgets') {
         const { scrollTop } = p.el;
         const focused = p.el.contains(document.activeElement) && document.activeElement.dataset.go;
         fill(p);
@@ -215,31 +225,123 @@
     );
   }
 
+  // ---- cards: the ones ticked for a person on their page, and the page of their own that ticks them
+
+  // The day a card was last used, as it is said in a sentence.
+  function lastDay(date) {
+    if (date === view.page.today) return 'today';
+    return date === addDays(view.page.today, -1) ? 'yesterday' : longDay(date);
+  }
+  const lastUsed = (way) =>
+    way.lastUsed
+      ? `Last used ${lastDay(way.lastUsed)}${way.lastShop ? ` at ${way.lastShop}` : ''}`
+      : 'Not used yet';
+  const recent = (a, b) => isCard(b) - isCard(a) || (b.lastUsed || '').localeCompare(a.lastUsed || '');
+
   // Each way of paying has one owner. A tick gives it to this person; taking the tick away gives it back,
-  // or to the admin, or from the admin to the only other person.
-  function picker(p, who) {
+  // or to the admin, or from the admin to the only other person. The ticks are a draft until the person's
+  // page is saved.
+  function owning(p, who) {
     const { draft } = p;
     const admin = house.people.find((person) => person.admin);
     const members = house.people.filter((person) => !person.admin);
     const person = (id) => house.people.find((one) => one.id === id) || admin;
-    const instead = (way) =>
-      way.person !== who.id
-        ? person(way.person)
-        : !who.admin
-          ? admin
-          : members.length === 1
-            ? members[0]
-            : null;
+    for (const way of house.ways) draft.owners.set(keyOf(way), way.person);
 
     const usual = who.admin ? (members.length === 1 ? members[0] : null) : admin;
-    const about = usual
-      ? `What ${who.admin || members.length === 1 ? 'isn’t' : 'nobody has'} ticked is ${usual.name}’s. `
-      : members.length
-        ? 'To give one away, tick it on that person’s page. '
-        : '';
+    const older = house.olderWays
+      ? ` ${house.olderWays} older ${house.olderWays === 1 ? 'card isn’t' : 'cards aren’t'} listed.`
+      : '';
+    return {
+      admin: admin.id,
+      ways: () => [...house.ways, ...draft.added],
+      ticked: (way) => draft.owners.get(keyOf(way)) === who.id,
+      instead: (way) =>
+        way.person !== who.id
+          ? person(way.person)
+          : !who.admin
+            ? admin
+            : members.length === 1
+              ? members[0]
+              : null,
+      about:
+        (usual
+          ? members.length > 1 && !who.admin
+            ? `Whatever nobody has ticked is ${usual.name}’s.`
+            : `Everything else is ${usual.name}’s.`
+          : members.length
+            ? 'To give one away, tick it on that person’s page.'
+            : '') + older,
+    };
+  }
 
-    function row(way) {
-      const other = instead(way);
+  // What is ticked for this person, and the way to the page that changes it.
+  function waysField(p, who) {
+    const { rules } = p;
+    const list = h('div');
+    p.drawWays = () => {
+      const mine = rules.ways().filter(rules.ticked).sort(recent);
+      list.replaceChildren(
+        ...(mine.length
+          ? mine.map((way) =>
+              h(
+                '.row',
+                mini(way, who),
+                h('span.t', h('b', nameOf(way)), h('span.hint', lastUsed(way))),
+              ),
+            )
+          : [h('p.hint.empty', 'Nothing is ticked yet')]),
+      );
+    };
+    p.drawWays();
+    return h(
+      '.field',
+      h('b', 'Pays with'),
+      rules.about && h('span.hint', rules.about),
+      list,
+      h(
+        'button.btn.soft.wide',
+        { type: 'button', 'data-go': `cards/${who.id}`, onclick: () => push('cards', who.id) },
+        h('span', 'Choose cards'),
+      ),
+    );
+  }
+
+  const SEARCH = kit.drawing(
+    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"></circle><path d="m13.2 13.2 3.8 3.8"></path></svg>',
+  );
+  // The text with the part that the search found marked.
+  function marked(text, wanted) {
+    const at = wanted ? text.toLowerCase().indexOf(wanted) : -1;
+    if (at < 0) return text;
+    return [text.slice(0, at), h('mark.hit', text.slice(at, at + wanted.length)), text.slice(at + wanted.length)];
+  }
+
+  // Many cards on a page of their own: ticked ones first, then the most recently used, with a search.
+  function cardsPage(p) {
+    const parent = stack.at(-2);
+    const { who, rules, draft } = parent;
+    // Where a card stands is settled when the page opens, so that a tick does not make it jump.
+    const first = new Set(rules.ways().filter(rules.ticked).map(keyOf));
+    const count = () => rules.ways().filter((way) => isCard(way) && rules.ticked(way)).length;
+    const done = h('button.btn.main.wide', { type: 'button', onclick: () => leave() });
+    const total = () =>
+      done.replaceChildren(h('span', ['Done', count() ? `, ${count()} ${count() === 1 ? 'card' : 'cards'}` : '']));
+    const search = h('input.search', {
+      type: 'text',
+      placeholder: 'Last four digits or a shop',
+      autocomplete: 'off',
+      autocapitalize: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'search',
+      'aria-label': 'Search by the last four digits or a shop',
+      oninput: () => draw(),
+      onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
+    });
+    const list = h('div', { 'aria-live': 'polite' });
+
+    function row(way, wanted) {
+      const other = rules.instead(way);
       const key = keyOf(way);
       const isOn = draft.owners.get(key) === who.id;
       const input = h('input', { type: 'checkbox', checked: isOn, disabled: !other });
@@ -250,37 +352,72 @@
         card.replaceChildren(mini(way, owner));
         move(
           card,
-          [
-            { transform: 'none' },
-            { transform: 'scale(1.08) rotate(-2deg)', offset: 0.3 },
-            { transform: 'none' },
-          ],
-          {
-            duration: 450,
-          },
+          [{ transform: 'none' }, { transform: 'scale(1.08) rotate(-2deg)', offset: 0.3 }, { transform: 'none' }],
+          { duration: 450 },
         );
-        p.changed();
+        total();
+        parent.drawWays();
+        parent.changed();
       });
+      const found = wanted && way.shops?.find((shop) => shop.toLowerCase().includes(wanted));
+      const used = way.lastUsed ? capital(lastDay(way.lastUsed)) : 'Not used yet';
       return h(
-        `label.way${other ? '' : '.off'}`,
+        `label.way.plain${other ? '' : '.off'}`,
         { 'data-way': key },
         input,
         card,
         h(
           'span.t',
-          h('b', nameOf(way)),
-          h('span.hint', way.lastUsed ? `Last used ${shortDay(way.lastUsed)}` : 'Not used yet'),
+          h('b', marked(nameOf(way), /^\d+$/.test(wanted) ? wanted : '')),
+          h(
+            'span.hint',
+            way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used,
+          ),
+          found && found !== way.lastShop && h('span.hint', ['Also used at ', marked(found, wanted)]),
         ),
-        h('span.pickme', other && face(other), h('i', icons.tick())),
+        h('span.tickbox.square', icons.tick()),
       );
     }
 
-    for (const way of house.ways) draft.owners.set(keyOf(way), way.person);
-    const ways = [...house.ways].sort(
-      (a, b) => isCard(b) - isCard(a) || (b.person === who.id) - (a.person === who.id),
-    );
-    const list = h('.ways', ways.map(row));
-    if (!who.admin) list.append(newCard());
+    function draw() {
+      const wanted = search.value.trim().toLowerCase();
+      const all = rules.ways().sort(recent);
+      const shown = wanted
+        ? all.filter(
+            (way) =>
+              way.last4.includes(wanted) ||
+              nameOf(way).toLowerCase().includes(wanted) ||
+              way.shops?.some((shop) => shop.toLowerCase().includes(wanted)),
+          )
+        : all;
+      const cards = shown.filter(isCard);
+      const group = (title, ways) =>
+        ways.length > 0 && [title && h('h2.lab', title), h('.ways', ways.map((way) => row(way, wanted)))];
+      const on = (way) => first.has(keyOf(way));
+      const n = cards.length;
+      list.replaceChildren(
+        ...[
+          wanted
+            ? shown.length
+              ? group(
+                  `${n} ${n === 1 ? 'card' : 'cards'} ${/^\d+$/.test(wanted) ? 'matching' : 'used at a shop like'} “${search.value.trim()}”`,
+                  [...cards.filter(on), ...cards.filter((way) => !on(way)), ...shown.filter((way) => !isCard(way))],
+                )
+              : h(
+                  '.none',
+                  h('h3', 'Nothing matches'),
+                  `No card ends in or was used at “${search.value.trim()}”.`,
+                )
+            : [
+                group('Ticked', cards.filter(on)),
+                group('Used most recently', cards.filter((way) => !on(way))),
+                group('', shown.filter((way) => !isCard(way))),
+              ],
+        ]
+          .flat(2)
+          .filter(Boolean),
+      );
+    }
 
     // A card can be given before it has ever been used.
     function newCard() {
@@ -292,45 +429,52 @@
         placeholder: '0000',
         'aria-label': 'Last four digits of a card to add',
       });
-      const last = h(
+      digits.addEventListener('input', () => {
+        digits.value = digits.value.replace(/\D/g, '');
+        if (digits.value.length < 4) return;
+        const way = { kind: 'card', last4: digits.value, network: '', lastUsed: '', lastShop: '', shops: [], person: rules.admin };
+        digits.value = '';
+        let there = $(`[data-way="${keyOf(way)}"]`, list);
+        if (!there && !rules.ways().some((one) => keyOf(one) === keyOf(way))) {
+          draft.owners.set(keyOf(way), way.person);
+          draft.added.push(way);
+          search.value = '';
+          draw();
+          there = $(`[data-way="${keyOf(way)}"]`, list);
+        }
+        const input = $('input', there || list);
+        if (there && !input.checked) input.click();
+        there?.scrollIntoView({ block: 'nearest', behavior: kit.calm() ? 'auto' : 'smooth' });
+        if (there)
+          move(there, [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 500 });
+      });
+      digits.addEventListener('keydown', (e) => e.key === 'Enter' && e.preventDefault());
+      return h(
         '.way.new',
         mini({ kind: 'card' }, who),
         h('span.t', h('b', 'Add a card'), h('span.hint', 'By its last four digits')),
         digits,
       );
-      digits.addEventListener('input', () => {
-        digits.value = digits.value.replace(/\D/g, '');
-        if (digits.value.length < 4) return;
-        const way = { kind: 'card', last4: digits.value, network: '', lastUsed: '', person: admin.id };
-        digits.value = '';
-        let there = $(`[data-way="${keyOf(way)}"]`, list);
-        if (!there) {
-          draft.owners.set(keyOf(way), way.person);
-          draft.added.push(way);
-          there = row(way);
-          last.before(there);
-          move(
-            there,
-            [
-              { opacity: 0, transform: 'scale(.92)' },
-              { opacity: 1, transform: 'none' },
-            ],
-            { duration: 500 },
-          );
-        }
-        const input = $('input', there);
-        if (!input.checked) input.click();
-      });
-      // Enter in this field means the digits, not the whole page.
-      digits.addEventListener('keydown', (e) => e.key === 'Enter' && e.preventDefault());
-      return last;
     }
 
-    return h(
-      '.field',
-      h('b', 'Pays with'),
-      h('span.hint', `${about}A new card shows up here after its first purchase.`),
-      list,
+    draw();
+    total();
+    const older = house.olderWays;
+    return page(
+      `${parent.name === 'profile' ? 'Your' : `${who.name}’s`} cards`,
+      [
+        h('.searchbox', search, SEARCH()),
+        list,
+        !who.admin && newCard(),
+        older > 0 &&
+          h(
+            '.note',
+            `${older} older ${older === 1 ? 'card is' : 'cards are'} not listed: nobody used ${older === 1 ? 'it' : 'them'} since ${longDay(house.trackFrom)}, when tracking starts.`,
+          ),
+        h('.foot', done),
+      ],
+      null,
+      who.name,
     );
   }
 
@@ -470,11 +614,58 @@
     p.changed();
   }
 
+  const accountCode = () => house.accountCurrency?.code || house.budget?.currency.code || '';
+  const NAMES = { EUR: 'Euro', USD: 'US dollar', GBP: 'British pound', KZT: 'Kazakhstani tenge' };
+  const OWN = ['EUR', 'USD', 'GBP', 'KZT'];
+
+  // What a person sees amounts in. The account's own currency is first, and always there to go back to.
+  function currencyField(who, self) {
+    const account = accountCode();
+    const codes = [...new Set([account, ...OWN])].filter(Boolean);
+    const named = new Intl.DisplayNames(['en-IE'], { type: 'currency' });
+    const list = choices(
+      'currency',
+      codes.map((code) => ({
+        value: code,
+        title: NAMES[code] || named.of(code),
+        hint: `${currencySymbol(code)}${code === account ? ', as the bank has it' : ''}`,
+      })),
+      who.currency || account,
+    );
+    list.setAttribute('aria-label', 'Show amounts in');
+    const note = h('.note', { 'aria-live': 'polite' });
+    const plural = (code) =>
+      new Intl.NumberFormat('en-IE', { style: 'currency', currency: code, currencyDisplay: 'name' })
+        .formatToParts(2)
+        .find((part) => part.type === 'currency').value;
+    const paint = () => {
+      const chosen = list.querySelector(':checked')?.value;
+      note.hidden = !chosen || chosen === account;
+      if (note.hidden) return;
+      const line = self && (house.rate || view.page.rate);
+      const rate = line?.to.code === chosen && !line.why && line.rate;
+      const one = (code, n) =>
+        new Intl.NumberFormat('en-IE', {
+          style: 'currency',
+          currency: code,
+          currencyDisplay: 'narrowSymbol',
+          maximumFractionDigits: n >= 100 ? 0 : 2,
+          minimumFractionDigits: n >= 100 ? 0 : 2,
+        }).format(n);
+      note.textContent = `Translated from ${plural(account)} at the day’s rate. ${self ? 'Only you see' : `Only ${who.name} sees`} it this way.${rate ? ` ${one(account, 1).replace(/\.00$/, '')} is ${one(chosen, rate)} today.` : ''}`;
+    };
+    list.addEventListener('change', paint);
+    paint();
+    return h('.field', h('b', 'Show amounts in'), list, note);
+  }
+
   // self: the profile of the person signed in. Otherwise the admin's page about someone, from Settings.
   function person(p, who, self) {
     const isAdmin = me().admin;
     const canMove = !self && !who.admin;
+    p.who = who;
     p.draft = { picture: undefined, owners: new Map(), added: [] };
+    if (isAdmin) p.rules = owning(p, who);
     const name = h('input', {
       type: 'text',
       id: 'name',
@@ -499,7 +690,9 @@
       if (canMove && email.value.trim().toLowerCase() !== who.email) all.email = email.value.trim();
       const lookBack = form.elements.lookBack?.value;
       if (lookBack && lookBack !== who.lookBack) all.lookBack = lookBack;
-      const pays = [...house.ways, ...p.draft.added]
+      const money = form.elements.currency?.value;
+      if (money && money !== (who.currency || accountCode())) all.currency = money === accountCode() ? '' : money;
+      const pays = (isAdmin ? [...house.ways, ...p.draft.added] : [])
         .filter((way) => p.draft.owners.has(keyOf(way)) && p.draft.owners.get(keyOf(way)) !== way.person)
         .map((way) => ({ kind: way.kind, last4: way.last4, person: p.draft.owners.get(keyOf(way)) }));
       if (pays.length) all.pays = pays;
@@ -537,7 +730,8 @@
         canMove &&
           kit.field('Email address', email, 'A new address must be allowed in Cloudflare Access too'),
         !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
-        isAdmin ? picker(p, who) : ownWays(who),
+        self && currencyField(who, self),
+        isAdmin ? waysField(p, who) : ownWays(who),
         !self &&
           h(
             '.field',
@@ -545,6 +739,7 @@
             h('span.hint', periodOf(length()).hidden),
             segments('lookBack', lookBacks(length()), who.lookBack, p.changed, 'Can look back'),
           ),
+        !self && currencyField(who, self),
       ]
         .flat(2)
         .filter(Boolean),
@@ -603,7 +798,7 @@
         p.el.firstElementChild.inert = false;
         p.changed();
         focused?.focus({ preventScroll: true });
-        explain(failure, form);
+        refuse(failure, form);
         return;
       }
       form.removeAttribute('data-changed');
@@ -667,6 +862,7 @@
 
   function settings() {
     const { banks, people, timeZone, budget: wanted } = house;
+    const { current, next } = house.budgets;
     const add = goRow('add', null, h('span.av.plus', icons.plus()), 'Add a person', []);
     add.classList.add('add');
     const another = goRow('connect', null, h('span.av.plus', icons.plus()), 'Connect another bank', []);
@@ -675,15 +871,30 @@
       h('h2.sec.one', 'Budget'),
       h(
         'div',
-        goRow('budget', null, null, budgetTitle(), [
-          wanted.matched ? 'Matched automatically' : 'Set by hand',
-        ]),
+        goRow('budgets', null, null, current && current.amount !== null ? entryTitle(current) : budgetTitle(), [
+          current
+            ? `${current.matched ? 'Matched automatically' : 'Set by hand'}${current.first ? `, since ${longDay(current.first)}` : ''}`
+            : wanted.matched
+              ? 'Matched automatically'
+              : 'Set by hand',
+          next && `Next: ${entryTitle(next)} from ${longDay(next.first)}`,
+        ].filter(Boolean)),
+        goRow(
+          'tracking',
+          null,
+          null,
+          house.trackFrom ? `Tracking from ${longDay(house.trackFrom)}` : 'Tracking everything',
+          [house.trackFrom ? 'Nothing before this day is shown' : 'Choose a day to leave older purchases out'],
+        ),
       ),
       h('h2.sec', 'People'),
       h(
         'div',
         people.map((who) =>
-          goRow('person', who.id, face(who), who.name, [waysOf(who.id), canSee(who.lookBack)]),
+          goRow('person', who.id, face(who), who.name, [
+            who.admin && people.length > 1 ? 'Everything nobody else has ticked' : waysOf(who.id),
+            canSee(who.lookBack),
+          ]),
         ),
         add,
       ),
@@ -711,43 +922,231 @@
     return page(title, [h('p.hint.under', hint), form], act);
   }
 
-  // ---- the budget: matched with a regular transfer, or set by hand
+  // ---- when tracking starts
 
+  function trackingPage(p) {
+    const was = house.trackFrom;
+    const today = view.page.today;
+    const input = h('input', {
+      type: 'date',
+      name: 'from',
+      id: 'from',
+      max: today,
+      value: was,
+      'aria-describedby': 'tracking-note',
+    });
+    const field = dayField('First day', input, 'Choose a day');
+    const note = h('.note', { id: 'tracking-note', 'aria-live': 'polite', hidden: true });
+    const all = h(
+      'button.quiet.go',
+      { type: 'button', onclick: () => ((input.value = ''), field.paint(), p.changed(), input.focus()) },
+      'Track everything instead',
+    );
+    const act = saveButton();
+    const form = saving(p, act, { save: () => api('PUT', '/api/tracking', { from: input.value }) });
+    let asked = 0;
+    p.changed = () => {
+      marks(form, act, input.value !== was);
+      all.hidden = !input.value;
+      preview();
+    };
+    // How many purchases the day would hide, from the server, which is the one that knows.
+    async function preview() {
+      const mine = ++asked;
+      if (!input.value && !was) {
+        note.hidden = true;
+        return;
+      }
+      try {
+        const { hidden } = await api('POST', '/api/tracking/preview', { from: input.value });
+        if (mine !== asked) return;
+        note.replaceChildren(
+          ...(!input.value
+            ? [h('b', 'Everything will be shown.'), ' Whatever was hidden comes back as it was.']
+            : hidden
+              ? [
+                  h('b', `${hidden.toLocaleString('en-IE')} older ${hidden === 1 ? 'purchase' : 'purchases'} will be hidden.`),
+                  ' They stay stored, so you can move this date back at any time. Your balance does not change.',
+                ]
+              : [h('b', 'Nothing will be hidden.'), ' No purchase is older than this day.']),
+        );
+        if (note.hidden) {
+          note.hidden = false;
+          move(note, [
+            { opacity: 0, transform: 'translateY(8px)' },
+            { opacity: 1, transform: 'none' },
+          ]);
+        }
+      } catch (failure) {
+        if (mine !== asked) return;
+        note.hidden = true;
+        if (failure.code === 'future') refuse(failure, form);
+      }
+    }
+    form.append(field.el, note, h('div', all));
+    p.changed();
+    return page(
+      'Tracking from',
+      [h('p.hint.under', 'The app ignores everything before this day.'), form],
+      act,
+      backTo(),
+    );
+  }
+
+  // A day to pick, shown as written out. The real field lies over it, so a tap opens the phone's own picker.
+  function dayField(label, input, empty) {
+    const shown = h('span.shown');
+    const paint = () => {
+      shown.textContent = input.value ? weekdayDay(input.value) : empty;
+      shown.classList.toggle('blank', !input.value);
+    };
+    input.addEventListener('input', paint);
+    paint();
+    return {
+      paint,
+      el: h('.field.tall', h('label', h('b', label), h('span.date', shown, icons.calendar(), input))),
+    };
+  }
+  const weekdayDay = (date) =>
+    day(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  // What a server refusal says, beside the field it is about.
+  const REFUSED = {
+    future: ['from', 'Choose today or an earlier day.'],
+    'same-day': ['first', 'Another budget already begins on this day. Choose another day.'],
+    'only-budget': ['remove', 'This is the only budget, so it can’t be removed.'],
+  };
+  function beside(input, text) {
+    const holder = input.closest('.field') || input.closest('.row') || input.parentNode;
+    $('.wrong', holder)?.remove();
+    holder.append(h('small.wrong', { role: 'alert' }, text));
+    shake(input);
+  }
+  function refuse(failure, form) {
+    const [name, text] = REFUSED[failure.code] || [];
+    const input = name && form.elements[name];
+    if (input) beside(input, text);
+    else explain(failure, form);
+  }
+
+  // ---- budgets over time
+
+  const BEGINNING = 'beginning';
+  const keyOfBudget = (entry) => entry.first || BEGINNING;
+  const entryTitle = (entry) =>
+    entry.amount === null
+      ? 'No regular transfer yet'
+      : `${wholeCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
+  const entryKind = (entry) =>
+    entry.matched ? `Matched automatically${entry.source ? `, from ${entry.source}` : ''}` : 'Set by hand';
+  function entryDays(entry) {
+    const { first, last, phase } = entry;
+    if (phase === 'later') return `From ${weekdayDay(first)}`;
+    if (phase === 'now') return first ? `Since ${longDay(first)}` : 'From the beginning';
+    return `${first ? longDay(first) : 'The beginning'} to ${longDay(last)}`;
+  }
+
+  function budgetsPage() {
+    const { entries } = house.budgets;
+    const row = (entry) =>
+      goRow('budget', keyOfBudget(entry), null, entryTitle(entry), [entryDays(entry), entryKind(entry)]);
+    const group = (title, phase) => {
+      const them = entries.filter((entry) => entry.phase === phase);
+      return (
+        them.length > 0 && [
+          h('h2.lab', title),
+          them.map((entry) => {
+            const one = row(entry);
+            if (phase === 'now') one.classList.add('current');
+            return one;
+          }),
+        ]
+      );
+    };
+    const add = goRow('budget', 'new', h('span.av.plus', icons.plus()), 'Add a budget', []);
+    add.classList.add('add');
+    return page(
+      'Budgets',
+      [
+        !entries.length && h('p.hint.under', 'No budget has been set yet.'),
+        group('Later', 'later'),
+        group('Now', 'now'),
+        group('Earlier', 'earlier'),
+        h('.adds', add),
+      ],
+      null,
+      backTo(),
+    );
+  }
+
+  // The weekday of a day, 1 for Monday, or its day of the month.
+  const dayOf = (date, every) =>
+    every === 'month' ? +date.slice(8) : ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+
+  // One budget, to add or to change.
   function budgetPage(p) {
+    const isNew = p.id === 'new';
+    const { entries } = house.budgets;
+    const entry = isNew ? null : entries.find((one) => keyOfBudget(one) === p.id);
+    if (!isNew && !entry) {
+      return page(
+        'Budget',
+        h('.none', h('h3', 'This budget is no longer here')),
+        null,
+        backTo(),
+      );
+    }
     const now = house.budget;
-    const { currency } = now;
+    const currency = entry?.currency.code ? entry.currency : now.currency;
     // The transfer in use, or the one the app would follow once matching is on again.
     const usual = (inUse() || now.transfers.find((one) => one.choice))?.id || '';
     const draft = {
-      matched: now.matched,
-      pick: usual,
-      amount: now.amount,
-      every: now.every,
-      day: now.day,
+      first: entry ? entry.first : view.page.today,
+      matched: entry?.matched ?? false,
+      pick: entry?.pick || usual,
+      amount: entry && !entry.matched ? entry.amount : null,
+      every: entry?.every || 'week',
+      day: entry?.day || 1,
     };
-    const act = saveButton();
+    // Only the budget that has no first day may go without one.
+    const mayBlank = entry?.first === '';
+    const transfer = () => now.transfers.find((one) => one.id === draft.pick);
+    const pickOf = (id) => (now.transfers.find((one) => one.id === id)?.choice ? '' : id);
+    const dayFor = () => {
+      if (draft.matched && transfer()) return transfer().day;
+      return draft.every === 'day' ? 0 : draft.first ? dayOf(draft.first, draft.every) : draft.day;
+    };
     const change = () => ({
+      first: draft.first,
       matched: draft.matched,
       pick: draft.matched ? pickOf(draft.pick) : '',
       amount: draft.matched ? 0 : draft.amount || 0,
-      every: draft.every,
-      day: draft.every === 'day' ? 0 : draft.day,
+      every: draft.matched && transfer() ? transfer().every : draft.every,
+      day: dayFor(),
     });
-    // Accepting the app's own choice is no pick: it goes on following that transfer.
-    const pickOf = (id) => (now.transfers.find((one) => one.id === id)?.choice ? '' : id);
+    const complete = () => (draft.first || mayBlank) && (draft.matched || draft.amount > 0);
     const isChanged = () =>
-      draft.matched !== now.matched ||
-      (draft.matched
-        ? draft.pick !== usual
-        : draft.amount !== now.amount || draft.every !== now.every || draft.day !== now.day);
+      isNew
+        ? complete()
+        : draft.first !== entry.first ||
+          draft.matched !== entry.matched ||
+          (draft.matched
+            ? draft.pick !== (entry.pick || usual)
+            : draft.amount !== entry.amount || draft.every !== entry.every || draft.day !== entry.day);
 
+    const act = saveButton(isNew ? 'Add' : 'Save');
     const form = saving(p, act, {
       check: () => {
+        if (!draft.first && !mayBlank) {
+          beside(first, 'Choose the day it starts on.');
+          return false;
+        }
         if (draft.matched || draft.amount > 0) return true;
         explain(new kit.Failure('bad-request', 'amount'), form);
         return false;
       },
-      save: () => api('PUT', '/api/budget', change()),
+      save: () =>
+        isNew ? api('POST', '/api/budgets', change()) : api('PUT', `/api/budgets/${p.id}`, change()),
     });
     const note = h('.note', { hidden: true, 'aria-live': 'polite' });
     p.changed = () => {
@@ -755,36 +1154,98 @@
       preview();
     };
 
-    // What the change would do, from the server, as it alone works out the period that holds today.
+    // What the change would do, from the server, as it alone works out the days.
     let asked = 0;
     let timer;
     function preview() {
       clearTimeout(timer);
       const mine = ++asked;
-      if (!isChanged() || (!draft.matched && !(draft.amount > 0))) {
+      if (!complete() || (!isNew && !isChanged())) {
         note.hidden = true;
         return;
       }
       timer = setTimeout(async () => {
         try {
-          const { from } = await api('POST', '/api/budget/preview', change());
+          const path = isNew ? '/api/budgets/preview' : `/api/budgets/${p.id}/preview`;
+          const outlook = await api('POST', path, change());
           if (mine !== asked) return;
-          const before = `The ${periodOf(view.page.period?.every).units} before`;
-          note.textContent = from
-            ? `Counts from ${longDay(from)}. ${before} keep the budget they had.`
-            : 'Counts for everything stored so far.';
-          if (note.hidden) {
-            note.hidden = false;
+          $('.wrong', first.closest('.field'))?.remove();
+          const words = outlookWords(outlook);
+          const was = note.hidden;
+          note.hidden = !words.length;
+          note.replaceChildren(...words);
+          if (was && !note.hidden) {
             move(note, [
               { opacity: 0, transform: 'translateY(8px)' },
               { opacity: 1, transform: 'none' },
             ]);
           }
-        } catch {
-          if (mine === asked) note.hidden = true;
+        } catch (failure) {
+          if (mine !== asked) return;
+          note.hidden = true;
+          if (failure.code === 'same-day') refuse(failure, form);
         }
       }, 250);
     }
+
+    // The budget before this one, which ends the day before it begins.
+    const earlier = () =>
+      entries
+        .filter((one) => one !== entry && one.first < draft.first)
+        .sort((a, b) => a.first.localeCompare(b.first))
+        .at(-1);
+    function outlookWords(o) {
+      const every = o.every === 'day' ? 'day' : o.every;
+      const words = [];
+      if (o.changes) {
+        words.push(
+          'Changes the ',
+          h('b', `${o.changes} ${o.changes === 1 ? every : `${every}s`}`),
+          o.span ? ` from ${longDay(o.span.from)}${o.span.to ? ` to ${longDay(o.span.to)}` : ''}. ` : '. ',
+        );
+      }
+      // Where the budget begins matters when it is new or moves; otherwise only what it changes does.
+      if (!isNew && draft.first === entry.first) return words;
+      if (o.every === 'day') words.push('Every day is a period of its own. ');
+      else if (o.every === 'week') {
+        words.push('A new week starts every ', h('b', WEEKDAYS[o.day - 1]));
+        words.push(draft.matched ? ', the day its transfer comes. ' : ', the day you picked. ');
+      } else {
+        words.push('A new month starts on the ', h('b', ordinal(o.day)));
+        words.push(
+          draft.matched
+            ? ', the day its transfer comes. '
+            : ', the day you picked. In a shorter month, it starts on its last day. ',
+        );
+      }
+      if (o.before) {
+        const was = earlier();
+        words.push(`${was ? entryTitle(was) : 'The budget before it'} ends on ${weekdayDay(o.before)}. `);
+      }
+      if (o.opens) {
+        words.push(
+          `It opens with a short period until ${weekdayDay(addDays(o.opens, -1))}, and its first whole one begins on ${weekdayDay(o.opens)}. `,
+        );
+      }
+      words.push(o.until ? `This one runs until ${weekdayDay(o.until)}.` : 'This one runs until you add another.');
+      return words;
+    }
+
+    const input = h('input', {
+      type: 'date',
+      name: 'first',
+      id: 'first',
+      value: draft.first,
+      'aria-describedby': 'budget-note',
+    });
+    note.id = 'budget-note';
+    const first = input;
+    const field = dayField('Starts from', input, 'From the beginning');
+    input.addEventListener('input', () => {
+      draft.first = input.value;
+      startsOn();
+      p.changed();
+    });
 
     const toggle = h('input.switch', {
       type: 'checkbox',
@@ -795,7 +1256,7 @@
     toggle.addEventListener('change', () => {
       draft.matched = toggle.checked;
       // Set by hand, the fields start from what was matched.
-      if (!draft.matched && draft.amount === null) draft.amount = inUse()?.amount ?? null;
+      if (!draft.matched && draft.amount === null) draft.amount = transfer()?.amount ?? inUse()?.amount ?? null;
       swap();
       p.changed();
     });
@@ -817,16 +1278,17 @@
 
     // The transfer that is the budget, or would be once saved.
     function found() {
-      const shown = now.transfers.find((one) => one.id === draft.pick);
+      const shown = transfer() || (entry?.matched && entry.amount !== null && draft.pick === (entry.pick || usual) ? { ...entry, from: entry.source, last: '' } : null);
       return shown
         ? h(
             '.found',
             h('b', wholeCash(shown.amount, currency)),
             h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
-            h(
-              'small',
-              `Last arrived on ${day(shown.last, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(shown.last, view.page.today) })}`,
-            ),
+            shown.last &&
+              h(
+                'small',
+                `Last arrived on ${day(shown.last, { weekday: 'long', day: 'numeric', month: 'long', ...yearOf(shown.last, view.page.today) })}`,
+              ),
           )
         : mustPick()
           ? h(
@@ -868,12 +1330,33 @@
             draft.pick,
           ),
         several && h('p.hint.after', 'If its amount changes, the budget follows.'),
-        note,
       ];
     }
 
+    // Only a budget from the beginning has no first day to take its weekday or day of the month from.
+    const starts = h('div');
+    function startsOn() {
+      if (draft.first || draft.matched || draft.every === 'day') return starts.replaceChildren();
+      const isMonth = draft.every === 'month';
+      const days = isMonth
+        ? Array.from({ length: 31 }, (_, i) => [String(i + 1), `The ${ordinal(i + 1)}`])
+        : WEEKDAYS.map((name, i) => [String(i + 1), name]);
+      const control = kit.select(
+        {
+          name: 'day',
+          onchange: (e) => {
+            draft.day = +e.target.value;
+            p.changed();
+          },
+        },
+        days,
+        String(draft.day),
+      );
+      starts.replaceChildren(kit.field('Starts on', control, isMonth && 'In a shorter month, its last day'));
+    }
+
     function handParts() {
-      const symbol = kit.currencySymbol(currency.code);
+      const symbol = currencySymbol(currency.code);
       const amount = h('input', {
         type: 'text',
         name: 'amount',
@@ -885,28 +1368,6 @@
       amount.addEventListener('input', () => {
         draft.amount = kit.parseAmount(amount.value, currency.decimals) ?? 0;
       });
-      const starts = h('div');
-      const startsOn = () => {
-        if (draft.every === 'day') return starts.replaceChildren();
-        const isMonth = draft.every === 'month';
-        const days = isMonth
-          ? Array.from({ length: 31 }, (_, i) => [String(i + 1), `The ${ordinal(i + 1)}`])
-          : WEEKDAYS.map((name, i) => [String(i + 1), name]);
-        const control = kit.select(
-          {
-            name: 'day',
-            onchange: (e) => {
-              draft.day = +e.target.value;
-              p.changed();
-            },
-          },
-          days,
-          String(draft.day),
-        );
-        starts.replaceChildren(
-          kit.field('Starts on', control, isMonth && 'In a shorter month, its last day'),
-        );
-      };
       startsOn();
       const often = segments(
         'every',
@@ -936,7 +1397,6 @@
         ),
         h('.field', h('b', 'How often'), often),
         starts,
-        note,
       ];
     }
 
@@ -955,21 +1415,50 @@
       );
       p.changed();
     });
+    const remove = h(
+      'button.quiet.leave',
+      { type: 'button', name: 'remove', onclick: () => removeBudget(entry, remove) },
+      'Remove this budget',
+    );
     form.append(
+      field.el,
       h(
         '.row',
         h(
           'label.t',
           { for: 'matched' },
           h('b', 'Match automatically'),
-          h('span.hint', 'Finds the regular transfer into the accounts that count'),
+          h('span.hint', 'Follow a regular transfer instead of typing an amount'),
         ),
         toggle,
       ),
       part,
+      note,
     );
     swap(true);
-    return page('Budget', form, act, backTo());
+    if (isNew) p.changed();
+    return page(isNew ? 'New budget' : entryTitle(entry), [form, !isNew && h('div', remove)], act, backTo());
+  }
+
+  function removeBudget(entry, button) {
+    if (house.budgets.entries.length < 2) return beside(button, REFUSED['only-budget'][1]);
+    const before = house.budgets.entries.filter((one) => one.first < entry.first).length > 0;
+    budget.ask({
+      heading: `Remove ${entryTitle(entry)}?`,
+      body: `${before ? 'The budget before it carries on over its days.' : 'Its days have no budget after this.'} The periods it covers are worked out again.`,
+      yes: 'Remove budget',
+      no: 'Keep it',
+      act: async () => {
+        try {
+          await api('DELETE', `/api/budgets/${keyOfBudget(entry)}`);
+        } catch (failure) {
+          if (failure.code !== 'only-budget') throw failure;
+          return beside(button, REFUSED['only-budget'][1]);
+        }
+        await readAgain();
+        setTimeout(pop, 420);
+      },
+    });
   }
 
   // ---- one bank: which of its accounts count, its access, and disconnecting it
@@ -1229,7 +1718,10 @@
         house.people.find((one) => one.id === p.id),
       ),
     settings,
+    budgets: budgetsPage,
     budget: budgetPage,
+    tracking: trackingPage,
+    cards: cardsPage,
     bank: bankPage,
     connect: connectPage,
     zone,

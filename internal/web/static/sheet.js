@@ -2,7 +2,7 @@
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
   const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark } = kit;
-  const { view, app, home, pill, wide, buyer, paidAs, cash } = budget;
+  const { view, app, home, pill, wide, buyer, paidAs } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
@@ -194,12 +194,15 @@
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
     const back = p.amount < 0;
+    // The account's own amount, in the currency of the period the purchase belongs to.
+    const taken = p.paid != null && budget.rateFor(p)?.from;
     const small = [p.bankText, p.iban.replace(/(.{4})(?=.)/g, '$1 '), p.reference].filter(Boolean);
     raise(
       [
         h('h2', { id: 'sheet-title' }, p.name),
-        h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + cash(Math.abs(p.amount))),
+        h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + budget.cashFor(p, Math.abs(p.amount))),
         h('p.orig', aboutPayment(p)),
+        taken && h('p.orig.taken', 'Taken from the account: ', h('b', kit.cash(p.paid, taken))),
         h(
           '.who',
           face(person),
