@@ -1,11 +1,14 @@
-.PHONY: check test build dev
+.PHONY: check secrets test build dev rates hooks
 
-check:
+# Everything the publishing job runs, and the formatting, vet and lint checks besides.
+check: secrets
 	@test -z "$$(gofmt -l .)" || { echo "run gofmt on:"; gofmt -l .; exit 1; }
 	go vet ./...
 	golangci-lint run ./...
-	@if [ -f .gitleaks.toml ]; then gitleaks git --config .gitleaks.toml --redact --no-banner .; fi
 	go test -p 4 ./...
+
+secrets:
+	scripts/hooks/scan
 
 test:
 	go test -p 4 ./...
@@ -15,3 +18,16 @@ build:
 
 dev:
 	go run ./cmd/dev
+
+# Renews the packed exchange rates, by hand about every three months. It uses the network, so
+# nothing automatic calls it.
+rates:
+	go run ./internal/rates/gen
+
+# Installs the pre-push hook in this clone, unless a hook of that name is already there.
+hooks:
+	@hook="$$(git rev-parse --git-path hooks/pre-push)"; \
+	if [ -e "$$hook" ] || [ -L "$$hook" ]; then \
+		echo "$$hook exists; call $(CURDIR)/scripts/hooks/pre-push from it"; exit 1; \
+	fi; \
+	mkdir -p "$$(dirname "$$hook")" && ln -s "$(CURDIR)/scripts/hooks/pre-push" "$$hook" && echo "installed $$hook"

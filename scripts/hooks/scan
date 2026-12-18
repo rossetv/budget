@@ -1,0 +1,16 @@
+#!/bin/sh
+# Looks for secrets, IBANs and real email addresses in the commits of a git range (all history
+# when none is given): in the files they change, and in their messages and author fields, which
+# gitleaks does not read.
+set -eu
+set -f
+cd "$(git rev-parse --show-toplevel)"
+range="${1:-}"
+flags="--config .gitleaks.toml --redact --no-banner --log-level warn --verbose"
+
+if [ -n "$range" ]; then
+	gitleaks git $flags --log-opts "$range"
+else
+	gitleaks git $flags
+fi
+git log --format='%ae%n%ce%n%B' $range | gitleaks stdin $flags

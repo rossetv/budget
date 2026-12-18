@@ -1,0 +1,8 @@
+*
+!go.mod
+!go.sum
+!cmd/budget
+!internal
+**/*_test.go
+**/testdata
+internal/web/static/states
