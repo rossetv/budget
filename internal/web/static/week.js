@@ -73,9 +73,12 @@
           ? 'loading'
           : 'first';
   const named = (period) => periodOf(period?.every);
-  const cash = (amount, whole) => kit.cash(amount, view.page.currency, whole);
+  // Each period is in the currency of its own answer: an earlier one can be in the account's while this one
+  // is translated, when no rate was known for it.
+  const answerAt = (ago) => (ago ? earlierPeriods.get(ago) || view.page : view.page);
+  const cash = (amount, whole, ago = view.ago) => kit.cash(amount, answerAt(ago).currency, whole);
   // A budget is written without decimals when it has none.
-  const round = (amount) => kit.wholeCash(amount, view.page.currency);
+  const round = (amount) => kit.wholeCash(amount, answerAt(view.ago).currency);
 
   // An earlier period not read yet is drawn by stepping back from the nearest one known. Its days can be
   // other than guessed when the budget changed then; the answer puts them right.
@@ -141,8 +144,9 @@
         if (!key.startsWith(`${answers}/`)) return;
         if (!answer.period) throw new kit.Failure('internal');
         const changed =
-          JSON.stringify([answer.period, answer.rate]) !== JSON.stringify([known?.period, known?.rate]);
-        earlierPeriods.set(ago, { period: answer.period, rate: answer.rate });
+          JSON.stringify([answer.period, answer.rate, answer.currency]) !==
+          JSON.stringify([known?.period, known?.rate, known?.currency]);
+        earlierPeriods.set(ago, { period: answer.period, rate: answer.rate, currency: answer.currency });
         if (changed) arrive(ago, !!known);
       })
       .catch((failure) => {
@@ -363,8 +367,8 @@
     const said = named(period);
     if (period.budget === null) return period.topUp ? said.noTopUp : said.noBudget;
     if (period.leftOver === 0) return said.allSpent;
-    if (period.leftOver < 0) return [bold(cash(-period.leftOver)), said.overspent];
-    return [bold(cash(period.leftOver)), ' was left over'];
+    if (period.leftOver < 0) return [bold(cash(-period.leftOver, false, period.ago)), said.overspent];
+    return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
 
   // Only a budget matched with a transfer speaks of a top-up.
@@ -748,15 +752,23 @@
 
   // The same purchase keeps its key when it is booked, so its row stays where it is.
   const keys = new WeakMap();
-  function nameKeys(period) {
+  // How many periods back each purchase on show is from, for the currency of its own answer.
+  const agoOf = new WeakMap();
+  function nameKeys(period, ago) {
     const seen = {};
     for (const p of period.days.flatMap((d) => d.purchases).reverse()) {
       const key = [p.date, p.name, p.amount].join('|');
       seen[key] = (seen[key] || 0) + 1;
       keys.set(p, `${key}|${seen[key]}`);
+      agoOf.set(p, ago);
     }
   }
   const keysOf = (period) => period.days.flatMap((d) => d.purchases).map((p) => keys.get(p));
+
+  // For the sheet of a purchase: its amount in the currency of the answer it came from, and the rate that
+  // answer was translated at, null when it was not.
+  const cashFor = (p, amount) => cash(amount, false, agoOf.get(p));
+  const rateFor = (p) => answerAt(agoOf.get(p)).rate;
 
   const paidAs = ({ currency, amount }) =>
     amount ? money(currency, amount, view.page.currency.code) : `in ${currency}`;
@@ -777,7 +789,7 @@
         ),
         h(
           'span.sum',
-          h(`em${back ? '.back' : ''}`, (back ? '+' : '') + cash(Math.abs(p.amount))),
+          h(`em${back ? '.back' : ''}`, (back ? '+' : '') + cash(Math.abs(p.amount), false, agoOf.get(p))),
           p.original && h('small', paidAs(p.original)),
         ),
       ),
@@ -806,15 +818,20 @@
   function sections(ago) {
     const period = periodAt(ago);
     if (!period) return bones();
-    nameKeys(period);
+    nameKeys(period, ago);
     const said = named(period);
-    const note = translated(ago ? earlierPeriods.get(ago).rate : view.page.rate);
+    const note = translated(answerAt(ago).rate);
     if (period.days.length) {
       return [
         ...period.days.map((d) =>
           h(
             'section',
-            h('.day', { 'data-k': d.date }, h('h3', dayName(d.date, period)), h('span', cash(d.total))),
+            h(
+              '.day',
+              { 'data-k': d.date },
+              h('h3', dayName(d.date, period)),
+              h('span', cash(d.total, false, ago)),
+            ),
             h('ul', d.purchases.map(row)),
           ),
         ),
@@ -1454,6 +1471,8 @@
     admin,
     buyer,
     cash,
+    cashFor,
+    rateFor,
     when,
     paidAs,
     menu,

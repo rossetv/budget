@@ -1,0 +1,154 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "KZT",
+    "decimals": 0
+  },
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 1,
+  "limited": true,
+  "period": {
+    "ago": 0,
+    "first": "2027-02-08",
+    "last": "2027-02-14",
+    "next": "2027-02-15",
+    "every": "week",
+    "topUp": true,
+    "budget": 226350,
+    "spent": 119513,
+    "leftOver": null,
+    "now": {
+      "balance": 155125,
+      "booked": false,
+      "budgetLeft": 106837,
+      "extra": 48288,
+      "pace": {
+        "kind": "left",
+        "runsOut": "",
+        "daysBefore": 0,
+        "amount": 107000
+      }
+    },
+    "days": [
+      {
+        "date": "2027-02-10",
+        "total": 15015,
+        "purchases": [
+          {
+            "id": "t01",
+            "reference": "",
+            "date": "2027-02-10",
+            "time": "13:35",
+            "name": "Corner Grocer",
+            "amount": 11242,
+            "paid": 2235,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          },
+          {
+            "id": "t02",
+            "reference": "",
+            "date": "2027-02-10",
+            "time": "09:15",
+            "name": "City Trams",
+            "amount": 3773,
+            "paid": 750,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      },
+      {
+        "date": "2027-02-09",
+        "total": 20724,
+        "purchases": [
+          {
+            "id": "t03",
+            "reference": "",
+            "date": "2027-02-09",
+            "time": "18:40",
+            "name": "Green Basket",
+            "amount": 20724,
+            "paid": 4120,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": ""
+          }
+        ]
+      }
+    ],
+    "nextEvery": "week",
+    "nextTopUp": true
+  },
+  "trackFrom": "",
+  "inAccount": null,
+  "rate": {
+    "from": {
+      "code": "EUR",
+      "decimals": 2
+    },
+    "to": {
+      "code": "KZT",
+      "decimals": 0
+    },
+    "rate": 503.1,
+    "day": "",
+    "why": ""
+  }
+}

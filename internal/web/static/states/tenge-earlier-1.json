@@ -1,0 +1,247 @@
+{
+  "state": "live",
+  "banks": [
+    "Example Bank"
+  ],
+  "accounts": [
+    "Main account"
+  ],
+  "missing": [],
+  "currency": {
+    "code": "EUR",
+    "decimals": 2
+  },
+  "me": 2,
+  "people": [
+    {
+      "id": 1,
+      "name": "Alex",
+      "admin": true,
+      "colour": 0,
+      "picture": ""
+    },
+    {
+      "id": 2,
+      "name": "Sam",
+      "admin": false,
+      "colour": 1,
+      "picture": ""
+    }
+  ],
+  "today": "2027-02-10",
+  "updated": "2027-02-10T14:05:00Z",
+  "ageSeconds": 240,
+  "nextTry": null,
+  "due": false,
+  "access": [],
+  "unusable": [],
+  "oldest": 1,
+  "limited": true,
+  "period": {
+    "ago": 1,
+    "first": "2027-02-01",
+    "last": "2027-02-07",
+    "next": "2027-02-08",
+    "every": "week",
+    "topUp": true,
+    "budget": 60000,
+    "spent": 54000,
+    "leftOver": 6000,
+    "now": null,
+    "days": [
+      {
+        "date": "2027-02-07",
+        "total": 1450,
+        "purchases": [
+          {
+            "id": "90281d2702d566dc570470d2a7e3f102",
+            "reference": "6b6863c8-0000-4000-8000-000000000023",
+            "date": "2027-02-07",
+            "time": "12:30",
+            "name": "Corner Bakery",
+            "amount": 1450,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-06",
+        "total": 15650,
+        "purchases": [
+          {
+            "id": "2d0ec3f4e0c07e8c4c403367b096d07e",
+            "reference": "6b677260-0000-4000-8000-000000000024",
+            "date": "2027-02-06",
+            "time": "19:20",
+            "name": "Elm Street Kitchen",
+            "amount": 7420,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          },
+          {
+            "id": "37c048759fe25e2a1934e5ca76447e19",
+            "reference": "6b6700b4-0000-4000-8000-000000000025",
+            "date": "2027-02-06",
+            "time": "11:15",
+            "name": "Green Basket",
+            "amount": 8230,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-04",
+        "total": 5815,
+        "purchases": [
+          {
+            "id": "d747ba0192a228f9cf6a709857a8b9c7",
+            "reference": "6b64bdcc-0000-4000-8000-000000000026",
+            "date": "2027-02-04",
+            "time": "18:05",
+            "name": "Ring Road Fuel",
+            "amount": 5815,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-03",
+        "total": 790,
+        "purchases": [
+          {
+            "id": "2d3a75732125336f0551c18c7a578506",
+            "reference": "6b62e7e0-0000-4000-8000-000000000027",
+            "date": "2027-02-03",
+            "time": "08:40",
+            "name": "Corner Coffee",
+            "amount": 790,
+            "pending": false,
+            "by": 2,
+            "way": {
+              "kind": "card",
+              "last4": "2222"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-02",
+        "total": 1605,
+        "purchases": [
+          {
+            "id": "672c03eb2a0208ba23510acd2dd780b8",
+            "reference": "6b620b90-0000-4000-8000-000000000028",
+            "date": "2027-02-02",
+            "time": "17:00",
+            "name": "Harbour Pharmacy",
+            "amount": 1605,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "3333"
+            },
+            "network": "mastercard",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      },
+      {
+        "date": "2027-02-01",
+        "total": 28690,
+        "purchases": [
+          {
+            "id": "c57b961fc7321b2ff8a4f68ff59ef88f",
+            "reference": "6b60cf28-0000-4000-8000-000000000029",
+            "date": "2027-02-01",
+            "time": "18:30",
+            "name": "Family Market",
+            "amount": 28690,
+            "pending": false,
+            "by": 1,
+            "way": {
+              "kind": "card",
+              "last4": "1111"
+            },
+            "network": "visa",
+            "account": "Main account",
+            "original": null,
+            "bankText": "",
+            "iban": "",
+            "paid": null
+          }
+        ]
+      }
+    ],
+    "nextEvery": "week",
+    "nextTopUp": true
+  },
+  "trackFrom": "",
+  "inAccount": null,
+  "rate": {
+    "from": {
+      "code": "EUR",
+      "decimals": 2
+    },
+    "to": {
+      "code": "KZT",
+      "decimals": 0
+    },
+    "rate": 0,
+    "day": "",
+    "why": "none"
+  }
+}

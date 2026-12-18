@@ -33,6 +33,7 @@
     'yen',
     'tenge',
     'tenge-long',
+    'tenge-earlier',
     'no-rate',
     'short',
     'plain',
@@ -97,7 +98,8 @@
   };
 
   async function period(ago, isRefresh) {
-    let name = ago ? `earlier-${state === 'month' ? 'month' : ago}` : state;
+    const earlier = { month: 'earlier-month', 'tenge-earlier': `tenge-earlier-${ago}` }[state];
+    let name = ago ? earlier || `earlier-${ago}` : state;
     if (!ago && refreshes && state === 'hours') name = 'pace';
     if (!ago && refreshes > 1 && state === 'slow') name = 'pace';
     const page = await read(name);
