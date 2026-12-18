@@ -1,0 +1,217 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"strings"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+const selectPerson = `SELECT id, admin, name, email, look_back, colour, picture_version FROM people `
+
+func scanPerson(scan func(...any) error) (p model.Person, err error) {
+	err = scan(&p.ID, &p.Admin, &p.Name, &p.Email, &p.LookBack, &p.Colour, &p.Picture)
+	return p, missing(err)
+}
+
+func missing(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ErrNotFound
+	}
+	return err
+}
+
+func cleanEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
+func (s *Store) People(ctx context.Context) ([]model.Person, error) {
+	rows, err := s.db.QueryContext(ctx, selectPerson+`ORDER BY admin DESC, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var people []model.Person
+	for rows.Next() {
+		p, err := scanPerson(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		people = append(people, p)
+	}
+	return people, rows.Err()
+}
+
+func (s *Store) PersonByEmail(ctx context.Context, email string) (model.Person, error) {
+	return scanPerson(s.db.QueryRowContext(ctx, selectPerson+`WHERE email = ?`, cleanEmail(email)).Scan)
+}
+
+func (s *Store) Claim(ctx context.Context, email string) (p model.Person, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		var claimed bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people WHERE admin = 1)`).Scan(&claimed); err != nil {
+			return err
+		}
+		if claimed {
+			return model.ErrClaimed
+		}
+		p, err = scanPerson(tx.QueryRowContext(ctx, `INSERT INTO people (admin, name, email, look_back, colour)
+			VALUES (1, '', ?, ?, 0)
+			RETURNING id, admin, name, email, look_back, colour, picture_version`,
+			cleanEmail(email), model.LookBackEverything).Scan)
+		return err
+	})
+	return p, err
+}
+
+// AddPerson gives one month of look-back when none is named. A card that is another member's changes hands.
+func (s *Store) AddPerson(ctx context.Context, n model.NewPerson) (p model.Person, err error) {
+	email, lookBack := cleanEmail(n.Email), n.LookBack
+	if lookBack == "" {
+		lookBack = model.LookBackMonth
+	}
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		if err := emailFree(ctx, tx, email, 0); err != nil {
+			return err
+		}
+		p, err = scanPerson(tx.QueryRowContext(ctx, `INSERT INTO people (name, email, look_back, colour)
+			VALUES (?, ?, ?, (SELECT min(free) FROM (SELECT 1 AS free UNION SELECT colour + 1 FROM people)
+				WHERE free NOT IN (SELECT colour FROM people)))
+			RETURNING id, admin, name, email, look_back, colour, picture_version`,
+			n.Name, email, lookBack).Scan)
+		if err != nil || n.Last4 == "" {
+			return err
+		}
+		return giveWay(ctx, tx, model.Way{Kind: model.WayCard, Last4: n.Last4}, p.ID)
+	})
+	return p, err
+}
+
+// emailFree gives ErrEmailTaken when somebody other than id has the address.
+func emailFree(ctx context.Context, tx *sql.Tx, email string, id int64) error {
+	var taken bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people WHERE email = ? AND id <> ?)`, email, id).Scan(&taken)
+	if err == nil && taken {
+		return model.ErrEmailTaken
+	}
+	return err
+}
+
+func giveWay(ctx context.Context, tx *sql.Tx, w model.Way, person int64) error {
+	var admin bool
+	if err := tx.QueryRowContext(ctx, `SELECT admin FROM people WHERE id = ?`, person).Scan(&admin); err != nil {
+		return missing(err)
+	}
+	if admin {
+		_, err := tx.ExecContext(ctx, `DELETE FROM ways WHERE kind = ? AND last4 = ?`, w.Kind, w.Last4)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO ways (kind, last4, person) VALUES (?, ?, ?)
+		ON CONFLICT (kind, last4) DO UPDATE SET person = excluded.person`, w.Kind, w.Last4, person)
+	return err
+}
+
+func (s *Store) ChangePerson(ctx context.Context, id int64, c model.PersonChange) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		p, err := scanPerson(tx.QueryRowContext(ctx, selectPerson+`WHERE id = ?`, id).Scan)
+		if err != nil {
+			return err
+		}
+		if c.Name != nil {
+			p.Name = *c.Name
+		}
+		if c.LookBack != nil {
+			p.LookBack = *c.LookBack
+		}
+		if c.Email != nil {
+			email := cleanEmail(*c.Email)
+			if p.Admin && email != p.Email {
+				return model.ErrAdminFixed
+			}
+			if err := emailFree(ctx, tx, email, id); err != nil {
+				return err
+			}
+			p.Email = email
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE people SET name = ?, email = ?, look_back = ? WHERE id = ?`,
+			p.Name, p.Email, p.LookBack, id); err != nil {
+			return err
+		}
+		for _, w := range c.Pays {
+			if err := giveWay(ctx, tx, w.Way, w.Person); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SetAdminEmail is for an admin who has lost their account. It gives ErrNotFound when the site has no
+// admin yet and ErrEmailTaken when the address is another person's.
+func (s *Store) SetAdminEmail(ctx context.Context, email string) error {
+	email = cleanEmail(email)
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var id int64
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM people WHERE admin = 1`).Scan(&id); err != nil {
+			return missing(err)
+		}
+		if err := emailFree(ctx, tx, email, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE people SET email = ? WHERE id = ?`, email, id)
+		return err
+	})
+}
+
+func (s *Store) RemovePerson(ctx context.Context, id int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var admin bool
+		if err := tx.QueryRowContext(ctx, `SELECT admin FROM people WHERE id = ?`, id).Scan(&admin); err != nil {
+			return missing(err)
+		}
+		if admin {
+			return model.ErrAdminFixed
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM people WHERE id = ?`, id)
+		return err
+	})
+}
+
+// Picture gives ErrNotFound for a person without one, too.
+func (s *Store) Picture(ctx context.Context, id int64) ([]byte, error) {
+	var jpeg []byte
+	err := s.db.QueryRowContext(ctx, `SELECT picture FROM people WHERE id = ? AND picture IS NOT NULL`, id).Scan(&jpeg)
+	return jpeg, missing(err)
+}
+
+func (s *Store) SavePicture(ctx context.Context, id int64, jpeg []byte) error {
+	var picture any
+	version := ""
+	if len(jpeg) > 0 {
+		sum := sha256.Sum256(jpeg)
+		picture, version = jpeg, hex.EncodeToString(sum[:8])
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		return changeOne(ctx, tx, `UPDATE people SET picture = ?, picture_version = ? WHERE id = ?`, picture, version, id)
+	})
+}
+
+func (s *Store) Owners(ctx context.Context) (map[model.Way]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, last4, person FROM ways`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	owners := map[model.Way]int64{}
+	for rows.Next() {
+		var w model.Way
+		var person int64
+		if err := rows.Scan(&w.Kind, &w.Last4, &person); err != nil {
+			return nil, err
+		}
+		owners[w] = person
+	}
+	return owners, rows.Err()
+}

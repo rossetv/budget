@@ -1,0 +1,173 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func card(last4 string) model.Way { return model.Way{Kind: model.WayCard, Last4: last4} }
+
+// household has Alex, the admin, and Sam, a member with card 2222.
+func household(t *testing.T) (s *Store, alex, sam model.Person) {
+	t.Helper()
+	s = open(t, t.TempDir())
+	alex = get[model.Person](t)(s.Claim(t.Context(), "alex@example.com"))
+	sam = add(t, s, "Sam", "2222")
+	return s, alex, sam
+}
+
+func add(t *testing.T, s *Store, name, last4 string) model.Person {
+	t.Helper()
+	return get[model.Person](t)(s.AddPerson(t.Context(), model.NewPerson{Name: name, Email: name + "@example.com", Last4: last4}))
+}
+
+func TestOfManyWhoClaimAtOnceOneBecomesTheAdmin(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stores := []*Store{open(t, dir), open(t, dir)}
+	const claims = 8
+	errs := make([]error, claims)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range claims {
+		wg.Go(func() {
+			<-start
+			_, errs[i] = stores[i%2].Claim(t.Context(), fmt.Sprintf("person%d@example.com", i))
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	won := 0
+	for _, err := range errs {
+		if err == nil {
+			won++
+		} else if !errors.Is(err, model.ErrClaimed) {
+			t.Errorf("a late claim gives %v", err)
+		}
+	}
+	people := get[[]model.Person](t)(stores[0].People(t.Context()))
+	if won != 1 || len(people) != 1 || !people[0].Admin {
+		t.Errorf("%d claims won and the people are %+v", won, people)
+	}
+}
+
+func TestWhatANewPersonStartsWith(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	alex := get[model.Person](t)(s.Claim(t.Context(), " Alex@Example.com "))
+	equal(t, alex, model.Person{ID: alex.ID, Admin: true, Email: "alex@example.com", LookBack: model.LookBackEverything})
+	sam := get[model.Person](t)(s.AddPerson(t.Context(), model.NewPerson{Name: "Sam", Email: "SAM@example.com\n"}))
+	equal(t, sam, model.Person{ID: sam.ID, Name: "Sam", Email: "sam@example.com", LookBack: model.LookBackMonth, Colour: 1})
+
+	equal(t, get[model.Person](t)(s.PersonByEmail(t.Context(), " sam@EXAMPLE.com")), sam)
+	_, err := s.PersonByEmail(t.Context(), "stranger@example.com")
+	wantErr(t, err, model.ErrNotFound)
+	equal(t, get[[]model.Person](t)(s.People(t.Context())), []model.Person{alex, sam})
+}
+
+func TestARemovedPersonLeavesTheirCardsAndColourButNotTheirID(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	robin := add(t, s, "Robin", "")
+	must(t, s.RemovePerson(t.Context(), robin.ID))
+	must(t, s.RemovePerson(t.Context(), sam.ID))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{})
+	wantErr(t, s.RemovePerson(t.Context(), sam.ID), model.ErrNotFound)
+
+	kim := add(t, s, "Kim", "")
+	if kim.ID <= robin.ID {
+		t.Errorf("the new person has id %d, which somebody had before", kim.ID)
+	}
+	equal(t, kim.Colour, 1)
+	equal(t, add(t, s, "Jo", "").Colour, 2)
+	wantErr(t, s.RemovePerson(t.Context(), alex.ID), model.ErrAdminFixed)
+	equal(t, len(get[[]model.Person](t)(s.People(t.Context()))), 3)
+}
+
+func TestAWayOfPayingHasOneOwner(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	robin := add(t, s, "Robin", "")
+	debit := model.Way{Kind: model.WayDebit}
+	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{
+		{Way: card("2222"), Person: robin.ID}, {Way: card("3333"), Person: sam.ID}, {Way: debit, Person: sam.ID},
+	}}))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, card("3333"): sam.ID, debit: sam.ID})
+
+	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Pays: []model.WayOwner{{Way: card("3333"), Person: alex.ID}}}))
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): robin.ID, debit: sam.ID})
+}
+
+func TestAChangeToAPersonIsMadeWholeOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	name, email, lookBack := "Samantha", "New@example.com", model.LookBackWeek
+	change := model.PersonChange{Name: &name, Email: &email, LookBack: &lookBack, Pays: []model.WayOwner{
+		{Way: card("3333"), Person: sam.ID}, {Way: card("4444"), Person: 99},
+	}}
+	wantErr(t, s.ChangePerson(t.Context(), sam.ID, change), model.ErrNotFound)
+	equal(t, get[[]model.Person](t)(s.People(t.Context()))[1], sam)
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): sam.ID})
+
+	change.Pays = nil
+	// The second time the address is already their own.
+	must(t, s.ChangePerson(t.Context(), sam.ID, change))
+	must(t, s.ChangePerson(t.Context(), sam.ID, change))
+	sam.Name, sam.Email, sam.LookBack = name, "new@example.com", lookBack
+	equal(t, get[[]model.Person](t)(s.People(t.Context()))[1], sam)
+
+	must(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{}))
+	equal(t, get[[]model.Person](t)(s.People(t.Context()))[1], sam)
+	wantErr(t, s.ChangePerson(t.Context(), 99, change), model.ErrNotFound)
+	wantErr(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{Email: &email}), model.ErrAdminFixed)
+}
+
+func TestTwoPeopleCannotHaveOneAddress(t *testing.T) {
+	t.Parallel()
+	s, _, sam := household(t)
+	_, err := s.AddPerson(t.Context(), model.NewPerson{Name: "Robin", Email: " ALEX@example.com", Last4: "2222"})
+	wantErr(t, err, model.ErrEmailTaken)
+	equal(t, get[map[model.Way]int64](t)(s.Owners(t.Context())), map[model.Way]int64{card("2222"): sam.ID})
+	taken := "Alex@example.com"
+	wantErr(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{Email: &taken}), model.ErrEmailTaken)
+}
+
+func TestTheAdminsAddressIsChangedFromOutsideTheRunningApp(t *testing.T) {
+	t.Parallel()
+	app, alex, _ := household(t)
+	command := open(t, app.dir)
+	wantErr(t, command.SetAdminEmail(t.Context(), "Sam@example.com"), model.ErrEmailTaken)
+	must(t, command.SetAdminEmail(t.Context(), " Alex.New@example.com"))
+
+	_, err := app.PersonByEmail(t.Context(), alex.Email)
+	wantErr(t, err, model.ErrNotFound)
+	alex.Email = "alex.new@example.com"
+	equal(t, get[model.Person](t)(app.PersonByEmail(t.Context(), alex.Email)), alex)
+
+	wantErr(t, open(t, t.TempDir()).SetAdminEmail(t.Context(), "alex@example.com"), model.ErrNotFound)
+}
+
+func TestAPicturesVersionChangesWithIt(t *testing.T) {
+	t.Parallel()
+	s, _, sam := household(t)
+	versions := map[string]bool{"": true}
+	for _, picture := range []string{"first picture", "second picture"} {
+		must(t, s.SavePicture(t.Context(), sam.ID, []byte(picture)))
+		equal(t, string(get[[]byte](t)(s.Picture(t.Context(), sam.ID))), picture)
+		version := get[model.Person](t)(s.PersonByEmail(t.Context(), sam.Email)).Picture
+		if versions[version] {
+			t.Errorf("the version %q was there before", version)
+		}
+		versions[version] = true
+	}
+	must(t, s.SavePicture(t.Context(), sam.ID, nil))
+	_, err := s.Picture(t.Context(), sam.ID)
+	wantErr(t, err, model.ErrNotFound)
+	equal(t, get[model.Person](t)(s.PersonByEmail(t.Context(), sam.Email)), sam)
+	wantErr(t, s.SavePicture(t.Context(), 99, []byte("picture")), model.ErrNotFound)
+}
