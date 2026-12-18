@@ -104,6 +104,7 @@ func TestABankThatEndsAccessIsNotAskedAgain(t *testing.T) {
 		equal(t, a.connection(example).Ended, true)
 
 		a.bank.fail(nil)
+		time.Sleep(pullGap)
 		a.refresh()
 		equal(t, len(a.bank.reads(household)), 1)
 		equal(t, len(a.bank.reads(savings)), 2)
@@ -195,7 +196,7 @@ func TestAReadReachesBackFarEnough(t *testing.T) {
 		"over all, past the bank's days": {func() []model.Entry { return nil },
 			func(*app) { time.Sleep(70 * 24 * time.Hour) }, -1},
 		"over all, for an account unticked": {func() []model.Entry { return nil },
-			func(a *app) { a.tick(pocket) }, -1},
+			func(a *app) { a.tick(pocket); time.Sleep(pullGap) }, -1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
@@ -235,6 +236,32 @@ func TestPeopleAndTheTimerShareOneRead(t *testing.T) {
 		release()
 		must(t, <-second)
 		equal(t, len(a.bank.reads(household)), 1)
+	})
+}
+
+func TestPullingAgainWithinAMinuteAsksNoBankButJoinsARunningRead(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.refresh()
+		for range 30 {
+			a.refresh()
+		}
+		equal(t, len(a.bank.reads(household)), 1)
+
+		time.Sleep(time.Minute)
+		release := a.bank.hold(household, nil)
+		first := a.refreshing(t.Context())
+		time.Sleep(time.Second)
+		second := a.refreshing(t.Context())
+		select {
+		case <-second:
+			t.Fatal("a pull answered before the read running for it ended")
+		default:
+		}
+		release()
+		must(t, <-first)
+		must(t, <-second)
+		equal(t, len(a.bank.reads(household)), 2)
 	})
 }
 
@@ -304,6 +331,7 @@ func TestStoppingEndsTheReadAndBlamesNobody(t *testing.T) {
 		}
 		equal(t, a.connection(id), before)
 
+		time.Sleep(pullGap)
 		asked := len(a.bank.calls)
 		if a.Refresh(t.Context(), phone) == nil || len(a.bank.calls) != asked {
 			t.Error("the bank was asked after the end")
@@ -395,7 +423,7 @@ func TestABankThatGivesNoAccountThatCountsWholeIsTriedAgainOnlyAfterAWait(t *tes
 	})
 }
 
-func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainAtOnce(t *testing.T) {
+func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainWithoutAWait(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household, pocket)
 		a.tick(household, pocket)
@@ -408,6 +436,7 @@ func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainAtOnce(t *testing.T) {
 		a.refresh()
 		equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
 		equal(t, a.account(pocket).LastRead, time.Now().UTC())
+		time.Sleep(pullGap)
 		a.refresh()
 		equal(t, len(a.bank.reads(household)), 2)
 	})

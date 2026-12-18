@@ -300,7 +300,9 @@ func TestTheLogSaysWhatHappenedAndNothingPrivate(t *testing.T) {
 		must(t, a.Count(t.Context(), []string{household.Hash}, phone))
 		synctest.Wait()
 		a.bank.fail(model.ErrUnreadable, savings)
+		time.Sleep(pullGap)
 		a.refresh()
+		time.Sleep(pullGap)
 		for _, failure := range []error{model.ErrUnavailable, model.ErrRefused, model.ErrAccessEnded} {
 			a.bank.fail(failure)
 			a.refresh()

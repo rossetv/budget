@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,6 +25,8 @@ const (
 	maxRefusalWait = 24 * time.Hour
 	// readLimit frees those waiting when the bank never answers.
 	readLimit = 5 * time.Minute
+	// pullGap keeps people who pull again and again from using up the reads the bank allows everyone.
+	pullGap = time.Minute
 )
 
 // failureWaits is how long to leave a bank that cannot be reached; the last one repeats.
@@ -145,7 +148,7 @@ func (r *Reader) readWhenDue(ctx context.Context) {
 	r.mu.Lock()
 	r.due = next
 	r.mu.Unlock()
-	_ = r.waitAll(ctx, due, nil) // already logged
+	_ = r.waitAll(ctx, due, nil, nil) // already logged
 }
 
 func (r *Reader) Refresh(ctx context.Context, v model.Visitor) error {
@@ -154,13 +157,16 @@ func (r *Reader) Refresh(ctx context.Context, v model.Visitor) error {
 		return err
 	}
 	now := r.now()
-	var ids []int64
+	var ids, recent []int64
 	for _, c := range connectable(l) {
 		if mayAsk(c, now) == nil {
 			ids = append(ids, c.ID)
 		}
+		if now.Before(c.LastTry.Add(pullGap)) {
+			recent = append(recent, c.ID)
+		}
 	}
-	return r.waitAll(ctx, ids, &v)
+	return r.waitAll(ctx, ids, recent, &v)
 }
 
 // connectable gives the connections that have an account the bank can be asked about.
@@ -195,15 +201,18 @@ func readable(l model.Ledger, connection int64) []model.Account {
 	return found
 }
 
-// waitAll joins or starts a read of each connection and waits for all of them. How each bank answered
-// is in the store, so it gives only the app's own errors.
-func (r *Reader) waitAll(ctx context.Context, ids []int64, v *model.Visitor) error {
+// waitAll joins or starts a read of each connection and waits for all of them; of those in joinOnly it
+// only joins one already running. How each bank answered is in the store, so it gives only the app's own errors.
+func (r *Reader) waitAll(ctx context.Context, ids, joinOnly []int64, v *model.Visitor) error {
 	r.mu.Lock()
-	reads := make([]*read, len(ids))
-	for i, id := range ids {
-		reads[i] = r.current[id]
-		if reads[i] == nil {
-			reads[i] = r.start(id, v, false)
+	var reads []*read
+	for _, id := range ids {
+		rd := r.current[id]
+		if rd == nil && !slices.Contains(joinOnly, id) {
+			rd = r.start(id, v, false)
+		}
+		if rd != nil {
+			reads = append(reads, rd)
 		}
 	}
 	r.mu.Unlock()
