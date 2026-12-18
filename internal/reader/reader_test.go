@@ -328,6 +328,7 @@ func TestAnUnusableBalanceKeepsTheEntriesAndTheLastBalance(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
 		a.refresh()
+		firstRead := time.Now().UTC()
 		time.Sleep(time.Hour)
 		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
 		a.bank.balances[household.UID] = 777
@@ -340,6 +341,8 @@ func TestAnUnusableBalanceKeepsTheEntriesAndTheLastBalance(t *testing.T) {
 		a.refresh()
 		equal(t, a.stored(household), []string{"bread"})
 		equal(t, a.account(household).Amount, model.Cents(12345))
+		equal(t, a.account(household).BalanceRead, firstRead)
+		equal(t, a.account(household).LastRead, time.Now().UTC())
 		equal(t, a.account(household).State, model.AccountOpen)
 	})
 }

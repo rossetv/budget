@@ -137,7 +137,7 @@ func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.Accou
 	}
 	// Some banks give no balance the app can use. The entries are good without one.
 	r.log.Warn("a bank gave the entries of an account but no balance; the last one stays", "connection", p.connection, "err", err)
-	ar.Balance = a.Balance
+	ar.NoBalance = true
 	return ar, nil
 }
 
