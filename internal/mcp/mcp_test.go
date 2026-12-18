@@ -395,3 +395,54 @@ func TestAPeriodNothingIsStoredForStillSaysHowFarBackThePersonCanSee(t *testing.
 		t.Errorf("someone with no limit is told a limit: %+v", admin)
 	}
 }
+
+// postRaw sends one body to the server at url as Alex's Claude and gives the status and body.
+func (h *home) postRaw(url, body string) (int, string) {
+	h.t.Helper()
+	req, err := http.NewRequestWithContext(h.t.Context(), http.MethodPost, url, strings.NewReader(body))
+	h.must(err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := (&http.Client{Transport: proved{proof(h.t, "alex@example.com", access.MCP)}}).Do(req)
+	h.must(err)
+	defer func() { _ = resp.Body.Close() }()
+	got, err := io.ReadAll(resp.Body)
+	h.must(err)
+	return resp.StatusCode, string(got)
+}
+
+func TestAToolNobodyOffersIsRefusedAndTheNextCallStillWorks(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	_, body := h.postRaw(h.url, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"move_money","arguments":{"amount":50}}}`)
+	if !strings.Contains(body, `"error"`) {
+		t.Errorf("an unknown tool was not answered with an error: %s", body)
+	}
+	if status, body := h.post(proof(t, "alex@example.com", access.MCP)); status != http.StatusOK || !strings.Contains(body, "budgetLeft") {
+		t.Errorf("the call after it gave %d %s", status, body)
+	}
+}
+
+func TestAPanicInAToolIsAnsweredAndTheNextCallIsServed(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	log := &syncBuffer{}
+	// Without a view every tool fails by a nil dereference.
+	srv := httptest.NewServer(New(nil, h.find, access.New(team, audiences), slog.New(slog.NewTextHandler(log, nil))))
+	t.Cleanup(srv.Close)
+	for range 2 {
+		status, body := h.postRaw(srv.URL, askBudget)
+		if status == http.StatusOK && !strings.Contains(body, `"error"`) && !strings.Contains(body, `"isError":true`) {
+			t.Errorf("a panic was answered as success: %s", body)
+		}
+	}
+	if status, _ := h.postRaw(srv.URL, `{"jsonrpc":"2.0","id":1,"method":"ping"}`); status != http.StatusOK {
+		t.Errorf("the server did not go on after a panic: %d", status)
+	}
+	if !strings.Contains(log.String(), "mcp panic") {
+		t.Errorf("the panic was not logged:\n%s", log.String())
+	}
+	if strings.Contains(log.String(), "example.com") {
+		t.Errorf("the log holds an address:\n%s", log.String())
+	}
+}

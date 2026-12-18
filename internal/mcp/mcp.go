@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -50,6 +51,12 @@ func New(v *view.View, find FindPerson, check *access.Checker, log *slog.Logger)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		defer func() {
+			if p := recover(); p != nil {
+				log.Error("mcp panic", "method", r.Method, "panic", fmt.Sprintf("%T", p))
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		}()
 		email, err := check.Email(r.Header, access.MCP)
 		if err != nil {
 			// The checker's text holds no address or proof, and says when the audience tag is wrong.
@@ -85,16 +92,23 @@ func newServer(t *tools, cache *sdk.SchemaCache, log *slog.Logger) *sdk.Server {
 // logged writes one line for each call, with nothing that came from the person or the bank.
 func logged(log *slog.Logger) sdk.Middleware {
 	return func(next sdk.MethodHandler) sdk.MethodHandler {
-		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		return func(ctx context.Context, method string, req sdk.Request) (res sdk.Result, err error) {
 			start := time.Now()
 			n := &note{}
-			res, err := next(context.WithValue(ctx, noteKey{}, n), method, req)
+			// The SDK runs this on its own goroutine, where a panic would end the whole program.
+			defer func() {
+				if p := recover(); p != nil {
+					log.Error("mcp panic", "method", method, "panic", fmt.Sprintf("%T", p))
+					res, err = nil, errors.New("internal error")
+				}
+			}()
+			res, err = next(context.WithValue(ctx, noteKey{}, n), method, req)
 			attrs := []any{"method", method}
 			if call, ok := req.(*sdk.CallToolRequest); ok {
 				attrs = append(attrs, "tool", knownTool(call.Params.Name))
 			}
 			status := "ok"
-			if r, ok := res.(*sdk.CallToolResult); ok && r.IsError {
+			if r, ok := res.(*sdk.CallToolResult); ok && r != nil && r.IsError {
 				status = "tool-error"
 			}
 			if err != nil {
