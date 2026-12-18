@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -60,8 +61,8 @@ func TestTheTopUpIsLearntFromItsHistory(t *testing.T) {
 		}, "2026-03-25 16:00", []model.Cents{45000, 45000, 45000, 45000}},
 		{"a small weekly transfer does not win when the top-up skips weeks", func(h *history) {
 			h.weekly(firstWednesday.AddDays(1), "09:00", 2000, 2000, 2000, 2000, 2000, 2000)
-			h.weekly(firstWednesday, "07:10", 45000, 45000, 0, 45000, 45000, 0)
-		}, "2026-04-09 12:00", []model.Cents{45000, 45000, 0, 45000, 45000, 0}},
+			h.weekly(firstWednesday, "07:10", 45000, 45000, 45000, 0, 45000, 0)
+		}, "2026-04-09 12:00", []model.Cents{45000, 45000, 45000, 0, 45000, 0}},
 		{"a few larger transfers that brought less in all do not win", func(h *history) {
 			h.weekly(firstWednesday, "07:10", 45000, 45000, 45000, 45000, 45000, 45000)
 			h.weekly(firstWednesday.AddDays(2), "09:00", 80000, 80000, 80000)
@@ -88,6 +89,15 @@ func TestNothingClaimsABudgetUntilATransferRepeatsWeekly(t *testing.T) {
 		{"three times in two weeks", func(h *history) {
 			h.weekly(firstWednesday, "07:10", 45000, 45000)
 			h.weekly(firstWednesday.AddDays(7), "15:00", 45000)
+		}},
+		{"two days running and once more weeks later", func(h *history) {
+			h.days("2026-03-03 08:00", "2026-03-04 08:00", "2026-04-10 08:00")
+		}},
+		{"two Mondays running and once more weeks later", func(h *history) {
+			h.days("2026-02-23 08:00", "2026-03-02 08:00", "2026-04-13 08:00")
+		}},
+		{"two months running and once more two months later", func(h *history) {
+			h.days("2026-01-16 08:00", "2026-02-16 08:00", "2026-04-16 08:00")
 		}},
 		{"from someone else", func(h *history) {
 			h.weekly(firstWednesday, "07:10", 45000, 45000, 45000, 45000)
@@ -309,6 +319,29 @@ func TestWhatIsDatedAfterTodayIsNotYetKnown(t *testing.T) {
 	for _, tr := range h.asOf("2026-03-19 12:00").Budget().Transfers {
 		if tr.InUse != (tr.From == "Sample Savings") || tr.Last > "2026-03-19" {
 			t.Errorf("as of 19 March: %+v", tr)
+		}
+	}
+}
+
+// days brings €100 from savings at each time.
+func (h *history) days(at ...string) {
+	for _, a := range at {
+		h.pocketIn("savings", a, 10000)
+	}
+}
+
+func TestTheUsualTimeOfTwoAmountsThatWeighTheSameIsAlwaysTheSame(t *testing.T) {
+	h := newHistory(t)
+	// €200 six times and €300 four times bring the same; the €200 usually comes in the morning.
+	h.weekly(firstWednesday, "21:30", 20000)
+	h.weekly(firstWednesday.AddDays(7), "07:00", 20000, 20000, 20000, 20000, 0, 0, 0, 20000)
+	h.weekly(firstWednesday.AddDays(35), "20:00", 30000, 30000, 30000, 30000)
+	want := []model.Cents{20000, 20000, 20000, 20000, 20000, 30000, 30000, 30000, 20000}
+	g := rand.New(rand.NewPCG(1, 2))
+	for range 20 {
+		g.Shuffle(len(h.Entries), func(i, j int) { h.Entries[i], h.Entries[j] = h.Entries[j], h.Entries[i] })
+		if got := budgets(h.asOf("2026-05-01 12:00")); !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
 		}
 	}
 }

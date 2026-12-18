@@ -24,7 +24,7 @@ func newHistory(t *testing.T) *history {
 	return &history{t: t, loc: zone(t, "Europe/Dublin"), Ledger: model.Ledger{
 		Installation: model.Installation{TimeZone: "Europe/Dublin", SetUp: true},
 		Accounts: []model.Account{
-			{Hash: "main", Connection: 1, Holder: "Alex Example", Name: "Main", IBAN: ownIBAN, Currency: "EUR", State: model.AccountOpen, Counts: true, LastRead: read},
+			{Hash: "main", Connection: 1, Holder: "Alex Example", Name: "Main", IBAN: ownIBAN, Currency: "EUR", State: model.AccountOpen, Counts: true, LastRead: read, BalanceRead: read},
 			{Hash: "savings", Connection: 1, Holder: "Alex Example", Name: "Sample Savings", OtherID: "S-1", Currency: "EUR", State: model.AccountOpen},
 			{Hash: "holidays", Connection: 1, Holder: "Alex Example", Name: "Holidays", OtherID: "S-2", Currency: "EUR", State: model.AccountOpen},
 		},

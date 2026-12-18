@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rates"
 )
 
 // Rules is model.Rules.
@@ -37,9 +38,18 @@ type period struct {
 	matched bool
 }
 
+// ratesMonths is how long after they were published the packed exchange rates still name a currency.
+const ratesMonths = 6
+
 // New works everything out as of now, with days and times in now's time zone.
-func New(l model.Ledger, now time.Time) *Rules {
+func New(l model.Ledger, now time.Time) *Rules { return build(l, now, reference()) }
+
+func build(l model.Ledger, now time.Time, packed rates.Table) *Rules {
 	r := &Rules{ledger: l, today: model.DateOf(now)}
+	var list []rates.Currency
+	if published, err := time.Parse(time.DateOnly, packed.Date); err == nil && r.today <= model.DateOf(published.AddDate(0, ratesMonths, 0)) {
+		list = packed.Currencies
+	}
 	for _, a := range l.Accounts {
 		if a.Counts && a.Currency != "" {
 			r.currency = model.CurrencyOf(a.Currency)
@@ -62,7 +72,7 @@ func New(l model.Ledger, now time.Time) *Rules {
 		}
 		r.spending = append(r.spending, model.Spending{
 			Entry: x.Entry, Cost: cost, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
-			Original: paidIn(x.Entry, r.currency),
+			Original: paidIn(x.Entry, r.currency, list),
 		})
 	}
 	slices.SortFunc(r.spending, func(a, b model.Spending) int {

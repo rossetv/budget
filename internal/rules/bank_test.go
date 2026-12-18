@@ -102,7 +102,10 @@ func TestEveryBankEntryIsListedOrLeftOutAsItShould(t *testing.T) {
 		not string
 	}{{"first", first, "only in the later read"}, {"later", later, "gone a day later"}} {
 		got := map[string]model.Spending{}
-		for _, s := range New(read.Ledger, read.Now).Spending() {
+		// The rates as if renewed on the day of the read.
+		packed := reference()
+		packed.Date = read.Now.Format(time.DateOnly)
+		for _, s := range build(read.Ledger, read.Now, packed).Spending() {
 			got[s.Reference[:13]] = s
 		}
 		for _, row := range table(t, "entries.tsv") {

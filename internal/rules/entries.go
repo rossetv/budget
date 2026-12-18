@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rates"
 )
 
 const (
@@ -64,14 +65,16 @@ func newSorter(l model.Ledger, currency string) *sorter {
 	return s
 }
 
-// accountNumbered finds an approved account by the number the bank names.
+// accountNumbered finds an approved account by the number the bank names. Of an account connected twice, it
+// gives the same one each time.
 func (s *sorter) accountNumbered(number string) (string, bool) {
+	found := ""
 	for _, a := range s.accounts {
-		if model.SameNumber(number, a.Number()) {
-			return a.Hash, true
+		if model.SameNumber(number, a.Number()) && (found == "" || a.Hash < found) {
+			found = a.Hash
 		}
 	}
-	return "", false
+	return found, found != ""
 }
 
 // holder says whether a name is that of an approved account's holder: the owner, at another bank too.
@@ -137,13 +140,21 @@ func (s *sorter) pairs(entries []model.Entry, traces []model.Trace) map[int]side
 	}
 	var found []pair
 	for _, group := range alike {
-		for _, i := range group {
-			for _, j := range group {
+		slices.SortFunc(group, func(i, j int) int { return cmp.Compare(sides[i].day, sides[j].day) })
+		for n, i := range group {
+			for _, j := range group[n+1:] {
+				if sides[i].day.DaysTo(sides[j].day) > pairDays {
+					break
+				}
 				a, b := sides[i], sides[j]
-				if a.credit || !b.credit || a.account == b.account || a.entry < 0 && b.entry < 0 || abs(a.day.DaysTo(b.day)) > pairDays {
+				if a.credit == b.credit || a.account == b.account || a.entry < 0 && b.entry < 0 {
 					continue
 				}
-				found = append(found, pair{i, j})
+				if a.credit {
+					found = append(found, pair{j, i})
+				} else {
+					found = append(found, pair{i, j})
+				}
 			}
 		}
 	}
@@ -292,19 +303,19 @@ func timeOf(e model.Entry, loc *time.Location) time.Time {
 
 // paidIn says what a purchase was paid in, or nil when nothing certain can be said. The amount stays empty where
 // the account's amount is not simply the price rounded up: when it holds a fee, and when money comes back.
-func paidIn(e model.Entry, base model.Currency) *model.Original {
+func paidIn(e model.Entry, base model.Currency, list []rates.Currency) *model.Original {
 	x := e.Exchange
 	if x == nil || x.Currency != base.Code || x.InstructedCurrency != "" && x.InstructedCurrency != base.Code {
 		return nil
 	}
-	found, ok := originalIn(reference().Currencies, base, decimal(e.Amount, base.Decimals), x.Rate)
+	found, ok := originalIn(list, base, decimal(e.Amount, base.Decimals), x.Rate)
 	if !ok {
 		return nil
 	}
 	if e.Credit || hasFee(e, base) {
 		found.Amount = ""
 	}
-	return &model.Original{Currency: found.Currency, Amount: found.Amount}
+	return &found
 }
 
 func hasFee(e model.Entry, base model.Currency) bool {

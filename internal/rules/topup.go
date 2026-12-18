@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -219,10 +220,12 @@ func (p *payments) usualMinute(r reign) int {
 		}
 	}
 	usual, most := noMinute, model.Cents(-1)
-	for amount, all := range minutes {
-		if w := amount * model.Cents(len(all)); w > most || w == most && all[0] < usual {
-			slices.Sort(all)
-			usual, most = all[(len(all)-1)/2], w
+	for _, amount := range slices.Sorted(maps.Keys(minutes)) {
+		all := minutes[amount]
+		slices.Sort(all)
+		// Of two that weigh the same, the earlier middle time wins, then the smaller amount.
+		if w, middle := amount*model.Cents(len(all)), all[(len(all)-1)/2]; w > most || w == most && middle < usual {
+			usual, most = middle, w
 		}
 	}
 	return usual

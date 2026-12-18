@@ -116,11 +116,14 @@ func repeats(r model.Rhythm, days []model.Date) bool {
 	if len(slots) < regularTimes {
 		return false
 	}
-	running := 0
+	running, run, longest := 0, 1, 1
 	for i := 1; i < len(slots); i++ {
 		if nextStart(r, slots[i-1]) == slots[i] {
-			running++
+			running, run = running+1, run+1
+		} else {
+			run = 1
 		}
+		longest = max(longest, run)
 	}
-	return running*2 >= len(slots)-1
+	return longest >= regularTimes && running*2 >= len(slots)-1
 }

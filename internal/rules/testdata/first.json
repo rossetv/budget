@@ -1,7 +1,7 @@
 {
 "Now": "2027-05-04T12:30:00+01:00",
 "Accounts": [
-{"Hash": "main", "Connection": 1, "UID": "u1", "Holder": "Alex Robin Sample", "Name": "Main", "Kind": "current", "IBAN": "IE29AIBK93115212345678", "Currency": "EUR", "State": "open", "Counts": true, "LastRead": "2027-05-04T11:30:00Z", "Amount": 56313},
+{"Hash": "main", "Connection": 1, "UID": "u1", "Holder": "Alex Robin Sample", "Name": "Main", "Kind": "current", "IBAN": "IE29AIBK93115212345678", "Currency": "EUR", "State": "open", "Counts": true, "LastRead": "2027-05-04T11:30:00Z", "BalanceRead": "2027-05-04T11:30:00Z", "Amount": 56313},
 {"Hash": "savings", "Connection": 1, "UID": "u2", "Holder": "Alex Robin Sample", "Name": "Sample Savings", "Kind": "savings", "OtherID": "3ad9b48e-d31f-4efc-9a94-623de0bcd377", "Currency": "EUR", "State": "open"}
 ],
 "Entries": [

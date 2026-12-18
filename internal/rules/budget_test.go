@@ -132,7 +132,7 @@ func TestNothingStoredStillHasAWeekFromMondayAndNoBudget(t *testing.T) {
 func TestAccountsThatCountAreOneBalanceAndOneList(t *testing.T) {
 	h := newHistory(t)
 	h.Accounts = append(h.Accounts,
-		model.Account{Hash: "joint", Connection: 2, Holder: "Alex Example", Name: "Joint", IBAN: "DE89370400440532013000", Currency: "EUR", State: model.AccountOpen, Counts: true, LastRead: h.Accounts[0].LastRead, Balance: model.Balance{Amount: 30000, Booked: true}},
+		model.Account{Hash: "joint", Connection: 2, Holder: "Alex Example", Name: "Joint", IBAN: "DE89370400440532013000", Currency: "EUR", State: model.AccountOpen, Counts: true, LastRead: h.Accounts[0].LastRead, BalanceRead: h.Accounts[0].LastRead, Balance: model.Balance{Amount: 30000, Booked: true}},
 		model.Account{Hash: "ticked", Connection: 2, Currency: "EUR", State: model.AccountOpen, Counts: true, Balance: model.Balance{Amount: 99900}},
 	)
 	h.balance(20000)

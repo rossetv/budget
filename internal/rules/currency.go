@@ -10,13 +10,6 @@ import (
 	"github.com/rossetv/budget/internal/rates"
 )
 
-// Original says what a card purchase was paid in. Amount is empty when the
-// exact original amount cannot be known.
-type Original struct {
-	Currency string
-	Amount   string // a plain decimal such as "12.30", with the currency's own number of decimals
-}
-
 var reference = sync.OnceValue(func() rates.Table {
 	t, err := rates.Load()
 	if err != nil {
@@ -25,31 +18,20 @@ var reference = sync.OnceValue(func() rates.Table {
 	return t
 })
 
-// OriginalCurrency tells what a purchase was paid in from its euro amount and
-// the bank's rate, given as units of the other currency for one euro. The
-// euro amount is in cents, rounded up. It names a currency only when the rate
-// lies within the margin of exactly one in the packed list, and the amount only
-// when exactly one amount fits. ok is false when nothing can be said.
-func OriginalCurrency(euro, rate string) (Original, bool) {
-	return originalCurrency(reference().Currencies, euro, rate)
-}
-
-func originalCurrency(list []rates.Currency, euro, rate string) (Original, bool) {
-	return originalIn(list, model.CurrencyOf("EUR"), euro, rate)
-}
-
-// originalIn is OriginalCurrency for an account in any currency of the list, whose rate gives units of the
-// other currency for one unit of the account's.
-func originalIn(list []rates.Currency, base model.Currency, amount, rate string) (Original, bool) {
+// originalIn tells what a purchase was paid in from the account's amount and the bank's rate, given as units of
+// the other currency for one unit of the account's. The amount is in the account's smallest unit, rounded up. It
+// names a currency only when the rate lies within the margin of exactly one in the list, and the amount only when
+// exactly one amount fits. ok is false when nothing can be said.
+func originalIn(list []rates.Currency, base model.Currency, amount, rate string) (model.Original, bool) {
 	r, ok := new(big.Rat).SetString(rate)
 	if !ok || r.Sign() <= 0 {
-		return Original{}, false
+		return model.Original{}, false
 	}
 	perEuro, slack := new(big.Rat).Set(r), new(big.Rat)
 	if base.Code != "EUR" {
 		i := slices.IndexFunc(list, func(c rates.Currency) bool { return c.Code == base.Code })
 		if i < 0 {
-			return Original{}, false
+			return model.Original{}, false
 		}
 		perEuro.Mul(perEuro, list[i].PerEuro)
 		slack.Set(list[i].Margin)
@@ -67,14 +49,14 @@ func originalIn(list []rates.Currency, base model.Currency, amount, rate string)
 			continue
 		}
 		if match != nil {
-			return Original{}, false
+			return model.Original{}, false
 		}
 		match = c
 	}
 	if match == nil {
-		return Original{}, false
+		return model.Original{}, false
 	}
-	out := Original{Currency: match.Code}
+	out := model.Original{Currency: match.Code}
 	if amount, ok := exactAmount(amount, rate, base.Decimals, match.Decimals); ok {
 		out.Amount = amount
 	}

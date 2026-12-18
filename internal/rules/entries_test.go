@@ -1,7 +1,9 @@
 package rules
 
 import (
+	"math"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -211,7 +213,7 @@ func TestAnOriginalAmountIsNeverGuessed(t *testing.T) {
 		{"no rate", pounds(func(e *model.Entry) { e.Exchange = nil }), nil},
 	}
 	for _, c := range cases {
-		got := paidIn(c.e, model.CurrencyOf("EUR"))
+		got := paidIn(c.e, model.CurrencyOf("EUR"), reference().Currencies)
 		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
@@ -230,5 +232,62 @@ func TestAnOriginalIsFoundFromAnAccountInAnotherCurrency(t *testing.T) {
 	}
 	if _, ok := originalIn(reference().Currencies, model.CurrencyOf("XXX"), "10.00", "208.89"); ok {
 		t.Error("an account in a currency the list lacks named one")
+	}
+}
+
+// Every request works the figures out again, so matching must grow with the history, not with its square.
+func TestMatchingAYearsLongDailyTopUpGrowsWithTheHistory(t *testing.T) {
+	took := func(days int) time.Duration {
+		h := newHistory(t)
+		for i := range days {
+			h.pocketIn("savings", string(model.Date("2020-01-01").AddDays(i))+" 06:00", 4000)
+		}
+		s := newSorter(h.Ledger, "EUR")
+		fastest := time.Duration(math.MaxInt64)
+		for range 3 {
+			start := time.Now()
+			found := s.pairs(h.Entries, h.Traces)
+			fastest = min(fastest, time.Since(start))
+			if len(found) != days {
+				t.Fatalf("%d of %d days matched", len(found), days)
+			}
+		}
+		return fastest
+	}
+	short, long := took(250), took(1000)
+	// Growing with the history gives about 4, with its square about 16.
+	if long > 6*short {
+		t.Errorf("four times the history took %.1f times as long", float64(long)/float64(short))
+	}
+}
+
+// The packed rates are renewed only with the app, so with time they say less and less about a rate.
+func TestAnOriginalIsNamedOnlyWhileThePackedRatesAreRecent(t *testing.T) {
+	published, err := time.Parse(time.DateOnly, reference().Date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		months int
+		named  bool
+	}{{0, true}, {5, true}, {7, false}} {
+		h := newHistory(t)
+		day := published.AddDate(0, c.months, 0).Format(time.DateOnly)
+		h.add(h.clock(day+" 09:00"), model.Entry{Kind: model.EntryCard, Amount: 2945, Card: model.Card{Last4: "1111"}, Exchange: &model.Exchange{Currency: "EUR", Rate: "0.8500000000000000"}})
+		got := h.asOf(day + " 12:00").Spending()[0].Original
+		if (got != nil) != c.named || got != nil && *got != (model.Original{Currency: "GBP", Amount: "25.03"}) {
+			t.Errorf("%d months after the rates were published: %+v", c.months, got)
+		}
+	}
+}
+
+func TestAnAccountConnectedTwiceIsAlwaysNamedTheSame(t *testing.T) {
+	h := newHistory(t)
+	h.Accounts = append(h.Accounts, model.Account{Hash: "again", Connection: 2, Holder: "Alex Example", Name: "Sample Savings", OtherID: "S-1", Currency: "EUR", State: model.AccountOpen})
+	e := h.add(h.clock("2026-05-12 09:00"), model.Entry{Kind: model.EntryTransfer, Amount: 6000, Creditor: model.Party{OtherID: "S-1"}})
+	for range 20 {
+		if moves := h.asOf("2026-05-14 12:00").Keep().Moves; len(moves) != 1 || moves[0] != (model.Move{Account: "main", Key: e.Key, Other: "again"}) {
+			t.Fatalf("moves %+v", moves)
+		}
 	}
 }
