@@ -1,6 +1,6 @@
 # Limits
 
-What budget does not do, or does only in part. The five that matter most are in the [README](../README.md#limits).
+What budget does not do, or does only in part. The ones that matter most are in the [README](../README.md#limits).
 
 ## Banks
 
@@ -14,11 +14,19 @@ What budget does not do, or does only in part. The five that matter most are in 
 ## Accounts and currencies
 
 - Personal accounts only; not for credit cards or overdrafts.
-- One currency: accounts from several banks count together, but only in one currency.
+- One currency: accounts from several banks count together, but only in one currency. Each person can also see amounts in EUR, USD, GBP or KZT, and no other; Settings, where budgets are typed, stays in the account's currency.
+- A translated purchase is worked out from the account's amount, not from the receipt's, so it can differ a little from it.
 - An account in several currencies at once cannot be chosen.
 - An account unticked for longer than the bank's history keeps a gap.
 - Some currencies are never named, because their rates sit too close to another's; the rest are named only when exactly one currency fits. A rare currency can be named as a common one.
 - The packed rates stop naming original currencies 6 months after their date. Run `make rates` and release a new image to renew.
+
+## Exchange rates
+
+- Rates come from the National Bank of Kazakhstan once a day, and only while someone sees another currency. The source is sent only a date. Its terms of use were not checked: whoever runs the app should read them.
+- A period has one rate: today's for the current one, its last day's for a finished one. A translated total can differ from the sum of its rows by the last digit.
+- Rates go back about 400 days, so an older period may have none. With no rate, amounts stay in the account's currency and the page says why.
+- When the source does not answer, the last rate known is used, with its day shown once it is more than three days old.
 
 ## Purchases and transfers
 
@@ -34,10 +42,18 @@ What budget does not do, or does only in part. The five that matter most are in 
 ## Budgets and periods
 
 - Automatic matching needs the same transfer three times, so a monthly budget is found after about 3 months. Until then set it by hand. A top-up shifted by more than a weekend or holiday would explain may not be matched, and its period then shows no budget.
-- Changing a budget's length or first day cuts the last earlier period short. Changing back does not restore the periods the first change replaced.
+- A budget holds from its first day until the day before the next one's. The period in which a new budget begins ends the day before and keeps its whole budget, as does one cut short by the tracking start. The only budget cannot be removed.
+- Whenever a budget is changed, the finished periods of an automatic budget are kept as they were shown. An amount whose transfer is lost stays. The later periods of the last automatic budget can still change if its transfers do.
+- If the bank that held the transfers is disconnected, setting a budget by hand over finished periods replaces their amounts for good, and removing it again does not bring them back (the preview says how many periods change). With the bank still connected they do come back.
 - If the top-up is missing and another transfer from the same pocket arrives, it is taken for a changed top-up.
-- A top-up moved for good by a day or two is read as a late one until the new day has occurred more often than the old; then earlier periods are re-dated (amounts unchanged).
+- A top-up moved for good by a day or two is read as a late one until the new day has occurred more often than the old; then the periods of the automatic budget in use are re-dated (amounts unchanged).
 - While a top-up arrives late, a smaller transfer from the same account that arrived on the due day is shown as that period's budget until the usual one arrives (up to two days).
+
+## Tracking start and cards
+
+- The tracking start only hides. The bank is still read in full and nothing is deleted; moving the start earlier, or removing it, brings the purchases back.
+- Cards used only before the tracking start are not listed. One ticked earlier still belongs to its person, and saving the list does not untick it.
+- On the admin's own page a card can be unticked only when there is exactly one member; with more, untick it on that member's page.
 
 ## The app, sign-in and Claude
 

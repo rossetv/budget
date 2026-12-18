@@ -4,14 +4,15 @@ A private page on your own server that shows a household what is left of its bud
 month. It reads the bank accounts through [Enable Banking](https://enablebanking.com), read-only: it can
 never move money.
 
-![The page on a phone: what is left this week, a week spending into the extra, and a bank that needs reconnecting](docs/screens.svg)
+![The page on a phone: what is left this week in euros, the same week in tenge, and a bank that needs reconnecting](docs/screens.svg)
 
-Several banks and accounts count together, in one currency. Each purchase sits on the day the bank says it
-was made, and each person can ask Claude about it.
+Several banks and accounts count together. Each purchase sits on the day the bank says it was made. Each
+person sees everything in euros, dollars, pounds or tenge, at the National Bank of Kazakhstan's daily rate,
+and can ask Claude about it, which gets both amounts.
 
 ## How it fits together
 
-![Alex, Sam and Claude reach budget through Cloudflare Access and your proxy; budget reads the banks through Enable Banking and keeps everything in /data](docs/how-it-fits.svg)
+![Alex, Sam and Claude reach budget through Cloudflare Access and your proxy; budget reads the banks through Enable Banking, the rates from the National Bank of Kazakhstan, and keeps everything in /data](docs/how-it-fits.svg)
 
 ## Try it
 
@@ -75,7 +76,7 @@ for one part opens no other.
 
 ## First setup
 
-![The setup code, from the app's log, and the budget it found, to confirm or set by hand](docs/setup.svg)
+![The setup code, from the app's log, the day to track from, and the budget it found, to confirm or set by hand](docs/setup.svg)
 
 1. Read the setup code (8 characters) from the log:
    `docker compose -f deploy/docker-compose.example.yml logs budget`. The fifth wrong code locks it until
@@ -83,7 +84,12 @@ for one part opens no other.
 2. Open the site and enter it. You become the admin; add the others.
 3. Pick the country and bank, and approve on the bank's page. Link every account at that bank in the
    Enable Banking application first: an account not linked then is not read.
-4. Tick the accounts you spend from, and confirm the budget it found, or set one by hand.
+4. Tick the accounts you spend from, say from when to track (this month, everything the bank gives, or a
+   day you choose), and confirm the budget it found, or set one by hand.
+
+In Settings the admin can move the tracking start (earlier purchases are hidden, never deleted), give each
+budget a first day, so that earlier times can have their own, and pick each person's cards from a list that
+can be searched. Each person picks their currency in their profile.
 
 ## Claude
 
@@ -137,7 +143,7 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 ## Limits
 
 - Only Revolut in Ireland, with a euro account, has been tried with a real bank.
-- One currency, and personal accounts only: not credit cards or overdrafts.
+- Accounts count in one currency, and personal accounts only: not credit cards or overdrafts.
 - A monthly budget is found after about 3 months, since matching needs the same transfer three times.
   Until then, set it by hand.
 - Only about 90 days of history are read at first; older history builds up from then on.
@@ -148,8 +154,9 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 
 ## Privacy
 
-Nothing leaves the machine except calls to `api.enablebanking.com` and the Cloudflare Access team host
-(`HTTPS_PROXY` is honoured). Bank text is treated as untrusted, and entry text never goes into the log or
+Nothing leaves the machine except calls to `api.enablebanking.com`, the Cloudflare Access team host and,
+while someone sees another currency, `nationalbank.kz` for the day's rates, which is sent only a date
+(`HTTPS_PROXY` is honoured). Its terms of use were not checked: read them before you run the app. Bank text is treated as untrusted, and entry text never goes into the log or
 an error.
 
 The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids) goes to each person's
