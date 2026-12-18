@@ -1,0 +1,2673 @@
+{
+ "transactions": [
+  {
+   "entry_reference": "6bd9adf2-5c2c-a451-8ae8-42596108c298",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "22.35"
+   },
+   "creditor": {
+    "name": "Corner Grocer",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-04",
+   "value_date": "2027-05-05",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Corner Grocer"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd9540f-64b2-aede-a520-9390cffd3322",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "23.35"
+   },
+   "creditor": {
+    "name": "TIDEWATER",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "PDNG",
+   "booking_date": "2027-05-04",
+   "value_date": null,
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Bill No : 100200300400",
+    "TIDEWATER"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd7fd4d-1061-a8b4-be90-a769f2f3b955",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "31.50"
+   },
+   "creditor": {
+    "name": "Greenfield Gym",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "PDNG",
+   "booking_date": "2027-05-03",
+   "value_date": null,
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "00012345000123450001",
+    "Greenfield Gym"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd76dc2-0997-ad88-ba36-a48fb05a5c6a",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "16.63"
+   },
+   "creditor": {
+    "name": "Quickdish.example",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-02",
+   "value_date": "2027-05-02",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "quickdish.example"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "502.1952666875139271",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "16.63"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd73373-9ab0-ac46-a05c-7b802323f119",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "18.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-02",
+   "value_date": "2027-05-02",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd71b80-f9b5-a01c-bd47-779f9f5a3b21",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "34.85"
+   },
+   "creditor": {
+    "name": "Pantry Lane",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-02",
+   "value_date": "2027-05-03",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Pantry Lane"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd60e65-6f30-a11a-96f7-46663dc0ce4f",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "36.00"
+   },
+   "creditor": {
+    "name": "Toby Marsh",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": {
+    "iban": "NL91ABNA0417164300",
+    "other": null
+   },
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-01",
+   "value_date": "2027-05-01",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To Toby Marsh"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd5c204-78be-a3d3-a69f-00b6109eafff",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "9.15"
+   },
+   "creditor": {
+    "name": "Harbour Cafe",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-01",
+   "value_date": "2027-05-04",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Harbour Cafe"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd5a5e9-52d2-aace-8bd7-126af0ac07a3",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "3.31"
+   },
+   "creditor": {
+    "name": "City Trams",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-05-01",
+   "value_date": "2027-05-04",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "City Trams"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd4e1fe-c027-afe8-8bdc-68c37af24983",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "10.53"
+   },
+   "creditor": {
+    "name": "Quickdish.example",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-30",
+   "value_date": "2027-05-01",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "quickdish.example"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "503.4024305096447914",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "10.53"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd425ce-7b47-a688-b380-1b1edce49555",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "365.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-30",
+   "value_date": "2027-04-30",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd2fd14-e9aa-a06b-b0aa-2f3b7b849985",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "50.87"
+   },
+   "creditor": {
+    "name": "Roadside Fuel",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-29",
+   "value_date": "2027-05-01",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Roadside Fuel"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd1d33a-43c3-a9bd-9edf-daa1122718f6",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "31.32"
+   },
+   "creditor": {
+    "name": "Apple Orchard Grill",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-28",
+   "value_date": "2027-04-29",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Apple Orchard Grill"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "504.6096462310694688",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "31.32"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd097d2-e229-afa9-9e3e-22b7bc1b1367",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "26.71"
+   },
+   "creditor": {
+    "name": "Noodle House",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-27",
+   "value_date": "2027-04-28",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Noodle House"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bd069e0-a761-a384-97e5-a5a35f349452",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "480.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-27",
+   "value_date": "2027-04-27",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR Savings"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcfa1c1-f8da-a410-83a4-0052f7cee8f4",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "11.85"
+   },
+   "creditor": {
+    "name": "Harbour Cafe",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-26",
+   "value_date": "2027-04-27",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Harbour Cafe"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcf8b67-45fb-a270-bd6a-0c4663f44fed",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "20.60"
+   },
+   "creditor": {
+    "name": "Pantry Lane",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-26",
+   "value_date": "2027-04-27",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Pantry Lane"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcf396e-5280-ac10-9ea5-880a6e3c0811",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "20.57"
+   },
+   "creditor": {
+    "name": "Tidy Chemist",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-26",
+   "value_date": "2027-04-27",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Tidy Chemist"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bceef08-0ad6-a20b-b933-9cefb0abddc4",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "33.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-26",
+   "value_date": "2027-04-26",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "From Easy Access Savings"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bce0cde-53d4-a2d2-bc2b-4202c4b7cfda",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "30.35"
+   },
+   "creditor": {
+    "name": "Apple Orchard Grill",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-25",
+   "value_date": "2027-04-26",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Apple Orchard Grill"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "504.2072057608304914",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "30.35"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bce0390-54bf-aba0-ac75-9731685d7dd0",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "7.36"
+   },
+   "creditor": {
+    "name": "Tidy Chemist",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-25",
+   "value_date": "2027-04-26",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Tidy Chemist"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcdfb98-44b5-a49c-96ce-d594e3b89160",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "12.96"
+   },
+   "creditor": {
+    "name": "Tidy Chemist",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-25",
+   "value_date": "2027-04-26",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Tidy Chemist"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bccf31c-7299-a9de-90d4-a2736fac4470",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "12.10"
+   },
+   "creditor": {
+    "name": "Crust Bakery",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-24",
+   "value_date": "2027-04-25",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Crust Bakery"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcc6462-f83c-a25e-a4d2-af387ffc8bab",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "7.99"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_REFUND",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-24",
+   "value_date": "2027-04-26",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Refund from streambox.example/bill"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcb6e81-0edc-a379-a0ae-dcd63623a18a",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "95.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-23",
+   "value_date": "2027-04-23",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcaecd5-e3c4-ae08-add9-9da3ab74cc12",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "365.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-23",
+   "value_date": "2027-04-23",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bcae1e1-82d3-af72-a176-f6d8aac5511b",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "18.56"
+   },
+   "creditor": {
+    "name": "Cloudnest",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-23",
+   "value_date": "2027-04-23",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Cloudnest"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "1.0777538201861392",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "18.56"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc9d6f2-7138-aa48-8f2a-bc6fd99313ca",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "36.20"
+   },
+   "creditor": {
+    "name": "Longmeadow Garden Cent",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-22",
+   "value_date": "2027-04-23",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Longmeadow Garden Centre"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc89aec-ab29-a113-b5ac-14d2f0854c8a",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "66.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "EXCHANGE",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-21",
+   "value_date": "2027-04-21",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Exchanged to KZT XA:3a2270aa-4839-4b51-909a-a598b8656f5f"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "502.1952400030005011",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "66.00"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc87d89-095d-abec-b538-e43c8d3c2120",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "14.59"
+   },
+   "creditor": {
+    "name": "Crust Bakery",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-21",
+   "value_date": "2027-04-21",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Crust Bakery"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc77100-fe12-a336-b869-706b4dc96629",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "17.44"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "TINDERBOX BROKER PLC",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": {
+    "iban": "BE68539007547034",
+    "other": null
+   },
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TOPUP",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-20",
+   "value_date": "2027-04-20",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Payment from Tinderbox Broker Plc"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc70a86-3ffe-a09e-afe0-a195f9e0cbbf",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "17.44"
+   },
+   "creditor": {
+    "name": "Green Basket",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-20",
+   "value_date": "2027-04-21",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Green Basket"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc6562a-f040-a316-986e-48526dbab763",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "0.00"
+   },
+   "creditor": {
+    "name": "Ticketgate Live",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-19",
+   "value_date": "2027-04-19",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Ticketgate Live"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "0.8467420938432219",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "0.00"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc63da2-d320-a4b5-b5f0-f61d6f490c11",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "3.78"
+   },
+   "creditor": {
+    "name": "Steppe Coffee",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-19",
+   "value_date": "2027-04-20",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Steppe Coffee"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "503.4024496560935267",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "3.78"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc5009f-f9d6-abd5-aab7-2843ed0be99a",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "16.35"
+   },
+   "creditor": {
+    "name": "Qd Courier Services",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-18",
+   "value_date": "2027-04-18",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "quickdish.example"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "501.7928219431333456",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "16.35"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc4e690-0709-a87c-852e-89f5fa425943",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "55.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-18",
+   "value_date": "2027-04-18",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR Savings"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc4b3f6-d811-add6-a1ab-ae3c929320fd",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "7.98"
+   },
+   "creditor": {
+    "name": "Steppe Coffee",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-18",
+   "value_date": "2027-04-19",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Steppe Coffee"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "501.7928044479265731",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "7.98"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc3a751-a9d1-ac67-8c29-8aa5fc7241df",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "11.90"
+   },
+   "creditor": {
+    "name": "Qd Courier Services",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-17",
+   "value_date": "2027-04-18",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "quickdish.example"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "504.6096281326995046",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "11.90"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc3a247-aa8d-ae33-8e82-f0b5bd6ca617",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "13.31"
+   },
+   "creditor": {
+    "name": "Tidy Chemist",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-17",
+   "value_date": "2027-04-18",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Tidy Chemist"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc39cf7-7954-a36c-89af-a4ac874113be",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "29.94"
+   },
+   "creditor": {
+    "name": "Green Basket",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-17",
+   "value_date": "2027-04-18",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Green Basket"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc3645a-9181-af5c-baf0-bd0e7ecb9a0f",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "70.86"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-17",
+   "value_date": "2027-04-17",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Aruna Vale"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": {
+    "unit_currency": "EUR",
+    "exchange_rate": "504.6096508456039301",
+    "rate_type": null,
+    "contract_identification": null,
+    "instructed_amount": {
+     "currency": "EUR",
+     "amount": "69.37"
+    }
+   },
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc1b0f4-35ac-a2ff-a13b-568b06abf385",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "365.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-16",
+   "value_date": "2027-04-16",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc150b3-ee0e-adfd-8cfa-a0d3cc60d144",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "13.80"
+   },
+   "creditor": {
+    "name": "Night Owl Pizza",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-15",
+   "value_date": "2027-04-16",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Night Owl Pizza"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bc0c54e-061e-a1b2-a9b1-f9e75db6a252",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "50.58"
+   },
+   "creditor": {
+    "name": "The Old Mill Kitchen Ltd",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-15",
+   "value_date": "2027-04-16",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "The Old Mill Kitchen"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "2222",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bbfc293-05fe-abfd-aa9b-f311e21d1340",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "16.34"
+   },
+   "creditor": {
+    "name": "Longmeadow Garden Cent",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-14",
+   "value_date": "2027-04-17",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Longmeadow Garden Centre"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bbf97f2-b857-a0d1-b2f6-61d725d1d264",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "9.40"
+   },
+   "creditor": {
+    "name": "Lantern  Books",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-14",
+   "value_date": "2027-04-16",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "Lantern Books"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bbf8d36-db7c-a345-85d0-3450d49b4ca4",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "32.93"
+   },
+   "creditor": {
+    "name": "Quickdish.example",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "ALEX ROBIN SAMPLE",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "CARD_PAYMENT",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-14",
+   "value_date": "2027-04-15",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "quickdish.example"
+   ],
+   "debtor_account_additional_identification": [
+    {
+     "identification": "1111",
+     "scheme_name": "CPAN",
+     "issuer": "MASTERCARD"
+    }
+   ],
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bbf2c5c-8825-a89e-9973-ebfb6ff34ea9",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "66.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-14",
+   "value_date": "2027-04-14",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bbf2729-99cb-accf-a6b0-52314110d4d5",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "2340.00"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": null,
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TRANSFER",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "DBIT",
+   "status": "BOOK",
+   "booking_date": "2027-04-14",
+   "value_date": "2027-04-14",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "To EUR Savings"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  },
+  {
+   "entry_reference": "6bbf265e-c58b-a3f7-a6bc-bd7d003bdb26",
+   "merchant_category_code": null,
+   "transaction_amount": {
+    "currency": "EUR",
+    "amount": "2362.75"
+   },
+   "creditor": {
+    "name": null,
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "creditor_account": null,
+   "creditor_agent": null,
+   "debtor": {
+    "name": "LARKSPUR DESIGN LTD",
+    "postal_address": null,
+    "organisation_id": null,
+    "private_id": null,
+    "contact_details": null
+   },
+   "debtor_account": {
+    "iban": "ES9121000418450200051332",
+    "other": null
+   },
+   "debtor_agent": null,
+   "bank_transaction_code": {
+    "description": null,
+    "code": "TOPUP",
+    "sub_code": null
+   },
+   "credit_debit_indicator": "CRDT",
+   "status": "BOOK",
+   "booking_date": "2027-04-14",
+   "value_date": "2027-04-14",
+   "transaction_date": null,
+   "balance_after_transaction": null,
+   "reference_number": null,
+   "reference_number_schema": null,
+   "remittance_information": [
+    "4471902",
+    "Payment from Larkspur Design Ltd"
+   ],
+   "debtor_account_additional_identification": null,
+   "creditor_account_additional_identification": null,
+   "exchange_rate": null,
+   "note": null,
+   "transaction_id": null
+  }
+ ],
+ "continuation_key": "IG5237kX0varaThNG9L//bE1vplCiWF65sSGHndjacJYAA5AVG6ZV3wEboe/lQA6Nh2b7XSY/kcpybt905MyA2CxAQJ5ZPFZeGLTxRzTvE6rBn8KjaOwvpX2tUqiNSQCDwqA5lDPWBTieQNfZR5xlouKsnwxPV5DxqRKQtF57VG/IPasuHj6PYtgLXaEFDeptAVgylhu9Pkkfa0PkwKT/IhfZ8C0QpmklQ1npnT693/gK4lnwd4QMzECorduHtDbbAz44CfE4gzSgA2YJFkAG8IukF7twhO9914lyujgfmu3iPhp1A8xbTUFYXCVVi37TtlAHT4Lk5XJk2F3YYG9zUAjoYzAG0FaMNcMTU4cgAt2BZFfcSG6SIY2OOTmz7Iyc/Zin77IT1BNR2PbEs5R4n6r2swyNSyQYVQcXmrouZNa8q2heFB9Rw==.5681be828bdc659a42fc456752f67860"
+}

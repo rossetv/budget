@@ -1,0 +1,15 @@
+{
+ "balances": [
+  {
+   "name": "Interim available",
+   "balance_amount": {
+    "currency": "EUR",
+    "amount": "563.13"
+   },
+   "balance_type": "ITAV",
+   "last_change_date_time": null,
+   "reference_date": null,
+   "last_committed_transaction": null
+  }
+ ]
+}
