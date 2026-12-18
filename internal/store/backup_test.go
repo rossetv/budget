@@ -119,7 +119,7 @@ func TestACopyThatFailsRemovesNoOlderOneAndCanBeMadeLater(t *testing.T) {
 func TestAnUpdateKeepsACopyOfTheOldFormFirstAndNotWhenThereIsNothingToUpdate(t *testing.T) {
 	t.Parallel()
 	fresh := t.TempDir()
-	open(t, fresh).Close()
+	_ = open(t, fresh).Close()
 	open(t, fresh)
 	if _, err := os.Stat(filepath.Join(fresh, backupFolder)); err == nil {
 		t.Error("a new or current database was copied")
