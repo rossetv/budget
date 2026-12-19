@@ -783,13 +783,24 @@
   }
   const keysOf = (period) => period.days.flatMap((d) => d.purchases).map((p) => keys.get(p));
 
-  // For the sheet of a purchase: its amount in the currency of the answer it came from, and the rate that
-  // answer was translated at, null when it was not.
-  const cashFor = (p, amount) => cash(amount, false, agoOf.get(p));
-  const rateFor = (p) => answerAt(agoOf.get(p)).rate;
+  // A worked-out original carries a tilde before the figure.
+  const paidAs = ({ currency, amount, approximate }) =>
+    amount
+      ? [approximate && h('span.approx', '~'), money(currency, amount, view.page.currency.code)]
+      : `in ${currency}`;
 
-  const paidAs = ({ currency, amount }) =>
-    amount ? money(currency, amount, view.page.currency.code) : `in ${currency}`;
+  // The pair a purchase shows: the large figure and the small one under it. With the person's own currency
+  // being the one it was paid in, the original leads and what the account paid follows.
+  function amounts(p) {
+    const ago = agoOf.get(p);
+    const { rate, currency } = answerAt(ago);
+    const own =
+      p.original?.amount && p.paid != null && rate && !rate.why && currency.code === p.original.currency;
+    if (own) {
+      return { big: paidAs(p.original), small: kit.cash(Math.abs(p.paid), rate.from) };
+    }
+    return { big: cash(Math.abs(p.amount), false, ago), small: p.original && paidAs(p.original) };
+  }
 
   const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
 
@@ -797,6 +808,7 @@
     const back = p.amount < 0;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
     const cat = p.category ? categoryOf(p) : null;
+    const { big, small } = amounts(p);
     return h(
       'li',
       h(
@@ -811,8 +823,8 @@
         ),
         h(
           'span.sum',
-          h(`em${back ? '.back' : ''}`, (back ? '+' : '') + cash(Math.abs(p.amount), false, agoOf.get(p))),
-          p.original && h('small', paidAs(p.original)),
+          h(`em${back ? '.back' : ''}`, back && '+', big),
+          small && h('small', small),
         ),
       ),
     );
@@ -827,22 +839,11 @@
     return isWeekday ? weekday(date) : day(date, { weekday: 'long', day: 'numeric' });
   }
 
-  // Says that the amounts are translated and at what rate, or why they are not.
-  function translated(rate) {
-    if (!rate) return null;
-    const from = kit.currencyName(rate.from.code);
-    if (rate.why) return h('p.rate', `No rate for ${rate.to.code} yet, so amounts are in ${from}`);
-    const long = { day: 'numeric', month: 'long', ...kit.yearOf(rate.day, view.page.today) };
-    const when = rate.day ? `, the rate of ${day(rate.day, long)}` : '';
-    return h('p.rate', `Translated from ${from}, ${kit.rateIs(rate)}${when}`);
-  }
-
   function sections(ago) {
     const period = periodAt(ago);
     if (!period) return bones();
     nameKeys(period, ago);
     const said = named(period);
-    const note = translated(answerAt(ago).rate);
     if (period.days.length) {
       return [
         ...period.days.map((d) =>
@@ -857,15 +858,13 @@
             h('ul', d.purchases.map(row)),
           ),
         ),
-        note,
-      ].filter(Boolean);
+      ];
     }
     return [
       ago
         ? h('.none', h('h3', 'Nothing was spent'), said.noPurchases)
         : h('.none', icons.sun(), h('h3', 'Nothing spent yet'), said.soon),
-      note,
-    ].filter(Boolean);
+    ];
   }
 
   function bones() {
@@ -1496,10 +1495,8 @@
     admin,
     buyer,
     cash,
-    cashFor,
-    rateFor,
     when,
-    paidAs,
+    amounts,
     menu,
     openMenu,
     turn,

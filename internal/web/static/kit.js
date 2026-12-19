@@ -267,25 +267,6 @@
     return format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol').format(amount);
   }
 
-  // The plural name of a currency, as in "euros" or "US dollars".
-  const currencyName = (code) =>
-    new Intl.NumberFormat('en-IE', { style: 'currency', currency: code, currencyDisplay: 'name' })
-      .formatToParts(2)
-      .find((part) => part.type === 'currency').value;
-  // "€1 = ₸503": one unit of the account's currency and what it is worth in the person's. Long rates keep
-  // their whole units, short ones three significant digits.
-  function rateIs({ from, to, rate }) {
-    const worth = new Intl.NumberFormat('en-IE', {
-      style: 'currency',
-      currency: to.code,
-      currencyDisplay: 'narrowSymbol',
-      ...(rate >= 100
-        ? { minimumFractionDigits: 0, maximumFractionDigits: 0 }
-        : { minimumSignificantDigits: 3, maximumSignificantDigits: 3 }),
-    });
-    return `${cash(1, { code: from.code, decimals: 0 })} = ${worth.format(rate)}`;
-  }
-
   // A day is text such as 2006-01-02, and counted in UTC, where every day has 24 hours.
   const DAY = 864e5;
   const utc = (date) => Date.parse(`${date}T00:00:00Z`);
@@ -709,8 +690,6 @@
     currencySymbol,
     parseAmount,
     money,
-    currencyName,
-    rateIs,
     addDays,
     daysBetween,
     day,
