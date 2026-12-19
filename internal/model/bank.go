@@ -47,7 +47,11 @@ type Entry struct {
 	Card            Card
 	Text            []string // the bank's free text, written by strangers
 	Exchange        *Exchange
+	MerchantCode    string          // the bank's ISO 18245 merchant category code, empty when it sends none
 	Raw             json.RawMessage // exactly what the bank sent; not filled by Store.Ledger
+	// Category is the category a person chose for this entry alone. Nil follows the merchant's default and
+	// then the bank's code; a pointer to 0 says uncategorised whatever the merchant or the bank say.
+	Category *int64
 }
 
 // Day is the day an entry counts on.

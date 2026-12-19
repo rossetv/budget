@@ -222,6 +222,7 @@ func entry(raw json.RawMessage, a model.Account, now time.Time, loc *time.Locati
 		other = e.Debtor
 	}
 	e.Kind = kindOf(r.Code.Code, r.Code.SubCode, r.Code.Description, card, r.Merchant, other.Number() != "")
+	e.MerchantCode = strings.TrimSpace(r.Merchant)
 	e.Text = r.Remittance
 	if x := r.Exchange; x != nil {
 		e.Exchange = &model.Exchange{Currency: x.Unit, Rate: x.Rate}

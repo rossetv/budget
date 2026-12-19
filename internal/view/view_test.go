@@ -19,27 +19,27 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 	card := func(last4 string) model.Way { return model.Way{Kind: model.WayCard, Last4: last4} }
 	all := h.purchases(h.alex).Purchases
 	for _, want := range []model.Purchase{
-		{Reference: "6bcc6462-f83c", Date: "2027-04-24", Time: "09:59", Name: "streambox.example/bill", Amount: -799, By: h.alex.ID, Way: card("1111"), Network: "mastercard"},
-		{Reference: "6bd9540f-64b2", Date: "2027-05-04", Time: "05:29", Name: "TIDEWATER", Amount: 2335, Pending: true, By: h.alex.ID,
+		{Reference: "6bcc6462-f83c", Date: "2027-04-24", Time: "09:59", Name: "streambox.example/bill", Merchant: "streambox.example/bill", Amount: -799, By: h.alex.ID, Way: card("1111"), Network: "mastercard"},
+		{Reference: "6bd9540f-64b2", Date: "2027-05-04", Time: "05:29", Name: "TIDEWATER", Merchant: "TIDEWATER", Amount: 2335, Pending: true, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayDebit}, BankText: "Bill No : 100200300400"},
-		{Reference: "6bd60e65-6f30", Date: "2027-05-01", Time: "17:55", Name: "Toby Marsh", Amount: 3600, By: h.alex.ID,
+		{Reference: "6bd60e65-6f30", Date: "2027-05-01", Time: "17:55", Name: "Toby Marsh", Merchant: "Toby Marsh", Amount: 3600, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayTransfer}, IBAN: "NL91ABNA0417164300"},
-		{Reference: "6bd76dc2-0997", Date: "2027-05-02", Time: "18:54", Name: "Quickdish.example", Amount: 1663, By: h.sam.ID,
+		{Reference: "6bd76dc2-0997", Date: "2027-05-02", Time: "18:54", Name: "Quickdish.example", Merchant: "Quickdish.example", Amount: 1663, By: h.sam.ID,
 			Way: card("2222"), Network: "mastercard"},
-		{Reference: "6bcae1e1-82d3", Date: "2027-04-23", Time: "06:30", Name: "Cloudnest", Amount: 1856, By: h.alex.ID,
+		{Reference: "6bcae1e1-82d3", Date: "2027-04-23", Time: "06:30", Name: "Cloudnest", Merchant: "Cloudnest", Amount: 1856, By: h.alex.ID,
 			Way: card("1111"), Network: "mastercard"},
-		{Reference: "6bc9d6f2-7138", Date: "2027-04-22", Time: "11:31", Name: "Longmeadow Garden Cent", Amount: 3620, By: h.alex.ID,
+		{Reference: "6bc9d6f2-7138", Date: "2027-04-22", Time: "11:31", Name: "Longmeadow Garden Cent", Merchant: "Longmeadow Garden Cent", Amount: 3620, By: h.alex.ID,
 			Way: card("1111"), Network: "mastercard", BankText: "Longmeadow Garden Centre"},
-		{Reference: "6bbe28cd-2820", Date: "2027-04-13", Time: "14:53", Name: "Lantern  Books", Amount: 1540, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
-		{Reference: "6bc3645a-9181", Date: "2027-04-17", Time: "14:08", Name: "Aruna Vale", Amount: 7086, By: h.alex.ID,
+		{Reference: "6bbe28cd-2820", Date: "2027-04-13", Time: "14:53", Name: "Lantern  Books", Merchant: "Lantern  Books", Amount: 1540, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
+		{Reference: "6bc3645a-9181", Date: "2027-04-17", Time: "14:08", Name: "Aruna Vale", Merchant: "Aruna Vale", Amount: 7086, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayTransfer}},
-		{Reference: "6bb233e4-7252", Date: "2027-04-04", Time: "13:13", Name: "Cash at Atm10000003", Amount: 4987, By: h.alex.ID,
+		{Reference: "6bb233e4-7252", Date: "2027-04-04", Time: "13:13", Name: "Cash at Atm10000003", Merchant: "Cash at Atm10000003", Amount: 4987, By: h.alex.ID,
 			Way: card("1111"), Network: "mastercard"},
-		{Reference: "6b77b3e7-55f3", Date: "2027-02-19", Time: "03:15", Name: "Plus plan fee", Amount: 349, By: h.alex.ID, Way: model.Way{Kind: model.WayOther}},
-		{Reference: "6b831153-b979", Date: "2027-02-27", Time: "18:09", Name: "Toby Marsh", Amount: 4200, By: h.alex.ID,
+		{Reference: "6b77b3e7-55f3", Date: "2027-02-19", Time: "03:15", Name: "Plus plan fee", Merchant: "Plus plan fee", Amount: 349, By: h.alex.ID, Way: model.Way{Kind: model.WayOther}},
+		{Reference: "6b831153-b979", Date: "2027-02-27", Time: "18:09", Name: "Toby Marsh", Merchant: "Toby Marsh", Amount: 4200, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayTransfer}, BankText: "Sent from Example Bank ", IBAN: "NL91ABNA0417164300"},
 		// Bought at 00:20 in summer time and booked the day before, where that time does not belong.
-		{Reference: "6bc150b3-ee0e", Date: "2027-04-15", Name: "Night Owl Pizza", Amount: 1380, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
+		{Reference: "6bc150b3-ee0e", Date: "2027-04-15", Name: "Night Owl Pizza", Merchant: "Night Owl Pizza", Amount: 1380, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
 	} {
 		var got model.Purchase
 		for _, p := range all {

@@ -63,6 +63,7 @@
             "date": "2027-01-30",
             "time": "18:05",
             "name": "Corner Grocer",
+            "merchant": "Corner Grocer",
             "amount": 3820,
             "paid": null,
             "rate": null,
@@ -76,7 +77,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "185c70e95b06df5b727643ca9ae86c67",
@@ -84,6 +89,7 @@
             "date": "2027-01-30",
             "time": "12:40",
             "name": "Noodle House",
+            "merchant": "Noodle House",
             "amount": 1390,
             "paid": null,
             "rate": null,
@@ -97,7 +103,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -111,6 +121,7 @@
             "date": "2027-01-29",
             "time": "11:15",
             "name": "Harbour Cafe",
+            "merchant": "Harbour Cafe",
             "amount": 980,
             "paid": null,
             "rate": null,
@@ -124,7 +135,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "ad937a606795d5be033603d860687d51",
@@ -132,6 +147,7 @@
             "date": "2027-01-29",
             "time": "10:30",
             "name": "Tidy Chemist",
+            "merchant": "Tidy Chemist",
             "amount": 1480,
             "paid": null,
             "rate": null,
@@ -145,7 +161,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -159,6 +179,7 @@
             "date": "2027-01-18",
             "time": "17:10",
             "name": "Green Basket",
+            "merchant": "Green Basket",
             "amount": 66450,
             "paid": null,
             "rate": null,
@@ -172,7 +193,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -186,6 +211,7 @@
             "date": "2027-01-12",
             "time": "07:30",
             "name": "Example Energy",
+            "merchant": "Example Energy",
             "amount": 12000,
             "paid": null,
             "rate": null,
@@ -199,7 +225,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -213,6 +243,7 @@
             "date": "2027-01-04",
             "time": "09:00",
             "name": "Robin Example",
+            "merchant": "Robin Example",
             "amount": 100000,
             "paid": null,
             "rate": null,
@@ -226,11 +257,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "Rent January",
-            "iban": "DE89370400440532013000"
+            "iban": "DE89370400440532013000",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

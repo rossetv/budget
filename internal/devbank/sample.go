@@ -58,15 +58,16 @@ func plain(at time.Time, currency string) []entry {
 		}
 		switch back % 7 {
 		case 3:
-			add(back, false, 52_10+model.Cents(back%5*100), "201", "ROADSIDE FUEL", none)
+			add(back, false, 52_10+model.Cents(back%5*100), "201", "ROADSIDE FUEL", entry{"merchant_category_code": "5541"})
 		case 5:
 			// Two alike in everything, as two coffees bought together are.
-			add(back, false, 3_80, "201", "HARBOUR CAFE", none)
-			add(back, false, 3_80, "201", "HARBOUR CAFE", none)
+			coffee := entry{"merchant_category_code": "5812"}
+			add(back, false, 3_80, "201", "HARBOUR CAFE", coffee)
+			add(back, false, 3_80, "201", "HARBOUR CAFE", coffee)
 		}
 		switch back % 30 {
 		case 12:
-			add(back, false, 64_00, "220", "LAKESIDE ENERGY", none)
+			add(back, false, 64_00, "220", "LAKESIDE ENERGY", entry{"merchant_category_code": "4900"})
 		case 20:
 			add(back, false, 150_00, "301", "ALEX ROBIN SAMPLE", entry{
 				"creditor_account":       map[string]any{"iban": "GB82WEST12345698765432", "other": nil},
@@ -74,10 +75,10 @@ func plain(at time.Time, currency string) []entry {
 			})
 		}
 		if back%14 == 9 {
-			add(back, false, 40_00, "401", "CASH CORNER ST", none)
+			add(back, false, 40_00, "401", "CASH CORNER ST", entry{"merchant_category_code": "6011"})
 		}
 	}
-	shared := entry{"entry_reference": "0000004471"}
+	shared := entry{"entry_reference": "0000004471", "merchant_category_code": "5942"}
 	add(33, false, 24_99, "201", "LANTERN BOOKS", shared)
 	add(31, true, 24_99, "202", "LANTERN BOOKS", shared)
 	add(45, true, 35_00, "302", "JAMIE EXAMPLE", entry{"remittance_information": []string{"Tickets"}})

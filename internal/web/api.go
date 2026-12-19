@@ -49,6 +49,7 @@ var conflicts = []struct {
 	{model.ErrCurrencies, model.ProblemCurrencies},
 	{model.ErrUnusable, model.ProblemUnusable},
 	{model.ErrOnlyBudget, model.ProblemOnlyBudget},
+	{model.ErrNameTaken, model.ProblemNameTaken},
 }
 
 // fail answers an error under /api. Only the app's own errors are logged, by their text, which holds no
@@ -76,6 +77,9 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	case errors.Is(err, model.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, model.ProblemNotFound, "")
+		return
+	case errors.Is(err, model.ErrNoCategory):
+		writeProblem(w, http.StatusBadRequest, model.ProblemBadRequest, "categoryId")
 		return
 	}
 	for _, c := range conflicts {

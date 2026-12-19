@@ -207,7 +207,9 @@ type purchase struct {
 	Rate          *rate      `json:"rate,omitempty"` // how Amount was translated, for a purchase in a list
 	Account       string     `json:"account"`        // the name of the account it was paid from
 	Original      *original  `json:"original"`
-	IBAN          string     `json:"iban"` // the other side's, empty when the bank gives none
+	IBAN          string     `json:"iban"`     // the other side's, empty when the bank gives none
+	Category      string     `json:"category"` // the category it shows, empty when uncategorised
+	Merchant      string     `json:"merchant"` // the bank's own name for the shop, shown when the shop is a custom name
 	Untrusted     strangers  `json:"untrusted"`
 }
 
@@ -246,7 +248,8 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 	out := purchase{
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
-		Account: p.Account, IBAN: p.IBAN, Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
+		Account: p.Account, IBAN: p.IBAN, Category: shortened(p.Category), Merchant: shortened(p.Merchant),
+		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
 	}
 	if p.Paid != nil {
 		if p.Rate != nil {

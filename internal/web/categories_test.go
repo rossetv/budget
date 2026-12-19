@@ -1,0 +1,223 @@
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// withPurchase is a household whose Main account holds these purchases from Kestrel Market.
+func withPurchase(t *testing.T, references ...string) (*site, []string) {
+	t.Helper()
+	s := household(t)
+	ctx := t.Context()
+	main := model.Account{Hash: "main", UID: "uid-main", Holder: "Alex Example", Name: "Main", Kind: model.AccountCurrent,
+		IBAN: "IE29AIBK93115212345678", Currency: "EUR", State: model.AccountOpen}
+	conn, err := s.store.SaveApproval(ctx, 0, model.BankID{Country: "IE", Name: "Example Bank"},
+		model.Session{ID: "approval", ValidUntil: noon.AddDate(0, 3, 0), Accounts: []model.Account{main}})
+	must(t, err)
+	must(t, s.store.Count(ctx, []string{"main"}, func(model.Ledger) model.Kept { return model.Kept{} }))
+	l, err := s.store.Ledger(ctx)
+	must(t, err)
+	var ticks int64
+	for _, a := range l.Accounts {
+		if a.Hash == "main" {
+			ticks = a.Ticks
+		}
+	}
+	var entries []model.Entry
+	for i, ref := range references {
+		entries = append(entries, model.Entry{
+			Account: "main", Reference: ref, Status: model.StatusBooked, Amount: 500 + model.Cents(i), Currency: "EUR",
+			Kind: model.EntryCard, BookingDate: "2027-03-01", Creditor: model.Party{Name: "Kestrel Market"},
+			Card: model.Card{Last4: "1111"}, MerchantCode: "5411",
+		})
+	}
+	must(t, s.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{
+		Account: "main", Ticks: ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 10000}, Entries: entries,
+	}}}))
+	s.setUp(t)
+	l, err = s.store.Ledger(ctx)
+	must(t, err)
+	var ids []string
+	for _, e := range l.Entries {
+		if e.Account == "main" {
+			ids = append(ids, e.ID())
+		}
+	}
+	return s, ids
+}
+
+func TestCategoriesAreTheAdminsToChange(t *testing.T) {
+	t.Parallel()
+	s, _ := withPurchase(t, "one")
+	settings := func() model.Settings {
+		t.Helper()
+		w := s.do(t, "GET", "/api/settings", alex, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("settings: %d %s", w.Code, w.Body.String())
+		}
+		var out model.Settings
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if cats := settings().Categories; len(cats) != len(model.DefaultCategories) {
+		t.Fatalf("a new household has %d categories, want the built-ins", len(cats))
+	}
+
+	for _, c := range []struct {
+		body  string
+		field string
+	}{
+		{`{"name":"","icon":"paw"}`, "name"},
+		{`{"name":"Pets","icon":"no-such-icon"}`, "icon"},
+	} {
+		w := s.do(t, "POST", "/api/categories", alex, c.body)
+		wantProblem(t, w, http.StatusBadRequest, model.ProblemBadRequest)
+		if p := problemIn(t, w); p.Field != c.field {
+			t.Errorf("%s: field %q, want %q", c.body, p.Field, c.field)
+		}
+	}
+	wantProblem(t, s.do(t, "POST", "/api/categories", sam, `{"name":"Pets","icon":"paw"}`), http.StatusForbidden, model.ProblemForbidden)
+
+	if w := s.do(t, "POST", "/api/categories", alex, `{"name":"Pets","icon":"paw"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	var pets int64
+	for _, c := range settings().Categories {
+		if c.Name == "Pets" {
+			pets = c.ID
+		}
+	}
+	if pets == 0 {
+		t.Fatal("Pets was not added")
+	}
+	wantProblem(t, s.do(t, "POST", "/api/categories", alex, `{"name":"pets","icon":"paw"}`), http.StatusConflict, model.ProblemNameTaken)
+
+	if w := s.do(t, "PATCH", "/api/categories/"+itoa(pets), sam, `{"name":"Animals","icon":"drop"}`); w.Code != http.StatusForbidden {
+		t.Errorf("a member renaming a category got %d", w.Code)
+	}
+	if w := s.do(t, "PATCH", "/api/categories/"+itoa(pets), alex, `{"name":"Animals","icon":"drop"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
+	}
+	found := false
+	for _, c := range settings().Categories {
+		if c.ID == pets && c.Name == "Animals" && c.Icon == "drop" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("Animals with its new picture was not saved")
+	}
+	wantProblem(t, s.do(t, "PATCH", "/api/categories/999", alex, `{"name":"Nothing","icon":"tag"}`), http.StatusNotFound, model.ProblemNotFound)
+	if w := s.do(t, "DELETE", "/api/categories/"+itoa(pets), sam, ""); w.Code != http.StatusForbidden {
+		t.Errorf("a member removing a category got %d", w.Code)
+	}
+	if w := s.do(t, "DELETE", "/api/categories/"+itoa(pets), alex, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
+	}
+	wantProblem(t, s.do(t, "DELETE", "/api/categories/"+itoa(pets), alex, ""), http.StatusNotFound, model.ProblemNotFound)
+}
+
+func TestAPersonRenamesAMerchantAndGivesAPurchaseACategory(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one", "two", "three")
+	purchase := func(id string) model.Purchase {
+		t.Helper()
+		w := s.do(t, "GET", "/api/period?ago=0", sam, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("period: %d %s", w.Code, w.Body.String())
+		}
+		var page model.PeriodPage
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range page.Period.Days {
+			for _, p := range d.Purchases {
+				if p.ID == id {
+					return p
+				}
+			}
+		}
+		t.Fatalf("purchase %s is not on the page", id)
+		return model.Purchase{}
+	}
+	put := func(id string, body string) model.Purchase {
+		t.Helper()
+		w := s.do(t, "PUT", "/api/purchases/"+id+"/category", sam, body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("PUT %s: %d %s", body, w.Code, w.Body.String())
+		}
+		var p model.Purchase
+		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// A member may rename the merchant; the list then shows the new name and the bank's stays beside it.
+	if w := s.do(t, "PATCH", "/api/merchants", sam, `{"merchant":"Kestrel Market","name":"Corner shop"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
+	}
+	p := purchase(ids[0])
+	if p.Name != "Corner shop" || p.Merchant != "Kestrel Market" || p.Category != "Groceries" || p.CategoryID != model.CategoryGroceries {
+		t.Fatalf("renamed purchase: %+v", p)
+	}
+	wantProblem(t, s.do(t, "PATCH", "/api/merchants", sam, `{"merchant":"","name":"x"}`), http.StatusBadRequest, model.ProblemBadRequest)
+	if w := s.do(t, "PATCH", "/api/merchants", sam, `{"merchant":"Kestrel Market","name":"`+strings.Repeat("a", 31)+`"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("a 31-character name got %d", w.Code)
+	}
+
+	// Its own category goes on this purchase alone.
+	got := put(ids[0], `{"merchant":false,"categoryId":4}`)
+	if got.Category != "Shopping" || got.CategoryID != 4 || !got.OwnCategory || got.MerchantCategoryID != 0 {
+		t.Fatalf("own category: %+v", got)
+	}
+	if other := purchase(ids[1]); other.Category != "Groceries" || other.CategoryID != model.CategoryGroceries {
+		t.Errorf("another purchase of the merchant changed: %+v", other)
+	}
+
+	// The merchant's default takes the category for every purchase of it, and drops this one's own choice.
+	got = put(ids[0], `{"merchant":true,"categoryId":2}`)
+	if got.Category != "Eating out" || got.CategoryID != 2 || got.OwnCategory || got.MerchantCategoryID != 2 {
+		t.Fatalf("merchant default: %+v", got)
+	}
+	for _, id := range ids[1:] {
+		if q := purchase(id); q.Category != "Eating out" || q.CategoryID != 2 || q.MerchantCategoryID != 2 {
+			t.Errorf("purchase %s under the merchant's default: %+v", id, q)
+		}
+	}
+
+	// One purchase can say uncategorised on purpose, whatever its merchant's default is.
+	got = put(ids[1], `{"merchant":false,"categoryId":0}`)
+	if got.Category != "" || got.CategoryID != 0 || !got.OwnCategory || got.MerchantCategoryID != 2 {
+		t.Fatalf("uncategorised on purpose: %+v", got)
+	}
+	// And go back to following the default.
+	got = put(ids[1], `{"merchant":false,"categoryId":null}`)
+	if got.Category != "Eating out" || got.OwnCategory || got.MerchantCategoryID != 2 {
+		t.Fatalf("following the default: %+v", got)
+	}
+
+	// Removing the merchant's default leaves each purchase to its own choice or the bank's code.
+	got = put(ids[1], `{"merchant":true,"categoryId":null}`)
+	if got.Category != "Groceries" || got.CategoryID != model.CategoryGroceries || got.MerchantCategoryID != 0 {
+		t.Fatalf("default removed: %+v", got)
+	}
+
+	wantProblem(t, s.do(t, "PUT", "/api/purchases/nothing/category", alex, `{"merchant":false,"categoryId":4}`), http.StatusNotFound, model.ProblemNotFound)
+	wantProblem(t, s.do(t, "PUT", "/api/purchases/nothing/category", sam, `{"merchant":false,"categoryId":4}`), http.StatusForbidden, model.ProblemOutOfReach)
+	wantBadField := s.do(t, "PUT", "/api/purchases/"+ids[0]+"/category", sam, `{"merchant":false,"categoryId":999}`)
+	wantProblem(t, wantBadField, http.StatusBadRequest, model.ProblemBadRequest)
+	if p := problemIn(t, wantBadField); p.Field != "categoryId" {
+		t.Errorf("missing category names field %q", p.Field)
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

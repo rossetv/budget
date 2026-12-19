@@ -74,6 +74,7 @@
             "date": "2027-02-11",
             "time": "09:15",
             "name": "Ring Road Fuel",
+            "merchant": "Ring Road Fuel",
             "amount": 6130,
             "paid": null,
             "rate": null,
@@ -87,7 +88,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -101,6 +106,7 @@
             "date": "2027-02-10",
             "time": "19:40",
             "name": "Green Basket",
+            "merchant": "Green Basket",
             "amount": 8875,
             "paid": null,
             "rate": null,
@@ -114,7 +120,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "cdf04b124067acde9e6856a4f6509ba6",
@@ -122,6 +132,7 @@
             "date": "2027-02-10",
             "time": "18:00",
             "name": "Palace Cinema",
+            "merchant": "Palace Cinema",
             "amount": 3100,
             "paid": null,
             "rate": null,
@@ -135,7 +146,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "633b1b3497e0e16402a1152c32125f79",
@@ -143,6 +158,7 @@
             "date": "2027-02-10",
             "time": "07:30",
             "name": "Paper Lantern Books",
+            "merchant": "Paper Lantern Books",
             "amount": 2050,
             "paid": null,
             "rate": null,
@@ -159,7 +175,11 @@
               "amount": "22.01"
             },
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -173,6 +193,7 @@
             "date": "2027-02-09",
             "time": "20:12",
             "name": "Robin Example",
+            "merchant": "Robin Example",
             "amount": 4000,
             "paid": null,
             "rate": null,
@@ -186,7 +207,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "To Robin Example",
-            "iban": "DE89370400440532013000"
+            "iban": "DE89370400440532013000",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "e55ab6318b9c5f9f9c574f8e29ad4a08",
@@ -194,6 +219,7 @@
             "date": "2027-02-09",
             "time": "12:25",
             "name": "Harbour Pharmacy",
+            "merchant": "Harbour Pharmacy",
             "amount": 1220,
             "paid": null,
             "rate": null,
@@ -207,7 +233,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -221,6 +251,7 @@
             "date": "2027-02-08",
             "time": "18:30",
             "name": "Tall Trees Furniture",
+            "merchant": "Tall Trees Furniture",
             "amount": 14625,
             "paid": null,
             "rate": null,
@@ -234,11 +265,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

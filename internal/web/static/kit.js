@@ -94,6 +94,66 @@
   const cardMark = (network) =>
     network === 'mastercard' ? icons.mastercard() : network === 'visa' ? h('em', 'VISA') : icons.chip();
 
+  // ---- category drawings: one for each of the names the server accepts
+
+  const categoryShapes = {
+    cart: '<path d="M2.5 4h1.6l1.8 8.3c.1.5.6.9 1.1.9h7.6c.5 0 1-.4 1.1-.9L17.2 6.6H5.1"></path><circle cx="7.4" cy="15.8" r="1.1"></circle><circle cx="14.6" cy="15.8" r="1.1"></circle>',
+    fork: '<path d="M6.2 2.8v4a1.9 1.9 0 0 0 3.8 0v-4M8.1 2.8v4.4M8.1 10.4v6.8M14.6 17.2V2.8c1.5 1.2 2.3 2.9 2.3 5 0 1.5-.7 2.5-2.3 3"></path>',
+    cup: '<path d="M4 6.8h10v5.2a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"></path><path d="M14 8h1.5a2.2 2.2 0 0 1 0 4.4H14M6.6 3.2v1.8M9.6 2.8v2.2M12.6 3.2v1.8"></path>',
+    bus: '<rect x="3.5" y="3" width="13" height="12" rx="2.4"></rect><path d="M3.5 10.5h13M6.8 15v2.2M13.2 15v2.2"></path><circle cx="6.9" cy="13" r=".8"></circle><circle cx="13.1" cy="13" r=".8"></circle>',
+    car: '<path d="M3 11.2 4.5 7c.2-.6.8-1 1.4-1h8.2c.6 0 1.2.4 1.4 1L17 11.2v3.9c0 .5-.4.9-.9.9h-1.2c-.5 0-.9-.4-.9-.9v-.8H6v.8c0 .5-.4.9-.9.9H3.9c-.5 0-.9-.4-.9-.9z"></path><path d="M3 11.4h14M6.3 12.7h.01M13.7 12.7h.01"></path>',
+    bag: '<path d="M4.6 6.6h10.8l.9 9.9c.1.5-.3 1-.8 1H4.5c-.5 0-.9-.5-.8-1z"></path><path d="M7.4 8.6V5.9a2.6 2.6 0 0 1 5.2 0v2.7"></path>',
+    bolt: '<path d="M11.2 2.4 4.6 11h4.2l-1 6.6L14.6 9h-4.2z"></path>',
+    play: '<circle cx="10" cy="10" r="7"></circle><path d="m8.4 6.9 4.6 3.1-4.6 3.1z"></path>',
+    heart:
+      '<path d="M10 16.6S3.5 12.8 3.5 8.3A3.5 3.5 0 0 1 10 6.1a3.5 3.5 0 0 1 6.5 2.2c0 4.5-6.5 8.3-6.5 8.3z"></path>',
+    plane:
+      '<path d="M10 2.4c.6 0 1 .5 1 1.1v3.2l6.2 3.5v1.5l-6.2-1.7v3.4l1.9 1.5v1.2l-2.9-.9-2.9.9v-1.2l1.9-1.5V10L3 11.7v-1.5l6-3.5V3.5c0-.6.4-1.1 1-1.1z"></path>',
+    house:
+      '<path d="M3.4 9.5 10 3.4l6.6 6.1"></path><path d="M5.4 8.4v7.2c0 .5.4.8.8.8h7.6c.4 0 .8-.3.8-.8V8.4M8.3 16.4v-4h3.4v4"></path>',
+    cash: '<rect x="2.5" y="5.1" width="15" height="9.8" rx="2"></rect><circle cx="10" cy="10" r="2.2"></circle><path d="M5.6 10h.01M14.4 10h.01"></path>',
+    receipt:
+      '<path d="M5.5 3h9v14l-1.5-1-1.5 1-1.5-1-1.5 1-1.5-1-1.5 1z"></path><path d="M8 7h4M8 10h4"></path>',
+    tag: '<path d="M3.5 9.2V4.5c0-.6.4-1 1-1h4.7c.3 0 .5.1.7.3l6.3 6.3c.4.4.4 1 0 1.4l-4.7 4.7c-.4.4-1 .4-1.4 0L3.8 9.9a1 1 0 0 1-.3-.7z"></path><circle cx="7" cy="7" r="1"></circle>',
+    gift: '<rect x="3.6" y="8.4" width="12.8" height="8.2" rx="1.4"></rect><path d="M2.8 5.8h14.4v2.6H2.8zM10 5.8v10.8M10 5.8C8.6 3.2 5.4 3.4 5.4 5.2c0 .3.2.6.5.6M10 5.8c1.4-2.6 4.6-2.4 4.6-.6 0 .3-.2.6-.5.6"></path>',
+    paw: '<circle cx="5.6" cy="8.2" r="1.4"></circle><circle cx="8.9" cy="5.7" r="1.4"></circle><circle cx="12.9" cy="6.2" r="1.4"></circle><circle cx="15.4" cy="9.5" r="1.3"></circle><path d="M10.2 10.2c2.2 0 4.2 1.9 4.2 4 0 1.6-1.2 2.7-2.8 2.7-.9 0-1.2-.4-1.4-.4s-.5.4-1.4.4c-1.6 0-2.8-1.1-2.8-2.7 0-2.1 2-4 4.2-4z"></path>',
+    book: '<path d="M3.5 5.5c2.2-.8 4.4-.8 6.5.6 2.1-1.4 4.3-1.4 6.5-.6v10c-2.2-.8-4.4-.8-6.5.6-2.1-1.4-4.3-1.4-6.5-.6z"></path><path d="M10 6.1v10"></path>',
+    music:
+      '<path d="M8 14.6V4.6l8-1.7v9.5"></path><circle cx="5.8" cy="14.6" r="2.2"></circle><circle cx="13.8" cy="12.4" r="2.2"></circle>',
+    phone: '<rect x="5.5" y="2.5" width="9" height="15" rx="2"></rect><path d="M9 15.4h2"></path>',
+    drop: '<path d="M10 2.8c2.4 2.6 4.6 5.1 4.6 7.6a4.6 4.6 0 0 1-9.2 0c0-2.5 2.2-5 4.6-7.6z"></path>',
+    star: '<path d="m10 3 2 4.2 4.6.6-3.4 3.2.9 4.6L10 13.4 5.9 15.6l.9-4.6L3.4 7.8 8 7.2z"></path>',
+  };
+  const CATEGORY_ICONS = Object.keys(categoryShapes);
+  const categoryLabels = {
+    cart: 'Shopping cart',
+    fork: 'Fork and knife',
+    cup: 'Cup',
+    bus: 'Bus',
+    car: 'Car',
+    bag: 'Shopping bag',
+    bolt: 'Bolt',
+    play: 'Play',
+    heart: 'Heart',
+    plane: 'Plane',
+    house: 'House',
+    cash: 'Banknote',
+    receipt: 'Receipt',
+    tag: 'Tag',
+    gift: 'Gift',
+    paw: 'Paw',
+    book: 'Book',
+    music: 'Music',
+    phone: 'Phone',
+    drop: 'Drop',
+    star: 'Star',
+  };
+  const categoryDrawings = Object.fromEntries(
+    Object.entries(categoryShapes).map(([name, shapes]) => [name, icon(shapes, 20, 1.7)]),
+  );
+  const catIcon = (name) => (categoryDrawings[name] || categoryDrawings.tag)();
+  const catLabel = (name) => categoryLabels[name] || 'Tag';
+
   // ---- motion: one spring for things you hold, two curves for things that move by themselves
 
   const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -432,6 +492,7 @@
     last4: 'Enter the card’s last four digits.',
     amount: 'Enter an amount more than zero.',
     day: 'Choose the day it starts on.',
+    icon: 'Choose one of the pictures.',
   };
   const WORDS = {
     offline: 'The site can’t be reached. Check your connection and try again.',
@@ -440,6 +501,7 @@
     'not-found': 'That is no longer here. Go back and open it again.',
     'admin-fixed': 'The admin can’t be removed or given another address here.',
     'email-taken': 'Someone else here already has this address.',
+    'name-taken': 'Another category already has that name.',
     'not-a-picture': 'That file isn’t a picture we can use.',
     'too-large': 'That picture is too large.',
     unavailable: 'The bank can’t be reached right now. Try again in a few minutes.',
@@ -608,6 +670,9 @@
     drawing,
     icons,
     cardMark,
+    catIcon,
+    catLabel,
+    CATEGORY_ICONS,
     calm,
     wait,
     move,

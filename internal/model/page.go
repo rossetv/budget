@@ -34,8 +34,10 @@ type PeriodPage struct {
 	TrackFrom Date `json:"trackFrom"`
 	// Rate is null while amounts are in the account's currency with nothing to translate: no currency chosen, or
 	// the one chosen is the account's. Otherwise it says at what rate they are translated, or why they are not.
-	Rate   *RateLine      `json:"rate"`
-	Period *PeriodFigures `json:"period"` // null until an account that counts has been read, even when disconnected
+	Rate *RateLine `json:"rate"`
+	// Categories are every category there is, in the order they were made, for the pickers of the page.
+	Categories []Category     `json:"categories"`
+	Period     *PeriodFigures `json:"period"` // null until an account that counts has been read, even when disconnected
 	// InAccount holds the same figures in the account's currency. It is set by View.PeriodBoth, for Claude, and
 	// only when the amounts above are translated; it is null in the page's own answer.
 	InAccount *PeriodFigures `json:"inAccount"`
@@ -142,18 +144,25 @@ type Purchase struct {
 	Reference string    `json:"reference"` // shown as the transaction id; empty when the bank gives none
 	Date      Date      `json:"date"`      // Entry.Day
 	Time      string    `json:"time"`      // 15:04, or empty when the bank gives no time on that date
-	Name      string    `json:"name"`
-	Amount    Cents     `json:"amount"` // negative for money back
-	Paid      *Cents    `json:"paid"`   // what the account was charged, in RateLine.From; null unless Amount is translated
-	Rate      *RateLine `json:"rate"`   // in a PurchaseList only: the rate of the period this purchase falls in; null in a page, which has its own
+	Name      string    `json:"name"`      // the merchant's custom name when one is set, otherwise Merchant
+	Merchant  string    `json:"merchant"`  // the merchant's own name, as the bank gave it
+	Amount    Cents     `json:"amount"`    // negative for money back
+	Paid      *Cents    `json:"paid"`      // what the account was charged, in RateLine.From; null unless Amount is translated
+	Rate      *RateLine `json:"rate"`      // in a PurchaseList only: the rate of the period this purchase falls in; null in a page, which has its own
 	Pending   bool      `json:"pending"`
 	By        int64     `json:"by"` // Person.ID
 	Way       Way       `json:"way"`
 	Network   string    `json:"network"` // as Card.Network
 	Account   string    `json:"account"` // the name of the account it was paid from
 	Original  *Original `json:"original"`
-	BankText  string    `json:"bankText"` // empty when it says the same as Name
+	BankText  string    `json:"bankText"` // empty when it says the same as the shop's own name
 	IBAN      string    `json:"iban"`     // the other side's
+	// Category and CategoryID are the category it shows, and how it was arrived at: its own choice first,
+	// then the merchant's default, then the bank's merchant category code. Both empty and 0 when it has none.
+	Category           string `json:"category"`
+	CategoryID         int64  `json:"categoryId"`
+	OwnCategory        bool   `json:"ownCategory"`        // Category is the person's choice for this purchase alone
+	MerchantCategoryID int64  `json:"merchantCategoryId"` // the merchant's default category, 0 when it has none
 }
 
 type Original struct {
@@ -177,7 +186,8 @@ type Profile struct {
 	Ways            []OwnedWay   `json:"ways"`
 	AccountCurrency Currency     `json:"accountCurrency"` // empty code while no account counts
 	// Rate is the rate of today for this person's own currency, or why there is none; null while they have not chosen one.
-	Rate *RateLine `json:"rate"`
+	Rate       *RateLine  `json:"rate"`
+	Categories []Category `json:"categories"`
 }
 
 type PersonDetail struct {
@@ -222,7 +232,8 @@ type Settings struct {
 	// TrackFrom is the day tracking starts, empty when everything is shown.
 	TrackFrom Date `json:"trackFrom"`
 	// Budgets are the budgets over time; Budget above describes the one in use, with the transfers to choose from.
-	Budgets BudgetList `json:"budgets"`
+	Budgets    BudgetList `json:"budgets"`
+	Categories []Category `json:"categories"`
 }
 
 // BudgetPhase says where a budget stands against today.
@@ -397,6 +408,26 @@ type TrackingPreview struct {
 	Hidden int `json:"hidden"` // the purchases dated before From, whatever the start is now; the balance does not change
 }
 
+// CategoryInput adds a category or puts it in the place of one.
+type CategoryInput struct {
+	Name string `json:"name"`
+	Icon string `json:"icon"` // one of CategoryIcons
+}
+
+// MerchantRename sets the name shown for a merchant, or goes back to the bank's own with an empty Name.
+type MerchantRename struct {
+	Merchant string `json:"merchant"` // the merchant's own name, as Purchase.Merchant
+	Name     string `json:"name"`     // empty for the bank's own
+}
+
+// PurchaseCategoryChange chooses a category. With Merchant, it is the default for every purchase from that
+// merchant and this purchase's own choice goes. CategoryID nil follows the default, 0 is uncategorised, and a
+// Category.ID chooses one. With Merchant, nil removes the merchant's default.
+type PurchaseCategoryChange struct {
+	Merchant   bool   `json:"merchant"`
+	CategoryID *int64 `json:"categoryId"`
+}
+
 // BudgetOutlook says what a BudgetInput would do. For one that is not valid it is not given: the error is.
 type BudgetOutlook struct {
 	Rhythm        // the days periods of it begin on; for a matched one, those of its transfer
@@ -443,6 +474,7 @@ const (
 	ProblemFuture      ProblemCode = "future"        // 400 with Field "from": a tracking start after today
 	ProblemSameDay     ProblemCode = "same-day"      // 409 with Field "first": another budget begins on that day
 	ProblemOnlyBudget  ProblemCode = "only-budget"   // 409, the only budget cannot be removed
+	ProblemNameTaken   ProblemCode = "name-taken"    // 409, another category has that name
 	ProblemNotPicture  ProblemCode = "not-a-picture" // 415
 	ProblemTooLarge    ProblemCode = "too-large"     // 413
 	ProblemUnavailable ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer

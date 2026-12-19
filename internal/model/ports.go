@@ -27,6 +27,8 @@ var (
 	ErrSameDay       = errors.New("another budget begins on that day")
 	ErrOnlyBudget    = errors.New("the only budget cannot be removed")
 	ErrNoRate        = errors.New("no rate is known for these currencies")
+	ErrNameTaken     = errors.New("another category has that name")
+	ErrNoCategory    = errors.New("no such category")
 )
 
 // NotTrackedError is an ErrOutOfReach for a day before the tracking start, which From is.
@@ -98,6 +100,24 @@ type Store interface {
 	RatesOn(ctx context.Context, day Date) (DayRates, error)
 	// RateDays gives the days from from to to, both included, that are kept, those without rates too.
 	RateDays(ctx context.Context, from, to Date) ([]Date, error)
+
+	// Categories gives every category, in the order they were made.
+	Categories(ctx context.Context) ([]Category, error)
+	// AddCategory adds one, ErrNameTaken when another has that name.
+	AddCategory(ctx context.Context, name, icon string) error
+	// RenameCategory puts another name and icon on one; ErrNotFound, or ErrNameTaken for a name another has.
+	RenameCategory(ctx context.Context, id int64, name, icon string) error
+	// RemoveCategory deletes one. Purchases and merchants that had it become uncategorised.
+	RemoveCategory(ctx context.Context, id int64) error
+	// RenameMerchant gives a merchant the name shown in place of the bank's, or leaves custom empty for the
+	// bank's own. The store makes the key with MerchantKey.
+	RenameMerchant(ctx context.Context, merchant, custom string) error
+	// SetMerchantCategory makes a category the default for every purchase from a merchant, or removes it
+	// with nil. ErrNoCategory for one that does not exist.
+	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
+	// SetPurchaseCategory sets a purchase's own category by Purchase.ID, or removes it with nil. The store
+	// makes the key with MerchantKey; ErrNotFound for an unknown id, ErrNoCategory for a missing category.
+	SetPurchaseCategory(ctx context.Context, id string, category *int64) error
 }
 
 // DayRates holds the rates of one day.
@@ -222,6 +242,8 @@ type View interface {
 	Period(ctx context.Context, p Person, ago int) (PeriodPage, error)
 	// Purchases leaves out the days the person may not see; PurchaseList.Since says where those end.
 	Purchases(ctx context.Context, p Person, from, to Date) (PurchaseList, error)
+	// Purchase gives a list of one found by Purchase.ID, with the same limits as Period.
+	Purchase(ctx context.Context, p Person, id string) (PurchaseList, error)
 	Profile(ctx context.Context, p Person) (Profile, error)
 	// The rest is the admin's; the caller checks that.
 	Settings(ctx context.Context) (Settings, error)

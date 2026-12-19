@@ -82,6 +82,7 @@
             "date": "2027-02-10",
             "time": "13:20",
             "name": "Green Basket",
+            "merchant": "Green Basket",
             "amount": 2340,
             "paid": null,
             "rate": null,
@@ -95,7 +96,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "dcdb12f42d73f472807a369d4da91144",
@@ -103,6 +108,7 @@
             "date": "2027-02-10",
             "time": "08:45",
             "name": "Corner Coffee",
+            "merchant": "Corner Coffee",
             "amount": 860,
             "paid": null,
             "rate": null,
@@ -116,7 +122,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -130,6 +140,7 @@
             "date": "2027-02-09",
             "time": "17:10",
             "name": "Harbour Pharmacy",
+            "merchant": "Harbour Pharmacy",
             "amount": 1890,
             "paid": null,
             "rate": null,
@@ -143,7 +154,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "a3917b72549398ecf972a71a14b236ce",
@@ -151,6 +166,7 @@
             "date": "2027-02-09",
             "time": "13:05",
             "name": "Noodle House",
+            "merchant": "Noodle House",
             "amount": 3360,
             "paid": null,
             "rate": null,
@@ -164,7 +180,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "440a8d9066a4b31e9150c7c64045a460",
@@ -172,6 +192,7 @@
             "date": "2027-02-09",
             "time": "09:05",
             "name": "City Trams",
+            "merchant": "City Trams",
             "amount": 720,
             "paid": null,
             "rate": null,
@@ -188,7 +209,11 @@
               "amount": "6.00"
             },
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -202,6 +227,7 @@
             "date": "2027-02-08",
             "time": "21:15",
             "name": "Quick Courier",
+            "merchant": "Quick Courier",
             "amount": 1830,
             "paid": null,
             "rate": null,
@@ -218,7 +244,11 @@
               "amount": ""
             },
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "6a21efc57f2ba8aa045004f2f18eb222",
@@ -226,6 +256,7 @@
             "date": "2027-02-08",
             "time": "10:30",
             "name": "Seaside Books",
+            "merchant": "Seaside Books",
             "amount": 1000,
             "paid": null,
             "rate": null,
@@ -239,11 +270,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

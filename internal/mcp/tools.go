@@ -37,7 +37,7 @@ func (t *tools) register(s *sdk.Server) {
 	add(s, toolNames[0], "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
 	add(s, toolNames[1], "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	add(s, toolNames[2], "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	add(s, toolNames[3], "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN and the transaction id.", t.purchase)
+	add(s, toolNames[3], "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category, and the bank's own name for the shop when a custom name is shown.", t.purchase)
 	add(s, toolNames[4], "What the figures leave out: accounts not in them yet, and the money that is never counted as spending.", t.notCounted)
 }
 

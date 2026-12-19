@@ -790,9 +790,12 @@
   const paidAs = ({ currency, amount }) =>
     amount ? money(currency, amount, view.page.currency.code) : `in ${currency}`;
 
+  const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
+
   function row(p) {
     const back = p.amount < 0;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
+    const cat = p.category ? categoryOf(p) : null;
     return h(
       'li',
       h(
@@ -803,6 +806,7 @@
           'span.what',
           h('b', p.name),
           h('small', capital([p.time, how, back && 'money back'].filter(Boolean).join(', '))),
+          p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
         ),
         h(
           'span.sum',

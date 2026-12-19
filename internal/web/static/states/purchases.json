@@ -74,6 +74,7 @@
             "date": "2027-02-10",
             "time": "11:00",
             "name": "Blue Door Clothing",
+            "merchant": "Blue Door Clothing",
             "amount": -1500,
             "paid": null,
             "rate": null,
@@ -87,7 +88,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "BLUE DOOR CLOTHING 0042",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "28b522cf4c2f5a34adaaf0fb9994cd67",
@@ -95,6 +100,7 @@
             "date": "2027-02-10",
             "time": "09:05",
             "name": "City Trams",
+            "merchant": "City Trams",
             "amount": 720,
             "paid": null,
             "rate": null,
@@ -111,7 +117,11 @@
               "amount": "6.00"
             },
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "2845a471007706d6e54b3369f7aa019d",
@@ -119,6 +129,7 @@
             "date": "2027-02-10",
             "time": "",
             "name": "Green Basket",
+            "merchant": "Green Basket",
             "amount": 2340,
             "paid": null,
             "rate": null,
@@ -132,7 +143,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -146,6 +161,7 @@
             "date": "2027-02-09",
             "time": "21:15",
             "name": "Quick Courier",
+            "merchant": "Quick Courier",
             "amount": 1830,
             "paid": null,
             "rate": null,
@@ -162,7 +178,11 @@
               "amount": ""
             },
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "0727214948a50e7486f139fcb5be7ebd",
@@ -170,6 +190,7 @@
             "date": "2027-02-09",
             "time": "08:00",
             "name": "Example Phone Company",
+            "merchant": "Example Phone Company",
             "amount": 3500,
             "paid": null,
             "rate": null,
@@ -183,7 +204,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "Bill 1000001",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -197,6 +222,7 @@
             "date": "2027-02-08",
             "time": "20:12",
             "name": "Robin Example",
+            "merchant": "Robin Example",
             "amount": 4000,
             "paid": null,
             "rate": null,
@@ -210,7 +236,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "Dinner on Saturday",
-            "iban": "DE89370400440532013000"
+            "iban": "DE89370400440532013000",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "5a8a141b48565e53e97b1c31c351788b",
@@ -218,6 +248,7 @@
             "date": "2027-02-08",
             "time": "12:00",
             "name": "Account fee",
+            "merchant": "Account fee",
             "amount": 110,
             "paid": null,
             "rate": null,
@@ -231,7 +262,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "b38beae343c98d63f839ef389adfef2d",
@@ -239,6 +274,7 @@
             "date": "2027-02-08",
             "time": "10:30",
             "name": "Seaside Books",
+            "merchant": "Seaside Books",
             "amount": 1000,
             "paid": null,
             "rate": null,
@@ -252,11 +288,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }
