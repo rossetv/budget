@@ -251,7 +251,8 @@
         if (card && exp && exp.classList.contains('open')) {
           card.click();
           card.focus({ preventScroll: true });
-        } else if (form && !form.hidden) {
+        } else if (form && !form.hidden && !form.inert) {
+          // A rename field folding shut stays visible but inert, so once it is closing it is no layer at all.
           const cancel = $('.rename .cancel', form);
           if (cancel && !cancel.disabled) cancel.click();
         } else {

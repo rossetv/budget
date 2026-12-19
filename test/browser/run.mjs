@@ -4134,6 +4134,138 @@ try {
     });
   });
 
+  // The rename field and title state of the open purchase sheet, including inline leftovers.
+  const readRename = (page) =>
+    page.run(`(() => {
+      const sheet = document.getElementById('sheet');
+      const form = sheet.querySelector('.rename');
+      const toggle = sheet.querySelector('.title-edit');
+      const title = document.getElementById('sheet-title');
+      return {
+        open: !sheet.hidden && !!sheet.querySelector('.panel'),
+        formShown: !!form?.offsetParent,
+        formHidden: form?.hidden,
+        formInert: form?.inert,
+        pointerEvents: form?.style.pointerEvents,
+        overflow: form?.style.overflow,
+        expanded: toggle?.getAttribute('aria-expanded'),
+        title: title?.textContent,
+        titleShown: !!title?.offsetParent,
+        titleInRow: !!toggle?.contains(title),
+      };
+    })()`);
+  // Pauses the rename fold on the same Escape that starts it, so a following Escape lands before it settles.
+  const escapeDuringFold = async (page) => {
+    await page.run(`(() => {
+      const freeze = (e) => {
+        if (e.key !== 'Escape') return;
+        document.querySelector('#sheet .rename')?.getAnimations({ subtree: true }).forEach((a) => a.pause());
+        removeEventListener('keydown', freeze);
+      };
+      addEventListener('keydown', freeze);
+    })()`);
+    await pressKey(page, 'Escape');
+    await page.until(
+      `document.querySelector('#sheet .rename')?.getAnimations({ subtree: true }).some((a) => a.playState === 'paused')`,
+      'the rename fold to pause',
+    );
+  };
+  const cancelDuringFold = async (page) => {
+    await page.run(`(() => {
+      [...document.querySelectorAll('#sheet .rename button')].find((b) => b.textContent.trim() === 'Cancel').click();
+      document.querySelector('#sheet .rename').getAnimations({ subtree: true }).forEach((a) => a.pause());
+    })()`);
+  };
+  const expectRenameClean = (now, title, where) => {
+    expect(now.open && now.formHidden && !now.formShown, `${where}: the rename form is showing: ${JSON.stringify(now)}`);
+    expect(
+      now.formInert === false && now.pointerEvents === '' && now.overflow === '',
+      `${where}: the rename form kept inline or inert state: ${JSON.stringify(now)}`,
+    );
+    expect(
+      now.titleShown && now.titleInRow && now.expanded === 'false' && now.title === title,
+      `${where}: the title is wrong: ${JSON.stringify(now)}`,
+    );
+  };
+
+  for (const state of ['details', 'categorised']) {
+    const second = state === 'details' ? 'Corner Grocer' : 'Corner Shop';
+    for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
+      for (const dark of [false, true]) {
+        await withState(state, '', async (dev) => {
+          await check(
+            `the purchase sheet closes on Escape while the rename field folds shut at ${width}x${height}, ${dark ? 'dark' : 'light'}, ${state}`,
+            async () => {
+              const page = await open(dev.address, { width, height }, dark);
+              await page.settled();
+              await openPurchaseSheet(page, 'Quickdish.example');
+              await settleSheet(page);
+              const firstTitle = await page.run(`document.getElementById('sheet-title').textContent`);
+              await openRename(page);
+
+              // Escape cancels the rename and starts its closing fold; Escape before the fold settles closes the sheet.
+              await escapeDuringFold(page);
+              const folding = await readRename(page);
+              expect(
+                folding.open && folding.formShown && folding.formHidden === false && folding.formInert,
+                `the rename form was not mid-fold after Escape: ${JSON.stringify(folding)}`,
+              );
+              await pressKey(page, 'Escape');
+              await page.until(`document.getElementById('sheet').hidden`, 'the second Escape to close the sheet');
+
+              // Reopening another purchase shows the title in the title row with a fresh, hidden rename form.
+              await openPurchaseSheet(page, second);
+              await settleSheet(page);
+              expectRenameClean(await readRename(page), second, 'after Escape closed the sheet mid-fold');
+
+              // Cancel starts the same fold, and Escape during it closes the sheet too.
+              await openRename(page);
+              await cancelDuringFold(page);
+              const canceling = await readRename(page);
+              expect(
+                canceling.open && canceling.formShown && canceling.formHidden === false && canceling.formInert,
+                `the rename form was not mid-fold after Cancel: ${JSON.stringify(canceling)}`,
+              );
+              await pressKey(page, 'Escape');
+              await page.until(`document.getElementById('sheet').hidden`, 'Escape during the Cancel fold to close the sheet');
+
+              await openPurchaseSheet(page, 'Quickdish.example');
+              await settleSheet(page);
+              expectRenameClean(await readRename(page), firstTitle, 'after Escape closed the sheet mid-Cancel fold');
+              await finished(page);
+            },
+          );
+        });
+      }
+    }
+  }
+
+  for (const dark of [false, true]) {
+    await withState('details', '', async (dev) => {
+      await check(
+        `the purchase sheet closes on Escape after renaming cancels at once under reduced motion at 390x844, ${dark ? 'dark' : 'light'}`,
+        async () => {
+          const page = await openReduced(dev, phone, dark);
+          await page.settled();
+          await openPurchaseSheet(page, 'Quickdish.example');
+          const title = await page.run(`document.getElementById('sheet-title').textContent`);
+          await openRename(page);
+          await pressKey(page, 'Escape');
+          await settleSheet(page);
+          let now = await readRename(page);
+          expect(now.open && now.formHidden && !now.formShown, `Escape left the rename form open under reduced motion: ${JSON.stringify(now)}`);
+          expect(now.titleShown && now.titleInRow && now.expanded === 'false' && now.title === title, `Escape left the title wrong: ${JSON.stringify(now)}`);
+          await pressKey(page, 'Escape');
+          await page.until(`document.getElementById('sheet').hidden`, 'Escape to close the sheet');
+          await openPurchaseSheet(page, 'Corner Grocer');
+          await settleSheet(page);
+          expectRenameClean(await readRename(page), 'Corner Grocer', 'after reduced-motion Escape closed the sheet');
+          await finished(page);
+        },
+      );
+    });
+  }
+
   for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
     for (const dark of [false, true]) {
       await withState('categorised', '', async (dev) => {
