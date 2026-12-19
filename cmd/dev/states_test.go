@@ -15,9 +15,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
 )
 
 const site = "http://127.0.0.1:8080"
@@ -53,12 +55,13 @@ type shown struct {
 	owners map[model.Way]int64
 	model.Ledger
 	rules model.Rules
+	view  *view.View
 }
 
 func look(t *testing.T, h *household) shown {
 	t.Helper()
 	ctx := t.Context()
-	s := shown{t: t, store: h.store, start: h.start}
+	s := shown{t: t, store: h.store, start: h.start, view: h.view}
 	var err error
 	ok := func() {
 		t.Helper()
@@ -167,6 +170,48 @@ func oneOfEach(s shown) {
 	}
 	s.is("one is pending", pending)
 	s.is("one has its price in another currency", inAnotherCurrency)
+}
+
+func categorisedWeek(s shown) {
+	oneOfEach(s)
+	ctx := s.t.Context()
+	categories, err := s.store.Categories(ctx)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.is("forty categories", len(categories) == 40)
+	s.is("the long category is among them", slices.ContainsFunc(categories, func(c model.Category) bool { return c.Name == longCategory }))
+	page, err := s.view.Period(ctx, s.people[0], 0)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var all []model.Purchase
+	for _, d := range page.Period.Days {
+		all = append(all, d.Purchases...)
+	}
+	fromMerchant := func(merchant string) model.Purchase {
+		for _, p := range all {
+			if p.Merchant == merchant {
+				return p
+			}
+		}
+		s.t.Fatalf("no purchase from %s this week", merchant)
+		return model.Purchase{}
+	}
+	corner := fromMerchant("Corner Grocer")
+	s.is("Corner Grocer is renamed and has its own long category",
+		corner.Name == "Corner Shop" && corner.Name != corner.Merchant && corner.OwnCategory &&
+			corner.Category == longCategory && corner.CategoryID != 0 && utf8.RuneCountInString(corner.Category) == 30)
+	pantry := fromMerchant("Pantry Lane")
+	s.is("Pantry Lane is renamed to a long name and follows its merchant default",
+		pantry.Name == longMerchant && utf8.RuneCountInString(pantry.Name) == 30 && !pantry.OwnCategory &&
+			pantry.MerchantCategoryID != 0 && pantry.CategoryID == pantry.MerchantCategoryID && pantry.Category == merchantDefaultCategory)
+	harbour := fromMerchant("Harbour Cafe")
+	s.is("Harbour Cafe is set aside as uncategorised",
+		harbour.OwnCategory && harbour.CategoryID == 0 && harbour.Category == "" && harbour.MerchantCategoryID == 0)
+	quickdish := fromMerchant("Quickdish.example")
+	s.is("one purchase still takes the bank's category", !quickdish.OwnCategory && quickdish.MerchantCategoryID == 0 && quickdish.CategoryID != 0)
+	s.is("a purchase is pending", slices.ContainsFunc(all, func(p model.Purchase) bool { return p.Pending }))
 }
 
 func inTenge1(s shown) {
@@ -346,7 +391,8 @@ var promises = map[string]func(shown){
 	},
 
 	"purchases": oneOfEach, "details": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
-	"earlier": earlier, "earlier-1": earlier, "earlier-2": earlier, "earlier-3": earlier, "earlier-4": earlier, "earlier-5": earlier,
+	"categorised": categorisedWeek,
+	"earlier":     earlier, "earlier-1": earlier, "earlier-2": earlier, "earlier-3": earlier, "earlier-4": earlier, "earlier-5": earlier,
 
 	"new-admin": noBankYet, "new-member": noBankYet, "setup-people": noBankYet, "banks": noBankYet,
 	"disconnected-admin": accessEnded, "disconnected-member": accessEnded,

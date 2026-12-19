@@ -33,6 +33,7 @@ var states = []state{
 	{"soon", alex, "/", "renew Example Bank from Settings", soon},
 	{"slow", sam, "/", "the first read takes about a minute", slow},
 	{"purchases", alex, "/", "", now(purchases)},
+	{"categorised", alex, "/", "open a purchase to see its category and the categories to choose from", categorised},
 	{"computer", sam, "/", "make the window wide", now(devbank.First)},
 	{"no-budget", sam, "/", "", now(devbank.First().NoTopUps)},
 	{"day", sam, "/", "", now(daily)},
@@ -504,6 +505,91 @@ func purchases() devbank.Ledger {
 		Again(moneyBack, in2027(time.May, 3, 10, 20), sameAmount).
 		Again(inTheBank, in2027(time.May, 3, 16, 3), sameAmount).
 		WithBalance(122_25 + extraBefore)
+}
+
+// The names the categorised state gives its long merchant and category, and the merchant's default.
+const (
+	longMerchant            = "The Old Town Artisanal Grocery"
+	longCategory            = "Specialist kitchenware & tools"
+	merchantDefaultCategory = "Household & cleaning"
+)
+
+// extraCategories bring the twelve built-in ones up to forty, using the product's drawings.
+var extraCategories = []string{
+	"Pets", "Gifts", "Books", "Music", "Coffee", "Cycle repairs", "Streaming",
+	"Phone & data", "Garden", "Diy & hardware", "Clothing", "Shoes", "Jewellery",
+	"Sports", "Fitness", "Cinema", "Hobbies", "Childcare", "School & study",
+	"Charity", "Insurance", "Bank charges", "Taxi", "Parking", "Car costs",
+	merchantDefaultCategory, "Home improvements & repairs", longCategory,
+}
+
+// categorised has a week of purchases settled in each way a category can be: a renamed merchant, a
+// purchase with a choice of its own, one following its merchant's default, one set aside as
+// uncategorised, and a pending one among them, all with many categories to choose from.
+func categorised(ctx context.Context, h *household) error {
+	if err := now(purchases)(ctx, h); err != nil {
+		return err
+	}
+	for i, name := range extraCategories {
+		if err := h.store.AddCategory(ctx, name, model.CategoryIcons[i%len(model.CategoryIcons)]); err != nil {
+			return err
+		}
+	}
+	categories, err := h.store.Categories(ctx)
+	if err != nil {
+		return err
+	}
+	ids := make(map[string]int64, len(categories))
+	for _, c := range categories {
+		ids[c.Name] = c.ID
+	}
+	admin, err := h.store.PersonByEmail(ctx, alex)
+	if err != nil {
+		return err
+	}
+	page, err := h.view.Period(ctx, admin, 0)
+	if err != nil {
+		return err
+	}
+	bought := func(merchant string) (model.Purchase, error) {
+		if page.Period != nil {
+			for _, d := range page.Period.Days {
+				for _, p := range d.Purchases {
+					if p.Merchant == merchant {
+						return p, nil
+					}
+				}
+			}
+		}
+		return model.Purchase{}, errors.New("no purchase from " + merchant + " in this week")
+	}
+	corner, err := bought("Corner Grocer")
+	if err != nil {
+		return err
+	}
+	if err := h.store.RenameMerchant(ctx, "Corner Grocer", "Corner Shop"); err != nil {
+		return err
+	}
+	own := ids[longCategory]
+	if err := h.store.SetPurchaseCategory(ctx, corner.ID, &own); err != nil {
+		return err
+	}
+	if _, err := bought("Pantry Lane"); err != nil {
+		return err
+	}
+	if err := h.store.RenameMerchant(ctx, "Pantry Lane", longMerchant); err != nil {
+		return err
+	}
+	defaultCategory := ids[merchantDefaultCategory]
+	if err := h.store.SetMerchantCategory(ctx, "Pantry Lane", &defaultCategory); err != nil {
+		return err
+	}
+	harbour, err := bought("Harbour Cafe")
+	if err != nil {
+		return err
+	}
+	none := int64(0)
+	return h.store.SetPurchaseCategory(ctx, harbour.ID, &none)
 }
 
 func earlierWeeks() devbank.Ledger {
