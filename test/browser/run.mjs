@@ -614,6 +614,62 @@ try {
     await page.run(`document.querySelector('#sheet .shut').click()`);
     await page.until(`document.getElementById('sheet').hidden`, 'the purchase sheet to close');
   };
+  // Picks up a purchase's id from its row in the list.
+  const rowId = (page, name) =>
+    page.run(`(() => {
+      const row = [...document.querySelectorAll('.list button.buy')].find(
+        (b) => b.querySelector('.buy-name')?.textContent === ${quoted(name)},
+      );
+      return row ? row.getAttribute('data-id') || '' : null;
+    })()`);
+  // Renames the purchase open in the sheet and waits for the server's figures to come back.
+  const renameTo = async (page, typed, shown) => {
+    await openRename(page);
+    await page.run(`(() => {
+      const input = document.querySelector('#sheet #rename-input');
+      input.value = ${quoted(typed)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await page.run(`document.querySelector('#sheet .rename button[type=submit]').click()`);
+    await page.until(
+      `document.getElementById('sheet-title')?.textContent === ${quoted(shown)} && !document.querySelector('#sheet .rename')?.offsetParent`,
+      `the sheet title ${shown}`,
+    );
+    await page.until(`document.activeElement === document.querySelector('#sheet .title-edit')`, 'focus back on the title');
+    await settleSheet(page);
+    await page.settled();
+  };
+  // Clicks the sheet's Close button with a real mouse.
+  const clickCloseAt = async (page) => {
+    const at = await page.run(`(() => {
+      const r = document.querySelector('#sheet .shut').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await clickAt(page, at.x, at.y);
+  };
+  // Reads the row that holds focus in the list, or that focus fell to the page itself.
+  const activeListRow = (page) =>
+    page.run(`(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body || el === document.documentElement) return { body: true };
+      return {
+        body: false,
+        buy: !!el.matches?.('.list button.buy'),
+        name: el.querySelector?.('.buy-name')?.textContent || '',
+        id: el.getAttribute?.('data-id') || '',
+        k: el.getAttribute?.('data-k') || '',
+      };
+    })()`);
+  // Waits for the list to settle and checks focus stays on this purchase's row.
+  const expectRowFocus = async (page, name, id) => {
+    await page.until(
+      `[...document.querySelectorAll('.list button.buy')].some((b) => b.querySelector('.buy-name')?.textContent === ${quoted(name)})`,
+      `the ${name} row to show`,
+    );
+    await page.settled();
+    const at = await activeListRow(page);
+    expect(at.buy && !at.body && at.name === name && at.id === id, `focus is not on the ${name} row: ${JSON.stringify(at)}`);
+  };
   const catCard = (page) =>
     page.run(`(() => {
       const card = document.querySelector('#sheet .cat-card');
@@ -4526,6 +4582,82 @@ try {
           await finished(page);
         });
 
+        await check(`the purchase list keeps focus on the renamed purchase’s row after closing at ${look}`, async () => {
+          const page = await fresh();
+          try {
+            const id = await rowId(page, 'Corner Shop');
+            expect(id, 'the Corner Shop row carries no purchase id');
+            // Rename, then close with a real mouse click on Close.
+            await openPurchaseSheet(page, 'Corner Shop');
+            await renameTo(page, 'Saved Name', 'Saved Name');
+            await clickCloseAt(page);
+            await page.until(`document.getElementById('sheet').hidden`, 'the purchase sheet to close');
+            await expectRowFocus(page, 'Saved Name', id);
+            // Rename again, then close with Escape.
+            await openPurchaseSheet(page, 'Saved Name');
+            await renameTo(page, 'Another Name', 'Another Name');
+            await pressKey(page, 'Escape');
+            await page.until(`document.getElementById('sheet').hidden`, 'Escape to close the sheet');
+            await expectRowFocus(page, 'Another Name', id);
+          } finally {
+            await ask(page, 'PATCH', '/api/merchants', { merchant: 'Corner Grocer', name: 'Corner Shop' });
+            await finished(page);
+          }
+        });
+
+        await check(`the purchase list keeps focus on the restored bank-name row after closing at ${look}`, async () => {
+          const page = await fresh();
+          try {
+            const id = await rowId(page, 'Corner Shop');
+            expect(id, 'the Corner Shop row carries no purchase id');
+            await openPurchaseSheet(page, 'Corner Shop');
+            await renameTo(page, 'Saved Name', 'Saved Name');
+            await renameTo(page, '', 'Corner Grocer');
+            await clickCloseAt(page);
+            await page.until(`document.getElementById('sheet').hidden`, 'the purchase sheet to close');
+            await expectRowFocus(page, 'Corner Grocer', id);
+          } finally {
+            await ask(page, 'PATCH', '/api/merchants', { merchant: 'Corner Grocer', name: 'Corner Shop' });
+            await finished(page);
+          }
+        });
+
+        await check(`the purchase list keeps focus on a category-saved row after closing at ${look}`, async () => {
+          const page = await fresh();
+          let original = null;
+          try {
+            const id = await rowId(page, 'Corner Shop');
+            expect(id, 'the Corner Shop row carries no purchase id');
+            original = await page.run(`(() => {
+              const p = budget.view.page.period.days.flatMap((d) => d.purchases).find((x) => x.name === 'Corner Shop');
+              return p ? { id: p.id, categoryId: p.categoryId } : null;
+            })()`);
+            expect(original && original.id === id && original.categoryId, `the Corner Shop purchase reads ${JSON.stringify(original)}`);
+            await openPurchaseSheet(page, 'Corner Shop');
+            await openChooser(page);
+            await page.run(
+              `[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl')?.textContent === 'Eating out').click()`,
+            );
+            await page.until(`document.querySelector('#sheet .cat-name')?.textContent === 'Eating out'`, 'the chosen category');
+            await page.until(`!document.querySelector('#sheet .cat-panel')?.classList.contains('busy')`, 'the category save to settle');
+            await settleSheet(page);
+            await page.settled();
+            await clickCloseAt(page);
+            await page.until(`document.getElementById('sheet').hidden`, 'the purchase sheet to close');
+            await expectRowFocus(page, 'Corner Shop', id);
+            const row = await listRow(page, 'Corner Shop');
+            expect(row && row.catName === 'Eating out', `the saved category row reads ${JSON.stringify(row && row.catName)}`);
+          } finally {
+            if (original) {
+              await ask(page, 'PUT', `/api/purchases/${encodeURIComponent(original.id)}/category`, {
+                merchant: false,
+                categoryId: original.categoryId,
+              });
+            }
+            await finished(page);
+          }
+        });
+
         await check(`the purchase list has no horizontal overflow at ${look}`, async () => {
           const page = await fresh();
           await fits(page);
@@ -4560,6 +4692,19 @@ try {
           waited.pending.animation === 'none' && waited.pending.duration === '0s' && waited.pending.iteration === '1',
           `the reduced-motion pending dot pulses ${JSON.stringify({ name: waited.pending.animation, duration: waited.pending.duration, iteration: waited.pending.iteration })}`,
         );
+        await finished(page);
+      });
+
+      await check(`the purchase list keeps focus on the renamed row after closing under reduced motion at 390x844, ${dark ? 'dark' : 'light'}`, async () => {
+        const page = await openReduced(dev, { width: 390, height: 844 }, dark);
+        await page.settled();
+        const id = await rowId(page, 'Corner Shop');
+        expect(id, 'the Corner Shop row carries no purchase id');
+        await openPurchaseSheet(page, 'Corner Shop');
+        await renameTo(page, 'Saved Name', 'Saved Name');
+        await pressKey(page, 'Escape');
+        await page.until(`document.getElementById('sheet').hidden`, 'Escape to close the sheet');
+        await expectRowFocus(page, 'Saved Name', id);
         await finished(page);
       });
     });

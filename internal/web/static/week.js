@@ -803,6 +803,7 @@
         p.pending ? 'button.buy.pending-row' : 'button.buy',
         {
           'data-k': keys.get(p),
+          'data-id': p.id,
           'aria-haspopup': 'dialog',
           onclick: (e) => budget.details(p, e.currentTarget),
         },
@@ -940,7 +941,9 @@
     const now = pager.firstElementChild;
     if (!view.ago && now?.ago === 0 && now.made === madeOf()) return;
     const old = new Map($$('[data-k]', pager).map((e) => [e.dataset.k, e.getBoundingClientRect().top]));
-    const focused = pager.contains(document.activeElement) && document.activeElement.dataset.k;
+    const active = pager.contains(document.activeElement) ? document.activeElement : null;
+    const focusedKey = active?.dataset.k;
+    const focusedId = active?.dataset.id;
     // Someone reading further down keeps what they are reading where it is.
     const edgeOfView = home.getBoundingClientRect().top + BAR;
     const isDeep = home.scrollTop > dock();
@@ -951,7 +954,11 @@
       const anchor = rows.find((e) => e.matches('.buy') && old.get(e.dataset.k) >= edgeOfView);
       if (anchor) home.scrollTop += anchor.getBoundingClientRect().top - old.get(anchor.dataset.k);
     }
-    if (focused) rows.find((e) => e.dataset.k === focused)?.focus({ preventScroll: true });
+    // A purchase keeps its id when its row's name, and so its key, changes.
+    const target =
+      (focusedId && rows.find((e) => e.dataset.id === focusedId)) ||
+      (focusedKey && rows.find((e) => e.dataset.k === focusedKey));
+    target?.focus({ preventScroll: true });
     if (!old.size) return;
     for (const e of rows) {
       const top = old.get(e.dataset.k);
