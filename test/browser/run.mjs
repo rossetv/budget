@@ -763,6 +763,70 @@ try {
     }
   }
 
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    for (const dark of [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet keeps the amount whole when the category picker opens at ${width}x${height}, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+            const read = () =>
+              page.run(`(() => {
+                const body = document.querySelector('#sheet .sheet-body');
+                const paid = document.querySelector('#sheet .paid');
+                const b = body.getBoundingClientRect();
+                const r = paid.getBoundingClientRect();
+                return {
+                  scrollTop: body.scrollTop,
+                  bodyTop: b.top,
+                  bodyBottom: b.bottom,
+                  paidTop: r.top,
+                  paidBottom: r.bottom,
+                  paidHeight: r.height,
+                };
+              })()`);
+            const whole = (state, what) => {
+              expect(state.scrollTop === 0, `${what}: the sheet body scrolled to ${state.scrollTop}`);
+              expect(state.paidHeight > 0, `${what}: the amount is not shown`);
+              expect(
+                state.paidTop >= state.bodyTop - 0.5,
+                `${what}: the amount starts at ${state.paidTop}, above the body's clip at ${state.bodyTop}`,
+              );
+              expect(
+                state.paidBottom <= state.bodyBottom + 0.5,
+                `${what}: the amount ends at ${state.paidBottom}, below the body's clip at ${state.bodyBottom}`,
+              );
+            };
+            whole(await read(), 'before the picker opens');
+            await page.run(`document.querySelector('.catbtn').click()`);
+            await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+            await settleSheet(page);
+            whole(await read(), 'with the picker open');
+            await page.run(`byText_('.cato', 'Eating out').click()`);
+            await page.until(
+              `!!document.querySelector('#sheet .cato.on') && !document.querySelector('#sheet .catpick').hidden`,
+              'the chosen category with the picker open',
+            );
+            await page.settled();
+            await settleSheet(page);
+            whole(await read(), 'after choosing a category');
+            const toggleShown = await page.run(
+              `(() => { const t = document.querySelector('#sheet .catpick .toggle'); return !!t && !t.hidden && !!t.offsetParent; })()`,
+            );
+            expect(toggleShown, 'the merchant default toggle is not shown after choosing a category');
+            await page.run(`document.querySelector('#sheet .catpick .toggle input').click()`);
+            await page.settled();
+            await settleSheet(page);
+            whole(await read(), 'after making the category the merchant default');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
   await withState('details', '', async (dev) => {
     await check('the purchase sheet scrolls the category picker by touch without closing at 360x640', async () => {
       const page = await open(dev.address, { width: 360, height: 640 });

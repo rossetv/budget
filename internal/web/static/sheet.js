@@ -439,7 +439,14 @@
       catBtn.setAttribute('aria-expanded', String(!picker.hidden));
       if (!picker.hidden) {
         const on = [...optionButtons, noneButton].find((b) => b.classList.contains('on'));
-        on?.scrollIntoView({ block: 'nearest' });
+        // Reveal the chosen option in the grid alone: scrollIntoView would also move the outer
+        // sheet body and slide the amount under the fixed title.
+        if (on && grid.contains(on)) {
+          const box = grid.getBoundingClientRect();
+          const row = on.getBoundingClientRect();
+          if (row.top < box.top) grid.scrollTop -= box.top - row.top;
+          else if (row.bottom > box.bottom) grid.scrollTop += row.bottom - box.bottom;
+        }
       }
     }
 
