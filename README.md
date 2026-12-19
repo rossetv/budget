@@ -140,7 +140,6 @@ docker compose -f deploy/docker-compose.example.yml exec budget /budget admin al
 | `make check` | secret scan, gofmt, vet, lint and tests |
 | `make hooks` | runs `make check` and the secret scan before each push |
 | `make browser` | opens the app in headless Chrome, phone and computer, light and dark |
-| `make rates` | renews the packed exchange rates; uses the network, run it by hand about every three months |
 
 CI runs the same checks on pull requests and publishes `ghcr.io/rossetv/budget` on `main`. [CONTRIBUTING.md](CONTRIBUTING.md) describes the checks and [SECURITY.md](SECURITY.md) how to report a vulnerability privately.
 
@@ -153,8 +152,8 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 - A monthly budget is found after about 3 months, since matching needs the same transfer three times.
   Until then, set it by hand.
 - Only about 90 days of history are read at first; older history builds up from then on.
-- The rates packed into the program stop naming original currencies 6 months after their date. Run
-  `make rates` and release a new image before then.
+- A foreign card payment's original amount is worked out from the euro taken and the bank's rate, so it can be
+  off; the roundest fit is shown with a tilde (~₸1,900).
 
 [All the limits](docs/limits.md)
 
