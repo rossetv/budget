@@ -61,7 +61,7 @@ func (v *View) rateDays(ctx context.Context, l model.Ledger, at time.Time) []mod
 	if earliest == "" {
 		return nil
 	}
-	// A day rate names a payment up to a week after it, as the rules read them; older rates are never kept.
+	// A day rate names a payment up to a week after it, as the rules read them; the read stops 410 days back so the page's cost does not grow with history, so older payments show no original (the rates stay stored).
 	from := earliest.AddDays(-7)
 	if kept := model.DateOf(at).AddDays(-410); from < kept {
 		from = kept
