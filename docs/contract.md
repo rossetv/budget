@@ -131,6 +131,21 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it back, and the bank then needs
   approving again.
 
+## Time zones
+
+- Instants are stored as UTC microseconds since 1970 and sent to the page as UTC (`Z`). Entries' dates, budgets,
+  periods and rates are calendar days (`YYYY-MM-DD`) with no zone, kept as the bank or the person wrote them.
+- Each person has `Person.TimeZone`, an IANA zone such as `Europe/Dublin`; empty, the default, follows the
+  browser. The page sends the browser's IANA zone in the `X-Time-Zone` header on every API call. The web layer
+  resolves the effective zone as the person's own when set, else the header, else UTC, and puts it on the
+  request context; `internal/view` and `internal/reader` work in that zone. MCP uses the person's own zone or
+  UTC. Background reads, rates and daily copies use UTC internally.
+- `PeriodPage.timeZone` names the effective zone the page's clocks are in, and `PersonDetail.timeZone` is the
+  person's choice (`""` for automatic). The page formats instants with `Intl.DateTimeFormat` in that zone;
+  `Purchase.Time`, `Freshness.Updated` and `Freshness.NextTry` follow it; `Freshness` timestamps are UTC in JSON.
+- Setup no longer asks for a zone. A person chooses or clears their zone on their profile
+  (`PATCH /api/people/{id}` with `timeZone`); the admin may do the same on another person's page.
+
 ## Entries and days
 
 - `internal/bank` fills the booking date when the bank sends none. It takes the first of these: the value
@@ -142,9 +157,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - `Entry.Day` is the day an entry counts on: the transaction date where the bank gives one, otherwise the booking
   date. It decides the day of a purchase and its period, the day of a top-up, and how far apart the two sides
   of a transfer are. The booking date is used only for the key and for how far back each read goes.
-- The time in a reference is its first 8 characters, read as a hexadecimal number: a Unix time, taken in the
-  installation's time zone. The bank does not document this. A purchase's `time` is that time when it falls on
-  its `Day`. Otherwise it is empty and only the day shows. Within a day, purchases without a time come last.
+- The time in a reference is its first 8 characters, read as a hexadecimal number: a Unix time, a UTC instant.
+  The bank does not document this. A purchase's `time` is that instant written in the person's time zone when it
+  falls on its `Day` there. Otherwise it is empty and only the day shows. Within a day, purchases without a time
+  come last.
 - `Entry.MerchantCode` is the bank's `merchant_category_code`, trimmed, empty when it sends none. It gives the purchase its first category (`DefaultCategoryFor`).
 - `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
   where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`
@@ -234,7 +250,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 |---|---|
 | `internal/store` | saves `Ledger.Budgets`, `Kept`, rates and what a person or the installation holds; knows no rule. `ChangeBudgets` runs the function it is given on the ledger inside its transaction |
 | `internal/rules` | works out every period, budget, plan and outlook from the whole `Ledger`, the tracking start applied last; knows nothing of who is looking or of currencies |
-| `internal/reader` | `SetTracking` and `ChangeBudgets`: checks the day, takes the clock and time zone, and joins `Store` and `Rules`; the frozen periods saved are those `Plan` gives |
+| `internal/reader` | `SetTracking` and `ChangeBudgets`: checks the day, takes the clock and the request's time zone, and joins `Store` and `Rules`; the frozen periods saved are those `Plan` gives |
 | `internal/view` | what each person sees: hides what the tracking start and the look-back hide, translates, and fills `Settings` and the previews |
 | `internal/web` | checks each field of input, who may ask, and turns errors into `Problem`s |
 
@@ -250,7 +266,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   `ago` past it is a `*NotTrackedError`, which `/api/period` answers as 404 `not-found`. `PeriodPage.trackFrom`
   and `PurchaseList.trackFrom` give the day, so that the page can say that one cannot go further back and
   Claude can say when tracking began; `PurchaseList.since` is the later of that and the look-back.
-- `Reader.SetTracking` refuses a day after today in the installation's time zone with `ErrFuture`, and sets
+- `Reader.SetTracking` refuses a day after today in the person's time zone with `ErrFuture`, and sets
   `Installation.TrackingAsked` whatever the day. `TrackingPreview.hidden` is `Rules.Hidden(from)`.
 
 ## Cards

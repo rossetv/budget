@@ -76,7 +76,8 @@ func New(v *view.View, find FindPerson, check *access.Checker, log *slog.Logger)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		served.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), personKey{}, p)))
+		ctx := model.WithTimeZone(r.Context(), model.EffectiveTimeZone(p.TimeZone, r.Context()))
+		served.ServeHTTP(w, r.WithContext(context.WithValue(ctx, personKey{}, p)))
 	})
 }
 

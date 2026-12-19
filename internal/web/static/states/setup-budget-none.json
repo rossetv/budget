@@ -75,7 +75,6 @@
         ]
       }
     ],
-    "timeZone": "Europe/Dublin",
     "people": [
       {
         "id": 1,
@@ -85,7 +84,8 @@
         "picture": "",
         "email": "alex@example.com",
         "lookBack": "all",
-        "currency": ""
+        "currency": "",
+        "timeZone": ""
       },
       {
         "id": 2,
@@ -95,7 +95,8 @@
         "picture": "",
         "email": "sam@example.com",
         "lookBack": "1m",
-        "currency": ""
+        "currency": "",
+        "timeZone": ""
       }
     ],
     "ways": [

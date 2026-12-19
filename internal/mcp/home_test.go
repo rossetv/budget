@@ -81,8 +81,11 @@ func newHome(t *testing.T) *home {
 	h.sam, err = s.AddPerson(ctx, model.NewPerson{Name: "Sam", Email: "sam@example.com", LookBack: model.LookBackMonth, Last4: "2222"})
 	h.must(err)
 	h.must(s.UpdateInstallation(ctx, func(i *model.Installation) {
-		i.TimeZone, i.Bank, i.SetUp = "Europe/Dublin", model.BankID{Country: "IE", Name: "Example Bank"}, true
+		i.Bank, i.SetUp = model.BankID{Country: "IE", Name: "Example Bank"}, true
 	}))
+	zone := "Europe/Dublin"
+	h.must(s.ChangePerson(ctx, h.alex.ID, model.PersonChange{TimeZone: &zone}))
+	h.must(s.ChangePerson(ctx, h.sam.ID, model.PersonChange{TimeZone: &zone}))
 
 	main := model.Account{Hash: "main", UID: "uid-main", Holder: "Alex Sample", Name: "Main", Kind: model.AccountCurrent,
 		IBAN: "GB33BUKB20201555555555", Currency: "EUR", State: model.AccountOpen}

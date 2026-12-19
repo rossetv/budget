@@ -175,7 +175,7 @@ func (t *tools) budget(ctx context.Context, _ struct{}) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	f, said := t.figures(page, false)
+	f, said := t.figures(ctx, page, false)
 	return f, said, nil
 }
 
@@ -194,7 +194,7 @@ func (t *tools) period(ctx context.Context, in agoIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	f, said := t.figures(page, true)
+	f, said := t.figures(ctx, page, true)
 	return f, said, nil
 }
 
@@ -216,10 +216,10 @@ type notFoundSince struct {
 func (e notFoundSince) Error() string { return e.err.Error() }
 func (e notFoundSince) Unwrap() error { return e.err }
 
-func (t *tools) figures(page model.PeriodPage, withDays bool) (figures, string) {
+func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays bool) (figures, string) {
 	cur := page.Currency
 	f := figures{
-		State: page.State, Today: page.Today, Freshness: fresh(page.Freshness),
+		State: page.State, Today: page.Today, Freshness: fresh(page.Freshness, model.TimeZone(ctx)),
 		Accounts: page.Accounts, Missing: page.Missing, Access: []bankAccess{}, Unusable: page.Unusable,
 		Reach: reach{OldestAgo: page.Oldest, Limited: page.Limited}, Rate: rateOf(page.Rate), TrackFrom: page.TrackFrom,
 	}
@@ -380,7 +380,7 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 		}
 		return nil, "", &view.OutOfReachError{Since: list.Since}
 	}
-	out := purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
+	out := purchases{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), From: from, To: to, Purchases: []purchase{}}
 	if list.Currency.Code == "" { // no account counts, so there is no currency to state a total in
 		return out, noAccount + " " + out.Freshness.Said, nil
 	}
@@ -388,7 +388,7 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	if err != nil {
 		return nil, "", err
 	}
-	out = purchases{Freshness: fresh(list.Freshness), From: from, To: to, Purchases: []purchase{}}
+	out = purchases{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), From: from, To: to, Purchases: []purchase{}}
 	var total, account model.Cents
 	translated := false
 	for i, b := range list.Purchases {
@@ -465,7 +465,7 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 		return nil, "", err
 	}
 	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID, model.Currency{})
-	out := onePurchase{Freshness: fresh(list.Freshness), Purchase: p}
+	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: p}
 	said := fmt.Sprintf("A %s of %s on %s, paid by %s.", p.Kind, p.Amount, p.Date, p.PaidBy)
 	if p.MoneyBack {
 		back := p.Amount
@@ -511,7 +511,7 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	out := notCounted{Freshness: fresh(page.Freshness), Missing: page.Missing, NeverSpending: neverSpending}
+	out := notCounted{Freshness: fresh(page.Freshness, model.TimeZone(ctx)), Missing: page.Missing, NeverSpending: neverSpending}
 	return out, countedSaid(page), nil
 }
 

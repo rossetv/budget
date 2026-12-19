@@ -87,6 +87,7 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 		Me:         s.me.ID,
 		People:     faces(s.people),
 		Today:      s.money.rules.Today(),
+		TimeZone:   s.at.Location().String(),
 		Freshness:  s.freshness(),
 		Due:        s.due(),
 		Access:     s.access(),
@@ -235,11 +236,10 @@ func (v *View) Setup(ctx context.Context) (model.Setup, error) {
 		return model.Setup{}, err
 	}
 	settings := s.settings()
-	out := model.Setup{Step: s.setupStep(), Bank: s.ledger.Installation.Bank, Settings: &settings, Earliest: s.earliest}
-	if s.ledger.Installation.TimeZone != "" {
-		out.Today = s.money.rules.Today()
-	}
-	return out, nil
+	return model.Setup{
+		Step: s.setupStep(), Bank: s.ledger.Installation.Bank, Settings: &settings,
+		Today: s.money.rules.Today(), Earliest: s.earliest,
+	}, nil
 }
 
 func (v *View) PreviewBudgets(ctx context.Context, e model.BudgetEdit) (model.BudgetOutlook, error) {

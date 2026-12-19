@@ -56,7 +56,14 @@ func New(p Parts) (http.Handler, error) {
 		}
 		writeProblem(w, http.StatusForbidden, model.ProblemForbidden, "")
 	}))
-	return s.logged(secured(guard.Handler(s.routes()))), nil
+	return s.logged(secured(withClientZone(guard.Handler(s.routes())))), nil
+}
+
+// withClientZone keeps the browser's time zone on the request, for the handlers to fall back on.
+func withClientZone(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(model.WithClientTimeZone(r.Context(), r.Header.Get("X-Time-Zone"))))
+	})
 }
 
 func (s *server) routes() *http.ServeMux {
@@ -77,7 +84,6 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("POST /api/people", s.admin(s.addPerson))
 	mux.Handle("DELETE /api/people/{id}", s.admin(s.removePerson))
 	mux.Handle("GET /api/settings", s.admin(s.settings))
-	mux.Handle("PATCH /api/settings", s.admin(s.changeSettings))
 	mux.Handle("PUT /api/accounts", s.admin(s.count))
 	mux.Handle("PUT /api/tracking", s.admin(s.setTracking))
 	mux.Handle("POST /api/tracking/preview", s.admin(s.previewTracking))

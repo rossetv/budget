@@ -11,10 +11,10 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-const selectPerson = `SELECT id, admin, name, email, look_back, colour, picture_version, currency FROM people `
+const selectPerson = `SELECT id, admin, name, email, look_back, colour, picture_version, currency, time_zone FROM people `
 
 func scanPerson(scan func(...any) error) (p model.Person, err error) {
-	err = scan(&p.ID, &p.Admin, &p.Name, &p.Email, &p.LookBack, &p.Colour, &p.Picture, &p.Currency)
+	err = scan(&p.ID, &p.Admin, &p.Name, &p.Email, &p.LookBack, &p.Colour, &p.Picture, &p.Currency, &p.TimeZone)
 	return p, missing(err)
 }
 
@@ -59,7 +59,7 @@ func (s *Store) Claim(ctx context.Context, email string) (p model.Person, err er
 		}
 		p, err = scanPerson(tx.QueryRowContext(ctx, `INSERT INTO people (admin, name, email, look_back, colour)
 			VALUES (1, '', ?, ?, 0)
-			RETURNING id, admin, name, email, look_back, colour, picture_version, currency`,
+			RETURNING id, admin, name, email, look_back, colour, picture_version, currency, time_zone`,
 			cleanEmail(email), model.LookBackEverything).Scan)
 		return err
 	})
@@ -79,7 +79,7 @@ func (s *Store) AddPerson(ctx context.Context, n model.NewPerson) (p model.Perso
 		p, err = scanPerson(tx.QueryRowContext(ctx, `INSERT INTO people (name, email, look_back, colour)
 			VALUES (?, ?, ?, (SELECT min(free) FROM (SELECT 1 AS free UNION SELECT colour + 1 FROM people)
 				WHERE free NOT IN (SELECT colour FROM people)))
-			RETURNING id, admin, name, email, look_back, colour, picture_version, currency`,
+			RETURNING id, admin, name, email, look_back, colour, picture_version, currency, time_zone`,
 			n.Name, email, lookBack).Scan)
 		if err != nil || n.Last4 == "" {
 			return err
@@ -128,6 +128,9 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, c model.PersonChange
 		if c.Currency != nil {
 			p.Currency = *c.Currency
 		}
+		if c.TimeZone != nil {
+			p.TimeZone = *c.TimeZone
+		}
 		if c.Email != nil {
 			email := cleanEmail(*c.Email)
 			if p.Admin && email != p.Email {
@@ -138,8 +141,8 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, c model.PersonChange
 			}
 			p.Email = email
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE people SET name = ?, email = ?, look_back = ?, currency = ? WHERE id = ?`,
-			p.Name, p.Email, p.LookBack, p.Currency, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE people SET name = ?, email = ?, look_back = ?, currency = ?, time_zone = ? WHERE id = ?`,
+			p.Name, p.Email, p.LookBack, p.Currency, p.TimeZone, id); err != nil {
 			return err
 		}
 		for _, w := range c.Pays {

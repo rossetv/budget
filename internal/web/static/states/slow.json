@@ -102,5 +102,6 @@
       "name": "Other",
       "icon": "tag"
     }
-  ]
+  ],
+  "timeZone": "Europe/Dublin"
 }

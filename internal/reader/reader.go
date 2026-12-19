@@ -326,10 +326,7 @@ func (r *Reader) prepare(ctx context.Context, rd *read, connection int64, v *mod
 	if err := mayAsk(c, now); err != nil {
 		return plan{}, err
 	}
-	p, err := planFor(l, connection, now)
-	if err != nil {
-		return plan{}, err
-	}
+	p := planFor(l, connection, now)
 	if len(p.accounts) == 0 {
 		return plan{}, model.ErrNotFound
 	}

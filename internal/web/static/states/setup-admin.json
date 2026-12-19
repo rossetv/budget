@@ -18,7 +18,6 @@
       "transfers": []
     },
     "banks": [],
-    "timeZone": "",
     "people": [
       {
         "id": 1,
@@ -28,7 +27,8 @@
         "picture": "",
         "email": "alex@example.com",
         "lookBack": "all",
-        "currency": ""
+        "currency": "",
+        "timeZone": ""
       }
     ],
     "ways": [

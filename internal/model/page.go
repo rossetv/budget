@@ -3,7 +3,7 @@ package model
 import "time"
 
 // Everything the page receives is always present: null, "" or an empty list means there is none.
-// Times carry the installation's own offset. The page shows the clock as written and never converts it.
+// Instants are sent in UTC and shown in the person's time zone; Date fields are calendar days with no zone.
 
 type PageState string
 
@@ -24,6 +24,7 @@ type PeriodPage struct {
 	Me       int64     `json:"me"`
 	People   []Face    `json:"people"` // the admin first
 	Today    Date      `json:"today"`
+	TimeZone string    `json:"timeZone"` // the zone Today and the page's clocks are in
 	Freshness
 	Due      bool         `json:"due"`      // a bank may be asked now, and its figures are missing or over 15 minutes old
 	Access   []BankAccess `json:"access"`   // the banks to speak of
@@ -143,7 +144,7 @@ type Purchase struct {
 	ID        string    `json:"id"`        // Entry.ID
 	Reference string    `json:"reference"` // shown as the transaction id; empty when the bank gives none
 	Date      Date      `json:"date"`      // Entry.Day
-	Time      string    `json:"time"`      // 15:04, or empty when the bank gives no time on that date
+	Time      string    `json:"time"`      // 15:04 in the person's time zone, or empty when the bank gives no time on that date
 	Name      string    `json:"name"`      // the merchant's custom name when one is set, otherwise Merchant
 	Merchant  string    `json:"merchant"`  // the merchant's own name, as the bank gave it
 	Amount    Cents     `json:"amount"`    // negative for money back
@@ -195,6 +196,7 @@ type PersonDetail struct {
 	Email    string   `json:"email"`
 	LookBack LookBack `json:"lookBack"`
 	Currency string   `json:"currency"` // the code they chose from OwnCurrencies or the account's own; empty until they choose
+	TimeZone string   `json:"timeZone"` // the IANA zone they chose; empty follows the device
 }
 
 // OwnedWay is a row of "Pays with": the cards seen or given to a member, last used first,
@@ -221,11 +223,10 @@ type OlderWay struct {
 
 // Settings answers GET /api/settings.
 type Settings struct {
-	Budget   BudgetStatus   `json:"budget"`
-	Banks    []BankStatus   `json:"banks"` // in the order they were connected
-	TimeZone string         `json:"timeZone"`
-	People   []PersonDetail `json:"people"`
-	Ways     []OwnedWay     `json:"ways"`
+	Budget BudgetStatus   `json:"budget"`
+	Banks  []BankStatus   `json:"banks"` // in the order they were connected
+	People []PersonDetail `json:"people"`
+	Ways   []OwnedWay     `json:"ways"`
 	// OlderWays are the cards, ticked for anybody or not, left out of Ways because nobody used them since the
 	// tracking start; their count is its length. It is empty without a start.
 	OlderWays []OlderWay `json:"olderWays"`
@@ -328,7 +329,7 @@ type Setup struct {
 	Step     SetupStep `json:"step"`
 	Bank     BankID    `json:"bank"`     // the one last chosen, or empty
 	Settings *Settings `json:"settings"` // null at the claim step, which must give nothing away
-	Today    Date      `json:"today"`    // in the installation's time zone; empty until it is set
+	Today    Date      `json:"today"`    // in the admin's time zone
 	Earliest Date      `json:"earliest"` // the oldest day any entry read so far has; empty until one is read
 }
 
@@ -350,8 +351,7 @@ type ClaimRequest struct {
 }
 
 type AdminRequest struct {
-	Name     string `json:"name"`
-	TimeZone string `json:"timeZone"`
+	Name string `json:"name"`
 }
 
 type NewPerson struct {
@@ -367,6 +367,7 @@ type PersonChange struct {
 	Email    *string    `json:"email"`
 	LookBack *LookBack  `json:"lookBack"`
 	Currency *string    `json:"currency"` // "" goes back to the account's currency; a member may change only their own
+	TimeZone *string    `json:"timeZone"` // "" follows the device's time zone; a member may change only their own
 	Pays     []WayOwner `json:"pays"`     // only the ways that change hands
 }
 
@@ -374,11 +375,6 @@ type PersonChange struct {
 type WayOwner struct {
 	Way
 	Person int64 `json:"person"`
-}
-
-// SettingsChange leaves alone what is missing.
-type SettingsChange struct {
-	TimeZone *string `json:"timeZone"`
 }
 
 // AccountsChange holds every account that counts from now on.

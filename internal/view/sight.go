@@ -22,7 +22,7 @@ type sight struct {
 	people []model.Person
 	owners map[model.Way]int64
 	me     model.Person
-	at     time.Time // in the household's time zone
+	at     time.Time // in the person's time zone
 	money  money
 	rates  model.Rates // nil: no rate is known
 	// earliest is the oldest day any entry read so far has; usedBefore the ways of the purchases the tracking
@@ -49,6 +49,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if me < 0 {
 		return nil, ErrNobody
 	}
+	ctx = model.WithTimeZone(ctx, model.EffectiveTimeZone(people[me].TimeZone, ctx))
 	owners, err := v.store.Owners(ctx)
 	if err != nil {
 		return nil, err
@@ -88,17 +89,13 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	return s, nil
 }
 
-// ledger gives what is stored, and the moment in the household's time zone.
+// ledger gives what is stored, and the moment in the time zone the request works in.
 func (v *View) ledger(ctx context.Context) (model.Ledger, time.Time, error) {
 	l, err := v.store.Ledger(ctx)
 	if err != nil {
 		return l, time.Time{}, err
 	}
-	loc, err := time.LoadLocation(l.Installation.TimeZone)
-	if err != nil {
-		return l, time.Time{}, err
-	}
-	return l, v.now().In(loc), nil
+	return l, v.now().In(model.TimeZone(ctx)), nil
 }
 
 func (s *sight) connection(id int64) (model.Connection, bool) {
@@ -177,7 +174,7 @@ func (s *sight) updated(read time.Time) *time.Time {
 	if read.IsZero() {
 		return nil
 	}
-	t := read.In(s.at.Location()).Truncate(time.Second)
+	t := read.UTC().Truncate(time.Second)
 	return &t
 }
 
@@ -192,7 +189,7 @@ func (s *sight) freshness() model.Freshness {
 		f.AgeSeconds = max(0, int64(s.at.Sub(a.BalanceRead)/time.Second))
 	}
 	if c, ok := s.connection(a.Connection); ok && c.Connected(s.at) && s.at.Before(c.NextTry) {
-		next := c.NextTry.In(s.at.Location())
+		next := c.NextTry.UTC()
 		f.NextTry = &next
 	}
 	return f
@@ -298,5 +295,5 @@ func faces(people []model.Person) []model.Face {
 }
 
 func detail(p model.Person) model.PersonDetail {
-	return model.PersonDetail{Face: face(p), Email: p.Email, LookBack: p.LookBack, Currency: p.Currency}
+	return model.PersonDetail{Face: face(p), Email: p.Email, LookBack: p.LookBack, Currency: p.Currency, TimeZone: p.TimeZone}
 }

@@ -85,7 +85,7 @@ type freshness struct {
 	Said       string     `json:"said"`
 }
 
-func fresh(f model.Freshness) freshness {
+func fresh(f model.Freshness, loc *time.Location) freshness {
 	out := freshness{Updated: f.Updated, AgeSeconds: f.AgeSeconds, NextTry: f.NextTry,
 		Old: time.Duration(f.AgeSeconds)*time.Second >= staleAfter}
 	switch {
@@ -97,7 +97,7 @@ func fresh(f model.Freshness) freshness {
 		out.Said = "Updated " + ago(f.AgeSeconds) + " ago."
 	}
 	if f.NextTry != nil {
-		out.Said += " The bank is not asked again before " + f.NextTry.Format("2006-01-02 15:04") + "."
+		out.Said += " The bank is not asked again before " + f.NextTry.In(loc).Format("2006-01-02 15:04") + "."
 	} else if out.Old {
 		out.Said += " These figures are old: opening the budget page asks the bank again."
 	}
@@ -196,7 +196,7 @@ type purchase struct {
 	ID            string     `json:"id"`
 	TransactionID string     `json:"transactionId"` // the bank's reference, empty when it gives none
 	Date          model.Date `json:"date"`
-	Time          string     `json:"time"` // 15:04 in the household's time zone, empty when the bank gives no time
+	Time          string     `json:"time"` // 15:04 in the person's time zone, empty when the bank gives no time
 	Amount        money      `json:"amount"`
 	MoneyBack     bool       `json:"moneyBack"`
 	Pending       bool       `json:"pending"`

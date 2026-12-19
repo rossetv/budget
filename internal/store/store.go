@@ -130,8 +130,8 @@ type querier interface {
 }
 
 func installation(ctx context.Context, q querier) (i model.Installation, err error) {
-	err = q.QueryRowContext(ctx, `SELECT time_zone, bank_country, bank_name, set_up, track_from, tracking_asked FROM installation`).
-		Scan(&i.TimeZone, &i.Bank.Country, &i.Bank.Name, &i.SetUp, &i.TrackFrom, &i.TrackingAsked)
+	err = q.QueryRowContext(ctx, `SELECT bank_country, bank_name, set_up, track_from, tracking_asked FROM installation`).
+		Scan(&i.Bank.Country, &i.Bank.Name, &i.SetUp, &i.TrackFrom, &i.TrackingAsked)
 	return i, err
 }
 
@@ -146,8 +146,8 @@ func (s *Store) UpdateInstallation(ctx context.Context, change func(*model.Insta
 			return err
 		}
 		change(&i)
-		_, err = tx.ExecContext(ctx, `UPDATE installation SET time_zone = ?, bank_country = ?, bank_name = ?, set_up = ?, track_from = ?, tracking_asked = ?`,
-			i.TimeZone, i.Bank.Country, i.Bank.Name, i.SetUp, i.TrackFrom, i.TrackingAsked)
+		_, err = tx.ExecContext(ctx, `UPDATE installation SET bank_country = ?, bank_name = ?, set_up = ?, track_from = ?, tracking_asked = ?`,
+			i.Bank.Country, i.Bank.Name, i.SetUp, i.TrackFrom, i.TrackingAsked)
 		return err
 	})
 }

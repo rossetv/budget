@@ -115,7 +115,7 @@ func TestOnlyTheOwnerCanReadWhatIsStored(t *testing.T) {
 	tx, err := s.db.Begin()
 	must(t, err)
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.Exec(`UPDATE installation SET time_zone = 'x'`)
+	_, err = tx.Exec(`UPDATE installation SET set_up = 1`)
 	must(t, err)
 
 	files := 0

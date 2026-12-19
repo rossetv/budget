@@ -217,6 +217,9 @@ CREATE TABLE entry_categories (
 
 -- The bank's ISO 18245 merchant category code, which gives a purchase its category when nothing else does.
 ALTER TABLE entries ADD COLUMN merchant_code TEXT NOT NULL DEFAULT '';
+`, `
+ALTER TABLE people ADD COLUMN time_zone TEXT NOT NULL DEFAULT '';
+ALTER TABLE installation DROP COLUMN time_zone;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

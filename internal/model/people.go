@@ -20,6 +20,7 @@ type Person struct {
 	Colour   int    // 0 for the admin; a new member gets the lowest number nobody has
 	Picture  string // changes whenever the picture does; empty without one
 	Currency string // the code they chose to see amounts in, from OwnCurrencies or the account's own; empty until they choose
+	TimeZone string // an IANA zone they chose instead of their device's, such as Europe/Dublin; empty follows the device
 }
 
 // OwnCurrencies are the currencies a person may choose, besides the account's own.
@@ -42,9 +43,8 @@ type Way struct {
 
 // Installation is what the admin chose for the whole site.
 type Installation struct {
-	TimeZone string // such as Europe/Dublin; empty until setup asks for it
-	Bank     BankID // the one last sent for approval, so that setup can be picked up again
-	SetUp    bool   // the admin went through every step; it stays so
+	Bank  BankID // the one last sent for approval, so that setup can be picked up again
+	SetUp bool   // the admin went through every step; it stays so
 	// TrackFrom is the first day purchases are shown; empty shows everything. Never after the day it was set.
 	TrackFrom Date
 	// TrackingAsked says setup has asked "Track from when?", whatever the answer. An installation that was

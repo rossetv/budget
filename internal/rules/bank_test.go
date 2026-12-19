@@ -38,7 +38,7 @@ func loadRead(t *testing.T, name string) bankRead {
 	for i := range r.Traces {
 		r.Traces[i].Key = r.Traces[i].Reference
 	}
-	r.Installation = model.Installation{TimeZone: "Europe/Dublin", SetUp: true}
+	r.Installation = model.Installation{SetUp: true}
 	r.Budgets = []model.BudgetItem{{Budget: model.Budget{Matched: true}}}
 	r.Now = r.Now.In(zone(t, "Europe/Dublin"))
 	return r

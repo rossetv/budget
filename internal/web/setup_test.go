@@ -114,10 +114,8 @@ func TestTheAdminStep(t *testing.T) {
 	t.Parallel()
 	s := household(t)
 	for _, c := range []struct{ body, field string }{
-		{`{"name":"","timeZone":"Europe/Dublin"}`, "name"},
-		{`{"name":"` + strings.Repeat("x", 31) + `","timeZone":"Europe/Dublin"}`, "name"},
-		{`{"name":"Alex","timeZone":"Nowhere/Here"}`, "timeZone"},
-		{`{"name":"Alex","timeZone":"Local"}`, "timeZone"},
+		{`{"name":""}`, "name"},
+		{`{"name":"` + strings.Repeat("x", 31) + `"}`, "name"},
 	} {
 		w := s.do(t, "POST", "/api/setup/admin", alex, c.body)
 		wantProblem(t, w, http.StatusBadRequest, model.ProblemBadRequest)
@@ -125,14 +123,12 @@ func TestTheAdminStep(t *testing.T) {
 			t.Errorf("%s: the field is %q", c.body, got)
 		}
 	}
-	if w := s.do(t, "POST", "/api/setup/admin", alex, `{"name":"Alexandra","timeZone":"Pacific/Auckland"}`); w.Code != http.StatusNoContent {
+	if w := s.do(t, "POST", "/api/setup/admin", alex, `{"name":"Alexandra"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}
-	i, err := s.store.Installation(t.Context())
-	must(t, err)
 	p, err := s.store.PersonByEmail(t.Context(), alex)
 	must(t, err)
-	if i.TimeZone != "Pacific/Auckland" || p.Name != "Alexandra" {
-		t.Errorf("saved %q and %q", i.TimeZone, p.Name)
+	if p.Name != "Alexandra" {
+		t.Errorf("saved %q", p.Name)
 	}
 }

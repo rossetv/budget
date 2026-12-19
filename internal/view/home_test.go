@@ -49,8 +49,11 @@ func newHome(t *testing.T, now string) *home {
 	h.sam, err = h.store.AddPerson(t.Context(), model.NewPerson{Name: "Sam", Email: "sam@example.com", LookBack: model.LookBackMonth, Last4: "2222"})
 	h.must(err)
 	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) {
-		i.TimeZone, i.Bank = "Europe/Dublin", model.BankID{Country: "IE", Name: "Example Bank"}
+		i.Bank = model.BankID{Country: "IE", Name: "Example Bank"}
 	}))
+	zone := "Europe/Dublin"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{TimeZone: &zone}))
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{TimeZone: &zone}))
 	return h
 }
 
