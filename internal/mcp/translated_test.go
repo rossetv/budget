@@ -215,3 +215,36 @@ func TestWithNoRateTheListSaysNothingWasTranslated(t *testing.T) {
 		t.Errorf("said: %s", said)
 	}
 }
+
+func TestAnOriginalWorkedOutIsMarkedApproximateAndAStatedOneIsNot(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	for d := model.Date("2027-05-01"); d <= "2027-05-04"; d = d.AddDays(1) {
+		h.must(h.store.SaveRates(t.Context(), model.DayRates{Day: d, PerUnit: map[string]float64{"EUR": 502, "USD": 469, "GBP": 590}}, false))
+	}
+	worked := shop(bought("2027-05-04", "1111", 378), "Worked Out Shop")
+	worked.Exchange = &model.Exchange{Currency: "EUR", Rate: "503.40"}
+	stated := shop(bought("2027-05-04", "1111", 1700), "Stated Shop")
+	stated.Exchange = &model.Exchange{Currency: "EUR", Rate: "0.85", InstructedCurrency: "USD", InstructedAmount: "20.00"}
+	h.alsoRead(worked, stated)
+	h.served()
+	var list purchases
+	call(t, h.claude("alex@example.com"), "list_purchases", map[string]any{"from": "2027-05-04", "to": "2027-05-04"}, &list)
+	seen := map[string]*original{}
+	for _, p := range list.Purchases {
+		seen[p.Untrusted.Shop] = p.Original
+	}
+	if o := seen["Worked Out Shop"]; o == nil || o.Amount != "1900.00" || !o.Approximate {
+		t.Errorf("the worked-out original is %+v", o)
+	}
+	if o := seen["Stated Shop"]; o == nil || o.Amount != "20.00" || o.Approximate {
+		t.Errorf("the stated original is %+v", o)
+	}
+}
+
+func TestTheInstructionsTellClaudeToSayAboutForAnApproximateOriginal(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(instructions, `"approximate"`) || !strings.Contains(instructions, `say "about"`) {
+		t.Error("the instructions do not cover an approximate original")
+	}
+}

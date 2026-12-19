@@ -221,6 +221,8 @@ type card struct {
 type original struct {
 	Currency string `json:"currency"`
 	Amount   string `json:"amount"` // empty when more than one amount fits: then only the currency is known
+	// Approximate marks an amount worked out from the bank's rate, not stated by the bank.
+	Approximate bool `json:"approximate,omitempty"`
 }
 
 // strangers is text that shops and other people wrote.
@@ -261,7 +263,7 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 		out.Card = &card{Last4: p.Way.Last4, Network: p.Network}
 	}
 	if p.Original != nil {
-		out.Original = &original{Currency: p.Original.Currency, Amount: p.Original.Amount}
+		out.Original = &original{Currency: p.Original.Currency, Amount: p.Original.Amount, Approximate: p.Original.Approximate}
 	}
 	return out
 }
