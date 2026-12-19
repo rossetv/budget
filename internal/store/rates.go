@@ -61,3 +61,26 @@ func (s *Store) RateDays(ctx context.Context, from, to model.Date) (days []model
 	})
 	return days, err
 }
+
+func (s *Store) RatesBetween(ctx context.Context, from, to model.Date) (days []model.DayRates, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		_, err := list(ctx, tx, func(scan func(...any) error) (struct{}, error) {
+			var day model.Date
+			var code string
+			var perUnit float64
+			if err := scan(&day, &code, &perUnit); err != nil {
+				return struct{}{}, err
+			}
+			if n := len(days); n == 0 || days[n-1].Day != day {
+				days = append(days, model.DayRates{Day: day, PerUnit: map[string]float64{}})
+			}
+			days[len(days)-1].PerUnit[code] = perUnit
+			return struct{}{}, nil
+		}, `SELECT day, currency, per_unit FROM rates WHERE day >= ? AND day <= ? ORDER BY day`, from, to)
+		return err
+	})
+	if days == nil {
+		days = []model.DayRates{}
+	}
+	return days, err
+}

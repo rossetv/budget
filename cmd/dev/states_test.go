@@ -153,20 +153,18 @@ func oneOfEach(s shown) {
 	s.is("the budget and Extra add up as before", now.BudgetLeft == 122_25 && now.Extra == extraBefore)
 	period := s.rules.Period(0)
 	var ways []model.WayKind
-	var inAnotherCurrency, pending bool
+	var pending bool
 	for _, p := range s.rules.Spending() {
 		if p.Day() < period.First {
 			continue
 		}
 		ways = append(ways, p.Way.Kind)
 		pending = pending || p.Status == model.StatusPending
-		inAnotherCurrency = inAnotherCurrency || p.Original != nil && p.Original.Amount != ""
 	}
 	for _, way := range []model.WayKind{model.WayCard, model.WayDebit, model.WayTransfer, model.WayOther} {
 		s.is("something was paid by "+string(way), slices.Contains(ways, way))
 	}
 	s.is("one is pending", pending)
-	s.is("one has its price in another currency", inAnotherCurrency)
 }
 
 func inTenge1(s shown) {
@@ -430,13 +428,16 @@ func TestEachStateShowsWhatItsNameSays(t *testing.T) {
 	}
 }
 
-// The page gets its purchases from the view, which holds its own table of exchange rates.
+// The page gets its purchases from the view, which names their currencies from the rates the store keeps.
 func TestThePageNamesTheCurrencyOfAPurchaseMadeAbroad(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2027, time.July, 6, 0, 20, 0, 0, devbank.Zone)
 	h := open(t, start)
 	purchases, _ := find("purchases")
 	if err := purchases.seed(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.saveRates(t.Context(), 200); err != nil {
 		t.Fatal(err)
 	}
 	people, err := h.store.People(t.Context())
@@ -712,5 +713,42 @@ func TestInTheNoRateStateTheSourceNeverHasARate(t *testing.T) {
 	ratesRun(t, h, 3)
 	if _, err := h.store.RatesOn(t.Context(), "2027-05-04"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a rate was kept: %v", err)
+	}
+}
+
+// With tenge chosen, each of the last two weeks shows a rounded tenge original, an exact dollar one, and a
+// euro payment with none.
+func TestTheTengeWeeksShowApproximateAndExactOriginals(t *testing.T) {
+	t.Parallel()
+	h := open(t, time.Date(2027, time.May, 4, 12, 30, 0, 0, devbank.Zone))
+	tenge, _ := find("tenge")
+	if err := tenge.seed(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	sam, err := h.store.PersonByEmail(t.Context(), sam)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ago := range 2 {
+		page, err := h.view.Period(t.Context(), sam, ago)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var approximate, exact, none bool
+		for _, d := range page.Period.Days {
+			for _, p := range d.Purchases {
+				switch o := p.Original; {
+				case o == nil:
+					none = true
+				case o.Currency == "KZT" && o.Approximate && o.Amount != "":
+					approximate = true
+				case o.Currency == "USD" && !o.Approximate && o.Amount != "":
+					exact = true
+				}
+			}
+		}
+		if !approximate || !exact || !none {
+			t.Errorf("%d weeks back: approximate tenge %v, exact dollars %v, no original %v", ago, approximate, exact, none)
+		}
 	}
 }

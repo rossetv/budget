@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rates"
 )
 
 // Rules is model.Rules.
@@ -49,19 +48,13 @@ type period struct {
 	frozen  bool // kept, and not worked out again
 }
 
-// ratesMonths is how long after they were published the packed exchange rates still name a currency.
-const ratesMonths = 6
+// New works everything out as of now, with days and times in now's time zone. It names no currency from a rate.
+func New(l model.Ledger, now time.Time) *Rules { return NewWith(l, now, nil) }
 
-// New works everything out as of now, with days and times in now's time zone.
-func New(l model.Ledger, now time.Time) *Rules { return NewWith(l, now, reference()) }
-
-// NewWith is New with a table of exchange rates handed in instead of the packed one.
-func NewWith(l model.Ledger, now time.Time, packed rates.Table) *Rules {
+// NewWith is New with the day rates of the national bank, oldest day first, to name the currency of a purchase
+// from the bank's exchange rate.
+func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	r := &Rules{ledger: l, today: model.DateOf(now)}
-	var list []rates.Currency
-	if published, err := time.Parse(time.DateOnly, packed.Date); err == nil && r.today <= model.DateOf(published.AddDate(0, ratesMonths, 0)) {
-		list = packed.Currencies
-	}
 	r.read = r.today
 	for _, a := range l.Accounts {
 		if a.Counts {
@@ -88,7 +81,7 @@ func NewWith(l model.Ledger, now time.Time, packed rates.Table) *Rules {
 		}
 		r.all = append(r.all, model.Spending{
 			Entry: x.Entry, Cost: cost, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
-			Original: paidIn(x.Entry, r.currency, list),
+			Original: paidIn(x.Entry, r.currency, days),
 		})
 	}
 	slices.SortFunc(r.all, func(a, b model.Spending) int {

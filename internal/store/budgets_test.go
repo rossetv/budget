@@ -239,3 +239,26 @@ func keep(t *testing.T, s *Store, periods ...model.KeptPeriod) {
 func week(first model.Date) model.KeptPeriod {
 	return model.KeptPeriod{First: first, Last: first.AddDays(6), Rhythm: model.DefaultRhythm, Matched: true}
 }
+
+func TestRatesBetweenGivesTheKeptDaysInRangeOldestFirst(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := t.Context()
+	equal(t, get[[]model.DayRates](t)(s.RatesBetween(ctx, "2026-03-01", "2026-03-31")), []model.DayRates{})
+	must(t, s.SaveRates(ctx, model.DayRates{Day: "2026-03-10", PerUnit: map[string]float64{"EUR": 530, "USD": 480}}, false))
+	must(t, s.SaveRates(ctx, model.DayRates{Day: "2026-03-01", PerUnit: map[string]float64{"EUR": 500}}, false))
+	must(t, s.SaveRates(ctx, model.DayRates{Day: "2026-03-05"}, false))
+	must(t, s.SaveRates(ctx, model.DayRates{Day: "2026-03-20", PerUnit: map[string]float64{"EUR": 540}}, false))
+	must(t, s.SaveRates(ctx, model.DayRates{Day: "2026-02-28", PerUnit: map[string]float64{"EUR": 490}}, false))
+
+	got := get[[]model.DayRates](t)(s.RatesBetween(ctx, "2026-03-01", "2026-03-20"))
+	equal(t, got, []model.DayRates{
+		{Day: "2026-03-01", PerUnit: map[string]float64{"EUR": 500}},
+		{Day: "2026-03-10", PerUnit: map[string]float64{"EUR": 530, "USD": 480}},
+		{Day: "2026-03-20", PerUnit: map[string]float64{"EUR": 540}},
+	})
+	equal(t, get[[]model.DayRates](t)(s.RatesBetween(ctx, "2026-03-02", "2026-03-19")), []model.DayRates{
+		{Day: "2026-03-10", PerUnit: map[string]float64{"EUR": 530, "USD": 480}},
+	})
+	equal(t, get[[]model.DayRates](t)(s.RatesBetween(ctx, "2026-04-01", "2026-04-30")), []model.DayRates{})
+}

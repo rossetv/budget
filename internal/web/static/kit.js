@@ -266,26 +266,13 @@
   // currency, own, gets its plainest symbol: another "$" could be any dollar, so it is written CA$ or US$.
   function money(currency, amount, own) {
     const digits = amount.split('.')[1]?.length || 0;
-    return format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol').format(amount);
-  }
-
-  // The plural name of a currency, as in "euros" or "US dollars".
-  const currencyName = (code) =>
-    new Intl.NumberFormat('en-IE', { style: 'currency', currency: code, currencyDisplay: 'name' })
-      .formatToParts(2)
-      .find((part) => part.type === 'currency').value;
-  // "€1 = ₸503": one unit of the account's currency and what it is worth in the person's. Long rates keep
-  // their whole units, short ones three significant digits.
-  function rateIs({ from, to, rate }) {
-    const worth = new Intl.NumberFormat('en-IE', {
-      style: 'currency',
-      currency: to.code,
-      currencyDisplay: 'narrowSymbol',
-      ...(rate >= 100
-        ? { minimumFractionDigits: 0, maximumFractionDigits: 0 }
-        : { minimumSignificantDigits: 3, maximumSignificantDigits: 3 }),
-    });
-    return `${cash(1, { code: from.code, decimals: 0 })} = ${worth.format(rate)}`;
+    const plain = format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol');
+    // A currency with no symbol of its own to the locale comes as its code. Its narrow symbol replaces the code
+    // only where it is no letters and not "$", which could be any dollar; otherwise the code stays.
+    const bare = plain.formatToParts(0).find((part) => part.type === 'currency').value === currency;
+    const narrow = bare && format(currency, digits, 'narrowSymbol');
+    const clear = narrow && /^[^\p{L}$]+$/u.test(narrow.formatToParts(0).find((part) => part.type === 'currency').value);
+    return (clear ? narrow : plain).format(amount);
   }
 
   // A day is text such as 2006-01-02, and counted in UTC, where every day has 24 hours.
@@ -711,8 +698,6 @@
     currencySymbol,
     parseAmount,
     money,
-    currencyName,
-    rateIs,
     addDays,
     daysBetween,
     day,

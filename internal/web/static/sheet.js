@@ -2,7 +2,7 @@
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
   const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark } = kit;
-  const { view, app, home, pill, wide, buyer, paidAs } = budget;
+  const { view, app, home, pill, wide, buyer } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
@@ -207,11 +207,10 @@
   // With several accounts that count, the line names the one it was paid from or back to.
   function aboutPayment(p) {
     const several = view.page.accounts.length > 1 && p.account;
-    const paid = p.original && `paid ${p.original.amount ? 'as ' : ''}${paidAs(p.original)}`;
     const back = p.amount < 0 && (several ? `money back to ${p.account}` : 'money back');
     const isSent = p.way.kind === 'transfer' && !back && p.account;
     const from = isSent ? `sent from ${p.account}` : !back && several && `from ${p.account}`;
-    return capital([back, from, paid, p.pending && 'pending'].filter(Boolean).join(', '));
+    return capital([back, from, p.pending && 'pending'].filter(Boolean).join(', '));
   }
 
   const categoriesOf = () => view.page.categories || [];
@@ -223,8 +222,7 @@
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
     const back = p.amount < 0;
-    // The account's own amount, in the currency of the period the purchase belongs to.
-    const taken = p.paid != null && budget.rateFor(p)?.from;
+    const { big, small } = budget.amounts(p);
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
@@ -455,13 +453,9 @@
     raise(
       [
         title,
-        h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + budget.cashFor(p, Math.abs(p.amount))),
+        h(`.paid${back ? '.back' : ''}`, back && '+', big),
+        small && h('p.orig', small),
         h('p.orig', aboutPayment(p)),
-        taken && h(
-            'p.orig.taken',
-            back ? 'Back to the account: ' : 'Taken from the account: ',
-            h('b', (back ? '+' : '') + kit.cash(Math.abs(p.paid), taken)),
-          ),
         h(
           '.who',
           face(person),

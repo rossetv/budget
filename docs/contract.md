@@ -292,7 +292,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A `Cents` is a count of the smallest unit of its own `Currency`, 10^-`decimals` of the unit. A translated
   amount is `round(a * rate * 10^to.decimals / 10^from.decimals)`, half away from zero, for the account's amount
   `a`. `Shown` gives the decimals as shown: tenge none, so a translated tenge amount is whole tenge. A purchase's
-  `original` keeps the bank's own currency and decimals. When the person's currency is the account's, nothing is
+  `original` keeps the bank's own currency and decimals, and carries `approximate` (boolean, present and true only when the amount was worked out and is not the only fit). When the person's currency is the account's, nothing is
   translated: no `rate`, decimals as they are. The same holds for `from == to`. Settings stays in the account's currency.
 - A currency equal to the account's own is stored as empty. While no account counts, any of `OwnCurrencies` is
   allowed. If the account's currency later becomes the one chosen, nothing is translated.

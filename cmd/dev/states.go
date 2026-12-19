@@ -281,7 +281,8 @@ func reconnect(ctx context.Context, h *household) error {
 		return err
 	}
 	h.bank.EndAccess(devbank.Sample)
-	h.clock.set(h.start.Add(time.Minute + time.Second))
+	// Past the pull gap from the last read, which a slow seeding can leave well after the start.
+	h.clock.set(h.clock.now().Add(time.Minute + time.Second))
 	return h.read(ctx)
 }
 

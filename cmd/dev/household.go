@@ -17,7 +17,6 @@ import (
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rates"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
@@ -70,23 +69,12 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
 	// The rates come from the pretend source beside the banks, never from the real one.
 	h.rates = fx.New(h.store, h.bankAddress, func() model.Date { return model.DateOf(h.clock.now().In(devbank.Zone)) }, log)
-	h.view = view.New(h.store, h.clock.now, view.WithRates(ratesOn(start)), view.WithFX(h.rates))
+	h.view = view.New(h.store, h.clock.now, view.WithFX(h.rates))
 	return h, nil
 }
 
-// figures is rules.New as the reader takes it.
-func figures(l model.Ledger, now time.Time) model.Rules { return rules.NewWith(l, now, ratesOn(now)) }
-
-// ratesOn is the packed exchange rates taken as published on the day of at. The made-up days lie years from
-// the day the packed ones were, and a running app would hold rates published nearer.
-func ratesOn(at time.Time) rates.Table {
-	packed, err := rates.Load()
-	if err != nil {
-		panic(err)
-	}
-	packed.Date = at.Format(time.DateOnly)
-	return packed
-}
+// figures is rules.New as the reader takes it: it runs inside the store's transaction and gets no rates.
+func figures(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 
 // bankHandler is the pretend banks, which can be made to say that they have no balance to give.
 func (h *household) bankHandler() http.Handler {
@@ -248,7 +236,7 @@ func (h *household) saveRates(ctx context.Context, days int) error {
 	today := model.DateOf(h.start.In(devbank.Zone))
 	for back := range days {
 		day := today.AddDays(-back)
-		rates := map[string]float64{"EUR": 540 + float64(back%5), "USD": 500 + float64(back%7)/2, "GBP": 630}
+		rates := map[string]float64{"EUR": 502 + float64(back%5), "USD": 466 + float64(back%7)/2, "GBP": 593}
 		if err := h.store.SaveRates(ctx, model.DayRates{Day: day, PerUnit: rates}, false); err != nil {
 			return err
 		}

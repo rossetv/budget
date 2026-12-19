@@ -19,25 +19,16 @@ import (
 
 type fakeStore struct {
 	model.Store
-	mu     sync.Mutex
-	days   map[model.Date]map[string]float64
-	people []model.Person
-	saved  []model.Date
-	over   map[model.Date]bool
+	mu    sync.Mutex
+	days  map[model.Date]map[string]float64
+	saved []model.Date
+	over  map[model.Date]bool
 }
 
-func newStore(people ...model.Person) *fakeStore {
-	return &fakeStore{days: map[model.Date]map[string]float64{}, over: map[model.Date]bool{}, people: people}
+func newStore() *fakeStore {
+	return &fakeStore{days: map[model.Date]map[string]float64{}, over: map[model.Date]bool{}}
 }
 
-func (f *fakeStore) People(context.Context) ([]model.Person, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.people, nil
-}
-func (f *fakeStore) Ledger(context.Context) (model.Ledger, error) {
-	return model.Ledger{Accounts: []model.Account{{Counts: true, Currency: "KZT"}}}, nil
-}
 func (f *fakeStore) SaveRates(_ context.Context, r model.DayRates, overwrite bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -192,7 +183,7 @@ func TestASweepAsksForEveryDayNewestFirstAndKeepsKnownPastDays(t *testing.T) {
 		asked = append(asked, r.URL.Query().Get("fdate"))
 		write(w, feedOf(offered))
 	})
-	st := newStore(model.Person{Currency: "USD"})
+	st := newStore()
 	st.days["2026-12-18"] = map[string]float64{"USD": 1}
 	s := service(st, base)
 	if !s.sweep(context.Background()) {
@@ -221,7 +212,7 @@ func TestAFailedDayIsAskedAgainAndNeverBlocksTheOthers(t *testing.T) {
 		}
 		write(w, feedOf(offered))
 	})
-	st := newStore(model.Person{Currency: "USD"})
+	st := newStore()
 	var logged strings.Builder
 	s := serviceLogging(st, base, slog.New(slog.NewTextHandler(&logged, nil)))
 	if s.sweep(context.Background()) {
@@ -250,7 +241,7 @@ func TestTodayIsAskedAgainAfterTheRetryWaitWhenItAloneFails(t *testing.T) {
 		}
 		write(w, feedOf(offered))
 	})
-	st := newStore(model.Person{Currency: "USD"})
+	st := newStore()
 	for i := 1; i < rangeDays; i++ {
 		st.days[today.AddDays(-i)] = map[string]float64{"USD": 1}
 	}
@@ -277,7 +268,7 @@ func TestASweepStopsAfterThreeFailuresInARowAndSaysSo(t *testing.T) {
 		http.Error(w, "no", http.StatusServiceUnavailable)
 	})
 	var logged strings.Builder
-	s := serviceLogging(newStore(model.Person{Currency: "USD"}), base, slog.New(slog.NewTextHandler(&logged, nil)))
+	s := serviceLogging(newStore(), base, slog.New(slog.NewTextHandler(&logged, nil)))
 	if s.sweep(context.Background()) {
 		t.Fatal("a sweep that gave up was reported as done")
 	}
@@ -291,7 +282,7 @@ func TestASweepStopsAfterThreeFailuresInARowAndSaysSo(t *testing.T) {
 
 func TestARecentDayWithoutRatesIsNotKeptAndAnOlderOneIs(t *testing.T) {
 	base := serve(t, func(w http.ResponseWriter, r *http.Request) { write(w, feedOf("<info>no data</info>")) })
-	st := newStore(model.Person{Currency: "USD"})
+	st := newStore()
 	if !service(st, base).sweep(context.Background()) {
 		t.Fatal("sweep failed")
 	}
@@ -303,46 +294,26 @@ func TestARecentDayWithoutRatesIsNotKeptAndAnOlderOneIs(t *testing.T) {
 	}
 }
 
-func TestNothingIsAskedWhileNobodyChoseAnotherCurrencyAndAChoiceWakesIt(t *testing.T) {
-	var mu sync.Mutex
-	n := 0
-	base := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		n++
-		mu.Unlock()
-		write(w, feedOf(offered))
-	})
-	st := newStore(model.Person{ID: 1, Currency: "KZT"}) // the account's own
-	s := service(st, base)
+func TestRatesAreAskedForEvenWhenNobodyChoseAnotherCurrency(t *testing.T) {
+	base := serve(t, func(w http.ResponseWriter, r *http.Request) { write(w, feedOf(offered)) })
+	st := newStore()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { s.Run(ctx); close(done) }()
-	time.Sleep(50 * time.Millisecond)
-	mu.Lock()
-	if n != 0 {
-		t.Fatalf("asked %d times", n)
-	}
-	mu.Unlock()
-
-	st.mu.Lock()
-	st.people = []model.Person{{ID: 1, Currency: "USD"}}
-	st.mu.Unlock()
-	s.Wake()
+	go func() { service(st, base).Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		st.mu.Lock()
 		got := len(st.days)
 		st.mu.Unlock()
 		if got == rangeDays {
-			break
+			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("only %d days after the wake", got)
+			t.Fatalf("only %d days kept", got)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	cancel()
-	<-done
 }
 
 func TestAGapInOneCurrencyIsFilledFromTheLatestDayThatHasIt(t *testing.T) {

@@ -18,12 +18,18 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A translated purchase is worked out from the account's amount, not from the receipt's, so it can differ a little from it.
 - An account in several currencies at once cannot be chosen.
 - An account unticked for longer than the bank's history keeps a gap.
-- Some currencies are never named, because their rates sit too close to another's; the rest are named only when exactly one currency fits. A rare currency can be named as a common one.
-- The packed rates stop naming original currencies 6 months after their date. Run `make rates` and release a new image to renew.
+- A foreign payment's currency is named by matching the bank's rate to the National Bank's rates, and its original amount is worked out from the euro taken. Where several amounts fit, the roundest is shown with a tilde (~₸1,900) as not exact.
+- Currencies whose rates sit too close are never named: the UAE dirham, Qatari riyal and Saudi riyal; the yuan and Danish krone; the ringgit and złoty.
+- Currencies the National Bank does not publish are never named: Albanian lek, Bosnian mark, Icelandic króna, Moroccan dirham, New Zealand dollar, Philippine peso.
+- Payments older than about 400 days show no original.
+- On a fresh install nothing is named until the National Bank's history is filled in, about 7 minutes.
+- Dollar and pound payments mostly come out exact; a few show only the currency.
+- Money back is worked out the same way but, as the bank may round it either way, more often shows a rounded amount with the tilde or only the currency.
+- Approximate amounts may not add up to a day's total.
 
 ## Exchange rates
 
-- Rates come from the National Bank of Kazakhstan once a day, and only while someone sees another currency. The source is sent only a date. Its terms of use were not checked: whoever runs the app should read them.
+- Rates come from the National Bank of Kazakhstan once a day, whatever currency people see. The source is sent only a date. Its terms of use were not checked: whoever runs the app should read them.
 - A period has one rate: today's for the current one, its last day's for a finished one. A translated total can differ from the sum of its rows by the last digit, and by a few units over many rows.
 - Rates go back about 400 days, so an older period may have none. With no rate, amounts stay in the account's currency and the page says why.
 - When the source does not answer, the last rate known is used, with its day shown once it is more than three days old.
