@@ -393,7 +393,7 @@
       [
         title,
         h(`.paid${back ? '.back' : ''}`, back && '+', big),
-        h('p.orig', small),
+        small && h('p.orig', small),
         h('p.orig', aboutPayment(p)),
         h(
           '.who',
