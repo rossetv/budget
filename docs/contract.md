@@ -61,6 +61,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
 | `PUT /api/budgets/{first}` | site | admin | `BudgetInput` | 204, in place of that budget; errors as for `POST` |
 | `DELETE /api/budgets/{first}` | site | admin | | 204; 404; 409 `only-budget` |
+| `POST /api/categories` | site | admin | `CategoryInput` | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
+| `PATCH /api/categories/{id}` | site | admin | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
+| `DELETE /api/categories/{id}` | site | admin | | 204; 404. Purchases and merchants that had it become uncategorised |
+| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
+| `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing category; 403 `out-of-reach` and 404 as `Period` |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
 | `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
@@ -140,6 +145,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - The time in a reference is its first 8 characters, read as a hexadecimal number: a Unix time, taken in the
   installation's time zone. The bank does not document this. A purchase's `time` is that time when it falls on
   its `Day`. Otherwise it is empty and only the day shows. Within a day, purchases without a time come last.
+- `Entry.MerchantCode` is the bank's `merchant_category_code`, trimmed, empty when it sends none. It gives the purchase its first category (`DefaultCategoryFor`).
 - `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
   where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`
   counting among entries alike in all of that, which are told apart by the rest of their content. A pending
@@ -158,6 +164,15 @@ number, so that marks cannot be compared across accounts. It has no key, so whoe
 copy of it can find the number by trying every one; that is why the copies stay on the home server.
 The bank's reference is kept as it is, as both sides of a transfer can carry it; the time of day of an
 arrival comes from the entry in the account that counts. Traces are never shown as purchases.
+
+## Categories and merchants
+
+- A category is a name of 1 to 30 characters and one of `CategoryIcons`. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Only the admin changes the list.
+- A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`.
+- A purchase's category is settled in order: its own choice (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), then the default of the merchant it is from (`Merchants`), then `DefaultCategoryFor` of the bank's ISO 18245 merchant category code (`Entry.MerchantCode`, empty when the bank sends none). `DefaultCategoryFor` names a built-in id, so a renamed built-in is still found and a removed one is no category. `Purchase.Category` and `CategoryID` are the result; `OwnCategory` says the first step decided it and `MerchantCategoryID` is the merchant's default, 0 when none.
+- A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers.
+- A pending entry's own category lasts while it does: a read replaces pending entries and a pending entry books under a new key. `SaveRead` moves the choice to the entry of the next read that matches it in content, direction, amount and currency and is within seven days, and keeps it when the key is merely renamed.
+- Claude's `purchase` carries `category` and `merchant`; `untrusted.shop` is the custom name when one is shown.
 
 ## The budget
 
@@ -314,7 +329,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   speak of, already cut to what this person may hear.
 - With `nextTry` set the age line always names that time, however fresh the figures are.
 - Details come with each purchase, so opening one asks the server for nothing. With several `accounts`, it
-  names the account.
+  names the account. The sheet shows the merchant's custom name in its heading and the bank's own name under
+  `Merchant:` once renamed, and lets a person rename the merchant, choose the purchase's category (the list
+  of categories comes with the page) or make that category the merchant's default. The list row shows the
+  category under the name when it has one.
 - The `/connect` pages lead back with `connect=` in the address: `done`, `added` (another bank, whose accounts
   are to be ticked), `cancelled`, `failed` or `no-account`. They lead to `/setup` while setup is unfinished,
   otherwise to `/`.

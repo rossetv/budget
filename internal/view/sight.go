@@ -29,6 +29,9 @@ type sight struct {
 	// start leaves out, each with its network when one of them says.
 	earliest   model.Date
 	usedBefore map[model.Way]string
+	// categories and merchants are the ledger's categories by id and merchant rules by MerchantKey.
+	categories map[int64]model.Category
+	merchants  map[string]model.Merchant
 }
 
 func isAdmin(p model.Person) bool { return p.Admin }
@@ -56,7 +59,14 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	}
 	r := v.rulesOn(l, at)
 	s := &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
-		money: within(people[me].LookBack, r, l.Installation.TrackFrom)}
+		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
+		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{}}
+	for _, c := range l.Categories {
+		s.categories[c.ID] = c
+	}
+	for _, m := range l.Merchants {
+		s.merchants[m.Merchant] = m
+	}
 	for _, e := range l.Entries {
 		if s.earliest == "" || e.Day() < s.earliest {
 			s.earliest = e.Day()
@@ -261,6 +271,14 @@ func (s *sight) owner(w model.Way) int64 {
 		return id
 	}
 	return s.people[0].ID // the admin
+}
+
+// categoryList is every category, in the order they were made.
+func (s *sight) categoryList() []model.Category {
+	if s.ledger.Categories == nil {
+		return []model.Category{}
+	}
+	return s.ledger.Categories
 }
 
 func face(p model.Person) model.Face {

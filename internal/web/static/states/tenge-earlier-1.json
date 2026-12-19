@@ -75,6 +75,7 @@
             "date": "2027-02-07",
             "time": "12:30",
             "name": "Corner Bakery",
+            "merchant": "Corner Bakery",
             "amount": 1450,
             "paid": null,
             "rate": null,
@@ -88,7 +89,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -102,6 +107,7 @@
             "date": "2027-02-06",
             "time": "19:20",
             "name": "Elm Street Kitchen",
+            "merchant": "Elm Street Kitchen",
             "amount": 7420,
             "paid": null,
             "rate": null,
@@ -115,7 +121,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "37c048759fe25e2a1934e5ca76447e19",
@@ -123,6 +133,7 @@
             "date": "2027-02-06",
             "time": "11:15",
             "name": "Green Basket",
+            "merchant": "Green Basket",
             "amount": 8230,
             "paid": null,
             "rate": null,
@@ -136,7 +147,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -150,6 +165,7 @@
             "date": "2027-02-04",
             "time": "18:05",
             "name": "Ring Road Fuel",
+            "merchant": "Ring Road Fuel",
             "amount": 5815,
             "paid": null,
             "rate": null,
@@ -163,7 +179,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -177,6 +197,7 @@
             "date": "2027-02-03",
             "time": "08:40",
             "name": "Corner Coffee",
+            "merchant": "Corner Coffee",
             "amount": 790,
             "paid": null,
             "rate": null,
@@ -190,7 +211,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -204,6 +229,7 @@
             "date": "2027-02-02",
             "time": "17:00",
             "name": "Harbour Pharmacy",
+            "merchant": "Harbour Pharmacy",
             "amount": 1605,
             "paid": null,
             "rate": null,
@@ -217,7 +243,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -231,6 +261,7 @@
             "date": "2027-02-01",
             "time": "18:30",
             "name": "Family Market",
+            "merchant": "Family Market",
             "amount": 28690,
             "paid": null,
             "rate": null,
@@ -244,11 +275,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

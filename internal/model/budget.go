@@ -114,4 +114,6 @@ type Ledger struct {
 	Traces       []Trace // of every other account, its booked entries from when it counted included
 	Budgets      []BudgetItem
 	Kept         Kept
+	Categories   []Category // every category there is, in the order they were made
+	Merchants    []Merchant // the merchants a person has renamed or given a default category
 }

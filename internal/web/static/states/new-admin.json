@@ -36,5 +36,67 @@
   "trackFrom": "",
   "rate": null,
   "period": null,
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

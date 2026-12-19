@@ -77,7 +77,10 @@ var untouched = []string{
 	`SELECT * FROM moves ORDER BY account, key`,
 	`SELECT * FROM periods ORDER BY first`,
 	`SELECT * FROM accounts ORDER BY hash`,
-	`SELECT * FROM entries ORDER BY id`,
+	// The columns of the first version, as later ones add to the table.
+	`SELECT id, account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
+		creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network,
+		text, exchange, raw FROM entries ORDER BY id`,
 	`SELECT * FROM ways ORDER BY kind, last4`,
 	`SELECT id, admin, name, email, look_back, colour, picture, picture_version FROM people ORDER BY id`,
 	`SELECT id, time_zone, bank_country, bank_name, set_up FROM installation`,

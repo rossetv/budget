@@ -79,19 +79,20 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 		return model.PeriodPage{}, err
 	}
 	page := model.PeriodPage{
-		State:     s.state(),
-		Banks:     s.banks(),
-		Accounts:  s.accountNames(func(a model.Account) bool { return a.Counts }),
-		Missing:   s.accountNames(func(a model.Account) bool { return a.Counts && !a.InFigures() }),
-		Currency:  s.money.rules.Currency(),
-		Me:        s.me.ID,
-		People:    faces(s.people),
-		Today:     s.money.rules.Today(),
-		Freshness: s.freshness(),
-		Due:       s.due(),
-		Access:    s.access(),
-		Unusable:  []string{},
-		TrackFrom: s.ledger.Installation.TrackFrom,
+		State:      s.state(),
+		Banks:      s.banks(),
+		Accounts:   s.accountNames(func(a model.Account) bool { return a.Counts }),
+		Missing:    s.accountNames(func(a model.Account) bool { return a.Counts && !a.InFigures() }),
+		Currency:   s.money.rules.Currency(),
+		Me:         s.me.ID,
+		People:     faces(s.people),
+		Today:      s.money.rules.Today(),
+		Freshness:  s.freshness(),
+		Due:        s.due(),
+		Access:     s.access(),
+		Unusable:   []string{},
+		TrackFrom:  s.ledger.Installation.TrackFrom,
+		Categories: s.categoryList(),
 	}
 	if s.me.Admin {
 		page.Unusable = s.accountNames(func(a model.Account) bool { return a.Counts && a.State != model.AccountOpen })
@@ -198,7 +199,8 @@ func (v *View) Profile(ctx context.Context, p model.Person) (model.Profile, erro
 	if err != nil {
 		return model.Profile{}, err
 	}
-	out := model.Profile{Person: detail(s.me), People: faces([]model.Person{s.me}), AccountCurrency: s.money.rules.Currency()}
+	out := model.Profile{Person: detail(s.me), People: faces([]model.Person{s.me}), AccountCurrency: s.money.rules.Currency(),
+		Categories: s.categoryList()}
 	if s.me.Admin {
 		out.People = faces(s.people)
 		out.Ways, _ = s.ways(s.money.everything())

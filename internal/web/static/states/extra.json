@@ -74,6 +74,7 @@
             "date": "2027-02-12",
             "time": "12:40",
             "name": "Green Basket",
+            "merchant": "Green Basket",
             "amount": 11240,
             "paid": null,
             "rate": null,
@@ -87,7 +88,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -101,6 +106,7 @@
             "date": "2027-02-11",
             "time": "18:15",
             "name": "Tall Trees Furniture",
+            "merchant": "Tall Trees Furniture",
             "amount": 24900,
             "paid": null,
             "rate": null,
@@ -114,7 +120,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "a7a367264ecd75e36ddfa35c00b0e766",
@@ -122,6 +132,7 @@
             "date": "2027-02-11",
             "time": "10:05",
             "name": "Blue Door Clothing",
+            "merchant": "Blue Door Clothing",
             "amount": -2000,
             "paid": null,
             "rate": null,
@@ -135,7 +146,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -149,6 +164,7 @@
             "date": "2027-02-10",
             "time": "20:30",
             "name": "Elm Street Kitchen",
+            "merchant": "Elm Street Kitchen",
             "amount": 7860,
             "paid": null,
             "rate": null,
@@ -162,7 +178,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -176,6 +196,7 @@
             "date": "2027-02-09",
             "time": "17:45",
             "name": "Ring Road Fuel",
+            "merchant": "Ring Road Fuel",
             "amount": 5500,
             "paid": null,
             "rate": null,
@@ -189,7 +210,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       },
@@ -203,6 +228,7 @@
             "date": "2027-02-08",
             "time": "10:10",
             "name": "Corner Bakery",
+            "merchant": "Corner Bakery",
             "amount": 2500,
             "paid": null,
             "rate": null,
@@ -216,11 +242,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

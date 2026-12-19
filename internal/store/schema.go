@@ -177,6 +177,46 @@ CREATE TABLE rates (
 	per_unit REAL NOT NULL,
 	PRIMARY KEY (day, currency)
 ) STRICT;
+`, `
+-- The built-in categories keep their ids, so that a merchant category code still names its category after
+-- a rename, and a removed one is never given again.
+CREATE TABLE categories (
+	id   INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (name <> ''),
+	icon TEXT NOT NULL CHECK (icon <> '')
+) STRICT;
+INSERT INTO categories (id, name, icon) VALUES
+	(1, 'Groceries', 'cart'),
+	(2, 'Eating out', 'fork'),
+	(3, 'Transport', 'bus'),
+	(4, 'Shopping', 'bag'),
+	(5, 'Bills & utilities', 'bolt'),
+	(6, 'Entertainment', 'play'),
+	(7, 'Health & beauty', 'heart'),
+	(8, 'Travel', 'plane'),
+	(9, 'Home', 'house'),
+	(10, 'Cash', 'cash'),
+	(11, 'Fees & charges', 'receipt'),
+	(12, 'Other', 'tag');
+
+-- A merchant's custom name, empty for the bank's own, and its default category.
+CREATE TABLE merchants (
+	merchant TEXT PRIMARY KEY,
+	custom   TEXT NOT NULL DEFAULT '',
+	category INTEGER REFERENCES categories (id) ON DELETE SET NULL
+) STRICT;
+
+-- A purchase's own category. A row with a null category says uncategorised; no row follows the merchant and
+-- the bank's code.
+CREATE TABLE entry_categories (
+	account  TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key      TEXT NOT NULL,
+	category INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
+
+-- The bank's ISO 18245 merchant category code, which gives a purchase its category when nothing else does.
+ALTER TABLE entries ADD COLUMN merchant_code TEXT NOT NULL DEFAULT '';
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

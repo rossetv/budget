@@ -36,7 +36,13 @@ func (s *Store) ledger(ctx context.Context, tx *sql.Tx) (l model.Ledger, err err
 	if l.Budgets, err = budgets(ctx, tx); err != nil {
 		return l, err
 	}
-	l.Kept, err = kept(ctx, tx)
+	if l.Kept, err = kept(ctx, tx); err != nil {
+		return l, err
+	}
+	if l.Categories, err = categories(ctx, tx); err != nil {
+		return l, err
+	}
+	l.Merchants, err = merchants(ctx, tx)
 	return l, err
 }
 

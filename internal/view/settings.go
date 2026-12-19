@@ -80,14 +80,15 @@ func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older []
 func (s *sight) settings() model.Settings {
 	ways, older := s.ways(s.money.everything())
 	out := model.Settings{
-		Budget:    s.money.rules.Budget(),
-		Banks:     []model.BankStatus{},
-		TimeZone:  s.ledger.Installation.TimeZone,
-		People:    []model.PersonDetail{},
-		Ways:      ways,
-		OlderWays: older,
-		TrackFrom: s.ledger.Installation.TrackFrom,
-		Budgets:   s.money.rules.Budgets(),
+		Budget:     s.money.rules.Budget(),
+		Banks:      []model.BankStatus{},
+		TimeZone:   s.ledger.Installation.TimeZone,
+		People:     []model.PersonDetail{},
+		Ways:       ways,
+		OlderWays:  older,
+		TrackFrom:  s.ledger.Installation.TrackFrom,
+		Budgets:    s.money.rules.Budgets(),
+		Categories: s.categoryList(),
 	}
 	if out.Budgets.Entries == nil {
 		out.Budgets.Entries = []model.BudgetEntry{}

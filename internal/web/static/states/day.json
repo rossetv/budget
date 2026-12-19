@@ -69,6 +69,7 @@
             "date": "2027-02-10",
             "time": "09:15",
             "name": "City Trams",
+            "merchant": "City Trams",
             "amount": 750,
             "paid": null,
             "rate": null,
@@ -82,7 +83,11 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           },
           {
             "id": "14165f7942e5976b35686d5762dbfafd",
@@ -90,6 +95,7 @@
             "date": "2027-02-10",
             "time": "08:20",
             "name": "Harbour Cafe",
+            "merchant": "Harbour Cafe",
             "amount": 450,
             "paid": null,
             "rate": null,
@@ -103,11 +109,77 @@
             "account": "Main account",
             "original": null,
             "bankText": "",
-            "iban": ""
+            "iban": "",
+            "category": "",
+            "categoryId": 0,
+            "ownCategory": false,
+            "merchantCategoryId": 0
           }
         ]
       }
     ]
   },
-  "inAccount": null
+  "inAccount": null,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Groceries",
+      "icon": "cart"
+    },
+    {
+      "id": 2,
+      "name": "Eating out",
+      "icon": "fork"
+    },
+    {
+      "id": 3,
+      "name": "Transport",
+      "icon": "bus"
+    },
+    {
+      "id": 4,
+      "name": "Shopping",
+      "icon": "bag"
+    },
+    {
+      "id": 5,
+      "name": "Bills & utilities",
+      "icon": "bolt"
+    },
+    {
+      "id": 6,
+      "name": "Entertainment",
+      "icon": "play"
+    },
+    {
+      "id": 7,
+      "name": "Health & beauty",
+      "icon": "heart"
+    },
+    {
+      "id": 8,
+      "name": "Travel",
+      "icon": "plane"
+    },
+    {
+      "id": 9,
+      "name": "Home",
+      "icon": "house"
+    },
+    {
+      "id": 10,
+      "name": "Cash",
+      "icon": "cash"
+    },
+    {
+      "id": 11,
+      "name": "Fees & charges",
+      "icon": "receipt"
+    },
+    {
+      "id": 12,
+      "name": "Other",
+      "icon": "tag"
+    }
+  ]
 }

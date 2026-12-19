@@ -33,6 +33,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - The direct-debit rule is a pattern, not something the bank documents.
 - The time of day comes from the start of the bank's entry reference, which is undocumented. Where it does not fit the booking date, only the day shows.
 - Entries with no way of paying (bank fees, purchases made inside Revolut) show nothing at the right of their details.
+- The default category comes only from the bank's merchant category code, which Enable Banking sends for some purchases and not others; a code the app does not know stays uncategorised until someone chooses. A renamed merchant and its default go by the shop name the app shows, ignoring case and spacing, so two names that differ in other ways are two merchants. Removing a category leaves its purchases uncategorised.
 - A transfer between counted accounts can skew the balance until both banks show it.
 - A transfer to your own account at another bank shows as spending until the other side arrives.
 - Topping up with another account's card counts as spending.

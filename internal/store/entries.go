@@ -13,14 +13,14 @@ import (
 )
 
 const entryColumns = `account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
-	creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange`
+	creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange, merchant_code`
 
 func scanEntry(scan func(...any) error) (e model.Entry, err error) {
 	var text, exchange []byte
 	if err := scan(&e.Account, &e.Key, &e.Reference, &e.Status, &e.Credit, &e.Amount, &e.Currency, &e.Kind,
 		&e.BookingDate, &e.TransactionDate, &e.ValueDate,
 		&e.Creditor.Name, &e.Creditor.IBAN, &e.Creditor.OtherID, &e.Debtor.Name, &e.Debtor.IBAN, &e.Debtor.OtherID,
-		&e.Card.Last4, &e.Card.Network, &text, &exchange); err != nil {
+		&e.Card.Last4, &e.Card.Network, &text, &exchange, &e.MerchantCode); err != nil {
 		return e, err
 	}
 	return e, errors.Join(json.Unmarshal(text, &e.Text), json.Unmarshal(exchange, &e.Exchange))
@@ -54,6 +54,15 @@ func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries
 	all, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries ORDER BY booking_date, id`)
 	if err != nil {
 		return nil, nil, err
+	}
+	overrides, err := entryOverrides(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range all {
+		if category, ok := overrides[[2]string{all[i].Account, all[i].Key}]; ok {
+			all[i].Category = category
+		}
 	}
 	holders := holdersOf(accounts)
 	for _, e := range all {
@@ -165,7 +174,30 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			return errors.New("an entry has no day")
 		}
 	}
+	var carried []categoryChoice
+	remaining := map[string]*int64{}
 	if a.Counts {
+		// A purchase's own category lasts while it does, including as a pending one books under a new key.
+		pending, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status <> ? ORDER BY id`,
+			a.Hash, model.StatusBooked)
+		if err != nil {
+			return err
+		}
+		overrides, err := accountOverrides(ctx, tx, a.Hash)
+		if err != nil {
+			return err
+		}
+		for _, e := range pending {
+			if category, ok := overrides[e.Key]; ok {
+				carried = append(carried, categoryChoice{entry: e, category: category})
+				delete(overrides, e.Key)
+			}
+		}
+		remaining = overrides
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
+			(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
 			return err
 		}
@@ -176,21 +208,123 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
-		for _, table := range []string{"entries", "traces", "moves"} {
+		for _, table := range []string{"entries", "traces", "moves", "entry_categories"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
 				return err
 			}
 		}
+		if category, ok := remaining[old]; ok {
+			delete(remaining, old)
+			remaining[key] = category
+		}
 	}
 	if a.Counts {
-		return saveEntries(ctx, tx, entries)
+		if err := saveEntries(ctx, tx, entries); err != nil {
+			return err
+		}
+		return carryCategories(ctx, tx, a.Hash, carried, entries, remaining)
 	}
 	return saveTraces(ctx, tx, a, entries, holders)
 }
 
+// categoryChoice is a pending entry's own category, kept while the entry is read again.
+type categoryChoice struct {
+	entry    model.Entry
+	category *int64 // nil for uncategorised
+}
+
+// carryCategories gives the pending entries' categories to the entries of the new read they became. Two
+// entries are the same purchase when they agree on everything the bank says about it and are within a week:
+// a pending entry is keyed by its contents, and when it books the bank may give it a new day and key.
+func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []categoryChoice, entries []model.Entry, kept map[string]*int64) error {
+	taken := make(map[string]bool, len(entries))
+	used := make([]bool, len(carried))
+	for _, e := range entries {
+		if _, ok := kept[e.Key]; ok {
+			taken[e.Key] = true
+		}
+	}
+	for _, e := range entries {
+		if taken[e.Key] {
+			continue
+		}
+		best, gap := -1, 8
+		for i, c := range carried {
+			if used[i] || !samePurchase(c.entry, e) {
+				continue
+			}
+			d := absDays(c.entry.Day().DaysTo(e.Day()))
+			if d < gap {
+				best, gap = i, d
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		used[best], taken[e.Key] = true, true
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
+			account, e.Key, optionalID(carried[best].category)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func absDays(n int) int { return max(n, -n) }
+
+func samePurchase(a, b model.Entry) bool {
+	return a.Credit == b.Credit && a.Amount == b.Amount && a.Currency == b.Currency && content(a) == content(b)
+}
+
+// optionalID writes a category choice for SQL: nil for uncategorised, otherwise the id.
+func optionalID(category *int64) any {
+	if category == nil || *category == 0 {
+		return nil
+	}
+	return *category
+}
+
+// entryOverrides reads every purchase's own category, by account and key. A nil value is uncategorised.
+func entryOverrides(ctx context.Context, tx *sql.Tx) (map[[2]string]*int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT account, key, category FROM entry_categories`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[[2]string]*int64{}
+	for rows.Next() {
+		var account, key string
+		var category sql.NullInt64
+		if err := rows.Scan(&account, &key, &category); err != nil {
+			return nil, err
+		}
+		var id int64
+		if category.Valid {
+			id = category.Int64
+		}
+		out[[2]string{account, key}] = &id
+	}
+	return out, rows.Err()
+}
+
+// accountOverrides reads the own categories of one account, by key.
+func accountOverrides(ctx context.Context, tx *sql.Tx, account string) (map[string]*int64, error) {
+	all, err := entryOverrides(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*int64{}
+	for k, v := range all {
+		if k[0] == account {
+			out[k[1]] = v
+		}
+	}
+	return out, nil
+}
+
 // The last line keeps a booked entry from going back to pending, where a later read could remove it.
 const upsertEntry = `INSERT INTO entries (` + entryColumns + `, raw)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (account, key) DO UPDATE SET
 	reference = excluded.reference, status = excluded.status, credit = excluded.credit, amount = excluded.amount,
 	currency = excluded.currency, kind = excluded.kind,
@@ -198,7 +332,7 @@ ON CONFLICT (account, key) DO UPDATE SET
 	creditor_name = excluded.creditor_name, creditor_iban = excluded.creditor_iban, creditor_other = excluded.creditor_other,
 	debtor_name = excluded.debtor_name, debtor_iban = excluded.debtor_iban, debtor_other = excluded.debtor_other,
 	card_last4 = excluded.card_last4, card_network = excluded.card_network,
-	text = excluded.text, exchange = excluded.exchange, raw = excluded.raw
+	text = excluded.text, exchange = excluded.exchange, merchant_code = excluded.merchant_code, raw = excluded.raw
 WHERE entries.status <> 'BOOK' OR excluded.status = 'BOOK'`
 
 func saveEntries(ctx context.Context, tx *sql.Tx, entries []model.Entry) error {
@@ -219,7 +353,7 @@ func saveEntries(ctx context.Context, tx *sql.Tx, entries []model.Entry) error {
 		if _, err := upsert.ExecContext(ctx, e.Account, e.Key, e.Reference, e.Status, e.Credit, e.Amount, e.Currency, e.Kind,
 			e.BookingDate, e.TransactionDate, e.ValueDate,
 			e.Creditor.Name, e.Creditor.IBAN, e.Creditor.OtherID, e.Debtor.Name, e.Debtor.IBAN, e.Debtor.OtherID,
-			e.Card.Last4, e.Card.Network, string(text), string(exchange), []byte(e.Raw)); err != nil {
+			e.Card.Last4, e.Card.Network, string(text), string(exchange), e.MerchantCode, []byte(e.Raw)); err != nil {
 			return err
 		}
 	}
