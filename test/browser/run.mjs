@@ -3453,6 +3453,53 @@ try {
     });
   });
 
+  await withState('categorised', '', async (dev) => {
+    await check('the purchase sheet names the card network and last four digits in the Paid with row', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const paidWith = () =>
+        page.run(`(() => {
+          const fact = [...document.querySelectorAll('#sheet .fact')].find((f) => f.querySelector('.fk').textContent.trim() === 'Paid with');
+          const row = fact && fact.querySelector('.way-row');
+          const fv = fact && fact.querySelector('.fv');
+          const visible = row && [...row.children].filter((c) => !c.matches('.way-ic, .sr')).map((c) => c.textContent.trim()).join(' ');
+          return {
+            visible: visible || null,
+            mark: !!row && !!row.querySelector('.way-ic svg, .way-ic em'),
+            wide: fv ? fv.scrollWidth - fv.clientWidth : 0,
+          };
+        })()`);
+      const spoken = async () => {
+        await page.send('Accessibility.enable');
+        const { nodes } = await page.send('Accessibility.getFullAXTree');
+        return nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: n.name?.value || '' }));
+      };
+      const readCard = async (network, last4) => {
+        const row = await paidWith();
+        expect(row.visible === `${network} ···· ${last4}`, `the Paid with row shows ${JSON.stringify(row)}`);
+        expect(row.mark && row.wide <= 0, `the Paid with row's mark or width reads ${JSON.stringify(row)}`);
+        const tree = await spoken();
+        const said = tree.findIndex((n) => n.role === 'StaticText' && n.name === `${network} ending ${last4}`);
+        const key = tree.findIndex((n) => n.role === 'StaticText' && n.name === 'Paid with');
+        expect(said >= 0, `the accessibility tree lacks ${JSON.stringify(`${network} ending ${last4}`)}: ${JSON.stringify(tree.filter((n) => /\\d{4}|·|Card|Mastercard|Visa/.test(n.name)))}`);
+        expect(key >= 0 && key < said, `Paid with is not read before the card: ${JSON.stringify(tree.filter((n) => n.name === 'Paid with' || n.name === `${network} ending ${last4}`))}`);
+        expect(!tree.some((n) => n.name.includes('····')), `the visible card text is read aloud too: ${JSON.stringify(tree.filter((n) => n.name.includes('·')))}`);
+      };
+      await openPurchaseSheet(page, 'Corner Shop');
+      await readCard('Mastercard', '2222');
+      await closePurchaseSheet(page);
+      await page.settled();
+      for (let back = 1; back <= 4; back++) {
+        await page.run(`document.querySelector('button[aria-label="Earlier week"]').click()`);
+        await page.until(`window.budget.view.ago === ${back}`, `the week ${back} back`);
+        await page.settled();
+      }
+      await openPurchaseSheet(page, 'Green Basket');
+      await readCard('Visa', '3333');
+      await finished(page);
+    });
+  });
+
   await withState('two-accounts', '', async (dev) => {
     await check('the purchase sheet shows the account when several count', async () => {
       const page = await open(dev.address, phone);

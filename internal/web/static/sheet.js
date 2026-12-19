@@ -994,10 +994,14 @@
     function wayRow() {
       if (!p.way || p.way.kind === 'other') return null;
       if (p.way.kind === 'card') {
+        const network = p.network ? capital(p.network) : 'Card';
+        const last4 = p.way.last4;
+        const shown = last4 ? `${network} ···· ${last4}` : network;
         return h(
           '.way-row',
           h('span.way-ic', { 'aria-hidden': 'true' }, cardMark(p.network)),
-          h('span', p.way.last4 ? `···· ${p.way.last4}` : 'Card'),
+          h('span', { 'aria-hidden': 'true' }, shown),
+          h('span.sr', last4 ? `${network} ending ${last4}` : network),
         );
       }
       if (p.way.kind === 'debit') {

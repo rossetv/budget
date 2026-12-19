@@ -1842,8 +1842,9 @@
   max-height: 16px;
 }
 .way-ic em {
-  font: 700 italic 11px/1 var(--text);
-  letter-spacing: 0.3px;
+  font: 700 italic 9px/1 var(--text);
+  letter-spacing: 0.2px;
+  white-space: nowrap;
 }
 .bank-block {
   margin: 8px 4px 4px;
