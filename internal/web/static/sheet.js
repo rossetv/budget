@@ -51,6 +51,8 @@
     }
     return out;
   };
+  // Exposed so the browser checks can compare the key with the server's own rules.
+  budget.merchantKey = merchantKey;
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -930,7 +932,7 @@
           if (!stale) kit.toast(`Not saved. ${kit.words(failure)}`);
           return;
         }
-        if (!stale) for (const target of targets) saved.set(target, token);
+        for (const target of targets) if (!isStale(target, token)) saved.set(target, token);
         kit.toast(typeof message === 'function' ? message(updated) : message, true);
         budget.reread();
         if (!stale && open && open.id === p.id && open.panel.isConnected && !closing && !sheet.hidden) {
@@ -949,7 +951,7 @@
         catError.scrollIntoView({ block: 'nearest' });
         return;
       }
-      if (!isLate()) for (const target of targets) saved.set(target, token);
+      for (const target of targets) if (!isStale(target, token)) saved.set(target, token);
       applyCategory(updated);
       paintBusy();
       focusAfter(prefer);

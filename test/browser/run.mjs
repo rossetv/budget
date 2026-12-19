@@ -3120,6 +3120,78 @@ try {
   });
 
   await withState('details', '', async (dev) => {
+    await check('the purchase sheet ignores a late merchant category response when a newer save on the same merchant and another purchase finished', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // Hold the first two merchant-default saves in flight so they return out of order.
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = 0;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (url.includes('/category') && held < 2) {
+            held += 1;
+            const n = held;
+            const res = await ask(...args);
+            await new Promise((done) => { window['__releaseCategory' + n] = done; });
+            return res;
+          }
+          return ask(...args);
+        };
+      })()`);
+      // The older Quickdish purchase saves Groceries as the merchant default, holding its response.
+      await openPurchaseSheetAt(page, '10.53');
+      await openChooser(page);
+      await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]').click()`);
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope');
+      await settleSheet(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Groceries').click()`);
+      await page.until(`!!window.__releaseCategory1`, 'the first default save to reach the server');
+      await closePurchaseSheet(page);
+      // The newer Quickdish purchase saves Eating out as the newer default, also held.
+      await openPurchaseSheetAt(page, '16.63');
+      await openChooser(page);
+      await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]').click()`);
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope');
+      await settleSheet(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(`!!window.__releaseCategory2`, 'the second default save to reach the server');
+      await closePurchaseSheet(page);
+      // The newer purchase takes its own Home category and finishes while both default saves wait.
+      await openPurchaseSheetAt(page, '16.63');
+      await openChooser(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Home').click()`);
+      await page.until(
+        `document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Home' && document.querySelector('#sheet .cat-card .cat-src')?.getAttribute('data-src') === 'own'`,
+        'the newer own category to be saved',
+      );
+      await closePurchaseSheet(page);
+      // The reopened older purchase follows the newer default; neither held response may revert it.
+      await openPurchaseSheetAt(page, '10.53');
+      const before = await catCard(page);
+      expect(before.name === 'Eating out' && before.src === 'merchant', `the reopened purchase reads ${JSON.stringify(before)}`);
+      await page.run(`window.__releaseCategory2()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      await page.run(`window.__releaseCategory1()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const card = sheet.querySelector('.cat-card');
+        return {
+          open: !sheet.hidden,
+          card: card.querySelector('.cat-name')?.textContent,
+          src: card.querySelector('.cat-src')?.getAttribute('data-src'),
+        };
+      })()`);
+      expect(shown.open, 'the reopened sheet closed');
+      expect(shown.card === 'Eating out' && shown.src === 'merchant', `the reopened sheet became ${JSON.stringify(shown)}`);
+      await closePurchaseSheet(page);
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
     await check('the purchase sheet keys a merchant by the server’s own case and spacing rules for a non-ASCII name', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
@@ -3206,6 +3278,29 @@ try {
       expect(shown.open, 'the reopened sheet closed');
       expect(shown.card === 'Eating out' && shown.src === 'merchant', `the reopened sheet became ${JSON.stringify(shown)}`);
       await closePurchaseSheet(page);
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet keys a merchant by per-code-point lowercasing and Go whitespace for Greek sigma and U+FEFF', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const keys = await page.run(`({
+        wordEndSigma: budget.merchantKey('ΟΣ'),
+        sigma: budget.merchantKey('οσ'),
+        zeroWidth: budget.merchantKey('A' + String.fromCharCode(0xfeff) + 'B'),
+        spaced: budget.merchantKey('A B'),
+      })`);
+      expect(
+        keys.wordEndSigma === 'οσ' && keys.sigma === 'οσ',
+        `the two sigmas key as ${JSON.stringify([keys.wordEndSigma, keys.sigma])}`,
+      );
+      expect(
+        keys.zeroWidth === 'a' + String.fromCharCode(0xfeff) + 'b' && keys.spaced === 'a b',
+        `U+FEFF and space key as ${JSON.stringify([keys.zeroWidth, keys.spaced])}`,
+      );
       await page.settled();
       await finished(page);
     });
