@@ -816,7 +816,7 @@ try {
       expect(/^€/.test(await balance()), 'Sam sees something else than euros before choosing');
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
-      await tap(page, 'label', 'Kazakhstani tenge');
+      await tap(page, 'label', 'KZT');
       await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
       await fits(page);
       await snap(page, 'profile-currency');

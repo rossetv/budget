@@ -659,6 +659,91 @@ input::placeholder {
 .tickbox.square {
   border-radius: 8px;
 }
+/* the currency picker: every choice on one strip, the account's marked as the bank's */
+.strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 8px 0 2px;
+  padding: 5px;
+  border-radius: 18px;
+  background: var(--well);
+}
+.coin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 4px 9px;
+  border-radius: 13px;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    scale 0.35s var(--ease);
+}
+.coin:active {
+  scale: 0.96;
+}
+@media (hover: hover) {
+  .coin:not(:has(:checked)):hover {
+    background: var(--tint);
+  }
+}
+.coin:has(:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.coin:has(:checked) {
+  background: #1d3fd1;
+}
+.coin input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.coin .sigil {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--lift);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 600 17px var(--head);
+  color: var(--ink);
+  transition:
+    background 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+.coin:has(:checked) .sigil {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+  box-shadow: none;
+}
+.coin .t b {
+  display: block;
+  font: 600 13px var(--text);
+  margin-top: 4px;
+}
+.coin .hint {
+  display: block;
+  font: 600 9.5px var(--text);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--mute);
+  margin-top: 1px;
+}
+.coin:has(:checked) b,
+.coin:has(:checked) .hint {
+  color: #fff;
+}
 .way.plain.off .tickbox {
   opacity: 0.4;
 }
