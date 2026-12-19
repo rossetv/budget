@@ -44,6 +44,8 @@
     arrow: icon('<path d="M12.5 4 6.5 10l6 6"></path>'),
     tick: icon('<path class="draw" pathLength="1" d="m4 10.5 4 4 8-9"></path>', 20, 2.6),
     cross: icon('<path d="m5.5 5.5 9 9m0-9-9 9"></path>', 18),
+    // Nothing chosen yet: an empty dashed outline, not the close button's cross.
+    uncat: icon('<rect x="4" y="4" width="12" height="12" rx="3.5" stroke-dasharray="2.5 2.5"></rect>', 20, 1.8),
     plus: icon('<path d="M10 4.5v11M4.5 10h11"></path>', 20, 2.4),
     down: icon('<path d="m5.5 8 4.5 4.5L14.5 8"></path>', 18, 1.8),
     face: icon(

@@ -478,6 +478,983 @@ try {
     });
   });
 
+  // ---- the purchase details sheet
+
+  // Opens the details of the named purchase from the list, once its opening motion has settled.
+  const settleSheet = (page) =>
+    page.until(
+      `[...document.getElementById('sheet').getAnimations({ subtree: true })].every((a) => a.playState !== 'running')`,
+      'the sheet to settle',
+    );
+  const openPurchaseSheet = async (page, name) => {
+    await page.until(`!!byText_('.list button.buy', ${quoted(name)})`, `the ${name} purchase`);
+    await page.run(`byText_('.list button.buy', ${quoted(name)}).click()`);
+    await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+    await settleSheet(page);
+  };
+  // Presses a key in the page, as a keyboard would, so the browser's own focus moves happen too.
+  const pressKey = async (page, name, { shift = false } = {}) => {
+    const keys = { Tab: { code: 'Tab', vk: 9 }, Escape: { code: 'Escape', vk: 27 } };
+    const { code, vk } = keys[name];
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await page.send('Input.dispatchKeyEvent', {
+        type,
+        key: name,
+        code,
+        windowsVirtualKeyCode: vk,
+        nativeVirtualKeyCode: vk,
+        modifiers: shift ? 8 : 0,
+      });
+    }
+  };
+  // Clicks at a point with a real mouse, as a person would.
+  const clickAt = async (page, x, y) => {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  };
+  // The control that holds focus in the sheet, or the fact that focus escaped to the page itself.
+  const focused = (page) =>
+    page.run(`(() => {
+      const el = document.activeElement;
+      const sheet = document.getElementById('sheet');
+      if (!el || el === document.body || el === document.documentElement) return { body: true };
+      const r = el.getBoundingClientRect();
+      return {
+        body: false,
+        tag: el.tagName,
+        cls: String(el.className || ''),
+        name: el.getAttribute('name') || '',
+        text: el.textContent.trim().slice(0, 40),
+        inSheet: !!el.closest('#sheet'),
+        shown: r.width > 0 && r.height > 0 && el.offsetParent !== null,
+        hidden: !!el.closest('[hidden]'),
+        inRename: !!el.closest('.rename'),
+        inPick: !!el.closest('.catpick'),
+      };
+    })()`);
+  const stamp = (el) => `${el.tag}|${el.cls}|${el.name}|${el.text}`;
+  // The controls of the sheet a keyboard can reach, in the order Tab would visit them.
+  const tabbables = (page) =>
+    page.run(`(() => {
+      const sheet = document.getElementById('sheet');
+      return [...sheet.querySelectorAll('button, input, select, a[href]')]
+        .filter((el) => !el.disabled && el.offsetParent !== null && !el.closest('[hidden]') && !el.closest('[inert]') && getComputedStyle(el).visibility !== 'hidden')
+        .map((el) => ({
+          tag: el.tagName,
+          cls: String(el.className || ''),
+          name: el.getAttribute('name') || '',
+          text: el.textContent.trim().slice(0, 40),
+        }));
+    })()`);
+  // Tabs once round the sheet from Close and checks each stop is a visible control inside the sheet.
+  async function tabAround(page) {
+    const names = await tabbables(page);
+    await page.run(`document.querySelector('#sheet .shut').focus()`);
+    const seen = [];
+    for (let i = 1; i <= names.length; i++) {
+      await pressKey(page, 'Tab');
+      const at = await focused(page);
+      expect(!at.body, `Tab ${i} landed focus on the page body`);
+      expect(at.inSheet && at.shown && !at.hidden, `Tab ${i} landed on a hidden or outside control: ${JSON.stringify(at)}`);
+      expect(
+        stamp(at) === stamp(names[i % names.length]),
+        `Tab ${i} landed on ${stamp(at)}, not ${stamp(names[i % names.length])}`,
+      );
+      seen.push(at);
+    }
+    return { names, seen };
+  }
+  // Drags a finger across the screen, in steps, as a person would.
+  const touchDrag = async (page, x, y, dx, dy, steps = 8) => {
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    for (let i = 1; i <= steps; i++) {
+      await page.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + (dx * i) / steps, y: y + (dy * i) / steps, id: 1 }],
+      });
+      await pause(30);
+    }
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const centredIn = (box, svg) =>
+    Math.abs(svg[0] + svg[2] / 2 - (box[0] + box[2] / 2)) <= 1 &&
+    Math.abs(svg[1] + svg[3] / 2 - (box[1] + box[3] / 2)) <= 1 &&
+    svg[0] >= box[0] - 0.5 &&
+    svg[1] >= box[1] - 0.5 &&
+    svg[0] + svg[2] <= box[0] + box[2] + 0.5 &&
+    svg[1] + svg[3] <= box[1] + box[3] + 0.5;
+
+  for (const [width, height] of [[390, 844], [360, 640]]) {
+    for (const dark of [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet places the uncategorised icon inside its well at ${width}x${height}, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+            const read = (selector) =>
+              page.run(`(() => {
+                const box = document.querySelector(${quoted(selector)});
+                const svg = box.querySelector('svg');
+                const b = box.getBoundingClientRect(), s = svg.getBoundingClientRect();
+                return { box: [b.left, b.top, b.width, b.height], svg: [s.left, s.top, s.width, s.height] };
+              })()`);
+            const row = await read('.catbtn .caticon');
+            expect(
+              Math.abs(row.box[2] - 36) <= 0.5 && Math.abs(row.box[3] - 36) <= 0.5,
+              `the category icon well is ${row.box[2]}x${row.box[3]}, not 36x36`,
+            );
+            expect(centredIn(row.box, row.svg), `the closed category icon sits at ${row.svg} in a well at ${row.box}`);
+            await page.run(`document.querySelector('.catbtn').click()`);
+            await settleSheet(page);
+            const option = await read('.catnone .caticon');
+            expect(option.box[2] > 0 && option.box[3] > 0, 'the uncategorised option has no icon well');
+            expect(centredIn(option.box, option.svg), `the picker's uncategorised icon sits at ${option.svg} in a well at ${option.box}`);
+            await snap(page, 'sheet-uncategorised');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet uses a distinct icon for uncategorised', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+      await page.run(`document.querySelector('.catbtn').click()`);
+      await settleSheet(page);
+      const found = await page.run(`(() => {
+        const close = document.querySelector('#sheet .shut svg').outerHTML;
+        const row = document.querySelector('.catbtn .caticon svg').outerHTML;
+        const option = document.querySelector('.catnone .caticon svg').outerHTML;
+        const cats = [...document.querySelectorAll('#sheet .catbox svg')].map((s) => s.outerHTML);
+        return { close, row, option, crossInCats: cats.filter((s) => s === close).length };
+      })()`);
+      const cross = 'm5.5 5.5 9 9m0-9-9 9';
+      expect(found.close.includes(cross), 'the Close button no longer draws its cross');
+      expect(found.row !== found.close && !found.row.includes(cross), `the uncategorised row icon is the Close button's cross: ${found.row}`);
+      expect(found.option !== found.close && !found.option.includes(cross), `the uncategorised option icon is the Close button's cross: ${found.option}`);
+      expect(found.row === found.option, 'the uncategorised option and row use different icons');
+      for (const [what, svg] of [['row', found.row], ['option', found.option]]) {
+        expect(/<rect[^>]*stroke-dasharray=/.test(svg), `the ${what} uncategorised icon is not a dashed rounded square: ${svg}`);
+        expect(svg.includes('aria-hidden="true"'), `the ${what} uncategorised icon is not hidden from screen readers`);
+        expect(svg.includes('stroke="currentColor"'), `the ${what} uncategorised icon does not use currentColor`);
+      }
+      expect(found.crossInCats === 0, 'a category control still uses the Close cross');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet says a rename applies to every purchase from the merchant', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await page.run(`document.querySelector('#sheet .editlink').click()`);
+      await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+      const rename = await page.run(`(() => {
+        const input = document.querySelector('#sheet .rename input[name=name]');
+        const hint = document.querySelector('#sheet .rename .hint');
+        const said = input.getAttribute('aria-describedby');
+        return {
+          text: hint.textContent.trim(),
+          by: said,
+          matches: !!said && document.getElementById(said) === hint,
+          open: !!input.offsetParent,
+        };
+      })()`);
+      expect(rename.open, 'the rename form did not open');
+      expect(
+        /^Shown instead of Quickdish\.example for every purchase from this merchant\. Leave empty to use the bank['’]s name\.$/.test(rename.text),
+        `the rename hint says: ${rename.text}`,
+      );
+      expect(rename.matches, `the rename input does not describe itself by its hint: ${JSON.stringify(rename.by)}`);
+      await finished(page);
+    });
+  });
+
+  const readSheetHead = (page) =>
+    page.run(`(() => {
+      const panel = document.querySelector('#sheet .panel');
+      const body = panel.querySelector('.sheet-body');
+      const title = document.getElementById('sheet-title');
+      const close = panel.querySelector('.shut');
+      const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+      return {
+        vw: innerWidth,
+        vh: innerHeight,
+        panel: rect(panel),
+        title: rect(title),
+        close: rect(close),
+        titleShown: !!title.offsetParent && getComputedStyle(title).visibility !== 'hidden',
+        wide: Math.max(
+          panel.scrollWidth - panel.clientWidth,
+          body ? body.scrollWidth - body.clientWidth : 0,
+          document.documentElement.scrollWidth - innerWidth,
+        ),
+        body: body ? [body.scrollTop, body.scrollHeight, body.clientHeight] : null,
+        picker: !panel.querySelector('.catpick').hidden,
+        rename: !!panel.querySelector('.rename')?.offsetParent,
+      };
+    })()`);
+  const headOnScreen = (r, what) => {
+    expect(r.panel[1] >= 0, `${what}: the panel starts at ${r.panel[1]}, above the window`);
+    expect(r.panel[3] <= r.vh + 0.5, `${what}: the panel ends at ${r.panel[3]}, past ${r.vh}`);
+    expect(r.titleShown, `${what}: the title is hidden`);
+    expect(r.title[1] >= 0 && r.title[3] <= r.vh + 0.5, `${what}: the title is at ${r.title[1]}..${r.title[3]} of ${r.vh}`);
+    expect(
+      r.close[0] >= 0 && r.close[2] <= r.vw + 0.5 && r.close[1] >= 0 && r.close[3] <= r.vh + 0.5,
+      `${what}: Close is at ${r.close} of ${r.vw}x${r.vh}`,
+    );
+    expect(r.wide <= 1, `${what}: the sheet is ${r.wide}px wider than its room`);
+  };
+
+  for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
+    for (const dark of width === 1280 ? [false] : [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet keeps its title and Close on screen at ${width}x${height} with the category picker open, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+            // the picker open
+            await page.run(`document.querySelector('.catbtn').click()`);
+            await settleSheet(page);
+            let now = await readSheetHead(page);
+            expect(now.picker, 'the category picker did not open');
+            headOnScreen(now, 'with the picker open');
+            expect(now.body, 'the sheet has no scrollable body');
+            if (now.body[1] > now.body[2]) {
+              await page.run(`(() => { const b = document.querySelector('#sheet .sheet-body'); b.scrollTop = b.scrollHeight; })()`);
+              await pause(100);
+              const scrolled = await readSheetHead(page);
+              expect(scrolled.body[0] > 0, 'the sheet body did not scroll');
+              headOnScreen(scrolled, 'scrolled to the end');
+              await page.run(`document.querySelector('#sheet .sheet-body').scrollTop = 0`);
+            }
+            // after choosing a category, while the picker stays open
+            await page.run(`byText_('.cato', 'Eating out').click()`);
+            await page.until(
+              `!!document.querySelector('#sheet .cato.on') && !document.querySelector('#sheet .catpick').hidden`,
+              'the chosen category with the picker open',
+            );
+            await page.settled();
+            await settleSheet(page);
+            now = await readSheetHead(page);
+            expect(now.picker, 'the picker closed on choosing a category');
+            headOnScreen(now, 'after choosing a category');
+            // with the rename form open too
+            await page.run(`document.querySelector('#sheet .editlink').click()`);
+            await settleSheet(page);
+            now = await readSheetHead(page);
+            expect(now.rename, 'the rename form did not open');
+            headOnScreen(now, 'with rename open');
+            expect(now.body[1] > now.body[2], 'the sheet body does not scroll with all its parts open');
+            await snap(page, 'sheet-picker');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    for (const dark of [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet keeps the amount whole when the category picker opens at ${width}x${height}, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+            const read = () =>
+              page.run(`(() => {
+                const body = document.querySelector('#sheet .sheet-body');
+                const paid = document.querySelector('#sheet .paid');
+                const b = body.getBoundingClientRect();
+                const r = paid.getBoundingClientRect();
+                return {
+                  scrollTop: body.scrollTop,
+                  bodyTop: b.top,
+                  bodyBottom: b.bottom,
+                  paidTop: r.top,
+                  paidBottom: r.bottom,
+                  paidHeight: r.height,
+                };
+              })()`);
+            const whole = (state, what) => {
+              expect(state.scrollTop === 0, `${what}: the sheet body scrolled to ${state.scrollTop}`);
+              expect(state.paidHeight > 0, `${what}: the amount is not shown`);
+              expect(
+                state.paidTop >= state.bodyTop - 0.5,
+                `${what}: the amount starts at ${state.paidTop}, above the body's clip at ${state.bodyTop}`,
+              );
+              expect(
+                state.paidBottom <= state.bodyBottom + 0.5,
+                `${what}: the amount ends at ${state.paidBottom}, below the body's clip at ${state.bodyBottom}`,
+              );
+            };
+            whole(await read(), 'before the picker opens');
+            await page.run(`document.querySelector('.catbtn').click()`);
+            await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+            await settleSheet(page);
+            whole(await read(), 'with the picker open');
+            await page.run(`byText_('.cato', 'Eating out').click()`);
+            await page.until(
+              `!!document.querySelector('#sheet .cato.on') && !document.querySelector('#sheet .catpick').hidden`,
+              'the chosen category with the picker open',
+            );
+            await page.settled();
+            await settleSheet(page);
+            whole(await read(), 'after choosing a category');
+            const toggleShown = await page.run(
+              `(() => { const t = document.querySelector('#sheet .catpick .toggle'); return !!t && !t.hidden && !!t.offsetParent; })()`,
+            );
+            expect(toggleShown, 'the merchant default toggle is not shown after choosing a category');
+            await page.run(`document.querySelector('#sheet .catpick .toggle input').click()`);
+            await page.settled();
+            await settleSheet(page);
+            whole(await read(), 'after making the category the merchant default');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet scrolls the category picker by touch without closing at 360x640', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+      await page.run(`document.querySelector('.catbtn').click()`);
+      await settleSheet(page);
+      const point = await page.run(`(() => {
+        const panel = document.querySelector('#sheet .panel');
+        const body = panel.querySelector('.sheet-body');
+        const grid = panel.querySelector('.catgrid');
+        const target = grid.scrollHeight > grid.clientHeight + 4 ? grid : body;
+        const r = target.getBoundingClientRect();
+        const y = Math.min(r.top + r.height * 0.7, r.bottom - 20);
+        return {
+          x: r.left + r.width / 2,
+          y,
+          room: Math.max(40, Math.min(120, y - Math.max(r.top, 30) - 10)),
+          gridTouch: getComputedStyle(grid).touchAction,
+          bodyTouch: getComputedStyle(body).touchAction,
+          panelTouch: getComputedStyle(panel).touchAction,
+        };
+      })()`);
+      expect(!point.panelTouch.includes('none'), `the panel's touch-action is ${point.panelTouch}`);
+      expect(point.gridTouch.includes('pan-y') || point.bodyTouch.includes('pan-y'), `touch-action blocks panning: grid ${point.gridTouch}, body ${point.bodyTouch}`);
+      await touchDrag(page, point.x, point.y, 0, -point.room, 8);
+      await pause(600);
+      const after = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const panel = sheet.querySelector('.panel');
+        return {
+          hidden: sheet.hidden || !panel,
+          gridTop: panel?.querySelector('.catgrid').scrollTop || 0,
+          bodyTop: panel?.querySelector('.sheet-body')?.scrollTop || 0,
+          picker: !!panel && !panel.querySelector('.catpick').hidden,
+          title: document.getElementById('sheet-title')?.getBoundingClientRect().top,
+          close: document.querySelector('#sheet .shut')?.getBoundingClientRect().bottom,
+          vh: innerHeight,
+        };
+      })()`);
+      expect(!after.hidden, 'scrolling inside the picker closed the sheet');
+      expect(after.gridTop + after.bodyTop > 0, `touching inside the picker did not scroll it: grid ${after.gridTop}, body ${after.bodyTop}`);
+      expect(after.picker, 'the picker closed while scrolling');
+      expect(after.title >= 0 && after.close <= after.vh, `the title or Close left the window: ${after.title}, ${after.close} of ${after.vh}`);
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet still closes when dragged down from its head at 360x640', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+      const point = await page.run(`(() => {
+        const r = document.getElementById('sheet-title').getBoundingClientRect();
+        return { x: r.left + Math.min(r.width / 2, 100), y: r.top + r.height / 2 };
+      })()`);
+      await touchDrag(page, point.x, point.y, 0, 140, 8);
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close after a drag down');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
+    await withState('details', '', async (dev) => {
+      await check(`the purchase sheet closes from a real click on Close at ${width}x${height}`, async () => {
+        const page = await open(dev.address, { width, height });
+        await page.settled();
+        await openPurchaseSheet(page, 'Quickdish.example');
+        const at = await page.run(`(() => {
+          const close = document.querySelector('#sheet .shut');
+          const r = close.getBoundingClientRect();
+          const x = r.left + r.width / 2, y = r.top + r.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            hitsClose: !!hit && (hit === close || close.contains(hit)),
+            hit: hit ? hit.tagName + '.' + String(hit.className || '') : 'nothing',
+          };
+        })()`);
+        expect(at.hitsClose, `the Close button at ${Math.round(at.x)},${Math.round(at.y)} is covered by ${at.hit}`);
+        await clickAt(page, at.x, at.y);
+        await page.until(`document.getElementById('sheet').hidden`, 'a real click on Close to close the sheet');
+        await finished(page);
+      });
+    });
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet closes when a drag down starts on a body that does not scroll at 360x640', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Corner Grocer');
+      const start = await page.run(`(() => {
+        const body = document.querySelector('#sheet .sheet-body');
+        const area = body.querySelector('.who').getBoundingClientRect();
+        const x = area.left + area.width / 2, y = area.top + area.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          inBody: !!hit && !!hit.closest('.sheet-body'),
+          scrollable: body.scrollHeight > body.clientHeight + 1,
+          touchAction: getComputedStyle(body).touchAction,
+        };
+      })()`);
+      expect(!start.scrollable, 'the sheet body already has room to scroll, so the drag would pan it');
+      expect(start.inBody, 'the drag does not start inside the sheet body');
+      await touchDrag(page, start.x, start.y, 0, 140, 8);
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close after a drag down on its body');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet scrolls an overflowing body by touch without closing at 360x640', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+      await settleSheet(page);
+      const start = await page.run(`(() => {
+        const body = document.querySelector('#sheet .sheet-body');
+        body.scrollTop = 0;
+        const area = body.querySelector('.who').getBoundingClientRect();
+        const x = area.left + area.width / 2, y = area.top + area.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          inBody: !!hit && !!hit.closest('.sheet-body'),
+          scrollable: body.scrollHeight > body.clientHeight + 1,
+          touchAction: getComputedStyle(body).touchAction,
+        };
+      })()`);
+      expect(start.scrollable, 'the sheet body did not overflow with the picker open');
+      expect(start.inBody, 'the drag does not start inside the sheet body');
+      expect(start.touchAction.includes('pan-y'), `the overflowing body has touch-action ${start.touchAction}`);
+      await touchDrag(page, start.x, start.y, 0, -80, 8);
+      await pause(600);
+      const after = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const body = sheet.querySelector('.sheet-body');
+        return { open: !sheet.hidden, scrollTop: body.scrollTop, picker: !sheet.querySelector('.catpick').hidden };
+      })()`);
+      expect(after.open && after.picker, 'scrolling the body closed the sheet or its picker');
+      expect(after.scrollTop > 0, `the body did not scroll: ${after.scrollTop}`);
+      await finished(page);
+    });
+  });
+
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    await withState('details', '', async (dev) => {
+      await check(`the purchase sheet cancels rename on Escape and returns focus to its toggle at ${width}x${height}`, async () => {
+        const page = await open(dev.address, { width, height });
+        await page.settled();
+        await openPurchaseSheet(page, 'Quickdish.example');
+        const title = await page.run(`document.getElementById('sheet-title').textContent`);
+        const read = () =>
+          page.run(`(() => {
+            const sheet = document.getElementById('sheet');
+            const form = sheet.querySelector('.rename');
+            const toggle = sheet.querySelector('.editlink');
+            return {
+              open: !sheet.hidden && !!sheet.querySelector('.panel'),
+              formShown: !!form?.offsetParent,
+              expanded: toggle.getAttribute('aria-expanded'),
+              title: document.getElementById('sheet-title').textContent,
+              focusToggle: document.activeElement === toggle,
+              typed: form?.querySelector('input[name=name]').value,
+            };
+          })()`);
+        const openRename = async () => {
+          await page.run(`document.querySelector('#sheet .editlink').click()`);
+          await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+        };
+        // Escape in the text field cancels only the form, keeping the sheet and the merchant's name
+        await openRename();
+        await page.run(`(() => {
+          const input = document.querySelector('#sheet .rename input[name=name]');
+          input.focus();
+          input.value = 'Typed name';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await pressKey(page, 'Escape');
+        let now = await read();
+        expect(now.open, 'Escape in the rename field closed the sheet');
+        expect(!now.formShown, 'the rename form stayed open after Escape');
+        expect(now.title === title, `the title changed to ${now.title}`);
+        expect(now.expanded === 'false', `the rename toggle says it is expanded: ${now.expanded}`);
+        expect(now.focusToggle, 'focus did not return to the rename toggle');
+        expect(now.typed === '', `the typed name was kept: ${now.typed}`);
+        await openRename();
+        expect(
+          (await read()).typed === '',
+          `reopening the form shows the cancelled text: ${(await read()).typed}`,
+        );
+        // Escape on Save cancels the form too
+        await page.run(`document.querySelector('#sheet .rename input[name=name]').value = 'Other name'`);
+        await page.run(`document.querySelector('#sheet .rename button[type=submit]').focus()`);
+        await pressKey(page, 'Escape');
+        now = await read();
+        expect(now.open && !now.formShown, 'Escape on Save did not cancel the rename');
+        expect(now.title === title, `Escape on Save changed the title to ${now.title}`);
+        expect(now.focusToggle, 'Escape on Save did not return focus to the rename toggle');
+        // with neither the form nor a picker open, Escape still closes the sheet
+        await pressKey(page, 'Escape');
+        await page.until(`document.getElementById('sheet').hidden`, 'Escape to close the sheet');
+        await finished(page);
+      });
+    });
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet has a Cancel button beside Save that cancels rename at 390x844', async () => {
+      const page = await open(dev.address, { width: 390, height: 844 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      const title = await page.run(`document.getElementById('sheet-title').textContent`);
+      await page.run(`document.querySelector('#sheet .editlink').click()`);
+      await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+      const buttons = await page.run(`(() => {
+        const form = document.querySelector('#sheet .rename');
+        const cancel = [...form.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel');
+        const save = form.querySelector('button[type=submit]');
+        if (!cancel) return { found: false };
+        const c = cancel.getBoundingClientRect(), s = save.getBoundingClientRect();
+        return {
+          found: true,
+          shown: !!cancel.offsetParent,
+          height: c.height,
+          beside: Math.abs(c.top - s.top) <= 1 && c.left >= s.right,
+        };
+      })()`);
+      expect(buttons.found && buttons.shown, 'the rename form has no visible Cancel button');
+      expect(buttons.height >= 44, `the Cancel button is ${buttons.height}px tall, not 44`);
+      expect(buttons.beside, 'Cancel is not beside Save on the same row');
+      await page.run(`(() => {
+        const input = document.querySelector('#sheet .rename input[name=name]');
+        input.focus();
+        input.value = 'Cancelled name';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.run(`[...document.querySelectorAll('#sheet .rename button')].find((b) => b.textContent.trim() === 'Cancel').click()`);
+      const after = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const form = sheet.querySelector('.rename');
+        const toggle = sheet.querySelector('.editlink');
+        return {
+          open: !sheet.hidden,
+          formShown: !!form?.offsetParent,
+          expanded: toggle.getAttribute('aria-expanded'),
+          focusToggle: document.activeElement === toggle,
+          title: document.getElementById('sheet-title').textContent,
+          typed: form.querySelector('input[name=name]').value,
+        };
+      })()`);
+      expect(after.open && !after.formShown, 'Cancel left the rename form or closed the sheet');
+      expect(after.expanded === 'false', `the rename toggle still says it is expanded: ${after.expanded}`);
+      expect(after.focusToggle, 'Cancel did not return focus to the rename toggle');
+      expect(after.title === title, `Cancel changed the title to ${after.title}`);
+      expect(after.typed === '', `Cancel kept the typed name: ${after.typed}`);
+      await page.run(`document.querySelector('#sheet .editlink').click()`);
+      await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form again');
+      const reopened = await page.run(`document.querySelector('#sheet .rename input[name=name]').value`);
+      expect(reopened === '', `reopening after Cancel shows ${JSON.stringify(reopened)}`);
+      await finished(page);
+    });
+  });
+
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    await withState('details', '', async (dev) => {
+      await check(`the purchase sheet collapses only the category picker on Escape at ${width}x${height}`, async () => {
+        const page = await open(dev.address, { width, height });
+        await page.settled();
+        await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+        const category = await page.run(`document.querySelector('#sheet .catbtn small').textContent`);
+        await page.run(`document.querySelector('#sheet .catbtn').click()`);
+        await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+        await settleSheet(page);
+        await page.run(`document.querySelector('#sheet .cato, #sheet .catnone').focus()`);
+        await pressKey(page, 'Escape');
+        const after = await page.run(`(() => {
+          const sheet = document.getElementById('sheet');
+          const picker = sheet.querySelector('.catpick');
+          const btn = sheet.querySelector('.catbtn');
+          return {
+            open: !sheet.hidden && !!sheet.querySelector('.panel'),
+            pickerOpen: !picker.hidden,
+            expanded: btn.getAttribute('aria-expanded'),
+            focusBtn: document.activeElement === btn,
+            category: btn.querySelector('small').textContent,
+          };
+        })()`);
+        expect(after.open, 'Escape with the picker open closed the sheet');
+        expect(!after.pickerOpen, 'the picker stayed open after Escape');
+        expect(after.expanded === 'false', `the category button still says it is expanded: ${after.expanded}`);
+        expect(after.focusBtn, 'focus did not return to the category button');
+        expect(after.category === category, `the category changed to ${after.category}`);
+        await finished(page);
+      });
+    });
+  }
+
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    await withState('details', '', async (dev) => {
+      await check(`the purchase sheet keeps keyboard focus inside it and skips hidden controls at ${width}x${height}`, async () => {
+        const page = await open(dev.address, { width, height });
+        await page.settled();
+        await openPurchaseSheet(page, 'Quickdish.example');
+        // rename form and picker closed: Close, the rename toggle and the category button only
+        let tour = await tabAround(page);
+        expect(tour.names.length === 3, `with both closed the sheet has ${tour.names.length} controls: ${tour.names.map(stamp)}`);
+        expect(!tour.seen.some((el) => el.inRename || el.inPick), 'Tab reached a closed rename form or picker');
+        // Shift+Tab from the first control wraps to the last
+        await page.run(`document.querySelector('#sheet .shut').focus()`);
+        await pressKey(page, 'Tab', { shift: true });
+        expect(stamp(await focused(page)) === stamp(tour.names.at(-1)), 'Shift+Tab from Close did not wrap to the last control');
+        // focus on the page body comes back into the sheet
+        await page.run(`document.activeElement.blur()`);
+        await pressKey(page, 'Tab');
+        expect(!(await focused(page)).body, 'Tab from the page body left focus on it');
+        await page.run(`document.querySelector('#sheet .shut').focus()`);
+
+        // rename form open: its controls join the cycle and the picker's stay out
+        await page.run(`document.querySelector('#sheet .editlink').click()`);
+        await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+        tour = await tabAround(page);
+        expect(
+          tour.names.some((el) => el.tag === 'INPUT' && el.name === 'name'),
+          `the rename input is missing from the tab order: ${tour.names.map((e) => e.text || e.name)}`,
+        );
+        for (const wanted of ['Save', 'Cancel']) {
+          expect(
+            tour.names.some((el) => el.text === wanted),
+            `the rename form's ${wanted} button is missing from the tab order: ${tour.names.map((e) => e.text || e.name)}`,
+          );
+        }
+        expect(!tour.seen.some((el) => el.inPick), 'Tab reached the closed picker');
+        await page.run(`document.querySelector('#sheet .editlink').click()`);
+
+        // picker open: it joins the cycle and the rename form's controls stay out
+        await page.run(`document.querySelector('#sheet .catbtn').click()`);
+        await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+        await settleSheet(page);
+        tour = await tabAround(page);
+        expect(tour.names.some((el) => el.cls.includes('cato')), `the picker's categories are missing from the tab order: ${tour.names.length}`);
+        expect(!tour.seen.some((el) => el.inRename), 'Tab reached the closed rename form');
+        await finished(page);
+      });
+    });
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet names the rename field and wires its hint, toggle and category button', async () => {
+      const page = await open(dev.address, { width: 390, height: 844 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      const wiring = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const input = sheet.querySelector('.rename input[name=name]');
+        const hint = sheet.querySelector('.rename .hint');
+        const form = sheet.querySelector('.rename');
+        const toggle = sheet.querySelector('.editlink');
+        const btn = sheet.querySelector('.catbtn');
+        const picker = sheet.querySelector('.catpick');
+        const namedBy = [
+          input.getAttribute('aria-label'),
+          ...[...input.labels || []].map((label) => label.textContent.trim()),
+        ].filter(Boolean);
+        const describedBy = input.getAttribute('aria-describedby');
+        const icons = [...sheet.querySelectorAll('svg:not([role=img])')];
+        return {
+          namedBy,
+          describedText: describedBy ? document.getElementById(describedBy)?.textContent.trim() : null,
+          describesHint: !!describedBy && document.getElementById(describedBy) === hint,
+          toggleExpanded: toggle.getAttribute('aria-expanded'),
+          toggleControls: toggle.getAttribute('aria-controls'),
+          toggleTarget: toggle.getAttribute('aria-controls') ? document.getElementById(toggle.getAttribute('aria-controls')) === form : false,
+          formId: form.id,
+          catExpanded: btn.getAttribute('aria-expanded'),
+          catControls: btn.getAttribute('aria-controls'),
+          catTarget: btn.getAttribute('aria-controls') ? document.getElementById(btn.getAttribute('aria-controls')) === picker : false,
+          pickerId: picker.id,
+          iconsHidden: icons.every((svg) => svg.getAttribute('aria-hidden') === 'true'),
+          iconCount: icons.length,
+        };
+      })()`);
+      expect(
+        wiring.namedBy.includes('Merchant name'),
+        `the rename input is named ${JSON.stringify(wiring.namedBy)}, not “Merchant name”`,
+      );
+      expect(
+        wiring.describesHint && /\S/.test(wiring.describedText || ''),
+        `the rename input is not described by its hint: ${JSON.stringify(wiring.describedText)}`,
+      );
+      expect(wiring.toggleExpanded === 'false', `the rename toggle starts with aria-expanded=${wiring.toggleExpanded}`);
+      expect(wiring.toggleControls && wiring.toggleTarget, `the rename toggle controls ${JSON.stringify(wiring.toggleControls)}, not its form`);
+      expect(wiring.catExpanded === 'false', `the category button starts with aria-expanded=${wiring.catExpanded}`);
+      expect(wiring.catControls && wiring.catTarget, `the category button controls ${JSON.stringify(wiring.catControls)}, not the picker`);
+      expect(wiring.iconsHidden && wiring.iconCount > 0, `${wiring.iconCount} sheet icons are not all aria-hidden`);
+
+      // the toggle and the category button keep aria-expanded in step with what they open
+      await page.run(`document.querySelector('#sheet .editlink').click()`);
+      await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+      expect(
+        (await page.run(`document.querySelector('#sheet .editlink').getAttribute('aria-expanded')`)) === 'true',
+        'opening the rename form did not set aria-expanded on its toggle',
+      );
+      await page.run(`document.querySelector('#sheet .editlink').click()`);
+      await page.until(`document.querySelector('#sheet .rename').hidden`, 'the rename form to close');
+      expect(
+        (await page.run(`document.querySelector('#sheet .editlink').getAttribute('aria-expanded')`)) === 'false',
+        'closing the rename form did not clear aria-expanded on its toggle',
+      );
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+      expect(
+        (await page.run(`document.querySelector('#sheet .catbtn').getAttribute('aria-expanded')`)) === 'true',
+        'opening the picker did not set aria-expanded on the category button',
+      );
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the picker to close');
+      expect(
+        (await page.run(`document.querySelector('#sheet .catbtn').getAttribute('aria-expanded')`)) === 'false',
+        'closing the picker did not clear aria-expanded on the category button',
+      );
+      await finished(page);
+    });
+  });
+
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    for (const dark of [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet keeps every focus ring inside its scrolling container at ${width}x${height}, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Quickdish.example');
+            await page.run(`document.querySelector('#sheet .editlink').click()`);
+            await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+            await page.run(`document.querySelector('#sheet .catbtn').click()`);
+            await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+            await settleSheet(page);
+            const count = await page.run(`(() => {
+              const sheet = document.getElementById('sheet');
+              return [...sheet.querySelectorAll('button, input, select, a[href]')]
+                .filter((el) => !el.disabled && el.offsetParent !== null && !el.closest('[hidden]') && !el.closest('[inert]') && getComputedStyle(el).visibility !== 'hidden').length;
+            })()`);
+            await page.run(`document.querySelector('#sheet .shut').focus()`);
+            const stops = [];
+            for (let i = 0; i < count; i++) {
+              await pressKey(page, 'Tab');
+              stops.push(await page.run(`(() => {
+                const el = document.activeElement;
+                if (!el || !el.closest || !el.closest('#sheet')) return { kind: 'outside' };
+                const cs = getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                const kind =
+                  el.matches('.editlink') ? 'toggle' :
+                  el.matches('.catbtn') ? 'category' :
+                  el.matches('.catnone') ? 'uncategorised' :
+                  el.matches('.cato') ? 'option' :
+                  el.matches('.rename input[name=name]') ? 'input' :
+                  el.matches('.rename button[type=submit]') ? 'save' :
+                  el.matches('.rename button[type=button]') ? 'cancel' : 'other';
+                let clip = null;
+                for (let a = el.parentElement; a; a = a.parentElement) {
+                  const as = getComputedStyle(a);
+                  if (['hidden', 'auto', 'scroll', 'clip'].includes(as.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(as.overflowY)) {
+                    const ar = a.getBoundingClientRect();
+                    clip = {
+                      cls: String(a.className || ''),
+                      left: ar.left + (parseFloat(as.borderLeftWidth) || 0),
+                      right: ar.right - (parseFloat(as.borderRightWidth) || 0),
+                      top: ar.top + (parseFloat(as.borderTopWidth) || 0),
+                      bottom: ar.bottom - (parseFloat(as.borderBottomWidth) || 0),
+                      padLeft: parseFloat(as.paddingLeft) || 0,
+                      padRight: parseFloat(as.paddingRight) || 0,
+                    };
+                    break;
+                  }
+                }
+                const outlineWidth = parseFloat(cs.outlineWidth) || 0;
+                const outlineOffset = parseFloat(cs.outlineOffset) || 0;
+                const outlineReach = cs.outlineStyle !== 'none' && outlineWidth > 0 ? outlineWidth + outlineOffset : 0;
+                let shadowReach = 0;
+                if (cs.boxShadow && cs.boxShadow !== 'none') {
+                  for (const px of cs.boxShadow.match(/-?[\\d.]+px/g) || []) {
+                    shadowReach = Math.max(shadowReach, parseFloat(px));
+                  }
+                }
+                return {
+                  kind,
+                  focusVisible: el.matches(':focus-visible'),
+                  outline: [cs.outlineStyle, outlineWidth, outlineOffset],
+                  reach: Math.max(outlineReach, shadowReach),
+                  box: [r.left, r.right, r.top, r.bottom],
+                  clip,
+                  firstOption: el.matches('.cato') && el === el.parentElement.firstElementChild,
+                  lastOption: el.matches('.cato') && el === el.parentElement.lastElementChild,
+                };
+              })()`));
+            }
+            const wanted = ['toggle', 'category', 'uncategorised', 'input', 'save', 'cancel'];
+            const relevant = stops.filter((s) => wanted.includes(s.kind) || s.kind === 'option');
+            for (const kind of wanted) {
+              const found = relevant.filter((s) => s.kind === kind);
+              expect(found.length > 0, `the tab order never reached the ${kind} control: ${stops.map((s) => s.kind)}`);
+              for (const stop of found) {
+                const label = kind === 'input' ? 'the rename input' : `the ${kind} control`;
+                expect(stop.focusVisible, `${label} did not match :focus-visible when tabbed to`);
+                expect(stop.clip, `${label} has no scrolling container`);
+                if (kind === 'input') {
+                  expect(stop.reach >= 4, `${label} shows a ${stop.reach}px focus indicator, not its 4px ring`);
+                } else {
+                  expect(
+                    stop.outline[0] === 'solid' && Math.abs(stop.outline[1] - 3) < 0.01 && Math.abs(stop.outline[2] - 2) < 0.01,
+                    `${label} has outline ${JSON.stringify(stop.outline)}, not 3px solid with 2px offset`,
+                  );
+                }
+                const [left, right, top, bottom] = stop.box;
+                expect(
+                  left - stop.reach >= stop.clip.left - 0.5 && right + stop.reach <= stop.clip.right + 0.5,
+                  `${label} focus ring spans ${left - stop.reach}..${right + stop.reach}, clipped by ${stop.clip.cls} at ${stop.clip.left}..${stop.clip.right}`,
+                );
+                expect(
+                  top - stop.reach >= stop.clip.top - 0.5 && bottom + stop.reach <= stop.clip.bottom + 0.5,
+                  `${label} focus ring spans ${top - stop.reach}..${bottom + stop.reach}, clipped vertically by ${stop.clip.cls} at ${stop.clip.top}..${stop.clip.bottom}`,
+                );
+                expect(
+                  stop.clip.padLeft >= stop.reach && stop.clip.padRight >= stop.reach,
+                  `the ${stop.clip.cls} scroll container has no horizontal gutter for the focus ring: ${stop.clip.padLeft}px / ${stop.clip.padRight}px`,
+                );
+              }
+            }
+            const options = relevant.filter((s) => s.kind === 'option');
+            expect(options.some((s) => s.firstOption), 'the first category option was not in the tab order');
+            expect(options.some((s) => s.lastOption), 'the last category option was not in the tab order');
+            expect(options.some((s) => s.clip && s.clip.cls.includes('catgrid')), 'the category options are not clipped by the grid scroll container');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
+  for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
+    await withState('details', '', async (dev) => {
+      await check(
+        `the purchase sheet gives the rename field room for the full merchant name at ${width}x${height}, light and dark`,
+        async () => {
+          for (const dark of [false, true]) {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Quickdish.example');
+            await page.run(`document.querySelector('#sheet .editlink').click()`);
+            await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+            const rename = await page.run(`(() => {
+              const input = document.querySelector('#sheet .rename input[name=name]');
+              const cs = getComputedStyle(input);
+              const form = input.closest('.rename');
+              const save = form.querySelector('button[type=submit]');
+              const cancel = form.querySelector('button[type=button]');
+              const probe = document.createElement('span');
+              probe.style.position = 'absolute';
+              probe.style.visibility = 'hidden';
+              probe.style.whiteSpace = 'pre';
+              probe.style.font = cs.font;
+              probe.style.letterSpacing = cs.letterSpacing;
+              probe.textContent = input.placeholder;
+              document.body.appendChild(probe);
+              const textWidth = probe.getBoundingClientRect().width;
+              probe.remove();
+              const contentWidth = input.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+              const placeholder = input.placeholder;
+              input.value = placeholder;
+              const typed = { scrollWidth: input.scrollWidth, clientWidth: input.clientWidth };
+              input.value = '';
+              const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+              const panel = document.querySelector('#sheet .panel');
+              const body = document.querySelector('#sheet .sheet-body');
+              return {
+                placeholder,
+                contentWidth,
+                textWidth,
+                typed,
+                save: rect(save),
+                cancel: rect(cancel),
+                buttonsShown: !!save.offsetParent && !!cancel.offsetParent && !save.disabled && !cancel.disabled,
+                wide: Math.max(
+                  panel.scrollWidth - panel.clientWidth,
+                  body.scrollWidth - body.clientWidth,
+                  document.documentElement.scrollWidth - innerWidth,
+                ),
+                title: document.getElementById('sheet-title').textContent,
+                hint: form.querySelector('.hint').textContent.trim(),
+              };
+            })()`);
+            const look = `${width}x${height} ${dark ? 'dark' : 'light'}`;
+            expect(rename.placeholder === 'Quickdish.example', `the rename field placeholder says ${JSON.stringify(rename.placeholder)}`);
+            expect(
+              rename.contentWidth >= rename.textWidth,
+              `the rename input has ${rename.contentWidth}px of content room for a ${rename.textWidth}px placeholder at ${look}`,
+            );
+            expect(
+              rename.typed.scrollWidth <= rename.typed.clientWidth,
+              `the rename input scrolls ${rename.typed.scrollWidth}px for a ${rename.typed.clientWidth}px field at ${look}`,
+            );
+            expect(rename.buttonsShown, `the rename Save and Cancel buttons are not both usable at ${look}`);
+            expect(rename.save[3] >= 44, `the Save button is ${rename.save[3]}px tall at ${look}, not 44`);
+            expect(rename.cancel[3] >= 44, `the Cancel button is ${rename.cancel[3]}px tall at ${look}, not 44`);
+            expect(rename.wide <= 1, `the sheet is ${rename.wide}px wider than its room at ${look}`);
+            expect(
+              rename.title === 'Quickdish.example' && rename.hint.includes('Quickdish.example'),
+              `the title or hint lost the merchant name at ${look}: ${rename.title} / ${rename.hint}`,
+            );
+            await finished(page);
+          }
+        },
+      );
+    });
+  }
+
   await withState('usual', '', async (dev) => {
     await check('a person chooses their time zone from their profile', async () => {
       const page = await open(dev.address, phone);
