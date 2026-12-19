@@ -341,11 +341,14 @@ try {
         const page = await open(dev.address, phone, dark);
         await page.until(`!!document.querySelector('.sync > span')?.offsetParent`, 'the age line');
         await page.settled();
+        // The age line fits on one line at 390 now; make it wrap to check the room the figure leaves.
+        await page.run(`document.querySelector('.sync').style.maxWidth = '180px'`);
+        await page.until(`document.querySelector('.cap').classList.contains('wraps')`, 'the age line to wrap');
         const [height, low, top] = await page.run(`(() => {
           const line = document.querySelector('.sync').getBoundingClientRect();
           return [line.height, line.bottom, document.querySelector('.big').getBoundingClientRect().top];
         })()`);
-        expect(height > 30, 'the age line no longer wraps here, so this check shows nothing');
+        expect(height > 30, 'the age line did not wrap');
         expect(top >= low - 4, `the balance starts at ${top} under an age line that ends at ${low}`);
         await finished(page);
       });
