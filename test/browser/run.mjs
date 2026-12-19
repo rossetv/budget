@@ -3866,6 +3866,8 @@ try {
           title: pending.getAttribute('title'),
           dot: !!pending.querySelector('i'),
           animation: pending.querySelector('i') ? style(pending.querySelector('i')).animationName : null,
+          duration: pending.querySelector('i') ? style(pending.querySelector('i')).animationDuration : null,
+          iteration: pending.querySelector('i') ? style(pending.querySelector('i')).animationIterationCount : null,
           box: box(pending),
         } : null,
         refund: refund ? {
@@ -3903,7 +3905,10 @@ try {
           expect(waited.pending, `the pending purchase shows no tag: ${waited.meta}`);
           expect(waited.pending.text === 'Pending' && waited.pending.dot, `the pending tag reads ${JSON.stringify(waited.pending)}`);
           expect(/pending/i.test(waited.pending.label || ''), `the pending tag is labelled ${JSON.stringify(waited.pending.label)}`);
-          expect(waited.pending.animation === 'none', `the pending dot animates: ${waited.pending.animation}`);
+          expect(
+            waited.pending.animation === 'blinkdot' && waited.pending.duration === '1.5s' && waited.pending.iteration === 'infinite',
+            `the pending dot's pulse reads ${JSON.stringify({ name: waited.pending.animation, duration: waited.pending.duration, iteration: waited.pending.iteration })}`,
+          );
           expect(waited.cls.includes('pending-row'), `the pending row has class ${JSON.stringify(waited.cls)}`);
           expect(waited.amountColor !== booked.amountColor, `the pending amount is coloured like a booked one: ${waited.amountColor}`);
           expect(waited.pending.box[2] <= waited.rowBox[2] + 0.5 && waited.pending.box[3] <= waited.rowBox[3] + 0.5, `the pending tag sits at ${waited.pending.box} in a row at ${waited.rowBox}`);
@@ -4022,6 +4027,22 @@ try {
         });
       });
     }
+  }
+
+  for (const dark of [false, true]) {
+    await withState('categorised', '', async (dev) => {
+      await check(`the purchase list keeps the pending dot still under reduced motion at 390x844, ${dark ? 'dark' : 'light'}`, async () => {
+        const page = await openReduced(dev, { width: 390, height: 844 }, dark);
+        await page.settled();
+        const waited = await listRow(page, 'TIDEWATER');
+        expect(waited && waited.pending, 'the pending purchase shows no tag');
+        expect(
+          waited.pending.animation === 'none' && waited.pending.duration === '0s' && waited.pending.iteration === '1',
+          `the reduced-motion pending dot pulses ${JSON.stringify({ name: waited.pending.animation, duration: waited.pending.duration, iteration: waited.pending.iteration })}`,
+        );
+        await finished(page);
+      });
+    });
   }
 
   await withState('usual', '', async (dev) => {

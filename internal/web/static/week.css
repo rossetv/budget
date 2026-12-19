@@ -612,6 +612,12 @@
   height: 5px;
   border-radius: 50%;
   background: currentColor;
+  animation: blinkdot 1.5s ease-in-out infinite;
+}
+@keyframes blinkdot {
+  50% {
+    opacity: 0.3;
+  }
 }
 .buy > .buy-amt {
   flex: none;
