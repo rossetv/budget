@@ -10,6 +10,8 @@
   let motions = [];
   let watchers = [];
   let closing = false;
+  // The purchase sheet on screen, so a save that finishes after a close can bring it up to date.
+  let open = null;
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -175,6 +177,7 @@
       unwatch();
       sheet.hidden = true;
       sheet.replaceChildren();
+      open = null;
       motions.forEach((motion) => motion.cancel());
       motions = [];
       hold(false);
@@ -424,11 +427,16 @@
       } catch (e) {
         failure = e;
       }
-      if (!panel?.isConnected || sheet.hidden) {
+      if (!panel?.isConnected || sheet.hidden || closing) {
         savingRename = false;
-        if (!failure) {
+        if (failure) {
+          kit.toast(`Not saved. ${kit.words(failure)}`);
+        } else {
           kit.toast(next === state.merchant ? 'Bank name restored' : `Renamed for every ${state.merchant} purchase`, true);
           budget.reread();
+          if (open && open.merchant === state.merchant && open.panel.isConnected && !closing && !sheet.hidden) {
+            open.rename(next);
+          }
         }
         return;
       }
@@ -677,6 +685,15 @@
         el._spin?.classList.toggle('blue', el.getAttribute('aria-pressed') !== 'true');
       }
     }
+    function applyCategory(updated) {
+      state.category = updated.category || '';
+      state.categoryId = updated.categoryId || 0;
+      state.ownCategory = !!updated.ownCategory;
+      state.merchantCategoryId = updated.merchantCategoryId || 0;
+      paintCard();
+      paintPinned();
+      paintTiles();
+    }
     function clearCatError() {
       catError.hidden = true;
       catError.textContent = '';
@@ -856,12 +873,17 @@
       } catch (e) {
         failure = e;
       }
-      if (!panel?.isConnected || sheet.hidden) {
+      if (!panel?.isConnected || sheet.hidden || closing) {
         savingKey = null;
         setBusyKey(null);
-        if (!failure) {
+        if (failure) {
+          kit.toast(`Not saved. ${kit.words(failure)}`);
+        } else {
           kit.toast(typeof message === 'function' ? message(updated) : message, true);
           budget.reread();
+          if (open && open.id === p.id && open.panel.isConnected && !closing && !sheet.hidden) {
+            open.categorise(updated);
+          }
         }
         return;
       }
@@ -876,13 +898,7 @@
         catError.scrollIntoView({ block: 'nearest' });
         return;
       }
-      state.category = updated.category || '';
-      state.categoryId = updated.categoryId || 0;
-      state.ownCategory = !!updated.ownCategory;
-      state.merchantCategoryId = updated.merchantCategoryId || 0;
-      paintCard();
-      paintPinned();
-      paintTiles();
+      applyCategory(updated);
       paintBusy();
       focusAfter(prefer);
       kit.toast(typeof message === 'function' ? message(state) : message, true);
@@ -958,6 +974,16 @@
     const mounted = raise([headBox, hero, block, facts, bankBlock].filter(Boolean), { row });
     panel = mounted.panel;
     syncBody = mounted.syncBody;
+    open = {
+      id: p.id,
+      merchant: state.merchant,
+      panel,
+      rename(next) {
+        state.name = next;
+        paintTitle();
+      },
+      categorise: applyCategory,
+    };
     panel.addEventListener('transitionend', (e) => {
       if (e.target === exp || e.target === expIn) syncBody?.();
     });
