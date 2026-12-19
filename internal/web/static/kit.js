@@ -265,9 +265,12 @@
   function money(currency, amount, own) {
     const digits = amount.split('.')[1]?.length || 0;
     const plain = format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol');
-    // A currency with no symbol of its own to the locale comes as its code; its narrow symbol is not ambiguous.
+    // A currency with no symbol of its own to the locale comes as its code. Its narrow symbol replaces the code
+    // only where it is no letters and not "$", which could be any dollar; otherwise the code stays.
     const bare = plain.formatToParts(0).find((part) => part.type === 'currency').value === currency;
-    return (bare ? format(currency, digits, 'narrowSymbol') : plain).format(amount);
+    const narrow = bare && format(currency, digits, 'narrowSymbol');
+    const clear = narrow && /^[^\p{L}$]+$/u.test(narrow.formatToParts(0).find((part) => part.type === 'currency').value);
+    return (clear ? narrow : plain).format(amount);
   }
 
   // A day is text such as 2006-01-02, and counted in UTC, where every day has 24 hours.

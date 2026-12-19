@@ -50,7 +50,7 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		if err != nil || len(one.Purchases) != 1 || one.Updated == nil {
 			t.Fatalf("%s asked for by its id: %+v, %v", want.Name, one, err)
 		}
-		// These rows are dated past the time the packed rates name a currency in: see the test below.
+		// These rows are dated past the time the stored national bank rates name a currency in: see the test below.
 		want.ID, want.Reference, want.Account = got.ID, got.Reference, "Main"
 		if a, b := asJSON(t, one.Purchases[0]), asJSON(t, want); a != b {
 			t.Errorf("got  %s\nwant %s", a, b)
