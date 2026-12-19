@@ -56,9 +56,9 @@ account.
    ```
    docker compose -f deploy/docker-compose.example.yml up -d
    ```
-   Build the image with `docker build -t example/budget .`, or name the one the CI publishes in the compose
-   file. It runs read-only, as user 65532, with no capabilities and no new privileges, and serves plain HTTP
-   on `127.0.0.1:8080`: point your proxy or tunnel there.
+   Build the image with `docker build -t example/budget .`, or use the one CI publishes at
+   `ghcr.io/rossetv/budget:latest`. It runs read-only, as user 65532, with no capabilities and no new
+   privileges, and serves plain HTTP on `127.0.0.1:8080`: point your proxy or tunnel there.
 5. Do the [first setup](#first-setup).
 
 ## Cloudflare Access
@@ -141,6 +141,8 @@ docker compose -f deploy/docker-compose.example.yml exec budget /budget admin al
 | `make hooks` | runs `make check` and the secret scan before each push |
 | `make browser` | opens the app in headless Chrome, phone and computer, light and dark |
 | `make rates` | renews the packed exchange rates; uses the network, run it by hand about every three months |
+
+CI runs the same checks on pull requests and publishes `ghcr.io/rossetv/budget` on `main`. [CONTRIBUTING.md](CONTRIBUTING.md) describes the checks and [SECURITY.md](SECURITY.md) how to report a vulnerability privately.
 
 The Go types and the paths between the parts are in [docs/contract.md](docs/contract.md).
 
