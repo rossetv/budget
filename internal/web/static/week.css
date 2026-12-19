@@ -843,6 +843,12 @@
 }
 .head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.head > * {
+  grid-area: 1 / 1;
+  min-width: 0;
 }
 .title-row {
   display: grid;
@@ -929,13 +935,7 @@
   color: var(--mute);
 }
 .rename {
-  animation: drop 0.3s var(--ease) both;
-}
-@keyframes drop {
-  from {
-    opacity: 0;
-    transform: translateY(-7px);
-  }
+  min-width: 0;
 }
 .rf-head {
   display: flex;

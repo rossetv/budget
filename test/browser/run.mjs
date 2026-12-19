@@ -2188,6 +2188,124 @@ try {
     });
   });
 
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    await withState('details', '', async (dev) => {
+      await check(`the purchase sheet opens and folds the rename field with the panel height animating at ${width}x${height}`, async () => {
+        const page = await open(dev.address, { width, height });
+        await page.settled();
+        await openPurchaseSheet(page, 'Corner Grocer');
+        const panelHeight = () => page.run(`document.querySelector('#sheet .panel').getBoundingClientRect().height`);
+        const sample = (trigger, { ms = 650, stop = 'false' } = {}) =>
+          page.run(`new Promise((done) => {
+            const panel = document.querySelector('#sheet .panel');
+            const form = document.querySelector('#sheet .rename');
+            const frames = [];
+            const start = performance.now();
+            ${trigger}
+            const tick = () => {
+              const r = form.getBoundingClientRect();
+              const style = getComputedStyle(form);
+              frames.push({
+                h: panel.getBoundingClientRect().height,
+                shown: !!form.offsetParent && r.height > 0,
+                opacity: parseFloat(style.opacity),
+                transform: style.transform,
+              });
+              if ((${stop}) || performance.now() - start >= ${ms}) done(frames);
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          })`);
+        const between = (frames, a, b) =>
+          frames.filter((f) => f.h > Math.min(a, b) + 1 && f.h < Math.max(a, b) - 1).length;
+        const faded = (frames) => frames.some((f) => f.shown && f.opacity > 0.02 && f.opacity < 0.98);
+        const closedBase = await panelHeight();
+        const opening = await sample(`document.querySelector('#sheet .title-edit').click()`);
+        await settleSheet(page);
+        const openHeight = await panelHeight();
+        expect(openHeight > closedBase + 20, `opening rename did not grow the panel: ${closedBase} -> ${openHeight}`);
+        expect(between(opening, closedBase, openHeight) >= 2, `the panel jumped open without animating: ${opening.map((f) => Math.round(f.h)).join(', ')}`);
+        expect(faded(opening), `the rename form did not fade in: ${opening.map((f) => f.opacity.toFixed(2)).join(', ')}`);
+        expect(opening.some((f) => f.shown && f.transform !== 'none'), 'the rename form did not move in');
+
+        // Cancel folds the form and the panel back together.
+        const canceling = await sample(
+          `[...document.querySelectorAll('#sheet .rename button')].find((b) => b.textContent.trim() === 'Cancel').click()`,
+          { ms: 1200, stop: 'form.hidden' },
+        );
+        await settleSheet(page);
+        const closed = await panelHeight();
+        expect(closed < openHeight - 20, `cancelling rename did not shrink the panel: ${openHeight} -> ${closed}`);
+        expect(between(canceling, openHeight, closed) >= 2, `the panel jumped shut on Cancel: ${canceling.map((f) => Math.round(f.h)).join(', ')}`);
+        expect(canceling.some((f) => f.shown), 'the rename form vanished before folding shut');
+        expect(faded(canceling), `the rename form did not fade out: ${canceling.map((f) => f.opacity.toFixed(2)).join(', ')}`);
+
+        // Save folds it the same way when the server accepts the new name.
+        await openRename(page);
+        const openForSave = await panelHeight();
+        const saving = await sample(
+          `(() => {
+            const input = document.querySelector('#sheet #rename-input');
+            input.value = 'Corner Grocer Deli';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('#sheet .rename button[type=submit]').click();
+          })()`,
+          { ms: 4000, stop: 'form.hidden' },
+        );
+        await settleSheet(page);
+        const savedClosed = await panelHeight();
+        expect(savedClosed < openForSave - 20, `saving rename did not shrink the panel: ${openForSave} -> ${savedClosed}`);
+        expect(between(saving, openForSave, savedClosed) >= 2, `the panel jumped shut on Save: ${saving.map((f) => Math.round(f.h)).join(', ')}`);
+        expect(saving.some((f) => f.shown) && faded(saving), 'the rename form did not fade out on Save');
+        expect((await page.run(`document.getElementById('sheet-title').textContent`)) === 'Corner Grocer Deli', 'the saved name did not reach the title');
+        await finished(page);
+
+        // Reduced motion folds at once, in both directions.
+        const still = await openReduced(dev, { width, height }, false);
+        await still.settled();
+        await openPurchaseSheet(still, 'Corner Grocer');
+        const stillPanel = () => still.run(`document.querySelector('#sheet .panel').getBoundingClientRect().height`);
+        const sampleStill = (trigger, { ms = 100, stop = 'false' } = {}) =>
+          still.run(`new Promise((done) => {
+            const panel = document.querySelector('#sheet .panel');
+            const form = document.querySelector('#sheet .rename');
+            const frames = [];
+            const start = performance.now();
+            ${trigger}
+            const tick = () => {
+              const r = form.getBoundingClientRect();
+              const style = getComputedStyle(form);
+              frames.push({
+                h: panel.getBoundingClientRect().height,
+                shown: !!form.offsetParent && r.height > 0,
+                opacity: parseFloat(style.opacity),
+              });
+              if ((${stop}) || performance.now() - start >= ${ms}) done(frames);
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          })`);
+        const stillBase = await stillPanel();
+        const stillOpen = await sampleStill(`document.querySelector('#sheet .title-edit').click()`);
+        await settleSheet(still);
+        const stillTop = await stillPanel();
+        expect(stillTop > stillBase + 20, `the reduced-motion rename did not open: ${stillBase} -> ${stillTop}`);
+        expect(stillOpen.every((f) => Math.abs(f.h - stillTop) <= 1), `the reduced-motion rename animated open: ${stillOpen.map((f) => Math.round(f.h)).join(', ')}`);
+        expect(stillOpen.some((f) => f.shown && f.opacity >= 0.99), 'the reduced-motion rename form did not show at once');
+        const stillClose = await sampleStill(
+          `[...document.querySelectorAll('#sheet .rename button')].find((b) => b.textContent.trim() === 'Cancel').click()`,
+          { ms: 500, stop: 'form.hidden' },
+        );
+        await settleSheet(still);
+        const stillClosed = await stillPanel();
+        expect(Math.abs(stillClosed - stillBase) <= 1, `the reduced-motion rename left the panel at ${stillClosed}, not ${stillBase}`);
+        expect(stillClose.every((f) => Math.abs(f.h - stillBase) <= 1), `the reduced-motion rename animated shut: ${stillClose.map((f) => Math.round(f.h)).join(', ')}`);
+        expect(!(await still.run(`!!document.querySelector('#sheet .rename')?.offsetParent`)), 'the reduced-motion rename form stayed open');
+        await finished(still);
+      });
+    });
+  }
+
   await withState('categorised', '', async (dev) => {
     await check('the purchase sheet filters categories by search with a clear button and a no-match state', async () => {
       const page = await open(dev.address, phone);

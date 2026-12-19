@@ -1,7 +1,7 @@
 'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark, vars } = kit;
+  const { $, $$, h, icons, move, spring, EASE, calm, day, capital, face, cardMark, vars } = kit;
   const { view, app, home, pill, wide, buyer, paidAs } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
@@ -325,6 +325,8 @@
     let rfSave = null;
     let renameOpen = false;
     let savingRename = false;
+    let renameMotions = [];
+    let renameMotionToken = 0;
 
     if (canRename) {
       rfCount = h('span.rf-count', { id: 'rf-count', 'aria-hidden': 'true' }, '0/30');
@@ -406,28 +408,99 @@
       if (message) nameInput.setAttribute('aria-invalid', 'true');
       else nameInput.removeAttribute('aria-invalid');
     }
+    function stopRenameMotions() {
+      renameMotionToken++;
+      for (const motion of renameMotions) motion.cancel();
+      renameMotions = [];
+      renameForm.style.overflow = '';
+    }
+    // Folds the head between the title row and the rename form. The form takes its new height from
+    // the height the sheet had a moment ago, so the panel keeps moving instead of jumping.
+    function foldRename(from, to, formFrames, rowFrames, done) {
+      if (calm()) {
+        done?.();
+        return;
+      }
+      const token = renameMotionToken;
+      const timing = { duration: 300, easing: EASE, fill: 'both' };
+      renameMotions = [move(renameForm, formFrames, timing)];
+      if (rowFrames) renameMotions.push(move(titleRow, rowFrames, timing));
+      if (Math.abs(to - from) >= 0.5) {
+        renameForm.style.overflow = 'hidden';
+        renameMotions.push(
+          move(renameForm, [{ height: `${from}px` }, { height: `${to}px` }], {
+            ...timing,
+            duration: 420,
+          }),
+        );
+      }
+      Promise.allSettled(renameMotions.map((motion) => motion.finished)).then(() => {
+        if (token !== renameMotionToken) return;
+        done?.();
+        const settled = renameMotions;
+        renameMotions = [];
+        renameForm.style.overflow = '';
+        for (const motion of settled) motion.cancel();
+      });
+    }
     function restoreTitle() {
+      const from = headBox.getBoundingClientRect().height;
+      stopRenameMotions();
+      renameForm.inert = true;
+      renameForm.style.pointerEvents = 'none';
       if (titleButton) titleButton.prepend(titleText);
       else titleRow.prepend(titleText);
       titleText.classList.remove('sr');
-      titleRow.hidden = false;
-      renameForm.hidden = true;
       renameOpen = false;
       titleButton?.setAttribute('aria-expanded', 'false');
+      titleRow.hidden = false;
+      const to = titleRow.getBoundingClientRect().height;
+      foldRename(
+        from,
+        to,
+        [
+          { opacity: 1, transform: 'none' },
+          { opacity: 0, transform: 'translateY(-7px)' },
+        ],
+        [
+          { opacity: 0, transform: 'translateY(-7px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        () => {
+          renameForm.hidden = true;
+          renameForm.style.pointerEvents = '';
+          syncBody?.();
+        },
+      );
       syncBody?.();
     }
     function openRename() {
       if (!canRename || renameOpen || savingRename || savingKey) return;
       if (expanded) collapseChooser({ focus: false, reset: true });
+      const from = headBox.getBoundingClientRect().height;
+      stopRenameMotions();
       renameOpen = true;
       showRenameError('');
       nameInput.value = state.name !== state.merchant ? state.name : '';
       paintPreview();
+      renameForm.hidden = false;
+      renameForm.inert = false;
+      renameForm.style.pointerEvents = '';
       renameForm.prepend(titleText);
       titleText.classList.add('sr');
       titleRow.hidden = true;
-      renameForm.hidden = false;
       titleButton.setAttribute('aria-expanded', 'true');
+      const to = renameForm.getBoundingClientRect().height;
+      foldRename(
+        from,
+        to,
+        [
+          { opacity: 0, transform: 'translateY(-7px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        null,
+        () => syncBody?.(),
+      );
       syncBody?.();
       nameInput.focus({ preventScroll: true });
       try {
