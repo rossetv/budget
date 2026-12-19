@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -58,7 +59,8 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if err != nil {
 		return nil, err
 	}
-	r := v.rulesOn(l, at)
+	days := v.rateDays(ctx, l, at)
+	r := rules.NewWith(l, at, days)
 	s := &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
 		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{}}
@@ -77,7 +79,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		whole := l
 		whole.Installation.TrackFrom = ""
 		s.usedBefore = map[model.Way]string{}
-		for _, b := range v.rulesOn(whole, at).Spending() {
+		for _, b := range rules.NewWith(whole, at, days).Spending() {
 			if b.Day() < from {
 				if s.usedBefore[b.Way] == "" {
 					s.usedBefore[b.Way] = b.Card.Network

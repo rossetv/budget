@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rates"
 )
 
 func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
@@ -62,16 +61,20 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 	}
 }
 
+// storeRates keeps the same national bank rates for every day from first to last.
+func (h *home) storeRates(first, last model.Date) {
+	h.t.Helper()
+	for d := first; d <= last; d = d.AddDays(1) {
+		h.must(h.store.SaveRates(h.t.Context(), model.DayRates{Day: d, PerUnit: map[string]float64{"EUR": 502, "USD": 469, "GBP": 590}}, false))
+	}
+}
+
 func TestAPurchaseInAnotherCurrencyNamesIt(t *testing.T) {
 	t.Parallel()
-	packed, err := rates.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(packed.Currencies, func(c rates.Currency) bool { return c.Code == "GBP" })
-	abroad := bought(model.Date(packed.Date), "1111", 1000)
-	abroad.Exchange = &model.Exchange{Currency: "EUR", Rate: packed.Currencies[i].PerEuro.FloatString(6)}
-	h, _ := oneAccount(t, packed.Date+"T12:00:00Z", 1000, abroad)
+	abroad := bought("2027-04-20", "1111", 1000)
+	abroad.Exchange = &model.Exchange{Currency: "EUR", Rate: "0.850847"}
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 1000, abroad)
+	h.storeRates("2027-04-20", "2027-04-20")
 	if got := h.purchases(h.alex).Purchases[0].Original; got == nil || got.Currency != "GBP" {
 		t.Errorf("paid in %+v, want GBP", got)
 	}
@@ -79,58 +82,35 @@ func TestAPurchaseInAnotherCurrencyNamesIt(t *testing.T) {
 
 func TestTheBankRowsPaidAbroadNameWhatTheyWerePaidIn(t *testing.T) {
 	t.Parallel()
-	packed, err := rates.Load()
-	if err != nil {
-		t.Fatal(err)
+	h := withBankRows(t)
+	h.storeRates("2027-04-01", "2027-05-04")
+	want := map[string]string{
+		"6bd76dc2-0997": `{"currency":"KZT","amount":"8350.00","approximate":true}`,
+		"6bcae1e1-82d3": `{"currency":"USD","amount":"20.00"}`,
+		"6bc3645a-9181": `{"currency":"KZT","amount":"35000.00","approximate":true}`,
+		"6bb233e4-7252": `{"currency":"KZT","amount":"25000.00","approximate":true}`,
 	}
-	want := map[string]*model.Original{
-		"6bd76dc2-0997": {Currency: "KZT"},
-		"6bcae1e1-82d3": {Currency: "USD", Amount: "20.00"},
-		"6bc3645a-9181": {Currency: "KZT"},
-		"6bb233e4-7252": {Currency: "KZT"},
-	}
-	var abroad []model.Entry
-	for _, e := range bankRows(t).Entries {
-		if _, ok := want[e.Reference[:13]]; ok {
-			e.BookingDate, e.TransactionDate = model.Date(packed.Date), ""
-			abroad = append(abroad, e)
+	seen := 0
+	for _, p := range h.purchases(h.alex).Purchases {
+		if w, ok := want[p.Reference[:13]]; ok {
+			seen++
+			if got := asJSON(t, p.Original); got != w {
+				t.Errorf("%s paid in %s, want %s", p.Name, got, w)
+			}
 		}
 	}
-	h, _ := oneAccount(t, packed.Date+"T12:00:00Z", 1000, abroad...)
-	got := h.purchases(h.alex).Purchases
-	if len(got) != len(want) {
-		t.Fatalf("%d purchases, want %d", len(got), len(want))
-	}
-	for _, p := range got {
-		if a, b := asJSON(t, p.Original), asJSON(t, want[p.Reference[:13]]); a != b {
-			t.Errorf("%s paid in %s, want %s", p.Name, a, b)
-		}
+	if seen != len(want) {
+		t.Errorf("%d of the %d purchases found", seen, len(want))
 	}
 }
 
-func TestAViewGivenRatesOfItsOwnNamesWhatWasPaidIn(t *testing.T) {
+func TestAStoreWithNoRateDaysGuessesNoOriginal(t *testing.T) {
 	t.Parallel()
 	h := withBankRows(t)
-	cloudnest := func(v *View) *model.Original {
-		list, err := v.Purchases(t.Context(), h.alex, "2027-04-23", "2027-04-23")
-		h.must(err)
-		i := slices.IndexFunc(list.Purchases, func(p model.Purchase) bool { return p.Name == "Cloudnest" })
-		if i < 0 {
-			t.Fatalf("no Cloudnest in %+v", list.Purchases)
+	for _, p := range h.purchases(h.alex).Purchases {
+		if p.Original != nil {
+			t.Errorf("%s paid in %+v with no rates stored", p.Name, p.Original)
 		}
-		return list.Purchases[i].Original
-	}
-	if got := cloudnest(h.View); got != nil {
-		t.Errorf("the packed rates are too old for these days, yet it was paid in %+v", got)
-	}
-	dated, err := rates.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dated.Date = string(model.DateOf(h.now))
-	own := New(h.store, func() time.Time { return h.now }, WithRates(dated))
-	if a, b := asJSON(t, cloudnest(own)), `{"currency":"USD","amount":"20.00"}`; a != b {
-		t.Errorf("paid in %s, want %s", a, b)
 	}
 }
 

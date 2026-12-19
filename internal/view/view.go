@@ -5,11 +5,11 @@ package view
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rates"
 	"github.com/rossetv/budget/internal/rules"
 )
 
@@ -29,17 +29,13 @@ func (e *OutOfReachError) Unwrap() error { return model.ErrOutOfReach }
 type View struct {
 	store model.Store
 	now   func() time.Time
-	rates *rates.Table // nil for the packed table
-	fx    model.Rates  // the daily rates amounts are translated at; nil knows none
+	fx    model.Rates // the daily rates amounts are translated at; nil knows none
 }
 
 var _ model.View = (*View)(nil)
 
 // Option changes how New builds a View.
 type Option func(*View)
-
-// WithRates names the currency a purchase was paid in from the given table of exchange rates instead of the packed one.
-func WithRates(t rates.Table) Option { return func(v *View) { v.rates = &t } }
 
 // WithFX gives the exchange rates a person's own currency is translated at. Without them every amount stays in
 // the account's currency.
@@ -53,11 +49,24 @@ func New(store model.Store, now func() time.Time, opts ...Option) *View {
 	return v
 }
 
-func (v *View) rulesOn(l model.Ledger, at time.Time) *rules.Rules {
-	if v.rates == nil {
-		return rules.New(l, at)
+// rateDays reads the national bank's day rates that name the currency of any purchase in the ledger. A page
+// still shows without them, so a failed read leaves purchases with no original.
+func (v *View) rateDays(ctx context.Context, l model.Ledger, at time.Time) []model.DayRates {
+	var earliest model.Date
+	for _, e := range l.Entries {
+		if d := e.Day(); earliest == "" || d < earliest {
+			earliest = d
+		}
 	}
-	return rules.NewWith(l, at, *v.rates)
+	if earliest == "" {
+		return nil
+	}
+	days, err := v.store.RatesBetween(ctx, earliest.AddDays(-7), model.DateOf(at))
+	if err != nil {
+		slog.WarnContext(ctx, "reading exchange rates", "err", err)
+		return nil
+	}
+	return days
 }
 
 func (v *View) Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error) {
@@ -247,7 +256,7 @@ func (v *View) PreviewBudgets(ctx context.Context, e model.BudgetEdit) (model.Bu
 	if err != nil {
 		return model.BudgetOutlook{}, err
 	}
-	return v.rulesOn(l, at).Outlook(e)
+	return rules.New(l, at).Outlook(e)
 }
 
 func (v *View) PreviewTracking(ctx context.Context, c model.TrackingChange) (model.TrackingPreview, error) {
@@ -255,7 +264,7 @@ func (v *View) PreviewTracking(ctx context.Context, c model.TrackingChange) (mod
 	if err != nil {
 		return model.TrackingPreview{}, err
 	}
-	r := v.rulesOn(l, at)
+	r := rules.New(l, at)
 	if c.From > r.Today() {
 		return model.TrackingPreview{}, model.ErrFuture
 	}
