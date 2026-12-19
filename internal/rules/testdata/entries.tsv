@@ -43,7 +43,7 @@ reference	time	amount	what	card	original	notes
 6bc39cf7-7954	18:10	-2994	card	2222	-	-
 6bc3645a-9181	14:08	-7086	bank transfer	-	in KZT	-
 6bc1b0f4-35ac	07:11	36500	top-up	-	-	-
-6bc150b3-ee0e	-	-1380	card	2222	-	-
+6bc150b3-ee0e	00:20	-1380	card	2222	-	-
 6bc0c54e-061e	14:25	-5058	card	2222	-	-
 6bbfc293-05fe	20:01	-1634	card	1111	-	-
 6bbf97f2-b857	16:59	-940	card	1111	-	-
@@ -79,7 +79,7 @@ reference	time	amount	what	card	original	notes
 6baf45b8-bc66	07:52	7500	top-up	-	-	-
 6baea75a-4cc4	20:36	-2333	card	3333	-	-
 6bae158a-252b	10:14	-2261	card	2222	-	-
-6bad8ee4-542c	-	-1815	card	1111	-	-
+6bad8ee4-542c	00:40	-1815	card	1111	-	-
 6bad5dcb-034d	21:10	-32500	own move	-	-	-
 6bad083c-79d5	15:05	-497	card	1111	-	-
 6bac80f6-841c	05:28	-2335	direct debit	-	-	-

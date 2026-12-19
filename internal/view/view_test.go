@@ -2,6 +2,7 @@ package view
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
@@ -38,8 +39,8 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		{Reference: "6b77b3e7-55f3", Date: "2027-02-19", Time: "03:15", Name: "Plus plan fee", Merchant: "Plus plan fee", Amount: 349, By: h.alex.ID, Way: model.Way{Kind: model.WayOther}},
 		{Reference: "6b831153-b979", Date: "2027-02-27", Time: "18:09", Name: "Toby Marsh", Merchant: "Toby Marsh", Amount: 4200, By: h.alex.ID,
 			Way: model.Way{Kind: model.WayTransfer}, BankText: "Sent from Example Bank ", IBAN: "NL91ABNA0417164300"},
-		// Bought at 00:20 in summer time and booked the day before, where that time does not belong.
-		{Reference: "6bc150b3-ee0e", Date: "2027-04-15", Name: "Night Owl Pizza", Merchant: "Night Owl Pizza", Amount: 1380, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
+		// Bought at 00:20 in summer time and booked the day before: its time is shown in Sam's zone anyway.
+		{Reference: "6bc150b3-ee0e", Date: "2027-04-15", Time: "00:20", Name: "Night Owl Pizza", Merchant: "Night Owl Pizza", Amount: 1380, By: h.sam.ID, Way: card("2222"), Network: "mastercard"},
 	} {
 		var got model.Purchase
 		for _, p := range all {
@@ -60,6 +61,39 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 	if _, err := h.Purchase(t.Context(), h.alex, "no such purchase"); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("an unknown id gives %v", err)
 	}
+}
+
+func TestAPurchaseTimeIsInThePersonsZoneAcrossTheBanksDay(t *testing.T) {
+	t.Parallel()
+	ref := func(at time.Time) string { return fmt.Sprintf("%08x-0001", at.Unix()) }
+	purchase := func(reference string, amount model.Cents) model.Entry {
+		return model.Entry{Account: "main", Reference: reference, Status: model.StatusBooked, Amount: amount, Currency: "EUR", Kind: model.EntryCard,
+			Creditor: model.Party{Name: "Corner Grocer"}, Card: model.Card{Last4: "1111"}, BookingDate: "2026-01-15"}
+	}
+	h, _ := oneAccount(t, "2026-01-16T12:00:00Z", 1000,
+		purchase(ref(time.Date(2026, 1, 15, 19, 30, 0, 0, time.UTC)), 500),
+		purchase(ref(time.Date(2026, 1, 15, 2, 30, 0, 0, time.UTC)), 700),
+		purchase("abc", 800),
+		purchase("notatime", 900),
+		purchase("0000004471", 1000),
+	)
+	check := func(zone string, want map[model.Cents]string) {
+		t.Helper()
+		h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{TimeZone: &zone}))
+		got := map[model.Cents]model.Purchase{}
+		for _, p := range h.purchases(h.alex).Purchases {
+			got[p.Amount] = p
+		}
+		for amount, time := range want {
+			p, ok := got[amount]
+			if !ok || p.Date != "2026-01-15" || p.Time != time {
+				t.Errorf("%s: %d gives %s at %q, want date 2026-01-15 at %q", zone, amount, p.Date, p.Time, time)
+			}
+		}
+	}
+	check("Europe/Dublin", map[model.Cents]string{500: "19:30", 700: "02:30", 800: "", 900: "", 1000: ""})
+	check("Asia/Almaty", map[model.Cents]string{500: "00:30", 700: "07:30", 800: "", 900: "", 1000: ""})
+	check("America/New_York", map[model.Cents]string{500: "14:30", 700: "21:30", 800: "", 900: "", 1000: ""})
 }
 
 func TestAPurchaseInAnotherCurrencyNamesIt(t *testing.T) {

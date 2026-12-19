@@ -231,7 +231,7 @@ type Spending struct {
 	Cost     Cents // negative for money back
 	Way      Way
 	Other    Party     // the other side, as Account.OtherSide
-	At       time.Time // zero when the bank gives no time on Entry.Day
+	At       time.Time // zero when the bank gives no time; otherwise in the person's time zone, which may fall on another day than Entry.Day
 	Original *Original // as Purchase.Original
 }
 

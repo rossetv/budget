@@ -18,6 +18,8 @@ const (
 	pairDays = 3
 	// The first characters of a reference that some banks fill with a Unix time.
 	clockInRefSize = 8
+	// How far in days the instant in a reference may lie from its entry's day and still name its time.
+	clockDayGap = 31
 )
 
 type kind int
@@ -287,7 +289,8 @@ func (s *sorter) wayOf(e model.Entry) model.Way {
 	return model.Way{Kind: model.WayOther}
 }
 
-// timeOf reads the time some banks hide in a reference, and gives the zero time when there is none on the entry's day.
+// timeOf reads the time some banks hide in a reference, in the person's zone, and gives the zero time when the
+// reference holds none: too short, not hexadecimal, or an instant more than a month from the entry's day.
 func timeOf(e model.Entry, loc *time.Location) time.Time {
 	if len(e.Reference) < clockInRefSize {
 		return time.Time{}
@@ -297,7 +300,7 @@ func timeOf(e model.Entry, loc *time.Location) time.Time {
 		return time.Time{}
 	}
 	at := time.Unix(seconds, 0).In(loc)
-	if model.DateOf(at) != e.Day() {
+	if abs(e.Day().DaysTo(model.DateOf(at.UTC()))) > clockDayGap {
 		return time.Time{}
 	}
 	return at

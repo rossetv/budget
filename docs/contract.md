@@ -158,9 +158,10 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   date. It decides the day of a purchase and its period, the day of a top-up, and how far apart the two sides
   of a transfer are. The booking date is used only for the key and for how far back each read goes.
 - The time in a reference is its first 8 characters, read as a hexadecimal number: a Unix time, a UTC instant.
-  The bank does not document this. A purchase's `time` is that instant written in the person's time zone when it
-  falls on its `Day` there. Otherwise it is empty and only the day shows. Within a day, purchases without a time
-  come last.
+  The bank does not document this. A purchase's `time` is that instant written in the person's time zone, even
+  when that falls on a different day than its `Day`; the day shown is still `Day`. It is empty when the reference
+  has no such time: too short, not hexadecimal, or an instant more than a month from `Day`. Within a day,
+  purchases without a time come last.
 - `Entry.MerchantCode` is the bank's `merchant_category_code`, trimmed, empty when it sends none. It gives the purchase its first category (`DefaultCategoryFor`).
 - `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
   where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`

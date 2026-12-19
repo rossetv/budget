@@ -144,7 +144,7 @@ type Purchase struct {
 	ID        string    `json:"id"`        // Entry.ID
 	Reference string    `json:"reference"` // shown as the transaction id; empty when the bank gives none
 	Date      Date      `json:"date"`      // Entry.Day
-	Time      string    `json:"time"`      // 15:04 in the person's time zone, or empty when the bank gives no time on that date
+	Time      string    `json:"time"`      // 15:04 in the person's time zone, even on a different day than Date; empty when the bank gives no time
 	Name      string    `json:"name"`      // the merchant's custom name when one is set, otherwise Merchant
 	Merchant  string    `json:"merchant"`  // the merchant's own name, as the bank gave it
 	Amount    Cents     `json:"amount"`    // negative for money back

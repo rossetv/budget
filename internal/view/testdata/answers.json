@@ -13,9 +13,9 @@
   "period Alex 18": "907ba78b4545338d3539683e63ecb51cf51c10adc9dabd86e92bd52339f298b9",
   "period Alex 19": "907ba78b4545338d3539683e63ecb51cf51c10adc9dabd86e92bd52339f298b9",
   "period Alex 2": "d375a38415ffc90572b9ec23b5377ca21e2da83c5b33ae36eb279798d6eaed16",
-  "period Alex 3": "cf129bc311d1165d14a6809c4caa76a9a06d789cadf366ad2a1857d117595ae1",
+  "period Alex 3": "1b7cd2bd68b8fd4f2a9377e7b46189865b6532a30c983220c0698ae0891f9ad4",
   "period Alex 4": "163efbe2944d48a78dfdb362705b955a491a6276a293bf897d50e1bade7bce1e",
-  "period Alex 5": "9fc4f1920211bab2030cfa78b37b518b73a854d4e7b8fd2ec579cf2080189aeb",
+  "period Alex 5": "4c63495cc0fa66876472232f6afe205eec0f0d03c6b2af9948d528c65decb9a5",
   "period Alex 6": "80661c7a5d716e727614e724ffd3d4286e2e8b0299f8bd6c266f9ee8f7cf85f8",
   "period Alex 7": "517db1fc5a06d6cf0220f63b0db6cdcf12a4a92e6f9d78425a85e45aac6963d2",
   "period Alex 8": "fb6c93999888ed059715a1b37d1edd82672e7ea10ce369d632217c02c4bc60c5",
@@ -34,7 +34,7 @@
   "period Sam 18": "cc45983a77386a7945fff8bff9dfe45d5bfab447a5a0131b61d5f859aa6ebace",
   "period Sam 19": "cc45983a77386a7945fff8bff9dfe45d5bfab447a5a0131b61d5f859aa6ebace",
   "period Sam 2": "d2af4a3242a81088b162aa8faf4d3489a12906adb6464117ec9400e761d65e7a",
-  "period Sam 3": "de41bdd9f25f880dcad004a85ce0a50d6fd27e87343d0a5b08ddc0a420a6e83a",
+  "period Sam 3": "bcd71f09b40e45c78497d529ded800f8bacd0a68b309e638cfd720626b3638b0",
   "period Sam 4": "b984a0b86c84de79d4609cc0dc49ebaae2ddc947e0282a2b6dd8aa8a712f7b63",
   "period Sam 5": "cc45983a77386a7945fff8bff9dfe45d5bfab447a5a0131b61d5f859aa6ebace",
   "period Sam 6": "cc45983a77386a7945fff8bff9dfe45d5bfab447a5a0131b61d5f859aa6ebace",
@@ -43,6 +43,6 @@
   "period Sam 9": "cc45983a77386a7945fff8bff9dfe45d5bfab447a5a0131b61d5f859aa6ebace",
   "profile Alex": "46c188af09dc2aa9af937d59be73e4e0054d6501e92f4da6731817752de057b7",
   "profile Sam": "bd827798919c5c443a686d8ce214bd82378386e595971ffbe630c3377835b2f0",
-  "purchases Alex": "18ea7298e2a5a148b0857abe45544d115db9a8ff2a456b6f3c659981a24dc165",
-  "purchases Sam": "165c72a6ddcc6ad134e3c04efe679f374932ffbca32295222ef3e77f7ab62087"
+  "purchases Alex": "94f8bfdc7e62917e9d8f4600ed3954d7efb3260f6c28454ff2bbf37ee29c8808",
+  "purchases Sam": "b78a4db126da7aca8912417e43064adb3c5398135cbf07c14c3c6e1244e4bd29"
 }

@@ -176,21 +176,79 @@ func TestPurchasesWithoutATimeComeLastInTheirDay(t *testing.T) {
 	h := newHistory(t)
 	h.Entries = append(h.Entries, model.Entry{Account: "main", Key: "a", Status: model.StatusPending, Kind: model.EntryCard, Amount: 1, Currency: "EUR", BookingDate: "2026-05-13"})
 	h.buy("2026-05-13 09:00", 2)
-	h.buy("2026-05-14 00:20", 3) // booked the day before, since the bank counts days in UTC
+	h.buy("2026-05-14 00:20", 3) // booked the day before, since the bank counts days in UTC; its time falls on the next day in Dublin
 	h.buy("2026-05-13 18:00", 4)
 	h.buy("2026-05-14 08:00", 5)
 	h.Entries = append(h.Entries, model.Entry{Account: "main", Key: "b", Reference: "not a time", Status: model.StatusBooked, Kind: model.EntryCard, Amount: 6, Currency: "EUR", BookingDate: "2026-05-13"})
 	made := h.add(h.clock("2026-05-14 08:30"), model.Entry{Kind: model.EntryCard, Amount: 7})
 	h.Entries[len(h.Entries)-1].TransactionDate = "2026-05-12"
 	r := h.asOf("2026-05-14 12:00")
-	want := []model.Cents{5, 4, 2, 3, 1, 6, 7}
+	want := []model.Cents{5, 3, 4, 2, 1, 6, 7}
 	for i, s := range r.Spending() {
-		if s.Cost != want[i] || s.At.IsZero() != (i > 2) {
+		if s.Cost != want[i] || s.At.IsZero() != (i > 3 && i != 6) {
 			t.Errorf("place %d: %d at %v, want %d", i, s.Cost, s.At, want[i])
 		}
 	}
+	if got := r.Spending()[1].At.Format("2006-01-02 15:04"); got != "2026-05-14 00:20" {
+		t.Errorf("the purchase booked the day before shows its time at %s, want 00:20 the next day in Dublin", got)
+	}
+	if got := r.Spending()[6].At.Format("2006-01-02 15:04"); got != "2026-05-14 08:30" {
+		t.Errorf("the purchase made on 2026-05-12 shows its time at %s, want 08:30 in Dublin", got)
+	}
 	if r.Spending()[6].Day() != "2026-05-12" || made.Day() == "2026-05-12" {
 		t.Errorf("the day the purchase was made is not its day")
+	}
+}
+
+func TestAPurchaseGivesItsTimeInThePersonsZoneAcrossTheBanksDay(t *testing.T) {
+	utc := func(day string) time.Time {
+		v, err := time.Parse("2006-01-02 15:04", day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	h := newHistory(t)
+	h.add(utc("2026-01-15 19:30"), model.Entry{Kind: model.EntryCard, Amount: 500})
+	h.add(utc("2026-01-15 12:00"), model.Entry{Kind: model.EntryCard, Amount: 600})
+	h.add(utc("2026-01-15 02:30"), model.Entry{Kind: model.EntryCard, Amount: 700})
+	noTime := func(key, reference string, amount model.Cents) model.Entry {
+		return model.Entry{Account: "main", Key: key, Reference: reference, Status: model.StatusBooked, Kind: model.EntryCard, Amount: amount, Currency: "EUR", BookingDate: "2026-01-15"}
+	}
+	h.Entries = append(h.Entries, noTime("short", "abc", 800), noTime("not-hex", "not a time", 900), noTime("year-1970", "0000004471", 1000))
+	l := h.Ledger
+	l.Accounts = slices.Clone(l.Accounts)
+	read := utc("2026-01-16 12:00")
+	l.Accounts[0].LastRead = read
+	cases := []struct {
+		zone  string
+		at    map[model.Cents]string
+		order []model.Cents
+	}{
+		{"Europe/Dublin", map[model.Cents]string{500: "2026-01-15 19:30", 600: "2026-01-15 12:00", 700: "2026-01-15 02:30"}, []model.Cents{500, 600, 700, 900, 800, 1000}},
+		{"Asia/Almaty", map[model.Cents]string{500: "2026-01-16 00:30", 600: "2026-01-15 17:00", 700: "2026-01-15 07:30"}, []model.Cents{500, 600, 700, 900, 800, 1000}},
+		{"America/New_York", map[model.Cents]string{500: "2026-01-15 14:30", 600: "2026-01-15 07:00", 700: "2026-01-14 21:30"}, []model.Cents{500, 600, 700, 900, 800, 1000}},
+	}
+	for _, c := range cases {
+		got := New(l, read.In(zone(t, c.zone))).Spending()
+		if len(got) != len(c.order) {
+			t.Errorf("%s: %d listed, want %d", c.zone, len(got), len(c.order))
+			continue
+		}
+		for i, s := range got {
+			if s.Cost != c.order[i] {
+				t.Errorf("%s place %d: %d, want %d", c.zone, i, s.Cost, c.order[i])
+			}
+			if s.Day() != "2026-01-15" {
+				t.Errorf("%s place %d: day %s, want the bank's 2026-01-15", c.zone, i, s.Day())
+			}
+			want, timed := c.at[s.Cost]
+			if timed != !s.At.IsZero() {
+				t.Errorf("%s cost %d: at %v, want timed %v", c.zone, s.Cost, s.At, timed)
+			} else if timed && s.At.Format("2006-01-02 15:04") != want {
+				t.Errorf("%s cost %d: at %s, want %s", c.zone, s.Cost, s.At.Format("2006-01-02 15:04"), want)
+			}
+		}
 	}
 }
 
