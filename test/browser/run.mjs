@@ -3000,6 +3000,218 @@ try {
   });
 
   await withState('details', '', async (dev) => {
+    await check('the purchase sheet ignores a late every-merchant category response when a newer save on the same purchase finished', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // The purchase saves Groceries as its merchant's default, holding that response.
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = false;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (!held && url.includes('/category')) {
+            held = true;
+            const res = await ask(...args);
+            await new Promise((done) => { window.__releaseFirstCategory = done; });
+            return res;
+          }
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]').click()`);
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope');
+      await settleSheet(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Groceries').click()`);
+      await page.until(`!!window.__releaseFirstCategory`, 'the first category save to reach the server');
+      await closePurchaseSheet(page);
+      // The same purchase takes its own newer category and finishes while that response is held.
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(`document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Eating out'`, 'the same purchase to show its own newer category');
+      const before = await catCard(page);
+      expect(before.src === 'own', `the newer own category reads ${JSON.stringify(before)}`);
+      await page.run(`window.__releaseFirstCategory()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const card = sheet.querySelector('.cat-card');
+        return {
+          open: !sheet.hidden,
+          card: card.querySelector('.cat-name')?.textContent,
+          src: card.querySelector('.cat-src')?.getAttribute('data-src'),
+        };
+      })()`);
+      expect(shown.open, 'the reopened sheet closed');
+      expect(shown.card === 'Eating out' && shown.src === 'own', `the reopened sheet became ${JSON.stringify(shown)}`);
+      await closePurchaseSheet(page);
+      await page.until(
+        `[...document.querySelectorAll('.list button.buy')].some((b) => b.querySelector('.buy-name')?.textContent === 'Corner Grocer' && b.querySelector('.cat-label')?.textContent === 'Eating out')`,
+        'the list to show the newer category',
+      );
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet ignores a late this-purchase category response when a newer every-merchant save on the same purchase finished', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // Give the purchase its own category first, so it can take it back to automatic.
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Home').click()`);
+      await page.until(`document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Home'`, 'the seeded own category to be saved');
+      await closePurchaseSheet(page);
+      await page.until(
+        `[...document.querySelectorAll('.list button.buy')].some((b) => b.querySelector('.buy-name')?.textContent === 'Corner Grocer' && b.querySelector('.cat-label')?.textContent === 'Home')`,
+        'the list to show the seeded own category',
+      );
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = false;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (!held && url.includes('/category')) {
+            held = true;
+            const res = await ask(...args);
+            await new Promise((done) => { window.__releaseFirstCategory = done; });
+            return res;
+          }
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`document.querySelector('#sheet .pin-opt[data-key="reset"]').click()`);
+      await page.until(`!!window.__releaseFirstCategory`, 'the automatic save to reach the server');
+      await closePurchaseSheet(page);
+      // The same purchase sets its merchant default to Eating out and finishes while that response is held.
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]').click()`);
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope');
+      await settleSheet(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(
+        `document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Eating out' && document.querySelector('#sheet .cat-card .cat-src')?.getAttribute('data-src') === 'merchant'`,
+        'the same purchase to show its newer merchant default',
+      );
+      await page.run(`window.__releaseFirstCategory()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const card = sheet.querySelector('.cat-card');
+        return {
+          open: !sheet.hidden,
+          card: card.querySelector('.cat-name')?.textContent,
+          src: card.querySelector('.cat-src')?.getAttribute('data-src'),
+        };
+      })()`);
+      expect(shown.open, 'the reopened sheet closed');
+      expect(shown.card === 'Eating out' && shown.src === 'merchant', `the reopened sheet became ${JSON.stringify(shown)}`);
+      await closePurchaseSheet(page);
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet keys a merchant by the server’s own case and spacing rules for a non-ASCII name', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // Two purchases get raw spellings the server counts as one merchant: U+0130 lowers to a plain i and
+      // U+0085 separates fields, whereas a browser's usual lowercasing and spacing split would differ.
+      const first = 'İstanbul\u0085Market';
+      const second = 'istanbul market';
+      await page.run(`(() => {
+        const ask = window.fetch;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          const res = await ask(...args);
+          if (!url.includes('/api/period?ago=0') || !res.ok) return res;
+          const page = await res.clone().json();
+          for (const d of page.period.days) {
+            for (const p of d.purchases) {
+              if (p.amount === 1663) p.merchant = ${quoted(first)};
+              if (p.amount === 1053) p.merchant = ${quoted(second)};
+            }
+          }
+          return new Response(JSON.stringify(page), { status: res.status, headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`);
+      await page.run(`budget.reread()`);
+      await page.until(
+        `budget.view.page.period.days.flatMap((d) => d.purchases).some((p) => p.amount === 1663 && p.merchant === ${quoted(first)}) && budget.view.page.period.days.flatMap((d) => d.purchases).some((p) => p.amount === 1053 && p.merchant === ${quoted(second)})`,
+        'the varied merchant spellings to load',
+      );
+      await page.settled();
+      // The newer Quickdish purchase saves Groceries as the merchant default, holding its response.
+      await openPurchaseSheetAt(page, '16.63');
+      await openChooser(page);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = false;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (!held && url.includes('/category')) {
+            held = true;
+            const res = await ask(...args);
+            await new Promise((done) => { window.__releaseFirstCategory = done; });
+            return res;
+          }
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]').click()`);
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope');
+      await settleSheet(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Groceries').click()`);
+      await page.until(`!!window.__releaseFirstCategory`, 'the first default save to reach the server');
+      await closePurchaseSheet(page);
+      // The older purchase under the other spelling saves Eating out as the newer default and finishes.
+      await openPurchaseSheetAt(page, '10.53');
+      await openChooser(page);
+      await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]').click()`);
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope');
+      await settleSheet(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(
+        `document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Eating out' && document.querySelector('#sheet .cat-card .cat-src')?.getAttribute('data-src') === 'merchant'`,
+        'the newer default to be saved',
+      );
+      await closePurchaseSheet(page);
+      await page.until(
+        `[...document.querySelectorAll('.list button.buy')].filter((b) => b.querySelector('.amt')?.textContent.includes('16.63') || b.querySelector('.amt')?.textContent.includes('10.53')).every((b) => b.querySelector('.cat-label')?.textContent === 'Eating out')`,
+        'the list to show the newer default',
+      );
+      // The reopened first purchase shows the newer default; its held response must not revert it.
+      await openPurchaseSheetAt(page, '16.63');
+      const before = await catCard(page);
+      expect(before.name === 'Eating out' && before.src === 'merchant', `the reopened purchase reads ${JSON.stringify(before)}`);
+      await page.run(`window.__releaseFirstCategory()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const card = sheet.querySelector('.cat-card');
+        return {
+          open: !sheet.hidden,
+          card: card.querySelector('.cat-name')?.textContent,
+          src: card.querySelector('.cat-src')?.getAttribute('data-src'),
+        };
+      })()`);
+      expect(shown.open, 'the reopened sheet closed');
+      expect(shown.card === 'Eating out' && shown.src === 'merchant', `the reopened sheet became ${JSON.stringify(shown)}`);
+      await closePurchaseSheet(page);
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
     await check('the purchase sheet shows a category failure inline and keeps the previous choice', async () => {
       const page = await open(dev.address, phone);
       await page.settled();

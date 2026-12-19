@@ -18,7 +18,39 @@
   let saveToken = 0;
   const isStale = (key, token) => (saved.get(key) || 0) > token;
   // The server tells one merchant from the others by this key: names that differ only in case or spacing are one.
-  const merchantKey = (name) => String(name || '').trim().split(/\s+/).join(' ').toLowerCase();
+  // Lowercase one code point at a time and split on Go's whitespace set, so contextual sigma, dotted I and
+  // U+0085/U+FEFF follow the server rather than a browser's own lowercasing and spacing.
+  const isGoSpace = (cp) =>
+    (cp >= 0x09 && cp <= 0x0d) ||
+    cp === 0x20 ||
+    cp === 0x85 ||
+    cp === 0xa0 ||
+    cp === 0x1680 ||
+    (cp >= 0x2000 && cp <= 0x200a) ||
+    cp === 0x2028 ||
+    cp === 0x2029 ||
+    cp === 0x202f ||
+    cp === 0x205f ||
+    cp === 0x3000;
+  const lowerOne = (ch) => (ch === '\u0130' ? 'i' : ch.toLowerCase());
+  const merchantKey = (name) => {
+    let out = '';
+    let gap = false;
+    let started = false;
+    for (const ch of String(name || '')) {
+      if (isGoSpace(ch.codePointAt(0))) {
+        if (started) gap = true;
+        continue;
+      }
+      if (gap) {
+        out += ' ';
+        gap = false;
+      }
+      started = true;
+      out += lowerOne(ch);
+    }
+    return out;
+  };
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -872,8 +904,10 @@
     }
     async function catAction(key, body, prefer, message) {
       if (savingKey || !expanded) return;
-      const target = body.merchant ? `merchant-category:${merchant}` : `purchase:${p.id}`;
+      // Both scopes change what this purchase shows, so a save on either supersedes older saves on this purchase.
+      const targets = body.merchant ? [`merchant-category:${merchant}`, `purchase:${p.id}`] : [`purchase:${p.id}`];
       const token = ++saveToken;
+      const isLate = () => targets.some((target) => isStale(target, token));
       savingKey = key;
       clearCatError();
       setBusyKey(key);
@@ -891,12 +925,12 @@
       if (!panel?.isConnected || sheet.hidden || closing) {
         savingKey = null;
         setBusyKey(null);
-        const stale = isStale(target, token);
+        const stale = isLate();
         if (failure) {
           if (!stale) kit.toast(`Not saved. ${kit.words(failure)}`);
           return;
         }
-        if (!stale) saved.set(target, token);
+        if (!stale) for (const target of targets) saved.set(target, token);
         kit.toast(typeof message === 'function' ? message(updated) : message, true);
         budget.reread();
         if (!stale && open && open.id === p.id && open.panel.isConnected && !closing && !sheet.hidden) {
@@ -915,7 +949,7 @@
         catError.scrollIntoView({ block: 'nearest' });
         return;
       }
-      if (!isStale(target, token)) saved.set(target, token);
+      if (!isLate()) for (const target of targets) saved.set(target, token);
       applyCategory(updated);
       paintBusy();
       focusAfter(prefer);
