@@ -1946,13 +1946,14 @@ try {
         const page = await (await fetch('/api/period?ago=0')).json();
         const p = page.period.days.flatMap((d) => d.purchases).find((x) => x.name === 'The Old Town Artisanal Grocery');
         const groceries = page.categories.find((c) => c.name === 'Groceries');
+        const household = page.categories.find((c) => c.name === 'Household & cleaning');
         const r = await fetch('/api/purchases/' + p.id + '/category', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ merchant: false, categoryId: groceries.id }),
         });
-        return [r.status, await r.json()];
+        return [r.status, await r.json(), household.id];
       })()`);
-      expect(seeded[0] === 200 && seeded[1].ownCategory === true && seeded[1].merchantCategoryId === 38, `seeding the own choice answered ${JSON.stringify(seeded)}`);
+      expect(seeded[0] === 200 && seeded[1].ownCategory === true && seeded[1].merchantCategoryId === seeded[2], `seeding the own choice answered ${JSON.stringify(seeded)}`);
       await page.run(`budget.reread()`);
       await page.settled();
       await page.until(`!!byText_('.list button.buy', 'The Old Town Artisanal Grocery')`, 'the refresh');
