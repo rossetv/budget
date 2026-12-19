@@ -3994,6 +3994,8 @@ try {
           return { bg: cs.backgroundColor, scale: cs.scale, transform: cs.transform, transition: cs.transitionDuration };
         })()`);
       const hoverPress = async (selector, text) => {
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+        await pause(340);
         const before = await look(selector, text);
         const { x, y } = await centre(selector, text);
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -4023,6 +4025,49 @@ try {
         `the category option does not press: ${JSON.stringify(tile.press)}`,
       );
       await page.until(`document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Transport'`, 'the tile choice from the press');
+      await page.settled();
+      // The two halves of the scope switch: the unselected half tints and presses, and the checked half
+      // deepens on hover. Pressing the unselected half switches scope.
+      const scopeUnchosen = await hoverPress('#sheet .scope-seg label', 'Every');
+      expect(scopeUnchosen.hover.bg !== scopeUnchosen.before.bg, `the unselected scope row does not change on hover: ${JSON.stringify(scopeUnchosen)}`);
+      expect(
+        scopeUnchosen.press.scale !== 'none' && scopeUnchosen.press.scale !== '1' && parseFloat(scopeUnchosen.press.scale) < 1,
+        `the unselected scope row does not press: ${JSON.stringify(scopeUnchosen.press)}`,
+      );
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the every-purchase scope from the pressed row');
+      await settleSheet(page);
+      const scopeChosen = await hoverPress('#sheet .scope-seg label', 'Every');
+      expect(scopeChosen.hover.bg !== scopeChosen.before.bg, `the checked scope row does not change on hover: ${JSON.stringify(scopeChosen)}`);
+      // Pressing on an already chosen scope must not switch it back.
+      expect(
+        scopeChosen.press.scale !== 'none' && scopeChosen.press.scale !== '1' && parseFloat(scopeChosen.press.scale) < 1,
+        `the checked scope row does not press: ${JSON.stringify(scopeChosen.press)}`,
+      );
+      await page.until(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`, 'the scope to stay on every purchase');
+      // While a category save is in flight the scope radios are disabled: neither half may react to the pointer.
+      await page.run(`(() => {
+        const ask = window.fetch;
+        window.__releaseCategory = null;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (url.includes('/category')) await new Promise((done) => { window.__releaseCategory = done; });
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(`document.querySelector('#sheet .cat-panel')?.classList.contains('busy')`, 'the chooser busy state');
+      const busyUnchosen = await hoverPress('#sheet .scope-seg label', 'This purchase');
+      expect(busyUnchosen.hover.bg === busyUnchosen.before.bg, `the disabled scope row still changes on hover: ${JSON.stringify(busyUnchosen)}`);
+      expect(busyUnchosen.press.scale === busyUnchosen.before.scale, `the disabled scope row still presses: ${JSON.stringify(busyUnchosen.press)}`);
+      const busyChosen = await hoverPress('#sheet .scope-seg label', 'Every');
+      expect(busyChosen.hover.bg === busyChosen.before.bg, `the checked disabled scope row still changes on hover: ${JSON.stringify(busyChosen)}`);
+      expect(busyChosen.press.scale === busyChosen.before.scale, `the checked disabled scope row still presses: ${JSON.stringify(busyChosen.press)}`);
+      expect(
+        await page.run(`document.querySelector('#sheet .scope-seg input[value="merchant"]')?.checked`),
+        'the disabled scope row switched scope on press',
+      );
+      await page.run(`window.__releaseCategory?.()`);
+      await page.until(`!document.querySelector('#sheet .cat-panel')?.classList.contains('busy')`, 'the category save to settle');
       await page.settled();
       await finished(page);
     });

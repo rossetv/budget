@@ -1386,7 +1386,21 @@
   color: var(--mute);
   line-height: 1.2;
   border-radius: 11px;
-  transition: color 0.25s;
+  transition:
+    color 0.25s,
+    background 0.2s,
+    scale 0.3s var(--ease);
+}
+@media (hover: hover) {
+  .cat-panel .scope-seg label:not(:has(:disabled)):hover {
+    background: var(--tint);
+  }
+  .cat-panel .scope-seg label:has(:checked):not(:has(:disabled)):hover {
+    background: rgb(255 255 255/0.1);
+  }
+}
+.cat-panel .scope-seg label:active:not(:has(:disabled)) {
+  scale: 0.97;
 }
 .cat-panel .scope-seg label span {
   display: block;
@@ -1401,6 +1415,10 @@
 }
 .cat-panel .scope-seg input {
   cursor: pointer;
+}
+.cat-panel .scope-seg label:has(:disabled),
+.cat-panel .scope-seg input:disabled {
+  cursor: default;
 }
 .cat-panel .scope-seg label:has(:focus-visible) {
   outline: 3px solid var(--ink);
