@@ -24,6 +24,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - Payments older than about 400 days show no original.
 - On a fresh install nothing is named until the National Bank's history is filled in, about 7 minutes.
 - Dollar and pound payments mostly come out exact; a few show only the currency.
+- Money back is worked out the same way but, as the bank may round it either way, more often shows a rounded amount with the tilde or only the currency.
 - Approximate amounts may not add up to a day's total.
 
 ## Exchange rates

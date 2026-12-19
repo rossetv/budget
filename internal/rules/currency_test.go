@@ -92,7 +92,12 @@ func TestNothingIsNamedWithoutDaysOrAEuroRate(t *testing.T) {
 	if got := paidIn(e, euro, []model.DayRates{day}); got != nil {
 		t.Errorf("no euro rate: %+v", got)
 	}
-	if got := paidIn(e, model.CurrencyOf("GBP"), []model.DayRates{dayOf("2026-05-11")}); got != nil {
+}
+
+func TestAnAccountNotInEuroNamesNothingEvenWithDayRates(t *testing.T) {
+	pounds := model.CurrencyOf("GBP")
+	e := purchase(1856, "1.0778", func(e *model.Entry) { e.Exchange.Currency = "GBP" })
+	if got := paidIn(e, pounds, []model.DayRates{dayOf("2026-05-11")}); got != nil {
 		t.Errorf("an account in pounds: %+v", got)
 	}
 }
@@ -128,7 +133,7 @@ func TestTheEnumerationIsBounded(t *testing.T) {
 	}
 }
 
-// Whatever it names must turn into the euro amount taken: rounded up to the cent, at some rate the bank's digits allow.
+// Whatever it names must turn into the euro amount taken: rounded up to the cent (money back, to either cent), at some rate the bank's digits allow.
 func TestAnAmountNamedAlwaysFits(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 3000 {
@@ -137,7 +142,8 @@ func TestAnAmountNamedAlwaysFits(t *testing.T) {
 		digits := rng.IntN(5)
 		rs := rate.FloatString(digits)
 		for _, decimals := range []int{0, 2, 3} {
-			got, _ := roundestAmount(decimal(cents, 2), rs, 2, decimals, false)
+			back := rng.IntN(2) == 0
+			got, _ := roundestAmount(decimal(cents, 2), rs, 2, decimals, back)
 			if got == "" {
 				continue
 			}
@@ -150,8 +156,12 @@ func TestAnAmountNamedAlwaysFits(t *testing.T) {
 			lo := new(big.Rat).Quo(o, new(big.Rat).Add(r, half))
 			hi := new(big.Rat).Quo(o, new(big.Rat).Sub(r, half))
 			cent := big.NewRat(1, 100)
-			if hi.Cmp(new(big.Rat).Sub(e, cent)) <= 0 || lo.Cmp(e) > 0 {
-				t.Fatalf("%s at %s named for %s euro does not fit", got, rs, e.FloatString(2))
+			above := lo.Cmp(e) > 0
+			if back { // money back may have been rounded either way
+				above = lo.Cmp(new(big.Rat).Add(e, cent)) >= 0
+			}
+			if hi.Cmp(new(big.Rat).Sub(e, cent)) <= 0 || above {
+				t.Fatalf("%s at %s named for %s euro (money back %v) does not fit", got, rs, e.FloatString(2), back)
 			}
 		}
 	}
