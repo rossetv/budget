@@ -175,7 +175,8 @@
             "account": "Main account",
             "original": {
               "currency": "KZT",
-              "amount": ""
+              "amount": "9800.00",
+              "approximate": true
             },
             "bankText": "",
             "iban": "",
