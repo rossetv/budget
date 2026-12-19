@@ -2830,6 +2830,219 @@ try {
     }
   }
 
+  // ---- the purchase list: compact statement rows for every kind of purchase
+
+  // Reads one purchase's row from the list, as a statement row shows it.
+  const listRow = (page, name) =>
+    page.run(`(() => {
+      const row = [...document.querySelectorAll('.list button.buy')].find(
+        (b) => b.querySelector('.buy-name')?.textContent === ${quoted(name)},
+      );
+      if (!row) return null;
+      const box = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom, b.width, b.height]; };
+      const style = (el) => el ? getComputedStyle(el) : null;
+      const nameEl = row.querySelector('.buy-name');
+      const what = row.querySelector('.what');
+      const meta = row.querySelector('.buy-meta');
+      const cat = row.querySelector('.cat-mi');
+      const catName = cat?.querySelector('.cat-label');
+      const amt = row.querySelector('.buy-amt .amt');
+      const orig = row.querySelector('.buy-amt .orig');
+      const pending = row.querySelector('.mini-tag.pending');
+      const refund = row.querySelector('.mini-tag.refund');
+      const dot = cat?.querySelector('i');
+      const pager = document.querySelector('.pager');
+      return {
+        cls: String(row.className),
+        dataK: row.getAttribute('data-k'),
+        name: nameEl?.textContent || '',
+        nameBox: box(nameEl),
+        nameStyle: nameEl ? { overflow: style(nameEl).overflowX, ellipsis: style(nameEl).textOverflow, nowrap: style(nameEl).whiteSpace } : null,
+        whatBox: box(what),
+        meta: meta?.textContent || '',
+        catBox: box(cat),
+        catName: catName?.textContent || '',
+        catStyle: catName ? { overflow: style(catName).overflowX, ellipsis: style(catName).textOverflow, nowrap: style(catName).whiteSpace } : null,
+        catSrc: cat?.getAttribute('data-src') || null,
+        catSource: cat?.querySelector('.sr')?.textContent.trim() || '',
+        dashed: !!cat?.querySelector('svg rect[stroke-dasharray]'),
+        cross: !!cat?.querySelector('svg path'),
+        svg: !!cat?.querySelector('svg'),
+        dotBox: box(dot),
+        dotColor: dot ? style(dot).backgroundColor : null,
+        amount: amt?.textContent || '',
+        amountBox: box(amt),
+        amountColor: amt ? style(amt).color : null,
+        amountBack: !!amt && amt.className.includes('back'),
+        orig: orig?.textContent || '',
+        origBox: box(orig),
+        pending: pending ? {
+          text: pending.textContent.trim(),
+          label: pending.getAttribute('aria-label'),
+          title: pending.getAttribute('title'),
+          dot: !!pending.querySelector('i'),
+          animation: pending.querySelector('i') ? style(pending.querySelector('i')).animationName : null,
+          box: box(pending),
+        } : null,
+        refund: refund ? {
+          text: refund.textContent.trim(),
+          icon: !!refund.querySelector('svg'),
+          box: box(refund),
+        } : null,
+        rowBox: box(row),
+        over: row.scrollWidth - row.clientWidth,
+        pagerOver: pager ? pager.scrollWidth - pager.clientWidth : 0,
+        docOver: overflow_(),
+        vw: innerWidth,
+      };
+    })()`);
+
+  for (const size of [
+    { width: 360, height: 640 },
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ]) {
+    for (const dark of [false, true]) {
+      const look = `${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      await withState('categorised', '', async (dev) => {
+        const fresh = async () => {
+          const page = await open(dev.address, size, dark);
+          await page.settled();
+          return page;
+        };
+
+        await check(`the purchase list marks a pending purchase with a tag and a label at ${look}`, async () => {
+          const page = await fresh();
+          const waited = await listRow(page, 'TIDEWATER');
+          const booked = await listRow(page, 'Corner Shop');
+          expect(waited && booked, 'the pending or a booked row is missing from the list');
+          expect(waited.pending, `the pending purchase shows no tag: ${waited.meta}`);
+          expect(waited.pending.text === 'Pending' && waited.pending.dot, `the pending tag reads ${JSON.stringify(waited.pending)}`);
+          expect(/pending/i.test(waited.pending.label || ''), `the pending tag is labelled ${JSON.stringify(waited.pending.label)}`);
+          expect(waited.pending.animation === 'none', `the pending dot animates: ${waited.pending.animation}`);
+          expect(waited.cls.includes('pending-row'), `the pending row has class ${JSON.stringify(waited.cls)}`);
+          expect(waited.amountColor !== booked.amountColor, `the pending amount is coloured like a booked one: ${waited.amountColor}`);
+          expect(waited.pending.box[2] <= waited.rowBox[2] + 0.5 && waited.pending.box[3] <= waited.rowBox[3] + 0.5, `the pending tag sits at ${waited.pending.box} in a row at ${waited.rowBox}`);
+          await finished(page);
+        });
+
+        await check(`the purchase list shows uncategorised rows with the dashed icon and name at ${look}`, async () => {
+          const page = await fresh();
+          for (const name of ['Roaming Data Store Trip*Bundle', 'Harbour Cafe']) {
+            const row = await listRow(page, name);
+            expect(row, `the ${name} row is missing from the list`);
+            expect(row.catName === 'Uncategorised', `the ${name} category reads ${JSON.stringify(row.catName)}`);
+            expect(row.dashed && !row.cross, `the ${name} row does not use the dashed uncategorised icon: ${JSON.stringify(row.svg)}`);
+            expect(row.catBox[0] >= row.rowBox[0] - 0.5 && row.catBox[2] <= row.rowBox[2] + 0.5, `the ${name} category overflows its row: ${row.catBox} in ${row.rowBox}`);
+          }
+          await finished(page);
+        });
+
+        await check(`the purchase list keeps long merchant and category names inside the row at ${look}`, async () => {
+          const page = await fresh();
+          for (const name of ['The Old Town Artisanal Grocery', 'Corner Shop']) {
+            const row = await listRow(page, name);
+            expect(row, `the ${name} row is missing from the list`);
+            expect(row.name === name, `the row names the merchant ${JSON.stringify(row.name)}`);
+            expect(row.nameBox[2] <= row.whatBox[2] + 0.5 && row.nameBox[2] <= row.amountBox[0] + 0.5, `the ${name} name reaches ${row.nameBox[2]} past its column ending at ${row.whatBox[2]}`);
+            expect(row.catBox[0] >= row.rowBox[0] - 0.5 && row.catBox[2] <= row.whatBox[2] + 0.5 && row.catBox[2] <= row.amountBox[0] + 0.5, `the ${name} category reaches ${row.catBox[2]} past its column ending at ${row.whatBox[2]}`);
+            expect(row.nameBox[0] >= 0 && row.nameBox[2] <= row.vw + 0.5, `the ${name} row extends off screen at ${row.nameBox} of ${row.vw}`);
+            expect(row.nameStyle.overflow === 'hidden' && row.nameStyle.ellipsis === 'ellipsis', `the ${name} name trims with ${JSON.stringify(row.nameStyle)}`);
+            expect(row.catStyle.overflow === 'hidden' && row.catStyle.ellipsis === 'ellipsis', `the ${name} category trims with ${JSON.stringify(row.catStyle)}`);
+            expect(row.over <= 0 && row.pagerOver <= 0 && row.docOver <= 0, `the ${name} row overflows sideways: ${JSON.stringify({ row: row.over, pager: row.pagerOver, doc: row.docOver })}`);
+          }
+          await finished(page);
+        });
+
+        await check(`the purchase list shows where each category comes from at ${look}`, async () => {
+          const page = await fresh();
+          const cases = [
+            ['Corner Shop', 'own', 'Your choice', 'Specialist kitchenware & tools'],
+            ['Harbour Cafe', 'ownNone', 'Your choice', 'Uncategorised'],
+            ['The Old Town Artisanal Grocery', 'merchant', 'Merchant default', 'Household & cleaning'],
+            ['TIDEWATER', 'bank', 'From the bank', 'Bills & utilities'],
+            ['Roaming Data Store Trip*Bundle', 'none', 'Not set', 'Uncategorised'],
+          ];
+          const dots = {};
+          for (const [name, src, label, category] of cases) {
+            const row = await listRow(page, name);
+            expect(row, `the ${name} row is missing from the list`);
+            expect(row.catSrc === src, `the ${name} source reads ${JSON.stringify(row.catSrc)}, not ${src}`);
+            expect(row.catSource.includes(label), `the ${name} source label reads ${JSON.stringify(row.catSource)}, not ${label}`);
+            expect(row.catName === category, `the ${name} category reads ${JSON.stringify(row.catName)}, not ${category}`);
+            expect(row.dotBox && row.dotBox[4] > 0 && row.dotBox[5] > 0, `the ${name} source marker is not visible: ${JSON.stringify(row.dotBox)}`);
+            expect(row.dotBox[2] <= row.catBox[2] + 0.5, `the ${name} source marker sits outside its category`);
+            dots[src] = row.dotColor;
+          }
+          expect(dots.own === dots.ownNone && dots.merchant !== dots.own && dots.merchant !== dots.bank && dots.bank === dots.none, `the source dots read ${JSON.stringify(dots)}`);
+          await finished(page);
+        });
+
+        await check(`the purchase list shows money-back and foreign amounts at ${look}`, async () => {
+          const page = await fresh();
+          const back = await listRow(page, 'Wardrobestreetshop');
+          expect(back, 'the money-back row is missing from the list');
+          expect(/^\+€34\.60$/.test(back.amount) && back.amountBack, `the money-back amount reads ${JSON.stringify(back.amount)}`);
+          expect(back.refund && back.refund.text === 'Money back' && back.refund.icon, `the money-back tag reads ${JSON.stringify(back.refund)}`);
+          expect(back.refund.box[2] <= back.rowBox[2] + 0.5, `the money-back tag overflows its row`);
+          const pounds = await listRow(page, 'Copper Kettle Inn');
+          expect(pounds, 'the foreign-currency row is missing from the list');
+          expect(pounds.orig === '£48.75', `the original amount reads ${JSON.stringify(pounds.orig)}`);
+          expect(/^€/.test(pounds.amount), `the translated amount reads ${JSON.stringify(pounds.amount)}`);
+          expect(pounds.origBox[2] <= pounds.rowBox[2] + 0.5 && pounds.origBox[1] >= pounds.amountBox[3] - 1, `the original currency line sits at ${pounds.origBox} under ${pounds.amountBox}`);
+          const tenge = await listRow(page, 'Quickdish.example');
+          expect(tenge, 'the row paid in tenge is missing from the list');
+          expect(tenge.orig === 'in KZT', `the tenge row's original line reads ${JSON.stringify(tenge.orig)}`);
+          await finished(page);
+        });
+
+        await check(`the purchase list opens the sheet from a row and returns focus after close at ${look}`, async () => {
+          const page = await fresh();
+          const row = await page.run(`(() => {
+            const b = [...document.querySelectorAll('.list button.buy')].find((x) => x.querySelector('.buy-name')?.textContent === 'Corner Shop');
+            if (!b) return null;
+            const k = b.dataset.k;
+            b.focus({ preventScroll: true });
+            b.click();
+            return k;
+          })()`);
+          expect(row, 'the Corner Shop row is missing from the list');
+          await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+          await page.until(`document.getElementById('sheet-title')?.textContent === 'Corner Shop'`, 'the sheet title');
+          await page.run(`document.querySelector('#sheet .shut').click()`);
+          await page.until(`document.getElementById('sheet').hidden`, 'the purchase sheet to close');
+          await page.until(`document.activeElement?.dataset?.k === ${quoted(row)}`, 'focus back on the row');
+          const back = await page.run(`(() => {
+            const el = document.activeElement;
+            return { k: el?.dataset?.k || '', name: el?.querySelector?.('.buy-name')?.textContent || '', buy: !!el?.closest?.('.list') };
+          })()`);
+          expect(back.buy && back.k === row && back.name === 'Corner Shop', `focus returned to ${JSON.stringify(back)}`);
+          await finished(page);
+        });
+
+        await check(`the purchase list has no horizontal overflow at ${look}`, async () => {
+          const page = await fresh();
+          await fits(page);
+          const rows = await page.run(`(() => {
+            const all = [...document.querySelectorAll('.list button.buy')];
+            const pager = document.querySelector('.pager');
+            return {
+              doc: overflow_(),
+              pager: pager.scrollWidth - pager.clientWidth,
+              rows: all.map((r) => [r.querySelector('.buy-name')?.textContent || '', r.scrollWidth - r.clientWidth, r.getBoundingClientRect().right - innerWidth]),
+            };
+          })()`);
+          expect(rows.rows.length >= 10, `the list shows only ${rows.rows.length} rows`);
+          expect(rows.doc <= 0 && rows.pager <= 1, `the list is wider than the window: ${JSON.stringify(rows)}`);
+          for (const [name, over, past] of rows.rows) {
+            expect(over <= 1 && past <= 0.5, `the ${name} row overflows: ${JSON.stringify({ over, past })}`);
+          }
+          await finished(page);
+        });
+      });
+    }
+  }
+
   await withState('usual', '', async (dev) => {
     await check('a person chooses their time zone from their profile', async () => {
       const page = await open(dev.address, phone);
