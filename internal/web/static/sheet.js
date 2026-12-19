@@ -709,6 +709,26 @@
     nodefPin._spin = nodefSpin;
 
     const pinned = h('.pinned', { hidden: true }, uncatPin, resetPin, nodefPin);
+    const pinEls = [uncatPin, resetPin, nodefPin];
+    const PIN_DURATION = 320;
+    let pinToken = 0;
+    let pinMotions = [];
+    let pinClips = [];
+    function clearPinMotions() {
+      pinToken++;
+      for (const motion of pinMotions) motion.cancel();
+      pinMotions = [];
+      for (const el of pinClips) {
+        el.style.overflow = '';
+        el.style.removeProperty('transition');
+      }
+      pinClips = [];
+    }
+    function settlePinMotions() {
+      clearPinMotions();
+      for (const pin of pinEls) if (pin._target !== undefined) pin.hidden = !pin._target;
+      pinned.hidden = !pinEls.some((pin) => pin._target);
+    }
 
     const tiles = categories().map((c) => {
       const mark = h('span.mark', { 'aria-hidden': 'true' }, icons.tick());
@@ -756,15 +776,13 @@
       scopeSeg.querySelector('input[value="merchant"]').checked = scope === 'merchant';
       vars(scopeSeg, { '--i': scope === 'merchant' ? 1 : 0 });
     }
-    function paintPinned() {
+    function paintPinned({ instant = false } = {}) {
       const ownScope = scope !== 'merchant';
       const uncatOn = state.ownCategory && state.categoryId === 0;
-      uncatPin.hidden = !ownScope;
       uncatPin.setAttribute('aria-pressed', String(uncatOn));
       uncatPin.classList.toggle('on', uncatOn);
       const sameAsDefault = !!state.merchantCategoryId && state.categoryId === state.merchantCategoryId;
       const resetShown = ownScope && state.ownCategory && !sameAsDefault;
-      resetPin.hidden = !resetShown;
       if (resetShown) {
         const fb = fallbackCategory();
         resetLabel.textContent = fb ? 'Automatic' : 'Use the bank’s category';
@@ -778,8 +796,107 @@
         resetTrail.textContent = '';
       }
       const nodefShown = !ownScope && state.merchantCategoryId !== 0;
-      nodefPin.hidden = !nodefShown;
-      pinned.hidden = uncatPin.hidden && resetPin.hidden && nodefPin.hidden;
+      const want = { uncat: ownScope, reset: resetShown, nodef: nodefShown };
+      const first = pinEls.some((pin) => pin._target === undefined);
+      const changes = pinEls.filter((pin) => pin._target !== want[pin.dataset.key]);
+      if (changes.length === 0) return;
+      if (first || instant || !expanded || calm()) {
+        clearPinMotions();
+        for (const pin of pinEls) {
+          pin._target = want[pin.dataset.key];
+          pin.hidden = !pin._target;
+        }
+        pinned.hidden = !pinEls.some((pin) => pin._target);
+        return;
+      }
+      // Measure the rows before and after the change so they can move between the two
+      // layouts: a wrapped row changes the pinned height, and the grid below follows it.
+      settlePinMotions();
+      const beforeRect = new Map(pinEls.map((pin) => [pin, pin.getBoundingClientRect()]));
+      const beforeTop = new Map(pinEls.map((pin) => [pin, pin.hidden ? null : pin.getBoundingClientRect().top]));
+      const beforeH = pinned.getBoundingClientRect().height;
+      pinned.hidden = false;
+      for (const pin of pinEls) pin.hidden = !want[pin.dataset.key];
+      const afterRect = new Map(pinEls.map((pin) => [pin, pin.getBoundingClientRect()]));
+      const afterTop = new Map(pinEls.map((pin) => [pin, pin.hidden ? null : pin.getBoundingClientRect().top]));
+      const afterH = pinned.getBoundingClientRect().height;
+      for (const pin of pinEls) pin.hidden = !pin._target;
+      pinned.hidden = false;
+
+      const token = ++pinToken;
+      const single = changes.length === 1;
+      const sameLine = (tops, pin) =>
+        pinEls.some((other) => other !== pin && tops.get(other) !== null && Math.abs(tops.get(other) - tops.get(pin)) <= 1);
+      const rowMotion = (pin, frames) => {
+        pin.style.overflow = 'hidden';
+        // Let the row's own fade run without the busy-state opacity transition competing with it.
+        pin.style.transition = 'background 0.2s, color 0.2s, scale 0.3s var(--ease)';
+        pinClips.push(pin);
+        pinMotions.push(move(pin, frames, { duration: PIN_DURATION, easing: EASE, fill: 'both' }));
+      };
+      for (const pin of changes) {
+        const show = want[pin.dataset.key];
+        pin._target = show;
+        if (show) {
+          pin.hidden = false;
+          const cs = getComputedStyle(pin);
+          const from = { height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 };
+          const to = {
+            height: `${afterRect.get(pin).height}px`,
+            minHeight: cs.minHeight,
+            paddingTop: cs.paddingTop,
+            paddingBottom: cs.paddingBottom,
+            opacity: 1,
+          };
+          if (single && sameLine(afterTop, pin)) {
+            Object.assign(from, { flexGrow: 0, flexBasis: '0px', marginLeft: '-6px', paddingLeft: '0px', paddingRight: '0px' });
+            Object.assign(to, {
+              flexGrow: Number(cs.flexGrow),
+              flexBasis: cs.flexBasis,
+              marginLeft: cs.marginLeft,
+              paddingLeft: cs.paddingLeft,
+              paddingRight: cs.paddingRight,
+            });
+          }
+          rowMotion(pin, [from, to]);
+        } else {
+          const cs = getComputedStyle(pin);
+          const from = {
+            height: `${beforeRect.get(pin).height}px`,
+            minHeight: cs.minHeight,
+            paddingTop: cs.paddingTop,
+            paddingBottom: cs.paddingBottom,
+            opacity: 1,
+          };
+          const to = { height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 };
+          if (single && sameLine(beforeTop, pin)) {
+            Object.assign(from, {
+              flexGrow: Number(cs.flexGrow),
+              flexBasis: cs.flexBasis,
+              marginLeft: cs.marginLeft,
+              paddingLeft: cs.paddingLeft,
+              paddingRight: cs.paddingRight,
+            });
+            Object.assign(to, { flexGrow: 0, flexBasis: '0px', marginLeft: '-6px', paddingLeft: '0px', paddingRight: '0px' });
+          }
+          rowMotion(pin, [from, to]);
+        }
+      }
+      if (Math.abs(afterH - beforeH) >= 0.5) {
+        pinMotions.push(
+          move(pinned, [{ height: `${beforeH}px` }, { height: `${afterH}px` }], {
+            duration: PIN_DURATION,
+            easing: EASE,
+            fill: 'both',
+          }),
+        );
+      }
+      Promise.allSettled(pinMotions.map((motion) => motion.finished)).then(() => {
+        if (token !== pinToken) return;
+        clearPinMotions();
+        for (const pin of pinEls) pin.hidden = !pin._target;
+        pinned.hidden = !pinEls.some((pin) => pin._target);
+      });
     }
     function paintTiles() {
       const merchantScope = scope === 'merchant';
@@ -852,7 +969,7 @@
     }
     function activeOption() {
       const pin = [uncatPin, resetPin, nodefPin].find(
-        (b) => !b.hidden && b.getAttribute('aria-pressed') === 'true',
+        (b) => !b.hidden && b._target !== false && b.getAttribute('aria-pressed') === 'true',
       );
       if (pin) return pin;
       const tile = tiles.find((b) => !b.hidden && b.getAttribute('aria-pressed') === 'true');
@@ -895,7 +1012,7 @@
       clearCatError();
       paintScope();
       paintTiles();
-      paintPinned();
+      paintPinned({ instant: true });
       paintBusy();
       filterGrid();
       expIn.removeAttribute('inert');
@@ -964,7 +1081,7 @@
       catAction('nodef', { merchant: true, categoryId: null }, () => null, 'Default removed');
     }
     function focusAfter(prefer) {
-      const shown = (el) => el && el.isConnected && !el.hidden && el.offsetParent !== null && !el.disabled;
+      const shown = (el) => el && el.isConnected && !el.hidden && el._target !== false && el.offsetParent !== null && !el.disabled;
       let target = prefer ? prefer() : null;
       if (!shown(target)) {
         target =

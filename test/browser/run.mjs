@@ -2188,6 +2188,152 @@ try {
     });
   });
 
+  for (const [width, height] of [[360, 640], [320, 568]]) {
+    await withState('categorised', '', async (dev) => {
+      await check(`the purchase sheet animates chooser pinned rows appearing and disappearing at ${width}x${height}`, async () => {
+        const page = await open(dev.address, { width, height });
+        await page.settled();
+        await openPurchaseSheet(page, 'The Old Town Artisanal Grocery');
+        await openChooser(page);
+        const geometry = (p) =>
+          p.run(`(() => {
+            const panel = document.querySelector('#sheet .cat-panel');
+            const reset = panel.querySelector('.pin-opt[data-key="reset"]');
+            const r = reset.getBoundingClientRect();
+            return {
+              pinned: panel.querySelector('.pinned').getBoundingClientRect().height,
+              grid: panel.querySelector('.grid-wrap').getBoundingClientRect().top,
+              shown: !!reset.offsetParent && !reset.hidden,
+              height: r.height,
+              width: r.width,
+            };
+          })()`);
+        const sample = (p, trigger) =>
+          p.run(`new Promise((done) => {
+            const panel = document.querySelector('#sheet .cat-panel');
+            const pinned = panel.querySelector('.pinned');
+            const reset = panel.querySelector('.pin-opt[data-key="reset"]');
+            const grid = panel.querySelector('.grid-wrap');
+            const pick = [...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Groceries');
+            const frames = [];
+            const start = performance.now();
+            let clicked = false;
+            const tick = () => {
+              if (!clicked && performance.now() - start > 60) { clicked = true; ${trigger} }
+              const r = reset.getBoundingClientRect();
+              frames.push({
+                pinned: pinned.getBoundingClientRect().height,
+                grid: grid.getBoundingClientRect().top,
+                shown: !!reset.offsetParent && !reset.hidden && r.height > 0,
+                height: r.height,
+                width: r.width,
+                opacity: parseFloat(getComputedStyle(reset).opacity),
+              });
+              if (performance.now() - start >= 900) done(frames);
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          })`);
+        const between = (frames, key, a, b) =>
+          frames.filter((f) => f[key] > Math.min(a, b) + 0.5 && f[key] < Math.max(a, b) - 0.5).length;
+        const faded = (frames) => frames.some((f) => f.shown && f.opacity > 0.02 && f.opacity < 0.98);
+
+        const start = await geometry(page);
+        expect(!start.shown && start.height <= 1, `the Automatic row shows before a category is picked: ${JSON.stringify(start)}`);
+        const appear = await sample(page, 'pick.click();');
+        await page.until(`document.querySelector('#sheet .cat-src')?.getAttribute('data-src') === 'own'`, 'the chosen category');
+        await settleSheet(page);
+        const full = await geometry(page);
+        expect(full.shown && full.height >= 44, `the Automatic row did not appear: ${JSON.stringify(full)}`);
+        expect(
+          appear.filter((f) => f.shown && f.height > 1 && f.height < full.height - 1).length >= 2,
+          `the Automatic row jumped in without animating its height: ${appear.map((f) => (f.shown ? Math.round(f.height) : '-')).join(', ')}`,
+        );
+        expect(faded(appear), `the Automatic row did not fade in: ${appear.map((f) => f.opacity.toFixed(2)).join(', ')}`);
+        const wrapped = full.pinned > start.pinned + 20;
+        if (wrapped) {
+          expect(
+            between(appear, 'pinned', start.pinned, full.pinned) >= 2 && between(appear, 'grid', start.grid, full.grid) >= 2,
+            `the grid jumped as the wrapped pinned row appeared: pinned ${appear.map((f) => Math.round(f.pinned)).join(', ')}; grid ${appear.map((f) => Math.round(f.grid)).join(', ')}`,
+          );
+        } else {
+          expect(
+            appear.filter((f) => f.shown && f.width > 1 && f.width < full.width - 1).length >= 2,
+            `the side-by-side pinned rows snapped in width: ${appear.map((f) => (f.shown ? Math.round(f.width) : '-')).join(', ')}`,
+          );
+          expect(
+            appear.every((f) => Math.abs(f.pinned - start.pinned) <= 1 && Math.abs(f.grid - start.grid) <= 1),
+            `the pinned height or grid moved as a side-by-side row appeared: pinned ${appear.map((f) => Math.round(f.pinned)).join(', ')}, grid ${appear.map((f) => Math.round(f.grid)).join(', ')}`,
+          );
+        }
+
+        const vanish = await sample(page, 'reset.click();');
+        await page.until(`document.querySelector('#sheet .cat-src')?.getAttribute('data-src') === 'merchant'`, 'the automatic category');
+        await settleSheet(page);
+        const after = await geometry(page);
+        expect(!after.shown && after.height <= 1, `the Automatic row stayed after choosing it: ${JSON.stringify(after)}`);
+        expect(
+          vanish.filter((f) => f.shown && f.height > 1 && f.height < full.height - 1).length >= 2,
+          `the Automatic row dropped out without animating its height: ${vanish.map((f) => (f.shown ? Math.round(f.height) : '-')).join(', ')}`,
+        );
+        expect(
+          vanish.some((f) => f.shown && f.opacity > 0.02 && f.opacity < 0.98),
+          `the Automatic row did not fade out: ${vanish.map((f) => f.opacity.toFixed(2)).join(', ')}`,
+        );
+        if (wrapped) {
+          expect(
+            between(vanish, 'pinned', full.pinned, start.pinned) >= 2 && between(vanish, 'grid', full.grid, start.grid) >= 2,
+            `the grid jumped as the wrapped pinned row was removed: pinned ${vanish.map((f) => Math.round(f.pinned)).join(', ')}; grid ${vanish.map((f) => Math.round(f.grid)).join(', ')}`,
+          );
+        } else {
+          expect(
+            vanish.filter((f) => f.shown && f.width > 1 && f.width < full.width - 1).length >= 2,
+            `the side-by-side pinned rows snapped in width: ${vanish.map((f) => (f.shown ? Math.round(f.width) : '-')).join(', ')}`,
+          );
+        }
+        await finished(page);
+
+        // Reduced motion keeps the rows still: they are there or gone in one frame.
+        const still = await openReduced(dev, { width, height }, false);
+        await still.settled();
+        await openPurchaseSheet(still, 'The Old Town Artisanal Grocery');
+        await openChooser(still);
+        const stillStart = await geometry(still);
+        const stillAppear = await sample(still, 'pick.click();');
+        await still.until(`document.querySelector('#sheet .cat-src')?.getAttribute('data-src') === 'own'`, 'the chosen category');
+        await settleSheet(still);
+        const stillFull = await geometry(still);
+        expect(stillFull.shown && stillFull.height >= 44, `the reduced-motion Automatic row did not appear: ${JSON.stringify(stillFull)}`);
+        expect(
+          stillAppear.every((f) => !f.shown || (Math.abs(f.height - stillFull.height) <= 1 && Math.abs(f.width - stillFull.width) <= 1 && f.opacity >= 0.99)),
+          `the reduced-motion Automatic row animated in: ${stillAppear.filter((f) => f.shown).map((f) => `${Math.round(f.height)}x${Math.round(f.width)}@${f.opacity.toFixed(2)}`).join(', ')}`,
+        );
+        expect(
+          stillAppear.some((f) => f.shown && Math.abs(f.height - stillFull.height) <= 1),
+          'the reduced-motion Automatic row never showed at full size',
+        );
+        expect(
+          between(stillAppear, 'pinned', stillStart.pinned, stillFull.pinned) === 0 && between(stillAppear, 'grid', stillStart.grid, stillFull.grid) === 0,
+          `the reduced-motion pinned strip animated: pinned ${stillAppear.map((f) => Math.round(f.pinned)).join(', ')}; grid ${stillAppear.map((f) => Math.round(f.grid)).join(', ')}`,
+        );
+        const stillVanish = await sample(still, 'reset.click();');
+        await still.until(`document.querySelector('#sheet .cat-src')?.getAttribute('data-src') === 'merchant'`, 'the automatic category');
+        await settleSheet(still);
+        expect(
+          stillVanish.every((f) => !f.shown || (Math.abs(f.height - stillFull.height) <= 1 && Math.abs(f.width - stillFull.width) <= 1 && f.opacity >= 0.99)),
+          `the reduced-motion Automatic row animated out: ${stillVanish.filter((f) => f.shown).map((f) => `${Math.round(f.height)}x${Math.round(f.width)}@${f.opacity.toFixed(2)}`).join(', ')}`,
+        );
+        expect(
+          between(stillVanish, 'pinned', stillFull.pinned, stillStart.pinned) === 0 && between(stillVanish, 'grid', stillFull.grid, stillStart.grid) === 0,
+          `the reduced-motion pinned strip animated: pinned ${stillVanish.map((f) => Math.round(f.pinned)).join(', ')}; grid ${stillVanish.map((f) => Math.round(f.grid)).join(', ')}`,
+        );
+        const stillAfter = await geometry(still);
+        expect(!stillAfter.shown && stillAfter.height <= 1, `the reduced-motion Automatic row stayed: ${JSON.stringify(stillAfter)}`);
+        await finished(still);
+      });
+    });
+  }
+
   for (const [width, height] of [[360, 640], [390, 844]]) {
     await withState('details', '', async (dev) => {
       await check(`the purchase sheet opens and folds the rename field with the panel height animating at ${width}x${height}`, async () => {
