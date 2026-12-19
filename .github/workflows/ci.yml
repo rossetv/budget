@@ -136,8 +136,9 @@ jobs:
           sudo install "${RUNNER_TEMP}/gitleaks" /usr/local/bin/gitleaks
           rm gitleaks.tar.gz
 
-      - name: Look for secrets in the whole history
-        run: scripts/hooks/scan
+      - name: Look for secrets in the pull request's commits
+        # A pull request checkout is a merge commit GitHub makes; skip it and scan the branch's commits.
+        run: scripts/hooks/scan "HEAD^1..HEAD^2"
 
   vulnerability-scan:
     name: Vulnerability scan (govulncheck)
