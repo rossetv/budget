@@ -1,7 +1,7 @@
 'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark } = kit;
+  const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark, vars } = kit;
   const { view, app, home, pill, wide, buyer, paidAs } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
@@ -41,7 +41,6 @@
       h('.sheet-head', heading),
       body,
     );
-    const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row).getBoundingClientRect());
     const start = row?.getBoundingClientRect();
     from = row || document.activeElement;
     sheet.replaceChildren(dim, panel);
@@ -101,18 +100,23 @@
     }
     if (row) {
       row.classList.add('lifted');
-      [
-        ['.who .av', null],
-        ['h2', 'b'],
-        ['.paid', 'em'],
-      ].forEach(([selector, source], i) => {
+      const targets = [
+        ['.facts .av', $('.av', row), false],
+        ['#sheet-title', $('.buy-name', row) || $('b', row), true],
+        ['.hero-amt', $('.buy-amt .amt', row) || $('em', row) || $('.amt', row), true],
+      ];
+      for (const [selector, source, byFont] of targets) {
         const el = $(selector, panel);
+        if (!el || !source) continue;
         const to = el.getBoundingClientRect();
-        const at = spots[i];
-        const size = (e) => parseFloat(getComputedStyle(e).fontSize);
-        const scale = source ? size($(source, row)) / size(el) : 1;
+        if (!to.width || !to.height) continue;
+        const at = source.getBoundingClientRect();
+        const size = (e) => parseFloat(getComputedStyle(e).fontSize) || 16;
+        const scale = byFont ? size(source) / size(el) : 1;
         const x = at.left - to.left;
         const y = at.top + at.height / 2 - to.top - to.height / 2;
+        // No fill after the flight: the destination is the element's own place, and a held
+        // transform would widen the sheet's scrollable content at wider sizes.
         motions.push(
           move(
             el,
@@ -120,23 +124,13 @@
               { transformOrigin: '0 50%', transform: `translate(${x}px,${y}px) scale(${scale})` },
               { transformOrigin: '0 50%', transform: 'none' },
             ],
-            base,
+            { ...base, fill: 'backwards' },
           ),
         );
-      });
-      motions.push(
-        move(
-          $('.who', panel),
-          [{ borderColor: 'transparent' }, { borderColor: 'transparent', offset: 0.6 }, {}],
-          {
-            ...base,
-            fill: 'backwards',
-          },
-        ),
-      );
+      }
     }
     const follows = row
-      ? [grip, close, $('.orig', panel), ...$$('.who>span:not(.av)', panel), $('.edits', panel), $('.id', panel)]
+      ? [grip, close, $('.pay-hero', panel), $('.block', panel), $('.facts', panel), $('.bank-block', panel)]
       : [grip, close, ...parts];
     follows.filter(Boolean).forEach((el, i) =>
       motions.push(
@@ -155,6 +149,7 @@
       ),
     );
     panel.focus({ preventScroll: true });
+    return { panel, syncBody };
   }
 
   // Plays the opening backwards, from where a finger has dragged the sheet to.
@@ -198,12 +193,6 @@
 
   // ---- one purchase
 
-  function paidWith(p) {
-    if (p.way.kind === 'transfer') return 'Bank transfer';
-    if (p.way.kind === 'debit') return 'Direct debit';
-    return p.way.kind === 'card' ? [cardMark(p.network), p.way.last4] : null;
-  }
-
   // With several accounts that count, the line names the one it was paid from or back to.
   function aboutPayment(p) {
     const several = view.page.accounts.length > 1 && p.account;
@@ -214,14 +203,12 @@
     return capital([back, from, paid, p.pending && 'pending'].filter(Boolean).join(', '));
   }
 
-  const categoriesOf = () => view.page.categories || [];
-  const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
-
   function details(p, row) {
     if (!sheet.hidden) return;
     const person = buyer(p.by);
-    const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
-    const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
+    const year = kit.yearOf(p.date, view.page.today);
+    const date = day(p.date, { weekday: 'long', day: 'numeric', month: 'long', ...year });
+    const when = [date, p.time].filter(Boolean).join(' · ');
     const back = p.amount < 0;
     // The account's own amount, in the currency of the period the purchase belongs to.
     const taken = p.paid != null && budget.rateFor(p)?.from;
@@ -234,245 +221,742 @@
       ownCategory: !!p.ownCategory,
       merchantCategoryId: p.merchantCategoryId || 0,
     };
-    const title = h('h2', { id: 'sheet-title' }, state.name);
-
-    // The bank's own name stays here whenever the purchase shows a custom one.
-    const idBlock = h('p.id');
-    function paintId() {
-      const lines = [
-        state.name !== state.merchant && `Merchant: ${state.merchant}`,
-        p.bankText,
-        p.iban.replace(/(.{4})(?=.)/g, '$1 '),
-        p.reference,
-      ].filter(Boolean);
-      idBlock.replaceChildren(...lines.flatMap((line, i) => (i > 0 ? [h('br'), line] : [line])));
-      idBlock.hidden = lines.length === 0;
+    const canRename = !!p.merchant;
+    const several = view.page.accounts.length > 1;
+    const categories = () => view.page.categories || [];
+    const categoryOf = (id) => categories().find((c) => c.id === id);
+    const SOURCE_LABELS = {
+      own: 'Your choice',
+      ownNone: 'Your choice',
+      merchant: 'Merchant default',
+      bank: 'From the bank',
+      none: 'Not set',
+    };
+    function sourceOf(st) {
+      if (st.merchantCategoryId && st.categoryId === st.merchantCategoryId) return 'merchant';
+      if (st.ownCategory) return st.categoryId ? 'own' : 'ownNone';
+      if (st.categoryId) return 'bank';
+      return 'none';
     }
-    paintId();
 
-    // ---- the merchant's own name
+    let panel = null;
+    let syncBody = null;
 
-    let nameBox = null;
-    if (state.merchant) {
-      const nameInput = h('input', {
-        type: 'text',
-        name: 'name',
-        maxlength: 30,
-        autocomplete: 'off',
-        placeholder: state.merchant,
-        'aria-label': 'Merchant name',
-        'aria-describedby': 'merchant-name-hint',
-      });
-      const nameNote = h(
-        'span.hint',
-        { id: 'merchant-name-hint' },
-        `Shown instead of ${state.merchant} for every purchase from this merchant. Leave empty to use the bank’s name.`,
-      );
-      const nameSave = h('button.btn.small', { type: 'submit' }, h('span', 'Save'));
-      const nameCancel = h('button.btn.small.cancel', { type: 'button', onclick: () => cancelRename() }, h('span', 'Cancel'));
-      const nameForm = h(
-        'form.rename',
-        { id: 'merchant-rename', novalidate: true, hidden: true },
-        nameInput,
-        nameSave,
-        nameCancel,
-        nameNote,
-      );
-      function showRename(open) {
-        nameForm.hidden = !open;
-        nameToggle.setAttribute('aria-expanded', String(open));
-        if (open) {
-          nameInput.value = state.name !== state.merchant ? state.name : '';
-          nameInput.focus();
-        }
-      }
-      function cancelRename() {
-        nameInput.value = '';
-        showRename(false);
-        nameToggle.focus();
-      }
-      const nameToggle = h(
-        'button.editlink',
+    // ---- the title, which opens the rename field in place
+
+    const titleText = h('h2', { id: 'sheet-title' }, state.name);
+    const titleRow = h('.title-row');
+    const bankline = h('.bankline', h('span', 'Bank name'), h('b', state.merchant));
+    let titleButton = null;
+    if (canRename) {
+      titleButton = h(
+        'button.title-edit',
         {
           type: 'button',
+          title: 'Rename',
+          'aria-label': `Rename merchant (currently ${state.name})`,
           'aria-expanded': 'false',
           'aria-controls': 'merchant-rename',
-          onclick: () => showRename(nameForm.hidden),
+          onclick: () => openRename(),
         },
-        state.name !== state.merchant ? 'Change merchant name' : 'Rename merchant',
+        titleText,
+        h('span.title-pen', { 'aria-hidden': 'true' }, icons.pencil()),
       );
-      nameForm.addEventListener('submit', async (e) => {
+      titleRow.append(titleButton);
+    } else {
+      titleRow.append(titleText);
+    }
+    titleRow.append(bankline);
+
+    let nameInput = null;
+    let renameForm = null;
+    let rfCount = null;
+    let rfBadge = null;
+    let rfName = null;
+    let rfPname = null;
+    let rfError = null;
+    let rfCancel = null;
+    let rfSave = null;
+    let renameOpen = false;
+    let savingRename = false;
+
+    if (canRename) {
+      rfCount = h('span.rf-count', { id: 'rf-count', 'aria-hidden': 'true' }, '0/30');
+      nameInput = h('input.rf-input', {
+        id: 'rename-input',
+        type: 'text',
+        name: 'name',
+        maxlength: '30',
+        autocomplete: 'off',
+        autocapitalize: 'off',
+        spellcheck: 'false',
+        placeholder: state.merchant,
+        'aria-label': `Name for every ${state.merchant} purchase`,
+        'aria-describedby': 'rf-preview rf-hint rename-error',
+      });
+      rfBadge = h('span.rf-badge', { id: 'rf-badge' }, 'Bank name');
+      rfName = h('span', { id: 'rf-name', 'aria-live': 'polite' }, state.merchant);
+      rfPname = h('.rf-pname.bank', { id: 'rf-pname' }, h('span.rf-arrow', { 'aria-hidden': 'true' }, '→'), rfName);
+      const preview = h(
+        '.rf-preview',
+        { id: 'rf-preview' },
+        h(
+          '.rf-ptop',
+          h('span.rf-pscope', { title: `Every ${state.merchant} purchase` }, 'Every ', h('b', state.merchant), ' purchase'),
+          rfBadge,
+        ),
+        rfPname,
+      );
+      rfError = h('p.wrong', { id: 'rename-error', role: 'alert', hidden: true });
+      rfCancel = h('button.btn.quiet.cancel', { type: 'button', onclick: () => cancelRename() }, h('span', 'Cancel'));
+      rfSave = h('button.btn.main', { type: 'submit' }, h('span', 'Save'));
+      renameForm = h(
+        'form.rename',
+        { id: 'merchant-rename', novalidate: true, hidden: true },
+        h('.rf-head', h('label.rf-lab', { for: 'rename-input' }, 'Name'), rfCount),
+        h('.rf-row', nameInput),
+        preview,
+        h('p.hint.rf-hint', { id: 'rf-hint' }, 'Empty uses the bank’s name.'),
+        rfError,
+        h('.rf-actions', rfCancel, rfSave),
+      );
+      nameInput.addEventListener('input', () => {
+        paintPreview();
+        if (!rfError.hidden) {
+          showRenameError('');
+          syncBody?.();
+        }
+      });
+      renameForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        const typed = nameInput.value.trim();
-        if (typed.length > 30) return kit.shake(nameInput);
-        const send = typed === state.merchant ? '' : typed;
-        const next = send || state.merchant;
-        if (next === state.name) {
-          showRename(false);
-          return;
-        }
-        nameSave.disabled = true;
-        try {
-          await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
-          state.name = next;
-          title.textContent = state.name;
-          nameToggle.firstChild.textContent = state.name !== state.merchant ? 'Change merchant name' : 'Rename merchant';
-          nameInput.value = send && send !== state.merchant ? send : '';
-          paintId();
-          showRename(false);
-          budget.reread();
-        } catch (failure) {
-          kit.toast(`Not saved. ${kit.words(failure)}`);
-        } finally {
-          nameSave.disabled = false;
-        }
+        saveRename();
       });
-      // Escape anywhere in the form cancels it, and does not reach the sheet's own Escape.
-      nameForm.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        cancelRename();
-      });
-      nameBox = h('.namebox', nameToggle, nameForm);
     }
 
-    // ---- the category: this purchase's own, and the merchant's default
+    const headBox = h('.head', titleRow, renameForm);
 
-    const catIconBox = h('span.caticon');
-    const catName = h('small');
-    const catBtn = h(
-      'button.catbtn',
+    function paintTitle() {
+      titleText.textContent = state.name;
+      if (titleButton) titleButton.setAttribute('aria-label', `Rename merchant (currently ${state.name})`);
+      bankline.hidden = state.name === state.merchant;
+      bankline.querySelector('b').textContent = state.merchant;
+    }
+    function paintPreview() {
+      const value = nameInput.value;
+      const typed = value.trim();
+      const isBank = !typed || typed === state.merchant;
+      rfCount.textContent = `${value.length}/30`;
+      rfCount.classList.toggle('maxed', value.length >= 30);
+      rfName.textContent = isBank ? state.merchant : typed;
+      rfPname.classList.toggle('bank', isBank);
+      rfBadge.textContent = isBank ? 'Bank name' : 'Custom';
+      rfBadge.classList.toggle('custom', !isBank);
+    }
+    function showRenameError(message) {
+      if (!rfError) return;
+      rfError.textContent = message;
+      rfError.hidden = !message;
+      nameInput.classList.toggle('bad', !!message);
+      if (message) nameInput.setAttribute('aria-invalid', 'true');
+      else nameInput.removeAttribute('aria-invalid');
+    }
+    function restoreTitle() {
+      if (titleButton) titleButton.prepend(titleText);
+      else titleRow.prepend(titleText);
+      titleText.classList.remove('sr');
+      titleRow.hidden = false;
+      renameForm.hidden = true;
+      renameOpen = false;
+      titleButton?.setAttribute('aria-expanded', 'false');
+      syncBody?.();
+    }
+    function openRename() {
+      if (!canRename || renameOpen || savingRename || savingKey) return;
+      if (expanded) collapseChooser({ focus: false, reset: true });
+      renameOpen = true;
+      showRenameError('');
+      nameInput.value = state.name !== state.merchant ? state.name : '';
+      paintPreview();
+      renameForm.prepend(titleText);
+      titleText.classList.add('sr');
+      titleRow.hidden = true;
+      renameForm.hidden = false;
+      titleButton.setAttribute('aria-expanded', 'true');
+      syncBody?.();
+      nameInput.focus({ preventScroll: true });
+      try {
+        nameInput.setSelectionRange(nameInput.value.length, nameInput.value.length);
+      } catch {}
+    }
+    function cancelRename() {
+      if (savingRename || !renameOpen) return;
+      showRenameError('');
+      nameInput.value = '';
+      restoreTitle();
+      titleButton.focus({ preventScroll: true });
+    }
+    async function saveRename() {
+      if (savingRename || !renameOpen || !canRename) return;
+      const typed = nameInput.value.trim();
+      if (typed.length > 30) return kit.shake(nameInput);
+      const send = typed === state.merchant ? '' : typed;
+      const next = send || state.merchant;
+      if (next === state.name) {
+        cancelRename();
+        return;
+      }
+      savingRename = true;
+      showRenameError('');
+      const keepValue = nameInput.value;
+      nameInput.disabled = true;
+      rfCancel.disabled = true;
+      rfSave.disabled = true;
+      rfSave.classList.add('saving');
+      rfSave.replaceChildren(h('span', 'Saving'), h('span.mini-spin', { 'aria-hidden': 'true' }));
+      renameForm.setAttribute('aria-busy', 'true');
+      if (!panel?.contains(document.activeElement) || !document.activeElement || document.activeElement.disabled) {
+        panel?.focus({ preventScroll: true });
+      }
+      let failure = null;
+      try {
+        await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
+      } catch (e) {
+        failure = e;
+      }
+      if (!panel?.isConnected || sheet.hidden) {
+        savingRename = false;
+        return;
+      }
+      savingRename = false;
+      nameInput.disabled = false;
+      rfCancel.disabled = false;
+      rfSave.disabled = false;
+      rfSave.classList.remove('saving');
+      rfSave.replaceChildren(h('span', 'Save'));
+      renameForm.removeAttribute('aria-busy');
+      if (failure) {
+        nameInput.value = keepValue;
+        showRenameError(`Not saved. ${kit.words(failure)}`);
+        paintPreview();
+        syncBody?.();
+        nameInput.focus({ preventScroll: true });
+        try {
+          nameInput.setSelectionRange(keepValue.length, keepValue.length);
+        } catch {}
+        return;
+      }
+      state.name = next;
+      nameInput.value = send && send !== state.merchant ? send : '';
+      showRenameError('');
+      restoreTitle();
+      paintTitle();
+      titleButton.focus({ preventScroll: true });
+      kit.toast(next === state.merchant ? 'Bank name restored' : `Renamed for every ${state.merchant} purchase`, true);
+      budget.reread();
+    }
+
+    // ---- the category card and the chooser that opens in place
+
+    const catIc = h('span.cat-ic');
+    const catNameEl = h('span.cat-name');
+    const catSrcText = h('span');
+    const catSrcEl = h('span.cat-src', h('i'), catSrcText);
+    const chev = icons.down();
+    chev.classList.add('chev');
+    const catCardBtn = h(
+      'button.cat-card',
       {
         type: 'button',
         'aria-expanded': 'false',
-        'aria-controls': 'category-picker',
-        onclick: () => togglePicker(),
+        'aria-controls': 'cat-exp',
+        onclick: () => toggleChooser(),
       },
-      catIconBox,
-      h('span.t', h('b', 'Category'), catName),
-      icons.down(),
+      catIc,
+      h('span.cat-txt', catNameEl, catSrcEl),
+      chev,
     );
-    const picker = h('.catpick', { id: 'category-picker', hidden: true });
-    const resetLine = h('.resetline', { hidden: true });
-    const reset = h('button.quiet.small', { type: 'button', onclick: () => choose(null, false) });
-    resetLine.append(reset);
-    const toggleBox = h('input', { type: 'checkbox' });
-    const toggleText = h('span.t');
-    const toggle = h('label.toggle', toggleBox, toggleText);
-    toggleBox.addEventListener('change', () => {
-      if (toggleBox.checked) choose(state.categoryId, true);
-      else choose(null, true);
-    });
-    const options = categoriesOf().map((c) => ({ id: c.id, name: c.name, icon: c.icon }));
-    const optionButtons = options.map((option) =>
-      h(
-        'button.cato',
-        { type: 'button', 'aria-pressed': 'false', onclick: () => choose(option.id, false) },
-        h('span.caticon', kit.catIcon(option.icon)),
-        h('span', option.name),
-      ),
-    );
-    const noneButton = h(
-      'button.catnone',
-      { type: 'button', 'aria-pressed': 'false', onclick: () => choose(0, false) },
-      h('span.caticon', icons.uncat()),
-      h('span', 'Uncategorised'),
-    );
-    const grid = h('.catgrid', { role: 'group', 'aria-label': 'Category' }, optionButtons);
-    picker.append(grid, noneButton, resetLine, toggle);
 
-    function paint() {
-      const chosen = categoryOf(state.categoryId);
-      catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
-      catIconBox.classList.toggle('unset', !state.categoryId);
-      catName.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      optionButtons.forEach((b, i) => {
-        const on = options[i].id === state.categoryId;
-        b.setAttribute('aria-pressed', String(on));
-        b.classList.toggle('on', on);
+    function paintCard() {
+      const chosen = state.categoryId ? categoryOf(state.categoryId) : null;
+      catIc.replaceChildren(state.categoryId ? kit.catIcon(chosen?.icon) : icons.uncat());
+      catIc.classList.toggle('unset', !state.categoryId);
+      catNameEl.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
+      catNameEl.classList.toggle('unset', !state.categoryId);
+      const src = sourceOf(state);
+      catSrcEl.dataset.src = src;
+      catSrcText.textContent = SOURCE_LABELS[src];
+    }
+
+    let expanded = false;
+    let scope = 'own';
+    let savingKey = null;
+    let scopeSeg = null;
+    if (canRename) {
+      const ownInput = h('input', { type: 'radio', name: 'scope', value: 'own', checked: true });
+      const everyInput = h('input', { type: 'radio', name: 'scope', value: 'merchant' });
+      scopeSeg = h(
+        '.seg.scope-seg',
+        { role: 'radiogroup', 'aria-label': 'Apply this category to' },
+        h('label', { title: 'Only this purchase' }, ownInput, h('span', 'This purchase')),
+        h('label', { title: `Every purchase from ${state.merchant}` }, everyInput, h('span', `Every ${state.merchant}`)),
+      );
+      vars(scopeSeg, { '--n': 2, '--i': 0 });
+      scopeSeg.addEventListener('change', (e) => {
+        if (e.target.name === 'scope') setScope(e.target.value);
       });
-      const none = state.categoryId === 0;
-      noneButton.setAttribute('aria-pressed', String(none));
-      noneButton.classList.toggle('on', none);
-      resetLine.hidden = !state.ownCategory;
-      if (state.ownCategory) {
-        const fallback = categoryOf(state.merchantCategoryId);
-        reset.textContent = fallback ? `Use the default for this merchant (${fallback.name})` : 'Use the bank’s category';
+    }
+
+    const searchIcon = icons.search();
+    const searchClear = h(
+      'button.search-clear',
+      { type: 'button', 'aria-label': 'Clear search', hidden: true, onclick: () => clearSearch(true) },
+      icons.clear(),
+    );
+    const searchInput = h('input', {
+      id: 'cat-search',
+      type: 'text',
+      placeholder: 'Search categories',
+      autocomplete: 'off',
+      'aria-label': 'Search categories',
+    });
+    searchInput.addEventListener('input', () => {
+      searchClear.hidden = !searchInput.value;
+      filterGrid();
+    });
+    const searchBox = h('.searchbox', searchIcon, searchInput, searchClear);
+
+    const catError = h('p.wrong.cat-error', { role: 'alert', tabindex: '-1', hidden: true });
+
+    function spinner() {
+      return h('span.spinner', { 'aria-hidden': 'true' });
+    }
+    const uncatSpin = spinner();
+    const uncatPin = h(
+      'button.pin-opt',
+      {
+        type: 'button',
+        'data-key': 'uncat',
+        'aria-pressed': 'false',
+        onclick: () => pickCategory(0),
+      },
+      h('span.pin-pic', { 'aria-hidden': 'true' }, icons.uncat()),
+      h('span.plbl', 'Uncategorised'),
+      uncatSpin,
+      h('span.pcheck', { 'aria-hidden': 'true' }, icons.tick()),
+    );
+    uncatPin._spin = uncatSpin;
+
+    const resetLabel = h('span.plbl');
+    const resetTrail = h('span.ptrail');
+    const resetSpin = spinner();
+    const resetPin = h(
+      'button.pin-opt',
+      { type: 'button', 'data-key': 'reset', 'aria-pressed': 'false', onclick: () => resetCategory() },
+      h('span.pin-pic', { 'aria-hidden': 'true' }, icons.undo()),
+      resetLabel,
+      resetTrail,
+      resetSpin,
+    );
+    resetPin._spin = resetSpin;
+
+    const nodefSpin = spinner();
+    const nodefPin = h(
+      'button.pin-opt',
+      {
+        type: 'button',
+        'data-key': 'nodef',
+        'aria-pressed': 'false',
+        'aria-label': `Remove the default for every ${state.merchant} purchase`,
+        onclick: () => noDefault(),
+      },
+      h('span.pin-pic', { 'aria-hidden': 'true' }, icons.uncat()),
+      h('span.plbl', 'No default'),
+      nodefSpin,
+    );
+    nodefPin._spin = nodefSpin;
+
+    const pinned = h('.pinned', { hidden: true }, uncatPin, resetPin, nodefPin);
+
+    const tiles = categories().map((c) => {
+      const mark = h('span.mark', { 'aria-hidden': 'true' }, icons.tick());
+      const spin = spinner();
+      const btn = h(
+        'button.cat-opt',
+        {
+          type: 'button',
+          'aria-pressed': 'false',
+          'data-cat': String(c.id),
+          'data-search': c.name.toLowerCase(),
+          onclick: () => pickCategory(c.id),
+        },
+        kit.catIcon(c.icon),
+        h('span.lbl', c.name),
+        mark,
+        spin,
+      );
+      btn._cat = c;
+      btn._spin = spin;
+      btn._busyKey = `c:${c.id}`;
+      return btn;
+    });
+    const noHit = h(
+      '.no-hit',
+      { hidden: true },
+      h('span', 'No categories match'),
+      h('button.no-hit-clear', { type: 'button', onclick: () => clearSearch(true) }, 'Clear search'),
+    );
+    const grid = h('.cat-grid', { id: 'cat-grid', role: 'group', 'aria-label': 'Category' }, tiles, noHit);
+    grid.addEventListener('scroll', updateGridFade);
+    const gridWrap = h('.grid-wrap', grid);
+
+    const catPanel = h('.cat-panel', scopeSeg, catError, searchBox, pinned, gridWrap);
+    const expIn = h('.cat-exp-in', { inert: true }, catPanel);
+    const exp = h('.cat-exp', { id: 'cat-exp' }, expIn);
+    const block = h('section.block', h('.block-lab', 'Category'), catCardBtn, exp);
+
+    function fallbackCategory() {
+      return state.merchantCategoryId ? categoryOf(state.merchantCategoryId) : null;
+    }
+    function paintScope() {
+      if (!scopeSeg) return;
+      scopeSeg.querySelector('input[value="own"]').checked = scope !== 'merchant';
+      scopeSeg.querySelector('input[value="merchant"]').checked = scope === 'merchant';
+      vars(scopeSeg, { '--i': scope === 'merchant' ? 1 : 0 });
+    }
+    function paintPinned() {
+      const ownScope = scope !== 'merchant';
+      const uncatOn = state.ownCategory && state.categoryId === 0;
+      uncatPin.hidden = !ownScope;
+      uncatPin.setAttribute('aria-pressed', String(uncatOn));
+      uncatPin.classList.toggle('on', uncatOn);
+      const sameAsDefault = !!state.merchantCategoryId && state.categoryId === state.merchantCategoryId;
+      const resetShown = ownScope && state.ownCategory && !sameAsDefault;
+      resetPin.hidden = !resetShown;
+      if (resetShown) {
+        const fb = fallbackCategory();
+        resetLabel.textContent = fb ? 'Automatic' : 'Use the bank’s category';
+        resetTrail.textContent = fb ? fb.name : '';
+        resetTrail.hidden = !fb;
+        const aria = fb ? `Follow automatic — shows ${fb.name} for this purchase` : 'Use the bank’s category';
+        resetPin.setAttribute('aria-label', aria);
+        resetPin.setAttribute('title', aria);
+      } else {
+        resetLabel.textContent = '';
+        resetTrail.textContent = '';
       }
-      toggle.hidden = !state.merchant || !state.categoryId;
-      if (!toggle.hidden) {
-        toggleBox.checked = state.merchantCategoryId !== 0 && state.merchantCategoryId === state.categoryId;
-        const current = categoryOf(state.categoryId);
-        toggleText.replaceChildren(
-          h('b', `Use for every purchase from ${state.merchant}`),
-          h('small', `Makes “${current ? current.name : state.category}” this merchant’s default.`),
+      const nodefShown = !ownScope && state.merchantCategoryId !== 0;
+      nodefPin.hidden = !nodefShown;
+      pinned.hidden = uncatPin.hidden && resetPin.hidden && nodefPin.hidden;
+    }
+    function paintTiles() {
+      const merchantScope = scope === 'merchant';
+      for (const btn of tiles) {
+        const on = merchantScope ? state.merchantCategoryId === btn._cat.id : state.categoryId === btn._cat.id;
+        btn.setAttribute('aria-pressed', String(on));
+        btn.classList.toggle('on', on);
+      }
+    }
+    function paintBusy() {
+      const busy = !!savingKey;
+      catPanel.classList.toggle('busy', busy);
+      if (busy) catPanel.setAttribute('aria-busy', 'true');
+      else catPanel.removeAttribute('aria-busy');
+      for (const btn of tiles) btn.disabled = busy;
+      for (const pin of [uncatPin, resetPin, nodefPin]) pin.disabled = busy;
+      if (scopeSeg) for (const input of scopeSeg.querySelectorAll('input')) input.disabled = busy;
+      searchInput.disabled = busy;
+      searchClear.disabled = busy;
+      for (const el of [uncatPin, resetPin, nodefPin, ...tiles]) {
+        const mine = busy && el._busyKey === savingKey;
+        el.classList.toggle('busy', mine);
+        el._spin?.classList.toggle('blue', el.getAttribute('aria-pressed') !== 'true');
+      }
+    }
+    function clearCatError() {
+      catError.hidden = true;
+      catError.textContent = '';
+    }
+    function filterGrid() {
+      const term = searchInput.value.trim().toLowerCase();
+      let any = false;
+      for (const btn of tiles) {
+        const ok = !term || (btn.getAttribute('data-search') || '').indexOf(term) !== -1;
+        btn.hidden = !ok;
+        if (ok) any = true;
+      }
+      noHit.hidden = any;
+      grid.scrollTop = 0;
+      updateGridFade();
+    }
+    function clearSearch(focusInput) {
+      searchInput.value = '';
+      searchClear.hidden = true;
+      filterGrid();
+      if (focusInput) searchInput.focus({ preventScroll: true });
+    }
+    function updateGridFade() {
+      const more = grid.scrollTop + grid.clientHeight < grid.scrollHeight - 4;
+      gridWrap.classList.toggle('more', more);
+      gridWrap.classList.toggle('up', grid.scrollTop > 4);
+    }
+    function scrollGridToActive() {
+      const sel = grid.querySelector('.cat-opt[aria-pressed="true"]:not([hidden])');
+      if (!sel) {
+        grid.scrollTop = 0;
+        return;
+      }
+      const target = sel.offsetTop - (grid.clientHeight - sel.offsetHeight) / 2;
+      grid.scrollTop = Math.max(0, Math.min(target, grid.scrollHeight - grid.clientHeight));
+    }
+    function activeOption() {
+      const pin = [uncatPin, resetPin, nodefPin].find(
+        (b) => !b.hidden && b.getAttribute('aria-pressed') === 'true',
+      );
+      if (pin) return pin;
+      const tile = tiles.find((b) => !b.hidden && b.getAttribute('aria-pressed') === 'true');
+      return tile || searchInput;
+    }
+    function focusChooser() {
+      scrollGridToActive();
+      activeOption().focus({ preventScroll: true });
+      updateGridFade();
+    }
+    function collapseChooser({ focus = true, reset = true } = {}) {
+      if (!expanded) return;
+      if (focus) catCardBtn.focus({ preventScroll: true });
+      expanded = false;
+      exp.classList.remove('open');
+      expIn.setAttribute('inert', '');
+      catCardBtn.setAttribute('aria-expanded', 'false');
+      if (reset) {
+        searchInput.value = '';
+        searchClear.hidden = true;
+        scope = 'own';
+        paintScope();
+        clearCatError();
+        noHit.hidden = true;
+        for (const btn of tiles) btn.hidden = false;
+      }
+      syncBody?.();
+    }
+    function expandChooser() {
+      if (renameOpen) {
+        showRenameError('');
+        renameOpen = false;
+        nameInput.value = '';
+        restoreTitle();
+      }
+      expanded = true;
+      scope = 'own';
+      searchInput.value = '';
+      searchClear.hidden = true;
+      clearCatError();
+      paintScope();
+      paintTiles();
+      paintPinned();
+      paintBusy();
+      filterGrid();
+      expIn.removeAttribute('inert');
+      exp.classList.add('open');
+      catCardBtn.setAttribute('aria-expanded', 'true');
+      syncBody?.();
+      focusChooser();
+      requestAnimationFrame(() => {
+        if (!expanded) return;
+        scrollGridToActive();
+        updateGridFade();
+        syncBody?.();
+      });
+    }
+    function toggleChooser() {
+      if (savingKey || savingRename) return;
+      if (expanded) collapseChooser({ focus: true, reset: true });
+      else expandChooser();
+    }
+    function setScope(value) {
+      if (!expanded || savingKey || savingRename) return;
+      const next = canRename && value === 'merchant' ? 'merchant' : 'own';
+      if (next === scope) return;
+      scope = next;
+      searchInput.value = '';
+      searchClear.hidden = true;
+      clearCatError();
+      paintScope();
+      paintPinned();
+      paintTiles();
+      paintBusy();
+      filterGrid();
+      syncBody?.();
+      focusChooser();
+      requestAnimationFrame(() => {
+        if (!expanded) return;
+        scrollGridToActive();
+        updateGridFade();
+        syncBody?.();
+      });
+    }
+    function pickCategory(cid) {
+      if (savingKey || !expanded || savingRename) return;
+      if (scope === 'merchant' && canRename) {
+        if (!cid) return;
+        const tile = tiles.find((b) => b._cat.id === cid);
+        catAction(`c:${cid}`, { merchant: true, categoryId: cid }, () => tile, 'Default saved');
+        return;
+      }
+      catAction(
+        cid === 0 ? 'uncat' : `c:${cid}`,
+        { merchant: false, categoryId: cid },
+        () => (cid === 0 ? uncatPin : tiles.find((b) => b._cat.id === cid)),
+        'Saved',
+      );
+    }
+    function resetCategory() {
+      if (savingKey || !expanded || savingRename || scope === 'merchant') return;
+      catAction('reset', { merchant: false, categoryId: null }, () => null, (st) => {
+        const fb = st.merchantCategoryId ? categoryOf(st.merchantCategoryId) : null;
+        return fb ? `Follows ${fb.name}` : 'Follows the bank’s category';
+      });
+    }
+    function noDefault() {
+      if (savingKey || !expanded || savingRename || scope !== 'merchant' || !canRename) return;
+      catAction('nodef', { merchant: true, categoryId: null }, () => null, 'Default removed');
+    }
+    function focusAfter(prefer) {
+      const shown = (el) => el && el.isConnected && !el.hidden && el.offsetParent !== null && !el.disabled;
+      let target = prefer ? prefer() : null;
+      if (!shown(target)) {
+        target =
+          [uncatPin, resetPin, nodefPin].find((b) => shown(b) && b.getAttribute('aria-pressed') === 'true') ||
+          tiles.find((b) => shown(b) && b.getAttribute('aria-pressed') === 'true') ||
+          searchInput;
+      }
+      if (target !== searchInput) scrollGridToActive();
+      target.focus({ preventScroll: true });
+      updateGridFade();
+      syncBody?.();
+    }
+    async function catAction(key, body, prefer, message) {
+      if (savingKey || !expanded) return;
+      savingKey = key;
+      clearCatError();
+      setBusyKey(key);
+      paintBusy();
+      if (!panel?.contains(document.activeElement) || !document.activeElement || document.activeElement.disabled) {
+        panel?.focus({ preventScroll: true });
+      }
+      let updated = null;
+      let failure = null;
+      try {
+        updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, body);
+      } catch (e) {
+        failure = e;
+      }
+      if (!panel?.isConnected || sheet.hidden) {
+        savingKey = null;
+        setBusyKey(null);
+        return;
+      }
+      savingKey = null;
+      setBusyKey(null);
+      if (failure) {
+        paintBusy();
+        catError.textContent = `Not saved. ${kit.words(failure)}`;
+        catError.hidden = false;
+        syncBody?.();
+        catError.focus({ preventScroll: true });
+        catError.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      state.category = updated.category || '';
+      state.categoryId = updated.categoryId || 0;
+      state.ownCategory = !!updated.ownCategory;
+      state.merchantCategoryId = updated.merchantCategoryId || 0;
+      paintCard();
+      paintPinned();
+      paintTiles();
+      paintBusy();
+      focusAfter(prefer);
+      kit.toast(typeof message === 'function' ? message(state) : message, true);
+      budget.reread();
+    }
+    function setBusyKey(key) {
+      for (const el of [uncatPin, resetPin, nodefPin, ...tiles]) {
+        const mine = !!key && el._busyKey === key;
+        el.classList.toggle('busy', mine);
+      }
+    }
+    // mark the pinned rows' busy keys once, so the spinner shows on the one tapped
+    uncatPin._busyKey = 'uncat';
+    resetPin._busyKey = 'reset';
+    nodefPin._busyKey = 'nodef';
+
+    // ---- the amount, the facts and the bank's own lines
+
+    const about = aboutPayment(p);
+    const aboutLeftover = about
+      .replace(/\b(?:Money back|Pending)\b/g, '')
+      .replace(/,/g, '')
+      .trim();
+    const chips = [];
+    if (back) chips.push(h('span.tag.refund', icons.undo(), 'Money back'));
+    if (p.pending) chips.push(h('span.tag.pending', h('i', { 'aria-hidden': 'true' }), 'Pending'));
+    const hero = h(
+      '.pay-hero',
+      h(`.hero-amt${back ? '.back' : ''}`, (back ? '+' : '') + budget.cashFor(p, Math.abs(p.amount))),
+      h('.hero-chips', chips),
+      taken &&
+        h(
+          'p.hero-sub.taken',
+          back ? 'Back to the account: ' : 'Taken from the account: ',
+          h('b', (back ? '+' : '') + kit.cash(Math.abs(p.paid), taken)),
+        ),
+      aboutLeftover && h('p.hero-sub.about', about),
+    );
+
+    function fact(key, value, cls) {
+      return h('.fact', h('span.fk', key), h(`span.fv${cls ? '.' + cls : ''}`, value));
+    }
+    function wayRow() {
+      if (!p.way || p.way.kind === 'other') return null;
+      if (p.way.kind === 'card') {
+        return h(
+          '.way-row',
+          h('span.way-ic', { 'aria-hidden': 'true' }, cardMark(p.network)),
+          h('span', p.way.last4 ? `···· ${p.way.last4}` : 'Card'),
         );
       }
-    }
-
-    let busy = false;
-    async function choose(categoryId, merchant) {
-      if (busy) return;
-      busy = true;
-      try {
-        // The answer is the purchase as it now stands, the bank's own category worked out.
-        const updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, {
-          merchant,
-          categoryId,
-        });
-        state.category = updated.category || '';
-        state.categoryId = updated.categoryId || 0;
-        state.ownCategory = !!updated.ownCategory;
-        state.merchantCategoryId = updated.merchantCategoryId || 0;
-        paint();
-        budget.reread();
-      } catch (failure) {
-        kit.toast(`Not saved. ${kit.words(failure)}`);
-      } finally {
-        busy = false;
-        paint();
+      if (p.way.kind === 'debit') {
+        return h('.way-row', h('span.way-ic', { 'aria-hidden': 'true' }, icons.bank()), h('span', 'Direct debit'));
       }
+      return h('.way-row', h('span.way-ic', { 'aria-hidden': 'true' }, icons.transfer()), h('span', 'Bank transfer'));
     }
+    const factRows = [fact('Paid by', h('.who-row', face(person, 'xs'), h('span', person.name))), fact('When', when)];
+    const way = wayRow();
+    if (way) factRows.push(fact('Paid with', way));
+    if (several && p.account) factRows.push(fact('Account', p.account));
+    const facts = h('.facts', factRows);
 
-    function togglePicker() {
-      picker.hidden = !picker.hidden;
-      catBtn.setAttribute('aria-expanded', String(!picker.hidden));
-      if (!picker.hidden) {
-        const on = [...optionButtons, noneButton].find((b) => b.classList.contains('on'));
-        // Reveal the chosen option in the grid alone: scrollIntoView would also move the outer
-        // sheet body and slide the amount under the fixed title.
-        if (on && grid.contains(on)) {
-          const box = grid.getBoundingClientRect();
-          const row = on.getBoundingClientRect();
-          if (row.top < box.top) grid.scrollTop -= box.top - row.top;
-          else if (row.bottom > box.bottom) grid.scrollTop += row.bottom - box.bottom;
-        }
-      }
-    }
+    const bankRows = [];
+    if (p.bankText) bankRows.push(fact('Bank text', p.bankText, 'banktext'));
+    if (p.iban) bankRows.push(fact('IBAN', p.iban.replace(/(.{4})(?=.)/g, '$1 '), 'mono'));
+    if (p.reference) bankRows.push(fact('Reference', p.reference, 'ref-val'));
+    const bankBlock = bankRows.length ? h('.bank-block', bankRows) : null;
 
-    paint();
+    paintTitle();
+    paintCard();
+    paintScope();
+    paintPinned();
+    paintTiles();
+    paintBusy();
+    filterGrid();
 
-    raise(
-      [
-        title,
-        h(`.paid${back ? '.back' : ''}`, (back ? '+' : '') + budget.cashFor(p, Math.abs(p.amount))),
-        h('p.orig', aboutPayment(p)),
-        taken && h(
-            'p.orig.taken',
-            back ? 'Back to the account: ' : 'Taken from the account: ',
-            h('b', (back ? '+' : '') + kit.cash(Math.abs(p.paid), taken)),
-          ),
-        h(
-          '.who',
-          face(person),
-          h('span', h('b', person.name), h('small', [date, p.time].filter(Boolean).join(', '))),
-          h('span.how', paidWith(p)),
-        ),
-        h('.edits', nameBox, h('.catbox', catBtn, picker)),
-        idBlock,
-      ],
-      { row },
-    );
+    const mounted = raise([headBox, hero, block, facts, bankBlock].filter(Boolean), { row });
+    panel = mounted.panel;
+    syncBody = mounted.syncBody;
+    panel.addEventListener('transitionend', (e) => {
+      if (e.target === exp || e.target === expIn) syncBody?.();
+    });
+    syncBody();
   }
 
   // ---- a question, before something that cannot be taken back

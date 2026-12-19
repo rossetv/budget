@@ -46,6 +46,17 @@
     cross: icon('<path d="m5.5 5.5 9 9m0-9-9 9"></path>', 18),
     // Nothing chosen yet: an empty dashed outline, not the close button's cross.
     uncat: icon('<rect x="4" y="4" width="12" height="12" rx="3.5" stroke-dasharray="2.5 2.5"></rect>', 20, 1.8),
+    pencil: icon('<path d="M3.5 16.5V13l9-9 3.5 3.5-9 9H3.5zM12.5 4l3.5 3.5"></path>', 16, 1.9),
+    search: icon('<circle cx="9" cy="9" r="5.6"></circle><path d="m13.3 13.3 3.7 3.7"></path>', 18, 1.9),
+    undo: icon('<path d="M3.5 7.5h8.3a4.2 4.2 0 0 1 0 8.4H7M3.5 7.5l3.2-3.2M3.5 7.5l3.2 3.2"></path>', 16, 1.9),
+    clear: icon('<path d="m6.5 6.5 7 7m0-7-7 7"></path>', 16, 2.1),
+    card: icon('<rect x="2.8" y="5" width="14.4" height="10" rx="1.8"></rect><path d="M2.8 8.2h14.4"></path>', 18, 1.7),
+    bank: icon(
+      '<path d="M2.8 8.4 10 4.5l7.2 3.9M4.5 8.8v6.4M8 8.8v6.4M12 8.8v6.4M15.5 8.8v6.4M2.8 16.5h14.4"></path>',
+      18,
+      1.7,
+    ),
+    transfer: icon('<path d="M3 6.5h13l-3.2-3.2M17 13.5H4l3.2 3.2"></path>', 18, 1.8),
     plus: icon('<path d="M10 4.5v11M4.5 10h11"></path>', 20, 2.4),
     down: icon('<path d="m5.5 8 4.5 4.5L14.5 8"></path>', 18, 1.8),
     face: icon(

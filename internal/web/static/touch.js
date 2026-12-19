@@ -37,7 +37,7 @@
           }
         }
       }
-      if (!wide() && !(isMouse && on('.id')) && !scrolls) kind = 'sheet';
+      if (!wide() && !(isMouse && on('.bank-block')) && !scrolls && !e.target.closest('input')) kind = 'sheet';
     } else if (top()) {
       if (e.clientX - app.getBoundingClientRect().left < 34 && !wide()) kind = 'back';
     } else if (on('.week') && !on('.acct') && !(isMouse && wide())) {
@@ -243,18 +243,17 @@
     const menu = budget.openMenu();
     if (e.key === 'Escape') {
       if (!sheet.hidden) {
-        // An open picker or rename form folds away before the sheet does; a key inside the form stops
-        // this handler before it gets here.
-        const picker = $('.catpick', sheet);
-        const button = $('.catbtn', sheet);
+        // The open traverses the sheet's own layers before it closes: the chooser folds first, then the
+        // rename field cancels, and only then does the sheet itself go.
+        const card = $('.cat-card', sheet);
+        const exp = $('.cat-exp', sheet);
         const form = $('.rename', sheet);
-        const toggle = $('.editlink', sheet);
-        if (picker && !picker.hidden && button) {
-          button.click();
-          button.focus();
-        } else if (form && !form.hidden && toggle) {
-          toggle.click();
-          toggle.focus();
+        if (card && exp && exp.classList.contains('open')) {
+          card.click();
+          card.focus({ preventScroll: true });
+        } else if (form && !form.hidden) {
+          const cancel = $('.rename .cancel', form);
+          if (cancel && !cancel.disabled) cancel.click();
         } else {
           budget.shut();
         }
