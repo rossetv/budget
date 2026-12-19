@@ -1197,6 +1197,123 @@ try {
     });
   });
 
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    for (const dark of [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet keeps every focus ring inside its scrolling container at ${width}x${height}, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Quickdish.example');
+            await page.run(`document.querySelector('#sheet .editlink').click()`);
+            await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+            await page.run(`document.querySelector('#sheet .catbtn').click()`);
+            await page.until(`!document.querySelector('#sheet .catpick').hidden`, 'the category picker');
+            await settleSheet(page);
+            const count = await page.run(`(() => {
+              const sheet = document.getElementById('sheet');
+              return [...sheet.querySelectorAll('button, input, select, a[href]')]
+                .filter((el) => !el.disabled && el.offsetParent !== null && !el.closest('[hidden]') && !el.closest('[inert]') && getComputedStyle(el).visibility !== 'hidden').length;
+            })()`);
+            await page.run(`document.querySelector('#sheet .shut').focus()`);
+            const stops = [];
+            for (let i = 0; i < count; i++) {
+              await pressKey(page, 'Tab');
+              stops.push(await page.run(`(() => {
+                const el = document.activeElement;
+                if (!el || !el.closest || !el.closest('#sheet')) return { kind: 'outside' };
+                const cs = getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                const kind =
+                  el.matches('.editlink') ? 'toggle' :
+                  el.matches('.catbtn') ? 'category' :
+                  el.matches('.catnone') ? 'uncategorised' :
+                  el.matches('.cato') ? 'option' :
+                  el.matches('.rename input[name=name]') ? 'input' :
+                  el.matches('.rename button[type=submit]') ? 'save' :
+                  el.matches('.rename button[type=button]') ? 'cancel' : 'other';
+                let clip = null;
+                for (let a = el.parentElement; a; a = a.parentElement) {
+                  const as = getComputedStyle(a);
+                  if (['hidden', 'auto', 'scroll', 'clip'].includes(as.overflowX) || ['hidden', 'auto', 'scroll', 'clip'].includes(as.overflowY)) {
+                    const ar = a.getBoundingClientRect();
+                    clip = {
+                      cls: String(a.className || ''),
+                      left: ar.left + (parseFloat(as.borderLeftWidth) || 0),
+                      right: ar.right - (parseFloat(as.borderRightWidth) || 0),
+                      top: ar.top + (parseFloat(as.borderTopWidth) || 0),
+                      bottom: ar.bottom - (parseFloat(as.borderBottomWidth) || 0),
+                      padLeft: parseFloat(as.paddingLeft) || 0,
+                      padRight: parseFloat(as.paddingRight) || 0,
+                    };
+                    break;
+                  }
+                }
+                const outlineWidth = parseFloat(cs.outlineWidth) || 0;
+                const outlineOffset = parseFloat(cs.outlineOffset) || 0;
+                const outlineReach = cs.outlineStyle !== 'none' && outlineWidth > 0 ? outlineWidth + outlineOffset : 0;
+                let shadowReach = 0;
+                if (cs.boxShadow && cs.boxShadow !== 'none') {
+                  for (const px of cs.boxShadow.match(/-?[\\d.]+px/g) || []) {
+                    shadowReach = Math.max(shadowReach, parseFloat(px));
+                  }
+                }
+                return {
+                  kind,
+                  focusVisible: el.matches(':focus-visible'),
+                  outline: [cs.outlineStyle, outlineWidth, outlineOffset],
+                  reach: Math.max(outlineReach, shadowReach),
+                  box: [r.left, r.right, r.top, r.bottom],
+                  clip,
+                  firstOption: el.matches('.cato') && el === el.parentElement.firstElementChild,
+                  lastOption: el.matches('.cato') && el === el.parentElement.lastElementChild,
+                };
+              })()`));
+            }
+            const wanted = ['toggle', 'category', 'uncategorised', 'input', 'save', 'cancel'];
+            const relevant = stops.filter((s) => wanted.includes(s.kind) || s.kind === 'option');
+            for (const kind of wanted) {
+              const found = relevant.filter((s) => s.kind === kind);
+              expect(found.length > 0, `the tab order never reached the ${kind} control: ${stops.map((s) => s.kind)}`);
+              for (const stop of found) {
+                const label = kind === 'input' ? 'the rename input' : `the ${kind} control`;
+                expect(stop.focusVisible, `${label} did not match :focus-visible when tabbed to`);
+                expect(stop.clip, `${label} has no scrolling container`);
+                if (kind === 'input') {
+                  expect(stop.reach >= 4, `${label} shows a ${stop.reach}px focus indicator, not its 4px ring`);
+                } else {
+                  expect(
+                    stop.outline[0] === 'solid' && Math.abs(stop.outline[1] - 3) < 0.01 && Math.abs(stop.outline[2] - 2) < 0.01,
+                    `${label} has outline ${JSON.stringify(stop.outline)}, not 3px solid with 2px offset`,
+                  );
+                }
+                const [left, right, top, bottom] = stop.box;
+                expect(
+                  left - stop.reach >= stop.clip.left - 0.5 && right + stop.reach <= stop.clip.right + 0.5,
+                  `${label} focus ring spans ${left - stop.reach}..${right + stop.reach}, clipped by ${stop.clip.cls} at ${stop.clip.left}..${stop.clip.right}`,
+                );
+                expect(
+                  top - stop.reach >= stop.clip.top - 0.5 && bottom + stop.reach <= stop.clip.bottom + 0.5,
+                  `${label} focus ring spans ${top - stop.reach}..${bottom + stop.reach}, clipped vertically by ${stop.clip.cls} at ${stop.clip.top}..${stop.clip.bottom}`,
+                );
+                expect(
+                  stop.clip.padLeft >= stop.reach && stop.clip.padRight >= stop.reach,
+                  `the ${stop.clip.cls} scroll container has no horizontal gutter for the focus ring: ${stop.clip.padLeft}px / ${stop.clip.padRight}px`,
+                );
+              }
+            }
+            const options = relevant.filter((s) => s.kind === 'option');
+            expect(options.some((s) => s.firstOption), 'the first category option was not in the tab order');
+            expect(options.some((s) => s.lastOption), 'the last category option was not in the tab order');
+            expect(options.some((s) => s.clip && s.clip.cls.includes('catgrid')), 'the category options are not clipped by the grid scroll container');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
   await withState('usual', '', async (dev) => {
     await check('a person chooses their time zone from their profile', async () => {
       const page = await open(dev.address, phone);

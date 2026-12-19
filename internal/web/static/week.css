@@ -729,7 +729,10 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: none;
+  margin-inline: -6px;
+  padding-inline: 6px;
   padding-bottom: 30px;
+  scroll-padding-block: 6px;
 }
 /* Only a body with somewhere to scroll lets the browser pan; otherwise a drag goes to the sheet. */
 .sheet-body.scrolls {
@@ -1632,8 +1635,10 @@ button.row.add > svg {
   gap: 5px;
   max-height: 42vh;
   overflow-y: auto;
-  padding: 4px 0;
+  margin-inline: -6px;
+  padding: 6px;
   touch-action: pan-y;
+  scroll-padding-block: 6px;
 }
 @media (min-width: 600px) {
   .catgrid {
