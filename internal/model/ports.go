@@ -100,6 +100,8 @@ type Store interface {
 	RatesOn(ctx context.Context, day Date) (DayRates, error)
 	// RateDays gives the days from from to to, both included, that are kept, those without rates too.
 	RateDays(ctx context.Context, from, to Date) ([]Date, error)
+	// RatesBetween gives every kept day that has rates, from from to to, both included, oldest first. Empty when there is none.
+	RatesBetween(ctx context.Context, from, to Date) ([]DayRates, error)
 
 	// Categories gives every category, in the order they were made.
 	Categories(ctx context.Context) ([]Category, error)
@@ -138,8 +140,8 @@ type Rates interface {
 	// Rate never asks the source: it reads what the Store holds, going through the tenge for any pair.
 	// ErrNoRate when it holds none that is on or before day, for either currency.
 	Rate(ctx context.Context, from, to string, day Date) (Rate, error)
-	// Wake starts fetching now, when someone has chosen a currency other than the account's. It does not wait.
-	// Fetching goes on daily by itself, and only while somebody has made such a choice.
+	// Wake starts fetching now. It does not wait.
+	// Fetching goes on daily by itself, whatever currency anyone has chosen.
 	Wake()
 }
 
