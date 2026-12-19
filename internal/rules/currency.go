@@ -2,6 +2,7 @@ package rules
 
 import (
 	"math/big"
+	"sort"
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
@@ -24,16 +25,11 @@ func nameCurrency(days []model.DayRates, day model.Date, rate string) string {
 	if !ok || r.Sign() <= 0 || day == "" {
 		return ""
 	}
-	var d *model.DayRates
-	for i := len(days) - 1; i >= 0; i-- {
-		if days[i].Day <= day {
-			d = &days[i]
-			break
-		}
-	}
-	if d == nil || d.Day.DaysTo(day) > staleDays {
+	i := sort.Search(len(days), func(i int) bool { return days[i].Day > day })
+	if i == 0 || days[i-1].Day.DaysTo(day) > staleDays {
 		return ""
 	}
+	d := &days[i-1]
 	euro := new(big.Rat)
 	if euro.SetFloat64(d.PerUnit["EUR"]) == nil || euro.Sign() <= 0 {
 		return ""
@@ -66,10 +62,12 @@ func nameCurrency(days []model.DayRates, day model.Date, rate string) string {
 
 // roundestAmount finds, in a currency with the given decimals, the amount that turns into the account's amount
 // at the rate. That amount was rounded up to the cent, so the price lies just below it; the rate was rounded to
-// its last digit, so it is known to half a unit of it. Ties count as fitting. One fitting amount is exact. Of
+// its last digit, so it is known to half a unit of it. The price lies strictly above the cent below the amount
+// and at most at the amount; money back may have been rounded either way, so it lies strictly between the cents
+// either side. One fitting amount is exact. Of
 // several, the roundest is given and approximate is true; it is "" when none or no single roundest one is.
-func roundestAmount(amount, rate string, baseDecimals, decimals int) (string, bool) {
-	first, last, ok := fitting(amount, rate, baseDecimals, decimals)
+func roundestAmount(amount, rate string, baseDecimals, decimals int, back bool) (string, bool) {
+	first, last, ok := fitting(amount, rate, baseDecimals, decimals, back)
 	if !ok {
 		return "", false
 	}
@@ -96,7 +94,7 @@ func roundestAmount(amount, rate string, baseDecimals, decimals int) (string, bo
 
 // fitting gives the first and last amount, in the smallest unit of the currency, that fit. ok is false when none
 // does, when the figures are not those of a bank, or when there are too many to weigh.
-func fitting(amount, rate string, baseDecimals, decimals int) (first, last *big.Int, ok bool) {
+func fitting(amount, rate string, baseDecimals, decimals int, back bool) (first, last *big.Int, ok bool) {
 	e, ok := new(big.Rat).SetString(amount)
 	unit := new(big.Rat).SetFrac(big.NewInt(1), pow10(baseDecimals))
 	if !ok || e.Sign() <= 0 || !new(big.Rat).Quo(e, unit).IsInt() {
@@ -118,9 +116,18 @@ func fitting(amount, rate string, baseDecimals, decimals int) (first, last *big.
 	scale := new(big.Rat).SetInt(pow10(decimals))
 	eLow := new(big.Rat).Sub(e, unit)
 
-	// n/scale = rate * price, for a price in (eLow, e] and a rate in [rLow, rHigh]
-	first = ceil(mul(eLow, rLow, scale))
-	last = floor(mul(e, rHigh, scale))
+	// n/scale = rate * price, for a price in (eLow, e] (money back: (eLow, e+unit)) and a rate in [rLow, rHigh]
+	first = floor(mul(eLow, rLow, scale))
+	first.Add(first, big.NewInt(1))
+	if back {
+		last = ceil(mul(new(big.Rat).Add(e, unit), rHigh, scale))
+		last.Sub(last, big.NewInt(1))
+	} else {
+		last = floor(mul(e, rHigh, scale))
+	}
+	if first.Sign() < 1 {
+		return nil, nil, false
+	}
 	span := new(big.Int).Sub(last, first)
 	if span.Sign() < 0 || span.Cmp(big.NewInt(widest)) > 0 || !first.IsInt64() || !last.IsInt64() {
 		return nil, nil, false

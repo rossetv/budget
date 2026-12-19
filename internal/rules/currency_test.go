@@ -34,6 +34,8 @@ func TestAnOriginalIsWorkedOutFromTheBanksRate(t *testing.T) {
 		{"a multiple of five when no hundred fits", purchase(381, "503.40"), &model.Original{Currency: "KZT", Amount: "1915.00", Approximate: true}},
 		{"one amount fits", purchase(1856, "1.0778"), &model.Original{Currency: "USD", Amount: "20.00"}},
 		{"money back", purchase(378, "503.40", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "KZT", Amount: "1900.00", Approximate: true}},
+		{"money back rounded either way", purchase(1855, "1.0778", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "USD", Amount: "20.00", Approximate: true}},
+		{"the lower edge is no fit", purchase(1, "503.40"), &model.Original{Currency: "KZT", Amount: "5.00", Approximate: true}},
 		{"a fee inside the amount", purchase(1900, "1.0778", func(e *model.Entry) { e.Exchange.InstructedAmount = "18.56" }), &model.Original{Currency: "USD", Amount: "20.00"}},
 		{"a fee and an amount that is no number", purchase(1900, "1.0778", func(e *model.Entry) { e.Exchange.InstructedAmount = "x" }), &model.Original{Currency: "USD"}},
 		{"between two currencies", purchase(1000, "0.96"), nil},
@@ -113,7 +115,7 @@ func TestNoAmountIsNamedWhenNoneOrNoSingleRoundestFits(t *testing.T) {
 		{"two as round as each other", "1.00", "1030", 2},
 	}
 	for _, c := range cases {
-		if got, approx := roundestAmount(c.euro, c.rate, 2, c.decimals); got != "" || approx {
+		if got, approx := roundestAmount(c.euro, c.rate, 2, c.decimals, false); got != "" || approx {
 			t.Errorf("%s: got %q %v", c.name, got, approx)
 		}
 	}
@@ -121,7 +123,7 @@ func TestNoAmountIsNamedWhenNoneOrNoSingleRoundestFits(t *testing.T) {
 
 func TestTheEnumerationIsBounded(t *testing.T) {
 	// a rate with no digits after the point is known to half a unit, so a tenge price spans a huge range
-	if got, approx := roundestAmount("1.00", "500000", 2, 2); got != "" || approx {
+	if got, approx := roundestAmount("1.00", "500000", 2, 2, false); got != "" || approx {
 		t.Errorf("got %q %v, want none", got, approx)
 	}
 }
@@ -135,7 +137,7 @@ func TestAnAmountNamedAlwaysFits(t *testing.T) {
 		digits := rng.IntN(5)
 		rs := rate.FloatString(digits)
 		for _, decimals := range []int{0, 2, 3} {
-			got, _ := roundestAmount(decimal(cents, 2), rs, 2, decimals)
+			got, _ := roundestAmount(decimal(cents, 2), rs, 2, decimals, false)
 			if got == "" {
 				continue
 			}

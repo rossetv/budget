@@ -325,7 +325,7 @@ func paidIn(e model.Entry, base model.Currency, days []model.DayRates) *model.Or
 	if hasFee(e, base) {
 		euro = x.InstructedAmount
 	}
-	out.Amount, out.Approximate = roundestAmount(euro, x.Rate, base.Decimals, model.CurrencyOf(code).Decimals)
+	out.Amount, out.Approximate = roundestAmount(euro, x.Rate, base.Decimals, model.CurrencyOf(code).Decimals, e.Credit)
 	return out
 }
 
