@@ -264,7 +264,10 @@
   // currency, own, gets its plainest symbol: another "$" could be any dollar, so it is written CA$ or US$.
   function money(currency, amount, own) {
     const digits = amount.split('.')[1]?.length || 0;
-    return format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol').format(amount);
+    const plain = format(currency, digits, currency === own ? 'narrowSymbol' : 'symbol');
+    // A currency with no symbol of its own to the locale comes as its code; its narrow symbol is not ambiguous.
+    const bare = plain.formatToParts(0).find((part) => part.type === 'currency').value === currency;
+    return (bare ? format(currency, digits, 'narrowSymbol') : plain).format(amount);
   }
 
   // A day is text such as 2006-01-02, and counted in UTC, where every day has 24 hours.

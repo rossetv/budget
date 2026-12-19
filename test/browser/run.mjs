@@ -543,7 +543,9 @@ try {
     await page.run(`top_().querySelector('button.save').click()`);
     await page.until(`heading_() === 'Settings' && !!byText_('button.row', 'Tracking everything', top_())`, 'tracking everything again');
     const back = await asJson(page, '/api/period?ago=0');
-    expect(JSON.stringify(back.period.days) === JSON.stringify(before.period.days), 'the purchases did not come back as they were');
+    // A worked-out original appears once the day's rates are in, which can be after the first look.
+    const plain = (days) => JSON.stringify(days, (key, value) => (key === 'original' ? undefined : value));
+    expect(plain(back.period.days) === plain(before.period.days), 'the purchases did not come back as they were');
     await fits(page);
     await finished(page, ['status of 404']);
   });
@@ -861,14 +863,8 @@ try {
       }
       await page.settled();
 
-      // every figure of the page, the details of a purchase included
       const text = await page.run(`document.querySelector('.screen').innerText`);
-      const euros = await page.run(`(() => {
-        const shown = [document.querySelector('#app > .screen')];
-        return shown.map((e) => e.innerText).join('\\n').match(/^(?!Translated from).*€.*/gm);
-      })()`);
-      expect(!euros, `euros are left on a page in tenge: ${euros}`);
-      expect(/Translated from euros, €1 = ₸\d+/.test(text), 'the page does not say that it is translated, and at what rate');
+      expect(!/Translated from euros|No rate for/.test(text), 'the page explains how it translated');
       expect(!/₸\d+\.\d\d\b/.test(text), 'tenge is shown with decimals');
       await fits(page);
       await snap(page, 'week-tenge');
@@ -876,8 +872,7 @@ try {
       await page.until(`!document.getElementById('sheet').hidden`, 'the details');
       await pause(700);
       const sheet = await page.run(`document.getElementById('sheet').innerText`);
-      expect(/₸[\d,]+/.test(sheet) && /Taken from the account: €\d+\.\d\d/.test(sheet), `the details read: ${sheet.split('\\n').slice(0, 4)}`);
-      expect(!/rate/i.test(sheet.replace(/Taken from the account/, '')), 'the details have a row for a rate');
+      expect(/₸[\d,]+/.test(sheet) && !/Taken from the account|Back to the account/.test(sheet), `the details read: ${sheet.split('\\n').slice(0, 4)}`);
       await snap(page, 'purchase-tenge');
       await page.run(`document.querySelector('#sheet button.shut').click()`);
       await page.until(`document.getElementById('sheet').hidden`, 'the details to close');
@@ -886,7 +881,7 @@ try {
       // another person's page is as it was
       await as('alex@example.com');
       expect(/^€/.test(await balance()), `Alex sees ${await balance()}`);
-      expect(!/₸/.test(await page.run(`document.querySelector('.screen').innerText`)), 'tenge shows on the admin’s page');
+      expect(!/₸/.test(await page.run(`document.querySelector('.big').innerText`)), 'tenge shows in the admin’s balance');
       await snap(page, 'week-admin-euros');
       await inSettings(page);
       expect(/€/.test(await page.run(`top_().innerText`)) && !/₸/.test(await page.run(`top_().innerText`)), 'Settings is not in euros');
@@ -895,6 +890,65 @@ try {
     }
     await fits(page);
     await finished(page);
+  });
+
+  // ---- a worked-out original shows with a tilde, and the pair of a row is the pair of its details
+
+  const rowsOf = (page) =>
+    page.run(`[...document.querySelectorAll('.list button.buy')].map((b) => ({
+      name: b.querySelector('.what b').textContent,
+      big: b.querySelector('.sum em').innerText.trim(),
+      small: b.querySelector('.sum small')?.innerText.trim(),
+      tilde: !!b.querySelector('.sum em .approx, .sum small .approx'),
+    }))`);
+
+  await withState('tenge', '', async (dev) => {
+    await check('in tenge, a worked-out original leads with a grey tilde and the euro under it', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.list button.buy .sum small')`, 'the rows');
+      await page.settled();
+      const rows = await rowsOf(page);
+      const worked = rows.find((r) => r.tilde);
+      expect(worked && /^~₸[\d,]+$/.test(worked.big) && /^€[\d,]+\.\d\d$/.test(worked.small), `rows read: ${JSON.stringify(rows)}`);
+      const look = await page.run(`(() => {
+        const t = document.querySelector('.list .sum em .approx');
+        return [getComputedStyle(t).fontWeight, getComputedStyle(t).color !== getComputedStyle(t.parentElement).color];
+      })()`);
+      expect(look[0] === '400' && look[1], `the tilde has weight ${look[0]}, and differs in colour from the figure: ${look[1]}`);
+      const exact = rows.find((r) => !r.tilde && /^₸[\d,]+$/.test(r.big) && /^US\$\d+\.\d\d$/.test(r.small));
+      expect(exact, `no exact dollar row reads in tenge over dollars: ${JSON.stringify(rows)}`);
+      const text = await page.run(`document.querySelector('.screen').innerText`);
+      expect(!/Translated from euros|No rate for/.test(text), 'the page explains how it translated');
+      await snap(page, 'week-tenge-originals');
+      await page.run(`[...document.querySelectorAll('.list button.buy')].find((b) => b.querySelector('.approx')).click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the details');
+      await pause(700);
+      const sheet = await page.run(`document.getElementById('sheet').innerText`);
+      expect(sheet.includes(worked.big) && sheet.includes(worked.small), `the details do not show ${worked.big} over ${worked.small}: ${sheet.split('\\n').slice(0, 6)}`);
+      expect(!/Taken from the account|Back to the account/.test(sheet), 'the details say what was taken from the account');
+      await snap(page, 'purchase-tenge-original');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the details to close');
+      await page.run(`document.querySelector('button[aria-label="Earlier week"]').click()`);
+      await page.until(`!!document.querySelector('.list button.buy .approx, .list button.buy .sum small')`, 'last week');
+      await page.settled();
+      const earlier = await rowsOf(page);
+      expect(earlier.some((r) => /^₸[\d,]+$/.test(r.big) && r.small), `last week reads: ${JSON.stringify(earlier)}`);
+      await snap(page, 'week-tenge-earlier');
+      await finished(page);
+    });
+  });
+
+  await withState('tenge', 'alex', async (dev) => {
+    await check('in euros, a worked-out original is under the euro with a tilde', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.list button.buy .sum small')`, 'the rows');
+      await page.settled();
+      const rows = await rowsOf(page);
+      expect(rows.some((r) => /^€[\d,]+\.\d\d$/.test(r.big) && /^~₸[\d,]+$/.test(r.small)), `rows read: ${JSON.stringify(rows)}`);
+      await snap(page, 'week-euros-originals');
+      await finished(page);
+    });
   });
 
   // ---- where there is no rate for the period, it stays in the account's currency

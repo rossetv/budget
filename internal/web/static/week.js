@@ -786,7 +786,10 @@
   // A worked-out original carries a tilde before the figure.
   const paidAs = ({ currency, amount, approximate }) =>
     amount
-      ? [approximate && h('span.approx', '~'), money(currency, amount, view.page.currency.code)]
+      ? [
+          approximate && h('span.approx', '~'),
+          money(currency, approximate ? amount.replace(/\.0+$/, '') : amount, view.page.currency.code),
+        ]
       : `in ${currency}`;
 
   // The pair a purchase shows: the large figure and the small one under it. With the person's own currency
