@@ -168,7 +168,9 @@ type Purchase struct {
 
 type Original struct {
 	Currency string `json:"currency"`
-	Amount   string `json:"amount"` // a decimal number, empty when more than one amount fits
+	Amount   string `json:"amount"` // a decimal number, empty when no amount can be named
+	// Approximate is set when several amounts fit the bank's figures and Amount is the roundest of them.
+	Approximate bool `json:"approximate,omitempty"`
 }
 
 // PurchaseList is for Claude.
