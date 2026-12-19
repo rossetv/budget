@@ -524,12 +524,13 @@ func TestARefusalHoldsInTheHouseholdsOwnTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.bank.Refuse(devbank.Example, 2*time.Hour)
-	h.clock.set(h.start.Add(time.Minute + time.Second))
+	// Past pullGap from the last read, which the household's clock keeps moving from where it was set.
+	h.clock.set(h.start.Add(2 * time.Minute))
 	if err := h.read(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	s := look(t, h)
-	s.about("the next try", s.connection(devbank.Example).NextTry, h.start.Add(2*time.Hour+time.Minute+time.Second))
+	s.about("the next try", s.connection(devbank.Example).NextTry, h.start.Add(2*time.Hour))
 	h.bank.Recover(devbank.Example)
 	if err := h.read(t.Context()); err != nil {
 		t.Fatal(err)
