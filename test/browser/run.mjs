@@ -480,12 +480,18 @@ try {
 
   // ---- the purchase details sheet
 
-  // Opens the details of the named purchase from the list, once its opening motion has settled.
-  const settleSheet = (page) =>
-    page.until(
-      `[...document.getElementById('sheet').getAnimations({ subtree: true })].every((a) => a.playState !== 'running')`,
+  // Waits for the sheet's finite animations to finish: a spinner or other looping animation never
+  // settles. The page comes to the front so animations on a tab left in the background still advance.
+  const settleSheet = async (page) => {
+    await page.send('Page.bringToFront');
+    await page.until(
+      `[...document.getElementById('sheet').getAnimations({ subtree: true })]
+        .filter((a) => a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity)
+        .length === 0`,
       'the sheet to settle',
     );
+  };
+  // Opens the details of the named purchase from the list, once its opening motion has settled.
   const openPurchaseSheet = async (page, name) => {
     await page.until(`!!byText_('.list button.buy', ${quoted(name)})`, `the ${name} purchase`);
     await page.run(`byText_('.list button.buy', ${quoted(name)}).click()`);
