@@ -3755,8 +3755,10 @@ try {
           const row = fact && fact.querySelector('.way-row');
           const fv = fact && fact.querySelector('.fv');
           const visible = row && [...row.children].filter((c) => !c.matches('.way-ic, .sr')).map((c) => c.textContent.trim()).join(' ');
+          const shown = row && [...row.children].filter((c) => !c.matches('.sr')).map((c) => c.textContent.trim()).join(' ');
           return {
             visible: visible || null,
+            shown: shown ? shown.replace(/\\s+/g, ' ').trim() : null,
             mark: !!row && !!row.querySelector('.way-ic svg, .way-ic em'),
             wide: fv ? fv.scrollWidth - fv.clientWidth : 0,
           };
@@ -3769,6 +3771,8 @@ try {
       const readCard = async (network, last4) => {
         const row = await paidWith();
         expect(row.visible === `${network} ···· ${last4}`, `the Paid with row shows ${JSON.stringify(row)}`);
+        const mentions = (row.shown || '').match(new RegExp(`\\b${network}\\b`, 'gi')) || [];
+        expect(mentions.length === 1, `the Paid with row repeats the network word ${mentions.length} times: ${JSON.stringify(row)}`);
         expect(row.mark && row.wide <= 0, `the Paid with row's mark or width reads ${JSON.stringify(row)}`);
         const tree = await spoken();
         const said = tree.findIndex((n) => n.role === 'StaticText' && n.name === `${network} ending ${last4}`);

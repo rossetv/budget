@@ -1,7 +1,7 @@
 'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  const { $, $$, h, icons, move, spring, EASE, calm, day, capital, face, cardMark, vars } = kit;
+  const { $, $$, h, icons, move, spring, EASE, calm, day, capital, face, vars } = kit;
   const { view, app, home, pill, wide, buyer, paidAs } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
@@ -1189,7 +1189,7 @@
         const shown = last4 ? `${network} ···· ${last4}` : network;
         return h(
           '.way-row',
-          h('span.way-ic', { 'aria-hidden': 'true' }, cardMark(p.network)),
+          h('span.way-ic', { 'aria-hidden': 'true' }, icons.card()),
           h('span', { 'aria-hidden': 'true' }, shown),
           h('span.sr', last4 ? `${network} ending ${last4}` : network),
         );
