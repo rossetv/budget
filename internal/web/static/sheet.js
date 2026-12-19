@@ -12,11 +12,13 @@
   let closing = false;
   // The purchase sheet on screen, so a save that finishes after a close can bring it up to date.
   let open = null;
-  // The newest successful save for each target: a merchant's name or a purchase's category. A save
-  // only supersedes older saves for the same target, and only once it has succeeded.
+  // The newest successful save for each target: a merchant's name or default category, or a purchase's
+  // category. A save only supersedes older saves for the same target, and only once it has succeeded.
   const saved = new Map();
   let saveToken = 0;
   const isStale = (key, token) => (saved.get(key) || 0) > token;
+  // The server tells one merchant from the others by this key: names that differ only in case or spacing are one.
+  const merchantKey = (name) => String(name || '').trim().split(/\s+/).join(' ').toLowerCase();
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -231,6 +233,7 @@
       merchantCategoryId: p.merchantCategoryId || 0,
     };
     const canRename = !!p.merchant;
+    const merchant = merchantKey(state.merchant);
     const several = view.page.accounts.length > 1;
     const categories = () => view.page.categories || [];
     const categoryOf = (id) => categories().find((c) => c.id === id);
@@ -414,7 +417,7 @@
         cancelRename();
         return;
       }
-      const key = `merchant:${state.merchant}`;
+      const key = `merchant:${merchant}`;
       const token = ++saveToken;
       savingRename = true;
       showRenameError('');
@@ -444,7 +447,7 @@
         if (!stale) saved.set(key, token);
         kit.toast(next === state.merchant ? 'Bank name restored' : `Renamed for every ${state.merchant} purchase`, true);
         budget.reread();
-        if (!stale && open && open.merchant === state.merchant && open.panel.isConnected && !closing && !sheet.hidden) {
+        if (!stale && open && open.merchant === merchant && open.panel.isConnected && !closing && !sheet.hidden) {
           open.rename(next);
         }
         return;
@@ -869,7 +872,7 @@
     }
     async function catAction(key, body, prefer, message) {
       if (savingKey || !expanded) return;
-      const target = `purchase:${p.id}`;
+      const target = body.merchant ? `merchant-category:${merchant}` : `purchase:${p.id}`;
       const token = ++saveToken;
       savingKey = key;
       clearCatError();
@@ -991,7 +994,7 @@
     syncBody = mounted.syncBody;
     open = {
       id: p.id,
-      merchant: state.merchant,
+      merchant,
       panel,
       rename(next) {
         state.name = next;
