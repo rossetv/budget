@@ -18,7 +18,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-	_ "time/tzdata" // the image has no zone files, and the installation names its own zone
+	_ "time/tzdata" // the image has no zone files, and people may choose their own zone
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/bank"
@@ -100,7 +100,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log)
-	rates := fx.New(s, ratesBase, func() model.Date { return today(s) }, log)
+	rates := fx.New(s, ratesBase, func() model.Date { return model.DateOf(time.Now().UTC()) }, log)
 	v := view.New(s, time.Now, view.WithFX(rates))
 	check := access.New(c.Team, c.Audiences)
 
@@ -156,17 +156,6 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	return err
 }
 
-// today is the day in the installation's time zone, which is UTC while none is set.
-func today(s *store.Store) model.Date {
-	loc := time.UTC
-	if i, err := s.Installation(context.Background()); err == nil {
-		if l, err := time.LoadLocation(i.TimeZone); err == nil {
-			loc = l
-		}
-	}
-	return model.DateOf(time.Now().In(loc))
-}
-
 // healthHandler is well while the database answers.
 func healthHandler(s *store.Store) http.Handler {
 	mux := http.NewServeMux()
@@ -187,7 +176,7 @@ func backUp(ctx context.Context, s *store.Store, log *slog.Logger) {
 	tick := time.NewTicker(backupEvery)
 	defer tick.Stop()
 	for {
-		if err := s.Backup(ctx, model.DateOf(time.Now())); err != nil && ctx.Err() == nil {
+		if err := s.Backup(ctx, model.DateOf(time.Now().UTC())); err != nil && ctx.Err() == nil {
 			log.Error("the day's copy of the data failed", "err", err)
 		}
 		select {

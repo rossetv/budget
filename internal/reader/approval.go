@@ -243,15 +243,7 @@ func (r *Reader) keep(ctx context.Context) (func(model.Ledger) model.Kept, error
 	return func(l model.Ledger) model.Kept { return r.rules(l, at).Keep() }, nil
 }
 
-// clock gives the time now in the installation's time zone, as the rules need it.
+// clock gives the time now in the zone the request works in, as the rules need it.
 func (r *Reader) clock(ctx context.Context) (time.Time, error) {
-	i, err := r.store.Installation(ctx)
-	if err != nil {
-		return time.Time{}, err
-	}
-	loc, err := time.LoadLocation(i.TimeZone)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return r.now().In(loc), nil
+	return r.now().In(model.TimeZone(ctx)), nil
 }

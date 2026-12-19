@@ -74,23 +74,6 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request, _ model.Person
 	return writeJSON(w, settings)
 }
 
-func (s *server) changeSettings(w http.ResponseWriter, r *http.Request, _ model.Person) error {
-	var c model.SettingsChange
-	if err := decode(r, &c); err != nil {
-		return err
-	}
-	if c.TimeZone == nil {
-		return noContent(w)
-	}
-	if !validTimeZone(*c.TimeZone) {
-		return badField("timeZone")
-	}
-	if err := s.store.UpdateInstallation(r.Context(), func(i *model.Installation) { i.TimeZone = *c.TimeZone }); err != nil {
-		return err
-	}
-	return noContent(w)
-}
-
 func (s *server) count(w http.ResponseWriter, r *http.Request, _ model.Person) error {
 	var c model.AccountsChange
 	if err := decode(r, &c); err != nil {

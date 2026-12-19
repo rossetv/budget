@@ -370,8 +370,10 @@ func TestTheTrackingStartIsSavedAndNeverAfterToday(t *testing.T) {
 func TestChangingBudgetsSavesThePlanUnderTheLockOfTheReads(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.plan = model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 7000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}}}}
-		must(t, a.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TimeZone = "Asia/Tokyo" }))
-		must(t, a.ChangeBudgets(t.Context(), model.BudgetEdit{Op: model.BudgetOpAdd}))
+		tokyo, err := time.LoadLocation("Asia/Tokyo")
+		must(t, err)
+		ctx := model.WithTimeZone(t.Context(), tokyo)
+		must(t, a.ChangeBudgets(ctx, model.BudgetEdit{Op: model.BudgetOpAdd}))
 		equal(t, a.times[0].Location().String(), "Asia/Tokyo")
 		equal(t, a.planLocked, true)
 		equal(t, a.ledger().Budgets[0].Amount, model.Cents(7000))
@@ -386,7 +388,7 @@ func TestTheTrackingStartHidesNothingFromTheRead(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
 		a.tick(household)
-		must(t, a.SetTracking(t.Context(), model.DateOf(time.Now())))
+		must(t, a.SetTracking(t.Context(), model.DateOf(time.Now().UTC())))
 		a.bank.entries[household.UID] = []model.Entry{purchase(household, "old", today().AddDays(-40))}
 		a.refresh()
 		equal(t, a.stored(household), []string{"old"})

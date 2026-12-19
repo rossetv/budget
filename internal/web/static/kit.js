@@ -296,8 +296,30 @@
   const weekday = (date) => day(date, { weekday: 'long' });
   // Options that add the year to a day of another year than today's.
   const yearOf = (date, today) => (date.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' });
-  // A server's time carries its own offset: the clock is shown as written.
-  const clock = (time) => time.slice(11, 16);
+  // The browser's IANA zone is what a person follows until they choose one on their profile.
+  function browserZone() {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  }
+  let shownZone = browserZone();
+  const setZone = (zone) => (shownZone = zone || browserZone());
+  // Instants arrive in UTC, and the page shows the clock in the person's time zone.
+  const clock = (time) =>
+    new Intl.DateTimeFormat('en-IE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: shownZone }).format(
+      new Date(time),
+    );
+  // The calendar day an instant falls on in the person's time zone, written 2006-01-02.
+  const localDay = (time) => {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: shownZone })
+        .formatToParts(new Date(time))
+        .map((part) => [part.type, part.value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
 
   const both = (list) =>
     list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
@@ -459,7 +481,10 @@
       response = await fetch(path, {
         method,
         redirect: 'manual',
-        headers: body ? { 'Content-Type': isFile ? body.type : 'application/json' } : {},
+        headers: {
+          'X-Time-Zone': browserZone(),
+          ...(body ? { 'Content-Type': isFile ? body.type : 'application/json' } : {}),
+        },
         body: body && !isFile ? JSON.stringify(body) : body,
       });
     } catch {
@@ -691,7 +716,10 @@
     day,
     weekday,
     yearOf,
+    browserZone,
+    setZone,
     clock,
+    localDay,
     both,
     capital,
     periodOf,

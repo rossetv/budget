@@ -7,15 +7,14 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/rossetv/budget/internal/model"
 )
 
-// changePerson lets a member change their own name and currency and nothing else. What they pay with,
-// their address, how far they look back and anyone else's currency are the admin's to change.
+// changePerson lets a member change their own name, currency and time zone and nothing else. What they pay
+// with, their address, how far they look back and anyone else's currency or time zone are the admin's to change.
 func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id, err := pathID(r)
 	if err != nil {
@@ -47,6 +46,9 @@ func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.P
 	}
 	if c.LookBack != nil && !validLookBack(*c.LookBack) {
 		return badField("lookBack")
+	}
+	if c.TimeZone != nil && !validTimeZone(*c.TimeZone) {
+		return badField("timeZone")
 	}
 	wake := false
 	if c.Currency != nil {
@@ -252,9 +254,5 @@ func validWay(w model.Way) bool {
 }
 
 func validTimeZone(name string) bool {
-	if name == "" || name == "Local" {
-		return false
-	}
-	_, err := time.LoadLocation(name)
-	return err == nil
+	return name == "" || model.ParseTimeZone(name) != nil
 }

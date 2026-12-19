@@ -361,7 +361,7 @@ func TestAnUnreadBalanceIsSaidPlainlyAndNeverAsARefusal(t *testing.T) {
 	t.Parallel()
 	next := noon.Add(15 * time.Minute)
 	page := model.PeriodPage{State: model.StateLive, Freshness: model.Freshness{NextTry: &next}}
-	_, said := (&tools{}).figures(page, false)
+	_, said := (&tools{}).figures(t.Context(), page, false)
 	for _, wrong := range []string{"refused", "bank has not been read", "none gave a balance"} {
 		if strings.Contains(said, wrong) {
 			t.Errorf("%q in %q", wrong, said)

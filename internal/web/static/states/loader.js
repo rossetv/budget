@@ -85,7 +85,7 @@
 
   // ---- the answers, with what has been changed since
 
-  const changes = { people: {}, removed: [], added: [], owners: {}, settings: {}, disconnected: [] };
+  const changes = { people: {}, removed: [], added: [], owners: {}, disconnected: [] };
   // Where the cards are many, the period is the usual one.
   const pageOf = { 'many-cards': 'pace' };
   let refreshes = 0;
@@ -129,7 +129,6 @@
       if (!known.has(key)) ways.unshift({ kind, last4, network: '', lastUsed: '', person });
     }
     all.ways = ways;
-    all.timeZone = changes.settings.timeZone || all.timeZone;
     all.banks = all.banks.filter((bank) => !changes.disconnected.includes(bank.id));
     for (const account of all.banks.flatMap((bank) => bank.accounts)) {
       if (changes.counted) account.counts = changes.counted.includes(account.id);
@@ -239,7 +238,6 @@
     if (path.startsWith('/api/banks?')) return read('banks');
     if (path.startsWith('/api/banks/')) return void changes.disconnected.push(id);
     if (path === '/api/settings' && method === 'GET') return settings();
-    if (path === '/api/settings') return void Object.assign(changes.settings, JSON.parse(body));
     if (path === '/api/profile') {
       const { people, ways } = await settings();
       const person = people.find((one) => one.id === me);

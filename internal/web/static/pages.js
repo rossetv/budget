@@ -137,8 +137,8 @@
     if (under?.name === 'budgets') return 'Budgets';
     return under?.name === 'person' ? under.who.name : 'Back';
   }
-  const saveButton = (label = 'Save') =>
-    h('button.btn.main.save', { form: 'save', disabled: true }, h('span', label), icons.tick());
+  const saveButton = (label = 'Save', formId = 'save') =>
+    h('button.btn.main.save', { form: formId, disabled: true }, h('span', label), icons.tick());
 
   function fill(p) {
     if (!house) {
@@ -184,7 +184,12 @@
       if (p.waits) {
         fill(p);
         arrive(p);
-      } else if (p.name === 'settings' || p.name === 'budgets' || p.name === 'categories') {
+      } else if (
+        p.name === 'settings' ||
+        p.name === 'budgets' ||
+        p.name === 'categories' ||
+        ((p.name === 'person' || p.name === 'profile') && !$('form[data-changed]', p.el))
+      ) {
         const { scrollTop } = p.el;
         const focused = p.el.contains(document.activeElement) && document.activeElement.dataset.go;
         fill(p);
@@ -771,6 +776,7 @@
           kit.field('Email address', email, 'A new address must be allowed in Cloudflare Access too'),
         !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
         self && currencyField(who, self),
+        goRow('zone', who.id, null, 'Time zone', [zoneHint(who)]),
         isAdmin ? waysField(p, who) : ownWays(who),
         !self &&
           h(
@@ -824,8 +830,8 @@
   }
 
   // The form behind a Save button at the top. What was typed stays until the server has it.
-  function saving(p, button, { check = () => true, save }) {
-    const form = h('form', { id: 'save', novalidate: true, oninput: () => p.changed() });
+  function saving(p, button, { check = () => true, save, id = 'save' }) {
+    const form = h('form', { id, novalidate: true, oninput: () => p.changed() });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (button.disabled || !check()) return;
@@ -866,7 +872,7 @@
   function goRow(name, id, start, title, hints) {
     return h(
       'button.row',
-      { 'data-go': `${name}/${id ?? ''}`, onclick: () => push(name, id) },
+      { type: 'button', 'data-go': `${name}/${id ?? ''}`, onclick: () => push(name, id) },
       start,
       h(
         'span.t',
@@ -901,7 +907,7 @@
   }
 
   function settings() {
-    const { banks, people, timeZone, budget: wanted } = house;
+    const { banks, people, budget: wanted } = house;
     const { current, next } = house.budgets;
     const add = goRow('add', null, h('span.av.plus', icons.plus()), 'Add a person', []);
     add.classList.add('add');
@@ -952,18 +958,19 @@
           'Names, pictures, and adding your own',
         ]),
       ),
-      h('h2.sec', 'Time'),
-      h('div', goRow('zone', null, null, 'Time zone', [place_(timeZone)])),
     ]);
   }
 
   const place_ = (zone) => zone.replaceAll('_', ' ');
+  const zoneHint = (who) => (who.timeZone ? place_(who.timeZone) : `Automatic (${place_(kit.browserZone())})`);
 
   // A page with one list to pick from.
-  function pickPage(p, { title, hint, name, items, chosen, above }) {
-    const act = saveButton();
+  function pickPage(p, { title, hint, name, items, chosen, above, save }) {
+    const formId = `save-${p.name}-${p.id ?? ''}`;
+    const act = saveButton('Save', formId);
     const form = saving(p, act, {
-      save: () => api('PATCH', '/api/settings', { [name]: form.elements[name].value }),
+      id: formId,
+      save: () => save(form.elements[name].value),
     });
     p.changed = () => marks(form, act, form.elements[name].value !== chosen);
     form.append(...[above, choices(name, items, chosen)].filter(Boolean));
@@ -1736,8 +1743,10 @@
   }
 
   function zone(p) {
-    const now = house.timeZone;
-    const zones = [now, ...kit.timeZones(now).filter((one) => one !== now)];
+    const who = house.people.find((one) => one.id === Number(p.id));
+    const now = who.timeZone || '';
+    const auto = kit.browserZone();
+    const zones = kit.timeZones(now).filter(Boolean);
     const search = h('input.search', {
       type: 'text',
       placeholder: 'Search cities',
@@ -1755,8 +1764,12 @@
       hint: periodOf(length()).begins,
       name: 'timeZone',
       chosen: now,
-      items: zones.map((one) => ({ value: one, title: place_(one) })),
+      items: [
+        { value: '', title: `Automatic (${place_(auto)})`, hint: 'Follows the time zone of the device you use' },
+        ...zones.map((one) => ({ value: one, title: place_(one) })),
+      ],
       above: search,
+      save: (value) => api('PATCH', `/api/people/${who.id}`, { timeZone: value }),
     });
   }
 

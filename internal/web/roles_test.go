@@ -25,7 +25,6 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"name":"Sam","pays":[{"kind":"debit","last4":"","person":` + fmt.Sprint(m) + `}]}`},
 		{"DELETE", fmt.Sprintf("/api/people/%d/picture", a), ""},
 		{"GET", "/api/settings", ""},
-		{"PATCH", "/api/settings", `{"timeZone":"Europe/Dublin"}`},
 		{"PUT", "/api/accounts", `{"accounts":["hash-main"]}`},
 		{"POST", "/api/budgets", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
 		{"POST", "/api/budgets/preview", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
@@ -40,7 +39,7 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 		{"GET", "/api/banks?country=IE", ""},
 		{"DELETE", "/api/banks/1", ""},
 		{"POST", "/api/connect", `{"connection":0,"country":"IE","name":"Example Bank"}`},
-		{"POST", "/api/setup/admin", `{"name":"Sam","timeZone":"Europe/Dublin"}`},
+		{"POST", "/api/setup/admin", `{"name":"Sam"}`},
 		{"POST", "/api/setup/done", ""},
 		{"GET", "/api/setup", ""},
 	} {

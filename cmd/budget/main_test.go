@@ -245,7 +245,7 @@ func TestItAnswersForItsHealthMakesTheDaysCopyAndStopsCleanly(t *testing.T) {
 	if err := health(t.Context(), a.health); err != nil {
 		t.Fatalf("budget health says %v", err)
 	}
-	copyOf := filepath.Join(dir, "backups", "budget-"+string(model.DateOf(time.Now()))+".db")
+	copyOf := filepath.Join(dir, "backups", "budget-"+string(model.DateOf(time.Now().UTC()))+".db")
 	for range 100 {
 		if _, err := os.Stat(copyOf); err == nil {
 			break
@@ -373,8 +373,12 @@ func TestAPersonWhoChoosesAnotherCurrencyGetsTheirPageTranslatedAtTheSourcesRate
 		}}}); err != nil {
 			return err
 		}
+		zone := "Europe/Dublin"
+		if err := s.ChangePerson(ctx, admin.ID, model.PersonChange{TimeZone: &zone}); err != nil {
+			return err
+		}
 		return s.UpdateInstallation(ctx, func(i *model.Installation) {
-			i.SetUp, i.TrackingAsked, i.TimeZone = true, true, "Europe/Dublin"
+			i.SetUp, i.TrackingAsked = true, true
 		})
 	})
 	a := startApp(t, dir)

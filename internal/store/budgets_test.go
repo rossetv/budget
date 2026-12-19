@@ -24,7 +24,7 @@ func versionOne(t *testing.T, statements string) string {
 			VALUES ('h', 'k', 'r', 'BOOK', 0, 500, 'EUR', 'card', '2026-01-05', '', '', '', '', '', '', '', '', '', '', '[]', 'null');
 		INSERT INTO moves (account, key, other) VALUES ('h', 'k', 'g'), ('h', 'm', '');
 		INSERT INTO ways (kind, last4, person) VALUES ('card', '1111', 1);
-		UPDATE installation SET set_up = 1, time_zone = 'Europe/Dublin';` + statements)
+		UPDATE installation SET set_up = 1;` + statements)
 	must(t, err)
 	return dir
 }
@@ -59,10 +59,10 @@ func TestAVersionOneDatabaseComesThroughWithTheBudgetFromTheRightDay(t *testing.
 				equal(t, entries, 1)
 				equal(t, l.Installation.SetUp && l.Installation.TrackingAsked, true)
 				equal(t, l.Installation.TrackFrom, model.Date(""))
-				equal(t, l.Installation.TimeZone, "Europe/Dublin")
 				people := get[[]model.Person](t)(s.People(t.Context()))
 				equal(t, len(people), 1)
 				equal(t, people[0].Currency, "")
+				equal(t, people[0].TimeZone, "")
 				if name != "nothing kept" {
 					equal(t, len(l.Kept.Periods), 2)
 				}
@@ -83,7 +83,7 @@ var untouched = []string{
 		text, exchange, raw FROM entries ORDER BY id`,
 	`SELECT * FROM ways ORDER BY kind, last4`,
 	`SELECT id, admin, name, email, look_back, colour, picture, picture_version FROM people ORDER BY id`,
-	`SELECT id, time_zone, bank_country, bank_name, set_up FROM installation`,
+	`SELECT id, bank_country, bank_name, set_up FROM installation`,
 }
 
 func dump(t *testing.T, db *sql.DB) (out []string) {

@@ -123,11 +123,19 @@ func (h *household) moveIn(ctx context.Context) error {
 	if err := h.alone(ctx); err != nil {
 		return err
 	}
-	if _, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Sam", Email: sam, LookBack: model.LookBackMonth, Last4: "2222"}); err != nil {
+	zone := devbank.Zone.String()
+	sam, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Sam", Email: sam, LookBack: model.LookBackMonth, Last4: "2222"})
+	if err != nil {
 		return err
 	}
-	_, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Jamie", Email: jamie, LookBack: model.LookBackPeriod})
-	return err
+	if err := h.store.ChangePerson(ctx, sam.ID, model.PersonChange{TimeZone: &zone}); err != nil {
+		return err
+	}
+	jamie, err := h.store.AddPerson(ctx, model.NewPerson{Name: "Jamie", Email: jamie, LookBack: model.LookBackPeriod})
+	if err != nil {
+		return err
+	}
+	return h.store.ChangePerson(ctx, jamie.ID, model.PersonChange{TimeZone: &zone})
 }
 
 // alone makes Alex the admin of a household of one.
@@ -136,11 +144,8 @@ func (h *household) alone(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	name := "Alex"
-	if err := h.store.ChangePerson(ctx, admin.ID, model.PersonChange{Name: &name}); err != nil {
-		return err
-	}
-	return h.store.UpdateInstallation(ctx, func(i *model.Installation) { i.TimeZone = devbank.Zone.String() })
+	name, zone := "Alex", devbank.Zone.String()
+	return h.store.ChangePerson(ctx, admin.ID, model.PersonChange{Name: &name, TimeZone: &zone})
 }
 
 // settle ends setup, as its last step does.

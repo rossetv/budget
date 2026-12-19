@@ -87,7 +87,11 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 		case c.claimed && !c.Admin:
 			return errForbidden
 		}
-		setup, err := s.view.Setup(r.Context())
+		ctx := r.Context()
+		if c.known {
+			ctx = model.WithTimeZone(ctx, model.EffectiveTimeZone(c.TimeZone, ctx))
+		}
+		setup, err := s.view.Setup(ctx)
 		if err != nil {
 			return err
 		}
@@ -137,13 +141,7 @@ func (s *server) setupAdmin(w http.ResponseWriter, r *http.Request, me model.Per
 	if !ok {
 		return badField("name")
 	}
-	if !validTimeZone(req.TimeZone) {
-		return badField("timeZone")
-	}
 	if err := s.store.ChangePerson(r.Context(), me.ID, model.PersonChange{Name: &name}); err != nil {
-		return err
-	}
-	if err := s.store.UpdateInstallation(r.Context(), func(i *model.Installation) { i.TimeZone = req.TimeZone }); err != nil {
 		return err
 	}
 	return noContent(w)

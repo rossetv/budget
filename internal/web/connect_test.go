@@ -109,7 +109,7 @@ func TestWhatIsSentIsChecked(t *testing.T) {
 		{"POST", "/api/budgets", `{"matched":false,"amount":15000,"every":"week","day":8}`, "day"},
 		{"POST", "/api/budgets", `{"matched":false,"amount":15000,"every":"year","day":1}`, "every"},
 		{"POST", "/api/budgets/preview", `{"matched":false,"amount":15000,"every":"day","day":3}`, "day"},
-		{"PATCH", "/api/settings", `{"timeZone":"Mars/Base"}`, "timeZone"},
+		{"PATCH", "/api/people/1", `{"timeZone":"Mars/Base"}`, "timeZone"},
 		{"GET", "/api/banks?country=Ireland", "", "country"},
 	} {
 		w := s.do(t, c.method, c.path, alex, c.body)

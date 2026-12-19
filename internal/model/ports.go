@@ -157,7 +157,7 @@ type Bank interface {
 	Balance(ctx context.Context, a Account, v *Visitor) (Balance, error)
 	// Entries gives everything booked from a day on and everything not yet booked, or the longest history
 	// the bank has when since is empty. Where the bank sends no booking date, docs/contract.md says which
-	// day takes its place, in loc. Entry.Key is left empty.
+	// day takes its place, in loc (UTC for reads). Entry.Key is left empty.
 	Entries(ctx context.Context, a Account, since Date, loc *time.Location, v *Visitor) ([]Entry, error)
 }
 
@@ -186,7 +186,7 @@ type Reader interface {
 	// to count is read for the admin, as in Count, without waiting for it.
 	Disconnect(ctx context.Context, connection int64, v Visitor) error
 	// SetTracking sets the tracking start, or clears it for an empty day, and marks that setup asked. ErrFuture
-	// for a day after today, in the installation's time zone. Nothing stored is changed or deleted.
+	// for a day after today, in the person's time zone. Nothing stored is changed or deleted.
 	SetTracking(ctx context.Context, from Date) error
 	// ChangeBudgets is Store.ChangeBudgets with Rules.Plan.
 	ChangeBudgets(ctx context.Context, e BudgetEdit) error

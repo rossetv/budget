@@ -203,7 +203,7 @@ func TestTheAgeIsThatOfTheBalanceWhenOnlyTheEntriesWereReadSince(t *testing.T) {
 	h.read(conn, model.AccountRead{Account: "main", State: model.AccountOpen, NoBalance: true, Entries: []model.Entry{bought("2027-05-04", "1111", 200)}})
 	page := h.period(h.sam, 0)
 	// Asking again could not bring a balance the bank has just not given.
-	if want := `{"updated":"2027-05-04T12:30:00+01:00","ageSeconds":18000,"nextTry":null}`; asJSON(t, page.Freshness) != want || page.Due {
+	if want := `{"updated":"2027-05-04T11:30:00Z","ageSeconds":18000,"nextTry":null}`; asJSON(t, page.Freshness) != want || page.Due {
 		t.Errorf("the page says %s, due %v; want %s and not due", asJSON(t, page.Freshness), page.Due, want)
 	}
 	h.now = h.now.Add(staleAfter + time.Second)
@@ -216,7 +216,7 @@ func TestTheAgeIsThatOfTheBalanceWhenOnlyTheEntriesWereReadSince(t *testing.T) {
 	}
 	s, err := h.Settings(t.Context())
 	h.must(err)
-	if got := s.Banks[0].Updated.Format(time.RFC3339); got != "2027-05-04T12:30:00+01:00" {
+	if got := s.Banks[0].Updated.Format(time.RFC3339); got != "2027-05-04T11:30:00Z" {
 		t.Errorf("Settings says the bank was read at %s", got)
 	}
 }
@@ -227,7 +227,7 @@ func TestTheAgeCountsFromTheLastSuccessfulRead(t *testing.T) {
 	h.now = h.now.Add(5*time.Hour + 500*time.Millisecond)
 	h.must(h.store.SaveTry(t.Context(), conn, model.Try{LastTry: h.now, Failures: 1}))
 	for name, got := range map[string]model.Freshness{"the page": h.period(h.sam, 0).Freshness, "a list": h.purchases(h.sam).Freshness} {
-		if want := `{"updated":"2027-05-04T12:30:00+01:00","ageSeconds":18000,"nextTry":null}`; asJSON(t, got) != want {
+		if want := `{"updated":"2027-05-04T11:30:00Z","ageSeconds":18000,"nextTry":null}`; asJSON(t, got) != want {
 			t.Errorf("%s says %s, want %s", name, asJSON(t, got), want)
 		}
 	}
@@ -311,35 +311,35 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
 			h.must(h.store.SaveTry(t.Context(), conn, model.Try{LastTry: h.now, NextTry: h.now.Add(hour)}))
 			return h
-		}, want{state: model.StateLoading, nextTry: "2027-05-04T13:30:00+01:00", missing: "Main"}},
+		}, want{state: model.StateLoading, nextTry: "2027-05-04T12:30:00Z", missing: "Main"}},
 		{"two banks read", func(t *testing.T) *home { return twoBanks(t).home },
-			want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true}},
+			want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true}},
 		{"the one read longest ago refuses", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.must(b.store.SaveTry(t.Context(), b.sample, model.Try{LastTry: b.now, NextTry: b.now.Add(6 * hour)}))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", nextTry: "2027-05-04T18:30:00+01:00"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", nextTry: "2027-05-04T17:30:00Z"}},
 		{"the other refuses", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.must(b.store.SaveTry(t.Context(), b.example, model.Try{LastTry: b.now, NextTry: b.now.Add(6 * hour)}))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true}},
 		{"the refusal is over", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.must(b.store.SaveTry(t.Context(), b.sample, model.Try{LastTry: b.now.Add(-6 * hour), NextTry: b.now.Add(-time.Minute)}))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true}},
 		{"a renewal leaves out an account that counts", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.approve(b.sample, "Sample Savings", b.now.AddDate(0, 0, 90), account("pocket", "Pocket", ""))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", unusable: "Joint account"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", unusable: "Joint account"}},
 		{"a bank that reaches no account any more has ended", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.approve(0, "Example Bank", b.now.AddDate(0, 0, 120), account("main", "Main account", "IE29AIBK93115212345678"))
 			b.must(b.store.SaveTry(t.Context(), b.example, model.Try{LastTry: b.now, Ended: true}))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true}},
 		{"a bank gives the entries of the only account and no balance", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
@@ -352,7 +352,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			b.read(b.example, counted("main", 1000))
 			b.read(b.sample, counted("joint", 3000), model.AccountRead{Account: "pocket", State: model.AccountOpen, NoBalance: true})
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T12:30:00+01:00", missing: "Pocket"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T11:30:00Z", missing: "Pocket"}},
 		{"a bank gives no balance for one account and the other is not read yet", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.count("pocket")
@@ -366,7 +366,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			h.count("main", "joint")
 			h.read(conn, counted("main", 1000))
 			return h
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T12:30:00+01:00", missing: "Joint"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T11:30:00Z", missing: "Joint"}},
 		{"a bank failed on an account a quarter of an hour ago", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""), account("joint", "Joint", ""))
@@ -374,7 +374,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			h.read(conn, counted("main", 1000))
 			h.now = h.now.Add(staleAfter + time.Second)
 			return h
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T12:30:00+01:00", due: true, missing: "Joint"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T11:30:00Z", due: true, missing: "Joint"}},
 		{"the bank refuses the only account", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
@@ -395,33 +395,33 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			b.read(b.example, model.AccountRead{Account: "main", State: model.AccountUnreadable})
 			b.now = b.now.Add(20 * time.Minute)
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true, unusable: "Main account"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true, unusable: "Main account"}},
 		{"a third account ticked and not read yet", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.count("main", "joint", "pocket")
 			b.read(b.example, counted("main", 1000))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true, missing: "Pocket"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true, missing: "Pocket"}},
 		{"an account that counts can no longer be read", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.read(b.sample, model.AccountRead{Account: "joint", State: model.AccountUnreadable}, leftOut("pocket"))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", unusable: "Joint account"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", unusable: "Joint account"}},
 		{"access to a bank that counts ends in seven days", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.approve(b.sample, "Sample Savings", b.now.Add(7*24*hour), account("joint", "Joint account", ""), account("pocket", "Pocket", ""))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true, alex: "Sample Savings 7 days, counts"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true, alex: "Sample Savings 7 days, counts"}},
 		{"in eight days", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.approve(b.sample, "Sample Savings", b.now.Add(8*24*hour), account("joint", "Joint account", ""), account("pocket", "Pocket", ""))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T10:30:00+01:00", due: true}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T09:30:00Z", due: true}},
 		{"a bank that counts has ended", func(t *testing.T) *home {
 			b := twoBanks(t)
 			b.must(b.store.SaveTry(t.Context(), b.sample, model.Try{LastTry: b.now, NextTry: b.now.Add(hour), Ended: true}))
 			return b.home
-		}, want{state: model.StateDisconnected, figures: true, updated: "2027-05-04T10:30:00+01:00",
+		}, want{state: model.StateDisconnected, figures: true, updated: "2027-05-04T09:30:00Z",
 			alex: "Sample Savings ended, counts", sam: "Sample Savings ended, counts"}},
 		{"the approval of a bank that counts ran out before the first read", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
@@ -434,7 +434,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 			b.read(b.example, counted("main", 1000))
 			b.must(b.store.SaveTry(t.Context(), b.sample, model.Try{LastTry: b.now, Ended: true}))
 			return b.home
-		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T12:30:00+01:00", alex: "Sample Savings ended"}},
+		}, want{state: model.StateLive, figures: true, updated: "2027-05-04T11:30:00Z", alex: "Sample Savings ended"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -588,15 +588,15 @@ func TestSettingsListEachBankWithItsAccounts(t *testing.T) {
 	b.read(b.sample, counted("joint", 3000))
 	s, err := b.Settings(t.Context())
 	b.must(err)
-	const want = `[{"id":1,"country":"IE","name":"Example Bank","connected":true,"accessEnds":"2027-08-02","updated":"2027-05-04T12:30:00+01:00",` +
+	const want = `[{"id":1,"country":"IE","name":"Example Bank","connected":true,"accessEnds":"2027-08-02","updated":"2027-05-04T11:30:00Z",` +
 		`"accounts":[{"id":"main","name":"Main account","kind":"current","ending":"5678","currency":"EUR","state":"open","counts":true}]},` +
-		`{"id":2,"country":"IE","name":"Sample Savings","connected":true,"accessEnds":"2027-06-16","updated":"2027-05-04T12:30:00+01:00",` +
+		`{"id":2,"country":"IE","name":"Sample Savings","connected":true,"accessEnds":"2027-06-16","updated":"2027-05-04T11:30:00Z",` +
 		`"accounts":[{"id":"joint","name":"Joint account","kind":"current","ending":"4300","currency":"EUR","state":"open","counts":true},` +
 		`{"id":"pocket","name":"Pocket","kind":"current","ending":"","currency":"EUR","state":"open","counts":false}]}]`
 	if got := asJSON(t, s.Banks); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
-	if s.TimeZone != "Europe/Dublin" || len(s.People) != 2 || s.Budget.Currency.Code != "EUR" || s.Budget.Transfers == nil {
+	if s.People[0].TimeZone != "Europe/Dublin" || len(s.People) != 2 || s.Budget.Currency.Code != "EUR" || s.Budget.Transfers == nil {
 		t.Errorf("got %s", asJSON(t, s))
 	}
 }
@@ -644,8 +644,7 @@ func TestSetupIsPickedUpWhereItWasLeft(t *testing.T) {
 	h.must(err)
 	step(model.SetupAdmin)
 	name, zone := "Alex", "Europe/Dublin"
-	h.must(h.store.ChangePerson(t.Context(), alex.ID, model.PersonChange{Name: &name}))
-	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TimeZone = zone }))
+	h.must(h.store.ChangePerson(t.Context(), alex.ID, model.PersonChange{Name: &name, TimeZone: &zone}))
 	step(model.SetupPeople)
 	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.Bank = model.BankID{Country: "IE", Name: "Example Bank"} }))
 	step(model.SetupBank)

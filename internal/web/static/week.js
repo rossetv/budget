@@ -3,7 +3,7 @@
 // earlier periods and asking for fresh figures.
 {
   const { $, $$, h, vars, icons, calm, wait, move, spring, POP, money, addDays, daysBetween } = kit;
-  const { day, weekday, yearOf, clock, both, capital, face, api, words, toast, periodOf, sky } = kit;
+  const { day, weekday, yearOf, clock, localDay, setZone, both, capital, face, api, words, toast, periodOf, sky } = kit;
 
   // ---- the parts of the page
 
@@ -112,6 +112,7 @@
 
   function take(page) {
     view.page = page;
+    setZone(page.timeZone);
     answers++;
     heard = { steady: performance.now(), clock: Date.now() };
     for (const known of earlierPeriods.values()) known.old = true;
@@ -129,7 +130,7 @@
     if (!next) return '';
     const left = Date.parse(next) - (updated ? Date.parse(updated) + seconds() * 1000 : Date.now());
     if (left <= 0) return '';
-    const date = next.slice(0, 10);
+    const date = localDay(next);
     return daysBetween(today, date) > 0 ? `${clock(next)} ${on(date)}` : clock(next);
   }
 
@@ -356,7 +357,7 @@
 
   // "today", "yesterday" or the date, for when the figures are from
   function when(time) {
-    const date = time.slice(0, 10);
+    const date = localDay(time);
     const ago = daysBetween(date, view.page.today);
     if (ago <= 0) return clock(time);
     const long = { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) };

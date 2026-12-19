@@ -33,11 +33,9 @@ type planned struct {
 	since model.Date
 }
 
-func planFor(l model.Ledger, connection int64, now time.Time) (plan, error) {
-	loc, err := time.LoadLocation(l.Installation.TimeZone)
-	if err != nil {
-		return plan{}, err
-	}
+func planFor(l model.Ledger, connection int64, now time.Time) plan {
+	// Reads are shared and the stored copy is kept in UTC, so their days are counted in UTC.
+	loc := time.UTC
 	today := model.DateOf(now.In(loc))
 	unbooked := map[string]model.Date{}
 	for _, e := range l.Entries {
@@ -52,7 +50,7 @@ func planFor(l model.Ledger, connection int64, now time.Time) (plan, error) {
 		p.accounts = append(p.accounts, planned{a, since(a.LastRead, unbooked[a.Hash], today, loc)})
 	}
 	slices.SortStableFunc(p.accounts, func(a, b planned) int { return worse(!a.Counts, !b.Counts) })
-	return p, nil
+	return p
 }
 
 // worse puts false before true.

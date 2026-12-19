@@ -191,7 +191,6 @@ func home(t *testing.T, test func(t *testing.T, a *app)) {
 		s, err := store.Open(t.Context(), dir)
 		must(t, err)
 		t.Cleanup(func() { _ = s.Close() })
-		must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TimeZone = "Europe/Dublin" }))
 		a := &app{t: t, store: s, logs: new(bytes.Buffer), clock: time.Now, bank: &pretendBank{
 			entries:  map[string][]model.Entry{},
 			balances: map[string]model.Cents{household.UID: 12345, savings.UID: 99900, pocket.UID: 500},

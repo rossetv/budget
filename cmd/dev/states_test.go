@@ -184,7 +184,7 @@ func household3(s shown) {
 
 func noBankYet(s shown) {
 	household3(s)
-	s.is("no bank is chosen", s.Installation.Bank == model.BankID{} && s.Installation.TimeZone != "" && len(s.Connections) == 0)
+	s.is("no bank is chosen", s.Installation.Bank == model.BankID{} && len(s.people) > 0 && s.people[0].TimeZone != "" && len(s.Connections) == 0)
 }
 
 func accessEnded(s shown) {

@@ -446,21 +446,24 @@ try {
 
     await check('the profile opens from the menu', async () => {
       const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
       await page.until(`heading_() === 'Your profile' && [...top_().querySelectorAll('input')].some((i) => i.value === 'Alex')`, 'the profile');
+      await page.until(`!!byText_('button.row', 'Time zone', top_())`, 'the time zone row');
       await fits(page);
       await finished(page);
     });
 
     await check('Settings shows the budget and the banks, and opens each', async () => {
       const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Settings')`, 'the menu');
       await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
       await page.until(`heading_() === 'Settings'`, 'Settings');
-      for (const section of ['Budget', 'People', 'Banks', 'Time']) {
+      for (const section of ['Budget', 'People', 'Banks']) {
         await page.until(`!!byText_('h2.sec', ${JSON.stringify(section)})`, `${section} in Settings`);
       }
       await page.run(`byText_('button.row', 'every').click()`);
@@ -470,6 +473,35 @@ try {
       await page.until(`heading_() === 'Settings'`, 'Settings again');
       await page.run(`byText_('button.row', 'Example Bank').click()`);
       await page.until(`heading_().includes('Example Bank')`, 'the bank');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('a person chooses their time zone from their profile', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
+      await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await tap(page, 'button.row', 'Time zone');
+      await page.until(`heading_() === 'Time zone'`, 'the time zone picker');
+      expect(/Automatic/.test(await page.run(`top_().innerText`)), 'the picker does not offer automatic');
+      await tap(page, 'label.way', 'Asia/Tokyo');
+      await fits(page);
+      await page.run(`top_().querySelector('button.save').click()`);
+      await page.until(`heading_() === 'Your profile' && /Asia\\/Tokyo/.test(top_().innerText)`, 'the chosen zone on the profile');
+      const profile = await asJson(page, '/api/profile');
+      expect(profile.person.timeZone === 'Asia/Tokyo', `the profile saved ${profile.person.timeZone}`);
+      await tap(page, 'button.row', 'Time zone');
+      await page.until(`heading_() === 'Time zone'`, 'the time zone picker');
+      await tap(page, 'label.way', 'Automatic');
+      await page.run(`top_().querySelector('button.save').click()`);
+      await page.until(`heading_() === 'Your profile' && /Automatic/.test(top_().innerText)`, 'automatic again');
+      const cleared = await asJson(page, '/api/profile');
+      expect(cleared.person.timeZone === '', `the profile kept ${cleared.person.timeZone}`);
       await fits(page);
       await finished(page);
     });

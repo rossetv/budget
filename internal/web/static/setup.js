@@ -4,7 +4,7 @@
   ('use strict');
   const { $, $$, h, drawing, icons, calm, wait, move, spring, POP, day, both, WEEKDAYS, ordinal, rhythm } =
     kit;
-  const { lookBacks, periodOf, face, api, words, field, select, choices, timeZones, shake, explain } = kit;
+  const { lookBacks, periodOf, face, api, words, field, select, choices, shake, explain } = kit;
   const { personForm, toast, wholeCash, parseAmount, currencySymbol, KINDS, tile, sky, bankCountry } = kit;
 
   const app = $('#app');
@@ -329,7 +329,6 @@
 
   function adminStep() {
     const me = admin();
-    const zone = house().timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const name = h('input', {
       type: 'text',
       name: 'name',
@@ -338,7 +337,6 @@
       value: me.name,
       'data-first': true,
     });
-    const zones = timeZones(zone).map((one) => [one, one.replaceAll('_', ' ')]);
     const button = go('Continue');
 
     async function send(e) {
@@ -348,7 +346,7 @@
       if (!typed || [...typed].length > 30) return explain(new kit.Failure('bad-request', 'name'), form);
       await busy(button, async () => {
         try {
-          await api('POST', '/api/setup/admin', { name: typed, timeZone: form.elements.timeZone.value });
+          await api('POST', '/api/setup/admin', { name: typed });
           saved(form);
           await reread();
         } catch (failure) {
@@ -369,11 +367,6 @@
         '.grow',
         field('Your name', name),
         h('.field.tall', h('b', 'Signed in as'), h('.fixed', me.email)),
-        field(
-          'Time zone',
-          select({ name: 'timeZone' }, zones, zone),
-          'Decides when a day, a week and a month begin',
-        ),
       ),
       button,
     );

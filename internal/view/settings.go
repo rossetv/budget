@@ -82,7 +82,6 @@ func (s *sight) settings() model.Settings {
 	out := model.Settings{
 		Budget:     s.money.rules.Budget(),
 		Banks:      []model.BankStatus{},
-		TimeZone:   s.ledger.Installation.TimeZone,
 		People:     []model.PersonDetail{},
 		Ways:       ways,
 		OlderWays:  older,
