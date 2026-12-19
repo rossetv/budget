@@ -587,20 +587,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.buy-meta .cat-mi i {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--edge);
-}
-.buy-meta .cat-mi[data-src='own'] i,
-.buy-meta .cat-mi[data-src='ownNone'] i {
-  background: var(--blue);
-}
-.buy-meta .cat-mi[data-src='merchant'] i {
-  background: light-dark(#b45309, #f0b35e);
-}
 .mini-tag {
   display: inline-flex;
   align-items: center;

@@ -792,27 +792,11 @@
     amount ? money(currency, amount, view.page.currency.code) : `in ${currency}`;
 
   const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
-  const SOURCE_LABELS = {
-    own: 'Your choice',
-    ownNone: 'Your choice',
-    merchant: 'Merchant default',
-    bank: 'From the bank',
-    none: 'Not set',
-  };
-  // Where the shown category comes from: the merchant's default when that is what shows, else the
-  // purchase's own choice, the bank's, or none.
-  function sourceOf(p) {
-    if (p.merchantCategoryId && p.categoryId === p.merchantCategoryId) return 'merchant';
-    if (p.ownCategory) return p.categoryId ? 'own' : 'ownNone';
-    if (p.categoryId) return 'bank';
-    return 'none';
-  }
 
   function row(p) {
     const back = p.amount < 0;
     const way = { transfer: 'Bank transfer', debit: 'Direct debit' }[p.way?.kind];
     const cat = p.category ? categoryOf(p) : null;
-    const src = sourceOf(p);
     return h(
       'li',
       h(
@@ -830,11 +814,8 @@
             'span.buy-meta',
             h(
               'span.mi.cat-mi',
-              { 'data-src': src, title: SOURCE_LABELS[src] },
               p.category ? kit.catIcon(cat?.icon) : icons.uncat(),
               h('span.cat-label', p.category || 'Uncategorised'),
-              h('i', { 'aria-hidden': 'true' }),
-              h('span.sr', ` (${SOURCE_LABELS[src]})`),
             ),
             p.time && h('span.mi', p.time),
             way && h('span.mi', way),

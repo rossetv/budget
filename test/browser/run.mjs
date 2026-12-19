@@ -3834,7 +3834,6 @@ try {
       const orig = row.querySelector('.buy-amt .orig');
       const pending = row.querySelector('.mini-tag.pending');
       const refund = row.querySelector('.mini-tag.refund');
-      const dot = cat?.querySelector('i');
       const pager = document.querySelector('.pager');
       return {
         cls: String(row.className),
@@ -3847,13 +3846,14 @@ try {
         catBox: box(cat),
         catName: catName?.textContent || '',
         catStyle: catName ? { overflow: style(catName).overflowX, ellipsis: style(catName).textOverflow, nowrap: style(catName).whiteSpace } : null,
-        catSrc: cat?.getAttribute('data-src') || null,
-        catSource: cat?.querySelector('.sr')?.textContent.trim() || '',
+        catKids: cat ? [...cat.children].map((c) => c.tagName.toLowerCase() + (c.getAttribute('class') ? '.' + c.className : '')) : [],
+        catText: cat?.textContent.trim() || '',
+        catSrc: cat?.hasAttribute('data-src') || false,
+        catTitle: cat?.getAttribute('title') || null,
+        catSr: !!cat?.querySelector('.sr'),
         dashed: !!cat?.querySelector('svg rect[stroke-dasharray]'),
         cross: !!cat?.querySelector('svg path'),
         svg: !!cat?.querySelector('svg'),
-        dotBox: box(dot),
-        dotColor: dot ? style(dot).backgroundColor : null,
         amount: amt?.textContent || '',
         amountBox: box(amt),
         amountColor: amt ? style(amt).color : null,
@@ -3938,27 +3938,24 @@ try {
           await finished(page);
         });
 
-        await check(`the purchase list shows where each category comes from at ${look}`, async () => {
+        await check(`the purchase list shows only the category icon and name in each row at ${look}`, async () => {
           const page = await fresh();
           const cases = [
-            ['Corner Shop', 'own', 'Your choice', 'Specialist kitchenware & tools'],
-            ['Harbour Cafe', 'ownNone', 'Your choice', 'Uncategorised'],
-            ['The Old Town Artisanal Grocery', 'merchant', 'Merchant default', 'Household & cleaning'],
-            ['TIDEWATER', 'bank', 'From the bank', 'Bills & utilities'],
-            ['Roaming Data Store Trip*Bundle', 'none', 'Not set', 'Uncategorised'],
+            ['Corner Shop', 'Specialist kitchenware & tools'],
+            ['Harbour Cafe', 'Uncategorised'],
+            ['The Old Town Artisanal Grocery', 'Household & cleaning'],
+            ['TIDEWATER', 'Bills & utilities'],
+            ['Roaming Data Store Trip*Bundle', 'Uncategorised'],
           ];
-          const dots = {};
-          for (const [name, src, label, category] of cases) {
+          for (const [name, category] of cases) {
             const row = await listRow(page, name);
             expect(row, `the ${name} row is missing from the list`);
-            expect(row.catSrc === src, `the ${name} source reads ${JSON.stringify(row.catSrc)}, not ${src}`);
-            expect(row.catSource.includes(label), `the ${name} source label reads ${JSON.stringify(row.catSource)}, not ${label}`);
             expect(row.catName === category, `the ${name} category reads ${JSON.stringify(row.catName)}, not ${category}`);
-            expect(row.dotBox && row.dotBox[4] > 0 && row.dotBox[5] > 0, `the ${name} source marker is not visible: ${JSON.stringify(row.dotBox)}`);
-            expect(row.dotBox[2] <= row.catBox[2] + 0.5, `the ${name} source marker sits outside its category`);
-            dots[src] = row.dotColor;
+            expect(row.catText === category, `the ${name} category line carries extra text ${JSON.stringify(row.catText)}`);
+            expect(row.catKids.length === 2 && row.catKids[0] === 'svg' && row.catKids[1] === 'span.cat-label', `the ${name} category line holds ${JSON.stringify(row.catKids)}`);
+            expect(!row.catSrc && row.catTitle === null && !row.catSr, `the ${name} row still carries a source marker: ${JSON.stringify({ src: row.catSrc, title: row.catTitle, sr: row.catSr })}`);
+            expect(row.catBox[0] >= row.rowBox[0] - 0.5 && row.catBox[2] <= row.whatBox[2] + 0.5, `the ${name} category overflows its column: ${row.catBox} in ${row.whatBox}`);
           }
-          expect(dots.own === dots.ownNone && dots.merchant !== dots.own && dots.merchant !== dots.bank && dots.bank === dots.none, `the source dots read ${JSON.stringify(dots)}`);
           await finished(page);
         });
 
