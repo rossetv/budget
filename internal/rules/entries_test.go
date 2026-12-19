@@ -252,6 +252,57 @@ func TestAPurchaseGivesItsTimeInThePersonsZoneAcrossTheBanksDay(t *testing.T) {
 	}
 }
 
+func TestATimeIsShownAtMostAMonthFromTheEntrysDayInUTC(t *testing.T) {
+	utc := func(day string) time.Time {
+		v, err := time.Parse("2006-01-02 15:04", day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	h := newHistory(t)
+	noTime := func(key, reference string, amount model.Cents) model.Entry {
+		return model.Entry{Account: "main", Key: key, Reference: reference, Status: model.StatusBooked, Kind: model.EntryCard, Amount: amount, Currency: "EUR", BookingDate: "2026-01-15"}
+	}
+	// 6992572e is 2026-02-15 23:30 UTC, 31 days after the bank day.
+	// 6992653e is 2026-02-16 00:30 UTC, 32 days after it, though still the 15th in New York.
+	h.Entries = append(h.Entries, noTime("month-after", "6992572e", 500), noTime("month-and-a-day-after", "6992653e", 600))
+	l := h.Ledger
+	l.Accounts = slices.Clone(l.Accounts)
+	read := utc("2026-01-16 12:00")
+	l.Accounts[0].LastRead = read
+	cases := []struct {
+		zone string
+		at   string
+	}{
+		{"Europe/Dublin", "2026-02-15 23:30"},
+		{"Asia/Almaty", "2026-02-16 04:30"},
+		{"America/New_York", "2026-02-15 18:30"},
+	}
+	for _, c := range cases {
+		got := New(l, read.In(zone(t, c.zone))).Spending()
+		var monthAfter, andADay *model.Spending
+		for i := range got {
+			switch got[i].Cost {
+			case 500:
+				monthAfter = &got[i]
+			case 600:
+				andADay = &got[i]
+			}
+		}
+		if monthAfter == nil || andADay == nil {
+			t.Errorf("%s: got %+v, want both entries", c.zone, got)
+			continue
+		}
+		if got := monthAfter.At.Format("2006-01-02 15:04"); got != c.at {
+			t.Errorf("%s: 31 days away shows %s, want %s", c.zone, got, c.at)
+		}
+		if !andADay.At.IsZero() {
+			t.Errorf("%s: 32 days away shows %s, want no time", c.zone, andADay.At.Format("2006-01-02 15:04"))
+		}
+	}
+}
+
 func TestAnOriginalAmountIsNeverGuessed(t *testing.T) {
 	pounds := func(change func(*model.Entry)) model.Entry {
 		e := model.Entry{Kind: model.EntryCard, Amount: 2945, Exchange: &model.Exchange{
