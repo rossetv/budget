@@ -2,192 +2,155 @@ package rules
 
 import (
 	"math/big"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rates"
 )
-
-func cur(code string, decimals int, perEuro string) rates.Currency {
-	return curMargin(code, decimals, perEuro, "0.07")
-}
-
-func curMargin(code string, decimals int, perEuro, margin string) rates.Currency {
-	r, _ := new(big.Rat).SetString(perEuro)
-	m, _ := new(big.Rat).SetString(margin)
-	return rates.Currency{Code: code, Decimals: decimals, PerEuro: r, Margin: m}
-}
 
 var euro = model.CurrencyOf("EUR")
 
-var made = []rates.Currency{
-	cur("AAA", 2, "0.8"),
-	cur("BBB", 0, "60"),
-	cur("CCC", 3, "0.05"),
-	cur("DDD", 2, "1000"),
-	cur("EEE", 2, "1.5"),
-	cur("FFF", 2, "1.6"),
+// A made-up day: a euro is 502 tenge, 1.07 dollars and 0.85 pounds.
+func dayOf(day model.Date) model.DayRates {
+	return model.DayRates{Day: day, PerUnit: map[string]float64{"EUR": 502, "USD": 469.158878504672, "GBP": 590.588235294117, "XDR": 650, "AAA": 0}}
 }
 
-func TestOriginalCurrencyNamesAmountWhenOneFits(t *testing.T) {
+func purchase(amount model.Cents, rate string, change ...func(*model.Entry)) model.Entry {
+	e := model.Entry{Kind: model.EntryCard, Amount: amount, BookingDate: "2026-05-12", Exchange: &model.Exchange{Currency: "EUR", Rate: rate}}
+	for _, c := range change {
+		c(&e)
+	}
+	return e
+}
+
+func TestAnOriginalIsWorkedOutFromTheBanksRate(t *testing.T) {
+	days := []model.DayRates{dayOf("2026-05-11")}
+	cases := []struct {
+		name string
+		e    model.Entry
+		want *model.Original
+	}{
+		{"the roundest of several tenge amounts", purchase(378, "503.40"), &model.Original{Currency: "KZT", Amount: "1900.00", Approximate: true}},
+		{"a multiple of five when no hundred fits", purchase(381, "503.40"), &model.Original{Currency: "KZT", Amount: "1915.00", Approximate: true}},
+		{"one amount fits", purchase(1856, "1.0778"), &model.Original{Currency: "USD", Amount: "20.00"}},
+		{"money back", purchase(378, "503.40", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "KZT", Amount: "1900.00", Approximate: true}},
+		{"a fee inside the amount", purchase(1900, "1.0778", func(e *model.Entry) { e.Exchange.InstructedAmount = "18.56" }), &model.Original{Currency: "USD", Amount: "20.00"}},
+		{"a fee and an amount that is no number", purchase(1900, "1.0778", func(e *model.Entry) { e.Exchange.InstructedAmount = "x" }), &model.Original{Currency: "USD"}},
+		{"between two currencies", purchase(1000, "0.96"), nil},
+		{"near none", purchase(1000, "7.5"), nil},
+		{"no usable rate", purchase(1000, "0"), nil},
+		{"a rate the other way round", purchase(1000, "1.07", func(e *model.Entry) { e.Exchange.Currency = "USD" }), nil},
+		{"the bank's own original", purchase(1000, "1.07", func(e *model.Entry) {
+			e.Exchange.InstructedCurrency, e.Exchange.InstructedAmount = "CHF", "9.50"
+		}), &model.Original{Currency: "CHF", Amount: "9.50"}},
+		{"a payment a week after the day", purchase(1856, "1.0778", func(e *model.Entry) { e.BookingDate = "2026-05-18" }), &model.Original{Currency: "USD", Amount: "20.00"}},
+		{"a payment more than a week after", purchase(1856, "1.0778", func(e *model.Entry) { e.BookingDate = "2026-05-19" }), nil},
+		{"a payment before the first day", purchase(1856, "1.0778", func(e *model.Entry) { e.BookingDate = "2026-05-10" }), nil},
+	}
+	for _, c := range cases {
+		got := paidIn(c.e, euro, days)
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestTheLatestDayOnOrBeforeThePaymentNamesTheCurrency(t *testing.T) {
+	older, newer := dayOf("2026-05-05"), dayOf("2026-05-11")
+	newer.PerUnit["USD"] = 700 // the dollar is dear on the later day alone
+	e := purchase(1856, "1.0778")
+	if got := paidIn(e, euro, []model.DayRates{older, newer}); got != nil {
+		t.Errorf("got %+v, want the later day to decide", got)
+	}
+	e.BookingDate = "2026-05-10"
+	if got := paidIn(e, euro, []model.DayRates{older, newer}); got == nil || got.Currency != "USD" {
+		t.Errorf("got %+v, want the earlier day to decide", got)
+	}
+}
+
+func TestTheSpecialDrawingRightIsNeverNamed(t *testing.T) {
+	day := dayOf("2026-05-11")
+	day.PerUnit["XDR"] = day.PerUnit["EUR"] / 1.07
+	if got := nameCurrency([]model.DayRates{day}, "2026-05-12", "1.07"); got != "USD" {
+		t.Errorf("got %q, want USD", got)
+	}
+	delete(day.PerUnit, "USD")
+	if got := nameCurrency([]model.DayRates{day}, "2026-05-12", "1.07"); got != "" {
+		t.Errorf("got %q, want nothing", got)
+	}
+}
+
+func TestNothingIsNamedWithoutDaysOrAEuroRate(t *testing.T) {
+	e := purchase(1856, "1.0778")
+	if got := paidIn(e, euro, nil); got != nil {
+		t.Errorf("no days: %+v", got)
+	}
+	day := dayOf("2026-05-11")
+	delete(day.PerUnit, "EUR")
+	if got := paidIn(e, euro, []model.DayRates{day}); got != nil {
+		t.Errorf("no euro rate: %+v", got)
+	}
+	if got := paidIn(e, model.CurrencyOf("GBP"), []model.DayRates{dayOf("2026-05-11")}); got != nil {
+		t.Errorf("an account in pounds: %+v", got)
+	}
+}
+
+func TestWithoutDaysTheBanksOwnOriginalsAreStillShown(t *testing.T) {
+	e := purchase(1150, "1.0730", func(e *model.Entry) {
+		e.Exchange.InstructedCurrency, e.Exchange.InstructedAmount = "USD", "12.34"
+	})
+	if got := paidIn(e, euro, nil); got == nil || *got != (model.Original{Currency: "USD", Amount: "12.34"}) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestNoAmountIsNamedWhenNoneOrNoSingleRoundestFits(t *testing.T) {
 	cases := []struct {
 		name, euro, rate string
-		want             model.Original
+		decimals         int
 	}{
-		{"two decimals", "12.00", "0.8000", model.Original{Currency: "AAA", Amount: "9.60"}},
-		{"no decimals", "3.00", "60.0", model.Original{Currency: "BBB", Amount: "180"}},
-		{"three decimals", "100.00", "0.05000", model.Original{Currency: "CCC", Amount: "5.000"}},
+		{"none fits", "10.00", "0.0100", 0},
+		{"two as round as each other", "1.00", "1030", 2},
 	}
 	for _, c := range cases {
-		got, ok := originalIn(made, euro, c.euro, c.rate)
-		if !ok || got != c.want {
-			t.Errorf("%s: got %+v %v, want %+v", c.name, got, ok, c.want)
+		if got, approx := roundestAmount(c.euro, c.rate, 2, c.decimals); got != "" || approx {
+			t.Errorf("%s: got %q %v", c.name, got, approx)
 		}
 	}
 }
 
-func TestOriginalCurrencyOnlyCurrencyWhenSeveralAmountsFit(t *testing.T) {
-	cases := []struct{ name, euro, rate string }{
-		{"a cent is many units", "5.00", "1000.00"},
-		{"rate given too coarsely", "10.00", "0.8"},
-		{"no decimals, two fit", "3.00", "100.000"},
-	}
-	for _, c := range cases {
-		list := made
-		if c.name == "no decimals, two fit" {
-			list = []rates.Currency{cur("BBB", 0, "100")}
-		}
-		got, ok := originalIn(list, euro, c.euro, c.rate)
-		if !ok || got.Currency == "" || got.Amount != "" {
-			t.Errorf("%s: got %+v %v, want the currency alone", c.name, got, ok)
-		}
+func TestTheEnumerationIsBounded(t *testing.T) {
+	// a rate with no digits after the point is known to half a unit, so a tenge price spans a huge range
+	if got, approx := roundestAmount("1.00", "500000", 2, 2); got != "" || approx {
+		t.Errorf("got %q %v, want none", got, approx)
 	}
 }
 
-func TestOriginalCurrencyNothingBetweenTwoCurrencies(t *testing.T) {
-	// 1.55 is within the drift of both EEE and FFF
-	if got, ok := originalIn(made, euro, "10.00", "1.55"); ok {
-		t.Errorf("got %+v, want nothing", got)
-	}
-	// and a rate near none of them
-	if got, ok := originalIn(made, euro, "10.00", "7.5"); ok {
-		t.Errorf("got %+v, want nothing", got)
-	}
-}
-
-func TestOriginalCurrencyAllowsDriftButNotMore(t *testing.T) {
-	if got, ok := originalIn(made, euro, "10.00", "0.8480"); !ok || got.Currency != "AAA" {
-		t.Errorf("6%% above: got %+v %v", got, ok)
-	}
-	if got, ok := originalIn(made, euro, "10.00", "0.8800"); ok {
-		t.Errorf("10%% above: got %+v, want nothing", got)
-	}
-	if got, ok := originalIn(made, euro, "10.00", "0.7440"); !ok || got.Currency != "AAA" {
-		t.Errorf("7%% below: got %+v %v", got, ok)
-	}
-}
-
-func TestOriginalCurrencyNothingWithoutAUsableRate(t *testing.T) {
-	for _, rate := range []string{"", "0", "-1", "abc"} {
-		if got, ok := originalIn(made, euro, "10.00", rate); ok {
-			t.Errorf("rate %q: got %+v, want nothing", rate, got)
-		}
-	}
-}
-
-func TestOriginalCurrencyKeepsCurrencyWhenEuroIsNotInCents(t *testing.T) {
-	got, ok := originalIn(made, euro, "12.005", "0.8000")
-	if !ok || got.Currency != "AAA" || got.Amount != "" {
-		t.Errorf("got %+v %v, want the currency alone", got, ok)
-	}
-}
-
-func TestOriginalCurrencyPackedList(t *testing.T) {
-	got, ok := originalIn(reference().Currencies, euro, "10.00", "499")
-	if !ok || got.Currency != "KZT" || got.Amount != "" {
-		t.Errorf("KZT: got %+v %v", got, ok)
-	}
-	got, ok = originalIn(reference().Currencies, euro, "12.00", "0.8535")
-	if !ok || got.Currency != "GBP" || got.Amount != "10.24" {
-		t.Errorf("GBP: got %+v %v", got, ok)
-	}
-}
-
-// At its own reference rate a currency is either named correctly or not at
-// all; a pegged or neighbouring currency must never take its place.
-func TestOriginalCurrencyNeverNamesAnotherAtReferenceRate(t *testing.T) {
-	list := reference().Currencies
-	for _, c := range list {
-		got, ok := originalIn(list, euro, "10.00", c.PerEuro.FloatString(6))
-		if ok && got.Currency != c.Code {
-			t.Errorf("%s was named %s", c.Code, got.Currency)
-		}
-	}
-}
-
-func TestOriginalCurrencyNamesDistinctCurrenciesAtReferenceRate(t *testing.T) {
-	list := reference().Currencies
-	for _, code := range []string{"USD", "GBP", "KZT", "CHF", "JPY", "BRL", "HUF"} {
-		for _, c := range list {
-			if c.Code != code {
+// Whatever it names must turn into the euro amount taken: rounded up to the cent, at some rate the bank's digits allow.
+func TestAnAmountNamedAlwaysFits(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 3000 {
+		cents := model.Cents(1 + rng.IntN(500000))
+		rate := big.NewRat(int64(1+rng.IntN(60000)), int64(10+rng.IntN(3))*[]int64{1, 10, 100, 1000}[rng.IntN(4)])
+		digits := rng.IntN(5)
+		rs := rate.FloatString(digits)
+		for _, decimals := range []int{0, 2, 3} {
+			got, _ := roundestAmount(decimal(cents, 2), rs, 2, decimals)
+			if got == "" {
 				continue
 			}
-			if got, ok := originalIn(list, euro, "10.00", c.PerEuro.FloatString(6)); !ok || got.Currency != code {
-				t.Errorf("%s: got %+v %v", code, got, ok)
+			o, _ := new(big.Rat).SetString(got)
+			r, _ := new(big.Rat).SetString(rs)
+			half := big.NewRat(1, 2)
+			half.Quo(half, new(big.Rat).SetInt(pow10(digits)))
+			e := new(big.Rat).SetFrac(big.NewInt(int64(cents)), big.NewInt(100))
+			// the price in euro is amount / rate, for a rate within half a unit of the digits
+			lo := new(big.Rat).Quo(o, new(big.Rat).Add(r, half))
+			hi := new(big.Rat).Quo(o, new(big.Rat).Sub(r, half))
+			cent := big.NewRat(1, 100)
+			if hi.Cmp(new(big.Rat).Sub(e, cent)) <= 0 || lo.Cmp(e) > 0 {
+				t.Fatalf("%s at %s named for %s euro does not fit", got, rs, e.FloatString(2))
 			}
 		}
-	}
-}
-
-// The gulf currencies are pegged within a few per cent of each other, so none can be named.
-func TestOriginalCurrencyNothingForCurrenciesThatCannotBeToldApart(t *testing.T) {
-	list := reference().Currencies
-	for _, code := range []string{"AED", "SAR", "QAR"} {
-		for _, c := range list {
-			if c.Code != code {
-				continue
-			}
-			if got, ok := originalIn(list, euro, "10.00", c.PerEuro.FloatString(6)); ok {
-				t.Errorf("%s was named %+v", code, got)
-			}
-		}
-	}
-}
-
-func TestOriginalCurrencyEachCurrencyHasItsOwnMargin(t *testing.T) {
-	list := []rates.Currency{
-		curMargin("KZT", 2, "500", "0.10"),
-		curMargin("PEG", 2, "7.46", "0.015"),
-		curMargin("NEAR", 2, "7.70", "0.015"),
-	}
-	// 6.7% from a volatile reference is named
-	if got, ok := originalIn(list, euro, "10.00", "533.5"); !ok || got.Currency != "KZT" {
-		t.Errorf("KZT at 6.7%%: got %+v %v", got, ok)
-	}
-	// the same distance from a tied currency is not
-	if got, ok := originalIn(list, euro, "10.00", "7.96"); ok {
-		t.Errorf("tied currency at 6.7%%: got %+v", got)
-	}
-	// 7.50 is within the margin of PEG only; NEAR's own margin does not reach it
-	if got, ok := originalIn(list, euro, "10.00", "7.50"); !ok || got.Currency != "PEG" {
-		t.Errorf("got %+v %v, want PEG", got, ok)
-	}
-	// 7.58 is within the margin of both
-	if got, ok := originalIn(list, euro, "10.00", "7.58"); ok {
-		t.Errorf("got %+v, want nothing", got)
-	}
-	// a wide margin of one currency spoils a neighbour that is inside it
-	wide := []rates.Currency{curMargin("WID", 2, "10", "0.20"), curMargin("TIE", 2, "11", "0.015")}
-	if got, ok := originalIn(wide, euro, "10.00", "11"); ok {
-		t.Errorf("got %+v, want nothing", got)
-	}
-}
-
-// The rate was rounded to its last digit, so the true rate may be half a unit
-// lower: at 100.00 euro and 0.8000 that adds the amount 79.99 to 80.00.
-func TestOriginalCurrencyRateRoundedDownwardsAddsAnAmount(t *testing.T) {
-	list := []rates.Currency{cur("AAA", 2, "0.8")}
-	if got, ok := originalIn(list, euro, "100.00", "0.8000"); !ok || got.Amount != "" {
-		t.Errorf("got %+v %v, want the currency alone", got, ok)
 	}
 }

@@ -194,41 +194,6 @@ func TestPurchasesWithoutATimeComeLastInTheirDay(t *testing.T) {
 	}
 }
 
-func TestAnOriginalAmountIsNeverGuessed(t *testing.T) {
-	pounds := func(change func(*model.Entry)) model.Entry {
-		e := model.Entry{Kind: model.EntryCard, Amount: 2945, Exchange: &model.Exchange{
-			Currency: "EUR", Rate: "0.8500000000000000", InstructedCurrency: "EUR", InstructedAmount: "29.45",
-		}}
-		change(&e)
-		return e
-	}
-	cases := []struct {
-		name string
-		e    model.Entry
-		want *model.Original
-	}{
-		{"a plain purchase", pounds(func(*model.Entry) {}), &model.Original{Currency: "GBP", Amount: "25.03"}},
-		{"a fee inside the amount", pounds(func(e *model.Entry) { e.Exchange.InstructedAmount = "28.00" }), &model.Original{Currency: "GBP"}},
-		{"money back", pounds(func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "GBP"}},
-		{"a rate the other way round", pounds(func(e *model.Entry) { e.Exchange.Currency = "GBP" }), nil},
-		{"no rate", pounds(func(e *model.Entry) { e.Exchange = nil }), nil},
-	}
-	for _, c := range cases {
-		got := paidIn(c.e, model.CurrencyOf("EUR"), reference().Currencies)
-		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
-			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
-		}
-	}
-}
-
-func TestNothingIsGuessedForAnAccountInAnotherCurrency(t *testing.T) {
-	// In the packed list a pound buys about 209 yen, so a guess would name the yen.
-	e := model.Entry{Kind: model.EntryCard, Amount: 1000, Exchange: &model.Exchange{Currency: "GBP", Rate: "208.89"}}
-	if got := paidIn(e, model.CurrencyOf("GBP"), reference().Currencies); got != nil {
-		t.Errorf("from a rate alone: %+v", got)
-	}
-}
-
 func TestTheBanksOwnOriginalAmountIsShown(t *testing.T) {
 	dollars := func(change func(*model.Entry)) model.Entry {
 		e := model.Entry{Kind: model.EntryCard, Amount: 1150, Exchange: &model.Exchange{
@@ -252,7 +217,7 @@ func TestTheBanksOwnOriginalAmountIsShown(t *testing.T) {
 		{"a currency that is no code", dollars(func(e *model.Entry) { e.Exchange.InstructedCurrency = "us dollar" }), "EUR", nil},
 	}
 	for _, c := range cases {
-		got := paidIn(c.e, model.CurrencyOf(c.base), reference().Currencies)
+		got := paidIn(c.e, model.CurrencyOf(c.base), nil)
 		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
@@ -315,26 +280,6 @@ func TestMatchingAYearsLongDailyTopUpGrowsWithTheHistory(t *testing.T) {
 	}
 }
 
-// The packed rates are renewed only with the app, so with time they say less and less about a rate.
-func TestAnOriginalIsNamedOnlyWhileThePackedRatesAreRecent(t *testing.T) {
-	published, err := time.Parse(time.DateOnly, reference().Date)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		months int
-		named  bool
-	}{{0, true}, {5, true}, {7, false}} {
-		h := newHistory(t)
-		day := published.AddDate(0, c.months, 0).Format(time.DateOnly)
-		h.add(h.clock(day+" 09:00"), model.Entry{Kind: model.EntryCard, Amount: 2945, Card: model.Card{Last4: "1111"}, Exchange: &model.Exchange{Currency: "EUR", Rate: "0.8500000000000000"}})
-		got := h.asOf(day + " 12:00").Spending()[0].Original
-		if (got != nil) != c.named || got != nil && *got != (model.Original{Currency: "GBP", Amount: "25.03"}) {
-			t.Errorf("%d months after the rates were published: %+v", c.months, got)
-		}
-	}
-}
-
 func TestAnAccountConnectedTwiceIsAlwaysNamedTheSame(t *testing.T) {
 	h := newHistory(t)
 	h.Accounts = append(h.Accounts, model.Account{Hash: "again", Connection: 2, Holder: "Alex Example", Name: "Sample Savings", OtherID: "S-1", Currency: "EUR", State: model.AccountOpen})
@@ -342,21 +287,6 @@ func TestAnAccountConnectedTwiceIsAlwaysNamedTheSame(t *testing.T) {
 	for range 20 {
 		if moves := h.asOf("2026-05-14 12:00").Keep().Moves; len(moves) != 1 || moves[0] != (model.Move{Account: "main", Key: e.Key, Other: "again"}) {
 			t.Fatalf("moves %+v", moves)
-		}
-	}
-}
-
-func TestAHandedInTableNamesACurrencyOnlyWhileRecent(t *testing.T) {
-	h := newHistory(t)
-	h.add(h.clock("2027-08-02 09:00"), model.Entry{Kind: model.EntryCard, Amount: 2945, Card: model.Card{Last4: "1111"}, Exchange: &model.Exchange{Currency: "EUR", Rate: "0.8500000000000000"}})
-	for _, c := range []struct {
-		date  string
-		named bool
-	}{{"2027-08-02", true}, {"2027-02-01", false}} {
-		table := reference()
-		table.Date = c.date
-		if got := NewWith(h.Ledger, h.clock("2027-08-02 12:00"), table).Spending()[0].Original; (got != nil) != c.named {
-			t.Errorf("a table of %s gives %+v", c.date, got)
 		}
 	}
 }

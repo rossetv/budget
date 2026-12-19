@@ -1,201 +1,201 @@
-reference	time	amount	what	card	original	notes
-6bdacef2-636e	08:25	-645	card	2222	-	only in the later read
-6bda0d8e-ea15	18:40	-1985	card	1111	-	only in the later read
-6bd9adf2-5c2c	11:52	-2235	card	2222	-	-
-6bd9540f-64b2	05:29	-2335	direct debit	-	-	pending booked a day later
-6bd7fd4d-1061	05:06	-3150	direct debit	-	-	pending gone a day later
-6bd76dc2-0997	18:54	-1663	card	2222	in KZT	-
-6bd73373-9ab0	14:45	-1800	own move	-	-	-
-6bd71b80-f9b5	13:03	-3485	card	2222	-	-
-6bd60e65-6f30	17:55	-3600	bank transfer	-	-	-
-6bd5c204-78be	12:29	-915	card	1111	-	-
-6bd5a5e9-52d2	10:29	-331	card	2222	-	-
-6bd4e1fe-c027	20:33	-1053	card	2222	in KZT	-
-6bd425ce-7b47	07:10	36500	top-up	-	-	-
-6bd2fd14-e9aa	10:04	-5087	card	2222	-	-
-6bd1d33a-43c3	12:53	-3132	card	2222	in KZT	-
-6bd097d2-e229	14:27	-2671	card	1111	-	-
-6bd069e0-a761	11:11	-48000	own move	-	-	-
-6bcfa1c1-f8da	20:57	-1185	card	2222	-	-
-6bcf8b67-45fb	19:22	-2060	card	1111	-	-
-6bcf396e-5280	13:32	-2057	card	1111	-	-
-6bceef08-0ad6	08:15	3300	money in	-	-	-
-6bce0cde-53d4	16:10	-3035	card	1111	in KZT	-
-6bce0390-54bf	15:30	-736	card	1111	-	-
-6bcdfb98-44b5	14:56	-1296	card	2222	-	-
-6bccf31c-7299	20:08	-1210	card	1111	-	-
-6bcc6462-f83c	09:59	799	refund	1111	-	-
-6bcb6e81-0edc	16:30	9500	own move	-	-	-
-6bcaecd5-e3c4	07:16	36500	top-up	-	-	-
-6bcae1e1-82d3	06:30	-1856	card	1111	USD 20.00	-
-6bc9d6f2-7138	11:31	-3620	card	1111	-	-
-6bc89aec-ab29	13:02	-6600	exchange	-	-	-
-6bc87d89-095d	10:57	-1459	card	2222	-	-
-6bc77100-fe12	15:51	1744	money in	-	-	-
-6bc70a86-3ffe	08:34	-1744	card	1111	-	-
-6bc6562a-f040	19:44	0	card check	1111	-	-
-6bc63da2-d320	18:00	-378	card	1111	in KZT	-
-6bc5009f-f9d6	19:27	-1635	card	2222	in KZT	-
-6bc4e690-0709	17:36	-5500	own move	-	-	-
-6bc4b3f6-d811	14:00	-798	card	2222	in KZT	-
-6bc3a751-a9d1	18:54	-1190	card	1111	in KZT	-
-6bc3a247-aa8d	18:32	-1331	card	1111	-	-
-6bc39cf7-7954	18:10	-2994	card	2222	-	-
-6bc3645a-9181	14:08	-7086	bank transfer	-	in KZT	-
-6bc1b0f4-35ac	07:11	36500	top-up	-	-	-
-6bc150b3-ee0e	-	-1380	card	2222	-	-
-6bc0c54e-061e	14:25	-5058	card	2222	-	-
-6bbfc293-05fe	20:01	-1634	card	1111	-	-
-6bbf97f2-b857	16:59	-940	card	1111	-	-
-6bbf8d36-db7c	16:13	-3293	card	1111	-	-
-6bbf2c5c-8825	09:20	-6600	own move	-	-	-
-6bbf2729-99cb	08:58	-234000	own move	-	-	-
-6bbf265e-c58b	08:55	236275	money in	-	-	-
-6bbea213-3396	23:30	-3076	card	1111	USD 33.25	-
-6bbe28cd-2820	14:53	-1540	card	2222	-	-
-6bbdc927-2320	08:05	-350	card	1111	-	-
-6bbc962d-c9f0	10:15	-1954	card	2222	-	-
-6bbc4ed5-28b4	05:11	-4926	direct debit	-	-	-
-6bbbc42e-8e0f	19:19	-2300	bank transfer	-	-	-
-6bb9e782-b0ec	09:25	7200	own move	-	-	-
-6bb8a21e-a5ee	10:17	875	card	2222	-	-
-6bb8784e-aefd	07:18	34000	top-up	-	-	-
-6bb7508f-d517	10:17	-1220	bought in the bank app	-	-	-
-6bb67e12-97f1	19:18	-1077	card	2222	in KZT	-
-6bb5fc8a-87e1	10:06	4137	exchange	-	-	-
-6bb50e26-eca7	17:09	-555	card	1111	in KZT	-
-6bb4faf9-8f4d	15:47	-2674	card	3333	-	-
-6bb4c704-4af4	12:05	-2000	own move	-	-	-
-6bb4a28f-155b	09:30	-2184	card	3333	-	-
-6bb3bb8b-5786	17:04	-458	card	2222	in KZT	-
-6bb39fd5-dfef	15:06	-1074	card	1111	in KZT	-
-6bb312cc-5bfc	05:04	-3150	direct debit	-	-	-
-6bb27e33-72c6	18:30	-1955	card	1111	in KZT	-
-6bb233e4-7252	13:13	-4987	cash withdrawal	1111	in KZT	-
-6bb0c6ff-1bdf	11:16	-4998	card	2222	in KZT	-
-6bb0bc31-97ff	10:30	-3538	card	1111	-	-
-6bb0a04d-8ed2	08:31	-14000	exchange	-	-	-
-6bafaea5-a70c	15:20	6000	own move	-	-	-
-6baf45b8-bc66	07:52	7500	top-up	-	-	-
-6baea75a-4cc4	20:36	-2333	card	3333	-	-
-6bae158a-252b	10:14	-2261	card	2222	-	-
-6bad8ee4-542c	-	-1815	card	1111	-	-
-6bad5dcb-034d	21:10	-32500	own move	-	-	-
-6bad083c-79d5	15:05	-497	card	1111	-	-
-6bac80f6-841c	05:28	-2335	direct debit	-	-	-
-6bab9101-c111	12:24	-1117	card	1111	-	-
-6bab690e-5c0b	09:34	-1114	card	1111	-	-
-6bab5448-5b3e	08:05	-4800	own move	-	-	-
-6baa421a-6e40	12:35	-4454	card	1111	-	-
-6baa0ca9-425f	08:47	0	card check	1111	-	-
-6baa033f-5612	08:07	-1686	card	3333	-	-
-6ba91a06-3ebb	15:32	-3998	card	1111	-	-
-6ba8c5eb-0645	09:33	12000	money in	-	-	-
-6ba83291-2739	22:05	-1600	bank transfer	-	-	-
-6ba60ef9-61fb	07:08	34000	top-up	-	-	-
-6ba6064f-af70	06:31	-1843	card	1111	USD 20.00	-
-6ba501a5-d8d0	11:59	-2463	card	1111	-	-
-6ba4215c-6f40	20:02	-1345	card	1111	USD 14.50	-
-6ba3f532-ddb8	16:54	-1227	card	2222	-	-
-6ba2d765-0662	20:34	-2740	card	2222	-	-
-6ba24d01-4b45	10:44	-8500	exchange	-	-	-
-6ba133da-3703	14:44	-1323	card	3333	-	-
-6ba11012-ca1e	12:12	5400	money in	-	-	-
-6ba0dcc6-bda2	08:33	-2746	card	1111	-	-
-6b9ff4e0-5feb	16:03	-875	bought in the bank app	-	-	-
-6b9f8696-46bd	08:13	-1533	card	1111	-	-
-6b9f8609-d330	08:10	-2507	card	2222	-	-
-6b9ee6b8-4db9	20:51	-1593	card	1111	-	-
-6b9e79ec-4c25	13:06	-2258	card	2222	-	-
-6b9e4b7d-71ec	09:48	-26000	own move	-	-	-
-6b9d5a93-1407	16:40	34000	own move	-	-	-
-6b9d4fa2-b158	15:54	-2833	card	1111	-	-
-6b9d3e79-94c6	14:40	-286	card	1111	-	-
-6b9cd554-c8b5	07:12	34000	top-up	-	-	-
-6b9c2380-9445	18:33	-275	card	2222	-	-
-6b9c2026-3e74	18:19	-1361	card	1111	-	-
-6b9ad1f8-751c	18:33	-14865	card	1111	-	-
-6b9a52e9-54ac	09:31	-3800	own move	-	-	-
-6b9a4d5d-8234	09:07	-228000	own move	-	-	-
-6b9a4d5d-e563	09:07	231540	money in	-	-	-
-6b993b36-be0e	13:37	-8800	bank transfer	-	-	-
-6b9913f4-172a	10:50	-956	card	2222	-	-
-6b986494-01d9	22:22	0	card check	1111	-	-
-6b96c29c-33d9	16:38	-1580	card	2222	-	-
-6b96a0c3-e7d0	14:14	11500	own move	-	-	-
-6b955c62-df94	15:10	-2000	cash withdrawal	2222	-	-
-6b940428-2b79	14:41	-3323	card	1111	-	-
-6b939c51-58c4	07:18	34000	top-up	-	-	-
-6b9377d2-2429	04:42	-5793	direct debit	-	-	-
-6b930ebd-a0bc	21:14	-5204	card	1111	in USD	-
-6b919f01-4e48	19:05	8500	own move	-	-	-
-6b916b73-af04	15:25	-1112	card	2222	-	-
-6b905a9a-ff45	20:01	-1790	card	2222	-	-
-6b9026d8-105e	16:20	2318	exchange	-	-	-
-6b8fc4e4-ab78	09:22	-4069	bank transfer	-	in KZT	-
-6b8e696d-f5ad	08:40	13000	own move	-	-	-
-6b8e3652-5c0d	05:02	-3150	direct debit	-	-	-
-6b8d93e2-794c	17:29	-584	card	3333	-	-
-6b8d7411-1790	15:13	-2029	card	2222	-	-
-6b8d2032-a8c0	09:15	-12000	exchange	-	-	-
-6b8c0a60-fb5f	13:30	500	money in	-	-	-
-6b8c0a60-4872	13:30	500	money in	-	-	-
-6b8ad58c-ca86	15:32	-3250	card	3333	-	-
-6b8a9bd5-2f63	11:26	-1077	card	1111	-	-
-6b89abf9-466e	18:22	-29250	own move	-	-	-
-6b898556-e242	15:37	-5787	card	2222	-	-
-6b895b7d-f28e	12:39	-502	card	2222	-	-
-6b894e4a-2162	11:43	-3787	card	2222	-	-
-6b87fc95-9714	11:42	3460	refund	2222	-	-
-6b87f6e0-7fe8	11:17	-4936	card	1111	-	-
-6b86c205-5f53	13:20	34000	own move	-	-	-
-6b8653dd-dacd	05:30	-2335	direct debit	-	-	-
-6b85aae8-0c19	17:29	-3986	card	2222	-	-
-6b8583bb-469e	14:42	-2456	card	2222	-	-
-6b854b18-7370	10:40	3800	money in	-	-	-
-6b831153-b979	18:09	-4200	bank transfer	-	-	-
-6b82d558-dfbf	13:53	-1354	card	1111	-	-
-6b829c23-292f	09:49	-940	card	2222	-	-
-6b812569-4e54	07:10	34000	top-up	-	-	-
-6b811c21-6141	06:30	-1846	card	1111	USD 20.00	-
-6b800e97-0222	11:20	-1472	card	1111	-	-
-6b7f3b8c-d9c7	20:20	2600	money in	-	-	-
-6b7df29a-bf03	20:56	-1742	card	2222	-	-
-6b7d9b93-fb68	14:45	-694	card	1111	-	-
-6b7d755d-6072	12:02	-11000	own move	-	-	-
-6b7beded-52b8	08:12	-759	card	1111	GBP 6.40	-
-6b7b3b6d-bc6d	19:30	-5744	card	1111	GBP 48.75	-
-6b7ac17c-c348	10:50	-2593	card	3333	GBP 22.00	-
-6b798f9b-6ec5	13:05	-2110	card	1111	GBP 17.85	-
-6b796b33-7927	10:30	-3600	own move	-	-	-
-6b795aec-6b72	09:20	-757	card	1111	GBP 6.40	-
-6b794c3c-6d6d	08:18	-5807	card	1111	-	-
-6b77e9a7-9265	07:05	34000	top-up	-	-	-
-6b77b3e7-55f3	03:15	-349	fee	-	-	-
-6b7707e2-a3b4	15:01	-1606	card	2222	-	-
-6b76d3fd-534c	11:20	-8200	exchange	-	-	-
-6b76c39b-c0d7	10:10	-16000	own move	-	-	-
-6b76012c-a264	20:21	-3274	card	1111	-	-
-6b75a53e-d903	13:48	-675	card	1111	-	-
-6b7564dd-79db	09:14	-229000	own move	-	-	-
-6b756474-843b	09:12	231540	money in	-	-	-
-6b7343d7-9862	18:28	-2783	card	1111	-	-
-6b72d1f4-9038	10:22	-4179	card	3333	-	-
-6b704a7c-d491	12:20	-3042	card	2222	-	-
-6b704828-142e	12:10	-1113	card	3333	-	-
-6b701bf9-0705	09:01	0	card check	1111	-	-
-6b6eb0d0-ba27	07:12	34000	top-up	-	-	-
-6b6e8d38-fc97	04:40	-6118	direct debit	-	-	-
-6b6e1efe-f263	20:50	-608	card	1111	-	-
-6b6e16de-6b41	20:15	-4400	own move	-	-	-
-6b6caaa4-e097	18:21	-2563	card	1111	-	-
-6b6c7017-d54e	14:11	-1689	card	1111	-	-
-6b6b76b4-a1ae	20:27	-3965	card	3333	-	-
-6b6b3130-1556	15:30	21000	own move	-	-	-
-6b6ac96c-773e	08:08	-1568	card	2222	-	-
-6b6a2a14-ccb3	20:48	-2750	bank transfer	-	-	-
-6b68d0e2-b257	20:15	-944	card	2222	-	-
-6b68607e-dc26	12:15	-2380	card	1111	-	-
-6b684fe9-092f	11:05	5200	money in	-	-	-
-6b67127d-5281	12:30	-6000	cash withdrawal	1111	-	-
-6b6576e0-8f93	07:14	34000	top-up	-	-	-
+reference	time	amount	what	card	notes
+6bdacef2-636e	08:25	-645	card	2222	only in the later read
+6bda0d8e-ea15	18:40	-1985	card	1111	only in the later read
+6bd9adf2-5c2c	11:52	-2235	card	2222	-
+6bd9540f-64b2	05:29	-2335	direct debit	-	pending booked a day later
+6bd7fd4d-1061	05:06	-3150	direct debit	-	pending gone a day later
+6bd76dc2-0997	18:54	-1663	card	2222	-
+6bd73373-9ab0	14:45	-1800	own move	-	-
+6bd71b80-f9b5	13:03	-3485	card	2222	-
+6bd60e65-6f30	17:55	-3600	bank transfer	-	-
+6bd5c204-78be	12:29	-915	card	1111	-
+6bd5a5e9-52d2	10:29	-331	card	2222	-
+6bd4e1fe-c027	20:33	-1053	card	2222	-
+6bd425ce-7b47	07:10	36500	top-up	-	-
+6bd2fd14-e9aa	10:04	-5087	card	2222	-
+6bd1d33a-43c3	12:53	-3132	card	2222	-
+6bd097d2-e229	14:27	-2671	card	1111	-
+6bd069e0-a761	11:11	-48000	own move	-	-
+6bcfa1c1-f8da	20:57	-1185	card	2222	-
+6bcf8b67-45fb	19:22	-2060	card	1111	-
+6bcf396e-5280	13:32	-2057	card	1111	-
+6bceef08-0ad6	08:15	3300	money in	-	-
+6bce0cde-53d4	16:10	-3035	card	1111	-
+6bce0390-54bf	15:30	-736	card	1111	-
+6bcdfb98-44b5	14:56	-1296	card	2222	-
+6bccf31c-7299	20:08	-1210	card	1111	-
+6bcc6462-f83c	09:59	799	refund	1111	-
+6bcb6e81-0edc	16:30	9500	own move	-	-
+6bcaecd5-e3c4	07:16	36500	top-up	-	-
+6bcae1e1-82d3	06:30	-1856	card	1111	-
+6bc9d6f2-7138	11:31	-3620	card	1111	-
+6bc89aec-ab29	13:02	-6600	exchange	-	-
+6bc87d89-095d	10:57	-1459	card	2222	-
+6bc77100-fe12	15:51	1744	money in	-	-
+6bc70a86-3ffe	08:34	-1744	card	1111	-
+6bc6562a-f040	19:44	0	card check	1111	-
+6bc63da2-d320	18:00	-378	card	1111	-
+6bc5009f-f9d6	19:27	-1635	card	2222	-
+6bc4e690-0709	17:36	-5500	own move	-	-
+6bc4b3f6-d811	14:00	-798	card	2222	-
+6bc3a751-a9d1	18:54	-1190	card	1111	-
+6bc3a247-aa8d	18:32	-1331	card	1111	-
+6bc39cf7-7954	18:10	-2994	card	2222	-
+6bc3645a-9181	14:08	-7086	bank transfer	-	-
+6bc1b0f4-35ac	07:11	36500	top-up	-	-
+6bc150b3-ee0e	-	-1380	card	2222	-
+6bc0c54e-061e	14:25	-5058	card	2222	-
+6bbfc293-05fe	20:01	-1634	card	1111	-
+6bbf97f2-b857	16:59	-940	card	1111	-
+6bbf8d36-db7c	16:13	-3293	card	1111	-
+6bbf2c5c-8825	09:20	-6600	own move	-	-
+6bbf2729-99cb	08:58	-234000	own move	-	-
+6bbf265e-c58b	08:55	236275	money in	-	-
+6bbea213-3396	23:30	-3076	card	1111	-
+6bbe28cd-2820	14:53	-1540	card	2222	-
+6bbdc927-2320	08:05	-350	card	1111	-
+6bbc962d-c9f0	10:15	-1954	card	2222	-
+6bbc4ed5-28b4	05:11	-4926	direct debit	-	-
+6bbbc42e-8e0f	19:19	-2300	bank transfer	-	-
+6bb9e782-b0ec	09:25	7200	own move	-	-
+6bb8a21e-a5ee	10:17	875	card	2222	-
+6bb8784e-aefd	07:18	34000	top-up	-	-
+6bb7508f-d517	10:17	-1220	bought in the bank app	-	-
+6bb67e12-97f1	19:18	-1077	card	2222	-
+6bb5fc8a-87e1	10:06	4137	exchange	-	-
+6bb50e26-eca7	17:09	-555	card	1111	-
+6bb4faf9-8f4d	15:47	-2674	card	3333	-
+6bb4c704-4af4	12:05	-2000	own move	-	-
+6bb4a28f-155b	09:30	-2184	card	3333	-
+6bb3bb8b-5786	17:04	-458	card	2222	-
+6bb39fd5-dfef	15:06	-1074	card	1111	-
+6bb312cc-5bfc	05:04	-3150	direct debit	-	-
+6bb27e33-72c6	18:30	-1955	card	1111	-
+6bb233e4-7252	13:13	-4987	cash withdrawal	1111	-
+6bb0c6ff-1bdf	11:16	-4998	card	2222	-
+6bb0bc31-97ff	10:30	-3538	card	1111	-
+6bb0a04d-8ed2	08:31	-14000	exchange	-	-
+6bafaea5-a70c	15:20	6000	own move	-	-
+6baf45b8-bc66	07:52	7500	top-up	-	-
+6baea75a-4cc4	20:36	-2333	card	3333	-
+6bae158a-252b	10:14	-2261	card	2222	-
+6bad8ee4-542c	-	-1815	card	1111	-
+6bad5dcb-034d	21:10	-32500	own move	-	-
+6bad083c-79d5	15:05	-497	card	1111	-
+6bac80f6-841c	05:28	-2335	direct debit	-	-
+6bab9101-c111	12:24	-1117	card	1111	-
+6bab690e-5c0b	09:34	-1114	card	1111	-
+6bab5448-5b3e	08:05	-4800	own move	-	-
+6baa421a-6e40	12:35	-4454	card	1111	-
+6baa0ca9-425f	08:47	0	card check	1111	-
+6baa033f-5612	08:07	-1686	card	3333	-
+6ba91a06-3ebb	15:32	-3998	card	1111	-
+6ba8c5eb-0645	09:33	12000	money in	-	-
+6ba83291-2739	22:05	-1600	bank transfer	-	-
+6ba60ef9-61fb	07:08	34000	top-up	-	-
+6ba6064f-af70	06:31	-1843	card	1111	-
+6ba501a5-d8d0	11:59	-2463	card	1111	-
+6ba4215c-6f40	20:02	-1345	card	1111	-
+6ba3f532-ddb8	16:54	-1227	card	2222	-
+6ba2d765-0662	20:34	-2740	card	2222	-
+6ba24d01-4b45	10:44	-8500	exchange	-	-
+6ba133da-3703	14:44	-1323	card	3333	-
+6ba11012-ca1e	12:12	5400	money in	-	-
+6ba0dcc6-bda2	08:33	-2746	card	1111	-
+6b9ff4e0-5feb	16:03	-875	bought in the bank app	-	-
+6b9f8696-46bd	08:13	-1533	card	1111	-
+6b9f8609-d330	08:10	-2507	card	2222	-
+6b9ee6b8-4db9	20:51	-1593	card	1111	-
+6b9e79ec-4c25	13:06	-2258	card	2222	-
+6b9e4b7d-71ec	09:48	-26000	own move	-	-
+6b9d5a93-1407	16:40	34000	own move	-	-
+6b9d4fa2-b158	15:54	-2833	card	1111	-
+6b9d3e79-94c6	14:40	-286	card	1111	-
+6b9cd554-c8b5	07:12	34000	top-up	-	-
+6b9c2380-9445	18:33	-275	card	2222	-
+6b9c2026-3e74	18:19	-1361	card	1111	-
+6b9ad1f8-751c	18:33	-14865	card	1111	-
+6b9a52e9-54ac	09:31	-3800	own move	-	-
+6b9a4d5d-8234	09:07	-228000	own move	-	-
+6b9a4d5d-e563	09:07	231540	money in	-	-
+6b993b36-be0e	13:37	-8800	bank transfer	-	-
+6b9913f4-172a	10:50	-956	card	2222	-
+6b986494-01d9	22:22	0	card check	1111	-
+6b96c29c-33d9	16:38	-1580	card	2222	-
+6b96a0c3-e7d0	14:14	11500	own move	-	-
+6b955c62-df94	15:10	-2000	cash withdrawal	2222	-
+6b940428-2b79	14:41	-3323	card	1111	-
+6b939c51-58c4	07:18	34000	top-up	-	-
+6b9377d2-2429	04:42	-5793	direct debit	-	-
+6b930ebd-a0bc	21:14	-5204	card	1111	-
+6b919f01-4e48	19:05	8500	own move	-	-
+6b916b73-af04	15:25	-1112	card	2222	-
+6b905a9a-ff45	20:01	-1790	card	2222	-
+6b9026d8-105e	16:20	2318	exchange	-	-
+6b8fc4e4-ab78	09:22	-4069	bank transfer	-	-
+6b8e696d-f5ad	08:40	13000	own move	-	-
+6b8e3652-5c0d	05:02	-3150	direct debit	-	-
+6b8d93e2-794c	17:29	-584	card	3333	-
+6b8d7411-1790	15:13	-2029	card	2222	-
+6b8d2032-a8c0	09:15	-12000	exchange	-	-
+6b8c0a60-fb5f	13:30	500	money in	-	-
+6b8c0a60-4872	13:30	500	money in	-	-
+6b8ad58c-ca86	15:32	-3250	card	3333	-
+6b8a9bd5-2f63	11:26	-1077	card	1111	-
+6b89abf9-466e	18:22	-29250	own move	-	-
+6b898556-e242	15:37	-5787	card	2222	-
+6b895b7d-f28e	12:39	-502	card	2222	-
+6b894e4a-2162	11:43	-3787	card	2222	-
+6b87fc95-9714	11:42	3460	refund	2222	-
+6b87f6e0-7fe8	11:17	-4936	card	1111	-
+6b86c205-5f53	13:20	34000	own move	-	-
+6b8653dd-dacd	05:30	-2335	direct debit	-	-
+6b85aae8-0c19	17:29	-3986	card	2222	-
+6b8583bb-469e	14:42	-2456	card	2222	-
+6b854b18-7370	10:40	3800	money in	-	-
+6b831153-b979	18:09	-4200	bank transfer	-	-
+6b82d558-dfbf	13:53	-1354	card	1111	-
+6b829c23-292f	09:49	-940	card	2222	-
+6b812569-4e54	07:10	34000	top-up	-	-
+6b811c21-6141	06:30	-1846	card	1111	-
+6b800e97-0222	11:20	-1472	card	1111	-
+6b7f3b8c-d9c7	20:20	2600	money in	-	-
+6b7df29a-bf03	20:56	-1742	card	2222	-
+6b7d9b93-fb68	14:45	-694	card	1111	-
+6b7d755d-6072	12:02	-11000	own move	-	-
+6b7beded-52b8	08:12	-759	card	1111	-
+6b7b3b6d-bc6d	19:30	-5744	card	1111	-
+6b7ac17c-c348	10:50	-2593	card	3333	-
+6b798f9b-6ec5	13:05	-2110	card	1111	-
+6b796b33-7927	10:30	-3600	own move	-	-
+6b795aec-6b72	09:20	-757	card	1111	-
+6b794c3c-6d6d	08:18	-5807	card	1111	-
+6b77e9a7-9265	07:05	34000	top-up	-	-
+6b77b3e7-55f3	03:15	-349	fee	-	-
+6b7707e2-a3b4	15:01	-1606	card	2222	-
+6b76d3fd-534c	11:20	-8200	exchange	-	-
+6b76c39b-c0d7	10:10	-16000	own move	-	-
+6b76012c-a264	20:21	-3274	card	1111	-
+6b75a53e-d903	13:48	-675	card	1111	-
+6b7564dd-79db	09:14	-229000	own move	-	-
+6b756474-843b	09:12	231540	money in	-	-
+6b7343d7-9862	18:28	-2783	card	1111	-
+6b72d1f4-9038	10:22	-4179	card	3333	-
+6b704a7c-d491	12:20	-3042	card	2222	-
+6b704828-142e	12:10	-1113	card	3333	-
+6b701bf9-0705	09:01	0	card check	1111	-
+6b6eb0d0-ba27	07:12	34000	top-up	-	-
+6b6e8d38-fc97	04:40	-6118	direct debit	-	-
+6b6e1efe-f263	20:50	-608	card	1111	-
+6b6e16de-6b41	20:15	-4400	own move	-	-
+6b6caaa4-e097	18:21	-2563	card	1111	-
+6b6c7017-d54e	14:11	-1689	card	1111	-
+6b6b76b4-a1ae	20:27	-3965	card	3333	-
+6b6b3130-1556	15:30	21000	own move	-	-
+6b6ac96c-773e	08:08	-1568	card	2222	-
+6b6a2a14-ccb3	20:48	-2750	bank transfer	-	-
+6b68d0e2-b257	20:15	-944	card	2222	-
+6b68607e-dc26	12:15	-2380	card	1111	-
+6b684fe9-092f	11:05	5200	money in	-	-
+6b67127d-5281	12:30	-6000	cash withdrawal	1111	-
+6b6576e0-8f93	07:14	34000	top-up	-	-

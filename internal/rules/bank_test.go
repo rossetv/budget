@@ -102,14 +102,11 @@ func TestEveryBankEntryIsListedOrLeftOutAsItShould(t *testing.T) {
 		not string
 	}{{"first", first, "only in the later read"}, {"later", later, "gone a day later"}} {
 		got := map[string]model.Spending{}
-		// The rates as if renewed on the day of the read.
-		packed := reference()
-		packed.Date = read.Now.Format(time.DateOnly)
-		for _, s := range NewWith(read.Ledger, read.Now, packed).Spending() {
+		for _, s := range NewWith(read.Ledger, read.Now, nil).Spending() {
 			got[s.Reference[:13]] = s
 		}
 		for _, row := range table(t, "entries.tsv") {
-			ref, clock, amount, what, card, original, notes := row[0], row[1], cents(t, row[2]), row[3], row[4], row[5], row[6]
+			ref, clock, amount, what, card, notes := row[0], row[1], cents(t, row[2]), row[3], row[4], row[5]
 			s, listed := got[ref]
 			delete(got, ref)
 			way, want := ways[what]
@@ -128,14 +125,8 @@ func TestEveryBankEntryIsListedOrLeftOutAsItShould(t *testing.T) {
 			if !s.At.IsZero() {
 				at = s.At.Format("15:04")
 			}
-			paid := "-"
-			if o := s.Original; o != nil && o.Amount != "" {
-				paid = o.Currency + " " + o.Amount
-			} else if o != nil {
-				paid = "in " + o.Currency
-			}
-			if s.Cost != -amount || s.Way != wantWay || at != clock || paid != original {
-				t.Errorf("%s: %s %s: got %d %v at %s %s, want %v", read.name, ref, what, s.Cost, s.Way, at, paid, row)
+			if s.Cost != -amount || s.Way != wantWay || at != clock {
+				t.Errorf("%s: %s %s: got %d %v at %s, want %v", read.name, ref, what, s.Cost, s.Way, at, row)
 			}
 		}
 		for ref := range got {

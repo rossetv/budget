@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
-	"github.com/rossetv/budget/internal/rates"
 )
 
 const (
@@ -304,9 +303,9 @@ func timeOf(e model.Entry, loc *time.Location) time.Time {
 }
 
 // paidIn says what a purchase was paid in, or nil when nothing certain can be said: what the bank says it was,
-// else, for an account in euro alone, what the rate tells. A worked-out amount stays empty where the account's
-// amount is not simply the price rounded up: when it holds a fee, and when money comes back.
-func paidIn(e model.Entry, base model.Currency, list []rates.Currency) *model.Original {
+// else, for an account in euro alone, what the rate tells. With a fee in the account's amount the price is
+// worked out from the amount the bank was told to pay instead.
+func paidIn(e model.Entry, base model.Currency, days []model.DayRates) *model.Original {
 	x := e.Exchange
 	if x == nil {
 		return nil
@@ -317,14 +316,17 @@ func paidIn(e model.Entry, base model.Currency, list []rates.Currency) *model.Or
 	if base.Code != "EUR" || x.Currency != base.Code {
 		return nil
 	}
-	found, ok := originalIn(list, base, decimal(e.Amount, base.Decimals), x.Rate)
-	if !ok {
+	code := nameCurrency(days, e.Day(), x.Rate)
+	if code == "" {
 		return nil
 	}
-	if e.Credit || hasFee(e, base) {
-		found.Amount = ""
+	out := &model.Original{Currency: code}
+	euro := decimal(e.Amount, base.Decimals)
+	if hasFee(e, base) {
+		euro = x.InstructedAmount
 	}
-	return &found
+	out.Amount, out.Approximate = roundestAmount(euro, x.Rate, base.Decimals, model.CurrencyOf(code).Decimals)
+	return out
 }
 
 // stated is the original the bank gives, with no amount where it sends none that fits the currency.
