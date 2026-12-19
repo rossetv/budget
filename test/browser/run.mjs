@@ -1314,6 +1314,83 @@ try {
     }
   }
 
+  for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
+    await withState('details', '', async (dev) => {
+      await check(
+        `the purchase sheet gives the rename field room for the full merchant name at ${width}x${height}, light and dark`,
+        async () => {
+          for (const dark of [false, true]) {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Quickdish.example');
+            await page.run(`document.querySelector('#sheet .editlink').click()`);
+            await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+            const rename = await page.run(`(() => {
+              const input = document.querySelector('#sheet .rename input[name=name]');
+              const cs = getComputedStyle(input);
+              const form = input.closest('.rename');
+              const save = form.querySelector('button[type=submit]');
+              const cancel = form.querySelector('button[type=button]');
+              const probe = document.createElement('span');
+              probe.style.position = 'absolute';
+              probe.style.visibility = 'hidden';
+              probe.style.whiteSpace = 'pre';
+              probe.style.font = cs.font;
+              probe.style.letterSpacing = cs.letterSpacing;
+              probe.textContent = input.placeholder;
+              document.body.appendChild(probe);
+              const textWidth = probe.getBoundingClientRect().width;
+              probe.remove();
+              const contentWidth = input.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+              const placeholder = input.placeholder;
+              input.value = placeholder;
+              const typed = { scrollWidth: input.scrollWidth, clientWidth: input.clientWidth };
+              input.value = '';
+              const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+              const panel = document.querySelector('#sheet .panel');
+              const body = document.querySelector('#sheet .sheet-body');
+              return {
+                placeholder,
+                contentWidth,
+                textWidth,
+                typed,
+                save: rect(save),
+                cancel: rect(cancel),
+                buttonsShown: !!save.offsetParent && !!cancel.offsetParent && !save.disabled && !cancel.disabled,
+                wide: Math.max(
+                  panel.scrollWidth - panel.clientWidth,
+                  body.scrollWidth - body.clientWidth,
+                  document.documentElement.scrollWidth - innerWidth,
+                ),
+                title: document.getElementById('sheet-title').textContent,
+                hint: form.querySelector('.hint').textContent.trim(),
+              };
+            })()`);
+            const look = `${width}x${height} ${dark ? 'dark' : 'light'}`;
+            expect(rename.placeholder === 'Quickdish.example', `the rename field placeholder says ${JSON.stringify(rename.placeholder)}`);
+            expect(
+              rename.contentWidth >= rename.textWidth,
+              `the rename input has ${rename.contentWidth}px of content room for a ${rename.textWidth}px placeholder at ${look}`,
+            );
+            expect(
+              rename.typed.scrollWidth <= rename.typed.clientWidth,
+              `the rename input scrolls ${rename.typed.scrollWidth}px for a ${rename.typed.clientWidth}px field at ${look}`,
+            );
+            expect(rename.buttonsShown, `the rename Save and Cancel buttons are not both usable at ${look}`);
+            expect(rename.save[3] >= 44, `the Save button is ${rename.save[3]}px tall at ${look}, not 44`);
+            expect(rename.cancel[3] >= 44, `the Cancel button is ${rename.cancel[3]}px tall at ${look}, not 44`);
+            expect(rename.wide <= 1, `the sheet is ${rename.wide}px wider than its room at ${look}`);
+            expect(
+              rename.title === 'Quickdish.example' && rename.hint.includes('Quickdish.example'),
+              `the title or hint lost the merchant name at ${look}: ${rename.title} / ${rename.hint}`,
+            );
+            await finished(page);
+          }
+        },
+      );
+    });
+  }
+
   await withState('usual', '', async (dev) => {
     await check('a person chooses their time zone from their profile', async () => {
       const page = await open(dev.address, phone);
