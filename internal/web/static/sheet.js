@@ -8,7 +8,13 @@
   app.append($('#toast'));
   let from = null; // the row the sheet grew out of
   let motions = [];
+  let watchers = [];
   let closing = false;
+
+  function unwatch() {
+    for (const watcher of watchers) watcher.disconnect();
+    watchers = [];
+  }
 
   const under = () => budget.stack.at(-1)?.el || home;
   function hold(on) {
@@ -25,6 +31,7 @@
     const slab = h('.slab');
     // The title stays above the scrolling body, so it and Close are always in reach.
     const [heading, ...rest] = parts;
+    const body = h('.sheet-body', rest);
     const panel = h(
       '.panel',
       { role, 'aria-modal': 'true', 'aria-labelledby': 'sheet-title', tabindex: '-1' },
@@ -32,7 +39,7 @@
       grip,
       close,
       h('.sheet-head', heading),
-      h('.sheet-body', rest),
+      body,
     );
     const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row).getBoundingClientRect());
     const start = row?.getBoundingClientRect();
@@ -41,6 +48,21 @@
     sheet.hidden = false;
     hold(true);
     closing = false;
+    unwatch();
+    const syncBody = () => body.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 1);
+    syncBody();
+    const resizing = new ResizeObserver(syncBody);
+    resizing.observe(panel);
+    const changing = new MutationObserver(syncBody);
+    changing.observe(panel, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'class'],
+    });
+    watchers = [resizing, changing];
+    document.fonts?.ready.then(syncBody);
 
     const isWide = wide();
     const base = { fill: 'both', easing: EASE, duration: 520 };
@@ -155,6 +177,7 @@
     const end = () => {
       if (!closing) return;
       closing = false;
+      unwatch();
       sheet.hidden = true;
       sheet.replaceChildren();
       motions.forEach((motion) => motion.cancel());
@@ -237,6 +260,7 @@
         maxlength: 30,
         autocomplete: 'off',
         placeholder: state.merchant,
+        'aria-label': 'Merchant name',
         'aria-describedby': 'merchant-name-hint',
       });
       const nameNote = h(
@@ -245,18 +269,35 @@
         `Shown instead of ${state.merchant} for every purchase from this merchant. Leave empty to use the bank’s name.`,
       );
       const nameSave = h('button.btn.small', { type: 'submit' }, h('span', 'Save'));
-      const nameForm = h('form.rename', { novalidate: true, hidden: true }, nameInput, nameSave, nameNote);
+      const nameCancel = h('button.btn.small.cancel', { type: 'button', onclick: () => cancelRename() }, h('span', 'Cancel'));
+      const nameForm = h(
+        'form.rename',
+        { id: 'merchant-rename', novalidate: true, hidden: true },
+        nameInput,
+        nameSave,
+        nameCancel,
+        nameNote,
+      );
+      function showRename(open) {
+        nameForm.hidden = !open;
+        nameToggle.setAttribute('aria-expanded', String(open));
+        if (open) {
+          nameInput.value = state.name !== state.merchant ? state.name : '';
+          nameInput.focus();
+        }
+      }
+      function cancelRename() {
+        nameInput.value = '';
+        showRename(false);
+        nameToggle.focus();
+      }
       const nameToggle = h(
         'button.editlink',
         {
           type: 'button',
-          onclick: () => {
-            nameForm.hidden = !nameForm.hidden;
-            if (!nameForm.hidden) {
-              nameInput.value = state.name !== state.merchant ? state.name : '';
-              nameInput.focus();
-            }
-          },
+          'aria-expanded': 'false',
+          'aria-controls': 'merchant-rename',
+          onclick: () => showRename(nameForm.hidden),
         },
         state.name !== state.merchant ? 'Change merchant name' : 'Rename merchant',
       );
@@ -267,7 +308,7 @@
         const send = typed === state.merchant ? '' : typed;
         const next = send || state.merchant;
         if (next === state.name) {
-          nameForm.hidden = true;
+          showRename(false);
           return;
         }
         nameSave.disabled = true;
@@ -278,7 +319,7 @@
           nameToggle.firstChild.textContent = state.name !== state.merchant ? 'Change merchant name' : 'Rename merchant';
           nameInput.value = send && send !== state.merchant ? send : '';
           paintId();
-          nameForm.hidden = true;
+          showRename(false);
           budget.reread();
         } catch (failure) {
           kit.toast(`Not saved. ${kit.words(failure)}`);
@@ -286,11 +327,11 @@
           nameSave.disabled = false;
         }
       });
-      nameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          nameForm.hidden = true;
-          nameToggle.focus();
-        }
+      // Escape anywhere in the form cancels it, and does not reach the sheet's own Escape.
+      nameForm.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        cancelRename();
       });
       nameBox = h('.namebox', nameToggle, nameForm);
     }
@@ -301,12 +342,17 @@
     const catName = h('small');
     const catBtn = h(
       'button.catbtn',
-      { type: 'button', 'aria-expanded': 'false', onclick: () => togglePicker() },
+      {
+        type: 'button',
+        'aria-expanded': 'false',
+        'aria-controls': 'category-picker',
+        onclick: () => togglePicker(),
+      },
       catIconBox,
       h('span.t', h('b', 'Category'), catName),
       icons.down(),
     );
-    const picker = h('.catpick', { hidden: true });
+    const picker = h('.catpick', { id: 'category-picker', hidden: true });
     const resetLine = h('.resetline', { hidden: true });
     const reset = h('button.quiet.small', { type: 'button', onclick: () => choose(null, false) });
     resetLine.append(reset);

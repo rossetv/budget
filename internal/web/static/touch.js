@@ -1,7 +1,7 @@
 'use strict';
 // Fingers, mice, wheels and keys, and then the start of the page.
 {
-  const { $$, spring } = kit;
+  const { $, $$, spring } = kit;
   const { view, app, home, pager, wide, stack, sheet } = budget;
   const top = () => stack.at(-1);
 
@@ -229,13 +229,36 @@
 
   // ---- keys
 
-  const canFocus = 'button:not(:disabled),input:not(:disabled):not([hidden]),select,[href]';
+  const canFocus =
+    'button:not(:disabled),input:not(:disabled):not([type=hidden]),select,a[href],area[href],[tabindex]:not([tabindex="-1"])';
+
+  // Only what a keyboard can really reach: not hidden, not inert, not collapsed to nothing, not invisible.
+  const reachable = (el) =>
+    !el.disabled &&
+    !el.closest('[hidden], [inert]') &&
+    el.getClientRects().length > 0 &&
+    getComputedStyle(el).visibility !== 'hidden';
 
   addEventListener('keydown', (e) => {
     const menu = budget.openMenu();
     if (e.key === 'Escape') {
-      if (!sheet.hidden) budget.shut();
-      else if (menu) {
+      if (!sheet.hidden) {
+        // An open picker or rename form folds away before the sheet does; a key inside the form stops
+        // this handler before it gets here.
+        const picker = $('.catpick', sheet);
+        const button = $('.catbtn', sheet);
+        const form = $('.rename', sheet);
+        const toggle = $('.editlink', sheet);
+        if (picker && !picker.hidden && button) {
+          button.click();
+          button.focus();
+        } else if (form && !form.hidden && toggle) {
+          toggle.click();
+          toggle.focus();
+        } else {
+          budget.shut();
+        }
+      } else if (menu) {
         budget.menu(false);
         menu.previousSibling.focus();
       } else if (stack.length) budget.leave();
@@ -249,13 +272,13 @@
       if (stack.length || !sheet.hidden || menu || e.altKey || e.metaKey || e.ctrlKey) return;
       budget.turn(view.ago + (e.key === 'ArrowLeft' ? 1 : -1));
     } else if (e.key === 'Tab' && !sheet.hidden) {
-      // The focus goes round inside the sheet.
-      const items = $$(canFocus, sheet);
+      // The focus goes round inside the sheet, over the controls that are really there.
+      const items = $$(canFocus, sheet).filter(reachable);
       const at = items.indexOf(document.activeElement);
       const to = at + (e.shiftKey ? -1 : 1);
-      if (at >= 0 && to >= 0 && to < items.length) return;
+      if (items.length && at >= 0 && to >= 0 && to < items.length) return;
       e.preventDefault();
-      items.at(e.shiftKey ? -1 : 0).focus();
+      (items.at(e.shiftKey ? -1 : 0) || $('.panel', sheet))?.focus();
     }
   });
 
