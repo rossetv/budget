@@ -12,8 +12,11 @@
   let closing = false;
   // The purchase sheet on screen, so a save that finishes after a close can bring it up to date.
   let open = null;
-  // A newer save makes an older response obsolete, even when the older save came from a sheet since closed.
-  let saveSeq = 0;
+  // The newest successful save for each target: a merchant's name or a purchase's category. A save
+  // only supersedes older saves for the same target, and only once it has succeeded.
+  const saved = new Map();
+  let saveToken = 0;
+  const isStale = (key, token) => (saved.get(key) || 0) > token;
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -411,7 +414,8 @@
         cancelRename();
         return;
       }
-      const seq = ++saveSeq;
+      const key = `merchant:${state.merchant}`;
+      const token = ++saveToken;
       savingRename = true;
       showRenameError('');
       const keepValue = nameInput.value;
@@ -432,15 +436,16 @@
       }
       if (!panel?.isConnected || sheet.hidden || closing) {
         savingRename = false;
-        if (seq !== saveSeq) return;
+        const stale = isStale(key, token);
         if (failure) {
-          kit.toast(`Not saved. ${kit.words(failure)}`);
-        } else {
-          kit.toast(next === state.merchant ? 'Bank name restored' : `Renamed for every ${state.merchant} purchase`, true);
-          budget.reread();
-          if (open && open.merchant === state.merchant && open.panel.isConnected && !closing && !sheet.hidden) {
-            open.rename(next);
-          }
+          if (!stale) kit.toast(`Not saved. ${kit.words(failure)}`);
+          return;
+        }
+        if (!stale) saved.set(key, token);
+        kit.toast(next === state.merchant ? 'Bank name restored' : `Renamed for every ${state.merchant} purchase`, true);
+        budget.reread();
+        if (!stale && open && open.merchant === state.merchant && open.panel.isConnected && !closing && !sheet.hidden) {
+          open.rename(next);
         }
         return;
       }
@@ -462,6 +467,7 @@
         } catch {}
         return;
       }
+      if (!isStale(key, token)) saved.set(key, token);
       state.name = next;
       nameInput.value = send && send !== state.merchant ? send : '';
       showRenameError('');
@@ -863,7 +869,8 @@
     }
     async function catAction(key, body, prefer, message) {
       if (savingKey || !expanded) return;
-      const seq = ++saveSeq;
+      const target = `purchase:${p.id}`;
+      const token = ++saveToken;
       savingKey = key;
       clearCatError();
       setBusyKey(key);
@@ -881,15 +888,16 @@
       if (!panel?.isConnected || sheet.hidden || closing) {
         savingKey = null;
         setBusyKey(null);
-        if (seq !== saveSeq) return;
+        const stale = isStale(target, token);
         if (failure) {
-          kit.toast(`Not saved. ${kit.words(failure)}`);
-        } else {
-          kit.toast(typeof message === 'function' ? message(updated) : message, true);
-          budget.reread();
-          if (open && open.id === p.id && open.panel.isConnected && !closing && !sheet.hidden) {
-            open.categorise(updated);
-          }
+          if (!stale) kit.toast(`Not saved. ${kit.words(failure)}`);
+          return;
+        }
+        if (!stale) saved.set(target, token);
+        kit.toast(typeof message === 'function' ? message(updated) : message, true);
+        budget.reread();
+        if (!stale && open && open.id === p.id && open.panel.isConnected && !closing && !sheet.hidden) {
+          open.categorise(updated);
         }
         return;
       }
@@ -904,6 +912,7 @@
         catError.scrollIntoView({ block: 'nearest' });
         return;
       }
+      if (!isStale(target, token)) saved.set(target, token);
       applyCategory(updated);
       paintBusy();
       focusAfter(prefer);
