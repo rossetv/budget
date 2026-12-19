@@ -12,6 +12,8 @@
   let closing = false;
   // The purchase sheet on screen, so a save that finishes after a close can bring it up to date.
   let open = null;
+  // A newer save makes an older response obsolete, even when the older save came from a sheet since closed.
+  let saveSeq = 0;
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -409,6 +411,7 @@
         cancelRename();
         return;
       }
+      const seq = ++saveSeq;
       savingRename = true;
       showRenameError('');
       const keepValue = nameInput.value;
@@ -429,6 +432,7 @@
       }
       if (!panel?.isConnected || sheet.hidden || closing) {
         savingRename = false;
+        if (seq !== saveSeq) return;
         if (failure) {
           kit.toast(`Not saved. ${kit.words(failure)}`);
         } else {
@@ -859,6 +863,7 @@
     }
     async function catAction(key, body, prefer, message) {
       if (savingKey || !expanded) return;
+      const seq = ++saveSeq;
       savingKey = key;
       clearCatError();
       setBusyKey(key);
@@ -876,6 +881,7 @@
       if (!panel?.isConnected || sheet.hidden || closing) {
         savingKey = null;
         setBusyKey(null);
+        if (seq !== saveSeq) return;
         if (failure) {
           kit.toast(`Not saved. ${kit.words(failure)}`);
         } else {

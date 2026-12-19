@@ -2612,6 +2612,148 @@ try {
   });
 
   await withState('details', '', async (dev) => {
+    await check('the purchase sheet ignores a late rename response when the reopened sheet has a newer name', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await openRename(page);
+      await page.run(`(() => { const i = document.querySelector('#sheet #rename-input'); i.value = 'First shop'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = false;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (!held && url.includes('/api/merchants')) {
+            held = true;
+            const res = await ask(...args);
+            await new Promise((done) => { window.__releaseFirstRename = done; });
+            return res;
+          }
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`document.querySelector('#sheet .rename button[type=submit]').click()`);
+      await page.until(`!!window.__releaseFirstRename`, 'the first rename to reach the server');
+      await closePurchaseSheet(page);
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await openRename(page);
+      await page.run(`(() => { const i = document.querySelector('#sheet #rename-input'); i.value = 'Second shop'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.run(`document.querySelector('#sheet .rename button[type=submit]').click()`);
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Second shop'`, 'the reopened sheet to show the newer name');
+      await page.run(`window.__releaseFirstRename()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => ({
+        open: !document.getElementById('sheet').hidden,
+        title: document.getElementById('sheet-title')?.textContent,
+      }))()`);
+      expect(shown.open, 'the reopened sheet closed');
+      expect(shown.title === 'Second shop', `the reopened sheet title became ${JSON.stringify(shown.title)}`);
+      await closePurchaseSheet(page);
+      await page.until(`!!byText_('.list button.buy', 'Second shop')`, 'the list to show the newer name');
+      const names = await page.run(`[...document.querySelectorAll('.list button.buy .buy-name')].map((b) => b.textContent)`);
+      expect(names.includes('Second shop') && !names.includes('First shop'), `the list reads ${JSON.stringify(names)}`);
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet ignores a late category response when the reopened sheet has a newer category', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = false;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (!held && url.includes('/category')) {
+            held = true;
+            const res = await ask(...args);
+            await new Promise((done) => { window.__releaseFirstCategory = done; });
+            return res;
+          }
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Home').click()`);
+      await page.until(`!!window.__releaseFirstCategory`, 'the first category save to reach the server');
+      await closePurchaseSheet(page);
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(`document.querySelector('#sheet .cat-card .cat-name')?.textContent === 'Eating out'`, 'the reopened sheet to show the newer category');
+      await page.run(`window.__releaseFirstCategory()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        return {
+          open: !sheet.hidden,
+          card: sheet.querySelector('.cat-card .cat-name')?.textContent,
+          pressed: [...sheet.querySelectorAll('.cat-opt[aria-pressed="true"]')].map((b) => b.querySelector('.lbl').textContent),
+        };
+      })()`);
+      expect(shown.open, 'the reopened sheet closed');
+      expect(shown.card === 'Eating out', `the reopened sheet category became ${JSON.stringify(shown.card)}`);
+      expect(shown.pressed.length === 1 && shown.pressed[0] === 'Eating out', `the reopened sheet has ${JSON.stringify(shown.pressed)} pressed`);
+      await closePurchaseSheet(page);
+      await page.until(
+        `[...document.querySelectorAll('.list button.buy')].some((b) => b.querySelector('.buy-name')?.textContent === 'Corner Grocer' && b.querySelector('.cat-label')?.textContent === 'Eating out')`,
+        'the list to show the newer category',
+      );
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet does not report a late save failure over a newer rename on a reopened sheet', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await openRename(page);
+      await page.run(`(() => { const i = document.querySelector('#sheet #rename-input'); i.value = 'First shop'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        let held = false;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (!held && url.includes('/api/merchants')) {
+            held = true;
+            await new Promise((done) => { window.__releaseFirstRename = done; });
+            return new Response(JSON.stringify({ code: 'internal' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+          }
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`document.querySelector('#sheet .rename button[type=submit]').click()`);
+      await page.until(`!!window.__releaseFirstRename`, 'the first rename to wait');
+      await closePurchaseSheet(page);
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await openRename(page);
+      await page.run(`(() => { const i = document.querySelector('#sheet #rename-input'); i.value = 'Second shop'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.run(`document.querySelector('#sheet .rename button[type=submit]').click()`);
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Second shop'`, 'the reopened sheet to show the newer name');
+      await page.run(`(() => {
+        window.__toasts = [];
+        const toast = document.getElementById('toast');
+        new MutationObserver(() => window.__toasts.push(toast.textContent)).observe(toast, { childList: true, characterData: true, subtree: true });
+      })()`);
+      await page.run(`window.__releaseFirstRename()`);
+      await page.run(`new Promise((done) => setTimeout(done, 0))`);
+      const shown = await page.run(`(() => ({
+        title: document.getElementById('sheet-title')?.textContent,
+        toasts: [...window.__toasts, document.getElementById('toast').textContent],
+      }))()`);
+      expect(shown.title === 'Second shop', `the reopened sheet title became ${JSON.stringify(shown.title)}`);
+      expect(!shown.toasts.some((t) => t.includes('Not saved')), `the toast reported the older failure: ${JSON.stringify(shown.toasts)}`);
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
     await check('the purchase sheet shows a category failure inline and keeps the previous choice', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
