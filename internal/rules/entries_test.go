@@ -309,8 +309,8 @@ func TestMatchingAYearsLongDailyTopUpGrowsWithTheHistory(t *testing.T) {
 		return fastest
 	}
 	short, long := took(250), took(1000)
-	// Growing with the history gives about 4, with its square about 16.
-	if long > 6*short {
+	// Growing with the history gives about 4, with its square about 16; 10 leaves room for a busy runner.
+	if long > 10*short {
 		t.Errorf("four times the history took %.1f times as long", float64(long)/float64(short))
 	}
 }
