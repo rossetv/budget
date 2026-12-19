@@ -1478,7 +1478,7 @@
 }
 .pin-opt {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 140px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1524,12 +1524,20 @@
   height: 18px;
 }
 .pin-opt .plbl {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+  text-align: left;
   font-weight: 600;
-  white-space: nowrap;
 }
 .pin-opt .ptrail {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1540,10 +1548,13 @@
   margin-left: 1px;
 }
 .pin-opt .pcheck {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
   flex: none;
   width: 18px;
   height: 18px;
-  margin-left: auto;
   border-radius: 50%;
   background: rgb(255 255 255/0.24);
   color: #fff;
@@ -1661,7 +1672,8 @@
 }
 @container app (max-height: 720px) {
   .cat-grid {
-    max-height: 218px;
+    max-height: 168px;
+    max-height: clamp(120px, calc(100cqh - 472px), 218px);
   }
 }
 .cat-opt {

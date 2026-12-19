@@ -2255,26 +2255,54 @@ try {
           const active = grid.querySelector('.cat-opt[aria-pressed="true"]');
           const c = grid.getBoundingClientRect(), a = active.getBoundingClientRect();
           const uncat = sheet.querySelector('.pin-opt[data-key="uncat"]');
+          const reset = sheet.querySelector('.pin-opt[data-key="reset"]');
+          const pins = [uncat, reset].filter((p) => p && p.offsetParent).map((p) => {
+            const b = p.getBoundingClientRect();
+            const lbl = p.querySelector('.plbl');
+            return {
+              key: p.getAttribute('data-key'),
+              top: b.top,
+              left: b.left,
+              right: b.right,
+              bottom: b.bottom,
+              wide: p.scrollWidth - p.clientWidth,
+              labelClipped: lbl.scrollWidth > lbl.clientWidth + 1 || lbl.scrollHeight > lbl.clientHeight + 1,
+            };
+          });
           return {
+            vw: innerWidth,
+            vh: innerHeight,
             maxHeight: parseFloat(getComputedStyle(grid).maxHeight),
             clientHeight: grid.clientHeight,
             scrollHeight: grid.scrollHeight,
             scrollTop: grid.scrollTop,
             bodyTop: body.scrollTop,
             activeName: active.querySelector('.lbl').textContent,
-            inView: a.top >= c.top - 0.5 && a.bottom <= c.bottom + 0.5 && a.left >= c.left - 0.5 && a.right <= c.right + 0.5,
+            activeRect: [a.left, a.top, a.right, a.bottom],
+            inGrid: a.top >= c.top - 0.5 && a.bottom <= c.bottom + 0.5 && a.left >= c.left - 0.5 && a.right <= c.right + 0.5,
+            inViewport: a.top >= -0.5 && a.bottom <= innerHeight + 0.5 && a.left >= -0.5 && a.right <= innerWidth + 0.5,
             focusActive: document.activeElement === active,
-            uncatShown: !!uncat && !!uncat.offsetParent,
-            uncatTop: uncat.getBoundingClientRect().top,
+            focusInViewport: (() => { const f = document.activeElement?.getBoundingClientRect(); return !!f && f.top >= -0.5 && f.bottom <= innerHeight + 0.5 && f.left >= -0.5 && f.right <= innerWidth + 0.5; })(),
+            pins,
             gridTop: c.top,
+            pinsBottom: Math.max(...pins.map((p) => p.bottom)),
           };
         })()`);
         expect(grid.maxHeight <= 292 && grid.clientHeight <= grid.maxHeight + 1, `the grid is ${grid.clientHeight}px tall, not capped near ${grid.maxHeight}`);
         expect(grid.scrollHeight > grid.clientHeight + 20, 'the grid with 40 categories does not scroll');
         expect(grid.activeName === 'Specialist kitchenware & tools' && grid.scrollTop > 0, `the active last tile is at scrollTop ${grid.scrollTop}`);
-        expect(grid.inView && grid.focusActive, `the active tile is not in view and focused: ${JSON.stringify(grid)}`);
+        expect(grid.inGrid && grid.focusActive, `the active tile is not in the grid and focused: ${JSON.stringify(grid)}`);
+        expect(grid.inViewport && grid.focusInViewport, `the focused active tile is outside the ${width}x${height} viewport: ${JSON.stringify({ rect: grid.activeRect, vw: grid.vw, vh: grid.vh })}`);
         expect(grid.bodyTop === 0, `the sheet body scrolled to ${grid.bodyTop} to show the active tile`);
-        expect(grid.uncatShown && grid.uncatTop < grid.gridTop, 'the pinned Uncategorised row is not above the scrolling grid');
+        expect(grid.pins.length === 2 && grid.pinsBottom < grid.gridTop, `the pinned rows are not above the scrolling grid: ${JSON.stringify(grid.pins)}`);
+        expect(
+          Math.abs(grid.pins[0].top - grid.pins[1].top) <= 1 && grid.pins[0].right <= grid.pins[1].left + 0.5,
+          `the pinned rows stack instead of sitting side by side at ${width}x${height}: ${JSON.stringify(grid.pins)}`,
+        );
+        expect(
+          grid.pins.every((p) => p.wide <= 1 && !p.labelClipped),
+          `a pinned row overflows or clips its label at ${width}x${height}: ${JSON.stringify(grid.pins)}`,
+        );
         const labels = await page.run(`(() => ({ wrap: getComputedStyle(document.querySelector('#sheet .cat-opt .lbl')).wordBreak, wide: [...document.querySelectorAll('#sheet .cat-opt .lbl')].every((l) => l.scrollWidth <= l.clientWidth + 1 || l.scrollHeight > l.clientHeight) }))()`);
         expect(labels.wrap === 'normal' || labels.wrap === 'break-word', `tile labels wrap with ${labels.wrap}`);
         if (width === 360) {
