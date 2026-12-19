@@ -28,7 +28,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 
 ## Exchange rates
 
-- Rates come from the National Bank of Kazakhstan once a day, and only while someone sees another currency. The source is sent only a date. Its terms of use were not checked: whoever runs the app should read them.
+- Rates come from the National Bank of Kazakhstan once a day, whatever currency people see. The source is sent only a date. Its terms of use were not checked: whoever runs the app should read them.
 - A period has one rate: today's for the current one, its last day's for a finished one. A translated total can differ from the sum of its rows by the last digit, and by a few units over many rows.
 - Rates go back about 400 days, so an older period may have none. With no rate, amounts stay in the account's currency and the page says why.
 - When the source does not answer, the last rate known is used, with its day shown once it is more than three days old.

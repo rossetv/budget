@@ -61,7 +61,12 @@ func (v *View) rateDays(ctx context.Context, l model.Ledger, at time.Time) []mod
 	if earliest == "" {
 		return nil
 	}
-	days, err := v.store.RatesBetween(ctx, earliest.AddDays(-7), model.DateOf(at))
+	// A day rate names a payment up to a week after it, as the rules read them; older rates are never kept.
+	from := earliest.AddDays(-7)
+	if kept := model.DateOf(at).AddDays(-410); from < kept {
+		from = kept
+	}
+	days, err := v.store.RatesBetween(ctx, from, model.DateOf(at))
 	if err != nil {
 		slog.WarnContext(ctx, "reading exchange rates", "err", err)
 		return nil

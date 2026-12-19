@@ -107,10 +107,27 @@ func TestTheBankRowsPaidAbroadNameWhatTheyWerePaidIn(t *testing.T) {
 func TestAStoreWithNoRateDaysGuessesNoOriginal(t *testing.T) {
 	t.Parallel()
 	h := withBankRows(t)
+	paidInDollars := false
 	for _, p := range h.purchases(h.alex).Purchases {
+		paidInDollars = paidInDollars || strings.HasPrefix(p.Reference, "6bcae1e1-82d3")
 		if p.Original != nil {
 			t.Errorf("%s paid in %+v with no rates stored", p.Name, p.Original)
 		}
+	}
+	if !paidInDollars {
+		t.Error("the purchase paid in dollars did not come back")
+	}
+}
+
+func TestARateDayBeforeTheEarliestEntryStillNamesItsCurrency(t *testing.T) {
+	t.Parallel()
+	abroad := bought("2027-04-20", "1111", 1000)
+	abroad.Exchange = &model.Exchange{Currency: "EUR", Rate: "0.850847"}
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 1000, abroad)
+	h.storeRates("2027-04-15", "2027-04-15")
+	list := h.purchases(h.alex).Purchases
+	if len(list) != 1 || list[0].Original == nil || list[0].Original.Currency != "GBP" {
+		t.Errorf("got %s, want GBP", asJSON(t, list))
 	}
 }
 
