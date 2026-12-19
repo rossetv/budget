@@ -651,16 +651,26 @@
     const account = accountCode();
     const codes = [...new Set([account, ...OWN])].filter(Boolean);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'currency' });
-    const list = choices(
-      'currency',
-      codes.map((code) => ({
-        value: code,
-        title: NAMES[code] || named.of(code),
-        hint: `${currencySymbol(code)}${code === account ? ', as the bank has it' : ''}`,
-      })),
-      who.currency || account,
+    const chosen = who.currency || account;
+    const list = h(
+      '.strip',
+      { role: 'radiogroup', 'aria-label': 'Show amounts in' },
+      codes.map((code) => {
+        const title = NAMES[code] || named.of(code);
+        return h(
+          'label.coin',
+          h('input', {
+            type: 'radio',
+            name: 'currency',
+            value: code,
+            checked: code === chosen,
+            'aria-label': code === account ? `${title}, as the bank has it` : title,
+          }),
+          h('span.sigil', { 'aria-hidden': 'true' }, currencySymbol(code)),
+          h('span.t', h('b', code), code === account && h('span.hint', 'bank')),
+        );
+      }),
     );
-    list.setAttribute('aria-label', 'Show amounts in');
     const note = h('.note', { 'aria-live': 'polite' });
     const plural = (code) =>
       new Intl.NumberFormat('en-IE', { style: 'currency', currency: code, currencyDisplay: 'name' })
