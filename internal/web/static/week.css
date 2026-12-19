@@ -489,6 +489,10 @@
   background: var(--line);
   transition: opacity 0.2s;
 }
+.list .bones {
+  gap: 10px;
+  height: 58px;
+}
 .buy {
   position: relative;
   display: flex;
