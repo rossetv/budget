@@ -26,7 +26,18 @@
     let kind = null;
     let canDrag = false;
     if (on('.panel')) {
-      if (!wide() && !(isMouse && on('.id'))) kind = 'sheet';
+      // A touch inside a scrollable part of the body pans the content; the head still drags the sheet.
+      let scrolls = false;
+      if (!isMouse) {
+        for (let at = e.target; at && at !== sheet; at = at.parentElement) {
+          const style = getComputedStyle(at);
+          if (/(auto|scroll)/.test(style.overflowY) && at.scrollHeight > at.clientHeight + 1) {
+            scrolls = true;
+            break;
+          }
+        }
+      }
+      if (!wide() && !(isMouse && on('.id')) && !scrolls) kind = 'sheet';
     } else if (top()) {
       if (e.clientX - app.getBoundingClientRect().left < 34 && !wide()) kind = 'back';
     } else if (on('.week') && !on('.acct') && !(isMouse && wide())) {

@@ -478,6 +478,282 @@ try {
     });
   });
 
+  // ---- the purchase details sheet
+
+  // Opens the details of the named purchase from the list, once its opening motion has settled.
+  const settleSheet = (page) =>
+    page.until(
+      `[...document.getElementById('sheet').getAnimations({ subtree: true })].every((a) => a.playState !== 'running')`,
+      'the sheet to settle',
+    );
+  const openPurchaseSheet = async (page, name) => {
+    await page.until(`!!byText_('.list button.buy', ${quoted(name)})`, `the ${name} purchase`);
+    await page.run(`byText_('.list button.buy', ${quoted(name)}).click()`);
+    await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+    await settleSheet(page);
+  };
+  // Drags a finger across the screen, in steps, as a person would.
+  const touchDrag = async (page, x, y, dx, dy, steps = 8) => {
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    for (let i = 1; i <= steps; i++) {
+      await page.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + (dx * i) / steps, y: y + (dy * i) / steps, id: 1 }],
+      });
+      await pause(30);
+    }
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const centredIn = (box, svg) =>
+    Math.abs(svg[0] + svg[2] / 2 - (box[0] + box[2] / 2)) <= 1 &&
+    Math.abs(svg[1] + svg[3] / 2 - (box[1] + box[3] / 2)) <= 1 &&
+    svg[0] >= box[0] - 0.5 &&
+    svg[1] >= box[1] - 0.5 &&
+    svg[0] + svg[2] <= box[0] + box[2] + 0.5 &&
+    svg[1] + svg[3] <= box[1] + box[3] + 0.5;
+
+  for (const [width, height] of [[390, 844], [360, 640]]) {
+    for (const dark of [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet places the uncategorised icon inside its well at ${width}x${height}, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+            const read = (selector) =>
+              page.run(`(() => {
+                const box = document.querySelector(${quoted(selector)});
+                const svg = box.querySelector('svg');
+                const b = box.getBoundingClientRect(), s = svg.getBoundingClientRect();
+                return { box: [b.left, b.top, b.width, b.height], svg: [s.left, s.top, s.width, s.height] };
+              })()`);
+            const row = await read('.catbtn .caticon');
+            expect(
+              Math.abs(row.box[2] - 36) <= 0.5 && Math.abs(row.box[3] - 36) <= 0.5,
+              `the category icon well is ${row.box[2]}x${row.box[3]}, not 36x36`,
+            );
+            expect(centredIn(row.box, row.svg), `the closed category icon sits at ${row.svg} in a well at ${row.box}`);
+            await page.run(`document.querySelector('.catbtn').click()`);
+            await settleSheet(page);
+            const option = await read('.catnone .caticon');
+            expect(option.box[2] > 0 && option.box[3] > 0, 'the uncategorised option has no icon well');
+            expect(centredIn(option.box, option.svg), `the picker's uncategorised icon sits at ${option.svg} in a well at ${option.box}`);
+            await snap(page, 'sheet-uncategorised');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet uses a distinct icon for uncategorised', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+      await page.run(`document.querySelector('.catbtn').click()`);
+      await settleSheet(page);
+      const found = await page.run(`(() => {
+        const close = document.querySelector('#sheet .shut svg').outerHTML;
+        const row = document.querySelector('.catbtn .caticon svg').outerHTML;
+        const option = document.querySelector('.catnone .caticon svg').outerHTML;
+        const cats = [...document.querySelectorAll('#sheet .catbox svg')].map((s) => s.outerHTML);
+        return { close, row, option, crossInCats: cats.filter((s) => s === close).length };
+      })()`);
+      const cross = 'm5.5 5.5 9 9m0-9-9 9';
+      expect(found.close.includes(cross), 'the Close button no longer draws its cross');
+      expect(found.row !== found.close && !found.row.includes(cross), `the uncategorised row icon is the Close button's cross: ${found.row}`);
+      expect(found.option !== found.close && !found.option.includes(cross), `the uncategorised option icon is the Close button's cross: ${found.option}`);
+      expect(found.row === found.option, 'the uncategorised option and row use different icons');
+      for (const [what, svg] of [['row', found.row], ['option', found.option]]) {
+        expect(/<rect[^>]*stroke-dasharray=/.test(svg), `the ${what} uncategorised icon is not a dashed rounded square: ${svg}`);
+        expect(svg.includes('aria-hidden="true"'), `the ${what} uncategorised icon is not hidden from screen readers`);
+        expect(svg.includes('stroke="currentColor"'), `the ${what} uncategorised icon does not use currentColor`);
+      }
+      expect(found.crossInCats === 0, 'a category control still uses the Close cross');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet says a rename applies to every purchase from the merchant', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await page.run(`document.querySelector('#sheet .editlink').click()`);
+      await page.until(`!!document.querySelector('#sheet .rename')?.offsetParent`, 'the rename form');
+      const rename = await page.run(`(() => {
+        const input = document.querySelector('#sheet .rename input[name=name]');
+        const hint = document.querySelector('#sheet .rename .hint');
+        const said = input.getAttribute('aria-describedby');
+        return {
+          text: hint.textContent.trim(),
+          by: said,
+          matches: !!said && document.getElementById(said) === hint,
+          open: !!input.offsetParent,
+        };
+      })()`);
+      expect(rename.open, 'the rename form did not open');
+      expect(
+        /^Shown instead of Quickdish\.example for every purchase from this merchant\. Leave empty to use the bank['’]s name\.$/.test(rename.text),
+        `the rename hint says: ${rename.text}`,
+      );
+      expect(rename.matches, `the rename input does not describe itself by its hint: ${JSON.stringify(rename.by)}`);
+      await finished(page);
+    });
+  });
+
+  const readSheetHead = (page) =>
+    page.run(`(() => {
+      const panel = document.querySelector('#sheet .panel');
+      const body = panel.querySelector('.sheet-body');
+      const title = document.getElementById('sheet-title');
+      const close = panel.querySelector('.shut');
+      const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+      return {
+        vw: innerWidth,
+        vh: innerHeight,
+        panel: rect(panel),
+        title: rect(title),
+        close: rect(close),
+        titleShown: !!title.offsetParent && getComputedStyle(title).visibility !== 'hidden',
+        wide: Math.max(
+          panel.scrollWidth - panel.clientWidth,
+          body ? body.scrollWidth - body.clientWidth : 0,
+          document.documentElement.scrollWidth - innerWidth,
+        ),
+        body: body ? [body.scrollTop, body.scrollHeight, body.clientHeight] : null,
+        picker: !panel.querySelector('.catpick').hidden,
+        rename: !!panel.querySelector('.rename')?.offsetParent,
+      };
+    })()`);
+  const headOnScreen = (r, what) => {
+    expect(r.panel[1] >= 0, `${what}: the panel starts at ${r.panel[1]}, above the window`);
+    expect(r.panel[3] <= r.vh + 0.5, `${what}: the panel ends at ${r.panel[3]}, past ${r.vh}`);
+    expect(r.titleShown, `${what}: the title is hidden`);
+    expect(r.title[1] >= 0 && r.title[3] <= r.vh + 0.5, `${what}: the title is at ${r.title[1]}..${r.title[3]} of ${r.vh}`);
+    expect(
+      r.close[0] >= 0 && r.close[2] <= r.vw + 0.5 && r.close[1] >= 0 && r.close[3] <= r.vh + 0.5,
+      `${what}: Close is at ${r.close} of ${r.vw}x${r.vh}`,
+    );
+    expect(r.wide <= 1, `${what}: the sheet is ${r.wide}px wider than its room`);
+  };
+
+  for (const [width, height] of [[360, 640], [390, 844], [1280, 800]]) {
+    for (const dark of width === 1280 ? [false] : [false, true]) {
+      await withState('details', '', async (dev) => {
+        await check(
+          `the purchase sheet keeps its title and Close on screen at ${width}x${height} with the category picker open, ${dark ? 'dark' : 'light'}`,
+          async () => {
+            const page = await open(dev.address, { width, height }, dark);
+            await page.settled();
+            await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+            // the picker open
+            await page.run(`document.querySelector('.catbtn').click()`);
+            await settleSheet(page);
+            let now = await readSheetHead(page);
+            expect(now.picker, 'the category picker did not open');
+            headOnScreen(now, 'with the picker open');
+            expect(now.body, 'the sheet has no scrollable body');
+            if (now.body[1] > now.body[2]) {
+              await page.run(`(() => { const b = document.querySelector('#sheet .sheet-body'); b.scrollTop = b.scrollHeight; })()`);
+              await pause(100);
+              const scrolled = await readSheetHead(page);
+              expect(scrolled.body[0] > 0, 'the sheet body did not scroll');
+              headOnScreen(scrolled, 'scrolled to the end');
+              await page.run(`document.querySelector('#sheet .sheet-body').scrollTop = 0`);
+            }
+            // after choosing a category, while the picker stays open
+            await page.run(`byText_('.cato', 'Eating out').click()`);
+            await page.until(
+              `!!document.querySelector('#sheet .cato.on') && !document.querySelector('#sheet .catpick').hidden`,
+              'the chosen category with the picker open',
+            );
+            await page.settled();
+            await settleSheet(page);
+            now = await readSheetHead(page);
+            expect(now.picker, 'the picker closed on choosing a category');
+            headOnScreen(now, 'after choosing a category');
+            // with the rename form open too
+            await page.run(`document.querySelector('#sheet .editlink').click()`);
+            await settleSheet(page);
+            now = await readSheetHead(page);
+            expect(now.rename, 'the rename form did not open');
+            headOnScreen(now, 'with rename open');
+            expect(now.body[1] > now.body[2], 'the sheet body does not scroll with all its parts open');
+            await snap(page, 'sheet-picker');
+            await finished(page);
+          },
+        );
+      });
+    }
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet scrolls the category picker by touch without closing at 360x640', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+      await page.run(`document.querySelector('.catbtn').click()`);
+      await settleSheet(page);
+      const point = await page.run(`(() => {
+        const panel = document.querySelector('#sheet .panel');
+        const body = panel.querySelector('.sheet-body');
+        const grid = panel.querySelector('.catgrid');
+        const target = grid.scrollHeight > grid.clientHeight + 4 ? grid : body;
+        const r = target.getBoundingClientRect();
+        const y = Math.min(r.top + r.height * 0.7, r.bottom - 20);
+        return {
+          x: r.left + r.width / 2,
+          y,
+          room: Math.max(40, Math.min(120, y - Math.max(r.top, 30) - 10)),
+          gridTouch: getComputedStyle(grid).touchAction,
+          bodyTouch: getComputedStyle(body).touchAction,
+          panelTouch: getComputedStyle(panel).touchAction,
+        };
+      })()`);
+      expect(!point.panelTouch.includes('none'), `the panel's touch-action is ${point.panelTouch}`);
+      expect(point.gridTouch.includes('pan-y') || point.bodyTouch.includes('pan-y'), `touch-action blocks panning: grid ${point.gridTouch}, body ${point.bodyTouch}`);
+      await touchDrag(page, point.x, point.y, 0, -point.room, 8);
+      await pause(600);
+      const after = await page.run(`(() => {
+        const sheet = document.getElementById('sheet');
+        const panel = sheet.querySelector('.panel');
+        return {
+          hidden: sheet.hidden || !panel,
+          gridTop: panel?.querySelector('.catgrid').scrollTop || 0,
+          bodyTop: panel?.querySelector('.sheet-body')?.scrollTop || 0,
+          picker: !!panel && !panel.querySelector('.catpick').hidden,
+          title: document.getElementById('sheet-title')?.getBoundingClientRect().top,
+          close: document.querySelector('#sheet .shut')?.getBoundingClientRect().bottom,
+          vh: innerHeight,
+        };
+      })()`);
+      expect(!after.hidden, 'scrolling inside the picker closed the sheet');
+      expect(after.gridTop + after.bodyTop > 0, `touching inside the picker did not scroll it: grid ${after.gridTop}, body ${after.bodyTop}`);
+      expect(after.picker, 'the picker closed while scrolling');
+      expect(after.title >= 0 && after.close <= after.vh, `the title or Close left the window: ${after.title}, ${after.close} of ${after.vh}`);
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet still closes when dragged down from its head at 360x640', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.settled();
+      await openPurchaseSheet(page, 'Roaming Data Store Trip*Bundle');
+      const point = await page.run(`(() => {
+        const r = document.getElementById('sheet-title').getBoundingClientRect();
+        return { x: r.left + Math.min(r.width / 2, 100), y: r.top + r.height / 2 };
+      })()`);
+      await touchDrag(page, point.x, point.y, 0, 140, 8);
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close after a drag down');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
   await withState('usual', '', async (dev) => {
     await check('a person chooses their time zone from their profile', async () => {
       const page = await open(dev.address, phone);

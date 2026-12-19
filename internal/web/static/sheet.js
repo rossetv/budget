@@ -23,13 +23,16 @@
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
     const dim = h('.dim', { onclick: () => shut() });
     const slab = h('.slab');
+    // The title stays above the scrolling body, so it and Close are always in reach.
+    const [heading, ...rest] = parts;
     const panel = h(
       '.panel',
       { role, 'aria-modal': 'true', 'aria-labelledby': 'sheet-title', tabindex: '-1' },
       slab,
       grip,
       close,
-      parts,
+      h('.sheet-head', heading),
+      h('.sheet-body', rest),
     );
     const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row).getBoundingClientRect());
     const start = row?.getBoundingClientRect();
@@ -234,8 +237,13 @@
         maxlength: 30,
         autocomplete: 'off',
         placeholder: state.merchant,
+        'aria-describedby': 'merchant-name-hint',
       });
-      const nameNote = h('span.hint', `Shown instead of ${state.merchant}. Leave empty to use the bank’s name.`);
+      const nameNote = h(
+        'span.hint',
+        { id: 'merchant-name-hint' },
+        `Shown instead of ${state.merchant} for every purchase from this merchant. Leave empty to use the bank’s name.`,
+      );
       const nameSave = h('button.btn.small', { type: 'submit' }, h('span', 'Save'));
       const nameForm = h('form.rename', { novalidate: true, hidden: true }, nameInput, nameSave, nameNote);
       const nameToggle = h(
@@ -321,7 +329,7 @@
     const noneButton = h(
       'button.catnone',
       { type: 'button', 'aria-pressed': 'false', onclick: () => choose(0, false) },
-      h('span.caticon', icons.cross()),
+      h('span.caticon', icons.uncat()),
       h('span', 'Uncategorised'),
     );
     const grid = h('.catgrid', { role: 'group', 'aria-label': 'Category' }, optionButtons);
@@ -329,8 +337,8 @@
 
     function paint() {
       const chosen = categoryOf(state.categoryId);
-      catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.cross());
-      catIconBox.classList.toggle('none', !state.categoryId);
+      catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
+      catIconBox.classList.toggle('unset', !state.categoryId);
       catName.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
       optionButtons.forEach((b, i) => {
         const on = options[i].id === state.categoryId;
