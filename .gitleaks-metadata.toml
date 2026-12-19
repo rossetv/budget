@@ -1,0 +1,13 @@
+title = "budget commit metadata"
+
+[extend]
+useDefault = true
+
+# Git identity fields are public commit metadata, not secrets, so the email-address rule is
+# turned off for them; the other default rules still check them for tokens and keys. Commit
+# messages and file contents are scanned with .gitleaks.toml, where the email-address rule runs.
+[[rules]]
+id = "email-address"
+description = "email address, not checked in git identity fields"
+regex = '''\b\B'''
+keywords = ["@"]
