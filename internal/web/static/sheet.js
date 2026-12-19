@@ -193,14 +193,15 @@
 
   // ---- one purchase
 
-  // With several accounts that count, the line names the one it was paid from or back to.
+  // With several accounts that count, the line names the one it was paid from. Money back and pending
+  // are shown as chips beside the amount, so they are left out here rather than cut from the line later.
   function aboutPayment(p) {
     const several = view.page.accounts.length > 1 && p.account;
     const paid = p.original && `paid ${p.original.amount ? 'as ' : ''}${paidAs(p.original)}`;
-    const back = p.amount < 0 && (several ? `money back to ${p.account}` : 'money back');
+    const back = p.amount < 0;
     const isSent = p.way.kind === 'transfer' && !back && p.account;
     const from = isSent ? `sent from ${p.account}` : !back && several && `from ${p.account}`;
-    return capital([back, from, paid, p.pending && 'pending'].filter(Boolean).join(', '));
+    return capital([from, paid].filter(Boolean).join(', '));
   }
 
   function details(p, row) {
@@ -425,6 +426,10 @@
       }
       if (!panel?.isConnected || sheet.hidden) {
         savingRename = false;
+        if (!failure) {
+          kit.toast(next === state.merchant ? 'Bank name restored' : `Renamed for every ${state.merchant} purchase`, true);
+          budget.reread();
+        }
         return;
       }
       savingRename = false;
@@ -854,6 +859,10 @@
       if (!panel?.isConnected || sheet.hidden) {
         savingKey = null;
         setBusyKey(null);
+        if (!failure) {
+          kit.toast(typeof message === 'function' ? message(updated) : message, true);
+          budget.reread();
+        }
         return;
       }
       savingKey = null;
@@ -893,10 +902,6 @@
     // ---- the amount, the facts and the bank's own lines
 
     const about = aboutPayment(p);
-    const aboutLeftover = about
-      .replace(/\b(?:Money back|Pending)\b/g, '')
-      .replace(/,/g, '')
-      .trim();
     const chips = [];
     if (back) chips.push(h('span.tag.refund', icons.undo(), 'Money back'));
     if (p.pending) chips.push(h('span.tag.pending', h('i', { 'aria-hidden': 'true' }), 'Pending'));
@@ -910,7 +915,7 @@
           back ? 'Back to the account: ' : 'Taken from the account: ',
           h('b', (back ? '+' : '') + kit.cash(Math.abs(p.paid), taken)),
         ),
-      aboutLeftover && h('p.hero-sub.about', about),
+      about && h('p.hero-sub.about', about),
     );
 
     function fact(key, value, cls) {

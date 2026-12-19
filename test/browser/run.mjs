@@ -2378,6 +2378,58 @@ try {
   });
 
   await withState('details', '', async (dev) => {
+    await check('the purchase sheet refreshes the list when a rename finishes after it closes', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await openRename(page);
+      await page.run(`(() => { const i = document.querySelector('#sheet #rename-input'); i.value = 'Draft shop'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (url.includes('/api/merchants')) await new Promise((done) => { window.__releaseRename = done; });
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`document.querySelector('#sheet .rename button[type=submit]').click()`);
+      await page.until(`!!window.__releaseRename`, 'the rename request to wait');
+      await closePurchaseSheet(page);
+      await page.run(`window.__releaseRename()`);
+      await page.until(`!!byText_('.list button.buy', 'Draft shop')`, 'the list to show the renamed merchant');
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('the purchase sheet refreshes the list when a category save finishes after it closes', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Corner Grocer');
+      await openChooser(page);
+      await page.run(`(() => {
+        const ask = window.fetch;
+        window.fetch = async (...args) => {
+          const url = String(args[0]?.url || args[0]);
+          if (url.includes('/category')) await new Promise((done) => { window.__releaseCategory = done; });
+          return ask(...args);
+        };
+      })()`);
+      await page.run(`[...document.querySelectorAll('#sheet .cat-opt')].find((b) => b.querySelector('.lbl').textContent === 'Eating out').click()`);
+      await page.until(`!!window.__releaseCategory`, 'the category request to wait');
+      await closePurchaseSheet(page);
+      await page.run(`window.__releaseCategory()`);
+      await page.until(
+        `[...document.querySelectorAll('.list button.buy')].some((b) => b.querySelector('.buy-name')?.textContent === 'Corner Grocer' && b.querySelector('.cat-label')?.textContent === 'Eating out')`,
+        'the list to show the saved category',
+      );
+      await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
     await check('the purchase sheet shows a category failure inline and keeps the previous choice', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
@@ -2534,6 +2586,61 @@ try {
         return fact ? fact.querySelector('.fv').textContent.trim() : null;
       })()`);
       expect(account === 'Current, EUR, ending 5678', `the Account fact reads ${JSON.stringify(account)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('two-accounts', '', async (dev) => {
+    await check('the purchase sheet leaves the chip words out of the hero line and keeps account names whole', async () => {
+      const page = await browser.newPage({ ...phone });
+      await page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const ask = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await ask(...args);
+            if (!String(args[0]?.url || args[0]).includes('/api/period?ago=0')) return answer;
+            const body = await answer.json();
+            for (const d of body.period?.days || []) {
+              for (const p of d.purchases) if (p.name === 'Harbour Cafe') p.amount = -p.amount;
+            }
+            return new Response(JSON.stringify(body), answer);
+          };
+        })()`,
+      });
+      await page.open(dev.address);
+      await page.run(PAGE_HELPERS);
+      await page.until(`!!document.querySelector('#app h1, #app h2')`, 'a heading');
+      await page.settled();
+      const readHero = () =>
+        page.run(`(() => {
+          const hero = document.querySelector('#sheet .pay-hero');
+          const about = hero.querySelector('.hero-sub.about');
+          return {
+            chipRefund: !!hero.querySelector('.hero-chips .tag.refund'),
+            chipPending: !!hero.querySelector('.hero-chips .tag.pending'),
+            about: about ? about.textContent.trim() : null,
+          };
+        })()`);
+      await openPurchaseSheet(page, 'TIDEWATER');
+      const pending = await readHero();
+      expect(pending.chipPending && !pending.chipRefund, `the pending purchase chips read ${JSON.stringify(pending)}`);
+      expect(
+        pending.about && pending.about.includes('Current, EUR, ending 5678'),
+        `the pending hero line does not keep the account name whole: ${JSON.stringify(pending.about)}`,
+      );
+      expect(
+        !/pending/i.test(pending.about || ''),
+        `the pending hero line repeats the chip: ${JSON.stringify(pending.about)}`,
+      );
+      await closePurchaseSheet(page);
+      await page.settled();
+      await openPurchaseSheet(page, 'Harbour Cafe');
+      const back = await readHero();
+      expect(back.chipRefund && !back.chipPending, `the refund purchase chips read ${JSON.stringify(back)}`);
+      expect(
+        !back.about,
+        `the refund hero line leaves a dangling account phrase under the chip: ${JSON.stringify(back.about)}`,
+      );
       await finished(page);
     });
   });
