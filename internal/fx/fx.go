@@ -17,8 +17,6 @@ const (
 	daily     = 24 * time.Hour
 	retryMin  = time.Minute
 	retryMax  = time.Hour
-	// the wish for rates is looked at again after this many days asked for
-	recheck = 50
 	// Rate looks back over at most this many kept days for a currency a day lacks.
 	lookBack = 7
 	// a sweep stops after this many failures in a row: the source is down or refuses.
@@ -102,19 +100,16 @@ func (s *Service) perUnit(ctx context.Context, code string, day model.Date) (flo
 	return 0, "", model.ErrNoRate
 }
 
-// Run fetches until ctx ends: every day of the last 400 days, then daily, and only while somebody
-// has chosen a currency other than the account's.
+// Run fetches until ctx ends: every day of the last 400 days, then daily.
 func (s *Service) Run(ctx context.Context) {
 	back := s.retryMin
 	for {
 		wait := daily
-		if s.wanted(ctx) {
-			if s.sweep(ctx) {
-				back = s.retryMin
-			} else {
-				wait = back
-				back = min(back*2, retryMax)
-			}
+		if s.sweep(ctx) {
+			back = s.retryMin
+		} else {
+			wait = back
+			back = min(back*2, retryMax)
 		}
 		select {
 		case <-ctx.Done():
@@ -151,9 +146,7 @@ func (s *Service) sweep(ctx context.Context) bool {
 				return false
 			}
 		}
-		if asked++; asked%recheck == 0 && !s.wanted(ctx) {
-			return true
-		}
+		asked++
 		rates, err := s.src.day(ctx, day)
 		if err == nil && len(rates) == 0 && day > today.AddDays(-recent) {
 			continue
@@ -174,37 +167,6 @@ func (s *Service) sweep(ctx context.Context) bool {
 		s.log.Error("exchange rates were not fetched", "days", failed, "err", last)
 	}
 	return failed == 0
-}
-
-// wanted tells whether somebody has chosen a currency other than the account's.
-func (s *Service) wanted(ctx context.Context) bool {
-	people, err := s.store.People(ctx)
-	if err != nil {
-		return false
-	}
-	chosen := false
-	for _, p := range people {
-		chosen = chosen || p.Currency != ""
-	}
-	if !chosen {
-		return false
-	}
-	l, err := s.store.Ledger(ctx)
-	if err != nil {
-		return false
-	}
-	account := ""
-	for _, a := range l.Accounts {
-		if a.Counts {
-			account = a.Currency
-		}
-	}
-	for _, p := range people {
-		if p.Currency != "" && p.Currency != account {
-			return true
-		}
-	}
-	return false
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
