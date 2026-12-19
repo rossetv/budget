@@ -1,4 +1,4 @@
-.PHONY: check secrets test build dev browser rates hooks
+.PHONY: check secrets test build dev browser hooks
 
 # Everything the publishing job runs, and the formatting, vet and lint checks besides.
 check: secrets
@@ -23,11 +23,6 @@ dev:
 # without an installed Chrome.
 browser:
 	node test/browser/run.mjs
-
-# Renews the packed exchange rates, by hand about every three months. It uses the network, so
-# nothing automatic calls it.
-rates:
-	go run ./internal/rates/gen
 
 # Installs the pre-push hook in this clone, unless a hook of that name is already there.
 hooks:
