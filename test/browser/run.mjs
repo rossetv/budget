@@ -843,8 +843,24 @@ try {
       const bank = await page.run(`document.querySelector('#sheet .bankname').textContent.trim()`);
       expect(bank === 'Quickdish.example', `the bank's name under the title is ${JSON.stringify(bank)}`);
       expect(await sheetOpen(page), 'Enter closed the sheet');
+      expect(await page.run(`document.activeElement === document.querySelector('#sheet .titlebtn')`), 'focus did not go back to the title after Enter');
       const names = (await purchasesOf(page, 'Quickdish.example')).map((p) => p.name);
       expect(names.length > 1 && names.every((n) => n === 'Fast food'), `the merchant's purchases are named ${names}`);
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('leaving the title field saves the typed name for the merchant', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await page.run(`document.querySelector('#sheet .titlebtn').click()`);
+      await setField(page, '#sheet input.titleedit', 'Takeaway');
+      await page.run(`document.querySelector('#sheet .notefield').focus()`);
+      await page.until(`document.getElementById('sheet-title').textContent.trim() === 'Takeaway'`, 'the new name in the title');
+      const names = (await purchasesOf(page, 'Quickdish.example')).map((p) => p.name);
+      expect(names.length > 1 && names.every((n) => n === 'Takeaway'), `the merchant's purchases are named ${names}`);
       await finished(page);
     });
   });
@@ -883,6 +899,20 @@ try {
       expect(await holdsOpen(page), 'a failed rename closed the sheet');
       const names = (await purchasesOf(page, 'Quickdish.example')).map((p) => p.name);
       expect(names.every((n) => n === 'Quickdish.example'), `a refused name was saved: ${names}`);
+      await finished(page);
+    });
+
+    await check('a rename that fails on leaving the field does not take focus from the note', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await failRequests(page, 'PATCH', '/api/merchants');
+      await page.run(`document.querySelector('#sheet .titlebtn').click()`);
+      await setField(page, '#sheet input.titleedit', 'Typed name');
+      await page.run(`document.querySelector('#sheet .notefield').focus()`);
+      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+      expect((await page.run(`document.querySelector('#sheet input.titleedit')?.value`)) === 'Typed name', 'the field lost what was typed');
+      expect(await page.run(`document.activeElement === document.querySelector('#sheet .notefield')`), 'focus left the note field');
       await finished(page);
     });
 
