@@ -222,6 +222,53 @@ func TestPurchaseCategoriesCanBePutBackFromTheBeforeValues(t *testing.T) {
 	}
 }
 
+func TestAPickSaysWhichShopsRememberedCategoryMovedAndItCanBePutBack(t *testing.T) {
+	h := newHome(t)
+	ctx := t.Context()
+	sam := h.claude(h.sam.Email)
+	cat, was := h.newCategory("Odds"), h.newCategory("Was")
+	id := h.idOf("Corner Grocer")
+	h.must(h.store.SetMerchantCategory(ctx, "Corner Grocer", &was))
+	shopCategory := func() int64 {
+		row, err := (&tools{view: h.view, me: h.alex}).merchantRow(ctx, "Corner Grocer")
+		h.must(err)
+		return row.CategoryID
+	}
+
+	var moved purchasesChanged
+	said, _ := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &moved)
+	if len(moved.Shops) != 1 || moved.Shops[0].Untrusted.Merchant != "Corner Grocer" ||
+		moved.Shops[0].Before == nil || moved.Shops[0].Before.ID != was || moved.Shops[0].After == nil || moved.Shops[0].After.ID != cat {
+		t.Fatalf("shops: %+v", moved.Shops)
+	}
+	if !strings.Contains(said, "set_merchant_category") {
+		t.Errorf("the answer does not say how to put the shop back: %s", said)
+	}
+
+	// The purchase's own put value does not bring the shop's earlier category back; the shop's before value does.
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": moved.Changed[0].Before.Put}}}, &purchasesChanged{})
+	if got := shopCategory(); got == was {
+		t.Fatalf("the purchase's put value brought the shop's category back: %d", got)
+	}
+	call(t, sam, "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(moved.Shops[0].Before.ID)}, &merchantDefault{})
+	if got := shopCategory(); got != was {
+		t.Errorf("the shop remembers %d, want %d", got, was)
+	}
+}
+
+func TestAPickThatLeavesTheShopsCategoryAloneNamesNoShop(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	cat := h.newCategory("Odds")
+	id := h.idOf("Corner Grocer")
+	h.must(h.store.SetPurchaseCategory(h.t.Context(), id, cat))
+	var out purchasesChanged
+	said, _ := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Shops) != 0 || len(out.Unchanged) != 1 || strings.Contains(said, "remembered") {
+		t.Errorf("answer: %+v, %s", out, said)
+	}
+}
+
 func TestPurchaseBeyondLookBackIsNotFoundLikeAnUnknownOne(t *testing.T) {
 	h := newHome(t)
 	cat := h.newCategory("Odds")
