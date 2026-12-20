@@ -84,6 +84,40 @@ func TestReceiptHugeClaimIsRefusedUnread(t *testing.T) {
 	}
 }
 
+// withScans returns a JPEG with extra minimal scan headers before its end marker.
+func withScans(t *testing.T, extra int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	b := buf.Bytes()
+	scan := []byte{0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00}
+	out := append([]byte{}, b[:len(b)-2]...)
+	for range extra {
+		out = append(out, scan...)
+	}
+	return append(out, 0xff, 0xd9)
+}
+
+func TestReceiptRefusesJPEGRepeatingScansWithoutDecoding(t *testing.T) {
+	if _, err := redrawReceipt(withScans(t, 5000)); !errors.Is(err, errNotPicture) {
+		t.Errorf("got %v, want errNotPicture", err)
+	}
+}
+
+func TestReceiptCountsScansPastEntropyData(t *testing.T) {
+	if got := countScans(withScans(t, 0)); got != 1 {
+		t.Errorf("baseline: got %d scans, want 1", got)
+	}
+	if got := countScans(withScans(t, 9)); got != 10 {
+		t.Errorf("progressive-like: got %d scans, want 10", got)
+	}
+	if _, err := redrawReceipt(withScans(t, 0)); err != nil {
+		t.Errorf("baseline JPEG refused: %v", err)
+	}
+}
+
 func TestReceiptRefusesGarbageAndOversizeBody(t *testing.T) {
 	if _, err := redrawReceipt([]byte("not a picture")); !errors.Is(err, errNotPicture) {
 		t.Errorf("garbage: got %v", err)

@@ -15,6 +15,8 @@ const (
 	maxReceiptSide  = 3200
 	receiptSide     = 1600
 	receiptQuality  = 82
+	// maxReceiptScans is far above the ten or so scans of a real progressive JPEG.
+	maxReceiptScans = 100
 )
 
 // receiptSlot lets one receipt be redrawn at a time, since a large photo takes memory to decode.
@@ -45,6 +47,10 @@ func redrawReceipt(sent []byte) ([]byte, error) {
 		return nil, errTooLarge
 	}
 
+	if bytes.HasPrefix(sent, []byte("\xff\xd8")) && countScans(sent) > maxReceiptScans {
+		return nil, errNotPicture
+	}
+
 	receiptSlot <- struct{}{}
 	defer func() { <-receiptSlot }()
 
@@ -62,6 +68,34 @@ func redrawReceipt(sent []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// countScans counts the scan headers of a JPEG by walking its marker segments. The decoder walks every block
+// again for each scan, so a small file repeating one scan keeps it busy for minutes; the count is what is
+// checked before decoding. A truncated file just ends the walk early.
+func countScans(b []byte) int {
+	scans := 0
+	for i := 2; i+3 < len(b); {
+		if b[i] != 0xff {
+			i++
+			continue
+		}
+		m := b[i+1]
+		switch {
+		case m == 0xff:
+			i++
+		case m == 0x00 || m == 0x01 || (m >= 0xd0 && m <= 0xd8):
+			i += 2
+		case m == 0xd9:
+			return scans
+		default:
+			if m == 0xda {
+				scans++
+			}
+			i += 2 + int(b[i+2])<<8 + int(b[i+3])
+		}
+	}
+	return scans
 }
 
 // fitWithin shrinks src, each new pixel the average of the pixels it covers, until its longer side is at most
