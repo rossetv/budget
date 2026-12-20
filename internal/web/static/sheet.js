@@ -396,11 +396,6 @@
       return label;
     }
 
-    function fold() {
-      if (!picker.hidden) togglePicker();
-      catBtn.focus();
-    }
-
     function draw() {
       const wanted = search.value.trim().toLowerCase();
       const current = state.categoryId;
