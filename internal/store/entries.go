@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -115,7 +116,6 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
 		if err != nil {
 			return err
 		}
-		holders := holdersOf(accounts)
 		for _, read := range r.Accounts {
 			a := accounts[slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == read.Account })]
 			if err := saveState(ctx, tx, r.Connection, a.Hash, read.State); err != nil {
@@ -124,7 +124,7 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
 			if read.State != model.AccountOpen {
 				continue
 			}
-			if err := saveAccountRead(ctx, tx, a, read, holders); err != nil {
+			if err := saveAccountRead(ctx, tx, a, read, accounts, r.At); err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
@@ -165,7 +165,7 @@ func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]mod
 	return accounts, nil
 }
 
-func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, holders []string) error {
+func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time) error {
 	for _, e := range read.Entries {
 		if e.Account != a.Hash {
 			return errors.New("an entry belongs to another account")
@@ -227,9 +227,19 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		if err := saveEntries(ctx, tx, entries); err != nil {
 			return err
 		}
-		return carryCategories(ctx, tx, a.Hash, carried, entries, remaining)
+		isNew := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			isNew[e.Key] = true
+		}
+		for _, k := range stored {
+			delete(isNew, k.key)
+		}
+		for _, key := range renamed {
+			delete(isNew, key)
+		}
+		return carryCategories(ctx, tx, a.Hash, carried, entries, remaining, isNew, accounts, at)
 	}
-	return saveTraces(ctx, tx, a, entries, holders)
+	return saveTraces(ctx, tx, a, entries, holdersOf(accounts))
 }
 
 // categoryChoice is a pending entry's own category, kept while the entry is read again.
@@ -240,10 +250,44 @@ type categoryChoice struct {
 	hasCategory bool
 }
 
-// carryCategories gives the pending entries' categories to the entries of the new read they became. Two
-// entries are the same purchase when they agree on everything the bank says about it and are within a week:
-// a pending entry is keyed by its contents, and when it books the bank may give it a new day and key.
-func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []categoryChoice, entries []model.Entry, kept map[string]*int64) error {
+// A loose match carries a purchase onto one the bank gives in another amount, text or day, as a booked tip
+// does. It looks only at entries new in the read, never at one already stored, and at the same merchant.
+const (
+	looseDays  = 7
+	looseShare = 30 // percent of the amount
+	parkedDays = 14
+)
+
+// profile is what a loose match compares.
+type profile struct {
+	merchant string
+	credit   bool
+	currency string
+	amount   model.Cents
+	day      model.Date
+}
+
+func profileOf(e model.Entry, accounts []model.Account) profile {
+	return profile{merchant: model.MerchantKey(model.MerchantOf(e, accounts)), credit: e.Credit, currency: e.Currency, amount: e.Amount, day: e.Day()}
+}
+
+// looseGap says how far target is from p, and whether it is near enough.
+func (p profile) looseGap(target profile) (amount model.Cents, days int, ok bool) {
+	amount = max(p.amount-target.amount, target.amount-p.amount)
+	days = absDays(p.day.DaysTo(target.day))
+	ok = p.merchant != "" && p.merchant == target.merchant && p.credit == target.credit &&
+		p.currency == target.currency && days <= looseDays && amount*100 <= p.amount*looseShare
+	return amount, days, ok
+}
+
+// carryCategories gives the pending entries' categories, notes and receipts to the entries of the new read
+// they became. Two entries are the same purchase when they agree on everything the bank says about it and
+// are within a week: a pending entry is keyed by its contents, and when it books the bank may give it a new
+// day and key. Failing that, a purchase new in this read that is close in amount and day and of the same
+// merchant takes them. What no entry takes is parked for a few days, since the bank may drop a hold before
+// it books the purchase, and its reference may serve another purchase meanwhile.
+func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []categoryChoice, entries []model.Entry, kept map[string]*int64,
+	isNew map[string]bool, accounts []model.Account, at time.Time) error {
 	taken := make(map[string]bool, len(entries))
 	used := make([]bool, len(carried))
 	matched := make([]string, len(carried)) // the new key of each carried entry, empty while unmatched
@@ -251,6 +295,14 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 		if _, ok := kept[e.Key]; ok {
 			taken[e.Key] = true
 		}
+	}
+	give := func(c categoryChoice, key string) error {
+		if !c.hasCategory {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
+			account, key, optionalID(c.category))
+		return err
 	}
 	for _, e := range entries {
 		if taken[e.Key] {
@@ -270,26 +322,138 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			continue
 		}
 		used[best], taken[e.Key] = true, true
-		if carried[best].hasCategory {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
-				account, e.Key, optionalID(carried[best].category)); err != nil {
-				return err
-			}
+		if err := give(carried[best], e.Key); err != nil {
+			return err
 		}
 		matched[best] = e.Key
 	}
-	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read.
+	targets := map[string]profile{}
+	for _, e := range entries {
+		if isNew[e.Key] && !taken[e.Key] {
+			targets[e.Key] = profileOf(e, accounts)
+		}
+	}
+	// closest gives the free target nearest to p: by amount, then by day.
+	closest := func(p profile) (string, bool) {
+		var key string
+		var bestAmount model.Cents
+		bestDays := 0
+		for k, t := range targets {
+			if taken[k] {
+				continue
+			}
+			amount, days, ok := p.looseGap(t)
+			if !ok {
+				continue
+			}
+			if key == "" || amount < bestAmount || amount == bestAmount && (days < bestDays || days == bestDays && k < key) {
+				key, bestAmount, bestDays = k, amount, days
+			}
+		}
+		return key, key != ""
+	}
+	for i, c := range carried {
+		if matched[i] != "" {
+			continue
+		}
+		if key, ok := closest(profileOf(c.entry, accounts)); ok {
+			taken[key], matched[i] = true, key
+			if err := give(c, key); err != nil {
+				return err
+			}
+		}
+	}
+	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read. A target keeps
+	// what it has: the pending entry's own row is then left behind and removed.
 	for i, c := range carried {
 		for _, table := range []string{"notes", "receipts"} {
-			var err error
-			switch {
-			case matched[i] == "":
-				_, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, c.entry.Key)
-			case matched[i] != c.entry.Key:
-				_, err = tx.ExecContext(ctx, `UPDATE OR REPLACE `+table+` SET key = ? WHERE account = ? AND key = ?`,
-					matched[i], account, c.entry.Key)
+			if matched[i] != "" && matched[i] != c.entry.Key {
+				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`,
+					matched[i], account, c.entry.Key); err != nil {
+					return err
+				}
 			}
-			if err != nil {
+		}
+	}
+	if err := offerParked(ctx, tx, account, targets, taken, closest, at); err != nil {
+		return err
+	}
+	for i, c := range carried {
+		if matched[i] != "" {
+			if matched[i] == c.entry.Key {
+				continue
+			}
+		} else if err := park(ctx, tx, account, c, profileOf(c.entry, accounts), at); err != nil {
+			return err
+		}
+		for _, table := range []string{"notes", "receipts"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, c.entry.Key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// park keeps what a pending entry had, to hand to the purchase it books as if that is not in this read.
+func park(ctx context.Context, tx *sql.Tx, account string, c categoryChoice, p profile, at time.Time) error {
+	if p.merchant == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO parked (account, merchant, credit, currency, amount, day, has_category, category, note, image, version, parked_at)
+		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+			(SELECT text FROM notes WHERE account = ?1 AND key = ?9),
+			(SELECT image FROM receipts WHERE account = ?1 AND key = ?9),
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?9), ?10)`,
+		account, p.merchant, p.credit, p.currency, p.amount, p.day, c.hasCategory, optionalID(c.category), c.entry.Key, toMicros(at))
+	return err
+}
+
+// offerParked gives what was parked in earlier reads to the entries new in this one, and drops what is old.
+func offerParked(ctx context.Context, tx *sql.Tx, account string, targets map[string]profile, taken map[string]bool,
+	closest func(profile) (string, bool), at time.Time) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ?`, toMicros(at.AddDate(0, 0, -parkedDays))); err != nil {
+		return err
+	}
+	type parked struct {
+		id          int64
+		p           profile
+		hasCategory bool
+		category    sql.NullInt64
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, merchant, credit, currency, amount, day, has_category, category FROM parked WHERE account = ? ORDER BY id`, account)
+	if err != nil {
+		return err
+	}
+	var all []parked
+	for rows.Next() {
+		var k parked
+		if err := rows.Scan(&k.id, &k.p.merchant, &k.p.credit, &k.p.currency, &k.p.amount, &k.p.day, &k.hasCategory, &k.category); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		all = append(all, k)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, k := range all {
+		key, ok := closest(k.p)
+		if !ok {
+			continue
+		}
+		taken[key] = true
+		if k.hasCategory {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`, account, key, k.category); err != nil {
+				return err
+			}
+		}
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
+			`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
+			`DELETE FROM parked WHERE id = ?1`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, k.id, key); err != nil {
 				return err
 			}
 		}

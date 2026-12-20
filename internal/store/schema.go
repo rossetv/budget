@@ -235,6 +235,23 @@ CREATE TABLE receipts (
 	version TEXT NOT NULL,
 	PRIMARY KEY (account, key)
 ) STRICT;
+`, `
+-- What a dropped pending purchase had, kept a while for the purchase it books as. Null note and image: none.
+CREATE TABLE parked (
+	id           INTEGER PRIMARY KEY,
+	account      TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	merchant     TEXT NOT NULL,
+	credit       INTEGER NOT NULL,
+	currency     TEXT NOT NULL,
+	amount       INTEGER NOT NULL,
+	day          TEXT NOT NULL,
+	has_category INTEGER NOT NULL,
+	category     INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+	note         TEXT,
+	image        BLOB,
+	version      TEXT,
+	parked_at    INTEGER NOT NULL
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")
