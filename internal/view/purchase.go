@@ -1,6 +1,7 @@
 package view
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
@@ -36,6 +37,12 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		IBAN:       other.IBAN,
 		Category:   category,
 		CategoryID: categoryID,
+	}
+	if a, ok := s.attachments[[2]string{b.Account, b.Key}]; ok {
+		out.Note = a.Note
+		if a.Receipt != "" {
+			out.Receipt = "/api/purchases/" + url.PathEscape(out.ID) + "/receipt?v=" + url.QueryEscape(a.Receipt)
+		}
 	}
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {

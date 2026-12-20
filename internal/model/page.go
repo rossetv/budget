@@ -162,6 +162,8 @@ type Purchase struct {
 	// Both empty and 0 when it has none.
 	Category   string `json:"category"`
 	CategoryID int64  `json:"categoryId"`
+	Note       string `json:"note"`    // the household's line about it; empty when none
+	Receipt    string `json:"receipt"` // the address of its receipt photo, version included; empty when none
 }
 
 type Original struct {
@@ -480,4 +482,14 @@ const (
 type Problem struct {
 	Code  ProblemCode `json:"code"`
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty
+}
+
+// PurchaseNote is the body of a change to a purchase's note; an empty note removes it.
+type PurchaseNote struct {
+	Note *string `json:"note"` // required
+}
+
+// PurchaseReceipt answers a saved receipt photo.
+type PurchaseReceipt struct {
+	Receipt string `json:"receipt"`
 }

@@ -132,3 +132,18 @@ func CheckPurchaseCategory(id *int64) error {
 	}
 	return nil
 }
+
+// MaxNote is the most characters a purchase's note may hold.
+const MaxNote = 200
+
+// CheckNote checks a purchase's note and gives it on one line, trimmed; empty removes it.
+func CheckNote(in *string) (string, error) {
+	if in == nil {
+		return "", bad("note", "is required")
+	}
+	note := strings.TrimSpace(strings.Join(strings.FieldsFunc(*in, func(r rune) bool { return r == '\n' || r == '\r' }), " "))
+	if utf8.RuneCountInString(note) > MaxNote {
+		return "", bad("note", "is too long")
+	}
+	return note, nil
+}
