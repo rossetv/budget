@@ -22,7 +22,7 @@ func (t *tools) explore(s *sdk.Server) {
 	read(s, "list_categories", "The categories, each with its id, name, icon, how many purchases it holds between two days and what they add up to, and the same for the purchases with no category. Use it to find a category's id, or to see where the money went by category.", t.categories)
 	read(s, "find_purchases", "Purchases that match all of the filters given, newest first, 100 at a time with the number of all that match. Each has its id, day, amount, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: chosen for this purchase; own-none: set to uncategorised by a person, which beats the shop's default; merchant: the shop's default; bank: the bank's own code; none: it follows its shop or bank code, which give nothing). Use uncategorised to find what still needs a category: it leaves out purchases that get one from their shop. When next is given, more match: call again with the same filters and that next.", t.find)
 	read(s, "list_merchants", "The shops purchases were made at between two days, by the bank's own name for them: the household's custom name if any, the default category if any, how many purchases and what they add up to. Biggest first, 200 at a time with the number of all shops. When next is given, more shops follow: call again with the same days and that next.", t.merchants)
-	read(s, "spending_totals", "What was spent between two days, added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'.", t.totals)
+	read(s, "spending_totals", "What was spent between two days, added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'. When the amounts are translated, the account's own total is of the first span only.", t.totals)
 }
 
 type exploreRange struct {
@@ -91,7 +91,10 @@ func translation(b view.Basis) *translated {
 	if b.Rate == nil {
 		return nil
 	}
-	return &translated{rate: rateOf(b.Rate), shown: b.Shown, account: b.Account}
+	r := rateOf(b.Rate)
+	// Only the one total of the answer has the account's own beside it, not each group or row.
+	r.Said = r.fact + " The account's own total is in inAccount of the total."
+	return &translated{rate: r, shown: b.Shown, account: b.Account}
 }
 
 // both gives an amount in the shown currency with the account's own beside it.
@@ -508,6 +511,9 @@ func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
 	said := fmt.Sprintf("%s, %s in all, in %s.", plural(out.Count, "purchase"), out.Total, plural(sum.AllGroups, "group"))
 	if out.Other != nil {
 		said += fmt.Sprintf(" The second span has %s, %s in all; the difference is %s.", plural(out.Other.Count, "purchase"), out.Other.Total, out.Diff)
+	}
+	if out.Other != nil && out.Rate != nil {
+		said += " The account's own total in inAccount covers the first span only."
 	}
 	if out.Truncated {
 		said += fmt.Sprintf(" The biggest %d groups are listed; the totals are of all of them.", maxRows)

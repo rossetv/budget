@@ -450,6 +450,9 @@ func TestNamesTypedByTheHouseholdAreUnderUntrustedInEveryList(t *testing.T) {
 		Purchase map[string]any `json:"purchase"`
 	}
 	call(t, alex, "get_purchase", map[string]any{"id": found.Purchases[0].ID}, &one)
+	if names, _ := one.Purchase["untrusted"].(map[string]any); names["account"] != "Main" {
+		t.Errorf("the account's name is not under untrusted.account: %v", one.Purchase["untrusted"])
+	}
 	check("a purchase", []map[string]any{one.Purchase}, "category")
 	if _, ok := one.Purchase["account"]; ok {
 		t.Errorf("the bank's account name is outside untrusted: %v", one.Purchase)

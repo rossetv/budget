@@ -470,3 +470,16 @@ func TestMerchantSummaryFromAnOffsetPagesAllMerchants(t *testing.T) {
 		t.Errorf("past the end: %+v, %v", past, err)
 	}
 }
+
+func TestAnEmptyFirstRangeStillCarriesTheRateOfItsComparison(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "2222", 1000))
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-05-02": 500})
+
+	sum, err := h.Totals(t.Context(), h.sam, ByMonth, Range{From: "2027-04-12", To: "2027-04-14"}, &Range{From: "2027-05-01"})
+	h.must(err)
+	if sum.Currency.Code != "KZT" || sum.Rate == nil || sum.Rate.Rate != 500 || sum.Shown != 0 || sum.Account != 0 || sum.Other == nil || sum.Other.Total != 5000 {
+		t.Errorf("%s, rate %+v, shown %d, account %d, other %+v", sum.Currency.Code, sum.Rate, sum.Shown, sum.Account, sum.Other)
+	}
+}

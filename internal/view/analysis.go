@@ -183,6 +183,10 @@ func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(mo
 					b.Account += *p.Paid
 				}
 			}
+			// With none in the first range, a comparison's purchases still say what the figures were translated at.
+			if b.Rate == nil {
+				b.Rate = list.Purchases[0].Rate
+			}
 		}
 	}
 	if _, ok := s.wanted(); ok && len(list.Purchases) == 0 && list.Currency == s.money.rules.Currency() {

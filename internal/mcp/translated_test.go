@@ -293,3 +293,78 @@ func TestAComparisonWithAnUnratedSpanKeepsEverythingInTheAccountAndSaysNoTransla
 		t.Errorf("rate %+v, total %+v, said %q", out.Rate, out.Total, said)
 	}
 }
+
+// rateByMonth gives 400 tenge to the euro before May and 500 from then on, so two spans have two rates.
+type rateByMonth struct{ fiveHundred }
+
+func (r rateByMonth) Rate(ctx context.Context, from, to string, day model.Date) (model.Rate, error) {
+	rt, err := r.fiveHundred.Rate(ctx, from, to, day)
+	if day < "2027-05-01" {
+		rt.Value = 400
+	}
+	return rt, err
+}
+
+func TestTheAccountTotalOfAComparisonCoversTheFirstSpanAloneAndTheAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.alsoRead(bought("2027-04-20", "1111", 7000))
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(rateByMonth{}))
+	sam := h.claude("sam@example.com")
+
+	var list purchases
+	call(t, sam, "list_purchases", map[string]any{"from": "2027-05-01"}, &list)
+	var out totals
+	said, failed := call(t, sam, "spending_totals", map[string]any{"group_by": "month", "from": "2027-05-01",
+		"compare_from": "2027-04-01", "compare_to": "2027-04-30"}, &out)
+	if failed || out.Other == nil || out.Other.Count == 0 || list.Total == nil || list.Total.InAccount == nil {
+		t.Fatalf("failed %v, compare %+v, list total %+v", failed, out.Other, list.Total)
+	}
+	if out.Total.InAccount == nil || out.Total.InAccount.Amount != list.Total.InAccount.Amount {
+		t.Errorf("the account total is %+v, the first span alone is %+v", out.Total.InAccount, list.Total.InAccount)
+	}
+	if !strings.Contains(said, "first span") {
+		t.Errorf("the sentence does not say the account total is of the first span only: %s", said)
+	}
+}
+
+func TestAnEmptyFirstSpanWithATranslatedComparisonStillGivesTheRate(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.chooseTenge()
+
+	var out totals
+	said, failed := call(t, h.claude("sam@example.com"), "spending_totals", map[string]any{"group_by": "month",
+		"from": "2027-04-10", "to": "2027-04-20", "compare_from": "2027-05-01"}, &out)
+	if failed || out.Other == nil || out.Other.Count == 0 || out.Count != 0 {
+		t.Fatalf("failed %v, count %d, compare %+v", failed, out.Count, out.Other)
+	}
+	if out.Rate == nil || out.Rate.Rate != 500 || !strings.Contains(said, "500 KZT") {
+		t.Errorf("the converted figures have no rate: %+v, %s", out.Rate, said)
+	}
+}
+
+func TestOnlyAnAnswerWhoseAmountsHaveAnAccountAmountSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.chooseTenge()
+	sam := h.claude("sam@example.com")
+
+	var f figures
+	call(t, sam, "get_budget", nil, &f)
+	if f.Rate == nil || !strings.Contains(f.Rate.Said, "inAccount") {
+		t.Errorf("a budget's amounts each have the account's own, but its rate says %+v", f.Rate)
+	}
+	var out totals
+	call(t, sam, "spending_totals", map[string]any{"group_by": "category", "from": "2027-05-01"}, &out)
+	if out.Rate == nil || strings.Contains(out.Rate.Said, "Each amount") {
+		t.Errorf("a group has no account amount, but the rate says %+v", out.Rate)
+	}
+	var cats categories
+	call(t, sam, "list_categories", map[string]any{"from": "2027-05-01"}, &cats)
+	if cats.Rate == nil || strings.Contains(cats.Rate.Said, "Each amount") {
+		t.Errorf("a category has no account amount, but the rate says %+v", cats.Rate)
+	}
+}
