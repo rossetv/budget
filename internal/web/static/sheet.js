@@ -265,6 +265,9 @@
     const bankName = h('small.bankname');
     function paintName() {
       nameText.textContent = state.name;
+      // Editing moved the text out of the button; put it back before the button is shown again.
+      nameText.hidden = false;
+      titleBtn.replaceChildren(nameText);
       title.replaceChildren(state.merchant ? titleBtn : nameText);
       bankName.textContent = state.name !== state.merchant ? state.merchant : '';
       bankName.hidden = !bankName.textContent;
@@ -298,7 +301,6 @@
     }
     function stopEditing() {
       editing = false;
-      nameText.hidden = false;
       paintName();
     }
     // Saved on Enter or on leaving the field; empty puts the bank's name back.
