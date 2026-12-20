@@ -3,9 +3,10 @@ package web
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
-	"image/color"
+	"image/color" //nolint:misspell // standard library package name
 	"image/jpeg"
 	"image/png"
 	"testing"
@@ -38,7 +39,7 @@ func TestReceiptTransparencyTurnsWhite(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 20, 20))
 	for y := 0; y < 20; y++ {
 		for x := 0; x < 10; x++ {
-			img.Set(x, y, color.NRGBA{0, 0, 0, 255})
+			img.Set(x, y, color.NRGBA{0, 0, 0, 255}) //nolint:misspell // standard library type
 		}
 	}
 	out, err := redrawReceipt(pngOf(t, img))
@@ -78,19 +79,19 @@ func TestReceiptHugeClaimIsRefusedUnread(t *testing.T) {
 	head = append(head, chunk...)
 	head = binary.BigEndian.AppendUint32(head, crc32.ChecksumIEEE(head[12:]))
 	// No pixel data follows, so a full decode would fail as not a picture, not as too large.
-	if _, err := redrawReceipt(head); err != errTooLarge {
+	if _, err := redrawReceipt(head); !errors.Is(err, errTooLarge) {
 		t.Errorf("got %v, want errTooLarge", err)
 	}
 }
 
 func TestReceiptRefusesGarbageAndOversizeBody(t *testing.T) {
-	if _, err := redrawReceipt([]byte("not a picture")); err != errNotPicture {
+	if _, err := redrawReceipt([]byte("not a picture")); !errors.Is(err, errNotPicture) {
 		t.Errorf("garbage: got %v", err)
 	}
-	if _, err := redrawReceipt([]byte("\xff\xd8\xff garbage")); err != errNotPicture {
+	if _, err := redrawReceipt([]byte("\xff\xd8\xff garbage")); !errors.Is(err, errNotPicture) {
 		t.Errorf("bad jpeg: got %v", err)
 	}
-	if _, err := redrawReceipt(make([]byte, MaxReceiptBytes+1)); err != errTooLarge {
+	if _, err := redrawReceipt(make([]byte, MaxReceiptBytes+1)); !errors.Is(err, errTooLarge) {
 		t.Errorf("oversize: got %v", err)
 	}
 }

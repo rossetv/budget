@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -77,7 +78,7 @@ func (s *Store) Receipt(ctx context.Context, id string) (jpeg []byte, version st
 		}
 		err = tx.QueryRowContext(ctx, `SELECT image, version FROM receipts WHERE account = ? AND key = ?`, account, key).
 			Scan(&jpeg, &version)
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return model.ErrNotFound
 		}
 		return err
