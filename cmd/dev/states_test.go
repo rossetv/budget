@@ -438,6 +438,26 @@ func TestEveryStateRemembersACategoryForTheCardMerchants(t *testing.T) {
 				i := slices.IndexFunc(s.Merchants, func(m model.Merchant) bool { return m.Merchant == model.MerchantKey(merchant) })
 				s.is(merchant+" is remembered under its category", i >= 0 && s.Merchants[i].CategoryID == category)
 			}
+			// What a purchase shows is its own category, else its merchant's.
+			remembered := map[string]int64{}
+			for _, m := range s.Merchants {
+				remembered[m.Merchant] = m.CategoryID
+			}
+			var follows, own, bare int
+			for _, e := range s.Entries {
+				key := model.MerchantKey(model.MerchantOf(e, s.Accounts))
+				switch {
+				case e.Category != nil && *e.Category != remembered[key]:
+					own++
+				case e.Category == nil && remembered[key] != 0:
+					follows++
+				case remembered[key] == 0 && e.Category == nil:
+					bare++
+				}
+			}
+			s.is("most purchases follow their merchant's category", follows > len(s.Entries)/3)
+			s.is("one purchase has a category of its own", own == 1)
+			s.is("some purchases have none", bare > 0)
 		})
 	}
 }

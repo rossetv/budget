@@ -108,28 +108,73 @@ var states = []state{
 }
 
 // Every state remembers a category for each merchant that gave its bank's code, as a household that had
-// sorted its purchases would.
+// sorted its purchases would. The categories are there before the first purchase is read, so purchases
+// follow them; a twin goes through the state first to say which merchants there will be. One grocery
+// purchase has a category of its own.
 func init() {
 	for i := range states {
 		seed := states[i].seed
 		states[i].seed = func(ctx context.Context, h *household) error {
-			if err := seed(ctx, h); err != nil {
-				return err
-			}
-			l, err := h.store.Ledger(ctx)
+			twin, err := h.twin(ctx)
 			if err != nil {
 				return err
 			}
-			for _, e := range l.Entries {
-				if category := categoryOfCode(e.MerchantCode); category != 0 {
-					if err := h.store.SetMerchantCategory(ctx, model.MerchantKey(model.MerchantOf(e, l.Accounts)), &category); err != nil {
-						return err
-					}
+			remembered, err := merchantCategories(ctx, twin, seed)
+			if err := errors.Join(err, twin.close()); err != nil {
+				return err
+			}
+			for merchant, category := range remembered {
+				if err := h.store.SetMerchantCategory(ctx, merchant, &category); err != nil {
+					return err
 				}
 			}
-			return nil
+			if err := seed(ctx, h); err != nil {
+				return err
+			}
+			return ownCategory(ctx, h)
 		}
 	}
+}
+
+// merchantCategories is what the sample household files each merchant of the state under.
+func merchantCategories(ctx context.Context, h *household, seed func(context.Context, *household) error) (map[string]int64, error) {
+	if err := seed(ctx, h); err != nil {
+		return nil, err
+	}
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]int64{}
+	for _, e := range l.Entries {
+		if category := categoryOfCode(e.MerchantCode); category != 0 {
+			found[model.MerchantKey(model.MerchantOf(e, l.Accounts))] = category
+		}
+	}
+	return found, nil
+}
+
+// ownCategory files the latest grocery purchase under Home while the merchant stays under Groceries.
+func ownCategory(ctx context.Context, h *household) error {
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	var id string
+	var latest model.Date
+	for _, e := range l.Entries {
+		if model.MerchantOf(e, l.Accounts) == "Green Basket" && !e.Credit && e.Day() >= latest {
+			id, latest = e.ID(), e.Day()
+		}
+	}
+	if id == "" {
+		return nil
+	}
+	if err := h.store.SetPurchaseCategory(ctx, id, model.CategoryHome); err != nil {
+		return err
+	}
+	groceries := model.CategoryGroceries
+	return h.store.SetMerchantCategory(ctx, model.MerchantKey("Green Basket"), &groceries)
 }
 
 // categoryOfCode is the category the sample household files a merchant code under, or 0.
