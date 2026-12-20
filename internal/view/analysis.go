@@ -71,6 +71,9 @@ type Filter struct {
 	Merchant      string       // the bank's name for it, matched as MerchantKey does
 	Text          string       // in the name, the merchant or the bank's text, whatever the case
 	Min, Max      *model.Cents // on the amount as shown
+	// Bounds, when set, gives Min and Max once the currency the list is shown in is known, which is the
+	// account's when any period of the range has no rate. Its error is Find's.
+	Bounds func(shown model.Currency) (min, max *model.Cents, err error)
 }
 
 type PurchasePage struct {
@@ -177,7 +180,8 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 	return out, nil
 }
 
-func sourceOf(p model.Purchase) Source {
+// SourceOf says where a purchase's category came from, as the page does.
+func SourceOf(p model.Purchase) Source {
 	switch {
 	case p.CategoryID == 0:
 		return SourceNone
@@ -217,13 +221,18 @@ func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (
 		return PurchasePage{}, err
 	}
 	out := PurchasePage{Basis: s.basis(list), Purchases: []Found{}}
+	if f.Bounds != nil {
+		if f.Min, f.Max, err = f.Bounds(list.Currency); err != nil {
+			return PurchasePage{}, err
+		}
+	}
 	offset = max(offset, 0)
 	for _, pu := range list.Purchases {
 		if !f.matches(pu) {
 			continue
 		}
 		if out.Total >= offset && len(out.Purchases) < PageSize {
-			out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: sourceOf(pu)})
+			out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
 		}
 		out.Total++
 	}

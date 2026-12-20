@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +247,30 @@ func TestTheInstructionsTellClaudeToSayAboutForAnApproximateOriginal(t *testing.
 	t.Parallel()
 	if !strings.Contains(instructions, `"approximate"`) || !strings.Contains(instructions, `say "about"`) {
 		t.Error("the instructions do not cover an approximate original")
+	}
+}
+
+// rateFromMay has a rate only for days in May: the period of an earlier purchase has none.
+type rateFromMay struct{ fiveHundred }
+
+func (r rateFromMay) Rate(ctx context.Context, from, to string, day model.Date) (model.Rate, error) {
+	if day < "2027-05-01" {
+		return model.Rate{}, model.ErrNoRate
+	}
+	return r.fiveHundred.Rate(ctx, from, to, day)
+}
+
+func TestAnAmountFilterIsReadInTheCurrencyTheListFallsBackTo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(rateFromMay{}))
+
+	// December has no rate, so the whole list stays in euros: "20" is 20 euros, not 20 tenge.
+	var page foundAnswer
+	call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"from": "2026-12-01", "to": "2027-05-05", "max": "20"}, &page)
+	if !slices.Equal(page.names(), []string{"Corner Grocer"}) {
+		t.Errorf("a max of 20 euros finds %v", page.names())
 	}
 }

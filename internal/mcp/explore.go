@@ -185,18 +185,21 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	f := view.Filter{From: r.From, To: r.To, CategoryID: in.CategoryID, Uncategorised: in.Uncategorised,
 		Merchant: in.Merchant, Text: in.Text}
 	if in.Min != nil || in.Max != nil {
-		decimals, err := t.decimals(ctx)
-		if err != nil {
-			return nil, "", err
-		}
-		if f.Min, err = cents("min", in.Min, decimals); err != nil {
-			return nil, "", err
-		}
-		if f.Max, err = cents("max", in.Max, decimals); err != nil {
-			return nil, "", err
-		}
-		if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
-			return nil, "", badInput{"max", "max is below min."}
+		f.Bounds = func(shown model.Currency) (lo, hi *model.Cents, err error) {
+			decimals := shown.Decimals
+			if shown.Code == "" {
+				decimals = 2
+			}
+			if lo, err = cents("min", in.Min, decimals); err != nil {
+				return nil, nil, err
+			}
+			if hi, err = cents("max", in.Max, decimals); err != nil {
+				return nil, nil, err
+			}
+			if lo != nil && hi != nil && *lo > *hi {
+				return nil, nil, badInput{"max", "max is below min."}
+			}
+			return lo, hi, nil
 		}
 	}
 	page, err := t.view.Find(ctx, t.me, f, offset)
@@ -239,18 +242,6 @@ func cursor(s string) (int, error) {
 		return 0, badInput{"next", "next is the one from the last answer, unchanged."}
 	}
 	return n, nil
-}
-
-// decimals is how many a shown amount has: those of the currency the person sees amounts in.
-func (t *tools) decimals(ctx context.Context) (int, error) {
-	list, err := t.view.Purchases(ctx, t.me, "9999-12-31", "")
-	if err != nil {
-		return 0, err
-	}
-	if list.Currency.Code == "" {
-		return 2, nil
-	}
-	return list.Currency.Decimals, nil
 }
 
 // cents reads a decimal string such as "-12.50" in major units.
@@ -378,6 +369,24 @@ func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
 	note, since, err := reached(sum.Basis, r)
 	if err != nil {
 		return nil, "", err
+	}
+	if other != nil {
+		onote, osince, err := reached(sum.Basis, *other)
+		if err != nil {
+			return nil, "", err
+		}
+		if note == "" {
+			note, since = onote, osince
+		}
+	}
+	if other != nil {
+		onote, osince, err := reached(sum.Basis, *other)
+		if err != nil {
+			return nil, "", err
+		}
+		if note == "" {
+			note, since = onote, osince
+		}
 	}
 	cur := sum.Currency
 	diff := func(c model.Cents) *money {

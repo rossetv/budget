@@ -72,6 +72,14 @@ func TestAMemberWithAShortLookBackSeesNothingOlderInAnyOfTheBrowsingTools(t *tes
 	if _, failed := call(t, sam, "spending_totals", map[string]any{"group_by": "month", "from": "2026-12-01", "to": "2026-12-31"}, &r); !failed {
 		t.Error("spending_totals gave a span past the look-back")
 	}
+	if _, failed := call(t, sam, "spending_totals", map[string]any{"group_by": "month", "compare_from": "2026-12-01", "compare_to": "2026-12-31"}, &r); !failed || r.Error.VisibleFrom != "2027-04-05" {
+		t.Errorf("spending_totals compared with a span past the look-back: %+v", r)
+	}
+	var part totals
+	said, failed := call(t, sam, "spending_totals", map[string]any{"group_by": "month", "compare_from": "2026-12-01", "compare_to": "2027-05-31"}, &part)
+	if failed || part.VisibleFrom != "2027-04-05" || !strings.Contains(said, "2027-04-05") {
+		t.Errorf("a comparison starting before the look-back: failed %v, from %q: %s", failed, part.VisibleFrom, said)
+	}
 }
 
 func TestFindPurchasesPagesReachEveryMatchOnceAndNextEndsWithTheLast(t *testing.T) {

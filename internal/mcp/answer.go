@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
 )
 
 // staleAfter is when the page turns the age yellow.
@@ -256,7 +257,7 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
 		Account: p.Account, IBAN: p.IBAN, Category: shortened(p.Category), Merchant: shortened(p.Merchant),
-		CategoryID: p.CategoryID, CategorySource: sourceOf(p), CustomName: shortened(customName(p)),
+		CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)), CustomName: shortened(customName(p)),
 		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
 	}
 	if p.Paid != nil {
@@ -284,19 +285,6 @@ func names(faces []model.Face) map[int64]string {
 		}
 	}
 	return out
-}
-
-// sourceOf says where a purchase's category came from, as the page does.
-func sourceOf(p model.Purchase) string {
-	switch {
-	case p.CategoryID == 0:
-		return "none"
-	case p.OwnCategory:
-		return "own"
-	case p.MerchantCategoryID != 0:
-		return "merchant"
-	}
-	return "bank"
 }
 
 // customName is the name the household gave the shop, which the purchase shows in place of the bank's.
