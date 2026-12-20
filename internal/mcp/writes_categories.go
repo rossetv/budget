@@ -133,13 +133,21 @@ type categoryID struct {
 }
 
 type lostPurchase struct {
-	ID     string     `json:"id"`
-	Date   model.Date `json:"date"`
-	Amount money      `json:"amount"`
-	Name   string     `json:"name"`
+	ID        string     `json:"id"`
+	Date      model.Date `json:"date"`
+	Amount    money      `json:"amount"`
+	Untrusted lostNames  `json:"untrusted"`
+}
+
+type lostNames struct {
+	Name string `json:"name"`
 }
 
 type lostMerchant struct {
+	Untrusted lostShop `json:"untrusted"`
+}
+
+type lostShop struct {
 	Merchant string `json:"merchant"`
 	Name     string `json:"name"`
 }
@@ -153,21 +161,6 @@ type categoryDeleted struct {
 	Merchants      []lostMerchant `json:"merchants"`      // the visible shops that had it as default
 }
 
-// allFound gives every purchase the person may see that matches, page by page.
-func (t *tools) allFound(ctx context.Context, f view.Filter) ([]view.Found, view.Basis, error) {
-	var out []view.Found
-	for {
-		page, err := t.view.Find(ctx, t.me, f, len(out))
-		if err != nil {
-			return nil, view.Basis{}, err
-		}
-		out = append(out, page.Purchases...)
-		if !page.More || len(page.Purchases) == 0 {
-			return out, page.Basis, nil
-		}
-	}
-}
-
 func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string, error) {
 	list, err := t.categoryList(ctx)
 	if err != nil {
@@ -177,7 +170,7 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if !ok {
 		return nil, "", model.ErrNoCategory
 	}
-	shown, basis, err := t.allFound(ctx, view.Filter{CategoryID: in.ID})
+	all, err := t.view.FindAll(ctx, t.me, view.Filter{CategoryID: in.ID})
 	if err != nil {
 		return nil, "", err
 	}
@@ -186,6 +179,7 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 		return nil, "", err
 	}
 	out := categoryDeleted{Deleted: refOf(c), Purchases: []lostPurchase{}, PurchaseIDs: []string{}, Merchants: []lostMerchant{}}
+	shown, basis := all.Purchases, all.Basis
 	for _, f := range shown {
 		if f.Source == view.SourceBank {
 			out.BankCoded++
@@ -196,15 +190,16 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 		out.PurchasesTotal++
 		out.PurchaseIDs = append(out.PurchaseIDs, f.ID)
 		if len(out.Purchases) < maxRows {
-			out.Purchases = append(out.Purchases, lostPurchase{ID: f.ID, Date: f.Date, Amount: amount(f.Amount, basis.Currency), Name: shortened(f.Name)})
+			out.Purchases = append(out.Purchases, lostPurchase{ID: f.ID, Date: f.Date, Amount: amount(f.Amount, basis.Currency), Untrusted: lostNames{shortened(f.Name)}})
 		}
 	}
 	for _, m := range sum.Merchants {
 		if m.CategoryID == in.ID {
-			out.Merchants = append(out.Merchants, lostMerchant{Merchant: shortened(m.Merchant), Name: shortened(m.Merchant)})
+			shop := lostShop{Merchant: shortened(m.Merchant), Name: shortened(m.Merchant)}
 			if m.Custom != "" {
-				out.Merchants[len(out.Merchants)-1].Name = shortened(m.Custom)
+				shop.Name = shortened(m.Custom)
 			}
+			out.Merchants = append(out.Merchants, lostMerchant{shop})
 		}
 	}
 	if err := t.store.RemoveCategory(ctx, in.ID); err != nil {
@@ -233,11 +228,19 @@ type purchaseChanges struct {
 type categoryState struct {
 	Category   string `json:"category"` // empty when it has none
 	CategoryID int64  `json:"categoryId"`
-	Source     string `json:"source"`
+	Source     string `json:"source"` // own, own-none, merchant, bank or none
+	Put        string `json:"put"`    // the category to pass to put it back as it is
 }
 
 func stateOf(p model.Purchase) categoryState {
-	return categoryState{Category: shortened(p.Category), CategoryID: p.CategoryID, Source: string(view.SourceOf(p))}
+	put := "merchant"
+	switch {
+	case p.OwnCategory && p.CategoryID == 0:
+		put = "none"
+	case p.OwnCategory:
+		put = strconv.FormatInt(p.CategoryID, 10)
+	}
+	return categoryState{Category: shortened(p.Category), CategoryID: p.CategoryID, Source: string(view.SourceOf(p)), Put: put}
 }
 
 type changedPurchase struct {
@@ -304,14 +307,21 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 			}
 		}
 	}
+	ids := make([]string, len(in.Changes))
+	for i, c := range in.Changes {
+		ids[i] = c.PurchaseID
+	}
+	found, err := t.view.PurchasesByID(ctx, t.me, ids)
+	if err != nil {
+		return nil, "", err
+	}
 	out := purchasesChanged{Changed: []changedPurchase{}, Unchanged: []string{}, Failed: []failedPurchase{}}
 	for i, c := range in.Changes {
-		now, err := t.view.Purchase(ctx, t.me, c.PurchaseID)
-		if err != nil {
-			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
+		if found[i].Found == nil {
+			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, "No such purchase."})
 			continue
 		}
-		cur, want := now.Purchases[0], wants[i]
+		cur, want := found[i].Found.Purchase, wants[i]
 		if want == nil && !cur.OwnCategory || want != nil && cur.OwnCategory && cur.CategoryID == *want {
 			out.Unchanged = append(out.Unchanged, c.PurchaseID)
 			continue
@@ -355,12 +365,16 @@ type merchantRename struct {
 	Name     string `json:"name" jsonschema:"the name to show, 1 to 30 characters; empty goes back to the bank's own name"`
 }
 
+type merchantName struct {
+	Merchant string `json:"merchant"`
+}
+
 type merchantRenamed struct {
-	Merchant  string `json:"merchant"`
-	Before    string `json:"before"` // the custom name; empty when the bank's own showed
-	After     string `json:"after"`
-	Purchases int    `json:"purchases"` // this person's purchases from it
-	Changed   bool   `json:"changed"`
+	Untrusted merchantName `json:"untrusted"`
+	Before    string       `json:"before"` // the custom name; empty when the bank's own showed
+	After     string       `json:"after"`
+	Purchases int          `json:"purchases"` // this person's purchases from it
+	Changed   bool         `json:"changed"`
 }
 
 // merchantRow gives the shop's row among what this person may see, and not-found when there is none.
@@ -396,7 +410,7 @@ func (t *tools) renameMerchant(ctx context.Context, in merchantRename) (any, str
 	if err != nil {
 		return nil, "", err
 	}
-	out := merchantRenamed{Merchant: shortened(row.Merchant), Before: shortened(row.Custom), After: shortened(name), Purchases: row.Count}
+	out := merchantRenamed{Untrusted: merchantName{shortened(row.Merchant)}, Before: shortened(row.Custom), After: shortened(name), Purchases: row.Count}
 	if row.Custom == name {
 		return out, "Nothing changed: it already shows that name.", nil
 	}
@@ -417,7 +431,7 @@ type merchantCategory struct {
 }
 
 type merchantDefault struct {
-	Merchant  string       `json:"merchant"`
+	Untrusted merchantName `json:"untrusted"`
 	Before    *categoryRef `json:"before"` // null when it had no default
 	After     *categoryRef `json:"after"`
 	Following int          `json:"following"` // this person's purchases from it without a category of their own
@@ -454,19 +468,19 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 		r := refOf(c)
 		before = &r
 	}
-	mine, _, err := t.allFound(ctx, view.Filter{Merchant: in.Merchant})
+	mine, err := t.view.FindAll(ctx, t.me, view.Filter{Merchant: in.Merchant})
 	if err != nil {
 		return nil, "", err
 	}
 	following := 0
 	if after != nil {
-		for _, f := range mine {
+		for _, f := range mine.Purchases {
 			if !f.OwnCategory {
 				following++
 			}
 		}
 	}
-	out := merchantDefault{Merchant: shortened(row.Merchant), Before: before, After: after, Following: following}
+	out := merchantDefault{Untrusted: merchantName{shortened(row.Merchant)}, Before: before, After: after, Following: following}
 	if row.CategoryID == 0 && want == nil || want != nil && row.CategoryID == *want {
 		return out, "Nothing changed: it already has that default.", nil
 	}

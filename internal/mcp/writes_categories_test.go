@@ -99,7 +99,7 @@ func TestDeleteListsOnlyWhatThePersonCanSee(t *testing.T) {
 	if len(gone.Purchases) != 1 || gone.Purchases[0].ID != nearby || gone.Purchases[0].Amount.Amount != "19.99" {
 		t.Errorf("purchases listed: %+v", gone.Purchases)
 	}
-	if len(gone.Merchants) != 1 || gone.Merchants[0].Merchant != "Corner Grocer" {
+	if len(gone.Merchants) != 1 || gone.Merchants[0].Untrusted.Merchant != "Corner Grocer" {
 		t.Errorf("merchants listed: %+v", gone.Merchants)
 	}
 	p, err := h.view.Purchase(ctx, h.alex, old)
@@ -142,6 +142,49 @@ func TestSettingPurchaseCategories(t *testing.T) {
 	}
 	if out, _ = sets("merchant"); len(out.Unchanged) != 1 {
 		t.Errorf("merchant twice: %+v", out)
+	}
+}
+
+func TestPurchaseCategoriesCanBePutBackFromTheBeforeValues(t *testing.T) {
+	h := newHome(t)
+	ctx := t.Context()
+	sam := h.claude(h.sam.Email)
+	cat := h.newCategory("Odds")
+	ownNone, following := h.idOf("Corner Grocer"), h.idOf("Harbour Bakery")
+	h.must(h.store.SetMerchantCategory(ctx, "Corner Grocer", ptr(model.CategoryGroceries)))
+	h.must(h.store.SetMerchantCategory(ctx, "Harbour Bakery", ptr(model.CategoryGroceries)))
+	h.must(h.store.SetPurchaseCategory(ctx, ownNone, ptr(int64(0))))
+	stored := func() []model.Purchase {
+		var out []model.Purchase
+		for _, id := range []string{ownNone, following} {
+			l, err := h.view.Purchase(ctx, h.sam, id)
+			h.must(err)
+			out = append(out, l.Purchases[0])
+		}
+		return out
+	}
+	was := stored()
+
+	var done purchasesChanged
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{
+		{"purchase_id": ownNone, "category": fmt.Sprint(cat)}, {"purchase_id": following, "category": fmt.Sprint(cat)},
+	}}, &done)
+	if len(done.Changed) != 2 {
+		t.Fatalf("change: %+v", done)
+	}
+	var undo []map[string]any
+	for _, c := range done.Changed {
+		undo = append(undo, map[string]any{"purchase_id": c.PurchaseID, "category": c.Before.Put})
+	}
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": undo}, &purchasesChanged{})
+	now := stored()
+	for i := range was {
+		if now[i].OwnCategory != was[i].OwnCategory || now[i].CategoryID != was[i].CategoryID {
+			t.Errorf("purchase %d: was own=%v category=%d, now own=%v category=%d", i, was[i].OwnCategory, was[i].CategoryID, now[i].OwnCategory, now[i].CategoryID)
+		}
+	}
+	if done.Changed[0].Before.Source != "own-none" || done.Changed[0].Before.Put != "none" || done.Changed[1].Before.Put != "merchant" {
+		t.Errorf("before: %+v", done.Changed)
 	}
 }
 
