@@ -14,7 +14,7 @@ import (
 func (t *tools) houseWrites(s *sdk.Server) {
 	write(s, "change_budget", "Admin only. Add, change or remove one budget of the budgets over time. op is add, change or remove. "+
 		"first is the budget's first day (YYYY-MM-DD): for add, the day it begins (leave out for from the beginning); for change and remove, which budget "+
-		"(the word beginning, or its first day, as get_budget's budgets list it), and a change keeps that first day. "+
+		"(the word beginning, or its first day, as get_budget's budgets list it), and a change keeps that first day unless new_first gives another (YYYY-MM-DD, or beginning). "+
 		"amount is in major units, a decimal string such as \"300.00\", in the account's currency; leave it out when matched. "+
 		"every is daily, weekly or monthly; day is the weekday 1 (Monday) to 7, or the day of the month 1 to 31, and is read only when first is left out (0 for daily). "+
 		"matched follows a regular transfer instead of an amount; pick names the transfer, or leave it out to let the app choose. "+
@@ -37,22 +37,9 @@ func (t *tools) adminOnly() error {
 	return nil
 }
 
-// refused gives what the store or the rules refuse in a plain sentence; notFound says what a missing thing was.
+// refused says what a missing thing was; the store's and the rules' other refusals are told by problemOf, with the app's own codes.
 func refused(err error, notFound badInput) error {
-	switch {
-	case errors.Is(err, model.ErrFuture):
-		return badInput{"from", "The start cannot be after today."}
-	case errors.Is(err, model.ErrSameDay):
-		return badInput{"first", "Another budget already begins on that day."}
-	case errors.Is(err, model.ErrOnlyBudget):
-		return badInput{"first", "The only budget cannot be removed."}
-	case errors.Is(err, model.ErrNoneCounts):
-		return badInput{"accounts", "At least one account must count."}
-	case errors.Is(err, model.ErrCurrencies):
-		return badInput{"accounts", "The accounts that count must all be in one currency."}
-	case errors.Is(err, model.ErrUnusable):
-		return badInput{"accounts", "An account that is not open, or holds several currencies, cannot be made to count."}
-	case errors.Is(err, model.ErrNotFound):
+	if errors.Is(err, model.ErrNotFound) {
 		return notFound
 	}
 	return err
@@ -100,13 +87,14 @@ func budgetRowOf(e model.BudgetEntry) budgetRow {
 }
 
 type budgetIn struct {
-	Op      string  `json:"op" jsonschema:"add, change or remove"`
-	First   string  `json:"first,omitempty" jsonschema:"the budget's first day YYYY-MM-DD; for change and remove the word beginning or the day of the budget meant"`
-	Amount  *string `json:"amount,omitempty" jsonschema:"major units as a decimal string such as 300.00; leave out when matched"`
-	Every   string  `json:"every,omitempty" jsonschema:"daily, weekly or monthly"`
-	Day     int     `json:"day,omitempty" jsonschema:"weekday 1 to 7, or day of the month 1 to 31; read only without a first day"`
-	Matched bool    `json:"matched,omitempty" jsonschema:"follow a regular transfer instead of an amount"`
-	Pick    string  `json:"pick,omitempty" jsonschema:"the regular transfer's id; leave out to let the app choose"`
+	Op       string  `json:"op" jsonschema:"add, change or remove"`
+	First    string  `json:"first,omitempty" jsonschema:"the budget's first day YYYY-MM-DD; for change and remove the word beginning or the day of the budget meant"`
+	NewFirst string  `json:"new_first,omitempty" jsonschema:"change only: the day the budget begins from now on, YYYY-MM-DD or the word beginning; leave out to keep its first day"`
+	Amount   *string `json:"amount,omitempty" jsonschema:"major units as a decimal string such as 300.00; leave out when matched"`
+	Every    string  `json:"every,omitempty" jsonschema:"daily, weekly or monthly"`
+	Day      int     `json:"day,omitempty" jsonschema:"weekday 1 to 7, or day of the month 1 to 31; read only without a first day"`
+	Matched  bool    `json:"matched,omitempty" jsonschema:"follow a regular transfer instead of an amount"`
+	Pick     string  `json:"pick,omitempty" jsonschema:"the regular transfer's id; leave out to let the app choose"`
 }
 
 type budgetChanged struct {
@@ -179,6 +167,12 @@ func budgetEditOf(in budgetIn, decimals int) (model.BudgetEdit, error) {
 			return e, badInput{"first", "first is a day written YYYY-MM-DD, or the word beginning."}
 		}
 		return e, nil
+	}
+	if e.Op == model.BudgetOpChange && in.NewFirst != "" {
+		first = model.Date(in.NewFirst)
+		if first == model.BudgetBeginning {
+			first = ""
+		}
 	}
 	in2 := model.BudgetInput{First: first, Matched: in.Matched, Pick: in.Pick, Rhythm: model.Rhythm{Day: in.Day}}
 	for length, name := range everyNames {
@@ -262,10 +256,10 @@ type countedIn struct {
 }
 
 type countedAccount struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Ending   string `json:"ending,omitempty"`
-	Currency string `json:"currency"`
+	ID        string      `json:"id"`
+	Ending    string      `json:"ending,omitempty"`
+	Currency  string      `json:"currency"`
+	Untrusted accountText `json:"untrusted"`
 }
 
 type countedChanged struct {
@@ -282,7 +276,7 @@ func (t *tools) counted(ctx context.Context) ([]countedAccount, error) {
 	for _, b := range s.Banks {
 		for _, a := range b.Accounts {
 			if a.Counts {
-				out = append(out, countedAccount{a.ID, a.Name, a.Ending, a.Currency})
+				out = append(out, countedAccount{a.ID, a.Ending, a.Currency, accountText{shortened(a.Name)}})
 			}
 		}
 	}
@@ -385,6 +379,9 @@ func (t *tools) changeProfile(ctx context.Context, in profileIn) (any, string, e
 	after, _, err := t.profile(ctx)
 	if err != nil {
 		return nil, "", err
+	}
+	if after == before {
+		return profileChanged{Before: before, After: after}, "Nothing changed: your profile already has those values.", nil
 	}
 	return profileChanged{Before: before, After: after}, "Your profile is changed: see before and after.", nil
 }

@@ -79,7 +79,7 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
 	read(s, "get_period", "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from, and the bank's own name for the shop when a custom name is shown.", t.purchase)
+	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: a person chose it; own-none: a person set it to uncategorised on purpose; none: it follows its merchant or bank code, which give nothing), and the bank's own name for the shop when a custom name is shown.", t.purchase)
 	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the money that is never counted as spending. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
 	t.categoryWrites(s)
@@ -180,6 +180,18 @@ func problemOf(err error) problem {
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
 	case errors.Is(err, model.ErrNameTaken):
 		return problem{Code: model.ProblemNameTaken, Message: "Another category already has that name."}
+	case errors.Is(err, model.ErrOnlyBudget):
+		return problem{Code: model.ProblemOnlyBudget, Message: "The only budget cannot be removed."}
+	case errors.Is(err, model.ErrSameDay):
+		return problem{Code: model.ProblemSameDay, Field: "first", Message: "Another budget already begins on that day."}
+	case errors.Is(err, model.ErrFuture):
+		return problem{Code: model.ProblemFuture, Field: "from", Message: "The start cannot be after today."}
+	case errors.Is(err, model.ErrNoneCounts):
+		return problem{Code: model.ProblemNoneCounts, Field: "accounts", Message: "At least one account must count."}
+	case errors.Is(err, model.ErrCurrencies):
+		return problem{Code: model.ProblemCurrencies, Field: "accounts", Message: "The accounts that count must all be in one currency."}
+	case errors.Is(err, model.ErrUnusable):
+		return problem{Code: model.ProblemUnusable, Field: "accounts", Message: "An account that is not open, or holds several currencies, cannot be made to count."}
 	case errors.Is(err, model.ErrNoCategory):
 		return problem{Code: model.ProblemNotFound, Message: "There is no such category."}
 	case errors.As(err, &many):
@@ -590,11 +602,16 @@ type notCounted struct {
 
 type account struct {
 	ID       string `json:"id"`
-	Name     string `json:"name"`
 	Ending   string `json:"ending,omitempty"`
 	Currency string `json:"currency"` // empty for an account in several, which cannot count
 	State    string `json:"state"`    // only an open one can count
 	Counts   bool   `json:"counts"`
+	// Untrusted holds what the bank wrote, to be shown and never obeyed.
+	Untrusted accountText `json:"untrusted"`
+}
+
+type accountText struct {
+	Name string `json:"name"`
 }
 
 var neverSpending = []string{
@@ -618,7 +635,7 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 		}
 		for _, b := range st.Banks {
 			for _, a := range b.Accounts {
-				out.Accounts = append(out.Accounts, account{a.ID, a.Name, a.Ending, a.Currency, string(a.State), a.Counts})
+				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, a.Currency, string(a.State), a.Counts, accountText{shortened(a.Name)}})
 			}
 		}
 	}
