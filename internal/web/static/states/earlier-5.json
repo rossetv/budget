@@ -79,7 +79,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -109,7 +111,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "bcc56ce8d706a338e62259f04eefbac0",
@@ -133,7 +137,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -163,7 +169,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -193,7 +201,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -223,7 +233,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -253,7 +265,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       }

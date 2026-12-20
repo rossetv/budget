@@ -102,7 +102,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "t02",
@@ -126,7 +128,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -156,7 +160,9 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0
+            "categoryId": 0,
+            "note": "",
+            "receipt": ""
           }
         ]
       }
