@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="941" viewBox="0 0 830 941" role="img" aria-label="Claude's tool call passes Cloudflare Access to the MCP server, which now has read tools through a new analysis view and write tools through new shared checks the web app also uses, saving to the store; the counted accounts are saved without a bank read. Each answer gives before and after values with put to undo. A member asking for an admin-only tool is refused before anything is stored. The bank is never called."><style>
+svg{--page:#ffffff;--box:#ffffff;--box2:#f6f8fa;--bd:#d1d9e0;--tx:#1f2328;--q:#59636e;--ln:#6e7781;--blue:#0969da;--tint:#ddf4ff;--fail:#cf222e}
+@media (prefers-color-scheme: dark){svg{--page:#0d1117;--box:#0d1117;--box2:#151b23;--bd:#3d444d;--tx:#f0f6fc;--q:#9198a1;--ln:#7d8590;--blue:#4493f8;--tint:#121d2f;--fail:#f85149}}
+.s{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.m{font-family:ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace}
+.tx{fill:var(--tx)}.q{fill:var(--q)}.bt{fill:var(--blue)}.ft{fill:var(--fail)}
+.page{fill:var(--page)}
+.box{fill:var(--box);stroke:var(--bd);stroke-width:1}
+.box2{fill:var(--box2);stroke:var(--bd);stroke-width:1}
+.new{fill:var(--tint);stroke:var(--blue);stroke-width:1.5}
+.chg{fill:var(--box);stroke:var(--blue);stroke-width:1.5}
+.tag{fill:var(--page);stroke:var(--blue);stroke-width:1}
+.ln{fill:none;stroke:var(--ln);stroke-width:1.25}
+.ah{fill:none;stroke:var(--ln);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+.blk{fill:none;stroke:var(--ln);stroke-width:1.25;stroke-dasharray:4 4}
+.x{fill:none;stroke:var(--fail);stroke-width:2;stroke-linecap:round}
+.ring{fill:none;stroke:var(--blue);stroke-width:2}
+.ringf{fill:none;stroke:var(--fail);stroke-width:2}
+.dot{fill:var(--blue)}
+
+.p1{opacity:0;animation:p1 24s linear infinite}
+@keyframes p1{0%{opacity:0}0%{opacity:0}0.8%{opacity:1}32.5%{opacity:1}33.3%{opacity:0}100%{opacity:0}}
+.p2{opacity:0;animation:p2 24s linear infinite}
+@keyframes p2{0%{opacity:0}33.3%{opacity:0}34.2%{opacity:1}65.8%{opacity:1}66.7%{opacity:0}100%{opacity:0}}
+.p3{opacity:0;animation:p3 24s linear infinite}
+@keyframes p3{0%{opacity:0}66.7%{opacity:0}67.5%{opacity:1}99.2%{opacity:1}100%{opacity:0}100%{opacity:0}}
+.s4{animation:s4 24s linear infinite}
+@keyframes s4{0%{opacity:0}0%{opacity:0}1.3%{opacity:1}32.1%{opacity:1}33.3%{opacity:0}100%{opacity:0}}
+.s5{opacity:0;animation:s5 24s linear infinite}
+@keyframes s5{0%{opacity:0}33.3%{opacity:0}34.6%{opacity:1}65.4%{opacity:1}66.7%{opacity:0}100%{opacity:0}}
+.s6{opacity:0;animation:s6 24s linear infinite}
+@keyframes s6{0%{opacity:0}66.7%{opacity:0}67.9%{opacity:1}98.8%{opacity:1}100%{opacity:0}100%{opacity:0}}
+.l7{opacity:0;animation:l7 24s linear infinite}
+@keyframes l7{0%{opacity:0}1.7%{opacity:0}2.5%{opacity:1}5%{opacity:1}5.8%{opacity:0}30.8%{opacity:0}31.7%{opacity:1}32.5%{opacity:1}33.3%{opacity:0}100%{opacity:0}}
+.d8{opacity:0;animation:d8 24s linear infinite}
+@keyframes d8{0%{opacity:0;transform:translate(365px,241px)}4.9%{opacity:0;transform:translate(365px,241px)}5%{opacity:1;transform:translate(365px,241px)}7.9%{opacity:1;transform:translate(365px,305px)}8%{opacity:0;transform:translate(365px,305px)}100%{opacity:0;transform:translate(365px,305px)}}
+.l9{opacity:0;animation:l9 24s linear infinite}
+@keyframes l9{0%{opacity:0}7.9%{opacity:0}8.8%{opacity:1}10%{opacity:1}10.8%{opacity:0}27.5%{opacity:0}28.3%{opacity:1}28.3%{opacity:1}29.2%{opacity:0}100%{opacity:0}}
+.d10{opacity:0;animation:d10 24s linear infinite}
+@keyframes d10{0%{opacity:0;transform:translate(365px,404px)}10.3%{opacity:0;transform:translate(365px,404px)}10.4%{opacity:1;transform:translate(365px,404px)}13.3%{opacity:1;transform:translate(365px,468px)}13.4%{opacity:0;transform:translate(365px,468px)}100%{opacity:0;transform:translate(365px,468px)}}
+.l11{opacity:0;animation:l11 24s linear infinite}
+@keyframes l11{0%{opacity:0}13.3%{opacity:0}14.2%{opacity:1}15.4%{opacity:1}16.3%{opacity:0}100%{opacity:0}}
+.d12{opacity:0;animation:d12 24s linear infinite}
+@keyframes d12{0%{opacity:0;transform:translate(325px,585px)}15.700000000000001%{opacity:0;transform:translate(325px,585px)}15.8%{opacity:1;transform:translate(325px,585px)}16.7%{opacity:1;transform:translate(325px,631px)}19.2%{opacity:1;transform:translate(184px,631px)}20%{opacity:1;transform:translate(184px,677px)}20.1%{opacity:0;transform:translate(184px,677px)}100%{opacity:0;transform:translate(184px,677px)}}
+.l13{opacity:0;animation:l13 24s linear infinite}
+@keyframes l13{0%{opacity:0}20%{opacity:0}20.8%{opacity:1}21.7%{opacity:1}22.5%{opacity:0}100%{opacity:0}}
+.d14{opacity:0;animation:d14 24s linear infinite}
+@keyframes d14{0%{opacity:0;transform:translate(134px,794px)}22%{opacity:0;transform:translate(134px,794px)}22.1%{opacity:1;transform:translate(134px,794px)}24.6%{opacity:1;transform:translate(134px,854px)}24.7%{opacity:0;transform:translate(134px,854px)}100%{opacity:0;transform:translate(134px,854px)}}
+.l15{opacity:0;animation:l15 24s linear infinite}
+@keyframes l15{0%{opacity:0}24.6%{opacity:0}25.4%{opacity:1}26.3%{opacity:1}27.1%{opacity:0}100%{opacity:0}}
+.d16{opacity:0;animation:d16 24s linear infinite}
+@keyframes d16{0%{opacity:0;transform:translate(425px,468px)}25.299999999999997%{opacity:0;transform:translate(425px,468px)}25.4%{opacity:1;transform:translate(425px,468px)}27.9%{opacity:1;transform:translate(425px,404px)}28%{opacity:0;transform:translate(425px,404px)}100%{opacity:0;transform:translate(425px,404px)}}
+.d17{opacity:0;animation:d17 24s linear infinite}
+@keyframes d17{0%{opacity:0;transform:translate(425px,305px)}28.2%{opacity:0;transform:translate(425px,305px)}28.3%{opacity:1;transform:translate(425px,305px)}30.8%{opacity:1;transform:translate(425px,241px)}30.9%{opacity:0;transform:translate(425px,241px)}100%{opacity:0;transform:translate(425px,241px)}}
+.l18{opacity:0;animation:l18 24s linear infinite}
+@keyframes l18{0%{opacity:0}35%{opacity:0}35.8%{opacity:1}38.3%{opacity:1}39.2%{opacity:0}64.2%{opacity:0}65%{opacity:1}65.8%{opacity:1}66.7%{opacity:0}100%{opacity:0}}
+.d19{opacity:0;animation:d19 24s linear infinite}
+@keyframes d19{0%{opacity:0;transform:translate(365px,241px)}38.199999999999996%{opacity:0;transform:translate(365px,241px)}38.3%{opacity:1;transform:translate(365px,241px)}41.3%{opacity:1;transform:translate(365px,305px)}41.4%{opacity:0;transform:translate(365px,305px)}100%{opacity:0;transform:translate(365px,305px)}}
+.l20{opacity:0;animation:l20 24s linear infinite}
+@keyframes l20{0%{opacity:0}41.3%{opacity:0}42.1%{opacity:1}43.3%{opacity:1}44.2%{opacity:0}60.8%{opacity:0}61.7%{opacity:1}61.7%{opacity:1}62.5%{opacity:0}100%{opacity:0}}
+.d21{opacity:0;animation:d21 24s linear infinite}
+@keyframes d21{0%{opacity:0;transform:translate(365px,404px)}43.699999999999996%{opacity:0;transform:translate(365px,404px)}43.8%{opacity:1;transform:translate(365px,404px)}46.7%{opacity:1;transform:translate(365px,468px)}46.8%{opacity:0;transform:translate(365px,468px)}100%{opacity:0;transform:translate(365px,468px)}}
+.l22{opacity:0;animation:l22 24s linear infinite}
+@keyframes l22{0%{opacity:0}46.7%{opacity:0}47.5%{opacity:1}48.8%{opacity:1}49.6%{opacity:0}100%{opacity:0}}
+.d23{opacity:0;animation:d23 24s linear infinite}
+@keyframes d23{0%{opacity:0;transform:translate(325px,585px)}49.1%{opacity:0;transform:translate(325px,585px)}49.2%{opacity:1;transform:translate(325px,585px)}50%{opacity:1;transform:translate(325px,631px)}52.5%{opacity:1;transform:translate(184px,631px)}53.3%{opacity:1;transform:translate(184px,677px)}53.4%{opacity:0;transform:translate(184px,677px)}100%{opacity:0;transform:translate(184px,677px)}}
+.l24{opacity:0;animation:l24 24s linear infinite}
+@keyframes l24{0%{opacity:0}53.3%{opacity:0}54.2%{opacity:1}55%{opacity:1}55.8%{opacity:0}100%{opacity:0}}
+.d25{opacity:0;animation:d25 24s linear infinite}
+@keyframes d25{0%{opacity:0;transform:translate(134px,794px)}55.3%{opacity:0;transform:translate(134px,794px)}55.4%{opacity:1;transform:translate(134px,794px)}57.9%{opacity:1;transform:translate(134px,854px)}58%{opacity:0;transform:translate(134px,854px)}100%{opacity:0;transform:translate(134px,854px)}}
+.l26{opacity:0;animation:l26 24s linear infinite}
+@keyframes l26{0%{opacity:0}57.9%{opacity:0}58.8%{opacity:1}59.6%{opacity:1}60.4%{opacity:0}100%{opacity:0}}
+.d27{opacity:0;animation:d27 24s linear infinite}
+@keyframes d27{0%{opacity:0;transform:translate(425px,468px)}58.699999999999996%{opacity:0;transform:translate(425px,468px)}58.8%{opacity:1;transform:translate(425px,468px)}61.2%{opacity:1;transform:translate(425px,404px)}61.3%{opacity:0;transform:translate(425px,404px)}100%{opacity:0;transform:translate(425px,404px)}}
+.d28{opacity:0;animation:d28 24s linear infinite}
+@keyframes d28{0%{opacity:0;transform:translate(425px,305px)}61.6%{opacity:0;transform:translate(425px,305px)}61.7%{opacity:1;transform:translate(425px,305px)}64.2%{opacity:1;transform:translate(425px,241px)}64.3%{opacity:0;transform:translate(425px,241px)}100%{opacity:0;transform:translate(425px,241px)}}
+.l29{opacity:0;animation:l29 24s linear infinite}
+@keyframes l29{0%{opacity:0}67.9%{opacity:0}68.8%{opacity:1}72.5%{opacity:1}73.3%{opacity:0}91.7%{opacity:0}92.5%{opacity:1}97.5%{opacity:1}98.3%{opacity:0}100%{opacity:0}}
+.d30{opacity:0;animation:d30 24s linear infinite}
+@keyframes d30{0%{opacity:0;transform:translate(365px,241px)}72.80000000000001%{opacity:0;transform:translate(365px,241px)}72.9%{opacity:1;transform:translate(365px,241px)}75.8%{opacity:1;transform:translate(365px,305px)}75.9%{opacity:0;transform:translate(365px,305px)}100%{opacity:0;transform:translate(365px,305px)}}
+.l31{opacity:0;animation:l31 24s linear infinite}
+@keyframes l31{0%{opacity:0}75.8%{opacity:0}76.7%{opacity:1}77.9%{opacity:1}78.8%{opacity:0}87.5%{opacity:0}88.3%{opacity:1}88.8%{opacity:1}89.6%{opacity:0}100%{opacity:0}}
+.d32{opacity:0;animation:d32 24s linear infinite}
+@keyframes d32{0%{opacity:0;transform:translate(365px,404px)}78.2%{opacity:0;transform:translate(365px,404px)}78.3%{opacity:1;transform:translate(365px,404px)}81.3%{opacity:1;transform:translate(365px,468px)}81.4%{opacity:0;transform:translate(365px,468px)}100%{opacity:0;transform:translate(365px,468px)}}
+.l33{opacity:0;animation:l33 24s linear infinite}
+@keyframes l33{0%{opacity:0}81.3%{opacity:0}82.1%{opacity:1}86.7%{opacity:1}87.5%{opacity:0}100%{opacity:0}}
+.d34{opacity:0;animation:d34 24s linear infinite}
+@keyframes d34{0%{opacity:0;transform:translate(425px,468px)}86.60000000000001%{opacity:0;transform:translate(425px,468px)}86.7%{opacity:1;transform:translate(425px,468px)}89.2%{opacity:1;transform:translate(425px,404px)}89.3%{opacity:0;transform:translate(425px,404px)}100%{opacity:0;transform:translate(425px,404px)}}
+.d35{opacity:0;animation:d35 24s linear infinite}
+@keyframes d35{0%{opacity:0;transform:translate(425px,305px)}89.10000000000001%{opacity:0;transform:translate(425px,305px)}89.2%{opacity:1;transform:translate(425px,305px)}91.7%{opacity:1;transform:translate(425px,241px)}91.8%{opacity:0;transform:translate(425px,241px)}100%{opacity:0;transform:translate(425px,241px)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style><rect class="page" x="0" y="0" width="830" height="941"/><text x="24" y="38" class="s tx" font-size="18" font-weight="600" textLength="385.5" lengthAdjust="spacingAndGlyphs">How Claude changes things in the budget app</text>
+<text x="24" y="60" class="s q" font-size="13" textLength="648.4" lengthAdjust="spacingAndGlyphs">Claude acts as the person signed in. Writes pass the same checks as the web, and the bank is never called.</text>
+<rect x="24" y="74" width="226" height="22" rx="11" class="box"/>
+<rect x="24" y="74" width="226" height="22" rx="11" class="new p1"/>
+<text x="137" y="89" class="s tx" font-size="12" font-weight="600" text-anchor="middle" textLength="168.2" lengthAdjust="spacingAndGlyphs">1 Usual: Sam files purchases</text>
+<rect x="258" y="74" width="138" height="22" rx="11" class="box"/>
+<rect x="258" y="74" width="138" height="22" rx="11" class="new p2"/>
+<text x="327" y="89" class="s tx" font-size="12" font-weight="600" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">2 Undo from put</text>
+<rect x="404" y="74" width="180" height="22" rx="11" class="box"/>
+<rect x="404" y="74" width="180" height="22" rx="11" class="new p3"/>
+<text x="494" y="89" class="s tx" font-size="12" font-weight="600" text-anchor="middle" textLength="131.1" lengthAdjust="spacingAndGlyphs">3 Refused: admin only</text>
+<rect x="305" y="124" width="220" height="117" rx="8" class="box2"/><text x="319" y="153" class="s tx" font-size="14" font-weight="600" textLength="47.2" lengthAdjust="spacingAndGlyphs">Claude</text><text x="319" y="171" class="s q" font-size="13" textLength="139.8" lengthAdjust="spacingAndGlyphs">Sends a tool call as the</text><text x="319" y="189" class="s q" font-size="13" textLength="139.7" lengthAdjust="spacingAndGlyphs">person. Asks them first</text><text x="319" y="207" class="s q" font-size="13" textLength="83.1" lengthAdjust="spacingAndGlyphs">when a tool is</text><text x="319" y="225" class="s q" font-size="13" textLength="120.6" lengthAdjust="spacingAndGlyphs">marked destructive.</text>
+<rect x="305" y="305" width="220" height="99" rx="8" class="box2"/><text x="319" y="334" class="s tx" font-size="14" font-weight="600" textLength="122.2" lengthAdjust="spacingAndGlyphs">Cloudflare Access</text><text x="319" y="352" class="s q" font-size="13" textLength="143.1" lengthAdjust="spacingAndGlyphs">Says who the person is:</text><text x="319" y="370" class="s q" font-size="13" textLength="143.1" lengthAdjust="spacingAndGlyphs">Alex the admin, or Sam,</text><text x="319" y="388" class="s q" font-size="13" textLength="63.6" lengthAdjust="spacingAndGlyphs">a member.</text>
+<rect x="24" y="468" width="220" height="117" rx="8" class="chg"/><text x="38" y="497" class="s tx" font-size="14" font-weight="600" textLength="58.9" lengthAdjust="spacingAndGlyphs">Web app</text><text x="38" y="515" class="s q" font-size="13" textLength="154.8" lengthAdjust="spacingAndGlyphs">Members create, rename,</text><text x="38" y="533" class="s q" font-size="13" textLength="110.9" lengthAdjust="spacingAndGlyphs">re-icon and delete</text><text x="38" y="551" class="s q" font-size="13" textLength="90.7" lengthAdjust="spacingAndGlyphs">categories too.</text>
+<rect x="305" y="468" width="220" height="117" rx="8" class="chg"/><text x="319" y="497" class="s tx" font-size="14" font-weight="600" textLength="132.1" lengthAdjust="spacingAndGlyphs">MCP server at /mcp</text><text x="319" y="515" class="s q" font-size="13" textLength="123.4" lengthAdjust="spacingAndGlyphs">Read tools and write</text><text x="319" y="533" class="s q" font-size="13" textLength="149.8" lengthAdjust="spacingAndGlyphs">tools. Refuses a member</text><text x="319" y="551" class="s q" font-size="13" textLength="155.8" lengthAdjust="spacingAndGlyphs">an admin-only tool before</text><text x="319" y="569" class="s q" font-size="13" textLength="84" lengthAdjust="spacingAndGlyphs">anything else.</text>
+<rect x="586" y="486" width="220" height="81" rx="8" class="box2"/><text x="600" y="515" class="s tx" font-size="14" font-weight="600" textLength="33.7" lengthAdjust="spacingAndGlyphs">Bank</text><text x="600" y="533" class="s q" font-size="13" textLength="88.5" lengthAdjust="spacingAndGlyphs">Never reached</text><text x="600" y="551" class="s q" font-size="13" textLength="77.8" lengthAdjust="spacingAndGlyphs">from Claude.</text>
+<rect x="24" y="677" width="220" height="117" rx="8" class="new"/><text x="38" y="706" class="s tx" font-size="14" font-weight="600" textLength="99.3" lengthAdjust="spacingAndGlyphs">Shared checks</text><text x="38" y="724" class="s q" font-size="13" textLength="114.2" lengthAdjust="spacingAndGlyphs">The name, budget,</text><text x="38" y="742" class="s q" font-size="13" textLength="136.2" lengthAdjust="spacingAndGlyphs">tracking, currency and</text><text x="38" y="760" class="s q" font-size="13" textLength="128.7" lengthAdjust="spacingAndGlyphs">time zone checks the</text><text x="38" y="778" class="s q" font-size="13" textLength="60.7" lengthAdjust="spacingAndGlyphs">web uses.</text>
+<rect x="305" y="677" width="220" height="117" rx="8" class="new"/><text x="319" y="706" class="s tx" font-size="14" font-weight="600" textLength="102.3" lengthAdjust="spacingAndGlyphs">Analysis (view)</text><text x="319" y="724" class="s q" font-size="13" textLength="140.2" lengthAdjust="spacingAndGlyphs">Categories, find, shops</text><text x="319" y="742" class="s q" font-size="13" textLength="126.4" lengthAdjust="spacingAndGlyphs">and totals, within the</text><text x="319" y="760" class="s q" font-size="13" textLength="142.1" lengthAdjust="spacingAndGlyphs">person's look-back and</text><text x="319" y="778" class="s q" font-size="13" textLength="84.7" lengthAdjust="spacingAndGlyphs">tracking start.</text>
+<rect x="586" y="677" width="220" height="117" rx="8" class="new"/><text x="600" y="706" class="s tx" font-size="14" font-weight="600" textLength="111.6" lengthAdjust="spacingAndGlyphs">Accounts choice</text><text x="600" y="724" class="s q" font-size="13" textLength="138.8" lengthAdjust="spacingAndGlyphs">Which accounts count,</text><text x="600" y="742" class="s q" font-size="13" textLength="127.1" lengthAdjust="spacingAndGlyphs">saved without asking</text><text x="600" y="760" class="s q" font-size="13" textLength="56.4" lengthAdjust="spacingAndGlyphs">the bank.</text>
+<rect x="24" y="854" width="782" height="63" rx="8" class="box2"/><text x="38" y="883" class="s tx" font-size="14" font-weight="600" textLength="36.5" lengthAdjust="spacingAndGlyphs">Store</text><text x="38" y="901" class="s q" font-size="13" textLength="455.4" lengthAdjust="spacingAndGlyphs">Categories, shop names and defaults, purchases' own categories, budgets.</text>
+<path d="M365,241 L365,305" class="ln"/><path d="M361,299.2 L365,305 L369,299.2" class="ah"/>
+<path d="M365,404 L365,468" class="ln"/><path d="M361,462.2 L365,468 L369,462.2" class="ah"/>
+<path d="M425,468 L425,404" class="ln"/><path d="M429,409.8 L425,404 L421,409.8" class="ah"/>
+<path d="M425,305 L425,241" class="ln"/><path d="M429,246.8 L425,241 L421,246.8" class="ah"/>
+<text x="357" y="277" class="s q" font-size="12" text-anchor="end" textLength="44.3" lengthAdjust="spacingAndGlyphs">tool call</text>
+<text x="357" y="440" class="s q" font-size="12" text-anchor="end" textLength="100.1" lengthAdjust="spacingAndGlyphs">who the person is</text>
+<text x="433" y="432" class="s q" font-size="12" textLength="83.8" lengthAdjust="spacingAndGlyphs">answer: before</text><text x="433" y="448" class="s q" font-size="12" textLength="102.9" lengthAdjust="spacingAndGlyphs">and after, with put</text>
+<text x="433" y="277" class="s q" font-size="12" textLength="40.2" lengthAdjust="spacingAndGlyphs">answer</text>
+<path d="M325,585 L325,623 Q325,631 317,631 L192,631 Q184,631 184,639 L184,677" class="ln"/><path d="M180,671.2 L184,677 L188,671.2" class="ah"/>
+<path d="M415,585 L415,677" class="ln"/><path d="M411,671.2 L415,677 L419,671.2" class="ah"/>
+<path d="M505,585 L505,623 Q505,631 513,631 L688,631 Q696,631 696,639 L696,677" class="ln"/><path d="M692,671.2 L696,677 L700,671.2" class="ah"/>
+<path d="M74,585 L74,677" class="ln"/><path d="M70,671.2 L74,677 L78,671.2" class="ah"/>
+<path d="M134,794 L134,854" class="ln"/><path d="M130,848.2 L134,854 L138,848.2" class="ah"/>
+<path d="M415,794 L415,854" class="ln"/><path d="M411,848.2 L415,854 L419,848.2" class="ah"/>
+<path d="M696,794 L696,854" class="ln"/><path d="M692,848.2 L696,854 L700,848.2" class="ah"/>
+<text x="192" y="621" class="s q" font-size="12" textLength="59.1" lengthAdjust="spacingAndGlyphs">write tools</text>
+<text x="423" y="649" class="s q" font-size="12" textLength="56.4" lengthAdjust="spacingAndGlyphs">read tools</text>
+<text x="513" y="621" class="s q" font-size="12" textLength="123.7" lengthAdjust="spacingAndGlyphs">which accounts count</text>
+<text x="82" y="637" class="s q" font-size="12" textLength="84.7" lengthAdjust="spacingAndGlyphs">category edits,</text><text x="82" y="653" class="s q" font-size="12" textLength="73.5" lengthAdjust="spacingAndGlyphs">same checks</text>
+<text x="142" y="828" class="s q" font-size="12" textLength="32.1" lengthAdjust="spacingAndGlyphs">saves</text>
+<text x="423" y="828" class="s q" font-size="12" textLength="31.5" lengthAdjust="spacingAndGlyphs">reads</text>
+<text x="704" y="828" class="s q" font-size="12" textLength="94.5" lengthAdjust="spacingAndGlyphs">saves the choice</text>
+<path d="M525,526.5 L586,526.5" class="blk"/><path d="M580.2,530.5 L586,526.5 L580.2,522.5" class="ah"/>
+<path d="M549.5,520.5 L561.5,532.5 M561.5,520.5 L549.5,532.5" class="x"/>
+<text x="555.5" y="512.5" class="s ft" font-size="12" text-anchor="middle" textLength="36.9" lengthAdjust="spacingAndGlyphs">no call</text>
+<text x="24" y="136" class="s q" font-size="12" font-weight="600" textLength="55.9" lengthAdjust="spacingAndGlyphs">Sam asks</text>
+<text x="586" y="136" class="s q" font-size="12" font-weight="600" textLength="102.1" lengthAdjust="spacingAndGlyphs">Claude gets back</text>
+<g class="s4"><text x="24" y="161" class="s tx" font-size="14" textLength="154.4" lengthAdjust="spacingAndGlyphs">put every Pret purchase</text><text x="24" y="180" class="s tx" font-size="14" textLength="130.6" lengthAdjust="spacingAndGlyphs">this month in Coffee</text><text x="586" y="160" class="s tx" font-size="13" font-weight="600" textLength="154.2" lengthAdjust="spacingAndGlyphs">Changed 4 purchases, 0</text><text x="586" y="178" class="s tx" font-size="13" font-weight="600" textLength="144.7" lengthAdjust="spacingAndGlyphs">already had it, 0 failed.</text><text x="586" y="199" class="m q" font-size="12" textLength="151.7" lengthAdjust="spacingAndGlyphs">before.put &quot;merchant&quot;</text><text x="586" y="220" class="m q" font-size="12" textLength="101.1" lengthAdjust="spacingAndGlyphs">after.put &quot;14&quot;</text></g>
+<g class="s5"><text x="24" y="161" class="s tx" font-size="14" textLength="115.9" lengthAdjust="spacingAndGlyphs">actually undo that</text><text x="24" y="182" class="s q" font-size="12" textLength="172.7" lengthAdjust="spacingAndGlyphs">Claude sends each purchase's</text><text x="24" y="199" class="s q" font-size="12" textLength="178.5" lengthAdjust="spacingAndGlyphs">before put back as its category.</text><text x="586" y="160" class="s tx" font-size="13" font-weight="600" textLength="154.2" lengthAdjust="spacingAndGlyphs">Changed 4 purchases, 0</text><text x="586" y="178" class="s tx" font-size="13" font-weight="600" textLength="144.7" lengthAdjust="spacingAndGlyphs">already had it, 0 failed.</text><text x="586" y="199" class="m q" font-size="12" textLength="144.5" lengthAdjust="spacingAndGlyphs">after.put &quot;merchant&quot;</text></g>
+<g class="s6"><text x="24" y="161" class="s tx" font-size="14" textLength="153.8" lengthAdjust="spacingAndGlyphs">raise the weekly budget</text><text x="24" y="182" class="s q" font-size="12" textLength="146.7" lengthAdjust="spacingAndGlyphs">change_budget is marked</text><text x="24" y="199" class="s q" font-size="12" textLength="171" lengthAdjust="spacingAndGlyphs">destructive, so Claude's client</text><text x="24" y="216" class="s q" font-size="12" textLength="82.8" lengthAdjust="spacingAndGlyphs">asks Sam first.</text><text x="586" y="160" class="s ft" font-size="13" font-weight="600" textLength="121.3" lengthAdjust="spacingAndGlyphs">Only the admin can</text><text x="586" y="178" class="s ft" font-size="13" font-weight="600" textLength="77.7" lengthAdjust="spacingAndGlyphs">change this.</text><text x="586" y="199" class="s q" font-size="12" textLength="113.2" lengthAdjust="spacingAndGlyphs">Nothing was stored.</text></g><rect x="304" y="123" width="222" height="119" rx="9" class="ring l7"/>
+<rect x="304" y="304" width="222" height="101" rx="9" class="ring l9"/>
+<rect x="304" y="467" width="222" height="119" rx="9" class="ring l11"/>
+<rect x="23" y="676" width="222" height="119" rx="9" class="ring l13"/>
+<rect x="23" y="853" width="784" height="65" rx="9" class="ring l15"/>
+<rect x="304" y="123" width="222" height="119" rx="9" class="ring l18"/>
+<rect x="304" y="304" width="222" height="101" rx="9" class="ring l20"/>
+<rect x="304" y="467" width="222" height="119" rx="9" class="ring l22"/>
+<rect x="23" y="676" width="222" height="119" rx="9" class="ring l24"/>
+<rect x="23" y="853" width="784" height="65" rx="9" class="ring l26"/>
+<rect x="304" y="123" width="222" height="119" rx="9" class="ring l29"/>
+<rect x="304" y="304" width="222" height="101" rx="9" class="ring l31"/>
+<rect x="304" y="467" width="222" height="119" rx="9" class="ringf l33"/><rect x="165" y="459" width="65" height="18" rx="9" class="tag"/><text x="172" y="472" class="s bt" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="446" y="459" width="65" height="18" rx="9" class="tag"/><text x="453" y="472" class="s bt" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="191" y="668" width="39" height="18" rx="9" class="tag"/><text x="198" y="681" class="s bt" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<rect x="472" y="668" width="39" height="18" rx="9" class="tag"/><text x="479" y="681" class="s bt" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text>
+<rect x="753" y="668" width="39" height="18" rx="9" class="tag"/><text x="760" y="681" class="s bt" font-size="12" font-weight="600" textLength="24.2" lengthAdjust="spacingAndGlyphs">new</text><circle cx="0" cy="0" r="4.5" class="dot d8"/>
+<circle cx="0" cy="0" r="4.5" class="dot d10"/>
+<circle cx="0" cy="0" r="4.5" class="dot d12"/>
+<circle cx="0" cy="0" r="4.5" class="dot d14"/>
+<circle cx="0" cy="0" r="4.5" class="dot d16"/>
+<circle cx="0" cy="0" r="4.5" class="dot d17"/>
+<circle cx="0" cy="0" r="4.5" class="dot d19"/>
+<circle cx="0" cy="0" r="4.5" class="dot d21"/>
+<circle cx="0" cy="0" r="4.5" class="dot d23"/>
+<circle cx="0" cy="0" r="4.5" class="dot d25"/>
+<circle cx="0" cy="0" r="4.5" class="dot d27"/>
+<circle cx="0" cy="0" r="4.5" class="dot d28"/>
+<circle cx="0" cy="0" r="4.5" class="dot d30"/>
+<circle cx="0" cy="0" r="4.5" class="dot d32"/>
+<circle cx="0" cy="0" r="4.5" class="dot d34"/>
+<circle cx="0" cy="0" r="4.5" class="dot d35"/></svg>
