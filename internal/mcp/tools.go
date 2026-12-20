@@ -235,13 +235,27 @@ type figures struct {
 	Extra      *money          `json:"extra,omitempty"`
 	Pace       *pace           `json:"pace,omitempty"`
 	Accounts   []string        `json:"accounts"` // the accounts that count together
-	Missing    []string        `json:"missing"`  // of those, the ones not in the figures yet
 	Access     []bankAccess    `json:"access"`
 	Unusable   []string        `json:"unusable,omitempty"` // only for the admin: accounts that count and can no longer be read
 	Budgets    []budgetRow     `json:"budgets,omitempty"`  // only for the admin, in get_budget: every budget, newest first, as change_budget takes them
 	Reach      reach           `json:"reach"`
 	Days       []day           `json:"days,omitzero"`
 	Truncated  bool            `json:"truncated,omitempty"`
+	// Untrusted holds the names of the accounts that count but are not in the figures yet, as the bank wrote them.
+	Untrusted missingText `json:"untrusted"`
+}
+
+type missingText struct {
+	Missing []string `json:"missing"`
+}
+
+// missingOf shortens and wraps account names, which the bank wrote.
+func missingOf(names []string) missingText {
+	out := missingText{Missing: make([]string, len(names))}
+	for i, n := range names {
+		out.Missing[i] = shortened(n)
+	}
+	return out
 }
 
 type balance struct {
@@ -321,7 +335,7 @@ func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays boo
 	cur := page.Currency
 	f := figures{
 		State: page.State, Today: page.Today, Freshness: fresh(page.Freshness, model.TimeZone(ctx)),
-		Accounts: page.Accounts, Missing: page.Missing, Access: []bankAccess{}, Unusable: page.Unusable,
+		Accounts: page.Accounts, Untrusted: missingOf(page.Missing), Access: []bankAccess{}, Unusable: page.Unusable,
 		Reach: reach{OldestAgo: page.Oldest, Limited: page.Limited}, Rate: rateOf(page.Rate), TrackFrom: page.TrackFrom,
 	}
 	for _, a := range page.Access {
@@ -595,9 +609,10 @@ func (t *tools) names(ctx context.Context, purchases int) (map[int64]string, err
 
 type notCounted struct {
 	Freshness     freshness `json:"freshness"`
-	Missing       []string  `json:"missing"` // accounts that count but are not in the figures yet
 	NeverSpending []string  `json:"neverSpending"`
 	Accounts      []account `json:"accounts,omitempty"` // only for the admin: every account, to choose with set_counted_accounts
+	// Untrusted holds the names of the accounts that count but are not in the figures yet, as the bank wrote them.
+	Untrusted missingText `json:"untrusted"`
 }
 
 type account struct {
@@ -627,7 +642,7 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	out := notCounted{Freshness: fresh(page.Freshness, model.TimeZone(ctx)), Missing: page.Missing, NeverSpending: neverSpending}
+	out := notCounted{Freshness: fresh(page.Freshness, model.TimeZone(ctx)), NeverSpending: neverSpending, Untrusted: missingOf(page.Missing)}
 	if t.me.Admin {
 		st, err := t.view.Settings(ctx)
 		if err != nil {
@@ -648,7 +663,7 @@ func countedSaid(page model.PeriodPage) string {
 	}
 	said := "Every account that counts is in the figures."
 	if len(page.Missing) > 0 {
-		said = "Some accounts that count are not in the figures yet: see missing."
+		said = "Some accounts that count are not in the figures yet: see untrusted.missing."
 	}
 	if page.TrackFrom != "" {
 		said += " Tracking began on " + string(page.TrackFrom) + ", so nothing before it is counted."
