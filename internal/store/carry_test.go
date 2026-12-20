@@ -335,3 +335,21 @@ func TestTwoHoldsThatFitOnePurchaseByAmountAloneLeaveItUntouched(t *testing.T) {
 		t.Fatalf("the purchase took %q from two holds", got)
 	}
 }
+
+func TestAParkedNoteReachesAPurchaseWhoseKeyADroppedHoldLeftBehind(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("", "PDNG", 2050, "2026-03-01", "Dinner"))
+	attach(t, s, byAmount(t, s, 2050), "q")
+	read(t, s, id)
+	other := meal("", "PDNG", 2000, "2026-03-01", "Dinner")
+	other.Creditor = model.Party{Name: "Other Cafe"}
+	read(t, s, id, other)
+	attach(t, s, byAmount(t, s, 2000), "c")
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
+	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))
+	e := byAmount(t, s, 2000)
+	if got := att[[2]string{e.Account, e.Key}].Note; got != "q" {
+		t.Fatalf("note is %q, want q", got)
+	}
+}

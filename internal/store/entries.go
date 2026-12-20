@@ -419,8 +419,6 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			if err := give(carried[c.carried], c.key); err != nil {
 				return err
 			}
-		} else if err := parked[c.parked].give(ctx, tx, account, c.key); err != nil {
-			return err
 		}
 	}
 	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read. One entry's old
@@ -430,6 +428,14 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 	for i, c := range carried {
 		for _, table := range []string{"notes", "receipts"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, temp(i), account, c.entry.Key); err != nil {
+				return err
+			}
+		}
+	}
+	// Only now are the target keys free of a dropped entry's rows, which a parked note could not displace.
+	for _, c := range claims {
+		if c.key != "" && c.carried < 0 {
+			if err := parked[c.parked].give(ctx, tx, account, c.key); err != nil {
 				return err
 			}
 		}
