@@ -297,7 +297,9 @@
       nameText.hidden = true;
       // A field already shown stays put: moving it would blur it, and the blur would save again.
       if (nameInput.parentNode !== title) title.replaceChildren(nameInput, nameText);
-      nameInput.focus();
+      // A failed save on leaving the field must not pull focus back from where the person went.
+      const at = document.activeElement;
+      if (!at || at === document.body || title.contains(at)) nameInput.focus();
     }
     function stopEditing() {
       editing = false;
@@ -325,7 +327,9 @@
     nameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        saveName();
+        saveName().then(() => {
+          if (!editing) titleBtn.focus();
+        });
       } else if (e.key === 'Escape') {
         // Escape cancels the edit, and does not reach the sheet's own Escape.
         e.stopPropagation();
