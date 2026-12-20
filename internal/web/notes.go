@@ -5,10 +5,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
 )
 
 // reach refuses a purchase the person may not see, or that does not exist, as the category change does.
@@ -25,10 +25,6 @@ func (s *server) reach(r *http.Request, me model.Person) (string, error) {
 		return "", model.ErrNotFound
 	}
 	return id, nil
-}
-
-func receiptAddress(id, version string) string {
-	return "/api/purchases/" + url.PathEscape(id) + "/receipt?v=" + url.QueryEscape(version)
 }
 
 func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -97,7 +93,7 @@ func (s *server) saveReceipt(w http.ResponseWriter, r *http.Request, me model.Pe
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, model.PurchaseReceipt{Receipt: receiptAddress(id, version)})
+	return writeJSON(w, model.PurchaseReceipt{Receipt: view.ReceiptAddress(id, version)})
 }
 
 func (s *server) removeReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {

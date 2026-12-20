@@ -41,7 +41,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	if a, ok := s.attachments[[2]string{b.Account, b.Key}]; ok {
 		out.Note = a.Note
 		if a.Receipt != "" {
-			out.Receipt = "/api/purchases/" + url.PathEscape(out.ID) + "/receipt?v=" + url.QueryEscape(a.Receipt)
+			out.Receipt = ReceiptAddress(out.ID, a.Receipt)
 		}
 	}
 	for _, a := range s.ledger.Accounts {
@@ -83,3 +83,8 @@ func otherText(text []string, name string) string {
 
 // plainText ignores capitals and spacing, in which a bank's name and text often differ.
 func plainText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+
+// ReceiptAddress is where a purchase's receipt photo is served; the version busts caches when it changes.
+func ReceiptAddress(id, version string) string {
+	return "/api/purchases/" + url.PathEscape(id) + "/receipt?v=" + url.QueryEscape(version)
+}
