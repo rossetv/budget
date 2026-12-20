@@ -823,7 +823,7 @@
           h('b', p.name),
           h('small', capital([p.time, how, back && 'money back'].filter(Boolean).join(', '))),
           p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
-          (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && `“${p.note}”`),
+          (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.note', `“${p.note}”`)),
         ),
         h(
           'span.sum',
