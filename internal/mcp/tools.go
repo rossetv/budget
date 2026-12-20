@@ -98,6 +98,7 @@ func read[In any](s *sdk.Server, name, description string, run func(context.Cont
 // write registers a tool that changes the budget. destructive marks one whose change is hard to put back
 // or changes what everyone's figures are. Its answer is a sentence, then the same as JSON, and says what it
 // was before and what it is now.
+//
 //nolint:unused // the write tools of the other files use it
 func write[In any](s *sdk.Server, name, description string, destructive bool, run func(context.Context, In) (any, string, error)) {
 	serve(s, &sdk.Tool{Name: name, Description: description, Annotations: &sdk.ToolAnnotations{
