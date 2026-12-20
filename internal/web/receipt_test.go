@@ -1,0 +1,96 @@
+package web
+
+import (
+	"bytes"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"testing"
+)
+
+func pngOf(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func redrawnSize(t *testing.T, w, h int) image.Rectangle {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	out, err := redrawReceipt(pngOf(t, img))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := jpeg.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("output is not a JPEG: %v", err)
+	}
+	return got.Bounds()
+}
+
+func TestReceiptTransparencyTurnsWhite(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 20, 20))
+	for y := 0; y < 20; y++ {
+		for x := 0; x < 10; x++ {
+			img.Set(x, y, color.NRGBA{0, 0, 0, 255})
+		}
+	}
+	out, err := redrawReceipt(pngOf(t, img))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := jpeg.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _, _, _ := got.At(15, 10).RGBA(); r>>8 < 240 {
+		t.Errorf("transparent pixel is not white: %d", r>>8)
+	}
+	if r, _, _, _ := got.At(3, 10).RGBA(); r>>8 > 40 {
+		t.Errorf("opaque black pixel was lost: %d", r>>8)
+	}
+}
+
+func TestReceiptLargePictureShrinksKeepingAspect(t *testing.T) {
+	if got := redrawnSize(t, 2400, 1200); got.Dx() != 1600 || got.Dy() != 800 {
+		t.Errorf("got %v, want 1600x800", got)
+	}
+}
+
+func TestReceiptSmallPictureIsNotEnlarged(t *testing.T) {
+	if got := redrawnSize(t, 800, 600); got.Dx() != 800 || got.Dy() != 600 {
+		t.Errorf("got %v, want 800x600", got)
+	}
+}
+
+func TestReceiptHugeClaimIsRefusedUnread(t *testing.T) {
+	chunk := make([]byte, 13)
+	binary.BigEndian.PutUint32(chunk[0:], 4000)
+	binary.BigEndian.PutUint32(chunk[4:], 4000)
+	chunk[8], chunk[9] = 8, 6
+	head := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+	head = append(head, chunk...)
+	head = binary.BigEndian.AppendUint32(head, crc32.ChecksumIEEE(head[12:]))
+	// No pixel data follows, so a full decode would fail as not a picture, not as too large.
+	if _, err := redrawReceipt(head); err != errTooLarge {
+		t.Errorf("got %v, want errTooLarge", err)
+	}
+}
+
+func TestReceiptRefusesGarbageAndOversizeBody(t *testing.T) {
+	if _, err := redrawReceipt([]byte("not a picture")); err != errNotPicture {
+		t.Errorf("garbage: got %v", err)
+	}
+	if _, err := redrawReceipt([]byte("\xff\xd8\xff garbage")); err != errNotPicture {
+		t.Errorf("bad jpeg: got %v", err)
+	}
+	if _, err := redrawReceipt(make([]byte, MaxReceiptBytes+1)); err != errTooLarge {
+		t.Errorf("oversize: got %v", err)
+	}
+}
