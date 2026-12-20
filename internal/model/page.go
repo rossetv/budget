@@ -158,12 +158,10 @@ type Purchase struct {
 	Original  *Original `json:"original"`
 	BankText  string    `json:"bankText"` // empty when it says the same as the shop's own name
 	IBAN      string    `json:"iban"`     // the other side's
-	// Category and CategoryID are the category it shows, and how it was arrived at: its own choice first,
-	// then the merchant's default, then the bank's merchant category code. Both empty and 0 when it has none.
-	Category           string `json:"category"`
-	CategoryID         int64  `json:"categoryId"`
-	OwnCategory        bool   `json:"ownCategory"`        // Category is the person's choice for this purchase alone
-	MerchantCategoryID int64  `json:"merchantCategoryId"` // the merchant's default category, 0 when it has none
+	// Category and CategoryID are the category it shows: its own, else the one remembered for its merchant.
+	// Both empty and 0 when it has none.
+	Category   string `json:"category"`
+	CategoryID int64  `json:"categoryId"`
 }
 
 type Original struct {
@@ -418,12 +416,10 @@ type MerchantRename struct {
 	Name     string `json:"name"`     // empty for the bank's own
 }
 
-// PurchaseCategoryChange chooses a category. With Merchant, it is the default for every purchase from that
-// merchant and this purchase's own choice goes. CategoryID nil follows the default, 0 is uncategorised, and a
-// Category.ID chooses one. With Merchant, nil removes the merchant's default.
+// PurchaseCategoryChange chooses a purchase's category: 0 is uncategorised, a Category.ID chooses one. The
+// merchant's later purchases take the same.
 type PurchaseCategoryChange struct {
-	Merchant   bool   `json:"merchant"`
-	CategoryID *int64 `json:"categoryId"`
+	CategoryID *int64 `json:"categoryId"` // required
 }
 
 // BudgetOutlook says what a BudgetInput would do. For one that is not valid it is not given: the error is.

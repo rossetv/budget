@@ -32,7 +32,7 @@ type Store interface {
 	AddCategory(ctx context.Context, name, icon string) error
 	RenameCategory(ctx context.Context, id int64, name, icon string) error
 	RemoveCategory(ctx context.Context, id int64) error
-	SetPurchaseCategory(ctx context.Context, id string, category *int64) error
+	SetPurchaseCategory(ctx context.Context, id string, category int64) error
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error

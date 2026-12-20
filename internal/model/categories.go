@@ -2,7 +2,6 @@ package model
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -67,42 +66,4 @@ type Merchant struct {
 // MerchantKey tells one merchant from the others: names that differ only in case or spacing are one.
 func MerchantKey(name string) string {
 	return strings.ToLower(strings.Join(strings.Fields(name), " "))
-}
-
-// DefaultCategoryFor gives the built-in category a bank's ISO 18245 merchant category code stands for, or
-// 0 when the code says nothing the app can map. It names a built-in id, so a renamed category is still
-// found and a removed one is no category at all.
-func DefaultCategoryFor(code string) int64 {
-	code = strings.TrimSpace(code)
-	if len(code) != 4 {
-		return 0
-	}
-	n, err := strconv.Atoi(code)
-	if err != nil || n < 1000 {
-		return 0
-	}
-	switch {
-	case slices.Contains([]int{6010, 6011, 6012}, n):
-		return CategoryCash
-	case slices.Contains([]int{5411, 5412, 5422, 5441, 5451, 5462, 5499, 5300, 5921}, n):
-		return CategoryGroceries
-	case slices.Contains([]int{5811, 5812, 5813, 5814}, n):
-		return CategoryEatingOut
-	case slices.Contains([]int{5912, 7230, 7297, 7298, 7991}, n) || n >= 8011 && n <= 8099:
-		return CategoryHealth
-	case slices.Contains([]int{4011, 4111, 4112, 4121, 4131, 4214, 4215, 4784, 4789, 5541, 5542, 7512, 7513, 7519, 7523}, n) ||
-		n >= 7531 && n <= 7539:
-		return CategoryTransport
-	case slices.Contains([]int{4411, 4511, 4582, 4722, 7011, 7012, 7032, 7033}, n):
-		return CategoryTravel
-	case slices.Contains([]int{4812, 4814, 4816, 4899, 4900, 9311, 9399}, n):
-		return CategoryBills
-	case n >= 7832 && n <= 7841 || n >= 7911 && n <= 7999:
-		return CategoryEntertainment
-	case slices.Contains([]int{5200, 5211, 5231, 5251, 5261, 5712, 5713, 5714, 5719, 5722}, n):
-		return CategoryHome
-	case n >= 5000 && n <= 5999:
-		return CategoryShopping
-	}
-	return 0
 }

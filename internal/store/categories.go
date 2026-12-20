@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -122,6 +123,8 @@ func (s *Store) RenameMerchant(ctx context.Context, merchant, custom string) err
 	})
 }
 
+// SetMerchantCategory makes a category the merchant's for its purchases from now on. The ones already there
+// keep what they show.
 func (s *Store) SetMerchantCategory(ctx context.Context, merchant string, category *int64) error {
 	key := model.MerchantKey(merchant)
 	if key == "" {
@@ -133,45 +136,84 @@ func (s *Store) SetMerchantCategory(ctx context.Context, merchant string, catego
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO merchants (merchant, category) VALUES (?, ?)
-			ON CONFLICT (merchant) DO UPDATE SET category = excluded.category`, key, optionalID(category)); err != nil {
+		if err := pinMerchant(ctx, tx, key); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM merchants WHERE merchant = ? AND custom = '' AND category IS NULL`, key)
-		return err
+		return rememberCategory(ctx, tx, key, optionalID(category))
 	})
 }
 
-// SetPurchaseCategory sets the own category of the purchase Entry.ID names. A nil category removes the
-// choice, so that the purchase follows its merchant and the bank's code; a pointer to 0 says uncategorised.
-func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category *int64) error {
+// pinMerchant gives every entry of the merchant that has no row of its own a row holding the category it
+// shows now, so that a change of the merchant's category reaches only what is bought later.
+func pinMerchant(ctx context.Context, tx *sql.Tx, key string) error {
+	accounts, err := accounts(ctx, tx, nil, nil)
+	if err != nil {
+		return err
+	}
+	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+	if err != nil {
+		return err
+	}
+	var shown sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT category FROM merchants WHERE merchant = ?`, key).Scan(&shown); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	for _, e := range entries {
+		if model.MerchantKey(model.MerchantOf(e, accounts)) != key {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
+			ON CONFLICT (account, key) DO NOTHING`, e.Account, e.Key, shown); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rememberCategory(ctx context.Context, tx *sql.Tx, key string, category any) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO merchants (merchant, category) VALUES (?, ?)
+		ON CONFLICT (merchant) DO UPDATE SET category = excluded.category`, key, category); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM merchants WHERE merchant = ? AND custom = '' AND category IS NULL`, key)
+	return err
+}
+
+// SetPurchaseCategory sets the category of the purchase Entry.ID names, 0 for none, and makes it the
+// category of the merchant's purchases from now on. The merchant's other purchases keep what they show.
+func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if category != nil && *category != 0 {
-			if err := categoryExists(ctx, tx, *category); err != nil {
+		if category != 0 {
+			if err := categoryExists(ctx, tx, category); err != nil {
 				return err
 			}
+		}
+		accounts, err := accounts(ctx, tx, nil, nil)
+		if err != nil {
+			return err
 		}
 		entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
 		if err != nil {
 			return err
 		}
-		i := -1
-		for n, e := range entries {
-			if e.ID() == id {
-				i = n
-				break
-			}
-		}
+		i := slices.IndexFunc(entries, func(e model.Entry) bool { return e.ID() == id })
 		if i < 0 {
 			return model.ErrNotFound
 		}
 		e := entries[i]
-		if category == nil {
-			_, err = tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key = ?`, e.Account, e.Key)
+		key := model.MerchantKey(model.MerchantOf(e, accounts))
+		if key != "" {
+			if err := pinMerchant(ctx, tx, key); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
+			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category`, e.Account, e.Key, optionalID(&category)); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
-			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category`, e.Account, e.Key, optionalID(category))
-		return err
+		if key == "" {
+			return nil
+		}
+		return rememberCategory(ctx, tx, key, optionalID(&category))
 	})
 }

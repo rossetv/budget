@@ -14,7 +14,7 @@ func purchaseAt(day model.Date, name, code string, amount model.Cents) model.Ent
 	return e
 }
 
-func TestACategoryComesFromTheBankThenTheMerchantThenThePurchase(t *testing.T) {
+func TestACategoryComesOnlyFromTheHousehold(t *testing.T) {
 	t.Parallel()
 	e := purchaseAt("2027-05-01", "Kestrel Market", "5411", 500)
 	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 10000, e)
@@ -29,53 +29,34 @@ func TestACategoryComesFromTheBankThenTheMerchantThenThePurchase(t *testing.T) {
 		return list.Purchases[0]
 	}
 	p := purchaseOf()
-	if p.Name != "Kestrel Market" || p.Merchant != "Kestrel Market" || p.Category != "Groceries" || p.CategoryID != model.CategoryGroceries ||
-		p.OwnCategory || p.MerchantCategoryID != 0 {
-		t.Fatalf("from the bank's code: %+v", p)
+	if p.Name != "Kestrel Market" || p.Merchant != "Kestrel Market" || p.Category != "" || p.CategoryID != 0 {
+		t.Fatalf("the bank's code decides nothing: %+v", p)
 	}
 
 	h.must(h.store.RenameMerchant(ctx, "Kestrel Market", "Corner shop"))
-	p = purchaseOf()
-	if p.Name != "Corner shop" || p.Merchant != "Kestrel Market" || p.Category != "Groceries" {
+	if p = purchaseOf(); p.Name != "Corner shop" || p.Merchant != "Kestrel Market" || p.Category != "" {
 		t.Fatalf("renamed: %+v", p)
 	}
 
-	shopping := model.CategoryShopping
-	h.must(h.store.SetMerchantCategory(ctx, "  KESTREL MARKET ", &shopping))
-	p = purchaseOf()
-	if p.Category != "Shopping" || p.CategoryID != shopping || p.MerchantCategoryID != shopping || p.OwnCategory {
-		t.Fatalf("the merchant's default: %+v", p)
-	}
-
 	eating := model.CategoryEatingOut
-	h.must(h.store.SetPurchaseCategory(ctx, p.ID, &eating))
-	p = purchaseOf()
-	if p.Category != "Eating out" || p.CategoryID != eating || p.MerchantCategoryID != shopping || !p.OwnCategory {
+	h.must(h.store.SetPurchaseCategory(ctx, p.ID, eating))
+	if p = purchaseOf(); p.Category != "Eating out" || p.CategoryID != eating {
 		t.Fatalf("its own choice: %+v", p)
 	}
 
-	none := int64(0)
-	h.must(h.store.SetPurchaseCategory(ctx, p.ID, &none))
-	if p = purchaseOf(); p.Category != "" || p.CategoryID != 0 || !p.OwnCategory || p.MerchantCategoryID != shopping {
+	h.must(h.store.SetPurchaseCategory(ctx, p.ID, 0))
+	if p = purchaseOf(); p.Category != "" || p.CategoryID != 0 {
 		t.Fatalf("uncategorised on purpose: %+v", p)
 	}
 
-	h.must(h.store.SetPurchaseCategory(ctx, p.ID, nil))
-	if p = purchaseOf(); p.Category != "Shopping" || p.CategoryID != shopping || p.OwnCategory {
-		t.Fatalf("following the merchant again: %+v", p)
-	}
-
-	// A category that is removed leaves the bank's code to say what it can, and a removed built-in names none.
-	h.must(h.store.RemoveCategory(ctx, shopping))
-	if p = purchaseOf(); p.Category != "Groceries" || p.MerchantCategoryID != 0 {
-		t.Fatalf("after the merchant's category was removed: %+v", p)
-	}
-	h.must(h.store.RemoveCategory(ctx, model.CategoryGroceries))
+	// A category that is removed shows as none.
+	h.must(h.store.SetPurchaseCategory(ctx, p.ID, eating))
+	h.must(h.store.RemoveCategory(ctx, eating))
 	if p = purchaseOf(); p.Category != "" || p.CategoryID != 0 {
-		t.Fatalf("after the bank's category was removed: %+v", p)
+		t.Fatalf("after its category was removed: %+v", p)
 	}
 
-	// The page and the profile list the categories there are, and a renamed built-in keeps the bank's mapping.
+	// The page and the profile list the categories there are,.
 	h.must(h.store.AddCategory(ctx, "Pets", "paw"))
 	page := h.period(h.alex, 0)
 	if !slices.ContainsFunc(page.Categories, func(c model.Category) bool { return c.Name == "Pets" }) {
@@ -92,7 +73,7 @@ func TestAPurchasesMerchantNameIsWhatTheBankGave(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 10000, purchaseAt("2027-05-01", "  Kestrel Market ", "5812", 500))
 	p := h.purchases(h.alex).Purchases[0]
-	if p.Name != "Kestrel Market" || p.Merchant != "Kestrel Market" || p.Category != "Eating out" {
+	if p.Name != "Kestrel Market" || p.Merchant != "Kestrel Market" || p.Category != "" {
 		t.Errorf("got %+v", p)
 	}
 }

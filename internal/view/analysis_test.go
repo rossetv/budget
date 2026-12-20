@@ -23,15 +23,23 @@ func shopped(t *testing.T) *home {
 		purchaseAt("2027-01-10", "Kestrel Market", "5411", 5000),
 		purchaseAt("2027-01-11", "Ancient Ltd", "", 100),
 	)
-	shopping := model.CategoryShopping
-	eating := model.CategoryEatingOut
-	for _, p := range h.purchases(h.alex).Purchases {
-		if p.Date == "2027-05-02" {
-			h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, &eating))
+	for _, c := range []struct {
+		merchant, date string
+		category       int64
+	}{
+		{"Kestrel Market", "2027-05-03", model.CategoryGroceries},
+		{"Kestrel Market", "2027-01-10", model.CategoryGroceries},
+		{"Kestrel Market", "2027-05-02", model.CategoryEatingOut},
+		{"Tidewater Cafe", "2027-04-26", model.CategoryEatingOut},
+		{"Plain Shop", "2027-04-10", model.CategoryShopping},
+	} {
+		for _, p := range h.purchases(h.alex).Purchases {
+			if p.Merchant == c.merchant && string(p.Date) == c.date {
+				h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, c.category))
+			}
 		}
 	}
 	h.must(h.store.RenameMerchant(t.Context(), "Plain Shop", "The shop"))
-	h.must(h.store.SetMerchantCategory(t.Context(), "plain  shop", &shopping))
 	return h
 }
 
@@ -148,24 +156,18 @@ func TestFiltersCombineAndUncategorisedLeavesOutAMerchantsDefault(t *testing.T) 
 	}
 }
 
-func TestEachPurchaseSaysWhereItsCategoryCameFrom(t *testing.T) {
+func TestEachPurchaseSaysWhetherItHasACategory(t *testing.T) {
 	t.Parallel()
 	h := shopped(t)
 	got, err := h.Find(t.Context(), h.alex, Filter{From: "2027-04-01"}, 0)
 	h.must(err)
-	want := map[string]Source{"Plain Shop": SourceMerchant, "Mystery Co": SourceNone, "Tidewater Cafe": SourceBank}
 	for _, p := range got.Purchases {
-		w, ok := want[p.Merchant]
-		if p.Merchant == "Kestrel Market" {
-			w = SourceBank
-			if p.OwnCategory {
-				w = SourceOwn
-			}
-		} else if !ok {
-			t.Fatalf("unexpected %s", p.Merchant)
+		want := SourceOwn
+		if p.Merchant == "Mystery Co" {
+			want = SourceNone
 		}
-		if p.Source != w {
-			t.Errorf("%s on %s came from %q, want %q", p.Merchant, p.Date, p.Source, w)
+		if p.Source != want {
+			t.Errorf("%s on %s came from %q, want %q", p.Merchant, p.Date, p.Source, want)
 		}
 	}
 }
@@ -378,26 +380,6 @@ func TestTotalsByPeriodOfAThousandsOfPurchasesAreQuick(t *testing.T) {
 	h.must(err)
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("took %s", took)
-	}
-}
-
-func TestAPurchaseMarkedUncategorisedOnPurposeIsNotOneThatFollowsItsMerchant(t *testing.T) {
-	t.Parallel()
-	h := shopped(t)
-	none := int64(0)
-	for _, p := range h.purchases(h.alex).Purchases {
-		if p.Merchant == "Plain Shop" {
-			h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, &none))
-		}
-	}
-	got, err := h.FindAll(t.Context(), h.alex, Filter{From: "2027-04-01"})
-	h.must(err)
-	sources := map[string]Source{}
-	for _, p := range got.Purchases {
-		sources[p.Merchant] = p.Source
-	}
-	if sources["Plain Shop"] != SourceOwnNone || sources["Mystery Co"] != SourceNone {
-		t.Errorf("sources %v", sources)
 	}
 }
 

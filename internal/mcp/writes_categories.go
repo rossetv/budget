@@ -216,10 +216,7 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	out := categoryDeleted{Deleted: refOf(c), Purchases: []lostPurchase{}, PurchaseIDs: []string{}, Merchants: []lostMerchant{}}
 	shown, basis := all.Purchases, all.Basis
 	for _, f := range shown {
-		if f.Source == view.SourceBank {
-			out.BankCoded++
-		}
-		if !f.OwnCategory {
+		if f.CategoryID != c.ID {
 			continue
 		}
 		out.PurchasesTotal++
@@ -275,11 +272,8 @@ type stateName struct {
 }
 
 func stateOf(p model.Purchase) categoryState {
-	put := "merchant"
-	switch {
-	case p.OwnCategory && p.CategoryID == 0:
-		put = "none"
-	case p.OwnCategory:
+	put := "none"
+	if p.CategoryID != 0 {
 		put = strconv.FormatInt(p.CategoryID, 10)
 	}
 	return categoryState{Untrusted: stateName{shortened(p.Category)}, CategoryID: p.CategoryID, Source: string(view.SourceOf(p)), Put: put}
@@ -371,11 +365,15 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 			continue
 		}
 		cur, want := found[i].Found.Purchase, wants[i]
-		if want == nil && !cur.OwnCategory || want != nil && cur.OwnCategory && cur.CategoryID == *want {
+		var pick int64
+		if want != nil {
+			pick = *want
+		}
+		if cur.CategoryID == pick {
 			out.Unchanged = append(out.Unchanged, c.PurchaseID)
 			continue
 		}
-		if err := t.store.SetPurchaseCategory(ctx, c.PurchaseID, want); err != nil {
+		if err := t.store.SetPurchaseCategory(ctx, c.PurchaseID, pick); err != nil {
 			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
 			continue
 		}
@@ -530,18 +528,7 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 		r := refOf(c)
 		before = &r
 	}
-	mine, err := t.view.FindAll(ctx, t.me, view.Filter{Merchant: row.Merchant})
-	if err != nil {
-		return nil, "", err
-	}
 	following := 0
-	if after != nil {
-		for _, f := range mine.Purchases {
-			if !f.OwnCategory {
-				following++
-			}
-		}
-	}
 	out := merchantDefault{Untrusted: merchantName{shortened(row.Merchant)}, Before: before, After: after, Following: following}
 	if row.CategoryID == 0 && want == nil || want != nil && row.CategoryID == *want {
 		return out, "Nothing changed: it already has that default.", nil

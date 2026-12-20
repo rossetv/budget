@@ -7,41 +7,35 @@ import (
 )
 
 const (
-	refundWords   = "Refund from "
+	refundWords   = model.RefundPrefix
 	transferWords = "To "
 )
 
 func (s *sight) purchase(b model.Spending) model.Purchase {
-	// Where a bank names only the household on both sides, as some do for money back, the other side is
-	// not known and the text must say who it was.
-	if s.ours(b.Other) {
-		b.Other = model.Party{}
-	}
-	merchant := shop(b)
+	other := model.OtherParty(b.Entry, s.ledger.Accounts)
+	merchant := model.MerchantOf(b.Entry, s.ledger.Accounts)
 	rule := s.merchants[model.MerchantKey(merchant)]
 	name := merchant
 	if rule.Custom != "" {
 		name = rule.Custom
 	}
-	category, categoryID, own, merchantCategoryID := s.categoryOf(b.Entry, rule)
+	category, categoryID := s.categoryOf(b.Entry, rule)
 	out := model.Purchase{
-		ID:                 b.ID(),
-		Reference:          b.Reference,
-		Date:               b.Day(),
-		Name:               name,
-		Merchant:           merchant,
-		Amount:             b.Cost,
-		Pending:            b.Status != model.StatusBooked,
-		By:                 s.owner(b.Way),
-		Way:                b.Way,
-		Network:            b.Card.Network,
-		Original:           b.Original,
-		BankText:           otherText(b.Text, merchant),
-		IBAN:               b.Other.IBAN,
-		Category:           category,
-		CategoryID:         categoryID,
-		OwnCategory:        own,
-		MerchantCategoryID: merchantCategoryID,
+		ID:         b.ID(),
+		Reference:  b.Reference,
+		Date:       b.Day(),
+		Name:       name,
+		Merchant:   merchant,
+		Amount:     b.Cost,
+		Pending:    b.Status != model.StatusBooked,
+		By:         s.owner(b.Way),
+		Way:        b.Way,
+		Network:    b.Card.Network,
+		Original:   b.Original,
+		BankText:   otherText(b.Text, merchant),
+		IBAN:       other.IBAN,
+		Category:   category,
+		CategoryID: categoryID,
 	}
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
@@ -54,55 +48,18 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	return out
 }
 
-// categoryOf settles a purchase's category: its own choice first, then the merchant's default, then the
-// built-in category of the bank's merchant category code. A choice the person removed does not exist, and
-// a choice of none says uncategorised whatever the others say. own is true when the purchase has a choice
-// of its own; merchantCategoryID is the merchant's default, 0 when it has none.
-func (s *sight) categoryOf(e model.Entry, rule model.Merchant) (name string, id int64, own bool, merchantCategoryID int64) {
-	if _, ok := s.categories[rule.CategoryID]; ok && rule.CategoryID != 0 {
-		merchantCategoryID = rule.CategoryID
-	}
-	switch {
-	case e.Category != nil:
-		own, id = true, *e.Category
-	case merchantCategoryID != 0:
-		id = merchantCategoryID
-	default:
-		id = model.DefaultCategoryFor(e.MerchantCode)
+// categoryOf settles a purchase's category: its own row first, where none means uncategorised, else the one
+// remembered for its merchant. A category the person removed does not exist.
+func (s *sight) categoryOf(e model.Entry, rule model.Merchant) (name string, id int64) {
+	if e.Category != nil {
+		id = *e.Category
+	} else {
+		id = rule.CategoryID
 	}
 	if c, ok := s.categories[id]; ok && id != 0 {
-		name = c.Name
-	} else {
-		id = 0
+		return c.Name, id
 	}
-	return name, id, own, merchantCategoryID
-}
-
-func (s *sight) ours(p model.Party) bool {
-	for _, a := range s.ledger.Accounts {
-		if model.SameNumber(p.Number(), a.Number()) || p.Number() == "" && model.SameName(p.Name, a.Holder) {
-			return true
-		}
-	}
-	return false
-}
-
-// shop falls back on the text, which is where some banks name the shop of a refund, a fee, a cash machine
-// and someone abroad.
-func shop(b model.Spending) string {
-	if name := strings.TrimSpace(b.Other.Name); name != "" {
-		return name
-	}
-	for _, line := range b.Text {
-		line = strings.TrimSpace(line)
-		if b.Credit {
-			line = strings.TrimPrefix(line, refundWords)
-		}
-		if line != "" {
-			return line
-		}
-	}
-	return ""
+	return "", 0
 }
 
 // otherText leaves out the lines that only say the name again, and the rest as the bank wrote it.

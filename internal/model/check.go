@@ -121,10 +121,13 @@ func CheckCurrency(code, own string) (kept string, wake bool, err error) {
 	return "", false, bad("currency", "must be the account's currency or one of the offered currencies")
 }
 
-// CheckPurchaseCategory checks the category of a purchase: nil follows the default, 0 is none, any other
-// positive number chooses a category, and a negative one is refused.
+// CheckPurchaseCategory checks the category of a purchase: it must be given, 0 is none, any other positive
+// number chooses a category, and a negative one is refused.
 func CheckPurchaseCategory(id *int64) error {
-	if id != nil && *id < 0 {
+	if id == nil {
+		return bad("categoryId", "is required")
+	}
+	if *id < 0 {
 		return bad("categoryId", "must not be negative")
 	}
 	return nil
