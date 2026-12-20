@@ -586,7 +586,7 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	}
 	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID, model.Currency{})
 	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: p}
-	said := fmt.Sprintf("A %s of %s on %s, paid by %s.", p.Kind, p.Amount, p.Date, p.PaidBy)
+	said := purchaseSaid(p)
 	if p.MoneyBack {
 		back := p.Amount
 		back.Amount = strings.TrimPrefix(back.Amount, "-")
@@ -678,4 +678,13 @@ func countedSaid(page model.PeriodPage) string {
 		said += " Tracking began on " + string(page.TrackFrom) + ", so nothing before it is counted."
 	}
 	return said
+}
+
+// purchaseSaid is the sentence for one purchase that is not money back.
+func purchaseSaid(p purchase) string {
+	what := "A payment"
+	if p.Kind != "" && p.Kind != "other" {
+		what = "A " + p.Kind + " payment"
+	}
+	return fmt.Sprintf("%s of %s on %s, paid by %s.", what, p.Amount, p.Date, p.PaidBy)
 }

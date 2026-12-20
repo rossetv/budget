@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -468,5 +469,51 @@ func TestPluralTakesIesAfterAConsonantAndY(t *testing.T) {
 	}
 	if got := plural(1, "category"); got != "1 category" {
 		t.Errorf("one category is %q", got)
+	}
+}
+
+func TestTheRateSentenceNamesTheFieldThatHoldsTheAccountTotal(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.chooseTenge()
+	sam := h.claude("sam@example.com")
+	named := regexp.MustCompile(`inAccount of (\w+)\.`)
+	for tool, args := range map[string]map[string]any{
+		"list_categories": {"from": "2027-05-03"},
+		"list_merchants":  {"from": "2027-05-03"},
+		"spending_totals": {"group_by": "month", "from": "2027-05-03"},
+	} {
+		var out map[string]json.RawMessage
+		said, _ := call(t, sam, tool, args, &out)
+		var r struct{ Rate struct{ Said string } }
+		raw, _ := json.Marshal(out)
+		if err := json.Unmarshal(raw, &r); err != nil {
+			t.Fatal(err)
+		}
+		m := named.FindStringSubmatch(r.Rate.Said)
+		if m == nil {
+			t.Fatalf("%s: no field named in %q (said %q)", tool, r.Rate.Said, said)
+		}
+		var field struct{ InAccount *json.RawMessage }
+		if err := json.Unmarshal(out[m[1]], &field); err != nil || field.InAccount == nil {
+			t.Errorf("%s: the rate sentence names %q, which has no inAccount: %s", tool, m[1], out[m[1]])
+		}
+	}
+}
+
+func TestACountOfOneAgreesInTheFindAndPurchaseSentences(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.crowd("2027-05-04", 1, "Lone Shop")
+	var found foundAnswer
+	said, _ := call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"text": "lone shop"}, &found)
+	if !strings.HasPrefix(said, "1 of 1 purchase matches.") {
+		t.Errorf("said %q", said)
+	}
+	for kind, want := range map[string]string{"other": "A payment of EUR 3.49", "": "A payment of EUR 3.49",
+		"card": "A card payment of EUR 3.49", "direct debit": "A direct debit payment of EUR 3.49"} {
+		if got := purchaseSaid(purchase{Kind: kind, Amount: money{Currency: "EUR", Amount: "3.49"}}); !strings.HasPrefix(got, want) {
+			t.Errorf("kind %q: %q, want it to start %q", kind, got, want)
+		}
 	}
 }

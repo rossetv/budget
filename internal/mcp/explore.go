@@ -87,13 +87,14 @@ type translated struct {
 }
 
 // translation is nil when nothing was translated.
-func translation(b view.Basis) *translated {
+// field is the key of the answer that holds the total with the account's own beside it.
+func translation(b view.Basis, field string) *translated {
 	if b.Rate == nil {
 		return nil
 	}
 	r := rateOf(b.Rate)
 	// Only the one total of the answer has the account's own beside it, not each group or row.
-	r.Said = r.fact + " The account's own total is in inAccount of the total."
+	r.Said = r.fact + " The account's own total is in inAccount of " + field + "."
 	return &translated{rate: r, shown: b.Shown, account: b.Account}
 }
 
@@ -165,7 +166,7 @@ func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, e
 	for _, c := range sum.Categories {
 		out.Categories = append(out.Categories, categoryRow{ID: c.ID, Icon: c.Icon, Untrusted: categoryName{shortened(c.Name)}, slot: slotOf(c.Slot, cur)})
 	}
-	if tr := translation(sum.Basis); tr != nil {
+	if tr := translation(sum.Basis, "all"); tr != nil {
 		all := tr.both(tr.shown, tr.account, cur)
 		out.Rate, out.All = tr.rate, &all
 	}
@@ -280,7 +281,7 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 				Category: shortened(b.Category)},
 		})
 	}
-	said := fmt.Sprintf("%d of %s match.", len(out.Purchases), plural(page.Total, "purchase"))
+	said := fmt.Sprintf("%d of %s %s.", len(out.Purchases), plural(page.Total, "purchase"), matches(page.Total))
 	if offset > 0 {
 		said = fmt.Sprintf("%d from number %d, of %s that match.", len(out.Purchases), offset+1, plural(page.Total, "purchase"))
 	}
@@ -385,7 +386,7 @@ func (t *tools) merchants(ctx context.Context, in merchantsIn) (any, string, err
 			CategoryID: m.CategoryID, slot: slotOf(m.Slot, sum.Currency),
 		})
 	}
-	if tr := translation(sum.Basis); tr != nil {
+	if tr := translation(sum.Basis, "all"); tr != nil {
 		all := tr.both(tr.shown, tr.account, sum.Currency)
 		out.Rate, out.All = tr.rate, &all
 	}
@@ -504,7 +505,7 @@ func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
 		out.Groups = append(out.Groups, group{Key: key, Untrusted: groupLabel{shortened(g.Label)}, Count: g.Count,
 			Total: amount(g.Total, cur), Other: second(g.Other), Diff: diff(g.Diff)})
 	}
-	if tr := translation(sum.Basis); tr != nil {
+	if tr := translation(sum.Basis, "total"); tr != nil {
 		out.Rate = tr.rate
 		out.Total = tr.both(sum.Total, tr.account, cur)
 	}
@@ -519,7 +520,7 @@ func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
 		said += fmt.Sprintf(" The biggest %d groups are listed; the totals are of all of them.", maxRows)
 	}
 	if out.Cut != "" {
-		said += fmt.Sprintf(" The %d oldest groups are left out and the newest %d are listed; the totals are of all of them.", sum.AllGroups-len(out.Groups), len(out.Groups))
+		said += fmt.Sprintf(" Left out, the oldest: %s. Listed, the newest: %s. The totals are of all of them.", plural(sum.AllGroups-len(out.Groups), "group"), plural(len(out.Groups), "group"))
 	}
 	return out, said + translatedSaid(out.Rate) + note + basisSaid(sum.Basis), nil
 }
@@ -537,4 +538,11 @@ func compareRange(from, to string) (view.Range, error) {
 		return view.Range{}, badInput{"compare_to", "compare_to comes before compare_from."}
 	}
 	return view.Range{From: f, To: t}, nil
+}
+
+func matches(n int) string {
+	if n == 1 {
+		return "matches"
+	}
+	return "match"
 }
