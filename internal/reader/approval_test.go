@@ -142,6 +142,32 @@ func TestCountingPassesOnWhatTheStoreRefuses(t *testing.T) {
 	})
 }
 
+func TestCountingQuietlySavesTheChoiceAndAsksNoBank(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, pocket)
+		a.tick(household)
+		a.refresh()
+		before := len(a.bank.calls)
+
+		must(t, a.CountQuietly(t.Context(), []string{household.Hash, pocket.Hash}))
+		synctest.Wait()
+		equal(t, a.account(pocket).Counts, true)
+		equal(t, a.account(pocket).InFigures(), false)
+		equal(t, len(a.bank.calls), before)
+	})
+}
+
+func TestCountingQuietlyPassesOnWhatTheStoreRefuses(t *testing.T) {
+	dollars := model.Account{UID: "uid-dollars", Hash: "hash-dollars", Name: "Dollars", Currency: "USD", State: model.AccountOpen}
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, dollars)
+		wantErr(t, a.CountQuietly(t.Context(), nil), model.ErrNoneCounts)
+		wantErr(t, a.CountQuietly(t.Context(), []string{household.Hash, dollars.Hash}), model.ErrCurrencies)
+		synctest.Wait()
+		equal(t, len(a.bank.calls), 0)
+	})
+}
+
 func TestATickChangedDuringAReadIsReadAgainAfterIt(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household, pocket)
