@@ -22,15 +22,19 @@ func (t *tools) categoryWrites(s *sdk.Server) {
 	write(s, "create_category", "Add a category to the household's categories, with an icon from the app's list of category icons."+shared+" Any signed-in person may. The answer is the new category with its id, to use in set_purchase_categories and set_merchant_category.", false, t.createCategory)
 	write(s, "change_category", "Rename a category, change its icon, or both, by its id from list_categories."+shared+" Its purchases stay in it. The answer says what it was and what it is now; if nothing differs it says nothing changed.", false, t.changeCategory)
 	write(s, "delete_category", "Delete a category by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists, of those, the purchases this person can see whose own category it was and the shops they can see that had it as default, so they can be put back with create_category, set_purchase_categories and set_merchant_category. Deleting a built-in category also uncategorises the purchases that showed it from the bank's own code; those cannot be put back, because a category made again gets a new id, and the answer counts the ones this person can see.", true, t.deleteCategory)
-	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised even if its shop has a default, or \"merchant\" to drop the choice made for it so that it follows its shop's default and the bank's code.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now, the ones that already had it, and the ones that failed with why (a purchase this person cannot see is reported as not found).", false, t.setPurchaseCategories)
+	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised even if its shop has a default, or \"merchant\" to drop the choice made for it so that it follows its shop's default and the bank's code.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now, the ones that already had it, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back.", false, t.setPurchaseCategories)
 	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of this person's purchases show it.", false, t.renameMerchant)
 	write(s, "set_merchant_category", "Set the default category of a shop, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove the default. Purchases from it that have a category of their own keep it."+shared+" The answer says the default before and after and how many of this person's purchases now follow it.", false, t.setMerchantCategory)
 }
 
 type categoryRef struct {
-	ID   int64  `json:"id"`
+	ID        int64   `json:"id"`
+	Icon      string  `json:"icon"`
+	Untrusted refName `json:"untrusted"`
+}
+
+type refName struct {
 	Name string `json:"name"`
-	Icon string `json:"icon"`
 }
 
 // categoryList gives every category of the household, which anyone may see.
@@ -54,7 +58,9 @@ func categoryByID(list []model.Category, id int64) (model.Category, bool) {
 	return list[i], true
 }
 
-func refOf(c model.Category) categoryRef { return categoryRef{ID: c.ID, Name: c.Name, Icon: c.Icon} }
+func refOf(c model.Category) categoryRef {
+	return categoryRef{ID: c.ID, Icon: c.Icon, Untrusted: refName{shortened(c.Name)}}
+}
 
 type newCategory struct {
 	Name string `json:"name" jsonschema:"1 to 30 characters"`
@@ -75,7 +81,7 @@ func (t *tools) createCategory(ctx context.Context, in newCategory) (any, string
 	}
 	for _, c := range list {
 		if strings.EqualFold(c.Name, name) {
-			return map[string]categoryRef{"category": refOf(c)}, fmt.Sprintf("Added the category %q with id %d.", c.Name, c.ID), nil
+			return map[string]categoryRef{"category": refOf(c)}, fmt.Sprintf("Added the category with id %d.", c.ID), nil
 		}
 	}
 	return nil, "", fmt.Errorf("the new category is not in the list")
@@ -119,13 +125,13 @@ func (t *tools) changeCategory(ctx context.Context, in categoryChange) (any, str
 	after := model.Category{ID: before.ID, Name: name, Icon: icon}
 	out := categoryChanged{Before: refOf(before), After: refOf(after)}
 	if after == before {
-		return out, fmt.Sprintf("Nothing changed: the category %q already has that name and icon.", before.Name), nil
+		return out, "Nothing changed: the category already has that name and icon.", nil
 	}
 	if err := t.store.RenameCategory(ctx, in.ID, name, icon); err != nil {
 		return nil, "", err
 	}
 	out.Changed = true
-	return out, fmt.Sprintf("Changed the category %q to %q.", before.Name, name), nil
+	return out, fmt.Sprintf("Changed the category with id %d.", before.ID), nil
 }
 
 type categoryID struct {
@@ -205,8 +211,8 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if err := t.store.RemoveCategory(ctx, in.ID); err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("Deleted the category %q. It was the own category of %s and the default of %s that this person can see; they can be put back with create_category, set_purchase_categories and set_merchant_category. Purchases this person cannot see also lost it and are not listed.",
-		c.Name, plural(out.PurchasesTotal, "purchase"), plural(len(out.Merchants), "shop"))
+	said := fmt.Sprintf("Deleted the category with id %d. It was the own category of %s and the default of %s that this person can see; they can be put back with create_category, set_purchase_categories and set_merchant_category. Purchases this person cannot see also lost it and are not listed.",
+		c.ID, plural(out.PurchasesTotal, "purchase"), plural(len(out.Merchants), "shop"))
 	if out.PurchasesTotal > len(out.Purchases) {
 		said += fmt.Sprintf(" Detail is given for the first %d purchases only; purchaseIds holds all %d.", len(out.Purchases), out.PurchasesTotal)
 	}
@@ -226,10 +232,14 @@ type purchaseChanges struct {
 }
 
 type categoryState struct {
-	Category   string `json:"category"` // empty when it has none
-	CategoryID int64  `json:"categoryId"`
-	Source     string `json:"source"` // own, own-none, merchant, bank or none
-	Put        string `json:"put"`    // the category to pass to put it back as it is
+	Untrusted  stateName `json:"untrusted"`
+	CategoryID int64     `json:"categoryId"`
+	Source     string    `json:"source"` // own, own-none, merchant, bank or none
+	Put        string    `json:"put"`    // the category to pass to put it back as it is
+}
+
+type stateName struct {
+	Category string `json:"category"` // empty when it has none
 }
 
 func stateOf(p model.Purchase) categoryState {
@@ -240,7 +250,7 @@ func stateOf(p model.Purchase) categoryState {
 	case p.OwnCategory:
 		put = strconv.FormatInt(p.CategoryID, 10)
 	}
-	return categoryState{Category: shortened(p.Category), CategoryID: p.CategoryID, Source: string(view.SourceOf(p)), Put: put}
+	return categoryState{Untrusted: stateName{shortened(p.Category)}, CategoryID: p.CategoryID, Source: string(view.SourceOf(p)), Put: put}
 }
 
 type changedPurchase struct {
@@ -311,6 +321,13 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 	for i, c := range in.Changes {
 		ids[i] = c.PurchaseID
 	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			return nil, "", badInput{"changes", "each purchase can be named only once in a call, and nothing was changed."}
+		}
+		seen[id] = true
+	}
 	found, err := t.view.PurchasesByID(ctx, t.me, ids)
 	if err != nil {
 		return nil, "", err
@@ -330,12 +347,21 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
 			continue
 		}
-		done := changedPurchase{PurchaseID: c.PurchaseID, Before: stateOf(cur)}
-		if after, err := t.view.Purchase(ctx, t.me, c.PurchaseID); err == nil {
-			st := stateOf(after.Purchases[0])
-			done.After = &st
+		out.Changed = append(out.Changed, changedPurchase{PurchaseID: c.PurchaseID, Before: stateOf(cur)})
+	}
+	if len(out.Changed) > 0 {
+		changedIDs := make([]string, len(out.Changed))
+		for i, c := range out.Changed {
+			changedIDs[i] = c.PurchaseID
 		}
-		out.Changed = append(out.Changed, done)
+		if now, err := t.view.PurchasesByID(ctx, t.me, changedIDs); err == nil {
+			for i := range out.Changed {
+				if now[i].Found != nil {
+					st := stateOf(now[i].Found.Purchase)
+					out.Changed[i].After = &st
+				}
+			}
+		}
 	}
 	said := fmt.Sprintf("Changed %s, %d already had it, %d failed.", plural(len(out.Changed), "purchase"), len(out.Unchanged), len(out.Failed))
 	if len(out.Changed) == 0 && len(out.Failed) == 0 {
@@ -369,10 +395,14 @@ type merchantName struct {
 	Merchant string `json:"merchant"`
 }
 
+type renamedNames struct {
+	Merchant string `json:"merchant"`
+	Before   string `json:"before"` // the custom name; empty when the bank's own showed
+	After    string `json:"after"`
+}
+
 type merchantRenamed struct {
-	Untrusted merchantName `json:"untrusted"`
-	Before    string       `json:"before"` // the custom name; empty when the bank's own showed
-	After     string       `json:"after"`
+	Untrusted renamedNames `json:"untrusted"`
 	Purchases int          `json:"purchases"` // this person's purchases from it
 	Changed   bool         `json:"changed"`
 }
@@ -410,7 +440,7 @@ func (t *tools) renameMerchant(ctx context.Context, in merchantRename) (any, str
 	if err != nil {
 		return nil, "", err
 	}
-	out := merchantRenamed{Untrusted: merchantName{shortened(row.Merchant)}, Before: shortened(row.Custom), After: shortened(name), Purchases: row.Count}
+	out := merchantRenamed{Untrusted: renamedNames{shortened(row.Merchant), shortened(row.Custom), shortened(name)}, Purchases: row.Count}
 	if row.Custom == name {
 		return out, "Nothing changed: it already shows that name.", nil
 	}
@@ -418,7 +448,7 @@ func (t *tools) renameMerchant(ctx context.Context, in merchantRename) (any, str
 		return nil, "", err
 	}
 	out.Changed = true
-	said := fmt.Sprintf("Its %s now show %q.", plural(row.Count, "purchase"), name)
+	said := fmt.Sprintf("Its %s now show the new name.", plural(row.Count, "purchase"))
 	if name == "" {
 		said = fmt.Sprintf("Its %s now show the bank's own name.", plural(row.Count, "purchase"))
 	}
@@ -491,5 +521,5 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 	if after == nil {
 		return out, "Removed the shop's default category.", nil
 	}
-	return out, fmt.Sprintf("The shop's default is now %q; %s from it follow it.", after.Name, plural(following, "purchase")), nil
+	return out, fmt.Sprintf("The shop's default is now the category with id %d; %s from it follow it.", after.ID, plural(following, "purchase")), nil
 }

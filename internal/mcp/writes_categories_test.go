@@ -51,7 +51,7 @@ func TestMemberManagesCategories(t *testing.T) {
 	icon, other := model.CategoryIcons[0], model.CategoryIcons[1]
 
 	var made categoryAnswer
-	if _, failed := call(t, sam, "create_category", map[string]any{"name": " Coffee ", "icon": icon}, &made); failed || made.Category.Name != "Coffee" || made.Category.ID == 0 {
+	if _, failed := call(t, sam, "create_category", map[string]any{"name": " Coffee ", "icon": icon}, &made); failed || made.Category.Untrusted.Name != "Coffee" || made.Category.ID == 0 {
 		t.Fatalf("create: %+v failed %v", made, failed)
 	}
 	var dup refusal
@@ -61,7 +61,7 @@ func TestMemberManagesCategories(t *testing.T) {
 
 	var renamed categoryAnswer
 	call(t, sam, "change_category", map[string]any{"id": made.Category.ID, "name": "Espresso", "icon": other}, &renamed)
-	if !renamed.Changed || renamed.Before.Name != "Coffee" || renamed.After.Name != "Espresso" || renamed.After.Icon != other {
+	if !renamed.Changed || renamed.Before.Untrusted.Name != "Coffee" || renamed.After.Untrusted.Name != "Espresso" || renamed.After.Icon != other {
 		t.Fatalf("change: %+v", renamed)
 	}
 	var same categoryAnswer
@@ -75,7 +75,7 @@ func TestMemberManagesCategories(t *testing.T) {
 
 	var gone categoryDeleted
 	call(t, sam, "delete_category", map[string]any{"id": made.Category.ID}, &gone)
-	if gone.Deleted.Name != "Espresso" {
+	if gone.Deleted.Untrusted.Name != "Espresso" {
 		t.Fatalf("delete: %+v", gone)
 	}
 	var again refusal
@@ -127,7 +127,7 @@ func TestSettingPurchaseCategories(t *testing.T) {
 	h.must(h.store.SetMerchantCategory(t.Context(), "Corner Grocer", ptr(model.CategoryGroceries)))
 
 	out, _ := sets(fmt.Sprint(cat))
-	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Category != "Odds" || out.Changed[0].After.Source != "own" ||
+	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Untrusted.Category != "Odds" || out.Changed[0].After.Source != "own" ||
 		out.Changed[0].Before.Source != "merchant" {
 		t.Errorf("own: %+v", out)
 	}
@@ -245,7 +245,7 @@ func TestRenamingAMerchant(t *testing.T) {
 	sam := h.claude(h.sam.Email)
 	var out merchantRenamed
 	call(t, sam, "rename_merchant", map[string]any{"merchant": "corner grocer", "name": "The Grocer"}, &out)
-	if !out.Changed || out.Before != "" || out.After != "The Grocer" || out.Purchases != 1 {
+	if !out.Changed || out.Untrusted.Before != "" || out.Untrusted.After != "The Grocer" || out.Purchases != 1 {
 		t.Fatalf("rename: %+v", out)
 	}
 	if l, err := h.view.Purchase(t.Context(), h.sam, h.idOf("Corner Grocer")); err != nil || l.Purchases[0].Name != "The Grocer" {
@@ -253,7 +253,7 @@ func TestRenamingAMerchant(t *testing.T) {
 	}
 	var back merchantRenamed
 	call(t, sam, "rename_merchant", map[string]any{"merchant": "Corner Grocer", "name": ""}, &back)
-	if !back.Changed || back.Before != "The Grocer" || back.After != "" {
+	if !back.Changed || back.Untrusted.Before != "The Grocer" || back.Untrusted.After != "" {
 		t.Errorf("revert: %+v", back)
 	}
 	var none refusal
@@ -373,5 +373,33 @@ func TestAnInternalFailureOfOnePurchaseIsLogged(t *testing.T) {
 	}
 	if strings.Contains(why, "disk") {
 		t.Errorf("the person is told the store's words: %s", why)
+	}
+}
+
+func TestAPurchaseNamedTwiceRefusesTheCall(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	id := h.idOf("Corner Grocer")
+	h.must(h.store.SetMerchantCategory(t.Context(), "Corner Grocer", ptr(model.CategoryGroceries)))
+	var out refusal
+	_, failed := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{
+		{"purchase_id": id, "category": "none"}, {"purchase_id": id, "category": "merchant"},
+	}}, &out)
+	if !failed || out.Error.Code != model.ProblemBadRequest || out.Error.Field != "changes" {
+		t.Fatalf("answer: %+v", out)
+	}
+	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].OwnCategory {
+		t.Errorf("a change went through: %+v %v", l, err)
+	}
+}
+
+func TestSetPurchaseCategoriesSaysWhatPutIsFor(t *testing.T) {
+	h := newHome(t)
+	res, err := h.claude(h.sam.Email).ListTools(t.Context(), nil)
+	h.must(err)
+	for _, tool := range res.Tools {
+		if tool.Name == "set_purchase_categories" && !strings.Contains(tool.Description, "put that purchase back") {
+			t.Errorf("the description does not say what put is for: %s", tool.Description)
+		}
 	}
 }
