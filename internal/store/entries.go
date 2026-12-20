@@ -176,6 +176,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	}
 	var carried []categoryChoice
 	remaining := map[string]*int64{}
+	var pendingBefore []model.Entry
 	if a.Counts {
 		// A purchase's own category lasts while it does, including as a pending one books under a new key.
 		pending, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status <> ? ORDER BY id`,
@@ -191,6 +192,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		if err != nil {
 			return err
 		}
+		pendingBefore = pending
 		for _, e := range pending {
 			category, ok := overrides[e.Key]
 			if ok || attached[e.Key] {
@@ -236,6 +238,13 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		}
 		for _, key := range renamed {
 			delete(isNew, key)
+		}
+		// A pending purchase sent again unchanged is still on the page, so it is no target for what another
+		// purchase had; only its own things stay with it.
+		for _, e := range entries {
+			if isNew[e.Key] && slices.ContainsFunc(pendingBefore, func(p model.Entry) bool { return resent(p, e) }) {
+				delete(isNew, e.Key)
+			}
 		}
 		return carryCategories(ctx, tx, a.Hash, carried, entries, remaining, isNew, accounts, at)
 	}
@@ -304,28 +313,32 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			account, key, optionalID(c.category))
 		return err
 	}
-	for _, e := range entries {
-		if taken[e.Key] {
-			continue
-		}
-		best, gap := -1, 8
-		for i, c := range carried {
-			if used[i] || !samePurchase(c.entry, e) {
+	// A purchase new in the read may take what any pending entry had; one already on the page only its own
+	// re-sent pending entry's, which goes first so that a moved twin cannot take it.
+	for _, own := range []bool{true, false} {
+		for _, e := range entries {
+			if taken[e.Key] || !own && !isNew[e.Key] {
 				continue
 			}
-			d := absDays(c.entry.Day().DaysTo(e.Day()))
-			if d < gap {
-				best, gap = i, d
+			best, gap := -1, 8
+			for i, c := range carried {
+				if used[i] || !samePurchase(c.entry, e) || own != resent(c.entry, e) {
+					continue
+				}
+				d := absDays(c.entry.Day().DaysTo(e.Day()))
+				if d < gap {
+					best, gap = i, d
+				}
 			}
+			if best < 0 {
+				continue
+			}
+			used[best], taken[e.Key] = true, true
+			if err := give(carried[best], e.Key); err != nil {
+				return err
+			}
+			matched[best] = e.Key
 		}
-		if best < 0 {
-			continue
-		}
-		used[best], taken[e.Key] = true, true
-		if err := give(carried[best], e.Key); err != nil {
-			return err
-		}
-		matched[best] = e.Key
 	}
 	targets := map[string]profile{}
 	for _, e := range entries {
@@ -365,6 +378,37 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			key = k
 		}
 		return key, key != ""
+	}
+	// Loose matches are paired from the best fit, so that the order of the read decides nothing.
+	type pair struct {
+		i      int
+		key    string
+		amount model.Cents
+		days   int
+	}
+	var pairs []pair
+	for i, c := range carried {
+		if matched[i] != "" {
+			continue
+		}
+		p := profileOf(c.entry, accounts)
+		for k, t := range targets {
+			if amount, days, ok := p.looseGap(t); ok && !taken[k] {
+				pairs = append(pairs, pair{i, k, amount, days})
+			}
+		}
+	}
+	slices.SortFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(a.amount, b.amount), cmp.Compare(a.days, b.days), cmp.Compare(a.i, b.i), cmp.Compare(a.key, b.key))
+	})
+	for _, q := range pairs {
+		if matched[q.i] != "" || taken[q.key] {
+			continue
+		}
+		taken[q.key], matched[q.i] = true, q.key
+		if err := give(carried[q.i], q.key); err != nil {
+			return err
+		}
 	}
 	for i, c := range carried {
 		if matched[i] != "" {
@@ -498,6 +542,11 @@ func attachedKeys(ctx context.Context, tx *sql.Tx, account string) (map[string]b
 }
 
 func absDays(n int) int { return max(n, -n) }
+
+// resent says whether e is the pending entry p sent again unchanged.
+func resent(p, e model.Entry) bool {
+	return p.Key == e.Key && p.BookingDate == e.BookingDate && samePurchase(p, e)
+}
 
 func samePurchase(a, b model.Entry) bool {
 	return a.Credit == b.Credit && a.Amount == b.Amount && a.Currency == b.Currency && content(a) == content(b)

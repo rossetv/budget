@@ -157,7 +157,7 @@ func noteOf(t *testing.T, s *Store, amount model.Cents, day model.Date) string {
 	return ""
 }
 
-func TestTwoAlikePendingPurchasesMovingADayKeepEachOwnNote(t *testing.T) {
+func TestAnUnchangedPendingPurchaseKeepsItsNoteWhenAnAlikeOneMovesADay(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
 	read(t, s, id, meal("", "PDNG", 2000, "2026-03-10", "Dinner"), meal("", "PDNG", 2000, "2026-03-11", "Dinner"))
@@ -165,8 +165,8 @@ func TestTwoAlikePendingPurchasesMovingADayKeepEachOwnNote(t *testing.T) {
 		must(t, s.SetNote(t.Context(), entryOn(t, s, 2000, day).ID(), note))
 	}
 	read(t, s, id, meal("", "PDNG", 2000, "2026-03-12", "Dinner"), meal("", "PDNG", 2000, "2026-03-11", "Dinner"))
-	if a, b := noteOf(t, s, 2000, "2026-03-11"), noteOf(t, s, 2000, "2026-03-12"); a != "first" || b != "second" {
-		t.Fatalf("notes are %q and %q, want first and second", a, b)
+	if a, b := noteOf(t, s, 2000, "2026-03-11"), noteOf(t, s, 2000, "2026-03-12"); a != "second" || b != "first" {
+		t.Fatalf("notes are %q and %q, want second and first", a, b)
 	}
 }
 
@@ -220,5 +220,45 @@ func TestAmbiguousSameAmountPurchasesAfterARewriteTakeNothing(t *testing.T) {
 		if e.Account == main && (atts[[2]string{e.Account, e.Key}] != model.Attachment{} || e.Category != nil) {
 			t.Fatalf("%s took %+v and %v from an ambiguous match", e.Key, atts[[2]string{e.Account, e.Key}], e.Category)
 		}
+	}
+}
+
+func attachmentOf(t *testing.T, s *Store, e model.Entry) model.Attachment {
+	t.Helper()
+	return get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}]
+}
+
+func TestAPendingPurchaseStillOnThePageNeverTakesADroppedHoldsThings(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("", "PDNG", 300, "2026-03-01", "Coffee"), meal("", "PDNG", 320, "2026-03-01", "Coffee"))
+	attach(t, s, byAmount(t, s, 300), "client")
+	read(t, s, id, meal("", "PDNG", 320, "2026-03-01", "Coffee"))
+	if att := attachmentOf(t, s, byAmount(t, s, 320)); att != (model.Attachment{}) {
+		t.Fatalf("the other hold took %+v", att)
+	}
+}
+
+func TestABookedPurchaseNeverTakesADroppedHoldsThingsEvenWhenIdentical(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	monday := meal("mon", "BOOK", 300, "2026-03-02", "Coffee")
+	read(t, s, id, monday, meal("", "PDNG", 300, "2026-03-03", "Coffee"))
+	attach(t, s, entryOn(t, s, 300, "2026-03-03"), "client")
+	read(t, s, id, monday)
+	if att := attachmentOf(t, s, byAmount(t, s, 300)); att != (model.Attachment{}) {
+		t.Fatalf("the booked purchase took %+v", att)
+	}
+}
+
+func TestLooseMatchesPairTheClosestAmountsFirst(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"), meal("", "PDNG", 2100, "2026-03-01", "Dinner"))
+	must(t, s.SetNote(t.Context(), byAmount(t, s, 2000).ID(), "twenty"))
+	must(t, s.SetNote(t.Context(), byAmount(t, s, 2100).ID(), "twenty-one"))
+	read(t, s, id, meal("a", "BOOK", 2090, "2026-03-02", "Dinner and tip"), meal("b", "BOOK", 2400, "2026-03-02", "Dinner and tip"))
+	if a, b := attachmentOf(t, s, byAmount(t, s, 2090)).Note, attachmentOf(t, s, byAmount(t, s, 2400)).Note; a != "twenty-one" || b != "twenty" {
+		t.Fatalf("notes are %q and %q, want twenty-one and twenty", a, b)
 	}
 }
