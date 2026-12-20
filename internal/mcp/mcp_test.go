@@ -72,23 +72,36 @@ func TestSomeoneRemovedLosesClaudeAtTheNextCall(t *testing.T) {
 	}
 }
 
-func TestEveryToolOnlyReads(t *testing.T) {
+func TestReadToolsOnlyReadAndWriteToolsSayTheyChangeThings(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	list, err := h.claude("alex@example.com").ListTools(t.Context(), nil)
 	h.must(err)
-	var got []string
+	destructive := []string{"delete_category", "change_budget", "set_tracking_start", "set_counted_accounts"}
 	for _, tool := range list.Tools {
-		got = append(got, tool.Name)
+		if !slices.Contains(toolNames, tool.Name) {
+			t.Errorf("%s is offered but is not in toolNames", tool.Name)
+		}
 		a := tool.Annotations
-		if a == nil || !a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
-			t.Errorf("%s is not marked as only reading: %+v", tool.Name, a)
+		if a == nil || a.DestructiveHint == nil || a.OpenWorldHint == nil || *a.OpenWorldHint || a.IdempotentHint && !slices.Contains(readNames, tool.Name) {
+			t.Errorf("%s has incomplete annotations: %+v", tool.Name, a)
+			continue
+		}
+		switch {
+		case slices.Contains(readNames, tool.Name):
+			if !a.ReadOnlyHint || *a.DestructiveHint {
+				t.Errorf("read tool %s is not marked as only reading: %+v", tool.Name, a)
+			}
+		default:
+			if a.ReadOnlyHint || *a.DestructiveHint != slices.Contains(destructive, tool.Name) {
+				t.Errorf("write tool %s is marked wrongly: readOnly %v destructive %v", tool.Name, a.ReadOnlyHint, *a.DestructiveHint)
+			}
 		}
 	}
-	slices.Sort(got)
-	want := slices.Sorted(slices.Values(toolNames))
-	if !slices.Equal(got, want) {
-		t.Errorf("tools %v, want only %v", got, want)
+	for _, name := range readNames {
+		if !slices.ContainsFunc(list.Tools, func(tool *sdk.Tool) bool { return tool.Name == name }) {
+			t.Errorf("read tool %s is not offered", name)
+		}
 	}
 }
 
@@ -205,9 +218,16 @@ func TestTheLogHoldsNoFiguresNamesOrAddresses(t *testing.T) {
 	if one.Purchase.Untrusted.Shop != canaryShop {
 		t.Fatalf("the canary was not read: %+v", one.Purchase)
 	}
-	for _, tool := range []string{"get_budget", "list_purchases", "what_is_not_counted"} {
+	for _, tool := range []string{"get_budget", "list_purchases", "what_is_not_counted", "list_categories", "list_merchants"} {
 		var out map[string]any
 		call(t, alex, tool, nil, &out)
+	}
+	for tool, args := range map[string]map[string]any{
+		"find_purchases":  {"text": "canarywharf", "merchant": canaryShop, "min": "900"},
+		"spending_totals": {"group_by": "merchant"},
+	} {
+		var out map[string]any
+		call(t, alex, tool, args, &out)
 	}
 	h.post(proof(t, "nobody@example.com", access.MCP))
 
@@ -385,7 +405,7 @@ func TestWithNoAccountCountingTheListOfPurchasesSaysSoAndGivesNoTotal(t *testing
 	h := &home{t: t, store: s, view: view.New(s, func() time.Time { return noon }), log: &syncBuffer{}}
 	h.alex, err = s.Claim(ctx, "alex@example.com")
 	h.must(err)
-	srv := httptest.NewServer(New(h.view, h.find, access.New(team, audiences), slog.New(slog.DiscardHandler)))
+	srv := httptest.NewServer(New(h.view, h.find, Changes{}, access.New(team, audiences), slog.New(slog.DiscardHandler)))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
 
@@ -445,7 +465,7 @@ func TestAPanicInAToolIsAnsweredAndTheNextCallIsServed(t *testing.T) {
 	h := newHome(t)
 	log := &syncBuffer{}
 	// Without a view every tool fails by a nil dereference.
-	srv := httptest.NewServer(New(nil, h.find, access.New(team, audiences), slog.New(slog.NewTextHandler(log, nil))))
+	srv := httptest.NewServer(New(nil, h.find, Changes{}, access.New(team, audiences), slog.New(slog.NewTextHandler(log, nil))))
 	t.Cleanup(srv.Close)
 	for range 2 {
 		status, body := h.postRaw(srv.URL, askBudget)

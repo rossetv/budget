@@ -209,8 +209,13 @@ type purchase struct {
 	Original      *original  `json:"original"`
 	IBAN          string     `json:"iban"`     // the other side's, empty when the bank gives none
 	Category      string     `json:"category"` // the category it shows, empty when uncategorised
-	Merchant      string     `json:"merchant"` // the bank's own name for the shop, shown when the shop is a custom name
-	Untrusted     strangers  `json:"untrusted"`
+	CategoryID    int64      `json:"categoryId"`
+	// CategorySource says where the category came from: own (chosen for this purchase), merchant (the shop's
+	// default), bank (the bank's own code) or none.
+	CategorySource string    `json:"categorySource"`
+	Merchant       string    `json:"merchant"`   // the bank's own name for the shop, shown when the shop is a custom name
+	CustomName     string    `json:"customName"` // the household's name for the shop, empty when there is none
+	Untrusted      strangers `json:"untrusted"`
 }
 
 type card struct {
@@ -251,6 +256,7 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
 		Account: p.Account, IBAN: p.IBAN, Category: shortened(p.Category), Merchant: shortened(p.Merchant),
+		CategoryID: p.CategoryID, CategorySource: sourceOf(p), CustomName: shortened(customName(p)),
 		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
 	}
 	if p.Paid != nil {
@@ -278,4 +284,25 @@ func names(faces []model.Face) map[int64]string {
 		}
 	}
 	return out
+}
+
+// sourceOf says where a purchase's category came from, as the page does.
+func sourceOf(p model.Purchase) string {
+	switch {
+	case p.CategoryID == 0:
+		return "none"
+	case p.OwnCategory:
+		return "own"
+	case p.MerchantCategoryID != 0:
+		return "merchant"
+	}
+	return "bank"
+}
+
+// customName is the name the household gave the shop, which the purchase shows in place of the bank's.
+func customName(p model.Purchase) string {
+	if p.Name != p.Merchant {
+		return p.Name
+	}
+	return ""
 }

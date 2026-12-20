@@ -17,13 +17,55 @@ import (
 // maxPurchases keeps one answer within what a model reads well; a longer list asks for fewer days.
 const maxPurchases = 250
 
-// tools answers for one person, through the view alone, which decides what they may see.
+// tools answers for one person, through the view alone, which decides what they may see. The write tools
+// change things only through store, reader and rates.
 type tools struct {
-	view *view.View
-	me   model.Person
+	view   *view.View
+	me     model.Person
+	store  Store
+	reader Reader
+	rates  Waker
 }
 
-var toolNames = []string{"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted"}
+// Store is what the write tools call on the store; a person's rights are checked before it is.
+type Store interface {
+	AddCategory(ctx context.Context, name, icon string) error
+	RenameCategory(ctx context.Context, id int64, name, icon string) error
+	RemoveCategory(ctx context.Context, id int64) error
+	SetPurchaseCategory(ctx context.Context, id string, category *int64) error
+	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
+	RenameMerchant(ctx context.Context, merchant, custom string) error
+	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
+}
+
+// Reader is what the write tools call on the reader. None of it asks the bank for entries or balances.
+type Reader interface {
+	ChangeBudgets(ctx context.Context, e model.BudgetEdit) error
+	SetTracking(ctx context.Context, from model.Date) error
+	CountQuietly(ctx context.Context, accounts []string) error
+}
+
+// Waker starts the fetching of exchange rates, as the page does when someone chooses a currency.
+type Waker interface{ Wake() }
+
+// Changes is what the write tools need besides the view.
+type Changes struct {
+	Store  Store
+	Reader Reader
+	Rates  Waker
+}
+
+var readNames = []string{
+	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
+	"list_categories", "find_purchases", "list_merchants", "spending_totals",
+}
+
+var writeNames = []string{
+	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
+	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
+}
+
+var toolNames = slices.Concat(readNames, writeNames)
 
 // knownTool keeps a name the caller made up out of the log.
 func knownTool(name string) string {
@@ -34,20 +76,36 @@ func knownTool(name string) string {
 }
 
 func (t *tools) register(s *sdk.Server) {
-	add(s, toolNames[0], "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
-	add(s, toolNames[1], "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
-	add(s, toolNames[2], "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	add(s, toolNames[3], "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category, and the bank's own name for the shop when a custom name is shown.", t.purchase)
-	add(s, toolNames[4], "What the figures leave out: accounts not in them yet, and the money that is never counted as spending.", t.notCounted)
+	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
+	read(s, "get_period", "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
+	read(s, "list_purchases", "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
+	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from, and the bank's own name for the shop when a custom name is shown.", t.purchase)
+	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the money that is never counted as spending.", t.notCounted)
+	t.explore(s)
+	t.categoryWrites(s)
+	t.houseWrites(s)
 }
 
 var no = false
 
-// add registers a tool that only reads. Its answer is a sentence, then the same as JSON.
-func add[In any](s *sdk.Server, name, description string, run func(context.Context, In) (any, string, error)) {
-	tool := &sdk.Tool{Name: name, Description: description, Annotations: &sdk.ToolAnnotations{
+// read registers a tool that only reads. Its answer is a sentence, then the same as JSON.
+func read[In any](s *sdk.Server, name, description string, run func(context.Context, In) (any, string, error)) {
+	serve(s, &sdk.Tool{Name: name, Description: description, Annotations: &sdk.ToolAnnotations{
 		ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &no,
-	}}
+	}}, run)
+}
+
+// write registers a tool that changes the budget. destructive marks one whose change is hard to put back
+// or changes what everyone's figures are. Its answer is a sentence, then the same as JSON, and says what it
+// was before and what it is now.
+//nolint:unused // the write tools of the other files use it
+func write[In any](s *sdk.Server, name, description string, destructive bool, run func(context.Context, In) (any, string, error)) {
+	serve(s, &sdk.Tool{Name: name, Description: description, Annotations: &sdk.ToolAnnotations{
+		ReadOnlyHint: false, IdempotentHint: false, DestructiveHint: &destructive, OpenWorldHint: &no,
+	}}, run)
+}
+
+func serve[In any](s *sdk.Server, tool *sdk.Tool, run func(context.Context, In) (any, string, error)) {
 	sdk.AddTool(s, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
 		ctx, cancel := context.WithTimeout(ctx, callTimeout)
 		defer cancel()
@@ -93,16 +151,42 @@ type problem struct {
 	Message     string            `json:"message"`
 }
 
+// The codes the write tools add to the app's own.
+const (
+	ProblemAdminOnly model.ProblemCode = "admin-only" // a member asked for what only the admin may change
+	ProblemTooMany   model.ProblemCode = "too-many"   // more in one call than a call may hold
+)
+
 type badInput struct{ field, message string }
 
 func (e badInput) Error() string { return e.message }
+
+// errAdminOnly is what a write tool gives a member who asked for what only the admin may change.
+var errAdminOnly = errors.New("only the admin can change this")
+
+// tooMany says a call held more than it may; what is the plain sentence for the person.
+type tooMany struct{ what string }
+
+func (e tooMany) Error() string { return e.what }
 
 // problemOf says nothing an error may carry from the store or the bank.
 func problemOf(err error) problem {
 	var beyond *view.OutOfReachError
 	var untracked *model.NotTrackedError
 	var bad badInput
+	var field *model.FieldError
+	var many tooMany
 	switch {
+	case errors.Is(err, errAdminOnly):
+		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
+	case errors.Is(err, model.ErrNameTaken):
+		return problem{Code: model.ProblemNameTaken, Message: "Another category already has that name."}
+	case errors.Is(err, model.ErrNoCategory):
+		return problem{Code: model.ProblemNotFound, Message: "There is no such category."}
+	case errors.As(err, &many):
+		return problem{Code: ProblemTooMany, Message: many.what}
+	case errors.As(err, &field):
+		return problem{Code: model.ProblemBadRequest, Field: field.Field, Message: field.Message}
 	case errors.As(err, &untracked):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: untracked.From,
 			Message: "Tracking began on " + string(untracked.From) + ", so nothing older is shown or can be given; it comes back if the start moves earlier."}

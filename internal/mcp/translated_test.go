@@ -30,7 +30,7 @@ func (fiveHundred) Rate(_ context.Context, from, to string, _ model.Date) (model
 func (h *home) served(opts ...view.Option) {
 	h.t.Helper()
 	v := view.New(h.store, func() time.Time { return noon }, opts...)
-	srv := httptest.NewServer(New(v, h.find, access.New(team, audiences), slog.New(slog.NewTextHandler(h.log, nil))))
+	srv := httptest.NewServer(New(v, h.find, Changes{}, access.New(team, audiences), slog.New(slog.NewTextHandler(h.log, nil))))
 	h.t.Cleanup(srv.Close)
 	h.url = srv.URL
 }

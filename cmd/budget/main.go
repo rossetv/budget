@@ -119,7 +119,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, check, log))
+	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, mcp.Changes{Store: s, Reader: rd, Rates: rates}, check, log))
 	server := web.NewServer("", mux, log)
 	healthServer := &http.Server{Handler: healthHandler(s), ReadHeaderTimeout: 5 * time.Second}
 
