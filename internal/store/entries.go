@@ -350,6 +350,20 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 				key, bestAmount, bestDays = k, amount, days
 			}
 		}
+		if key != "" {
+			return key, true
+		}
+		// The bank often rewrites the text when it books, so the merchant differs: the one free purchase of
+		// exactly the same amount, nearby, is taken; with two of them it cannot be told which, and none is.
+		for k, t := range targets {
+			if taken[k] || t.credit != p.credit || t.currency != p.currency || t.amount != p.amount || absDays(p.day.DaysTo(t.day)) > looseDays {
+				continue
+			}
+			if key != "" {
+				return "", false
+			}
+			key = k
+		}
 		return key, key != ""
 	}
 	for i, c := range carried {
@@ -363,15 +377,14 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			}
 		}
 	}
-	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read. A target keeps
-	// what it has: the pending entry's own row is then left behind and removed.
+	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read. One entry's old
+	// key can be another's new one, so every row first leaves its key for one of its own, and only then goes
+	// to its final key. A target keeps what it has: the row left over is then removed.
+	temp := func(i int) string { return fmt.Sprintf("\x00carry/%d", i) }
 	for i, c := range carried {
 		for _, table := range []string{"notes", "receipts"} {
-			if matched[i] != "" && matched[i] != c.entry.Key {
-				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`,
-					matched[i], account, c.entry.Key); err != nil {
-					return err
-				}
+			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, temp(i), account, c.entry.Key); err != nil {
+				return err
 			}
 		}
 	}
@@ -379,15 +392,19 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 		return err
 	}
 	for i, c := range carried {
-		if matched[i] != "" {
-			if matched[i] == c.entry.Key {
-				continue
+		if matched[i] == "" {
+			if err := park(ctx, tx, account, c, temp(i), profileOf(c.entry, accounts), at); err != nil {
+				return err
 			}
-		} else if err := park(ctx, tx, account, c, profileOf(c.entry, accounts), at); err != nil {
-			return err
 		}
 		for _, table := range []string{"notes", "receipts"} {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, c.entry.Key); err != nil {
+			if matched[i] != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`,
+					matched[i], account, temp(i)); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, temp(i)); err != nil {
 				return err
 			}
 		}
@@ -395,8 +412,9 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 	return nil
 }
 
-// park keeps what a pending entry had, to hand to the purchase it books as if that is not in this read.
-func park(ctx context.Context, tx *sql.Tx, account string, c categoryChoice, p profile, at time.Time) error {
+// park keeps what a pending entry had, to hand to the purchase it books as if that is not in this read. Its
+// note and receipt are at from.
+func park(ctx context.Context, tx *sql.Tx, account string, c categoryChoice, from string, p profile, at time.Time) error {
 	if p.merchant == "" {
 		return nil
 	}
@@ -405,7 +423,7 @@ func park(ctx context.Context, tx *sql.Tx, account string, c categoryChoice, p p
 			(SELECT text FROM notes WHERE account = ?1 AND key = ?9),
 			(SELECT image FROM receipts WHERE account = ?1 AND key = ?9),
 			(SELECT version FROM receipts WHERE account = ?1 AND key = ?9), ?10)`,
-		account, p.merchant, p.credit, p.currency, p.amount, p.day, c.hasCategory, optionalID(c.category), c.entry.Key, toMicros(at))
+		account, p.merchant, p.credit, p.currency, p.amount, p.day, c.hasCategory, optionalID(c.category), from, toMicros(at))
 	return err
 }
 

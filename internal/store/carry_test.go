@@ -145,3 +145,80 @@ func TestTwoPendingPurchasesBookAsTwoEachWithItsOwnNote(t *testing.T) {
 		}
 	}
 }
+
+func noteOf(t *testing.T, s *Store, amount model.Cents, day model.Date) string {
+	t.Helper()
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main && e.Amount == amount && e.BookingDate == day {
+			return get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}].Note
+		}
+	}
+	t.Fatalf("no entry of %d on %s", amount, day)
+	return ""
+}
+
+func TestTwoAlikePendingPurchasesMovingADayKeepEachOwnNote(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-10", "Dinner"), meal("", "PDNG", 2000, "2026-03-11", "Dinner"))
+	for day, note := range map[model.Date]string{"2026-03-10": "first", "2026-03-11": "second"} {
+		must(t, s.SetNote(t.Context(), entryOn(t, s, 2000, day).ID(), note))
+	}
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-12", "Dinner"), meal("", "PDNG", 2000, "2026-03-11", "Dinner"))
+	if a, b := noteOf(t, s, 2000, "2026-03-11"), noteOf(t, s, 2000, "2026-03-12"); a != "first" || b != "second" {
+		t.Fatalf("notes are %q and %q, want first and second", a, b)
+	}
+}
+
+func entryOn(t *testing.T, s *Store, amount model.Cents, day model.Date) model.Entry {
+	t.Helper()
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main && e.Amount == amount && e.BookingDate == day {
+			return e
+		}
+	}
+	t.Fatalf("no entry of %d on %s", amount, day)
+	return model.Entry{}
+}
+
+func TestACancelledPurchaseDoesNotTakeAMovedOnesNoteWithIt(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-11", "Dinner"), meal("", "PDNG", 2000, "2026-03-10", "Lunch"))
+	must(t, s.SetNote(t.Context(), entryOn(t, s, 2000, "2026-03-11").ID(), "kept"))
+	must(t, s.SetNote(t.Context(), entryOn(t, s, 2000, "2026-03-10").ID(), "cancelled"))
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-10", "Dinner"))
+	if got := noteOf(t, s, 2000, "2026-03-10"); got != "kept" {
+		t.Fatalf("note is %q, want kept", got)
+	}
+}
+
+func TestANoteSurvivesTheBankRewritingTheTextOnBooking(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	pending := meal("", "PDNG", 1850, "2026-03-01", "PENDING CARD")
+	pending.Creditor = model.Party{}
+	read(t, s, id, pending)
+	annotate(t, s, byAmount(t, s, 1850), "birthday")
+	read(t, s, id)
+	read(t, s, id, meal("final", "BOOK", 1850, "2026-03-03", "Corner Bakery 123"))
+	hasAll(t, s, byAmount(t, s, 1850), "birthday")
+}
+
+func TestAmbiguousSameAmountPurchasesAfterARewriteTakeNothing(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	pending := meal("", "PDNG", 1850, "2026-03-01", "PENDING CARD")
+	pending.Creditor = model.Party{}
+	read(t, s, id, pending)
+	annotate(t, s, byAmount(t, s, 1850), "birthday")
+	read(t, s, id)
+	a, b := meal("a", "BOOK", 1850, "2026-03-03", "Corner Bakery 123"), meal("b", "BOOK", 1850, "2026-03-04", "Harbour Cafe 9")
+	read(t, s, id, a, b)
+	atts := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main && (atts[[2]string{e.Account, e.Key}] != model.Attachment{} || e.Category != nil) {
+			t.Fatalf("%s took %+v and %v from an ambiguous match", e.Key, atts[[2]string{e.Account, e.Key}], e.Category)
+		}
+	}
+}
