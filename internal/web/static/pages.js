@@ -1810,9 +1810,11 @@
   function categoryForm(p, category) {
     const adding = !category;
     const was = { name: category?.name || '', icon: category?.icon || 'tag' };
+    // The profile page may sit below this one, and its name field is called "name".
+    const nameId = `name-${p.name}-${p.id ?? ''}`;
     const name = h('input', {
       type: 'text',
-      id: 'name',
+      id: nameId,
       name: 'name',
       maxlength: 30,
       autocomplete: 'off',
@@ -1854,7 +1856,7 @@
     p.changed = () =>
       marks(form, act, name.value.trim() !== was.name || (form.elements.icon?.value || was.icon) !== was.icon);
     form.append(
-      h('.row', h('label.t', { for: 'name' }, h('b', 'Name')), name),
+      h('.row', h('label.t', { for: nameId }, h('b', 'Name')), name),
       h('.field', h('b', 'Picture'), grid),
     );
     return page(adding ? 'Add a category' : category.name, [

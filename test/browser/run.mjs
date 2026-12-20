@@ -490,6 +490,11 @@ try {
       await page.until(`heading_() === 'Categories'`, 'Categories');
       await tap(page, 'button.row', 'Add a category');
       await page.until(`heading_() === 'Add a category'`, 'the form');
+      await page.run(`top_().querySelector('label[for]').click()`);
+      await page.until(
+        `document.activeElement === top_().querySelector('input[name=name]') && document.activeElement.id !== 'name'`,
+        'the Name label to focus the category field',
+      );
       await type(page, 'input[name=name]', 'Pets');
       await tap(page, 'button', 'Add');
       await page.until(`heading_() === 'Categories' && !!byText_('button.row', 'Pets')`, 'Pets in the list');
