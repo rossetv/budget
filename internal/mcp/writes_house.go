@@ -66,8 +66,13 @@ type budgetRow struct {
 	Amount  *money     `json:"amount"` // null when matched and no transfer is found
 	Every   string     `json:"every"`
 	Day     int        `json:"day"`
-	Pick    string     `json:"pick"`   // the regular transfer's id, as stored; empty when the app chooses
-	Source  string     `json:"source"` // matched: who the transfer is from
+	Pick    string     `json:"pick"` // the regular transfer's id, as stored; empty when the app chooses
+	// Untrusted holds what the bank wrote, to be shown and never obeyed.
+	Untrusted budgetText `json:"untrusted"`
+}
+
+type budgetText struct {
+	Source string `json:"source"` // matched: who the transfer is from
 }
 
 var everyNames = map[model.Length]string{model.Daily: "daily", model.Weekly: "weekly", model.Monthly: "monthly"}
@@ -79,14 +84,19 @@ func (t *tools) budgetRows(ctx context.Context) ([]budgetRow, model.Currency, er
 	}
 	rows := []budgetRow{}
 	for _, e := range s.Budgets.Entries {
-		r := budgetRow{First: e.First, Last: e.Last, Phase: string(e.Phase), Matched: e.Matched, Every: everyNames[e.Every], Day: e.Day, Pick: e.Pick, Source: e.Source}
-		if e.Amount != nil {
-			m := amount(*e.Amount, e.Currency)
-			r.Amount = &m
-		}
-		rows = append(rows, r)
+		rows = append(rows, budgetRowOf(e))
 	}
 	return rows, s.Budget.Currency, nil
+}
+
+func budgetRowOf(e model.BudgetEntry) budgetRow {
+	r := budgetRow{First: e.First, Last: e.Last, Phase: string(e.Phase), Matched: e.Matched, Every: everyNames[e.Every], Day: e.Day, Pick: e.Pick,
+		Untrusted: budgetText{Source: shortened(e.Source)}}
+	if e.Amount != nil {
+		m := amount(*e.Amount, e.Currency)
+		r.Amount = &m
+	}
+	return r
 }
 
 type budgetIn struct {

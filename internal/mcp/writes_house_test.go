@@ -2,11 +2,13 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -245,9 +247,15 @@ func TestTheAdminSeesEveryAccountAndBudgetAMemberDoesNot(t *testing.T) {
 	if counts, ok := ids["second"]; !ok || counts || !ids["main"] || len(admin.Budgets) != 1 {
 		t.Errorf("the admin saw accounts %v and %d budgets", ids, len(admin.Budgets))
 	}
-	call(t, h.claude("sam@example.com"), "what_is_not_counted", nil, &member)
+	_, failed := call(t, h.claude("sam@example.com"), "what_is_not_counted", nil, &member)
+	if failed {
+		t.Fatal("what_is_not_counted failed for a member")
+	}
 	var memberBudget struct{ Budgets []budgetRow }
-	call(t, h.claude("sam@example.com"), "get_budget", nil, &memberBudget)
+	_, failed = call(t, h.claude("sam@example.com"), "get_budget", nil, &memberBudget)
+	if failed {
+		t.Fatal("get_budget failed for a member")
+	}
 	member.Budgets = memberBudget.Budgets
 	if len(member.Accounts) != 0 || len(member.Budgets) != 0 {
 		t.Errorf("a member saw %d accounts and %d budgets", len(member.Accounts), len(member.Budgets))
@@ -268,5 +276,23 @@ func TestAMatchedBudgetKeepsItsPickInTheAnswer(t *testing.T) {
 		if i := slices.IndexFunc(rows, func(r budgetRow) bool { return r.First == "2027-06-01" }); i < 0 || !rows[i].Matched || rows[i].Pick != "gone" {
 			t.Errorf("the matched budget came back as %+v", rows)
 		}
+	}
+}
+
+func TestABudgetsTransferSenderIsBankTextAndShortened(t *testing.T) {
+	r := budgetRowOf(model.BudgetEntry{Matched: true, Source: strings.Repeat("x", maxText+50)})
+	b, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Source    *string
+		Untrusted struct{ Source string }
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw.Source != nil || len([]rune(raw.Untrusted.Source)) != maxText {
+		t.Errorf("sender at top level %v, under untrusted %d runes", raw.Source, len([]rune(raw.Untrusted.Source)))
 	}
 }
