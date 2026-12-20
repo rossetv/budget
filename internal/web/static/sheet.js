@@ -10,6 +10,7 @@
   let motions = [];
   let watchers = [];
   let closing = false;
+  let pending = null; // saves what the open purchase's fields still hold
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
@@ -161,6 +162,9 @@
   function shut(dragged = 0) {
     if (sheet.hidden || closing) return;
     closing = true;
+    // A field removed from the page may fire no blur, so what it holds is saved now.
+    pending?.();
+    pending = null;
     const back = from;
     const panel = $('.panel', sheet);
     if (dragged) {
@@ -350,19 +354,36 @@
     });
     const searchBox = h('.searchbox', search, SEARCH());
     const list = h('.ways.catlist', { role: 'radiogroup', 'aria-label': 'Category' });
+    let busy = false;
+    let settle = 0;
 
+    // A pick is a click or tap, or Enter or Space; arrow keys only move through the list.
     function option(value, picture, name, hint, chosen, wanted) {
-      const input = h('input', { type: 'radio', name: 'cat', checked: chosen });
-      input.addEventListener('change', () => choose(value));
-      return h(
+      const input = h('input', { type: 'radio', name: 'cat', checked: chosen, disabled: busy });
+      const pick = () => (value === state.categoryId ? fold() : choose(value));
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        pick();
+      });
+      const label = h(
         'label.way.plain',
         input,
         h('span.caticon', picture),
         h('span.t', h('b', marked(name, wanted)), hint && h('span.hint', hint)),
         h('span.tickbox', icons.tick()),
       );
+      // A click made by a key or by the label reaching the input has no count; only a real one picks.
+      label.addEventListener('click', (e) => {
+        if (e.detail > 0) pick();
+      });
+      return label;
     }
 
+    function fold() {
+      if (!picker.hidden) togglePicker();
+      catBtn.focus();
+    }
 
     function draw() {
       const wanted = search.value.trim().toLowerCase();
@@ -386,11 +407,12 @@
       if (!picker.hidden) draw();
     }
 
-    let busy = false;
-    let settle = 0;
     async function choose(categoryId) {
       if (busy) return;
+      const inList = list.contains(document.activeElement);
       busy = true;
+      list.setAttribute('aria-busy', 'true');
+      $$('input', list).forEach((i) => (i.disabled = true));
       try {
         // The answer is the purchase as it now stands.
         const updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, { categoryId });
@@ -404,7 +426,9 @@
         kit.toast(`Not saved. ${kit.words(failure)}`);
       } finally {
         busy = false;
+        list.removeAttribute('aria-busy');
         paint();
+        if (inList) catBtn.focus();
       }
     }
 
@@ -461,17 +485,24 @@
         note.blur();
       }
     });
-    note.addEventListener('blur', async () => {
+    async function saveNote() {
       const text = note.value.trim();
       if (text === savedNote) return;
+      const before = savedNote;
+      savedNote = text; // so a blur and a close together send it once
       try {
         await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/note`, { note: text });
-        savedNote = text;
         budget.reread();
       } catch (failure) {
+        savedNote = before;
         kit.toast(`Not saved. ${kit.words(failure)}`);
       }
-    });
+    }
+    note.addEventListener('blur', saveNote);
+    pending = () => {
+      saveName();
+      saveNote();
+    };
     const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
     requestAnimationFrame(fit);
 
@@ -500,10 +531,14 @@
         file,
       );
     }
+    // One receipt change at a time: a second pick or a removal waits for the first.
+    let receiptBusy = false;
     file.addEventListener('change', async () => {
       const picked = file.files[0];
       file.value = '';
-      if (!picked) return;
+      if (!picked || receiptBusy) return;
+      receiptBusy = true;
+      receiptBox.inert = true;
       try {
         // The server refuses what a phone photo is straight from the camera, so it is shrunk first.
         const small = await kit.shrink(picked, 'long');
@@ -513,9 +548,15 @@
         budget.reread();
       } catch (failure) {
         kit.toast(`Not saved. ${kit.words(failure)}`);
+      } finally {
+        receiptBusy = false;
+        receiptBox.inert = false;
       }
     });
     async function dropReceipt() {
+      if (receiptBusy) return;
+      receiptBusy = true;
+      receiptBox.inert = true;
       try {
         await kit.api('DELETE', `/api/purchases/${encodeURIComponent(p.id)}/receipt`);
         receipt = '';
@@ -523,11 +564,16 @@
         budget.reread();
       } catch (failure) {
         kit.toast(`Not removed. ${kit.words(failure)}`);
+      } finally {
+        receiptBusy = false;
+        receiptBox.inert = false;
       }
     }
     // The picture over the whole sheet; a tap or Escape puts it away.
     function showReceipt() {
+      const panel = $('.panel', sheet);
       const shut = () => {
+        panel.inert = false;
         view.remove();
         $('.receiptview', receiptBox)?.focus();
       };
@@ -546,6 +592,7 @@
         h('img', { src: receipt, alt: 'Receipt' }),
       );
       sheet.append(view);
+      panel.inert = true;
       view.focus();
     }
     paintReceipt();

@@ -393,9 +393,9 @@
   // side at most 1600 px and never enlarged.
   async function shrink(file, fit) {
     const address = URL.createObjectURL(file);
+    let picture;
     try {
       // Both ways of decoding turn a phone photo upright by its EXIF orientation.
-      let picture;
       if (fit === 'long' && window.createImageBitmap) {
         picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
       } else {
@@ -426,6 +426,7 @@
       throw new Failure('not-a-picture');
     } finally {
       URL.revokeObjectURL(address);
+      picture?.close?.();
     }
   }
 

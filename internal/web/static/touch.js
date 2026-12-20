@@ -230,7 +230,7 @@
   // ---- keys
 
   const canFocus =
-    'button:not(:disabled),input:not(:disabled):not([type=hidden]),select,a[href],area[href],[tabindex]:not([tabindex="-1"])';
+    'button:not(:disabled),input:not(:disabled):not([type=hidden]),textarea:not(:disabled),select,a[href],area[href],[tabindex]:not([tabindex="-1"])';
 
   // Only what a keyboard can really reach: not hidden, not inert, not collapsed to nothing, not invisible.
   const reachable = (el) =>
