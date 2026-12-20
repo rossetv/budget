@@ -346,79 +346,81 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			targets[e.Key] = profileOf(e, accounts)
 		}
 	}
-	// closest gives the free target nearest to p: by amount, then by day.
-	closest := func(p profile) (string, bool) {
-		var key string
-		var bestAmount model.Cents
-		bestDays := 0
-		for k, t := range targets {
-			if taken[k] {
-				continue
-			}
-			amount, days, ok := p.looseGap(t)
-			if !ok {
-				continue
-			}
-			if key == "" || amount < bestAmount || amount == bestAmount && (days < bestDays || days == bestDays && k < key) {
-				key, bestAmount, bestDays = k, amount, days
-			}
-		}
-		if key != "" {
-			return key, true
-		}
-		// The bank often rewrites the text when it books, so the merchant differs: the one free purchase of
-		// exactly the same amount, nearby, is taken; with two of them it cannot be told which, and none is.
-		for k, t := range targets {
-			if taken[k] || t.credit != p.credit || t.currency != p.currency || t.amount != p.amount || absDays(p.day.DaysTo(t.day)) > looseDays {
-				continue
-			}
-			if key != "" {
-				return "", false
-			}
-			key = k
-		}
-		return key, key != ""
+	parked, err := loadParked(ctx, tx, account, at)
+	if err != nil {
+		return err
 	}
-	// Loose matches are paired from the best fit, so that the order of the read decides nothing.
+	// What is still to place: the pending entries no entry matched exactly, then what earlier reads parked.
+	type claim struct {
+		p       profile
+		carried int // an index of carried, or -1
+		parked  int // an index of parked, or -1
+		key     string
+	}
+	var claims []claim
+	for i, c := range carried {
+		if matched[i] == "" {
+			claims = append(claims, claim{p: profileOf(c.entry, accounts), carried: i, parked: -1})
+		}
+	}
+	for j, k := range parked {
+		claims = append(claims, claim{p: k.p, carried: -1, parked: j})
+	}
+	// Same merchant first, from the best fit, so that the order of the read decides nothing.
 	type pair struct {
-		i      int
+		claim  int
 		key    string
 		amount model.Cents
 		days   int
 	}
 	var pairs []pair
-	for i, c := range carried {
-		if matched[i] != "" {
-			continue
-		}
-		p := profileOf(c.entry, accounts)
+	for i, c := range claims {
 		for k, t := range targets {
-			if amount, days, ok := p.looseGap(t); ok && !taken[k] {
+			if amount, days, ok := c.p.looseGap(t); ok {
 				pairs = append(pairs, pair{i, k, amount, days})
 			}
 		}
 	}
 	slices.SortFunc(pairs, func(a, b pair) int {
-		return cmp.Or(cmp.Compare(a.amount, b.amount), cmp.Compare(a.days, b.days), cmp.Compare(a.i, b.i), cmp.Compare(a.key, b.key))
+		return cmp.Or(cmp.Compare(a.amount, b.amount), cmp.Compare(a.days, b.days), cmp.Compare(a.claim, b.claim), cmp.Compare(a.key, b.key))
 	})
 	for _, q := range pairs {
-		if matched[q.i] != "" || taken[q.key] {
-			continue
-		}
-		taken[q.key], matched[q.i] = true, q.key
-		if err := give(carried[q.i], q.key); err != nil {
-			return err
+		if claims[q.claim].key == "" && !taken[q.key] {
+			claims[q.claim].key, taken[q.key] = q.key, true
 		}
 	}
-	for i, c := range carried {
-		if matched[i] != "" {
+	// The bank often rewrites the text when it books, so the merchant differs: of what is left, a purchase and
+	// an entry of exactly the same amount, nearby, go together only when each is the other's only fit; with
+	// more than one either way it cannot be told which, and none is placed.
+	fits := make(map[int][]string)
+	claimsOf := map[string]int{}
+	for i, c := range claims {
+		if c.key != "" {
 			continue
 		}
-		if key, ok := closest(profileOf(c.entry, accounts)); ok {
-			taken[key], matched[i] = true, key
-			if err := give(c, key); err != nil {
+		for k, t := range targets {
+			if !taken[k] && t.credit == c.p.credit && t.currency == c.p.currency && t.amount == c.p.amount && absDays(c.p.day.DaysTo(t.day)) <= looseDays {
+				fits[i] = append(fits[i], k)
+				claimsOf[k]++
+			}
+		}
+	}
+	for i, keys := range fits {
+		if len(keys) == 1 && claimsOf[keys[0]] == 1 {
+			claims[i].key, taken[keys[0]] = keys[0], true
+		}
+	}
+	for _, c := range claims {
+		if c.key == "" {
+			continue
+		}
+		if c.carried >= 0 {
+			matched[c.carried] = c.key
+			if err := give(carried[c.carried], c.key); err != nil {
 				return err
 			}
+		} else if err := parked[c.parked].give(ctx, tx, account, c.key); err != nil {
+			return err
 		}
 	}
 	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read. One entry's old
@@ -431,9 +433,6 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 				return err
 			}
 		}
-	}
-	if err := offerParked(ctx, tx, account, targets, taken, closest, at); err != nil {
-		return err
 	}
 	for i, c := range carried {
 		if matched[i] == "" {
@@ -471,53 +470,49 @@ func park(ctx context.Context, tx *sql.Tx, account string, c categoryChoice, fro
 	return err
 }
 
-// offerParked gives what was parked in earlier reads to the entries new in this one, and drops what is old.
-func offerParked(ctx context.Context, tx *sql.Tx, account string, targets map[string]profile, taken map[string]bool,
-	closest func(profile) (string, bool), at time.Time) error {
+// parkedChoice is what an earlier read parked, to hand to the purchase it books as.
+type parkedChoice struct {
+	id          int64
+	p           profile
+	hasCategory bool
+	category    sql.NullInt64
+}
+
+// loadParked drops what was parked more than a few days ago and gives what is left of the account's.
+func loadParked(ctx context.Context, tx *sql.Tx, account string, at time.Time) ([]parkedChoice, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ?`, toMicros(at.AddDate(0, 0, -parkedDays))); err != nil {
-		return err
-	}
-	type parked struct {
-		id          int64
-		p           profile
-		hasCategory bool
-		category    sql.NullInt64
+		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id, merchant, credit, currency, amount, day, has_category, category FROM parked WHERE account = ? ORDER BY id`, account)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var all []parked
+	var all []parkedChoice
 	for rows.Next() {
-		var k parked
+		var k parkedChoice
 		if err := rows.Scan(&k.id, &k.p.merchant, &k.p.credit, &k.p.currency, &k.p.amount, &k.p.day, &k.hasCategory, &k.category); err != nil {
 			_ = rows.Close()
-			return err
+			return nil, err
 		}
 		all = append(all, k)
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
+	return all, errors.Join(rows.Err(), rows.Close())
+}
+
+// give moves what was parked onto the entry at key.
+func (k parkedChoice) give(ctx context.Context, tx *sql.Tx, account, key string) error {
+	if k.hasCategory {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`, account, key, k.category); err != nil {
+			return err
+		}
 	}
-	for _, k := range all {
-		key, ok := closest(k.p)
-		if !ok {
-			continue
-		}
-		taken[key] = true
-		if k.hasCategory {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`, account, key, k.category); err != nil {
-				return err
-			}
-		}
-		for _, q := range []string{
-			`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
-			`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
-			`DELETE FROM parked WHERE id = ?1`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, k.id, key); err != nil {
-				return err
-			}
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
+		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
+		`DELETE FROM parked WHERE id = ?1`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, k.id, key); err != nil {
+			return err
 		}
 	}
 	return nil

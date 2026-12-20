@@ -262,3 +262,76 @@ func TestLooseMatchesPairTheClosestAmountsFirst(t *testing.T) {
 		t.Fatalf("notes are %q and %q, want twenty-one and twenty", a, b)
 	}
 }
+
+func entryKeyed(t *testing.T, s *Store, key string) model.Entry {
+	t.Helper()
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main && e.Key == key {
+			return e
+		}
+	}
+	t.Fatalf("no entry keyed %s", key)
+	return model.Entry{}
+}
+
+func TestAStoredBookedTwinNeverTakesTheNoteOfThePendingPurchaseReadAgain(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	old, hold := meal("old", "BOOK", 300, "2026-03-01", "Coffee"), meal("", "PDNG", 300, "2026-03-02", "Coffee")
+	read(t, s, id, old, hold)
+	must(t, s.SetNote(t.Context(), entryOn(t, s, 300, "2026-03-02").ID(), "today"))
+	read(t, s, id, old, hold)
+	if got := attachmentOf(t, s, entryKeyed(t, s, "old")).Note; got != "" {
+		t.Fatalf("the booked twin took %q", got)
+	}
+	if got := noteOf(t, s, 300, "2026-03-02"); got != "today" {
+		t.Fatalf("the pending purchase has %q, want today", got)
+	}
+}
+
+func TestMerchantMatchesAreMadeBeforeTheSameAmountFallback(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	blind := meal("", "PDNG", 1850, "2026-03-01", "PENDING CARD")
+	blind.Creditor = model.Party{}
+	dinner := meal("", "PDNG", 1850, "2026-03-01", "Dinner")
+	dinner.Creditor = model.Party{Name: "AAA Grill"}
+	read(t, s, id, blind, dinner)
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main && e.Status != model.StatusBooked {
+			note := "a"
+			if e.Creditor.Name == "" {
+				note = "b"
+			}
+			must(t, s.SetNote(t.Context(), e.ID(), note))
+		}
+	}
+	read(t, s, id)
+	bakery := meal("t2", "BOOK", 1850, "2026-03-03", "Corner Bakery")
+	bakery.Creditor = model.Party{Name: "Corner Bakery"}
+	t1 := meal("t1", "BOOK", 1850, "2026-03-03", "Dinner incl. service")
+	t1.Creditor = model.Party{Name: "AAA Grill"}
+	read(t, s, id, t1, bakery)
+	if a, b := attachmentOf(t, s, entryKeyed(t, s, "t1")).Note, attachmentOf(t, s, entryKeyed(t, s, "t2")).Note; a != "a" || b != "b" {
+		t.Fatalf("notes are %q and %q, want a and b", a, b)
+	}
+}
+
+func TestTwoHoldsThatFitOnePurchaseByAmountAloneLeaveItUntouched(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	x, y := meal("", "PDNG", 1850, "2026-03-01", "PENDING CARD"), meal("", "PDNG", 1850, "2026-03-01", "OTHER HOLD")
+	x.Creditor, y.Creditor = model.Party{}, model.Party{}
+	read(t, s, id, x, y)
+	for i, e := range ledger(t, s).Entries {
+		if e.Account == main {
+			must(t, s.SetNote(t.Context(), e.ID(), string(rune('x'+i%2))))
+		}
+	}
+	bakery := meal("t", "BOOK", 1850, "2026-03-03", "Corner Bakery")
+	bakery.Creditor = model.Party{Name: "Corner Bakery"}
+	read(t, s, id, bakery)
+	if got := attachmentOf(t, s, entryKeyed(t, s, "t")).Note; got != "" {
+		t.Fatalf("the purchase took %q from two holds", got)
+	}
+}
