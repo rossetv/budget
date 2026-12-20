@@ -214,6 +214,15 @@
   }
 
   const categoriesOf = () => view.page.categories || [];
+  const SEARCH = kit.drawing(
+    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"></circle><path d="m13.2 13.2 3.8 3.8"></path></svg>',
+  );
+  // The text with the part that the search found marked.
+  function marked(text, wanted) {
+    const at = wanted ? text.toLowerCase().indexOf(wanted) : -1;
+    if (at < 0) return text;
+    return [text.slice(0, at), h('mark.hit', text.slice(at, at + wanted.length)), text.slice(at + wanted.length)];
+  }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
   function details(p, row) {
@@ -229,8 +238,6 @@
       merchant: p.merchant || p.name,
       category: p.category || '',
       categoryId: p.categoryId || 0,
-      ownCategory: !!p.ownCategory,
-      merchantCategoryId: p.merchantCategoryId || 0,
     };
     const title = h('h2', { id: 'sheet-title' }, state.name);
 
@@ -238,7 +245,6 @@
     const idBlock = h('p.id');
     function paintId() {
       const lines = [
-        state.name !== state.merchant && `Merchant: ${state.merchant}`,
         p.bankText,
         p.iban.replace(/(.{4})(?=.)/g, '$1 '),
         p.reference,
@@ -248,93 +254,73 @@
     }
     paintId();
 
-    // ---- the merchant's own name
+    // ---- the merchant's own name: tap the title to change it, the bank's name shown under it
 
-    let nameBox = null;
-    if (state.merchant) {
-      const nameInput = h('input', {
-        type: 'text',
-        name: 'name',
-        maxlength: 30,
-        autocomplete: 'off',
-        placeholder: state.merchant,
-        'aria-label': 'Merchant name',
-        'aria-describedby': 'merchant-name-hint',
-      });
-      const nameNote = h(
-        'span.hint',
-        { id: 'merchant-name-hint' },
-        `Shown instead of ${state.merchant} for every purchase from this merchant. Leave empty to use the bank’s name.`,
-      );
-      const nameSave = h('button.btn.small', { type: 'submit' }, h('span', 'Save'));
-      const nameCancel = h('button.btn.small.cancel', { type: 'button', onclick: () => cancelRename() }, h('span', 'Cancel'));
-      const nameForm = h(
-        'form.rename',
-        { id: 'merchant-rename', novalidate: true, hidden: true },
-        nameInput,
-        nameSave,
-        nameCancel,
-        nameNote,
-      );
-      function showRename(open) {
-        nameForm.hidden = !open;
-        nameToggle.setAttribute('aria-expanded', String(open));
-        if (open) {
-          nameInput.value = state.name !== state.merchant ? state.name : '';
-          nameInput.focus();
-        }
-      }
-      function cancelRename() {
-        nameInput.value = '';
-        showRename(false);
-        nameToggle.focus();
-      }
-      const nameToggle = h(
-        'button.editlink',
-        {
-          type: 'button',
-          'aria-expanded': 'false',
-          'aria-controls': 'merchant-rename',
-          onclick: () => showRename(nameForm.hidden),
-        },
-        state.name !== state.merchant ? 'Change merchant name' : 'Rename merchant',
-      );
-      nameForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const typed = nameInput.value.trim();
-        if (typed.length > 30) return kit.shake(nameInput);
-        const send = typed === state.merchant ? '' : typed;
-        const next = send || state.merchant;
-        if (next === state.name) {
-          showRename(false);
-          return;
-        }
-        nameSave.disabled = true;
-        try {
-          await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
-          state.name = next;
-          title.textContent = state.name;
-          nameToggle.firstChild.textContent = state.name !== state.merchant ? 'Change merchant name' : 'Rename merchant';
-          nameInput.value = send && send !== state.merchant ? send : '';
-          paintId();
-          showRename(false);
-          budget.reread();
-        } catch (failure) {
-          kit.toast(`Not saved. ${kit.words(failure)}`);
-        } finally {
-          nameSave.disabled = false;
-        }
-      });
-      // Escape anywhere in the form cancels it, and does not reach the sheet's own Escape.
-      nameForm.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        cancelRename();
-      });
-      nameBox = h('.namebox', nameToggle, nameForm);
+    const bankName = h('small.bankname');
+    function paintName() {
+      title.replaceChildren(state.merchant ? titleBtn : state.name);
+      titleBtn.textContent = state.name;
+      bankName.textContent = state.name !== state.merchant ? state.merchant : '';
+      bankName.hidden = !bankName.textContent;
     }
+    const titleBtn = h('button.titlebtn', {
+      type: 'button',
+      'aria-label': `${state.name}, rename merchant`,
+      onclick: () => editName(),
+    });
+    const nameInput = h('input.titleedit', {
+      type: 'text',
+      maxlength: 30,
+      autocomplete: 'off',
+      enterkeyhint: 'done',
+      'aria-label': 'Merchant name',
+      placeholder: state.merchant,
+    });
+    let editing = false;
+    function editName() {
+      editing = true;
+      nameInput.value = state.name;
+      title.replaceChildren(nameInput);
+      nameInput.focus();
+      nameInput.select();
+    }
+    function stopEditing() {
+      editing = false;
+      paintName();
+    }
+    // Saved on Enter or on leaving the field; empty puts the bank's name back.
+    async function saveName() {
+      if (!editing) return;
+      const typed = nameInput.value.trim();
+      const send = typed === state.merchant ? '' : typed;
+      const next = send || state.merchant;
+      if (next === state.name) return stopEditing();
+      editing = false;
+      try {
+        await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
+        state.name = next;
+        titleBtn.setAttribute('aria-label', `${state.name}, rename merchant`);
+        budget.reread();
+      } catch (failure) {
+        kit.toast(`Not saved. ${kit.words(failure)}`);
+      }
+      paintName();
+    }
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveName();
+      } else if (e.key === 'Escape') {
+        // Escape cancels the edit, and does not reach the sheet's own Escape.
+        e.stopPropagation();
+        stopEditing();
+        titleBtn.focus();
+      }
+    });
+    nameInput.addEventListener('blur', () => saveName());
+    paintName();
 
-    // ---- the category: this purchase's own, and the merchant's default
+    // ---- the category: this purchase's, and the one the merchant's next purchases start with
 
     const catIconBox = h('span.caticon');
     const catName = h('small');
@@ -351,79 +337,69 @@
       icons.down(),
     );
     const picker = h('.catpick', { id: 'category-picker', hidden: true });
-    const resetLine = h('.resetline', { hidden: true });
-    const reset = h('button.quiet.small', { type: 'button', onclick: () => choose(null, false) });
-    resetLine.append(reset);
-    const toggleBox = h('input', { type: 'checkbox' });
-    const toggleText = h('span.t');
-    const toggle = h('label.toggle', toggleBox, toggleText);
-    toggleBox.addEventListener('change', () => {
-      if (toggleBox.checked) choose(state.categoryId, true);
-      else choose(null, true);
+
+    const search = h('input.search', {
+      type: 'text',
+      placeholder: 'Search categories',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'search',
+      'aria-label': 'Search categories',
+      oninput: () => draw(),
+      onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
     });
-    const options = categoriesOf().map((c) => ({ id: c.id, name: c.name, icon: c.icon }));
-    const optionButtons = options.map((option) =>
-      h(
-        'button.cato',
-        { type: 'button', 'aria-pressed': 'false', onclick: () => choose(option.id, false) },
-        h('span.caticon', kit.catIcon(option.icon)),
-        h('span', option.name),
-      ),
-    );
-    const noneButton = h(
-      'button.catnone',
-      { type: 'button', 'aria-pressed': 'false', onclick: () => choose(0, false) },
-      h('span.caticon', icons.uncat()),
-      h('span', 'Uncategorised'),
-    );
-    const grid = h('.catgrid', { role: 'group', 'aria-label': 'Category' }, optionButtons);
-    picker.append(grid, noneButton, resetLine, toggle);
+    const searchBox = h('.searchbox', search, SEARCH());
+    const list = h('.ways.catlist', { role: 'radiogroup', 'aria-label': 'Category' });
+
+    function option(value, picture, name, hint, chosen, wanted) {
+      const input = h('input', { type: 'radio', name: 'cat', checked: chosen });
+      input.addEventListener('change', () => choose(value));
+      return h(
+        'label.way.plain',
+        input,
+        h('span.caticon', picture),
+        h('span.t', h('b', marked(name, wanted)), hint && h('span.hint', hint)),
+        h('span.tickbox', icons.tick()),
+      );
+    }
+
+
+    function draw() {
+      const wanted = search.value.trim().toLowerCase();
+      const current = state.categoryId;
+      const rows = [];
+      const add = (value, ...rest) => rows.push(option(value, ...rest, current === value, wanted));
+      for (const c of categoriesOf()) {
+        if (!wanted || c.name.toLowerCase().includes(wanted)) add(c.id, kit.catIcon(c.icon), c.name, '');
+      }
+      if (!wanted || 'uncategorised'.includes(wanted)) add(0, icons.uncat(), 'Uncategorised', '');
+      list.replaceChildren(...(rows.length ? rows : [h('p.catempty', `No category called “${search.value.trim()}”.`)]));
+    }
+
+    picker.append(searchBox, list);
 
     function paint() {
       const chosen = categoryOf(state.categoryId);
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
       catName.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      optionButtons.forEach((b, i) => {
-        const on = options[i].id === state.categoryId;
-        b.setAttribute('aria-pressed', String(on));
-        b.classList.toggle('on', on);
-      });
-      const none = state.categoryId === 0;
-      noneButton.setAttribute('aria-pressed', String(none));
-      noneButton.classList.toggle('on', none);
-      resetLine.hidden = !state.ownCategory;
-      if (state.ownCategory) {
-        const fallback = categoryOf(state.merchantCategoryId);
-        reset.textContent = fallback ? `Use the default for this merchant (${fallback.name})` : 'Use the bank’s category';
-      }
-      toggle.hidden = !state.merchant || !state.categoryId;
-      if (!toggle.hidden) {
-        toggleBox.checked = state.merchantCategoryId !== 0 && state.merchantCategoryId === state.categoryId;
-        const current = categoryOf(state.categoryId);
-        toggleText.replaceChildren(
-          h('b', `Use for every purchase from ${state.merchant}`),
-          h('small', `Makes “${current ? current.name : state.category}” this merchant’s default.`),
-        );
-      }
+      if (!picker.hidden) draw();
     }
 
     let busy = false;
-    async function choose(categoryId, merchant) {
+    let settle = 0;
+    async function choose(categoryId) {
       if (busy) return;
       busy = true;
       try {
-        // The answer is the purchase as it now stands, the bank's own category worked out.
-        const updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, {
-          merchant,
-          categoryId,
-        });
+        // The answer is the purchase as it now stands.
+        const updated = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/category`, { categoryId });
         state.category = updated.category || '';
         state.categoryId = updated.categoryId || 0;
-        state.ownCategory = !!updated.ownCategory;
-        state.merchantCategoryId = updated.merchantCategoryId || 0;
-        paint();
         budget.reread();
+        // The tick shows for a moment before the list folds away.
+        clearTimeout(settle);
+        settle = setTimeout(() => !picker.hidden && togglePicker(), 380);
       } catch (failure) {
         kit.toast(`Not saved. ${kit.words(failure)}`);
       } finally {
@@ -435,24 +411,148 @@
     function togglePicker() {
       picker.hidden = !picker.hidden;
       catBtn.setAttribute('aria-expanded', String(!picker.hidden));
-      if (!picker.hidden) {
-        const on = [...optionButtons, noneButton].find((b) => b.classList.contains('on'));
-        // Reveal the chosen option in the grid alone: scrollIntoView would also move the outer
-        // sheet body and slide the amount under the fixed title.
-        if (on && grid.contains(on)) {
-          const box = grid.getBoundingClientRect();
-          const row = on.getBoundingClientRect();
-          if (row.top < box.top) grid.scrollTop -= box.top - row.top;
-          else if (row.bottom > box.bottom) grid.scrollTop += row.bottom - box.bottom;
-        }
-      }
+      paint();
+      if (picker.hidden) return;
+      search.value = '';
+      draw();
+      reveal();
+    }
+
+    // Shows the chosen option in the list alone: scrollIntoView would also move the outer sheet body.
+    function reveal() {
+      const on = $('label:has(:checked)', list);
+      list.scrollTop = 0;
+      if (!on) return;
+      const box = list.getBoundingClientRect();
+      const row = on.getBoundingClientRect();
+      if (row.bottom > box.bottom) list.scrollTop = row.top - box.top - box.height / 2 + row.height / 2;
     }
 
     paint();
 
+    // ---- a note of its own, and a picture of the receipt
+
+    const NOTE = kit.drawing(
+      '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5h3.2L16 6.7a2.3 2.3 0 0 0-3.2-3.2L4 12.3z"></path><path d="m11.6 4.7 3.2 3.2"></path></svg>',
+    );
+    let savedNote = p.note || '';
+    const note = h('textarea.notefield', {
+      rows: 1,
+      maxlength: 200,
+      placeholder: 'Add a note',
+      'aria-label': 'Note',
+      enterkeyhint: 'done',
+    });
+    note.value = savedNote;
+    // The field grows with what is written in it.
+    const fit = () => {
+      note.style.height = 'auto';
+      note.style.height = `${note.scrollHeight}px`;
+    };
+    note.addEventListener('input', fit);
+    note.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        note.blur();
+      } else if (e.key === 'Escape') {
+        e.stopPropagation();
+        note.value = savedNote;
+        fit();
+        note.blur();
+      }
+    });
+    note.addEventListener('blur', async () => {
+      const text = note.value.trim();
+      if (text === savedNote) return;
+      try {
+        await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/note`, { note: text });
+        savedNote = text;
+        budget.reread();
+      } catch (failure) {
+        kit.toast(`Not saved. ${kit.words(failure)}`);
+      }
+    });
+    const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
+    requestAnimationFrame(fit);
+
+    let receipt = p.receipt || '';
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    const receiptBox = h('.receiptbox');
+    function paintReceipt() {
+      receiptBox.replaceChildren(
+        receipt
+          ? h(
+              '.receiptrow',
+              h(
+                'button.receiptview',
+                { type: 'button', 'aria-label': 'Show the receipt', onclick: () => showReceipt() },
+                h('img', { src: receipt, alt: '' }),
+                h('span.t', h('b', 'Receipt'), h('small', 'Tap to see it')),
+              ),
+              h('button.receiptoff', { type: 'button', 'aria-label': 'Remove the receipt', onclick: () => dropReceipt() }, icons.cross()),
+            )
+          : h(
+              'button.catbtn',
+              { type: 'button', onclick: () => file.click() },
+              h('span.caticon', icons.camera()),
+              h('span.t', h('b', 'Add a receipt'), h('small', 'Take a photo or choose one')),
+            ),
+        file,
+      );
+    }
+    file.addEventListener('change', async () => {
+      const picked = file.files[0];
+      file.value = '';
+      if (!picked) return;
+      try {
+        // The server refuses what a phone photo is straight from the camera, so it is shrunk first.
+        const small = await kit.shrink(picked, 'long');
+        const answer = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/receipt`, small);
+        receipt = answer.receipt;
+        paintReceipt();
+        budget.reread();
+      } catch (failure) {
+        kit.toast(`Not saved. ${kit.words(failure)}`);
+      }
+    });
+    async function dropReceipt() {
+      try {
+        await kit.api('DELETE', `/api/purchases/${encodeURIComponent(p.id)}/receipt`);
+        receipt = '';
+        paintReceipt();
+        budget.reread();
+      } catch (failure) {
+        kit.toast(`Not removed. ${kit.words(failure)}`);
+      }
+    }
+    // The picture over the whole sheet; a tap or Escape puts it away.
+    function showReceipt() {
+      const shut = () => {
+        view.remove();
+        $('.receiptview', receiptBox)?.focus();
+      };
+      const view = h(
+        'button.receiptfull',
+        {
+          type: 'button',
+          'aria-label': 'Close the receipt',
+          onclick: shut,
+          onkeydown: (e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            shut();
+          },
+        },
+        h('img', { src: receipt, alt: 'Receipt' }),
+      );
+      sheet.append(view);
+      view.focus();
+    }
+    paintReceipt();
+
     raise(
       [
-        title,
+        h('.titlebox', title, bankName),
         h(`.paid${back ? '.back' : ''}`, back && '+', big),
         small && h('p.orig', small),
         h('p.orig', aboutPayment(p)),
@@ -462,7 +562,7 @@
           h('span', h('b', person.name), h('small', [date, p.time].filter(Boolean).join(', '))),
           h('span.how', paidWith(p)),
         ),
-        h('.edits', nameBox, h('.catbox', catBtn, picker)),
+        h('.edits', h('.catbox', catBtn, picker), noteRow, receiptBox),
         idBlock,
       ],
       { row },
