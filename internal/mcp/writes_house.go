@@ -162,8 +162,12 @@ func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("Budget %s. There are now %s. Periods already made that change: %d", map[string]string{"add": "added", "change": "changed", "remove": "removed"}[in.Op],
-		plural(len(after), "budget"), outlook.Changes)
+	there := "There are now"
+	if len(after) == 1 {
+		there = "There is now"
+	}
+	said := fmt.Sprintf("Budget %s. %s %s. Periods already made that change: %d", map[string]string{"add": "added", "change": "changed", "remove": "removed"}[in.Op],
+		there, plural(len(after), "budget"), outlook.Changes)
 	if outlook.Hidden > 0 {
 		said += fmt.Sprintf(", %d of them before the tracking start", outlook.Hidden)
 	}

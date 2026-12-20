@@ -163,6 +163,20 @@ func TestABudgetTheRulesRefuseIsRefusedPlainly(t *testing.T) {
 	}
 }
 
+func TestRemovingABudgetLeavingOneSaysThereIsOne(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	var out budgetsOut
+	call(t, alex, "change_budget", map[string]any{"op": "add", "first": "2027-06-01", "amount": "250.50", "every": "weekly"}, &out)
+	said, failed := call(t, alex, "change_budget", map[string]any{"op": "remove", "first": "2027-06-01"}, &out)
+	if failed || len(out.After) != 1 {
+		t.Fatalf("remove: failed %v, %d left", failed, len(out.After))
+	}
+	if !strings.Contains(said, "There is now 1 budget.") {
+		t.Errorf("the answer says %q, want it to say there is now 1 budget", said)
+	}
+}
+
 func TestABudgetsFirstDayMoves(t *testing.T) {
 	h, _ := houseWith(t)
 	alex := h.claude("alex@example.com")
