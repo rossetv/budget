@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -258,7 +260,75 @@ func TestCategoryWriteToolsAreOffered(t *testing.T) {
 			t.Errorf("%s is not offered as a write tool", name)
 		}
 	}
-	if !slices.Contains(writeNames, "delete_category") {
-		t.Error("delete_category is not a write name")
+}
+
+func TestDeletingABuiltInCategoryCountsWhatCannotComeBack(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	coded := func(day model.Date, cents model.Cents) model.Entry {
+		e := shop(bought(day, "2222", cents), "Fresh Mart")
+		e.MerchantCode = "5411"
+		return e
+	}
+	h.alsoRead(coded("2027-05-04", 1111), coded("2027-05-04", 2222))
+
+	var gone categoryDeleted
+	said, failed := call(t, sam, "delete_category", map[string]any{"id": model.CategoryGroceries}, &gone)
+	if failed || gone.BankCoded != 2 {
+		t.Fatalf("bank-coded purchases counted %d, failed %v", gone.BankCoded, failed)
+	}
+	if !strings.Contains(said, "cannot be put back") {
+		t.Errorf("the answer does not say they cannot be put back: %s", said)
+	}
+	tools, err := sam.ListTools(t.Context(), nil)
+	h.must(err)
+	for _, tool := range tools.Tools {
+		if tool.Name == "delete_category" && !strings.Contains(tool.Description, "cannot be put back") {
+			t.Errorf("the description does not warn: %s", tool.Description)
+		}
+	}
+}
+
+func TestDeleteNamesEveryPurchaseThatCanBePutBack(t *testing.T) {
+	h := newHome(t)
+	cat := h.newCategory("Odds")
+	var entries []model.Entry
+	for i := range maxRows + 5 {
+		entries = append(entries, shop(bought("2027-05-04", "2222", model.Cents(100+i)), "Bulk Shop"))
+	}
+	h.alsoRead(entries...)
+	list, err := h.view.Purchases(t.Context(), h.sam, "", "")
+	h.must(err)
+	want := 0
+	for _, p := range list.Purchases {
+		if p.Merchant == "Bulk Shop" {
+			h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, &cat))
+			want++
+		}
+	}
+	if want != maxRows+5 {
+		t.Fatalf("set %d purchases, want %d", want, maxRows+5)
+	}
+
+	var gone categoryDeleted
+	said, _ := call(t, h.claude(h.sam.Email), "delete_category", map[string]any{"id": cat}, &gone)
+	if len(gone.PurchaseIDs) != want || gone.PurchasesTotal != want {
+		t.Errorf("ids %d, total %d, want %d", len(gone.PurchaseIDs), gone.PurchasesTotal, want)
+	}
+	if len(gone.Purchases) != maxRows || !strings.Contains(said, "Detail is given for the first") {
+		t.Errorf("detail for %d, and the answer said: %s", len(gone.Purchases), said)
+	}
+}
+
+func TestAnInternalFailureOfOnePurchaseIsLogged(t *testing.T) {
+	n := &note{}
+	ctx := context.WithValue(context.Background(), noteKey{}, n)
+	cause := errors.New("disk is gone")
+	why := (&tools{}).whyFailed(ctx, cause)
+	if !errors.Is(n.err, cause) {
+		t.Errorf("the error was not handed to the log: %v", n.err)
+	}
+	if strings.Contains(why, "disk") {
+		t.Errorf("the person is told the store's words: %s", why)
 	}
 }

@@ -21,7 +21,7 @@ const shared = " This is a real change, shared by the whole household, not a dra
 func (t *tools) categoryWrites(s *sdk.Server) {
 	write(s, "create_category", "Add a category to the household's categories, with an icon from the app's list of category icons."+shared+" Any signed-in person may. The answer is the new category with its id, to use in set_purchase_categories and set_merchant_category.", false, t.createCategory)
 	write(s, "change_category", "Rename a category, change its icon, or both, by its id from list_categories."+shared+" Its purchases stay in it. The answer says what it was and what it is now; if nothing differs it says nothing changed.", false, t.changeCategory)
-	write(s, "delete_category", "Delete a category by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists, of those, the purchases this person can see whose own category it was and the shops they can see that had it as default, so they can be put back with create_category, set_purchase_categories and set_merchant_category.", true, t.deleteCategory)
+	write(s, "delete_category", "Delete a category by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists, of those, the purchases this person can see whose own category it was and the shops they can see that had it as default, so they can be put back with create_category, set_purchase_categories and set_merchant_category. Deleting a built-in category also uncategorises the purchases that showed it from the bank's own code; those cannot be put back, because a category made again gets a new id, and the answer counts the ones this person can see.", true, t.deleteCategory)
 	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised even if its shop has a default, or \"merchant\" to drop the choice made for it so that it follows its shop's default and the bank's code.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now, the ones that already had it, and the ones that failed with why (a purchase this person cannot see is reported as not found).", false, t.setPurchaseCategories)
 	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of this person's purchases show it.", false, t.renameMerchant)
 	write(s, "set_merchant_category", "Set the default category of a shop, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove the default. Purchases from it that have a category of their own keep it."+shared+" The answer says the default before and after and how many of this person's purchases now follow it.", false, t.setMerchantCategory)
@@ -147,7 +147,9 @@ type lostMerchant struct {
 type categoryDeleted struct {
 	Deleted        categoryRef    `json:"deleted"`
 	Purchases      []lostPurchase `json:"purchases"`      // the visible ones whose own category it was
-	PurchasesTotal int            `json:"purchasesTotal"` // how many of them, when the list stops early
+	PurchasesTotal int            `json:"purchasesTotal"` // how many of them
+	PurchaseIDs    []string       `json:"purchaseIds"`    // every one of them, though Purchases stops early
+	BankCoded      int            `json:"bankCoded"`      // visible purchases that showed it from the bank's code, which cannot be put back
 	Merchants      []lostMerchant `json:"merchants"`      // the visible shops that had it as default
 }
 
@@ -183,12 +185,16 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if err != nil {
 		return nil, "", err
 	}
-	out := categoryDeleted{Deleted: refOf(c), Purchases: []lostPurchase{}, Merchants: []lostMerchant{}}
+	out := categoryDeleted{Deleted: refOf(c), Purchases: []lostPurchase{}, PurchaseIDs: []string{}, Merchants: []lostMerchant{}}
 	for _, f := range shown {
+		if f.Source == view.SourceBank {
+			out.BankCoded++
+		}
 		if !f.OwnCategory {
 			continue
 		}
 		out.PurchasesTotal++
+		out.PurchaseIDs = append(out.PurchaseIDs, f.ID)
 		if len(out.Purchases) < maxRows {
 			out.Purchases = append(out.Purchases, lostPurchase{ID: f.ID, Date: f.Date, Amount: amount(f.Amount, basis.Currency), Name: shortened(f.Name)})
 		}
@@ -206,6 +212,12 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	}
 	said := fmt.Sprintf("Deleted the category %q. It was the own category of %s and the default of %s that this person can see; they can be put back with create_category, set_purchase_categories and set_merchant_category. Purchases this person cannot see also lost it and are not listed.",
 		c.Name, plural(out.PurchasesTotal, "purchase"), plural(len(out.Merchants), "shop"))
+	if out.PurchasesTotal > len(out.Purchases) {
+		said += fmt.Sprintf(" Detail is given for the first %d purchases only; purchaseIds holds all %d.", len(out.Purchases), out.PurchasesTotal)
+	}
+	if out.BankCoded > 0 {
+		said += fmt.Sprintf(" %s showed it from the bank's own merchant code and are now uncategorised; they cannot be put back, because a category made again gets a new id.", plural(out.BankCoded, "purchase"))
+	}
 	return out, said, nil
 }
 
@@ -296,7 +308,7 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 	for i, c := range in.Changes {
 		now, err := t.view.Purchase(ctx, t.me, c.PurchaseID)
 		if err != nil {
-			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(err)})
+			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
 			continue
 		}
 		cur, want := now.Purchases[0], wants[i]
@@ -305,7 +317,7 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 			continue
 		}
 		if err := t.store.SetPurchaseCategory(ctx, c.PurchaseID, want); err != nil {
-			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(err)})
+			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
 			continue
 		}
 		done := changedPurchase{PurchaseID: c.PurchaseID, Before: stateOf(cur)}
@@ -323,9 +335,15 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 }
 
 // whyFailed says why one purchase failed. A purchase this person cannot see and one that does not exist are
-// told the same way, so that nobody learns which it was.
-func (t *tools) whyFailed(err error) string {
+// told the same way, so that nobody learns which it was. An internal failure goes to the log as a call's own
+// would, once.
+func (t *tools) whyFailed(ctx context.Context, err error) string {
 	p := problemOf(err)
+	if p.Code == model.ProblemInternal {
+		if n, ok := ctx.Value(noteKey{}).(*note); ok && n.err == nil {
+			n.err = err
+		}
+	}
 	if p.Code == model.ProblemOutOfReach || p.Code == model.ProblemNotFound {
 		return "No such purchase."
 	}
