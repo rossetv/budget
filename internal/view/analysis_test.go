@@ -1,6 +1,7 @@
 package view
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -63,9 +64,9 @@ func TestNothingOlderThanTheLookBackShowsInAnyAnalysis(t *testing.T) {
 		t.Errorf("since is %q and %q", page.Since, cats.Since)
 	}
 	for _, name := range []string{"Ancient Ltd", "Kestrel Market"} {
-		sam, err := h.MerchantSeen(ctx, h.sam, name)
+		_, sam, err := h.ResolveMerchant(ctx, h.sam, name)
 		h.must(err)
-		alex, err := h.MerchantSeen(ctx, h.alex, name)
+		_, alex, err := h.ResolveMerchant(ctx, h.alex, name)
 		h.must(err)
 		if want := name == "Kestrel Market"; sam != want || !alex {
 			t.Errorf("%s seen by Sam %v, by Alex %v", name, sam, alex)
@@ -84,7 +85,7 @@ func TestNothingBeforeTheTrackingStartShowsInAnyAnalysis(t *testing.T) {
 	h.must(err)
 	totals, err := h.Totals(t.Context(), h.alex, ByMerchant, Range{}, nil)
 	h.must(err)
-	seen, err := h.MerchantSeen(t.Context(), h.alex, "Mystery Co")
+	_, seen, err := h.ResolveMerchant(t.Context(), h.alex, "Mystery Co")
 	h.must(err)
 	if page.Total != 3 || totals.Count != 3 || seen || page.TrackFrom != "2027-04-20" {
 		t.Errorf("found %d, totals %d, seen %v, from %q", page.Total, totals.Count, seen, page.TrackFrom)
@@ -315,7 +316,7 @@ func TestAMerchantTheBankOnlyNamedAsTheHouseholdIsSeenByTheNameItShows(t *testin
 	back.Text = []string{"Kestrel Returns"}
 	h, _ := oneAccount(t, tuesday, 100000, back)
 	for merchant, want := range map[string]bool{"Kestrel Returns": true, holder: false} {
-		if seen, err := h.MerchantSeen(t.Context(), h.alex, merchant); err != nil || seen != want {
+		if _, seen, err := h.ResolveMerchant(t.Context(), h.alex, merchant); err != nil || seen != want {
 			t.Errorf("%q seen %v, want %v (%v)", merchant, seen, want, err)
 		}
 	}
@@ -481,5 +482,48 @@ func TestAnEmptyFirstRangeStillCarriesTheRateOfItsComparison(t *testing.T) {
 	h.must(err)
 	if sum.Currency.Code != "KZT" || sum.Rate == nil || sum.Rate.Rate != 500 || sum.Shown != 0 || sum.Account != 0 || sum.Other == nil || sum.Other.Total != 5000 {
 		t.Errorf("%s, rate %+v, shown %d, account %d, other %+v", sum.Currency.Code, sum.Rate, sum.Shown, sum.Account, sum.Other)
+	}
+}
+
+func TestAFilterByMerchantTakesTheCustomNameToo(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	find := func(name string) ([]string, error) {
+		got, err := h.Find(t.Context(), h.alex, Filter{Merchant: name, From: "2027-04-01"}, 0)
+		var names []string
+		for _, p := range got.Purchases {
+			names = append(names, p.Merchant)
+		}
+		return names, err
+	}
+	if got, err := find(" THE  shop "); err != nil || !slices.Equal(got, []string{"Plain Shop"}) {
+		t.Errorf("by the custom name: %v %v", got, err)
+	}
+
+	// Another shop given the same name makes it ambiguous, and a person is told so, not shown a guess.
+	h.must(h.store.RenameMerchant(t.Context(), "Mystery Co", "The shop"))
+	var bad *model.FieldError
+	if _, err := find("the shop"); !errors.As(err, &bad) || bad.Field != "merchant" {
+		t.Errorf("an ambiguous custom name gave %v", err)
+	}
+
+	// A custom name that is another shop's bank name does not take that shop's place.
+	h.must(h.store.RenameMerchant(t.Context(), "Mystery Co", "Tidewater Cafe"))
+	if got, err := find("tidewater cafe"); err != nil || !slices.Equal(got, []string{"Tidewater Cafe"}) {
+		t.Errorf("a bank name beside a custom one: %v %v", got, err)
+	}
+}
+
+func TestResolvingAMerchantGivesTheBanksKeyForEitherName(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	for name, want := range map[string]struct {
+		key  string
+		seen bool
+	}{"PLAIN shop": {"plain shop", true}, "the shop": {"plain shop", true}, "Nowhere": {"", false}, "Ancient Ltd": {"", false}} {
+		key, seen, err := h.ResolveMerchant(t.Context(), h.sam, name)
+		if err != nil || key != want.key || seen != want.seen {
+			t.Errorf("%q: %q %v %v", name, key, seen, err)
+		}
 	}
 }

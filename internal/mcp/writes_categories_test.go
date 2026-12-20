@@ -2,11 +2,14 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rossetv/budget/internal/model"
 )
 
@@ -401,5 +404,122 @@ func TestSetPurchaseCategoriesSaysWhatPutIsFor(t *testing.T) {
 		if tool.Name == "set_purchase_categories" && !strings.Contains(tool.Description, "put that purchase back") {
 			t.Errorf("the description does not say what put is for: %s", tool.Description)
 		}
+	}
+}
+
+func TestAShopIsFoundByItsCustomNameToo(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	cat := h.newCategory("Odds")
+	var named merchantRenamed
+	call(t, sam, "rename_merchant", map[string]any{"merchant": "Corner Grocer", "name": "The Grocer"}, &named)
+
+	var set merchantDefault
+	call(t, sam, "set_merchant_category", map[string]any{"merchant": "the GROCER", "category": fmt.Sprint(cat)}, &set)
+	if !set.Changed || set.Untrusted.Merchant != "Corner Grocer" || set.Following != 1 {
+		t.Errorf("set by the custom name: %+v", set)
+	}
+	var back merchantRenamed
+	call(t, sam, "rename_merchant", map[string]any{"merchant": "The Grocer", "name": ""}, &back)
+	if !back.Changed || back.Untrusted.Merchant != "Corner Grocer" || back.Untrusted.Before != "The Grocer" || back.Untrusted.After != "" {
+		t.Errorf("renamed by the custom name: %+v", back)
+	}
+}
+
+func TestACustomNameShownByTwoShopsIsRefusedAndABankNameWins(t *testing.T) {
+	h := newHome(t)
+	ctx := t.Context()
+	alex := h.claude(h.alex.Email)
+	h.must(h.store.RenameMerchant(ctx, "Corner Grocer", "The Shop"))
+	h.must(h.store.RenameMerchant(ctx, "Winter Market", "The Shop"))
+	var two refusal
+	if _, failed := call(t, alex, "rename_merchant", map[string]any{"merchant": "The Shop", "name": "Mine"}, &two); !failed || two.Error.Code != model.ProblemBadRequest || two.Error.Field != "merchant" {
+		t.Errorf("a shared custom name gave %+v", two)
+	}
+	var setTwo refusal
+	if _, failed := call(t, alex, "set_merchant_category", map[string]any{"merchant": "the shop", "category": "none"}, &setTwo); !failed || setTwo.Error.Code != model.ProblemBadRequest {
+		t.Errorf("a shared custom name on a default gave %+v", setTwo)
+	}
+
+	// A custom name equal to another shop's bank name leaves that bank name to mean its own shop.
+	h.must(h.store.RenameMerchant(ctx, "Winter Market", "Corner Grocer"))
+	var one merchantRenamed
+	call(t, alex, "rename_merchant", map[string]any{"merchant": "corner grocer", "name": "Mine"}, &one)
+	if !one.Changed || one.Untrusted.Merchant != "Corner Grocer" {
+		t.Errorf("the bank's name did not win: %+v", one)
+	}
+}
+
+func TestCategoryIconsAreListedInTheInputSchema(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	res, err := sam.ListTools(t.Context(), nil)
+	h.must(err)
+	seen := 0
+	for _, tool := range res.Tools {
+		if tool.Name != "create_category" && tool.Name != "change_category" {
+			continue
+		}
+		seen++
+		data, err := json.Marshal(tool.InputSchema)
+		h.must(err)
+		var schema struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		}
+		h.must(json.Unmarshal(data, &schema))
+		if got := schema.Properties["icon"].Enum; !slices.Equal(got, model.CategoryIcons) {
+			t.Errorf("%s lists icons %v", tool.Name, got)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("saw %d category tools", seen)
+	}
+}
+
+func TestAnUnknownIconIsRefusedWithTheIconsThatExist(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	res, err := sam.CallTool(t.Context(), &sdk.CallToolParams{Name: "create_category", Arguments: map[string]any{"name": "Coffee", "icon": "coffee"}})
+	text := ""
+	if err != nil {
+		text = err.Error()
+	} else {
+		for _, c := range res.Content {
+			text += c.(*sdk.TextContent).Text
+		}
+	}
+	if !strings.Contains(text, model.CategoryIcons[0]) || !strings.Contains(text, model.CategoryIcons[len(model.CategoryIcons)-1]) {
+		t.Errorf("the refusal does not name the icons: %s", text)
+	}
+}
+
+func TestDeleteSaysOthersLostItOnlyForAPersonWhoCannotSeeEverything(t *testing.T) {
+	h := newHome(t)
+	for _, c := range []struct {
+		email  string
+		hidden bool
+	}{{h.sam.Email, true}, {h.alex.Email, false}} {
+		cat := h.newCategory("Odds " + c.email[:3])
+		var gone categoryDeleted
+		said, _ := call(t, h.claude(c.email), "delete_category", map[string]any{"id": cat}, &gone)
+		if got := strings.Contains(said, "cannot see"); got != c.hidden {
+			t.Errorf("%s: %q", c.email, said)
+		}
+	}
+}
+
+func TestTheSentencesAgreeWithTheirCounts(t *testing.T) {
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	cat := h.newCategory("Odds")
+	said, _ := call(t, sam, "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(cat)}, &merchantDefault{})
+	if want := fmt.Sprintf("now defaults to category %d", cat); !strings.Contains(said, want) || strings.Contains(said, "from it follow") {
+		t.Errorf("default sentence: %s", said)
+	}
+	said, _ = call(t, sam, "rename_merchant", map[string]any{"merchant": "Corner Grocer", "name": "The Grocer"}, &merchantRenamed{})
+	if strings.Contains(said, "1 purchase now") {
+		t.Errorf("rename sentence: %s", said)
 	}
 }

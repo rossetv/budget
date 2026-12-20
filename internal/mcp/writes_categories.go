@@ -19,8 +19,13 @@ const maxChanges = 50
 const shared = " This is a real change, shared by the whole household, not a draft."
 
 func (t *tools) categoryWrites(s *sdk.Server) {
-	write(s, "create_category", "Add a category to the household's categories, with an icon from the app's list of category icons."+shared+" Any signed-in person may. The answer is the new category with its id, to use in set_purchase_categories and set_merchant_category.", false, t.createCategory)
-	write(s, "change_category", "Rename a category, change its icon, or both, by its id from list_categories."+shared+" Its purchases stay in it. The answer says what it was and what it is now; if nothing differs it says nothing changed.", false, t.changeCategory)
+	writeSchema(s, "create_category", categorySchema(map[string]any{
+		"name": map[string]any{"type": "string", "description": "1 to 30 characters"},
+	}, "name", "icon"), "Add a category to the household's categories, with an icon from the app's list of category icons."+shared+" Any signed-in person may. The answer is the new category with its id, to use in set_purchase_categories and set_merchant_category.", false, t.createCategory)
+	writeSchema(s, "change_category", categorySchema(map[string]any{
+		"id":   map[string]any{"type": "integer", "description": "the category's id from list_categories"},
+		"name": map[string]any{"type": "string", "description": "the new name, 1 to 30 characters"},
+	}, "id"), "Rename a category, change its icon, or both, by its id from list_categories."+shared+" Its purchases stay in it. The answer says what it was and what it is now; if nothing differs it says nothing changed.", false, t.changeCategory)
 	write(s, "delete_category", "Delete a category by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists, of those, the purchases this person can see whose own category it was and the shops they can see that had it as default, so they can be put back with create_category, set_purchase_categories and set_merchant_category. Deleting a built-in category also uncategorises the purchases that showed it from the bank's own code; those cannot be put back, because a category made again gets a new id, and the answer counts the ones this person can see.", true, t.deleteCategory)
 	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised even if its shop has a default, or \"merchant\" to drop the choice made for it so that it follows its shop's default and the bank's code.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now, the ones that already had it, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back.", false, t.setPurchaseCategories)
 	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of this person's purchases show it.", false, t.renameMerchant)
@@ -62,12 +67,33 @@ func refOf(c model.Category) categoryRef {
 	return categoryRef{ID: c.ID, Icon: c.Icon, Untrusted: refName{shortened(c.Name)}}
 }
 
+// writeSchema is write for a tool whose input schema is given instead of read from its input type.
+func writeSchema[In any](s *sdk.Server, name string, schema map[string]any, description string, destructive bool, run func(context.Context, In) (any, string, error)) {
+	serve(s, &sdk.Tool{Name: name, Description: description, InputSchema: schema, Annotations: &sdk.ToolAnnotations{
+		ReadOnlyHint: false, IdempotentHint: false, DestructiveHint: &destructive, OpenWorldHint: &no,
+	}}, run)
+}
+
+func unknownIcon() error {
+	return badInput{"icon", "icon must be one of: " + strings.Join(model.CategoryIcons, ", ") + "."}
+}
+
+// categorySchema is the input schema of the tools that take a category icon, with the app's icons as the
+// choices; props are the other properties as JSON schema, and required the ones that must be given.
+func categorySchema(props map[string]any, required ...string) map[string]any {
+	props["icon"] = map[string]any{"type": "string", "enum": model.CategoryIcons, "description": "the category's icon"}
+	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+}
+
 type newCategory struct {
 	Name string `json:"name" jsonschema:"1 to 30 characters"`
 	Icon string `json:"icon" jsonschema:"one of the app's category icons"`
 }
 
 func (t *tools) createCategory(ctx context.Context, in newCategory) (any, string, error) {
+	if !model.ValidIcon(in.Icon) {
+		return nil, "", unknownIcon()
+	}
 	name, icon, err := model.CheckCategory(model.CategoryInput{Name: in.Name, Icon: in.Icon})
 	if err != nil {
 		return nil, "", err
@@ -116,6 +142,9 @@ func (t *tools) changeCategory(ctx context.Context, in categoryChange) (any, str
 		want.Name = *in.Name
 	}
 	if in.Icon != nil {
+		if !model.ValidIcon(*in.Icon) {
+			return nil, "", unknownIcon()
+		}
 		want.Icon = *in.Icon
 	}
 	name, icon, err := model.CheckCategory(want)
@@ -211,13 +240,16 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if err := t.store.RemoveCategory(ctx, in.ID); err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("Deleted the category with id %d. It was the own category of %s and the default of %s that this person can see; they can be put back with create_category, set_purchase_categories and set_merchant_category. Purchases this person cannot see also lost it and are not listed.",
+	said := fmt.Sprintf("Deleted the category with id %d. It was chosen for %s and was the default of %s; these can be put back with create_category, set_purchase_categories and set_merchant_category.",
 		c.ID, plural(out.PurchasesTotal, "purchase"), plural(len(out.Merchants), "shop"))
+	if t.me.LookBack != model.LookBackEverything {
+		said += " Purchases this person cannot see may also have lost it; they are not listed."
+	}
 	if out.PurchasesTotal > len(out.Purchases) {
 		said += fmt.Sprintf(" Detail is given for the first %d purchases only; purchaseIds holds all %d.", len(out.Purchases), out.PurchasesTotal)
 	}
 	if out.BankCoded > 0 {
-		said += fmt.Sprintf(" %s showed it from the bank's own merchant code and are now uncategorised; they cannot be put back, because a category made again gets a new id.", plural(out.BankCoded, "purchase"))
+		said += fmt.Sprintf(" Purchases that showed it from the bank's own merchant code: %d. They are now uncategorised and cannot be put back, because a category made again gets a new id.", out.BankCoded)
 	}
 	return out, said, nil
 }
@@ -407,9 +439,10 @@ type merchantRenamed struct {
 	Changed   bool         `json:"changed"`
 }
 
-// merchantRow gives the shop's row among what this person may see, and not-found when there is none.
+// merchantRow gives the shop's row among what this person may see, and not-found when there is none. The
+// shop may be named by the bank's name or by its custom one.
 func (t *tools) merchantRow(ctx context.Context, merchant string) (view.MerchantRow, error) {
-	seen, err := t.view.MerchantSeen(ctx, t.me, merchant)
+	key, seen, err := t.view.ResolveMerchant(ctx, t.me, merchant)
 	if err != nil {
 		return view.MerchantRow{}, err
 	}
@@ -420,7 +453,6 @@ func (t *tools) merchantRow(ctx context.Context, merchant string) (view.Merchant
 	if err != nil {
 		return view.MerchantRow{}, err
 	}
-	key := model.MerchantKey(merchant)
 	i := slices.IndexFunc(sum.Merchants, func(m view.MerchantRow) bool { return m.Key == key })
 	if i < 0 {
 		return view.MerchantRow{}, model.ErrNotFound
@@ -444,13 +476,13 @@ func (t *tools) renameMerchant(ctx context.Context, in merchantRename) (any, str
 	if row.Custom == name {
 		return out, "Nothing changed: it already shows that name.", nil
 	}
-	if err := t.store.RenameMerchant(ctx, in.Merchant, name); err != nil {
+	if err := t.store.RenameMerchant(ctx, row.Merchant, name); err != nil {
 		return nil, "", err
 	}
 	out.Changed = true
-	said := fmt.Sprintf("Its %s now show the new name.", plural(row.Count, "purchase"))
+	said := fmt.Sprintf("The new name now shows on %s.", plural(row.Count, "purchase"))
 	if name == "" {
-		said = fmt.Sprintf("Its %s now show the bank's own name.", plural(row.Count, "purchase"))
+		said = fmt.Sprintf("The bank's own name now shows on %s.", plural(row.Count, "purchase"))
 	}
 	return out, said, nil
 }
@@ -498,7 +530,7 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 		r := refOf(c)
 		before = &r
 	}
-	mine, err := t.view.FindAll(ctx, t.me, view.Filter{Merchant: in.Merchant})
+	mine, err := t.view.FindAll(ctx, t.me, view.Filter{Merchant: row.Merchant})
 	if err != nil {
 		return nil, "", err
 	}
@@ -514,12 +546,12 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 	if row.CategoryID == 0 && want == nil || want != nil && row.CategoryID == *want {
 		return out, "Nothing changed: it already has that default.", nil
 	}
-	if err := t.store.SetMerchantCategory(ctx, in.Merchant, want); err != nil {
+	if err := t.store.SetMerchantCategory(ctx, row.Merchant, want); err != nil {
 		return nil, "", err
 	}
 	out.Changed = true
 	if after == nil {
 		return out, "Removed the shop's default category.", nil
 	}
-	return out, fmt.Sprintf("The shop's default is now the category with id %d; %s from it follow it.", after.ID, plural(following, "purchase")), nil
+	return out, fmt.Sprintf("The shop now defaults to category %d. Purchases that follow it: %d.", after.ID, following), nil
 }

@@ -75,7 +75,7 @@ type Filter struct {
 	From, To      model.Date
 	CategoryID    int64
 	Uncategorised bool         // no category of its own, from the merchant or from the bank's code
-	Merchant      string       // the bank's name for it, matched as MerchantKey does
+	Merchant      string       // the bank's name for it, or the household's custom one; matched as MerchantKey does
 	Text          string       // in the name, the merchant or the bank's text, whatever the case
 	Min, Max      *model.Cents // on the amount as shown
 	// Bounds, when set, gives Min and Max once the currency the list is shown in is known, which is the
@@ -285,6 +285,15 @@ func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit
 		return PurchasePage{}, err
 	}
 	out := PurchasePage{Basis: basis, Purchases: []Found{}}
+	if f.Merchant != "" {
+		key, seen, err := s.merchantKey(f.Merchant)
+		if err != nil {
+			return PurchasePage{}, err
+		}
+		if seen {
+			f.Merchant = key
+		}
+	}
 	if f.Bounds != nil {
 		if f.Min, f.Max, err = f.Bounds(list.Currency); err != nil {
 			return PurchasePage{}, err
@@ -374,15 +383,40 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 	return out, nil
 }
 
-// MerchantSeen says whether any purchase the person may see is from the merchant, so that a rule for one
-// they have never seen can be refused.
-func (v *View) MerchantSeen(ctx context.Context, p model.Person, merchant string) (bool, error) {
+// ResolveMerchant gives the key of the merchant that name means among the purchases the person may see, and
+// whether there is one, so that a rule for a merchant they have never seen can be refused. The name is the
+// bank's or the household's custom one, whatever the case; where both could mean a merchant the bank's wins,
+// and a custom name shared by several merchants is refused.
+func (v *View) ResolveMerchant(ctx context.Context, p model.Person, name string) (string, bool, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	key := model.MerchantKey(merchant)
-	return slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return model.MerchantKey(s.purchase(b).Merchant) == key }), nil
+	return s.merchantKey(name)
+}
+
+func (s *sight) merchantKey(name string) (string, bool, error) {
+	want := model.MerchantKey(name)
+	keys := map[string]bool{}
+	for _, b := range s.money.spending() {
+		keys[model.MerchantKey(s.purchase(b).Merchant)] = true
+	}
+	if keys[want] {
+		return want, true, nil
+	}
+	var found []string
+	for key := range keys {
+		if custom := s.merchants[key].Custom; custom != "" && model.MerchantKey(custom) == want {
+			found = append(found, key)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", false, nil
+	case 1:
+		return found[0], true, nil
+	}
+	return "", false, &model.FieldError{Field: "merchant", Message: "Several shops show that name: use the bank's own name for the one meant."}
 }
 
 // MerchantPurchases lists the purchases the person may see from the merchant, newest first.
