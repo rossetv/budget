@@ -1577,6 +1577,7 @@ button.row.add > svg {
   display: grid;
   gap: 12px;
 }
+.catav {
   width: 42px;
   height: 42px;
   flex: none;
@@ -1724,6 +1725,12 @@ input[type='text'].titleedit {
   width: 14px;
   height: 14px;
   flex: none;
+}
+.buy small.memo .note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .noterow {
   display: flex;
