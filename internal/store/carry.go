@@ -139,24 +139,28 @@ func place(claims []claim, targets []target) []pair {
 		return edge{claim: c, key: t.key, days: days}, c.same(t.purchase) && days <= looseDays
 	}))
 
-	// A claim that only showed a category comes after, so that it never takes a booking from one with things.
-	for _, joins := range []func(c claim) bool{
-		func(c claim) bool { return c.things },
-		func(c claim) bool { return !c.things && c.shows },
-	} {
-		byMerchant := map[string][]edge{}
-		for _, e := range edges(joins, near) {
-			byMerchant[e.claim.merchant] = append(byMerchant[e.claim.merchant], e)
+	byMerchant := map[string][]edge{}
+	for _, e := range edges(givesOrShows, near) {
+		byMerchant[e.claim.merchant] = append(byMerchant[e.claim.merchant], e)
+	}
+	for _, es := range byMerchant {
+		if small(es) {
+			for _, e := range best(es) {
+				take(e.claim, e.key)
+			}
+			continue
 		}
-		for _, es := range byMerchant {
-			if small(es) {
-				for _, e := range best(es) {
-					take(e.claim, e.key)
-				}
+		// A claim that only showed a category never takes a booking from one with things.
+		var gives, shows []edge
+		for _, e := range es {
+			if e.claim.things {
+				gives = append(gives, e)
 			} else {
-				greedy(es)
+				shows = append(shows, e)
 			}
 		}
+		greedy(gives)
+		greedy(shows)
 	}
 
 	// The bank often rewrites the text when it books, so the merchant differs.
@@ -185,8 +189,9 @@ func small(es []edge) bool {
 	return len(claims) <= bruteLimit && len(targets) <= bruteLimit
 }
 
-// best tries every way of pairing the edges' claims and targets, and keeps the one with the most pairs, then
-// with the closest pairs closest: a greedy pick of the closest pair can leave a claim without the one it fits.
+// best tries every way of pairing the edges' claims and targets, and keeps the one with the most pairs of claims
+// with things, then the most pairs, then with the closest pairs closest: a greedy pick of the closest pair can
+// leave a claim without the one it fits.
 func best(es []edge) []edge {
 	byClaim := map[int64][]edge{}
 	var ids []int64
@@ -220,6 +225,17 @@ func best(es []edge) []edge {
 }
 
 func closer(a, b []edge) bool {
+	gives := func(es []edge) (n int) {
+		for _, e := range es {
+			if e.claim.things {
+				n++
+			}
+		}
+		return n
+	}
+	if ga, gb := gives(a), gives(b); ga != gb {
+		return ga > gb
+	}
 	if len(a) != len(b) {
 		return len(a) > len(b)
 	}
@@ -304,7 +320,8 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	taken := map[string]bool{}
 	for _, p := range place(claims, targets) {
 		taken[p.key] = true
-		if err := give(ctx, tx, p.claim, p.key, purchaseOf(byKey[p.key], accounts).merchant); err != nil {
+		merchant := purchaseOf(byKey[p.key], accounts).merchant
+		if err := give(ctx, tx, p.claim, p.key, merchant, before.remembered[merchant] != 0); err != nil {
 			return err
 		}
 	}
@@ -371,16 +388,17 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 }
 
 // give hands what was parked to the entry at key, which keeps what it has. A hold that followed its merchant
-// keeps that merchant's category when it books under another.
-func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string) error {
+// keeps that merchant's category when it books under another, unless that one has a category of its own:
+// matched by amount alone, it may be another shop's purchase.
+func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remembered bool) error {
 	for _, q := range []string{
 		`INSERT OR IGNORE INTO entry_categories (account, key, category) SELECT account, ?2, category FROM parked
-			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL)`,
+			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL AND NOT ?4)`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
 		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
 		`DELETE FROM parked WHERE id = ?1`,
 	} {
-		if _, err := tx.ExecContext(ctx, q, id, key, merchant); err != nil {
+		if _, err := tx.ExecContext(ctx, q, id, key, merchant, remembered); err != nil {
 			return err
 		}
 	}
