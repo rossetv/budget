@@ -2,7 +2,9 @@ package view
 
 import (
 	"slices"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -303,5 +305,77 @@ func TestAComparisonStaysInOneCurrencyWhenOnlyOneRangeHasARate(t *testing.T) {
 	h.must(err)
 	if both.Currency.Code != "EUR" || both.NoRate == nil || both.NoRate.Why == "" || both.Total != 1000 || both.Other.Total != 400 || both.Diff != 600 {
 		t.Errorf("together: %s %+v total %d other %d", both.Currency.Code, both.NoRate, both.Total, both.Other.Total)
+	}
+}
+
+func TestAMerchantTheBankOnlyNamedAsTheHouseholdIsSeenByTheNameItShows(t *testing.T) {
+	t.Parallel()
+	back := bought("2027-05-03", "2222", 1500)
+	back.Creditor.Name = holder
+	back.Text = []string{"Kestrel Returns"}
+	h, _ := oneAccount(t, tuesday, 100000, back)
+	for merchant, want := range map[string]bool{"Kestrel Returns": true, holder: false} {
+		if seen, err := h.MerchantSeen(t.Context(), h.alex, merchant); err != nil || seen != want {
+			t.Errorf("%q seen %v, want %v (%v)", merchant, seen, want, err)
+		}
+	}
+}
+
+func TestAnEmptyResultInAChosenCurrencySaysWhyNothingWasTranslated(t *testing.T) {
+	t.Parallel()
+	h := translated(t, fakeRates{})
+	page, err := h.Find(t.Context(), h.sam, Filter{From: "2026-01-01", To: "2026-01-02"}, 0)
+	h.must(err)
+	if len(page.Purchases) != 0 || page.Currency.Code != "EUR" || page.NoRate == nil || page.NoRate.Why == "" {
+		t.Errorf("%s, no rate %+v", page.Currency.Code, page.NoRate)
+	}
+}
+
+func TestTotalsByPeriodInAChosenCurrencyMatchThePageToTheCent(t *testing.T) {
+	t.Parallel()
+	// Three small purchases that round up one by one, but not when the period's sum is translated once.
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-05-03", "2222", 1),
+		bought("2027-05-03", "3333", 1),
+		bought("2027-04-26", "2222", 1),
+		bought("2027-04-26", "3333", 1),
+		bought("2027-04-26", "4444", 1),
+	)
+	h.weekly(40000)
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-04-01": 150})
+	got, err := h.Totals(t.Context(), h.sam, ByPeriod, Range{From: "2027-04-01"}, nil)
+	h.must(err)
+	var sum model.Cents
+	for _, g := range got.Groups {
+		var ago int
+		for ago = 0; h.period(h.sam, ago).Period.First != model.Date(g.Key); ago++ {
+		}
+		if spent := h.period(h.sam, ago).Period.Spent; spent != g.Total {
+			t.Errorf("period of %s: page says %d, totals %d", g.Key, spent, g.Total)
+		}
+		sum += g.Total
+	}
+	if got.Total != sum {
+		t.Errorf("the total %d is not the periods' %d", got.Total, sum)
+	}
+}
+
+func TestTotalsByPeriodOfAThousandsOfPurchasesAreQuick(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for i := range 4000 {
+		day := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i%360)
+		e := bought(model.Date(day.Format(time.DateOnly)), "2222", model.Cents(100+i))
+		e.Reference += strconv.Itoa(i)
+		entries = append(entries, e)
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.weekly(40000)
+	start := time.Now()
+	_, err := h.Totals(t.Context(), h.alex, ByPeriod, Range{From: "2026-01-01"}, nil)
+	h.must(err)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %s", took)
 	}
 }

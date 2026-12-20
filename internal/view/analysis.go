@@ -148,12 +148,23 @@ func (v *View) scan(ctx context.Context, p model.Person, wanted func(model.Date)
 	return s, list, s.translate(ctx, &list)
 }
 
-func (s *sight) basis(list model.PurchaseList) Basis {
+// basis says what the list is in. With nothing in it there is no purchase to carry the reason a rate is
+// missing, so it is asked for again.
+func (s *sight) basis(ctx context.Context, list model.PurchaseList) (Basis, error) {
 	b := Basis{Currency: list.Currency, Since: s.money.from(), TrackFrom: s.ledger.Installation.TrackFrom}
 	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil && list.Purchases[0].Rate.Why != "" {
 		b.NoRate = list.Purchases[0].Rate
 	}
-	return b
+	if _, ok := s.wanted(); ok && len(list.Purchases) == 0 && list.Currency == s.money.rules.Currency() {
+		c, err := s.conversion(ctx, s.money.rules.Today())
+		if err != nil {
+			return Basis{}, err
+		}
+		if !c.active() {
+			b.NoRate = c.line
+		}
+	}
+	return b, nil
 }
 
 func inRange(from, to model.Date) func(model.Date) bool { return Range{from, to}.has }
@@ -164,7 +175,11 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 	if err != nil {
 		return CategorySummary{}, err
 	}
-	out := CategorySummary{Basis: s.basis(list), Categories: []CategoryRow{}}
+	basis, err := s.basis(ctx, list)
+	if err != nil {
+		return CategorySummary{}, err
+	}
+	out := CategorySummary{Basis: basis, Categories: []CategoryRow{}}
 	at := map[int64]int{}
 	for _, c := range s.categoryList() {
 		at[c.ID] = len(out.Categories)
@@ -220,7 +235,11 @@ func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (
 	if err != nil {
 		return PurchasePage{}, err
 	}
-	out := PurchasePage{Basis: s.basis(list), Purchases: []Found{}}
+	basis, err := s.basis(ctx, list)
+	if err != nil {
+		return PurchasePage{}, err
+	}
+	out := PurchasePage{Basis: basis, Purchases: []Found{}}
 	if f.Bounds != nil {
 		if f.Min, f.Max, err = f.Bounds(list.Currency); err != nil {
 			return PurchasePage{}, err
@@ -246,7 +265,11 @@ func (v *View) MerchantSummary(ctx context.Context, p model.Person, from, to mod
 	if err != nil {
 		return MerchantSummary{}, err
 	}
-	out := MerchantSummary{Basis: s.basis(list), Merchants: []MerchantRow{}}
+	basis, err := s.basis(ctx, list)
+	if err != nil {
+		return MerchantSummary{}, err
+	}
+	out := MerchantSummary{Basis: basis, Merchants: []MerchantRow{}}
 	at := map[string]int{}
 	for _, pu := range list.Purchases {
 		key := model.MerchantKey(pu.Merchant)
@@ -275,7 +298,7 @@ func (v *View) MerchantSeen(ctx context.Context, p model.Person, merchant string
 		return false, err
 	}
 	key := model.MerchantKey(merchant)
-	return slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return model.MerchantKey(shop(b)) == key }), nil
+	return slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return model.MerchantKey(s.purchase(b).Merchant) == key }), nil
 }
 
 // MerchantPurchases lists the purchases the person may see from the merchant, newest first.
@@ -295,13 +318,36 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	if err != nil {
 		return Totals{}, err
 	}
-	out := Totals{Basis: s.basis(list), Groups: []Group{}}
+	basis, err := s.basis(ctx, list)
+	if err != nil {
+		return Totals{}, err
+	}
+	out := Totals{Basis: basis, Groups: []Group{}}
 	if b != nil {
 		out.Other = &Slot{}
 	}
 	at := map[string]int{}
+	// A period's sum is translated once, as the page does, so each group of periods adds up account amounts.
+	type asked struct {
+		last        model.Date
+		ago         int
+		mine, other model.Cents
+	}
+	periods, ago := map[int]model.PeriodSum{}, map[string]*asked{}
+	period := func(n int) model.PeriodSum {
+		if _, ok := periods[n]; !ok {
+			periods[n] = s.money.rules.Period(n)
+		}
+		return periods[n]
+	}
+	account := func(p model.Purchase) model.Cents {
+		if p.Paid != nil {
+			return *p.Paid
+		}
+		return p.Amount
+	}
 	for _, pu := range list.Purchases {
-		key, label := s.groupOf(by, pu)
+		key, label := s.groupOf(by, pu, period)
 		i, ok := at[key]
 		if !ok {
 			i = len(out.Groups)
@@ -311,14 +357,40 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 				g.Other = &Slot{}
 			}
 			out.Groups = append(out.Groups, g)
+			n := max(s.money.rules.Ago(pu.Date), 0)
+			ago[key] = &asked{ago: n}
+			if by == ByPeriod {
+				ago[key].last = period(n).Last
+			}
 		}
 		if a.has(pu.Date) {
 			out.Groups[i].add(pu)
 			out.add(pu)
+			ago[key].mine += account(pu)
 		}
 		if b != nil && b.has(pu.Date) {
 			out.Groups[i].Other.add(pu)
 			out.Other.add(pu)
+			ago[key].other += account(pu)
+		}
+	}
+	if _, translated := s.wanted(); by == ByPeriod && translated && out.Currency != s.money.rules.Currency() {
+		out.Total = 0
+		if out.Other != nil {
+			out.Other.Total = 0
+		}
+		for i := range out.Groups {
+			g, w := &out.Groups[i], ago[out.Groups[i].Key]
+			c, err := s.conversion(ctx, s.stands(w.ago, w.last))
+			if err != nil {
+				return Totals{}, err
+			}
+			g.Total = c.cents(w.mine)
+			out.Total += g.Total
+			if g.Other != nil {
+				g.Other.Total = c.cents(w.other)
+				out.Other.Total += g.Other.Total
+			}
 		}
 	}
 	for i := range out.Groups {
@@ -348,7 +420,7 @@ func (s *Slot) total() model.Cents {
 
 // groupOf gives the key a purchase is grouped under, which sorts in time order for the groups of time, and
 // the words for it.
-func (s *sight) groupOf(by Grouping, p model.Purchase) (key, label string) {
+func (s *sight) groupOf(by Grouping, p model.Purchase, period func(ago int) model.PeriodSum) (key, label string) {
 	switch by {
 	case ByCategory:
 		if p.CategoryID == 0 {
@@ -358,7 +430,7 @@ func (s *sight) groupOf(by Grouping, p model.Purchase) (key, label string) {
 	case ByMerchant:
 		return model.MerchantKey(p.Merchant), p.Merchant
 	case ByPeriod:
-		per := s.money.rules.Period(max(s.money.rules.Ago(p.Date), 0))
+		per := period(max(s.money.rules.Ago(p.Date), 0))
 		return string(per.First), string(per.First) + " to " + string(per.Last)
 	}
 	t, _ := time.Parse(time.DateOnly, string(p.Date))
