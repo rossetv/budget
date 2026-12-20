@@ -87,6 +87,13 @@ func TestPlacePairsAClaimWithItsBooking(t *testing.T) {
 			name:    "a hold that showed its merchant's category, near in amount at that merchant",
 			claims:  []claim{shown(held(1, "", "harbour grill", 1850))},
 			targets: []target{booking("t", "", "harbour grill", 1900)},
+			want:    []pair{{1, "t"}},
+		},
+		{
+			name:    "a hold with something to give takes a near booking first from one that only showed a category",
+			claims:  []claim{shown(held(1, "", "harbour grill", 1850)), held(2, "", "harbour grill", 1800)},
+			targets: []target{booking("t", "", "harbour grill", 1860)},
+			want:    []pair{{2, "t"}},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

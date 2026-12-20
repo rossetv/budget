@@ -44,7 +44,7 @@ func purchaseOf(e model.Entry, accounts []model.Account) purchase {
 
 // claim is a parked hold. One with no things to give takes part only to take its own booking, which keeps
 // another claim from taking it: by its reference, and where it showed its merchant's category, which it keeps
-// under another merchant's name, by its content or amount too.
+// under another merchant's name, by its content, merchant or amount too.
 type claim struct {
 	id     int64
 	things bool // a note, a receipt or a category of its own
@@ -139,17 +139,23 @@ func place(claims []claim, targets []target) []pair {
 		return edge{claim: c, key: t.key, days: days}, c.same(t.purchase) && days <= looseDays
 	}))
 
-	byMerchant := map[string][]edge{}
-	for _, e := range edges(func(c claim) bool { return c.things }, near) {
-		byMerchant[e.claim.merchant] = append(byMerchant[e.claim.merchant], e)
-	}
-	for _, es := range byMerchant {
-		if small(es) {
-			for _, e := range best(es) {
-				take(e.claim, e.key)
+	// A claim that only showed a category comes after, so that it never takes a booking from one with things.
+	for _, joins := range []func(c claim) bool{
+		func(c claim) bool { return c.things },
+		func(c claim) bool { return !c.things && c.shows },
+	} {
+		byMerchant := map[string][]edge{}
+		for _, e := range edges(joins, near) {
+			byMerchant[e.claim.merchant] = append(byMerchant[e.claim.merchant], e)
+		}
+		for _, es := range byMerchant {
+			if small(es) {
+				for _, e := range best(es) {
+					take(e.claim, e.key)
+				}
+			} else {
+				greedy(es)
 			}
-		} else {
-			greedy(es)
 		}
 	}
 
@@ -301,6 +307,12 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 		if err := give(ctx, tx, p.claim, p.key, purchaseOf(byKey[p.key], accounts).merchant); err != nil {
 			return err
 		}
+	}
+	// A claim that only showed its merchant's category is kept no longer than its read: left parked, it would
+	// put that category on another shop's purchase of the same amount, and nothing the person set is lost.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND NOT has_category AND note IS NULL AND image IS NULL
+		AND category IS NOT NULL`, account); err != nil {
+		return err
 	}
 	var booked []model.Entry
 	for _, e := range entries {

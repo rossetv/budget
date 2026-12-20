@@ -431,6 +431,40 @@ func TestAHoldWithoutAReferenceBookedUnderAnotherNameKeepsItsMerchantsCategory(t
 	}
 }
 
+func bakery(reference string, amount model.Cents, day model.Date) model.Entry {
+	e := meal(reference, "BOOK", amount, day, "Corner Bakery 123")
+	e.Creditor = model.Party{Name: "Corner Bakery"}
+	return e
+}
+
+func TestAHoldThatBookedWithATipLeavesItsCategoryOffAnotherShopsPurchase(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	eatingOut, groceries := model.CategoryEatingOut, model.CategoryGroceries
+	must(t, s.SetMerchantCategory(t.Context(), "Harbour Grill", &eatingOut))
+	must(t, s.SetMerchantCategory(t.Context(), "Corner Bakery", &groceries))
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
+	tipped := meal("final", "BOOK", 2300, "2026-03-02", "Dinner incl. service")
+	read(t, s, id, tipped)
+	read(t, s, id, tipped, bakery("bread", 2000, "2026-03-03"))
+	if got := entryKeyed(t, s, "bread").Category; got != nil {
+		t.Fatalf("the bakery's purchase has category %v of its own, want it to follow groceries", *got)
+	}
+}
+
+func TestACancelledHoldLeavesItsMerchantsCategoryOffAnotherShopsPurchase(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	eatingOut := model.CategoryEatingOut
+	must(t, s.SetMerchantCategory(t.Context(), "Harbour Grill", &eatingOut))
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
+	read(t, s, id)
+	read(t, s, id, bakery("bread", 2000, "2026-03-03"))
+	if got := entryKeyed(t, s, "bread").Category; got != nil {
+		t.Fatalf("the bakery's purchase has category %v of its own, want none", *got)
+	}
+}
+
 func TestAReceiptAndTheAttachmentsAreReadWhileAnotherProcessWrites(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
