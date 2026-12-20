@@ -16,12 +16,14 @@ func (t *tools) houseWrites(s *sdk.Server) {
 		"first is the budget's first day (YYYY-MM-DD): for add, the day it begins (leave out for from the beginning); for change and remove, which budget "+
 		"(the word beginning, or its first day, as get_budget's budgets list it), and a change keeps that first day unless new_first gives another (YYYY-MM-DD, or beginning). "+
 		"amount is in major units, a decimal string such as \"300.00\", in the account's currency; leave it out when matched. "+
-		"every is daily, weekly or monthly; day is the weekday 1 (Monday) to 7, or the day of the month 1 to 31, and is read only when first is left out (0 for daily). "+
+		"every is daily, weekly or monthly; day is the weekday 1 (Monday) to 7, or the day of the month 1 to 31, and is read only when first is left out (0 for daily): "+
+		"with a first day, the budget follows that day's weekday or day of the month and day is ignored. "+
+		"On change, anything left out (amount, every, day, matched, pick) keeps the budget's current value; a change that alters nothing is not made. "+
 		"matched follows a regular transfer instead of an amount; pick names the transfer, or leave it out to let the app choose. "+
 		"The figures of periods already made change with it. The answer lists the budgets before and after, and how many past periods the change touches.", true, t.changeBudget)
 	write(s, "set_tracking_start", "Admin only. Choose the day tracking starts: purchases before it are hidden from everyone's figures, nothing is deleted, "+
 		"and they come back if the start moves earlier. from is a day, YYYY-MM-DD, never after today, or an empty string to track everything. "+
-		"The answer says the start before and after, and how many purchases are hidden before and after.", true, t.setTracking)
+		"The answer says the start before and after, and how many purchases are hidden before and after; the same start changes nothing.", true, t.setTracking)
 	write(s, "set_counted_accounts", "Admin only. Choose which accounts count in everyone's figures: accounts is every account that counts from now on, by the ids that "+
 		"what_is_not_counted lists, with every account's id. At least one, all in one currency, all open. This asks no bank anything: an account newly counted "+
 		"shows figures only once the app next reads its bank on its own. The answer lists the counted accounts before and after.", true, t.setCounted)
@@ -65,15 +67,23 @@ type budgetText struct {
 var everyNames = map[model.Length]string{model.Daily: "daily", model.Weekly: "weekly", model.Monthly: "monthly"}
 
 func (t *tools) budgetRows(ctx context.Context) ([]budgetRow, model.Currency, error) {
-	s, err := t.view.Settings(ctx)
+	entries, cur, err := t.budgetEntries(ctx)
 	if err != nil {
 		return nil, model.Currency{}, err
 	}
 	rows := []budgetRow{}
-	for _, e := range s.Budgets.Entries {
+	for _, e := range entries {
 		rows = append(rows, budgetRowOf(e))
 	}
-	return rows, s.Budget.Currency, nil
+	return rows, cur, nil
+}
+
+func (t *tools) budgetEntries(ctx context.Context) ([]model.BudgetEntry, model.Currency, error) {
+	s, err := t.view.Settings(ctx)
+	if err != nil {
+		return nil, model.Currency{}, err
+	}
+	return s.Budgets.Entries, s.Budget.Currency, nil
 }
 
 func budgetRowOf(e model.BudgetEntry) budgetRow {
@@ -98,8 +108,9 @@ type budgetIn struct {
 }
 
 type budgetChanged struct {
-	Before []budgetRow `json:"before"`
-	After  []budgetRow `json:"after"`
+	Changed bool        `json:"changed"`
+	Before  []budgetRow `json:"before"`
+	After   []budgetRow `json:"after"`
 	// Changes is how many periods already made the change touches, Hidden how many of those are before the tracking start.
 	Changes int `json:"changes"`
 	Hidden  int `json:"hidden"`
@@ -109,19 +120,37 @@ func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, err
 	if err := t.adminOnly(); err != nil {
 		return nil, "", err
 	}
-	before, cur, err := t.budgetRows(ctx)
+	entries, cur, err := t.budgetEntries(ctx)
 	if err != nil {
 		return nil, "", err
+	}
+	before := []budgetRow{}
+	for _, e := range entries {
+		before = append(before, budgetRowOf(e))
 	}
 	decimals := cur.Decimals
 	if cur.Code == "" {
 		decimals = 2
 	}
-	e, err := budgetEditOf(in, decimals)
+	gone := badInput{"first", "No budget begins on that day."}
+	var was *model.BudgetEntry
+	if in.Op == "change" {
+		for i := range entries {
+			if f := model.Date(in.First); entries[i].First == f || (f == model.BudgetBeginning && entries[i].First == "") {
+				was = &entries[i]
+			}
+		}
+		if was == nil && in.First != "" {
+			return nil, "", gone
+		}
+	}
+	e, err := budgetEditOf(in, decimals, was)
 	if err != nil {
 		return nil, "", err
 	}
-	gone := badInput{"first", "No budget begins on that day."}
+	if was != nil && sameBudget(*was, e.Input) {
+		return budgetChanged{Before: before, After: before}, "Nothing changed: that budget already has those values.", nil
+	}
 	outlook, err := t.view.PreviewBudgets(ctx, e)
 	if err != nil {
 		return nil, "", refused(err, gone)
@@ -133,14 +162,31 @@ func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("Budget %s done: now %s. %s of the periods already made change", in.Op, plural(len(after), "budget"), plural(outlook.Changes, "period"))
+	said := fmt.Sprintf("Budget %s. There are now %s. Periods already made that change: %d", map[string]string{"add": "added", "change": "changed", "remove": "removed"}[in.Op],
+		plural(len(after), "budget"), outlook.Changes)
 	if outlook.Hidden > 0 {
 		said += fmt.Sprintf(", %d of them before the tracking start", outlook.Hidden)
 	}
-	return budgetChanged{Before: before, After: after, Changes: outlook.Changes, Hidden: outlook.Hidden}, said + ".", nil
+	said += "."
+	if in.Day != 0 && e.Input.First != "" && in.Op != "remove" {
+		said += " The day follows the first day, not day."
+	}
+	return budgetChanged{Changed: true, Before: before, After: after, Changes: outlook.Changes, Hidden: outlook.Hidden}, said, nil
 }
 
-func budgetEditOf(in budgetIn, decimals int) (model.BudgetEdit, error) {
+// sameBudget says whether an entry already has what a change would give it. The day is only part of a budget that has no first day.
+func sameBudget(was model.BudgetEntry, in model.BudgetInput) bool {
+	if was.First != in.First || was.Matched != in.Matched || (in.Matched && was.Pick != in.Pick) {
+		return false
+	}
+	if in.Matched {
+		return true
+	}
+	return was.Amount != nil && *was.Amount == in.Amount && was.Every == in.Every && (in.First != "" || was.Day == in.Day)
+}
+
+// budgetEditOf reads the input; for a change, was is the budget meant and what is left out keeps its values.
+func budgetEditOf(in budgetIn, decimals int, was *model.BudgetEntry) (model.BudgetEdit, error) {
 	var e model.BudgetEdit
 	switch in.Op {
 	case "add":
@@ -180,24 +226,61 @@ func budgetEditOf(in budgetIn, decimals int) (model.BudgetEdit, error) {
 			in2.Every = length
 		}
 	}
-	if !in.Matched {
-		if in.Amount == nil {
+	if was != nil {
+		keepBudget(&in2, in, *was)
+	}
+	if !in2.Matched {
+		if in.Amount == nil && in2.Amount == 0 {
 			return e, badInput{"amount", "amount is required unless the budget is matched."}
 		}
-		c, err := cents("amount", in.Amount, decimals)
-		if err != nil {
-			return e, err
+		if in.Amount != nil {
+			c, err := cents("amount", in.Amount, decimals)
+			if err != nil {
+				return e, err
+			}
+			in2.Amount = *c
 		}
-		in2.Amount = *c
 		if in2.Every == "" {
 			return e, badInput{"every", "every is daily, weekly or monthly."}
 		}
 	}
 	if err := model.CheckBudget(in2); err != nil {
-		return e, err
+		return e, named(err, "first", "new_first", in.NewFirst != "")
 	}
 	e.Input = in2
 	return e, nil
+}
+
+// keepBudget fills what a change leaves out from the budget it changes. Giving an amount, or matched, picks the kind;
+// with neither the budget stays as it is.
+func keepBudget(in2 *model.BudgetInput, in budgetIn, was model.BudgetEntry) {
+	switch {
+	case in.Matched:
+	case in.Amount != nil:
+	default:
+		in2.Matched = was.Matched
+		if !was.Matched && was.Amount != nil {
+			in2.Amount = *was.Amount
+		}
+	}
+	if in2.Matched && in.Pick == "" && was.Matched {
+		in2.Pick = was.Pick
+	}
+	if in2.Every == "" {
+		in2.Every = was.Every
+	}
+	if in.Day == 0 && in2.Every == was.Every {
+		in2.Day = was.Day
+	}
+}
+
+// named gives a refusal's field the name the input has, where the model checked it under another.
+func named(err error, from, to string, when bool) error {
+	var f *model.FieldError
+	if when && errors.As(err, &f) && f.Field == from {
+		return badInput{to, f.Message}
+	}
+	return err
 }
 
 type trackingIn struct {
@@ -210,8 +293,9 @@ type trackingState struct {
 }
 
 type trackingChanged struct {
-	Before trackingState `json:"before"`
-	After  trackingState `json:"after"`
+	Changed bool          `json:"changed"`
+	Before  trackingState `json:"before"`
+	After   trackingState `json:"after"`
 }
 
 func (t *tools) setTracking(ctx context.Context, in trackingIn) (any, string, error) {
@@ -239,13 +323,16 @@ func (t *tools) setTracking(ctx context.Context, in trackingIn) (any, string, er
 	if err != nil {
 		return nil, "", refused(err, badInput{})
 	}
+	out := trackingChanged{Changed: c.From != s.TrackFrom, Before: trackingState{s.TrackFrom, was.Hidden}, After: trackingState{c.From, now.Hidden}}
+	if !out.Changed {
+		return out, "Nothing changed: tracking already starts that way.", nil
+	}
 	if err := t.reader.SetTracking(ctx, c.From); err != nil {
 		return nil, "", refused(err, badInput{})
 	}
-	out := trackingChanged{Before: trackingState{s.TrackFrom, was.Hidden}, After: trackingState{c.From, now.Hidden}}
 	said := "Tracking now covers everything; nothing is hidden."
 	if c.From != "" {
-		said = fmt.Sprintf("Tracking now starts on %s: %s hidden (%d before). Nothing is deleted; moving the start earlier brings them back.",
+		said = fmt.Sprintf("Tracking now starts on %s: %s hidden (was %d). Nothing is deleted; moving the start earlier brings them back.",
 			c.From, plural(now.Hidden, "purchase"), was.Hidden)
 	}
 	return out, said, nil
@@ -263,8 +350,9 @@ type countedAccount struct {
 }
 
 type countedChanged struct {
-	Before []countedAccount `json:"before"`
-	After  []countedAccount `json:"after"`
+	Changed bool             `json:"changed"`
+	Before  []countedAccount `json:"before"`
+	After   []countedAccount `json:"after"`
 }
 
 func (t *tools) counted(ctx context.Context) ([]countedAccount, error) {
@@ -294,6 +382,9 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 	if err != nil {
 		return nil, "", err
 	}
+	if sameIDs(before, in.Accounts) {
+		return countedChanged{Before: before, After: before}, "Nothing changed: those accounts already count.", nil
+	}
 	if err := t.reader.CountQuietly(ctx, in.Accounts); err != nil {
 		return nil, "", refused(err, badInput{"accounts", "One of those ids is no account here: use the ids that what_is_not_counted lists."})
 	}
@@ -301,7 +392,7 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 	if err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("%s now count.", plural(len(after), "account"))
+	said := fmt.Sprintf("Now counting %s.", plural(len(after), "account"))
 	fresh := 0
 	for _, a := range after {
 		if !slices.ContainsFunc(before, func(b countedAccount) bool { return b.ID == a.ID }) {
@@ -309,9 +400,22 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 		}
 	}
 	if fresh > 0 {
-		said += fmt.Sprintf(" %s newly counted show figures once the app next reads the bank on its own; no bank was asked now.", plural(fresh, "account"))
+		said += " A newly counted account shows figures only once the app next reads its bank on its own; no bank was asked now."
 	}
-	return countedChanged{Before: before, After: after}, said, nil
+	return countedChanged{Changed: true, Before: before, After: after}, said, nil
+}
+
+// sameIDs says whether the ids asked for are exactly the accounts that count already.
+func sameIDs(counted []countedAccount, ids []string) bool {
+	want := slices.Clone(ids)
+	slices.Sort(want)
+	want = slices.Compact(want)
+	have := []string{}
+	for _, a := range counted {
+		have = append(have, a.ID)
+	}
+	slices.Sort(have)
+	return slices.Equal(have, want)
 }
 
 type profileIn struct {
@@ -327,8 +431,9 @@ type profileState struct {
 }
 
 type profileChanged struct {
-	Before profileState `json:"before"`
-	After  profileState `json:"after"`
+	Changed bool         `json:"changed"`
+	Before  profileState `json:"before"`
+	After   profileState `json:"after"`
 }
 
 func (t *tools) profile(ctx context.Context) (profileState, string, error) {
@@ -358,7 +463,7 @@ func (t *tools) changeProfile(ctx context.Context, in profileIn) (any, string, e
 	}
 	if in.TimeZone != nil {
 		if err := model.CheckTimeZone(*in.TimeZone); err != nil {
-			return nil, "", err
+			return nil, "", named(err, "timeZone", "time_zone", true)
 		}
 		c.TimeZone = in.TimeZone
 	}
@@ -383,5 +488,5 @@ func (t *tools) changeProfile(ctx context.Context, in profileIn) (any, string, e
 	if after == before {
 		return profileChanged{Before: before, After: after}, "Nothing changed: your profile already has those values.", nil
 	}
-	return profileChanged{Before: before, After: after}, "Your profile is changed: see before and after.", nil
+	return profileChanged{Changed: true, Before: before, After: after}, "Your profile is changed: see before and after.", nil
 }

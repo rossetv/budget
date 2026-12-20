@@ -73,6 +73,7 @@ func houseWith(t *testing.T) (*home, *wakes) {
 type budgetsOut struct {
 	Before, After []budgetRow
 	Changes       int
+	Changed       bool
 }
 
 func TestAMemberIsRefusedTheAdminsTools(t *testing.T) {
@@ -173,7 +174,7 @@ func TestABudgetsFirstDayMoves(t *testing.T) {
 	}
 	var bad refusal
 	_, failed = call(t, alex, "change_budget", map[string]any{"op": "change", "first": "2027-06-08", "new_first": "soon", "amount": "40", "every": "weekly"}, &bad)
-	if !failed || bad.Error.Field != "first" {
+	if !failed || bad.Error.Field != "new_first" {
 		t.Errorf("a new first day that is no day: failed %v, problem %+v", failed, bad.Error)
 	}
 }
@@ -255,7 +256,7 @@ func TestAnyoneChangesTheirOwnProfile(t *testing.T) {
 		}
 	}
 	for field, args := range map[string]map[string]any{
-		"name": {"name": "  "}, "timeZone": {"time_zone": "Mars/Base"}, "currency": {"currency": "XYZ"},
+		"name": {"name": "  "}, "time_zone": {"time_zone": "Mars/Base"}, "currency": {"currency": "XYZ"},
 	} {
 		var bad refusal
 		_, failed = call(t, sam, "change_my_profile", args, &bad)
@@ -450,5 +451,62 @@ func TestABudgetCannotMoveOntoAnotherBudgetsFirstDay(t *testing.T) {
 	h.must(err)
 	if len(after.Budgets.Entries) != len(before) || !slices.ContainsFunc(after.Budgets.Entries, func(e model.BudgetEntry) bool { return e.First == "2027-06-08" }) {
 		t.Errorf("a refused move changed the budgets: %+v, was %+v", after.Budgets.Entries, before)
+	}
+}
+
+func TestABudgetChangeKeepsWhatIsLeftOut(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	var out budgetsOut
+	said, failed := call(t, alex, "change_budget", map[string]any{"op": "change", "first": "beginning", "amount": "370.00"}, &out)
+	if failed || len(out.After) == 0 {
+		t.Fatalf("refused: %s", said)
+	}
+	got := out.After[0]
+	if got.Amount == nil || got.Amount.Amount != "370.00" || got.Every != "weekly" || got.Day != 1 || !out.Changed {
+		t.Fatalf("%+v (%s)", out.After, said)
+	}
+}
+
+func TestABudgetChangeToTheSameValuesSaysNothingChanged(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	var out budgetsOut
+	said, failed := call(t, alex, "change_budget", map[string]any{"op": "change", "first": "beginning", "amount": "300.00", "every": "weekly", "day": 1}, &out)
+	if failed || out.Changed || out.Changes != 0 || !strings.Contains(said, "Nothing changed") {
+		t.Errorf("failed %v, %+v (%s)", failed, out, said)
+	}
+}
+
+func TestANewBudgetsDayFollowsItsFirstDay(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	var out budgetsOut
+	// 2027-06-01 is a Tuesday.
+	said, failed := call(t, alex, "change_budget", map[string]any{"op": "add", "first": "2027-06-01", "amount": "40", "every": "weekly", "day": 1}, &out)
+	if failed || len(out.After) == 0 || out.After[0].Day != 2 || !strings.Contains(said, "follows") {
+		t.Errorf("failed %v, %+v (%s)", failed, out.After, said)
+	}
+}
+
+func TestATrackingStartAndCountedSetThatChangeNothingSayNothingChanged(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	var tr struct {
+		trackingChanged
+		Changed bool `json:"changed"`
+	}
+	call(t, alex, "set_tracking_start", map[string]any{"from": "2027-05-04"}, &tr)
+	said, failed := call(t, alex, "set_tracking_start", map[string]any{"from": "2027-05-04"}, &tr)
+	if failed || tr.Changed || tr.Before != tr.After || !strings.Contains(said, "Nothing changed") {
+		t.Errorf("tracking: failed %v, %+v (%s)", failed, tr, said)
+	}
+	var c struct {
+		countedChanged
+		Changed bool `json:"changed"`
+	}
+	said, failed = call(t, alex, "set_counted_accounts", map[string]any{"accounts": []string{"main"}}, &c)
+	if failed || c.Changed || !strings.Contains(said, "Nothing changed") {
+		t.Errorf("counted: failed %v, %+v (%s)", failed, c, said)
 	}
 }
