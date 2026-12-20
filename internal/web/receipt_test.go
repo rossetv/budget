@@ -9,6 +9,7 @@ import (
 	"image/color" //nolint:misspell // standard library package name
 	"image/jpeg"
 	"image/png"
+	"os"
 	"testing"
 )
 
@@ -100,9 +101,34 @@ func withScans(t *testing.T, extra int) []byte {
 	return append(out, 0xff, 0xd9)
 }
 
+// repeatFirstScan returns the progressive JPEG in testdata with its first scan (the DC scan) repeated extra
+// more times. Each copy is a valid scan, so the decoder accepts the result: only the scan limit stops it.
+func repeatFirstScan(t *testing.T, extra int) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/progressive.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sos := []byte{0xff, 0xda}
+	first := bytes.Index(b, sos)
+	next := first + 2 + bytes.Index(b[first+2:], sos)
+	out := append([]byte{}, b[:next]...)
+	for range extra {
+		out = append(out, b[first:next]...)
+	}
+	return append(out, b[next:]...)
+}
+
 func TestReceiptRefusesJPEGRepeatingScansWithoutDecoding(t *testing.T) {
-	if _, err := redrawReceipt(withScans(t, 5000)); !errors.Is(err, errNotPicture) {
+	many := repeatFirstScan(t, 2*maxReceiptScans)
+	if _, err := jpeg.Decode(bytes.NewReader(many)); err != nil {
+		t.Fatalf("fixture must decode without the limit: %v", err)
+	}
+	if _, err := redrawReceipt(many); !errors.Is(err, errNotPicture) {
 		t.Errorf("got %v, want errNotPicture", err)
+	}
+	if _, err := redrawReceipt(repeatFirstScan(t, 2)); err != nil {
+		t.Errorf("a few repeated scans refused: %v", err)
 	}
 }
 
