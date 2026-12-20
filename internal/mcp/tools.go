@@ -76,11 +76,11 @@ func knownTool(name string) string {
 }
 
 func (t *tools) register(s *sdk.Server) {
-	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace.", t.budget)
+	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
 	read(s, "get_period", "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
 	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from, and the bank's own name for the shop when a custom name is shown.", t.purchase)
-	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the money that is never counted as spending.", t.notCounted)
+	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the money that is never counted as spending. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
 	t.categoryWrites(s)
 	t.houseWrites(s)
@@ -226,6 +226,7 @@ type figures struct {
 	Missing    []string        `json:"missing"`  // of those, the ones not in the figures yet
 	Access     []bankAccess    `json:"access"`
 	Unusable   []string        `json:"unusable,omitempty"` // only for the admin: accounts that count and can no longer be read
+	Budgets    []budgetRow     `json:"budgets,omitempty"`  // only for the admin, in get_budget: every budget, newest first, as change_budget takes them
 	Reach      reach           `json:"reach"`
 	Days       []day           `json:"days,omitzero"`
 	Truncated  bool            `json:"truncated,omitempty"`
@@ -259,6 +260,11 @@ func (t *tools) budget(ctx context.Context, _ struct{}) (any, string, error) {
 		return nil, "", err
 	}
 	f, said := t.figures(ctx, page, false)
+	if t.me.Admin {
+		if f.Budgets, _, err = t.budgetRows(ctx); err != nil {
+			return nil, "", err
+		}
+	}
 	return f, said, nil
 }
 
@@ -579,6 +585,16 @@ type notCounted struct {
 	Freshness     freshness `json:"freshness"`
 	Missing       []string  `json:"missing"` // accounts that count but are not in the figures yet
 	NeverSpending []string  `json:"neverSpending"`
+	Accounts      []account `json:"accounts,omitempty"` // only for the admin: every account, to choose with set_counted_accounts
+}
+
+type account struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Ending   string `json:"ending,omitempty"`
+	Currency string `json:"currency"` // empty for an account in several, which cannot count
+	State    string `json:"state"`    // only an open one can count
+	Counts   bool   `json:"counts"`
 }
 
 var neverSpending = []string{
@@ -595,6 +611,17 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 		return nil, "", err
 	}
 	out := notCounted{Freshness: fresh(page.Freshness, model.TimeZone(ctx)), Missing: page.Missing, NeverSpending: neverSpending}
+	if t.me.Admin {
+		st, err := t.view.Settings(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, b := range st.Banks {
+			for _, a := range b.Accounts {
+				out.Accounts = append(out.Accounts, account{a.ID, a.Name, a.Ending, a.Currency, string(a.State), a.Counts})
+			}
+		}
+	}
 	return out, countedSaid(page), nil
 }
 

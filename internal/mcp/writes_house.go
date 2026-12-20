@@ -14,7 +14,7 @@ import (
 func (t *tools) houseWrites(s *sdk.Server) {
 	write(s, "change_budget", "Admin only. Add, change or remove one budget of the budgets over time. op is add, change or remove. "+
 		"first is the budget's first day (YYYY-MM-DD): for add, the day it begins (leave out for from the beginning); for change and remove, which budget "+
-		"(the word beginning, or its first day, as get_budget's settings list it), and a change keeps that first day. "+
+		"(the word beginning, or its first day, as get_budget's budgets list it), and a change keeps that first day. "+
 		"amount is in major units, a decimal string such as \"300.00\", in the account's currency; leave it out when matched. "+
 		"every is daily, weekly or monthly; day is the weekday 1 (Monday) to 7, or the day of the month 1 to 31, and is read only when first is left out (0 for daily). "+
 		"matched follows a regular transfer instead of an amount; pick names the transfer, or leave it out to let the app choose. "+
@@ -23,7 +23,7 @@ func (t *tools) houseWrites(s *sdk.Server) {
 		"and they come back if the start moves earlier. from is a day, YYYY-MM-DD, never after today, or an empty string to track everything. "+
 		"The answer says the start before and after, and how many purchases are hidden before and after.", true, t.setTracking)
 	write(s, "set_counted_accounts", "Admin only. Choose which accounts count in everyone's figures: accounts is every account that counts from now on, by the ids that "+
-		"what_is_not_counted and the settings give. At least one, all in one currency, all open. This asks no bank anything: an account newly counted "+
+		"what_is_not_counted lists, with every account's id. At least one, all in one currency, all open. This asks no bank anything: an account newly counted "+
 		"shows figures only once the app next reads its bank on its own. The answer lists the counted accounts before and after.", true, t.setCounted)
 	write(s, "change_my_profile", "Change the signed-in person's own name, currency or time zone (nobody else's). Leave out what stays. "+
 		"currency is a code the app offers or the account's own, and an empty string goes back to the account's currency; time_zone is an IANA name such as Europe/Dublin, "+
@@ -66,6 +66,8 @@ type budgetRow struct {
 	Amount  *money     `json:"amount"` // null when matched and no transfer is found
 	Every   string     `json:"every"`
 	Day     int        `json:"day"`
+	Pick    string     `json:"pick"`   // the regular transfer's id, as stored; empty when the app chooses
+	Source  string     `json:"source"` // matched: who the transfer is from
 }
 
 var everyNames = map[model.Length]string{model.Daily: "daily", model.Weekly: "weekly", model.Monthly: "monthly"}
@@ -77,7 +79,7 @@ func (t *tools) budgetRows(ctx context.Context) ([]budgetRow, model.Currency, er
 	}
 	rows := []budgetRow{}
 	for _, e := range s.Budgets.Entries {
-		r := budgetRow{First: e.First, Last: e.Last, Phase: string(e.Phase), Matched: e.Matched, Every: everyNames[e.Every], Day: e.Day}
+		r := budgetRow{First: e.First, Last: e.Last, Phase: string(e.Phase), Matched: e.Matched, Every: everyNames[e.Every], Day: e.Day, Pick: e.Pick, Source: e.Source}
 		if e.Amount != nil {
 			m := amount(*e.Amount, e.Currency)
 			r.Amount = &m
@@ -289,7 +291,7 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 		return nil, "", err
 	}
 	if err := t.reader.CountQuietly(ctx, in.Accounts); err != nil {
-		return nil, "", refused(err, badInput{"accounts", "One of those ids is no account here: use the ids from what_is_not_counted or the settings."})
+		return nil, "", refused(err, badInput{"accounts", "One of those ids is no account here: use the ids that what_is_not_counted lists."})
 	}
 	after, err := t.counted(ctx)
 	if err != nil {

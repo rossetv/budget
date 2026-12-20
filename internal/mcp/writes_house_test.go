@@ -2,38 +2,47 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 )
 
-// quietReader is the reader's three writes on the real store, with none of its bank reads: it has no bank
-// to ask, so a tool that reached for one would not compile.
-type quietReader struct {
-	h     *home
-	quiet atomic.Int32
+// noBank is a bank the write tools must never ask: any call fails the test.
+type noBank struct{ t *testing.T }
+
+func (b noBank) Banks(context.Context) ([]model.BankInfo, error) {
+	b.t.Error("a bank was asked for its list")
+	return nil, errors.New("no bank")
 }
 
-func (r *quietReader) ChangeBudgets(ctx context.Context, e model.BudgetEdit) error {
-	return r.h.store.ChangeBudgets(ctx, func(l model.Ledger) (model.BudgetPlan, error) { return rules.New(l, noon).Plan(e) })
+func (b noBank) Authorise(context.Context, model.BankID, string, time.Time) (string, error) {
+	b.t.Error("a bank was asked to authorise")
+	return "", errors.New("no bank")
 }
 
-func (r *quietReader) SetTracking(ctx context.Context, from model.Date) error {
-	if from > "2027-05-05" {
-		return model.ErrFuture
-	}
-	return r.h.store.UpdateInstallation(ctx, func(i *model.Installation) { i.TrackFrom, i.TrackingAsked = from, true })
+func (b noBank) OpenSession(context.Context, string) (model.Session, error) {
+	b.t.Error("a bank was asked to open a session")
+	return model.Session{}, errors.New("no bank")
 }
 
-func (r *quietReader) CountQuietly(ctx context.Context, accounts []string) error {
-	r.quiet.Add(1)
-	return r.h.store.Count(ctx, accounts, func(model.Ledger) model.Kept { return model.Kept{} })
+func (b noBank) Balance(context.Context, model.Account, *model.Visitor) (model.Balance, error) {
+	b.t.Error("a bank was asked for a balance")
+	return model.Balance{}, errors.New("no bank")
+}
+
+func (b noBank) Entries(context.Context, model.Account, model.Date, *time.Location, *model.Visitor) ([]model.Entry, error) {
+	b.t.Error("a bank was asked for entries")
+	return nil, errors.New("no bank")
 }
 
 type wakes struct{ n atomic.Int32 }
@@ -41,19 +50,22 @@ type wakes struct{ n atomic.Int32 }
 func (w *wakes) Wake() { w.n.Add(1) }
 
 // houseWith serves the home again with a reader and a rate fetcher behind the write tools, and a second open account.
-func houseWith(t *testing.T) (*home, *quietReader, *wakes) {
+func houseWith(t *testing.T) (*home, *wakes) {
 	t.Helper()
 	h := newHome(t)
-	r, w := &quietReader{h: h}, &wakes{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	r := reader.New(h.store, noBank{t}, func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }, log,
+		reader.WithClock(func() time.Time { return noon }))
+	w := &wakes{}
 	second := model.Account{Hash: "second", UID: "uid-second", Holder: "Alex Sample", Name: "Holiday", Kind: model.AccountCurrent,
 		IBAN: "GB94BARC10201530093459", Currency: "EUR", State: model.AccountOpen}
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Other Bank"},
 		model.Session{ID: "s-2", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{second}})
 	h.must(err)
-	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store, Reader: r, Rates: w}, access.New(team, audiences), slog.New(slog.NewTextHandler(io.Discard, nil))))
+	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store, Reader: r, Rates: w}, access.New(team, audiences), log))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
-	return h, r, w
+	return h, w
 }
 
 type budgetsOut struct {
@@ -62,7 +74,7 @@ type budgetsOut struct {
 }
 
 func TestAMemberIsRefusedTheAdminsTools(t *testing.T) {
-	h, r, w := houseWith(t)
+	h, w := houseWith(t)
 	sam := h.claude("sam@example.com")
 	before, err := h.view.Settings(t.Context())
 	h.must(err)
@@ -79,7 +91,7 @@ func TestAMemberIsRefusedTheAdminsTools(t *testing.T) {
 	}
 	after, err := h.view.Settings(t.Context())
 	h.must(err)
-	if len(after.Budgets.Entries) != len(before.Budgets.Entries) || after.TrackFrom != before.TrackFrom || r.quiet.Load() != 0 || w.n.Load() != 0 {
+	if len(after.Budgets.Entries) != len(before.Budgets.Entries) || after.TrackFrom != before.TrackFrom || w.n.Load() != 0 {
 		t.Errorf("a refused member changed something: %+v", after.Budgets)
 	}
 	counted, err := h.view.Settings(t.Context())
@@ -92,7 +104,7 @@ func TestAMemberIsRefusedTheAdminsTools(t *testing.T) {
 }
 
 func TestTheAdminChangesBudgets(t *testing.T) {
-	h, _, _ := houseWith(t)
+	h, _ := houseWith(t)
 	alex := h.claude("alex@example.com")
 	var out budgetsOut
 	said, failed := call(t, alex, "change_budget", map[string]any{"op": "add", "first": "2027-06-01", "amount": "250.50", "every": "weekly"}, &out)
@@ -113,7 +125,7 @@ func TestTheAdminChangesBudgets(t *testing.T) {
 }
 
 func TestABudgetTheRulesRefuseIsRefusedPlainly(t *testing.T) {
-	h, _, _ := houseWith(t)
+	h, _ := houseWith(t)
 	alex := h.claude("alex@example.com")
 	cases := []struct {
 		field string
@@ -140,7 +152,7 @@ func TestABudgetTheRulesRefuseIsRefusedPlainly(t *testing.T) {
 }
 
 func TestTheAdminMovesTheTrackingStart(t *testing.T) {
-	h, _, _ := houseWith(t)
+	h, _ := houseWith(t)
 	alex := h.claude("alex@example.com")
 	var out trackingChanged
 	_, failed := call(t, alex, "set_tracking_start", map[string]any{"from": "2027-05-04"}, &out)
@@ -166,12 +178,12 @@ func TestTheAdminMovesTheTrackingStart(t *testing.T) {
 }
 
 func TestTheAdminChoosesCountedAccountsWithoutAskingTheBank(t *testing.T) {
-	h, r, _ := houseWith(t)
+	h, _ := houseWith(t)
 	alex := h.claude("alex@example.com")
 	var out countedChanged
 	said, failed := call(t, alex, "set_counted_accounts", map[string]any{"accounts": []string{"main", "second"}}, &out)
-	if failed || len(out.Before) != 1 || len(out.After) != 2 || r.quiet.Load() != 1 {
-		t.Fatalf("failed %v, %+v, quiet saves %d (%s)", failed, out, r.quiet.Load(), said)
+	if failed || len(out.Before) != 1 || len(out.After) != 2 {
+		t.Fatalf("failed %v, %+v (%s)", failed, out, said)
 	}
 	var bad refusal
 	for _, accounts := range [][]string{{}, {"nobody"}} {
@@ -183,7 +195,7 @@ func TestTheAdminChoosesCountedAccountsWithoutAskingTheBank(t *testing.T) {
 }
 
 func TestAnyoneChangesTheirOwnProfile(t *testing.T) {
-	h, _, w := houseWith(t)
+	h, w := houseWith(t)
 	sam := h.claude("sam@example.com")
 	var out profileChanged
 	_, failed := call(t, sam, "change_my_profile", map[string]any{"name": " Sammy ", "currency": "USD", "time_zone": "America/New_York"}, &out)
@@ -211,6 +223,50 @@ func TestAnyoneChangesTheirOwnProfile(t *testing.T) {
 		_, failed = call(t, sam, "change_my_profile", args, &bad)
 		if !failed || bad.Error.Field != field {
 			t.Errorf("%v: failed %v, problem %+v", args, failed, bad.Error)
+		}
+	}
+}
+
+func TestTheAdminSeesEveryAccountAndBudgetAMemberDoesNot(t *testing.T) {
+	h, _ := houseWith(t)
+	type answer struct {
+		Accounts []account
+		Budgets  []budgetRow
+	}
+	var admin, member answer
+	var budget struct{ Budgets []budgetRow }
+	call(t, h.claude("alex@example.com"), "what_is_not_counted", nil, &admin)
+	call(t, h.claude("alex@example.com"), "get_budget", nil, &budget)
+	admin.Budgets = budget.Budgets
+	ids := map[string]bool{}
+	for _, a := range admin.Accounts {
+		ids[a.ID] = a.Counts
+	}
+	if counts, ok := ids["second"]; !ok || counts || !ids["main"] || len(admin.Budgets) != 1 {
+		t.Errorf("the admin saw accounts %v and %d budgets", ids, len(admin.Budgets))
+	}
+	call(t, h.claude("sam@example.com"), "what_is_not_counted", nil, &member)
+	var memberBudget struct{ Budgets []budgetRow }
+	call(t, h.claude("sam@example.com"), "get_budget", nil, &memberBudget)
+	member.Budgets = memberBudget.Budgets
+	if len(member.Accounts) != 0 || len(member.Budgets) != 0 {
+		t.Errorf("a member saw %d accounts and %d budgets", len(member.Accounts), len(member.Budgets))
+	}
+}
+
+func TestAMatchedBudgetKeepsItsPickInTheAnswer(t *testing.T) {
+	h, _ := houseWith(t)
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{
+			{Budget: model.Budget{Amount: 30000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}},
+			{First: "2027-06-01", Budget: model.Budget{Matched: true, Pick: "gone", Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}},
+		}}, nil
+	}))
+	var out budgetsOut
+	call(t, h.claude("alex@example.com"), "change_budget", map[string]any{"op": "add", "first": "2027-07-01", "amount": "5", "every": "weekly"}, &out)
+	for _, rows := range [][]budgetRow{out.Before, out.After} {
+		if i := slices.IndexFunc(rows, func(r budgetRow) bool { return r.First == "2027-06-01" }); i < 0 || !rows[i].Matched || rows[i].Pick != "gone" {
+			t.Errorf("the matched budget came back as %+v", rows)
 		}
 	}
 }
