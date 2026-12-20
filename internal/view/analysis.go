@@ -22,6 +22,11 @@ type Basis struct {
 	Since     model.Date      `json:"since"`
 	TrackFrom model.Date      `json:"trackFrom"`
 	NoRate    *model.RateLine `json:"noRate"`
+	// Rate is the rate the first range's figures were translated at, with Shown and Account the sums of that
+	// range's purchases in the shown currency and in the account's. All are empty when nothing was translated.
+	Rate    *model.RateLine `json:"-"`
+	Shown   model.Cents     `json:"-"`
+	Account model.Cents     `json:"-"`
 }
 
 // Slot is a count and the sum of what they cost.
@@ -160,10 +165,25 @@ func (v *View) scan(ctx context.Context, p model.Person, wanted func(model.Date)
 
 // basis says what the list is in. With nothing in it there is no purchase to carry the reason a rate is
 // missing, so it is asked for again.
-func (s *sight) basis(ctx context.Context, list model.PurchaseList) (Basis, error) {
+func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(model.Date) bool) (Basis, error) {
 	b := Basis{Currency: list.Currency, Since: s.money.from(), TrackFrom: s.ledger.Installation.TrackFrom}
-	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil && list.Purchases[0].Rate.Why != "" {
-		b.NoRate = list.Purchases[0].Rate
+	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil {
+		if list.Purchases[0].Rate.Why != "" {
+			b.NoRate = list.Purchases[0].Rate
+		} else {
+			for _, p := range list.Purchases {
+				if !mine(p.Date) {
+					continue
+				}
+				if b.Rate == nil {
+					b.Rate = p.Rate
+				}
+				b.Shown += p.Amount
+				if p.Paid != nil {
+					b.Account += *p.Paid
+				}
+			}
+		}
 	}
 	if _, ok := s.wanted(); ok && len(list.Purchases) == 0 && list.Currency == s.money.rules.Currency() {
 		c, err := s.conversion(ctx, s.money.rules.Today())
@@ -185,7 +205,7 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 	if err != nil {
 		return CategorySummary{}, err
 	}
-	basis, err := s.basis(ctx, list)
+	basis, err := s.basis(ctx, list, inRange(from, to))
 	if err != nil {
 		return CategorySummary{}, err
 	}
@@ -256,7 +276,7 @@ func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit
 	if err != nil {
 		return PurchasePage{}, err
 	}
-	basis, err := s.basis(ctx, list)
+	basis, err := s.basis(ctx, list, inRange(f.From, f.To))
 	if err != nil {
 		return PurchasePage{}, err
 	}
@@ -323,7 +343,7 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 	if err != nil {
 		return MerchantSummary{}, err
 	}
-	basis, err := s.basis(ctx, list)
+	basis, err := s.basis(ctx, list, inRange(from, to))
 	if err != nil {
 		return MerchantSummary{}, err
 	}
@@ -378,7 +398,7 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	if err != nil {
 		return Totals{}, err
 	}
-	basis, err := s.basis(ctx, list)
+	basis, err := s.basis(ctx, list, a.has)
 	if err != nil {
 		return Totals{}, err
 	}

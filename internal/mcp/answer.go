@@ -211,7 +211,6 @@ type purchase struct {
 	PaidBy        string     `json:"paidBy"`
 	PaidByYou     bool       `json:"paidByYou"`
 	Rate          *rate      `json:"rate,omitempty"` // how Amount was translated, for a purchase in a list
-	Account       string     `json:"account"`        // the name of the account it was paid from
 	Original      *original  `json:"original"`
 	IBAN          string     `json:"iban"` // the other side's, empty when the bank gives none
 	CategoryID    int64      `json:"categoryId"`
@@ -241,6 +240,7 @@ type strangers struct {
 	Merchant   string `json:"merchant"`   // the bank's own name for the shop, shown when the shop is a custom name
 	CustomName string `json:"customName"` // the household's name for the shop, empty when there is none
 	Category   string `json:"category"`   // the category it shows, empty when uncategorised; household members type these
+	Account    string `json:"account"`    // the bank's name for the account it was paid from
 }
 
 var kinds = map[model.WayKind]string{
@@ -262,9 +262,9 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 	out := purchase{
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
-		Account: p.Account, IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)),
+		IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)),
 		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText), Merchant: shortened(p.Merchant),
-			CustomName: shortened(customName(p)), Category: shortened(p.Category)},
+			CustomName: shortened(customName(p)), Category: shortened(p.Category), Account: shortened(p.Account)},
 	}
 	if p.Paid != nil {
 		if p.Rate != nil {

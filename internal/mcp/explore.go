@@ -87,22 +87,11 @@ type translated struct {
 }
 
 // translation is nil when nothing was translated.
-func (t *tools) translation(ctx context.Context, r view.Range) (*translated, error) {
-	if t.me.Currency == "" {
-		return nil, nil
+func translation(b view.Basis) *translated {
+	if b.Rate == nil {
+		return nil
 	}
-	list, err := t.view.Purchases(ctx, t.me, r.From, r.To)
-	if err != nil || len(list.Purchases) == 0 || list.Purchases[0].Rate == nil || list.Purchases[0].Rate.Why != "" {
-		return nil, err
-	}
-	out := &translated{rate: rateOf(list.Purchases[0].Rate)}
-	for _, p := range list.Purchases {
-		out.shown += p.Amount
-		if p.Paid != nil {
-			out.account += *p.Paid
-		}
-	}
-	return out, nil
+	return &translated{rate: rateOf(b.Rate), shown: b.Shown, account: b.Account}
 }
 
 // both gives an amount in the shown currency with the account's own beside it.
@@ -173,11 +162,7 @@ func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, e
 	for _, c := range sum.Categories {
 		out.Categories = append(out.Categories, categoryRow{ID: c.ID, Icon: c.Icon, Untrusted: categoryName{shortened(c.Name)}, slot: slotOf(c.Slot, cur)})
 	}
-	tr, err := t.translation(ctx, r)
-	if err != nil {
-		return nil, "", err
-	}
-	if tr != nil {
+	if tr := translation(sum.Basis); tr != nil {
 		all := tr.both(tr.shown, tr.account, cur)
 		out.Rate, out.All = tr.rate, &all
 	}
@@ -397,11 +382,7 @@ func (t *tools) merchants(ctx context.Context, in merchantsIn) (any, string, err
 			CategoryID: m.CategoryID, slot: slotOf(m.Slot, sum.Currency),
 		})
 	}
-	tr, err := t.translation(ctx, r)
-	if err != nil {
-		return nil, "", err
-	}
-	if tr != nil {
+	if tr := translation(sum.Basis); tr != nil {
 		all := tr.both(tr.shown, tr.account, sum.Currency)
 		out.Rate, out.All = tr.rate, &all
 	}
@@ -520,11 +501,7 @@ func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
 		out.Groups = append(out.Groups, group{Key: key, Untrusted: groupLabel{shortened(g.Label)}, Count: g.Count,
 			Total: amount(g.Total, cur), Other: second(g.Other), Diff: diff(g.Diff)})
 	}
-	tr, err := t.translation(ctx, r)
-	if err != nil {
-		return nil, "", err
-	}
-	if tr != nil {
+	if tr := translation(sum.Basis); tr != nil {
 		out.Rate = tr.rate
 		out.Total = tr.both(sum.Total, tr.account, cur)
 	}

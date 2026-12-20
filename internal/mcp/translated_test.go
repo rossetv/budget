@@ -274,3 +274,22 @@ func TestAnAmountFilterIsReadInTheCurrencyTheListFallsBackTo(t *testing.T) {
 		t.Errorf("a max of 20 euros finds %v", page.names())
 	}
 }
+
+func TestAComparisonWithAnUnratedSpanKeepsEverythingInTheAccountAndSaysNoTranslationHappened(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(rateFromMay{}))
+
+	// May has a rate and December does not, so both spans stay in euros: no rate, no pair, no claim of translation.
+	var out totals
+	said, failed := call(t, h.claude("alex@example.com"), "spending_totals",
+		map[string]any{"group_by": "month", "from": "2027-05-01", "compare_from": "2026-12-01", "compare_to": "2026-12-31"}, &out)
+	if failed || out.Currency != "EUR" || out.Other == nil {
+		t.Fatalf("failed %v, currency %q, compare %+v", failed, out.Currency, out.Other)
+	}
+	if out.Rate != nil || out.Total.InAccount != nil || strings.Contains(said, "Amounts are translated") || !strings.Contains(said, "not translated") {
+		t.Errorf("rate %+v, total %+v, said %q", out.Rate, out.Total, said)
+	}
+}
