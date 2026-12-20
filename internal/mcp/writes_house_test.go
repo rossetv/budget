@@ -60,7 +60,7 @@ func houseWith(t *testing.T) (*home, *wakes) {
 		reader.WithClock(func() time.Time { return noon }))
 	w := &wakes{}
 	second := model.Account{Hash: "second", UID: "uid-second", Holder: "Alex Sample", Name: "Holiday", Kind: model.AccountCurrent,
-		IBAN: "GB94BARC10201530093459", Currency: "EUR", State: model.AccountOpen}
+		IBAN: "GB33BUKB20201555555555", Currency: "EUR", State: model.AccountOpen}
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Other Bank"},
 		model.Session{ID: "s-2", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{second}})
 	h.must(err)

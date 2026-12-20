@@ -114,7 +114,7 @@ func TestBankTextInTheAdminsAnswersStaysUnderUntrusted(t *testing.T) {
 	bad := []string{account, bank, sender}
 
 	odd := model.Account{Hash: "odd", UID: "uid-odd", Holder: "Alex Sample", Name: account, Kind: model.AccountCurrent,
-		IBAN: "GB33BUKB20201555555556", Currency: "EUR", State: model.AccountOpen}
+		IBAN: "GB33BUKB20201555555555", Currency: "EUR", State: model.AccountOpen}
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: bank},
 		model.Session{ID: "s-3", ValidUntil: noon.AddDate(0, 0, 3), Accounts: []model.Account{odd}})
 	h.must(err)
