@@ -21,6 +21,17 @@ func booking(key, reference, merchant string, amount model.Cents) target {
 	}}
 }
 
+// shown is a hold with nothing of its own that showed its merchant's category.
+func shown(c claim) claim {
+	c.things, c.shows = false, true
+	return c
+}
+
+func refund(t target) target {
+	t.credit = true
+	return t
+}
+
 func TestPlacePairsAClaimWithItsBooking(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -60,6 +71,22 @@ func TestPlacePairsAClaimWithItsBooking(t *testing.T) {
 			},
 			targets: []target{booking("t", "q", "harbour grill", 2100)},
 			want:    []pair{{2, "t"}},
+		},
+		{
+			name:    "the same reference on money coming in",
+			claims:  []claim{held(1, "r1", "harbour grill", 2000)},
+			targets: []target{refund(booking("t", "r1", "harbour grill", 2000))},
+		},
+		{
+			name:    "a hold that showed its merchant's category, by amount under another name",
+			claims:  []claim{shown(held(1, "", "harbour grill", 1850))},
+			targets: []target{booking("t", "", "hrbr grl", 1850)},
+			want:    []pair{{1, "t"}},
+		},
+		{
+			name:    "a hold that showed its merchant's category, near in amount at that merchant",
+			claims:  []claim{shown(held(1, "", "harbour grill", 1850))},
+			targets: []target{booking("t", "", "harbour grill", 1900)},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

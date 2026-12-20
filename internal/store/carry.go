@@ -42,11 +42,13 @@ func purchaseOf(e model.Entry, accounts []model.Account) purchase {
 	}
 }
 
-// claim is a parked hold. One with no things to give takes part only to take its own booking by its reference,
-// which keeps another claim from taking it.
+// claim is a parked hold. One with no things to give takes part only to take its own booking, which keeps
+// another claim from taking it: by its reference, and where it showed its merchant's category, which it keeps
+// under another merchant's name, by its content or amount too.
 type claim struct {
 	id     int64
-	things bool
+	things bool // a note, a receipt or a category of its own
+	shows  bool // a category, its own or its merchant's
 	purchase
 }
 
@@ -82,11 +84,11 @@ func place(claims []claim, targets []target) []pair {
 		pairs = append(pairs, pair{c.id, key})
 		usedClaim[c.id], usedTarget[key] = true, true
 	}
-	// The edges between what is left, of claims that have things to give.
-	edges := func(fits func(c claim, t target) (edge, bool)) []edge {
+	// The edges between what is left, of the claims that join in.
+	edges := func(joins func(c claim) bool, fits func(c claim, t target) (edge, bool)) []edge {
 		var out []edge
 		for _, c := range claims {
-			if usedClaim[c.id] || !c.things {
+			if usedClaim[c.id] || !joins(c) {
 				continue
 			}
 			for _, t := range targets {
@@ -122,20 +124,23 @@ func place(claims []claim, targets []target) []pair {
 	var byReference []edge
 	for _, c := range claims {
 		for _, t := range targets {
-			if c.reference != "" && c.reference == t.reference {
+			// The bank gives a reference again in time, as it does to a standing order.
+			if c.reference != "" && c.reference == t.reference && c.credit == t.credit && c.currency == t.currency &&
+				absDays(c.day.DaysTo(t.day)) <= looseDays {
 				byReference = append(byReference, edge{claim: c, key: t.key})
 			}
 		}
 	}
 	unique(byReference)
 
-	greedy(edges(func(c claim, t target) (edge, bool) {
+	givesOrShows := func(c claim) bool { return c.things || c.shows }
+	greedy(edges(givesOrShows, func(c claim, t target) (edge, bool) {
 		days := absDays(c.day.DaysTo(t.day))
 		return edge{claim: c, key: t.key, days: days}, c.same(t.purchase) && days <= looseDays
 	}))
 
 	byMerchant := map[string][]edge{}
-	for _, e := range edges(near) {
+	for _, e := range edges(func(c claim) bool { return c.things }, near) {
 		byMerchant[e.claim.merchant] = append(byMerchant[e.claim.merchant], e)
 	}
 	for _, es := range byMerchant {
@@ -149,7 +154,7 @@ func place(claims []claim, targets []target) []pair {
 	}
 
 	// The bank often rewrites the text when it books, so the merchant differs.
-	unique(edges(func(c claim, t target) (edge, bool) {
+	unique(edges(givesOrShows, func(c claim, t target) (edge, bool) {
 		return edge{claim: c, key: t.key}, c.credit == t.credit && c.currency == t.currency && c.amount == t.amount &&
 			absDays(c.day.DaysTo(t.day)) <= looseDays
 	}))
@@ -277,10 +282,10 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 		}
 	}
 	claims, err := list(ctx, tx, func(scan func(...any) error) (c claim, err error) {
-		err = scan(&c.id, &c.reference, &c.merchant, &c.content, &c.credit, &c.currency, &c.amount, &c.day, &c.things)
+		err = scan(&c.id, &c.reference, &c.merchant, &c.content, &c.credit, &c.currency, &c.amount, &c.day, &c.things, &c.shows)
 		return c, err
-	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL
-		FROM parked WHERE account = ? ORDER BY id`, account)
+	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL,
+		category IS NOT NULL FROM parked WHERE account = ? ORDER BY id`, account)
 	if err != nil {
 		return err
 	}
@@ -328,10 +333,10 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 // another entry of the read may now have. Its category is the one it showed: its own, else its merchant's.
 func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) error {
 	own, hasOwn := before.own[h.Key]
-	if !hasOwn && !before.attached[h.Key] && h.Reference == "" {
+	p := purchaseOf(h, accounts)
+	if !hasOwn && !before.attached[h.Key] && h.Reference == "" && before.remembered[p.merchant] == 0 {
 		return nil
 	}
-	p := purchaseOf(h, accounts)
 	category := optionalID(own)
 	if id := before.remembered[p.merchant]; !hasOwn && id != 0 {
 		category = id

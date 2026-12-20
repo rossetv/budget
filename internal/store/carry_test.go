@@ -402,6 +402,35 @@ func TestANamelessHoldWithAReferenceKeepsEverythingAcrossAGap(t *testing.T) {
 	hasAll(t, s, entryKeyed(t, s, "r1"), "birthday")
 }
 
+func TestAReferenceTheBankGivesAgainWeeksLaterTakesNothing(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("r1", "PDNG", 2000, "2026-03-01", "Dinner"))
+	annotate(t, s, byAmount(t, s, 2000), "cancelled")
+	read(t, s, id)
+	fuel := meal("r1", "BOOK", 9999, "2026-03-12", "Fuel Stop 7")
+	fuel.Creditor = model.Party{Name: "Fuel Stop"}
+	read(t, s, id, fuel)
+	e := entryKeyed(t, s, "r1")
+	if att := attachmentOf(t, s, e); att != (model.Attachment{}) || e.Category != nil {
+		t.Fatalf("the later purchase took %+v and %v", att, e.Category)
+	}
+}
+
+func TestAHoldWithoutAReferenceBookedUnderAnotherNameKeepsItsMerchantsCategory(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	groceries := model.CategoryGroceries
+	must(t, s.SetMerchantCategory(t.Context(), "Harbour Grill", &groceries))
+	read(t, s, id, meal("", "PDNG", 1850, "2026-03-01", "Dinner"))
+	booked := meal("final", "BOOK", 1850, "2026-03-02", "HRBR GRL 0042")
+	booked.Creditor = model.Party{Name: "HRBR GRL"}
+	read(t, s, id, booked)
+	if got := entryKeyed(t, s, "final").Category; got == nil || *got != groceries {
+		t.Fatalf("category is %v, want groceries", got)
+	}
+}
+
 func TestAReceiptAndTheAttachmentsAreReadWhileAnotherProcessWrites(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
