@@ -92,8 +92,8 @@ func TestDeleteListsOnlyWhatThePersonCanSee(t *testing.T) {
 	ctx := t.Context()
 	cat := h.newCategory("Odds")
 	nearby, old := h.idOf("Corner Grocer"), h.idOf("Winter Market")
-	h.must(h.store.SetPurchaseCategory(ctx, nearby, &cat))
-	h.must(h.store.SetPurchaseCategory(ctx, old, &cat))
+	h.must(h.store.SetPurchaseCategory(ctx, nearby, cat))
+	h.must(h.store.SetPurchaseCategory(ctx, old, cat))
 	h.must(h.store.SetMerchantCategory(ctx, "Corner Grocer", &cat))
 	h.must(h.store.SetMerchantCategory(ctx, "Winter Market", &cat))
 
@@ -117,34 +117,73 @@ func TestSettingPurchaseCategories(t *testing.T) {
 	sam := h.claude(h.sam.Email)
 	cat := h.newCategory("Odds")
 	id := h.idOf("Corner Grocer")
-	sets := func(category string) (purchasesChanged, bool) {
+	sets := func(category string) purchasesChanged {
 		var out purchasesChanged
-		_, failed := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": category}}}, &out)
-		return out, failed
+		call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": category}}}, &out)
+		return out
 	}
 	shown := func() model.Purchase {
 		l, err := h.view.Purchase(t.Context(), h.sam, id)
 		h.must(err)
 		return l.Purchases[0]
 	}
-	h.must(h.store.SetMerchantCategory(t.Context(), "Corner Grocer", ptr(model.CategoryGroceries)))
 
-	out, _ := sets(fmt.Sprint(cat))
+	out := sets(fmt.Sprint(cat))
 	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Untrusted.Category != "Odds" || out.Changed[0].After.Source != "own" ||
-		out.Changed[0].Before.Source != "merchant" {
+		out.Changed[0].Before.Source != "none" || out.Changed[0].Before.Put != "none" {
 		t.Errorf("own: %+v", out)
 	}
-	if out, _ = sets(fmt.Sprint(cat)); len(out.Unchanged) != 1 || len(out.Changed) != 0 {
+	if out = sets(fmt.Sprint(cat)); len(out.Unchanged) != 1 || len(out.Changed) != 0 {
 		t.Errorf("the same twice: %+v", out)
 	}
-	if out, _ = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "own-none" || shown().CategoryID != 0 {
+	if out = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "none" || out.Changed[0].Before.Put != fmt.Sprint(cat) || shown().CategoryID != 0 {
 		t.Errorf("none: %+v", out)
 	}
-	if out, _ = sets("merchant"); len(out.Changed) != 1 || out.Changed[0].After.Source != "merchant" || shown().CategoryID != model.CategoryGroceries {
-		t.Errorf("merchant: %+v", out)
+	var bad refusal
+	if _, failed := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": "merchant"}}}, &bad); !failed || bad.Error.Code != model.ProblemBadRequest {
+		t.Errorf("a follow-the-shop choice gave %+v", bad)
 	}
-	if out, _ = sets("merchant"); len(out.Unchanged) != 1 {
-		t.Errorf("merchant twice: %+v", out)
+}
+
+func TestAPickIsWhatTheShopsNewPurchasesStartWithAndChangesNoOtherOne(t *testing.T) {
+	h := newHome(t)
+	ctx := t.Context()
+	first := h.idOf("Corner Grocer")
+	h.alsoRead(shop(bought("2027-05-05", "2222", 777), "Corner Grocer"))
+	var twin string
+	list, err := h.view.Purchases(ctx, h.alex, "", "")
+	h.must(err)
+	for _, p := range list.Purchases {
+		if p.Merchant == "Corner Grocer" && p.ID != first {
+			twin = p.ID
+		}
+	}
+	if twin == "" {
+		t.Fatal("no second purchase from the shop")
+	}
+	cat := h.newCategory("Odds")
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": first, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 {
+		t.Fatalf("answer: %+v", out)
+	}
+	if l, err := h.view.Purchase(ctx, h.alex, twin); err != nil || l.Purchases[0].CategoryID != 0 {
+		t.Errorf("the other purchase already there changed: %+v %v", l, err)
+	}
+	h.alsoRead(shop(bought("2027-05-05", "2222", 888), "Corner Grocer"))
+	list, err = h.view.Purchases(ctx, h.alex, "", "")
+	h.must(err)
+	started := 0
+	for _, p := range list.Purchases {
+		if p.Merchant == "Corner Grocer" && p.ID != first && p.ID != twin {
+			started++
+			if p.CategoryID != cat {
+				t.Errorf("a new purchase started with category %d, want %d", p.CategoryID, cat)
+			}
+		}
+	}
+	if started != 1 {
+		t.Errorf("found %d new purchases", started)
 	}
 }
 
@@ -152,25 +191,23 @@ func TestPurchaseCategoriesCanBePutBackFromTheBeforeValues(t *testing.T) {
 	h := newHome(t)
 	ctx := t.Context()
 	sam := h.claude(h.sam.Email)
-	cat := h.newCategory("Odds")
-	ownNone, following := h.idOf("Corner Grocer"), h.idOf("Harbour Bakery")
-	h.must(h.store.SetMerchantCategory(ctx, "Corner Grocer", ptr(model.CategoryGroceries)))
-	h.must(h.store.SetMerchantCategory(ctx, "Harbour Bakery", ptr(model.CategoryGroceries)))
-	h.must(h.store.SetPurchaseCategory(ctx, ownNone, ptr(int64(0))))
-	stored := func() []model.Purchase {
-		var out []model.Purchase
-		for _, id := range []string{ownNone, following} {
-			l, err := h.view.Purchase(ctx, h.sam, id)
+	cat, was := h.newCategory("Odds"), h.newCategory("Was")
+	plain, picked := h.idOf("Corner Grocer"), h.idOf("Harbour Bakery")
+	h.must(h.store.SetPurchaseCategory(ctx, picked, was))
+	shown := func() []int64 {
+		var out []int64
+		for _, id := range []string{plain, picked} {
+			l, err := h.view.Purchase(ctx, h.alex, id)
 			h.must(err)
-			out = append(out, l.Purchases[0])
+			out = append(out, l.Purchases[0].CategoryID)
 		}
 		return out
 	}
-	was := stored()
+	before := shown()
 
 	var done purchasesChanged
 	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{
-		{"purchase_id": ownNone, "category": fmt.Sprint(cat)}, {"purchase_id": following, "category": fmt.Sprint(cat)},
+		{"purchase_id": plain, "category": fmt.Sprint(cat)}, {"purchase_id": picked, "category": fmt.Sprint(cat)},
 	}}, &done)
 	if len(done.Changed) != 2 {
 		t.Fatalf("change: %+v", done)
@@ -180,18 +217,10 @@ func TestPurchaseCategoriesCanBePutBackFromTheBeforeValues(t *testing.T) {
 		undo = append(undo, map[string]any{"purchase_id": c.PurchaseID, "category": c.Before.Put})
 	}
 	call(t, sam, "set_purchase_categories", map[string]any{"changes": undo}, &purchasesChanged{})
-	now := stored()
-	for i := range was {
-		if now[i].OwnCategory != was[i].OwnCategory || now[i].CategoryID != was[i].CategoryID {
-			t.Errorf("purchase %d: was own=%v category=%d, now own=%v category=%d", i, was[i].OwnCategory, was[i].CategoryID, now[i].OwnCategory, now[i].CategoryID)
-		}
-	}
-	if done.Changed[0].Before.Source != "own-none" || done.Changed[0].Before.Put != "none" || done.Changed[1].Before.Put != "merchant" {
-		t.Errorf("before: %+v", done.Changed)
+	if now := shown(); now[0] != before[0] || now[1] != before[1] {
+		t.Errorf("was %v, now %v", before, now)
 	}
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func TestPurchaseBeyondLookBackIsNotFoundLikeAnUnknownOne(t *testing.T) {
 	h := newHome(t)
@@ -222,7 +251,7 @@ func TestUnknownCategoryRefusesTheWholeCall(t *testing.T) {
 	if !failed || out.Error.Code != model.ProblemNotFound {
 		t.Fatalf("answer: %+v", out)
 	}
-	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].OwnCategory {
+	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].CategoryID != 0 {
 		t.Errorf("the first change went through: %+v %v", l, err)
 	}
 }
@@ -238,7 +267,7 @@ func TestMoreThanFiftyChangesChangeNothing(t *testing.T) {
 	if _, failed := call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": changes}, &out); !failed || out.Error.Code != ProblemTooMany {
 		t.Fatalf("answer: %+v", out)
 	}
-	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].OwnCategory {
+	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].CategoryID != 0 {
 		t.Errorf("a change went through: %+v %v", l, err)
 	}
 }
@@ -275,8 +304,11 @@ func TestSettingAMerchantCategory(t *testing.T) {
 	cat := h.newCategory("Odds")
 	var out merchantDefault
 	call(t, sam, "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(cat)}, &out)
-	if !out.Changed || out.Before != nil || out.After == nil || out.After.ID != cat || out.Following != 1 {
+	if !out.Changed || out.Before != nil || out.After == nil || out.After.ID != cat {
 		t.Fatalf("set: %+v", out)
+	}
+	if l, err := h.view.Purchase(t.Context(), h.sam, h.idOf("Corner Grocer")); err != nil || l.Purchases[0].CategoryID == cat {
+		t.Errorf("the purchase already there took the shop's category: %+v %v", l, err)
 	}
 	var same merchantDefault
 	if call(t, sam, "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(cat)}, &same); same.Changed {
@@ -308,33 +340,6 @@ func TestCategoryWriteToolsAreOffered(t *testing.T) {
 	}
 }
 
-func TestDeletingABuiltInCategoryCountsWhatCannotComeBack(t *testing.T) {
-	h := newHome(t)
-	sam := h.claude(h.sam.Email)
-	coded := func(day model.Date, cents model.Cents) model.Entry {
-		e := shop(bought(day, "2222", cents), "Fresh Mart")
-		e.MerchantCode = "5411"
-		return e
-	}
-	h.alsoRead(coded("2027-05-04", 1111), coded("2027-05-04", 2222))
-
-	var gone categoryDeleted
-	said, failed := call(t, sam, "delete_category", map[string]any{"id": model.CategoryGroceries}, &gone)
-	if failed || gone.BankCoded != 2 {
-		t.Fatalf("bank-coded purchases counted %d, failed %v", gone.BankCoded, failed)
-	}
-	if !strings.Contains(said, "cannot be put back") {
-		t.Errorf("the answer does not say they cannot be put back: %s", said)
-	}
-	tools, err := sam.ListTools(t.Context(), nil)
-	h.must(err)
-	for _, tool := range tools.Tools {
-		if tool.Name == "delete_category" && !strings.Contains(tool.Description, "cannot be put back") {
-			t.Errorf("the description does not warn: %s", tool.Description)
-		}
-	}
-}
-
 func TestDeleteNamesEveryPurchaseThatCanBePutBack(t *testing.T) {
 	h := newHome(t)
 	cat := h.newCategory("Odds")
@@ -348,7 +353,7 @@ func TestDeleteNamesEveryPurchaseThatCanBePutBack(t *testing.T) {
 	want := 0
 	for _, p := range list.Purchases {
 		if p.Merchant == "Bulk Shop" {
-			h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, &cat))
+			h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, cat))
 			want++
 		}
 	}
@@ -383,15 +388,14 @@ func TestAPurchaseNamedTwiceRefusesTheCall(t *testing.T) {
 	h := newHome(t)
 	sam := h.claude(h.sam.Email)
 	id := h.idOf("Corner Grocer")
-	h.must(h.store.SetMerchantCategory(t.Context(), "Corner Grocer", ptr(model.CategoryGroceries)))
 	var out refusal
 	_, failed := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{
-		{"purchase_id": id, "category": "none"}, {"purchase_id": id, "category": "merchant"},
+		{"purchase_id": id, "category": "none"}, {"purchase_id": id, "category": "none"},
 	}}, &out)
 	if !failed || out.Error.Code != model.ProblemBadRequest || out.Error.Field != "changes" {
 		t.Fatalf("answer: %+v", out)
 	}
-	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].OwnCategory {
+	if l, err := h.view.Purchase(t.Context(), h.sam, id); err != nil || l.Purchases[0].CategoryID != 0 {
 		t.Errorf("a change went through: %+v %v", l, err)
 	}
 }
@@ -416,7 +420,7 @@ func TestAShopIsFoundByItsCustomNameToo(t *testing.T) {
 
 	var set merchantDefault
 	call(t, sam, "set_merchant_category", map[string]any{"merchant": "the GROCER", "category": fmt.Sprint(cat)}, &set)
-	if !set.Changed || set.Untrusted.Merchant != "Corner Grocer" || set.Following != 1 {
+	if !set.Changed || set.Untrusted.Merchant != "Corner Grocer" {
 		t.Errorf("set by the custom name: %+v", set)
 	}
 	var back merchantRenamed

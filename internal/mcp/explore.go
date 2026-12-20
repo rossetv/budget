@@ -20,8 +20,8 @@ const maxSearch = 100
 
 func (t *tools) explore(s *sdk.Server) {
 	read(s, "list_categories", "The categories, each with its id, name, icon, how many purchases it holds between two days and what they add up to, and the same for the purchases with no category. Use it to find a category's id, or to see where the money went by category.", t.categories)
-	read(s, "find_purchases", "Purchases that match all of the filters given, newest first, 100 at a time with the number of all that match. Each has its id, day, amount, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: chosen for this purchase; own-none: set to uncategorised by a person, which beats the shop's default; merchant: the shop's default; bank: the bank's own code; none: it follows its shop or bank code, which give nothing). Use uncategorised to find what still needs a category: it leaves out purchases that get one from their shop. When next is given, more match: call again with the same filters and that next.", t.find)
-	read(s, "list_merchants", "The shops purchases were made at between two days, by the bank's own name for them: the household's custom name if any, the default category if any, how many purchases and what they add up to. Biggest first, 200 at a time with the number of all shops. When next is given, more shops follow: call again with the same days and that next.", t.merchants)
+	read(s, "find_purchases", "Purchases that match all of the filters given, newest first, 100 at a time with the number of all that match. Each has its id, day, amount, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: it has a category; none: uncategorised), and the household's note if any. Use uncategorised to find what still needs a category. When next is given, more match: call again with the same filters and that next.", t.find)
+	read(s, "list_merchants", "The shops purchases were made at between two days, by the bank's own name for them: the household's custom name if any, the category its later purchases start with, if any, how many purchases and what they add up to. Biggest first, 200 at a time with the number of all shops. When next is given, more shops follow: call again with the same days and that next.", t.merchants)
 	read(s, "spending_totals", "What was spent between two days, added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'. When the amounts are translated, the account's own total is of the first span only.", t.totals)
 }
 
@@ -178,7 +178,7 @@ func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, e
 type findIn struct {
 	exploreRange
 	CategoryID    int64   `json:"category_id,omitempty" jsonschema:"only purchases showing this category, by its id from list_categories"`
-	Uncategorised bool    `json:"uncategorised,omitempty" jsonschema:"only purchases with no category: none of their own, none from their shop, none from the bank"`
+	Uncategorised bool    `json:"uncategorised,omitempty" jsonschema:"only purchases with no category"`
 	Merchant      string  `json:"merchant,omitempty" jsonschema:"only purchases from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
 	Text          string  `json:"text,omitempty" jsonschema:"only purchases with this text in the name, the shop or the bank's text; case does not matter"`
 	Min           *string `json:"min,omitempty" jsonschema:"only purchases of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
@@ -192,7 +192,7 @@ type found struct {
 	Date           model.Date `json:"date"`
 	Amount         money      `json:"amount"`
 	CategoryID     int64      `json:"categoryId"`
-	CategorySource string     `json:"categorySource"` // own, own-none, merchant, bank or none
+	CategorySource string     `json:"categorySource"` // own or none
 	Untrusted      foundNames `json:"untrusted"`
 }
 
@@ -202,6 +202,7 @@ type foundNames struct {
 	Merchant   string `json:"merchant"`   // the bank's own name for the shop
 	CustomName string `json:"customName"` // empty when there is none
 	Category   string `json:"category"`   // household members type these
+	Note       string `json:"note"`       // household members type these; empty when none
 }
 
 type foundList struct {
@@ -278,7 +279,7 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		out.Purchases = append(out.Purchases, found{
 			ID: b.ID, Date: b.Date, Amount: m, CategoryID: b.CategoryID, CategorySource: string(b.Source),
 			Untrusted: foundNames{Name: shortened(b.Name), Merchant: shortened(b.Merchant), CustomName: shortened(customName(b.Purchase)),
-				Category: shortened(b.Category)},
+				Category: shortened(b.Category), Note: shortened(b.Note)},
 		})
 	}
 	said := fmt.Sprintf("%d of %s %s.", len(out.Purchases), plural(page.Total, "purchase"), matches(page.Total))
@@ -329,14 +330,14 @@ func cents(field string, s *string, decimals int) (*model.Cents, error) {
 
 type merchantRow struct {
 	Untrusted  merchantNames `json:"untrusted"`
-	CategoryID int64         `json:"categoryId"` // the shop's default category, 0 for none
+	CategoryID int64         `json:"categoryId"` // the category its later purchases start with, 0 for none
 	slot
 }
 
 type merchantNames struct {
 	Merchant   string `json:"merchant"`   // the bank's own name for the shop
 	CustomName string `json:"customName"` // empty when there is none
-	Category   string `json:"category"`   // the shop's default category's name, which household members type
+	Category   string `json:"category"`   // the name of the category its later purchases start with, which household members type
 }
 
 type merchants struct {
