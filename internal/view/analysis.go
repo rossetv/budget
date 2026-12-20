@@ -55,6 +55,8 @@ const (
 	SourceMerchant Source = "merchant"
 	SourceBank     Source = "bank"
 	SourceNone     Source = "none"
+	// SourceOwnNone is a purchase marked uncategorised on purpose: its own choice, which beats a merchant default.
+	SourceOwnNone Source = "own-none"
 )
 
 // Found is a purchase with where its category came from.
@@ -96,6 +98,7 @@ type MerchantRow struct {
 type MerchantSummary struct {
 	Basis
 	Merchants []MerchantRow `json:"merchants"`
+	Total     int           `json:"total"` // all merchants, not only those after the offset
 }
 
 // Grouping is how Totals sorts purchases into groups.
@@ -123,9 +126,16 @@ type Group struct {
 	Diff  model.Cents `json:"diff"` // Slot.Total less Other.Total
 }
 
+// MaxTimeGroups is how many groups of time Totals keeps: the newest.
+const MaxTimeGroups = 200
+
 type Totals struct {
 	Basis
 	Groups []Group `json:"groups"`
+	// AllGroups is how many groups there were; Cut is "older" when groups of time past MaxTimeGroups were left
+	// off the old end, and empty when none were. The sums are of all of them.
+	AllGroups int    `json:"allGroups"`
+	Cut       string `json:"cut"`
 	Slot
 	Other *Slot       `json:"other"`
 	Diff  model.Cents `json:"diff"`
@@ -198,6 +208,8 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 // SourceOf says where a purchase's category came from, as the page does.
 func SourceOf(p model.Purchase) Source {
 	switch {
+	case p.OwnCategory && p.CategoryID == 0:
+		return SourceOwnNone
 	case p.CategoryID == 0:
 		return SourceNone
 	case p.OwnCategory:
@@ -231,6 +243,15 @@ func (f Filter) matches(p model.Purchase) bool {
 
 // Find gives the purchases that match the filter, newest first, PageSize of them from offset on.
 func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (PurchasePage, error) {
+	return v.find(ctx, p, f, max(offset, 0), PageSize)
+}
+
+// FindAll gives every purchase that matches the filter, newest first, from one scan of the ledger.
+func (v *View) FindAll(ctx context.Context, p model.Person, f Filter) (PurchasePage, error) {
+	return v.find(ctx, p, f, 0, -1)
+}
+
+func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit int) (PurchasePage, error) {
 	s, list, err := v.scan(ctx, p, inRange(f.From, f.To))
 	if err != nil {
 		return PurchasePage{}, err
@@ -245,12 +266,11 @@ func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (
 			return PurchasePage{}, err
 		}
 	}
-	offset = max(offset, 0)
 	for _, pu := range list.Purchases {
 		if !f.matches(pu) {
 			continue
 		}
-		if out.Total >= offset && len(out.Purchases) < PageSize {
+		if out.Total >= offset && (limit < 0 || len(out.Purchases) < limit) {
 			out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
 		}
 		out.Total++
@@ -259,8 +279,46 @@ func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (
 	return out, nil
 }
 
+// Lookup is one id asked of PurchasesByID: Found is nil when the person cannot have it, whether it is older
+// than their look-back or does not exist.
+type Lookup struct {
+	ID    string `json:"id"`
+	Found *Found `json:"found"`
+}
+
+// PurchasesByID gives each id's purchase as the person sees it, in the order asked, from one load of the ledger.
+func (v *View) PurchasesByID(ctx context.Context, p model.Person, ids []string) ([]Lookup, error) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	list, err := v.list(ctx, p, func(b model.Spending) bool { return want[b.ID()] })
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]model.Purchase{}
+	for _, pu := range list.Purchases {
+		seen[pu.ID] = pu
+	}
+	out := make([]Lookup, 0, len(ids))
+	for _, id := range ids {
+		l := Lookup{ID: id}
+		if pu, ok := seen[id]; ok {
+			l.Found = &Found{Purchase: pu, Source: SourceOf(pu)}
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
 // MerchantSummary counts and adds up the purchases of the days by the bank's name for where they were made.
 func (v *View) MerchantSummary(ctx context.Context, p model.Person, from, to model.Date) (MerchantSummary, error) {
+	return v.MerchantSummaryFrom(ctx, p, from, to, 0)
+}
+
+// MerchantSummaryFrom is MerchantSummary without its first offset merchants, biggest first, so that every
+// merchant can be paged; Total is all of them.
+func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to model.Date, offset int) (MerchantSummary, error) {
 	s, list, err := v.scan(ctx, p, inRange(from, to))
 	if err != nil {
 		return MerchantSummary{}, err
@@ -287,6 +345,8 @@ func (v *View) MerchantSummary(ctx context.Context, p model.Person, from, to mod
 	slices.SortStableFunc(out.Merchants, func(a, b MerchantRow) int {
 		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Key, b.Key))
 	})
+	out.Total = len(out.Merchants)
+	out.Merchants = out.Merchants[min(max(offset, 0), out.Total):]
 	return out, nil
 }
 
@@ -401,12 +461,17 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	if out.Other != nil {
 		out.Diff = out.Total - out.Other.Total
 	}
+	out.AllGroups = len(out.Groups)
 	if by == ByCategory || by == ByMerchant {
 		slices.SortStableFunc(out.Groups, func(x, y Group) int {
 			return cmp.Or(cmp.Compare(max(y.Total, y.Other.total()), max(x.Total, x.Other.total())), cmp.Compare(x.Key, y.Key))
 		})
 	} else {
 		slices.SortFunc(out.Groups, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
+		if len(out.Groups) > MaxTimeGroups {
+			out.Groups = out.Groups[len(out.Groups)-MaxTimeGroups:]
+			out.Cut = "older"
+		}
 	}
 	return out, nil
 }

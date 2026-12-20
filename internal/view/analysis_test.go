@@ -379,3 +379,94 @@ func TestTotalsByPeriodOfAThousandsOfPurchasesAreQuick(t *testing.T) {
 		t.Errorf("took %s", took)
 	}
 }
+
+func TestAPurchaseMarkedUncategorisedOnPurposeIsNotOneThatFollowsItsMerchant(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	none := int64(0)
+	for _, p := range h.purchases(h.alex).Purchases {
+		if p.Merchant == "Plain Shop" {
+			h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, &none))
+		}
+	}
+	got, err := h.FindAll(t.Context(), h.alex, Filter{From: "2027-04-01"})
+	h.must(err)
+	sources := map[string]Source{}
+	for _, p := range got.Purchases {
+		sources[p.Merchant] = p.Source
+	}
+	if sources["Plain Shop"] != SourceOwnNone || sources["Mystery Co"] != SourceNone {
+		t.Errorf("sources %v", sources)
+	}
+}
+
+func TestFindAllGivesEveryMatchInOnePage(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for day, n := model.Date("2026-09-01"), 0; n < 230; day, n = day.AddDays(1), n+1 {
+		entries = append(entries, bought(day, "1111", model.Cents(100+n)))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	got, err := h.FindAll(t.Context(), h.alex, Filter{})
+	h.must(err)
+	if len(got.Purchases) != 230 || got.Total != 230 || got.More {
+		t.Errorf("%d listed of %d, more %v", len(got.Purchases), got.Total, got.More)
+	}
+}
+
+func TestPurchasesByIDGiveEachOrNothingForOneOutOfReachOrUnknown(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	var recent, old string
+	for _, p := range h.purchases(h.alex).Purchases {
+		switch p.Date {
+		case "2027-05-03":
+			recent = p.ID
+		case "2027-01-10":
+			old = p.ID
+		}
+	}
+	ids := []string{old, "nope", recent}
+	check := func(who model.Person, want []bool) {
+		t.Helper()
+		got, err := h.PurchasesByID(t.Context(), who, ids)
+		h.must(err)
+		for i, l := range got {
+			if l.ID != ids[i] || (l.Found != nil) != want[i] {
+				t.Errorf("%s: %+v", ids[i], l)
+			}
+		}
+	}
+	check(h.alex, []bool{true, false, true})
+	check(h.sam, []bool{false, false, true})
+}
+
+func TestTotalsByTimeKeepTheNewestGroupsAndSayWhichEndWasCut(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for day, n := model.Date("2023-01-02"), 0; n < MaxTimeGroups+10; day, n = day.AddDays(7), n+1 {
+		entries = append(entries, bought(day, "1111", 100))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	got, err := h.Totals(t.Context(), h.alex, ByWeek, Range{}, nil)
+	h.must(err)
+	if len(got.Groups) != MaxTimeGroups || got.AllGroups != MaxTimeGroups+10 || got.Cut != "older" || got.Count != MaxTimeGroups+10 {
+		t.Fatalf("%d groups of %d, cut %q, count %d", len(got.Groups), got.AllGroups, got.Cut, got.Count)
+	}
+	if last := got.Groups[len(got.Groups)-1].Key; last != "2027-W01" {
+		t.Errorf("newest group is %s", last)
+	}
+}
+
+func TestMerchantSummaryFromAnOffsetPagesAllMerchants(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	got, err := h.MerchantSummaryFrom(t.Context(), h.alex, "2027-04-01", "", 3)
+	h.must(err)
+	if got.Total != 4 || len(got.Merchants) != 1 || got.Merchants[0].Key != "mystery co" {
+		t.Errorf("%d in all, then %+v", got.Total, got.Merchants)
+	}
+	if past, err := h.MerchantSummaryFrom(t.Context(), h.alex, "2027-04-01", "", 9); err != nil || len(past.Merchants) != 0 || past.Total != 4 {
+		t.Errorf("past the end: %+v, %v", past, err)
+	}
+}
