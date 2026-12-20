@@ -478,6 +478,30 @@ try {
     });
   });
 
+  await withState('usual', 'sam', async (dev) => {
+    await check('a member opens Categories from their profile, adds a category and removes it', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await page.until(`!!byText_('button.row', 'Categories')`, 'the Categories row');
+      await snap(page, 'member-profile');
+      await tap(page, 'button.row', 'Categories');
+      await page.until(`heading_() === 'Categories'`, 'Categories');
+      await tap(page, 'button.row', 'Add a category');
+      await page.until(`heading_() === 'Add a category'`, 'the form');
+      await type(page, 'input[name=name]', 'Pets');
+      await tap(page, 'button', 'Add');
+      await page.until(`heading_() === 'Categories' && !!byText_('button.row', 'Pets')`, 'Pets in the list');
+      await tap(page, 'button.row', 'Pets');
+      await tap(page, 'button', 'Remove Pets');
+      await tap(page, 'button', 'Remove Pets', 'document');
+      await page.until(`heading_() === 'Categories' && !byText_('button.row', 'Pets')`, 'Pets gone');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
   // ---- the purchase details sheet
 
   // Opens the details of the named purchase from the list, once its opening motion has settled.

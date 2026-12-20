@@ -52,7 +52,7 @@ func withPurchase(t *testing.T, references ...string) (*site, []string) {
 	return s, ids
 }
 
-func TestCategoriesAreTheAdminsToChange(t *testing.T) {
+func TestAnyPersonChangesTheCategories(t *testing.T) {
 	t.Parallel()
 	s, _ := withPurchase(t, "one")
 	settings := func() model.Settings {
@@ -84,7 +84,37 @@ func TestCategoriesAreTheAdminsToChange(t *testing.T) {
 			t.Errorf("%s: field %q, want %q", c.body, p.Field, c.field)
 		}
 	}
-	wantProblem(t, s.do(t, "POST", "/api/categories", sam, `{"name":"Pets","icon":"paw"}`), http.StatusForbidden, model.ProblemForbidden)
+	wantProblem(t, s.do(t, "POST", "/api/categories", sam, `{"name":"","icon":"paw"}`), http.StatusBadRequest, model.ProblemBadRequest)
+	if w := s.do(t, "POST", "/api/categories", sam, `{"name":"Hobbies","icon":"paw"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("a member adding a category got %d %s", w.Code, w.Body.String())
+	}
+	var hobbies int64
+	for _, c := range settings().Categories {
+		if c.Name == "Hobbies" {
+			hobbies = c.ID
+		}
+	}
+	if hobbies == 0 {
+		t.Fatal("the member's Hobbies was not added")
+	}
+	if w := s.do(t, "PATCH", "/api/categories/"+itoa(hobbies), sam, `{"name":"Crafts","icon":"drop"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("a member renaming a category got %d %s", w.Code, w.Body.String())
+	}
+	renamed := false
+	for _, c := range settings().Categories {
+		renamed = renamed || (c.ID == hobbies && c.Name == "Crafts" && c.Icon == "drop")
+	}
+	if !renamed {
+		t.Error("the member's rename and new picture were not saved")
+	}
+	if w := s.do(t, "DELETE", "/api/categories/"+itoa(hobbies), sam, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("a member removing a category got %d %s", w.Code, w.Body.String())
+	}
+	for _, c := range settings().Categories {
+		if c.ID == hobbies {
+			t.Error("the member's category is still there after removing it")
+		}
+	}
 
 	if w := s.do(t, "POST", "/api/categories", alex, `{"name":"Pets","icon":"paw"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("add: %d %s", w.Code, w.Body.String())
@@ -100,9 +130,6 @@ func TestCategoriesAreTheAdminsToChange(t *testing.T) {
 	}
 	wantProblem(t, s.do(t, "POST", "/api/categories", alex, `{"name":"pets","icon":"paw"}`), http.StatusConflict, model.ProblemNameTaken)
 
-	if w := s.do(t, "PATCH", "/api/categories/"+itoa(pets), sam, `{"name":"Animals","icon":"drop"}`); w.Code != http.StatusForbidden {
-		t.Errorf("a member renaming a category got %d", w.Code)
-	}
 	if w := s.do(t, "PATCH", "/api/categories/"+itoa(pets), alex, `{"name":"Animals","icon":"drop"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
 	}
@@ -116,9 +143,6 @@ func TestCategoriesAreTheAdminsToChange(t *testing.T) {
 		t.Error("Animals with its new picture was not saved")
 	}
 	wantProblem(t, s.do(t, "PATCH", "/api/categories/999", alex, `{"name":"Nothing","icon":"tag"}`), http.StatusNotFound, model.ProblemNotFound)
-	if w := s.do(t, "DELETE", "/api/categories/"+itoa(pets), sam, ""); w.Code != http.StatusForbidden {
-		t.Errorf("a member removing a category got %d", w.Code)
-	}
 	if w := s.do(t, "DELETE", "/api/categories/"+itoa(pets), alex, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}

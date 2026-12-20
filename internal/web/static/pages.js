@@ -795,6 +795,17 @@
       [
         h('.pic', faceParts(p, who)),
         form,
+        self &&
+          !isAdmin && [
+            h('h2.sec', 'Purchases'),
+            h(
+              'div',
+              goRow('categories', null, null, 'Categories', [
+                `${(house.categories || []).length} categories`,
+                'Names, pictures, and adding your own',
+              ]),
+            ),
+          ],
         canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
       ],
       act,
@@ -1824,8 +1835,11 @@
         ),
       ),
     );
-    const act = saveButton(adding ? 'Add' : 'Save');
+    // The profile page may sit below this one, and its form is called "save".
+    const formId = `save-${p.name}-${p.id ?? ''}`;
+    const act = saveButton(adding ? 'Add' : 'Save', formId);
     const form = saving(p, act, {
+      id: formId,
       check: () => {
         if (!name.value.trim()) shake(name);
         return !!name.value.trim();
