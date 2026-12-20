@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"image"
-	"image/color"
+	"image/color" //nolint:misspell // standard library package name
 	"image/jpeg"
 	"strconv"
 	"strings"
@@ -193,7 +193,7 @@ func withNoteAndReceipt(ctx context.Context, h *household) error {
 // receiptPhoto is a small picture of a till slip: pale paper with a few dark lines.
 func receiptPhoto() []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 600, 900))
-	paper, ink := color.RGBA{244, 240, 228, 255}, color.RGBA{50, 48, 44, 255}
+	paper, ink := color.RGBA{244, 240, 228, 255}, color.RGBA{50, 48, 44, 255} //nolint:misspell // standard library type
 	for y := range 900 {
 		for x := range 600 {
 			img.Set(x, y, paper)
