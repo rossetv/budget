@@ -96,6 +96,15 @@ can be searched. Each person picks their currency in their profile.
 Each person adds `https://budget.example.test/mcp` as a connector in Claude and signs in through Access.
 They see only what the page lets them see.
 
+Claude can read the budget, the periods, purchases, categories and merchants, and total spending by category,
+merchant, week, month or budget period. It can also change the household's categories, a purchase's category,
+a merchant's name or default category, and your own name, currency and time zone. Changing the budget, the
+tracking start and which accounts count is for the admin only; Claude refuses members. Claude asks before
+deleting a category or changing one of those three. Every change is answered with what it was before and after,
+but the app keeps no history. Categories and merchants are shared, so a change reaches purchases outside a
+member's look-back too. Claude never moves money or asks the bank: a newly counted account shows up at the
+app's next own read.
+
 1. Switch on **Managed OAuth** for the `/mcp` application (Zero Trust > Access controls > Applications >
    the `/mcp` application > Edit > Advanced settings). It is off by default. The app already checks the
    token in the `Cf-Access-Jwt-Assertion` header, and Claude supports the RFC 8707 that Managed OAuth
