@@ -379,15 +379,6 @@ func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
 			note, since = onote, osince
 		}
 	}
-	if other != nil {
-		onote, osince, err := reached(sum.Basis, *other)
-		if err != nil {
-			return nil, "", err
-		}
-		if note == "" {
-			note, since = onote, osince
-		}
-	}
 	cur := sum.Currency
 	diff := func(c model.Cents) *money {
 		if other == nil {
