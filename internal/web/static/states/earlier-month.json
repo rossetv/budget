@@ -79,9 +79,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           },
           {
             "id": "185c70e95b06df5b727643ca9ae86c67",
@@ -105,9 +103,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -137,9 +133,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           },
           {
             "id": "ad937a606795d5be033603d860687d51",
@@ -163,9 +157,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -195,9 +187,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -227,9 +217,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -259,9 +247,7 @@
             "bankText": "Rent January",
             "iban": "DE89370400440532013000",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       }

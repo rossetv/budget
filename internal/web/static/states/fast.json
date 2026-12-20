@@ -90,9 +90,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -122,9 +120,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           },
           {
             "id": "cdf04b124067acde9e6856a4f6509ba6",
@@ -148,9 +144,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           },
           {
             "id": "633b1b3497e0e16402a1152c32125f79",
@@ -177,9 +171,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -209,9 +201,7 @@
             "bankText": "To Robin Example",
             "iban": "DE89370400440532013000",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           },
           {
             "id": "e55ab6318b9c5f9f9c574f8e29ad4a08",
@@ -235,9 +225,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -267,9 +255,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       }

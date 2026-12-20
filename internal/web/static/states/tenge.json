@@ -102,9 +102,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           },
           {
             "id": "t02",
@@ -128,9 +126,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       },
@@ -160,9 +156,7 @@
             "bankText": "",
             "iban": "",
             "category": "",
-            "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "categoryId": 0
           }
         ]
       }
