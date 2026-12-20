@@ -264,9 +264,13 @@ type balance struct {
 }
 
 type bankAccess struct {
-	Bank     string `json:"bank"`
-	Ended    bool   `json:"ended"`
-	DaysLeft int    `json:"daysLeft"`
+	Ended     bool     `json:"ended"`
+	DaysLeft  int      `json:"daysLeft"`
+	Untrusted bankName `json:"untrusted"`
+}
+
+type bankName struct {
+	Bank string `json:"bank"`
 }
 
 type reach struct {
@@ -340,7 +344,7 @@ func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays boo
 		Reach:     reach{OldestAgo: page.Oldest, Limited: page.Limited}, Rate: rateOf(page.Rate), TrackFrom: page.TrackFrom,
 	}
 	for _, a := range page.Access {
-		f.Access = append(f.Access, bankAccess{Bank: a.Bank, Ended: a.Ended, DaysLeft: a.DaysLeft})
+		f.Access = append(f.Access, bankAccess{Ended: a.Ended, DaysLeft: a.DaysLeft, Untrusted: bankName{shortened(a.Bank)}})
 	}
 	said := stateSaid(page)
 	if page.Period == nil {

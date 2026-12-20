@@ -188,7 +188,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A purchase's category is settled in order: its own choice (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), then the default of the merchant it is from (`Merchants`), then `DefaultCategoryFor` of the bank's ISO 18245 merchant category code (`Entry.MerchantCode`, empty when the bank sends none). `DefaultCategoryFor` names a built-in id, so a renamed built-in is still found and a removed one is no category. `Purchase.Category` and `CategoryID` are the result; `OwnCategory` says the first step decided it and `MerchantCategoryID` is the merchant's default, 0 when none.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers.
 - A pending entry's own category lasts while it does: a read replaces pending entries and a pending entry books under a new key. `SaveRead` moves the choice to the entry of the next read that matches it in content, direction, amount and currency and is within seven days, and keeps it when the key is merely renamed.
-- Claude's `purchase` carries `category` and `merchant`; `untrusted.shop` is the custom name when one is shown.
+- Claude's `purchase` carries `categoryId` and `categorySource`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 
 ## The budget
 
