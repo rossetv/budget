@@ -134,7 +134,7 @@ func TestSettingPurchaseCategories(t *testing.T) {
 	if out, _ = sets(fmt.Sprint(cat)); len(out.Unchanged) != 1 || len(out.Changed) != 0 {
 		t.Errorf("the same twice: %+v", out)
 	}
-	if out, _ = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "none" || shown().CategoryID != 0 {
+	if out, _ = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "own-none" || shown().CategoryID != 0 {
 		t.Errorf("none: %+v", out)
 	}
 	if out, _ = sets("merchant"); len(out.Changed) != 1 || out.Changed[0].After.Source != "merchant" || shown().CategoryID != model.CategoryGroceries {
