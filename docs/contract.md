@@ -65,7 +65,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
 | `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised |
 | `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
-| `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing category; 403 `out-of-reach` and 404 as `Period` |
+| `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
+| `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
+| `GET /api/purchases/{id}/receipt` | site | person | | JPEG, with `Cache-Control: private, no-cache` and an `ETag`; 304 on a matching `If-None-Match`; 403 and 404 as above, 404 too for a purchase with none |
+| `PUT /api/purchases/{id}/receipt` | site | person | an image, JPEG or PNG | 200 `PurchaseReceipt`; 413 `too-large`; 415 `not-a-picture`; 403 and 404 as above |
+| `DELETE /api/purchases/{id}/receipt` | site | person | | 204; 403 and 404 as above |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
 | `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
@@ -86,6 +90,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Changes are refused when they come from another site (`http.CrossOriginProtection`). The two
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
+- The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a picture of a purchase's receipt.
 - Everything but `/static` is sent with `Cache-Control: no-store`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
@@ -161,7 +166,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   The bank does not document this. A purchase's `time` is that instant written in the person's time zone when it
   falls on its `Day` there. Otherwise it is empty and only the day shows. Within a day, purchases without a time
   come last.
-- `Entry.MerchantCode` is the bank's `merchant_category_code`, trimmed, empty when it sends none. It gives the purchase its first category (`DefaultCategoryFor`).
+- `Entry.MerchantCode` is the bank's `merchant_category_code`, trimmed, empty when it sends none. It is stored and decides nothing.
 - `Entry.Key` tells an entry from the others of its account, and lasts across reads. It is the bank's reference
   where that is given to one entry only. Otherwise it is `reference/booking date/±amount/currency#n`, `n`
   counting among entries alike in all of that, which are told apart by the rest of their content. A pending
@@ -185,9 +190,10 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 
 - A category is a name of 1 to 30 characters and one of `CategoryIcons`. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Any person changes the list; it is the household's.
 - A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`.
-- A purchase's category is settled in order: its own choice (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), then the default of the merchant it is from (`Merchants`), then `DefaultCategoryFor` of the bank's ISO 18245 merchant category code (`Entry.MerchantCode`, empty when the bank sends none). `DefaultCategoryFor` names a built-in id, so a renamed built-in is still found and a removed one is no category. `Purchase.Category` and `CategoryID` are the result; `OwnCategory` says the first step decided it and `MerchantCategoryID` is the merchant's default, 0 when none.
-- A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers.
-- A pending entry's own category lasts while it does: a read replaces pending entries and a pending entry books under a new key. `SaveRead` moves the choice to the entry of the next read that matches it in content, direction, amount and currency and is within seven days, and keeps it when the key is merely renamed.
+- A purchase's category is its own pick (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), else the category remembered for its merchant (`Merchants`), else uncategorised. `Purchase.Category` and `CategoryID` are the result.
+- A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
+- A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none); it has no `ownCategory` or `merchantCategoryId`.
+- A pending purchase's category, note and receipt follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads; a hold the bank cancels loses them after that.
 - Claude's `purchase` carries `categoryId` and `categorySource`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 
 ## The budget
@@ -356,6 +362,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   The fifth wrong one locks it.
 - Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
   draws it as a 512 pixel square JPEG first, which also turns a phone's own formats into one the server reads.
+- A receipt is at most 3 MiB, JPEG or PNG, up to 3200 pixels a side; the page shrinks it first, and the server redraws it to fit 1600 pixels as a JPEG. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
 - A way unticked on a member's page goes to the admin. On the admin's own page a tick takes it from
   its owner, and taking one away works only with exactly one member, who gets it.
 
