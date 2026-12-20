@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -28,9 +27,9 @@ func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.P
 		return errForbidden
 	}
 	if c.Name != nil {
-		name, ok := validName(*c.Name)
-		if !ok {
-			return badField("name")
+		name, err := model.CheckName(*c.Name)
+		if err != nil {
+			return asProblem(err)
 		}
 		c.Name = &name
 	}
@@ -47,8 +46,10 @@ func (s *server) changePerson(w http.ResponseWriter, r *http.Request, me model.P
 	if c.LookBack != nil && !validLookBack(*c.LookBack) {
 		return badField("lookBack")
 	}
-	if c.TimeZone != nil && !validTimeZone(*c.TimeZone) {
-		return badField("timeZone")
+	if c.TimeZone != nil {
+		if err := model.CheckTimeZone(*c.TimeZone); err != nil {
+			return asProblem(err)
+		}
 	}
 	wake := false
 	if c.Currency != nil {
@@ -87,13 +88,17 @@ func (s *server) ownCurrency(r *http.Request, code string) (string, bool, error)
 			break
 		}
 	}
-	switch {
-	case code == own:
-		return "", false, nil
-	case slices.Contains(model.OwnCurrencies, code):
-		return code, true, nil
+	kept, wake, err := model.CheckCurrency(code, own)
+	return kept, wake, asProblem(err)
+}
+
+// asProblem gives a failed shared check as the page's bad request naming the field.
+func asProblem(err error) error {
+	var f *model.FieldError
+	if errors.As(err, &f) {
+		return badField(f.Field)
 	}
-	return "", false, badField("currency")
+	return err
 }
 
 // addressFixed refuses the admin another address here. The store refuses it too.
@@ -214,13 +219,10 @@ func ownPicture(r *http.Request, me model.Person) (int64, error) {
 	return id, err
 }
 
-const maxName = 30
-
 // validName gives the name without spaces around it.
 func validName(name string) (string, bool) {
-	name = strings.TrimSpace(name)
-	n := utf8.RuneCountInString(name)
-	return name, utf8.ValidString(name) && n >= 1 && n <= maxName && !strings.ContainsFunc(name, unicode.IsControl)
+	name, err := model.CheckName(name)
+	return name, err == nil
 }
 
 // validEmail gives the address in lower case, as the store keeps it.
@@ -251,8 +253,4 @@ func validWay(w model.Way) bool {
 		return w.Last4 == ""
 	}
 	return false
-}
-
-func validTimeZone(name string) bool {
-	return name == "" || model.ParseTimeZone(name) != nil
 }

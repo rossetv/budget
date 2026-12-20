@@ -2,16 +2,9 @@ package web
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
-
-// maxBudget is far above any household's budget, in minor units, and keeps sums of it from overflowing.
-const maxBudget = 1_000_000_000_000
-
-// maxPick is far longer than any transfer's id.
-const maxPick = 200
 
 func (s *server) setTracking(w http.ResponseWriter, r *http.Request, _ model.Person) error {
 	c, err := trackingChange(r)
@@ -43,20 +36,8 @@ func trackingChange(r *http.Request) (model.TrackingChange, error) {
 	if err := decode(r, &in); err != nil {
 		return model.TrackingChange{}, err
 	}
-	// Without it the body asks for nothing, and must not clear the start.
-	if in.From == nil {
-		return model.TrackingChange{}, badField("from")
-	}
-	c := model.TrackingChange{From: *in.From}
-	if c.From != "" && !validDay(c.From) {
-		return c, badField("from")
-	}
-	return c, nil
-}
-
-func validDay(d model.Date) bool {
-	t, err := time.Parse(time.DateOnly, string(d))
-	return err == nil && model.DateOf(t) == d
+	c, err := model.CheckTracking(in.From)
+	return c, asProblem(err)
 }
 
 func (s *server) addBudget(w http.ResponseWriter, r *http.Request, _ model.Person) error {
@@ -118,7 +99,7 @@ func budgetFirst(r *http.Request) (model.Date, error) {
 	switch {
 	case first == model.BudgetBeginning:
 		return "", nil
-	case validDay(first):
+	case model.ValidDay(first):
 		return first, nil
 	}
 	return "", model.ErrNotFound
@@ -137,34 +118,5 @@ func budgetEdit(r *http.Request, op model.BudgetOp, named bool) (model.BudgetEdi
 	if err := decode(r, in); err != nil {
 		return e, err
 	}
-	if in.First != "" && !validDay(in.First) {
-		return e, badField("first")
-	}
-	if len(in.Pick) > maxPick {
-		return e, badField("pick")
-	}
-	if in.Matched {
-		return e, nil
-	}
-	if in.Amount <= 0 || in.Amount > maxBudget {
-		return e, badField("amount")
-	}
-	// A first day gives the day of the rhythm, so the one sent is not looked at.
-	switch in.Every {
-	case model.Daily:
-		if in.First == "" && in.Day != 0 {
-			return e, badField("day")
-		}
-	case model.Weekly:
-		if in.First == "" && (in.Day < 1 || in.Day > 7) {
-			return e, badField("day")
-		}
-	case model.Monthly:
-		if in.First == "" && (in.Day < 1 || in.Day > 31) {
-			return e, badField("day")
-		}
-	default:
-		return e, badField("every")
-	}
-	return e, nil
+	return e, asProblem(model.CheckBudget(*in))
 }
