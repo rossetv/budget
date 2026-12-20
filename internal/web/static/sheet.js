@@ -243,7 +243,9 @@
       category: p.category || '',
       categoryId: p.categoryId || 0,
     };
-    const title = h('h2', { id: 'sheet-title' }, state.name);
+    // The dialog is named by this text alone, not by the rename button's longer label.
+    const nameText = h('span', { id: 'sheet-title' }, state.name);
+    const title = h('h2', nameText);
 
     // The bank's own name stays here whenever the purchase shows a custom one.
     const idBlock = h('p.id');
@@ -262,16 +264,16 @@
 
     const bankName = h('small.bankname');
     function paintName() {
-      title.replaceChildren(state.merchant ? titleBtn : state.name);
-      titleBtn.textContent = state.name;
+      nameText.textContent = state.name;
+      title.replaceChildren(state.merchant ? titleBtn : nameText);
       bankName.textContent = state.name !== state.merchant ? state.merchant : '';
       bankName.hidden = !bankName.textContent;
     }
     const titleBtn = h('button.titlebtn', {
       type: 'button',
-      'aria-label': `${state.name}, rename merchant`,
+      'aria-label': 'Rename merchant',
       onclick: () => editName(),
-    });
+    }, nameText);
     const nameInput = h('input.titleedit', {
       type: 'text',
       maxlength: 30,
@@ -282,14 +284,21 @@
     });
     let editing = false;
     function editName() {
-      editing = true;
       nameInput.value = state.name;
-      title.replaceChildren(nameInput);
-      nameInput.focus();
+      showField();
       nameInput.select();
+    }
+    // The name text stays in the heading, hidden, so the dialog keeps its name while editing.
+    function showField() {
+      editing = true;
+      nameText.hidden = true;
+      // A field already shown stays put: moving it would blur it, and the blur would save again.
+      if (nameInput.parentNode !== title) title.replaceChildren(nameInput, nameText);
+      nameInput.focus();
     }
     function stopEditing() {
       editing = false;
+      nameText.hidden = false;
       paintName();
     }
     // Saved on Enter or on leaving the field; empty puts the bank's name back.
@@ -303,10 +312,11 @@
       try {
         await kit.api('PATCH', '/api/merchants', { merchant: state.merchant, name: send });
         state.name = next;
-        titleBtn.setAttribute('aria-label', `${state.name}, rename merchant`);
         budget.reread();
       } catch (failure) {
+        // What was typed stays in the field, to try again or to leave with Escape.
         kit.toast(`Not saved. ${kit.words(failure)}`);
+        return showField();
       }
       paintName();
     }
@@ -364,7 +374,7 @@
     // A pick is a click or tap, or Enter or Space; arrow keys only move through the list.
     function option(value, picture, name, hint, chosen, wanted) {
       const input = h('input', { type: 'radio', name: 'cat', checked: chosen, disabled: busy });
-      const pick = () => (value === state.categoryId ? fold() : choose(value));
+      const pick = () => (choose(value));
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
