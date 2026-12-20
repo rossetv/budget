@@ -1,0 +1,422 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"slices"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// A pending purchase, a hold, often books under a new key, as the bank gives it a new day, amount or text.
+// What the hold had, its note, receipt and own category, then goes to the entry it booked as. Every hold that
+// leaves the bank's list is parked first, as a claim; the entries new in the read are the targets; and place
+// pairs them. What no entry takes stays parked a while, since the bank may drop a hold days before it books
+// the purchase.
+
+const (
+	looseDays  = 7
+	looseShare = 30 // percent of the claim's amount
+	parkedDays = 14
+	// Up to this many claims and targets of one merchant, every way of pairing them is weighed.
+	bruteLimit = 6
+)
+
+// purchase is what place compares of a hold and of an entry.
+type purchase struct {
+	reference string
+	merchant  string // the merchant's key, empty for none
+	content   string
+	credit    bool
+	currency  string
+	amount    model.Cents
+	day       model.Date
+}
+
+func purchaseOf(e model.Entry, accounts []model.Account) purchase {
+	return purchase{
+		reference: e.Reference, merchant: model.MerchantKey(model.MerchantOf(e, accounts)), content: content(e),
+		credit: e.Credit, currency: e.Currency, amount: e.Amount, day: e.Day(),
+	}
+}
+
+// claim is a parked hold. One with no things to give takes part only to take its own booking by its reference,
+// which keeps another claim from taking it.
+type claim struct {
+	id     int64
+	things bool
+	purchase
+}
+
+type target struct {
+	key string
+	purchase
+}
+
+type pair struct {
+	claim int64
+	key   string
+}
+
+// edge is a claim and a target that could be one purchase, and how far apart they are.
+type edge struct {
+	claim claim
+	key   string
+	gap   model.Cents
+	days  int
+}
+
+func compareEdges(a, b edge) int {
+	return cmp.Or(cmp.Compare(a.gap, b.gap), cmp.Compare(a.days, b.days), cmp.Compare(a.claim.id, b.claim.id), cmp.Compare(a.key, b.key))
+}
+
+// place pairs claims with targets, each at most once. The tiers go from the surest sign to the weakest: the
+// bank's reference; the same content; the same merchant, near in amount and day; and the same amount alone.
+// The order of either list decides nothing.
+func place(claims []claim, targets []target) []pair {
+	var pairs []pair
+	usedClaim, usedTarget := map[int64]bool{}, map[string]bool{}
+	take := func(c claim, key string) {
+		pairs = append(pairs, pair{c.id, key})
+		usedClaim[c.id], usedTarget[key] = true, true
+	}
+	// The edges between what is left, of claims that have things to give.
+	edges := func(fits func(c claim, t target) (edge, bool)) []edge {
+		var out []edge
+		for _, c := range claims {
+			if usedClaim[c.id] || !c.things {
+				continue
+			}
+			for _, t := range targets {
+				if e, ok := fits(c, t); ok && !usedTarget[t.key] {
+					out = append(out, e)
+				}
+			}
+		}
+		return out
+	}
+	// A pair only where each is the other's only fit: with more than one either way it cannot be told which.
+	unique := func(es []edge) {
+		claimFits, targetFits := map[int64]int{}, map[string]int{}
+		for _, e := range es {
+			claimFits[e.claim.id]++
+			targetFits[e.key]++
+		}
+		for _, e := range es {
+			if claimFits[e.claim.id] == 1 && targetFits[e.key] == 1 {
+				take(e.claim, e.key)
+			}
+		}
+	}
+	greedy := func(es []edge) {
+		slices.SortFunc(es, compareEdges)
+		for _, e := range es {
+			if !usedClaim[e.claim.id] && !usedTarget[e.key] {
+				take(e.claim, e.key)
+			}
+		}
+	}
+
+	var byReference []edge
+	for _, c := range claims {
+		for _, t := range targets {
+			if c.reference != "" && c.reference == t.reference {
+				byReference = append(byReference, edge{claim: c, key: t.key})
+			}
+		}
+	}
+	unique(byReference)
+
+	greedy(edges(func(c claim, t target) (edge, bool) {
+		days := absDays(c.day.DaysTo(t.day))
+		return edge{claim: c, key: t.key, days: days}, c.same(t.purchase) && days <= looseDays
+	}))
+
+	byMerchant := map[string][]edge{}
+	for _, e := range edges(near) {
+		byMerchant[e.claim.merchant] = append(byMerchant[e.claim.merchant], e)
+	}
+	for _, es := range byMerchant {
+		if small(es) {
+			for _, e := range best(es) {
+				take(e.claim, e.key)
+			}
+		} else {
+			greedy(es)
+		}
+	}
+
+	// The bank often rewrites the text when it books, so the merchant differs.
+	unique(edges(func(c claim, t target) (edge, bool) {
+		return edge{claim: c, key: t.key}, c.credit == t.credit && c.currency == t.currency && c.amount == t.amount &&
+			absDays(c.day.DaysTo(t.day)) <= looseDays
+	}))
+
+	slices.SortFunc(pairs, func(a, b pair) int { return cmp.Compare(a.claim, b.claim) })
+	return pairs
+}
+
+// near says whether a target is of the claim's merchant and close in amount and day, as a booked tip is.
+func near(c claim, t target) (edge, bool) {
+	gap := max(c.amount-t.amount, t.amount-c.amount)
+	days := absDays(c.day.DaysTo(t.day))
+	return edge{claim: c, key: t.key, gap: gap, days: days}, c.merchant != "" && c.merchant == t.merchant &&
+		c.credit == t.credit && c.currency == t.currency && days <= looseDays && gap*100 <= c.amount*looseShare
+}
+
+func small(es []edge) bool {
+	claims, targets := map[int64]bool{}, map[string]bool{}
+	for _, e := range es {
+		claims[e.claim.id], targets[e.key] = true, true
+	}
+	return len(claims) <= bruteLimit && len(targets) <= bruteLimit
+}
+
+// best tries every way of pairing the edges' claims and targets, and keeps the one with the most pairs, then
+// with the closest pairs closest: a greedy pick of the closest pair can leave a claim without the one it fits.
+func best(es []edge) []edge {
+	byClaim := map[int64][]edge{}
+	var ids []int64
+	for _, e := range es {
+		if byClaim[e.claim.id] == nil {
+			ids = append(ids, e.claim.id)
+		}
+		byClaim[e.claim.id] = append(byClaim[e.claim.id], e)
+	}
+	var top, now []edge
+	used := map[string]bool{}
+	var walk func(i int)
+	walk = func(i int) {
+		if i == len(ids) {
+			if closer(now, top) {
+				top = slices.Clone(now)
+			}
+			return
+		}
+		walk(i + 1)
+		for _, e := range byClaim[ids[i]] {
+			if !used[e.key] {
+				used[e.key], now = true, append(now, e)
+				walk(i + 1)
+				used[e.key], now = false, now[:len(now)-1]
+			}
+		}
+	}
+	walk(0)
+	return top
+}
+
+func closer(a, b []edge) bool {
+	if len(a) != len(b) {
+		return len(a) > len(b)
+	}
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.SortFunc(a, compareEdges)
+	slices.SortFunc(b, compareEdges)
+	for i := range a {
+		if c := compareEdges(a[i], b[i]); c != 0 {
+			return c < 0
+		}
+	}
+	return false
+}
+
+// holds is what the account's pending entries had before a read replaces them.
+type holds struct {
+	entries    []model.Entry
+	own        map[string]*int64 // a hold's own category, by key; a nil one is uncategorised
+	attached   map[string]bool   // the keys with a note or a receipt
+	remembered map[string]int64  // each merchant's category, by its key
+}
+
+func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err error) {
+	if h.entries, err = list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status <> ? ORDER BY id`,
+		account, model.StatusBooked); err != nil {
+		return h, err
+	}
+	if h.own, err = accountOverrides(ctx, tx, account); err != nil {
+		return h, err
+	}
+	if h.attached, err = attachedKeys(ctx, tx, account); err != nil {
+		return h, err
+	}
+	all, err := merchants(ctx, tx)
+	if err != nil {
+		return h, err
+	}
+	h.remembered = map[string]int64{}
+	for _, m := range all {
+		h.remembered[m.Merchant] = m.CategoryID
+	}
+	return h, nil
+}
+
+// carry gives what the holds had to the entries of the read they became. isNew holds the keys new in the read;
+// the pending entries and their own categories are already gone from the tables, and the read's entries saved.
+func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entries []model.Entry, isNew map[string]bool,
+	accounts []model.Account, at time.Time) error {
+	byKey := make(map[string]model.Entry, len(entries))
+	for _, e := range entries {
+		byKey[e.Key] = e
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ?`, toMicros(at.AddDate(0, 0, -parkedDays))); err != nil {
+		return err
+	}
+	// A hold sent again unchanged is still on the page: it keeps its own, and is no target for another's.
+	var kept []model.Entry
+	for _, h := range before.entries {
+		if e, ok := byKey[h.Key]; ok && resent(h, e) {
+			kept = append(kept, h)
+			delete(isNew, h.Key)
+			continue
+		}
+		if err := park(ctx, tx, account, h, before, accounts, at); err != nil {
+			return err
+		}
+	}
+	claims, err := list(ctx, tx, func(scan func(...any) error) (c claim, err error) {
+		err = scan(&c.id, &c.reference, &c.merchant, &c.content, &c.credit, &c.currency, &c.amount, &c.day, &c.things)
+		return c, err
+	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL
+		FROM parked WHERE account = ? ORDER BY id`, account)
+	if err != nil {
+		return err
+	}
+	var targets []target
+	for _, e := range entries {
+		if isNew[e.Key] {
+			targets = append(targets, target{e.Key, purchaseOf(e, accounts)})
+		}
+	}
+	taken := map[string]bool{}
+	for _, p := range place(claims, targets) {
+		taken[p.key] = true
+		if err := give(ctx, tx, p.claim, p.key, purchaseOf(byKey[p.key], accounts).merchant); err != nil {
+			return err
+		}
+	}
+	var booked []model.Entry
+	for _, e := range entries {
+		if isNew[e.Key] && !taken[e.Key] && e.Status == model.StatusBooked {
+			booked = append(booked, e)
+		}
+	}
+	moved := twins(kept, booked)
+	for _, h := range kept {
+		key := h.Key
+		if to, ok := moved[h.Key]; ok {
+			key = to
+			for _, table := range []string{"notes", "receipts"} {
+				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
+					return err
+				}
+			}
+		}
+		if category, ok := before.own[h.Key]; ok {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
+				account, key, optionalID(category)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// park keeps what a hold that left the bank's list had, and takes its note and receipt off its key, which
+// another entry of the read may now have. Its category is the one it showed: its own, else its merchant's.
+func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) error {
+	own, hasOwn := before.own[h.Key]
+	if !hasOwn && !before.attached[h.Key] && h.Reference == "" {
+		return nil
+	}
+	p := purchaseOf(h, accounts)
+	category := optionalID(own)
+	if id := before.remembered[p.merchant]; !hasOwn && id != 0 {
+		category = id
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at)
+		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
+			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12)`,
+		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at)); err != nil {
+		return err
+	}
+	for _, table := range []string{"notes", "receipts"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// give hands what was parked to the entry at key, which keeps what it has. A hold that followed its merchant
+// keeps that merchant's category when it books under another.
+func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string) error {
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO entry_categories (account, key, category) SELECT account, ?2, category FROM parked
+			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL)`,
+		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
+		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
+		`DELETE FROM parked WHERE id = ?1`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id, key, merchant); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// twins pairs a hold read again with a booked entry new in the read that is its exact twin, where each is the
+// other's only one: the bank can list a purchase both ways in a read, and drop the hold in the next, when the
+// booked entry is no longer new.
+func twins(kept, booked []model.Entry) map[string]string {
+	fits := map[string][]string{}
+	holdsFit := map[string]int{}
+	for _, h := range kept {
+		for _, e := range booked {
+			if samePurchase(h, e) && absDays(h.Day().DaysTo(e.Day())) <= looseDays {
+				fits[h.Key] = append(fits[h.Key], e.Key)
+				holdsFit[e.Key]++
+			}
+		}
+	}
+	out := map[string]string{}
+	for h, keys := range fits {
+		if len(keys) == 1 && holdsFit[keys[0]] == 1 {
+			out[h] = keys[0]
+		}
+	}
+	return out
+}
+
+// attachedKeys gives the keys of one account that have a note or a receipt.
+func attachedKeys(ctx context.Context, tx *sql.Tx, account string) (map[string]bool, error) {
+	keys, err := list(ctx, tx, func(scan func(...any) error) (key string, err error) {
+		err = scan(&key)
+		return key, err
+	}, `SELECT key FROM notes WHERE account = ?1 UNION SELECT key FROM receipts WHERE account = ?1`, account)
+	out := map[string]bool{}
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out, err
+}
+
+func absDays(n int) int { return max(n, -n) }
+
+// resent says whether e is the pending entry p sent again unchanged.
+func resent(p, e model.Entry) bool {
+	return p.Key == e.Key && p.BookingDate == e.BookingDate && samePurchase(p, e)
+}
+
+func samePurchase(a, b model.Entry) bool {
+	return a.Credit == b.Credit && a.Amount == b.Amount && a.Currency == b.Currency && content(a) == content(b)
+}
+
+func (p purchase) same(q purchase) bool {
+	return p.credit == q.credit && p.amount == q.amount && p.currency == q.currency && p.content == q.content
+}

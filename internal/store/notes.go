@@ -10,16 +10,29 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
+// reader is a transaction, or the database itself for a read that takes no lock against writers.
+type reader interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // purchaseKey finds the account and key of the purchase Entry.ID names.
-func purchaseKey(ctx context.Context, tx *sql.Tx, id string) (account, key string, err error) {
-	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+func purchaseKey(ctx context.Context, q reader, id string) (account, key string, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+entryColumns+` FROM entries`)
 	if err != nil {
 		return "", "", err
 	}
-	for _, e := range entries {
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		e, err := scanEntry(rows.Scan)
+		if err != nil {
+			return "", "", err
+		}
 		if e.ID() == id {
 			return e.Account, e.Key, nil
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", "", err
 	}
 	return "", "", model.ErrNotFound
 }
@@ -71,52 +84,46 @@ func (s *Store) RemoveReceipt(ctx context.Context, id string) error {
 }
 
 func (s *Store) Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
-		account, key, err := purchaseKey(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		err = tx.QueryRowContext(ctx, `SELECT image, version FROM receipts WHERE account = ? AND key = ?`, account, key).
-			Scan(&jpeg, &version)
-		if errors.Is(err, sql.ErrNoRows) {
-			return model.ErrNotFound
-		}
-		return err
-	})
+	account, key, err := purchaseKey(ctx, s.db, id)
+	if err != nil {
+		return nil, "", err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT image, version FROM receipts WHERE account = ? AND key = ?`, account, key).
+		Scan(&jpeg, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", model.ErrNotFound
+	}
 	return jpeg, version, err
 }
 
 func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment, error) {
 	out := map[[2]string]model.Attachment{}
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		for _, q := range []struct {
-			sql string
-			set func(a *model.Attachment, v string)
-		}{
-			{`SELECT account, key, text FROM notes`, func(a *model.Attachment, v string) { a.Note = v }},
-			{`SELECT account, key, version FROM receipts`, func(a *model.Attachment, v string) { a.Receipt = v }},
-		} {
-			rows, err := tx.QueryContext(ctx, q.sql)
-			if err != nil {
-				return err
-			}
-			for rows.Next() {
-				var account, key, v string
-				if err := rows.Scan(&account, &key, &v); err != nil {
-					_ = rows.Close()
-					return err
-				}
-				a := out[[2]string{account, key}]
-				q.set(&a, v)
-				out[[2]string{account, key}] = a
-			}
-			err = rows.Err()
-			_ = rows.Close()
-			if err != nil {
-				return err
-			}
+	for _, q := range []struct {
+		sql string
+		set func(a *model.Attachment, v string)
+	}{
+		{`SELECT account, key, text FROM notes`, func(a *model.Attachment, v string) { a.Note = v }},
+		{`SELECT account, key, version FROM receipts`, func(a *model.Attachment, v string) { a.Receipt = v }},
+	} {
+		rows, err := s.db.QueryContext(ctx, q.sql)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	})
-	return out, err
+		for rows.Next() {
+			var account, key, v string
+			if err := rows.Scan(&account, &key, &v); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			a := out[[2]string{account, key}]
+			q.set(&a, v)
+			out[[2]string{account, key}] = a
+		}
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

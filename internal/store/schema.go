@@ -236,11 +236,14 @@ CREATE TABLE receipts (
 	PRIMARY KEY (account, key)
 ) STRICT;
 `, `
--- What a dropped pending purchase had, kept a while for the purchase it books as. Null note and image: none.
+-- What a pending purchase that left the bank's list had, kept a while for the purchase it books as. The
+-- category is the one it showed: its own where has_category, else its merchant's. Null note and image: none.
 CREATE TABLE parked (
 	id           INTEGER PRIMARY KEY,
 	account      TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	reference    TEXT NOT NULL,
 	merchant     TEXT NOT NULL,
+	content      TEXT NOT NULL,
 	credit       INTEGER NOT NULL,
 	currency     TEXT NOT NULL,
 	amount       INTEGER NOT NULL,

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -351,5 +352,85 @@ func TestAParkedNoteReachesAPurchaseWhoseKeyADroppedHoldLeftBehind(t *testing.T)
 	e := byAmount(t, s, 2000)
 	if got := att[[2]string{e.Account, e.Key}].Note; got != "q" {
 		t.Fatalf("note is %q, want q", got)
+	}
+}
+
+func TestAHoldListedBesideItsBookedTwinLeavesItEverythingBeforeItGoes(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	hold, twin := meal("", "PDNG", 2000, "2026-03-01", "Dinner"), meal("final", "BOOK", 2000, "2026-03-01", "Dinner")
+	read(t, s, id, hold)
+	annotate(t, s, byAmount(t, s, 2000), "birthday")
+	read(t, s, id, hold, twin)
+	read(t, s, id, twin)
+	hasAll(t, s, entryKeyed(t, s, "final"), "birthday")
+}
+
+func TestAHoldBookedUnderAnotherNameKeepsTheCategoryItsMerchantGaveIt(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	groceries := model.CategoryGroceries
+	must(t, s.SetMerchantCategory(t.Context(), "Harbour Grill", &groceries))
+	read(t, s, id, meal("r1", "PDNG", 2000, "2026-03-01", "Dinner"))
+	booked := meal("r1", "BOOK", 2300, "2026-03-02", "HRBR GRL 0042")
+	booked.Creditor = model.Party{Name: "HRBR GRL"}
+	read(t, s, id, booked)
+	if got := entryKeyed(t, s, "r1").Category; got == nil || *got != groceries {
+		t.Fatalf("category is %v, want groceries", got)
+	}
+}
+
+func TestAHoldBookedUnderItsReferenceKeepsEverythingAtAnyAmount(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("r1", "PDNG", 1000, "2026-03-01", "Deposit"))
+	annotate(t, s, byAmount(t, s, 1000), "birthday")
+	read(t, s, id)
+	read(t, s, id, meal("r1", "BOOK", 6000, "2026-03-03", "Dinner for six"))
+	hasAll(t, s, entryKeyed(t, s, "r1"), "birthday")
+}
+
+func TestANamelessHoldWithAReferenceKeepsEverythingAcrossAGap(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	hold := meal("r1", "PDNG", 1850, "2026-03-01", "")
+	hold.Creditor = model.Party{}
+	read(t, s, id, hold)
+	annotate(t, s, byAmount(t, s, 1850), "birthday")
+	read(t, s, id)
+	read(t, s, id, meal("r1", "BOOK", 2100, "2026-03-03", "Corner Bakery 123"))
+	hasAll(t, s, entryKeyed(t, s, "r1"), "birthday")
+}
+
+func TestAReceiptAndTheAttachmentsAreReadWhileAnotherProcessWrites(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	e := onlyEntry(t, s)
+	get[string](t)(s.SetReceipt(t.Context(), e.ID(), []byte("photo")))
+	writer, err := open(t, s.dir).db.BeginTx(t.Context(), nil)
+	must(t, err)
+	defer func() { _ = writer.Rollback() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, _, err := s.Receipt(ctx, e.ID()); err != nil {
+		t.Fatalf("reading the receipt: %v", err)
+	}
+	if _, err := s.Attachments(ctx); err != nil {
+		t.Fatalf("reading the attachments: %v", err)
+	}
+}
+
+func TestACancelledHoldsThingsStayOffAnotherHoldThatBooksUnderItsOwnReference(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	other := meal("b1", "PDNG", 2100, "2026-03-01", "Dinner")
+	read(t, s, id, meal("a1", "PDNG", 2000, "2026-03-01", "Dinner"), other)
+	attach(t, s, byAmount(t, s, 2000), "cancelled")
+	read(t, s, id, other)
+	read(t, s, id, meal("b1", "BOOK", 2100, "2026-03-02", "Dinner"))
+	e := entryKeyed(t, s, "b1")
+	if att := attachmentOf(t, s, e); att != (model.Attachment{}) || e.Category != nil {
+		t.Fatalf("the other purchase took %+v and %v", att, e.Category)
 	}
 }
