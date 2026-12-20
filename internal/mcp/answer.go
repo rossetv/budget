@@ -59,6 +59,7 @@ type rate struct {
 	Rate float64    `json:"rate"` // 1 From is this many To; 0 when there is none
 	Day  model.Date `json:"day,omitempty"`
 	Said string     `json:"said"`
+	fact string     // Said without what only a list of purchases can add
 }
 
 func rateOf(r *model.RateLine) *rate {
@@ -70,11 +71,12 @@ func rateOf(r *model.RateLine) *rate {
 		out.Said = "No exchange rate is known, so amounts stay in " + r.From.Code + ", the account's currency, and are not translated."
 		return out
 	}
-	out.Said = "Amounts are translated from " + r.From.Code + ", the account's currency, to " + r.To.Code + " at 1 " + r.From.Code + " = " +
-		strconv.FormatFloat(r.Rate, 'f', -1, 64) + " " + r.To.Code + "; each has the account's own amount in inAccount."
+	out.fact = "Amounts are translated from " + r.From.Code + ", the account's currency, to " + r.To.Code + " at 1 " + r.From.Code + " = " +
+		strconv.FormatFloat(r.Rate, 'f', -1, 64) + " " + r.To.Code + "."
 	if r.Day != "" {
-		out.Said += " The rate is from " + string(r.Day) + ", the last one known."
+		out.fact += " The rate is from " + string(r.Day) + ", the last one known."
 	}
+	out.Said = out.fact + " Each amount has the account's own in inAccount."
 	return out
 }
 
@@ -119,6 +121,9 @@ func ago(seconds int64) string {
 func plural(n int, unit string) string {
 	if n == 1 {
 		return "1 " + unit
+	}
+	if strings.HasSuffix(unit, "y") && len(unit) > 1 && !strings.ContainsRune("aeiou", rune(unit[len(unit)-2])) {
+		unit = unit[:len(unit)-1] + "ie"
 	}
 	return fmt.Sprintf("%d %ss", n, unit)
 }
@@ -208,14 +213,12 @@ type purchase struct {
 	Rate          *rate      `json:"rate,omitempty"` // how Amount was translated, for a purchase in a list
 	Account       string     `json:"account"`        // the name of the account it was paid from
 	Original      *original  `json:"original"`
-	IBAN          string     `json:"iban"`     // the other side's, empty when the bank gives none
-	Category      string     `json:"category"` // the category it shows, empty when uncategorised
+	IBAN          string     `json:"iban"` // the other side's, empty when the bank gives none
 	CategoryID    int64      `json:"categoryId"`
-	// CategorySource says where the category came from: own (chosen for this purchase), merchant (the shop's
-	// default), bank (the bank's own code) or none.
+	// CategorySource says where the category came from: own (chosen for this purchase), own-none (set to
+	// uncategorised by a person), merchant (the shop's default), bank (the bank's own code) or none (it follows its
+	// shop or bank code, which give nothing).
 	CategorySource string    `json:"categorySource"`
-	Merchant       string    `json:"merchant"`   // the bank's own name for the shop, shown when the shop is a custom name
-	CustomName     string    `json:"customName"` // the household's name for the shop, empty when there is none
 	Untrusted      strangers `json:"untrusted"`
 }
 
@@ -233,8 +236,11 @@ type original struct {
 
 // strangers is text that shops and other people wrote.
 type strangers struct {
-	Shop     string `json:"shop"`
-	BankText string `json:"bankText"` // empty when it says the same as the shop
+	Shop       string `json:"shop"`
+	BankText   string `json:"bankText"`   // empty when it says the same as the shop
+	Merchant   string `json:"merchant"`   // the bank's own name for the shop, shown when the shop is a custom name
+	CustomName string `json:"customName"` // the household's name for the shop, empty when there is none
+	Category   string `json:"category"`   // the category it shows, empty when uncategorised; household members type these
 }
 
 var kinds = map[model.WayKind]string{
@@ -256,9 +262,9 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 	out := purchase{
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
-		Account: p.Account, IBAN: p.IBAN, Category: shortened(p.Category), Merchant: shortened(p.Merchant),
-		CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)), CustomName: shortened(customName(p)),
-		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText)},
+		Account: p.Account, IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)),
+		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText), Merchant: shortened(p.Merchant),
+			CustomName: shortened(customName(p)), Category: shortened(p.Category)},
 	}
 	if p.Paid != nil {
 		if p.Rate != nil {
