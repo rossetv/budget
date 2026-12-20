@@ -356,6 +356,10 @@
     const list = h('.ways.catlist', { role: 'radiogroup', 'aria-label': 'Category' });
     let busy = false;
     let settle = 0;
+    let arrowed = false;
+    list.addEventListener('keydown', (e) => {
+      arrowed = e.key.startsWith('Arrow');
+    });
 
     // A pick is a click or tap, or Enter or Space; arrow keys only move through the list.
     function option(value, picture, name, hint, chosen, wanted) {
@@ -373,9 +377,11 @@
         h('span.t', h('b', marked(name, wanted)), hint && h('span.hint', hint)),
         h('span.tickbox', icons.tick()),
       );
-      // A click made by a key or by the label reaching the input has no count; only a real one picks.
-      label.addEventListener('click', (e) => {
-        if (e.detail > 0) pick();
+      // Every activation, a tap on the label included, ends as one click on the input. An arrow key
+      // makes that click too, so it is the only one left out.
+      input.addEventListener('click', () => {
+        if (arrowed) arrowed = false;
+        else pick();
       });
       return label;
     }

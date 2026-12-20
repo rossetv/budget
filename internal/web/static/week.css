@@ -1521,7 +1521,6 @@ button.row.add > svg {
   display: grid;
   gap: 2px;
 }
-}
 .catbox {
   display: grid;
 }
@@ -1726,7 +1725,7 @@ input[type='text'].titleedit {
   height: 14px;
   flex: none;
 }
-.buy small.memo .note {
+.buy small.memo .memotext {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
