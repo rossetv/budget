@@ -1521,51 +1521,6 @@ button.row.add > svg {
   display: grid;
   gap: 2px;
 }
-.editlink {
-  min-height: 40px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--blue);
-  font: 500 15px var(--text);
-  text-align: left;
-  width: fit-content;
-}
-.editlink:hover {
-  text-decoration: underline;
-}
-.namebox {
-  display: grid;
-}
-.rename {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 10px;
-}
-.rename input[type='text'] {
-  flex: 1 1 100%;
-  width: auto;
-  min-width: 0;
-  height: 44px;
-  font-size: 16px;
-}
-.rename .hint {
-  width: 100%;
-  font-size: 13px;
-  color: var(--mute);
-}
-.btn.small {
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 12px;
-  background: #1d3fd1;
-  color: #fff;
-}
-.btn.small.cancel {
-  background: var(--well);
-  color: var(--ink);
 }
 .catbox {
   display: grid;
@@ -1622,133 +1577,6 @@ button.row.add > svg {
   display: grid;
   gap: 12px;
 }
-.catgrid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 5px;
-  max-height: 42vh;
-  overflow-y: auto;
-  margin-inline: -6px;
-  padding: 6px;
-  touch-action: pan-y;
-  scroll-padding-block: 6px;
-}
-@media (min-width: 600px) {
-  .catgrid {
-    grid-template-columns: repeat(5, 1fr);
-  }
-}
-.cato {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 4px;
-  padding: 8px 2px 7px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--well);
-  color: var(--ink);
-  font: 500 11.5px/1.2 var(--text);
-  text-align: center;
-  overflow-wrap: anywhere;
-  transition:
-    background 0.2s,
-    color 0.2s,
-    scale 0.3s var(--ease);
-}
-.cato:active {
-  scale: 0.96;
-}
-.cato .caticon {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  background: transparent;
-}
-.cato .caticon svg {
-  width: 21px;
-  height: 21px;
-}
-.catnone {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 4px 12px 4px 6px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--well);
-  color: var(--ink);
-  font: 500 13.5px/1.2 var(--text);
-  text-align: left;
-  transition:
-    background 0.2s,
-    color 0.2s,
-    scale 0.3s var(--ease);
-}
-.catnone:active {
-  scale: 0.98;
-}
-.catnone .caticon {
-  width: 30px;
-  height: 30px;
-  background: transparent;
-  color: var(--mute);
-}
-.catnone.on {
-  background: #1d3fd1;
-  color: #fff;
-}
-.catnone.on .caticon {
-  color: #fff;
-}
-.cato.on {
-  background: #1d3fd1;
-  color: #fff;
-}
-.cato.on .caticon {
-  color: #fff;
-}
-@media (hover: hover) {
-  .cato:not(.on):hover {
-    background: var(--tint);
-  }
-}
-.resetline .quiet.small {
-  min-height: 36px;
-  margin: 0;
-  padding: 0;
-  color: var(--blue);
-  font-size: 14px;
-}
-.toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 15px;
-  background: var(--well);
-  cursor: pointer;
-}
-.toggle input {
-  width: 20px;
-  height: 20px;
-  margin: 1px 0 0;
-  accent-color: #1d3fd1;
-  flex: none;
-}
-.toggle .t {
-  display: grid;
-  gap: 2px;
-}
-.toggle b {
-  font-weight: 500;
-}
-.toggle small {
-  font-size: 13px;
-  color: var(--mute);
-}
-.catav {
   width: 42px;
   height: 42px;
   flex: none;
@@ -1810,4 +1638,178 @@ button.row.add > svg {
 .ico:has(:checked) {
   background: #1d3fd1;
   color: #fff;
+}
+/* the category picker: what a choice applies to, then one list */
+.catpick .searchbox {
+  margin: 0;
+}
+.catlist {
+  max-height: 42vh;
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 16px;
+  touch-action: pan-y;
+}
+.catlist .way.plain {
+  min-height: 54px;
+  gap: 12px;
+}
+.catlist .way.plain + .way.plain:before {
+  left: 58px;
+}
+.catlist .way .caticon {
+  background: none;
+}
+.catlist .hint {
+  display: block;
+  font-size: 13px;
+  color: var(--mute);
+}
+.catempty {
+  margin: 12px 4px;
+  color: var(--mute);
+}
+.catlist .tickbox {
+  box-shadow: none;
+}
+.titlebox {
+  display: grid;
+  max-width: calc(100% - 52px);
+}
+.titlebox h2 {
+  max-width: 100%;
+}
+.titlebtn {
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+  transition: background 0.2s;
+}
+@media (hover: hover) {
+  .titlebtn:hover {
+    background: var(--well);
+  }
+}
+input[type='text'].titleedit {
+  width: 100%;
+  height: auto;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well);
+  font: inherit;
+  color: inherit;
+}
+.bankname {
+  font-size: 14px;
+  color: var(--mute);
+}
+/* a note and a receipt on a purchase */
+.buy small.memo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--mute);
+}
+.buy small.memo svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.noterow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 0;
+  cursor: text;
+}
+textarea.notefield {
+  flex: 1;
+  min-height: 36px;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 16px/1.4 var(--text);
+  resize: none;
+  overflow: hidden;
+  outline: 0;
+}
+textarea.notefield::placeholder {
+  color: var(--mute);
+}
+.noterow:has(:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+.receiptrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.receiptview {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.receiptview img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.receiptview .t {
+  display: grid;
+}
+.receiptview b {
+  font-weight: 500;
+}
+.receiptview small {
+  font-size: 14px;
+  color: var(--mute);
+}
+.receiptoff {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--mute);
+  display: grid;
+  place-items: center;
+}
+.receiptfull {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  outline: 0;
+  border: 0;
+  padding: 16px;
+  background: rgb(7 9 18/0.92);
+  display: grid;
+  place-items: center;
+  cursor: zoom-out;
+}
+.receiptfull img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 12px;
 }
