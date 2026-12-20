@@ -236,7 +236,7 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if err := t.store.RemoveCategory(ctx, in.ID); err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("Deleted the category with id %d. It was shown by %s and the default of %s that this person can see; after create_category, put purchases back with set_purchase_categories, which also sets each one's shop default, then set each shop's default as wanted with set_merchant_category. Purchases this person cannot see also lost it and are not listed.",
+	said := fmt.Sprintf("Deleted the category with id %d. It was shown by %s and the default of %s that this person can see; after create_category, put purchases back with set_purchase_categories, which also sets each one's shop default, then set each shop's default as wanted with set_merchant_category.",
 		c.ID, plural(out.PurchasesTotal, "purchase"), plural(len(out.Merchants), "shop"))
 	if t.me.LookBack != model.LookBackEverything {
 		said += " Purchases this person cannot see may also have lost it; they are not listed."

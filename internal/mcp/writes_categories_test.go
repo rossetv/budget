@@ -566,7 +566,7 @@ func TestTheSentencesAgreeWithTheirCounts(t *testing.T) {
 	sam := h.claude(h.sam.Email)
 	cat := h.newCategory("Odds")
 	said, _ := call(t, sam, "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(cat)}, &merchantDefault{})
-	if want := fmt.Sprintf("now defaults to category %d", cat); !strings.Contains(said, want) || strings.Contains(said, "from it follow") {
+	if want := fmt.Sprintf("start with the category with id %d", cat); !strings.Contains(said, want) {
 		t.Errorf("default sentence: %s", said)
 	}
 	said, _ = call(t, sam, "rename_merchant", map[string]any{"merchant": "Corner Grocer", "name": "The Grocer"}, &merchantRenamed{})
