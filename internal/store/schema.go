@@ -220,6 +220,21 @@ ALTER TABLE entries ADD COLUMN merchant_code TEXT NOT NULL DEFAULT '';
 `, `
 ALTER TABLE people ADD COLUMN time_zone TEXT NOT NULL DEFAULT '';
 ALTER TABLE installation DROP COLUMN time_zone;
+`, `
+-- A purchase's note and receipt photo, keyed like its own category. The version is a short hash of the image.
+CREATE TABLE notes (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	text    TEXT NOT NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
+CREATE TABLE receipts (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	image   BLOB NOT NULL,
+	version TEXT NOT NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

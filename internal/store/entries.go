@@ -187,9 +187,14 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		if err != nil {
 			return err
 		}
+		attached, err := attachedKeys(ctx, tx, a.Hash)
+		if err != nil {
+			return err
+		}
 		for _, e := range pending {
-			if category, ok := overrides[e.Key]; ok {
-				carried = append(carried, categoryChoice{entry: e, category: category})
+			category, ok := overrides[e.Key]
+			if ok || attached[e.Key] {
+				carried = append(carried, categoryChoice{entry: e, category: category, hasCategory: ok})
 				delete(overrides, e.Key)
 			}
 		}
@@ -208,7 +213,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
-		for _, table := range []string{"entries", "traces", "moves", "entry_categories"} {
+		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
 				return err
 			}
@@ -231,6 +236,8 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 type categoryChoice struct {
 	entry    model.Entry
 	category *int64 // nil for uncategorised
+	// hasCategory is false for an entry that carries only a note or a receipt.
+	hasCategory bool
 }
 
 // carryCategories gives the pending entries' categories to the entries of the new read they became. Two
@@ -239,6 +246,7 @@ type categoryChoice struct {
 func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []categoryChoice, entries []model.Entry, kept map[string]*int64) error {
 	taken := make(map[string]bool, len(entries))
 	used := make([]bool, len(carried))
+	matched := make([]string, len(carried)) // the new key of each carried entry, empty while unmatched
 	for _, e := range entries {
 		if _, ok := kept[e.Key]; ok {
 			taken[e.Key] = true
@@ -262,12 +270,49 @@ func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []
 			continue
 		}
 		used[best], taken[e.Key] = true, true
-		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
-			account, e.Key, optionalID(carried[best].category)); err != nil {
-			return err
+		if carried[best].hasCategory {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
+				account, e.Key, optionalID(carried[best].category)); err != nil {
+				return err
+			}
+		}
+		matched[best] = e.Key
+	}
+	// Rows are moved, not rewritten, so that a receipt's bytes are not copied on every read.
+	for i, c := range carried {
+		for _, table := range []string{"notes", "receipts"} {
+			var err error
+			switch {
+			case matched[i] == "":
+				_, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, c.entry.Key)
+			case matched[i] != c.entry.Key:
+				_, err = tx.ExecContext(ctx, `UPDATE OR REPLACE `+table+` SET key = ? WHERE account = ? AND key = ?`,
+					matched[i], account, c.entry.Key)
+			}
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// attachedKeys gives the keys of one account that have a note or a receipt.
+func attachedKeys(ctx context.Context, tx *sql.Tx, account string) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT key FROM notes WHERE account = ?1 UNION SELECT key FROM receipts WHERE account = ?1`, account)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out[key] = true
+	}
+	return out, rows.Err()
 }
 
 func absDays(n int) int { return max(n, -n) }

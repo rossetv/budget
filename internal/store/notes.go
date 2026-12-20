@@ -1,0 +1,121 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// purchaseKey finds the account and key of the purchase Entry.ID names.
+func purchaseKey(ctx context.Context, tx *sql.Tx, id string) (account, key string, err error) {
+	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+	if err != nil {
+		return "", "", err
+	}
+	for _, e := range entries {
+		if e.ID() == id {
+			return e.Account, e.Key, nil
+		}
+	}
+	return "", "", model.ErrNotFound
+}
+
+func (s *Store) SetNote(ctx context.Context, id, text string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		account, key, err := purchaseKey(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if text == "" {
+			_, err = tx.ExecContext(ctx, `DELETE FROM notes WHERE account = ? AND key = ?`, account, key)
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO notes (account, key, text) VALUES (?, ?, ?)
+			ON CONFLICT (account, key) DO UPDATE SET text = excluded.text`, account, key, text)
+		return err
+	})
+}
+
+func (s *Store) SetReceipt(ctx context.Context, id string, jpeg []byte) (string, error) {
+	sum := sha256.Sum256(jpeg)
+	version := hex.EncodeToString(sum[:6])
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		account, key, err := purchaseKey(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO receipts (account, key, image, version) VALUES (?, ?, ?, ?)
+			ON CONFLICT (account, key) DO UPDATE SET image = excluded.image, version = excluded.version`,
+			account, key, jpeg, version)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return version, nil
+}
+
+func (s *Store) RemoveReceipt(ctx context.Context, id string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		account, key, err := purchaseKey(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM receipts WHERE account = ? AND key = ?`, account, key)
+		return err
+	})
+}
+
+func (s *Store) Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		account, key, err := purchaseKey(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRowContext(ctx, `SELECT image, version FROM receipts WHERE account = ? AND key = ?`, account, key).
+			Scan(&jpeg, &version)
+		if err == sql.ErrNoRows {
+			return model.ErrNotFound
+		}
+		return err
+	})
+	return jpeg, version, err
+}
+
+func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment, error) {
+	out := map[[2]string]model.Attachment{}
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		for _, q := range []struct {
+			sql string
+			set func(a *model.Attachment, v string)
+		}{
+			{`SELECT account, key, text FROM notes`, func(a *model.Attachment, v string) { a.Note = v }},
+			{`SELECT account, key, version FROM receipts`, func(a *model.Attachment, v string) { a.Receipt = v }},
+		} {
+			rows, err := tx.QueryContext(ctx, q.sql)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var account, key, v string
+				if err := rows.Scan(&account, &key, &v); err != nil {
+					_ = rows.Close()
+					return err
+				}
+				a := out[[2]string{account, key}]
+				q.set(&a, v)
+				out[[2]string{account, key}] = a
+			}
+			err = rows.Err()
+			_ = rows.Close()
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return out, err
+}
