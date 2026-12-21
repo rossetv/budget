@@ -31,7 +31,13 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
       const here = open.find((c) => c.url.startsWith(self.location.origin + "/"));
       // A window this worker does not control cannot be navigated, so the tap opens one instead.
-      if (here) return here.focus().then((c) => c.navigate(url)).catch(() => self.clients.openWindow(url));
+      // Focusing first would use up the click's allowance to open a window, so navigate first.
+      if (here) {
+        return here
+          .navigate(url)
+          .then((c) => (c ? c.focus() : self.clients.openWindow(url)))
+          .catch(() => self.clients.openWindow(url));
+      }
       return self.clients.openWindow(url);
     }),
   );
