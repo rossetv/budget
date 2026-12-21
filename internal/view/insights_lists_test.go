@@ -212,7 +212,7 @@ func TestInsightsListsTranslatedAmountsAreNotExactAndFallBackWithoutARate(t *tes
 	}
 	day, err := h.InsightsDay(t.Context(), h.sam, "2027-05-04")
 	h.must(err)
-	if day.Exact || day.Total != 7500 || day.Budget == nil || *day.Budget != 28570 {
+	if day.Exact || day.Total != 7500 || day.Budget == nil || *day.Budget != 28571 {
 		t.Errorf("%+v", day)
 	}
 
@@ -221,5 +221,83 @@ func TestInsightsListsTranslatedAmountsAreNotExactAndFallBackWithoutARate(t *tes
 	h.must(err)
 	if !top.Exact || top.Currency.Code != "EUR" || top.Categories[0].Amount != 4000 {
 		t.Errorf("%v %s %d", top.Exact, top.Currency.Code, top.Categories[0].Amount)
+	}
+}
+
+func TestInsightsListsADayCountsItsBudgetTheWayTheRingsDo(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, purchaseAt("2027-05-03", "Kestrel Market", "", 2000))
+	h.budgets(weeklyFrom("", 40000), weeklyFrom("2027-05-04", 70000))
+	monday, err := h.InsightsDay(t.Context(), h.alex, "2027-05-03")
+	h.must(err)
+	tuesday, err := h.InsightsDay(t.Context(), h.alex, "2027-05-04")
+	h.must(err)
+	if monday.Budget == nil || *monday.Budget != 5714 || monday.BudgetExact || tuesday.Budget == nil || *tuesday.Budget != 10000 || !tuesday.BudgetExact {
+		t.Errorf("Monday %v %v, Tuesday %v %v", monday.Budget, monday.BudgetExact, tuesday.Budget, tuesday.BudgetExact)
+	}
+
+	// A translated day rounds once, after the rate: the same figure as the ring's.
+	k := translated(t, fakeRates{"2027-04-01": 500})
+	ring := k.overview(k.sam, model.InsightsWeek)
+	day, err := k.InsightsDay(t.Context(), k.sam, "2027-05-03")
+	k.must(err)
+	if day.Budget == nil || ring.Buckets[0].Budget == nil || *day.Budget != ring.Buckets[0].Budget.Amount {
+		t.Errorf("sheet %v, ring %v", day.Budget, ring.Buckets[0].Budget)
+	}
+}
+
+func TestInsightsListsNeedARateOnlyForTheDaysTheyShow(t *testing.T) {
+	t.Parallel()
+	h := listsHome(t, purchaseAt("2027-04-01", "Harbour Grill", "", 700), purchaseAt("2027-04-13", "Harbour Grill", "", 700))
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-05-02": 500}) // none for the weeks before last week
+	week, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+	h.must(err)
+	if week.Currency.Code != "KZT" || week.Exact || week.Rate == nil || week.Rate.Why != "" || week.Rate.To.Code != "KZT" {
+		t.Fatalf("%s %v %+v", week.Currency.Code, week.Exact, week.Rate)
+	}
+	for _, c := range week.Categories {
+		if c.Trend[len(c.Trend)-1] == nil {
+			t.Errorf("the current week has no trend: %+v", c)
+		}
+		if c.Trend[len(c.Trend)-3] != nil {
+			t.Errorf("a week without a rate has a trend: %+v", c.Trend)
+		}
+	}
+	top, err := h.InsightsTop(t.Context(), h.sam, model.InsightsMonth)
+	h.must(err)
+	if top.Currency.Code != "KZT" || top.Rate == nil {
+		t.Fatalf("%s %+v", top.Currency.Code, top.Rate)
+	}
+	for _, c := range top.Categories {
+		if c.Change != nil {
+			t.Errorf("%s changes by %d with no rate for the month before", c.Name, *c.Change)
+		}
+	}
+	place, err := h.InsightsPlacePurchases(t.Context(), h.sam, model.InsightsWeek, "harbour grill")
+	h.must(err)
+	if place.Currency.Code != "KZT" || place.Rate == nil || place.Weeks[0].Amount != nil {
+		t.Errorf("%s %+v %+v", place.Currency.Code, place.Rate, place.Weeks[0])
+	}
+	day, err := h.InsightsDay(t.Context(), h.sam, "2027-05-04")
+	h.must(err)
+	if day.Rate == nil || day.Rate.To.Code != "KZT" {
+		t.Errorf("%+v", day.Rate)
+	}
+}
+
+func TestInsightsListsAPlaceWithTiedCategoriesTakesTheLowerId(t *testing.T) {
+	t.Parallel()
+	for range 20 {
+		got := dominant(&tally{count: map[int64]int{9: 1, 3: 1, 5: 1}, cats: map[int64]string{9: "Beta", 3: "Same", 5: "Same"}})
+		if got != "Same" {
+			t.Fatalf("got %s", got)
+		}
+	}
+	for range 20 {
+		got := dominant(&tally{count: map[int64]int{9: 1, 3: 1}, cats: map[int64]string{9: "Alpha", 3: "Zed"}})
+		if got != "Zed" {
+			t.Fatalf("got %s", got)
+		}
 	}
 }

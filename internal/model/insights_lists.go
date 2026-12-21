@@ -62,6 +62,7 @@ type InsightsTop struct {
 	Total      Cents              `json:"total"` // of everything spent in the range so far, refunds taken off
 	Currency   Currency           `json:"currency"`
 	Exact      bool               `json:"exact"` // false when the amounts were translated from the account's currency
+	Rate       *RateLine          `json:"rate"`  // as PeriodPage.Rate
 	Categories []InsightsCategory `json:"categories"`
 	Places     []InsightsPlace    `json:"places"`
 }
@@ -73,6 +74,7 @@ type InsightsCategories struct {
 	Total      Cents                 `json:"total"`
 	Currency   Currency              `json:"currency"`
 	Exact      bool                  `json:"exact"`
+	Rate       *RateLine             `json:"rate"`
 	Weeks      []InsightsSpan        `json:"weeks"` // what each Trend value stands for
 	Categories []InsightsCategoryRow `json:"categories"`
 }
@@ -84,6 +86,7 @@ type InsightsPlaces struct {
 	Total    Cents              `json:"total"`
 	Currency Currency           `json:"currency"`
 	Exact    bool               `json:"exact"`
+	Rate     *RateLine          `json:"rate"`
 	Places   []InsightsPlaceRow `json:"places"`
 }
 
@@ -125,6 +128,7 @@ type InsightsPurchases struct {
 	Visits   int                `json:"visits"`
 	Currency Currency           `json:"currency"`
 	Exact    bool               `json:"exact"`
+	Rate     *RateLine          `json:"rate"`
 	Weeks    []InsightsBar      `json:"weeks"`
 	Days     []InsightsDayGroup `json:"days"` // newest first
 }
@@ -132,8 +136,9 @@ type InsightsPurchases struct {
 // InsightsDay is one day's purchases; with none spent, Purchases is empty.
 type InsightsDay struct {
 	InsightsDayGroup
-	Currency Currency `json:"currency"`
-	Exact    bool     `json:"exact"`
+	Currency Currency  `json:"currency"`
+	Exact    bool      `json:"exact"`
+	Rate     *RateLine `json:"rate"`
 	// Budget is the day's share of the budget of the period it falls in, and Left what is left of it after
 	// the day's purchases, below zero when over. Both are absent when the household has no budget then.
 	Budget      *Cents `json:"budget,omitempty"`

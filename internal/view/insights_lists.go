@@ -84,12 +84,27 @@ func inSpan(w model.InsightsSpan, d model.Date) bool { return d >= w.First && d 
 
 // insights is what a range reads: the purchases that count as spending from the first day any part needs,
 // each translated at the rate of its own period. Its amounts are exact only in the account's own currency.
+// The page is in one currency or the other as the overview is: by the rates of the days the overview needs. Days
+// beyond those with no rate of their own have their purchases left in the account's cents and are not counted
+// into a trend or a change.
 type insights struct {
 	*sight
 	f         insightsFrame
 	purchases []model.Purchase // newest first
 	currency  model.Currency
 	exact     bool
+	rate      *model.RateLine
+	unrated   map[model.Date]bool // days of the history that have no rate while the amounts are translated
+}
+
+// rated says that every day of a stretch has the rate its amounts were translated at.
+func (in insights) rated(w model.InsightsSpan) bool {
+	for d := w.First; d <= w.Last; d = d.AddDays(1) {
+		if in.unrated[d] {
+			return false
+		}
+	}
+	return true
 }
 
 func (v *View) insights(ctx context.Context, p model.Person, r model.InsightsRange) (insights, error) {
@@ -101,17 +116,38 @@ func (v *View) insights(ctx context.Context, p model.Person, r model.InsightsRan
 	if err != nil {
 		return insights{}, err
 	}
-	list := model.PurchaseList{Currency: s.money.rules.Currency(), Purchases: []model.Purchase{}}
-	for _, b := range s.money.spending() {
-		if b.Day() >= f.earliest() && inSpending(b) {
-			list.Purchases = append(list.Purchases, s.purchase(b))
-		}
-	}
-	if err := s.translate(ctx, &list); err != nil {
+	g := s.glance()
+	rate, err := g.translation(ctx, f.period, recapOf(f.today))
+	if err != nil {
 		return insights{}, err
 	}
-	return insights{sight: s, f: f, purchases: list.Purchases, currency: list.Currency,
-		exact: list.Currency == s.money.rules.Currency()}, nil
+	in := insights{sight: s, f: f, purchases: []model.Purchase{}, currency: s.money.rules.Currency(), exact: !g.shown,
+		rate: rate, unrated: map[model.Date]bool{}}
+	if g.shown {
+		in.currency = rate.To
+		for d := max(f.earliest(), f.from); d <= f.today; d = d.AddDays(1) {
+			c, err := g.rateOf(ctx, d)
+			if err != nil {
+				return insights{}, err
+			}
+			in.unrated[d] = !c.active()
+		}
+	}
+	for _, b := range s.money.spending() {
+		if b.Day() < f.earliest() || !inSpending(b) {
+			continue
+		}
+		p := s.purchase(b)
+		if g.shown {
+			c, err := g.rateOf(ctx, p.Date)
+			if err != nil {
+				return insights{}, err
+			}
+			p = c.purchase(p)
+		}
+		in.purchases = append(in.purchases, p)
+	}
+	return in, nil
 }
 
 // tally is what one category or place took.
@@ -239,7 +275,7 @@ func (in insights) category(t *tally) model.InsightsCategory {
 	if t.id != 0 {
 		c.Icon = in.categories[t.id].Icon
 	}
-	if in.f.prevOK {
+	if in.f.prevOK && in.rated(in.f.prev) {
 		c.Change = change(t.cur, t.prev)
 	}
 	return c
@@ -255,7 +291,7 @@ func (v *View) InsightsTop(ctx context.Context, p model.Person, r model.Insights
 	if err != nil {
 		return model.InsightsTop{}, err
 	}
-	out := model.InsightsTop{Range: r, Period: in.f.period, Total: in.total(), Currency: in.currency, Exact: in.exact,
+	out := model.InsightsTop{Range: r, Period: in.f.period, Total: in.total(), Currency: in.currency, Exact: in.exact, Rate: in.rate,
 		Categories: []model.InsightsCategory{}, Places: []model.InsightsPlace{}}
 	for _, t := range head(in.tallies(byCategory)) {
 		out.Categories = append(out.Categories, in.category(t))
@@ -275,7 +311,7 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 		return model.InsightsCategories{}, err
 	}
 	total := in.total()
-	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact,
+	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
 		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}}
 	for _, t := range in.tallies(byCategory) {
 		out.Categories = append(out.Categories, model.InsightsCategoryRow{
@@ -288,7 +324,7 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 func (in insights) trend(weekly []model.Cents) []*model.Cents {
 	out := make([]*model.Cents, len(weekly))
 	for i, w := range in.f.weeks {
-		if in.f.seen(w) {
+		if in.f.seen(w) && in.rated(w) {
 			out[i] = &weekly[i]
 		}
 	}
@@ -302,7 +338,7 @@ func (v *View) InsightsPlaces(ctx context.Context, p model.Person, r model.Insig
 		return model.InsightsPlaces{}, err
 	}
 	total := in.total()
-	out := model.InsightsPlaces{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact,
+	out := model.InsightsPlaces{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
 		Places: []model.InsightsPlaceRow{}}
 	for _, t := range in.tallies(byPlace) {
 		out.Places = append(out.Places, model.InsightsPlaceRow{InsightsPlace: in.place(t), Share: share(t.cur, total)})
@@ -367,17 +403,17 @@ func (v *View) InsightsPlacePurchases(ctx context.Context, p model.Person, r mod
 
 // dominant is the category most of a place's purchases are in, the lower id when they tie.
 func dominant(t *tally) string {
-	best, name := -1, ""
+	best, bestID := -1, int64(0)
 	for id, n := range t.count {
-		if n > best || n == best && t.cats[id] < name {
-			best, name = n, t.cats[id]
+		if n > best || n == best && id < bestID {
+			best, bestID = n, id
 		}
 	}
-	return name
+	return t.cats[bestID]
 }
 
 func (in insights) sheet(r model.InsightsRange, kind, key string, wanted func(model.Purchase) bool) model.InsightsPurchases {
-	out := model.InsightsPurchases{Range: r, Period: in.f.period, Kind: kind, Key: key, Currency: in.currency, Exact: in.exact}
+	out := model.InsightsPurchases{Range: r, Period: in.f.period, Kind: kind, Key: key, Currency: in.currency, Exact: in.exact, Rate: in.rate}
 	var mine []model.Purchase
 	weekly := make([]model.Cents, len(in.f.weeks))
 	for _, p := range in.purchases {
@@ -422,16 +458,17 @@ func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) 
 		}
 		return model.InsightsDay{}, &OutOfReachError{Since: from}
 	}
-	per, err := s.money.period(ago)
+	if _, err := s.money.period(ago); err != nil {
+		return model.InsightsDay{}, err
+	}
+	g := s.glance()
+	c, err := g.rateOf(ctx, day)
 	if err != nil {
 		return model.InsightsDay{}, err
 	}
-	c, err := s.conversion(ctx, s.stands(ago, per.Last))
-	if err != nil {
-		return model.InsightsDay{}, err
-	}
+	g.shown = c.active()
 	out := model.InsightsDay{InsightsDayGroup: model.InsightsDayGroup{Date: day, Purchases: []model.InsightsPurchase{}},
-		Currency: c.currency(s.money.rules.Currency()), Exact: !c.active()}
+		Currency: c.currency(s.money.rules.Currency()), Exact: !c.active(), Rate: c.line}
 	for _, b := range s.money.spending() {
 		if b.Day() == day && inSpending(b) {
 			r := row(c.purchase(s.purchase(b)))
@@ -439,11 +476,12 @@ func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) 
 			out.Total += r.Amount
 		}
 	}
-	if per.Budget != nil {
-		days := model.Cents(per.First.DaysTo(per.Last) + 1)
-		budget := c.cents((*per.Budget + days/2) / days)
-		out.Budget, out.BudgetExact = &budget, out.Exact && *per.Budget%days == 0
-		left := budget - out.Total
+	if share := g.share(day); share != nil {
+		f := &figure{}
+		g.add(f, day, share) // the ring's share, rounded once after the rate
+		a := g.amount(f)
+		out.Budget, out.BudgetExact = &a.Amount, a.Exact
+		left := a.Amount - out.Total
 		out.Left = &left
 	}
 	return out, nil
