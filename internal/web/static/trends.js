@@ -82,11 +82,9 @@
       );
     }
 
-    // A bar's own budget as a short dashed tick across it; the newest bar's carries the figure.
-    function tick(bar, i, top) {
-      const mark = vars(h('span.tr-tick', { 'aria-hidden': 'true' }), { '--at': String(Math.max(0, bar.line) / top) });
-      if (i === data.bars.length - 1) mark.append(h('span', `Budget ${money(bar.line)}`));
-      return mark;
+    // A bar's own budget as a short dashed tick across it.
+    function tick(bar, top) {
+      return vars(h('span.tr-tick', { 'aria-hidden': 'true' }), { '--at': String(Math.max(0, bar.line) / top) });
     }
 
     function drawChart() {
@@ -111,7 +109,7 @@
             h('span.tr-amt', { 'aria-hidden': 'true' }, amounts[i]),
             vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' above' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
             h('span.tr-lab', { 'aria-hidden': 'true' }, shown(bar, i)),
-            budgets && bar.line != null && tick(bar, i, top),
+            budgets && bar.line != null && tick(bar, top),
           );
         }),
       );
@@ -119,6 +117,13 @@
       if (value != null) {
         const mark = vars(h('.tr-line'), { '--at': String(value / top) });
         mark.append(h('span', `${data.line === 'budget' ? 'Budget' : 'Average'} ${money(value)}`));
+        kids.push(mark);
+      }
+      // The figure of the newest budget sits at the chart's right edge, above its height, clear of any one bar.
+      const newest = data.bars.findLast((bar) => bar.line != null);
+      if (budgets && newest) {
+        const mark = vars(h('.tr-line.bare'), { '--at': String(Math.max(0, newest.line) / top) });
+        mark.append(h('span', `Budget ${money(newest.line)}`));
         kids.push(mark);
       }
       chart.replaceChildren(...kids);

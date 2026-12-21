@@ -136,6 +136,9 @@
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
 }
+.tr-line.bare {
+  border-top: 0;
+}
 .tr-tick {
   position: absolute;
   inset-inline: -3px;
@@ -144,8 +147,7 @@
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
 }
-.tr-line span,
-.tr-tick span {
+.tr-line span {
   position: absolute;
   right: 0;
   bottom: 3px;
