@@ -63,7 +63,7 @@
       minChip,
     ]);
 
-    const figure = h('span.fig', cash(0, page.currency));
+    const figure = h('span.fig.srch-fig', cash(0, page.currency));
     const count = h('p', ' ');
     const shares = h('.srch-shares');
     const since = h('small', page.trackFrom ? `Every purchase since ${day(page.trackFrom, { day: 'numeric', month: 'long' })}` : 'Every purchase');

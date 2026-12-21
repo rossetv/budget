@@ -41,7 +41,7 @@
   const later = h('button', { onclick: () => step(-1) }, icons.arrow());
   const which = h('h2');
   const steps = h('.step', earlier, which, later);
-  const lookup = h('button.lookup', { 'aria-label': 'Search', onclick: () => budget.push('search') }, icons.search());
+  const lookup = h('button.lookup', { 'aria-label': 'Search', onclick: () => view.page && budget.push('search') }, icons.search());
   const listtop = h('.listtop', steps, lookup);
   const edge = h('p.edge', 'This is as far back as you can see');
   const pager = h('.pager');
