@@ -103,8 +103,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -131,8 +133,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           }
@@ -165,8 +169,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -193,8 +199,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -224,8 +232,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           }
@@ -261,8 +271,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -289,8 +301,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           }
