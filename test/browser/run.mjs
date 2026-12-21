@@ -173,8 +173,8 @@ try {
 
   // inSettings opens Settings from the menu of the admin's page.
   async function inSettings(page) {
-    await page.until(`!!document.querySelector('button.me')`, 'the page');
-    await page.run(`document.querySelector('button.me').click()`);
+    await page.until(`!!document.querySelector('.acct:not(.chart) button.me')`, 'the page');
+    await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
     await page.until(`!!byText_('[role=menuitem]', 'Settings')`, 'the menu');
     await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
     await page.until(`heading_() === 'Settings'`, 'Settings');
@@ -447,8 +447,8 @@ try {
 
     await check('the profile opens from the menu', async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('button.me')`, 'the page');
-      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!document.querySelector('.acct:not(.chart) button.me')`, 'the page');
+      await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
       await page.until(`heading_() === 'Your profile' && [...top_().querySelectorAll('input')].some((i) => i.value === 'Alex')`, 'the profile');
@@ -485,8 +485,8 @@ try {
 
     await check('Settings shows the budget and the banks, and opens each', async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('button.me')`, 'the page');
-      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!document.querySelector('.acct:not(.chart) button.me')`, 'the page');
+      await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Settings')`, 'the menu');
       await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
       await page.until(`heading_() === 'Settings'`, 'Settings');
@@ -508,8 +508,8 @@ try {
   await withState('usual', 'sam', async (dev) => {
     await check('a member opens Categories from their profile, adds a category and removes it', async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('button.me')`, 'the page');
-      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!document.querySelector('.acct:not(.chart) button.me')`, 'the page');
+      await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await page.until(`!!byText_('button.row', 'Categories')`, 'the Categories row');
       await snap(page, 'member-profile');
@@ -1831,8 +1831,8 @@ try {
   await withState('usual', '', async (dev) => {
     await check('a person chooses their time zone from their profile', async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('button.me')`, 'the page');
-      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!document.querySelector('.acct:not(.chart) button.me')`, 'the page');
+      await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
@@ -2444,7 +2444,7 @@ try {
     try {
       await as('sam@example.com');
       expect(/^€/.test(await balance()), 'Sam sees something else than euros before choosing');
-      await page.run(`document.querySelector('button.me').click()`);
+      await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await tap(page, 'label', 'KZT');
       await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
@@ -2571,8 +2571,8 @@ try {
   await withState('usual', 'sam', async (dev) => {
     await check('a member has no Settings, and the server refuses what is the admin’s', async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('button.me')`, 'the page');
-      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!document.querySelector('.acct:not(.chart) button.me')`, 'the page');
+      await page.run(`document.querySelector('.acct:not(.chart) button.me').click()`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
