@@ -15,7 +15,13 @@
   const age = h('button.sync', { onclick: () => refresh(true) });
   const big = h('.big');
   const corner = h('.acct');
-  const cap = h('.cap', h('.capbg'), ring, title, age, big, corner);
+  const chart = kit.drawing(
+    '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9M10 16V4M16 16v-5"></path></svg>',
+  );
+  // Beside the picture, not inside it: the picture's box is drawn again whenever the person changes.
+  const insightsButton = () =>
+    h('.acct.chart', h('button.me', { 'aria-label': 'Insights', onclick: () => budget.push('insights') }, chart()));
+  const cap = h('.cap', h('.capbg'), ring, title, age, big, insightsButton(), corner);
   new ResizeObserver(() => cap.classList.toggle('wraps', age.offsetHeight > 30)).observe(age);
   const say = h('p.say', { 'aria-live': 'polite' });
   const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'));
@@ -1114,7 +1120,7 @@
     const full = h('.full', h('.art', icons.link()), h('h2', heading), h('p', body), button);
     const box = h('.acct');
     if (withAccount) account(box);
-    first.replaceChildren(sky(), full, ...(withAccount ? [box] : []));
+    first.replaceChildren(sky(), full, ...(withAccount ? [insightsButton(), box] : []));
     [...full.children].forEach((e, i) =>
       move(
         e,

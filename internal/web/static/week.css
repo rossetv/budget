@@ -209,6 +209,17 @@
   top: 22px;
   transform: translateY(calc(var(--y) + var(--p) * -7px));
 }
+.acct.chart {
+  right: 77px;
+}
+.chart .me {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  color: var(--h1);
+}
 .menu {
   position: absolute;
   right: 0;
@@ -908,6 +919,9 @@ li.topup .buy {
   touch-action: pan-y;
   padding: 4px 24px 34px;
 }
+.over.ins {
+  padding: 0;
+}
 .veil {
   position: absolute;
   inset: 0;
@@ -1324,6 +1338,9 @@ button.row:hover > svg {
     right: 24px;
     top: 24px;
   }
+  .acct.chart {
+    right: 79px;
+  }
   .big {
     left: 26px;
     top: calc(50cqh - 150px);
@@ -1407,14 +1424,14 @@ button.row:hover > svg {
   animation: none;
 }
 .sync {
-  max-width: calc(100% - 100px);
+  max-width: calc(100% - 155px);
 }
 .cap h1 > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .cap h1 {
-  max-width: calc(100% - 100px);
+  max-width: calc(100% - 155px);
 }
 .split > div {
   height: auto;
