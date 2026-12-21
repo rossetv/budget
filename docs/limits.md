@@ -62,7 +62,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - Trends show the last 8 weeks or 6 months. The current one is not over yet, so its total is so far.
 - Search covers every transaction a person may see, with text of at most 200 characters; a member's look-back still applies.
 - A category rule matches text in the purchase's name and an amount band, tried in order, first match wins. It never overrides a category a person picked.
-- Alerts need a browser that supports web push; an iPhone only from the Home Screen. A device the push service no longer knows is forgotten. Each kind is sent at most once a day for the same thing, and a lost `push.json` stops them until they are switched on again.
+- Alerts need a browser that supports web push; an iPhone only from the Home Screen. A device the push service no longer knows is forgotten. Each kind is sent at most once a day for the same thing, and a lost `push.json` stops them until each person next opens the app, which subscribes the device again with its remembered kinds if notification permission is still granted.
 
 ## Budgets and periods
 

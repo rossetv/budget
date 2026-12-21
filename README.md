@@ -142,8 +142,9 @@ the bank allows without you. A newly counted account shows up at the next read.
 
 `/data` holds `budget.db`, `session.json` (each bank's session), `push.json` (the key alerts are signed with)
 and `backups/`. A copy goes into
-`backups/` each day, and the newest 14 are kept. Copies hold neither the bank key nor any session, nor `push.json`. Without it, alerts stop reaching devices
-until each person switches them on again.
+`backups/` each day, and the newest 14 are kept. Copies hold neither the bank key nor any session, nor `push.json`. Without it, alerts stop reaching a device
+until its owner next opens the app, which subscribes it again with the kinds it remembers (notification
+permission must still be granted).
 
 Before an update changes the form of the database, the app also keeps its copy as it was, as
 `backups/budget-version-N.db`, which is never thinned out. If that copy cannot be made, the update does not start.
@@ -203,7 +204,8 @@ service of that person's device, so allow these hosts if you use an egress proxy
 `*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `*.notify.windows.com`.
 The alert is encrypted so that only the device can read it; the service sees only that a message went to that
 device, and the site's host name.
- Bank text is treated as untrusted, and entry text never goes into the log or
+
+Bank text is treated as untrusted, and entry text never goes into the log or
 an error.
 
 The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids) goes to each person's
