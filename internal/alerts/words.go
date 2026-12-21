@@ -202,7 +202,7 @@ func topic(k model.AlertKind, subject string) string {
 func join(parts ...string) string {
 	var out []string
 	for _, p := range parts {
-		if p != "" {
+		if p = strings.TrimRight(p, "."); p != "" {
 			out = append(out, p)
 		}
 	}

@@ -42,6 +42,8 @@ type Alert struct {
 	Body    string
 	TTL     int
 	Topic   string
+	// Silent says to record the subject as sent without sending the alert.
+	Silent bool
 }
 
 // Zone is the person's own time zone, else the one their device last sent, else UTC.
@@ -121,6 +123,8 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 			if r.State == model.LimitCaution || r.State == model.LimitOver {
 				title, body := limitWords(r, false, lim.Currency)
 				add(model.AlertLimit, subject+"80", "", title, body)
+				// Already over: the 80% word would read wrongly, so it is only recorded.
+				out[len(out)-1].Silent = r.State == model.LimitOver
 			}
 			if r.State == model.LimitOver {
 				title, body := limitWords(r, true, lim.Currency)

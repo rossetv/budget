@@ -192,7 +192,7 @@ func TestLimitAtEightyThenOverBothComeTheSameDay(t *testing.T) {
 	}
 	f.lim.Rows[0].State, f.lim.Rows[0].Left = model.LimitOver, -600
 	got = run(t, f, dublin, mask(model.AlertLimit), wed)
-	if len(got) != 2 || got[1].Title != "Eating out is over its limit" || got[1].Body != "€6 over €120 this month" ||
+	if len(got) != 2 || !got[0].Silent || got[1].Silent || got[1].Title != "Eating out is over its limit" || got[1].Body != "€6 over €120 this month" ||
 		got[1].Subject != "3|2027-05-01|over" || got[0].Subject != "3|2027-05-01|80" {
 		t.Fatalf("over: %v", got)
 	}
@@ -260,5 +260,42 @@ func TestZoneOwnThenLastThenUTC(t *testing.T) {
 		if got := Zone(c.p).String(); got != c.want {
 			t.Errorf("%+v: %s", c.p, got)
 		}
+	}
+}
+
+func TestLimitThatJumpsPastTheLimitSendsOnlyTheOverAlert(t *testing.T) {
+	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitMonth, Limit: 12000, Left: -600, State: model.LimitOver}
+	f := &fake{page: pageAt(wed), lim: model.Limits{Currency: eur, Rows: []model.LimitRow{row}}}
+	got := run(t, f, dublin, mask(model.AlertLimit), wed)
+	if len(got) != 2 || got[0].Subject != "3|2027-05-01|80" || !got[0].Silent ||
+		got[1].Subject != "3|2027-05-01|over" || got[1].Silent || got[1].Body != "€6 over €120 this month" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRegularPaymentSubjectChangesWithTheNewAmount(t *testing.T) {
+	f := &fake{page: pageAt(wed)}
+	subject := func(amount model.Cents) string {
+		f.reg = model.RegularPage{Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: model.RegularUp, Amount: amount}}}
+		got := run(t, f, dublin, mask(model.AlertRegular), wed)
+		if len(got) != 1 {
+			t.Fatalf("got %v", got)
+		}
+		return got[0].Subject
+	}
+	if a, b := subject(1399), subject(1499); a == b {
+		t.Errorf("same subject %q for two amounts", a)
+	}
+}
+
+func TestEveningOnTheLastDayJoinsItsSentencesWithOneFullStop(t *testing.T) {
+	read := time.Date(2027, 5, 1, 13, 5, 0, 0, time.UTC)
+	f := &fake{page: pageAt(read)}
+	f.page.Period.Now.BudgetLeft = 21200
+	f.page.Period.Last = f.page.Today
+	f.page.AgeSeconds = 30 * 3600
+	got := run(t, f, dublin, mask(model.AlertEvening), time.Date(2027, 5, 5, 20, 30, 0, 0, time.UTC))
+	if len(got) != 1 || got[0].Body != "Today is the last day. Banks last read Saturday 14:05" {
+		t.Fatalf("got %+v", got)
 	}
 }
