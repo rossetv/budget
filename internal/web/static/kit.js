@@ -68,10 +68,26 @@
       20,
       1.7,
     ),
-    exchange: icon(
+    // Two opposed arrows: between the person's own accounts.
+    between: icon(
       '<path d="M3 7h13m-3.5-3.5L16 7l-3.5 3.5M17 13.5H4m3.5-3.2L4 13.5 7.5 17"></path>',
       20,
       1.7,
+    ),
+    // Money coming in.
+    in: icon('<path d="M14.5 5.5 5.5 14.5M5.5 7.5v7h7"></path>', 20, 2),
+    // Cycle arrows: a currency exchange.
+    exchange: icon(
+      '<path d="M16 9.5A6 6 0 0 0 5.2 6.4M4 10.5a6 6 0 0 0 10.8 3.1M5.5 3v3.8h3.8M14.5 17v-3.8h-3.8"></path>',
+      20,
+      1.7,
+    ),
+    // A card, for a check of it.
+    check: icon('<rect x="2.5" y="4.5" width="15" height="11" rx="2.2"></rect><path d="M2.5 8.2h15M5.5 12.2h3"></path>', 20, 1.7),
+    globe: icon(
+      '<circle cx="10" cy="10" r="7.2"></circle><path d="M2.8 10h14.4M10 2.8c2 2 3 4.4 3 7.2s-1 5.2-3 7.2c-2-2-3-4.4-3-7.2s1-5.2 3-7.2z"></path>',
+      20,
+      1.6,
     ),
     more: icon(
       '<circle cx="4.5" cy="10" r=".9"></circle><circle cx="10" cy="10" r=".9"></circle><circle cx="15.5" cy="10" r=".9"></circle>',
@@ -450,10 +466,11 @@
   // ---- the server
 
   class Failure extends Error {
-    constructor(code, field = '') {
+    constructor(code, field = '', message = '') {
       super(code);
       this.code = code;
       this.field = field;
+      this.message_ = message;
     }
   }
 
@@ -497,7 +514,13 @@
         throw new Failure('offline');
       }
     }
-    const problem = await response.json().catch(() => null);
+    const said = (await response.text().catch(() => '')).trim();
+    let problem = null;
+    try {
+      problem = JSON.parse(said);
+    } catch {}
+    // A refusal that says why in plain words (a locked switch) is shown as the server wrote it.
+    if (!problem && response.status === 409 && said) throw new Failure('conflict', '', said);
     // A sign-in that has run out sends the request to another site; an empty 403 has no valid sign-in.
     if (response.type === 'opaqueredirect' || (!problem && [401, 403].includes(response.status))) {
       // What someone has typed would be lost, so then they are told instead.
@@ -532,6 +555,7 @@
     unusable: 'The bank can’t read that account. Choose another one.',
   };
   const words = (failure) =>
+    failure.message_ ||
     (failure.code === 'bad-request' && FIELDS[failure.field]) ||
     WORDS[failure.code] ||
     'Something went wrong on the server. Try again in a moment.';

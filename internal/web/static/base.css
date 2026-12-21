@@ -1202,3 +1202,51 @@ mark.hit {
     transition: none !important;
   }
 }
+
+/* The sheet's switch for leaving a purchase out of the totals. */
+.excluderow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+}
+.excluderow > .t {
+  flex: 1;
+  display: grid;
+  cursor: pointer;
+}
+.excluderow b {
+  font-weight: 500;
+}
+.excluderow input.switch:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.paid.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  transition: opacity 0.25s;
+}
+/* Money in has an arrow where the payer's face would go. */
+.inmark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--good);
+}
+.inmark svg {
+  width: 20px;
+  height: 20px;
+}
+/* A heading over one of the categories page's lists. */
+.listhead {
+  margin: 22px 0 6px;
+  font: 600 15px var(--head);
+  color: var(--mute);
+}

@@ -208,13 +208,17 @@
     return p.way.kind === 'card' ? [cardMark(p.network), p.way.last4] : null;
   }
 
+  const isRefund = (p) => (p.as ? p.as === 'refund' : p.amount < 0);
+
   // With several accounts that count, the line names the one it was paid from or back to.
   function aboutPayment(p) {
     const several = view.page.accounts.length > 1 && p.account;
-    const back = p.amount < 0 && (several ? `money back to ${p.account}` : 'money back');
-    const isSent = p.way.kind === 'transfer' && !back && p.account;
-    const from = isSent ? `sent from ${p.account}` : !back && several && `from ${p.account}`;
-    return capital([back, from, p.pending && 'pending'].filter(Boolean).join(', '));
+    const back = isRefund(p) && (several ? `refund to ${p.account}` : 'refund');
+    const isIn = p.as === 'income' && 'money in';
+    const isSent = p.way.kind === 'transfer' && !back && !isIn && p.account;
+    const from = isSent ? `sent from ${p.account}` : !back && !isIn && several && `from ${p.account}`;
+    const line = capital([back || isIn, from, p.pending && 'pending'].filter(Boolean).join(', '));
+    return p.excluded ? `${line} · excluded` : line;
   }
 
   const categoriesOf = () => view.page.categories || [];
@@ -234,8 +238,11 @@
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
-    const back = p.amount < 0;
-    const { big, small } = budget.amounts(p);
+    const income = p.as === 'income';
+    const back = income || isRefund(p);
+    let { big, small } = budget.amounts(p);
+    // A row in another currency has no figure of its own in the account's, only its original.
+    if (p.kind === 'foreign' && p.amount === 0 && small) [big, small] = [small, null];
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.
     const state = {
       name: p.name,
@@ -408,7 +415,7 @@
       const rows = [];
       const add = (value, ...rest) => rows.push(option(value, ...rest, current === value, wanted));
       for (const c of categoriesOf()) {
-        if (!wanted || c.name.toLowerCase().includes(wanted)) add(c.id, kit.catIcon(c.icon), c.name, '');
+        if (!!c.income === income && (!wanted || c.name.toLowerCase().includes(wanted))) add(c.id, kit.catIcon(c.icon), c.name, '');
       }
       if (!wanted || 'uncategorised'.includes(wanted)) add(0, icons.uncat(), 'Uncategorised', '');
       list.replaceChildren(...(rows.length ? rows : [h('p.catempty', `No category called “${search.value.trim()}”.`)]));
@@ -470,6 +477,51 @@
     }
 
     paint();
+
+    // ---- whether it counts in the totals
+
+    const CHART = kit.drawing(
+      '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9m6 7V4m6 12v-5"></path></svg>',
+    );
+    const locked = p.locked === 'top-up' || p.locked === 'currency';
+    const lockedLine = {
+      'top-up': 'This sets the budget. Set the budget by hand to exclude it.',
+      currency: 'In another currency, so it can’t be added to the totals.',
+    }[p.locked];
+    const excludeBox = h('input.switch', {
+      type: 'checkbox',
+      role: 'switch',
+      id: 'exclude-switch',
+      checked: p.locked ? p.locked === 'currency' : !!p.excluded,
+      disabled: locked,
+    });
+    const excludeRow = h(
+      '.excluderow',
+      h('span.caticon', CHART()),
+      h(
+        'label.t',
+        { for: 'exclude-switch' },
+        h('b', 'Exclude from analytics'),
+        h('span.hint', lockedLine || 'Not counted in any total, the budget or Claude’s figures'),
+      ),
+      excludeBox,
+    );
+    excludeBox.addEventListener('change', async () => {
+      const wanted = excludeBox.checked;
+      excludeBox.disabled = true;
+      try {
+        await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/excluded`, { excluded: wanted });
+        p.excluded = wanted;
+        $('.paid', sheet)?.classList.toggle('off', wanted);
+        $('.kindline', sheet)?.replaceChildren(aboutPayment(p));
+        budget.reread();
+      } catch (failure) {
+        excludeBox.checked = !wanted;
+        kit.toast(`Not saved. ${kit.words(failure)}`);
+      } finally {
+        excludeBox.disabled = false;
+      }
+    });
 
     // ---- a note of its own, and a picture of the receipt
 
@@ -617,16 +669,20 @@
     raise(
       [
         h('.titlebox', title, bankName),
-        h(`.paid${back ? '.back' : ''}`, back && '+', big),
+        h(`.paid${back ? '.back' : ''}${p.excluded ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
         small && h('p.orig', small),
-        h('p.orig', aboutPayment(p)),
+        h('p.orig.kindline', aboutPayment(p)),
         h(
           '.who',
-          face(person),
-          h('span', h('b', person.name), h('small', [date, p.time].filter(Boolean).join(', '))),
+          income ? h('span.inmark', icons.in()) : face(person),
+          h(
+            'span',
+            h('b', income ? `Into ${p.account || 'your account'}` : person.name),
+            h('small', [date, p.time].filter(Boolean).join(', ')),
+          ),
           h('span.how', paidWith(p)),
         ),
-        h('.edits', h('.catbox', catBtn, picker), noteRow, receiptBox),
+        h('.edits', h('.catbox', catBtn, picker), excludeRow, noteRow, receiptBox),
         idBlock,
       ],
       { row },
