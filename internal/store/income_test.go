@@ -253,3 +253,36 @@ func TestAnExclusionOnAHoldListedBesideItsBookedTwinGoesToTheTwin(t *testing.T) 
 		t.Fatal("the twin lost the exclusion")
 	}
 }
+
+func TestMigratingNeverFailsWhenTheSuffixedIncomeNameIsTakenToo(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, databaseFile)
+	must(t, private(path))
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	must(t, err)
+	must(t, (&Store{dir: dir, db: old}).migrate(t.Context(), versions[:6]))
+	for _, name := range []string{"Salary", "Salary (income)", "salary (income 2)", "BUDGET ALLOWANCE"} {
+		_, err := old.Exec(`INSERT INTO categories (name, icon) VALUES (?, 'tag')`, name)
+		must(t, err)
+	}
+	must(t, old.Close())
+
+	s := open(t, dir)
+	for name, allowance := range map[string]bool{
+		"Salary (income 3)": false, "Budget allowance (income)": true,
+		"Interest": false, "Gifts": false, "Other income": false,
+	} {
+		c := incomeCategory(t, s, name)
+		var flag bool
+		must(t, s.db.QueryRow(`SELECT allowance FROM categories WHERE id = ?`, c).Scan(&flag))
+		if flag != allowance {
+			t.Fatalf("%q allowance is %v", name, flag)
+		}
+	}
+	var n int
+	must(t, s.db.QueryRow(`SELECT count(*) FROM categories WHERE income = 1`).Scan(&n))
+	if n != 5 {
+		t.Fatalf("%d income categories, want 5", n)
+	}
+}

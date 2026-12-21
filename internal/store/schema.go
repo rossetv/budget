@@ -267,17 +267,37 @@ CREATE TABLE exclusions (
 -- Money in has categories of its own: income marks them, and allowance the one a matched top-up takes.
 ALTER TABLE categories ADD COLUMN income INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE categories ADD COLUMN allowance INTEGER NOT NULL DEFAULT 0;
--- A name already taken, whatever its case, gets a suffix.
-INSERT INTO categories (name, icon, income, allowance) VALUES (
-	CASE WHEN EXISTS (SELECT 1 FROM categories WHERE name = 'Budget allowance' COLLATE NOCASE) THEN 'Budget allowance (income)' ELSE 'Budget allowance' END, 'house', 1, 1);
-INSERT INTO categories (name, icon, income, allowance) VALUES (
-	CASE WHEN EXISTS (SELECT 1 FROM categories WHERE name = 'Salary' COLLATE NOCASE) THEN 'Salary (income)' ELSE 'Salary' END, 'cash', 1, 0);
-INSERT INTO categories (name, icon, income, allowance) VALUES (
-	CASE WHEN EXISTS (SELECT 1 FROM categories WHERE name = 'Interest' COLLATE NOCASE) THEN 'Interest (income)' ELSE 'Interest' END, 'star', 1, 0);
-INSERT INTO categories (name, icon, income, allowance) VALUES (
-	CASE WHEN EXISTS (SELECT 1 FROM categories WHERE name = 'Gifts' COLLATE NOCASE) THEN 'Gifts (income)' ELSE 'Gifts' END, 'gift', 1, 0);
-INSERT INTO categories (name, icon, income, allowance) VALUES (
-	CASE WHEN EXISTS (SELECT 1 FROM categories WHERE name = 'Other income' COLLATE NOCASE) THEN 'Other income (income)' ELSE 'Other income' END, 'tag', 1, 0);
+-- A name already taken, whatever its case, gets the first free suffix: (income), (income 2), and so on.
+WITH RECURSIVE pick (n, name) AS (
+	SELECT 0, 'Budget allowance'
+	UNION ALL SELECT n + 1, 'Budget allowance (income' || CASE WHEN n = 0 THEN '' ELSE ' ' || (n + 1) END || ')' FROM pick
+		WHERE EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE))
+INSERT INTO categories (name, icon, income, allowance)
+	SELECT name, 'house', 1, 1 FROM pick WHERE NOT EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE) ORDER BY n LIMIT 1;
+WITH RECURSIVE pick (n, name) AS (
+	SELECT 0, 'Salary'
+	UNION ALL SELECT n + 1, 'Salary (income' || CASE WHEN n = 0 THEN '' ELSE ' ' || (n + 1) END || ')' FROM pick
+		WHERE EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE))
+INSERT INTO categories (name, icon, income, allowance)
+	SELECT name, 'cash', 1, 0 FROM pick WHERE NOT EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE) ORDER BY n LIMIT 1;
+WITH RECURSIVE pick (n, name) AS (
+	SELECT 0, 'Interest'
+	UNION ALL SELECT n + 1, 'Interest (income' || CASE WHEN n = 0 THEN '' ELSE ' ' || (n + 1) END || ')' FROM pick
+		WHERE EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE))
+INSERT INTO categories (name, icon, income, allowance)
+	SELECT name, 'star', 1, 0 FROM pick WHERE NOT EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE) ORDER BY n LIMIT 1;
+WITH RECURSIVE pick (n, name) AS (
+	SELECT 0, 'Gifts'
+	UNION ALL SELECT n + 1, 'Gifts (income' || CASE WHEN n = 0 THEN '' ELSE ' ' || (n + 1) END || ')' FROM pick
+		WHERE EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE))
+INSERT INTO categories (name, icon, income, allowance)
+	SELECT name, 'gift', 1, 0 FROM pick WHERE NOT EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE) ORDER BY n LIMIT 1;
+WITH RECURSIVE pick (n, name) AS (
+	SELECT 0, 'Other income'
+	UNION ALL SELECT n + 1, 'Other income (income' || CASE WHEN n = 0 THEN '' ELSE ' ' || (n + 1) END || ')' FROM pick
+		WHERE EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE))
+INSERT INTO categories (name, icon, income, allowance)
+	SELECT name, 'tag', 1, 0 FROM pick WHERE NOT EXISTS (SELECT 1 FROM categories WHERE categories.name = pick.name COLLATE NOCASE) ORDER BY n LIMIT 1;
 
 -- A payer's default income category, apart from the shop default.
 ALTER TABLE merchants ADD COLUMN income_category INTEGER REFERENCES categories (id) ON DELETE SET NULL;
