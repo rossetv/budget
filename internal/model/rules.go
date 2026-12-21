@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // RuleBand says which amounts a category rule takes.
 type RuleBand string
 
@@ -21,4 +23,76 @@ type CategoryRule struct {
 	Category int64    `json:"category"`
 	Past     bool     `json:"past"`    // also applied to past purchases when made
 	Created  int64    `json:"created"` // unix seconds
+}
+
+// Where a purchase's category came from.
+const (
+	SourceNone = ""     // no row
+	SourceHand = "hand" // picked by a person
+	SourcePin  = "pin"  // remembered for the merchant
+	SourceRule = "rule" // put by a category rule
+)
+
+// RuleOutcome says what a rule does to one purchase it matches.
+type RuleOutcome int
+
+const (
+	OutcomeChange     RuleOutcome = iota // the rule's category would be written
+	OutcomeSame                          // already in the rule's category
+	OutcomeKeptHand                      // picked by hand: never overwritten
+	OutcomeKeptHigher                    // put by a rule that comes earlier in the order
+)
+
+// NewRuleKey returns the key of a rule's text, and false when nothing is left of it.
+func NewRuleKey(contains string) (string, bool) {
+	k := MerchantKey(contains)
+	return k, k != ""
+}
+
+// Matches says whether a money-out purchase of this name and size, in the account's currency, falls under the rule.
+func (r CategoryRule) Matches(name string, amount Cents) bool {
+	if r.Key == "" || !strings.Contains(MerchantKey(name), r.Key) {
+		return false
+	}
+	switch r.Band {
+	case BandUnder:
+		return r.Amount != nil && amount < *r.Amount
+	case BandOver:
+		return r.Amount != nil && amount >= *r.Amount
+	}
+	return true
+}
+
+// FirstRule returns the matching rule that comes first in the order.
+func FirstRule(rules []CategoryRule, name string, amount Cents) (CategoryRule, bool) {
+	var best CategoryRule
+	found := false
+	for _, r := range rules {
+		if r.Matches(name, amount) && (!found || r.Position < best.Position) {
+			best, found = r, true
+		}
+	}
+	return best, found
+}
+
+// Classify says what rule does to a purchase now in category current (0 for none) with the given source and,
+// for a rule source, the id of the rule that put it. A hand pick is always kept.
+func Classify(rule CategoryRule, rules []CategoryRule, current int64, source string, currentRule int64) RuleOutcome {
+	switch source {
+	case SourceHand:
+		return OutcomeKeptHand
+	case SourceNone:
+		return OutcomeChange
+	}
+	if source == SourceRule {
+		for _, r := range rules {
+			if r.ID == currentRule && r.Position < rule.Position {
+				return OutcomeKeptHigher
+			}
+		}
+	}
+	if current == rule.Category {
+		return OutcomeSame
+	}
+	return OutcomeChange
 }
