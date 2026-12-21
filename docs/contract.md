@@ -44,9 +44,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /` | site | person | | the page; to `/setup` for the admin until the step is `done` |
 | `GET /setup` | site | anyone until claimed, then the admin | | the setup page; to `/` once done |
 | `GET /static/…` | site | anyone until claimed, then a person | | scripts, styles, fonts |
+| `GET /sw.js` | site | anyone until claimed, then a person | | the service worker, from `static/sw.js` |
+| `GET /manifest.webmanifest` | site | anyone until claimed, then a person | | the web app manifest, from `static/manifest.webmanifest` |
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
-| `GET /api/profile` | site | person | | `Profile` |
+| `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
 | `PUT /api/people/{id}/picture` | site | admin, or the person | JPEG or PNG | 204 |
@@ -108,7 +110,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
 - The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a picture of a purchase's receipt.
-- Everything but `/static` is sent with `Cache-Control: no-store`.
+- Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
 
@@ -417,5 +419,5 @@ ended before the first read, and `plain` a bank that gives no card numbers, time
 The program `go run ./cmd/dev` has states of its own, among them `every-kind` (one row of each kind), `budget-due`, `budget-late` and `budget-here`: `go run ./cmd/dev -state budget-due -day 2027-05-10`.
 
 They never reach the program. `internal/web` embeds files by kind (`static/*.html`, `static/*.css`, `static/*.js`,
-`static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.
+`static/*.webmanifest`, `static/*.png`, `static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.
 Whatever loads them lives in that folder too, so the page itself has no switch for it.

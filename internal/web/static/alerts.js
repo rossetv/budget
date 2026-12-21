@@ -221,7 +221,7 @@
           h('h2.sec', 'What they look like'),
           shown.length ? shown.map(preview) : h('p.hint', 'Every alert is off.'),
         ],
-        h('p.hint.alerts-private', 'Sent through Apple’s, Google’s or Mozilla’s notification service, encrypted so they cannot read it.'),
+        h('p.hint.alerts-private', 'Sent through Apple’s, Google’s, Microsoft’s or Mozilla’s notification service, encrypted so they cannot read it.'),
       ];
       holder.replaceChildren(...parts.flat(Infinity).filter(Boolean));
     }

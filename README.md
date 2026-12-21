@@ -141,10 +141,10 @@ the bank allows without you. A newly counted account shows up at the next read.
 ## Backups
 
 `/data` holds `budget.db`, `session.json` (each bank's session), `push.json` (the key alerts are signed with)
-and `backups/`. A copy goes into
-`backups/` each day, and the newest 14 are kept. Copies hold neither the bank key nor any session, nor `push.json`. Without it, alerts stop reaching a device
-until its owner next opens the app, which subscribes it again with the kinds it remembers (notification
-permission must still be granted).
+and `backups/`. A copy goes into `backups/` each day, and the newest 14 are kept. Copies hold neither the
+bank key nor any session, nor `push.json`. Without it, alerts stop reaching a device until its owner next
+opens the app, which subscribes it again with the kinds it remembers (notification permission must still be
+granted).
 
 Before an update changes the form of the database, the app also keeps its copy as it was, as
 `backups/budget-version-N.db`, which is never thinned out. If that copy cannot be made, the update does not start.
@@ -202,8 +202,9 @@ days, one date each, over about 20 minutes. Its terms of use were not checked: r
 Alerts add one more contact, only once someone has switched them on: the app posts each alert to the push
 service of that person's device, so allow these hosts if you use an egress proxy (`HTTPS_PROXY` is honoured):
 `*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `*.notify.windows.com`.
-The alert is encrypted so that only the device can read it; the service sees only that a message went to that
-device, and the site's host name.
+The alert is encrypted so that only the device can read it. The service still sees that a message went to that
+device, when, and how large it was, the site's full address (the signing key names it), and a label that repeats
+for the same alert, so it can tell that two messages are about the same thing.
 
 Bank text is treated as untrusted, and entry text never goes into the log or
 an error.
