@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -304,7 +305,7 @@ func TestCatchUpGivesAMissedPurchaseItsRuleAndLeavesTheRestAlone(t *testing.T) {
 	// A purchase that came in after the rule, while categorising failed.
 	h.read(conn, counted("main", 100000,
 		shop("2027-05-03", "1111", "Harbour Cafe", 500), shop("2027-05-03", "1111", "Dock Cafe", 700),
-		shop("2027-05-03", "1111", "Kestrel Market", 1000), shop("2027-05-04", "1111", "Pier Cafe", 600)))
+		shop("2027-05-03", "1111", "Kestrel Market", 1000), shop("2027-05-05", "1111", "Pier Cafe", 600)))
 	if h.category("Pier Cafe") != 0 {
 		t.Fatalf("Pier already in %d", h.category("Pier Cafe"))
 	}
@@ -320,5 +321,54 @@ func TestCatchUpGivesAMissedPurchaseItsRuleAndLeavesTheRestAlone(t *testing.T) {
 	h.must(h.CatchUp(t.Context()))
 	if h.category("Pier Cafe") != model.CategoryEatingOut || h.category("Dock Cafe") != model.CategoryShopping {
 		t.Errorf("a second catch-up changed something")
+	}
+}
+
+func TestCatchUpLeavesWhatWasStoredBeforeTheRuleEvenOnItsDay(t *testing.T) {
+	t.Parallel()
+	// The rule is made on 2027-05-04; Harbour was booked that day and stored before it, Pier is booked the
+	// day after, as one that came in later.
+	h, conn := oneAccount(t, tuesday, 100000,
+		shop("2027-05-03", "1111", "Dock Cafe", 700),
+		shop("2027-05-04", "1111", "Harbour Cafe", 500),
+	)
+	_, _, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", false))
+	h.must(err)
+	h.read(conn, counted("main", 100000,
+		shop("2027-05-03", "1111", "Dock Cafe", 700), shop("2027-05-04", "1111", "Harbour Cafe", 500),
+		shop("2027-05-05", "1111", "Pier Cafe", 600)))
+	h.must(h.CatchUp(t.Context()))
+	got := []int64{h.category("Dock Cafe"), h.category("Harbour Cafe"), h.category("Pier Cafe")}
+	if want := []int64{0, 0, model.CategoryEatingOut}; !slices.Equal(got, want) {
+		t.Errorf("categories %v, want %v", got, want)
+	}
+}
+
+func TestTrimPreviewKeepsTheNewestAcrossBothLists(t *testing.T) {
+	t.Parallel()
+	var p model.RulePreview
+	day := func(i int) model.Date { return model.Date(fmt.Sprintf("2027-04-%02d", 30-i)) }
+	for i := range 40 {
+		p.Stays = append(p.Stays, model.RuleStay{Purchase: model.Purchase{Date: day(i)}})
+		if i < 20 {
+			p.Changes = append(p.Changes, model.RuleChange{Purchase: model.Purchase{Date: day(i + 10)}})
+		}
+	}
+	p.Matches, p.Change, p.Same = 60, 20, 40
+	got := trimPreview(p)
+	if len(got.Changes)+len(got.Stays) != previewRows || got.Matches != 60 || got.Change != 20 || got.Same != 40 {
+		t.Fatalf("kept %d and %d, counts %d %d %d", len(got.Changes), len(got.Stays), got.Matches, got.Change, got.Same)
+	}
+	// The kept ones are a head of each list, and none left out is newer than one kept.
+	oldest := min(got.Changes[len(got.Changes)-1].Purchase.Date, got.Stays[len(got.Stays)-1].Purchase.Date)
+	for _, c := range p.Changes[len(got.Changes):] {
+		if c.Purchase.Date > oldest {
+			t.Errorf("change of %s left out for older ones", c.Purchase.Date)
+		}
+	}
+	for _, c := range p.Stays[len(got.Stays):] {
+		if c.Purchase.Date > oldest {
+			t.Errorf("stay of %s left out for older ones", c.Purchase.Date)
+		}
 	}
 }
