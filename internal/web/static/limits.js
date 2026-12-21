@@ -37,6 +37,7 @@
     }
 
     const money = (amount) => wholeCash(amount, page.currency);
+    const wholeMoney = (amount) => money(Math.round(amount / unit(page)) * unit(page));
     const period = (every) => (every === 'week' ? 'a week' : 'a month');
     const thisPeriod = (every) => (every === 'week' ? 'this week' : 'this month');
     const endOf = (row) => (row.every === 'week' ? weekday(row.last) : `the ${ordinal(Number(row.last.slice(8)))}`);
@@ -88,13 +89,11 @@
     function nudge(by) {
       const row = rowOf(sel);
       const now = draftOf() || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
-      const amount = Math.max(0, now.amount + by * STEP * unit(page));
+      const amount = now.amount + by * STEP * unit(page);
+      if (amount <= 0) return;
       wrong.delete(sel);
-      if (amount === 0) drafts.delete(sel);
-      else {
-        drafts.set(sel, { amount, every: now.every });
-        later();
-      }
+      drafts.set(sel, { amount, every: now.every });
+      later();
       draw();
     }
 
@@ -112,9 +111,13 @@
     }
 
     async function remove() {
+      const id = sel;
       clearTimeout(timer);
-      drafts.delete(sel);
-      await send(sel, 'DELETE');
+      drafts.delete(id);
+      // A save on its way answers with the limit set; the removal goes after it so the last word is the server's.
+      while (saving) await new Promise((done) => setTimeout(done, 20));
+      drafts.delete(id);
+      await send(id, 'DELETE');
       draw();
     }
 
@@ -136,7 +139,7 @@
             : 'Saving…'
           : 'No limit yet';
       const pace = lead
-        ? `At this pace, about ${money(Math.abs(row.forecast - row.limit))} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`
+        ? `At this pace, about ${wholeMoney(Math.abs(row.forecast - row.limit))} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`
         : 'Choose how often, then raise it with + to set a limit.';
       const pick = (choice, label) =>
         h('button', { type: 'button', 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
@@ -153,13 +156,14 @@
             h('button', {
               type: 'button',
               'aria-label': `Lower the limit by ${STEP}`,
-              disabled: !set,
+              disabled: now.amount <= STEP * unit(page),
               onclick: () => nudge(-1),
             }, '−'),
             output,
             h('button', { type: 'button', 'aria-label': `Raise the limit by ${STEP}`, onclick: () => nudge(1) }, '+'),
           ),
           ...flags,
+          h('p.limits-note', 'Limits sit inside the budget, never on top of it.'),
           row && h('button.limits-remove', { type: 'button', onclick: remove }, 'Remove this limit'),
         ),
       );

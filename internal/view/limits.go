@@ -41,9 +41,16 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 			continue
 		}
 		first, last := rules.LimitWindow(l.Every, today, period.First, period.Last)
+		// The pace runs over the whole window; the figures count only from where tracking or the look-back starts.
+		whole := first
+		if l.Every == model.LimitWeek && period.Every == model.Weekly {
+			whole = last.AddDays(-6)
+		}
 		var since model.Date
 		if first < from {
 			first, since = from, from
+		} else if first > whole && first == s.money.track {
+			since = first
 		}
 		var spent model.Cents
 		for _, b := range counted {
@@ -54,7 +61,7 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 				spent += b.Cost
 			}
 		}
-		row := rules.LimitFigures(l.Amount, spent, first, last, today)
+		row := rules.LimitFigures(l.Amount, spent, min(whole, first), last, today)
 		row.Category, row.Name, row.Icon, row.Every, row.Since = c.ID, c.Name, c.Icon, l.Every, since
 		out.Rows = append(out.Rows, row)
 	}

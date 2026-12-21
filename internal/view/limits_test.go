@@ -144,3 +144,20 @@ func TestALimitCutShortSaysWhereItStarts(t *testing.T) {
 		t.Errorf("%+v", row)
 	}
 }
+
+func TestAWeekLimitCutShortSaysWhereItStartsAndPacesTheWholeWeek(t *testing.T) {
+	t.Parallel()
+	// The week runs Monday the 17th to Sunday the 23rd; tracking starts on the Wednesday.
+	h, _ := oneAccount(t, "2027-05-21T11:30:00Z", 100000, cafe("2027-05-18", 5000), cafe("2027-05-20", 3600))
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.setLimit(model.CategoryEatingOut, 12000, model.LimitWeek)
+	h.trackFrom("2027-05-19")
+
+	row := eatingOut(t, h.limits(h.sam))
+	if row.Since != "2027-05-19" || row.Spent != 3600 {
+		t.Fatalf("%+v", row)
+	}
+	if want := 5.0 / 7; row.Pace < want-0.001 || row.Pace > want+0.001 {
+		t.Errorf("pace %v, want the fifth day of seven", row.Pace)
+	}
+}

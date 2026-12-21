@@ -117,3 +117,12 @@
     transition: none;
   }
 }
+.limits-note {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.75;
+  text-align: center;
+}
+.limits-row .meter.caution i {
+  background: var(--warn);
+}
