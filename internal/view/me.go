@@ -9,7 +9,7 @@ import (
 // Me is the signed-in person's own details and the ways of paying given to them in Settings. Nothing of anyone else.
 type Me struct {
 	Person model.PersonDetail
-	// Ways holds the ways the app counts as this person's: those given to them in Settings and, for the admin, every one nobody else has that was used inside their look-back.
+	// Ways holds the ways the app counts as this person's: those given to them in Settings and, for the admin, every one nobody else has that was used inside their look-back, and a card used only before tracking began.
 	Ways []model.OwnedWay
 }
 
@@ -19,7 +19,7 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	if err != nil {
 		return Me{}, err
 	}
-	// A member's own ways come as their identity and network alone; the admin's are those used inside the look-back, in full; a card used only before it is not among them.
+	// A member's own ways come as their identity and network alone; the admin's are those used inside the look-back, in full.
 	all, older := s.ways(s.money.everything())
 	ways := all
 	if s.me.Admin {
@@ -35,9 +35,9 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 		}
 		mine = append(mine, w)
 	}
-	// A card given to a member whose only use is before the tracking start is theirs all the same.
+	// A card whose only use is before the tracking start is theirs all the same, as identity and network alone.
 	for _, o := range older {
-		if !s.me.Admin && o.Person == s.me.ID {
+		if o.Person == s.me.ID {
 			mine = append(mine, model.OwnedWay{Way: model.Way{Kind: model.WayCard, Last4: o.Last4}, Network: o.Network, Shops: []string{}, Person: o.Person})
 		}
 	}
