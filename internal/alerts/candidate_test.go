@@ -16,15 +16,6 @@ type fake struct {
 	periods, regs int
 	limits        int
 	zone          *time.Location
-	// newest is when the banks were last read at all; the page's own Updated is the oldest read.
-	newest *time.Time
-}
-
-func (f *fake) NewestRead(context.Context, model.Person) (*time.Time, error) {
-	if f.newest != nil {
-		return f.newest, nil
-	}
-	return f.page.Updated, nil
 }
 
 func (f *fake) Period(ctx context.Context, _ model.Person, _ int) (model.PeriodPage, error) {
@@ -108,9 +99,7 @@ func TestOnCourseIsQuietWhenThePaceLeavesMoney(t *testing.T) {
 }
 
 func TestStalePageSuppressesKindsOneThreeAndFour(t *testing.T) {
-	f := &fake{page: pageAt(wed)}
-	old := wed.Add(-4 * time.Hour)
-	f.newest = &old
+	f := &fake{page: pageAt(wed.Add(-8 * time.Hour))}
 	f.reg = model.RegularPage{Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: model.RegularUp, Amount: 1399}}}
 	f.lim = model.Limits{Rows: []model.LimitRow{{Category: 3, Name: "Eating out", State: model.LimitOver}}}
 	got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertRegular, model.AlertLimit), wed)
@@ -312,19 +301,18 @@ func TestRegularPaymentSubjectFollowsTheDayOfTheChangeNotTheAmountInTheShownCurr
 	}
 }
 
-func TestKindsOneToFourGoByTheNewestReadWhileTheBanksAreReadHoursApart(t *testing.T) {
-	// One bank was read six hours ago, the other just now: the page speaks of the older read.
-	oldest := wed.Add(-6 * time.Hour)
-	f := &fake{page: pageAt(oldest), newest: &wed}
-	f.page.AgeSeconds = 6 * 3600
+func TestKindsOneToFourWaitForEveryBankToBeReadLately(t *testing.T) {
+	// The page speaks of the oldest read: one bank read an hour ago, another three days ago.
+	f := &fake{page: pageAt(wed.Add(-72 * time.Hour))}
 	f.reg = model.RegularPage{Currency: eur, Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: model.RegularUp, FlagDay: "2027-04-08", Amount: 1399}}}
-	if got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertRegular), wed); len(got) != 2 {
-		t.Errorf("got %v", got)
+	kinds := mask(model.AlertOnCourse, model.AlertRegular)
+	if got := run(t, f, dublin, kinds, wed); len(got) != 0 {
+		t.Errorf("one bank failing for days: %v", got)
 	}
-	both := wed.Add(-4 * time.Hour)
-	f.newest = &both
-	if got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertRegular), wed); len(got) != 0 {
-		t.Errorf("when every bank is old: %v", got)
+	// Banks read on their own turns, hours apart, are still within one gap.
+	f.page = pageAt(wed.Add(-6 * time.Hour))
+	if got := run(t, f, dublin, kinds, wed); len(got) != 2 {
+		t.Errorf("both banks read within the gap: %v", got)
 	}
 }
 

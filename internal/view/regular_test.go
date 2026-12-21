@@ -2,7 +2,6 @@ package view
 
 import (
 	"testing"
-	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -229,23 +228,5 @@ func TestAMemberIsNotShownAnOldPriceFromBeforeTheirLookBack(t *testing.T) {
 	got := find(t, h.regular(h.sam).Later, "StreamBox")
 	if got.Previous != nil || got.Flag != model.RegularNone || got.Amount != 1399 {
 		t.Errorf("the old price from 28 March shows: %+v", got)
-	}
-}
-
-func TestTheNewestReadIsOfTheBankReadLastWhileThePageSpeaksOfTheOldest(t *testing.T) {
-	t.Parallel()
-	h, _ := oneAccount(t, "2027-05-04T06:00:00Z", 1000)
-	h.now = h.now.Add(6 * time.Hour)
-	other := h.approve(0, "Other Bank", h.now.AddDate(0, 0, 90), account("second", "Second account", "IE29AIBK93115212345679"))
-	h.count("main", "second")
-	h.read(other, counted("second", 500))
-
-	if page := h.period(h.alex, 0); page.Updated == nil || page.Updated.Format(time.RFC3339) != "2027-05-04T06:00:00Z" {
-		t.Fatalf("the page speaks of %v", page.Updated)
-	}
-	got, err := h.NewestRead(t.Context(), h.alex)
-	h.must(err)
-	if got == nil || got.Format(time.RFC3339) != "2027-05-04T12:00:00Z" {
-		t.Errorf("newest read %v", got)
 	}
 }

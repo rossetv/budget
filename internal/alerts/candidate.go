@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	// freshFor is how old the page's figures may be and still count as fresh: the age at which the page itself
-	// says they are old.
-	freshFor = 3 * time.Hour
+	// freshFor is how old the oldest read behind the figures may be and still count as fresh: one gap between
+	// the banks' background reads, 6h05m, and an hour of margin.
+	freshFor = 6*time.Hour + 5*time.Minute + time.Hour
 	// readGap is how long since the banks were read before the evening alert says so.
 	readGap = 12 * time.Hour
 	// topUpHour is the local hour from which a late top-up is spoken of.
@@ -30,8 +30,6 @@ type Views interface {
 	Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error)
 	Regular(ctx context.Context, p model.Person) (model.RegularPage, error)
 	Limits(ctx context.Context, p model.Person) (model.Limits, error)
-	// NewestRead is when the banks were last read successfully, by the one read most recently.
-	NewestRead(ctx context.Context, p model.Person) (*time.Time, error)
 }
 
 // Alert is one notification a person is due. Day is the local date of the kinds sent once a day, empty for the
@@ -80,16 +78,9 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	if page.Period == nil || page.Period.Now == nil {
 		return nil, 0, nil
 	}
-	// The page's own age is of the bank read longest ago. Banks are read on their own turns, hours apart, so
-	// what is judged here is the newest read: a change is told once any bank has lately been read.
-	fresh := false
-	if page.State == model.StateLive && pageKinds {
-		newest, err := v.NewestRead(ctx, p)
-		if err != nil {
-			return nil, 0, err
-		}
-		fresh = newest != nil && now.Sub(*newest) <= freshFor
-	}
+	// Every account in the figures must have been read lately: one bank read just now says nothing of another
+	// whose read has been failing, and an alert on its stale figures would mislead.
+	fresh := page.State == model.StateLive && pageKinds && page.Updated != nil && now.Sub(*page.Updated) <= freshFor
 	cur := page.Currency
 	add := func(k model.AlertKind, subject, day, title, body string) {
 		ttl := longTTL

@@ -114,10 +114,11 @@ func TestAlertsTurnedOnSendNothingOfWhatAlreadyStood(t *testing.T) {
 func TestAlertsLookedAtWhileFiguresAreStaleAreStillSeededWhenFiguresComeBack(t *testing.T) {
 	h := newHome(t, mask(model.AlertLimit))
 	h.f.lim = model.Limits{Rows: []model.LimitRow{limitRow(3, model.LimitCaution), limitRow(4, model.LimitOver)}}
-	old := wed.Add(-5 * time.Hour)
-	h.f.newest = &old
+	read := h.f.page.Updated
+	old := wed.Add(-8 * time.Hour)
+	h.f.page.Updated = &old
 	h.pass(t)
-	h.f.newest = nil
+	h.f.page.Updated = read
 	h.pass(t)
 	if h.snd.count() != 0 {
 		t.Fatalf("sent %d of what already stood", h.snd.count())
