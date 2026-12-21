@@ -166,7 +166,7 @@ func TestInsightsOverviewStreakCountsFinishedWeeksUnderBudgetInTheHistory(t *tes
 	}{
 		{"an earlier run as long", [5]model.Cents{100, 200, 4000, 300, 400}, model.InsightsStreak{Weeks: 2}},
 		{"the longest run", [5]model.Cents{4000, 200, 4000, 300, 400}, model.InsightsStreak{Weeks: 2, Best: true}},
-		{"back to where the history begins", [5]model.Cents{100, 200, 3000, 300, 400}, model.InsightsStreak{Weeks: 5, Edge: true}},
+		{"back to where the history begins", [5]model.Cents{100, 200, 3000, 300, 400}, model.InsightsStreak{Weeks: 5}},
 		{"over last week", [5]model.Cents{100, 200, 300, 400, 4000}, model.InsightsStreak{Weeks: 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -315,5 +315,77 @@ func TestInsightsOverviewDaySharesOfAPeriodCutByTheTrackingStartAreOfTheWholeOne
 	// The 22 tracked days of a period of 31 are 22/31 of its budget.
 	if want := big.NewRat(3000*22, 31); total.Cmp(want) != 0 {
 		t.Errorf("the days add up to %s, not %s", total.FloatString(4), want.FloatString(4))
+	}
+}
+
+func TestInsightsOverviewSpentSoFarIsTheSumTheListsTotalShows(t *testing.T) {
+	t.Parallel()
+	// Each of these rounds up at the rate, so their sum rounded once is less than the sum of their roundings.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "2222", 101), bought("2027-05-03", "2222", 303), bought("2027-05-04", "2222", 505))
+	h.weekly(40000)
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-04-01": 1.5})
+	for _, rng := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
+		hero := h.overview(h.sam, rng).Hero.Spent
+		top, err := h.InsightsTop(t.Context(), h.sam, rng)
+		h.must(err)
+		cats, err := h.InsightsCategories(t.Context(), h.sam, rng)
+		h.must(err)
+		places, err := h.InsightsPlaces(t.Context(), h.sam, rng)
+		h.must(err)
+		if hero.Exact || top.Total != hero.Amount || cats.Total != hero.Amount || places.Total != hero.Amount {
+			t.Errorf("%s: spent so far %d, where it went %d, %d, %d", rng, hero.Amount, top.Total, cats.Total, places.Total)
+		}
+	}
+}
+
+func TestInsightsOverviewStreakEdgeMeansHistoryBeyondTheLookBackExists(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for i := range 9 { // each Monday from 1 March to 26 April
+		entries = append(entries, bought(model.Date("2027-03-01").AddDays(7*i), "1111", 100))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
+	if got := h.overview(h.alex, model.InsightsWeek).Streak; got == nil || *got != (model.InsightsStreak{Weeks: 9}) {
+		t.Errorf("nothing earlier exists: %+v", got)
+	}
+	// A month back starts on Monday 29 March: the four weeks before it are not seen, so the run may be longer.
+	if got := h.overview(h.sam, model.InsightsWeek).Streak; got == nil || *got != (model.InsightsStreak{Weeks: 5, Edge: true}) {
+		t.Errorf("history is cut by the look-back: %+v", got)
+	}
+}
+
+func TestInsightsOverviewGivesAPersonOfTheCurrentPeriodNoRecapOrStreakWhateverTheRhythm(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-19T11:30:00Z", 100000, bought("2027-04-12", "1111", 100), bought("2027-05-12", "1111", 100), bought("2027-05-19", "1111", 100))
+	h.setBudget(model.Rhythm{Every: model.Monthly, Day: 1})
+	h.limit(h.sam, model.LookBackPeriod)
+	if got := h.overview(h.alex, model.InsightsWeek); got.Recap == nil || got.Streak == nil {
+		t.Fatalf("a person with everything gets recap %v and streak %v", got.Recap, got.Streak)
+	}
+	for _, rng := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
+		if got := h.overview(h.sam, rng); got.Recap != nil || got.Streak != nil {
+			t.Errorf("%s: recap %v, streak %v", rng, got.Recap, got.Streak)
+		}
+		cats, err := h.InsightsCategories(t.Context(), h.sam, rng)
+		h.must(err)
+		top, err := h.InsightsTop(t.Context(), h.sam, rng)
+		h.must(err)
+		if len(cats.Categories) == 0 {
+			t.Fatalf("%s: no categories", rng)
+		}
+		for _, c := range cats.Categories {
+			for _, w := range c.Trend {
+				if w != nil || c.Change != nil {
+					t.Errorf("%s: %s has a trend or a change", rng, c.Name)
+				}
+			}
+		}
+		for _, c := range top.Categories {
+			if c.Change != nil {
+				t.Errorf("%s: %s changes by %d", rng, c.Name, *c.Change)
+			}
+		}
 	}
 }

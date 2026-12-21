@@ -19,6 +19,7 @@ func insightsSite(t *testing.T) *site {
 		row("a", "2027-03-02", "Example Grocer", 1200),
 		row("b", "2027-03-03", "Example Grocer", 800),
 		row("c", "2027-03-03", "Example Cafe", 450),
+		row("d", "2027-03-03", "", 300),
 	})
 	return s
 }
@@ -113,6 +114,30 @@ func TestInsightsPurchasesOfAPlaceAreThoseOfThatPlace(t *testing.T) {
 	var got model.InsightsPurchases
 	w := s.do(t, "GET", "/api/insights/purchases?place=example+grocer", sam, "")
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Kind != "place" || got.Total != 2000 || len(got.Days) != 2 {
+		t.Errorf("got %d %+v (%v)", w.Code, got, err)
+	}
+}
+
+func TestInsightsPurchasesOfAPlaceWithNoMerchantAreReachedByItsKey(t *testing.T) {
+	t.Parallel()
+	s := insightsSite(t)
+	var places model.InsightsPlaces
+	if w := s.do(t, "GET", "/api/insights/places", sam, ""); json.Unmarshal(w.Body.Bytes(), &places) != nil {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	var key string
+	var found bool
+	for _, p := range places.Places {
+		if p.Name == "" {
+			key, found = p.Key, true
+		}
+	}
+	if !found || key == "" {
+		t.Fatalf("the purchase with no merchant is a place with key %q (found %v): %+v", key, found, places.Places)
+	}
+	var got model.InsightsPurchases
+	w := s.do(t, "GET", "/api/insights/purchases?place="+url.QueryEscape(key), sam, "")
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || got.Total != 300 {
 		t.Errorf("got %d %+v (%v)", w.Code, got, err)
 	}
 }

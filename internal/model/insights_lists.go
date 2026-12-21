@@ -28,7 +28,8 @@ type InsightsCategory struct {
 	Icon   string `json:"icon"`
 	Amount Cents  `json:"amount"`
 	// Change is the whole percent the amount differs by from the days so far of the previous equal period.
-	// It is absent where that period is not all in the history the person may see, and where it spent nothing.
+	// It is absent where that period is not all in the history the person may see, where it spent nothing, and for
+	// a person who may see the current period only.
 	Change *int `json:"change,omitempty"`
 }
 
@@ -36,11 +37,13 @@ type InsightsCategory struct {
 type InsightsCategoryRow struct {
 	InsightsCategory
 	Share float64 `json:"share"` // of the total, from 0 to 1
-	// Trend is the amount of each of the list's weeks; null where the week is not all within what the person may see.
+	// Trend is the amount of each of the list's weeks; null where the week is not all within what the person may see,
+	// and for every week of a person who may see the current period only.
 	Trend []*Cents `json:"trend"`
 }
 
-// InsightsPlace is a place, by the key all of its spellings share (MerchantKey).
+// InsightsPlace is a place, by the key all of its spellings share (MerchantKey). Purchases that name no merchant are
+// one place with an empty name and the key "NO-MERCHANT".
 type InsightsPlace struct {
 	Key     string `json:"key"`
 	Initial string `json:"initial"`

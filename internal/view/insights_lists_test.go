@@ -145,7 +145,7 @@ func TestInsightsListsLeakNothingBeyondTheLookBack(t *testing.T) {
 	}
 	cats, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
 	h.must(err)
-	if cats.Categories[0].Trend[4] != nil || cats.Categories[0].Trend[5] == nil {
+	if cats.Categories[0].Trend[4] != nil || cats.Categories[0].Trend[5] != nil {
 		t.Errorf("trend %v", cats.Categories[0].Trend)
 	}
 	_, err = h.InsightsDay(t.Context(), h.sam, "2027-03-02")
@@ -299,5 +299,84 @@ func TestInsightsListsAPlaceWithTiedCategoriesTakesTheLowerId(t *testing.T) {
 		if got != "Zed" {
 			t.Fatalf("got %s", got)
 		}
+	}
+}
+
+func TestInsightsListsAPurchaseThatNamesNoMerchantIsAPlaceOfItsOwn(t *testing.T) {
+	t.Parallel()
+	h := listsHome(t, named(bought("2027-05-04", "1111", 333), ""))
+	places, err := h.InsightsPlaces(t.Context(), h.alex, model.InsightsWeek)
+	h.must(err)
+	var key string
+	for _, p := range places.Places {
+		if p.Name == "" {
+			key = p.Key
+		}
+	}
+	if key == "" {
+		t.Fatalf("no place has the unnamed purchase under a key: %+v", places.Places)
+	}
+	got, err := h.InsightsPlacePurchases(t.Context(), h.alex, model.InsightsWeek, key)
+	h.must(err)
+	if got.Total != 333 || got.Visits != 1 || got.Name != "" || len(got.Days) != 1 {
+		t.Errorf("%+v", got)
+	}
+	// The key is one no merchant's name can make.
+	if key != strings.ToUpper(key) || model.MerchantKey(key) == key {
+		t.Errorf("key %q could be a merchant's", key)
+	}
+}
+
+func TestInsightsListsADayBeforeTheOldestPeriodIsAnEmptyDay(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-04", "1111", 1500))
+	h.budgets(weeklyFrom("2027-05-04", 40000))
+	week := h.overview(h.alex, model.InsightsWeek)
+	if mon := week.Buckets[0]; mon.State != model.BucketDone {
+		t.Fatalf("Monday is %+v, the page offers it to tap", mon)
+	}
+	day, err := h.InsightsDay(t.Context(), h.alex, "2027-05-03")
+	if err != nil || len(day.Purchases) != 0 || day.Total != 0 || day.Budget != nil || day.Left != nil {
+		t.Errorf("%+v, %v", day, err)
+	}
+}
+
+func TestInsightsListsADaySheetIsInTheCurrencyOfTheOverviewItWasTappedFrom(t *testing.T) {
+	t.Parallel()
+	// Rates from 9 May on: none for the week before last, nor for the first week of the month.
+	h, _ := oneAccount(t, "2027-05-26T11:30:00Z", 100000, bought("2027-05-25", "2222", 4000), bought("2027-05-03", "2222", 1000), bought("2027-04-27", "2222", 700))
+	h.weekly(40000)
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-05-09": 500})
+	week, month := h.overview(h.sam, model.InsightsWeek), h.overview(h.sam, model.InsightsMonth)
+	day, err := h.InsightsDay(t.Context(), h.sam, "2027-05-25")
+	h.must(err)
+	if day.Currency != week.Currency || day.Currency != month.Currency || !day.Exact || day.Total != 4000 {
+		t.Errorf("the day is %d in %s, the week in %s, the month in %s", day.Total, day.Currency.Code, week.Currency.Code, month.Currency.Code)
+	}
+}
+
+func TestInsightsListsChangeEarlyInAPeriodComparesTheSameNumberOfDays(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		rng  model.InsightsRange
+		now  string
+		days [3]model.Date // this period's first day, the same day of the previous one, and the day after it
+	}{
+		{model.InsightsWeek, "2027-05-03T11:30:00Z", [3]model.Date{"2027-05-03", "2027-04-26", "2027-04-27"}},
+		{model.InsightsMonth, "2027-05-01T11:30:00Z", [3]model.Date{"2027-05-01", "2027-04-01", "2027-04-02"}},
+	} {
+		t.Run(string(tc.rng), func(t *testing.T) {
+			t.Parallel()
+			h, _ := oneAccount(t, tc.now, 100000,
+				purchaseAt(tc.days[0], "Kestrel Market", "", 1500), purchaseAt(tc.days[1], "Kestrel Market", "", 1000),
+				purchaseAt(tc.days[2], "Kestrel Market", "", 9000))
+			h.weekly(40000)
+			top, err := h.InsightsTop(t.Context(), h.alex, tc.rng)
+			h.must(err)
+			if len(top.Categories) != 1 || top.Categories[0].Change == nil || *top.Categories[0].Change != 50 {
+				t.Errorf("%+v", top.Categories)
+			}
+		})
 	}
 }

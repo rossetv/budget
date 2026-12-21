@@ -33,7 +33,7 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 		out.Period, out.Unit = glanceMonth(today), model.Weekly
 	}
 	recap := recapOf(today)
-	if out.Rate, err = g.translation(ctx, out.Period, recap); err != nil {
+	if out.Rate, err = g.translation(ctx, pageSpans(today)...); err != nil {
 		return model.Insights{}, err
 	}
 	if g.shown {
@@ -51,11 +51,28 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 			out.Buckets = append(out.Buckets, g.bucket(max(w, out.Period.First), min(w.AddDays(6), out.Period.Last)))
 		}
 	}
-	if g.visible(recap.First) {
+	if g.visible(recap.First) && !s.currentOnly() {
 		out.Recap = g.recap(recap)
 		out.Streak = g.streak(recap.First)
 	}
 	return out, nil
+}
+
+// pageSpans are the days whose rates decide whether the pages of Insights are translated: those of both ranges
+// and of the recap, so that every page and every day sheet is in the same currency whichever range is read.
+func pageSpans(today model.Date) []model.InsightsSpan {
+	monday := today.AddDays(-glanceWeekday(today))
+	return []model.InsightsSpan{{First: monday, Last: monday.AddDays(6)}, glanceMonth(today), recapOf(today)}
+}
+
+// currentOnly says the person may see the current period only, who are given no recap, streak, trend or change
+// whatever the rhythm of the budget. A look-back that is not known counts as the shortest, as firstDay has it.
+func (s *sight) currentOnly() bool {
+	switch s.me.LookBack {
+	case model.LookBackMonth, model.LookBackQuarter, model.LookBackYear, model.LookBackEverything:
+		return false
+	}
+	return true
 }
 
 // recapOf is the week before the one that holds today.
@@ -300,7 +317,8 @@ func (g *glance) recap(week model.InsightsSpan) *model.InsightsRecap {
 }
 
 // streak counts back from the week that begins on monday. It stops at a week the person may not see all of, one
-// before the oldest period, and one without a budget on every day: there the history it may count ends.
+// before the oldest period, and one without a budget on every day: there the history it may count ends. The run
+// is an edge only where older history exists that the person may not see.
 func (g *glance) streak(monday model.Date) *model.InsightsStreak {
 	var runs []int // newest first; the last one is cut where the history ends
 	n, weeks := 0, 0
@@ -320,8 +338,8 @@ func (g *glance) streak(monday model.Date) *model.InsightsStreak {
 	if len(runs) == 1 && n == 0 {
 		return nil // not even the last week could be counted
 	}
-	s := &model.InsightsStreak{Weeks: runs[0], Edge: len(runs) == 1}
-	s.Best = !s.Edge && s.Weeks > 0 && s.Weeks > slices.Max(runs[1:])
+	s := &model.InsightsStreak{Weeks: runs[0], Edge: !g.visible(monday) && g.oldest < g.from}
+	s.Best = !s.Edge && s.Weeks > 0 && len(runs) > 1 && s.Weeks > slices.Max(runs[1:])
 	return s
 }
 
