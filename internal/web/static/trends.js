@@ -109,7 +109,7 @@
             'button.tr-bar',
             { type: 'button', 'aria-pressed': String(i === picked), 'aria-label': spoken.filter(Boolean).join(', '), onclick: () => pick(i) },
             h('span.tr-amt', { 'aria-hidden': 'true' }, amounts[i]),
-            vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' over' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
+            vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' above' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
             h('span.tr-lab', { 'aria-hidden': 'true' }, shown(bar, i)),
             budgets && bar.line != null && tick(bar, i, top),
           );
@@ -154,26 +154,28 @@
       } else if (compare.same) sentence = `${bar.soFar ? 'So far. ' : ''}About the same as the average ${sub} (${money(compare.against)}).`;
       else sentence = `${bar.soFar ? 'So far. ' : ''}${money(compare.diff)} ${compare.diff > 0 ? 'more' : 'less'} than the average ${sub} (${money(compare.against)}).`;
       const top = compare.top || [];
-      card.replaceChildren(
-        h('.deck-head', h('b', `${when(bar)}${bar.soFar ? ', so far' : ''}`), h('small', what())),
-        h('.deck-fig', h('span.fig', cash(compare.total, data.currency, true)), h('p', sentence)),
+      const foot =
         top.length > 0 &&
+        h(
+          '.deck-foot',
+          h('b.tr-cap', `${bar.soFar ? 'So far, against' : 'Against'} the average ${sub}`),
           h(
-            '.deck-foot',
-            h('b.tr-cap', `${bar.soFar ? 'So far, against' : 'Against'} the average ${sub}`),
-            h(
-              'ul.tr-top',
-              top.map((one) =>
-                h(
-                  'li',
-                  h('span', one.name),
-                  one.same
-                    ? h('em', 'about the same')
-                    : h('b', { class: one.diff > 0 ? 'up' : 'down' }, `${one.diff > 0 ? '+' : '−'}${money(one.diff)}`),
-                ),
+            'ul.tr-top',
+            top.map((one) =>
+              h(
+                'li',
+                h('span', one.name),
+                one.same
+                  ? h('em', 'about the same')
+                  : h('b', { class: one.diff > 0 ? 'up' : 'down' }, `${one.diff > 0 ? '+' : '−'}${money(one.diff)}`),
               ),
             ),
           ),
+        );
+      card.replaceChildren(
+        h('.deck-head', h('b', `${when(bar)}${bar.soFar ? ', so far' : ''}`), h('small', what())),
+        h('.deck-fig', h('span.fig', cash(compare.total, data.currency, true)), h('p', sentence)),
+        ...(foot ? [foot] : []),
       );
     }
 

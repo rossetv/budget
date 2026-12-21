@@ -97,13 +97,13 @@
 .tr-fill.sofar {
   background: repeating-linear-gradient(135deg, var(--h2) 0 6px, var(--h1) 6px 12px);
 }
-.tr-fill.over {
+.tr-fill.above {
   background: var(--extra);
 }
-.tr-fill.over.sofar {
+.tr-fill.above.sofar {
   background: repeating-linear-gradient(135deg, var(--extra) 0 6px, var(--warn) 6px 12px);
 }
-.tr-fill.over::after {
+.tr-fill.above::after {
   content: '▲';
   position: absolute;
   inset: -35px 0 auto;
@@ -168,7 +168,7 @@
   .tr-chart.crowded .tr-amt {
     display: none;
   }
-  .tr-chart.crowded .tr-fill.over::after {
+  .tr-chart.crowded .tr-fill.above::after {
     inset-block-start: -17px;
   }
 }
