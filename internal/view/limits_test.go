@@ -169,3 +169,74 @@ func TestAWeekLimitCutShortSaysWhereItStartsAndPacesTheWholeWeek(t *testing.T) {
 		t.Errorf("forecast %d, want 6000", row.Forecast)
 	}
 }
+
+func TestNoForecastUntilThreeDaysOfAMonthHavePassed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		now   string
+		early bool
+	}{
+		{"2027-05-01T11:30:00Z", true},
+		{"2027-05-02T11:30:00Z", true},
+		{"2027-05-03T11:30:00Z", false},
+	} {
+		h, _ := oneAccount(t, c.now, 100000, cafe("2027-05-01", 10050))
+		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+		h.setLimit(model.CategoryEatingOut, 20000, model.LimitMonth)
+
+		row := eatingOut(t, h.limits(h.alex))
+		if row.Early != c.early || (c.early && (row.Forecast != 0 || row.Over)) || (!c.early && row.Forecast == 0) {
+			t.Errorf("on %s: early %v forecast %d over %v", c.now, row.Early, row.Forecast, row.Over)
+		}
+	}
+}
+
+func TestNoForecastUntilTwoDaysOfAWeekHavePassed(t *testing.T) {
+	t.Parallel()
+	// The budget week begins on a Monday.
+	for _, c := range []struct {
+		now   string
+		early bool
+	}{
+		{"2027-05-03T11:30:00Z", true},
+		{"2027-05-04T11:30:00Z", false},
+	} {
+		h, _ := oneAccount(t, c.now, 100000, cafe("2027-05-03", 4000))
+		h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+		h.weekly(40000)
+		h.setLimit(model.CategoryEatingOut, 5000, model.LimitWeek)
+
+		if row := eatingOut(t, h.limits(h.alex)); row.Early != c.early {
+			t.Errorf("on %s: early %v, want %v", c.now, row.Early, c.early)
+		}
+	}
+}
+
+func TestTheDaysBeforeAForecastCountFromWhereTrackingStarts(t *testing.T) {
+	t.Parallel()
+	// The 21st is the twenty-first day of May, but only the second since tracking started.
+	h, _ := oneAccount(t, "2027-05-21T11:30:00Z", 100000, cafe("2027-05-20", 3600))
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.setLimit(model.CategoryEatingOut, 12000, model.LimitMonth)
+	h.trackFrom("2027-05-20")
+
+	if row := eatingOut(t, h.limits(h.sam)); !row.Early || row.Forecast != 0 {
+		t.Errorf("early %v forecast %d, want too early", row.Early, row.Forecast)
+	}
+}
+
+func TestACategoryWithNoLimitShowsWhatWasSpentThisMonth(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-21T11:30:00Z", 100000, cafe("2027-05-02", 6000), cafe("2027-05-18", 3600), cafe("2027-04-28", 9900))
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+
+	var spent model.Cents = -1
+	for _, u := range h.limits(h.alex).Unset {
+		if u.ID == model.CategoryEatingOut {
+			spent = u.Spent
+		}
+	}
+	if spent != 9600 {
+		t.Errorf("spent %d, want this month's 9600 and not April's", spent)
+	}
+}

@@ -36,8 +36,10 @@ type LimitRow struct {
 	// Pace is where an even spend would be by today, as a fraction of the limit from 0 to 1.
 	Pace float64 `json:"pace"`
 	// Forecast is the spend expected by the last day at the pace so far; Over says it will pass the limit.
+	// Early says too few days of the window have passed to forecast: Forecast is then 0 and Over false.
 	Forecast Cents      `json:"forecast"`
 	Over     bool       `json:"over"`
+	Early    bool       `json:"early,omitempty"`
 	State    LimitState `json:"state"`
 	// Since is set when a member's look-back cuts the period short: spent counts only from that day.
 	Since Date `json:"since,omitempty"`
@@ -48,5 +50,11 @@ type LimitRow struct {
 type Limits struct {
 	Currency Currency   `json:"currency"`
 	Rows     []LimitRow `json:"rows"`  // those with a limit
-	Unset    []Category `json:"unset"` // spending categories with none
+	Unset    []Unset    `json:"unset"` // spending categories with none
+}
+
+// Unset is a spending category with no limit, with what the household spent in it this calendar month.
+type Unset struct {
+	Category
+	Spent Cents `json:"spent"`
 }

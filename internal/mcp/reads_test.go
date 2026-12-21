@@ -195,6 +195,25 @@ func TestCategoryLimitsGiveSpentAndLeftAndTheCategoriesWithNone(t *testing.T) {
 	}
 }
 
+func TestCategoryLimitsGiveNoForecastTooEarlyInTheWindow(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.must(h.store.SetLimit(t.Context(), model.CategoryLimit{Category: model.CategoryGroceries, Amount: 1000, Every: model.LimitMonth}))
+	var got limitList
+	call(t, h.claude("alex@example.com"), "list_category_limits", nil, &got)
+	if len(got.Limits) != 1 || got.Limits[0].Forecast == nil || got.Limits[0].Note != "" {
+		t.Fatalf("five days into the month: %+v", got.Limits)
+	}
+
+	// Tracking began the day before, so the window is two days old.
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackFrom = "2027-05-04" }))
+	got = limitList{}
+	said, _ := call(t, h.claude("alex@example.com"), "list_category_limits", nil, &got)
+	if len(got.Limits) != 1 || got.Limits[0].Forecast != nil || got.Limits[0].Note == "" {
+		t.Errorf("two days in: %+v (%s)", got.Limits, said)
+	}
+}
+
 func TestCategoryRulesAreListedInOrderWithTheirCategory(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

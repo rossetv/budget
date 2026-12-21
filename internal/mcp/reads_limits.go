@@ -10,7 +10,7 @@ import (
 )
 
 func (t *tools) limitReads(s *sdk.Server) {
-	read(s, "list_category_limits", "The spending categories that have a limit, each with what was spent in its current week or month, the limit, what is left (negative once over), pace (how far through its period the limit is, 0 to 1, where an even pace would stand), forecast (what the period would end at, at this pace), and state: ok, caution (80% or more) or over. Also unset: the spending categories with no limit.", t.limits)
+	read(s, "list_category_limits", "The spending categories that have a limit, each with what was spent in its current week or month, the limit, what is left (negative once over), pace (how far through its period the limit is, 0 to 1, where an even pace would stand), forecast (what the period would end at, at this pace; null while it is too early to tell, which is the first two days of a month and the first day of a week, counted from when tracking starts, and then forecastNote says so), and state: ok, caution (80% or more) or over. Also unset: the spending categories with no limit.", t.limits)
 }
 
 type limitRow struct {
@@ -20,7 +20,8 @@ type limitRow struct {
 	Spent     money        `json:"spent"`
 	Left      money        `json:"left"`
 	Pace      float64      `json:"pace"`
-	Forecast  money        `json:"forecast"`
+	Forecast  *money       `json:"forecast"`
+	Note      string       `json:"forecastNote,omitempty"`
 	State     string       `json:"state"`
 	Ends      model.Date   `json:"ends"`
 	Untrusted categoryName `json:"untrusted"`
@@ -52,9 +53,16 @@ func (t *tools) limits(ctx context.Context, _ struct{}) (any, string, error) {
 		if r.State == model.LimitOver {
 			over++
 		}
-		out.Limits = append(out.Limits, limitRow{Category: r.Category, Every: string(r.Every), Limit: amount(r.Limit, cur),
-			Spent: amount(r.Spent, cur), Left: amount(r.Left, cur), Pace: r.Pace, Forecast: amount(r.Forecast, cur),
-			State: string(r.State), Ends: r.Last, Untrusted: categoryName{shortened(r.Name)}})
+		row := limitRow{Category: r.Category, Every: string(r.Every), Limit: amount(r.Limit, cur),
+			Spent: amount(r.Spent, cur), Left: amount(r.Left, cur), Pace: r.Pace,
+			State: string(r.State), Ends: r.Last, Untrusted: categoryName{shortened(r.Name)}}
+		if r.Early {
+			row.Note = "Too early to tell where this lands."
+		} else {
+			f := amount(r.Forecast, cur)
+			row.Forecast = &f
+		}
+		out.Limits = append(out.Limits, row)
 	}
 	for _, c := range page.Unset {
 		out.Unset = append(out.Unset, unsetRow{Category: c.ID, Untrusted: categoryName{shortened(c.Name)}})
