@@ -33,7 +33,7 @@ func (r *Rules) pace(p model.PeriodSum, now model.Now) *model.Pace {
 
 func (r *Rules) bought(p model.PeriodSum) bool {
 	for _, s := range r.spending {
-		if s.Cost > 0 && s.Day() >= p.First && s.Day() <= p.Last {
+		if s.Spent() > 0 && s.Day() >= p.First && s.Day() <= p.Last {
 			return true
 		}
 	}

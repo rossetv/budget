@@ -72,24 +72,28 @@ func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	all, moves := r.sorter.sort(l, now.Location())
 	r.moves = moves
 	for _, x := range all {
-		if x.kind != kindSpending && x.kind != kindRefund {
-			continue
+		s := model.Spending{
+			Entry: x.Entry, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
+			Kind: x.row, As: x.Flow(),
 		}
-		cost := x.Amount
-		if x.kind == kindRefund {
-			cost = -cost
+		if x.row == model.KindForeign {
+			s.Original = ownAmount(x.Entry)
+		} else {
+			s.Cost = x.Amount
+			if x.Credit {
+				s.Cost = -s.Cost
+			}
+			s.Original = paidIn(x.Entry, r.currency, days)
 		}
-		r.all = append(r.all, model.Spending{
-			Entry: x.Entry, Cost: cost, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
-			Original: paidIn(x.Entry, r.currency, days),
-		})
+		s.Excluded, s.ExcludedBy, s.Locked = r.exclusion(s)
+		r.all = append(r.all, s)
 	}
 	slices.SortFunc(r.all, func(a, b model.Spending) int {
 		return cmp.Or(cmp.Compare(b.Day(), a.Day()), b.At.Compare(a.At), cmp.Compare(a.Account, b.Account), cmp.Compare(a.Key, b.Key))
 	})
 	r.payments = newPayments(r.sorter.arrivals(all, r.today), r.today)
 	for _, x := range all {
-		if x.kind != kindIgnored && (r.first == "" || x.Day() < r.first) {
+		if r.first == "" || x.Day() < r.first {
 			r.first = x.Day()
 		}
 	}
@@ -97,6 +101,30 @@ func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	r.items = r.budgetItems()
 	r.divide()
 	return r
+}
+
+// exclusion is the one place that says whether a listed row is left out of the figures. Matching has been done
+// by now and never reads this: only the figures do. The app leaves out whatever is not a plain line; a person's
+// choice overrides that, except for a line in another currency, which has no amount to count.
+func (r *Rules) exclusion(s model.Spending) (bool, model.ExcludedBy, model.Locked) {
+	if s.Kind == model.KindForeign {
+		return true, model.ExcludedApp, model.LockedCurrency
+	}
+	if out, chosen := r.ledger.Exclusions[[2]string{s.Account, s.Key}]; chosen {
+		if out {
+			return true, model.ExcludedPerson, model.LockedNone
+		}
+		return false, model.ExcludedNone, model.LockedNone
+	}
+	if s.Kind != model.KindPlain {
+		return true, model.ExcludedApp, model.LockedNone
+	}
+	return false, model.ExcludedNone, model.LockedNone
+}
+
+// ownAmount is a line's amount in its own currency, for one that has no cost in the account's.
+func ownAmount(e model.Entry) *model.Original {
+	return &model.Original{Currency: e.Currency, Amount: decimal(e.Amount, model.CurrencyOf(e.Currency).Decimals)}
 }
 
 // Hidden relies on the purchases being newest first.
@@ -137,7 +165,7 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 	sum := model.PeriodSum{Period: p.Period, Budget: p.budget}
 	for _, s := range r.spending {
 		if s.Day() >= p.First && s.Day() <= p.Last {
-			sum.Spent += s.Cost
+			sum.Spent += s.Spent()
 		}
 	}
 	if ago > 0 && p.budget != nil {

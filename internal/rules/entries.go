@@ -33,7 +33,8 @@ const (
 type sorted struct {
 	model.Entry
 	kind  kind
-	other string // Account.Hash of the other side of an own move, when known
+	row   model.Kind // what sort of line it is listed as
+	other string     // Account.Hash of the other side of an own move, when known
 	at    time.Time
 }
 
@@ -42,7 +43,6 @@ type sorter struct {
 	currency   string
 	accounts   map[string]model.Account
 	counted    map[string]bool // in the figures
-	holders    []string
 	currencies map[string]bool // of approved accounts, which pockets are named by
 	debits     map[int64]bool  // banks that mark direct debits themselves
 	numbers    map[int64]bool  // banks that give the other side's account for transfers
@@ -56,7 +56,6 @@ func newSorter(l model.Ledger, currency string) *sorter {
 	for _, a := range l.Accounts {
 		s.accounts[a.Hash] = a
 		s.counted[a.Hash] = a.InFigures()
-		s.holders = append(s.holders, a.Holder)
 		if a.Currency != "" {
 			s.currencies[a.Currency] = true
 		}
@@ -74,11 +73,6 @@ func (s *sorter) accountNumbered(number string) (string, bool) {
 		}
 	}
 	return found, found != ""
-}
-
-// holder says whether a name is that of an approved account's holder: the owner, at another bank too.
-func (s *sorter) holder(name string) bool {
-	return slices.ContainsFunc(s.holders, func(h string) bool { return model.SameName(h, name) })
 }
 
 func (s *sorter) otherSide(e model.Entry) model.Party { return s.accounts[e.Account].OtherSide(e) }
@@ -205,18 +199,44 @@ func (s *sorter) toPocket(e model.Entry) bool {
 	})
 }
 
+// rowKind says what an entry is listed as before anyone asks whether it is an own move: a plain one is for the
+// matching to place. The currency comes first, whatever the status.
+func (s *sorter) rowKind(e model.Entry) model.Kind {
+	switch own := s.accounts[e.Account].Currency; {
+	case e.Currency != s.currency || own != "" && e.Currency != own:
+		return model.KindForeign
+	case e.Status == "CNCL":
+		return model.KindCancelled
+	case e.Status == "RJCT":
+		return model.KindDeclined
+	case e.Status == "SCHD":
+		return model.KindScheduled
+	case !counted(e):
+		return model.KindOther
+	case e.Amount == 0:
+		return model.KindCheck
+	case e.Kind == model.EntryExchange:
+		return model.KindExchange
+	}
+	return model.KindPlain
+}
+
 // sort decides what each entry is, and gives the own moves it recognised, traces' sides included.
 func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Move) {
 	kept := map[[2]string]string{}
 	for _, m := range l.Kept.Moves {
-		kept[[2]string{m.Account, m.Key}] = m.Other
+		// A move kept with no other side was made by a rule that is gone, or is found again by its wording.
+		if m.Other != "" {
+			kept[[2]string{m.Account, m.Key}] = m.Other
+		}
 	}
 	paired := s.pairs(l.Entries, l.Traces)
 	var out []sorted
 	var moves []model.Move
 	for i, e := range l.Entries {
 		x := sorted{Entry: e, at: timeOf(e, loc)}
-		if !counted(e) || e.Amount == 0 || e.Currency != s.currency || e.Kind == model.EntryExchange {
+		if row := s.rowKind(e); row != model.KindPlain {
+			x.row = row
 			out = append(out, x)
 			continue
 		}
@@ -232,12 +252,12 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 		if hash, ok := s.accountNumbered(party.Number()); ok {
 			own, other = true, cmp.Or(other, hash)
 		}
-		if !own && canPair(e) && s.holder(party.Name) || !own && s.toPocket(e) {
+		if !own && s.toPocket(e) {
 			own = true
 		}
 		switch {
 		case own:
-			x.kind, x.other = kindOwnMove, other
+			x.kind, x.row, x.other = kindOwnMove, model.KindMove, other
 			moves = append(moves, model.Move{Account: e.Account, Key: e.Key, Other: other})
 		case !e.Credit:
 			x.kind = kindSpending
