@@ -144,6 +144,15 @@ func (l Ledger) Daily(amount model.Cents) Ledger {
 
 // NoTopUps leaves out every move from the pocket to the current account, on both sides.
 func (l Ledger) NoTopUps() Ledger {
+	moves := l.topUps()
+	l.change(func(b *book) {
+		b.entries = slices.DeleteFunc(slices.Clone(b.entries), func(e entry) bool { return moves[reference(e)] })
+	})
+	return l
+}
+
+// topUps gives the references of the moves from the pocket to the current account, which both share.
+func (l Ledger) topUps() map[string]bool {
 	in := map[string]bool{}
 	for _, e := range l.accounts[0].entries {
 		if e["credit_debit_indicator"] == "CRDT" {
@@ -156,10 +165,7 @@ func (l Ledger) NoTopUps() Ledger {
 			moves[reference(e)] = true
 		}
 	}
-	l.change(func(b *book) {
-		b.entries = slices.DeleteFunc(slices.Clone(b.entries), func(e entry) bool { return moves[reference(e)] })
-	})
-	return l
+	return moves
 }
 
 // At moves everything by whole days, so that the bank's last day becomes the day of at. What
