@@ -137,7 +137,15 @@
     sheet: $('.ins-panel', p.el),
   });
 
+  // The page still leaving, so that opening Insights again is not undone by that leave finishing.
+  let leaving = null;
+
   function openInsights() {
+    if (leaving) {
+      leaving.anim?.cancel();
+      leaving.el.remove();
+      leaving = null;
+    }
     const el = h('.screen.over.ins', { tabindex: '-1', 'data-tone': home.querySelector('.week').dataset.tone });
     const p = { name: 'insights', el, under: home, x: 0, back: document.activeElement };
     if (p.back?.closest('.menu')) p.back = $('.me', p.back.closest('.acct'));
@@ -150,8 +158,9 @@
     el.focus({ preventScroll: true });
     if (calm()) return budget.insights?.dropIn?.();
     if (wide()) {
-      move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }).onfinish = () =>
-        budget.insights?.dropIn?.();
+      move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }).onfinish = () => {
+        if (stack.includes(p)) budget.insights?.dropIn?.();
+      };
       return;
     }
     vars(el, { '--sky': `${$('.ins-hero > .sky', el)?.offsetHeight}px` });
@@ -168,6 +177,7 @@
     blue.forEach((part) => move(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: 180, easing: 'ease' }));
     words.forEach((word) => move(word, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: 300, easing: 'ease' }));
     const landed = () => {
+      if (!stack.includes(p)) return;
       el.classList.remove('stepping');
       budget.insights?.dropIn?.();
     };
@@ -182,6 +192,7 @@
     home.inert = false;
     pill.inert = false;
     const end = () => {
+      leaving = null;
       el.remove();
       p.drop?.cancel();
       week.classList.remove('dropped');
@@ -189,8 +200,10 @@
       (back || home).focus({ preventScroll: true });
     };
     if (calm()) return end();
+    leaving = { el, p };
     if (wide()) {
-      move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).onfinish = end;
+      leaving.anim = move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+      leaving.anim.onfinish = end;
       return;
     }
     el.classList.add('stepping');
@@ -205,8 +218,8 @@
       move(part, [{ opacity: 1 }, { opacity: 0 }], { duration: 150, delay: 300, easing: 'ease', fill: 'forwards' }),
     );
     p.drop?.cancel();
-    move(weekSheet(), [{ translate: far }, { translate: '0 0' }], { duration: 400, delay: 360, easing: RISE }).onfinish =
-      end;
+    leaving.anim = move(weekSheet(), [{ translate: far }, { translate: '0 0' }], { duration: 400, delay: 360, easing: RISE });
+    leaving.anim.onfinish = end;
   }
 
   // ---- what a page holds
