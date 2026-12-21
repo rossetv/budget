@@ -136,21 +136,31 @@ func contains(s, part string) bool {
 	return false
 }
 
-func TestAMemberFindsRegularPaymentsOnlyInWhatTheirLookBackShows(t *testing.T) {
+func TestAMemberSeesTheHouseholdsRegularPaymentsButNothingFromBeforeTheirLookBack(t *testing.T) {
 	t.Parallel()
 	h := regularHome(t)
+	h.limit(h.sam, model.LookBackMonth) // from the week of 5 April
 
-	h.limit(h.sam, model.LookBackMonth) // from the week of 5 April: too little to show a rhythm
-	if page := h.regular(h.sam); len(page.Coming)+len(page.Later)+len(page.Stopped) != 0 || page.ComingSum != 0 {
-		t.Errorf("a month shows %+v", page)
-	}
-	if got := h.period(h.sam, 0).Period.StillToCome; got != nil {
-		t.Errorf("the period says %+v", got)
-	}
-
-	h.limit(h.sam, model.LookBackYear)
 	page := h.regular(h.sam)
-	if find(t, page.Coming, "StreamBox").Previous == nil || find(t, page.Stopped, "Old Gym").LastSeen != "2027-03-12" {
-		t.Errorf("a year shows %+v", page)
+	stream := find(t, page.Coming, "StreamBox")
+	if stream.Amount != 1399 || stream.Previous != nil || stream.Flag != model.RegularNone || stream.LastSeen != "2027-04-08" {
+		t.Errorf("the price before the look-back shows: %+v", stream)
+	}
+	gym := find(t, page.Stopped, "Old Gym")
+	if gym.LastSeen != "" || gym.Amount != 0 || gym.Flag != model.RegularStopped {
+		t.Errorf("the gym shows what was paid before the look-back: %+v", gym)
+	}
+	if page.ComingSum != 6799 || page.Free != h.regular(h.alex).Free {
+		t.Errorf("still to come %d, free %d", page.ComingSum, page.Free)
+	}
+	if find(t, h.regular(h.alex).Stopped, "Old Gym").LastSeen != "2027-03-12" {
+		t.Error("the admin lost the gym's date")
+	}
+
+	// Last paid before the look-back, it is still the household's commitment.
+	h.limit(h.sam, model.LookBackPeriod) // from 3 May
+	cloud := find(t, h.regular(h.sam).Coming, "Cloudnest")
+	if cloud.Amount != 5400 || cloud.LastSeen != "" || cloud.Next != "2027-05-06" {
+		t.Errorf("Cloudnest: %+v", cloud)
 	}
 }

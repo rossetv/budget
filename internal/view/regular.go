@@ -9,8 +9,8 @@ import (
 )
 
 // Regular lists the regular payments found in the household's counted spending, with what is still to come in
-// the current period. A member's are found in what the look-back lets them see, so that a long rhythm needs a
-// look-back long enough to hold it.
+// the current period. They are found in the whole history, and a member is then shown no date or old price from
+// before their look-back.
 func (v *View) Regular(ctx context.Context, p model.Person) (model.RegularPage, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
@@ -75,11 +75,11 @@ func weekDays(first, last model.Date) []model.Date {
 	return days
 }
 
-// counted is the money out that counts as spending, within what the person may see: a payment is found regular
-// from that alone, so that nothing older shows even as a rhythm.
+// counted is the money out that counts as spending, from the tracking start on and whatever the look-back, so
+// that a payment is found regular from all of its history.
 func (s *sight) counted() []rules.Purchase {
 	var out []rules.Purchase
-	for _, b := range s.money.spending() {
+	for _, b := range s.money.rules.Spending() {
 		if b.Excluded || b.As != model.FlowSpending || b.Cost <= 0 || b.Kind == model.KindMove {
 			continue
 		}
@@ -108,9 +108,30 @@ func (s *sight) regularPayment(g rules.Regular, c conv, leftOut bool) model.Regu
 	if g.Cadence == model.CadenceWeekly {
 		p.Day %= 7 // the rules count from Monday as 1 to Sunday as 7
 	}
-	if g.Previous != nil {
+	// What was paid before the look-back is not shown: not when, nor at what price. A payment last made before it
+	// stays listed, as the household's commitment, with its next day and current amount. One that has stopped has
+	// no future, so it shows no amount either.
+	from := s.money.from()
+	if from != "" && g.LastSeen < from {
+		p.LastSeen = ""
+		if g.Flag == model.RegularStopped {
+			p.Amount = 0
+		}
+	}
+	if g.Previous != nil && (from == "" || previousDay(g) >= from) {
 		prev := c.cents(*g.Previous)
 		p.Previous = &prev
 	}
+	if p.Previous == nil && (g.Flag == model.RegularUp || g.Flag == model.RegularDown) {
+		p.Flag = model.RegularNone
+	}
 	return p
+}
+
+// previousDay is about when the payment before the latest one was made.
+func previousDay(g rules.Regular) model.Date {
+	if g.Cadence == model.CadenceWeekly {
+		return g.LastSeen.AddDays(-7)
+	}
+	return monthsBefore(g.LastSeen, 1)
 }
