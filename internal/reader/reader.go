@@ -438,16 +438,15 @@ func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
 
 // catchUpIfBehind categorises the purchases an earlier categorising missed.
 func (r *Reader) catchUpIfBehind(ctx context.Context) {
-	if r.catchUp == nil || !r.behind.Load() {
+	if r.catchUp == nil || !r.behind.Swap(false) {
 		return
 	}
 	if err := r.catchUp(ctx); err != nil {
+		r.behind.Store(true)
 		if ctx.Err() == nil {
 			r.log.Error("cannot categorise the purchases missed earlier", "err", err)
 		}
-		return
 	}
-	r.behind.Store(false)
 }
 
 func (r *Reader) saveRead(ctx context.Context, got model.Read) ([]model.EntryKey, error) {
