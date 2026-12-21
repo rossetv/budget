@@ -42,7 +42,7 @@
       h('.sheet-head', heading),
       body,
     );
-    const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row).getBoundingClientRect());
+    const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row)?.getBoundingClientRect());
     const start = row?.getBoundingClientRect();
     from = row || document.activeElement;
     sheet.replaceChildren(dim, panel);
@@ -108,6 +108,7 @@
         ['.paid', 'em'],
       ].forEach(([selector, source], i) => {
         const el = $(selector, panel);
+        if (!el || !spots[i]) return;
         const to = el.getBoundingClientRect();
         const at = spots[i];
         const size = (e) => parseFloat(getComputedStyle(e).fontSize);

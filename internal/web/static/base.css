@@ -1250,3 +1250,8 @@ mark.hit {
   font: 600 15px var(--head);
   color: var(--mute);
 }
+
+/* Keep a focus ring (outline plus offset, drawn on a row around the field) clear of the sheet's edges when focus scrolls it into view. */
+#sheet .sheet-body {
+  scroll-padding-block: 28px;
+}
