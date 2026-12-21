@@ -11,7 +11,9 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(note.title || "budget", {
       body: note.body || "",
       icon: "/static/icon-192.png",
-      data: { url: note.url || "/" },
+      // The same alert sent again replaces the one on show instead of stacking.
+      ...(note.topic ? { tag: String(note.topic) } : {}),
+      data: { url: typeof note.url === "string" ? note.url : "/" },
     }),
   );
 });

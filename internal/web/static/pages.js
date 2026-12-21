@@ -817,6 +817,7 @@
       [
         h('.pic', faceParts(p, who)),
         form,
+        self && budget.alerts?.(),
         self &&
           !isAdmin && [
             h('h2.sec', 'Purchases'),

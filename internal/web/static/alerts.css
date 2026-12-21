@@ -1,1 +1,90 @@
-/* The Alerts screen. */
+/* Alerts on this phone, a section of Your profile. */
+.alerts-guide {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  font-size: 15px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.alerts-guide ol {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+.alerts-guide p {
+  margin: 8px 0 0;
+  color: var(--mute);
+}
+.alerts-on {
+  width: 100%;
+  margin: 4px 0 8px;
+}
+.alerts-rows {
+  transition: opacity 0.25s;
+}
+.alerts-rows.dim {
+  opacity: 0.45;
+}
+.alerts-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.alerts-text {
+  flex: 1;
+  min-width: 0;
+}
+.alerts-text span {
+  display: block;
+  font-size: 16px;
+}
+.alerts-text small {
+  display: block;
+  color: var(--mute);
+  font-size: 14px;
+}
+.alerts-stop {
+  min-height: 44px;
+  margin-top: 8px;
+}
+.alerts-push {
+  display: flex;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--well);
+}
+.alerts-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #1d3fd1;
+  color: #fff;
+  font-weight: 700;
+}
+.alerts-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.alerts-note b,
+.alerts-note > span {
+  display: block;
+}
+.alerts-from {
+  display: flex;
+  justify-content: space-between;
+  color: var(--mute);
+}
+.alerts-private {
+  margin-top: 18px;
+}
