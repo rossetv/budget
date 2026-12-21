@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	// backgroundGap keeps reads of one bank with nobody waiting to four in any 24 hours, which is all many
+	// BackgroundGap keeps reads of one bank with nobody waiting to four in any 24 hours, which is all many
 	// banks allow. The minutes over six hours keep a fifth out when the calls take unequal time to arrive.
-	backgroundGap = 6*time.Hour + 5*time.Minute
+	BackgroundGap = 6*time.Hour + 5*time.Minute
 	checkEvery    = 5 * time.Minute
 	// refusalWait is what Enable Banking advises. It is for a refusal that gives no time.
 	refusalWait = 6 * time.Hour
@@ -131,7 +131,7 @@ func (r *Reader) readWhenDue(ctx context.Context) {
 	now := r.now()
 	r.mu.Lock()
 	// A due time further off than one gap means the clock was put back.
-	early := now.Before(r.due) && r.due.Sub(now) <= backgroundGap
+	early := now.Before(r.due) && r.due.Sub(now) <= BackgroundGap
 	r.mu.Unlock()
 	if early {
 		return
@@ -144,10 +144,10 @@ func (r *Reader) readWhenDue(ctx context.Context) {
 		return
 	}
 	// A bank read now is next due one gap on, as is one connected meanwhile, whose approval read it.
-	next := now.Add(backgroundGap)
+	next := now.Add(BackgroundGap)
 	var due []int64
 	for _, c := range connectable(l) {
-		at := c.LastTry.Add(backgroundGap)
+		at := c.LastTry.Add(BackgroundGap)
 		if c.NextTry.After(at) {
 			at = c.NextTry
 		}

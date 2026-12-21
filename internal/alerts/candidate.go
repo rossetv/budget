@@ -7,13 +7,16 @@ import (
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
+	// freshMargin is the slack over one gap between background reads that still counts as fresh.
+	freshMargin = time.Hour
 	// freshFor is how old the oldest read behind the figures may be and still count as fresh: one gap between
-	// the banks' background reads, 6h05m, and an hour of margin.
-	freshFor = 6*time.Hour + 5*time.Minute + time.Hour
+	// the banks' background reads, and a margin.
+	freshFor = reader.BackgroundGap + freshMargin
 	// readGap is how long since the banks were read before the evening alert says so.
 	readGap = 12 * time.Hour
 	// topUpHour is the local hour from which a late top-up is spoken of.
