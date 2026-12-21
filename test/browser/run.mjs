@@ -3625,7 +3625,7 @@ try {
     await page.until(`/^Matches \\d+ past purchases; \\d+ would change/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
     await hasRows(page, /Entertainment → Eating out/);
     expect(!printsMissing.test(await page.run(`top_().querySelector('.rl-preview').innerText`)), 'the preview prints a missing value');
-    await hasRows(page, /Groceries, picked by hand: kept/);
+    await hasRows(page, /Groceries, picked for this purchase: kept/);
     await hasRows(page, /Eating out, set by an earlier rule: kept/);
     await fits(page);
     await page.run(`top_().querySelector('.rl-sum').scrollIntoView({ block: 'center' })`);
@@ -3644,7 +3644,7 @@ try {
     expect((await ask(page, 'PUT', `/api/purchases/${deli.id}/category`, { categoryId: 1 }))[0] === 200, 'the pick was not saved');
     await fill(page, 'harbour deli', 'Groceries');
     await hasRows(page, /already Groceries/);
-    await hasRows(page, /Groceries, picked by hand: kept/);
+    await hasRows(page, /Groceries, picked for this purchase: kept/);
     await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
     await snap(page, 'rules-same');
     await tap(page, 'button.rl-pill', 'Transport');
