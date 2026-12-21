@@ -260,3 +260,29 @@ func TestInsightsOverviewCountsADayOfAMonthlyBudgetAsOneDayOfItsMonth(t *testing
 		t.Errorf("the month's budget is %v, a week's %v, its first two days' %v", month.Hero.Budget, month.Line, month.Buckets[0].Budget)
 	}
 }
+
+func TestInsightsOverviewOverMeansAtLeastOneMinorUnitOver(t *testing.T) {
+	t.Parallel()
+	// A budget of 400.04 a week is 57.14857 a day: 57.15 spent is over by less than a cent.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 5715))
+	h.budgets(weeklyFrom("", 40004))
+	got := h.overview(h.alex, model.InsightsWeek)
+	b := got.Buckets[0]
+	if b.State != model.BucketOver || b.Over == nil || b.Over.Amount < 1 {
+		t.Errorf("state %v over %v", b.State, b.Over)
+	}
+}
+
+func TestInsightsOverviewDividesAMonthlyBudgetByItsStartingMonth(t *testing.T) {
+	t.Parallel()
+	for days, want := range map[int]int64{27: 31, 28: 31, 30: 31, 31: 31} {
+		p := model.Period{Every: model.Monthly, First: "2027-05-01", Last: model.Date("2027-05-01").AddDays(days - 1)}
+		if got := glanceLength(p); got != want {
+			t.Errorf("%d days: %d", days, got)
+		}
+	}
+	p := model.Period{Every: model.Monthly, First: "2027-02-10", Last: "2027-02-28"}
+	if got := glanceLength(p); got != 28 {
+		t.Errorf("february: %d", got)
+	}
+}

@@ -32,7 +32,7 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 	} else {
 		out.Period, out.Unit = glanceMonth(today), model.Weekly
 	}
-	recap := model.InsightsSpan{First: monday.AddDays(-7), Last: monday.AddDays(-1)}
+	recap := recapOf(today)
 	if out.Rate, err = g.translation(ctx, out.Period, recap); err != nil {
 		return model.Insights{}, err
 	}
@@ -56,6 +56,12 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 		out.Streak = g.streak(recap.First)
 	}
 	return out, nil
+}
+
+// recapOf is the week before the one that holds today.
+func recapOf(today model.Date) model.InsightsSpan {
+	monday := today.AddDays(-glanceWeekday(today))
+	return model.InsightsSpan{First: monday.AddDays(-7), Last: monday.AddDays(-1)}
 }
 
 // glance works the overview out from what one person may see. Of the rules' periods it reads only the budget
@@ -110,19 +116,16 @@ func (g *glance) share(d model.Date) *big.Rat {
 // glanceLength is how many days a whole period of its length has. A period cut short by a change of budget or
 // the tracking start still counts by the whole: a monthly one by the days of the month it begins in.
 func glanceLength(p model.Period) int64 {
-	days := int64(p.First.DaysTo(p.Last)) + 1
 	switch p.Every {
 	case model.Daily:
 		return 1
 	case model.Weekly:
 		return 7
 	case model.Monthly:
-		if days < 28 {
-			first, _ := time.Parse(time.DateOnly, string(p.First))
-			return int64(time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day())
-		}
+		first, _ := time.Parse(time.DateOnly, string(p.First))
+		return int64(time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day())
 	}
-	return days
+	return int64(p.First.DaysTo(p.Last)) + 1
 }
 
 // translation finds the rate of every period the visible days of the page fall in, as translate does: when any
@@ -152,6 +155,20 @@ func (g *glance) translation(ctx context.Context, spans ...model.InsightsSpan) (
 	}
 	g.rates[g.today], g.shown = today, true
 	return today.line, nil
+}
+
+// rateOf gives the translation of the period a day falls in, asking for each rate once.
+func (g *glance) rateOf(ctx context.Context, d model.Date) (conv, error) {
+	day := g.rateDay(d)
+	c, seen := g.rates[day]
+	if !seen {
+		var err error
+		if c, err = g.s.conversion(ctx, day); err != nil {
+			return conv{}, err
+		}
+		g.rates[day] = c
+	}
+	return c, nil
 }
 
 func (g *glance) rateDay(d model.Date) model.Date {
@@ -188,7 +205,11 @@ func (f *figure) times(n, d int64) *figure {
 	return out
 }
 
-func (f *figure) over(budget *figure) bool { return budget != nil && f.own.Cmp(&budget.own) > 0 }
+// over judges what the person is shown, so that a figure is over exactly when what they see says so.
+func (f *figure) over(budget *figure) bool { return budget != nil && f.shown.Cmp(&budget.shown) > 0 }
+
+// overOwn judges in the account's cents, for the weeks of the streak, which have no rates.
+func (f *figure) overOwn(budget *figure) bool { return budget != nil && f.own.Cmp(&budget.own) > 0 }
 
 // amount rounds half away from zero.
 func (g *glance) amount(f *figure) *model.InsightsAmount {
@@ -241,6 +262,7 @@ func (g *glance) bucket(first, last model.Date) model.InsightsBucket {
 	b.Spent, b.Budget = g.amount(spent), g.amount(budget)
 	if spent.over(budget) {
 		b.Over = g.amount(spent.minus(budget))
+		b.Over.Amount = max(b.Over.Amount, 1) // rounding must not make an over week look level
 	}
 	return b
 }
@@ -302,7 +324,7 @@ func (g *glance) streak(monday model.Date) *model.InsightsStreak {
 		if budget == nil {
 			break
 		}
-		if spent.over(budget) {
+		if spent.overOwn(budget) {
 			runs = append(runs, n)
 			n = 0
 		} else {
