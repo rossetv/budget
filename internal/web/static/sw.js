@@ -19,11 +19,19 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const want = event.notification.data && event.notification.data.url;
-  const url = typeof want === "string" && want.startsWith("/") && !want.startsWith("//") ? want : "/";
+  let url = "/";
+  try {
+    if (typeof want !== "string") throw new Error("no address");
+    const u = new URL(want, self.location.origin);
+    if (u.origin === self.location.origin) url = u.href;
+  } catch {
+    url = "/";
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
-      const here = open.find((c) => c.url.startsWith(self.location.origin));
-      if (here) return here.navigate(url).then((c) => (c || here).focus());
+      const here = open.find((c) => c.url.startsWith(self.location.origin + "/"));
+      // A window this worker does not control cannot be navigated, so the tap opens one instead.
+      if (here) return here.focus().then((c) => c.navigate(url)).catch(() => self.clients.openWindow(url));
       return self.clients.openWindow(url);
     }),
   );
