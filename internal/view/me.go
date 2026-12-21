@@ -9,7 +9,7 @@ import (
 // Me is the signed-in person's own details and the ways of paying given to them in Settings. Nothing of anyone else.
 type Me struct {
 	Person model.PersonDetail
-	// Ways holds the ways the app counts as this person's: those given to them in Settings and, for the admin, every one nobody else has.
+	// Ways holds the ways the app counts as this person's: those given to them in Settings and, for the admin, every one nobody else has that was used inside their look-back.
 	Ways []model.OwnedWay
 }
 
@@ -20,7 +20,7 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 		return Me{}, err
 	}
 	// A card used only before the look-back still has its network, read from the whole history. A member's
-	// own ways come as their identity and network alone; the admin's are those of the look-back, with no card from before it.
+	// own ways come as their identity and network alone; the admin's are those used inside the look-back, in full; a card used only before it is not among them.
 	all, older := s.ways(s.money.everything())
 	network := map[model.Way]string{}
 	for _, w := range all {
