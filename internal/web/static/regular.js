@@ -131,7 +131,7 @@
               group('Still to come this period', page.coming, page.comingSum, true),
               // A payment that looks stopped is not counted, so it sits with the later ones and says so.
               group('Later', [...page.later, ...page.stopped], page.laterSum),
-            ]
+            ].filter(Boolean)
           : [h('.none', h('h3', 'No regular payments yet'), 'They show up once a payment has come three times.')]),
       );
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
