@@ -19,13 +19,8 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	if err != nil {
 		return Me{}, err
 	}
-	// A card used only before the look-back still has its network, read from the whole history. A member's
-	// own ways come as their identity and network alone; the admin's are those used inside the look-back, in full; a card used only before it is not among them.
+	// A member's own ways come as their identity and network alone; the admin's are those used inside the look-back, in full; a card used only before it is not among them.
 	all, older := s.ways(s.money.everything())
-	network := map[model.Way]string{}
-	for _, w := range all {
-		network[w.Way] = w.Network
-	}
 	ways := all
 	if s.me.Admin {
 		ways, _ = s.ways(s.money.spending())
@@ -34,9 +29,6 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	for _, w := range ways {
 		if s.owner(w.Way) != s.me.ID {
 			continue
-		}
-		if w.Network == "" {
-			w.Network = network[w.Way]
 		}
 		if !s.me.Admin {
 			w = model.OwnedWay{Way: w.Way, Network: w.Network, Shops: []string{}, Person: w.Person}
