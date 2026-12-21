@@ -49,7 +49,10 @@
       const holder = name && form.querySelector(`[data-field="${name}"]`);
       if (!holder) return toast(`Not saved. ${words(failure)}`);
       holder.querySelector('.wrong')?.remove();
-      holder.append(h('small.wrong', { role: 'alert' }, MESSAGES[name] || words(failure)));
+      const note = h('small.wrong', { role: 'alert' }, MESSAGES[name] || words(failure));
+      holder.append(note);
+      // On a computer the form scrolls inside the card, so the message can sit out of view.
+      note.scrollIntoView({ block: 'nearest' });
       const input = holder.querySelector('input');
       if (input) kit.shake(input);
     }

@@ -3682,6 +3682,28 @@ try {
     });
   });
 
+  await withState('rules', 'alex', async (dev) => {
+    await check('the word on a missing amount is in view inside the card on a computer', async () => {
+      const page = await open(dev.address, { width: 1280, height: 720 });
+      await fromMenu(page, 'Category rules', 'Category rules');
+      await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the rules');
+      await type(page, '#rule-contains', 'zzz');
+      await tap(page, 'button.rl-pill', 'Under…');
+      await page.run(`top_().querySelector('.deck-in').scrollTop = 1e6`);
+      await tap(page, 'button', 'Save rule');
+      await page.until(`!!top_().querySelector('[data-field=amount] .wrong')`, 'a word on the amount');
+      await page.settled();
+      const seen = await page.run(`(() => {
+        const note = top_().querySelector('[data-field=amount] .wrong').getBoundingClientRect();
+        const card = top_().querySelector('.deck-in').getBoundingClientRect();
+        const foot = top_().querySelector('.rl-foot').getBoundingClientRect();
+        return note.height > 0 && note.top >= card.top && note.bottom <= card.bottom && note.bottom <= foot.top + 1;
+      })()`);
+      expect(seen, 'the word on the amount is out of view');
+      await finished(page);
+    });
+  });
+
   // the server keeps the change, but its answer is lost on the way: the list is read again, not left as it was
   await withState('rules', 'alex', async (dev) => {
     await check('a rule saved or moved whose answer failed shows the list as the server has it', async () => {
