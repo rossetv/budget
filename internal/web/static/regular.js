@@ -49,7 +49,7 @@
       const line = (swatch, label, amount) =>
         h('div', h(`i${swatch}`), h('span', label), h('b', money(amount)));
       legend.replaceChildren(
-        line('.free', 'Free to spend', Math.max(0, page.free)),
+        page.free < 0 ? line('.free', 'Short by', -page.free) : line('.free', 'Free to spend', page.free),
         line('.due', 'Still to come', page.comingSum),
         ...(spent > 0 ? [line('.spent', 'Spent', spent)] : []),
       );

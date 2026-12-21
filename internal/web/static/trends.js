@@ -119,13 +119,9 @@
         mark.append(h('span', `${data.line === 'budget' ? 'Budget' : 'Average'} ${money(value)}`));
         kids.push(mark);
       }
-      // The figure of the newest budget sits at the chart's right edge, above its height, clear of any one bar.
+      // The newest budget's figure sits in the margin above the chart, where no bar, amount or mark reaches.
       const newest = data.bars.findLast((bar) => bar.line != null);
-      if (budgets && newest) {
-        const mark = vars(h('.tr-line.bare'), { '--at': String(Math.max(0, newest.line) / top) });
-        mark.append(h('span', `Budget ${money(newest.line)}`));
-        kids.push(mark);
-      }
+      if (budgets && newest) kids.push(h('span.tr-key', `Budget ${money(newest.line)}`));
       chart.replaceChildren(...kids);
       chart.setAttribute('role', 'group');
       chart.setAttribute('aria-label', `Spending by ${unit()}`);

@@ -49,7 +49,7 @@
   --area: 200px;
   --lab: 36px;
   position: relative;
-  margin-top: 44px;
+  margin-top: 56px;
 }
 .tr-plot {
   display: flex;
@@ -136,9 +136,6 @@
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
 }
-.tr-line.bare {
-  border-top: 0;
-}
 .tr-tick {
   position: absolute;
   inset-inline: -3px;
@@ -157,6 +154,15 @@
   color: var(--mute);
   font-size: 12px;
   line-height: 1.3;
+}
+.tr-key {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 28px);
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: none;
 }
 .tr-note {
   margin: 8px 0 0;
