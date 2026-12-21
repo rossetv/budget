@@ -173,6 +173,10 @@ type app struct {
 	clock func() time.Time
 	loads atomic.Int64 // of the whole Ledger
 
+	// What the reader handed on after each save.
+	categorised [][]model.EntryKey
+	signals     int
+
 	// For the rules:
 	ledgers    []model.Ledger
 	times      []time.Time
@@ -209,7 +213,12 @@ func (a *app) restart() {
 		a.ledgers, a.times = append(a.ledgers, l), append(a.times, now)
 		return pretendRules{app: a}
 	}
-	a.Reader = New(countedStore{a.store, &a.loads}, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }))
+	a.Reader = New(countedStore{a.store, &a.loads}, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }),
+		WithCategoriser(func(_ context.Context, keys []model.EntryKey) error {
+			a.categorised = append(a.categorised, keys)
+			return nil
+		}),
+		WithAfterRead(func() { a.signals++ }))
 }
 
 // countedStore counts how often everything stored is loaded.

@@ -441,3 +441,16 @@ func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainWithoutAWait(t *testing.
 		equal(t, len(a.bank.reads(household)), 2)
 	})
 }
+
+func TestASavedReadHandsItsNewPurchasesOnAndThenSignals(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.refresh()
+		equal(t, len(a.categorised), 1)
+		equal(t, len(a.categorised[0]), 1)
+		equal(t, a.signals, 1)
+
+	})
+}

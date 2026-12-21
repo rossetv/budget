@@ -45,6 +45,9 @@ type Reader struct {
 	rules Rules
 	log   *slog.Logger
 	now   func() time.Time
+	// categorise gives the purchases new in a read their rule's category; afterRead runs once each read is saved.
+	categorise func(ctx context.Context, keys []model.EntryKey) error
+	afterRead  func()
 
 	// ctx carries the reads, so that they outlive the request that began them.
 	ctx    context.Context
@@ -76,6 +79,14 @@ type Option func(*Reader)
 
 // WithClock gives the time the reader goes by, in place of the machine's.
 func WithClock(now func() time.Time) Option { return func(r *Reader) { r.now = now } }
+
+// WithCategoriser gives each read's new purchases to f to categorise, before afterRead is called.
+func WithCategoriser(f func(ctx context.Context, keys []model.EntryKey) error) Option {
+	return func(r *Reader) { r.categorise = f }
+}
+
+// WithAfterRead has f called each time a read has been saved.
+func WithAfterRead(f func()) Option { return func(r *Reader) { r.afterRead = f } }
 
 func New(store model.Store, bank model.Bank, rules Rules, log *slog.Logger, opts ...Option) *Reader {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -390,13 +401,29 @@ func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, c
 // save leaves out of the read each account that was ticked or unticked, or is read through another
 // approval, since it began, and saves the rest.
 func (r *Reader) save(ctx context.Context, got model.Read) error {
-	_, err := r.store.SaveRead(ctx, got)
-	if !errors.Is(err, model.ErrNotShown) {
+	keys, err := r.saveRead(ctx, got)
+	if err != nil {
 		return err
+	}
+	if r.categorise != nil {
+		if err := r.categorise(ctx, keys); err != nil {
+			r.log.Error("cannot categorise the new purchases", "connection", got.Connection, "err", err)
+		}
+	}
+	if r.afterRead != nil {
+		r.afterRead()
+	}
+	return nil
+}
+
+func (r *Reader) saveRead(ctx context.Context, got model.Read) ([]model.EntryKey, error) {
+	keys, err := r.store.SaveRead(ctx, got)
+	if !errors.Is(err, model.ErrNotShown) {
+		return keys, err
 	}
 	l, err := r.store.Ledger(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var still []model.AccountRead
 	for _, ar := range got.Accounts {
@@ -407,13 +434,12 @@ func (r *Reader) save(ctx context.Context, got model.Read) error {
 		}
 	}
 	if len(still) == 0 || len(still) == len(got.Accounts) {
-		return model.ErrNotShown
+		return nil, model.ErrNotShown
 	}
 	r.log.Info("left out of a read the accounts whose tick changed meanwhile", "connection", got.Connection,
 		"left out", len(got.Accounts)-len(still))
 	got.Accounts = still
-	_, err = r.store.SaveRead(ctx, got)
-	return err
+	return r.store.SaveRead(ctx, got)
 }
 
 // afterRefusal gives the time of the next try.
