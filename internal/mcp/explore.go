@@ -236,7 +236,8 @@ type found struct {
 	ExcludedBy     string     `json:"excludedBy"`
 	TopUp          bool       `json:"topUp"`
 	CategoryID     int64      `json:"categoryId"`
-	CategorySource string     `json:"categorySource"` // own or none
+	ReceiptKind    string     `json:"receiptKind"`    // photo or pdf; empty when there is none or it is not known
+	CategorySource string     `json:"categorySource"` // person, claude, rule, frozen, shop or none
 	Untrusted      foundNames `json:"untrusted"`
 }
 
@@ -373,7 +374,7 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		}
 		out.Purchases = append(out.Purchases, found{
 			ID: b.ID, Date: b.Date, Amount: m, Kind: string(b.Kind), As: string(b.As), Excluded: b.Excluded,
-			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source),
+			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source), ReceiptKind: b.ReceiptKind,
 			Untrusted: foundNames{Name: shortened(b.Name), Merchant: shortened(b.Merchant), CustomName: shortened(customName(b.Purchase)),
 				Category: shortened(b.Category), Note: shortened(b.Note)},
 		})
