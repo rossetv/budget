@@ -220,3 +220,40 @@ func TestTrendBuildsOnlyTheBudgetPeriodsTheBarsTouch(t *testing.T) {
 		t.Errorf("months built %d periods, want %d", len(periods), want)
 	}
 }
+
+func TestTrendOffersNoChipForACategoryThatOnlyHadMoneyBack(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-05-03", "2222", 500),
+		moneyBack("2027-05-02", "2222", 800),
+	)
+	for _, p := range h.purchases(h.alex).Purchases {
+		category := int64(model.CategoryGroceries)
+		if p.Amount < 0 {
+			category = model.CategoryTravel
+		}
+		h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, category))
+	}
+	got := h.trends(h.alex, model.TrendWeek, 0)
+	if len(got.Categories) != 1 || got.Categories[0].ID != model.CategoryGroceries {
+		t.Errorf("chips %+v, want groceries alone", got.Categories)
+	}
+}
+
+func TestTrendWithOneBarHasNoAverageToHoldACategoryAgainst(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	h.weekly(40000)
+	h.limit(h.sam, model.LookBackPeriod)
+	got := h.trends(h.sam, model.TrendWeek, model.CategoryEatingOut)
+	if len(got.Bars) != 1 {
+		t.Fatalf("bars %+v", got.Bars)
+	}
+	if b := got.Bars[0]; b.Line != nil || b.Compare.Against != nil || b.Compare.Diff != 0 || b.Compare.Same {
+		t.Errorf("an average was made up from nothing: line %v, compare %+v", b.Line, b.Compare)
+	}
+	all := h.trends(h.sam, model.TrendWeek, 0)
+	if c := all.Bars[0].Compare; c.Against == nil || len(c.Top) != 0 {
+		t.Errorf("against the budget, with no other period to rank categories by: %+v", c)
+	}
+}

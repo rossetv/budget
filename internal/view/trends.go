@@ -49,10 +49,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	}
 	tallies := make([]map[int]*tally, len(spans))
 	names := map[int64]string{0: "Uncategorised"}
-	seen := map[int64]bool{}
 	agos := map[int]bool{}
 	for _, b := range s.money.spending() {
-		if len(spans) == 0 || b.Day() < spans[0].first || !inSpending(b) {
+		if len(spans) == 0 || b.Day() < spans[0].first {
+			break
+		}
+		if !inSpending(b) {
 			continue
 		}
 		i := slices.IndexFunc(spans, func(sp span) bool { return b.Day() >= sp.first && b.Day() <= sp.last })
@@ -72,7 +74,6 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		t.all += pu.Amount
 		t.cat[pu.CategoryID] += pu.Amount
 		names[pu.CategoryID] = cmp.Or(pu.Category, names[pu.CategoryID])
-		seen[pu.CategoryID] = true
 		agos[ago] = true
 	}
 
@@ -160,8 +161,9 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 			spans[i].budget = periods[ago].Budget
 		}
 	}
-	for id := range seen {
-		if id != 0 {
+	// A chip is for a category with spending in the window, not one that only had money back.
+	for id, sum := range size {
+		if id != 0 && sum > 0 {
 			out.Categories = append(out.Categories, model.TrendCategory{ID: id, Name: names[id]})
 		}
 	}
