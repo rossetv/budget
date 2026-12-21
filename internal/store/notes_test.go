@@ -179,3 +179,20 @@ func TestAPDFReceiptOfAPendingPurchaseGoesToItsBookedMatch(t *testing.T) {
 		t.Errorf("kind is %q after booking", got)
 	}
 }
+
+func TestAParkedPhotoAndPDFReceiptKeepTheirKindWhenTheirPurchaseIsBooked(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"), meal("", "PDNG2", 3000, "2026-03-01", "Lunch"))
+	get[string](t)(s.SetReceipt(ctx, byAmount(t, s, 2000).ID(), []byte{0xff, 0xd8, 0xff, 0xe0, 'x'}))
+	get[string](t)(s.SetReceipt(ctx, byAmount(t, s, 3000).ID(), []byte("%PDF-1.4\n%%EOF")))
+	read(t, s, id) // both holds are dropped and parked
+	read(t, s, id, meal("a", "BOOK", 2000, "2026-03-03", "Dinner"), meal("b", "BOOK2", 3000, "2026-03-04", "Lunch"))
+	if got := attachmentOf(t, s, byAmount(t, s, 2000)).ReceiptKind; got != "photo" {
+		t.Errorf("the photo's kind is %q", got)
+	}
+	if got := attachmentOf(t, s, byAmount(t, s, 3000)).ReceiptKind; got != "pdf" {
+		t.Errorf("the PDF's kind is %q", got)
+	}
+}
