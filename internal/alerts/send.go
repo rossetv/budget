@@ -20,13 +20,15 @@ type payload struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	URL   string `json:"url"`
+	// Topic lets the service worker replace an older alert about the same thing, as it cannot read the push header.
+	Topic string `json:"topic,omitempty"`
 }
 
 // deliver sends the alert to each device that takes its kind and says whether it is done with: it went to
 // at least one, or nowhere it could be retried. A device the push service no longer knows is removed.
 // An endpoint is never logged, as it is a secret of the device.
 func deliver(ctx context.Context, st model.Store, snd Sender, log *slog.Logger, a Alert, devices []model.PushDevice) bool {
-	body, err := json.Marshal(payload{Title: a.Title, Body: a.Body, URL: "/"})
+	body, err := json.Marshal(payload{Title: a.Title, Body: a.Body, URL: "/", Topic: a.Topic})
 	if err != nil {
 		log.Error("cannot make an alert", "kind", model.AlertName[a.Kind])
 		return true
