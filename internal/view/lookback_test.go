@@ -183,6 +183,9 @@ var (
 	dayPattern = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
 	// stillToCome is left out of the period page when it is compared: it comes from the regular payments.
 	stillToCome = regexp.MustCompile(`,"stillToCome":\{[^}]*\}`)
+	// network is left out of who_am_i's ways when they are compared: a person's own card keeps its network from
+	// before the look-back, by design.
+	network = regexp.MustCompile(`"network":"[a-z]*"`)
 )
 
 // Two households differ only in what is older than the limit. Whoever has the limit must get the same from
@@ -258,6 +261,9 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 						continue
 					}
 					got, want[asked] = stillToCome.ReplaceAllString(got, ""), stillToCome.ReplaceAllString(want[asked], "")
+					if strings.HasPrefix(asked, "Me ") {
+						got, want[asked] = network.ReplaceAllString(got, ""), network.ReplaceAllString(want[asked], "")
+					}
 					if got != want[asked] {
 						t.Errorf("%s gives away something older:\n%.600s\nwithout it:\n%.600s", asked, got, want[asked])
 					}
