@@ -166,6 +166,10 @@ func TestSendMapsStatuses(t *testing.T) {
 		{202, func(e error) bool { return e == nil }},
 		{404, func(e error) bool { return errors.Is(e, ErrGone) }},
 		{410, func(e error) bool { return errors.Is(e, ErrGone) }},
+		{400, func(e error) bool { return errors.Is(e, ErrGone) }},
+		{403, func(e error) bool { return errors.Is(e, ErrGone) }},
+		{413, func(e error) bool { return errors.Is(e, ErrGone) }},
+		{500, func(e error) bool { return e != nil && !errors.Is(e, ErrGone) }},
 		{429, func(e error) bool { return e != nil && !errors.Is(e, ErrGone) && strings.Contains(e.Error(), "429") }},
 	} {
 		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(c.status) }))

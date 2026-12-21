@@ -17,7 +17,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// ErrGone says the push service no longer knows the subscription, so it should be dropped.
+// ErrGone says the push service no longer knows the subscription, or refuses it for good, so it should be dropped.
 var ErrGone = errors.New("push subscription is gone")
 
 // Subscription is what the browser hands over when it subscribes.
@@ -98,8 +98,8 @@ func topicOK(s string) bool {
 	return true
 }
 
-// Send encrypts payload for the subscription and posts it. A subscription the service has dropped
-// gives ErrGone.
+// Send encrypts payload for the subscription and posts it. A subscription the service has dropped, or refuses
+// for good, gives ErrGone.
 func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, opts Options) error {
 	if err := s.check(sub.Endpoint); err != nil {
 		return err
@@ -151,7 +151,9 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, opt
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated, http.StatusAccepted:
 		return nil
-	case http.StatusNotFound, http.StatusGone:
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusGone, http.StatusRequestEntityTooLarge:
+		// None of these can come right by being tried again. A 403 is the service refusing the server's key, and the
+		// app subscribes again with the current one when it is next opened.
 		return ErrGone
 	}
 	return fmt.Errorf("push service answered %d", resp.StatusCode)
