@@ -17,7 +17,7 @@
     const drafts = new Map(); // category id -> { amount, every } being changed to, until it is saved
     let timer = 0;
     let saving = false;
-    let wrong = null; // { id, text } the category a refusal belongs to, and what it said
+    const wrong = new Map(); // category id -> what its save was refused with, until it saves or is edited again
 
     const card = h('.limits-card');
     const list = h('.limits-list');
@@ -47,11 +47,12 @@
     async function send(id, method, body) {
       try {
         take(await api(method, `/api/limits/${id}`, body));
-        if (wrong && wrong.id === id) wrong = null;
+        wrong.delete(id);
         return true;
       } catch (failure) {
-        wrong = { id, text: text(failure) };
-        if (failure.field !== 'amount' && failure.field !== 'every') toast(`Not saved. ${wrong.text}`);
+        const said = text(failure);
+        wrong.set(id, said);
+        if (failure.field !== 'amount' && failure.field !== 'every') toast(`Not saved. ${said}`);
         return false;
       }
     }
@@ -84,7 +85,7 @@
       const row = rowOf(sel);
       const now = draftOf() || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
       const amount = Math.max(0, now.amount + by * STEP * unit(page));
-      if (wrong && wrong.id === sel) wrong = null;
+      wrong.delete(sel);
       if (amount === 0) drafts.delete(sel);
       else {
         drafts.set(sel, { amount, every: now.every });
@@ -101,7 +102,7 @@
         return draw();
       }
       drafts.set(sel, { amount: draft ? draft.amount : row.limit, every: choice });
-      if (wrong && wrong.id === sel) wrong = null;
+      wrong.delete(sel);
       later();
       draw();
     }
@@ -134,7 +135,7 @@
       const pick = (choice, label) =>
         h('button', { type: 'button', 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
       const output = h('output', { 'aria-live': 'polite' }, set ? money(now.amount) : 'None');
-      const flags = wrong && wrong.id === sel ? [h('small.limits-wrong', { role: 'alert' }, wrong.text)] : [];
+      const flags = wrong.has(sel) ? [h('small.limits-wrong', { role: 'alert' }, wrong.get(sel))] : [];
       card.replaceChildren(
         h('.deck-head', h('b', name), h('small', 'Shared by the household')),
         h('.deck-fig', h('span.fig', fig), h('.what', what), h('p', pace)),
