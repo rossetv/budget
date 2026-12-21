@@ -52,6 +52,7 @@ func (v *View) CreateRule(ctx context.Context, p model.Person, d model.RuleDraft
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
+	draft.Position = 0
 	rule, err := v.store.CreateRule(ctx, draft)
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
