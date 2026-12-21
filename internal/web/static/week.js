@@ -716,18 +716,12 @@
       ? 'Access to the account has run out. Approving it again takes about a minute.'
       : `${admin().name} can reconnect it in Settings. It takes about a minute.`;
 
-  // The person's picture, which opens their profile, or the admin's menu.
+  // The person's picture, which opens their menu.
   function account(box = corner) {
     const person = me();
     const key = JSON.stringify(person);
     if (box.key === key) return;
     box.key = key;
-    if (!person.admin) {
-      const open = () => budget.push('profile');
-      return box.replaceChildren(
-        h('button.me', { 'aria-label': 'Your profile', onclick: open }, face(person)),
-      );
-    }
     const go = (page) => () => budget.push(page);
     box.replaceChildren(
       h(
@@ -749,7 +743,7 @@
         h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
         h('hr', { role: 'separator' }),
         h('button', { role: 'menuitem', onclick: go('profile') }, icons.face(), 'Your profile'),
-        h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
+        person.admin && h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
       ),
     );
   }

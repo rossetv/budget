@@ -170,6 +170,14 @@ try {
     }
   }
 
+  // inProfile opens Your profile from the menu, which a member has as well.
+  async function inProfile(page) {
+    await page.until(`!!document.querySelector('button.me')`, 'the page');
+    await page.run(`document.querySelector('button.me').click()`);
+    await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
+    await page.run(`byText_('[role=menuitem]', 'Your profile').click()`);
+  }
+
   // inSettings opens Settings from the menu of the admin's page.
   async function inSettings(page) {
     await page.until(`!!document.querySelector('button.me')`, 'the page');
@@ -507,8 +515,7 @@ try {
   await withState('usual', 'sam', async (dev) => {
     await check('a member opens Categories from their profile, adds a category and removes it', async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('button.me')`, 'the page');
-      await page.run(`document.querySelector('button.me').click()`);
+      await inProfile(page);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await page.until(`!!byText_('button.row', 'Categories')`, 'the Categories row');
       await snap(page, 'member-profile');
@@ -2443,7 +2450,7 @@ try {
     try {
       await as('sam@example.com');
       expect(/^€/.test(await balance()), 'Sam sees something else than euros before choosing');
-      await page.run(`document.querySelector('button.me').click()`);
+      await inProfile(page);
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await tap(page, 'label', 'KZT');
       await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
@@ -2572,6 +2579,9 @@ try {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
       await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
+      const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
+      expect(items === 'Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
