@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -48,6 +49,9 @@ type Reader struct {
 	// categorise gives the purchases new in a read their rule's category; afterRead runs once each read is saved.
 	categorise func(ctx context.Context, keys []model.EntryKey) error
 	afterRead  func()
+	// catchUp categorises what an earlier categorise missed; behind says one failed and none has run since.
+	catchUp func(ctx context.Context) error
+	behind  atomic.Bool
 
 	// ctx carries the reads, so that they outlive the request that began them.
 	ctx    context.Context
@@ -85,6 +89,10 @@ func WithCategoriser(f func(ctx context.Context, keys []model.EntryKey) error) O
 	return func(r *Reader) { r.categorise = f }
 }
 
+// WithCatchUp has f categorise the purchases that were missed, when the reader starts and after a read
+// whose categorising failed has been followed by another.
+func WithCatchUp(f func(ctx context.Context) error) Option { return func(r *Reader) { r.catchUp = f } }
+
 // WithAfterRead has f called each time a read has been saved.
 func WithAfterRead(f func()) Option { return func(r *Reader) { r.afterRead = f } }
 
@@ -101,6 +109,8 @@ func New(store model.Store, bank model.Bank, rules Rules, log *slog.Logger, opts
 // nothing uses the store any more. The Reader cannot be used after that.
 func (r *Reader) Run(ctx context.Context) {
 	defer r.stop()
+	r.behind.Store(true)
+	r.catchUpIfBehind(ctx)
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	for {
@@ -364,56 +374,80 @@ func find(l model.Ledger, connection int64) (model.Connection, bool) {
 
 // settle saves what a read gave, and then why it ended early, if it did.
 func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, cause error) error {
+	fresh, saved, err := r.settleLocked(ctx, rd, p, got, cause)
+	// Categorising loads the whole ledger, so it waits until nobody else is held up by r.mu.
+	if saved {
+		r.afterSave(ctx, fresh)
+	}
+	return err
+}
+
+// settleLocked is settle under r.mu. It says whether the read was saved, and the purchases new in it.
+func (r *Reader) settleLocked(ctx context.Context, rd *read, p plan, got model.Read, cause error) ([]model.EntryKey, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
+	var fresh []model.EntryKey
 	var saved error
 	switch {
 	case rd.dropped:
 		saved = model.ErrNotShown
 	case len(got.Accounts) > 0:
-		saved = r.save(ctx, got)
+		fresh, saved = r.saveRead(ctx, got)
 	}
+	didSave := len(got.Accounts) > 0 && !rd.dropped && saved == nil
 	// A read cut short says nothing about the bank, but a refusal holds whoever was asking.
 	cut := rd.dropped || r.ctx.Err() != nil
 	if cause != nil && (!cut || errors.Is(cause, model.ErrRefused)) {
 		if err := r.note(ctx, p, cause, now); err != nil {
 			r.log.Error("cannot save how the read of a bank ended", "connection", p.connection, "err", err)
-			return err
+			return fresh, didSave, err
 		}
 	}
 	switch {
 	case errors.Is(saved, model.ErrNotShown):
 		r.log.Info("dropped a read of a bank: its approval or accounts changed meanwhile", "connection", p.connection)
-		return saved
+		return nil, false, saved
 	case saved != nil:
 		r.log.Error("cannot save what a bank sent", "connection", p.connection, "err", saved)
-		return saved
+		return nil, false, saved
 	case len(got.Accounts) == 0 && r.ctx.Err() != nil:
-		return r.ctx.Err()
+		return nil, false, r.ctx.Err()
 	case len(got.Accounts) == 0:
-		return cause
+		return nil, false, cause
 	}
 	r.log.Info("read a bank", "connection", p.connection, "accounts", len(got.Accounts), "person waiting", p.visitor != nil)
-	return nil
+	return fresh, true, nil
 }
 
-// save leaves out of the read each account that was ticked or unticked, or is read through another
-// approval, since it began, and saves the rest.
-func (r *Reader) save(ctx context.Context, got model.Read) error {
-	keys, err := r.saveRead(ctx, got)
-	if err != nil {
-		return err
-	}
+// afterSave gives the new purchases of a saved read their rules, and then tells the notifier. A categorising
+// that fails is made up for by the next read.
+func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
 	if r.categorise != nil {
 		if err := r.categorise(ctx, keys); err != nil {
-			r.log.Error("cannot categorise the new purchases", "connection", got.Connection, "err", err)
+			r.log.Error("cannot categorise the new purchases", "err", err)
+			r.behind.Store(true)
+		} else {
+			r.catchUpIfBehind(ctx)
 		}
 	}
 	if r.afterRead != nil {
 		r.afterRead()
 	}
-	return nil
+}
+
+// catchUpIfBehind categorises the purchases an earlier categorising missed.
+func (r *Reader) catchUpIfBehind(ctx context.Context) {
+	if r.catchUp == nil || !r.behind.Load() {
+		return
+	}
+	if err := r.catchUp(ctx); err != nil {
+		if ctx.Err() == nil {
+			r.log.Error("cannot categorise the purchases missed earlier", "err", err)
+		}
+		return
+	}
+	r.behind.Store(false)
 }
 
 func (r *Reader) saveRead(ctx context.Context, got model.Read) ([]model.EntryKey, error) {

@@ -109,7 +109,8 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	}
 	notifier := alerts.NewNotifier(s, v, push.NewSender(pushKey, c.Site), log, time.Now)
 	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log,
-		reader.WithCategoriser(v.CategoriseNew), reader.WithAfterRead(notifier.Signal))
+		reader.WithCategoriser(v.CategoriseNew), reader.WithCatchUp(v.CatchUp),
+		reader.WithAfterRead(notifier.Signal))
 	check := access.New(c.Team, c.Audiences)
 
 	i, err := s.Installation(ctx)

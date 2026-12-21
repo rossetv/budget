@@ -454,3 +454,47 @@ func TestASavedReadHandsItsNewPurchasesOnAndThenSignals(t *testing.T) {
 
 	})
 }
+
+func TestPurchasesAreCategorisedWithoutHoldingTheReadersLock(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.refresh()
+		equal(t, len(a.categorised), 1)
+		equal(t, a.catLocked, false)
+	})
+}
+
+func TestAMissedCategorisingIsMadeUpForByTheNextRead(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.catErr = errors.New("the ledger could not be loaded")
+		a.refresh()
+		equal(t, a.signals, 1) // the notifier is still told
+		equal(t, a.catchUps, 0)
+
+		a.catErr = nil
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, a.catchUps, 1)
+
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, a.catchUps, 1) // nothing is missed any more
+	})
+}
+
+func TestWhatTheLastRunLeftUncategorisedIsCaughtUpAtStart(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		ctx, stop := context.WithCancel(t.Context())
+		stopped := make(chan struct{})
+		go func() { a.Run(ctx); close(stopped) }()
+		synctest.Wait()
+		equal(t, a.catchUps, 1)
+		stop()
+		<-stopped
+	})
+}

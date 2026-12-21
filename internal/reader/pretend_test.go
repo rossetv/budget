@@ -176,6 +176,9 @@ type app struct {
 	// What the reader handed on after each save.
 	categorised [][]model.EntryKey
 	signals     int
+	catErr      error // what the categoriser gives
+	catchUps    int
+	catLocked   bool // the reader's lock was held while it categorised
 
 	// For the rules:
 	ledgers    []model.Ledger
@@ -215,9 +218,15 @@ func (a *app) restart() {
 	}
 	a.Reader = New(countedStore{a.store, &a.loads}, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }),
 		WithCategoriser(func(_ context.Context, keys []model.EntryKey) error {
+			if a.mu.TryLock() {
+				a.mu.Unlock()
+			} else {
+				a.catLocked = true
+			}
 			a.categorised = append(a.categorised, keys)
-			return nil
+			return a.catErr
 		}),
+		WithCatchUp(func(context.Context) error { a.catchUps++; return a.catErr }),
 		WithAfterRead(func() { a.signals++ }))
 }
 
