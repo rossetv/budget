@@ -5,12 +5,15 @@ import (
 	"strings"
 )
 
-// Category is one spending category. The built-in ones keep their ids for good, so that the merchant
+// Category is one spending or income category. The built-in ones keep their ids for good, so that the merchant
 // category codes the bank sends keep naming the same category after a rename.
 type Category struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Icon string `json:"icon"` // one of CategoryIcons
+	// Income puts it on the list for money in, and Allowance marks the one a matched top-up takes.
+	Income    bool `json:"income"`
+	Allowance bool `json:"allowance,omitempty"`
 }
 
 // The ids of the built-in categories, as the first schema version that had them seeded them.
@@ -32,18 +35,18 @@ const (
 // DefaultCategories are the categories a new database starts with. A person may rename or remove any of
 // them and add others.
 var DefaultCategories = []Category{
-	{CategoryGroceries, "Groceries", "cart"},
-	{CategoryEatingOut, "Eating out", "fork"},
-	{CategoryTransport, "Transport", "bus"},
-	{CategoryShopping, "Shopping", "bag"},
-	{CategoryBills, "Bills & utilities", "bolt"},
-	{CategoryEntertainment, "Entertainment", "play"},
-	{CategoryHealth, "Health & beauty", "heart"},
-	{CategoryTravel, "Travel", "plane"},
-	{CategoryHome, "Home", "house"},
-	{CategoryCash, "Cash", "cash"},
-	{CategoryFees, "Fees & charges", "receipt"},
-	{CategoryOther, "Other", "tag"},
+	{ID: CategoryGroceries, Name: "Groceries", Icon: "cart"},
+	{ID: CategoryEatingOut, Name: "Eating out", Icon: "fork"},
+	{ID: CategoryTransport, Name: "Transport", Icon: "bus"},
+	{ID: CategoryShopping, Name: "Shopping", Icon: "bag"},
+	{ID: CategoryBills, Name: "Bills & utilities", Icon: "bolt"},
+	{ID: CategoryEntertainment, Name: "Entertainment", Icon: "play"},
+	{ID: CategoryHealth, Name: "Health & beauty", Icon: "heart"},
+	{ID: CategoryTravel, Name: "Travel", Icon: "plane"},
+	{ID: CategoryHome, Name: "Home", Icon: "house"},
+	{ID: CategoryCash, Name: "Cash", Icon: "cash"},
+	{ID: CategoryFees, Name: "Fees & charges", Icon: "receipt"},
+	{ID: CategoryOther, Name: "Other", Icon: "tag"},
 }
 
 // CategoryIcons are the drawings a category may choose from; the page has each one.
@@ -61,6 +64,8 @@ type Merchant struct {
 	Merchant   string // the key, as MerchantKey gives it
 	Custom     string // the name shown; empty for the bank's own
 	CategoryID int64  // 0 for none
+	// IncomeCategoryID is the default of money in from this payer, apart from the shop default.
+	IncomeCategoryID *int64
 }
 
 // MerchantKey tells one merchant from the others: names that differ only in case or spacing are one.
