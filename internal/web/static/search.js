@@ -66,7 +66,7 @@
     const figure = h('span.fig.srch-fig', cash(0, page.currency));
     const count = h('p', ' ');
     const shares = h('.srch-shares');
-    const line = h('.srch-line', h('b.fig', cash(0, page.currency)), h('span'), h('.srch-each'));
+    const line = h('.srch-line', h('b', cash(0, page.currency)), h('span'), h('.srch-each'));
     line.hidden = true;
     const since = h('small', page.trackFrom ? `Every purchase since ${day(page.trackFrom, { day: 'numeric', month: 'long' })}` : 'Every purchase');
     const list = h('ul.srch-list');

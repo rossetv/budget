@@ -103,9 +103,9 @@
 .srch-line {
   margin: 14px 0 0;
 }
-.srch-line .fig {
-  font-size: 22px;
-  line-height: 1.2;
+.srch-line b {
+  font: 600 22px/1.2 var(--head);
+  font-variant-numeric: tabular-nums;
 }
 .srch-line span {
   color: var(--mute);
