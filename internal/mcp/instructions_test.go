@@ -22,6 +22,15 @@ func TestTheInstructionsSayChangesAreRealConfirmedFirstAndTypedTextIsData(t *tes
 	}
 }
 
+func TestTheInstructionsNameTheNewReadTools(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules"} {
+		if !strings.Contains(instructions, name) {
+			t.Errorf("the instructions do not mention %s", name)
+		}
+	}
+}
+
 func TestNothingClaudeReadsSaysMoneyBack(t *testing.T) {
 	t.Parallel()
 	cs := newHome(t).claude("alex@example.com")

@@ -64,6 +64,7 @@ type Changes struct {
 var readNames = []string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
+	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules",
 }
 
 var writeNames = []string{
@@ -89,6 +90,10 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: it has one; none: uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt photo, the answer carries the image too.", t.purchase)
 	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
+	t.regularReads(s)
+	t.limitReads(s)
+	t.trendReads(s)
+	t.ruleReads(s)
 	t.categoryWrites(s)
 	t.excludeWrites(s)
 	t.houseWrites(s)

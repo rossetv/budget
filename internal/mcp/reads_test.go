@@ -1,0 +1,192 @@
+package mcp
+
+import (
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// rentCo is paid on the 2nd of January to April: before Sam's look-back (from 5 April) every time.
+func (h *home) payRent() {
+	h.t.Helper()
+	var rows []model.Entry
+	for _, d := range []model.Date{"2027-01-02", "2027-02-02", "2027-03-02", "2027-04-02"} {
+		rows = append(rows, shop(bought(d, "1111", 85000), "Rentco Lettings"))
+	}
+	h.alsoRead(rows...)
+}
+
+type regularAnswer struct {
+	Coming      []regularItem `json:"coming"`
+	ComingTotal money         `json:"comingTotal"`
+	Later       []regularItem `json:"later"`
+	Stopped     []regularItem `json:"stopped"`
+	Free        money         `json:"free"`
+}
+
+type regularItem struct {
+	Stream   string                `json:"stream"`
+	Cadence  string                `json:"cadence"`
+	Day      string                `json:"day"`
+	Next     string                `json:"next"`
+	LastSeen string                `json:"lastSeen"`
+	Amount   money                 `json:"amount"`
+	Flag     string                `json:"flag"`
+	Previous *money                `json:"previous"`
+	LeftOut  bool                  `json:"leftOut"`
+	Name     struct{ Name string } `json:"untrusted"`
+}
+
+func (r regularAnswer) all() []regularItem {
+	return append(append(append([]regularItem{}, r.Coming...), r.Later...), r.Stopped...)
+}
+
+func TestARegularPaymentIsListedWithItsStreamCadenceAndNextDay(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.payRent()
+	var got regularAnswer
+	said, failed := call(t, h.claude("alex@example.com"), "list_regular_payments", nil, &got)
+	if failed {
+		t.Fatal(said)
+	}
+	var rent *regularItem
+	for _, p := range got.all() {
+		if p.Name.Name == "Rentco Lettings" {
+			rent = &p
+		}
+	}
+	if rent == nil {
+		t.Fatalf("no rent in %+v", got)
+	}
+	if rent.Stream == "" || rent.Cadence != "monthly" || rent.Day != "2" || rent.Amount.Amount != "850.00" || rent.Next == "" {
+		t.Errorf("rent: %+v", rent)
+	}
+	if got.Free.Currency != "EUR" {
+		t.Errorf("free to spend: %+v", got.Free)
+	}
+}
+
+func TestAMembersRegularPaymentsAndRentSearchShowNothingBeforeTheirLookBack(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.payRent()
+	sam, alex := h.claude("sam@example.com"), h.claude("alex@example.com")
+
+	var found foundAnswer
+	call(t, alex, "find_purchases", map[string]any{"text": "rent"}, &found)
+	if found.Total != 4 {
+		t.Fatalf("the admin finds %d rent payments, want 4", found.Total)
+	}
+	call(t, sam, "find_purchases", map[string]any{"text": "rent"}, &found)
+	if found.Total != 0 {
+		t.Errorf("the member finds %d rent payments from before their look-back", found.Total)
+	}
+
+	var got regularAnswer
+	call(t, sam, "list_regular_payments", nil, &got)
+	for _, p := range got.all() {
+		if p.LastSeen != "" && p.LastSeen < "2027-04-05" || p.Previous != nil && p.Name.Name == "Rentco Lettings" {
+			t.Errorf("shows what was paid before the look-back: %+v", p)
+		}
+	}
+}
+
+func TestFindPurchasesTotalsWhatCountsAndSplitsItByPerson(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var got struct {
+		foundAnswer
+		Spent  money `json:"spent"`
+		People []struct {
+			Name  string `json:"name"`
+			Count int    `json:"count"`
+			Spent money  `json:"spent"`
+		} `json:"people"`
+	}
+	call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"from": "2027-05-03", "to": "2027-05-04", "minimum": true}, &got)
+	// 987.65 and 42.10 on Alex's cards are in; Sam's 19.99 is under 20.
+	if got.Total != 2 || got.Spent.Amount != "1029.75" {
+		t.Fatalf("minimum: %d found, %+v", got.Total, got.Spent)
+	}
+	call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"from": "2027-05-03", "persons": []string{"sam"}}, &got)
+	if got.Total != 1 || got.Spent.Amount != "19.99" {
+		t.Errorf("Sam's: %d found, %+v", got.Total, got.Spent)
+	}
+	shares := map[string]string{}
+	for _, p := range got.People {
+		shares[p.Name] = p.Spent.Amount
+	}
+	if shares["Sam"] != "19.99" || shares["Alex"] != "0.00" {
+		t.Errorf("shares: %+v", got.People)
+	}
+	if _, failed := call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"persons": []string{"nobody"}}, &got); !failed {
+		t.Error("a name nobody has was accepted")
+	}
+}
+
+func TestFindPurchasesTextAlsoMatchesTheAmount(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var got foundAnswer
+	call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"text": "42.10"}, &got)
+	if got.Total != 1 || got.names()[0] != "Harbour Bakery" {
+		t.Errorf("by amount: %v", got.names())
+	}
+}
+
+func TestSpendingTrendsGivesEachWeekWithTheBudgetLine(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var got trendList
+	said, failed := call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "week"}, &got)
+	if failed || len(got.Bars) == 0 {
+		t.Fatalf("%v %s %+v", failed, said, got)
+	}
+	last := got.Bars[len(got.Bars)-1]
+	if !last.SoFar || got.LineKind != "budget" || last.Line == nil || last.Line.Amount != "300.00" || !last.Over {
+		t.Errorf("this week: %+v, line %s", last, got.LineKind)
+	}
+	if _, failed := call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "year"}, &got); !failed {
+		t.Error("an unknown by was accepted")
+	}
+}
+
+func TestCategoryLimitsGiveSpentAndLeftAndTheCategoriesWithNone(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.must(h.store.SetLimit(t.Context(), model.CategoryLimit{Category: model.CategoryGroceries, Amount: 1000, Every: model.LimitMonth}))
+	var got limitList
+	call(t, h.claude("alex@example.com"), "list_category_limits", nil, &got)
+	if len(got.Limits) != 1 || got.Limits[0].Limit.Amount != "10.00" || got.Limits[0].Every != "month" || len(got.Unset) == 0 {
+		t.Errorf("limits: %+v", got)
+	}
+	for _, u := range got.Unset {
+		if u.Category == model.CategoryGroceries {
+			t.Error("a category with a limit is listed as having none")
+		}
+	}
+}
+
+func TestCategoryRulesAreListedInOrderWithTheirCategory(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	ctx := t.Context()
+	over := model.Cents(5000)
+	for _, r := range []model.CategoryRule{
+		{Contains: "bakery", Key: "bakery", Band: model.BandAny, Category: model.CategoryGroceries},
+		{Contains: "market", Key: "market", Band: model.BandOver, Amount: &over, Category: model.CategoryEatingOut, Past: true},
+	} {
+		if _, err := h.store.CreateRule(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got struct {
+		Rules []ruleRow `json:"rules"`
+	}
+	call(t, h.claude("sam@example.com"), "list_category_rules", nil, &got)
+	if len(got.Rules) != 2 || got.Rules[0].Untrusted.Contains != "bakery" || got.Rules[0].Amount != nil ||
+		got.Rules[1].Band != "over" || got.Rules[1].Amount.Amount != "50.00" || !got.Rules[1].Past || got.Rules[1].Untrusted.Category == "" {
+		t.Errorf("rules: %+v", got.Rules)
+	}
+}
