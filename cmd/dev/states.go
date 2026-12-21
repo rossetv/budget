@@ -654,7 +654,6 @@ func gone() devbank.Ledger {
 
 func firstDay() devbank.Ledger { return devbank.First().Until(in2027(time.April, 30, 9, 50)) }
 
-// daily has the pocket send 40 each morning.
 // topUpToday has the week's top-up arrive on the day the state opens, so the row is marked as the budget's own.
 // The sample ledger tops up four days before its last day, so it is placed four days on and cut at the end of today.
 func topUpToday(ctx context.Context, h *household) error {
@@ -663,6 +662,7 @@ func topUpToday(ctx context.Context, h *household) error {
 	return h.connect(ctx, h.start, devbank.First().At(h.start.AddDate(0, 0, 4)).Until(endOfToday))
 }
 
+// daily has the pocket send 40 each morning.
 func daily() devbank.Ledger { return devbank.First().Daily(40_00) }
 
 // purchases has one of each kind in this week.

@@ -180,13 +180,13 @@ func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, e
 
 type findIn struct {
 	exploreRange
-	CategoryID    int64  `json:"category_id,omitempty" jsonschema:"only purchases showing this category, by its id from list_categories"`
-	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only purchases with no category"`
-	Merchant      string `json:"merchant,omitempty" jsonschema:"only purchases from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
-	Text          string `json:"text,omitempty" jsonschema:"only purchases with this text in the name, the shop or the bank's text; case does not matter"`
+	CategoryID    int64  `json:"category_id,omitempty" jsonschema:"only transactions showing this category, by its id from list_categories"`
+	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only transactions with no category"`
+	Merchant      string `json:"merchant,omitempty" jsonschema:"only transactions from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
+	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop or the bank's text; case does not matter"`
 	rowFilter
-	Min  *string `json:"min,omitempty" jsonschema:"only purchases of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
-	Max  *string `json:"max,omitempty" jsonschema:"only purchases of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
+	Min  *string `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
+	Max  *string `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
 	Next string  `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
 }
 
