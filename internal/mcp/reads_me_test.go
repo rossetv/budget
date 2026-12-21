@@ -144,3 +144,13 @@ func TestMineKeepsOnlyThePersonsPurchasesInFindPurchases(t *testing.T) {
 		t.Errorf("mine with another person: %d", got.Total)
 	}
 }
+
+func TestWhoAmISaysOneWayNotOneWays(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var raw json.RawMessage
+	said, _ := call(t, h.claude(h.sam.Email), "who_am_i", nil, &raw)
+	if !strings.Contains(said, "with 1 way of paying assigned") {
+		t.Errorf("said %q", said)
+	}
+}

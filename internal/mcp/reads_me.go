@@ -10,7 +10,7 @@ import (
 )
 
 func (t *tools) meRead(s *sdk.Server) {
-	read(s, "who_am_i", "The signed-in person's own details: name and email (untrusted, as typed), role (admin or member), lookBack, currency (empty until chosen), timeZone (empty follows the device), and ways: the ways of paying that count as this person's, each a card with its last4 and network or one of direct debit, bank transfer and other. For the admin, unassignedWaysAreYours is true: a way of paying assigned to nobody counts as the admin's, so ways lists every one not assigned to another person, and a card that appears later and is given to no one counts too. Nothing about anyone else.", t.whoAmI)
+	read(s, "who_am_i", "The signed-in person's own details: name and email (untrusted, as typed), role (admin or member), lookBack, currency (empty until chosen), timeZone (empty follows the device), and ways: the ways of paying that count as this person's, each a card with its last4 and network or one of direct debit, bank transfer and other. For the admin, unassignedWaysAreYours is true: a way of paying assigned to nobody counts as the admin's, so ways lists those seen within their look-back (plus cards seen only before tracking began), and unassignedWaysAreYours covers any other way assigned to nobody, a card that appears later included. Nothing about anyone else.", t.whoAmI)
 }
 
 type myWay struct {
@@ -53,5 +53,9 @@ func (t *tools) whoAmI(ctx context.Context, _ struct{}) (any, string, error) {
 		}
 		out.Ways = append(out.Ways, row)
 	}
-	return out, fmt.Sprintf("Signed in as %s, with %d ways of paying assigned.", out.Role, len(out.Ways)), nil
+	noun := "ways"
+	if len(out.Ways) == 1 {
+		noun = "way"
+	}
+	return out, fmt.Sprintf("Signed in as %s, with %d %s of paying assigned.", out.Role, len(out.Ways), noun), nil
 }
