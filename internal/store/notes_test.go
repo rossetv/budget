@@ -126,3 +126,56 @@ func TestRemovingAnAccountRemovesItsNotesAndReceipts(t *testing.T) {
 		t.Fatalf("attachments left: %+v", got)
 	}
 }
+
+func TestAttachmentsTellAPhotoFromAPDF(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("one", model.StatusBooked, 100), entry("two", model.StatusBooked, 200), entry("three", model.StatusBooked, 300))
+	ctx := t.Context()
+	want := map[model.Cents]string{100: "photo", 200: "pdf", 300: ""}
+	bodies := map[model.Cents]string{100: "\xff\xd8\xff\xe0 jpeg", 200: "%PDF-1.4\n%%EOF", 300: ""}
+	got := map[model.Cents]string{}
+	for _, e := range ledger(t, s).Entries {
+		if e.Account != main {
+			continue
+		}
+		if bodies[e.Amount] != "" {
+			get[string](t)(s.SetReceipt(ctx, e.ID(), []byte(bodies[e.Amount])))
+		}
+	}
+	atts := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx))
+	for _, e := range ledger(t, s).Entries {
+		if e.Account == main {
+			got[e.Amount] = atts[[2]string{e.Account, e.Key}].ReceiptKind
+		}
+	}
+	for amount, kind := range want {
+		if got[amount] != kind {
+			t.Errorf("the purchase of %d has kind %q, want %q", amount, got[amount], kind)
+		}
+	}
+}
+
+func TestAPDFReceiptOfAPendingPurchaseGoesToItsBookedMatch(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	pending := entry("", "PDNG", 100)
+	read(t, s, id, pending)
+	pdf := []byte("%PDF-1.4\n%%EOF")
+	get[string](t)(s.SetReceipt(ctx, onlyEntry(t, s).ID(), pdf))
+
+	booked := pending
+	booked.Reference, booked.Status, booked.BookingDate = "final", model.StatusBooked, "2026-03-02"
+	read(t, s, id, booked)
+
+	e := onlyEntry(t, s)
+	stored, _, err := s.Receipt(ctx, e.ID())
+	must(t, err)
+	if !bytes.Equal(stored, pdf) {
+		t.Fatalf("receipt is %q", stored)
+	}
+	if got := attachmentOf(t, s, e).ReceiptKind; got != "pdf" {
+		t.Errorf("kind is %q after booking", got)
+	}
+}

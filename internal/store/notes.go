@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/receipt"
 )
 
 // reader is a transaction, or the database itself for a read that takes no lock against writers.
@@ -66,8 +67,8 @@ func (s *Store) SetNote(ctx context.Context, id, text string) error {
 	})
 }
 
-func (s *Store) SetReceipt(ctx context.Context, id string, jpeg []byte) (string, error) {
-	sum := sha256.Sum256(jpeg)
+func (s *Store) SetReceipt(ctx context.Context, id string, data []byte) (string, error) {
+	sum := sha256.Sum256(data)
 	version := hex.EncodeToString(sum[:6])
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		account, key, err := purchaseKey(ctx, tx, id)
@@ -76,7 +77,7 @@ func (s *Store) SetReceipt(ctx context.Context, id string, jpeg []byte) (string,
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO receipts (account, key, image, version) VALUES (?, ?, ?, ?)
 			ON CONFLICT (account, key) DO UPDATE SET image = excluded.image, version = excluded.version`,
-			account, key, jpeg, version)
+			account, key, data, version)
 		return err
 	})
 	if err != nil {
@@ -96,17 +97,17 @@ func (s *Store) RemoveReceipt(ctx context.Context, id string) error {
 	})
 }
 
-func (s *Store) Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error) {
+func (s *Store) Receipt(ctx context.Context, id string) (data []byte, version string, err error) {
 	account, key, err := purchaseKey(ctx, s.db, id)
 	if err != nil {
 		return nil, "", err
 	}
 	err = s.db.QueryRowContext(ctx, `SELECT image, version FROM receipts WHERE account = ? AND key = ?`, account, key).
-		Scan(&jpeg, &version)
+		Scan(&data, &version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", model.ErrNotFound
 	}
-	return jpeg, version, err
+	return data, version, err
 }
 
 func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment, error) {
@@ -138,5 +139,21 @@ func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment
 			return nil, err
 		}
 	}
-	return out, nil
+	// Only the first bytes are read, to tell a photo from a PDF, never whole receipts.
+	rows, err := s.db.QueryContext(ctx, `SELECT account, key, substr(image, 1, 5) FROM receipts`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var account, key string
+		var head []byte
+		if err := rows.Scan(&account, &key, &head); err != nil {
+			return nil, err
+		}
+		a := out[[2]string{account, key}]
+		a.ReceiptKind = receipt.Kind(head)
+		out[[2]string{account, key}] = a
+	}
+	return out, rows.Err()
 }
