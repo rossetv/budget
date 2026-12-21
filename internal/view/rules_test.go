@@ -407,3 +407,21 @@ func TestTrimPreviewKeepsTheNewestAcrossBothLists(t *testing.T) {
 		}
 	}
 }
+
+func TestARuleCreatedWithPastStillHoldsAPurchaseRememberedInItsCategoryWhenTheMerchantMovesOn(t *testing.T) {
+	t.Parallel()
+	first := shop("2027-05-03", "1111", "Kestrel Market", 1000)
+	h, conn := oneAccount(t, tuesday, 100000, first)
+	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryEatingOut)))
+	laterBuy(h, conn, first, shop("2027-05-05", "1111", "Pier Cafe", 600))
+
+	_, pre, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if pre.Same != 1 || pre.Change != 0 {
+		t.Errorf("preview %+v", pre)
+	}
+	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryShopping)))
+	if got := h.category("Pier Cafe"); got != model.CategoryEatingOut {
+		t.Errorf("category %d after the merchant moved, want eating out", got)
+	}
+}
