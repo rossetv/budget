@@ -66,21 +66,48 @@ func TestAMonthlyPriceRiseOnItsDayKeepsTheStream(t *testing.T) {
 	}
 }
 
-func TestAStreamFoundLaterLeavesTheOthersIds(t *testing.T) {
+func TestAStreamFoundLaterOfAnotherCadenceLeavesTheOthersIds(t *testing.T) {
 	tv := buy("tv", 1199, "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15")
-	before := only(t, FindRegular(join(tv, buy("tv", 900, "2026-08-20", "2026-09-20")), monday, secret))
-	// A third 900, which dates its stream back to 20 August, before the other one began.
-	after := FindRegular(join(tv, buy("tv", 900, "2026-08-20", "2026-09-20", "2026-10-20")), monday, secret)
+	before := only(t, FindRegular(join(tv, buy("tv", 900, "2026-11-30", "2026-12-07")), monday, secret))
+	// A third weekly 900, which makes a stream of the two.
+	after := FindRegular(join(tv, buy("tv", 900, "2026-11-30", "2026-12-07", "2026-12-14")), monday, secret)
 	if len(after) != 2 {
 		t.Fatalf("got %+v", after)
 	}
 	for _, g := range after {
 		if g.Amount == 1199 && g.ID != before.ID {
-			t.Errorf("the older stream was renamed: %s, was %s", g.ID, before.ID)
+			t.Errorf("the monthly stream was renamed: %s, was %s", g.ID, before.ID)
 		}
 	}
 	if after[0].ID == after[1].ID {
 		t.Errorf("both streams are called %s", after[0].ID)
+	}
+}
+
+func TestTwoStreamsOfOneCadenceAtOneMerchantSwapIdsWhenTheOlderIsFoundLater(t *testing.T) {
+	tv := buy("tv", 1199, "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15")
+	before := only(t, FindRegular(join(tv, buy("tv", 900, "2026-08-20", "2026-09-20")), monday, secret))
+	after := FindRegular(join(tv, buy("tv", 900, "2026-08-20", "2026-09-20", "2026-10-20")), monday, secret)
+	if len(after) != 2 || after[0].ID == after[1].ID {
+		t.Fatalf("got %+v", after)
+	}
+	for _, g := range after {
+		if g.Amount == 900 && g.ID != before.ID {
+			t.Errorf("the stream that began first did not take the first place: %s, want %s", g.ID, before.ID)
+		}
+	}
+}
+
+func TestTheStreamIdSurvivesItsEarliestPaymentsMovingOrComing(t *testing.T) {
+	all := buy("tv", 1199, "2026-06-15", "2026-07-15", "2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15")
+	want := only(t, FindRegular(all[2:], monday, secret)).ID
+	for name, got := range map[string][]Purchase{
+		"earliest dropped": all[4:],
+		"older added":      all,
+	} {
+		if id := only(t, FindRegular(got, monday, secret)).ID; id != want {
+			t.Errorf("%s: the id moved to %s from %s", name, id, want)
+		}
 	}
 }
 

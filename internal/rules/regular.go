@@ -96,12 +96,31 @@ func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []R
 			since[r.Rhythm][amount] = r.since
 		}
 	}
-	var out []Regular
+	type found struct {
+		l *line
+		r model.Rhythm
+		g Regular
+		// kept is false for a stream that has missed too many cycles to be listed; it still holds its place in the order.
+		kept bool
+	}
+	var streams []found
 	for r, starts := range since {
 		for _, l := range readLines(r, starts, all) {
-			if g, ok := l.regular(key, r, today, secret); ok {
-				out = append(out, g)
-			}
+			g, ok := l.regular(key, r, today)
+			streams = append(streams, found{l, r, g, ok})
+		}
+	}
+	slices.SortFunc(streams, func(a, b found) int {
+		return cmp.Or(cmp.Compare(a.g.Cadence, b.g.Cadence), cmp.Compare(a.l.firstDay, b.l.firstDay),
+			cmp.Compare(a.l.first, b.l.first), cmp.Compare(a.r.Every, b.r.Every), cmp.Compare(a.r.Day, b.r.Day))
+	})
+	var out []Regular
+	ordinal := map[model.Cadence]int{}
+	for _, f := range streams {
+		ordinal[f.g.Cadence]++
+		if f.kept {
+			f.g.ID = streamID(secret, key, f.g.Cadence, ordinal[f.g.Cadence])
+			out = append(out, f.g)
 		}
 	}
 	return out
@@ -178,7 +197,7 @@ func (l *line) pay(slot model.Date, p Purchase, changed bool) {
 }
 
 // regular makes the payment a line stands for, unless it has missed enough cycles to be forgotten.
-func (l *line) regular(key string, r model.Rhythm, today model.Date, secret []byte) (Regular, bool) {
+func (l *line) regular(key string, r model.Rhythm, today model.Date) (Regular, bool) {
 	allowance := shift(r.Every)
 	next := nextStart(r, l.slot)
 	missed, due := 0, next
@@ -191,7 +210,7 @@ func (l *line) regular(key string, r model.Rhythm, today model.Date, secret []by
 	}
 	cadence := cadenceOf(r)
 	g := Regular{
-		ID: streamID(secret, key, cadence, l.firstDay, l.first), Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
+		Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
 		DirectDebit: l.directDebit, Amount: l.amount, Flag: model.RegularNone, LastSeen: l.day, Next: next,
 	}
 	switch {
@@ -208,11 +227,12 @@ func (l *line) regular(key string, r model.Rhythm, today model.Date, secret []by
 	return g, true
 }
 
-// streamID depends on the stream alone, so that another stream found later cannot take it, and on the secret,
-// so that a first day cannot be tried against it.
-func streamID(secret []byte, key string, cadence model.Cadence, first model.Date, amount model.Cents) string {
+// streamID is the place of a stream among those of its merchant and cadence, keyed with secret so that it cannot be
+// tried against. It does not hold the stream's dates or amounts, which move when the first payments are dropped,
+// excluded or backfilled; two streams of one merchant and cadence may swap places when an older one is found late.
+func streamID(secret []byte, key string, cadence model.Cadence, ordinal int) string {
 	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(key + "\x00" + string(cadence) + "\x00" + string(first) + "\x00" + strconv.FormatInt(int64(amount), 10)))
+	mac.Write([]byte(key + "\x00" + string(cadence) + "\x00" + strconv.Itoa(ordinal)))
 	return string(cadence) + "/" + hex.EncodeToString(mac.Sum(nil)[:6])
 }
 
