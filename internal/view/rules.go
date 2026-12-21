@@ -83,10 +83,14 @@ func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	if err != nil {
 		return err
 	}
+	fresh := make(map[model.EntryKey]bool, len(keys))
+	for _, k := range keys {
+		fresh[k] = true
+	}
 	byRule := map[int64][]string{}
 	var order []int64
 	for _, c := range cands {
-		if !slices.Contains(keys, model.EntryKey{Account: c.account, Key: c.key}) || c.source != model.SourceNone {
+		if !fresh[model.EntryKey{Account: c.account, Key: c.key}] || c.source != model.SourceNone {
 			continue
 		}
 		if r, ok := model.FirstRule(rules, c.name, c.amount); ok {
