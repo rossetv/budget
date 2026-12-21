@@ -95,3 +95,28 @@ func TestABudgetBegunAfterItsDayIsNotExpectedYet(t *testing.T) {
 		t.Errorf("expected %+v from a budget that began after the day", e)
 	}
 }
+
+func TestATopUpOnThePeriodsFirstDayIsNotLateWhenTrackingStartsInsideThePeriod(t *testing.T) {
+	h := matchedWeeks(t)
+	h.Installation.TrackFrom = "2026-03-27"
+	now := h.asOf("2026-03-31 12:00").Now()
+	if now.BudgetLeft != 45000 || now.Expected != nil {
+		t.Errorf("left %d, expected %+v with the top-up arrived", now.BudgetLeft, now.Expected)
+	}
+}
+
+func TestWeeksKeptWithABudgetSetByHandKeepTheirTransfersOutOfTheTopUpsUnderAMatchedItem(t *testing.T) {
+	h := matchedWeeks(t)
+	amount := model.Cents(40000)
+	for _, first := range []model.Date{"2026-03-04", "2026-03-11"} {
+		h.Kept.Periods = append(h.Kept.Periods, model.KeptPeriod{First: first, Last: first.AddDays(6), Rhythm: model.DefaultRhythm, Budget: &amount, Currency: "EUR"})
+	}
+	h.Budgets = []model.BudgetItem{{Budget: model.Budget{Matched: true}}}
+	first := h.Entries[1]
+	h.Exclusions = map[[2]string]bool{{first.Account, first.Key}: true}
+	for _, s := range topUpRows(h.asOf("2026-03-31 12:00")) {
+		if s.Day() == "2026-03-04" || s.Day() == "2026-03-11" {
+			t.Errorf("transfer of %s in a hand-set week marked as a top-up: %+v", s.Day(), s)
+		}
+	}
+}

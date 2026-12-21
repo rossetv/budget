@@ -21,7 +21,7 @@ func (r *Rules) markTopUps() {
 	}
 	items := map[int]known{}
 	for _, p := range r.whole {
-		if p.item == noItem || !r.items[p.item].Matched {
+		if p.item == noItem || !p.matched {
 			continue
 		}
 		k, seen := items[p.item]
@@ -49,7 +49,7 @@ func (r *Rules) expected() *model.Expected {
 	if !r.matched || r.stream == nil || len(r.topUps) == 0 {
 		return nil
 	}
-	cur := r.periods[len(r.periods)-1]
+	cur := r.whole[len(r.whole)-1]
 	if slices.ContainsFunc(r.topUps, func(t topUp) bool { return t.slot >= cur.First && t.slot <= cur.Last }) {
 		return nil
 	}
