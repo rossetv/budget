@@ -43,6 +43,7 @@ type sorter struct {
 	currency   string
 	accounts   map[string]model.Account
 	counted    map[string]bool // in the figures
+	holders    []string
 	currencies map[string]bool // of approved accounts, which pockets are named by
 	debits     map[int64]bool  // banks that mark direct debits themselves
 	numbers    map[int64]bool  // banks that give the other side's account for transfers
@@ -56,11 +57,17 @@ func newSorter(l model.Ledger, currency string) *sorter {
 	for _, a := range l.Accounts {
 		s.accounts[a.Hash] = a
 		s.counted[a.Hash] = a.InFigures()
+		s.holders = append(s.holders, a.Holder)
 		if a.Currency != "" {
 			s.currencies[a.Currency] = true
 		}
 	}
 	return s
+}
+
+// holder says whether a name is that of an approved account's holder: the owner, at another bank too.
+func (s *sorter) holder(name string) bool {
+	return slices.ContainsFunc(s.holders, func(h string) bool { return model.SameName(h, name) })
 }
 
 // accountNumbered finds an approved account by the number the bank names. Of an account connected twice, it
@@ -292,7 +299,9 @@ func (s *sorter) learnBank(all []sorted) {
 		if x.Kind == model.EntryDebit {
 			s.debits[bank] = true
 		}
-		if x.kind == kindSpending && s.otherSide(x.Entry).Number() != "" {
+		// A repayment to the owner's own name says nothing of how the bank names the accounts of others.
+		party := s.otherSide(x.Entry)
+		if x.kind == kindSpending && party.Number() != "" && !(canPair(x.Entry) && s.holder(party.Name)) {
 			s.numbers[bank] = true
 		}
 	}

@@ -65,6 +65,7 @@ func TestADirectDebitIsGuessedOnlyWhereTheBankNamesAccountsAndMarksNoDebits(t *t
 	}{
 		{"names accounts", model.Entry{Kind: model.EntryTransfer, Amount: 1000, Creditor: model.Party{Name: "Jamie", IBAN: someIBAN}}, model.WayDebit},
 		{"names none", model.Entry{Kind: model.EntryTransfer, Amount: 1000, Creditor: model.Party{Name: "Jamie"}}, model.WayTransfer},
+		{"names accounts only in repayments to the owner's own name", model.Entry{Kind: model.EntryTransfer, Amount: 1000, Creditor: model.Party{Name: "EXAMPLE  alex", IBAN: someIBAN}}, model.WayTransfer},
 		{"marks direct debits", model.Entry{Kind: model.EntryDebit, Amount: 1000, Creditor: model.Party{Name: "Gym", IBAN: someIBAN}}, model.WayTransfer},
 	}
 	for _, c := range cases {
