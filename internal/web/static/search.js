@@ -2,10 +2,19 @@
 // Search: every purchase since tracking started, found as you type and narrowed by chips, with what each
 // person paid within the match.
 {
-  const { h, icons, api, words, face, day, cash } = kit;
+  const { h, icons, api, words, face, day, cash, yearOf } = kit;
 
   const WAIT = 250;
   const NEEDLE_MAX = 200;
+  const PAGE = 100;
+
+  // A purchase edited in the sheet is read again by budget.reread; the open search follows, if it is on screen.
+  let refresh = null;
+  const reread = budget.reread;
+  budget.reread = (...args) => {
+    refresh?.();
+    return reread(...args);
+  };
 
   budget.register('search', () => {
     const page = budget.view.page;
@@ -68,7 +77,9 @@
     const shares = h('.srch-shares');
     const line = h('.srch-line', h('b', cash(0, page.currency)), h('span'), h('.srch-each'));
     line.hidden = true;
-    const since = h('small', page.trackFrom ? `Every purchase since ${day(page.trackFrom, { day: 'numeric', month: 'long' })}` : 'Every purchase');
+    const trackDay = (long) =>
+      day(page.trackFrom, { day: 'numeric', month: long ? 'long' : 'short', ...yearOf(page.trackFrom, page.today) });
+    const since = h('small', page.trackFrom ? `Every purchase since ${trackDay(true)}` : 'Every purchase');
     const list = h('ul.srch-list');
     const status = h('.none');
     status.hidden = true;
@@ -81,13 +92,13 @@
       count.textContent = `${result.count} ${result.count === 1 ? 'transaction' : 'transactions'}`;
       shares.replaceChildren(
         ...result.persons
-          .filter((s) => personOf(s.person))
+          .filter((s) => personOf(s.person) && s.total > 0)
           .map((s) => {
             const one = personOf(s.person);
             return h('.srch-share', face(one), h('span', one.name), h('b', cash(s.total, result.currency)));
           }),
       );
-      const from = page.trackFrom ? ` since ${day(page.trackFrom, { day: 'numeric', month: 'short' })}` : '';
+      const from = page.trackFrom ? ` since ${trackDay(true)}` : '';
       line.firstChild.textContent = cash(result.total, result.currency);
       line.children[1].textContent = ` ${count.textContent}${from}`;
       line.lastChild.replaceChildren(
@@ -113,19 +124,30 @@
       if (pageNo) q.set('page', String(pageNo / PAGE));
       return q.toString();
     }
-    const PAGE = 100;
 
-    async function find(from) {
+    // Every page drawn so far, asked for again, as one.
+    async function allPages() {
+      const asks = Array.from({ length: Math.max(1, Math.ceil(drawn / PAGE)) }, (_, i) =>
+        api('GET', `/api/search?${paramsOf(i * PAGE)}`),
+      );
+      const answers = await Promise.all(asks);
+      return { ...answers[0], rows: answers.flatMap((a) => a.rows), more: answers.at(-1).more };
+    }
+
+    // again redraws what is shown without dimming it, and keeps it as it is when the answer fails.
+    async function find(from, again = false) {
       const mine = ++asked;
       const next = from > 0;
-      box.setAttribute('aria-busy', 'true');
-      more.disabled = true;
+      if (!again) {
+        box.setAttribute('aria-busy', 'true');
+        more.disabled = true;
+      }
       try {
-        const answer = await api('GET', `/api/search?${paramsOf(from)}`);
+        const answer = again ? await allPages() : await api('GET', `/api/search?${paramsOf(from)}`);
         if (mine !== asked) return;
         result = answer;
         totals();
-        const rows = answer.rows.map(budget.row);
+        const rows = answer.rows.map((p) => budget.row(p, { dated: true, currency: answer.currency }));
         if (next) list.append(...rows);
         else list.replaceChildren(...rows);
         drawn = from + answer.rows.length;
@@ -134,7 +156,7 @@
           say(icons.search(), h('h3', 'Nothing matches'), on.persons.size + on.categories.size || on.min || text ? 'Try fewer filters or other words.' : 'Nothing has been bought yet.');
         } else say();
       } catch (failure) {
-        if (mine !== asked) return;
+        if (mine !== asked || again) return;
         list.replaceChildren();
         more.hidden = true;
         say(
@@ -167,6 +189,9 @@
       ],
     });
     screen.classList.add('srch');
+    refresh = () => {
+      if (screen.isConnected) find(0, true);
+    };
     return screen;
   });
 }

@@ -130,4 +130,9 @@
   .srch-line {
     display: none;
   }
+  /* On a computer the filters wrap instead of scrolling, so none is cut off. */
+  .srch .chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }

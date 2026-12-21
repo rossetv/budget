@@ -369,12 +369,13 @@
     if (ahead <= 6 && every !== 'month') return weekday(date);
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
-  // The same, with the short weekday and month, for a line that must fit a narrow phone.
-  function shortDay(date, every) {
+  // What a date is "before": today, tomorrow, a weekday up to six days off, and further off the date.
+  function beforeDay(date) {
     const ahead = daysBetween(view.page.today, date);
-    if (ahead <= 1) return dayCalled(date, every);
-    if (ahead <= 6 && every !== 'month') return day(date, { weekday: 'short' });
-    return day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) });
+    if (ahead <= 0) return 'today';
+    if (ahead === 1) return 'before tomorrow';
+    if (ahead <= 6) return `before ${weekday(date)}`;
+    return `before ${day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) })}`;
   }
   const on = (date, every) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date, every);
 
@@ -413,11 +414,10 @@
   }
 
   // The line under the pace: what regular payments still take before the period ends.
-  function paintStill(coming, every) {
+  function paintStill(coming) {
     still.hidden = !coming;
     if (!coming) return;
-    const ahead = daysBetween(view.page.today, coming.by);
-    const by = ahead <= 0 ? 'today' : `before ${shortDay(coming.by, every)}`;
+    const by = beforeDay(coming.by);
     const amount = cash(coming.amount);
     still.setAttribute('aria-label', `${amount} still to come ${by}. Open regular payments`);
     still.replaceChildren(icons.regular(), h('span', h('b', amount), ` still to come ${by}`), icons.arrow());
@@ -509,9 +509,10 @@
     const begun = budget + Math.max(0, extra + (budget ? Math.max(0, period.spent - budget) : 0));
     if (!begun) return [0, 0, 0];
     const left = (budgetLeft / begun) * 100;
-    const owed = ((period.stillToCome?.amount || 0) / begun) * 100;
     const extras = (Math.max(0, extra) / begun) * 100;
-    return [left, extras, Math.min(owed, Math.max(0, 100 - left - extras))];
+    // What is still to come is cut from the end of what is left, so the bar never grows past its whole.
+    const owed = Math.min(((period.stillToCome?.amount || 0) / begun) * 100, Math.max(0, left));
+    return [Math.max(0, left) - owed, extras, owed];
   }
 
   function rowsOfSplit(kind, said, still) {
@@ -584,7 +585,7 @@
     vars(bar.children[0], { '--v': `${budget}%` });
     vars(bar.children[1], { '--l': `${budget + due}%`, '--v': `${extra}%` });
     vars(bar.children[2], { '--l': `${budget}%`, '--v': `${due}%` });
-    paintStill(past ? null : w.stillToCome, w.every);
+    paintStill(past ? null : w.stillToCome);
     rowsOfSplit(past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget', named(w), still);
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);
@@ -856,7 +857,8 @@
 
   // The pair a purchase shows: the large figure and the small one under it. With the person's own currency
   // being the one it was paid in, the original leads and what the account paid follows.
-  function amounts(p) {
+  function amounts(p, listed) {
+    if (listed) return { big: kit.cash(Math.abs(p.amount), listed), small: p.original && paidAs(p.original) };
     const ago = agoOf.get(p);
     const { rate, currency } = answerAt(ago);
     const own =
@@ -897,12 +899,21 @@
 
   const counts = (p) => !p.excluded && (p.as === 'spending' || p.as === 'refund');
 
-  function row(p) {
+  // Where a row stands in a list of many days: its day, and the time on today's.
+  function stamp(p) {
+    const gap = daysBetween(p.date, view.page.today);
+    if (gap === 0) return ['Today', p.time].filter(Boolean).join(' ');
+    if (gap === 1) return 'Yesterday';
+    return day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(p.date, view.page.today) });
+  }
+
+  // A row of the home list; in a list across days, { dated, currency } names the day and the list's currency.
+  function row(p, { dated = false, currency = null } = {}) {
     const moneyIn = p.as === 'refund' || p.as === 'income';
     const green = moneyIn && !p.excluded;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
     const cat = p.category ? categoryOf(p) : null;
-    let { big, small } = amounts(p);
+    let { big, small } = amounts(p, currency);
     if (p.kind === 'foreign') {
       big = p.original?.amount ? paidAs(p.original) : '';
       small = '';
@@ -917,9 +928,13 @@
         h(
           'span.what',
           h('b', p.name),
-          h('small', capital([p.time, how, kindWord(p)].filter(Boolean).join(', '))),
+          h(
+            'small',
+            capital([dated ? stamp(p) : p.time, how, kindWord(p)].filter(Boolean).join(', ')) +
+              (dated && p.category ? ` · ${p.category}` : ''),
+          ),
           p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
-          p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
+          !dated && p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
@@ -956,7 +971,7 @@
               h('h3', dayName(d.date, period)),
               h('span', d.purchases.some(counts) ? cash(d.total, false, ago) : ''),
             ),
-            h('ul', d.purchases.map(row)),
+            h('ul', d.purchases.map((p) => row(p))),
           ),
         ),
       ];
@@ -1618,6 +1633,7 @@
     pulled: () => Y,
     farPulled: () => Y > PULL + 10,
     reread,
+    beforeDay,
     apply,
     connect,
     start,

@@ -114,13 +114,14 @@
   max-width: 100%;
   min-height: 44px;
   margin-top: 8px;
-  padding: 0 14px;
+  padding: 8px 14px;
   border: 0;
   border-radius: 22px;
   background: rgb(255 255 255/0.16);
   color: #fff;
   font: inherit;
   font-size: 15px;
+  line-height: 1.3;
   text-align: left;
 }
 .still[hidden] {
@@ -128,9 +129,10 @@
 }
 .still > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: pretty;
+}
+.still > svg {
+  flex: none;
 }
 .still b {
   font-weight: 600;
@@ -142,4 +144,77 @@
 .bar i.due {
   background: repeating-linear-gradient(135deg, var(--extra) 0 5px, rgb(255 209 102/0.6) 5px 9px);
   border-radius: 0;
+}
+.reg-times {
+  font-weight: 500;
+  color: var(--mute);
+}
+/* The card's bar and legend, and the sentence that goes with them, are for a computer's wide card. */
+.reg-wide,
+.reg-wide-text {
+  display: none;
+}
+.reg-bar {
+  display: flex;
+  height: 16px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgb(255 255 255/0.18);
+}
+.reg-bar i {
+  height: 100%;
+  background: #fff;
+  transition: width 0.4s var(--soft);
+}
+.reg-bar i.due {
+  background: repeating-linear-gradient(135deg, var(--extra) 0 5px, rgb(255 209 102/0.6) 5px 9px);
+}
+.reg-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 15px;
+}
+.reg-legend div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reg-legend span {
+  flex: 1;
+}
+.reg-legend i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: #fff;
+}
+.reg-legend i.due {
+  background: var(--extra);
+}
+.reg-legend i.spent {
+  background: rgb(255 255 255/0.18);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255/0.5);
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .reg-wide {
+    display: block;
+  }
+  .reg-wide[hidden] {
+    display: none;
+  }
+  .reg-phone {
+    display: none;
+  }
+  .reg-wide-text {
+    display: inline;
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reg-bar i {
+    transition: none;
+  }
 }
