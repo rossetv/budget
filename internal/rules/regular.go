@@ -31,6 +31,7 @@ type Regular struct {
 	DirectDebit bool
 	Amount      model.Cents // the usual one, now
 	Previous    *model.Cents
+	PreviousDay model.Date // when the one before the price change was paid; empty without a previous price
 	// Flag is up or down while the latest payment is the one that changed price, stopped when the next
 	// one is late by more than its allowance, and none otherwise.
 	Flag     model.RegularFlag
@@ -43,7 +44,8 @@ type line struct {
 	amount, first model.Cents
 	firstDay      model.Date
 	previous      model.Cents
-	changed       bool // the latest payment was a new price
+	previousDay   model.Date // the last payment at the previous price
+	changed       bool       // the latest payment was a new price
 	slot, day     model.Date
 	name          string
 	directDebit   bool
@@ -92,15 +94,41 @@ func regularsOf(key string, all []Purchase, today model.Date) []Regular {
 			since[r.Rhythm][amount] = r.since
 		}
 	}
-	var out []Regular
+	type found struct {
+		r model.Rhythm
+		l *line
+	}
+	var lines []found
 	for r, starts := range since {
 		for _, l := range readLines(r, starts, all) {
-			if g, ok := l.regular(key, r, today); ok {
-				out = append(out, g)
-			}
+			lines = append(lines, found{r, l})
+		}
+	}
+	// A stream's id is its place among those at the merchant of the same cadence, oldest first, counting the ones
+	// since forgotten. It holds no date, since a member could try the days against it to learn a date before
+	// their look-back.
+	slices.SortFunc(lines, func(a, b found) int {
+		return cmp.Or(cmp.Compare(a.l.firstDay, b.l.firstDay), cmp.Compare(a.l.first, b.l.first),
+			cmp.Compare(a.r.Every, b.r.Every), cmp.Compare(a.r.Day, b.r.Day))
+	})
+	var out []Regular
+	ordinal := map[model.Cadence]int{}
+	for _, f := range lines {
+		cadence := cadenceOf(f.r)
+		n := ordinal[cadence]
+		ordinal[cadence]++
+		if g, ok := f.l.regular(key, f.r, n, today); ok {
+			out = append(out, g)
 		}
 	}
 	return out
+}
+
+func cadenceOf(r model.Rhythm) model.Cadence {
+	if r.Every == model.Monthly {
+		return model.CadenceMonthly
+	}
+	return model.CadenceWeekly
 }
 
 // readLines goes through the purchases that fit a rhythm, one cycle at a time.
@@ -135,7 +163,7 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, all []Purchase
 			}
 			if i := slices.IndexFunc(lines, func(l *line) bool { return !paid[l] }); i >= 0 && p.Day == slot {
 				l := lines[i]
-				l.previous, l.amount = l.amount, p.Amount
+				l.previous, l.previousDay, l.amount = l.amount, l.day, p.Amount
 				l.pay(slot, p, true)
 				paid[l] = true
 			} else if s, ok := starts[p.Amount]; ok && p.Day >= s {
@@ -167,7 +195,7 @@ func (l *line) pay(slot model.Date, p Purchase, changed bool) {
 }
 
 // regular makes the payment a line stands for, unless it has missed enough cycles to be forgotten.
-func (l *line) regular(key string, r model.Rhythm, today model.Date) (Regular, bool) {
+func (l *line) regular(key string, r model.Rhythm, ordinal int, today model.Date) (Regular, bool) {
 	allowance := shift(r.Every)
 	next := nextStart(r, l.slot)
 	missed, due := 0, next
@@ -178,12 +206,9 @@ func (l *line) regular(key string, r model.Rhythm, today model.Date) (Regular, b
 	if missed >= missedBeforeDropped {
 		return Regular{}, false
 	}
-	cadence := model.CadenceWeekly
-	if r.Every == model.Monthly {
-		cadence = model.CadenceMonthly
-	}
+	cadence := cadenceOf(r)
 	g := Regular{
-		ID: streamID(key, cadence, l.firstDay, l.first), Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
+		ID: streamID(key, cadence, ordinal), Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
 		DirectDebit: l.directDebit, Amount: l.amount, Flag: model.RegularNone, LastSeen: l.day, Next: next,
 	}
 	switch {
@@ -191,7 +216,7 @@ func (l *line) regular(key string, r model.Rhythm, today model.Date) (Regular, b
 		g.Flag, g.Next = model.RegularStopped, ""
 	case l.changed:
 		prev := l.previous
-		g.Previous = &prev
+		g.Previous, g.PreviousDay = &prev, l.previousDay
 		g.Flag = model.RegularUp
 		if prev > l.amount {
 			g.Flag = model.RegularDown
@@ -200,8 +225,8 @@ func (l *line) regular(key string, r model.Rhythm, today model.Date) (Regular, b
 	return g, true
 }
 
-func streamID(key string, cadence model.Cadence, first model.Date, amount model.Cents) string {
-	sum := sha256.Sum256([]byte(key + "\x00" + string(first) + "\x00" + strconv.FormatInt(int64(amount), 10)))
+func streamID(key string, cadence model.Cadence, ordinal int) string {
+	sum := sha256.Sum256([]byte(key + "\x00" + strconv.Itoa(ordinal)))
 	return string(cadence) + "/" + hex.EncodeToString(sum[:6])
 }
 

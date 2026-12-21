@@ -64,6 +64,31 @@ func TestAMonthlyPriceRiseOnItsDayKeepsTheStream(t *testing.T) {
 	}
 }
 
+func TestTheStreamIdHoldsNoDateOfThePayments(t *testing.T) {
+	early := only(t, FindRegular(buy("tv", 1199, "2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"), monday))
+	late := only(t, FindRegular(buy("tv", 1199, "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"), monday))
+	if early.ID != late.ID {
+		t.Errorf("the id follows the first day: %s, %s", early.ID, late.ID)
+	}
+	// A second stream at the same place, begun later, leaves the first one's id as it was.
+	both := FindRegular(join(buy("tv", 1199, "2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"), buy("tv", 900, "2026-10-20", "2026-11-20", "2026-12-20")), monday)
+	if len(both) != 2 {
+		t.Fatalf("got %+v", both)
+	}
+	for _, g := range both {
+		if g.Amount == 1199 && g.ID != early.ID {
+			t.Errorf("the older stream was renamed: %s, was %s", g.ID, early.ID)
+		}
+	}
+}
+
+func TestThePreviousPaymentCarriesItsRealDay(t *testing.T) {
+	g := only(t, FindRegular(join(buy("tv", 1199, "2026-09-15", "2026-10-15", "2026-11-13"), buy("tv", 1399, "2026-12-15")), monday))
+	if g.Flag != model.RegularUp || g.PreviousDay != "2026-11-13" {
+		t.Fatalf("got %+v", g)
+	}
+}
+
 func TestAPriceFallIsDown(t *testing.T) {
 	g := only(t, FindRegular(join(buy("tv", 1399, "2026-09-15", "2026-10-15", "2026-11-15"), buy("tv", 1199, "2026-12-15")), monday))
 	if g.Flag != model.RegularDown || *g.Previous != 1399 {
