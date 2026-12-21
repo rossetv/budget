@@ -3191,6 +3191,58 @@ try {
   });
 
   await withState('limits', 'alex', async (dev) => {
+    await check('a category with no limit says what was spent in it this month', async () => {
+      const page = await open(dev.address, phone);
+      await fromMenu(page, 'Limits', 'Limits');
+      await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+      const lines = await page.run(`[...top_().querySelectorAll('.limits-row')].filter((r) => r.querySelector('.left.add')).map((r) => r.querySelector('.sub')?.textContent || '')`);
+      expect(lines.length > 0 && lines.every((l) => /^(?:[€£$]\S+ spent this month|Nothing spent this month)$/.test(l)), `the unset rows read ${JSON.stringify(lines)}`);
+      await finished(page);
+    });
+  });
+
+  // the second day of a month has no forecast, the third has
+  for (const [day, early] of [['2027-05-02', true], ['2027-05-03', false]]) {
+    await withState('limits', 'alex', async (dev) => {
+      await check(`a month's limit gives no forecast on its ${early ? 'second' : 'third'} day`, async () => {
+        const page = await open(dev.address, { width: 360, height: 640 });
+        await fromMenu(page, 'Limits', 'Limits');
+        await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+        expect(!!(await page.run(`${limitOf('Eating out')}`)).early === early, `Eating out on ${day} is ${early ? 'not ' : ''}early`);
+        await tap(page, 'button.limits-row', 'Eating out');
+        await page.settled();
+        const card = await page.run(`top_().querySelector('.limits-card').innerText`);
+        expect(card.includes('Too early to tell where this lands.') === early, `Eating out on ${day} reads “${card}”`);
+        expect(early ? !/At this pace|On course/.test(card) : /At this pace|On course/.test(card), `Eating out on ${day} reads “${card}”`);
+        await finished(page);
+      });
+    }, day);
+  }
+
+  // a week's second day has a forecast; counted from where tracking began, its first has none
+  await withState('limits', 'alex', async (dev) => {
+    await check('a week limit gives no forecast on the day tracking began, and one the day after', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      const { today } = await asJson(page, '/api/period?ago=0');
+      for (const [back, early] of [[0, true], [1, false]]) {
+        const from = new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10);
+        expect((await ask(page, 'PUT', '/api/tracking', { from }))[0] === 204, 'the tracking start was not saved');
+        expect(!!(await asJson(page, '/api/limits')).rows.find((r) => r.name === 'Transport').early === early, `Transport with tracking from ${from} is ${early ? 'not ' : ''}early`);
+      }
+      await ask(page, 'PUT', '/api/tracking', { from: today });
+      await page.run('location.reload()');
+      await page.run(PAGE_HELPERS);
+      await fromMenu(page, 'Limits', 'Limits');
+      await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+      await tap(page, 'button.limits-row', 'Transport');
+      await page.settled();
+      const card = await page.run(`top_().querySelector('.limits-card').innerText`);
+      expect(card.includes('Too early to tell where this lands.'), `Transport reads “${card}”`);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
     await check('limits changed in two categories at once are both kept, and a limit is each week or each month', async () => {
       const page = await open(dev.address, { width: 360, height: 640 });
       await fromMenu(page, 'Limits', 'Limits');
@@ -3350,6 +3402,26 @@ try {
     await everyBarCompares(page);
     await fits(page);
     await finished(page);
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('every category chip of trends can be reached on a computer, where they wrap, and the budget key has its dashed swatch', async () => {
+      const page = await open(dev.address, computer);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelectorAll('.tr-bar').length > 3 && top_().querySelectorAll('.chips .chip').length > 4`, 'the chips');
+      await page.settled();
+      const chips = await page.run(`(() => {
+        const row = top_().querySelector('.chips');
+        const box = row.getBoundingClientRect();
+        const all = [...row.querySelectorAll('.chip')].map((c) => c.getBoundingClientRect());
+        return { spill: row.scrollWidth - row.clientWidth, cut: all.filter((r) => r.right > box.right + 1 || r.right > innerWidth).length, count: all.length };
+      })()`);
+      expect(chips.spill <= 0 && chips.cut === 0, `the chips scroll sideways or are cut: ${JSON.stringify(chips)}`);
+      const swatch = await page.run(`(() => { const s = getComputedStyle(top_().querySelector('.tr-key'), '::before'); return s.borderTopStyle + ' ' + s.width; })()`);
+      expect(swatch === 'dashed 16px', `the budget key's swatch is “${swatch}”`);
+      await snap(page, 'trends-chips');
+      await finished(page);
+    });
   });
 
   await withState('trends', 'alex', async (dev) => {
@@ -3539,7 +3611,7 @@ try {
     await hasRows(page, /Groceries → Transport/);
     // with past purchases off, the same rows say they stay as they are
     await page.run(`top_().querySelector('.rl-past input').click()`);
-    await page.until(`/Would match, left as they are/.test(top_().innerText) && /Past purchases stay as they are/.test(top_().innerText)`, 'the rows of a rule for later purchases only');
+    await page.until(`/Would match, left as they are/.test(top_().innerText) && /^\\d+ past purchases? match(?:es)?\\. (?:They stay|It stays) as (?:they are|it is); new ones will follow this rule\\.$/.test(top_().querySelector('.rl-sum').textContent)`, 'the rows of a rule for later purchases only');
     expect(!(await page.run(`top_().querySelector('.rl-preview').innerText`)).includes('→'), 'a row of a rule that leaves past purchases alone shows a change');
     await page.run(`top_().querySelector('.rl-past input').click()`);
 
@@ -3646,6 +3718,9 @@ try {
         const text = await page.run(`top_().innerText`);
         expect(!zeroMoney.test(text), 'a figure shows as 0.00');
         expect(/^Matches \d+ past purchases? within what you can see; /.test(await summary(page)), `a member’s preview reads “${await summary(page)}”`);
+        await page.run(`top_().querySelector('.rl-past input').click()`);
+        await page.until(`/^\\d+ past purchases? match(?:es)? within what you can see\\. /.test(top_().querySelector('.rl-sum').textContent)`, 'the preview of a rule for later purchases only');
+        await page.run(`top_().querySelector('.rl-past input').click()`);
         await fits(page);
         await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
         await snap(page, 'rules-member');
@@ -3654,6 +3729,34 @@ try {
         await page.until(`top_().querySelectorAll('.rl-rule').length === 4`, 'a member’s rule');
         // so that the second look starts with the three rules
         await ask(page, 'DELETE', `/api/rules/${(await asJson(page, '/api/rules')).rules.at(-1).id}`);
+        await finished(page);
+      }
+    });
+  });
+
+  // on a computer the blue card keeps its height: what the form holds scrolls inside, and the line under it and Save stay in reach
+  await withState('rules', 'alex', async (dev) => {
+    await check('the preview line and Save of a new rule can be reached by mouse on a computer, with every amount band', async () => {
+      for (const size of [{ width: 1280, height: 800 }, { width: 1280, height: 720 }]) {
+        const page = await open(dev.address, size, true);
+        await fromMenu(page, 'Category rules', 'Category rules');
+        await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the rules');
+        const reach = (selector, text) => page.run(`(() => {
+          const e = byText_(${quoted(selector)}, ${quoted(text)}, top_());
+          const r = e.getBoundingClientRect();
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!at && e.contains(at) && r.top >= 0 && r.bottom <= innerHeight;
+        })()`);
+        for (const [band, amount] of [['', ''], ['Under…', '10'], ['or more', '40']]) {
+          await fill(page, 'cafe', 'Eating out', band, amount);
+          await page.until(`/match|Matches/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
+          await page.settled();
+          expect(await reach('button', 'Save rule'), `Save cannot be reached at ${size.width}x${size.height}, ${band || 'any amount'}`);
+          expect(await reach('p.rl-sum', ''), `the preview line cannot be reached at ${size.width}x${size.height}, ${band || 'any amount'}`);
+          await snap(page, `rules-reach-${size.height}`);
+          if (band) await tap(page, 'button.rl-pill', 'Any amount');
+        }
+        await fits(page);
         await finished(page);
       }
     });
