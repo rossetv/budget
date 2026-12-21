@@ -1943,7 +1943,7 @@ try {
       const repayment = (await daysOf(page))[0].purchases.find((p) => p.name === 'Alex Robin Sample');
       await openPurchaseSheet(page, 'Alex Robin Sample');
       expect(await page.run(`document.getElementById('sheet').textContent.includes('Exclude from analytics')`), 'the sheet has no Exclude from analytics');
-      expect(!(await page.run(`document.getElementById('exclude-switch').checked`)), 'the repayment starts excluded');
+      expect(!(await page.run(`document.getElementById('exclude-switch').checked`)), 'the repayment starts counted, not excluded');
       await flipExcluded(page, repayment.id, true);
       await page.until(`!!(${rowWith('Alex Robin Sample')})?.matches('li.off')`, 'the row to fade');
       expect((await spent()) === before - 612_35, `the spending went from ${before} to ${await spent()}`);
@@ -1981,7 +1981,7 @@ try {
     expect(!(await page.run(`!!document.querySelector('.split > .late')`)), 'the budget line is late on the day it is due');
     const said = await page.run(`document.querySelector('p.say').textContent`);
     expect(/hasn.t arrived yet/.test(said) && said.includes('due today'), `the sentence reads “${said}”`);
-    expect((await page.run(`document.querySelector('.week').dataset.tone`)) === 'ok', 'the top took the warning colour on the day it is due');
+    expect((await page.run(`document.querySelector('.week').dataset.tone`)) === 'ok', 'the top kept the calm colour on the day it is due');
     await fits(page);
     await snap(page, 'budget-due');
     await finished(page);
