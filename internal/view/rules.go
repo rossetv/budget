@@ -187,7 +187,7 @@ func (s *sight) candidates(ctx context.Context) ([]candidate, error) {
 
 // classify sorts what the rule matches, and names the ids it would write.
 func classify(rule model.CategoryRule, existing []model.CategoryRule, cands []candidate) (model.RulePreview, []string) {
-	preview := model.RulePreview{Changes: []model.RuleChange{}}
+	preview := model.RulePreview{Changes: []model.RuleChange{}, Stays: []model.RuleStay{}}
 	var ids []string
 	for _, c := range cands {
 		if !rule.Matches(c.name, c.amount) {
@@ -200,8 +200,13 @@ func classify(rule model.CategoryRule, existing []model.CategoryRule, cands []ca
 			ids = append(ids, c.purchase.ID)
 		case model.OutcomeSame:
 			preview.Same++
+			preview.Stays = append(preview.Stays, model.RuleStay{Purchase: c.purchase, From: c.current, Why: model.StaySame})
+		case model.OutcomeKeptHand:
+			preview.Kept++
+			preview.Stays = append(preview.Stays, model.RuleStay{Purchase: c.purchase, From: c.current, Why: model.StayHand})
 		default:
 			preview.Kept++
+			preview.Stays = append(preview.Stays, model.RuleStay{Purchase: c.purchase, From: c.current, Why: model.StayRule})
 		}
 	}
 	return preview, ids

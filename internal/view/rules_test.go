@@ -231,3 +231,40 @@ func TestBadDraftsAreRefusedWithTheFieldAtFault(t *testing.T) {
 		t.Errorf("rules %+v", page)
 	}
 }
+
+func TestAPreviewListsWhatItLeavesAsItIsAndWhy(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	pre, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	why := map[string]string{}
+	for _, s := range pre.Stays {
+		why[s.Purchase.Name+string(s.Purchase.Date)] = s.Why
+	}
+	if len(pre.Stays) != pre.Same+pre.Kept || len(pre.Stays) != 3 {
+		t.Fatalf("stays %+v", pre.Stays)
+	}
+	if why["Dock Cafe2027-05-02"] != model.StayHand || why["Quay Cafe2027-05-02"] != model.StayRule || why["Quay Cafe2027-05-01"] != model.StayRule {
+		t.Errorf("why %v", why)
+	}
+	rule := model.CategoryRule{Position: 1, Key: "cafe", Band: model.BandAny, Category: model.CategoryEatingOut}
+	cands := []candidate{{name: "Pin Cafe", current: model.CategoryEatingOut, source: model.SourcePin}}
+	if same, _ := classify(rule, nil, cands); same.Same != 1 || len(same.Stays) != 1 || same.Stays[0].Why != model.StaySame || same.Stays[0].From != model.CategoryEatingOut {
+		t.Errorf("same-category stays %+v", same)
+	}
+}
+
+func TestAPreviewPurchaseIsPaidInTheAccountsCurrencyForSomeoneWhoChoseAnother(t *testing.T) {
+	t.Parallel()
+	h := translated(t, fakeRates{"2027-04-01": 500})
+	over := model.RuleDraft{Contains: "grocer", Band: model.BandOver, Amount: ptr(model.Cents(30000)), Category: model.CategoryEatingOut}
+	pre, err := h.PreviewRule(t.Context(), h.sam, over)
+	h.must(err)
+	if len(pre.Changes) != 1 {
+		t.Fatalf("changes %+v", pre.Changes)
+	}
+	// the rule's amount is the account's, and so is Paid; Amount is the tenge shown
+	if p := pre.Changes[0].Purchase; p.Paid == nil || *p.Paid != 30840 || p.Amount != 30840*5 {
+		t.Errorf("amount %d paid %v", p.Amount, p.Paid)
+	}
+}

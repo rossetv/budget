@@ -27,4 +27,19 @@ type RulePreview struct {
 	Changes []RuleChange `json:"changes"` // would change: no category, or another one
 	Same    int          `json:"same"`    // already in the rule's category
 	Kept    int          `json:"kept"`    // picked by hand, or by a rule above
+	// Stays lists the Same and Kept purchases, in the order Changes is.
+	Stays []RuleStay `json:"stays"`
 }
+
+// RuleStay is one purchase a rule matches and leaves as it is.
+type RuleStay struct {
+	Purchase Purchase `json:"purchase"`
+	From     int64    `json:"from"` // the category it shows now, 0 for none
+	Why      string   `json:"why"`  // StaySame, StayHand or StayRule
+}
+
+const (
+	StaySame = "same" // already in the rule's category
+	StayHand = "hand" // picked by hand
+	StayRule = "rule" // put by a rule that comes earlier
+)
