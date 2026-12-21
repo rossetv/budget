@@ -92,7 +92,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 
 - The insights figures are the household's, without who paid; `/api/insights/day` answers 403 `out-of-reach` for a day before the person's look-back, as `Period` does.
 - A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
-- Every insights page and the day sheet are in one currency: the person's own when every day the pages read has a rate (both ranges and the week before), else the account's. The hero's `spent` and the lists' `total` are the same figure. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` means older history exists that the person may not see.
+- Every insights page and the day sheet are in one currency: the person's own when every day the pages read has a rate (both ranges and the week before), else the account's. The hero's `spent` and the lists' `total` are the same figure. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run reached the start of what they may count, whatever is stored before it.
 - `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.

@@ -318,11 +318,16 @@ func (g *glance) recap(week model.InsightsSpan) *model.InsightsRecap {
 
 // streak counts back from the week that begins on monday. It stops at a week the person may not see all of, one
 // before the oldest period, and one without a budget on every day: there the history it may count ends. The run
-// is an edge only where older history exists that the person may not see.
+// is an edge for a person with a look-back limit when it ran into the limit or the start of the history, whether or
+// not anything is stored before the limit: the page must not tell.
 func (g *glance) streak(monday model.Date) *model.InsightsStreak {
 	var runs []int // newest first; the last one is cut where the history ends
-	n, weeks := 0, 0
-	for ; weeks < glanceWeeks && g.visible(monday) && monday >= g.oldest; weeks, monday = weeks+1, monday.AddDays(-7) {
+	n, ended := 0, false
+	for weeks := 0; weeks < glanceWeeks; weeks, monday = weeks+1, monday.AddDays(-7) {
+		if !g.visible(monday) || monday < g.oldest {
+			ended = true
+			break
+		}
 		spent, budget := g.tally(monday, monday.AddDays(6))
 		if budget == nil {
 			break
@@ -338,7 +343,7 @@ func (g *glance) streak(monday model.Date) *model.InsightsStreak {
 	if len(runs) == 1 && n == 0 {
 		return nil // not even the last week could be counted
 	}
-	s := &model.InsightsStreak{Weeks: runs[0], Edge: !g.visible(monday) && g.oldest < g.from}
+	s := &model.InsightsStreak{Weeks: runs[0], Edge: ended && g.s.money.since != ""}
 	s.Best = !s.Edge && s.Weeks > 0 && len(runs) > 1 && s.Weeks > slices.Max(runs[1:])
 	return s
 }

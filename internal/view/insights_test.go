@@ -339,20 +339,31 @@ func TestInsightsOverviewSpentSoFarIsTheSumTheListsTotalShows(t *testing.T) {
 	}
 }
 
-func TestInsightsOverviewStreakEdgeMeansHistoryBeyondTheLookBackExists(t *testing.T) {
+func TestInsightsOverviewStreakEdgeDependsOnWhoLooksAndNotOnWhatLiesBeforeTheLookBack(t *testing.T) {
 	t.Parallel()
-	var entries []model.Entry
-	for i := range 9 { // each Monday from 1 March to 26 April
-		entries = append(entries, bought(model.Date("2027-03-01").AddDays(7*i), "1111", 100))
+	// A run of weeks, each Monday from first to 26 April, with a weekly budget.
+	weeksFrom := func(first model.Date, weeks int) *home {
+		var entries []model.Entry
+		for i := range weeks {
+			entries = append(entries, bought(first.AddDays(7*i), "1111", 100))
+		}
+		h, _ := oneAccount(t, tuesday, 100000, entries...)
+		h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
+		return h
 	}
-	h, _ := oneAccount(t, tuesday, 100000, entries...)
-	h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
-	if got := h.overview(h.alex, model.InsightsWeek).Streak; got == nil || *got != (model.InsightsStreak{Weeks: 9}) {
-		t.Errorf("nothing earlier exists: %+v", got)
+	// A month back starts on Monday 29 March, so Sam counts five weeks with or without anything before it.
+	older, alone := weeksFrom("2027-03-01", 9), weeksFrom("2027-03-29", 5)
+	for name, h := range map[string]*home{"older history stored": older, "nothing before": alone} {
+		if got := h.overview(h.sam, model.InsightsWeek).Streak; got == nil || *got != (model.InsightsStreak{Weeks: 5, Edge: true}) {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
-	// A month back starts on Monday 29 March: the four weeks before it are not seen, so the run may be longer.
-	if got := h.overview(h.sam, model.InsightsWeek).Streak; got == nil || *got != (model.InsightsStreak{Weeks: 5, Edge: true}) {
-		t.Errorf("history is cut by the look-back: %+v", got)
+	if a, b := asJSON(t, older.overview(older.sam, model.InsightsWeek)), asJSON(t, alone.overview(alone.sam, model.InsightsWeek)); a != b {
+		t.Errorf("what lies before the look-back shows:\n%s\n%s", a, b)
+	}
+	// Alex sees everything, so the true start of the history is no edge.
+	if got := older.overview(older.alex, model.InsightsWeek).Streak; got == nil || *got != (model.InsightsStreak{Weeks: 9}) {
+		t.Errorf("an unlimited person at the start of the history: %+v", got)
 	}
 }
 
