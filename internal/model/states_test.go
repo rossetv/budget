@@ -123,7 +123,9 @@ func checkSums(t *testing.T, p PeriodPage) {
 	for _, d := range f.Days {
 		var total Cents
 		for i, b := range d.Purchases {
-			total += b.Amount
+			if !b.Excluded && (b.As == FlowSpending || b.As == FlowRefund) {
+				total += b.Amount
+			}
 			if i > 0 && b.Time > d.Purchases[i-1].Time {
 				t.Errorf("%s is out of order: newest first, then those without a time", b.Name)
 			}
