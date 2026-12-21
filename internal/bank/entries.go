@@ -236,7 +236,7 @@ func entry(raw json.RawMessage, a model.Account, now time.Time, loc *time.Locati
 // kindWords are the words that say what an entry is: those of ISO 20022's transaction codes, which many
 // banks use, and plain English ones. The first kind whose words appear wins, so that a cash withdrawal
 // with a card is cash and a card's fee is a fee. A refund is a card kind: the rules count a credit of that
-// kind as money back for a payment.
+// kind as a refund of a payment.
 var kindWords = []struct {
 	kind  model.EntryKind
 	words []string

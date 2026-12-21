@@ -29,7 +29,7 @@ var (
 	ErrNoRate        = errors.New("no rate is known for these currencies")
 	ErrNameTaken     = errors.New("another category has that name")
 	ErrNoCategory    = errors.New("no such category")
-	ErrWrongList     = errors.New("a category of the other list: spending and money back take a spending category, money in an income one")
+	ErrWrongList     = errors.New("a category of the other list: spending and refunds take a spending category, money in an income one")
 )
 
 // NotTrackedError is an ErrOutOfReach for a day before the tracking start, which From is.
@@ -253,7 +253,7 @@ type Rules interface {
 	Hidden(from Date) int
 }
 
-// Spending is a listed transaction: a purchase, money back for one, or money in, of any kind.
+// Spending is a listed transaction: a purchase, a refund of one, or money in, of any kind.
 type Spending struct {
 	Entry
 	Cost       Cents // money out positive, money in negative, whether refund or income; 0 for a foreign one
@@ -284,7 +284,7 @@ const (
 	KindForeign   Kind = "foreign" // in a currency other than its account's
 )
 
-// Flow is what a transaction counts as: spending, money back for spending, or income.
+// Flow is what a transaction counts as: spending, a refund of spending, or income.
 type Flow string
 
 const (
@@ -312,7 +312,7 @@ const (
 )
 
 // Flow decides from the entry alone what it counts as: money out is spending; money in on a card, or a
-// direct debit paid back, is money back for spending; any other money in is income.
+// direct debit paid back, is a refund of spending; any other money in is income.
 func (e Entry) Flow() Flow {
 	switch {
 	case !e.Credit:
@@ -324,7 +324,7 @@ func (e Entry) Flow() Flow {
 	}
 }
 
-// Spent is the cost when it counts as spending or money back, else 0.
+// Spent is the cost when it counts as spending or a refund, else 0.
 func (s Spending) Spent() Cents {
 	if s.Excluded || s.As == FlowIncome {
 		return 0

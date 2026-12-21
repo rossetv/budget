@@ -204,7 +204,7 @@ type purchase struct {
 	Date          model.Date `json:"date"`
 	Time          string     `json:"time"` // 15:04 in the person's time zone, empty when the bank gives no time
 	Amount        money      `json:"amount"`
-	Refund        bool       `json:"refund"` // money back for spending: the amount is negative
+	Refund        bool       `json:"refund"` // a refund of spending: the amount is negative
 	Pending       bool       `json:"pending"`
 	Way           string     `json:"way"` // how it was paid: card, direct debit, bank transfer or other
 	// Kind is what sort of transaction it is: empty for a plain one, else move, exchange, check, cancelled,

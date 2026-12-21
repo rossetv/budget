@@ -82,7 +82,7 @@ var states = []state{
 	{"details", sam, "/", "open a purchase", withNoteAndReceipt},
 	{"debit", alex, "/", "open the direct debit", now(purchases)},
 	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
-	{"refund", alex, "/", "open the money back", now(purchases)},
+	{"refund", alex, "/", "open the refund", now(purchases)},
 	{"settings", alex, "/", "open Settings from the menu, where another bank can be connected", withSample},
 	{"updated", alex, "/", "open Settings, then the budgets: the days before this Monday are single days with no budget", updated},
 	{"settings-by-hand", alex, "/", "open Settings from the menu", settingsByHand},

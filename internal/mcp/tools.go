@@ -247,7 +247,7 @@ type figures struct {
 	TrackFrom  model.Date      `json:"trackingBegan,omitempty"`
 	Period     *period         `json:"period"` // null while there are no figures
 	Budget     *money          `json:"budget"` // the whole period's; null when it has none
-	Spent      *money          `json:"spent"`  // money back taken off
+	Spent      *money          `json:"spent"`  // refunds taken off
 	LeftOver   *money          `json:"leftOver,omitempty"`
 	Balance    *balance        `json:"balance,omitempty"`
 	BudgetLeft *money          `json:"budgetLeft,omitempty"`
@@ -687,7 +687,7 @@ var neverSpending = []string{
 	"Anything dated before the day tracking began, when the admin chose one: it is not shown, and comes back if the start moves earlier.",
 	"Excluded transactions count in no total. A person can exclude one; the app always excludes moves between the household's own accounts and pockets (an account at another bank included), currency exchanges, card checks of nothing, declined, cancelled and scheduled payments, and anything in another currency than its account's. Each is still listed, with its kind, excluded and excludedBy.",
 	"A matched budget top-up cannot be excluded: it always counts.",
-	"Income, such as salary or money from someone else, counts only in income_totals: never in spending totals or what is left of the budget. Money back from a shop (a refund) is listed as negative spending.",
+	"Income, such as salary or money from someone else, counts only in income_totals: never in spending totals or what is left of the budget. A refund from a shop is listed as negative spending.",
 	"Accounts the admin has not chosen to count: they are never shown.",
 }
 

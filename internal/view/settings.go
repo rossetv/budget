@@ -14,7 +14,7 @@ const (
 	maxShops = 50
 )
 
-// plainSpending is a purchase or money back for one on a way of paying, as against money in or a line that
+// plainSpending is a purchase or a refund of one on a way of paying, as against money in or a line that
 // only moves money: only those say who holds a card.
 func plainSpending(b model.Spending) bool {
 	return b.Kind == model.KindPlain && b.As != model.FlowIncome

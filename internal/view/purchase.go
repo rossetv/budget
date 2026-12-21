@@ -1,7 +1,6 @@
 package view
 
 import (
-	"context"
 	"net/url"
 	"strings"
 
@@ -96,30 +95,6 @@ func (s *sight) categoryOf(b model.Spending, rule model.Merchant) (name string, 
 		return c.Name, id
 	}
 	return "", 0
-}
-
-// CategoryFits says whether the category belongs to the list the row takes: income for money in, spending
-// for the rest. It gives model.ErrNotFound for a row the person cannot see, model.ErrNoCategory for a category
-// that does not exist and model.ErrWrongList for one of the other list.
-func (v *View) CategoryFits(ctx context.Context, p model.Person, id string, category int64) error {
-	s, err := v.look(ctx, p)
-	if err != nil {
-		return err
-	}
-	for _, b := range s.money.spending() {
-		if b.ID() != id {
-			continue
-		}
-		c, ok := s.categories[category]
-		switch {
-		case !ok:
-			return model.ErrNoCategory
-		case c.Income != (b.As == model.FlowIncome):
-			return model.ErrWrongList
-		}
-		return nil
-	}
-	return model.ErrNotFound
 }
 
 // otherText leaves out the lines that only say the name again, and the rest as the bank wrote it.

@@ -71,7 +71,7 @@ func nameTaken(ctx context.Context, tx *sql.Tx, name string, butNot int64) error
 }
 
 // categoryFor gives ErrNoCategory for an id that is none, and ErrWrongList for one from the other list than
-// the flow's: money in takes an income category, spending and money back a spending one.
+// the flow's: money in takes an income category, spending and refunds a spending one.
 func categoryFor(ctx context.Context, tx *sql.Tx, id int64, flow model.Flow) error {
 	var income bool
 	err := tx.QueryRowContext(ctx, `SELECT income FROM categories WHERE id = ?`, id).Scan(&income)

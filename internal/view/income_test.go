@@ -1,7 +1,6 @@
 package view
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -74,7 +73,7 @@ func TestTheListHoldsEveryKindOfRowAndGivesFacesOnlyToPurchases(t *testing.T) {
 func TestMoneyInHasNoFaceAndTakesItsCategoryFromTheIncomeList(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 10000, paidIn("2027-05-01", "Example Employer", 250000), paidIn("2027-05-02", "Aunt May", 5000))
-	salary, groceries := h.incomeCategory("Salary"), model.CategoryGroceries
+	salary := h.incomeCategory("Salary")
 	pay := h.row("Example Employer")
 	if pay.As != model.FlowIncome || pay.By != 0 || pay.Category != "" {
 		t.Fatalf("money in: %+v", pay)
@@ -95,20 +94,6 @@ func TestMoneyInHasNoFaceAndTakesItsCategoryFromTheIncomeList(t *testing.T) {
 	h.must(h.store.SetPurchaseCategory(t.Context(), pay.ID, gift))
 	if p := h.row("Example Employer"); p.CategoryID != gift {
 		t.Errorf("its own pick wins over the payer's: %+v", p)
-	}
-
-	// A pick left from the other list is not shown.
-	if err := h.CategoryFits(t.Context(), h.alex, pay.ID, groceries); !errors.Is(err, model.ErrWrongList) {
-		t.Errorf("a spending category for money in: %v", err)
-	}
-	if err := h.CategoryFits(t.Context(), h.alex, pay.ID, gift); err != nil {
-		t.Errorf("an income category for money in: %v", err)
-	}
-	if err := h.CategoryFits(t.Context(), h.alex, pay.ID, 9999); !errors.Is(err, model.ErrNoCategory) {
-		t.Errorf("a category that does not exist: %v", err)
-	}
-	if err := h.CategoryFits(t.Context(), h.alex, "nothing", gift); !errors.Is(err, model.ErrNotFound) {
-		t.Errorf("a row that does not exist: %v", err)
 	}
 }
 

@@ -156,7 +156,7 @@ type Purchase struct {
 	Time      string    `json:"time"`      // 15:04 in the person's time zone, or empty when the bank gives no time on that date
 	Name      string    `json:"name"`      // the merchant's custom name when one is set, otherwise Merchant
 	Merchant  string    `json:"merchant"`  // the merchant's own name, as the bank gave it
-	Amount    Cents     `json:"amount"`    // negative for money back
+	Amount    Cents     `json:"amount"`    // negative for a refund
 	Paid      *Cents    `json:"paid"`      // what the account was charged, in RateLine.From; null unless Amount is translated
 	Rate      *RateLine `json:"rate"`      // in a PurchaseList only: the rate of the period this purchase falls in; null in a page, which has its own
 	Pending   bool      `json:"pending"`

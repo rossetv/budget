@@ -200,7 +200,7 @@ func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(mo
 	return b, nil
 }
 
-// inSpending keeps what the spending figures add up: spending and money back that is not left out.
+// inSpending keeps what the spending figures add up: spending and refunds that is not left out.
 func inSpending(b model.Spending) bool {
 	return !b.Excluded && (b.As == model.FlowSpending || b.As == model.FlowRefund)
 }
