@@ -1,1 +1,118 @@
 /* The Limits screen. */
+.limits-card {
+  display: contents;
+}
+.limits-wrong {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgb(255 255 255/0.92);
+  color: #a32a14;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.limits-remove {
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: #fff;
+  font-size: 15px;
+  text-decoration: underline;
+}
+.limits-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding-inline: 14px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.limits-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.limits-key .tick {
+  width: 2px;
+  height: 14px;
+  background: var(--ink);
+}
+.limits-key .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.limits-key .dot.caution {
+  background: var(--warn);
+}
+.limits-key .dot.problem {
+  background: var(--over);
+}
+.limits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.limits-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.limits-row[aria-pressed='true'] {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.limits-row .top,
+.limits-row .sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.limits-row .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 500;
+}
+.limits-row .left {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.limits-row .left.add {
+  color: var(--blue);
+}
+.limits-row .sub {
+  color: var(--mute);
+  font-size: 13px;
+}
+.limits-row .sub span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limits-row .meter {
+  margin-top: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .limits-row .meter i {
+    transition: none;
+  }
+}
