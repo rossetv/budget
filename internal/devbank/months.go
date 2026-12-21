@@ -62,6 +62,9 @@ func (l Ledger) Limited() Ledger {
 			{name: "Roadside Fuel", mcc: "5541", amount: 52_00},
 		} {
 			p.at, p.card = at.Add(-time.Duration(i+1)*time.Minute), AlexCard
+			if day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location()); p.at.Before(day) {
+				p.at = day.Add(time.Duration(i) * time.Second) // so that a ledger just after midnight keeps them on its day
+			}
 			spent = append(spent, p)
 		}
 		return entries(spent, "6c69")

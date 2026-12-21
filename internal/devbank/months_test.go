@@ -65,7 +65,16 @@ func TestMonthsHoldRegularPaymentsAndTwoBuyersAtOneShop(t *testing.T) {
 
 func TestLimitedSpendsOnTheLedgersOwnDay(t *testing.T) {
 	t.Parallel()
-	at := time.Date(2027, time.July, 6, 0, 20, 0, 0, Zone)
+	for _, at := range []time.Time{
+		time.Date(2027, time.July, 6, 0, 20, 0, 0, Zone),
+		time.Date(2027, time.July, 6, 0, 3, 0, 0, Zone),
+	} {
+		testLimitedOnDay(t, at)
+	}
+}
+
+func testLimitedOnDay(t *testing.T, at time.Time) {
+	t.Helper()
 	l := First().At(at).Quiet().Limited()
 	var eating model.Cents
 	for _, e := range l.lines(0) {
