@@ -16,6 +16,7 @@ regexes = [
   '''^GB82 ?WEST ?1234 ?5698 ?7654 ?32$''',
   '''^DE89 ?3704 ?0044 ?0532 ?0130 ?00$''',
   '''^IE29 ?AIBK ?9311 ?5212 ?3456 ?78$''',
+  '''^IE29 ?AIBK ?9311 ?5212 ?3456 ?79$''',
   '''^FR14 ?2004 ?1010 ?0505 ?0001 ?3M02 ?606$''',
   '''^NL91 ?ABNA ?0417 ?1643 ?00$''',
   '''^ES91 ?2100 ?0418 ?4502 ?0005 ?1332$''',
@@ -39,6 +40,7 @@ regexes = [
   '''(?i)@(?:[A-Za-z0-9-]+\.)*(?:example\.(?:com|net|org)|example|test|invalid|localhost)$''',
   '''(?i)@users\.noreply\.github\.com$''',
   '''(?i)^git@github\.com$''',
+  '''^pw@fcm\.googleapis\.com$''',
 ]
 
 [[rules.allowlists]]
