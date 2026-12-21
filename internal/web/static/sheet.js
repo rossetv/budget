@@ -218,7 +218,8 @@
     const isIn = p.as === 'income' && 'money in';
     const isSent = p.way.kind === 'transfer' && !back && !isIn && p.account;
     const from = isSent ? `sent from ${p.account}` : !back && !isIn && several && `from ${p.account}`;
-    const line = capital([back || isIn, from, p.pending && 'pending'].filter(Boolean).join(', '));
+    const kind = budget.rowKind(p);
+    const line = capital([kind || back || isIn, from, !kind && p.pending && 'pending'].filter(Boolean).join(', '));
     return p.excluded ? `${line} · excluded` : line;
   }
 
@@ -670,7 +671,7 @@
     raise(
       [
         h('.titlebox', title, bankName),
-        h(`.paid${back ? '.back' : ''}${p.excluded ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
+        h(`.paid${back && !p.excluded ? '.back' : ''}${p.excluded ? '.off' : ''}`, back && p.amount !== 0 && '+', big),
         small && h('p.orig', small),
         h('p.orig.kindline', aboutPayment(p)),
         h(

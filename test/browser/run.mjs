@@ -1926,11 +1926,55 @@ try {
       expect(/\d/.test(await dayTotal(page, today.date)), `the day of spending shows “${await dayTotal(page, today.date)}”`);
       // The oldest day counts one purchase and one top-up; leaving the purchase out leaves nothing that counts.
       const last = older.at(-1);
-      expect(/\d/.test(await dayTotal(page, last.date)), 'the oldest day has no total to begin with');
+      expect(/\d/.test(await dayTotal(page, last.date)), 'the oldest day has a total to begin with');
       const spent = last.purchases.find((p) => !p.topUp);
       await openPurchaseSheet(page, 'Quickdish.example');
       await flipExcluded(page, spent.id, true);
       await page.until(`document.querySelector('.list .day[data-k=${quoted(last.date)}] span')?.textContent.trim() === ''`, 'the day total to go');
+      await finished(page);
+    });
+
+    await check('money in that is left out stays faded with its plus, and is no longer green', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const sam = (await daysOf(page)).flatMap((d) => d.purchases).find((p) => p.name === 'Sam Quill');
+      await openPurchaseSheet(page, 'Sam Quill');
+      await flipExcluded(page, sam.id, true);
+      await page.until(`!!(${rowWith('Sam Quill')})?.matches('li.off')`, 'the row to fade');
+      const text = await page.run(`${rowWith('Sam Quill')}.querySelector('.sum em').textContent`);
+      const green = await page.run(`${rowWith('Sam Quill')}.querySelector('.sum em').classList.contains('back')`);
+      expect(text.startsWith('+') && !green, `Sam Quill left out shows “${text}”, green ${green}`);
+      await openPurchaseSheet(page, 'Sam Quill');
+      const big = await page.run(`document.querySelector('#sheet .paid').className + '|' + document.querySelector('#sheet .paid').textContent`);
+      expect(!big.includes('back') && big.includes('+'), `the sheet amount of Sam Quill left out reads ${big}`);
+      await flipExcluded(page, sam.id, false);
+      await finished(page);
+    });
+
+    await check('the category list of money in holds income categories only', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Sam Quill');
+      await openList(page);
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      const rows = await rowsOfList(page);
+      const income = categories.filter((c) => c.income).map((c) => c.name);
+      expect(rows.join() === [...income, 'Uncategorised'].join(), `the list reads ${rows.join(', ')}, not ${income.join(', ')} and Uncategorised`);
+      for (const name of ['Budget allowance', 'Salary', 'Interest', 'Gifts', 'Other income']) {
+        expect(rows.includes(name), `the income list has no ${name}`);
+      }
+      await finished(page);
+    });
+
+    await check('the sheet of a declined row says declined and not pending', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await listRow(page, 'Harbour Cafe', 'declined');
+      await page.run(`${rowWith('Harbour Cafe', 'declined')}.querySelector('button.buy').click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+      await settleSheet(page);
+      const line = await page.run(`document.querySelector('#sheet .kindline').textContent`);
+      expect(/declined/i.test(line) && !/pending/i.test(line), `the kind line reads “${line}”`);
       await finished(page);
     });
 
@@ -1962,6 +2006,8 @@ try {
     const text = await listRow(page, 'Budget allowance');
     expect(text.includes('Budget allowance'), 'the top-up has no badge');
     expect(await rowIs(page, 'li.topup', 'Budget allowance'), 'the top-up row is not tinted');
+    const said = await page.run(`${rowWith('Budget allowance')}.querySelectorAll('small.badge, small.cat').length`);
+    expect(said === 1, `the top-up row names its allowance ${said} times, not once`);
     await openPurchaseSheet(page, 'Budget allowance');
     const locked = await page.run(`document.getElementById('exclude-switch').disabled && !document.getElementById('exclude-switch').checked`);
     expect(locked, 'the switch of the top-up is not locked off');

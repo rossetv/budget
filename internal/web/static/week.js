@@ -835,9 +835,9 @@
   const markOf = { move: 'between', exchange: 'exchange', check: 'check', foreign: 'globe' };
 
   // What a row is, when it is not a plain purchase.
-  function kindWord(p) {
+  function rowKind(p) {
     if (p.kind === 'check') return p.way.kind === 'card' ? 'card check' : 'no amount';
-    const word = {
+    return {
       move: 'between your accounts',
       exchange: 'exchange',
       cancelled: 'cancelled',
@@ -846,6 +846,10 @@
       other: 'not booked',
       foreign: 'other currency',
     }[p.kind];
+  }
+
+  function kindWord(p) {
+    const word = rowKind(p);
     if (word) return word;
     if (p.as === 'refund') return 'refund';
     if (p.as === 'income') return 'money in';
@@ -855,7 +859,8 @@
   const counts = (p) => !p.excluded && (p.as === 'spending' || p.as === 'refund');
 
   function row(p) {
-    const green = (p.as === 'refund' || p.as === 'income') && !p.excluded;
+    const moneyIn = p.as === 'refund' || p.as === 'income';
+    const green = moneyIn && !p.excluded;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
     const cat = p.category ? categoryOf(p) : null;
     let { big, small } = amounts(p);
@@ -874,13 +879,14 @@
           'span.what',
           h('b', p.name),
           h('small', capital([p.time, how, kindWord(p)].filter(Boolean).join(', '))),
-          p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
-          p.topUp && h('small.badge', 'Budget allowance'),
+          p.topUp
+            ? h('small.badge', kit.catIcon('star'), 'Budget allowance')
+            : p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
           'span.sum',
-          h(`em${green ? '.back' : ''}`, green && '+', big),
+          h(`em${green ? '.back' : ''}`, moneyIn && '+', big),
           small && h('small', small),
         ),
       ),
@@ -1556,6 +1562,7 @@
     cash,
     when,
     amounts,
+    rowKind,
     menu,
     openMenu,
     turn,
