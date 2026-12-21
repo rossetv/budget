@@ -106,7 +106,7 @@
             );
           }),
         ),
-        shown && shown.matches > rows.length ? h('p.hint', `and ${shown.matches - rows.length} more`) : null,
+        ...(shown && shown.matches > rows.length ? [h('p.hint', `and ${shown.matches - rows.length} more`)] : []),
       );
     }
 
