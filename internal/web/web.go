@@ -75,6 +75,12 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /connect/callback", s.connectReturn)
 
 	mux.Handle("GET /api/period", s.person(s.period))
+	mux.Handle("GET /api/insights", s.person(s.insights))
+	mux.Handle("GET /api/insights/top", s.person(s.insightsTop))
+	mux.Handle("GET /api/insights/categories", s.person(s.insightsCategories))
+	mux.Handle("GET /api/insights/places", s.person(s.insightsPlaces))
+	mux.Handle("GET /api/insights/purchases", s.person(s.insightsPurchases))
+	mux.Handle("GET /api/insights/day", s.person(s.insightsDay))
 	mux.Handle("POST /api/refresh", s.person(s.refresh))
 	mux.Handle("GET /api/profile", s.person(s.profile))
 	mux.Handle("PATCH /api/people/{id}", s.person(s.changePerson))

@@ -359,4 +359,13 @@ type View interface {
 	PreviewTracking(ctx context.Context, c TrackingChange) (TrackingPreview, error)
 	// PeriodBoth is Period with PeriodPage.InAccount set when the amounts are translated.
 	PeriodBoth(ctx context.Context, p Person, ago int) (PeriodPage, error)
+	// The Insights methods give ErrInsightsRange for a range that is not InsightsWeek or InsightsMonth, and
+	// ErrNotFound for a category or place that has no purchases in it.
+	Insights(ctx context.Context, p Person, r InsightsRange) (Insights, error)
+	InsightsTop(ctx context.Context, p Person, r InsightsRange) (InsightsTop, error)
+	InsightsCategories(ctx context.Context, p Person, r InsightsRange) (InsightsCategories, error)
+	InsightsPlaces(ctx context.Context, p Person, r InsightsRange) (InsightsPlaces, error)
+	InsightsCategoryPurchases(ctx context.Context, p Person, r InsightsRange, id int64) (InsightsPurchases, error)
+	InsightsPlacePurchases(ctx context.Context, p Person, r InsightsRange, key string) (InsightsPurchases, error)
+	InsightsDay(ctx context.Context, p Person, day Date) (InsightsDay, error)
 }
