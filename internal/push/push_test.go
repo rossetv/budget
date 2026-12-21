@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,8 +84,15 @@ func TestEncryptRefusesAPayloadThatOverflowsTheRecord(t *testing.T) {
 	if _, err := encrypt(make([]byte, 5000), ua.PublicKey().Bytes(), make([]byte, 16)); err == nil {
 		t.Fatal("want an error")
 	}
-	if _, err := encrypt(make([]byte, maxPayload), ua.PublicKey().Bytes(), make([]byte, 16)); err != nil {
+	body, err := encrypt(make([]byte, maxPayload), ua.PublicKey().Bytes(), make([]byte, 16))
+	if err != nil {
 		t.Fatalf("largest payload refused: %v", err)
+	}
+	if len(body) > 4096 {
+		t.Fatalf("body is %d bytes, over the 4096 a push service takes", len(body))
+	}
+	if _, err := encrypt(make([]byte, maxPayload+1), ua.PublicKey().Bytes(), make([]byte, 16)); err == nil {
+		t.Fatal("one byte over the largest payload was accepted")
 	}
 }
 
@@ -264,5 +272,87 @@ func TestLoadRefusesACorruptKeyFile(t *testing.T) {
 	}
 	if _, err := LoadOrCreateKey(dir); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestSendDoesNotFollowARedirect(t *testing.T) {
+	ua, _ := ecdh.P256().GenerateKey(rand.Reader)
+	hit := false
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	defer other.Close()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	s := NewSender(newKey(t), "https://budget.example.test")
+	s.HTTP = srv.Client()
+	s.check = func(string) error { return nil }
+	sub := Subscription{Endpoint: srv.URL, P256dh: b64.EncodeToString(ua.PublicKey().Bytes()), Auth: b64.EncodeToString(make([]byte, 16))}
+	err := s.Send(context.Background(), sub, []byte("x"), Options{})
+	if err == nil || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("want an error naming 307, got %v", err)
+	}
+	if hit {
+		t.Fatal("the redirect was followed")
+	}
+}
+
+func TestLoadReplacesAnEmptyKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "push.json")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := LoadOrCreateKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := LoadOrCreateKey(dir)
+	if err != nil || !a.priv.Equal(b.priv) {
+		t.Fatalf("the new key was not kept: %v", err)
+	}
+}
+
+func TestLoadNarrowsAWideKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "push.json")
+	if _, err := LoadOrCreateKey(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreateKey(dir); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode is %v", info.Mode().Perm())
+	}
+}
+
+func TestConcurrentStartsShareOneKeyAndLeaveNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	keys := make([]*Key, 8)
+	var wg sync.WaitGroup
+	for i := range keys {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			k, err := LoadOrCreateKey(dir)
+			if err != nil {
+				t.Error(err)
+			}
+			keys[i] = k
+		}()
+	}
+	wg.Wait()
+	for _, k := range keys {
+		if k == nil || !k.priv.Equal(keys[0].priv) {
+			t.Fatal("starts ended with different keys")
+		}
+	}
+	files, _ := os.ReadDir(dir)
+	if len(files) != 1 {
+		t.Fatalf("folder holds %d files, want only push.json", len(files))
 	}
 }

@@ -139,7 +139,10 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, opt
 	if opts.Topic != "" {
 		req.Header.Set("Topic", opts.Topic)
 	}
-	resp, err := s.HTTP.Do(req)
+	// An allowed host must not hand the message on to another address.
+	client := *s.HTTP
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("push request failed: %w", err)
 	}

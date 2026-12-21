@@ -13,8 +13,12 @@ import (
 
 const recordSize = 4096
 
-// maxPayload leaves room in the single record for the delimiter and the tag.
-const maxPayload = recordSize - 17 - 1 - 65 - 16 - 1
+// headerSize is the salt, record size, key length and sender key before the record.
+const headerSize = 16 + 4 + 1 + 65
+
+// maxPayload keeps the whole body, header and record, within recordSize: the record holds the
+// delimiter and the tag too.
+const maxPayload = recordSize - headerSize - 1 - 16
 
 // encrypt makes the body of an RFC 8291 push message: an RFC 8188 aes128gcm record in one piece.
 func encrypt(plain, uaPublic, authSecret []byte) ([]byte, error) {
