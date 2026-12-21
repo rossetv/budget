@@ -57,6 +57,9 @@ async function check(name, work) {
 // The word on the way back of the screen on top.
 const backWord = (page) => page.run(`top_().querySelector('button.backto').textContent.trim()`);
 
+// A missing value printed as text: the page handed something left out to a call that writes it as it is.
+const printsMissing = /\b(?:null|undefined|NaN|false)\b/;
+
 // A figure of nothing: 0.00 on its own (not the end of 10.00 or 1,000.00), or a bare currency zero such as €0.
 const zeroMoney = /(?<![\d.,])0\.00|[€£$₸]0(?![\d.,])/;
 
@@ -2611,30 +2614,30 @@ try {
       const name = `regular payments open from the menu and from the line on the home page at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
       if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
       await withState('regular', '', (dev) => check(name, async () => {
-    const page = await open(dev.address, size, dark);
-    await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
-    const line = await page.run(`document.querySelector('.still').getAttribute('aria-label')`);
-    expect(/still to come/.test(line), `the line reads “${line}”`);
-    await page.run(`document.querySelector('.still').click()`);
-    await page.until(`heading_() === 'Regular payments'`, 'Regular payments');
-    await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
-    await page.settled();
-    const text = await page.run(`top_().innerText`);
-    for (const word of ['Free to spend', 'Still to come this period', 'Harbour Gym', 'StreamBox', 'Up from']) {
-      expect(text.includes(word), `Regular payments lacks “${word}”: ${text.slice(0, 200)}`);
-    }
-    await fits(page);
-    await snap(page, 'regular');
-    await page.run(`top_().querySelector('button.backto').click()`);
-    await page.until(`!!document.querySelector('button.me')`, 'home');
-    await fromMenu(page, 'Regular payments', 'Regular payments');
-    await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
-    // a payment can be left out
-    const before = await page.run(`top_().querySelectorAll('button.reg[aria-pressed=true]').length`);
-    await page.run(`top_().querySelector('button.reg[aria-pressed=false]').click()`);
-    await page.until(`top_().querySelectorAll('button.reg[aria-pressed=true]').length === ${before + 1}`, 'a payment left out');
-    await finished(page);
-  }), '2027-05-04');
+        const page = await open(dev.address, size, dark);
+        await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
+        const line = await page.run(`document.querySelector('.still').getAttribute('aria-label')`);
+        expect(/still to come/.test(line), `the line reads “${line}”`);
+        await page.run(`document.querySelector('.still').click()`);
+        await page.until(`heading_() === 'Regular payments'`, 'Regular payments');
+        await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+        await page.settled();
+        const text = await page.run(`top_().innerText`);
+        for (const word of ['Free to spend', 'Still to come this period', 'Harbour Gym', 'StreamBox', 'Up from']) {
+          expect(text.includes(word), `Regular payments lacks “${word}”: ${text.slice(0, 200)}`);
+        }
+        await fits(page);
+        await snap(page, 'regular');
+        await page.run(`top_().querySelector('button.backto').click()`);
+        await page.until(`!!document.querySelector('button.me')`, 'home');
+        await fromMenu(page, 'Regular payments', 'Regular payments');
+        await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+        // a payment can be left out
+        const before = await page.run(`top_().querySelectorAll('button.reg[aria-pressed=true]').length`);
+        await page.run(`top_().querySelector('button.reg[aria-pressed=false]').click()`);
+        await page.until(`top_().querySelectorAll('button.reg[aria-pressed=true]').length === ${before + 1}`, 'a payment left out');
+        await finished(page);
+      }), '2027-05-04');
     }
   }
 
@@ -2654,6 +2657,99 @@ try {
       await finished(page, ['500']);
     });
   }, '2027-05-04');
+
+  // a control inside a label is tapped by the label
+  const small = (page) =>
+    page.run(`[...top_().querySelectorAll('button, input')].filter((e) => e.offsetParent && (e.closest('label') || e).getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
+  // what the page says in the group of a payment, by its name
+  const regularRow = (page, name) =>
+    page.run(`(() => {
+      const row = [...top_().querySelectorAll('button.reg')].find((r) => r.querySelector('.reg-name').textContent === ${quoted(name)});
+      return row && { group: row.closest('section').querySelector('h2').textContent, text: row.innerText.replace(/\\s+/g, ' ').trim() };
+    })()`);
+
+  for (const size of [{ width: 360, height: 640 }, phone, computer]) {
+    for (const dark of [false, true]) {
+      const name = `regular payments sort what stopped under Later and fit the card to the size at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+      await withState('regular', '', (dev) => check(name, async () => {
+        const page = await open(dev.address, size, dark);
+        await fromMenu(page, 'Regular payments', 'Regular payments');
+        await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+        await page.settled();
+        const heads = await page.run(`[...top_().querySelectorAll('.reg-head h2')].map((h) => h.textContent).join('|')`);
+        expect(heads === 'Still to come this period|Later', `the groups read ${heads}`);
+        const stopped = await regularRow(page, 'Pocket Reads');
+        expect(stopped.group === 'Later', `the stopped payment is under ${stopped.group}`);
+        expect(/Not seen since [A-Z][a-z]+: stopped\?/.test(stopped.text) && /usually the \d+(?:st|nd|rd|th)/.test(stopped.text), `the stopped payment reads “${stopped.text}”`);
+        expect(!/Not seen lately/.test(await page.run(`top_().innerText`)), 'a group or a line says Not seen lately');
+        expect(!printsMissing.test(await page.run(`top_().innerText`)), 'Regular payments print a missing value');
+        const gym = await regularRow(page, 'Harbour Gym');
+        expect(gym.group === 'Still to come this period' && !/×/.test(gym.text), `the weekly payment reads “${gym.text}”`);
+        const card = await page.run(`(() => {
+          const shown = (s) => !!top_().querySelector(s)?.offsetParent;
+          return {
+            phoneLine: shown('.reg-phone') && top_().querySelector('.reg-phone').textContent,
+            wideLine: shown('.reg-wide-text') && top_().querySelector('.reg-wide-text').textContent,
+            bar: shown('.reg-bar'),
+            legend: [...top_().querySelectorAll('.reg-legend div')].map((d) => d.innerText.replace(/\\s+/g, ' ')),
+          };
+        })()`);
+        if (size === computer) {
+          expect(/^Of the €[\d,.]+ left, €[\d,.]+ is already promised to \d+ regular payments? before [A-Za-z0-9 ]+\.$/.test(card.wideLine), `the card reads “${card.wideLine}”`);
+          expect(!card.phoneLine && card.bar && card.legend.length >= 2, `the card shows ${JSON.stringify(card)}`);
+        } else {
+          expect(/^of €[\d,.]+ left, after €[\d,.]+ still to come before [A-Za-z0-9 ]+$/.test(card.phoneLine), `the card reads “${card.phoneLine}”`);
+          expect(!card.wideLine && !card.bar, `a phone shows the bar: ${JSON.stringify(card)}`);
+        }
+        await fits(page);
+        const tiny = await small(page);
+        expect(!tiny.length, `targets under 44px: ${tiny}`);
+        await snap(page, 'regular-groups');
+        await finished(page);
+      }), '2027-05-04');
+    }
+  }
+
+  await withState('regular', 'alex', async (dev) => {
+    await check('a weekly payment is counted each time it falls before the end of a month’s budget', async () => {
+      const page = await open(dev.address, phone);
+      const { today } = await asJson(page, '/api/period?ago=0');
+      const [saved] = await ask(page, 'POST', '/api/budgets', { first: today, amount: 120000, every: 'month', day: Number(today.slice(8)) });
+      expect(saved === 204, `a monthly budget answered ${saved}`);
+      await fromMenu(page, 'Regular payments', 'Regular payments');
+      await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+      await page.settled();
+      const gym = await regularRow(page, 'Harbour Gym');
+      expect(/€12\.00 ×5 Next Thu 6 May/.test(gym.text), `the weekly payment reads “${gym.text}”`);
+      const sum = await page.run(`top_().querySelector('.reg-head span').textContent`);
+      expect(sum === '€97.99', `what is still to come reads ${sum}`);
+      await fits(page);
+      await finished(page);
+    });
+  }, '2027-05-04');
+
+  // With no budget there is nothing free to speak of: no figure and no bar, only the word and what is to come.
+  for (const size of [{ width: 360, height: 640 }, computer]) {
+    const name = `regular payments with no budget say so and show no figure or bar at ${size.width}x${size.height}`;
+    if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+    await withState('no-budget', 'sam', (dev) => check(name, async () => {
+      const page = await open(dev.address, size);
+      await fromMenu(page, 'Regular payments', 'Regular payments');
+      await page.until(`!!top_().querySelector('.deck-fig p')`, 'the card');
+      await page.settled();
+      const card = await page.run(`(() => ({
+        said: top_().querySelector('.deck-fig').innerText.replace(/\\s+/g, ' ').trim(),
+        figure: !!top_().querySelector('.deck-fig .fig'),
+        bar: !!top_().querySelector('.reg-bar')?.offsetParent,
+      }))()`);
+      expect(/^There is no budget for this period/.test(card.said) && !card.figure && !card.bar && !zeroMoney.test(card.said), `the card shows ${JSON.stringify(card)}`);
+      expect(!printsMissing.test(await page.run(`top_().innerText`)), 'the page prints a missing group as text');
+      await fits(page);
+      await snap(page, 'regular-no-budget');
+      await finished(page);
+    }));
+  }
 
   await everyLook('search finds a shop, narrows by a person, and says when nothing matches', 'search', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
@@ -2730,17 +2826,50 @@ try {
 
   // ---- limits and trends
 
-  // a control inside a label is tapped by the label
-  const small = (page) =>
-    page.run(`[...top_().querySelectorAll('button, input')].filter((e) => e.offsetParent && (e.closest('label') || e).getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
   const limitOf = (name) => `fetch('/api/limits').then((r) => r.json()).then((j) => j.rows.find((r) => r.name === ${quoted(name)}))`;
   // every bar is wide enough to tap, and its label stays under it.
   async function barsFit(page) {
     const shape = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => [b.getBoundingClientRect().width, b.querySelector('.tr-lab').scrollWidth - b.querySelector('.tr-lab').clientWidth])`);
     expect(shape.every(([width]) => width >= 30), `a bar is under 30px wide: ${shape.map(([w]) => Math.round(w))}`);
+    // a bar drawn over its budget is as wide as the rest, and its column is no wider than its neighbours'
+    const fills = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => [b.getBoundingClientRect().width, b.querySelector('.tr-fill').getBoundingClientRect().width])`);
+    const widest = Math.max(...fills.map(([bar]) => bar));
+    expect(fills.every(([bar, fill]) => fill <= bar + 0.5 && widest - bar <= 1), `the bars and their fills are ${fills.map(([b, f]) => `${Math.round(b)}/${Math.round(f)}`)}`);
     expect(shape.every(([, spill]) => spill <= 0), 'a bar’s label spills over its neighbour');
   }
   const raise = (page) => page.run(`top_().querySelectorAll('.stepper button')[1].click()`);
+  // every bar that has a budget carries its own dashed tick across it, at the height of that budget against the bar's own figure
+  async function ticksAlign(page, by) {
+    const { bars } = await asJson(page, `/api/trends?by=${by}`);
+    await pause(600);
+    const found = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => {
+      const tick = b.querySelector('.tr-tick');
+      const [box, fill] = [b, b.querySelector('.tr-fill')].map((e) => e.getBoundingClientRect());
+      if (!tick) return null;
+      const line = tick.getBoundingClientRect();
+      return { across: line.left >= box.left - 4 && line.right <= box.right + 4, up: fill.bottom - line.bottom, fill: fill.height };
+    })`);
+    expect(found.length === bars.length, `${found.length} bars drawn for ${bars.length}`);
+    bars.forEach((bar, i) => {
+      if (bar.line == null) return expect(found[i] === null, `a bar with no budget has a tick (${by} ${i})`);
+      expect(found[i]?.across, `the tick of bar ${i} does not lie across it`);
+      if (bar.total > 0 && found[i].fill >= 20) {
+        const wanted = (found[i].fill * bar.line) / bar.total;
+        expect(Math.abs(found[i].up - wanted) <= 3, `the tick of bar ${i} is ${found[i].up.toFixed(1)}px up, not ${wanted.toFixed(1)}`);
+      }
+    });
+    expect(bars.some((bar) => bar.line != null), `no ${by} has a budget to draw`);
+  }
+  // the card of each bar tapped in turn, with nothing printed as a missing value
+  async function everyBarCompares(page) {
+    const count = await page.run(`top_().querySelectorAll('.tr-bar').length`);
+    for (let i = 0; i < count; i++) {
+      await page.run(`top_().querySelectorAll('.tr-bar')[${i}].click()`);
+      const text = await page.run(`top_().innerText`);
+      const missing = text.match(new RegExp(`.{0,40}${printsMissing.source}.{0,20}`, 's'));
+      expect(!missing, `the card of bar ${i} prints a missing value: ${missing?.[0]}`);
+    }
+  }
 
   // ---- Search on a phone: the field, then the filters, then the total as a line; and the home line of what is to come
 
@@ -2760,6 +2889,7 @@ try {
             expect(await page.run(`!top_().querySelector('.deck-card').offsetParent`), 'the blue card shows on a phone');
             const text = await page.run(`top_().innerText`);
             expect(!zeroMoney.test(text), `a figure shows as 0.00: ${text.slice(Math.max(0, text.indexOf('0.00') - 60), text.indexOf('0.00') + 10)}`);
+            expect(!printsMissing.test(text), 'Search prints a missing value');
             const total = await page.run(`top_().querySelector('.srch-line').innerText`);
             expect(/^[^\n]*\d+ transactions/.test(total), `the total line reads “${total}”`);
             await fits(page);
@@ -2773,9 +2903,63 @@ try {
     });
   }
 
+  // Search rows say which day they are from, and the time only on today's; an edit in the sheet shows in the results.
+  for (const size of [{ width: 360, height: 640 }, computer]) {
+    await withState('search', 'alex', (dev) => check(`Search dates its rows, follows an edit made in the sheet and keeps its card and chips tidy at ${size.width}x${size.height}`, async () => {
+      const page = await open(dev.address, size);
+      // tracking from the first of a month two back, so that the total names where it counts from
+      const { today } = await asJson(page, '/api/period?ago=0');
+      const began = new Date(Date.parse(`${today}T00:00:00Z`));
+      began.setUTCMonth(began.getUTCMonth() - 2, 1);
+      expect((await ask(page, 'PUT', '/api/tracking', { from: began.toISOString().slice(0, 10) }))[0] === 204, 'the tracking start was not saved');
+      await page.run('location.reload()');
+      await page.run(PAGE_HELPERS);
+      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      await page.run(`document.querySelector('.lookup').click()`);
+      await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`, 'Search with purchases');
+      await page.settled();
+      const rows = await page.run(`[...top_().querySelectorAll('.srch-list li')].map((li) => li.querySelector('.what small').textContent)`);
+      const dated = /^(?:Today(?: \d{1,2}:\d{2})?|Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}(?: \d{4})?)(?:, [^·]+)?(?: · [^·]+)?$/;
+      expect(rows.length > 10 && rows.every((r) => dated.test(r)), `a row does not read as a dated one: ${rows.find((r) => !dated.test(r))}`);
+      expect(rows.every((r) => /^Today /.test(r) || !/\d:\d\d/.test(r)), 'a row that is not from today shows a time');
+      expect(rows.some((r) => /^(?:Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}) · [A-Z]/.test(r)), `no row reads day · category: ${rows.slice(0, 4)}`);
+      const line = await page.run(`top_().querySelector('.srch-line').innerText`);
+      const since = `since 1 ${began.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}`;
+      expect(line.includes(` ${since}`), `the total line reads “${line}”, not since ${since}`);
+      await snap(page, 'search-dated');
+
+      // a note written in the sheet shows on the row behind it
+      await page.run(`top_().querySelector('.srch-list li button.buy').click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+      await settleSheet(page);
+      await setField(page, '#sheet textarea.notefield', 'found again');
+      await pressKey(page, 'Enter');
+      await page.until(`!!top_().querySelector('.srch-list li .memo')?.textContent.includes('found again')`, 'the note on the first result');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+
+      if (size === computer) {
+        const chips = await page.run(`(() => {
+          const box = top_().querySelector('.chips');
+          const tops = new Set([...box.children].map((c) => Math.round(c.getBoundingClientRect().top)));
+          return { wrap: getComputedStyle(box).flexWrap, lines: tops.size, spill: box.scrollWidth - box.clientWidth };
+        })()`);
+        expect(chips.wrap === 'wrap' && chips.lines > 1 && chips.spill <= 0, `the chips are ${JSON.stringify(chips)}`);
+        // with a person chosen, the other person's nothing is not listed on the card
+        await tap(page, 'button.chip', 'Sam');
+        await page.until(`top_().querySelectorAll('.srch-share').length === 1`, 'one person on the card');
+        const card = await page.run(`top_().querySelector('.srch-shares').innerText`);
+        expect(/Sam/.test(card) && !/Alex/.test(card) && !zeroMoney.test(card), `the card lists “${card}”`);
+        await snap(page, 'search-shares');
+      }
+      await fits(page);
+      await finished(page);
+    }));
+  }
+
   for (const size of narrowPhones) {
     for (const dark of [false, true]) {
-      const name = `the still-to-come line on the home page ends in a day with no ellipsis at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      const name = `the still-to-come line on the home page ends in a day, wrapping and never cut, at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
       if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
       await withState('regular', '', (dev) => check(name, async () => {
         const page = await open(dev.address, size, dark);
@@ -2785,12 +2969,35 @@ try {
           const e = document.querySelector('.still');
           return { said: e.innerText.replace(/\\s+/g, ' ').trim(), spill: e.scrollWidth - e.clientWidth, cut: [...e.querySelectorAll('*')].some((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).textOverflow === 'ellipsis') };
         })()`);
-        expect(/still to come before [A-Z][a-z]{2}$/.test(line.said) && !line.said.includes('…') && line.spill <= 0 && !line.cut, `the line reads ${JSON.stringify(line)}`);
+        expect(/still to come (?:before (?:tomorrow|[A-Z][a-z]+day|\d{1,2} [A-Z][a-z]{2})|today)$/.test(line.said) && !line.said.includes('…') && line.spill <= 0 && !line.cut, `the line reads ${JSON.stringify(line)}`);
+        // what is still to come is cut from the end of what is left: it starts where the rest of it ends, and the bar stays whole
+        const [left, extra, due] = await page.run(`[...document.querySelectorAll('.week .bar > i')].map((i) => ({ at: parseFloat(i.style.getPropertyValue('--l')) || 0, size: parseFloat(i.style.getPropertyValue('--v')) || 0 }))`);
+        expect(due.size > 0 && Math.abs(due.at - left.size) < 0.01 && Math.abs(extra.at - (left.size + due.size)) < 0.01 && left.size + due.size + extra.size <= 100.01, `the home bar holds ${JSON.stringify({ left, extra, due })}`);
         await fits(page);
         await snap(page, 'home-still');
         await finished(page);
       }), '2027-05-04');
     }
+  }
+
+  // the closer the end of the period, the shorter the day: tomorrow, then today; a month's budget names the date
+  for (const [today_, every, back, wanted] of [['2027-05-05', 'week', 5, /still to come before tomorrow$/], ['2027-05-06', 'week', 6, /still to come today$/], ['2027-05-04', 'month', 0, /still to come before 3 Jun$/]]) {
+    const name = `the still-to-come line on the home page reads “${wanted.source.replace(/\\/g, '').replace(/\$$/, '')}” on ${today_} for a budget by the ${every}, begun ${back} days ago`;
+    if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+    await withState('regular', 'alex', (dev) => check(name, async () => {
+      const page = await open(dev.address, phone);
+      const { today } = await asJson(page, '/api/period?ago=0');
+      const first = new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000);
+      const day = every === 'week' ? first.getUTCDay() : first.getUTCDate();
+      expect((await ask(page, 'POST', '/api/budgets', { first: first.toISOString().slice(0, 10), amount: 120000, every, day }))[0] === 204, 'the budget was not saved');
+      await page.run('location.reload()');
+      await page.run(PAGE_HELPERS);
+      await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
+      const said = await page.run(`document.querySelector('.still').innerText.replace(/\\s+/g, ' ').trim()`);
+      expect(wanted.test(said) && !said.includes('…'), `the line reads “${said}”`);
+      await fits(page);
+      await finished(page);
+    }), today_);
   }
 
   for (const size of narrowPhones) {
@@ -2827,7 +3034,11 @@ try {
     expect((await flag('Transport')) === 'Over the limit', `Transport is flagged “${await flag('Transport')}”`);
     expect((await flag('Groceries')) === '', 'Groceries is flagged');
     expect(await page.run(`top_().querySelectorAll('.limits-row .meter b[style*="--at"]').length`) === 3, 'a limit lacks its even-pace marker');
-    expect(!zeroMoney.test(text), 'a figure shows as 0.00');
+    expect(!zeroMoney.test(text) && !printsMissing.test(text), 'a figure shows as 0.00, or a missing value is printed');
+    expect(await page.run(`top_().querySelector('.limits-card .deck-foot .limits-note')?.textContent`) === 'Limits sit inside the budget, never on top of it.', 'the card foot does not say limits sit inside the budget');
+    // the caution bar is the app's amber for the scheme: a deep one on paper, a light one on dark
+    const amber = await page.run(`getComputedStyle(byText_('button.limits-row', 'Eating out', top_()).querySelector('.meter.caution i')).backgroundColor`);
+    expect(amber === (dark ? 'rgb(255, 209, 102)' : 'rgb(138, 90, 0)'), `the caution bar is ${amber}`);
     await fits(page);
     const tiny = await small(page);
     expect(!tiny.length, `targets under 44px: ${tiny}`);
@@ -2857,7 +3068,44 @@ try {
       await fits(page);
       await finished(page);
     });
+  });
 
+  await withState('limits', 'alex', async (dev) => {
+    await check('lowering a limit stops at 10, and a week that tracking began in says where it counts from', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await fromMenu(page, 'Limits', 'Limits');
+      await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+      await tap(page, 'button.limits-row', 'Transport');
+      const lower = () => page.run(`top_().querySelectorAll('.stepper button')[0].click()`);
+      const lowerOff = () => page.run(`top_().querySelectorAll('.stepper button')[0].disabled`);
+      expect(!(await lowerOff()), 'a limit of 40 cannot be lowered');
+      for (let step = 0; step < 3; step++) await lower();
+      await page.until(`top_().querySelector('.stepper output').textContent === '€10' && top_().querySelectorAll('.stepper button')[0].disabled`, 'the lower button to be off at 10');
+      await lower();
+      await page.until(`${limitOf('Transport')}.then((r) => r.limit === 1000)`, 'the limit of 10 to be saved');
+      expect(await page.run(`top_().querySelector('.stepper output').textContent`) === '€10', 'a limit went under 10');
+      await tap(page, 'button.limits-row', 'Groceries');
+      await tap(page, 'button.limits-row', 'Transport');
+      expect(await lowerOff(), 'the lower button is on again for a limit of 10');
+
+      // tracking began a day into the week: its figure counts from that day, and says so
+      const { period, today } = await asJson(page, '/api/period?ago=0');
+      expect(period.first < today, `the week began on ${period.first}, today is ${today}`);
+      const from = new Date(Date.parse(`${period.first}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+      expect((await ask(page, 'PUT', '/api/tracking', { from }))[0] === 204, 'the tracking start was not saved');
+      await page.run('location.reload()');
+      await page.run(PAGE_HELPERS);
+      await fromMenu(page, 'Limits', 'Limits');
+      await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+      const said = await page.run(`byText_('button.limits-row', 'Transport', top_()).querySelector('.sub span').textContent`);
+      const day = new Date(`${from}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      expect(said.endsWith(` spent since ${day}`), `Transport reads “${said}”, not since ${day}`);
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
     await check('a limit the server refuses is told on its own card only', async () => {
       const page = await open(dev.address, { width: 360, height: 640 });
       await fromMenu(page, 'Limits', 'Limits');
@@ -2891,11 +3139,19 @@ try {
     await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
     await page.settled();
     const text = await page.run(`top_().innerText`);
-    for (const word of ['Weeks', 'Months', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only']) {
+    for (const word of ['Weeks', 'Months', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only', 'Tap a bar to compare it.']) {
       expect(text.includes(word), `Trends lacks “${word}”: ${text.slice(0, 200)}`);
     }
     const weeks = await page.run(`top_().querySelectorAll('.tr-bar').length`);
     await barsFit(page);
+    // an amount stands over each bar, and fits its width
+    const amounts = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => [b.querySelector('.tr-amt').textContent, !!b.querySelector('.tr-amt').offsetParent, b.querySelector('.tr-amt').scrollWidth - b.clientWidth])`);
+    expect(amounts.every(([said, shown, spill]) => /^€[\d,]+$/.test(said) && shown && spill <= 0), `the amounts over the bars read ${JSON.stringify(amounts)}`);
+    await ticksAlign(page, 'week');
+    await everyBarCompares(page);
+    // the bar of the week so far is compared against the average of the others, and says so
+    await page.run(`top_().querySelectorAll('.tr-bar')[${weeks - 1}].click()`);
+    expect(await page.run(`top_().querySelector('.tr-cap')?.textContent`) === 'So far, against the average week', `the week so far is headed “${await page.run(`top_().querySelector('.tr-cap')?.textContent`)}”`);
     await fits(page);
     const tiny = await small(page);
     expect(!tiny.length, `targets under 44px: ${tiny}`);
@@ -2907,8 +3163,13 @@ try {
     await tap(page, '.segment button', 'Months');
     await page.until(`top_().querySelectorAll('.tr-bar').length !== ${weeks} && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the months');
     await page.until(`/Budget €/.test(top_().innerText) && /Against the average month/.test(top_().innerText)`, 'the months against their budget');
+    await ticksAlign(page, 'month');
+    await everyBarCompares(page);
+    await page.run(`top_().querySelectorAll('.tr-bar')[top_().querySelectorAll('.tr-bar').length - 1].click()`);
+    expect(await page.run(`top_().querySelector('.tr-cap')?.textContent`) === 'So far, against the average month', 'the month so far is not headed so');
     await tap(page, 'button.chip', 'Groceries');
     await page.until(`/Groceries/.test(top_().querySelector('.tr-card .deck-head small').textContent) && top_().querySelector('.tr-card').innerText.includes('than the average month')`, 'Groceries against its average');
+    await everyBarCompares(page);
     await fits(page);
     await finished(page);
   });
@@ -2921,10 +3182,72 @@ try {
         await page.until(`top_().querySelectorAll('.tr-bar').length > 6`, 'the weeks');
         await barsFit(page);
         await fits(page);
+        await ticksAlign(page, 'week');
         await tap(page, '.segment button', 'Months');
         await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
         await barsFit(page);
         await fits(page);
+        await ticksAlign(page, 'month');
+        await finished(page);
+      }
+    });
+
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('the months leave out a first month that tracking began in the middle of', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      const { today } = await asJson(page, '/api/period?ago=0');
+      const began = new Date(Date.parse(`${today}T00:00:00Z`));
+      began.setUTCMonth(began.getUTCMonth() - 3, 10);
+      expect((await ask(page, 'PUT', '/api/tracking', { from: began.toISOString().slice(0, 10) }))[0] === 204, 'the tracking start was not saved');
+      await page.run('location.reload()');
+      await page.run(PAGE_HELPERS);
+      await fromMenu(page, 'Trends', 'Trends');
+      await tap(page, '.segment button', 'Months');
+      await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
+      await page.settled();
+      const labels = await page.run(`[...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent)`);
+      const month = (back) => {
+        const day = new Date(Date.parse(`${today}T00:00:00Z`));
+        day.setUTCMonth(day.getUTCMonth() - back, 1);
+        return day.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+      };
+      expect(labels.join() === [2, 1, 0].map(month).join(), `the months read ${labels}, not the three after the one tracking began in`);
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends hide the amounts over the bars when they are too wide for a narrow phone, and keep them on a computer', async () => {
+      // the answer's figures made a hundred times larger, so that eight amounts are too wide to sit side by side
+      const larger = (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await ask(...args);
+              if (!String(args[0]?.url || args[0]).includes('/api/trends')) return answer;
+              const found = await answer.json();
+              for (const bar of found.bars) {
+                bar.total *= 100;
+                if (bar.line != null) bar.line *= 100;
+              }
+              return new Response(JSON.stringify(found), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            };
+          })()`,
+        });
+      for (const [size, hidden] of [[{ width: 360, height: 640 }, true], [computer, false]]) {
+        const page = await open(dev.address, size, false, larger);
+        await fromMenu(page, 'Trends', 'Trends');
+        await page.until(`top_().querySelectorAll('.tr-bar').length > 6`, 'the weeks');
+        await page.settled();
+        const shown = await page.run(`({ crowded: top_().querySelector('.tr-chart').classList.contains('crowded'), amounts: [...top_().querySelectorAll('.tr-amt')].filter((e) => e.offsetParent).length })`);
+        expect(shown.crowded && (hidden ? shown.amounts === 0 : shown.amounts > 6), `at ${size.width} the chart shows ${JSON.stringify(shown)}`);
+        await barsFit(page);
+        await fits(page);
+        await snap(page, 'trends-crowded');
         await finished(page);
       }
     });
@@ -2976,6 +3299,12 @@ try {
     expect(order.join() === '“cafe”,“fuel”,“deli”', `the rules read in the order ${order}`);
     expect(await page.run(`top_().querySelector('.rl-rule [data-move$="/-1"]').disabled`), 'the first rule can move up');
     expect(await page.run(`top_().querySelector('.rl-rule:last-child [data-move$="/1"]').disabled`), 'the last rule can move down');
+    // a rule's category and its note are apart, not run together
+    const gap = await page.run(`(() => {
+      const [one, two] = [...top_().querySelector('.rl-rule .rl-tags').children].map((e) => e.getBoundingClientRect());
+      return two.top < one.bottom ? two.left - one.right : two.top - one.bottom;
+    })()`);
+    expect(gap >= 4, `the category and the note of a rule are ${gap}px apart`);
     await fits(page);
     const tiny = await small(page);
     expect(!tiny.length, `targets under 44px: ${tiny}`);
@@ -2985,6 +3314,7 @@ try {
     await fill(page, 'cafe', 'Eating out');
     await page.until(`/^Matches \\d+ past purchases; \\d+ would change/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
     await hasRows(page, /Entertainment → Eating out/);
+    expect(!printsMissing.test(await page.run(`top_().querySelector('.rl-preview').innerText`)), 'the preview prints a missing value');
     await hasRows(page, /Groceries, picked by hand: kept/);
     await hasRows(page, /Eating out, set by an earlier rule: kept/);
     await fits(page);
@@ -2994,6 +3324,7 @@ try {
     await tap(page, 'button.rl-pill', 'Under…');
     await type(page, '#rule-amount', '10');
     await page.until(`!!byText_('button.rl-pill', 'Under €10', top_())`, 'the band to name its figure');
+    expect(await page.run(`!!byText_('button.rl-pill', '€10 or more', top_())`), 'the other band does not name its figure');
     await page.until(`/^Matches/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview of the band');
     const narrow = await rulesPreview(page, { contains: 'cafe', band: 'under', amount: 1000, category: 2, past: true });
     expect((await summary(page)).includes(`Matches ${narrow.matches} past purchases`), `the band reads “${await summary(page)}”, the server ${narrow.matches}`);
@@ -3011,6 +3342,7 @@ try {
     // with past purchases off, the same rows say they stay as they are
     await page.run(`top_().querySelector('.rl-past input').click()`);
     await page.until(`/Would match, left as they are/.test(top_().innerText) && /Past purchases stay as they are/.test(top_().innerText)`, 'the rows of a rule for later purchases only');
+    expect(!(await page.run(`top_().querySelector('.rl-preview').innerText`)).includes('→'), 'a row of a rule that leaves past purchases alone shows a change');
     await page.run(`top_().querySelector('.rl-past input').click()`);
 
     // a broad draft lists the newest 50 and counts all of them
@@ -3027,6 +3359,8 @@ try {
     // saving: the rule joins the list, past purchases take it, and the form is empty again
     await fill(page, 'pier', 'Transport');
     await page.until(`/Entertainment → Transport/.test(top_().innerText)`, 'the preview');
+    // a preview that lists every purchase it matches has no “and more” under it, and nothing in its place
+    expect(!printsMissing.test(await page.run(`top_().querySelector('.rl-preview').innerText`)), 'a preview with no more to list prints a missing value');
     await tap(page, 'button', 'Save rule');
     await page.until(`top_().querySelectorAll('.rl-rule').length === 4`, 'the new rule in the list');
     expect(await page.run(`top_().querySelector('#rule-contains').value === ''`), 'the field keeps what was saved');
@@ -3078,6 +3412,30 @@ try {
     });
   });
 
+  // the server keeps the change, but its answer is lost on the way: the list is read again, not left as it was
+  await withState('rules', 'alex', async (dev) => {
+    await check('a rule saved or moved whose answer failed shows the list as the server has it', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await fromMenu(page, 'Category rules', 'Category rules');
+      await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the rules');
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (url, init) => {
+          const answer = await real(url, init);
+          const lost = (init?.method === 'POST' && String(url).endsWith('/api/rules')) || (init?.method === 'PUT' && String(url).endsWith('/api/rules/order'));
+          return lost ? new Response('{}', { status: 500 }) : answer;
+        };
+      })()`);
+      await fill(page, 'pier', 'Transport');
+      await tap(page, 'button', 'Save rule');
+      await page.until(`top_().querySelectorAll('.rl-rule').length === 4`, 'the rule the server kept');
+      await page.run(`top_().querySelector('.rl-rule:last-child [data-move$="/-1"]').click()`);
+      await page.until(`[...top_().querySelectorAll('.rl-rule b')].map((b) => b.textContent).join() === '“cafe”,“fuel”,“pier”,“deli”'`, 'the order the server kept');
+      await fits(page);
+      await finished(page, ['500']);
+    });
+  });
+
   await withState('rules', 'sam', async (dev) => {
     await check('a member sees the rules, with no amount of 0.00, and can write one, at 360 wide', async () => {
       for (const dark of [false, true]) {
@@ -3089,6 +3447,7 @@ try {
         await page.settled();
         const text = await page.run(`top_().innerText`);
         expect(!zeroMoney.test(text), 'a figure shows as 0.00');
+        expect(/^Matches \d+ past purchases? within what you can see; /.test(await summary(page)), `a member’s preview reads “${await summary(page)}”`);
         await fits(page);
         await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
         await snap(page, 'rules-member');
@@ -3107,7 +3466,8 @@ try {
   // A headless Chrome can neither be given a notification permission nor a subscription from a push service, so the
   // page is told it has them: what the page asks of the browser is answered here, and what it asks of the server is real.
   const SAMPLE_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/dev-sample';
-  const phoneWith = ({ permission = 'default', subscribed = false, push = true }) => `(() => {
+  const phoneWith = ({ permission = 'default', subscribed = false, push = true, standalone = false }) => `(() => {
+    if (${standalone}) Object.defineProperty(navigator, 'standalone', { get: () => true, configurable: true });
     if (!${push}) { delete window.PushManager; return; }
     Object.defineProperty(Notification, 'permission', { get: () => ${quoted(permission)}, configurable: true });
     Notification.requestPermission = async () => ${quoted(permission === 'default' ? 'granted' : permission)};
@@ -3147,9 +3507,10 @@ try {
   await everyLook('alerts on this phone show the kinds, their previews, and a kind is switched on and off', 'alerts', '', async (dev, size, dark) => {
     const page = await inAlerts(dev, size, dark, { permission: 'granted', subscribed: true });
     const text = await sectionText(page);
-    for (const word of ['Alerts on this phone', 'We’re on course to go over', 'The budget top-up is late', 'A regular payment changes', 'A category nears its limit', 'Each evening', 'Stop alerts on this phone', 'What they look like', 'On course to go over', 'The top-up is late', 'StreamBox went up', 'Eating out is at 80%', 'Apple’s, Google’s or Mozilla’s']) {
+    for (const word of ['Alerts on this phone', 'We’re on course to go over', 'The budget top-up is late', 'A regular payment changes', 'A category nears its limit', 'Each evening', 'Stop alerts on this phone', 'What they look like', 'On course to go over', 'The top-up is late', 'StreamBox went up', 'Eating out is at 80%', 'Apple’s, Google’s, Microsoft’s or Mozilla’s', 'The €365 usually arrives on Monday.', '€13.99 a month, was €11.99.']) {
       expect(text.includes(word), `the alerts lack “${word}”: ${text.slice(0, 300)}`);
     }
+    expect(!printsMissing.test(text), 'the alerts print a missing value');
     expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)}`);
     expect(!/left this week/.test(text), 'the evening alert is previewed while it is off');
     expect((await page.run(`top_().querySelectorAll('.alerts-push').length`)) === 4, 'the previews are not one for each kind that is on');
@@ -3228,6 +3589,28 @@ try {
           await finished(page);
         }));
       }
+    }
+  }
+
+  // An iPhone with the page on its Home Screen can take alerts: no guide, and the switches work.
+  for (const size of [phone, { width: 360, height: 640 }]) {
+    for (const dark of [false, true]) {
+      const name = `alerts on an iPhone opened from its Home Screen are switched on from the page at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+      await withState('usual', '', (dev) => check(name, async () => {
+        const page = await inAlerts(dev, size, dark, { permission: 'default', standalone: true }, IPHONE);
+        const text = await sectionText(page);
+        expect(!/Add to Home Screen|To get alerts on an iPhone/.test(text), `an iPhone on its Home Screen is told to add the page: ${text.slice(0, 200)}`);
+        expect(await page.run(`!top_().querySelector('.alerts-rows').inert && !!byText_('button', 'Switch alerts on', top_())`), 'the way to switch alerts on is not offered');
+        await sectionFits(page);
+        await snap(page, 'alerts-iphone-home-screen');
+        await tap(page, 'button', 'Switch alerts on');
+        await page.until(`!!byText_('button', 'Stop alerts on this phone', top_())`, 'alerts to be on');
+        expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)} once on`);
+        expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
+        await sectionFits(page);
+        await finished(page);
+      }));
     }
   }
 
