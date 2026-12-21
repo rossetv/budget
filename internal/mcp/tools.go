@@ -60,7 +60,7 @@ type Changes struct {
 
 var readNames = []string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
-	"list_categories", "find_purchases", "list_merchants", "spending_totals",
+	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 }
 
 var writeNames = []string{
@@ -81,10 +81,10 @@ func knownTool(name string) string {
 
 func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
-	read(s, "get_period", "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
-	read(s, "list_purchases", "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: it has one; none: uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt photo, the answer carries the image too.", t.purchase)
-	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the money that is never counted as spending. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
+	read(s, "get_period", "One period's figures and every transaction in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
+	read(s, "list_purchases", "Every transaction between two days, newest first: purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
+	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: it has one; none: uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt photo, the answer carries the image too.", t.purchase)
+	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
 	t.categoryWrites(s)
 	t.houseWrites(s)
@@ -481,6 +481,7 @@ func stateSaid(page model.PeriodPage) string {
 type rangeIn struct {
 	From string `json:"from,omitempty" jsonschema:"the first day, YYYY-MM-DD; leave out to start as far back as this person may see"`
 	To   string `json:"to,omitempty" jsonschema:"the last day, YYYY-MM-DD; leave out for up to today"`
+	rowFilter
 }
 
 type purchases struct {
@@ -505,10 +506,15 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	if from != "" && to != "" && to < from {
 		return nil, "", badInput{"to", "to comes before from."}
 	}
+	kind, as, err := in.parse()
+	if err != nil {
+		return nil, "", err
+	}
 	list, err := t.view.Purchases(ctx, t.me, from, to)
 	if err != nil {
 		return nil, "", err
 	}
+	list.Purchases = slices.DeleteFunc(list.Purchases, func(p model.Purchase) bool { return !in.match(kind, as, p) })
 	if list.Since != "" && to != "" && to < list.Since {
 		if list.Since == list.TrackFrom {
 			return nil, "", &model.NotTrackedError{From: list.TrackFrom}
@@ -531,10 +537,14 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 			out.Truncated = true
 			break
 		}
-		total += b.Amount
+		if !b.Excluded && (b.As == model.FlowSpending || b.As == model.FlowRefund) {
+			total += b.Amount
+			if b.Paid != nil {
+				account += *b.Paid
+			}
+		}
 		if b.Paid != nil {
 			translated = true
-			account += *b.Paid
 		}
 		out.Purchases = append(out.Purchases, purchaseOf(b, list.Currency, who, t.me.ID, model.Currency{}))
 	}
@@ -602,7 +612,7 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID, model.Currency{})
 	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: p}
 	said := purchaseSaid(p)
-	if p.MoneyBack {
+	if p.As == string(model.FlowRefund) || p.As == string(model.FlowIncome) {
 		back := p.Amount
 		back.Amount = strings.TrimPrefix(back.Amount, "-")
 		if back.InAccount != nil {
@@ -610,7 +620,7 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 			in.Amount = strings.TrimPrefix(in.Amount, "-")
 			back.InAccount = &in
 		}
-		said = fmt.Sprintf("Money back of %s on %s.", back, p.Date)
+		said = fmt.Sprintf("%s of %s on %s.", map[string]string{"refund": "Refund", "income": "Income"}[p.As], back, p.Date)
 	}
 	said += " " + out.Freshness.Said
 	if p.HasReceipt {
@@ -671,9 +681,9 @@ type accountText struct {
 
 var neverSpending = []string{
 	"Anything dated before the day tracking began, when the admin chose one: it is not shown, and comes back if the start moves earlier.",
-	"Money moved between the owner's own accounts and pockets, an account in the owner's name at another bank included.",
-	"Currency exchanges, and card checks of nothing.",
-	"Money coming in, such as the top-up, salary or money from someone else. Only money back from a shop is listed, as negative spending.",
+	"Excluded transactions count in no total. A person can exclude one; the app always excludes moves between the household's own accounts and pockets (an account at another bank included), currency exchanges, card checks of nothing, declined, cancelled and scheduled payments, and anything in another currency than its account's. Each is still listed, with its kind, excluded and excludedBy.",
+	"A matched budget top-up cannot be excluded: it always counts.",
+	"Income, such as salary or money from someone else, counts only in income_totals: never in spending totals or what is left of the budget. Money back from a shop (a refund) is listed as negative spending.",
 	"Accounts the admin has not chosen to count: they are never shown.",
 }
 
@@ -711,11 +721,11 @@ func countedSaid(page model.PeriodPage) string {
 	return said
 }
 
-// purchaseSaid is the sentence for one purchase that is not money back.
+// purchaseSaid is the sentence for one purchase that is not a refund or income.
 func purchaseSaid(p purchase) string {
 	what := "A payment"
-	if p.Kind != "" && p.Kind != "other" {
-		what = "A " + p.Kind + " payment"
+	if p.Way != "" && p.Way != "other" {
+		what = "A " + p.Way + " payment"
 	}
 	return fmt.Sprintf("%s of %s on %s, paid by %s.", what, p.Amount, p.Date, p.PaidBy)
 }

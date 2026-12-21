@@ -512,7 +512,7 @@ func TestACountOfOneAgreesInTheFindAndPurchaseSentences(t *testing.T) {
 	}
 	for kind, want := range map[string]string{"other": "A payment of EUR 3.49", "": "A payment of EUR 3.49",
 		"card": "A card payment of EUR 3.49", "direct debit": "A direct debit payment of EUR 3.49"} {
-		if got := purchaseSaid(purchase{Kind: kind, Amount: money{Currency: "EUR", Amount: "3.49"}}); !strings.HasPrefix(got, want) {
+		if got := purchaseSaid(purchase{Way: kind, Amount: money{Currency: "EUR", Amount: "3.49"}}); !strings.HasPrefix(got, want) {
 			t.Errorf("kind %q: %q, want it to start %q", kind, got, want)
 		}
 	}

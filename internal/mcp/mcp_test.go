@@ -185,7 +185,7 @@ func TestClaudeAnswersWhatEachPersonAsks(t *testing.T) {
 
 	var lastWeek figures
 	call(t, alex, "get_period", map[string]any{"ago": 1}, &lastWeek)
-	if len(lastWeek.Days) != 1 || lastWeek.Days[0].Purchases[0].IBAN != rentIBAN || lastWeek.Days[0].Purchases[0].Kind != "bank transfer" {
+	if len(lastWeek.Days) != 1 || lastWeek.Days[0].Purchases[0].IBAN != rentIBAN || lastWeek.Days[0].Purchases[0].Way != "bank transfer" {
 		t.Errorf("last week's transfer: %+v", lastWeek.Days)
 	}
 }
