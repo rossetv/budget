@@ -174,12 +174,11 @@ type app struct {
 	loads atomic.Int64 // of the whole Ledger
 
 	// What the reader handed on after each save.
-	seen        sync.Mutex // guards categorised, catLocked, catchUps and signals, which concurrent reads write
+	seen        sync.Mutex // guards categorised, catLocked and signals, which concurrent reads write
 	categorised [][]model.EntryKey
 	signals     int
 	catErr      error // what the categoriser gives
-	catchUps    int
-	catLocked   bool // the reader's lock was held while it categorised
+	catLocked   bool  // the reader's lock was held while it categorised
 
 	// For the rules:
 	ledgers    []model.Ledger
@@ -227,12 +226,6 @@ func (a *app) restart() {
 			defer a.seen.Unlock()
 			a.catLocked = a.catLocked || locked
 			a.categorised = append(a.categorised, keys)
-			return a.catErr
-		}),
-		WithCatchUp(func(context.Context) error {
-			a.seen.Lock()
-			defer a.seen.Unlock()
-			a.catchUps++
 			return a.catErr
 		}),
 		WithAfterRead(func() { a.seen.Lock(); a.signals++; a.seen.Unlock() }))

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -49,9 +48,11 @@ type Reader struct {
 	// categorise gives the purchases new in a read their rule's category; afterRead runs once each read is saved.
 	categorise func(ctx context.Context, keys []model.EntryKey) error
 	afterRead  func()
-	// catchUp categorises what an earlier categorise missed; behind says one failed and none has run since.
-	catchUp func(ctx context.Context) error
-	behind  atomic.Bool
+
+	// pending holds the new purchases of reads whose categorising failed, for the next read to try again.
+	// They are in memory only: a crash between saving a read and categorising it loses them, which is accepted.
+	pendingMu sync.Mutex
+	pending   []model.EntryKey
 
 	// ctx carries the reads, so that they outlive the request that began them.
 	ctx    context.Context
@@ -89,10 +90,6 @@ func WithCategoriser(f func(ctx context.Context, keys []model.EntryKey) error) O
 	return func(r *Reader) { r.categorise = f }
 }
 
-// WithCatchUp has f categorise the purchases that were missed, when the reader starts and after a read
-// whose categorising failed has been followed by another.
-func WithCatchUp(f func(ctx context.Context) error) Option { return func(r *Reader) { r.catchUp = f } }
-
 // WithAfterRead has f called each time a read has been saved.
 func WithAfterRead(f func()) Option { return func(r *Reader) { r.afterRead = f } }
 
@@ -109,8 +106,6 @@ func New(store model.Store, bank model.Bank, rules Rules, log *slog.Logger, opts
 // nothing uses the store any more. The Reader cannot be used after that.
 func (r *Reader) Run(ctx context.Context) {
 	defer r.stop()
-	r.behind.Store(true)
-	r.catchUpIfBehind(ctx)
 	tick := time.NewTicker(checkEvery)
 	defer tick.Stop()
 	for {
@@ -420,15 +415,14 @@ func (r *Reader) settleLocked(ctx context.Context, rd *read, p plan, got model.R
 	return fresh, true, nil
 }
 
-// afterSave gives the new purchases of a saved read their rules, and then tells the notifier. A categorising
-// that fails is made up for by the next read.
+// afterSave gives the new purchases of a saved read their rules, along with those of earlier reads whose
+// categorising failed, and then tells the notifier. Purchases whose categorising fails are kept for the next read.
 func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
 	if r.categorise != nil {
-		if err := r.categorise(ctx, keys); err != nil {
+		batch := r.takePending(keys)
+		if err := r.categorise(ctx, batch); err != nil {
 			r.log.Error("cannot categorise the new purchases", "err", err)
-			r.behind.Store(true)
-		} else {
-			r.catchUpIfBehind(ctx)
+			r.keepPending(batch)
 		}
 	}
 	if r.afterRead != nil {
@@ -436,17 +430,30 @@ func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
 	}
 }
 
-// catchUpIfBehind categorises the purchases an earlier categorising missed.
-func (r *Reader) catchUpIfBehind(ctx context.Context) {
-	if r.catchUp == nil || !r.behind.Swap(false) {
-		return
-	}
-	if err := r.catchUp(ctx); err != nil {
-		r.behind.Store(true)
-		if ctx.Err() == nil {
-			r.log.Error("cannot categorise the purchases missed earlier", "err", err)
-		}
-	}
+// takePending gives the purchases waiting for a retry and then keys, each once, and empties the list. Reads of
+// different banks may be here together, so each takes only what nobody else has.
+func (r *Reader) takePending(keys []model.EntryKey) []model.EntryKey {
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	batch := slices.Concat(r.pending, keys)
+	r.pending = nil
+	return dedupe(batch)
+}
+
+// keepPending puts purchases back to wait for the next read, without doubling any already waiting.
+func (r *Reader) keepPending(keys []model.EntryKey) {
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	r.pending = dedupe(slices.Concat(r.pending, keys))
+}
+
+func dedupe(keys []model.EntryKey) []model.EntryKey {
+	seen := make(map[model.EntryKey]bool, len(keys))
+	return slices.DeleteFunc(keys, func(k model.EntryKey) bool {
+		dup := seen[k]
+		seen[k] = true
+		return dup
+	})
 }
 
 func (r *Reader) saveRead(ctx context.Context, got model.Read) ([]model.EntryKey, error) {
