@@ -367,6 +367,37 @@ func TestInsightsOverviewStreakEdgeDependsOnWhoLooksAndNotOnWhatLiesBeforeTheLoo
 	}
 }
 
+func TestInsightsOverviewLimitedPersonsStreakHasAnEdgeOnlyWhereTheRunItselfReachesTheLimit(t *testing.T) {
+	t.Parallel()
+	// The budget is 30 a week; 40 is over. The weeks are each Monday from 1 March to 26 April.
+	for _, tc := range []struct {
+		name  string
+		limit model.LookBack
+		weeks [9]model.Cents
+		want  model.InsightsStreak
+	}{
+		{"last week over", model.LookBackMonth, [9]model.Cents{10, 10, 10, 10, 10, 10, 10, 10, 40}, model.InsightsStreak{Weeks: 0}},
+		{"a run broken inside what is seen", model.LookBackMonth, [9]model.Cents{10, 10, 10, 10, 10, 40, 10, 10, 10}, model.InsightsStreak{Weeks: 3, Best: true}},
+		{"an earlier run as long", model.LookBackYear, [9]model.Cents{10, 10, 10, 10, 40, 10, 10, 10, 10}, model.InsightsStreak{Weeks: 4}},
+		{"a longer run before", model.LookBackYear, [9]model.Cents{10, 10, 10, 10, 10, 40, 10, 10, 10}, model.InsightsStreak{Weeks: 3}},
+		{"no week over", model.LookBackYear, [9]model.Cents{10, 10, 10, 10, 10, 10, 10, 10, 10}, model.InsightsStreak{Weeks: 9, Edge: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var entries []model.Entry
+			for i, amount := range tc.weeks {
+				entries = append(entries, bought(model.Date("2027-03-01").AddDays(7*i), "1111", amount*100))
+			}
+			h, _ := oneAccount(t, tuesday, 100000, entries...)
+			h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
+			h.limit(h.sam, tc.limit)
+			if got := h.overview(h.sam, model.InsightsWeek).Streak; got == nil || *got != tc.want {
+				t.Errorf("streak %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestInsightsOverviewGivesAPersonOfTheCurrentPeriodNoRecapOrStreakWhateverTheRhythm(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, "2027-05-19T11:30:00Z", 100000, bought("2027-04-12", "1111", 100), bought("2027-05-12", "1111", 100), bought("2027-05-19", "1111", 100))

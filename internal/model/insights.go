@@ -33,8 +33,8 @@ type InsightsBucket struct {
 // InsightsStreak is the run of Monday to Sunday weeks under budget that ends with the last finished week.
 type InsightsStreak struct {
 	Weeks int `json:"weeks"`
-	// Edge says the run reached the start of what the person may count, so it may be longer. Only a person with a
-	// look-back limit has it, whether or not anything older is stored.
+	// Edge says the run has no over-budget week behind it and reached the start of what the person may count, so
+	// it may be longer. Only a person with a look-back limit has it, whether or not anything older is stored.
 	Edge bool `json:"edge"`
 	// Best says an earlier run ended and no earlier run the person may see was as long. Never with Edge.
 	Best bool `json:"best"`
