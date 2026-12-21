@@ -73,6 +73,22 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/purchases/{id}/receipt` | site | person | | 204; 403 and 404 as above |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
 | `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
+| `GET /api/regular` | site | person | | `RegularPage`: `Coming`, `Later` and `Stopped` regular payments and free to spend |
+| `PUT /api/regular/{stream}/out` | site | person | | `RegularPage` with that payment left out; 404 for a stream not listed |
+| `DELETE /api/regular/{stream}/out` | site | person | | `RegularPage` with it counted again; 404 |
+| `GET /api/limits` | site | person | | `Limits` |
+| `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month"}` | `Limits`; 400 with field `amount` or `every`; 404 |
+| `DELETE /api/limits/{category}` | site | person | | `Limits`; 404 |
+| `GET /api/trends?by=week&category=…` | site | person | | `Trends`; `by` is `week` (default) or `month`, `category` optional; 400 with field `category` |
+| `GET /api/search?q=…&person=…&category=…&min=1&page=0` | site | person | | `SearchResult`; `person` and `category` repeat, `q` is at most 200 characters, `min=1` keeps only larger amounts; 400 with the field at fault |
+| `GET /api/rules` | site | person | | `RulesPage`, the rules in the order they are tried |
+| `POST /api/rules/preview` | site | person | `RuleDraft` | `RulePreview` of what the rule would change, without making it |
+| `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault |
+| `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
+| `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
+| `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..5]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
+| `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
+| `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
 | `DELETE /api/banks/{id}` | site | admin | | 204: disconnects `BankStatus.ID` |
 | `POST /api/connect` | site | admin | `ConnectRequest` | `ConnectResponse` |

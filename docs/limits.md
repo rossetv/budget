@@ -53,6 +53,17 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A name belongs to one category across both lists, so a household that already has a spending category named like a new income one gets that income category under a slightly different name.
 - A transaction the app excluded stays excluded after it gets a category, until its switch is turned off.
 
+## Regular payments, limits, trends, search and rules
+
+- Only payments out that repeat weekly (same weekday) or monthly (same day) at least three times are found; fortnightly, quarterly and yearly ones are not. A payment is found from the whole history, but a member sees no date or amount before their look-back.
+- A payment that misses its usual day by more than the allowance is flagged as stopped and no longer counts as still to come. Leaving one out is shared by the household and lasts until someone brings it back.
+- Free to spend is what is left of the period less the regular payments still to come, so a payment the app has not found is not in it.
+- A category limit is a week (the budget period) or a calendar month, in the account's currency. Income categories have none.
+- Trends show the last 8 weeks or 6 months. The current one is not over yet, so its total is so far.
+- Search covers every transaction a person may see, with text of at most 200 characters; a member's look-back still applies.
+- A category rule matches text in the purchase's name and an amount band, tried in order, first match wins. It never overrides a category a person picked.
+- Alerts need a browser that supports web push; an iPhone only from the Home Screen. A device the push service no longer knows is forgotten. Each kind is sent at most once a day for the same thing, and a lost `push.json` stops them until they are switched on again.
+
 ## Budgets and periods
 
 - Automatic matching needs the same transfer three times, so a monthly budget is found after about 3 months. Until then set it by hand. A top-up shifted by more than a weekend or holiday would explain may not be matched, and its period then shows no budget.
