@@ -91,10 +91,11 @@ async function onDay(state, as, day, checks) {
 
 try {
   browser = await launchChrome(chromePath);
-  // open gives a page at an address, ready once a heading shows, with the helpers above.
-  async function open(address, size, dark = false) {
+  // open gives a page at an address, ready once a heading shows, with the helpers above. before may set the page up first.
+  async function open(address, size, dark = false, before) {
     const page = await browser.newPage({ ...size, dark });
     page.look = `${dark ? 'dark' : 'light'}-${size.width}`;
+    if (before) await before(page);
     await page.open(address);
     await page.run(PAGE_HELPERS);
     await page.until(`!!document.querySelector('#app h1, #app h2')`, `a heading at ${address}`);
@@ -2689,8 +2690,9 @@ try {
 
   // ---- limits and trends
 
+  // a control inside a label is tapped by the label
   const small = (page) =>
-    page.run(`[...top_().querySelectorAll('button, input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
+    page.run(`[...top_().querySelectorAll('button, input')].filter((e) => e.offsetParent && (e.closest('label') || e).getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
   const limitOf = (name) => `fetch('/api/limits').then((r) => r.json()).then((j) => j.rows.find((r) => r.name === ${quoted(name)}))`;
   // every bar is wide enough to tap, and its label stays under it.
   async function barsFit(page) {
@@ -2699,6 +2701,76 @@ try {
     expect(shape.every(([, spill]) => spill <= 0), 'a bar’s label spills over its neighbour');
   }
   const raise = (page) => page.run(`top_().querySelectorAll('.stepper button')[1].click()`);
+
+  // ---- Search on a phone: the field, then the filters, then the total as a line; and the home line of what is to come
+
+  const narrowPhones = [{ width: 360, height: 640 }, phone];
+  for (const [state, as, who] of [['search', 'alex', 'the admin'], ['search-member', 'sam', 'a member']]) {
+    await withState(state, as, async (dev) => {
+      for (const size of narrowPhones) {
+        for (const dark of [false, true]) {
+          await check(`Search for ${who} reads field, filters, then the total as a line, with no 0.00, at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`, async () => {
+            const page = await open(dev.address, size, dark);
+            await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+            await page.run(`document.querySelector('.lookup').click()`);
+            await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`, 'Search with purchases');
+            await page.settled();
+            const order = await page.run(`['.srch-box', '.chips', '.srch-line', '.srch-list'].map((s) => top_().querySelector(s).getBoundingClientRect().top)`);
+            expect(order.every((top, i) => i === 0 || top > order[i - 1]), `Search reads in the order of ${order.map(Math.round)}`);
+            expect(await page.run(`!top_().querySelector('.deck-card').offsetParent`), 'the blue card shows on a phone');
+            const text = await page.run(`top_().innerText`);
+            expect(!/(?<![\d.,])0\.00/.test(text), `a figure shows as 0.00: ${text.slice(Math.max(0, text.indexOf('0.00') - 60), text.indexOf('0.00') + 10)}`);
+            const total = await page.run(`top_().querySelector('.srch-line').innerText`);
+            expect(/^[^\n]*\d+ transactions/.test(total), `the total line reads “${total}”`);
+            await fits(page);
+            const tiny = await small(page);
+            expect(!tiny.length, `targets under 44px: ${tiny}`);
+            await snap(page, `search-${state}`);
+            await finished(page);
+          });
+        }
+      }
+    });
+  }
+
+  for (const size of narrowPhones) {
+    for (const dark of [false, true]) {
+      const name = `the still-to-come line on the home page ends in a day with no ellipsis at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+      await onDay('regular', '', '2027-05-04', (dev) => check(name, async () => {
+        const page = await open(dev.address, size, dark);
+        await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
+        await page.settled();
+        const line = await page.run(`(() => {
+          const e = document.querySelector('.still');
+          return { said: e.innerText.replace(/\\s+/g, ' ').trim(), spill: e.scrollWidth - e.clientWidth, cut: [...e.querySelectorAll('*')].some((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).textOverflow === 'ellipsis') };
+        })()`);
+        expect(/still to come before [A-Z][a-z]{2}$/.test(line.said) && !line.said.includes('…') && line.spill <= 0 && !line.cut, `the line reads ${JSON.stringify(line)}`);
+        await fits(page);
+        await snap(page, 'home-still');
+        await finished(page);
+      }));
+    }
+  }
+
+  for (const size of narrowPhones) {
+    for (const dark of [false, true]) {
+      const name = `a member’s Regular payments show no 0.00 at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+      await onDay('regular-member', 'sam', '2027-05-04', (dev) => check(name, async () => {
+        const page = await open(dev.address, size, dark);
+        await fromMenu(page, 'Regular payments', 'Regular payments');
+        await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+        await page.settled();
+        expect(!/(?<![\d.,])0\.00/.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
+        await fits(page);
+        const tiny = await small(page);
+        expect(!tiny.length, `targets under 44px: ${tiny}`);
+        await snap(page, 'regular-member');
+        await finished(page);
+      }));
+    }
+  }
 
   await everyLook('limits show each category with its state, and a raised limit is saved after a pause', 'limits', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
@@ -2833,6 +2905,304 @@ try {
       });
     });
   }
+
+  // ---- category rules
+
+  const hits = (page) => page.run(`[...top_().querySelectorAll('.rl-hit')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+  const summary = (page) => page.run(`top_().querySelector('.rl-sum').textContent`);
+  const rulesPreview = (page, d) => ask(page, 'POST', '/api/rules/preview', d).then(([, text]) => JSON.parse(text));
+  // fill types a draft: what the name contains, its band and amount if any, and the category's pill.
+  async function fill(page, contains, category, band = '', amount = '') {
+    await type(page, '#rule-contains', contains);
+    if (band) {
+      await tap(page, 'button.rl-pill', band);
+      await type(page, '#rule-amount', amount);
+    }
+    await tap(page, 'button.rl-pill', category);
+  }
+  const hasRows = (page, pattern) => page.until(`[...top_().querySelectorAll('.rl-hit')].some((r) => ${pattern}.test(r.innerText))`, `a row like ${pattern}`);
+  const rulesCount = (page) => page.run(`top_().querySelectorAll('.rl-rule').length`);
+
+  await everyLook('category rules list the rules, preview a draft, and a rule is saved, moved and deleted', 'rules', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await fromMenu(page, 'Category rules', 'Category rules');
+    await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the three rules');
+    await page.settled();
+    const text = await page.run(`top_().innerText`);
+    for (const word of ['New rule', 'When the name contains', 'and the amount is', 'put it in', 'Past purchases too', 'Save rule', 'Rules, first match wins', '“cafe”', 'under €10', '€40 or more', 'Eating out', 'Transport']) {
+      expect(text.includes(word), `Category rules lacks “${word}”: ${text.slice(0, 300)}`);
+    }
+    const order = await page.run(`[...top_().querySelectorAll('.rl-rule b')].map((b) => b.textContent)`);
+    expect(order.join() === '“cafe”,“fuel”,“deli”', `the rules read in the order ${order}`);
+    expect(await page.run(`top_().querySelector('.rl-rule [data-move$="/-1"]').disabled`), 'the first rule can move up');
+    expect(await page.run(`top_().querySelector('.rl-rule:last-child [data-move$="/1"]').disabled`), 'the last rule can move down');
+    await fits(page);
+    const tiny = await small(page);
+    expect(!tiny.length, `targets under 44px: ${tiny}`);
+    await snap(page, 'rules');
+
+    // the preview follows what is typed: one purchase changes, a hand pick is kept
+    await fill(page, 'cafe', 'Eating out');
+    await page.until(`/^Matches \\d+ past purchases; \\d+ would change/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
+    await hasRows(page, /Entertainment → Eating out/);
+    await hasRows(page, /Groceries, picked by hand: kept/);
+    await hasRows(page, /Eating out, set by an earlier rule: kept/);
+    await fits(page);
+    await page.run(`top_().querySelector('.rl-sum').scrollIntoView({ block: 'center' })`);
+    await snap(page, 'rules-preview');
+    // an amount band narrows it, and the pill says the figure
+    await tap(page, 'button.rl-pill', 'Under…');
+    await type(page, '#rule-amount', '10');
+    await page.until(`!!byText_('button.rl-pill', 'Under €10', top_())`, 'the band to name its figure');
+    await page.until(`/^Matches/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview of the band');
+    const narrow = await rulesPreview(page, { contains: 'cafe', band: 'under', amount: 1000, category: 2, past: true });
+    expect((await summary(page)).includes(`Matches ${narrow.matches} past purchases`), `the band reads “${await summary(page)}”, the server ${narrow.matches}`);
+    // once a merchant's category has been picked, its other purchases are already in it
+    await tap(page, 'button.rl-pill', 'Any amount');
+    const deli = (await asJson(page, '/api/search?q=Harbour%20Deli')).rows[0];
+    expect((await ask(page, 'PUT', `/api/purchases/${deli.id}/category`, { categoryId: 1 }))[0] === 200, 'the pick was not saved');
+    await fill(page, 'harbour deli', 'Groceries');
+    await hasRows(page, /already Groceries/);
+    await hasRows(page, /Groceries, picked by hand: kept/);
+    await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
+    await snap(page, 'rules-same');
+    await tap(page, 'button.rl-pill', 'Transport');
+    await hasRows(page, /Groceries → Transport/);
+    // with past purchases off, the same rows say they stay as they are
+    await page.run(`top_().querySelector('.rl-past input').click()`);
+    await page.until(`/Would match, left as they are/.test(top_().innerText) && /Past purchases stay as they are/.test(top_().innerText)`, 'the rows of a rule for later purchases only');
+    await page.run(`top_().querySelector('.rl-past input').click()`);
+
+    // a broad draft lists the newest 50 and counts all of them
+    await type(page, '#rule-contains', 'a');
+    await page.until(`top_().querySelectorAll('.rl-hit').length === 50`, 'fifty rows');
+    const all = await rulesPreview(page, { contains: 'a', band: 'any', category: 3, past: true });
+    expect(all.matches > 50 && all.changes.length + all.stays.length === 50, `the server counts ${all.matches}, lists ${all.changes.length + all.stays.length}`);
+    expect((await summary(page)).includes(`Matches ${all.matches} past purchases; ${all.change} would change`), `the preview reads “${await summary(page)}”, the server ${all.matches} and ${all.change}`);
+    await page.until(`/and ${all.matches - 50} more/.test(top_().innerText)`, `“and ${all.matches - 50} more”`);
+    await fits(page);
+    await page.run(`top_().querySelector('.rl-preview .hint').scrollIntoView({ block: 'end' })`);
+    await snap(page, 'rules-more');
+
+    // saving: the rule joins the list, past purchases take it, and the form is empty again
+    await fill(page, 'pier', 'Transport');
+    await page.until(`/Entertainment → Transport/.test(top_().innerText)`, 'the preview');
+    await tap(page, 'button', 'Save rule');
+    await page.until(`top_().querySelectorAll('.rl-rule').length === 4`, 'the new rule in the list');
+    expect(await page.run(`top_().querySelector('#rule-contains').value === ''`), 'the field keeps what was saved');
+    expect(/Rule saved\./.test(await page.run(`document.getElementById('toast').textContent`)), 'no word that it was saved');
+    const saved = (await asJson(page, '/api/rules')).rules;
+    expect(saved.length === 4 && saved[3].contains === 'pier' && saved[3].category === 3 && saved[3].past, `the rules are ${JSON.stringify(saved)}`);
+    // moving it up puts it third
+    await page.run(`top_().querySelector('.rl-rule:last-child [data-move$="/-1"]').click()`);
+    await page.until(`[...top_().querySelectorAll('.rl-rule b')].map((b) => b.textContent).join() === '“cafe”,“fuel”,“pier”,“deli”'`, 'the rule moved up');
+    expect((await asJson(page, '/api/rules')).rules.map((r) => r.contains).join() === 'cafe,fuel,pier,deli', 'the server kept the old order');
+    await page.run(`top_().querySelector('.rl-rule:nth-child(3) [data-move$="/1"]').click()`);
+    await page.until(`[...top_().querySelectorAll('.rl-rule b')].map((b) => b.textContent).join() === '“cafe”,“fuel”,“deli”,“pier”'`, 'the rule moved down');
+    await page.run(`top_().querySelector('.rl-rules').scrollIntoView()`);
+    await snap(page, 'rules-saved');
+    // deleting asks first
+    await page.run(`top_().querySelector('[aria-label="Delete the rule for pier"]').click()`);
+    await tap(page, 'button', 'Keep it', 'document');
+    await page.settled();
+    expect((await rulesCount(page)) === 4, 'a rule went without being confirmed');
+    await page.run(`top_().querySelector('[aria-label="Delete the rule for pier"]').click()`);
+    await snap(page, 'rules-delete');
+    await tap(page, 'button', 'Delete rule', 'document');
+    await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the rule gone');
+    expect((await asJson(page, '/api/rules')).rules.length === 3, 'the server kept the deleted rule');
+    await fits(page);
+    await finished(page);
+  });
+
+  await withState('rules', 'alex', async (dev) => {
+    await check('a rule needs a name and an amount, and the form says what is missing at 360 wide', async () => {
+      for (const dark of [false, true]) {
+        const page = await open(dev.address, { width: 360, height: 640 }, dark);
+        await fromMenu(page, 'Category rules', 'Category rules');
+        await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the rules');
+        await tap(page, 'button', 'Save rule');
+        await page.until(`!!top_().querySelector('[data-field=contains] .wrong')`, 'a word on the name');
+        await type(page, '#rule-contains', 'zzz');
+        await tap(page, 'button.rl-pill', 'Under…');
+        await tap(page, 'button', 'Save rule');
+        await page.until(`!!top_().querySelector('[data-field=amount] .wrong')`, 'a word on the amount');
+        await page.run(`top_().querySelector('[data-field=amount]').scrollIntoView({ block: 'center' })`);
+        await snap(page, 'rules-missing');
+        await fits(page);
+        const tiny = await small(page);
+        expect(!tiny.length, `targets under 44px: ${tiny}`);
+        expect((await rulesCount(page)) === 3, 'a rule was saved without its amount');
+        await finished(page);
+      }
+    });
+  });
+
+  await withState('rules', 'sam', async (dev) => {
+    await check('a member sees the rules, with no amount of 0.00, and can write one, at 360 wide', async () => {
+      for (const dark of [false, true]) {
+        const page = await open(dev.address, { width: 360, height: 640 }, dark);
+        await fromMenu(page, 'Category rules', 'Category rules');
+        await page.until(`top_().querySelectorAll('.rl-rule').length === 3`, 'the rules');
+        await fill(page, 'cafe', 'Eating out');
+        await page.until(`/^Matches \\d+ past/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
+        await page.settled();
+        const text = await page.run(`top_().innerText`);
+        expect(!/(?<![\d.,])0\.00/.test(text), 'a figure shows as 0.00');
+        await fits(page);
+        await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
+        await snap(page, 'rules-member');
+        await fill(page, 'sam only', 'Groceries');
+        await tap(page, 'button', 'Save rule');
+        await page.until(`top_().querySelectorAll('.rl-rule').length === 4`, 'a member’s rule');
+        // so that the second look starts with the three rules
+        await ask(page, 'DELETE', `/api/rules/${(await asJson(page, '/api/rules')).rules.at(-1).id}`);
+        await finished(page);
+      }
+    });
+  });
+
+  // ---- alerts on this phone, in Your profile
+
+  // A headless Chrome can neither be given a notification permission nor a subscription from a push service, so the
+  // page is told it has them: what the page asks of the browser is answered here, and what it asks of the server is real.
+  const SAMPLE_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/dev-sample';
+  const phoneWith = ({ permission = 'default', subscribed = false, push = true }) => `(() => {
+    if (!${push}) { delete window.PushManager; return; }
+    Object.defineProperty(Notification, 'permission', { get: () => ${quoted(permission)}, configurable: true });
+    Notification.requestPermission = async () => ${quoted(permission === 'default' ? 'granted' : permission)};
+    let held = null;
+    const sample = {
+      endpoint: ${quoted(SAMPLE_ENDPOINT)},
+      toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'dev-sample-p256dh-key', auth: 'dev-sample-auth' } }; },
+      async unsubscribe() { held = null; return true; },
+    };
+    if (${subscribed}) held = sample;
+    PushManager.prototype.getSubscription = async () => held;
+    PushManager.prototype.subscribe = async () => (held = sample);
+  })()`;
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  // inAlerts opens Your profile on a page that has the phone given, and waits for the section to be settled.
+  async function inAlerts(dev, size, dark, phoneLike, agent) {
+    const page = await open(dev.address, size, dark, async (p) => {
+      await p.send('Page.addScriptToEvaluateOnNewDocument', { source: phoneWith(phoneLike) });
+      if (agent) await p.send('Emulation.setUserAgentOverride', { userAgent: agent });
+    });
+    await inProfile(page);
+    await page.until(`heading_() === 'Your profile' && !!top_().querySelector('.alerts') && top_().querySelector('.alerts').getAttribute('aria-busy') === 'false'`, 'the alerts section');
+    await page.run(`top_().querySelector('.alerts').scrollIntoView()`);
+    await page.settled();
+    return page;
+  }
+  const sectionText = (page) => page.run(`top_().querySelector('.alerts').innerText`);
+  const switches = (page) => page.run(`[...top_().querySelectorAll('.alerts-row input')].map((i) => i.checked)`);
+  const kindsOnServer = (page) =>
+    ask(page, 'POST', '/api/push/check', { endpoint: SAMPLE_ENDPOINT }).then(([, text]) => JSON.parse(text).kinds.join());
+  async function sectionFits(page) {
+    await fits(page);
+    const tiny = await page.run(`[...top_().querySelector('.alerts').querySelectorAll('button, input')].filter((e) => e.offsetParent && (e.closest('label') || e).getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
+    expect(!tiny.length, `targets under 44px in the alerts: ${tiny}`);
+  }
+
+  await everyLook('alerts on this phone show the kinds, their previews, and a kind is switched on and off', 'alerts', '', async (dev, size, dark) => {
+    const page = await inAlerts(dev, size, dark, { permission: 'granted', subscribed: true });
+    const text = await sectionText(page);
+    for (const word of ['Alerts on this phone', 'We’re on course to go over', 'The budget top-up is late', 'A regular payment changes', 'A category nears its limit', 'Each evening', 'Stop alerts on this phone', 'What they look like', 'On course to go over', 'The top-up is late', 'StreamBox went up', 'Eating out is at 80%', 'Apple’s, Google’s or Mozilla’s']) {
+      expect(text.includes(word), `the alerts lack “${word}”: ${text.slice(0, 300)}`);
+    }
+    expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)}`);
+    expect(!/left this week/.test(text), 'the evening alert is previewed while it is off');
+    expect((await page.run(`top_().querySelectorAll('.alerts-push').length`)) === 4, 'the previews are not one for each kind that is on');
+    await sectionFits(page);
+    await snap(page, 'alerts-on');
+    // the evening summary on: the server keeps it and a preview appears
+    await page.run(`top_().querySelectorAll('.alerts-row input')[4].click()`);
+    await page.until(`top_().querySelectorAll('.alerts-push').length === 5 && /left this week/.test(top_().querySelector('.alerts').innerText)`, 'the evening preview');
+    expect((await kindsOnServer(page)) === '1,2,3,4,5', `the server holds ${await kindsOnServer(page)}`);
+    await page.run(`[...top_().querySelectorAll('.alerts-push')].at(-1).scrollIntoView({ block: 'end' })`);
+    await snap(page, 'alerts-evening');
+    // a kind off goes from the previews too
+    await page.run(`top_().querySelectorAll('.alerts-row input')[0].click()`);
+    await page.until(`top_().querySelectorAll('.alerts-push').length === 4 && !/On course to go over\\n/.test(top_().querySelector('.alerts-push').innerText)`, 'the first preview to go');
+    expect((await kindsOnServer(page)) === '2,3,4,5', `the server holds ${await kindsOnServer(page)}`);
+    await sectionFits(page);
+    // stopping forgets the phone
+    await tap(page, 'button', 'Stop alerts on this phone');
+    await page.until(`!!byText_('button', 'Switch alerts on', top_())`, 'the section to offer switching on again');
+    expect((await kindsOnServer(page)) === '', 'the server still holds the phone');
+    await finished(page);
+  });
+
+  await withState('alerts', '', async (dev) => {
+    await check('alerts on this phone, with their previews, fit a 360 wide phone in both colour schemes', async () => {
+      for (const dark of [false, true]) {
+        const page = await inAlerts(dev, { width: 360, height: 640 }, dark, { permission: 'granted', subscribed: true });
+        expect(await page.run(`top_().querySelectorAll('.alerts-push').length`) === 4, 'the previews are not shown');
+        await sectionFits(page);
+        await snap(page, 'alerts-on');
+        await page.run(`top_().querySelector('.alerts-push').scrollIntoView({ block: 'start' })`);
+        await snap(page, 'alerts-previews');
+        await finished(page);
+      }
+    });
+  });
+
+  await everyLook('alerts are switched on from the browser with the evening summary off', 'usual', '', async (dev, size, dark) => {
+    const page = await inAlerts(dev, size, dark, { permission: 'default' });
+    expect(!(await page.run(`!!top_().querySelector('.alerts-guide')`)), 'a guide shows where alerts can be switched on');
+    expect((await switches(page)).join() === 'false,false,false,false,false', `the switches read ${await switches(page)} before alerts are on`);
+    expect(await page.run(`[...top_().querySelectorAll('.alerts-row input')].every((i) => i.disabled)`), 'the switches can be used before alerts are on');
+    await sectionFits(page);
+    await snap(page, 'alerts-off');
+    await tap(page, 'button', 'Switch alerts on');
+    await page.until(`!!byText_('button', 'Stop alerts on this phone', top_())`, 'alerts to be on');
+    expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)} once on`);
+    expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
+    expect(!/left this week/.test(await sectionText(page)), 'the evening alert is previewed while it is off');
+    await finished(page);
+  });
+
+  // The states with no switches: an iPhone not yet on the Home Screen, a browser with no push, and a refusal.
+  const noSwitches = [
+    ['iphone', 'alerts on an iPhone not on the Home Screen show the way to add it', {}, IPHONE, ['To get alerts on an iPhone', 'Tap Share', 'Tap Add to Home Screen', 'Open budget from its icon and sign in once', 'Then come back here']],
+    ['nopush', 'a browser that cannot show alerts says so', { push: false }, null, ['This browser can’t show alerts']],
+    ['denied', 'alerts the person refused say how to allow them', { permission: 'denied' }, null, ['Alerts are blocked on this phone', 'allow notifications']],
+  ];
+  for (const [shot, what, phoneLike, agent, words] of noSwitches) {
+    for (const size of [phone, { width: 360, height: 640 }, computer]) {
+      for (const dark of [false, true]) {
+        const name = `${what} at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+        if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+        await withState('usual', '', (dev) => check(name, async () => {
+          const page = await inAlerts(dev, size, dark, phoneLike, agent);
+          const text = await sectionText(page);
+          for (const word of words) expect(text.includes(word), `the alerts lack “${word}”: ${text.slice(0, 300)}`);
+          expect(!(await page.run(`!!byText_('button', 'Switch alerts on', top_())`)), 'a button to switch alerts on shows');
+          expect(await page.run(`top_().querySelector('.alerts-rows').inert`), 'the switches can be used');
+          expect(await page.run(`(() => {
+            const [section, rows] = ['.alerts', '.alerts-rows'].map((s) => top_().querySelector(s).getBoundingClientRect());
+            return rows.top >= section.top && rows.bottom <= section.bottom && rows.height > 200;
+          })()`), 'the switches are not laid out inside the section');
+          await sectionFits(page);
+          await snap(page, `alerts-${shot}`);
+          await finished(page);
+        }));
+      }
+    }
+  }
+
+  await withState('alerts', 'sam', async (dev) => {
+    await check('alerts a person switched on for their phone are not a member’s, and show no amount of 0.00, at 360 wide', async () => {
+      for (const dark of [false, true]) {
+        const page = await inAlerts(dev, { width: 360, height: 640 }, dark, { permission: 'granted', subscribed: true });
+        expect(!!(await page.run(`!!byText_('button', 'Switch alerts on', top_())`)), 'the member is shown Alex’s switches');
+        expect(!/(?<![\d.,])0\.00/.test(await page.run(`top_().innerText`)), 'a figure shows as 0.00');
+        await sectionFits(page);
+        await snap(page, 'alerts-member');
+        await finished(page);
+      }
+    });
+  });
 
   // ---- a member
 
