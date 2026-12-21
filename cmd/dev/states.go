@@ -69,7 +69,7 @@ var states = []state{
 	{"search", alex, "/", "open Search and look for Harbour: two people bought there, and some purchases have notes", searchable},
 	{"search-member", sam, "/", "open Search as Sam, who sees back one month", searchable},
 	{"rules", alex, "/", "open Category rules: three rules, one of which put cafes under Eating out", categoryRules},
-	{"alerts", alex, "/", "open Alerts: this phone takes the first four kinds; nothing is ever sent", alerts},
+	{"alerts", alex, "/", "open account menu, Your profile, Alerts on this phone: this phone takes the first four kinds; nothing is ever sent", alerts},
 
 	{"earlier", sam, "/", "step back a week", now(earlierWeeks)},
 	{"earlier-1", sam, "/", "step back 1 week, to one with money left over", now(earlierWeeks)},
