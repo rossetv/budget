@@ -3,7 +3,6 @@ package view
 import (
 	"context"
 	"slices"
-	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -76,7 +75,9 @@ func (v *View) CreateRule(ctx context.Context, p model.Person, d model.RuleDraft
 	return rule, preview, nil
 }
 
-// CategoriseNew gives each new purchase the category of the first rule that takes it, for the whole household.
+// CategoriseNew gives each new purchase that has no category row the category of the first rule that takes it,
+// for the whole household. A purchase with a row, from a hand pick or a rule, is left as it is, so the same
+// keys may be given again.
 func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	if len(keys) == 0 {
 		return nil
@@ -85,25 +86,6 @@ func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	for _, k := range keys {
 		fresh[k] = true
 	}
-	return v.categorise(ctx,
-		func(c candidate) bool { return fresh[model.EntryKey{Account: c.account, Key: c.key}] },
-		func(candidate, model.CategoryRule, *time.Location) bool { return true })
-}
-
-// CatchUp categorises the purchases that never got their rule, as when a read's categorising failed or the app
-// stopped before it ran: those with no category row that a rule takes. Whether the rule reaches past purchases
-// or not, it takes only purchases booked after the day it was made, in the household's zone: the store does not
-// say when a purchase first came in, and what the rule did for the past was done once, when it was made.
-func (v *View) CatchUp(ctx context.Context) error {
-	return v.categorise(ctx,
-		func(candidate) bool { return true },
-		func(c candidate, r model.CategoryRule, loc *time.Location) bool {
-			return c.purchase.Date > model.DateOf(time.Unix(r.Created, 0).In(loc))
-		})
-}
-
-// categorise gives each wanted candidate that has no category row the first rule that usable lets take it.
-func (v *View) categorise(ctx context.Context, wanted func(candidate) bool, usable func(candidate, model.CategoryRule, *time.Location) bool) error {
 	rules, err := v.store.Rules(ctx)
 	if err != nil || len(rules) == 0 {
 		return err
@@ -119,11 +101,10 @@ func (v *View) categorise(ctx context.Context, wanted func(candidate) bool, usab
 	byRule := map[int64][]string{}
 	var order []int64
 	for _, c := range cands {
-		if c.source != model.SourceNone || !wanted(c) {
+		if c.source != model.SourceNone || !fresh[model.EntryKey{Account: c.account, Key: c.key}] {
 			continue
 		}
-		own := slices.DeleteFunc(slices.Clone(rules), func(r model.CategoryRule) bool { return !usable(c, r, s.at.Location()) })
-		if r, ok := model.FirstRule(own, c.name, c.amount); ok {
+		if r, ok := model.FirstRule(rules, c.name, c.amount); ok {
 			if byRule[r.ID] == nil {
 				order = append(order, r.ID)
 			}
