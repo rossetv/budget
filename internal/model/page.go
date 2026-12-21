@@ -499,11 +499,6 @@ type Problem struct {
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty
 }
 
-// PurchaseName is the body of a change to a purchase's own name, for one with no merchant to rename.
-type PurchaseName struct {
-	Name *string `json:"name"` // required; empty goes back to the bank's own
-}
-
 // PurchaseNote is the body of a change to a purchase's note; an empty note removes it.
 type PurchaseNote struct {
 	Note *string `json:"note"` // required

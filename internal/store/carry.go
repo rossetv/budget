@@ -322,7 +322,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	claims, err := list(ctx, tx, func(scan func(...any) error) (c claim, err error) {
 		err = scan(&c.id, &c.reference, &c.merchant, &c.content, &c.credit, &c.currency, &c.amount, &c.day, &c.things, &c.shows)
 		return c, err
-	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL OR excluded IS NOT NULL OR name IS NOT NULL,
+	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL OR excluded IS NOT NULL,
 		category IS NOT NULL FROM parked WHERE account = ? ORDER BY id`, account)
 	if err != nil {
 		return err
@@ -344,7 +344,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	// A claim that only showed its merchant's category is kept no longer than its read: left parked, it would
 	// put that category on another shop's purchase of the same amount, and nothing the person set is lost.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND NOT has_category AND note IS NULL AND image IS NULL
-		AND excluded IS NULL AND name IS NULL AND category IS NOT NULL`, account); err != nil {
+		AND excluded IS NULL AND category IS NOT NULL`, account); err != nil {
 		return err
 	}
 	var booked []model.Entry
@@ -358,7 +358,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 		key := h.Key
 		if to, ok := moved[h.Key]; ok {
 			key = to
-			for _, table := range []string{"notes", "receipts", "exclusions", "names"} {
+			for _, table := range []string{"notes", "receipts", "exclusions"} {
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
 					return err
 				}
@@ -389,17 +389,16 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 		category = id
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
-		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded, name)
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
 			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
-			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13,
-			(SELECT name FROM names WHERE account = ?1 AND key = ?11))`,
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13)`,
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
 		parkedExclusion(excluded, hasExcl)); err != nil {
 		return err
 	}
-	for _, table := range []string{"notes", "receipts", "exclusions", "names"} {
+	for _, table := range []string{"notes", "receipts", "exclusions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
 			return err
 		}
@@ -418,7 +417,6 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 			WHERE id = ?1 AND excluded IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
 		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
-		`INSERT OR IGNORE INTO names (account, key, name) SELECT account, ?2, name FROM parked WHERE id = ?1 AND name IS NOT NULL`,
 		`DELETE FROM parked WHERE id = ?1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id, key, merchant, remembered); err != nil {
@@ -476,13 +474,12 @@ func exclusionsOf(ctx context.Context, tx *sql.Tx, account string) (map[string]b
 	return out, err
 }
 
-// attachedKeys gives the keys of one account that have a note, a receipt or a name of their own.
+// attachedKeys gives the keys of one account that have a note or a receipt.
 func attachedKeys(ctx context.Context, tx *sql.Tx, account string) (map[string]bool, error) {
 	keys, err := list(ctx, tx, func(scan func(...any) error) (key string, err error) {
 		err = scan(&key)
 		return key, err
-	}, `SELECT key FROM notes WHERE account = ?1 UNION SELECT key FROM receipts WHERE account = ?1
-		UNION SELECT key FROM names WHERE account = ?1`, account)
+	}, `SELECT key FROM notes WHERE account = ?1 UNION SELECT key FROM receipts WHERE account = ?1`, account)
 	out := map[string]bool{}
 	for _, k := range keys {
 		out[k] = true

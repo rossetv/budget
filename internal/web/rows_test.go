@@ -50,14 +50,14 @@ func TestNotesReceiptsAndRenamesWorkOnEveryKindOfRow(t *testing.T) {
 		if w := s.serve(r); w.Code != http.StatusOK {
 			t.Fatalf("%s receipt: %d %s", name, w.Code, w.Body.String())
 		}
-		wantName := "Renamed " + name
-		// A row naming no merchant has none to rename, so it takes a name of its own.
-		method, path, rename := "PATCH", "/api/merchants", `{"merchant":"`+before.Merchant+`","name":"`+wantName+`"}`
-		if before.Merchant == "" {
-			method, path, rename = "PUT", "/api/purchases/"+id+"/name", `{"name":"`+wantName+`"}`
-		}
-		if w := s.do(t, method, path, sam, rename); w.Code != http.StatusNoContent {
-			t.Fatalf("%s rename: %d %s", name, w.Code, w.Body.String())
+		// A transfer between the household's own accounts names no merchant, so there is nothing to rename.
+		wantName := before.Name
+		if before.Merchant != "" {
+			wantName = "Renamed " + name
+			rename := `{"merchant":"` + before.Merchant + `","name":"` + wantName + `"}`
+			if w := s.do(t, "PATCH", "/api/merchants", sam, rename); w.Code != http.StatusNoContent {
+				t.Fatalf("%s rename: %d %s", name, w.Code, w.Body.String())
+			}
 		}
 		after := noteOnPage(t, s, alex, id)
 		if after.Note != "about the "+name || after.Receipt == "" || after.Name != wantName {

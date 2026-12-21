@@ -66,24 +66,6 @@ func (s *Store) SetNote(ctx context.Context, id, text string) error {
 	})
 }
 
-// SetName gives the purchase Entry.ID names a name of its own, shown in place of the bank's; empty text takes
-// it back. ErrNotFound for an unknown id.
-func (s *Store) SetName(ctx context.Context, id, name string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		account, key, err := purchaseKey(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if name == "" {
-			_, err = tx.ExecContext(ctx, `DELETE FROM names WHERE account = ? AND key = ?`, account, key)
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO names (account, key, name) VALUES (?, ?, ?)
-			ON CONFLICT (account, key) DO UPDATE SET name = excluded.name`, account, key, name)
-		return err
-	})
-}
-
 func (s *Store) SetReceipt(ctx context.Context, id string, jpeg []byte) (string, error) {
 	sum := sha256.Sum256(jpeg)
 	version := hex.EncodeToString(sum[:6])
@@ -135,7 +117,6 @@ func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment
 	}{
 		{`SELECT account, key, text FROM notes`, func(a *model.Attachment, v string) { a.Note = v }},
 		{`SELECT account, key, version FROM receipts`, func(a *model.Attachment, v string) { a.Receipt = v }},
-		{`SELECT account, key, name FROM names`, func(a *model.Attachment, v string) { a.Name = v }},
 	} {
 		rows, err := s.db.QueryContext(ctx, q.sql)
 		if err != nil {

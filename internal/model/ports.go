@@ -132,9 +132,6 @@ type Store interface {
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
 	SetNote(ctx context.Context, id, text string) error
-	// SetName gives a purchase a name of its own by Purchase.ID, for one that names no merchant to rename;
-	// empty takes it back. ErrNotFound for an unknown id.
-	SetName(ctx context.Context, id, name string) error
 	// SetReceipt keeps a purchase's receipt photo and gives its version, a short hash of the bytes.
 	SetReceipt(ctx context.Context, id string, jpeg []byte) (version string, err error)
 	// RemoveReceipt removes a purchase's receipt photo; ErrNotFound for an unknown id.
@@ -145,9 +142,8 @@ type Store interface {
 	Attachments(ctx context.Context) (map[[2]string]Attachment, error)
 }
 
-// Attachment is a purchase's note, the version of its receipt photo and its own name; each is empty when there is none.
+// Attachment is a purchase's note and the version of its receipt photo; each is empty when there is none.
 type Attachment struct {
-	Name    string
 	Note    string
 	Receipt string
 }

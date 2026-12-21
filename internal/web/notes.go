@@ -46,32 +46,6 @@ func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Per
 	return noContent(w)
 }
 
-// changeName gives one purchase a name of its own, for a row that names no merchant to rename: 1 to 30
-// characters, or empty for none.
-func (s *server) changeName(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	var in model.PurchaseName
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	if in.Name == nil {
-		return badField("name")
-	}
-	name := strings.TrimSpace(*in.Name)
-	if name != "" {
-		if _, ok := validName(name); !ok {
-			return badField("name")
-		}
-	}
-	id, err := s.reach(r, me)
-	if err != nil {
-		return err
-	}
-	if err := s.store.SetName(r.Context(), id, name); err != nil {
-		return err
-	}
-	return noContent(w)
-}
-
 func (s *server) showReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id, err := s.reach(r, me)
 	if err != nil {

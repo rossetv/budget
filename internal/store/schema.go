@@ -302,16 +302,6 @@ INSERT INTO categories (name, icon, income, allowance)
 -- A payer's default income category, apart from the shop default.
 ALTER TABLE merchants ADD COLUMN income_category INTEGER REFERENCES categories (id) ON DELETE SET NULL;
 ALTER TABLE parked ADD COLUMN excluded INTEGER;
-`, `
--- The name a person gave one purchase that names no merchant to rename, keyed like its note. A parked
--- purchase keeps it too.
-CREATE TABLE names (
-	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
-	key     TEXT NOT NULL,
-	name    TEXT NOT NULL,
-	PRIMARY KEY (account, key)
-) STRICT;
-ALTER TABLE parked ADD COLUMN name TEXT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

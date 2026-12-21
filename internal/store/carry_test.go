@@ -510,22 +510,3 @@ func TestACancelledHoldsThingsStayOffAnotherHoldThatBooksUnderItsOwnReference(t 
 		t.Fatalf("the other purchase took %+v and %v", att, e.Category)
 	}
 }
-
-func TestAPurchaseOwnNameBelongsToThatPurchaseAndFollowsAHoldToItsBooking(t *testing.T) {
-	t.Parallel()
-	s, id := connected(t)
-	ctx := t.Context()
-	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"), meal("other", "BOOK", 700, "2026-03-01", "Lunch"))
-	hold, other := byAmount(t, s, 2000), byAmount(t, s, 700)
-	must(t, s.SetName(ctx, hold.ID(), "Birthday dinner"))
-	wantErr(t, s.SetName(ctx, "nope", "x"), model.ErrNotFound)
-	read(t, s, id, meal("other", "BOOK", 700, "2026-03-01", "Lunch"))
-	read(t, s, id, meal("other", "BOOK", 700, "2026-03-01", "Lunch"), meal("final", "BOOK", 2300, "2026-03-03", "Dinner incl. service"))
-	names := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx))
-	if got := names[[2]string{hold.Account, byAmount(t, s, 2300).Key}].Name; got != "Birthday dinner" {
-		t.Errorf("the booked purchase is named %q", got)
-	}
-	if got := names[[2]string{other.Account, other.Key}].Name; got != "" {
-		t.Errorf("another purchase is named %q", got)
-	}
-}
