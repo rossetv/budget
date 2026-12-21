@@ -28,7 +28,7 @@ func traced(account, reference string, amount model.Cents) model.Entry {
 // read reads the bank with the given entries, whichever account they are of.
 func read(t *testing.T, s *Store, connection int64, entries ...model.Entry) {
 	t.Helper()
-	must(t, s.SaveRead(t.Context(), readOf(t, s, connection, entries...)))
+	must(t, noKeys(s.SaveRead(t.Context(), readOf(t, s, connection, entries...))))
 }
 
 func readOf(t *testing.T, s *Store, connection int64, entries ...model.Entry) model.Read {
@@ -278,7 +278,7 @@ func TestAReadThatNoLongerFitsSavesNothing(t *testing.T) {
 
 	late := readOf(t, s, id, entry("c", "BOOK", 300))
 	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
-	wantErr(t, s.SaveRead(t.Context(), late), model.ErrNotShown)
+	wantErr(t, noKeys(s.SaveRead(t.Context(), late)), model.ErrNotShown)
 	equal(t, ledger(t, s).Entries, before.Entries)
 	must(t, s.Count(t.Context(), []string{main}, nothingKept))
 
@@ -286,19 +286,19 @@ func TestAReadThatNoLongerFitsSavesNothing(t *testing.T) {
 	late = readOf(t, s, id, entry("c", "BOOK", 300))
 	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
 	must(t, s.Count(t.Context(), []string{main}, nothingKept))
-	wantErr(t, s.SaveRead(t.Context(), late), model.ErrNotShown)
+	wantErr(t, noKeys(s.SaveRead(t.Context(), late)), model.ErrNotShown)
 	read(t, s, id, entry("a", "BOOK", 100), entry("b", "PDNG", 200))
 	before = ledger(t, s)
 
 	wrong := readOf(t, s, id, entry("c", "BOOK", 300))
 	wrong.Connection = other
-	wantErr(t, s.SaveRead(t.Context(), wrong), model.ErrNotShown)
+	wantErr(t, noKeys(s.SaveRead(t.Context(), wrong)), model.ErrNotShown)
 
 	elsewhere := entry("d", "BOOK", 400)
 	elsewhere.Account = savings
 	broken := readOf(t, s, id, entry("c", "BOOK", 300))
 	broken.Accounts[0].Entries = append(broken.Accounts[0].Entries, elsewhere)
-	if s.SaveRead(t.Context(), broken) == nil {
+	if noKeys(s.SaveRead(t.Context(), broken)) == nil {
 		t.Fatal("an entry of another account was accepted")
 	}
 
@@ -313,7 +313,7 @@ func TestAnAccountThatCannotBeReadHoldsBackNoOther(t *testing.T) {
 	must(t, s.SaveTry(t.Context(), id, model.Try{LastTry: noon.Add(-time.Hour), NextTry: noon.Add(time.Hour), Failures: 3, Ended: true}))
 	r := readOf(t, s, id, entry("a", "BOOK", 100))
 	r.Accounts[1].State = model.AccountUnreadable
-	must(t, s.SaveRead(t.Context(), r))
+	must(t, noKeys(s.SaveRead(t.Context(), r)))
 
 	l := ledger(t, s)
 	equal(t, l.Connections[0].Try, model.Try{LastTry: noon})
@@ -393,13 +393,13 @@ func TestEntriesReadWithoutABalanceKeepTheBalanceAndItsTime(t *testing.T) {
 	s, id := connected(t)
 	r := readOf(t, s, id)
 	r.Accounts[0].NoBalance = true
-	must(t, s.SaveRead(t.Context(), r))
+	must(t, noKeys(s.SaveRead(t.Context(), r)))
 	equal(t, find(t, s, main).InFigures(), false)
 
 	read(t, s, id, entry("a", "BOOK", 100))
 	later := readOf(t, s, id, entry("a", "BOOK", 100), entry("b", "BOOK", 200))
 	later.At, later.Accounts[0].NoBalance, later.Accounts[0].Balance = noon.Add(time.Hour), true, model.Balance{}
-	must(t, s.SaveRead(t.Context(), later))
+	must(t, noKeys(s.SaveRead(t.Context(), later)))
 
 	a := find(t, s, main)
 	equal(t, a.Balance, model.Balance{Amount: 5000})

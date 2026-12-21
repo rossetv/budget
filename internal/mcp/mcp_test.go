@@ -307,9 +307,9 @@ func (h *home) crowd(day model.Date, n int, shopName string) {
 		e := shop(bought(day, "1111", model.Cents(100+i)), shopName)
 		entries = append(entries, e)
 	}
-	h.must(h.store.SaveRead(ctx, model.Read{Connection: l.Connections[0].ID, At: noon.Add(-5 * time.Minute), Accounts: []model.AccountRead{{
+	h.must(noKeys(h.store.SaveRead(ctx, model.Read{Connection: l.Connections[0].ID, At: noon.Add(-5 * time.Minute), Accounts: []model.AccountRead{{
 		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: entries,
-	}}}))
+	}}})))
 }
 
 func TestALongListStopsAtAWholeDayAndGivesNoTotal(t *testing.T) {
@@ -484,3 +484,6 @@ func TestAPanicInAToolIsAnsweredAndTheNextCallIsServed(t *testing.T) {
 		t.Errorf("the log holds an address:\n%s", log.String())
 	}
 }
+
+// noKeys drops the new entries SaveRead names, for a test that needs only its error.
+func noKeys(_ []model.EntryKey, err error) error { return err }

@@ -110,8 +110,9 @@ func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, boo
 	}, true
 }
 
-func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.EntryKey, err error) {
+	return fresh, s.write(ctx, func(tx *sql.Tx) error {
+		fresh = nil
 		accounts, err := s.accountsOf(ctx, tx, r)
 		if err != nil {
 			return err
@@ -124,9 +125,11 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
 			if read.State != model.AccountOpen {
 				continue
 			}
-			if err := saveAccountRead(ctx, tx, a, read, accounts, r.At); err != nil {
+			keys, err := saveAccountRead(ctx, tx, a, read, accounts, r.At)
+			if err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
+			fresh = append(fresh, keys...)
 			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
 				return err
 			}
@@ -165,13 +168,13 @@ func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]mod
 	return accounts, nil
 }
 
-func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time) error {
+func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time) ([]model.EntryKey, error) {
 	for _, e := range read.Entries {
 		if e.Account != a.Hash {
-			return errors.New("an entry belongs to another account")
+			return nil, errors.New("an entry belongs to another account")
 		}
 		if e.BookingDate == "" {
-			return errors.New("an entry has no day")
+			return nil, errors.New("an entry has no day")
 		}
 	}
 	var before holds
@@ -179,31 +182,31 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		// A purchase's own category lasts while it does, including as a pending one books under a new key.
 		var err error
 		if before, err = holdsOf(ctx, tx, a.Hash); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
 			(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	stored, err := storedKeys(ctx, tx, a.Hash)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
 		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts", "exclusions"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	if a.Counts {
 		if err := saveEntries(ctx, tx, entries); err != nil {
-			return err
+			return nil, err
 		}
 		isNew := make(map[string]bool, len(entries))
 		for _, e := range entries {
@@ -215,9 +218,29 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		for _, key := range renamed {
 			delete(isNew, key)
 		}
-		return carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at)
+		if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
+			return nil, err
+		}
+		return uncategorised(ctx, tx, a.Hash, isNew)
 	}
-	return saveTraces(ctx, tx, a, entries, holdersOf(accounts))
+	return nil, saveTraces(ctx, tx, a, entries, holdersOf(accounts))
+}
+
+// uncategorised gives the keys of isNew that have no category row of their own, in key order. carry has
+// already given a hold's row to the entry it booked as, so that entry is not among them.
+func uncategorised(ctx context.Context, tx *sql.Tx, account string, isNew map[string]bool) ([]model.EntryKey, error) {
+	own, err := accountOverrides(ctx, tx, account)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.EntryKey
+	for key := range isNew {
+		if _, ok := own[key]; !ok {
+			out = append(out, model.EntryKey{Account: account, Key: key})
+		}
+	}
+	slices.SortFunc(out, func(a, b model.EntryKey) int { return cmp.Compare(a.Key, b.Key) })
+	return out, nil
 }
 
 // optionalID writes a category choice for SQL: nil for uncategorised, otherwise the id.

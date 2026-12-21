@@ -390,7 +390,7 @@ func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, c
 // save leaves out of the read each account that was ticked or unticked, or is read through another
 // approval, since it began, and saves the rest.
 func (r *Reader) save(ctx context.Context, got model.Read) error {
-	err := r.store.SaveRead(ctx, got)
+	_, err := r.store.SaveRead(ctx, got)
 	if !errors.Is(err, model.ErrNotShown) {
 		return err
 	}
@@ -412,7 +412,8 @@ func (r *Reader) save(ctx context.Context, got model.Read) error {
 	r.log.Info("left out of a read the accounts whose tick changed meanwhile", "connection", got.Connection,
 		"left out", len(got.Accounts)-len(still))
 	got.Accounts = still
-	return r.store.SaveRead(ctx, got)
+	_, err = r.store.SaveRead(ctx, got)
+	return err
 }
 
 // afterRefusal gives the time of the next try.

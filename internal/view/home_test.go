@@ -92,7 +92,7 @@ func (h *home) read(connection int64, accounts ...model.AccountRead) {
 			}
 		}
 	}
-	h.must(h.store.SaveRead(h.t.Context(), model.Read{Connection: connection, At: h.now, Accounts: accounts}))
+	h.must(noKeys(h.store.SaveRead(h.t.Context(), model.Read{Connection: connection, At: h.now, Accounts: accounts})))
 }
 
 func counted(hash string, balance model.Cents, entries ...model.Entry) model.AccountRead {
@@ -240,3 +240,6 @@ func asJSON(t *testing.T, v any) string {
 	}
 	return string(data)
 }
+
+// noKeys drops the new entries SaveRead names, for a test that needs only its error.
+func noKeys(_ []model.EntryKey, err error) error { return err }

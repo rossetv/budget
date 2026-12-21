@@ -80,8 +80,9 @@ type Store interface {
 	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
 	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
 	// removed, and only a booked one updates it. Of a left-out account it keeps only traces. It sets LastTry
-	// and clears the rest of Try.
-	SaveRead(ctx context.Context, r Read) error
+	// and clears the rest of Try. It gives the entries new in the read that have no category row of their
+	// own once the read is saved, which leaves out a hold's entry that took the hold's row as it booked.
+	SaveRead(ctx context.Context, r Read) ([]EntryKey, error)
 
 	// Count ticks these accounts and no others. ErrNoneCounts, ErrCurrencies, ErrUnusable for one ticked
 	// anew, or ErrNotFound. It first saves what keep gives: Rules.Keep of the Ledger as it was.
