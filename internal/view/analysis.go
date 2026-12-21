@@ -70,6 +70,9 @@ type Found struct {
 type Filter struct {
 	From, To      model.Date
 	CategoryID    int64
+	Kind          *model.Kind  // only rows of this kind; the plain kind is the empty one
+	As            model.Flow   // only rows that count as this; empty for any
+	Excluded      *bool        // only rows left out of the figures (true) or counted in them (false)
 	Uncategorised bool         // no category of its own, from the merchant or from the bank's code
 	Merchant      string       // the bank's name for it, or the household's custom one; matched as MerchantKey does
 	Text          string       // in the name, the merchant or the bank's text, whatever the case
@@ -142,17 +145,17 @@ type Totals struct {
 	Diff  model.Cents `json:"diff"`
 }
 
-// scan gives the purchases of the days wanted as the page's list does: only what the person may see, each as
+// scan gives the rows of the days wanted, those keep lets through, as the page's list does: only what the person may see, each as
 // the view shows it. The list is translated whole, so that all of it is in one currency whatever is asked of it
 // afterwards.
-func (v *View) scan(ctx context.Context, p model.Person, wanted func(model.Date) bool) (*sight, model.PurchaseList, error) {
+func (v *View) scan(ctx context.Context, p model.Person, wanted func(model.Date) bool, keep func(model.Spending) bool) (*sight, model.PurchaseList, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
 		return nil, model.PurchaseList{}, err
 	}
 	list := model.PurchaseList{Currency: s.money.rules.Currency(), Purchases: []model.Purchase{}}
 	for _, b := range s.money.spending() {
-		if wanted(b.Day()) {
+		if wanted(b.Day()) && keep(b) {
 			list.Purchases = append(list.Purchases, s.purchase(b))
 		}
 	}
@@ -197,11 +200,21 @@ func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(mo
 	return b, nil
 }
 
+// inSpending keeps what the spending figures add up: spending and money back that is not left out.
+func inSpending(b model.Spending) bool {
+	return !b.Excluded && (b.As == model.FlowSpending || b.As == model.FlowRefund)
+}
+
+// inIncome keeps the money in that is not left out.
+func inIncome(b model.Spending) bool { return !b.Excluded && b.As == model.FlowIncome }
+
+func every(model.Spending) bool { return true }
+
 func inRange(from, to model.Date) func(model.Date) bool { return Range{from, to}.has }
 
 // CategorySummary counts and adds up the purchases of the days, by the category each shows.
 func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to model.Date) (CategorySummary, error) {
-	s, list, err := v.scan(ctx, p, inRange(from, to))
+	s, list, err := v.scan(ctx, p, inRange(from, to), inSpending)
 	if err != nil {
 		return CategorySummary{}, err
 	}
@@ -236,7 +249,10 @@ func SourceOf(p model.Purchase) Source {
 func (f Filter) matches(p model.Purchase) bool {
 	text := strings.ToLower(f.Text)
 	switch {
-	case f.CategoryID != 0 && p.CategoryID != f.CategoryID,
+	case f.Kind != nil && p.Kind != *f.Kind,
+		f.As != "" && p.As != f.As,
+		f.Excluded != nil && p.Excluded != *f.Excluded,
+		f.CategoryID != 0 && p.CategoryID != f.CategoryID,
 		f.Uncategorised && p.CategoryID != 0,
 		f.Merchant != "" && model.MerchantKey(p.Merchant) != model.MerchantKey(f.Merchant),
 		f.Min != nil && p.Amount < *f.Min,
@@ -265,7 +281,7 @@ func (v *View) FindAll(ctx context.Context, p model.Person, f Filter) (PurchaseP
 }
 
 func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit int) (PurchasePage, error) {
-	s, list, err := v.scan(ctx, p, inRange(f.From, f.To))
+	s, list, err := v.scan(ctx, p, inRange(f.From, f.To), every)
 	if err != nil {
 		return PurchasePage{}, err
 	}
@@ -341,7 +357,7 @@ func (v *View) MerchantSummary(ctx context.Context, p model.Person, from, to mod
 // MerchantSummaryFrom is MerchantSummary without its first offset merchants, biggest first, so that every
 // merchant can be paged; Total is all of them.
 func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to model.Date, offset int) (MerchantSummary, error) {
-	s, list, err := v.scan(ctx, p, inRange(from, to))
+	s, list, err := v.scan(ctx, p, inRange(from, to), inSpending)
 	if err != nil {
 		return MerchantSummary{}, err
 	}
@@ -357,7 +373,7 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 		if !ok {
 			i = len(out.Merchants)
 			at[key] = i
-			remembered, _ := s.categoryOf(model.Entry{}, s.merchants[key])
+			remembered, _ := s.categoryOf(model.Spending{As: model.FlowSpending}, s.merchants[key])
 			row := MerchantRow{Merchant: pu.Merchant, Key: key, Custom: s.merchants[key].Custom, Category: remembered}
 			if remembered != "" {
 				row.CategoryID = s.merchants[key].CategoryID
@@ -423,7 +439,7 @@ func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range,
 	default:
 		return Totals{}, fmt.Errorf("cannot group by %q", by)
 	}
-	s, list, err := v.scan(ctx, p, func(d model.Date) bool { return a.has(d) || b != nil && b.has(d) })
+	s, list, err := v.scan(ctx, p, func(d model.Date) bool { return a.has(d) || b != nil && b.has(d) }, inSpending)
 	if err != nil {
 		return Totals{}, err
 	}
@@ -554,4 +570,57 @@ func (s *sight) groupOf(by Grouping, p model.Purchase, period func(ago int) mode
 	year, week := t.ISOWeek()
 	key = fmt.Sprintf("%d-W%02d", year, week)
 	return key, key
+}
+
+// IncomeSummary is the money in that counts, added up by income category and by period.
+type IncomeSummary struct {
+	Basis
+	Categories    []CategoryRow `json:"categories"` // the income categories
+	Uncategorised CategoryRow   `json:"uncategorised"`
+	Periods       []Group       `json:"periods"` // oldest first
+	Slot
+}
+
+// IncomeTotals counts and adds up the money in of the days that is not left out, by the income category each
+// shows and by the period it falls in. Sums are of what came in, positive.
+func (v *View) IncomeTotals(ctx context.Context, p model.Person, from, to model.Date) (IncomeSummary, error) {
+	s, list, err := v.scan(ctx, p, inRange(from, to), inIncome)
+	if err != nil {
+		return IncomeSummary{}, err
+	}
+	basis, err := s.basis(ctx, list, inRange(from, to))
+	if err != nil {
+		return IncomeSummary{}, err
+	}
+	out := IncomeSummary{Basis: basis, Categories: []CategoryRow{}, Periods: []Group{}}
+	// Basis adds up costs, which are negative for money in.
+	out.Shown, out.Account = -out.Shown, -out.Account
+	at := map[int64]int{}
+	for _, c := range s.categoryList() {
+		if c.Income {
+			at[c.ID] = len(out.Categories)
+			out.Categories = append(out.Categories, CategoryRow{Category: c})
+		}
+	}
+	periods := map[string]int{}
+	for _, pu := range list.Purchases {
+		in := pu
+		in.Amount = -pu.Amount
+		if i, ok := at[pu.CategoryID]; ok {
+			out.Categories[i].add(in)
+		} else {
+			out.Uncategorised.add(in)
+		}
+		per := s.money.rules.Period(max(s.money.rules.Ago(pu.Date), 0))
+		i, ok := periods[string(per.First)]
+		if !ok {
+			i = len(out.Periods)
+			periods[string(per.First)] = i
+			out.Periods = append(out.Periods, Group{Key: string(per.First), Label: string(per.First) + " to " + string(per.Last)})
+		}
+		out.Periods[i].add(in)
+		out.add(in)
+	}
+	slices.SortFunc(out.Periods, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
+	return out, nil
 }

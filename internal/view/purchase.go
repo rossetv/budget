@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"net/url"
 	"strings"
 
@@ -20,7 +21,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	if rule.Custom != "" {
 		name = rule.Custom
 	}
-	category, categoryID := s.categoryOf(b.Entry, rule)
+	category, categoryID := s.categoryOf(b, rule)
 	out := model.Purchase{
 		ID:         b.ID(),
 		Reference:  b.Reference,
@@ -29,7 +30,6 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		Merchant:   merchant,
 		Amount:     b.Cost,
 		Pending:    b.Status != model.StatusBooked,
-		By:         s.owner(b.Way),
 		Way:        b.Way,
 		Network:    b.Card.Network,
 		Original:   b.Original,
@@ -37,6 +37,15 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		IBAN:       other.IBAN,
 		Category:   category,
 		CategoryID: categoryID,
+		Kind:       b.Kind,
+		As:         b.As,
+		Excluded:   b.Excluded,
+		ExcludedBy: b.ExcludedBy,
+		Locked:     b.Locked,
+		TopUp:      b.TopUp,
+	}
+	if !faceless(b) {
+		out.By = s.owner(b.Way)
 	}
 	if a, ok := s.attachments[[2]string{b.Account, b.Key}]; ok {
 		out.Note = a.Note
@@ -55,18 +64,62 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	return out
 }
 
-// categoryOf settles a purchase's category: its own row first, where none means uncategorised, else the one
-// remembered for its merchant. A category the person removed does not exist.
-func (s *sight) categoryOf(e model.Entry, rule model.Merchant) (name string, id int64) {
-	if e.Category != nil {
-		id = *e.Category
-	} else {
+// faceless says that nobody's face goes on a row: money in, and lines that only move or check money.
+func faceless(b model.Spending) bool {
+	switch b.Kind {
+	case model.KindMove, model.KindExchange, model.KindCheck, model.KindForeign:
+		return true
+	}
+	return b.As == model.FlowIncome
+}
+
+// categoryOf settles a row's category from the list its flow uses: its own pick first, where none means
+// uncategorised, else a matched top-up's allowance category, else the one remembered for its merchant or
+// payer. A category the person removed does not exist, and a pick from the other list shows as none.
+func (s *sight) categoryOf(b model.Spending, rule model.Merchant) (name string, id int64) {
+	income := b.As == model.FlowIncome
+	switch {
+	case b.Category != nil:
+		id = *b.Category
+	case income && b.TopUp:
+		for _, c := range s.categoryList() {
+			if c.Allowance {
+				id = c.ID
+			}
+		}
+	case income && rule.IncomeCategoryID != nil:
+		id = *rule.IncomeCategoryID
+	case !income:
 		id = rule.CategoryID
 	}
-	if c, ok := s.categories[id]; ok && id != 0 {
+	if c, ok := s.categories[id]; ok && id != 0 && c.Income == income {
 		return c.Name, id
 	}
 	return "", 0
+}
+
+// CategoryFits says whether the category belongs to the list the row takes: income for money in, spending
+// for the rest. It gives model.ErrNotFound for a row the person cannot see, model.ErrNoCategory for a category
+// that does not exist and model.ErrWrongList for one of the other list.
+func (v *View) CategoryFits(ctx context.Context, p model.Person, id string, category int64) error {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return err
+	}
+	for _, b := range s.money.spending() {
+		if b.ID() != id {
+			continue
+		}
+		c, ok := s.categories[category]
+		switch {
+		case !ok:
+			return model.ErrNoCategory
+		case c.Income != (b.As == model.FlowIncome):
+			return model.ErrWrongList
+		}
+		return nil
+	}
+	return model.ErrNotFound
 }
 
 // otherText leaves out the lines that only say the name again, and the rest as the bank wrote it.

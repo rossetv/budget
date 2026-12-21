@@ -257,7 +257,7 @@ func (s *sight) figures(sum model.PeriodSum) *model.PeriodFigures {
 		}
 		day := &out.Days[len(out.Days)-1]
 		day.Purchases = append(day.Purchases, s.purchase(b))
-		day.Total += b.Cost
+		day.Total += b.Spent()
 	}
 	if sum.Ago == 0 {
 		now := s.money.rules.Now()
