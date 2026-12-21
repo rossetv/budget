@@ -4,8 +4,59 @@ import (
 	"context"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
-func (v *View) Limits(_ context.Context, _ model.Person) (model.Limits, error) {
-	return model.Limits{}, model.ErrNotBuilt
+// Limits gives every spending category in the household's order: those with a limit as a row with what is
+// spent in its window, in the account's currency, the others as unset. A person's look-back cuts the window,
+// and nothing before it is counted.
+func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return model.Limits{}, err
+	}
+	all, err := v.store.Limits(ctx)
+	if err != nil {
+		return model.Limits{}, err
+	}
+	limits := map[int64]model.CategoryLimit{}
+	for _, l := range all {
+		limits[l.Category] = l
+	}
+
+	r := s.money.rules
+	today := r.Today()
+	period := r.Period(0)
+	from := s.money.from()
+	counted := s.money.spending()
+
+	out := model.Limits{Currency: r.Currency(), Rows: []model.LimitRow{}, Unset: []model.Category{}}
+	for _, c := range s.categoryList() {
+		if c.Income {
+			continue
+		}
+		l, ok := limits[c.ID]
+		if !ok {
+			out.Unset = append(out.Unset, c)
+			continue
+		}
+		first, last := rules.LimitWindow(l.Every, today, period.First, period.Last)
+		var since model.Date
+		if first < from {
+			first, since = from, from
+		}
+		var spent model.Cents
+		for _, b := range counted {
+			if day := b.Day(); day < first || day > last || !inSpending(b) {
+				continue
+			}
+			if _, id := s.categoryOf(b, s.merchants[model.MerchantKey(model.MerchantOf(b.Entry, s.ledger.Accounts))]); id == c.ID {
+				spent += b.Cost
+			}
+		}
+		row := rules.LimitFigures(l.Amount, spent, first, last, today)
+		row.Category, row.Name, row.Icon, row.Every, row.Since = c.ID, c.Name, c.Icon, l.Every, since
+		out.Rows = append(out.Rows, row)
+	}
+	return out, nil
 }
