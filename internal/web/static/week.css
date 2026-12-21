@@ -1843,6 +1843,20 @@ textarea.notefield::placeholder {
   border-radius: 10px;
   object-fit: cover;
 }
+.receiptview {
+  text-decoration: none;
+}
+.pdftile {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--over);
+  background: color-mix(in srgb, var(--over) 16%, transparent);
+}
 .receiptview .t {
   display: grid;
 }

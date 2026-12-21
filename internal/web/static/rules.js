@@ -88,7 +88,7 @@
         const now = c.from ? categoryName(c.from) : 'No category';
         if (c.why === 'change' && !state.past) return now;
         if (c.why === 'same') return `already ${now}`;
-        if (c.why === 'hand') return `${now}, picked by hand: kept`;
+        if (c.why === 'hand') return `${now}, picked for this purchase: kept`;
         if (c.why === 'rule') return `${now}, set by an earlier rule: kept`;
         return [now, ' → ', h('b', categoryName(state.category))];
       };

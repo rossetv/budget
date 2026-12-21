@@ -1795,6 +1795,38 @@ try {
     });
   });
 
+  // A tiny valid PDF the page builds and picks as a file.
+  const pickPdfFile = (page) =>
+    page.run(`(async () => {
+      const text = '%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n';
+      const files = new DataTransfer();
+      files.items.add(new File([text], 'till.pdf', { type: 'application/pdf' }));
+      const input = document.querySelector('#sheet input[type=file]');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+
+  await everyLook('a pdf receipt shows as a PDF tile, downloads from its address and can be removed', 'details', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    await openNewestPurchaseSheet(page, 'Quickdish.example');
+    await pickPdfFile(page);
+    await page.until(`!!document.querySelector('#sheet a.receiptview .pdftile')`, 'the PDF tile');
+    expect(!(await page.run(`!!document.querySelector('#sheet .receiptview img')`)), 'a photo thumbnail beside a PDF');
+    expect((await page.run(`document.querySelector('#sheet a.receiptview').textContent`)).includes('PDF · tap to open it'), 'the PDF line is missing');
+    const [newest] = await purchasesOf(page, 'Quickdish.example');
+    expect(newest.receiptKind === 'pdf', `the server says ${newest.receiptKind}`);
+    const served = await page.run(`(async () => {
+      const r = await fetch(document.querySelector('#sheet a.receiptview').getAttribute('href'));
+      return [r.headers.get('content-type'), r.headers.get('content-disposition')];
+    })()`);
+    expect(served[0] === 'application/pdf' && /^attachment/.test(served[1] || ''), `the receipt is served as ${served}`);
+    await fits(page);
+    await page.run(`document.querySelector('#sheet .receiptoff').click()`);
+    await page.until(`!!byText_('#sheet button', 'Add a receipt')`, '“Add a receipt” after removing the PDF');
+    await finished(page);
+  });
+
   await withState('details', '', async (dev) => {
     await check('a receipt opens full screen on a tap, and Escape closes only the view', async () => {
       const page = await open(dev.address, phone);
