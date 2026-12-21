@@ -36,11 +36,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		return model.Trends{}, err
 	}
 	r := s.money.rules
-	periods := make([]model.PeriodSum, 0, r.Oldest()+1)
-	for ago := 0; ago <= r.Oldest(); ago++ {
-		periods = append(periods, r.Period(ago))
-	}
-	spans := s.trendSpans(by, periods)
+	spans, periods := s.trendSpans(by)
 
 	from := r.Today()
 	if len(spans) > 0 {
@@ -204,32 +200,43 @@ func roundedDiv(sum model.Cents, n int) model.Cents {
 }
 
 // trendSpans lists the bars to draw, oldest first: only periods or months wholly inside what the person may
-// see, and for months none that ended before the oldest period.
-func (s *sight) trendSpans(by model.TrendBy, periods []model.PeriodSum) []span {
-	since, today := s.money.from(), s.money.rules.Today()
+// see, and for months none that ended before the oldest period. It also gives the budget periods the bars
+// touch, newest first from the current one, and no older: each costs a scan of all spending.
+func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
+	r := s.money.rules
+	since := s.money.from()
+	if r.Oldest() < 0 {
+		return nil, nil
+	}
+	build := func(n int) []model.PeriodSum {
+		periods := make([]model.PeriodSum, 0, n)
+		for ago := range n {
+			periods = append(periods, r.Period(ago))
+		}
+		return periods
+	}
 	var out []span
 	if by == model.TrendWeek {
-		for ago := min(trendWeeks, len(periods)) - 1; ago >= 0; ago-- {
+		periods := build(min(trendWeeks, r.Oldest()+1))
+		for ago := len(periods) - 1; ago >= 0; ago-- {
 			p := periods[ago]
 			if p.First >= since {
 				t, _ := time.Parse(time.DateOnly, string(p.First))
 				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan")})
 			}
 		}
-		return out
+		return out, periods
 	}
-	oldest := model.Date("")
-	if len(periods) > 0 {
-		oldest = periods[len(periods)-1].First
-	}
-	this, _ := time.Parse(time.DateOnly, string(today))
+	this, _ := time.Parse(time.DateOnly, string(r.Today()))
 	this = time.Date(this.Year(), this.Month(), 1, 0, 0, 0, 0, time.UTC)
+	need := 0
 	for back := trendMonths - 1; back >= 0; back-- {
 		start := this.AddDate(0, -back, 0)
 		first, last := model.DateOf(start), model.DateOf(start.AddDate(0, 1, -1))
-		if first >= since && last >= oldest {
+		if first >= since && r.Ago(last) <= r.Oldest() {
 			out = append(out, span{first: first, last: last, key: start.Format("2006-01"), label: start.Format("Jan")})
+			need = max(need, min(r.Ago(first), r.Oldest()))
 		}
 	}
-	return out
+	return out, build(need + 1)
 }

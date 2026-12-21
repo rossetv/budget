@@ -108,3 +108,20 @@ func TestTrendMemberSeesOnlyPeriodsWhollyInsideTheLookBack(t *testing.T) {
 		t.Errorf("months %+v", months.Bars)
 	}
 }
+
+func TestTrendBuildsOnlyTheBudgetPeriodsTheBarsTouch(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	s, err := h.look(t.Context(), h.alex)
+	h.must(err)
+	if s.money.rules.Oldest()+1 <= trendWeeks {
+		t.Fatalf("history has only %d periods, too short to show the cut", s.money.rules.Oldest()+1)
+	}
+	if _, periods := s.trendSpans(model.TrendWeek); len(periods) != trendWeeks {
+		t.Errorf("weeks built %d periods, want %d", len(periods), trendWeeks)
+	}
+	spans, periods := s.trendSpans(model.TrendMonth)
+	if want := min(s.money.rules.Ago(spans[0].first), s.money.rules.Oldest()) + 1; len(periods) != want {
+		t.Errorf("months built %d periods, want %d", len(periods), want)
+	}
+}
