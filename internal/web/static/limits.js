@@ -138,8 +138,11 @@
             ? 'Not saved'
             : 'Saving…'
           : 'No limit yet';
+      const gap = lead ? Math.abs(row.forecast - row.limit) : 0;
       const pace = lead
-        ? `At this pace, about ${wholeMoney(Math.abs(row.forecast - row.limit))} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`
+        ? gap < unit(page) / 2
+          ? `On course to land right on the limit by ${endOf(row)}.`
+          : `At this pace, about ${wholeMoney(gap)} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`
         : 'Choose how often, then raise it with + to set a limit.';
       const pick = (choice, label) =>
         h('button', { type: 'button', 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
