@@ -14,15 +14,16 @@
   budget.register('limits', () => {
     let page = null;
     let sel = 0; // the category chosen, set or not
-    let draft = null; // { amount, every } the chosen category is being changed to, until it is saved
+    const drafts = new Map(); // category id -> { amount, every } being changed to, until it is saved
     let timer = 0;
     let saving = false;
-    let wrong = '';
+    let wrong = null; // { id, text } the category a refusal belongs to, and what it said
 
     const card = h('.limits-card');
     const list = h('.limits-list');
     const body = h('div', list);
 
+    const draftOf = () => drafts.get(sel);
     const rowOf = (id) => page.rows.find((row) => row.category === id);
     const chosen = () => rowOf(sel) || page.unset.find((c) => c.id === sel);
 
@@ -43,26 +44,35 @@
 
     // ---- saving
 
-    async function send(method, path, body) {
+    async function send(id, method, body) {
       try {
-        take(await api(method, path, body));
-        wrong = '';
+        take(await api(method, `/api/limits/${id}`, body));
+        if (wrong && wrong.id === id) wrong = null;
+        return true;
       } catch (failure) {
-        wrong = text(failure);
-        if (failure.field !== 'amount' && failure.field !== 'every') toast(`Not saved. ${wrong}`);
+        wrong = { id, text: text(failure) };
+        if (failure.field !== 'amount' && failure.field !== 'every') toast(`Not saved. ${wrong.text}`);
+        return false;
       }
     }
 
+    const waiting = ([, d]) => d.amount > 0 && !d.refused; // an amount of none is only a chosen period, not yet a limit
+
     async function save() {
       clearTimeout(timer);
-      if (saving || !draft) return;
+      if (saving) return;
+      const next = [...drafts].find(waiting);
+      if (!next) return;
+      const [id, sent] = next;
       saving = true;
-      const sent = draft;
-      await send('PUT', `/api/limits/${sel}`, { amount: sent.amount, every: sent.every });
+      const ok = await send(id, 'PUT', { amount: sent.amount, every: sent.every });
       saving = false;
-      // A tap that came while this was on its way is saved as well; a refused one stays for the person to see.
-      if (draft === sent) draft = wrong ? draft : null;
-      else if (!wrong) return save();
+      // A tap that came while this was on its way, or for another category, is saved as well; a refused one stays.
+      if (drafts.get(id) === sent) {
+        if (ok) drafts.delete(id);
+        else sent.refused = true;
+      }
+      if ([...drafts].some(waiting)) return save();
       draw();
     }
     const later = () => {
@@ -72,30 +82,34 @@
 
     function nudge(by) {
       const row = rowOf(sel);
-      const now = draft || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
-      draft = { ...now, amount: Math.max(0, now.amount + by * STEP * unit(page)) };
-      wrong = '';
-      if (draft.amount === 0) draft = null;
-      else later();
+      const now = draftOf() || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
+      const amount = Math.max(0, now.amount + by * STEP * unit(page));
+      if (wrong && wrong.id === sel) wrong = null;
+      if (amount === 0) drafts.delete(sel);
+      else {
+        drafts.set(sel, { amount, every: now.every });
+        later();
+      }
       draw();
     }
 
     function every(choice) {
       const row = rowOf(sel);
+      const draft = draftOf();
       if (!row && !draft) {
-        draft = { amount: 0, every: choice };
+        drafts.set(sel, { amount: 0, every: choice });
         return draw();
       }
-      draft = { amount: draft ? draft.amount : row.limit, every: choice };
-      wrong = '';
+      drafts.set(sel, { amount: draft ? draft.amount : row.limit, every: choice });
+      if (wrong && wrong.id === sel) wrong = null;
       later();
       draw();
     }
 
     async function remove() {
       clearTimeout(timer);
-      draft = null;
-      await send('DELETE', `/api/limits/${sel}`);
+      drafts.delete(sel);
+      await send(sel, 'DELETE');
       draw();
     }
 
@@ -104,6 +118,7 @@
     function drawCard() {
       const row = rowOf(sel);
       const name = (row || chosen()).name;
+      const draft = draftOf();
       const now = draft || (row && { amount: row.limit, every: row.every }) || { amount: 0, every: 'month' };
       const set = now.amount > 0;
       const lead = row && !draft && row;
@@ -119,7 +134,7 @@
       const pick = (choice, label) =>
         h('button', { type: 'button', 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
       const output = h('output', { 'aria-live': 'polite' }, set ? money(now.amount) : 'None');
-      const flags = wrong ? [h('small.limits-wrong', { role: 'alert' }, wrong)] : [];
+      const flags = wrong && wrong.id === sel ? [h('small.limits-wrong', { role: 'alert' }, wrong.text)] : [];
       card.replaceChildren(
         h('.deck-head', h('b', name), h('small', 'Shared by the household')),
         h('.deck-fig', h('span.fig', fig), h('.what', what), h('p', pace)),
@@ -179,8 +194,6 @@
       if (id === sel) return;
       save();
       sel = id;
-      draft = null;
-      wrong = '';
       draw();
     }
 
