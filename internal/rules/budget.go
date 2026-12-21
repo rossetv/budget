@@ -100,6 +100,7 @@ func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	r.spending = r.all[:len(r.all)-r.Hidden(l.Installation.TrackFrom)]
 	r.items = r.budgetItems()
 	r.divide()
+	r.markTopUps()
 	return r
 }
 
@@ -181,6 +182,7 @@ func (r *Rules) Now() model.Now {
 	now.BudgetLeft = budgetLeft(sum.Budget, sum.Spent, now.Balance)
 	now.Extra = now.Balance - now.BudgetLeft
 	now.Pace = r.pace(sum, now)
+	now.Expected = r.expected()
 	return now
 }
 

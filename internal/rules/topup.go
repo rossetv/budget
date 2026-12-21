@@ -28,6 +28,8 @@ type arrival struct {
 	day    model.Date
 	minute int // of the day, or noMinute
 	amount model.Cents
+	// account and key name the entry, which breaks a tie between candidates that are otherwise equal.
+	account, key string
 }
 
 // noMinute is further from any time of day than another one can be.
@@ -40,7 +42,7 @@ func (s *sorter) arrivals(all []sorted, today model.Date) []arrival {
 		if !x.Credit || x.kind != kindOwnMove && x.kind != kindMoneyIn || s.counted[x.other] || x.Day() > today {
 			continue
 		}
-		a := arrival{day: x.Day(), minute: noMinute, amount: x.Amount}
+		a := arrival{day: x.Day(), minute: noMinute, amount: x.Amount, account: x.Account, key: x.Key}
 		if !x.at.IsZero() {
 			a.minute = x.at.Hour()*60 + x.at.Minute()
 		}
@@ -82,6 +84,8 @@ type topUp struct {
 	slot   model.Date // the first day of the period it is for
 	day    model.Date
 	amount model.Cents
+	// account and key name the entry that brought it.
+	account, key string
 }
 
 // payments knows every arrival, and in which rhythms each source sends each amount.
@@ -250,9 +254,11 @@ func (p *payments) pick(chain []reign) []topUp {
 				cmp.Compare(rank(a), rank(b)),
 				cmp.Compare(distance(a.minute, u), distance(b.minute, u)),
 				cmp.Compare(b.amount, a.amount),
+				cmp.Compare(a.account, b.account),
+				cmp.Compare(a.key, b.key),
 			)
 		})
-		out = append(out, topUp{slot, best.day, best.amount})
+		out = append(out, topUp{slot, best.day, best.amount, best.account, best.key})
 	}
 	return out
 }
