@@ -1,0 +1,358 @@
+/* The insights sheets: the full lists, the purchases of one list or day, and the weekly recap. */
+.panel.sx {
+  --rise: light-dark(#b5360b, #ff9c85);
+  --spark: light-dark(#d3d8e3, #343a48);
+}
+.sx button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sx-hero {
+  margin: 0;
+}
+.sx-big {
+  margin: 4px 0 2px -2px;
+  font: 600 50px/1.15 var(--head);
+  letter-spacing: -1px;
+  overflow-wrap: anywhere;
+}
+.sx-big.long {
+  font-size: 34px;
+  line-height: 1.25;
+}
+.sx-sub {
+  margin: 0;
+  color: var(--mute);
+}
+.sx-approx {
+  color: var(--mute);
+  margin-right: 1px;
+}
+
+.sx-amt,
+.sx-fig > .sx-amt {
+  font: 500 17px/1.35 var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.sx-big .sx-amt {
+  font: inherit;
+}
+.sx-sub .sx-amt {
+  font: inherit;
+}
+
+.sx-cols {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--mute);
+}
+.sx-cols span:first-child {
+  width: 70px;
+  text-align: center;
+}
+.sx-cols span:last-child {
+  width: 78px;
+  text-align: right;
+}
+
+.sx-list,
+.sx-buys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sx-buys > li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: 64px;
+}
+.sx-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.sx-list:not(:first-child) {
+  margin-top: 18px;
+}
+
+.sx-row,
+.sx-buy {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.sx-place {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 11px 8px;
+  border-radius: 16px;
+}
+.sx-tile {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 13px;
+  background: var(--well);
+  display: grid;
+  place-items: center;
+}
+.sx-tile.init {
+  font: 600 17px var(--head);
+  color: var(--blue);
+}
+.sx-tile svg {
+  width: 22px;
+  height: 22px;
+}
+.sx-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sx-name b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-name small {
+  font-size: 13px;
+  color: var(--mute);
+}
+.sx-place .sx-name {
+  gap: 6px;
+}
+.sx-twin {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sx-share {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--well);
+  overflow: hidden;
+}
+.sx-fill {
+  display: block;
+  width: var(--w);
+  height: 100%;
+  border-radius: 3px;
+  background: var(--blue);
+}
+.sx-fig {
+  flex: none;
+  min-width: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.sx-chg {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.sx-chg.hot {
+  color: var(--rise);
+}
+
+.sx-spark,
+.sx-strip {
+  display: flex;
+  align-items: flex-end;
+}
+.sx-spark {
+  width: 70px;
+  height: 26px;
+  flex: none;
+  justify-content: center;
+  gap: 2px;
+}
+.sx-strip {
+  gap: 6px;
+  height: 54px;
+  margin-top: 18px;
+}
+.sx-spark span,
+.sx-strip span {
+  height: var(--h);
+  background: var(--spark);
+  transform-origin: bottom;
+  animation: sx-grow 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--i) * 0.04s);
+}
+.sx-spark span {
+  width: 4px;
+  border-radius: 2px;
+}
+.sx-strip span {
+  flex: 1;
+  border-radius: 4px 4px 2px 2px;
+}
+.sx-spark .now,
+.sx-strip .now {
+  background: var(--blue);
+}
+@keyframes sx-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.sx-day {
+  margin-top: 20px;
+}
+.sx-dayhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 8px 0 6px;
+}
+.sx-dayhead h3 {
+  margin: 0;
+  font: 600 17px var(--head);
+}
+.sx-dayhead .sx-amt {
+  color: var(--mute);
+  font-size: 15px;
+}
+/* The rule between purchases starts at their text, not under the picture. */
+.sx-buys > li {
+  position: relative;
+}
+.sx-buys > li + li:before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 55px;
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+
+/* the weekly recap: the whole screen, in the blue of the hero */
+.panel.recap {
+  inset: 0;
+  left: 0;
+  top: 0;
+  width: auto;
+  translate: none;
+  max-height: none;
+  padding: 18px 24px 0;
+  color: #fff;
+}
+.recap .slab {
+  inset: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: linear-gradient(168deg, #1d3fd1 25%, #132c9e);
+}
+.recap .grip {
+  display: none;
+}
+.recap .sheet-head {
+  align-self: center;
+  width: min(400px, 100%);
+}
+.recap .sheet-head h2 {
+  font: 500 17px/24px var(--text);
+  max-width: calc(100% - 52px);
+}
+.recap .sheet-head p {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.84;
+}
+.panel.recap > .shut {
+  top: 14px;
+  color: #fff;
+}
+.recap .shut:before {
+  background: rgb(255 255 255/0.14);
+}
+.recap .sheet-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  width: min(412px, calc(100% + 12px));
+  padding-bottom: 44px;
+}
+.sx-lead {
+  padding-top: 100px;
+}
+.sx-count {
+  margin: 0 0 0 -8px;
+  font: 600 188px/0.9 var(--head);
+  letter-spacing: -4px;
+  animation: sx-pop 0.65s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+.sx-in {
+  margin: 10px 0 0;
+  font: 600 30px/1.15 var(--head);
+}
+.sx-rings {
+  display: flex;
+  gap: 8px;
+  margin-top: 28px;
+}
+.sx-rings svg {
+  animation: sx-pop 0.65s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  animation-delay: calc(0.3s + var(--i) * 0.08s);
+}
+@keyframes sx-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+.sx-totals {
+  display: grid;
+  gap: 9px;
+  margin: auto 0 0;
+  padding-top: 28px;
+}
+.sx-totals > div {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+.sx-totals dt {
+  flex: 1;
+}
+.sx-totals dd {
+  margin: 0;
+  font: 600 17px/1.1 var(--head);
+}
+.sx-totals .sx-amt {
+  font: inherit;
+}
+.sx-of {
+  font-weight: 500;
+  opacity: 0.8;
+}
+.sx-record {
+  color: var(--extra);
+}
+.recap .sx-approx {
+  color: inherit;
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sx-spark span,
+  .sx-strip span,
+  .sx-count,
+  .sx-rings svg {
+    animation: none;
+  }
+}
