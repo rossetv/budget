@@ -621,8 +621,9 @@
       receiptBox.inert = true;
       try {
         // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
-        const isPDF = picked.type === 'application/pdf';
-        const body = isPDF ? picked : await kit.shrink(picked, 'long');
+        // Some devices give a PDF an empty or generic type, so its name decides then.
+        const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
+        const body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
         const answer = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/receipt`, body);
         receipt = answer.receipt;
         receiptKind = isPDF ? 'pdf' : 'photo';
