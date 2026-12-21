@@ -33,7 +33,7 @@ func (s *server) setLeftOut(w http.ResponseWriter, r *http.Request, me model.Per
 	known := func(list []model.RegularPayment) bool {
 		return slices.ContainsFunc(list, func(p model.RegularPayment) bool { return p.Stream == stream })
 	}
-	if stream == "" || !(known(page.Coming) || known(page.Later) || known(page.Stopped)) {
+	if stream == "" || (!known(page.Coming) && !known(page.Later) && !known(page.Stopped)) {
 		return model.ErrNotFound
 	}
 	if err := s.store.SetLeftOut(r.Context(), stream, out); err != nil {
