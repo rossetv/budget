@@ -190,6 +190,7 @@ type findIn struct {
 	Max        *string  `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
 	Persons    []string `json:"persons,omitempty" jsonschema:"only transactions paid by any of these people, by the names the answers give"`
 	Categories []int64  `json:"categories,omitempty" jsonschema:"only transactions in any of these categories, by their ids from list_categories"`
+	Mine       bool     `json:"mine,omitempty" jsonschema:"true for only the transactions the signed-in person paid; with persons, only if that person is in it"`
 	Minimum    bool     `json:"minimum,omitempty" jsonschema:"only transactions of 20 or more in the currency shown (10000 for tenge)"`
 	Next       string   `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
 }
@@ -306,6 +307,13 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 			return nil, "", badInput{"persons", "persons holds a name that is nobody's of this household."}
 		}
 		f.Persons = append(f.Persons, id)
+	}
+	if in.Mine {
+		if len(f.Persons) == 0 || slices.Contains(f.Persons, t.me.ID) {
+			f.Persons = []int64{t.me.ID}
+		} else {
+			f.Persons = []int64{0} // nobody has id 0: persons and mine together match nothing
+		}
 	}
 	if f.Kind, f.As, err = in.parse(); err != nil {
 		return nil, "", err
