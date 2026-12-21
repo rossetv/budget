@@ -31,10 +31,11 @@
   const cap = h('.cap', h('.capbg'), ring, title, age, big, corner);
   new ResizeObserver(() => cap.classList.toggle('wraps', age.offsetHeight > 30)).observe(age);
   const say = h('p.say', { 'aria-live': 'polite' });
-  const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'));
+  const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i.due'));
+  const still = h('button.still', { onclick: () => budget.push('regular') });
   const split = h('dl.split');
   const foot = h('.foot', bar, split);
-  const hero = h('header.hero', sky(), h('.stay', say, foot));
+  const hero = h('header.hero', sky(), h('.stay', say, still, foot));
   const notice = h('.notice');
   const earlier = h('button', { onclick: () => step(1) }, icons.arrow());
   const later = h('button', { onclick: () => step(-1) }, icons.arrow());
@@ -404,6 +405,17 @@
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
 
+  // The line under the pace: what regular payments still take before the period ends.
+  function paintStill(coming, every) {
+    still.hidden = !coming;
+    if (!coming) return;
+    const ahead = daysBetween(view.page.today, coming.by);
+    const by = ahead <= 0 ? 'today' : `before ${dayCalled(coming.by, every)}`;
+    const amount = cash(coming.amount);
+    still.setAttribute('aria-label', `${amount} still to come ${by}. Open regular payments`);
+    still.replaceChildren(icons.regular(), h('span', h('b', amount), ` still to come ${by}`), icons.arrow());
+  }
+
   // The day a budget is due: "today", a weekday within a week of today, or the date.
   function dueDay({ on: date }) {
     const gap = Math.abs(daysBetween(view.page.today, date));
@@ -485,10 +497,14 @@
   // The shares of the bar. The whole is what the week began with: its budget and the extra from before.
   function shares(period) {
     const budget = period.budget || 0;
-    if (view.ago) return [budget > 0 ? Math.min(100, (Math.max(0, period.spent) / budget) * 100) : 0, 0];
+    if (view.ago) return [budget > 0 ? Math.min(100, (Math.max(0, period.spent) / budget) * 100) : 0, 0, 0];
     const { budgetLeft, extra } = period.now;
     const begun = budget + Math.max(0, extra + (budget ? Math.max(0, period.spent - budget) : 0));
-    return begun ? [(budgetLeft / begun) * 100, (Math.max(0, extra) / begun) * 100] : [0, 0];
+    if (!begun) return [0, 0, 0];
+    const left = (budgetLeft / begun) * 100;
+    const owed = ((period.stillToCome?.amount || 0) / begun) * 100;
+    const extras = (Math.max(0, extra) / begun) * 100;
+    return [left, extras, Math.min(owed, Math.max(0, 100 - left - extras))];
   }
 
   function rowsOfSplit(kind, said, still) {
@@ -555,11 +571,13 @@
     say.classList.toggle('empty', !sentence);
     text(say, sentence || ' ', 0, 8, still);
 
-    const [budget, extra] = shares(w);
+    const [budget, extra, due] = shares(w);
     foot.hidden = past && w.budget === null;
-    bar.classList.toggle('two', extra > 0 && budget > 0);
+    bar.classList.toggle('two', (extra > 0 || due > 0) && budget > 0);
     vars(bar.children[0], { '--v': `${budget}%` });
-    vars(bar.children[1], { '--l': `${budget}%`, '--v': `${extra}%` });
+    vars(bar.children[1], { '--l': `${budget + due}%`, '--v': `${extra}%` });
+    vars(bar.children[2], { '--l': `${budget}%`, '--v': `${due}%` });
+    paintStill(past ? null : w.stillToCome, w.every);
     rowsOfSplit(past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget', named(w), still);
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);

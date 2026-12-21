@@ -1,1 +1,145 @@
-/* The Regular payments screen. */
+/* The Regular payments screen, and the line it has on the home card. */
+.regular section {
+  margin-top: 18px;
+}
+.reg-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mute);
+  text-wrap: pretty;
+}
+.reg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.reg-head h2 {
+  margin: 0;
+  font: 600 17px var(--head);
+}
+.reg-head span {
+  color: var(--mute);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.reg {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  transition: opacity 0.2s;
+}
+.reg:disabled {
+  opacity: 0.6;
+}
+.reg-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--blue);
+}
+.reg-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.reg-name {
+  font-size: 16px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reg small {
+  font-size: 13px;
+  color: var(--mute);
+}
+.reg .flag {
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--ink);
+  font-weight: 500;
+}
+.reg .flag.up,
+.reg .flag.down {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+}
+.reg-end {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.reg-end b {
+  font-weight: 600;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.reg[aria-pressed='true'] .reg-icon,
+.reg[aria-pressed='true'] .reg-text {
+  opacity: 0.45;
+}
+.reg[aria-pressed='true'] .reg-name,
+.reg[aria-pressed='true'] .reg-end b {
+  text-decoration: line-through;
+  opacity: 0.45;
+}
+
+/* the line under the pace on the home card */
+.still {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(255 255 255/0.16);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+.still[hidden] {
+  display: none;
+}
+.still > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.still b {
+  font-weight: 600;
+}
+.still > svg:last-child {
+  flex: none;
+  rotate: 180deg;
+}
+.bar i.due {
+  background: repeating-linear-gradient(135deg, var(--extra) 0 5px, rgb(255 209 102/0.6) 5px 9px);
+  border-radius: 0;
+}
