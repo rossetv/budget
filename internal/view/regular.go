@@ -31,6 +31,10 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 	if err != nil {
 		return model.RegularPage{}, 0, err
 	}
+	secret, err := v.store.StreamSecret(ctx)
+	if err != nil {
+		return model.RegularPage{}, 0, err
+	}
 	r := s.money.rules
 	end := r.Period(0).Last
 	page := model.RegularPage{
@@ -38,7 +42,7 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 		Coming:   []model.RegularPayment{}, Later: []model.RegularPayment{}, Stopped: []model.RegularPayment{},
 	}
 	count := 0
-	for _, g := range rules.FindRegular(s.counted(), r.Today()) {
+	for _, g := range rules.FindRegular(s.counted(), r.Today(), secret) {
 		pay := s.regularPayment(g, c, slices.Contains(left, g.ID))
 		amount := c.cents(g.Amount) // what it is, though a member is not shown it
 		switch {

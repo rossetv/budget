@@ -2,6 +2,7 @@ package rules
 
 import (
 	"cmp"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -54,7 +55,8 @@ type line struct {
 // FindRegular finds the regular payments in purchases dated up to today. A payment out to one place, of one amount,
 // that comes weekly on one weekday or monthly on one day at least three times is regular. The same payment at a new
 // amount on its exact day, where the usual one did not come that cycle, is the same payment at a new price.
-func FindRegular(purchases []Purchase, today model.Date) []Regular {
+// Each one's ID is keyed with secret, so that a member cannot try dates against it.
+func FindRegular(purchases []Purchase, today model.Date, secret []byte) []Regular {
 	byKey := map[string][]Purchase{}
 	for _, p := range purchases {
 		if p.Day <= today {
@@ -66,7 +68,7 @@ func FindRegular(purchases []Purchase, today model.Date) []Regular {
 		slices.SortStableFunc(all, func(a, b Purchase) int {
 			return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Amount, b.Amount), cmp.Compare(a.Name, b.Name))
 		})
-		out = append(out, regularsOf(key, all, today)...)
+		out = append(out, regularsOf(key, all, today, secret)...)
 	}
 	slices.SortFunc(out, func(a, b Regular) int {
 		return cmp.Or(cmp.Compare(stoppedLast(a), stoppedLast(b)), cmp.Compare(a.Next, b.Next), cmp.Compare(a.ID, b.ID))
@@ -74,7 +76,7 @@ func FindRegular(purchases []Purchase, today model.Date) []Regular {
 	return out
 }
 
-func regularsOf(key string, all []Purchase, today model.Date) []Regular {
+func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []Regular {
 	days := map[model.Cents][]model.Date{}
 	for _, p := range all {
 		if d := days[p.Amount]; len(d) == 0 || d[len(d)-1] != p.Day {
@@ -94,31 +96,12 @@ func regularsOf(key string, all []Purchase, today model.Date) []Regular {
 			since[r.Rhythm][amount] = r.since
 		}
 	}
-	type found struct {
-		r model.Rhythm
-		l *line
-	}
-	var lines []found
+	var out []Regular
 	for r, starts := range since {
 		for _, l := range readLines(r, starts, all) {
-			lines = append(lines, found{r, l})
-		}
-	}
-	// A stream's id is its place among those at the merchant of the same cadence, oldest first, counting the ones
-	// since forgotten. It holds no date, since a member could try the days against it to learn a date before
-	// their look-back.
-	slices.SortFunc(lines, func(a, b found) int {
-		return cmp.Or(cmp.Compare(a.l.firstDay, b.l.firstDay), cmp.Compare(a.l.first, b.l.first),
-			cmp.Compare(a.r.Every, b.r.Every), cmp.Compare(a.r.Day, b.r.Day))
-	})
-	var out []Regular
-	ordinal := map[model.Cadence]int{}
-	for _, f := range lines {
-		cadence := cadenceOf(f.r)
-		n := ordinal[cadence]
-		ordinal[cadence]++
-		if g, ok := f.l.regular(key, f.r, n, today); ok {
-			out = append(out, g)
+			if g, ok := l.regular(key, r, today, secret); ok {
+				out = append(out, g)
+			}
 		}
 	}
 	return out
@@ -195,7 +178,7 @@ func (l *line) pay(slot model.Date, p Purchase, changed bool) {
 }
 
 // regular makes the payment a line stands for, unless it has missed enough cycles to be forgotten.
-func (l *line) regular(key string, r model.Rhythm, ordinal int, today model.Date) (Regular, bool) {
+func (l *line) regular(key string, r model.Rhythm, today model.Date, secret []byte) (Regular, bool) {
 	allowance := shift(r.Every)
 	next := nextStart(r, l.slot)
 	missed, due := 0, next
@@ -208,7 +191,7 @@ func (l *line) regular(key string, r model.Rhythm, ordinal int, today model.Date
 	}
 	cadence := cadenceOf(r)
 	g := Regular{
-		ID: streamID(key, cadence, ordinal), Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
+		ID: streamID(secret, key, cadence, l.firstDay, l.first), Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
 		DirectDebit: l.directDebit, Amount: l.amount, Flag: model.RegularNone, LastSeen: l.day, Next: next,
 	}
 	switch {
@@ -225,9 +208,12 @@ func (l *line) regular(key string, r model.Rhythm, ordinal int, today model.Date
 	return g, true
 }
 
-func streamID(key string, cadence model.Cadence, ordinal int) string {
-	sum := sha256.Sum256([]byte(key + "\x00" + strconv.Itoa(ordinal)))
-	return string(cadence) + "/" + hex.EncodeToString(sum[:6])
+// streamID depends on the stream alone, so that another stream found later cannot take it, and on the secret,
+// so that a first day cannot be tried against it.
+func streamID(secret []byte, key string, cadence model.Cadence, first model.Date, amount model.Cents) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(key + "\x00" + string(cadence) + "\x00" + string(first) + "\x00" + strconv.FormatInt(int64(amount), 10)))
+	return string(cadence) + "/" + hex.EncodeToString(mac.Sum(nil)[:6])
 }
 
 // Coming is the regular payments of a period that are still to come, and those that are expected after it.

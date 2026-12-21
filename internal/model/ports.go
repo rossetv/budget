@@ -153,6 +153,8 @@ type Store interface {
 	// LeftOut gives the stream ids of the regular payments left out of the list.
 	LeftOut(ctx context.Context) ([]string, error)
 	SetLeftOut(ctx context.Context, stream string, out bool) error
+	// StreamSecret gives the install's key for naming regular payments, made on first use and kept with the data.
+	StreamSecret(ctx context.Context) ([]byte, error)
 
 	PushDevices(ctx context.Context, person int64) ([]PushDevice, error)
 	// SavePushDevice adds the device or, for a known endpoint of the same person, updates it.

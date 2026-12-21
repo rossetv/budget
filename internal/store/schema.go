@@ -360,6 +360,12 @@ CREATE TABLE sent_alerts (
 
 -- The last IANA zone a device of the person sent, for alerts that need their local day.
 ALTER TABLE people ADD COLUMN last_zone TEXT;
+`, `
+-- The key that names regular payments, made once. It lives here so that it travels with a backup.
+CREATE TABLE stream_secret (
+	id     INTEGER PRIMARY KEY CHECK (id = 1),
+	secret BLOB NOT NULL CHECK (length(secret) = 32)
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")
