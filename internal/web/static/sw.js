@@ -18,11 +18,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/";
+  const want = event.notification.data && event.notification.data.url;
+  const url = typeof want === "string" && want.startsWith("/") && !want.startsWith("//") ? want : "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
       const here = open.find((c) => c.url.startsWith(self.location.origin));
-      if (here) return here.focus();
+      if (here) return here.navigate(url).then((c) => (c || here).focus());
       return self.clients.openWindow(url);
     }),
   );
