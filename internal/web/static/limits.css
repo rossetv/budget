@@ -25,6 +25,7 @@
   flex-wrap: wrap;
   gap: 6px 16px;
   padding-inline: 14px;
+  margin-bottom: 8px;
   color: var(--mute);
   font-size: 13px;
 }
@@ -38,15 +39,15 @@
   height: 14px;
   background: var(--ink);
 }
-.limits-key .dot {
+.limits-key .swatch {
   width: 10px;
   height: 10px;
   border-radius: 3px;
 }
-.limits-key .dot.caution {
+.limits-key .swatch.caution {
   background: var(--warn);
 }
-.limits-key .dot.problem {
+.limits-key .swatch.problem {
   background: var(--over);
 }
 .limits-list {

@@ -5,8 +5,12 @@
 
   const STEP = 10; // whole units of the currency
   const SAVE_AFTER = 500;
-  const text = (failure) =>
-    failure.code === 'bad-request' && failure.field === 'every' ? 'Choose each week or each month.' : words(failure);
+  // The page never sends an amount of none, so a refused amount is one too large.
+  const text = (failure) => {
+    if (failure.code !== 'bad-request') return words(failure);
+    if (failure.field === 'every') return 'Choose each week or each month.';
+    return failure.field === 'amount' ? 'That amount is too large. Try a smaller one.' : words(failure);
+  };
   const unit = (page) => 10 ** page.currency.decimals;
   const meterTone = { caution: 'caution', over: 'problem' };
   const flagWords = { caution: '80% used', over: 'Over the limit' };
@@ -127,7 +131,9 @@
       const what = lead
         ? `${row.left < 0 ? 'over the' : 'left of'} ${money(row.limit)} ${thisPeriod(row.every)}`
         : set
-          ? 'Saving…'
+          ? draft?.refused
+            ? 'Not saved'
+            : 'Saving…'
           : 'No limit yet';
       const pace = lead
         ? `At this pace, about ${money(Math.abs(row.forecast - row.limit))} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`
@@ -204,8 +210,8 @@
         h(
           '.limits-key',
           h('span', h('i.tick'), 'even pace today'),
-          h('span', h('i.dot.caution'), '80% or more'),
-          h('span', h('i.dot.problem'), 'over'),
+          h('span', h('i.swatch.caution'), '80% or more'),
+          h('span', h('i.swatch.problem'), 'over'),
         ),
         ...page.rows.map(drawRow),
         ...page.unset.map(drawUnset),
