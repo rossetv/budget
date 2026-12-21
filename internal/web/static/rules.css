@@ -1,1 +1,211 @@
 /* The Category rules screen. */
+
+/* ---- the new rule, on the blue card */
+.rl-new {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+}
+.rl-field > label,
+.rl-field > p {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.rl-field input[type='text'] {
+  width: 100%;
+  height: 50px;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(255 255 255/0.16);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 400;
+}
+.rl-field input[type='text']::placeholder {
+  color: #dbe3ff;
+}
+.rl-field input[type='text']:focus {
+  box-shadow: 0 0 0 3px rgb(255 255 255/0.55);
+}
+.rl-field .wrong {
+  color: #ffd9cf;
+  font-weight: 500;
+}
+.rl-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rl-pill {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(255 255 255/0.16);
+  color: #fff;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+.rl-pill[aria-pressed='true'] {
+  background: #fff;
+  color: #1d3fd1;
+  font-weight: 600;
+}
+.rl-past {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 44px;
+}
+.rl-past b {
+  display: block;
+  font-weight: 500;
+}
+.rl-past small {
+  display: block;
+  font-size: 14px;
+  color: #dbe3ff;
+}
+.rl-past .switch {
+  background: rgb(255 255 255/0.3);
+}
+.rl-past .switch:checked {
+  background: #4f73ff;
+}
+.rl-sum {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #e6ebff;
+  text-wrap: pretty;
+}
+.rl-new .btn.wide {
+  margin-top: 0;
+  color: #1d3fd1;
+}
+
+/* ---- what the body holds */
+.rl {
+  display: flex;
+  flex-direction: column;
+}
+.rl > * + * {
+  margin-top: 0;
+}
+.rl .sec {
+  margin: 8px 0 2px;
+}
+.rl-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rl-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rl-list > li:last-child {
+  border: 0;
+}
+.rl-list .t {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.rl-list .t > p,
+.rl-list .t b {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rl-list small {
+  display: block;
+  font-size: 13px;
+  color: var(--mute);
+}
+.rl-rule .n {
+  width: 16px;
+  font: 500 14px var(--head);
+  color: var(--mute);
+}
+.rl-cat {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.rl-acts {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+.rl-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--blue);
+}
+.rl-btn:active:enabled {
+  background: var(--tint);
+}
+.rl-btn:disabled {
+  opacity: 0.3;
+}
+.rl-btn.rm {
+  color: var(--over);
+}
+.rl-hit .t b {
+  display: block;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rl-hit .go {
+  flex: none;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--mute);
+}
+.rl-hit .go b {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-pill,
+  .rl-btn {
+    transition: none;
+  }
+}
+
+/* on a computer the rules come before what a new one would match */
+@container app (min-width:760px) and (min-height:560px) {
+  .rl-rules {
+    order: -1;
+  }
+  .rl-preview {
+    margin-top: 16px;
+  }
+}
