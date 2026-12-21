@@ -99,6 +99,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("PUT /api/purchases/{id}/category", s.person(s.changePurchaseCategory))
 	mux.Handle("PUT /api/purchases/{id}/excluded", s.person(s.changeExcluded))
 	mux.Handle("PUT /api/purchases/{id}/note", s.person(s.changeNote))
+	mux.Handle("PUT /api/purchases/{id}/name", s.person(s.changeName))
 	mux.Handle("GET /api/purchases/{id}/receipt", s.person(s.showReceipt))
 	mux.Handle("PUT /api/purchases/{id}/receipt", s.person(s.saveReceipt))
 	mux.Handle("DELETE /api/purchases/{id}/receipt", s.person(s.removeReceipt))

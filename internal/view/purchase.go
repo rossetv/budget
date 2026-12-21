@@ -20,6 +20,10 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	if rule.Custom != "" {
 		name = rule.Custom
 	}
+	attached, hasAttached := s.attachments[[2]string{b.Account, b.Key}]
+	if attached.Name != "" {
+		name = attached.Name
+	}
 	category, categoryID := s.categoryOf(b, rule)
 	out := model.Purchase{
 		ID:         b.ID(),
@@ -46,10 +50,10 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	if !faceless(b) {
 		out.By = s.owner(b.Way)
 	}
-	if a, ok := s.attachments[[2]string{b.Account, b.Key}]; ok {
-		out.Note = a.Note
-		if a.Receipt != "" {
-			out.Receipt = ReceiptAddress(out.ID, a.Receipt)
+	if hasAttached {
+		out.Note = attached.Note
+		if attached.Receipt != "" {
+			out.Receipt = ReceiptAddress(out.ID, attached.Receipt)
 		}
 	}
 	for _, a := range s.ledger.Accounts {
