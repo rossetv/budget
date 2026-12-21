@@ -98,7 +98,7 @@
             return h('.srch-share', face(one), h('span', one.name), h('b', cash(s.total, result.currency)));
           }),
       );
-      const from = page.trackFrom ? ` since ${trackDay(true)}` : '';
+      const from = page.trackFrom ? ` since ${trackDay(false)}` : '';
       line.firstChild.textContent = cash(result.total, result.currency);
       line.children[1].textContent = ` ${count.textContent}${from}`;
       line.lastChild.replaceChildren(

@@ -923,7 +923,7 @@
       `li${p.topUp ? '.topup' : ''}${p.excluded ? '.off' : ''}`,
       h(
         'button.buy',
-        { 'data-k': keys.get(p), onclick: (e) => budget.details(p, e.currentTarget) },
+        { 'data-k': keys.get(p), onclick: (e) => budget.details(p, e.currentTarget, currency) },
         mark ? h(`span.mark${green ? '.in' : ''}`, markIcon(mark)) : face(buyer(p.by)),
         h(
           'span.what',
@@ -931,7 +931,7 @@
           h(
             'small',
             capital([dated ? stamp(p) : p.time, how, kindWord(p)].filter(Boolean).join(', ')) +
-              (dated && p.category ? ` · ${p.category}` : ''),
+              (dated && p.category && !(p.topUp && (!cat || cat.allowance)) ? ` · ${p.category}` : ''),
           ),
           p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
           !dated && p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),

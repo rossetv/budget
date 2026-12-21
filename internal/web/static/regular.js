@@ -39,7 +39,9 @@
     // The bar is the budget: what is free, what is still to come, and what is spent is the rest of it.
     function paintWide() {
       const left = Math.max(0, page.left);
-      const whole = Math.max(budget.view.page.period?.budget || 0, left);
+      const period = budget.view.page.period;
+      const spent = period?.spent || 0;
+      const whole = Math.max(period?.budget || 0, left);
       const owed = Math.min(page.comingSum, left);
       const share = (amount) => `${whole ? (amount / whole) * 100 : 0}%`;
       track.firstChild.style.width = share(left - owed);
@@ -47,9 +49,9 @@
       const line = (swatch, label, amount) =>
         h('div', h(`i${swatch}`), h('span', label), h('b', money(amount)));
       legend.replaceChildren(
-        line('.free', 'Free to spend', page.free),
+        line('.free', 'Free to spend', Math.max(0, page.free)),
         line('.due', 'Still to come', page.comingSum),
-        ...(whole > left ? [line('.spent', 'Spent', whole - left)] : []),
+        ...(spent > 0 ? [line('.spent', 'Spent', spent)] : []),
       );
       wide.hidden = false;
     }
