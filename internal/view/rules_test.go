@@ -2,6 +2,7 @@ package view
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -266,5 +267,24 @@ func TestAPreviewPurchaseIsPaidInTheAccountsCurrencyForSomeoneWhoChoseAnother(t 
 	// the rule's amount is the account's, and so is Paid; Amount is the tenge shown
 	if p := pre.Changes[0].Purchase; p.Paid == nil || *p.Paid != 30840 || p.Amount != 30840*5 {
 		t.Errorf("amount %d paid %v", p.Amount, p.Paid)
+	}
+}
+
+func TestAPreviewCarriesOnlyTheNewestPurchasesButCountsThemAll(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for i := range previewRows + 10 {
+		entries = append(entries, shop(model.Date(fmt.Sprintf("2027-04-%02d", i%28+1)), "1111", fmt.Sprintf("Cafe %02d", i), 500))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
+	pre, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if pre.Matches != previewRows+10 || pre.Change != previewRows+10 || len(pre.Changes) != previewRows || len(pre.Stays) != 0 {
+		t.Fatalf("matches %d change %d listed %d", pre.Matches, pre.Change, len(pre.Changes))
+	}
+	for i := 1; i < len(pre.Changes); i++ {
+		if pre.Changes[i].Purchase.Date > pre.Changes[i-1].Purchase.Date {
+			t.Fatalf("not newest first at %d", i)
+		}
 	}
 }

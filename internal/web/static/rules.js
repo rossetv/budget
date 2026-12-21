@@ -61,10 +61,10 @@
       if (state.band !== 'any' && !d.amount) return 'Enter an amount to see what it matches.';
       if (!preview) return 'Looking at past purchases…';
       if (!preview.matches) return 'Nothing so far matches. It will still apply to new purchases.';
-      let text = `Matches ${plural(preview.matches, 'past purchase', 'past purchases')}; ${preview.changes.length} would change.`;
+      let text = `Matches ${plural(preview.matches, 'past purchase', 'past purchases')}; ${preview.change} would change.`;
       if (preview.kept) text += ` ${plural(preview.kept, 'keeps', 'keep')} its category.`;
       if (preview.same) text += ` ${preview.same} already ${preview.same === 1 ? 'has' : 'have'} it.`;
-      if (!state.past && preview.changes.length) text += ' Past purchases stay as they are.';
+      if (!state.past && preview.change) text += ' Past purchases stay as they are.';
       return text;
     }
 
@@ -103,6 +103,7 @@
             );
           }),
         ),
+        shown && shown.matches > rows.length ? h('p.hint', `and ${shown.matches - rows.length} more`) : null,
       );
     }
 
@@ -243,8 +244,8 @@
           drawBands();
           drawPreview();
           drawRules();
-          toast(made.rule.past && made.preview.changes.length
-            ? `Rule saved. ${plural(made.preview.changes.length, 'past purchase', 'past purchases')} changed.`
+          toast(made.rule.past && made.preview.change
+            ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')} changed.`
             : 'Rule saved.', true);
         } catch (failure) {
           tell(failure, form);

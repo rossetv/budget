@@ -24,10 +24,11 @@ type RuleChange struct {
 // RulePreview says what a rule matches among the purchases the person may see.
 type RulePreview struct {
 	Matches int          `json:"matches"`
-	Changes []RuleChange `json:"changes"` // would change: no category, or another one
+	Changes []RuleChange `json:"changes"` // would change: no category, or another one; only the newest few
+	Change  int          `json:"change"`  // how many would change, however many Changes lists
 	Same    int          `json:"same"`    // already in the rule's category
 	Kept    int          `json:"kept"`    // picked by hand, or by a rule above
-	// Stays lists the Same and Kept purchases, in the order Changes is.
+	// Stays lists the Same and Kept purchases, newest first, and only the newest few.
 	Stays []RuleStay `json:"stays"`
 }
 

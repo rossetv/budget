@@ -42,7 +42,7 @@ func (v *View) PreviewRule(ctx context.Context, p model.Person, d model.RuleDraf
 		return model.RulePreview{}, err
 	}
 	preview, _ := classify(rule, existing, cands)
-	return preview, nil
+	return trimPreview(preview), nil
 }
 
 // CreateRule keeps the rule last. With Past set it also gives the purchases the person may see the rule's
@@ -66,6 +66,7 @@ func (v *View) CreateRule(ctx context.Context, p model.Person, d model.RuleDraft
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
 	preview, ids := classify(rule, existing, cands)
+	preview = trimPreview(preview)
 	if d.Past && len(ids) > 0 {
 		if _, err := v.store.ApplyRule(ctx, rule.ID, ids); err != nil {
 			return rule, preview, err
@@ -185,6 +186,16 @@ func (s *sight) candidates(ctx context.Context) ([]candidate, error) {
 	return out, nil
 }
 
+// previewRows is how many purchases each list of a preview carries; the counts stay whole.
+const previewRows = 50
+
+// trimPreview keeps the newest previewRows of each list, which come newest first.
+func trimPreview(p model.RulePreview) model.RulePreview {
+	p.Changes = p.Changes[:min(len(p.Changes), previewRows)]
+	p.Stays = p.Stays[:min(len(p.Stays), previewRows)]
+	return p
+}
+
 // classify sorts what the rule matches, and names the ids it would write.
 func classify(rule model.CategoryRule, existing []model.CategoryRule, cands []candidate) (model.RulePreview, []string) {
 	preview := model.RulePreview{Changes: []model.RuleChange{}, Stays: []model.RuleStay{}}
@@ -196,6 +207,7 @@ func classify(rule model.CategoryRule, existing []model.CategoryRule, cands []ca
 		preview.Matches++
 		switch model.Classify(rule, existing, c.current, c.source, c.by) {
 		case model.OutcomeChange:
+			preview.Change++
 			preview.Changes = append(preview.Changes, model.RuleChange{Purchase: c.purchase, From: c.current})
 			ids = append(ids, c.purchase.ID)
 		case model.OutcomeSame:
