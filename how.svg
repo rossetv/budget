@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="1034" viewBox="0 0 830 1034" role="img" aria-label="How a transaction ends up counted or excluded: bank, kind of each row, counted or excluded, figures, then the page and Claude's tools, with the budget top-up and categories feeding in">
+<style>
+.bg{fill:#ffffff}.t{fill:#1f2328}.q{fill:#59636e}.blue{fill:#0969da}.red{fill:#cf222e}
+.box-old{fill:#ffffff;stroke:#d1d9e0}.box-changed{fill:#ffffff;stroke:#0969da;stroke-width:1.5}.box-new{fill:#ddf4ff;stroke:#0969da;stroke-width:1.5}
+.tag{fill:#ffffff;stroke:#0969da}
+.line{stroke:#6e7781;stroke-width:1.25}.line-red{stroke:#cf222e;stroke-width:1.25;stroke-dasharray:4 3}
+.head{stroke:#6e7781}.headred{stroke:#cf222e}
+.glow{stroke:#0969da;stroke-width:3.5}.glow-red{stroke:#cf222e;stroke-width:3.5}
+.tok{fill:#0969da}.tokt{fill:#ffffff}.tok-red{fill:#cf222e}.tokt-red{fill:#ffffff}
+@media (prefers-color-scheme: dark){
+.bg{fill:#0d1117}.t{fill:#f0f6fc}.q{fill:#9198a1}.blue{fill:#4493f8}.red{fill:#f85149}
+.box-old{fill:#0d1117;stroke:#3d444d}.box-changed{fill:#0d1117;stroke:#4493f8}.box-new{fill:#121d2f;stroke:#4493f8}
+.tag{fill:#0d1117;stroke:#4493f8}
+.line{stroke:#7d8590}.line-red{stroke:#f85149}.head{stroke:#7d8590}.headred{stroke:#f85149}
+.glow{stroke:#4493f8}.glow-red{stroke:#f85149}
+.tok{fill:#4493f8}.tokt{fill:#0d1117}.tok-red{fill:#f85149}.tokt-red{fill:#0d1117}
+}
+text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}
+.a-rest{animation:rest 20s linear infinite}@keyframes rest{0%,100%{opacity:0}}
+.a-s0{opacity:0;animation:s0 20s linear infinite}@keyframes s0{0%{opacity:0}0.00%{opacity:0}1.25%{opacity:1}36.75%{opacity:1}38.00%{opacity:0}100%{opacity:0}}
+.a-s1{opacity:0;animation:s1 20s linear infinite}@keyframes s1{0%{opacity:0}38.00%{opacity:0}39.25%{opacity:1}56.75%{opacity:1}58.00%{opacity:0}100%{opacity:0}}
+.a-s2{opacity:0;animation:s2 20s linear infinite}@keyframes s2{0%{opacity:0}58.00%{opacity:0}59.25%{opacity:1}81.75%{opacity:1}83.00%{opacity:0}100%{opacity:0}}
+.a-s3{opacity:0;animation:s3 20s linear infinite}@keyframes s3{0%{opacity:0}83.00%{opacity:0}84.25%{opacity:1}98.75%{opacity:1}100.00%{opacity:0}100%{opacity:0}}
+.a-g4{opacity:0;animation:g4 20s linear infinite}@keyframes g4{0%{opacity:0}0.00%{opacity:0}1.00%{opacity:1}3.50%{opacity:1}4.50%{opacity:0}100%{opacity:0}}
+.a-k5{opacity:0;animation:k5 20s linear infinite}@keyframes k5{0%{opacity:0;transform:translate(0px,0px)}0.25%{opacity:0;transform:translate(0px,0px)}0.50%{opacity:1;transform:translate(0px,0px)}4.50%{opacity:1;transform:translate(0px,52px)}5.50%{opacity:1;transform:translate(0px,52px)}6.25%{opacity:0;transform:translate(0px,52px)}100%{opacity:0;transform:translate(0px,52px)}}
+.a-g6{opacity:0;animation:g6 20s linear infinite}@keyframes g6{0%{opacity:0}5.00%{opacity:0}6.00%{opacity:1}8.50%{opacity:1}9.50%{opacity:0}100%{opacity:0}}
+.a-k7{opacity:0;animation:k7 20s linear infinite}@keyframes k7{0%{opacity:0;transform:translate(0px,0px)}5.25%{opacity:0;transform:translate(0px,0px)}5.50%{opacity:1;transform:translate(0px,0px)}9.00%{opacity:1;transform:translate(0px,60px)}10.00%{opacity:1;transform:translate(0px,60px)}10.75%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-g8{opacity:0;animation:g8 20s linear infinite}@keyframes g8{0%{opacity:0}9.50%{opacity:0}10.50%{opacity:1}13.00%{opacity:1}14.00%{opacity:0}23.00%{opacity:0}24.00%{opacity:1}26.00%{opacity:1}27.00%{opacity:0}100%{opacity:0}}
+.a-k9{opacity:0;animation:k9 20s linear infinite}@keyframes k9{0%{opacity:0;transform:translate(0px,0px)}9.75%{opacity:0;transform:translate(0px,0px)}10.00%{opacity:1;transform:translate(0px,0px)}13.50%{opacity:1;transform:translate(0px,60px)}14.50%{opacity:1;transform:translate(0px,60px)}15.25%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-g10{opacity:0;animation:g10 20s linear infinite}@keyframes g10{0%{opacity:0}14.00%{opacity:0}15.00%{opacity:1}17.50%{opacity:1}18.50%{opacity:0}27.00%{opacity:0}28.00%{opacity:1}30.00%{opacity:1}31.00%{opacity:0}100%{opacity:0}}
+.a-k11{opacity:0;animation:k11 20s linear infinite}@keyframes k11{0%{opacity:0;transform:translate(0px,0px)}14.25%{opacity:0;transform:translate(0px,0px)}14.50%{opacity:1;transform:translate(0px,0px)}16.22%{opacity:1;transform:translate(0px,70px)}17.94%{opacity:1;transform:translate(-70px,70px)}18.50%{opacity:1;transform:translate(-70px,93px)}21.50%{opacity:1;transform:translate(-70px,93px)}22.25%{opacity:0;transform:translate(-70px,93px)}100%{opacity:0;transform:translate(-70px,93px)}}
+.a-k12{opacity:0;animation:k12 20s linear infinite}@keyframes k12{0%{opacity:0;transform:translate(0px,0px)}14.25%{opacity:0;transform:translate(0px,0px)}14.50%{opacity:1;transform:translate(0px,0px)}14.97%{opacity:1;transform:translate(0px,70px)}18.34%{opacity:1;transform:translate(498px,70px)}18.50%{opacity:1;transform:translate(498px,93px)}21.50%{opacity:1;transform:translate(498px,93px)}22.25%{opacity:0;transform:translate(498px,93px)}100%{opacity:0;transform:translate(498px,93px)}}
+.a-g13{opacity:0;animation:g13 20s linear infinite}@keyframes g13{0%{opacity:0}18.00%{opacity:0}19.00%{opacity:1}21.00%{opacity:1}22.00%{opacity:0}31.00%{opacity:0}32.00%{opacity:1}36.00%{opacity:1}37.00%{opacity:0}100%{opacity:0}}
+.a-g14{opacity:0;animation:g14 20s linear infinite}@keyframes g14{0%{opacity:0}18.00%{opacity:0}19.00%{opacity:1}21.00%{opacity:1}22.00%{opacity:0}31.00%{opacity:0}32.00%{opacity:1}36.00%{opacity:1}37.00%{opacity:0}100%{opacity:0}}
+.a-g15{opacity:0;animation:g15 20s linear infinite}@keyframes g15{0%{opacity:0}21.50%{opacity:0}22.50%{opacity:1}24.00%{opacity:1}25.00%{opacity:0}100%{opacity:0}}
+.a-k16{opacity:0;animation:k16 20s linear infinite}@keyframes k16{0%{opacity:0;transform:translate(0px,0px)}21.75%{opacity:0;transform:translate(0px,0px)}22.00%{opacity:1;transform:translate(0px,0px)}25.00%{opacity:1;transform:translate(-50px,0px)}26.00%{opacity:1;transform:translate(-50px,0px)}26.75%{opacity:0;transform:translate(-50px,0px)}100%{opacity:0;transform:translate(-50px,0px)}}
+.a-k17{opacity:0;animation:k17 20s linear infinite}@keyframes k17{0%{opacity:0;transform:translate(0px,0px)}26.25%{opacity:0;transform:translate(0px,0px)}26.50%{opacity:1;transform:translate(0px,0px)}29.50%{opacity:1;transform:translate(0px,60px)}30.50%{opacity:1;transform:translate(0px,60px)}31.25%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-k18{opacity:0;animation:k18 20s linear infinite}@keyframes k18{0%{opacity:0;transform:translate(0px,0px)}30.25%{opacity:0;transform:translate(0px,0px)}30.50%{opacity:1;transform:translate(0px,0px)}32.22%{opacity:1;transform:translate(0px,70px)}33.94%{opacity:1;transform:translate(-70px,70px)}34.50%{opacity:1;transform:translate(-70px,93px)}37.00%{opacity:1;transform:translate(-70px,93px)}37.75%{opacity:0;transform:translate(-70px,93px)}100%{opacity:0;transform:translate(-70px,93px)}}
+.a-k19{opacity:0;animation:k19 20s linear infinite}@keyframes k19{0%{opacity:0;transform:translate(0px,0px)}30.25%{opacity:0;transform:translate(0px,0px)}30.50%{opacity:1;transform:translate(0px,0px)}30.97%{opacity:1;transform:translate(0px,70px)}34.34%{opacity:1;transform:translate(498px,70px)}34.50%{opacity:1;transform:translate(498px,93px)}37.00%{opacity:1;transform:translate(498px,93px)}37.75%{opacity:0;transform:translate(498px,93px)}100%{opacity:0;transform:translate(498px,93px)}}
+.a-g20{opacity:0;animation:g20 20s linear infinite}@keyframes g20{0%{opacity:0}38.50%{opacity:0}39.50%{opacity:1}41.50%{opacity:1}42.50%{opacity:0}100%{opacity:0}}
+.a-k21{opacity:0;animation:k21 20s linear infinite}@keyframes k21{0%{opacity:0;transform:translate(0px,0px)}38.75%{opacity:0;transform:translate(0px,0px)}39.00%{opacity:1;transform:translate(0px,0px)}42.50%{opacity:1;transform:translate(0px,52px)}43.50%{opacity:1;transform:translate(0px,52px)}44.25%{opacity:0;transform:translate(0px,52px)}100%{opacity:0;transform:translate(0px,52px)}}
+.a-g22{opacity:0;animation:g22 20s linear infinite}@keyframes g22{0%{opacity:0}43.00%{opacity:0}44.00%{opacity:1}46.00%{opacity:1}47.00%{opacity:0}100%{opacity:0}}
+.a-k23{opacity:0;animation:k23 20s linear infinite}@keyframes k23{0%{opacity:0;transform:translate(0px,0px)}43.25%{opacity:0;transform:translate(0px,0px)}43.50%{opacity:1;transform:translate(0px,0px)}46.50%{opacity:1;transform:translate(0px,60px)}47.50%{opacity:1;transform:translate(0px,60px)}48.25%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-g24{opacity:0;animation:g24 20s linear infinite}@keyframes g24{0%{opacity:0}47.00%{opacity:0}48.00%{opacity:1}50.00%{opacity:1}51.00%{opacity:0}100%{opacity:0}}
+.a-k25{opacity:0;animation:k25 20s linear infinite}@keyframes k25{0%{opacity:0;transform:translate(0px,0px)}47.25%{opacity:0;transform:translate(0px,0px)}47.50%{opacity:1;transform:translate(0px,0px)}50.50%{opacity:1;transform:translate(0px,60px)}51.50%{opacity:1;transform:translate(0px,60px)}52.25%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-g26{opacity:0;animation:g26 20s linear infinite}@keyframes g26{0%{opacity:0}51.00%{opacity:0}52.00%{opacity:1}54.00%{opacity:1}55.00%{opacity:0}100%{opacity:0}}
+.a-k27{opacity:0;animation:k27 20s linear infinite}@keyframes k27{0%{opacity:0;transform:translate(0px,0px)}51.25%{opacity:0;transform:translate(0px,0px)}51.50%{opacity:1;transform:translate(0px,0px)}53.00%{opacity:1;transform:translate(0px,70px)}54.51%{opacity:1;transform:translate(-70px,70px)}55.00%{opacity:1;transform:translate(-70px,93px)}57.00%{opacity:1;transform:translate(-70px,93px)}57.75%{opacity:0;transform:translate(-70px,93px)}100%{opacity:0;transform:translate(-70px,93px)}}
+.a-k28{opacity:0;animation:k28 20s linear infinite}@keyframes k28{0%{opacity:0;transform:translate(0px,0px)}51.25%{opacity:0;transform:translate(0px,0px)}51.50%{opacity:1;transform:translate(0px,0px)}51.91%{opacity:1;transform:translate(0px,70px)}54.86%{opacity:1;transform:translate(498px,70px)}55.00%{opacity:1;transform:translate(498px,93px)}57.00%{opacity:1;transform:translate(498px,93px)}57.75%{opacity:0;transform:translate(498px,93px)}100%{opacity:0;transform:translate(498px,93px)}}
+.a-g29{opacity:0;animation:g29 20s linear infinite}@keyframes g29{0%{opacity:0}58.50%{opacity:0}59.50%{opacity:1}64.50%{opacity:1}65.50%{opacity:0}72.00%{opacity:0}73.00%{opacity:1}75.00%{opacity:1}76.00%{opacity:0}100%{opacity:0}}
+.a-k30{opacity:0;animation:k30 20s linear infinite}@keyframes k30{0%{opacity:0;transform:translate(0px,0px)}58.75%{opacity:0;transform:translate(0px,0px)}59.00%{opacity:1;transform:translate(0px,0px)}62.00%{opacity:1;transform:translate(-50px,0px)}63.00%{opacity:1;transform:translate(-50px,0px)}63.75%{opacity:0;transform:translate(-50px,0px)}100%{opacity:0;transform:translate(-50px,0px)}}
+.a-k31{opacity:0;animation:k31 20s linear infinite}@keyframes k31{0%{opacity:0;transform:translate(0px,0px)}62.25%{opacity:0;transform:translate(0px,0px)}62.50%{opacity:1;transform:translate(0px,0px)}65.00%{opacity:1;transform:translate(-50px,0px)}66.00%{opacity:1;transform:translate(-50px,0px)}66.75%{opacity:0;transform:translate(-50px,0px)}100%{opacity:0;transform:translate(-50px,0px)}}
+.a-g32{opacity:0;animation:g32 20s linear infinite}@keyframes g32{0%{opacity:0}65.50%{opacity:0}66.50%{opacity:1}68.00%{opacity:1}69.00%{opacity:0}100%{opacity:0}}
+.a-k33{opacity:0;animation:k33 20s linear infinite}@keyframes k33{0%{opacity:0;transform:translate(0px,0px)}65.75%{opacity:0;transform:translate(0px,0px)}66.00%{opacity:1;transform:translate(0px,0px)}69.00%{opacity:1;transform:translate(0px,52px)}69.50%{opacity:1;transform:translate(0px,52px)}70.25%{opacity:0;transform:translate(0px,52px)}100%{opacity:0;transform:translate(0px,52px)}}
+.a-g34{opacity:0;animation:g34 20s linear infinite}@keyframes g34{0%{opacity:0}69.00%{opacity:0}70.00%{opacity:1}71.50%{opacity:1}72.50%{opacity:0}100%{opacity:0}}
+.a-k35{opacity:0;animation:k35 20s linear infinite}@keyframes k35{0%{opacity:0;transform:translate(0px,0px)}69.25%{opacity:0;transform:translate(0px,0px)}69.50%{opacity:1;transform:translate(0px,0px)}72.00%{opacity:1;transform:translate(0px,60px)}72.50%{opacity:1;transform:translate(0px,60px)}73.25%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-g36{opacity:0;animation:g36 20s linear infinite}@keyframes g36{0%{opacity:0}72.00%{opacity:0}73.00%{opacity:1}75.00%{opacity:1}76.00%{opacity:0}100%{opacity:0}}
+.a-k37{opacity:0;animation:k37 20s linear infinite}@keyframes k37{0%{opacity:0;transform:translate(0px,0px)}71.75%{opacity:0;transform:translate(0px,0px)}72.00%{opacity:1;transform:translate(0px,0px)}72.82%{opacity:1;transform:translate(-50px,0px)}74.74%{opacity:1;transform:translate(-50px,-116px)}75.00%{opacity:1;transform:translate(-66px,-116px)}76.00%{opacity:1;transform:translate(-66px,-116px)}76.75%{opacity:0;transform:translate(-66px,-116px)}100%{opacity:0;transform:translate(-66px,-116px)}}
+.a-g38{opacity:0;animation:g38 20s linear infinite}@keyframes g38{0%{opacity:0}76.00%{opacity:0}77.00%{opacity:1}78.50%{opacity:1}79.50%{opacity:0}100%{opacity:0}}
+.a-k39{opacity:0;animation:k39 20s linear infinite}@keyframes k39{0%{opacity:0;transform:translate(0px,0px)}75.75%{opacity:0;transform:translate(0px,0px)}76.00%{opacity:1;transform:translate(0px,0px)}79.00%{opacity:1;transform:translate(0px,60px)}79.50%{opacity:1;transform:translate(0px,60px)}80.25%{opacity:0;transform:translate(0px,60px)}100%{opacity:0;transform:translate(0px,60px)}}
+.a-g40{opacity:0;animation:g40 20s linear infinite}@keyframes g40{0%{opacity:0}79.50%{opacity:0}80.50%{opacity:1}81.50%{opacity:1}82.50%{opacity:0}100%{opacity:0}}
+.a-g41{opacity:0;animation:g41 20s linear infinite}@keyframes g41{0%{opacity:0}79.50%{opacity:0}80.50%{opacity:1}81.50%{opacity:1}82.50%{opacity:0}100%{opacity:0}}
+.a-k42{opacity:0;animation:k42 20s linear infinite}@keyframes k42{0%{opacity:0;transform:translate(0px,0px)}79.25%{opacity:0;transform:translate(0px,0px)}79.50%{opacity:1;transform:translate(0px,0px)}80.57%{opacity:1;transform:translate(0px,70px)}81.65%{opacity:1;transform:translate(-70px,70px)}82.00%{opacity:1;transform:translate(-70px,93px)}82.50%{opacity:1;transform:translate(-70px,93px)}83.25%{opacity:0;transform:translate(-70px,93px)}100%{opacity:0;transform:translate(-70px,93px)}}
+.a-k43{opacity:0;animation:k43 20s linear infinite}@keyframes k43{0%{opacity:0;transform:translate(0px,0px)}79.25%{opacity:0;transform:translate(0px,0px)}79.50%{opacity:1;transform:translate(0px,0px)}79.80%{opacity:1;transform:translate(0px,70px)}81.90%{opacity:1;transform:translate(498px,70px)}82.00%{opacity:1;transform:translate(498px,93px)}82.50%{opacity:1;transform:translate(498px,93px)}83.25%{opacity:0;transform:translate(498px,93px)}100%{opacity:0;transform:translate(498px,93px)}}
+.a-g44{opacity:0;animation:g44 20s linear infinite}@keyframes g44{0%{opacity:0}83.00%{opacity:0}84.00%{opacity:1}86.00%{opacity:1}87.00%{opacity:0}100%{opacity:0}}
+.a-k45{opacity:0;animation:k45 20s linear infinite}@keyframes k45{0%{opacity:0;transform:translate(0px,0px)}83.25%{opacity:0;transform:translate(0px,0px)}83.50%{opacity:1;transform:translate(0px,0px)}87.00%{opacity:1;transform:translate(0px,132px)}88.00%{opacity:1;transform:translate(0px,132px)}88.75%{opacity:0;transform:translate(0px,132px)}100%{opacity:0;transform:translate(0px,132px)}}
+.a-g46{opacity:0;animation:g46 20s linear infinite}@keyframes g46{0%{opacity:0}87.50%{opacity:0}88.50%{opacity:1}91.00%{opacity:1}92.00%{opacity:0}100%{opacity:0}}
+.a-k47{opacity:0;animation:k47 20s linear infinite}@keyframes k47{0%{opacity:0;transform:translate(0px,0px)}90.75%{opacity:0;transform:translate(0px,0px)}91.00%{opacity:1;transform:translate(0px,0px)}94.50%{opacity:1;transform:translate(0px,-100px)}97.50%{opacity:1;transform:translate(0px,-100px)}98.25%{opacity:0;transform:translate(0px,-100px)}100%{opacity:0;transform:translate(0px,-100px)}}
+.a-g48{opacity:0;animation:g48 20s linear infinite}@keyframes g48{0%{opacity:0}94.50%{opacity:0}95.50%{opacity:1}98.50%{opacity:1}99.50%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style>
+<defs>
+<marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1 1L9 5L1 9" fill="none" class="head" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="headred" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1 1L9 5L1 9" fill="none" class="headred" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="830" height="1034"/>
+<rect x="13" y="89" width="804" height="68" rx="11" class="glow a-g4" fill="none"/>
+<rect x="13" y="203" width="804" height="104" rx="11" class="glow a-g6" fill="none"/>
+<rect x="13" y="361" width="376" height="158" rx="11" class="glow a-g8" fill="none"/>
+<rect x="13" y="573" width="376" height="122" rx="11" class="glow a-g10" fill="none"/>
+<rect x="13" y="805" width="236" height="176" rx="11" class="glow a-g13" fill="none"/>
+<rect x="581" y="805" width="236" height="212" rx="11" class="glow a-g14" fill="none"/>
+<rect x="483" y="361" width="334" height="86" rx="11" class="glow a-g15" fill="none"/>
+<rect x="13" y="89" width="804" height="68" rx="11" class="glow a-g20" fill="none"/>
+<rect x="13" y="203" width="804" height="104" rx="11" class="glow a-g22" fill="none"/>
+<rect x="13" y="361" width="376" height="158" rx="11" class="glow a-g24" fill="none"/>
+<rect x="13" y="573" width="376" height="122" rx="11" class="glow a-g26" fill="none"/>
+<rect x="483" y="573" width="334" height="158" rx="11" class="glow a-g29" fill="none"/>
+<rect x="13" y="89" width="804" height="68" rx="11" class="glow a-g32" fill="none"/>
+<rect x="13" y="203" width="804" height="104" rx="11" class="glow a-g34" fill="none"/>
+<rect x="13" y="361" width="376" height="158" rx="11" class="glow a-g36" fill="none"/>
+<rect x="13" y="573" width="376" height="122" rx="11" class="glow a-g38" fill="none"/>
+<rect x="13" y="805" width="236" height="176" rx="11" class="glow a-g40" fill="none"/>
+<rect x="581" y="805" width="236" height="212" rx="11" class="glow a-g41" fill="none"/>
+<rect x="483" y="361" width="334" height="86" rx="11" class="glow a-g44" fill="none"/>
+<rect x="483" y="573" width="334" height="158" rx="11" class="glow-red a-g46" fill="none"/>
+<rect x="483" y="361" width="334" height="86" rx="11" class="glow-red a-g48" fill="none"/>
+<text x="16" y="34" class="t" font-size="20" font-weight="600" textLength="435.6" lengthAdjust="spacingAndGlyphs">How a transaction ends up counted or excluded</text>
+<text x="16" y="58" class="q a-rest" font-size="14" textLength="696.1" lengthAdjust="spacingAndGlyphs">Four stories play in turn: a card repayment, a move to savings, the budget top-up, and excluding the top-up.</text>
+<text x="16" y="58" class="blue a-s0" font-size="14" textLength="509.3" lengthAdjust="spacingAndGlyphs">Playing: a card repayment, €612.35 to a card in the account holder’s own name</text>
+<text x="16" y="58" class="blue a-s1" font-size="14" textLength="384.6" lengthAdjust="spacingAndGlyphs">Playing: a move to savings, €150 to the EUR Savings pocket</text>
+<text x="16" y="58" class="blue a-s2" font-size="14" textLength="391.7" lengthAdjust="spacingAndGlyphs">Playing: the budget top-up, due, then late, then €365 arrives</text>
+<text x="16" y="58" class="blue a-s3" font-size="14" textLength="435.9" lengthAdjust="spacingAndGlyphs">Playing: excluding the top-up, which is refused, so nothing changes</text>
+<rect x="16" y="92" width="798" height="62" rx="8" class="box-old"/>
+<text x="30" y="118" class="t" font-size="14" font-weight="600" textLength="33.8" lengthAdjust="spacingAndGlyphs">Bank</text>
+<text x="30" y="139" class="q" font-size="13" textLength="663.9" lengthAdjust="spacingAndGlyphs">Sends every entry of the counted accounts, in any status: booked, pending, cancelled, declined or scheduled.</text>
+<rect x="16" y="206" width="798" height="98" rx="8" class="box-changed"/>
+<text x="30" y="232" class="t" font-size="14" font-weight="600" textLength="112.4" lengthAdjust="spacingAndGlyphs">Kind of each row</text>
+<text x="30" y="253" class="q" font-size="13" textLength="655.9" lengthAdjust="spacingAndGlyphs">Names what each entry is: plain spending, refund, money in, a move between your accounts, exchange, card</text>
+<text x="30" y="271" class="q" font-size="13" textLength="665.7" lengthAdjust="spacingAndGlyphs">check (€0), declined or cancelled, other currency. A transfer to someone with the account holder’s name is no</text>
+<text x="30" y="289" class="q" font-size="13" textLength="375.6" lengthAdjust="spacingAndGlyphs">longer taken as a move, so a card repayment is now spending.</text>
+<rect x="737" y="197" width="63" height="18" rx="9" class="tag"/>
+<text x="743" y="210" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="16" y="364" width="370" height="152" rx="8" class="box-new"/>
+<text x="30" y="390" class="t" font-size="14" font-weight="600" textLength="139.9" lengthAdjust="spacingAndGlyphs">Counted or excluded</text>
+<text x="30" y="411" class="q" font-size="13" textLength="268.6" lengthAdjust="spacingAndGlyphs">Plain spending, refunds and money in count.</text>
+<text x="30" y="429" class="q" font-size="13" textLength="255" lengthAdjust="spacingAndGlyphs">Moves, exchanges, card checks, declined,</text>
+<text x="30" y="447" class="q" font-size="13" textLength="303.8" lengthAdjust="spacingAndGlyphs">cancelled, scheduled and other-currency rows are</text>
+<text x="30" y="465" class="q" font-size="13" textLength="265.5" lengthAdjust="spacingAndGlyphs">excluded. A person’s Exclude from analytics</text>
+<text x="30" y="483" class="q" font-size="13" textLength="263.4" lengthAdjust="spacingAndGlyphs">switch, kept per transaction, overrides that.</text>
+<text x="30" y="501" class="q" font-size="13" textLength="235.2" lengthAdjust="spacingAndGlyphs">Other-currency rows can’t be counted.</text>
+<rect x="335.7" y="355" width="36.3" height="18" rx="9" class="tag"/>
+<text x="341.7" y="368" class="blue" font-size="12" font-weight="600" textLength="24.3" lengthAdjust="spacingAndGlyphs">new</text>
+<rect x="486" y="364" width="328" height="80" rx="8" class="box-old"/>
+<text x="500" y="390" class="t" font-size="14" font-weight="600" textLength="128.6" lengthAdjust="spacingAndGlyphs">A person or Claude</text>
+<text x="500" y="411" class="q" font-size="13" textLength="258.1" lengthAdjust="spacingAndGlyphs">Flips Exclude from analytics on a row, in its</text>
+<text x="500" y="429" class="q" font-size="13" textLength="119.7" lengthAdjust="spacingAndGlyphs">sheet or with a tool.</text>
+<rect x="16" y="576" width="370" height="116" rx="8" class="box-changed"/>
+<text x="30" y="602" class="t" font-size="14" font-weight="600" textLength="50.2" lengthAdjust="spacingAndGlyphs">Figures</text>
+<text x="30" y="623" class="q" font-size="13" textLength="274.5" lengthAdjust="spacingAndGlyphs">Day totals, spent, budget left, Extra, the pace</text>
+<text x="30" y="641" class="q" font-size="13" textLength="273.2" lengthAdjust="spacingAndGlyphs">sentence and past weeks count only counted</text>
+<text x="30" y="659" class="q" font-size="13" textLength="300.4" lengthAdjust="spacingAndGlyphs">rows. Excluding a purchase raises budget left and</text>
+<text x="30" y="677" class="q" font-size="13" textLength="204.1" lengthAdjust="spacingAndGlyphs">lowers Extra by the same amount.</text>
+<rect x="309" y="567" width="63" height="18" rx="9" class="tag"/>
+<text x="315" y="580" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="486" y="576" width="328" height="152" rx="8" class="box-new"/>
+<text x="500" y="602" class="t" font-size="14" font-weight="600" textLength="98.6" lengthAdjust="spacingAndGlyphs">Budget top-up</text>
+<text x="500" y="623" class="q" font-size="13" textLength="260.7" lengthAdjust="spacingAndGlyphs">While the budget is matched automatically,</text>
+<text x="500" y="641" class="q" font-size="13" textLength="232" lengthAdjust="spacingAndGlyphs">the period’s top-up is marked “Budget</text>
+<text x="500" y="659" class="q" font-size="13" textLength="265.2" lengthAdjust="spacingAndGlyphs">allowance” and locked: it can’t be excluded.</text>
+<text x="500" y="677" class="q" font-size="13" textLength="216.6" lengthAdjust="spacingAndGlyphs">Until it arrives none of the budget is</text>
+<text x="500" y="695" class="q" font-size="13" textLength="233.3" lengthAdjust="spacingAndGlyphs">spendable. It is due, then late from the</text>
+<text x="500" y="713" class="q" font-size="13" textLength="54.2" lengthAdjust="spacingAndGlyphs">next day.</text>
+<rect x="763.7" y="567" width="36.3" height="18" rx="9" class="tag"/>
+<text x="769.7" y="580" class="blue" font-size="12" font-weight="600" textLength="24.3" lengthAdjust="spacingAndGlyphs">new</text>
+<rect x="16" y="808" width="230" height="170" rx="8" class="box-changed"/>
+<text x="30" y="834" class="t" font-size="14" font-weight="600" textLength="33.6" lengthAdjust="spacingAndGlyphs">Page</text>
+<text x="30" y="855" class="q" font-size="13" textLength="151.8" lengthAdjust="spacingAndGlyphs">Lists every row, excluded</text>
+<text x="30" y="873" class="q" font-size="13" textLength="138.9" lengthAdjust="spacingAndGlyphs">ones faded and struck.</text>
+<text x="30" y="891" class="q" font-size="13" textLength="164.8" lengthAdjust="spacingAndGlyphs">Money in has an arrow icon</text>
+<text x="30" y="909" class="q" font-size="13" textLength="144.2" lengthAdjust="spacingAndGlyphs">and a “+”, the top-up its</text>
+<text x="30" y="927" class="q" font-size="13" textLength="178.2" lengthAdjust="spacingAndGlyphs">badge, a due or late budget a</text>
+<text x="30" y="945" class="q" font-size="13" textLength="165.7" lengthAdjust="spacingAndGlyphs">hollow line. It says “refund”,</text>
+<text x="30" y="963" class="q" font-size="13" textLength="123.3" lengthAdjust="spacingAndGlyphs">never “money back”.</text>
+<rect x="169" y="799" width="63" height="18" rx="9" class="tag"/>
+<text x="175" y="812" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="300" y="808" width="230" height="170" rx="8" class="box-changed"/>
+<text x="314" y="834" class="t" font-size="14" font-weight="600" textLength="73.7" lengthAdjust="spacingAndGlyphs">Categories</text>
+<text x="314" y="855" class="q" font-size="13" textLength="141.9" lengthAdjust="spacingAndGlyphs">Two lists, spending and</text>
+<text x="314" y="873" class="q" font-size="13" textLength="162.4" lengthAdjust="spacingAndGlyphs">income: Budget allowance,</text>
+<text x="314" y="891" class="q" font-size="13" textLength="167.9" lengthAdjust="spacingAndGlyphs">Salary, Interest, Gifts, Other</text>
+<text x="314" y="909" class="q" font-size="13" textLength="169.5" lengthAdjust="spacingAndGlyphs">income. A payer remembers</text>
+<text x="314" y="927" class="q" font-size="13" textLength="150.1" lengthAdjust="spacingAndGlyphs">its income category, as a</text>
+<text x="314" y="945" class="q" font-size="13" textLength="120" lengthAdjust="spacingAndGlyphs">shop remembers its</text>
+<text x="314" y="963" class="q" font-size="13" textLength="85.7" lengthAdjust="spacingAndGlyphs">spending one.</text>
+<rect x="453" y="799" width="63" height="18" rx="9" class="tag"/>
+<text x="459" y="812" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<rect x="584" y="808" width="230" height="206" rx="8" class="box-changed"/>
+<text x="598" y="834" class="t" font-size="14" font-weight="600" textLength="95.5" lengthAdjust="spacingAndGlyphs">Claude’s tools</text>
+<text x="598" y="855" class="q" font-size="13" textLength="165.1" lengthAdjust="spacingAndGlyphs">See every row with its kind,</text>
+<text x="598" y="873" class="q" font-size="13" textLength="158.5" lengthAdjust="spacingAndGlyphs">and whether it is excluded</text>
+<text x="598" y="891" class="q" font-size="13" textLength="151.6" lengthAdjust="spacingAndGlyphs">and why. Spending totals</text>
+<text x="598" y="909" class="q" font-size="13" textLength="149" lengthAdjust="spacingAndGlyphs">leave excluded rows out;</text>
+<text x="598" y="927" class="q" font-size="13" textLength="175.9" lengthAdjust="spacingAndGlyphs">income totals go by category</text>
+<text x="598" y="945" class="q" font-size="13" textLength="162.4" lengthAdjust="spacingAndGlyphs">and period. Can exclude or</text>
+<text x="598" y="963" class="q" font-size="13" textLength="141.2" lengthAdjust="spacingAndGlyphs">include any row but the</text>
+<text x="598" y="981" class="q" font-size="13" textLength="146.1" lengthAdjust="spacingAndGlyphs">top-up, and manage the</text>
+<text x="598" y="999" class="q" font-size="13" textLength="115.2" lengthAdjust="spacingAndGlyphs">income categories.</text>
+<rect x="737" y="799" width="63" height="18" rx="9" class="tag"/>
+<text x="743" y="812" class="blue" font-size="12" font-weight="600" textLength="51" lengthAdjust="spacingAndGlyphs">changed</text>
+<path d="M201 154L201 206" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M201 304L201 364" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M201 516L201 576" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M500 444L500 576" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M300 848L246 848" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M530 848L584 848" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M486 404L386 404" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M486 602L436 602L436 486L386 486" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M486 672L386 672" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M736 576L736 444" class="line-red" fill="none" marker-end="url(#headred)"/>
+<path d="M201 692V762M131 762H699" class="line" fill="none"/>
+<path d="M131 762L131 808" class="line" fill="none" marker-end="url(#head)"/>
+<path d="M699 762L699 808" class="line" fill="none" marker-end="url(#head)"/>
+<text x="213" y="184" class="q" font-size="12" textLength="128" lengthAdjust="spacingAndGlyphs">every entry, any status</text>
+<text x="213" y="338" class="q" font-size="12" textLength="122.4" lengthAdjust="spacingAndGlyphs">each row with its kind</text>
+<text x="213" y="550" class="q" font-size="12" textLength="173" lengthAdjust="spacingAndGlyphs">each row, counted or excluded</text>
+<text x="436" y="390" class="q" font-size="12" text-anchor="middle" textLength="61.7" lengthAdjust="spacingAndGlyphs">the switch,</text>
+<text x="436" y="422" class="q" font-size="12" text-anchor="middle" textLength="42.7" lengthAdjust="spacingAndGlyphs">per row</text>
+<path d="M411.15 499H460.84999999999997A3 3 0 0 1 463.84999999999997 502V532A3 3 0 0 1 460.84999999999997 535H411.15A3 3 0 0 1 408.15 532V502A3 3 0 0 1 411.15 499Z" class="bg"/>
+<text x="436" y="512" class="q" font-size="12" text-anchor="middle" textLength="45.7" lengthAdjust="spacingAndGlyphs">marked,</text>
+<text x="436" y="528" class="q" font-size="12" text-anchor="middle" textLength="37.3" lengthAdjust="spacingAndGlyphs">locked</text>
+<text x="436" y="658" class="q" font-size="12" text-anchor="middle" textLength="68.5" lengthAdjust="spacingAndGlyphs">budget due,</text>
+<text x="436" y="690" class="q" font-size="12" text-anchor="middle" textLength="49.5" lengthAdjust="spacingAndGlyphs">then late</text>
+<text x="510" y="468" class="q" font-size="12" textLength="86.8" lengthAdjust="spacingAndGlyphs">tries to exclude</text>
+<text x="510" y="484" class="q" font-size="12" textLength="60.4" lengthAdjust="spacingAndGlyphs">the top-up</text>
+<text x="690" y="510" class="red" font-size="12" text-anchor="end" textLength="131.5" lengthAdjust="spacingAndGlyphs">Refused: “This sets the</text>
+<text x="690" y="526" class="red" font-size="12" text-anchor="end" textLength="148.4" lengthAdjust="spacingAndGlyphs">budget. Set the budget by</text>
+<text x="690" y="542" class="red" font-size="12" text-anchor="end" textLength="108" lengthAdjust="spacingAndGlyphs">hand to exclude it.”</text>
+<text x="415" y="784" class="q" font-size="12" text-anchor="middle" textLength="247" lengthAdjust="spacingAndGlyphs">figures, and every row with its kind and why</text>
+<text x="273" y="840" class="q" font-size="12" text-anchor="middle" textLength="22.8" lengthAdjust="spacingAndGlyphs">lists</text>
+<text x="557" y="840" class="q" font-size="12" text-anchor="middle" textLength="22.8" lengthAdjust="spacingAndGlyphs">lists</text>
+<g class="a-k5"><path d="M150.4 143H251.60000000000002A11 11 0 0 1 262.6 154V154A11 11 0 0 1 251.60000000000002 165H150.4A11 11 0 0 1 139.4 154V154A11 11 0 0 1 150.4 143Z" class="tok"/><text x="201" y="158" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="99.2" lengthAdjust="spacingAndGlyphs">€612.35 transfer</text></g>
+<g class="a-k7"><path d="M172.7 293H229.29999999999998A11 11 0 0 1 240.29999999999998 304V304A11 11 0 0 1 229.29999999999998 315H172.7A11 11 0 0 1 161.7 304V304A11 11 0 0 1 172.7 293Z" class="tok"/><text x="201" y="308" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="54.6" lengthAdjust="spacingAndGlyphs">spending</text></g>
+<g class="a-k9"><path d="M175.75 505H226.25A11 11 0 0 1 237.25 516V516A11 11 0 0 1 226.25 527H175.75A11 11 0 0 1 164.75 516V516A11 11 0 0 1 175.75 505Z" class="tok"/><text x="201" y="520" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="48.5" lengthAdjust="spacingAndGlyphs">counted</text></g>
+<g class="a-k11"><path d="M152.35 681H249.64999999999998A11 11 0 0 1 260.65 692V692A11 11 0 0 1 249.64999999999998 703H152.35A11 11 0 0 1 141.35 692V692A11 11 0 0 1 152.35 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="95.3" lengthAdjust="spacingAndGlyphs">Today +€612.35</text></g>
+<g class="a-k12"><path d="M153.3 681H248.70000000000005A11 11 0 0 1 259.70000000000005 692V692A11 11 0 0 1 248.70000000000005 703H153.3A11 11 0 0 1 142.3 692V692A11 11 0 0 1 153.3 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="93.4" lengthAdjust="spacingAndGlyphs">spent +€612.35</text></g>
+<g class="a-k16"><path d="M462.15 393H509.85A11 11 0 0 1 520.85 404V404A11 11 0 0 1 509.85 415H462.15A11 11 0 0 1 451.15 404V404A11 11 0 0 1 462.15 393Z" class="tok"/><text x="486" y="408" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="45.7" lengthAdjust="spacingAndGlyphs">exclude</text></g>
+<g class="a-k17"><path d="M173.3 505H228.70000000000002A11 11 0 0 1 239.70000000000002 516V516A11 11 0 0 1 228.70000000000002 527H173.3A11 11 0 0 1 162.3 516V516A11 11 0 0 1 173.3 505Z" class="tok"/><text x="201" y="520" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="53.4" lengthAdjust="spacingAndGlyphs">excluded</text></g>
+<g class="a-k18"><path d="M171.05 681H230.95000000000002A11 11 0 0 1 241.95000000000002 692V692A11 11 0 0 1 230.95000000000002 703H171.05A11 11 0 0 1 160.05 692V692A11 11 0 0 1 171.05 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="57.9" lengthAdjust="spacingAndGlyphs">row fades</text></g>
+<g class="a-k19"><path d="M153.3 681H248.70000000000005A11 11 0 0 1 259.70000000000005 692V692A11 11 0 0 1 248.70000000000005 703H153.3A11 11 0 0 1 142.3 692V692A11 11 0 0 1 153.3 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="93.4" lengthAdjust="spacingAndGlyphs">spent −€612.35</text></g>
+<g class="a-k21"><path d="M138.8 143H263.2A11 11 0 0 1 274.2 154V154A11 11 0 0 1 263.2 165H138.8A11 11 0 0 1 127.8 154V154A11 11 0 0 1 138.8 143Z" class="tok"/><text x="201" y="158" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="122.4" lengthAdjust="spacingAndGlyphs">€150 to EUR Savings</text></g>
+<g class="a-k23"><path d="M184.15 293H217.85000000000002A11 11 0 0 1 228.85000000000002 304V304A11 11 0 0 1 217.85000000000002 315H184.15A11 11 0 0 1 173.15 304V304A11 11 0 0 1 184.15 293Z" class="tok"/><text x="201" y="308" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="31.7" lengthAdjust="spacingAndGlyphs">move</text></g>
+<g class="a-k25"><path d="M173.3 505H228.70000000000002A11 11 0 0 1 239.70000000000002 516V516A11 11 0 0 1 228.70000000000002 527H173.3A11 11 0 0 1 162.3 516V516A11 11 0 0 1 173.3 505Z" class="tok"/><text x="201" y="520" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="53.4" lengthAdjust="spacingAndGlyphs">excluded</text></g>
+<g class="a-k27"><path d="M165.1 681H236.89999999999998A11 11 0 0 1 247.89999999999998 692V692A11 11 0 0 1 236.89999999999998 703H165.1A11 11 0 0 1 154.1 692V692A11 11 0 0 1 165.1 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="69.8" lengthAdjust="spacingAndGlyphs">listed faded</text></g>
+<g class="a-k28"><path d="M148.7 681H253.29999999999995A11 11 0 0 1 264.29999999999995 692V692A11 11 0 0 1 253.29999999999995 703H148.7A11 11 0 0 1 137.7 692V692A11 11 0 0 1 148.7 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="102.6" lengthAdjust="spacingAndGlyphs">totals unchanged</text></g>
+<g class="a-k30"><path d="M450.7 661H521.3A11 11 0 0 1 532.3 672V672A11 11 0 0 1 521.3 683H450.7A11 11 0 0 1 439.7 672V672A11 11 0 0 1 450.7 661Z" class="tok"/><text x="486" y="676" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="68.6" lengthAdjust="spacingAndGlyphs">due: €0 left</text></g>
+<g class="a-k31"><path d="M447.25 661H524.75A11 11 0 0 1 535.75 672V672A11 11 0 0 1 524.75 683H447.25A11 11 0 0 1 436.25 672V672A11 11 0 0 1 447.25 661Z" class="tok"/><text x="486" y="676" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="75.5" lengthAdjust="spacingAndGlyphs">late next day</text></g>
+<g class="a-k33"><path d="M170.65 143H231.35000000000002A11 11 0 0 1 242.35000000000002 154V154A11 11 0 0 1 231.35000000000002 165H170.65A11 11 0 0 1 159.65 154V154A11 11 0 0 1 170.65 143Z" class="tok"/><text x="201" y="158" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="58.7" lengthAdjust="spacingAndGlyphs">+€365.00</text></g>
+<g class="a-k35"><path d="M173.3 293H228.70000000000002A11 11 0 0 1 239.70000000000002 304V304A11 11 0 0 1 228.70000000000002 315H173.3A11 11 0 0 1 162.3 304V304A11 11 0 0 1 173.3 293Z" class="tok"/><text x="201" y="308" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="53.4" lengthAdjust="spacingAndGlyphs">money in</text></g>
+<g class="a-k37"><path d="M439.75 591H532.25A11 11 0 0 1 543.25 602V602A11 11 0 0 1 532.25 613H439.75A11 11 0 0 1 428.75 602V602A11 11 0 0 1 439.75 591Z" class="tok"/><text x="486" y="606" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="90.5" lengthAdjust="spacingAndGlyphs">marked, locked</text></g>
+<g class="a-k39"><path d="M157.2 505H244.79999999999998A11 11 0 0 1 255.79999999999998 516V516A11 11 0 0 1 244.79999999999998 527H157.2A11 11 0 0 1 146.2 516V516A11 11 0 0 1 157.2 505Z" class="tok"/><text x="201" y="520" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="85.6" lengthAdjust="spacingAndGlyphs">budget counts</text></g>
+<g class="a-k42"><path d="M148.85 681H253.14999999999998A11 11 0 0 1 264.15 692V692A11 11 0 0 1 253.14999999999998 703H148.85A11 11 0 0 1 137.85 692V692A11 11 0 0 1 148.85 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="102.3" lengthAdjust="spacingAndGlyphs">badge on the row</text></g>
+<g class="a-k43"><path d="M157.1 681H244.89999999999998A11 11 0 0 1 255.89999999999998 692V692A11 11 0 0 1 244.89999999999998 703H157.1A11 11 0 0 1 146.1 692V692A11 11 0 0 1 157.1 681Z" class="tok"/><text x="201" y="696" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="85.8" lengthAdjust="spacingAndGlyphs">income +€365</text></g>
+<g class="a-k45"><path d="M443.15 433H556.8499999999999A11 11 0 0 1 567.8499999999999 444V444A11 11 0 0 1 556.8499999999999 455H443.15A11 11 0 0 1 432.15 444V444A11 11 0 0 1 443.15 433Z" class="tok"/><text x="500" y="448" class="tokt" font-size="12" font-weight="600" text-anchor="middle" textLength="111.7" lengthAdjust="spacingAndGlyphs">exclude the top-up</text></g>
+<g class="a-k47"><path d="M712.3 549H759.6999999999999A11 11 0 0 1 770.6999999999999 560V560A11 11 0 0 1 759.6999999999999 571H712.3A11 11 0 0 1 701.3 560V560A11 11 0 0 1 712.3 549Z" class="tok-red"/><text x="736" y="564" class="tokt-red" font-size="12" font-weight="600" text-anchor="middle" textLength="45.4" lengthAdjust="spacingAndGlyphs">refused</text></g>
+</svg>
