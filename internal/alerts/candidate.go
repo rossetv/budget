@@ -59,27 +59,27 @@ func Zone(p model.Person) *time.Location {
 
 // Candidates says which of the kinds in the mask the person is due at now, from the figures their page shows.
 // Nothing is computed for a kind that is off. Where a kind is once a day, the caller keeps the day; where once
-// for a subject, the subject.
-func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now time.Time) ([]Alert, error) {
+// for a subject, the subject. The mask it gives back holds the kinds it worked out in full: a kind is left out
+// of it when the figures were too old, or there was no period, to say what is due.
+func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now time.Time) (out []Alert, worked int, err error) {
 	loc := Zone(p)
 	now = now.In(loc)
 	on := func(k model.AlertKind) bool { return kinds&k.Bit() != 0 }
 	evening := on(model.AlertEvening) && now.Hour() == eveningHour
 	pageKinds := on(model.AlertOnCourse) || on(model.AlertLateTopUp) || on(model.AlertRegular) || on(model.AlertLimit)
 	if !pageKinds && !evening {
-		return nil, nil
+		return nil, 0, nil
 	}
 	ctx = model.WithTimeZone(ctx, loc)
 	page, err := v.Period(ctx, p, 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if page.Period == nil || page.Period.Now == nil {
-		return nil, nil
+		return nil, 0, nil
 	}
 	fresh := page.State == model.StateLive && page.Updated != nil && time.Duration(page.AgeSeconds)*time.Second <= freshFor
 	cur := page.Currency
-	var out []Alert
 	add := func(k model.AlertKind, subject, day, title, body string) {
 		ttl := longTTL
 		if k == model.AlertOnCourse || k == model.AlertEvening {
@@ -97,6 +97,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		}
 	}
 	if on(model.AlertLateTopUp) {
+		worked |= model.AlertLateTopUp.Bit()
 		if e := period.Now.Expected; e != nil && lateEnough(*e, period.Every, page.Updated, loc) {
 			title, body := lateTopUpWords(*e, period.Every, cur)
 			add(model.AlertLateTopUp, string(period.First), "", title, body)
@@ -105,8 +106,9 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	if on(model.AlertRegular) && fresh {
 		reg, err := v.Regular(ctx, p)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
+		worked |= model.AlertRegular.Bit()
 		for _, g := range changed(reg) {
 			title, body := regularWords(g, reg.Currency)
 			add(model.AlertRegular, g.Stream+"|"+string(g.Flag)+"|"+strconv.FormatInt(int64(g.Amount), 10), "", title, body)
@@ -115,8 +117,9 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	if on(model.AlertLimit) && fresh {
 		lim, err := v.Limits(ctx, p)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
+		worked |= model.AlertLimit.Bit()
 		for _, r := range lim.Rows {
 			first, _ := rules.LimitWindow(r.Every, page.Today, period.First, period.Last)
 			subject := strconv.FormatInt(r.Category, 10) + "|" + string(first) + "|"
@@ -144,7 +147,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		}
 		add(model.AlertEvening, string(today), string(today), title, body)
 	}
-	return out, nil
+	return out, worked, nil
 }
 
 // onCourse says whether the budget ends overspent at the pace so far, by how much, and what a day keeps it.

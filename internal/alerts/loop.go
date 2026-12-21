@@ -109,13 +109,14 @@ func (n *Notifier) person(ctx context.Context, p model.Person, only int) error {
 	if kinds == 0 {
 		return nil
 	}
-	list, err := Candidates(ctx, n.views, p, kinds, n.now())
+	list, worked, err := Candidates(ctx, n.views, p, kinds, n.now())
 	if err != nil {
 		return err
 	}
 	var first []model.AlertKind
 	for _, k := range []model.AlertKind{model.AlertLateTopUp, model.AlertRegular, model.AlertLimit} {
-		if kinds&k.Bit() == 0 {
+		// A kind not worked out has no list yet, so what already stands is still to be recorded.
+		if kinds&k.Bit() == 0 || worked&k.Bit() == 0 {
 			continue
 		}
 		if done, err := n.store.HasSentAlert(ctx, p.ID, k, seeded, ""); err != nil {

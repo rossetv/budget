@@ -111,6 +111,18 @@ func TestAlertsTurnedOnSendNothingOfWhatAlreadyStood(t *testing.T) {
 	}
 }
 
+func TestAlertsLookedAtWhileFiguresAreStaleAreStillSeededWhenFiguresComeBack(t *testing.T) {
+	h := newHome(t, mask(model.AlertLimit))
+	h.f.lim = model.Limits{Rows: []model.LimitRow{limitRow(3, model.LimitCaution), limitRow(4, model.LimitOver)}}
+	h.f.page.AgeSeconds = 5 * 3600
+	h.pass(t)
+	h.f.page.AgeSeconds = 60
+	h.pass(t)
+	if h.snd.count() != 0 {
+		t.Fatalf("sent %d of what already stood", h.snd.count())
+	}
+}
+
 func TestASilentAlertIsRecordedAndNeverSent(t *testing.T) {
 	h := newHome(t, mask(model.AlertLimit))
 	h.pass(t) // seeds
@@ -130,7 +142,7 @@ func TestASilentAlertIsRecordedAndNeverSent(t *testing.T) {
 
 func candidates(t *testing.T, h *home, kinds int) []Alert {
 	t.Helper()
-	out, err := Candidates(t.Context(), h.f, h.p, kinds, h.now)
+	out, _, err := Candidates(t.Context(), h.f, h.p, kinds, h.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +214,7 @@ func TestRunSendsAfterASignalAndStopsWhenCancelled(t *testing.T) {
 	}
 }
 
-func TestPruneKeepsTheOnceForeverRows(t *testing.T) {
+func TestPruneKeepsTheOnceRowsOfAWindowStillRunning(t *testing.T) {
 	h := newHome(t, mask(model.AlertLimit))
 	h.pass(t) // seeds, leaving a row with no day
 	h.f.lim = model.Limits{Rows: []model.LimitRow{limitRow(3, model.LimitCaution)}}

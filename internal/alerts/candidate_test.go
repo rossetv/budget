@@ -67,7 +67,7 @@ var dublin = model.Person{ID: 1, TimeZone: "Europe/Dublin"}
 
 func run(t *testing.T, f *fake, p model.Person, kinds int, now time.Time) []Alert {
 	t.Helper()
-	out, err := Candidates(context.Background(), f, p, kinds, now)
+	out, _, err := Candidates(context.Background(), f, p, kinds, now)
 	if err != nil {
 		t.Fatal(err)
 	}
