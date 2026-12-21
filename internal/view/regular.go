@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/rules"
@@ -22,6 +23,23 @@ func (v *View) Regular(ctx context.Context, p model.Person) (model.RegularPage, 
 	}
 	page, _, err := v.regular(ctx, s, c)
 	return page, err
+}
+
+// NewestRead is when the balance of the account in the figures that was read most recently was read, or nil when
+// none was. The page itself speaks of the oldest read, as it is the figures that may be old; an alert about
+// something that changed need only hear that the banks were read lately.
+func (v *View) NewestRead(ctx context.Context, p model.Person) (*time.Time, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	var newest time.Time
+	for _, a := range s.counting() {
+		if a.InFigures() && a.BalanceRead.After(newest) {
+			newest = a.BalanceRead
+		}
+	}
+	return s.updated(newest), nil
 }
 
 // regular gives the page in the person's currency at rate c, and how many payments are still to come in the
@@ -68,7 +86,8 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 	if r.Period(0).Budget != nil {
 		left := c.cents(r.Now().BudgetLeft)
 		page.Left = &left
-		page.Free = left - page.ComingSum
+		free := left - page.ComingSum
+		page.Free = &free
 	}
 	return page, count, nil
 }
@@ -111,6 +130,10 @@ func (s *sight) regularPayment(g rules.Regular, c conv, leftOut bool) model.Regu
 	p := model.RegularPayment{
 		Stream: g.ID, Name: g.Name, Cadence: g.Cadence, Day: g.Rhythm.Day, DirectDebit: g.DirectDebit,
 		Amount: c.cents(g.Amount), Next: g.Next, Flag: g.Flag, LastSeen: g.LastSeen, LeftOut: leftOut,
+	}
+	if g.Flag != model.RegularNone {
+		// While a flag is up the latest payment is the one that raised it.
+		p.FlagDay = g.LastSeen
 	}
 	if g.Cadence == model.CadenceWeekly {
 		p.Day %= 7 // the rules count from Monday as 1 to Sunday as 7

@@ -2,6 +2,7 @@ package view
 
 import (
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -49,6 +50,46 @@ func find(t *testing.T, list []model.RegularPayment, name string) model.RegularP
 	return model.RegularPayment{}
 }
 
+func free(p model.RegularPage) model.Cents {
+	if p.Free == nil {
+		return -1 << 60
+	}
+	return *p.Free
+}
+
+func TestWithNoBudgetThereIsNoFreeToSpendFigure(t *testing.T) {
+	t.Parallel()
+	rows := subscription("StreamBox", "08", 1199, "01", "02", "03", "04")
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, rows...)
+	page := h.regular(h.alex)
+	if page.Free != nil || page.Left != nil || len(page.Coming) != 1 {
+		t.Errorf("free %v, left %v, coming %d", page.Free, page.Left, len(page.Coming))
+	}
+	if got := asJSON(t, page); !contains(got, `"free":null`) {
+		t.Errorf("sent %s", got)
+	}
+}
+
+func TestAFlagKeepsTheDayOfThePaymentThatRaisedItEvenWhereAMemberIsNotShownIt(t *testing.T) {
+	t.Parallel()
+	h := regularHome(t)
+	h.limit(h.sam, model.LookBackPeriod) // from 3 May: nothing before it is shown
+	page := h.regular(h.sam)
+	gym := find(t, page.Stopped, "Old Gym")
+	if gym.LastSeen != "" || gym.FlagDay != "2027-03-12" {
+		t.Errorf("Old Gym: last seen %q, flag day %q", gym.LastSeen, gym.FlagDay)
+	}
+	if got := find(t, h.regular(h.alex).Coming, "StreamBox"); got.FlagDay != "2027-04-08" {
+		t.Errorf("StreamBox flag day %q, want the day of the first payment at the new price", got.FlagDay)
+	}
+	if got := find(t, page.Coming, "Cloudnest"); got.FlagDay != "" {
+		t.Errorf("a payment with no flag has flag day %q", got.FlagDay)
+	}
+	if contains(asJSON(t, gym), "FlagDay") || contains(asJSON(t, gym), "2027-03-12") {
+		t.Error("the flag day is sent to the page")
+	}
+}
+
 func TestWhatIsStillToComeTakesFromWhatIsFreeToSpend(t *testing.T) {
 	t.Parallel()
 	h := regularHome(t)
@@ -58,8 +99,8 @@ func TestWhatIsStillToComeTakesFromWhatIsFreeToSpend(t *testing.T) {
 		stream.Next != "2027-05-08" || stream.Cadence != model.CadenceMonthly || stream.Day != 8 {
 		t.Errorf("StreamBox: %+v", stream)
 	}
-	if page.ComingSum != 6799 || len(page.Coming) != 2 || page.Free != 20000-6799 {
-		t.Errorf("still to come %d in %d, free %d", page.ComingSum, len(page.Coming), page.Free)
+	if page.ComingSum != 6799 || len(page.Coming) != 2 || free(page) != 20000-6799 {
+		t.Errorf("still to come %d in %d, free %d", page.ComingSum, len(page.Coming), free(page))
 	}
 	if page.Left == nil || *page.Left != 20000 || page.Last != "2027-05-09" {
 		t.Errorf("left %v, last day %s", page.Left, page.Last)
@@ -71,8 +112,8 @@ func TestWhatIsStillToComeTakesFromWhatIsFreeToSpend(t *testing.T) {
 	// Leaving Cloudnest out keeps it listed, faded, and takes it off both sums.
 	h.must(h.store.SetLeftOut(t.Context(), find(t, page.Coming, "Cloudnest").Stream, true))
 	page = h.regular(h.alex)
-	if !find(t, page.Coming, "Cloudnest").LeftOut || page.ComingSum != 1399 || page.Free != 20000-1399 {
-		t.Errorf("with Cloudnest left out: %d, free %d, %+v", page.ComingSum, page.Free, page.Coming)
+	if !find(t, page.Coming, "Cloudnest").LeftOut || page.ComingSum != 1399 || free(page) != 20000-1399 {
+		t.Errorf("with Cloudnest left out: %d, free %d, %+v", page.ComingSum, free(page), page.Coming)
 	}
 	if got := h.period(h.alex, 0).Period.StillToCome; got == nil || got.Amount != 1399 || got.Count != 1 {
 		t.Errorf("the period says %+v", got)
@@ -153,8 +194,8 @@ func TestAMemberSeesTheHouseholdsRegularPaymentsButNothingFromBeforeTheirLookBac
 	if gym.LastSeen != "" || gym.Amount != 0 || gym.Flag != model.RegularStopped {
 		t.Errorf("the gym shows what was paid before the look-back: %+v", gym)
 	}
-	if page.ComingSum != 6799 || page.Free != h.regular(h.alex).Free {
-		t.Errorf("still to come %d, free %d", page.ComingSum, page.Free)
+	if page.ComingSum != 6799 || free(page) != free(h.regular(h.alex)) {
+		t.Errorf("still to come %d, free %d", page.ComingSum, free(page))
 	}
 	if find(t, h.regular(h.alex).Stopped, "Old Gym").LastSeen != "2027-03-12" {
 		t.Error("the admin lost the gym's date")
@@ -167,8 +208,8 @@ func TestAMemberSeesTheHouseholdsRegularPaymentsButNothingFromBeforeTheirLookBac
 	if cloud.Amount != 5400 || cloud.LastSeen != "" || cloud.Next != "2027-05-06" {
 		t.Errorf("Cloudnest: %+v", cloud)
 	}
-	if got := h.regular(h.sam); got.ComingSum != 6799 || got.Free != h.regular(h.alex).Free {
-		t.Errorf("hiding an amount changed what is still to come: %d, free %d", got.ComingSum, got.Free)
+	if got := h.regular(h.sam); got.ComingSum != 6799 || free(got) != free(h.regular(h.alex)) {
+		t.Errorf("hiding an amount changed what is still to come: %d, free %d", got.ComingSum, free(got))
 	}
 }
 
@@ -188,5 +229,23 @@ func TestAMemberIsNotShownAnOldPriceFromBeforeTheirLookBack(t *testing.T) {
 	got := find(t, h.regular(h.sam).Later, "StreamBox")
 	if got.Previous != nil || got.Flag != model.RegularNone || got.Amount != 1399 {
 		t.Errorf("the old price from 28 March shows: %+v", got)
+	}
+}
+
+func TestTheNewestReadIsOfTheBankReadLastWhileThePageSpeaksOfTheOldest(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T06:00:00Z", 1000)
+	h.now = h.now.Add(6 * time.Hour)
+	other := h.approve(0, "Other Bank", h.now.AddDate(0, 0, 90), account("second", "Second account", "IE29AIBK93115212345679"))
+	h.count("main", "second")
+	h.read(other, counted("second", 500))
+
+	if page := h.period(h.alex, 0); page.Updated == nil || page.Updated.Format(time.RFC3339) != "2027-05-04T06:00:00Z" {
+		t.Fatalf("the page speaks of %v", page.Updated)
+	}
+	got, err := h.NewestRead(t.Context(), h.alex)
+	h.must(err)
+	if got == nil || got.Format(time.RFC3339) != "2027-05-04T12:00:00Z" {
+		t.Errorf("newest read %v", got)
 	}
 }

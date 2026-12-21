@@ -31,6 +31,9 @@ type RegularPayment struct {
 	Previous    *Cents      `json:"previous"` // the amount before a price change; null otherwise
 	LastSeen    Date        `json:"lastSeen"`
 	LeftOut     bool        `json:"leftOut"`
+	// FlagDay is the day of the payment that raised the flag: the first one at the new price, or the last one seen
+	// for a stopped payment. It is not hidden by a look-back and is not sent, so that it only keys alerts.
+	FlagDay Date `json:"-"`
 }
 
 // RegularPage answers GET /api/regular.
@@ -41,7 +44,7 @@ type RegularPage struct {
 	Later     []RegularPayment `json:"later"`
 	LaterSum  Cents            `json:"laterSum"`
 	Stopped   []RegularPayment `json:"stopped"` // flagged stopped; a member also has one last paid before their look-back, with no date or amount
-	Free      Cents            `json:"free"`    // left of the budget less what is still to come
+	Free      *Cents           `json:"free"`    // left of the budget less what is still to come; null with no budget
 	Left      *Cents           `json:"left"`    // left of the budget before what is still to come; null with no budget
 	Last      Date             `json:"last"`    // the period's last day
 }
