@@ -135,7 +135,7 @@ func TestAReceiptIsKeptAsAJPEGAndServedWithItsVersion(t *testing.T) {
 	}
 }
 
-func TestAMemberPastTheLookBackReachesNoNoteOrReceipt(t *testing.T) {
+func TestAMemberPastTheLookBackReachesNoNoteReceiptOrExclusion(t *testing.T) {
 	t.Parallel()
 	s, ids := withPurchase(t, "one")
 	ctx := t.Context()
