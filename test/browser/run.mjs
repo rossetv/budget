@@ -57,19 +57,21 @@ async function check(name, work) {
 // The word on the way back of the screen on top.
 const backWord = (page) => page.run(`top_().querySelector('button.backto').textContent.trim()`);
 
-// withState runs the program in a state for the checks given, and stops it after.
-async function withState(state, as, checks) {
-  const dev = await startDev(binary, root, state, as);
-  try {
-    await checks(dev);
-  } finally {
-    await dev.stop();
-  }
-}
+// A figure of nothing: 0.00 on its own (not the end of 10.00 or 1,000.00), or a bare currency zero such as €0.
+const zeroMoney = /(?<![\d.,])0\.00|[€£$₸]0(?![\d.,])/;
 
-// onDay runs the program in a state on a day of the year it is not, for the checks given: the regular
-// payments still to come depend on the day.
-async function onDay(state, as, day, checks) {
+// withState runs the program in a state for the checks given, and stops it after. A day of the year it is not
+// can be given, for what depends on the day, such as the regular payments still to come.
+async function withState(state, as, checks, day) {
+  if (!day) {
+    const dev = await startDev(binary, root, state, as);
+    try {
+      await checks(dev);
+    } finally {
+      await dev.stop();
+    }
+    return;
+  }
   const args = ['-state', state, '-port', '0', '-day', day, ...(as ? ['-as', as] : [])];
   const dev = spawn(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
   const address = await new Promise((resolve, reject) => {
@@ -2608,7 +2610,7 @@ try {
     for (const dark of [false, true]) {
       const name = `regular payments open from the menu and from the line on the home page at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
       if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
-      await onDay('regular', '', '2027-05-04', (dev) => check(name, async () => {
+      await withState('regular', '', (dev) => check(name, async () => {
     const page = await open(dev.address, size, dark);
     await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
     const line = await page.run(`document.querySelector('.still').getAttribute('aria-label')`);
@@ -2632,9 +2634,26 @@ try {
     await page.run(`top_().querySelector('button.reg[aria-pressed=false]').click()`);
     await page.until(`top_().querySelectorAll('button.reg[aria-pressed=true]').length === ${before + 1}`, 'a payment left out');
     await finished(page);
-  }));
+  }), '2027-05-04');
     }
   }
+
+  await withState('regular', '', async (dev) => {
+    await check('quick taps on regular payments all settle, leave no button disabled, and show every change', async () => {
+      const page = await open(dev.address, phone);
+      await fromMenu(page, 'Regular payments', 'Regular payments');
+      await page.until(`top_().querySelectorAll('button.reg[aria-pressed=false]').length > 2`, 'the payments');
+      const before = await page.run(`top_().querySelectorAll('button.reg[aria-pressed=true]').length`);
+      await page.run(`top_().querySelectorAll('button.reg[aria-pressed=false]').forEach((b, i) => i < 3 && b.click())`);
+      await page.until(`top_().querySelectorAll('button.reg[aria-pressed=true]').length === ${before + 3} && !top_().querySelector('button.reg:disabled')`, 'three payments left out and every button free');
+      // one failing tap leaves its own button free again, and the others still show
+      await page.run(`(() => { const f = window.fetch; window.fetch = (u, o) => (o && o.method === 'DELETE' ? Promise.resolve(new Response('{}', { status: 500 })) : f(u, o)); })()`);
+      await page.run(`top_().querySelectorAll('button.reg[aria-pressed=true]').forEach((b, i) => i < 2 && b.click())`);
+      await page.until(`!top_().querySelector('button.reg:disabled')`, 'every button free after a failure');
+      expect(await page.run(`top_().querySelectorAll('button.reg[aria-pressed=true]').length`) === before + 3, 'a failed tap changed the page');
+      await finished(page, ['500']);
+    });
+  }, '2027-05-04');
 
   await everyLook('search finds a shop, narrows by a person, and says when nothing matches', 'search', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
@@ -2655,11 +2674,32 @@ try {
   });
 
   await withState('search', '', async (dev) => {
-    await check('Search opened at once, before the home page has loaded, does not break', async () => {
-      const page = await open(dev.address, { width: 360, height: 640 });
+    await check('Search opened at once is ignored until the home page has loaded, then works', async () => {
+      // the home page's answer is held until released, so the tap lands while the page is still blank
+      const page = await open(dev.address, { width: 360, height: 640 }, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            window.release = null;
+            const held = new Promise((go) => (window.release = go));
+            window.fetch = async (...args) => {
+              if (String(args[0]?.url || args[0]).includes('/api/period?ago=0')) await held;
+              return ask(...args);
+            };
+          })()`,
+        }));
+      await page.until(`!!document.querySelector('.lookup')`, 'the search button');
+      expect(await page.run(`!!document.querySelector('.week.blank') || !document.querySelector('.week:not(.blank) .lookup')`), 'the home page had loaded already');
       await page.run(`document.querySelector('.lookup').click()`);
       await page.settled();
+      expect(await page.run(`heading_() !== 'Search'`), 'Search opened before the home page had loaded');
       await fits(page);
+      await page.run(`window.release()`);
+      await page.until(`/€\\d/.test(document.querySelector('.week').innerText)`, 'the home page');
+      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      expect(await page.run(`heading_() !== 'Search'`), 'the early tap opened Search later');
+      await page.run(`document.querySelector('.lookup').click()`);
+      await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search after the home page loaded');
       await finished(page);
     });
     await check('Search fits a 360 wide phone in both colour schemes, with targets of 44px', async () => {
@@ -2676,17 +2716,17 @@ try {
     });
   });
 
-  await onDay('regular-member', 'sam', '2027-05-04', async (dev) => {
+  await withState('regular-member', 'sam', async (dev) => {
     await check('a member sees no amount of 0.00 on a regular payment, and finds Regular payments in the menu', async () => {
       const page = await open(dev.address, { width: 360, height: 640 });
       await fromMenu(page, 'Regular payments', 'Regular payments');
       await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
       await page.settled();
-      expect(!/0\.00/.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
+      expect(!zeroMoney.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
       await fits(page);
       await finished(page);
     });
-  });
+  }, '2027-05-04');
 
   // ---- limits and trends
 
@@ -2719,7 +2759,7 @@ try {
             expect(order.every((top, i) => i === 0 || top > order[i - 1]), `Search reads in the order of ${order.map(Math.round)}`);
             expect(await page.run(`!top_().querySelector('.deck-card').offsetParent`), 'the blue card shows on a phone');
             const text = await page.run(`top_().innerText`);
-            expect(!/(?<![\d.,])0\.00/.test(text), `a figure shows as 0.00: ${text.slice(Math.max(0, text.indexOf('0.00') - 60), text.indexOf('0.00') + 10)}`);
+            expect(!zeroMoney.test(text), `a figure shows as 0.00: ${text.slice(Math.max(0, text.indexOf('0.00') - 60), text.indexOf('0.00') + 10)}`);
             const total = await page.run(`top_().querySelector('.srch-line').innerText`);
             expect(/^[^\n]*\d+ transactions/.test(total), `the total line reads “${total}”`);
             await fits(page);
@@ -2737,7 +2777,7 @@ try {
     for (const dark of [false, true]) {
       const name = `the still-to-come line on the home page ends in a day with no ellipsis at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
       if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
-      await onDay('regular', '', '2027-05-04', (dev) => check(name, async () => {
+      await withState('regular', '', (dev) => check(name, async () => {
         const page = await open(dev.address, size, dark);
         await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
         await page.settled();
@@ -2749,7 +2789,7 @@ try {
         await fits(page);
         await snap(page, 'home-still');
         await finished(page);
-      }));
+      }), '2027-05-04');
     }
   }
 
@@ -2757,18 +2797,18 @@ try {
     for (const dark of [false, true]) {
       const name = `a member’s Regular payments show no 0.00 at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
       if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
-      await onDay('regular-member', 'sam', '2027-05-04', (dev) => check(name, async () => {
+      await withState('regular-member', 'sam', (dev) => check(name, async () => {
         const page = await open(dev.address, size, dark);
         await fromMenu(page, 'Regular payments', 'Regular payments');
         await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
         await page.settled();
-        expect(!/(?<![\d.,])0\.00/.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
+        expect(!zeroMoney.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
         await fits(page);
         const tiny = await small(page);
         expect(!tiny.length, `targets under 44px: ${tiny}`);
         await snap(page, 'regular-member');
         await finished(page);
-      }));
+      }), '2027-05-04');
     }
   }
 
@@ -2787,7 +2827,7 @@ try {
     expect((await flag('Transport')) === 'Over the limit', `Transport is flagged “${await flag('Transport')}”`);
     expect((await flag('Groceries')) === '', 'Groceries is flagged');
     expect(await page.run(`top_().querySelectorAll('.limits-row .meter b[style*="--at"]').length`) === 3, 'a limit lacks its even-pace marker');
-    expect(!/0\.00/.test(text), 'a figure shows as 0.00');
+    expect(!zeroMoney.test(text), 'a figure shows as 0.00');
     await fits(page);
     const tiny = await small(page);
     expect(!tiny.length, `targets under 44px: ${tiny}`);
@@ -2898,7 +2938,7 @@ try {
           await fromMenu(page, screen, screen);
           await page.until(`!!top_().querySelector('.limits-row, .tr-bar')`, 'the screen');
           await page.settled();
-          expect(!/0\.00/.test(await page.run(`top_().innerText`)), `${screen} shows 0.00`);
+          expect(!zeroMoney.test(await page.run(`top_().innerText`)), `${screen} shows 0.00`);
           await fits(page);
           await finished(page);
         }
@@ -3048,7 +3088,7 @@ try {
         await page.until(`/^Matches \\d+ past/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
         await page.settled();
         const text = await page.run(`top_().innerText`);
-        expect(!/(?<![\d.,])0\.00/.test(text), 'a figure shows as 0.00');
+        expect(!zeroMoney.test(text), 'a figure shows as 0.00');
         await fits(page);
         await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
         await snap(page, 'rules-member');
@@ -3196,7 +3236,7 @@ try {
       for (const dark of [false, true]) {
         const page = await inAlerts(dev, { width: 360, height: 640 }, dark, { permission: 'granted', subscribed: true });
         expect(!!(await page.run(`!!byText_('button', 'Switch alerts on', top_())`)), 'the member is shown Alex’s switches');
-        expect(!/(?<![\d.,])0\.00/.test(await page.run(`top_().innerText`)), 'a figure shows as 0.00');
+        expect(!zeroMoney.test(await page.run(`top_().innerText`)), 'a figure shows as 0.00');
         await sectionFits(page);
         await snap(page, 'alerts-member');
         await finished(page);
