@@ -70,13 +70,25 @@
 
     function drawPreview() {
       summary.textContent = describe();
-      const changes = preview && ready(draft()) ? preview.changes : [];
-      previewHost.hidden = !changes.length;
+      const shown = preview && ready(draft()) ? preview : null;
+      const rows = shown
+        ? [...shown.changes.map((c) => ({ ...c, why: 'change' })), ...(shown.stays || [])].sort(
+            (a, b) => (b.purchase.date + (b.purchase.time || '')).localeCompare(a.purchase.date + (a.purchase.time || '')),
+          )
+        : [];
+      const outcome = (c) => {
+        const now = c.from ? categoryName(c.from) : 'No category';
+        if (c.why === 'same') return `already ${now}`;
+        if (c.why === 'hand') return `${now}, picked by hand: kept`;
+        if (c.why === 'rule') return `${now}, set by an earlier rule: kept`;
+        return [now, ' → ', h('b', categoryName(state.category))];
+      };
+      previewHost.hidden = !rows.length;
       previewHost.replaceChildren(
         h('h2.sec', state.past ? 'Would change' : 'Would match, left as they are'),
         h(
           'ul.rl-list',
-          changes.map((c) => {
+          rows.map((c) => {
             const p = c.purchase;
             const when = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(p.date, new Date().toISOString().slice(0, 10)) });
             const charged = p.paid != null ? p.paid : p.amount;
@@ -87,12 +99,7 @@
                 h('b', p.name || p.merchant),
                 h('small', `${when}${p.time ? ` ${p.time}` : ''} · ${cash(charged, page.currency)}`),
               ),
-              h(
-                'span.go',
-                c.from ? categoryName(c.from) : 'No category',
-                ' → ',
-                h('b', categoryName(state.category)),
-              ),
+              h('span.go', outcome(c)),
             );
           }),
         ),
