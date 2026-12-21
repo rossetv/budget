@@ -278,7 +278,7 @@
             h(
               '.t',
               h('p', 'Name contains ', h('b', `“${rule.contains}”`), band && `, ${band}`),
-              h('small', h('span.rl-cat', categoryName(rule.category)), rule.past ? ' Past purchases too' : ''),
+              h('small.rl-tags', h('span.rl-cat', categoryName(rule.category)), rule.past && h('span', 'Past purchases too')),
             ),
             h(
               '.rl-acts',

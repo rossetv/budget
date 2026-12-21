@@ -27,7 +27,7 @@
       detail: 'A new price, or one that stopped',
       when: 'Thu 18:02',
       title: 'StreamBox went up',
-      body: (c) => `${c(1399)} a month, was ${c(1199)}.`,
+      body: (c, x) => `${x(1399)} a month, was ${x(1199)}.`,
     },
     {
       id: 4,
@@ -134,6 +134,8 @@
     let broken = '';
 
     const money = (amount) => budget.cash(amount, true);
+    // A payment's price keeps its cents, as the alert itself does.
+    const exact = (amount) => budget.cash(amount, amount % 100 === 0);
 
     function guide() {
       return h(
@@ -177,7 +179,7 @@
           '.alerts-note',
           h('.alerts-from', h('span', 'budget'), h('span', kind.when)),
           h('b', title),
-          h('span', kind.body(money)),
+          h('span', kind.body(money, exact)),
         ),
       );
     }
@@ -197,11 +199,12 @@
       const shown = KINDS.filter((kind) => now.kinds.includes(kind.id));
       const rows = h(
         'div',
-        { class: live && !busy ? 'alerts-rows' : 'alerts-rows dim' },
+        { class: switchedOn && !busy ? 'alerts-rows' : 'alerts-rows paused' },
         KINDS.map((kind) => row(kind, switchedOn)),
       );
       rows.inert = !live;
-      holder.replaceChildren(
+      // what is not there is left out, as h() leaves it out
+      const parts = [
         h('h2.sec', 'Alerts on this phone'),
         lead,
         broken && h('p.wrong.alerts-wrong', { role: 'alert' }, broken),
@@ -219,7 +222,8 @@
           shown.length ? shown.map(preview) : h('p.hint', 'Every alert is off.'),
         ],
         h('p.hint.alerts-private', 'Sent through Apple’s, Google’s or Mozilla’s notification service, encrypted so they cannot read it.'),
-      );
+      ];
+      holder.replaceChildren(...parts.flat(Infinity).filter(Boolean));
     }
 
     const mode = () => {

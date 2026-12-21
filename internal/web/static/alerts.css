@@ -23,7 +23,7 @@
 .alerts-rows {
   transition: opacity 0.25s;
 }
-.alerts-rows.dim {
+.alerts-rows.paused {
   opacity: 0.45;
 }
 .alerts-row {
@@ -47,9 +47,10 @@
   color: var(--mute);
   font-size: 14px;
 }
-.alerts-stop {
+/* its padding sits outside the text, so the words line up with the rows above */
+.alerts .alerts-stop {
   min-height: 44px;
-  margin-top: 8px;
+  margin: 8px 0 0 -14px;
 }
 .alerts-push {
   display: flex;
