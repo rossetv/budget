@@ -113,6 +113,11 @@ func (c conv) figures(f *model.PeriodFigures) *model.PeriodFigures {
 	if n := f.Now; n != nil {
 		now := *n
 		now.Balance, now.BudgetLeft, now.Extra = c.cents(n.Balance), c.cents(n.BudgetLeft), c.cents(n.Extra)
+		if n.Expected != nil {
+			expected := *n.Expected
+			expected.Amount = c.cents(expected.Amount)
+			now.Expected = &expected
+		}
 		if n.Pace != nil {
 			pace := *n.Pace
 			pace.Amount = c.cents(pace.Amount)
