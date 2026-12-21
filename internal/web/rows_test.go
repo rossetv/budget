@@ -19,6 +19,7 @@ func TestNotesReceiptsAndRenamesWorkOnEveryKindOfRow(t *testing.T) {
 	income.Credit, income.Debtor = true, model.Party{Name: "Example Employer"}
 	move := row("move", model.EntryTransfer, 1000)
 	move.Creditor = model.Party{Name: "Alex Example", IBAN: "IE29AIBK93115212345678"}
+	move.Text = []string{"To EUR Savings"}
 	check := row("check", model.EntryCard, 0)
 	check.Creditor, check.Card = model.Party{Name: "Card Check Shop"}, model.Card{Last4: "1111"}
 	s, ids := withEntries(t, []model.Entry{income, move, check})
@@ -50,14 +51,13 @@ func TestNotesReceiptsAndRenamesWorkOnEveryKindOfRow(t *testing.T) {
 		if w := s.serve(r); w.Code != http.StatusOK {
 			t.Fatalf("%s receipt: %d %s", name, w.Code, w.Body.String())
 		}
-		// A transfer between the household's own accounts names no merchant, so there is nothing to rename.
-		wantName := before.Name
-		if before.Merchant != "" {
-			wantName = "Renamed " + name
-			rename := `{"merchant":"` + before.Merchant + `","name":"` + wantName + `"}`
-			if w := s.do(t, "PATCH", "/api/merchants", sam, rename); w.Code != http.StatusNoContent {
-				t.Fatalf("%s rename: %d %s", name, w.Code, w.Body.String())
-			}
+		if before.Merchant == "" {
+			t.Fatalf("%s row names no merchant, so it cannot be renamed", name)
+		}
+		wantName := "Renamed " + name
+		rename := `{"merchant":"` + before.Merchant + `","name":"` + wantName + `"}`
+		if w := s.do(t, "PATCH", "/api/merchants", sam, rename); w.Code != http.StatusNoContent {
+			t.Fatalf("%s rename: %d %s", name, w.Code, w.Body.String())
 		}
 		after := noteOnPage(t, s, alex, id)
 		if after.Note != "about the "+name || after.Receipt == "" || after.Name != wantName {
