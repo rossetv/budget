@@ -462,7 +462,7 @@ try {
       const saved = async () => ((await (await fetch(dev.site + '/api/settings')).json()).categories || []).map((c) => c.name);
       await tap(page, 'button.row', 'Categories');
       await page.until(`heading_() === 'Categories'`, 'Categories');
-      await tap(page, 'button.row', 'Add a category');
+      await tap(page, 'button.row', 'Add to spending');
       await page.until(`heading_() === 'Add a category'`, 'the form');
       await type(page, 'input[name=name]', 'Pets');
       await tap(page, 'button', 'Add');
@@ -514,7 +514,7 @@ try {
       await snap(page, 'member-profile');
       await tap(page, 'button.row', 'Categories');
       await page.until(`heading_() === 'Categories'`, 'Categories');
-      await tap(page, 'button.row', 'Add a category');
+      await tap(page, 'button.row', 'Add to spending');
       await page.until(`heading_() === 'Add a category'`, 'the form');
       await page.run(`top_().querySelector('label[for]').click()`);
       await page.until(
@@ -1277,9 +1277,9 @@ try {
         const page = await open(dev.address, { width, height });
         await page.settled();
         await openPurchaseSheet(page, 'Quickdish.example');
-        // list closed: Close, the title, the category row, the note and the receipt button only
+        // list closed: Close, the title, the category row, the exclude switch, the note and the receipt button only
         let tour = await tabAround(page);
-        expect(tour.names.length === 5, `with the list closed the sheet has ${tour.names.length} controls: ${tour.names.map(stamp)}`);
+        expect(tour.names.length === 6, `with the list closed the sheet has ${tour.names.length} controls: ${tour.names.map(stamp)}`);
         expect(!tour.seen.some((el) => el.inPick), 'Tab reached a closed category list');
         // Shift+Tab from the first control wraps to the last
         await page.run(`document.querySelector('#sheet .shut').focus()`);
@@ -1363,8 +1363,8 @@ try {
             await openList(page);
             await page.run(`document.querySelector('#sheet .shut').focus()`);
             const stops = [];
-            // Close, the title, the category row, the search field, one stop for the list, the note
-            for (let i = 0; i < 6; i++) {
+            // Close, the title, the category row, the search field, one stop for the list, the exclude switch, the note
+            for (let i = 0; i < 7; i++) {
               await pressKey(page, 'Tab');
               await settleSheet(page);
               stops.push(await page.run(`(() => {
@@ -1507,7 +1507,8 @@ try {
       await openList(page);
       const { categories } = await asJson(page, '/api/period?ago=0');
       const rows = await rowsOfList(page);
-      expect(rows.length === categories.length + 1, `the list has ${rows.length} rows for ${categories.length} categories`);
+      const spending = categories.filter((c) => !c.income).length;
+      expect(rows.length === spending + 1, `the list has ${rows.length} rows for ${spending} spending categories`);
       expect(rows.at(-1) === 'Uncategorised', `the list ends with ${rows.at(-1)}`);
       expect(await page.run(`!!document.querySelector('#sheet input.search')?.offsetParent`), 'the search field is not shown');
       expect((await page.run(`document.querySelector('#sheet .catbtn').getAttribute('aria-expanded')`)) === 'true', 'the row does not say the list is open');
@@ -1850,6 +1851,178 @@ try {
       await page.until(`heading_() === 'Your profile' && /Automatic/.test(top_().innerText)`, 'automatic again');
       const cleared = await asJson(page, '/api/profile');
       expect(cleared.person.timeZone === '', `the profile kept ${cleared.person.timeZone}`);
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  // ---- every transaction in the list, and the budget's top-up due and late
+
+  // The list's row that holds every one of the words, as the page shows it.
+  const rowWith = (...words) =>
+    `[...document.querySelectorAll('.list li')].find((li) => ${quoted(words)}.every((w) => li.textContent.includes(w)))`;
+  const listRow = async (page, ...words) => {
+    await page.until(`!!(${rowWith(...words)})`, `the row with ${words.join(' and ')}`);
+    return page.run(`${rowWith(...words)}.textContent`);
+  };
+  const rowIs = (page, selector, ...words) => page.run(`!!(${rowWith(...words)})?.matches(${quoted(selector)})`);
+  const dayTotal = (page, date) => page.run(`document.querySelector('.list .day[data-k=${quoted(date)}] span')?.textContent.trim()`);
+  const nowOf = async (page) => (await asJson(page, '/api/period?ago=0')).period.now;
+  const daysOf = async (page) => (await asJson(page, '/api/period?ago=0')).period.days;
+  // Flips the switch of the open sheet, waits for the server to have it, and closes the sheet, where the list catches up.
+  const flipExcluded = async (page, id, excluded) => {
+    await page.run(`document.getElementById('exclude-switch').click()`);
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((j) => j.period.days.flatMap((d) => d.purchases).find((p) => p.id === ${quoted(id)}).excluded === ${excluded})`,
+      `the purchase to be ${excluded ? 'left out' : 'counted'}`,
+    );
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the details to close');
+  };
+
+  await everyLook('the list says what each kind of transaction is, and fades the ones that do not count', 'every-kind', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    const words = [
+      [['Roadside Fuel'], 'refund'],
+      [['Sam Quill'], 'money in'],
+      [['Interest'], 'money in'],
+      [['To EUR Savings'], 'between your accounts'],
+      [['Amazon'], 'card check'],
+      [['Harbour Cafe', 'declined'], 'declined'],
+      [['Exchanged to USD'], 'exchange'],
+      [['Lantern Books'], 'cancelled'],
+    ];
+    for (const [find, word] of words) {
+      const text = await listRow(page, ...find);
+      expect(text.includes(word), `the row of ${find} reads “${text}” and not ${word}`);
+    }
+    expect(!(await page.run(`document.querySelector('.list').textContent.includes('oney back')`)), 'a row still says money back');
+    for (const find of [['Amazon'], ['To EUR Savings'], ['Harbour Cafe', 'declined'], ['Lantern Books'], ['Exchanged to USD']]) {
+      expect(await rowIs(page, 'li.off', ...find), `${find} is not faded and struck`);
+    }
+    for (const find of [['Alex Robin Sample'], ['Roadside Fuel'], ['Sam Quill'], ['Corner Grocer']]) {
+      expect(!(await rowIs(page, 'li.off', ...find)), `${find} is faded though it counts`);
+    }
+    // Money in that counts is green with a plus.
+    for (const name of ['Sam Quill', 'Roadside Fuel']) {
+      const text = await page.run(`${rowWith(name)}.querySelector('.sum em').textContent`);
+      const green = await page.run(`${rowWith(name)}.querySelector('.sum em').classList.contains('back')`);
+      expect(text.startsWith('+') && green, `${name} shows “${text}”, green ${green}`);
+    }
+    // The card repayment counts as spending, and is not left out.
+    expect(!(await listRow(page, 'Alex Robin Sample')).includes('xcluded'), 'the card repayment is called excluded');
+    await fits(page);
+    await snap(page, 'every-kind');
+    await finished(page);
+  });
+
+  await withState('every-kind', '', async (dev) => {
+    await check('a day with only rows that do not count shows no total, and a day with spending does', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const days = await daysOf(page);
+      const [today, ...older] = days;
+      expect(/\d/.test(await dayTotal(page, today.date)), `the day of spending shows “${await dayTotal(page, today.date)}”`);
+      // The oldest day counts one purchase and one top-up; leaving the purchase out leaves nothing that counts.
+      const last = older.at(-1);
+      expect(/\d/.test(await dayTotal(page, last.date)), 'the oldest day has no total to begin with');
+      const spent = last.purchases.find((p) => !p.topUp);
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await flipExcluded(page, spent.id, true);
+      await page.until(`document.querySelector('.list .day[data-k=${quoted(last.date)}] span')?.textContent.trim() === ''`, 'the day total to go');
+      await finished(page);
+    });
+
+    await check('the card repayment can be left out of the figures from its sheet, and put back', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // The week is already overspent here, so budget left stays at nothing; what was spent shows the change.
+      const spent = async () => (await asJson(page, '/api/period?ago=0')).period.spent;
+      const before = await spent();
+      const repayment = (await daysOf(page))[0].purchases.find((p) => p.name === 'Alex Robin Sample');
+      await openPurchaseSheet(page, 'Alex Robin Sample');
+      expect(await page.run(`document.getElementById('sheet').textContent.includes('Exclude from analytics')`), 'the sheet has no Exclude from analytics');
+      expect(!(await page.run(`document.getElementById('exclude-switch').checked`)), 'the repayment starts excluded');
+      await flipExcluded(page, repayment.id, true);
+      await page.until(`!!(${rowWith('Alex Robin Sample')})?.matches('li.off')`, 'the row to fade');
+      expect((await spent()) === before - 612_35, `the spending went from ${before} to ${await spent()}`);
+      expect((await daysOf(page))[0].purchases.find((p) => p.name === 'Alex Robin Sample').excluded, 'the server does not have it excluded');
+      await openPurchaseSheet(page, 'Alex Robin Sample');
+      await flipExcluded(page, repayment.id, false);
+      await page.until(`!(${rowWith('Alex Robin Sample')})?.matches('li.off')`, 'the row to come back');
+      expect((await spent()) === before, `the spending is ${await spent()} and not ${before} again`);
+      await finished(page);
+    });
+  });
+
+  await everyLook('the budget top-up that came is tinted, named, and cannot be left out', 'budget-here', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    const text = await listRow(page, 'Budget allowance');
+    expect(text.includes('Budget allowance'), 'the top-up has no badge');
+    expect(await rowIs(page, 'li.topup', 'Budget allowance'), 'the top-up row is not tinted');
+    await openPurchaseSheet(page, 'Budget allowance');
+    const locked = await page.run(`document.getElementById('exclude-switch').disabled && !document.getElementById('exclude-switch').checked`);
+    expect(locked, 'the switch of the top-up is not locked off');
+    const sheet = await page.run(`document.getElementById('sheet').textContent`);
+    expect(sheet.includes('This sets the budget'), `the sheet does not say the top-up sets the budget: ${sheet.slice(0, 200)}`);
+    await fits(page);
+    await snap(page, 'budget-here');
+    await finished(page);
+  });
+
+  await everyLook('a budget top-up due today shows a hollow budget and says it has not come', 'budget-due', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    await page.until(`!!document.querySelector('.split > .due')`, 'the hollow budget line');
+    const line = await page.run(`document.querySelector('.split > .due').textContent`);
+    expect(line.includes('due today'), `the budget line reads “${line}”`);
+    expect(!(await page.run(`!!document.querySelector('.split > .late')`)), 'the budget line is late on the day it is due');
+    const said = await page.run(`document.querySelector('p.say').textContent`);
+    expect(/hasn.t arrived yet/.test(said) && said.includes('due today'), `the sentence reads “${said}”`);
+    expect((await page.run(`document.querySelector('.week').dataset.tone`)) === 'ok', 'the top took the warning colour on the day it is due');
+    await fits(page);
+    await snap(page, 'budget-due');
+    await finished(page);
+  });
+
+  await everyLook('a budget top-up a day late turns the top to the warning colour and says so', 'budget-late', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    const { expected } = await nowOf(page);
+    const weekday = new Date(`${expected.on}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+    await page.until(`!!document.querySelector('.split > .due.late')`, 'the hollow, late budget line');
+    const line = await page.run(`document.querySelector('.split > .due.late').textContent`);
+    expect(line.includes(`due ${weekday}`), `the budget line reads “${line}”, expected due ${weekday}`);
+    await page.until(`document.querySelector('.week').dataset.tone === 'fast'`, 'the warning colour');
+    const said = await page.run(`document.querySelector('p.say').textContent`);
+    expect(said.includes('is a day late') && said.includes(`It was due ${weekday}.`), `the sentence reads “${said}”, expected a day late, due ${weekday}`);
+    await fits(page);
+    await snap(page, 'budget-late');
+    await finished(page);
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('Categories lists spending and income apart, and an income category is added under Income', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      await tap(page, 'button.row', 'Categories');
+      await page.until(`heading_() === 'Categories'`, 'Categories');
+      const heads = await page.run(`[...top_().querySelectorAll('h2.listhead')].map((h) => h.textContent)`);
+      expect(heads.join() === 'Spending,Income', `the lists are ${heads}`);
+      await tap(page, 'button.row', 'Add to income');
+      await page.until(`heading_() === 'Add a category'`, 'the form');
+      await type(page, 'input[name=name]', 'Side work');
+      await tap(page, 'button', 'Add');
+      await page.until(`heading_() === 'Categories' && !!byText_('button.row', 'Side work')`, 'Side work in the list');
+      const under = await page.run(`(() => {
+        const income = [...top_().querySelectorAll('h2.listhead')].find((h) => h.textContent === 'Income');
+        return income.nextElementSibling.textContent.includes('Side work');
+      })()`);
+      expect(under, 'Side work is not under Income');
+      const saved = (await asJson(page, '/api/settings')).categories.find((c) => c.name === 'Side work');
+      expect(saved?.income === true, `the server has ${JSON.stringify(saved)}`);
       await fits(page);
       await finished(page);
     });
