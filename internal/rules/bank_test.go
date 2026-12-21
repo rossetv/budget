@@ -96,7 +96,7 @@ func TestEveryBankEntryIsListedOrLeftOutAsItShould(t *testing.T) {
 		"card": model.WayCard, "cash withdrawal": model.WayCard, "direct debit": model.WayDebit, "bank transfer": model.WayTransfer,
 		"fee": model.WayOther, "bought in the bank app": model.WayOther, "refund": model.WayOther,
 	}
-	kinds := map[string]model.Kind{"own move": model.KindMove, "top-up": model.KindMove, "exchange": model.KindExchange, "card check": model.KindCheck}
+	kinds := map[string]model.Kind{"own move": model.KindMove, "top-up": model.KindPlain, "exchange": model.KindExchange, "card check": model.KindCheck}
 	for _, read := range []struct {
 		name string
 		bankRead
@@ -125,8 +125,10 @@ func TestEveryBankEntryIsListedOrLeftOutAsItShould(t *testing.T) {
 					wantWay = model.Way{Kind: model.WayCard, Last4: card}
 				}
 			}
-			if s.Kind != kinds[what] || s.Excluded != (s.Kind != model.KindPlain) {
-				t.Errorf("%s: %s %s: kind %q, excluded %v", read.name, ref, what, s.Kind, s.Excluded)
+			topUp := what == "top-up"
+			if s.Kind != kinds[what] || s.Excluded != (s.Kind != model.KindPlain) || s.TopUp != topUp ||
+				topUp && (s.As != model.FlowIncome || s.Locked != model.LockedTopUp) {
+				t.Errorf("%s: %s %s: kind %q, excluded %v, top-up %v", read.name, ref, what, s.Kind, s.Excluded, s.TopUp)
 			}
 			at := "-"
 			if !s.At.IsZero() {
