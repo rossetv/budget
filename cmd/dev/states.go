@@ -696,11 +696,6 @@ func earlierWeeks() devbank.Ledger {
 // monthsOf is the household of eight months of spending, without the sample bank's own purchases.
 func monthsOf() devbank.Ledger { return devbank.First().Quiet().WithMonths() }
 
-// person is the household member with this email.
-func person(ctx context.Context, h *household, email string) (model.Person, error) {
-	return h.store.PersonByEmail(ctx, email)
-}
-
 // fileCafes remembers both cafes, which the bank gives no category for, under Eating out. It comes before the first
 // read, as the purchases take the category their merchant has when they arrive.
 func fileCafes(ctx context.Context, h *household) error {
@@ -737,7 +732,7 @@ func regularPayments(ctx context.Context, h *household) error {
 	if err := now(monthsOf)(ctx, h); err != nil {
 		return err
 	}
-	admin, err := person(ctx, h, alex)
+	admin, err := h.store.PersonByEmail(ctx, alex)
 	if err != nil {
 		return err
 	}
@@ -857,7 +852,7 @@ func alerts(ctx context.Context, h *household) error {
 	if err := now(devbank.First)(ctx, h); err != nil {
 		return err
 	}
-	admin, err := person(ctx, h, alex)
+	admin, err := h.store.PersonByEmail(ctx, alex)
 	if err != nil {
 		return err
 	}
