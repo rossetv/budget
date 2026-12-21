@@ -23,3 +23,25 @@ func TestTwoInstallsHaveDifferentStreamSecrets(t *testing.T) {
 		t.Fatal("two installs share a secret")
 	}
 }
+
+func TestCallsAtOnceSettleOnOneStreamSecret(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	const calls = 8
+	got := make(chan string, calls)
+	for range calls {
+		go func() {
+			secret, err := s.StreamSecret(t.Context())
+			if err != nil {
+				got <- err.Error()
+				return
+			}
+			got <- string(secret)
+		}()
+	}
+	first := <-got
+	for range calls - 1 {
+		equal(t, <-got, first)
+	}
+	equal(t, len(first), 32)
+}
