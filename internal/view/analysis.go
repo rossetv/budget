@@ -288,15 +288,31 @@ func typedAmount(text string) (*big.Rat, bool) {
 		return r
 	}, text)
 	text = strings.TrimPrefix(text, "-")
-	if strings.Contains(text, ".") {
-		text = strings.ReplaceAll(text, ",", "")
-	} else {
-		text = strings.Replace(text, ",", ".", 1)
-	}
+	text = withoutThousands(text)
 	if !amountText.MatchString(text) {
 		return nil, false
 	}
 	return new(big.Rat).SetString(text)
+}
+
+// withoutThousands turns typed text into one with a dot for the decimal mark. With both marks, the last is the
+// decimal one; a mark that repeats, or that has exactly three digits after it and no leading zero, groups thousands.
+func withoutThousands(text string) string {
+	last := strings.LastIndexAny(text, ".,")
+	if last < 0 {
+		return text
+	}
+	mark := text[last : last+1]
+	other := map[string]string{".": ",", ",": "."}[mark]
+	if strings.Contains(text, other) {
+		return strings.ReplaceAll(strings.ReplaceAll(text, other, ""), mark, ".")
+	}
+	groups := strings.Count(text, mark) > 1 ||
+		len(text)-last-1 == 3 && !strings.HasPrefix(text, "0")
+	if groups {
+		return strings.ReplaceAll(text, mark, "")
+	}
+	return strings.Replace(text, mark, ".", 1)
 }
 
 var amountText = regexp.MustCompile(`^\d+(\.\d+)?$`)

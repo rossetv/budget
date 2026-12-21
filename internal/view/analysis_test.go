@@ -2,6 +2,7 @@ package view
 
 import (
 	"errors"
+	"math/big"
 	"slices"
 	"strconv"
 	"testing"
@@ -508,4 +509,34 @@ func TestResolvingAMerchantGivesTheBanksKeyForEitherName(t *testing.T) {
 			t.Errorf("%q: %q %v %v", name, key, seen, err)
 		}
 	}
+}
+
+func TestTypedAmountReadsSeparators(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"11,175", "11175", true},
+		{"1,234", "1234", true},
+		{"1.234", "1234", true},
+		{"1.234,56", "1234.56", true},
+		{"1,234.56", "1234.56", true},
+		{"1,234,567", "1234567", true},
+		{"12,5", "12.5", true},
+		{"12.50", "12.5", true},
+		{"0,125", "0.125", true},
+		{"€ 7", "7", true},
+		{"1,2,3x", "", false},
+	} {
+		got, ok := typedAmount(c.in)
+		if ok != c.ok || ok && got.Cmp(mustRat(c.want)) != 0 {
+			t.Errorf("typedAmount(%q) = %v, %v; want %s, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func mustRat(s string) *big.Rat {
+	r, _ := new(big.Rat).SetString(s)
+	return r
 }

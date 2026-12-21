@@ -184,7 +184,7 @@ type findIn struct {
 	CategoryID    int64  `json:"category_id,omitempty" jsonschema:"only transactions showing this category, by its id from list_categories"`
 	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only transactions with no category"`
 	Merchant      string `json:"merchant,omitempty" jsonschema:"only transactions from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
-	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop or the bank's text; case does not matter"`
+	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop, the bank's text, the note or the category name, or this amount; case does not matter"`
 	rowFilter
 	Min        *string  `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
 	Max        *string  `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
@@ -298,7 +298,10 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		}
 	}
 	for _, name := range in.Persons {
-		id, ok := personNamed(who, name)
+		id, ok, ambiguous := personNamed(who, name)
+		if ambiguous {
+			return nil, "", badInput{"persons", "persons holds a name that two people of this household share, so it cannot say which."}
+		}
 		if !ok {
 			return nil, "", badInput{"persons", "persons holds a name that is nobody's of this household."}
 		}
@@ -378,14 +381,17 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	return out, said + translatedSaid(out.Rate) + note + basisSaid(page.Basis), nil
 }
 
-// personNamed finds a person by the name the answers give, whatever the case.
-func personNamed(who map[int64]string, name string) (int64, bool) {
-	for id, n := range who {
+// personNamed finds a person by the name the answers give, whatever the case; two people of one name are ambiguous.
+func personNamed(who map[int64]string, name string) (id int64, ok, ambiguous bool) {
+	for one, n := range who {
 		if strings.EqualFold(strings.TrimSpace(n), strings.TrimSpace(name)) {
-			return id, true
+			if ok {
+				return 0, false, true
+			}
+			id, ok = one, true
 		}
 	}
-	return 0, false
+	return id, ok, false
 }
 
 // foundTotals adds up what counts as spending among every match, and each person's part of it. Everyone is
