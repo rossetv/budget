@@ -45,6 +45,10 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		whole := first
 		if l.Every == model.LimitWeek && period.Every == model.Weekly {
 			whole = last.AddDays(-6)
+			// A period shorter than a week stays short, but one cut where tracking starts still paces the whole week.
+			if period.First > s.money.track {
+				whole = max(whole, period.First)
+			}
 		}
 		var since model.Date
 		if first < from {
@@ -61,7 +65,8 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 				spent += b.Cost
 			}
 		}
-		row := rules.LimitFigures(l.Amount, spent, min(whole, first), last, today)
+		row := rules.LimitFigures(l.Amount, spent, first, last, today)
+		row.Pace = rules.LimitFigures(l.Amount, spent, min(whole, first), last, today).Pace
 		row.Category, row.Name, row.Icon, row.Every, row.Since = c.ID, c.Name, c.Icon, l.Every, since
 		out.Rows = append(out.Rows, row)
 	}

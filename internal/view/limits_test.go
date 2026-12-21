@@ -143,6 +143,10 @@ func TestALimitCutShortSaysWhereItStarts(t *testing.T) {
 	if row.Since != "2027-05-10" || row.Spent != 3600 {
 		t.Errorf("%+v", row)
 	}
+	// Twelve days gone of the 22 from the 10th to the 31st.
+	if row.Forecast != 6600 {
+		t.Errorf("forecast %d, want 6600", row.Forecast)
+	}
 }
 
 func TestAWeekLimitCutShortSaysWhereItStartsAndPacesTheWholeWeek(t *testing.T) {
@@ -159,5 +163,9 @@ func TestAWeekLimitCutShortSaysWhereItStartsAndPacesTheWholeWeek(t *testing.T) {
 	}
 	if want := 5.0 / 7; row.Pace < want-0.001 || row.Pace > want+0.001 {
 		t.Errorf("pace %v, want the fifth day of seven", row.Pace)
+	}
+	// Three days gone of the five from the Wednesday to Sunday.
+	if row.Forecast != 6000 {
+		t.Errorf("forecast %d, want 6000", row.Forecast)
 	}
 }
