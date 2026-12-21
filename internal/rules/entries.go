@@ -190,13 +190,23 @@ func (s *sorter) marksOwn(t model.Trace) bool {
 
 // toPocket recognises the bank's words for a pocket it does not name otherwise, as in "To EUR Savings".
 func (s *sorter) toPocket(e model.Entry) bool {
+	return s.pocketWording(e, func(code string) bool { return s.currencies[code] })
+}
+
+// pocketWording is the text test of toPocket, with the currencies it takes as a pocket's given.
+func (s *sorter) pocketWording(e model.Entry, isCurrency func(string) bool) bool {
 	if s.otherSide(e) != (model.Party{}) || !canPair(e) {
 		return false
 	}
 	return slices.ContainsFunc(e.Text, func(line string) bool {
 		words := strings.Fields(line)
-		return len(words) >= 2 && words[0] == "To" && s.currencies[words[1]]
+		return len(words) >= 2 && words[0] == "To" && isCurrency(words[1])
 	})
+}
+
+// codeLike says whether a word is shaped like a currency code, for when the account it names may be gone.
+func codeLike(word string) bool {
+	return len(word) == 3 && strings.ToUpper(word) == word && strings.ToLower(word) != word
 }
 
 // rowKind says what an entry is listed as before anyone asks whether it is an own move: a plain one is for the
@@ -205,11 +215,11 @@ func (s *sorter) rowKind(e model.Entry) model.Kind {
 	switch own := s.accounts[e.Account].Currency; {
 	case e.Currency != s.currency || own != "" && e.Currency != own:
 		return model.KindForeign
-	case e.Status == "CNCL":
+	case e.Status == model.StatusCancelled:
 		return model.KindCancelled
-	case e.Status == "RJCT":
+	case e.Status == model.StatusRejected:
 		return model.KindDeclined
-	case e.Status == "SCHD":
+	case e.Status == model.StatusScheduled:
 		return model.KindScheduled
 	case !counted(e):
 		return model.KindOther
@@ -225,10 +235,7 @@ func (s *sorter) rowKind(e model.Entry) model.Kind {
 func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Move) {
 	kept := map[[2]string]string{}
 	for _, m := range l.Kept.Moves {
-		// A move kept with no other side was made by a rule that is gone, or is found again by its wording.
-		if m.Other != "" {
-			kept[[2]string{m.Account, m.Key}] = m.Other
-		}
+		kept[[2]string{m.Account, m.Key}] = m.Other
 	}
 	paired := s.pairs(l.Entries, l.Traces)
 	var out []sorted
@@ -241,6 +248,10 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 			continue
 		}
 		other, own := kept[[2]string{e.Account, e.Key}]
+		// A move kept with no other side is one by wording, or by a rule that is gone: only the wording still holds.
+		if own && other == "" && !s.pocketWording(e, codeLike) {
+			own = false
+		}
 		if p, ok := paired[i]; ok {
 			own = true
 			other = cmp.Or(other, p.account)

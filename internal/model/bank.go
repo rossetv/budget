@@ -13,6 +13,10 @@ import (
 const (
 	StatusBooked  = "BOOK"
 	StatusPending = "PDNG"
+
+	StatusCancelled = "CNCL"
+	StatusRejected  = "RJCT"
+	StatusScheduled = "SCHD"
 )
 
 // EntryKind is what the bank's codes say an entry is. Bank works it out, as each bank has its own codes.

@@ -248,8 +248,8 @@ type Rules interface {
 	Plan(e BudgetEdit) (BudgetPlan, error)
 	// Outlook is what the edit would do, with the errors of Plan.
 	Outlook(e BudgetEdit) (BudgetOutlook, error)
-	// Hidden counts the purchases dated before from, whatever the tracking start is. Spending gives only
-	// those from the start on.
+	// Hidden counts the purchases and refunds dated before from that are not left out of the figures, whatever
+	// the tracking start is. Spending gives only the rows from the start on.
 	Hidden(from Date) int
 }
 

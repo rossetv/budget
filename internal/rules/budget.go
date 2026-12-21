@@ -97,10 +97,16 @@ func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 			r.first = x.Day()
 		}
 	}
-	r.spending = r.all[:len(r.all)-r.Hidden(l.Installation.TrackFrom)]
 	r.items = r.budgetItems()
 	r.divide()
 	r.markTopUps()
+	// Rows the bank dates after the current period, such as scheduled payments, show when their period comes.
+	ahead := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() <= r.whole[len(r.whole)-1].Last })
+	behind := len(r.all) - r.before(l.Installation.TrackFrom)
+	if ahead < 0 || ahead > behind {
+		ahead = behind
+	}
+	r.spending = r.all[ahead:behind]
 	return r
 }
 
@@ -128,13 +134,23 @@ func ownAmount(e model.Entry) *model.Original {
 	return &model.Original{Currency: e.Currency, Amount: decimal(e.Amount, model.CurrencyOf(e.Currency).Decimals)}
 }
 
-// Hidden relies on the purchases being newest first.
-func (r *Rules) Hidden(from model.Date) int {
+// before counts the rows dated before from, which come last, as the rows are newest first.
+func (r *Rules) before(from model.Date) int {
 	i := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() < from })
 	if i < 0 {
 		return 0
 	}
 	return len(r.all) - i
+}
+
+func (r *Rules) Hidden(from model.Date) int {
+	n := 0
+	for _, s := range r.all[len(r.all)-r.before(from):] {
+		if s.As != model.FlowIncome && !s.Excluded {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *Rules) Today() model.Date { return r.today }
