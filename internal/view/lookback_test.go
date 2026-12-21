@@ -132,6 +132,14 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				values = []any{Range{}, Range{From: "2027-02-20"}}
 			case reflect.TypeFor[*Range]():
 				values = []any{(*Range)(nil), &Range{From: "2027-02-20"}}
+			case reflect.TypeFor[model.TrendBy]():
+				values = []any{model.TrendWeek, model.TrendMonth}
+			case reflect.TypeFor[model.SearchQuery]():
+				values = []any{model.SearchQuery{}, model.SearchQuery{Text: "grocer", Min: true}}
+			case reflect.TypeFor[model.RuleDraft]():
+				values = []any{model.RuleDraft{}, model.RuleDraft{Contains: "grocer", Band: model.BandAny, Category: 1, Past: true}}
+			case reflect.TypeFor[[]model.EntryKey]():
+				values = []any{[]model.EntryKey{{Account: "main", Key: "unknown"}}}
 			default:
 				t.Fatalf("%s takes a %s: give it one here, so that this test covers it", name, want)
 			}

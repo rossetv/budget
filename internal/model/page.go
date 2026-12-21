@@ -95,6 +95,15 @@ type PeriodFigures struct {
 	PeriodSum
 	Now  *Now  `json:"now"`  // the current period only
 	Days []Day `json:"days"` // newest first, only days with purchases
+	// StillToCome is the regular payments expected before the period ends; omitted when there are none.
+	StillToCome *StillToCome `json:"stillToCome,omitempty"`
+}
+
+// StillToCome is the sum of the regular payments not yet paid this period.
+type StillToCome struct {
+	Amount Cents `json:"amount"`
+	By     Date  `json:"by"` // the period's last day
+	Count  int   `json:"count"`
 }
 
 type PeriodSum struct {
