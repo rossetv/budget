@@ -369,6 +369,13 @@
     if (ahead <= 6 && every !== 'month') return weekday(date);
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
+  // The same, with the short weekday and month, for a line that must fit a narrow phone.
+  function shortDay(date, every) {
+    const ahead = daysBetween(view.page.today, date);
+    if (ahead <= 1) return dayCalled(date, every);
+    if (ahead <= 6 && every !== 'month') return day(date, { weekday: 'short' });
+    return day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) });
+  }
   const on = (date, every) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date, every);
 
   // "today", "yesterday" or the date, for when the figures are from
@@ -410,7 +417,7 @@
     still.hidden = !coming;
     if (!coming) return;
     const ahead = daysBetween(view.page.today, coming.by);
-    const by = ahead <= 0 ? 'today' : `before ${dayCalled(coming.by, every)}`;
+    const by = ahead <= 0 ? 'today' : `before ${shortDay(coming.by, every)}`;
     const amount = cash(coming.amount);
     still.setAttribute('aria-label', `${amount} still to come ${by}. Open regular payments`);
     still.replaceChildren(icons.regular(), h('span', h('b', amount), ` still to come ${by}`), icons.arrow());
