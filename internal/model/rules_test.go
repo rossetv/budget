@@ -70,6 +70,7 @@ func TestClassify(t *testing.T) {
 		{"pin already there", 9, SourcePin, 0, OutcomeSame},
 		{"hand", 3, SourceHand, 0, OutcomeKeptHand},
 		{"hand in the same category", 9, SourceHand, 0, OutcomeKeptHand},
+		{"claude", 3, SourceClaude, 0, OutcomeKeptHand},
 		{"rule above", 7, SourceRule, higher.ID, OutcomeKeptHigher},
 		{"rule below", 7, SourceRule, lower.ID, OutcomeChange},
 		{"rule deleted", 7, SourceRule, 99, OutcomeChange},
