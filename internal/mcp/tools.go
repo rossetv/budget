@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -39,8 +40,9 @@ type Store interface {
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
 }
 
-// Reader is what the write tools call on the reader. None of it asks the bank for entries or balances.
+// Reader is what the write tools call on the reader. Only Refresh asks the bank for entries or balances.
 type Reader interface {
+	Refresh(ctx context.Context, v model.Visitor) error
 	ChangeBudgets(ctx context.Context, e model.BudgetEdit) error
 	SetTracking(ctx context.Context, from model.Date) error
 	CountQuietly(ctx context.Context, accounts []string) error
@@ -64,6 +66,7 @@ var readNames = []string{
 var writeNames = []string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
+	"refresh_from_bank",
 }
 
 var toolNames = slices.Concat(readNames, writeNames)
@@ -85,6 +88,7 @@ func (t *tools) register(s *sdk.Server) {
 	t.explore(s)
 	t.categoryWrites(s)
 	t.houseWrites(s)
+	t.refreshes(s)
 }
 
 var no = false
@@ -106,8 +110,13 @@ func write[In any](s *sdk.Server, name, description string, destructive bool, ru
 }
 
 func serve[In any](s *sdk.Server, tool *sdk.Tool, run func(context.Context, In) (any, string, error)) {
+	serveFor(s, tool, callTimeout, run)
+}
+
+// serveFor is serve with its own bound on the call.
+func serveFor[In any](s *sdk.Server, tool *sdk.Tool, limit time.Duration, run func(context.Context, In) (any, string, error)) {
 	sdk.AddTool(s, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
-		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		ctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		out, said, err := run(ctx, in)
 		if err != nil {

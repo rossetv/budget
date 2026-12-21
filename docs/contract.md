@@ -81,7 +81,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/claim` | site | anyone until claimed | `ClaimRequest` | 204 |
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
-| `/mcp` | mcp | person | | Claude's tools: reads, and writes (admin-only for the budget, tracking start and counted accounts) |
+| `/mcp` | mcp | person | | Claude's tools: reads, writes (admin-only for the budget, tracking start and counted accounts), and `refresh_from_bank`, which is `Reader.Refresh` with no visitor, answered with `get_budget` once the read is over or, after 60 seconds, as it stands while the read goes on |
 
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.

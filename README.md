@@ -102,8 +102,9 @@ a merchant's name or default category, and your own name, currency and time zone
 tracking start and which accounts count is for the admin only; Claude refuses members. Claude asks before
 deleting a category or changing one of those three. Every change is answered with what it was before and after,
 but the app keeps no history. Categories and merchants are shared, so a change reaches purchases outside a
-member's look-back too. Claude never moves money or asks the bank: a newly counted account shows up at the
-app's next own read.
+member's look-back too. Claude never moves money. It asks the bank only when you ask it for fresh figures,
+as pulling down on the page does, and you aren't at the bank then, so each ask uses one of the few reads a day
+the bank allows without you. A newly counted account shows up at the next read.
 
 1. Switch on **Managed OAuth** for the `/mcp` application (Zero Trust > Access controls > Applications >
    the `/mcp` application > Edit > Advanced settings). It is off by default. The app already checks the
