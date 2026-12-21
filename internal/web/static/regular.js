@@ -91,18 +91,27 @@
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     }
 
-    let asked = 0; // the newest request; an older answer is dropped
+    let inflight = 0;
 
+    // Each tap keeps its own button busy until its own answer; the page is redrawn from a fresh read only once
+    // none is in flight, so no answer is dropped and none can leave an older change out.
     async function toggle(p, button) {
       if (button.disabled) return;
       button.disabled = true;
-      const mine = ++asked;
+      inflight++;
       try {
-        const answer = await api(p.leftOut ? 'DELETE' : 'PUT', `/api/regular/${encodeURIComponent(p.stream)}/out`);
-        if (mine === asked) draw(answer, p.stream);
+        await api(p.leftOut ? 'DELETE' : 'PUT', `/api/regular/${encodeURIComponent(p.stream)}/out`);
         budget.reread();
       } catch (failure) {
+        toast(words(failure));
+      } finally {
         button.disabled = false;
+        inflight--;
+      }
+      if (inflight) return;
+      try {
+        draw(await api('GET', '/api/regular'), p.stream);
+      } catch (failure) {
         toast(words(failure));
       }
     }
