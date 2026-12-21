@@ -21,7 +21,7 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	}
 	// A card used only before the look-back still has its network, read from the whole history. A member's
 	// own ways come as their identity and network alone; the admin's are those of the look-back, with no card from before it.
-	all, _ := s.ways(s.money.everything())
+	all, older := s.ways(s.money.everything())
 	network := map[model.Way]string{}
 	for _, w := range all {
 		network[w.Way] = w.Network
@@ -42,6 +42,12 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 			w = model.OwnedWay{Way: w.Way, Network: w.Network, Shops: []string{}, Person: w.Person}
 		}
 		mine = append(mine, w)
+	}
+	// A card given to a member whose only use is before the tracking start is theirs all the same.
+	for _, o := range older {
+		if !s.me.Admin && o.Person == s.me.ID {
+			mine = append(mine, model.OwnedWay{Way: model.Way{Kind: model.WayCard, Last4: o.Last4}, Network: o.Network, Shops: []string{}, Person: o.Person})
+		}
 	}
 	return Me{Person: detail(s.me), Ways: mine}, nil
 }
