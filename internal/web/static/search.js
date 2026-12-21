@@ -66,6 +66,8 @@
     const figure = h('span.fig.srch-fig', cash(0, page.currency));
     const count = h('p', ' ');
     const shares = h('.srch-shares');
+    const line = h('.srch-line', h('b.fig', cash(0, page.currency)), h('span'), h('.srch-each'));
+    line.hidden = true;
     const since = h('small', page.trackFrom ? `Every purchase since ${day(page.trackFrom, { day: 'numeric', month: 'long' })}` : 'Every purchase');
     const list = h('ul.srch-list');
     const status = h('.none');
@@ -85,6 +87,15 @@
             return h('.srch-share', face(one), h('span', one.name), h('b', cash(s.total, result.currency)));
           }),
       );
+      const from = page.trackFrom ? ` since ${day(page.trackFrom, { day: 'numeric', month: 'short' })}` : '';
+      line.firstChild.textContent = cash(result.total, result.currency);
+      line.children[1].textContent = ` ${count.textContent}${from}`;
+      line.lastChild.replaceChildren(
+        ...result.persons
+          .filter((s) => personOf(s.person) && s.total > 0)
+          .map((s) => h('span', `${personOf(s.person).name} ${cash(s.total, result.currency)}`)),
+      );
+      line.hidden = false;
       minChip.firstChild.textContent = minLabel();
     }
 
@@ -141,7 +152,7 @@
 
     find(0);
 
-    return budget.screen({
+    const screen = budget.screen({
       title: 'Search',
       card: [
         h('.deck-head', h('b', 'What you found'), since),
@@ -151,8 +162,11 @@
       body: [
         h('label.srch-box', h('span.srch-hide', 'Search purchases'), icons.search(), input),
         chips,
+        line,
         box,
       ],
     });
+    screen.classList.add('srch');
+    return screen;
   });
 }

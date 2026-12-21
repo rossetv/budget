@@ -96,3 +96,37 @@
     transition: none;
   }
 }
+/* On a phone the total is a line under the filters; the card stands beside the list on a computer. */
+.srch > .deck-card {
+  display: none;
+}
+.srch-line {
+  margin: 14px 0 0;
+}
+.srch-line .fig {
+  font-size: 22px;
+  line-height: 1.2;
+}
+.srch-line span {
+  color: var(--mute);
+  font-size: 14px;
+}
+.srch-each {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--mute);
+  font-size: 14px;
+}
+.srch-line[hidden] {
+  display: none;
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .srch > .deck-card {
+    display: block;
+  }
+  .srch-line {
+    display: none;
+  }
+}
