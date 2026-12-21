@@ -1,11 +1,19 @@
 package mcp
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
 )
 
 type limitAnswer struct {
@@ -224,12 +232,49 @@ func TestARegularPaymentIsLeftOutAndBroughtBackOnlyFromTheOwnList(t *testing.T) 
 			t.Errorf("%s left out a stream that is in no list: %+v", who, p)
 		}
 	}
-	// Sam's look-back hides the rent, so its stream is not in Sam's lists.
-	var sam regularAnswer
-	call(t, h.claude(h.sam.Email), "list_regular_payments", nil, &sam)
-	if !slices.ContainsFunc(sam.all(), func(p regularItem) bool { return p.Stream == stream }) {
-		if p := turnedDown(t, h, h.sam.Email, "set_regular_payment_left_out", map[string]any{"stream": stream, "left_out": true}); p.Code != model.ProblemNotFound {
-			t.Errorf("the member left out a stream they cannot see: %+v", p)
+	// A member sees every stream of the household, so the rent is theirs to leave out; one stopped before their
+	// look-back shows as "not seen lately" with no date or amount, and is theirs too.
+	h.alsoRead(shop(bought("2027-01-10", "1111", 3000), "Oldgym"), shop(bought("2027-02-10", "1111", 3000), "Oldgym"),
+		shop(bought("2027-03-10", "1111", 3000), "Oldgym"))
+	sam := h.claude(h.sam.Email)
+	var seen regularAnswer
+	call(t, sam, "list_regular_payments", nil, &seen)
+	if len(seen.Stopped) != 1 || seen.Stopped[0].Name.Name != "Oldgym" || seen.Stopped[0].LastSeen != "" || seen.Stopped[0].Amount.Amount != "0.00" {
+		t.Fatalf("the member's stopped payments: %+v, all %+v", seen.Stopped, seen)
+	}
+	for _, s := range []string{stream, seen.Stopped[0].Stream} {
+		call(t, sam, "set_regular_payment_left_out", map[string]any{"stream": s, "left_out": true}, &out)
+		if out.Before || !out.After {
+			t.Errorf("the member leaving out %s: %+v", s, out)
 		}
+	}
+	if p := turnedDown(t, h, h.sam.Email, "set_regular_payment_left_out", map[string]any{"stream": "", "left_out": true}); p.Code != model.ProblemNotFound {
+		t.Errorf("an empty stream: %+v", p)
+	}
+}
+
+type failingApply struct{ model.Store }
+
+func (failingApply) ApplyRule(context.Context, int64, []string) ([]string, error) {
+	return nil, errors.New("disk full")
+}
+
+func TestARuleThatCannotBeAppliedToPastPurchasesIsStillReturnedAndSaidSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.view = view.New(failingApply{h.store}, func() time.Time { return noon })
+	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store}, access.New(team, audiences), slog.New(slog.DiscardHandler)))
+	t.Cleanup(srv.Close)
+	h.url = srv.URL
+	alex := h.claude(h.alex.Email)
+	cat := h.newCategory("Ruled")
+
+	var made ruleAnswer
+	said, _ := call(t, alex, "create_category_rule", map[string]any{"contains": "canarywharf", "band": "any", "category": cat, "past": true}, &made)
+	if made.Rule.ID == 0 || made.Applied || len(made.Order) != 1 {
+		t.Fatalf("the rule made is not returned as not applied: %+v", made)
+	}
+	if !strings.Contains(said, "failed") || !strings.Contains(said, "delete_category_rule") {
+		t.Errorf("the answer does not say applying failed and how to retry: %q", said)
 	}
 }

@@ -100,16 +100,20 @@ func (t *tools) createRule(ctx context.Context, in ruleIn) (any, string, error) 
 		return nil, "", err
 	}
 	rule, p, err := t.view.CreateRule(ctx, t.me, d)
-	if err != nil {
+	failed := err != nil && rule.ID != 0
+	if err != nil && !failed {
 		return nil, "", err
 	}
 	page, err := t.view.Rules(ctx, t.me)
 	if err != nil {
 		return nil, "", err
 	}
-	out := ruleCreated{Rule: ruleRowOf(rule, len(page.Rules), page), Preview: previewOf(p), Applied: in.Past, Order: ruleOrder(page.Rules)}
+	out := ruleCreated{Rule: ruleRowOf(rule, len(page.Rules), page), Preview: previewOf(p), Applied: in.Past && !failed, Order: ruleOrder(page.Rules)}
 	said := fmt.Sprintf("Rule %d made, tried last.", rule.ID)
-	if in.Past {
+	if failed {
+		// The rule exists, so a second create_category_rule would make a twin: to try again, delete it first.
+		said += " Putting it on past purchases failed, so they may be unchanged. To try again, delete_category_rule this one and make it again."
+	} else if in.Past {
 		said += fmt.Sprintf(" %s changed.", plural(len(p.Changes), "past purchase"))
 	}
 	return out, said, nil
