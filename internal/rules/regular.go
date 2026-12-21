@@ -111,15 +111,16 @@ func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []R
 		}
 	}
 	slices.SortFunc(streams, func(a, b found) int {
-		return cmp.Or(cmp.Compare(a.g.Cadence, b.g.Cadence), cmp.Compare(a.l.firstDay, b.l.firstDay),
+		return cmp.Or(cmp.Compare(cadenceOf(a.r), cadenceOf(b.r)), cmp.Compare(a.l.firstDay, b.l.firstDay),
 			cmp.Compare(a.l.first, b.l.first), cmp.Compare(a.r.Every, b.r.Every), cmp.Compare(a.r.Day, b.r.Day))
 	})
 	var out []Regular
 	ordinal := map[model.Cadence]int{}
 	for _, f := range streams {
-		ordinal[f.g.Cadence]++
+		c := cadenceOf(f.r)
+		ordinal[c]++
 		if f.kept {
-			f.g.ID = streamID(secret, key, f.g.Cadence, ordinal[f.g.Cadence])
+			f.g.ID = streamID(secret, key, c, ordinal[c])
 			out = append(out, f.g)
 		}
 	}

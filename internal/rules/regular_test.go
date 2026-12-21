@@ -98,6 +98,25 @@ func TestTwoStreamsOfOneCadenceAtOneMerchantSwapIdsWhenTheOlderIsFoundLater(t *t
 	}
 }
 
+func TestADroppedStreamKeepsItsPlaceAmongItsCadence(t *testing.T) {
+	older := buy("tv", 900, "2026-06-05", "2026-07-05", "2026-08-05")
+	newer := buy("tv", 1199, "2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15")
+	idOf := func(got []Regular) string {
+		for _, g := range got {
+			if g.Amount == 1199 {
+				return g.ID
+			}
+		}
+		t.Fatalf("no 1199 stream in %+v", got)
+		return ""
+	}
+	stopped := idOf(FindRegular(join(older, newer[:3]), "2026-10-20", secret))
+	dropped := idOf(FindRegular(join(older, newer), "2026-12-21", secret))
+	if stopped != dropped {
+		t.Errorf("the id moved when the older stream was dropped: %s, was %s", dropped, stopped)
+	}
+}
+
 func TestTheStreamIdSurvivesItsEarliestPaymentsMovingOrComing(t *testing.T) {
 	all := buy("tv", 1199, "2026-06-15", "2026-07-15", "2026-08-15", "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15")
 	want := only(t, FindRegular(all[2:], monday, secret)).ID
