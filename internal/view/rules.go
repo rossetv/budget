@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -80,6 +81,28 @@ func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	if len(keys) == 0 {
 		return nil
 	}
+	fresh := make(map[model.EntryKey]bool, len(keys))
+	for _, k := range keys {
+		fresh[k] = true
+	}
+	return v.categorise(ctx,
+		func(c candidate) bool { return fresh[model.EntryKey{Account: c.account, Key: c.key}] },
+		func(candidate, model.CategoryRule) bool { return true })
+}
+
+// CatchUp categorises the purchases that never got their rule, as when a read's categorising failed or the app
+// stopped before it ran: those with no category row that a rule takes. A rule that leaves out past purchases
+// takes only those booked from the day it was made, as it did while they were new.
+func (v *View) CatchUp(ctx context.Context) error {
+	return v.categorise(ctx,
+		func(candidate) bool { return true },
+		func(c candidate, r model.CategoryRule) bool {
+			return r.Past || c.purchase.Date >= model.DateOf(time.Unix(r.Created, 0).UTC())
+		})
+}
+
+// categorise gives each wanted candidate that has no category row the first rule that usable lets take it.
+func (v *View) categorise(ctx context.Context, wanted func(candidate) bool, usable func(candidate, model.CategoryRule) bool) error {
 	rules, err := v.store.Rules(ctx)
 	if err != nil || len(rules) == 0 {
 		return err
@@ -92,17 +115,14 @@ func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	if err != nil {
 		return err
 	}
-	fresh := make(map[model.EntryKey]bool, len(keys))
-	for _, k := range keys {
-		fresh[k] = true
-	}
 	byRule := map[int64][]string{}
 	var order []int64
 	for _, c := range cands {
-		if !fresh[model.EntryKey{Account: c.account, Key: c.key}] || c.source != model.SourceNone {
+		if c.source != model.SourceNone || !wanted(c) {
 			continue
 		}
-		if r, ok := model.FirstRule(rules, c.name, c.amount); ok {
+		own := slices.DeleteFunc(slices.Clone(rules), func(r model.CategoryRule) bool { return !usable(c, r) })
+		if r, ok := model.FirstRule(own, c.name, c.amount); ok {
 			if byRule[r.ID] == nil {
 				order = append(order, r.ID)
 			}

@@ -3,6 +3,7 @@ package view
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -286,5 +287,38 @@ func TestAPreviewCarriesOnlyTheNewestPurchasesButCountsThemAll(t *testing.T) {
 		if pre.Changes[i].Purchase.Date > pre.Changes[i-1].Purchase.Date {
 			t.Fatalf("not newest first at %d", i)
 		}
+	}
+}
+
+func TestCatchUpGivesAMissedPurchaseItsRuleAndLeavesTheRestAlone(t *testing.T) {
+	t.Parallel()
+	h, conn := oneAccount(t, tuesday, 100000,
+		shop("2027-05-03", "1111", "Harbour Cafe", 500),
+		shop("2027-05-03", "1111", "Dock Cafe", 700),
+		shop("2027-05-03", "1111", "Kestrel Market", 1000),
+	)
+	h.must(h.store.SetPurchaseCategory(t.Context(), h.id("Dock Cafe"), model.CategoryShopping))
+	// The rule leaves out the past, so Harbour (booked before it) is not for it.
+	_, _, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", false))
+	h.must(err)
+	// A purchase that came in after the rule, while categorising failed.
+	h.read(conn, counted("main", 100000,
+		shop("2027-05-03", "1111", "Harbour Cafe", 500), shop("2027-05-03", "1111", "Dock Cafe", 700),
+		shop("2027-05-03", "1111", "Kestrel Market", 1000), shop("2027-05-04", "1111", "Pier Cafe", 600)))
+	if h.category("Pier Cafe") != 0 {
+		t.Fatalf("Pier already in %d", h.category("Pier Cafe"))
+	}
+	h.must(h.CatchUp(t.Context()))
+	got := map[string]int64{}
+	for _, name := range []string{"Harbour Cafe", "Dock Cafe", "Kestrel Market", "Pier Cafe"} {
+		got[name] = h.category(name)
+	}
+	want := map[string]int64{"Harbour Cafe": 0, "Dock Cafe": model.CategoryShopping, "Kestrel Market": 0, "Pier Cafe": model.CategoryEatingOut}
+	if !maps.Equal(got, want) {
+		t.Errorf("categories %v, want %v", got, want)
+	}
+	h.must(h.CatchUp(t.Context()))
+	if h.category("Pier Cafe") != model.CategoryEatingOut || h.category("Dock Cafe") != model.CategoryShopping {
+		t.Errorf("a second catch-up changed something")
 	}
 }
