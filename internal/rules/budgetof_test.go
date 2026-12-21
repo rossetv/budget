@@ -1,0 +1,35 @@
+package rules
+
+import (
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func TestFrameIsPeriodWithoutItsSpending(t *testing.T) {
+	frozen := func() *history {
+		h := usual(t)
+		amount := model.Cents(30000)
+		h.Kept.Periods = append(h.Kept.Periods, model.KeptPeriod{First: "2026-03-02", Last: "2026-03-08", Rhythm: model.DefaultRhythm, Budget: &amount, Currency: "EUR"})
+		return h
+	}
+	changed := func() *history {
+		h := newHistory(t)
+		h.weekly(firstWednesday, "07:10", 45000, 45000)
+		h.weekly("2026-03-18", "07:10", 20000, 20000)
+		return h
+	}
+	cases := map[string]*history{"weekly": usual(t), "frozen": frozen(), "changed mid-period": changed(), "nothing stored": newHistory(t)}
+	for name, h := range cases {
+		h.buy("2026-03-24 12:00", 48100)
+		r := h.asOf("2026-03-26 12:00")
+		for ago := -1; ago <= r.Oldest()+1; ago++ {
+			want := r.Period(ago)
+			want.Spent, want.LeftOver = 0, nil
+			got := r.Frame(ago)
+			if got.Period != want.Period || (got.Budget == nil) != (want.Budget == nil) || got.Budget != nil && *got.Budget != *want.Budget || got.Spent != 0 || got.LeftOver != nil {
+				t.Errorf("%s, ago %d: got %+v, want %+v", name, ago, got, want)
+			}
+		}
+	}
+}

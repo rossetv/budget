@@ -93,8 +93,7 @@ func (g *glance) visible(d model.Date) bool { return g.from == "" || d >= g.from
 func (g *glance) period(ago int) model.PeriodSum {
 	p, ok := g.periods[ago]
 	if !ok {
-		p = g.s.money.rules.Period(ago)
-		p.Spent, p.LeftOver = 0, nil
+		p = g.s.money.rules.Frame(ago)
 		g.periods[ago] = p
 	}
 	return p

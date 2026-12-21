@@ -227,6 +227,8 @@ type Rules interface {
 	Currency() Currency
 	// Period gives the current period for 0 and earlier ones for more. Past Oldest it is empty.
 	Period(ago int) PeriodSum
+	// Frame is Period without its spending: the period and its budget.
+	Frame(ago int) PeriodSum
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
 	// Oldest is how many periods back the stored entries reach.
