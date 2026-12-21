@@ -13,6 +13,14 @@ const (
 
 // CategoryRule puts a category on new purchases whose merchant contains a text, in the order of Position,
 // lowest first; the first that matches wins.
+// RulesPage is the rules in the order they are tried, with the categories they name and the currency of
+// their amounts (the account's, whatever a person views in).
+type RulesPage struct {
+	Rules      []CategoryRule `json:"rules"`
+	Categories []Category     `json:"categories"`
+	Currency   Currency       `json:"currency"`
+}
+
 type CategoryRule struct {
 	ID       int64    `json:"id"`
 	Position int      `json:"position"`

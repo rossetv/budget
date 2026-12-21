@@ -320,7 +320,7 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 				return nil, nil, err
 			}
 			if in.Minimum {
-				if round := minimum(shown); lo == nil || *lo < round {
+				if round := view.MinShown(shown); lo == nil || *lo < round {
 					lo = &round
 				}
 			}
@@ -376,19 +376,6 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		said += " More match: call again with the same filters and next " + out.Next + "."
 	}
 	return out, said + translatedSaid(out.Rate) + note + basisSaid(page.Basis), nil
-}
-
-// minimum is the "20 or more" amount of the page's search chip, in the shown currency.
-func minimum(c model.Currency) model.Cents {
-	units := int64(20)
-	if c.Code == "KZT" {
-		units = 10000
-	}
-	n := model.Cents(units)
-	for range c.Decimals {
-		n *= 10
-	}
-	return n
 }
 
 // personNamed finds a person by the name the answers give, whatever the case.

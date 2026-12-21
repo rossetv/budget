@@ -409,7 +409,7 @@ type View interface {
 	// Trends with a category of 0 is for all of them.
 	Trends(ctx context.Context, p Person, by TrendBy, category int64) (Trends, error)
 	Search(ctx context.Context, p Person, q SearchQuery) (SearchResult, error)
-	Rules(ctx context.Context, p Person) ([]CategoryRule, error)
+	Rules(ctx context.Context, p Person) (RulesPage, error)
 	// PreviewRule changes nothing.
 	PreviewRule(ctx context.Context, p Person, d RuleDraft) (RulePreview, error)
 	// CreateRule stores the rule and, when it says Past, applies it to the purchases the person may see.

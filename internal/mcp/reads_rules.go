@@ -27,21 +27,17 @@ type ruleRow struct {
 }
 
 func (t *tools) categoryRules(ctx context.Context, _ struct{}) (any, string, error) {
-	list, err := t.view.Rules(ctx, t.me)
+	page, err := t.view.Rules(ctx, t.me)
 	if err != nil {
 		return nil, "", err
 	}
-	sum, err := t.view.CategorySummary(ctx, t.me, "", "")
-	if err != nil {
-		return nil, "", err
-	}
-	cur := sum.Currency
+	cur := page.Currency
 	cats := map[int64]string{}
-	for _, c := range sum.Categories {
+	for _, c := range page.Categories {
 		cats[c.ID] = c.Name
 	}
 	rows := []ruleRow{}
-	for i, r := range list {
+	for i, r := range page.Rules {
 		row := ruleRow{ID: r.ID, Position: i + 1, Band: string(r.Band), Category: r.Category, Past: r.Past}
 		if r.Amount != nil && r.Band != model.BandAny {
 			m := amount(*r.Amount, cur)

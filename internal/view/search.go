@@ -6,8 +6,8 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// minShown is the "20 or more" chip's round amount in the shown currency.
-func minShown(c model.Currency) model.Cents {
+// MinShown is the "20 or more" chip's round amount in the shown currency.
+func MinShown(c model.Currency) model.Cents {
 	units := int64(20)
 	if c.Code == "KZT" {
 		units = 10000
@@ -23,7 +23,7 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 	f := Filter{Text: q.Text, Persons: q.Persons, Categories: q.Categories}
 	if q.Min {
 		f.Bounds = func(shown model.Currency) (*model.Cents, *model.Cents, error) {
-			m := minShown(shown)
+			m := MinShown(shown)
 			return &m, nil, nil
 		}
 	}

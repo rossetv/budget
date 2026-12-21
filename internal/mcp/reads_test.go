@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
 )
 
 // rentCo is paid on the 2nd of January to April: before Sam's look-back (from 5 April) every time.
@@ -187,6 +188,26 @@ func TestCategoryRulesAreListedInOrderWithTheirCategory(t *testing.T) {
 	call(t, h.claude("sam@example.com"), "list_category_rules", nil, &got)
 	if len(got.Rules) != 2 || got.Rules[0].Untrusted.Contains != "bakery" || got.Rules[0].Amount != nil ||
 		got.Rules[1].Band != "over" || got.Rules[1].Amount.Amount != "50.00" || !got.Rules[1].Past || got.Rules[1].Untrusted.Category == "" {
+		t.Errorf("rules: %+v", got.Rules)
+	}
+}
+
+func TestARuleAmountIsInTheAccountCurrencyWhateverThePersonViews(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	ctx := t.Context()
+	h.chooseTenge()
+	h.alsoRead(shop(bought("2027-05-03", "1111", 1200), "Corner Cafe"))
+	h.served(view.WithFX(fiveHundred{}))
+	over := model.Cents(5000)
+	_, err := h.store.CreateRule(ctx, model.CategoryRule{Contains: "market", Key: "market", Band: model.BandOver, Amount: &over, Category: model.CategoryEatingOut})
+	h.must(err)
+	var got struct {
+		Rules []ruleRow `json:"rules"`
+	}
+	call(t, h.claude("sam@example.com"), "list_category_rules", nil, &got)
+	if len(got.Rules) != 1 || got.Rules[0].Amount == nil || got.Rules[0].Amount.Currency != "EUR" || got.Rules[0].Amount.Amount != "50.00" ||
+		got.Rules[0].Untrusted.Category == "" {
 		t.Errorf("rules: %+v", got.Rules)
 	}
 }

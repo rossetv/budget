@@ -7,22 +7,10 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// rulesPage is the rules in the order they are tried, with the categories they name.
-type rulesPage struct {
-	Rules      []model.CategoryRule `json:"rules"`
-	Categories []model.Category     `json:"categories"`
-}
+type rulesPage = model.RulesPage
 
 func (s *server) rulesPage(r *http.Request, me model.Person) (rulesPage, error) {
-	rules, err := s.view.Rules(r.Context(), me)
-	if err != nil {
-		return rulesPage{}, err
-	}
-	cats, err := s.store.Categories(r.Context())
-	if err != nil {
-		return rulesPage{}, err
-	}
-	return rulesPage{Rules: rules, Categories: cats}, nil
+	return s.view.Rules(r.Context(), me)
 }
 
 func (s *server) rules(w http.ResponseWriter, r *http.Request, me model.Person) error {

@@ -225,9 +225,9 @@ func TestBadDraftsAreRefusedWithTheFieldAtFault(t *testing.T) {
 			t.Errorf("%s gives %v", name, err)
 		}
 	}
-	list, err := h.Rules(t.Context(), h.sam)
+	page, err := h.Rules(t.Context(), h.sam)
 	h.must(err)
-	if len(list) != 1 || list[0].Contains != "quay" {
-		t.Errorf("rules %+v", list)
+	if len(page.Rules) != 1 || page.Rules[0].Contains != "quay" || page.Currency.Code != "EUR" {
+		t.Errorf("rules %+v", page)
 	}
 }

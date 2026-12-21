@@ -7,16 +7,24 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// Rules gives the category rules in the order they are tried.
-func (v *View) Rules(ctx context.Context, p model.Person) ([]model.CategoryRule, error) {
-	if _, err := v.look(ctx, p); err != nil {
-		return nil, err
+// Rules gives the category rules in the order they are tried, the categories and the account's currency.
+func (v *View) Rules(ctx context.Context, p model.Person) (model.RulesPage, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return model.RulesPage{}, err
 	}
 	rules, err := v.store.Rules(ctx)
+	if err != nil {
+		return model.RulesPage{}, err
+	}
+	cats, err := v.store.Categories(ctx)
+	if err != nil {
+		return model.RulesPage{}, err
+	}
 	if rules == nil {
 		rules = []model.CategoryRule{}
 	}
-	return rules, err
+	return model.RulesPage{Rules: rules, Categories: cats, Currency: s.money.rules.Currency()}, nil
 }
 
 // PreviewRule says what a rule that came last would do to the purchases the person may see.
