@@ -1,7 +1,7 @@
 // Opens the whole app, as the development program serves it, in a headless Chrome: the pages people use, at
 // a phone's size and a computer's, light and dark. Run it from anywhere: node test/browser/run.mjs
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -64,6 +64,28 @@ async function withState(state, as, checks) {
     await checks(dev);
   } finally {
     await dev.stop();
+  }
+}
+
+// onDay runs the program in a state on a day of the year it is not, for the checks given: the regular
+// payments still to come depend on the day.
+async function onDay(state, as, day, checks) {
+  const args = ['-state', state, '-port', '0', '-day', day, ...(as ? ['-as', as] : [])];
+  const dev = spawn(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
+  const address = await new Promise((resolve, reject) => {
+    let said = '';
+    dev.stdout.on('data', (d) => {
+      said += d;
+      const found = said.match(/(http:\/\/127\.0\.0\.1:\d+\S*)/);
+      if (found) resolve(found[1]);
+    });
+    dev.once('exit', () => reject(new Error(`${state} stopped before it gave an address`)));
+  });
+  try {
+    await checks({ address, site: new URL(address).origin });
+  } finally {
+    dev.kill('SIGINT');
+    await new Promise((done) => (dev.exitCode === null ? dev.once('exit', done) : done()));
   }
 }
 
@@ -2570,6 +2592,99 @@ try {
     await snap(page, 'purchase-earlier-euros');
     await fits(page);
     await finished(page);
+  });
+
+  // ---- regular payments and search, from the home page and the menu
+
+  async function fromMenu(page, item, heading) {
+    await page.until(`!!document.querySelector('button.me')`, 'the page');
+    await page.run(`document.querySelector('button.me').click()`);
+    await tap(page, '[role=menuitem]', item, 'document');
+    await page.until(`heading_() === ${quoted(heading)}`, heading);
+  }
+
+  for (const size of [phone, computer]) {
+    for (const dark of [false, true]) {
+      const name = `regular payments open from the menu and from the line on the home page at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`;
+      if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
+      await onDay('regular', '', '2027-05-04', (dev) => check(name, async () => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
+    const line = await page.run(`document.querySelector('.still').getAttribute('aria-label')`);
+    expect(/still to come/.test(line), `the line reads “${line}”`);
+    await page.run(`document.querySelector('.still').click()`);
+    await page.until(`heading_() === 'Regular payments'`, 'Regular payments');
+    await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+    await page.settled();
+    const text = await page.run(`top_().innerText`);
+    for (const word of ['Free to spend', 'Still to come this period', 'Harbour Gym', 'StreamBox', 'Up from']) {
+      expect(text.includes(word), `Regular payments lacks “${word}”: ${text.slice(0, 200)}`);
+    }
+    await fits(page);
+    await snap(page, 'regular');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await page.until(`!!document.querySelector('button.me')`, 'home');
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+    // a payment can be left out
+    const before = await page.run(`top_().querySelectorAll('button.reg[aria-pressed=true]').length`);
+    await page.run(`top_().querySelector('button.reg[aria-pressed=false]').click()`);
+    await page.until(`top_().querySelectorAll('button.reg[aria-pressed=true]').length === ${before + 1}`, 'a payment left out');
+    await finished(page);
+  }));
+    }
+  }
+
+  await everyLook('search finds a shop, narrows by a person, and says when nothing matches', 'search', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+    await page.run(`document.querySelector('.lookup').click()`);
+    await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, `Search with purchases, now ${await page.run('heading_() + top_().innerText.slice(0, 80)')}`);
+    expect(/\d+ transactions/.test(await page.run(`top_().innerText`)), 'Search does not count what it found');
+    await type(page, '#search-q', 'Harbour');
+    await page.until(`top_().querySelectorAll('.srch-list li').length > 0 && [...top_().querySelectorAll('.srch-list li')].every((r) => /Harbour/i.test(r.innerText))`, 'only Harbour');
+    const all = await page.run(`top_().querySelectorAll('.srch-list li').length`);
+    await tap(page, 'button.chip', 'Sam');
+    await page.until(`top_().querySelectorAll('.srch-list li').length < ${all}`, 'fewer purchases for one person');
+    await fits(page);
+    await snap(page, 'search');
+    await type(page, '#search-q', 'zzzzqx');
+    await page.until(`/Nothing matches/.test(top_().innerText)`, 'the empty answer');
+    await finished(page);
+  });
+
+  await withState('search', '', async (dev) => {
+    await check('Search opened at once, before the home page has loaded, does not break', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.run(`document.querySelector('.lookup').click()`);
+      await page.settled();
+      await fits(page);
+      await finished(page);
+    });
+    await check('Search fits a 360 wide phone in both colour schemes, with targets of 44px', async () => {
+      for (const dark of [false, true]) {
+        const page = await open(dev.address, { width: 360, height: 640 }, dark);
+        await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+        await page.run(`document.querySelector('.lookup').click()`);
+        await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search');
+        await fits(page);
+        const small = await page.run(`[...top_().querySelectorAll('button, input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.className)`);
+        expect(!small.length, `targets under 44px: ${small}`);
+        await finished(page);
+      }
+    });
+  });
+
+  await onDay('regular-member', 'sam', '2027-05-04', async (dev) => {
+    await check('a member sees no amount of 0.00 on a regular payment, and finds Regular payments in the menu', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await fromMenu(page, 'Regular payments', 'Regular payments');
+      await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+      await page.settled();
+      expect(!/0\.00/.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
+      await fits(page);
+      await finished(page);
+    });
   });
 
   // ---- a member
