@@ -11,10 +11,10 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-const selectPerson = `SELECT id, admin, name, email, look_back, colour, picture_version, currency, time_zone FROM people `
+const selectPerson = `SELECT id, admin, name, email, look_back, colour, picture_version, currency, time_zone, COALESCE(last_zone, '') FROM people `
 
 func scanPerson(scan func(...any) error) (p model.Person, err error) {
-	err = scan(&p.ID, &p.Admin, &p.Name, &p.Email, &p.LookBack, &p.Colour, &p.Picture, &p.Currency, &p.TimeZone)
+	err = scan(&p.ID, &p.Admin, &p.Name, &p.Email, &p.LookBack, &p.Colour, &p.Picture, &p.Currency, &p.TimeZone, &p.LastZone)
 	return p, missing(err)
 }
 
@@ -59,7 +59,7 @@ func (s *Store) Claim(ctx context.Context, email string) (p model.Person, err er
 		}
 		p, err = scanPerson(tx.QueryRowContext(ctx, `INSERT INTO people (admin, name, email, look_back, colour)
 			VALUES (1, '', ?, ?, 0)
-			RETURNING id, admin, name, email, look_back, colour, picture_version, currency, time_zone`,
+			RETURNING id, admin, name, email, look_back, colour, picture_version, currency, time_zone, COALESCE(last_zone, '')`,
 			cleanEmail(email), model.LookBackEverything).Scan)
 		return err
 	})
@@ -79,7 +79,7 @@ func (s *Store) AddPerson(ctx context.Context, n model.NewPerson) (p model.Perso
 		p, err = scanPerson(tx.QueryRowContext(ctx, `INSERT INTO people (name, email, look_back, colour)
 			VALUES (?, ?, ?, (SELECT min(free) FROM (SELECT 1 AS free UNION SELECT colour + 1 FROM people)
 				WHERE free NOT IN (SELECT colour FROM people)))
-			RETURNING id, admin, name, email, look_back, colour, picture_version, currency, time_zone`,
+			RETURNING id, admin, name, email, look_back, colour, picture_version, currency, time_zone, COALESCE(last_zone, '')`,
 			n.Name, email, lookBack).Scan)
 		if err != nil || n.Last4 == "" {
 			return err

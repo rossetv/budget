@@ -21,6 +21,7 @@ type Person struct {
 	Picture  string // changes whenever the picture does; empty without one
 	Currency string // the code they chose to see amounts in, from OwnCurrencies or the account's own; empty until they choose
 	TimeZone string // an IANA zone they chose instead of their device's, such as Europe/Dublin; empty follows the device
+	LastZone string `json:"-"` // the zone the person's device last sent; empty before any
 }
 
 // OwnCurrencies are the currencies a person may choose, besides the account's own.
