@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -140,5 +141,59 @@ func TestExclusionsNeverChangeWhichTransfersAreOwnMoves(t *testing.T) {
 	}
 	if x, y := plain.payments, with.payments; len(x.streams()) != len(y.streams()) {
 		t.Errorf("exclusions changed the top-up arrivals")
+	}
+}
+
+func TestAPocketMoveStaysAMoveWhenItsPocketAccountIsGone(t *testing.T) {
+	h := usual(t)
+	h.Accounts = append(h.Accounts, model.Account{Hash: "pounds", Connection: 1, Holder: "Alex Example", Name: "Pounds", OtherID: "S-9", Currency: "GBP", State: model.AccountOpen})
+	h.buy("2026-03-26 12:00", 4000)
+	move := h.add(h.clock("2026-03-26 13:00"), model.Entry{Kind: model.EntryTransfer, Amount: 3000, Text: []string{"To GBP Savings"}})
+	h.balance(60000)
+	before := h.asOf("2026-03-27 12:00")
+	if s := rowOf(t, before, move.Key); s.Kind != model.KindMove || !s.Excluded {
+		t.Fatalf("the move is not recognised while the account exists: %+v", s)
+	}
+	h.Kept = before.Keep()
+	h.Accounts = slices.DeleteFunc(slices.Clone(h.Accounts), func(a model.Account) bool { return a.Hash == "pounds" })
+
+	after := h.asOf("2026-03-27 12:00")
+	if s := rowOf(t, after, move.Key); s.Kind != model.KindMove || !s.Excluded {
+		t.Errorf("a remembered move is lost with its account: %+v", s)
+	}
+	if got, want := after.Period(0).Spent, before.Period(0).Spent; got != want {
+		t.Errorf("spent %d, was %d", got, want)
+	}
+}
+
+func TestRowsAfterTheCurrentPeriodAreNotListed(t *testing.T) {
+	h := usual(t)
+	h.buy("2026-03-26 12:00", 4000)
+	h.balance(60000)
+	base := h.asOf("2026-03-27 12:00")
+	last := base.Period(0).Last
+	spent := base.Period(0).Spent
+	day := func(d model.Date, at string) string { return string(d) + " " + at }
+
+	later := h.add(h.clock(day(last.AddDays(3), "10:00")), model.Entry{Kind: model.EntryCard, Amount: 1500, Card: model.Card{Last4: "1111"}})
+	planned := h.add(h.clock(day(last.AddDays(5), "10:00")), model.Entry{Kind: model.EntryTransfer, Status: model.StatusScheduled, Amount: 800})
+	soon := h.add(h.clock(day(last, "10:00")), model.Entry{Kind: model.EntryTransfer, Status: model.StatusScheduled, Amount: 700})
+
+	r := h.asOf("2026-03-27 12:00")
+	listed := map[string]bool{}
+	for _, s := range r.Spending() {
+		listed[s.Key] = true
+		if ago := r.Ago(s.Day()); ago < 0 || ago > r.Oldest() {
+			t.Errorf("row %s on %s is %d periods ago, outside 0..%d", s.Key, s.Day(), ago, r.Oldest())
+		}
+	}
+	if listed[later.Key] || listed[planned.Key] {
+		t.Errorf("rows after the current period are listed: booked %v, scheduled %v", listed[later.Key], listed[planned.Key])
+	}
+	if !listed[soon.Key] {
+		t.Errorf("a scheduled row later in the current period is not listed")
+	}
+	if got := r.Period(0).Spent; got != spent {
+		t.Errorf("spent %d, was %d", got, spent)
 	}
 }
