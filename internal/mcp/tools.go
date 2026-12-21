@@ -35,6 +35,9 @@ type Store interface {
 	RemoveCategory(ctx context.Context, id int64) error
 	SetPurchaseCategory(ctx context.Context, id string, category int64) error
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
+	AddIncomeCategory(ctx context.Context, name, icon string) error
+	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
+	SetExcluded(ctx context.Context, id string, excluded bool) error
 	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
@@ -66,7 +69,7 @@ var readNames = []string{
 var writeNames = []string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
-	"refresh_from_bank",
+	"refresh_from_bank", "set_exclusions",
 }
 
 var toolNames = slices.Concat(readNames, writeNames)
@@ -87,6 +90,7 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
 	t.categoryWrites(s)
+	t.excludeWrites(s)
 	t.houseWrites(s)
 	t.refreshes(s)
 }

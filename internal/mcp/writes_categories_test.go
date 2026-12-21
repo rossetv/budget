@@ -574,3 +574,103 @@ func TestTheSentencesAgreeWithTheirCounts(t *testing.T) {
 		t.Errorf("rename sentence: %s", said)
 	}
 }
+
+func TestAnIncomeCategoryCanBeAddedRenamedAndRemoved(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	icon := model.CategoryIcons[0]
+	var made categoryAnswer
+	call(t, sam, "create_category", map[string]any{"name": "Wages", "icon": icon, "income": true}, &made)
+	var list struct {
+		Categories []struct {
+			ID     int64 `json:"id"`
+			Income bool  `json:"income"`
+		} `json:"categories"`
+	}
+	call(t, sam, "list_categories", nil, &list)
+	var onIncome bool
+	for _, c := range list.Categories {
+		if c.ID == made.Category.ID {
+			onIncome = c.Income
+		}
+	}
+	if !onIncome {
+		t.Fatalf("the new category is not on the income list: %+v", list)
+	}
+	var renamed categoryAnswer
+	call(t, sam, "change_category", map[string]any{"id": made.Category.ID, "name": "Pay"}, &renamed)
+	if !renamed.Changed || renamed.After.Untrusted.Name != "Pay" {
+		t.Errorf("rename: %+v", renamed)
+	}
+	var gone categoryDeleted
+	if _, failed := call(t, sam, "delete_category", map[string]any{"id": made.Category.ID}, &gone); failed || gone.Deleted.ID != made.Category.ID {
+		t.Errorf("delete: %+v", gone)
+	}
+}
+
+// salaryEntry is money in from one payer.
+func salaryEntry() model.Entry {
+	salary := bought("2027-05-03", "", 250000)
+	salary.Kind, salary.Credit, salary.Card = model.EntryTransfer, true, model.Card{}
+	salary.Creditor, salary.Debtor, salary.Reference = model.Party{}, model.Party{Name: "Example Employer"}, "in-salary"
+	return salary
+}
+
+func (h *home) incomeCategory(name string) int64 {
+	h.t.Helper()
+	h.must(h.store.AddIncomeCategory(h.t.Context(), name, model.CategoryIcons[0]))
+	cats, err := h.store.Categories(h.t.Context())
+	h.must(err)
+	for _, c := range cats {
+		if c.Name == name {
+			return c.ID
+		}
+	}
+	h.t.Fatalf("no category %s", name)
+	return 0
+}
+
+func TestACategoryOfTheOtherListFailsThatPurchaseOnlyAndSaysWhy(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, salaryEntry())
+	alex := h.claude(h.alex.Email)
+	income, spend := h.incomeCategory("Wages"), h.newCategory("Odds")
+	pay, grocer, bakery := h.idOf("Example Employer"), h.idOf("Corner Grocer"), h.idOf("Harbour Bakery")
+	var out purchasesChanged
+	call(t, alex, "set_purchase_categories", map[string]any{"changes": []map[string]any{
+		{"purchase_id": pay, "category": fmt.Sprint(spend)},
+		{"purchase_id": grocer, "category": fmt.Sprint(income)},
+		{"purchase_id": bakery, "category": fmt.Sprint(spend)},
+	}}, &out)
+	if len(out.Failed) != 2 || len(out.Changed) != 1 || out.Changed[0].PurchaseID != bakery || !strings.Contains(out.Failed[0].Why, "other list") {
+		t.Fatalf("answer: %+v", out)
+	}
+	var ok purchasesChanged
+	call(t, alex, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": pay, "category": fmt.Sprint(income)}}}, &ok)
+	if len(ok.Changed) != 1 {
+		t.Errorf("an income category on money in: %+v", ok)
+	}
+}
+
+func TestAnIncomeCategoryOnAShopIsThePayersDefaultForLaterMoneyIn(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, salaryEntry())
+	alex := h.claude(h.alex.Email)
+	income := h.incomeCategory("Wages")
+	var out merchantDefault
+	if _, failed := call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": fmt.Sprint(income)}, &out); failed || !out.Changed || out.After == nil || out.After.ID != income {
+		t.Fatalf("set: %+v failed %v", out, failed)
+	}
+	first := h.idOf("Example Employer")
+	later := salaryEntry()
+	later.BookingDate, later.Reference = "2027-05-04", "in-salary-2"
+	h.alsoRead(later)
+	all, err := h.view.Purchases(t.Context(), h.alex, "", "")
+	h.must(err)
+	for _, p := range all.Purchases {
+		if p.Merchant == "Example Employer" && p.ID != first && p.CategoryID != income {
+			t.Errorf("the later pay took category %d, want %d", p.CategoryID, income)
+		}
+	}
+}
