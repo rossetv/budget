@@ -389,6 +389,22 @@
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
 
+  // The day a budget is due: "today", a weekday within a week of today, or the date.
+  function dueDay({ on: date }) {
+    const gap = Math.abs(daysBetween(view.page.today, date));
+    if (gap === 0) return 'today';
+    if (gap <= 6) return weekday(date);
+    return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
+  }
+
+  function dueWords(period) {
+    const { expected } = period.now;
+    const said = named(period);
+    if (!expected.late) return `${said.budget} hasn’t arrived yet. It’s due ${dueDay(expected)}.`;
+    const late = daysBetween(expected.on, view.page.today);
+    return `${said.budget} is ${late === 1 ? 'a day' : `${late} days`} late. It was due ${dueDay(expected)}.`;
+  }
+
   // Only a budget matched with a transfer speaks of a top-up.
   function paceWords(period) {
     if (!period.now.pace) return '';
@@ -429,6 +445,7 @@
   function toneOf(period) {
     if (view.ago) return 'past';
     if (isOld()) return 'old';
+    if (period.now.expected?.late) return 'fast';
     return ['spent', 'runs-out'].includes(period.now.pace?.kind) ? 'fast' : 'ok';
   }
   function tint(tone) {
@@ -516,7 +533,9 @@
         ? pastWords(w)
         : isOld()
           ? `Not updated since ${when(page.updated)}. The real amount may be lower.`
-          : paceWords(w);
+          : w.now.expected
+            ? dueWords(w)
+            : paceWords(w);
     // A day has no pace to tell, and then nothing stands between the amount and the bar.
     say.classList.toggle('empty', !sentence);
     text(say, sentence || ' ', 0, 8, still);
@@ -530,12 +549,16 @@
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);
     else {
+      const coming = w.now.expected;
+      split.firstElementChild.classList.toggle('due', !!coming && w.budget !== null);
+      split.firstElementChild.classList.toggle('late', !!coming?.late);
       if (w.budget !== null) {
-        const left = cash(w.now.budgetLeft);
+        const left = cash(coming ? coming.amount : w.now.budgetLeft);
         roll(figures[0], left, still);
-        $('.of', split).textContent = `of ${round(w.budget)}`;
+        const of = coming ? `due ${dueDay(coming)}` : `of ${round(w.budget)}`;
+        $('.of', split).textContent = of;
         // Longer figures, as in yen or past a thousand, still fit on one line on a phone.
-        split.classList.toggle('tight', left.length + round(w.budget).length > 13);
+        split.classList.toggle('tight', left.length + of.length > 13);
       }
       roll(figures.at(-1), cash(w.now.extra), still);
     }
