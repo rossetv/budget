@@ -83,7 +83,8 @@ func TestReadToolsOnlyReadAndWriteToolsSayTheyChangeThings(t *testing.T) {
 			t.Errorf("%s is offered but is not in toolNames", tool.Name)
 		}
 		a := tool.Annotations
-		if a == nil || a.DestructiveHint == nil || a.OpenWorldHint == nil || *a.OpenWorldHint || a.IdempotentHint && !slices.Contains(readNames, tool.Name) {
+		if a == nil || a.DestructiveHint == nil || a.OpenWorldHint == nil || *a.OpenWorldHint != (tool.Name == "refresh_from_bank") ||
+			a.IdempotentHint && !slices.Contains(readNames, tool.Name) {
 			t.Errorf("%s has incomplete annotations: %+v", tool.Name, a)
 			continue
 		}

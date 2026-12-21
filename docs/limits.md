@@ -9,7 +9,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - Only about 90 days of history are read at first; older history builds up from then on.
 - At some banks a second approval with the same login ends the first.
 - A bank that gives no references: entries are told apart by content, so one the bank later changes can count twice or go missing for a while.
-- The bank sets the pace. Background reads happen at most four times a day for each bank; the page also reads when opened with figures older than 15 minutes, and on refresh. A bank that refuses is left alone until the time it names (else about 6 hours).
+- The bank sets the pace. Background reads happen at most four times a day for each bank; the page also reads when opened with figures older than 15 minutes, and on refresh. Claude's refresh_from_bank asks too, as nobody at the bank, so it uses one of those four reads. A bank that refuses is left alone until the time it names (else about 6 hours).
 
 ## Accounts and currencies
 
