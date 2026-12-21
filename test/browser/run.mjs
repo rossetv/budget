@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
 import { insightsChecks } from './insights.mjs';
+import { insightsSheetsChecks } from './insights-sheets.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const phone = { width: 390, height: 844 };
@@ -2698,6 +2699,7 @@ try {
   // ---- the insights page and its sheets
 
   await insightsChecks({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, phone });
+  await insightsSheetsChecks({ everyLook, open, finished, expect, pause, quoted });
 } finally {
   await browser?.close();
   rmSync(scratch, { recursive: true, force: true });

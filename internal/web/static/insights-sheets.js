@@ -22,23 +22,25 @@
     }
   }
 
-  // An amount that was translated from the account's currency carries a grey tilde.
-  const amount = (cents, currency, exact = true, whole = true) =>
-    h('span.sx-amt', !exact && h('span.sx-approx', '~'), whole ? wholeCash(cents, currency) : cash(cents, currency));
+  // An exact amount reads as on the week page; one that was translated or pro-rated is in whole units, behind a grey tilde.
+  const amount = (cents, currency, exact = true) =>
+    h('span.sx-amt', !exact && h('span.sx-approx', '~'), exact ? wholeCash(cents, currency) : cash(cents, currency, true));
 
   const title = (text) => h('h2', { id: 'sheet-title' }, text);
   const hero = (figure, sub, long = false) =>
-    h('.sx-hero', h(`p.sx-big${long ? '.long' : ''}`, figure), sub && h('p.sx-sub', sub));
+    h('.sx-hero', h(`p.sx-big${long ? '.sx-long' : ''}`, figure), sub && h('p.sx-sub', sub));
   const periodName = (range, period) => (range === 'month' ? day(period.first, { month: 'long' }) : 'This week');
 
-  // Bars scaled to the tallest; a missing value is a short pale bar.
-  function bars(values, tall, className) {
+  // Bars scaled to the tallest; a missing value is a short pale bar, and the week that holds today is blue.
+  function bars(values, spans, tall, className) {
     const top = Math.max(1, ...values.filter((v) => v != null));
+    const today = view.page.today;
     return h(
       `.${className}`,
       { 'aria-hidden': 'true' },
       values.map((v, i) => {
-        const bar = h(`span${i === values.length - 1 ? '.now' : ''}${v == null ? '.none' : ''}`);
+        const here = spans[i].first <= today && today <= spans[i].last;
+        const bar = h(`span${here ? '.sx-now' : ''}${v == null ? '.sx-gap' : ''}`);
         return vars(bar, { '--h': `${Math.max(v == null ? 3 : 4, Math.round((Math.max(0, v ?? 0) / top) * tall))}px`, '--i': i });
       }),
     );
@@ -46,7 +48,7 @@
 
   const change = (percent) =>
     percent != null &&
-    h(`small.sx-chg${percent >= 10 ? '.hot' : ''}`, percent === 0 ? 'same' : `${percent > 0 ? '↑' : '↓'} ${Math.abs(percent)}%`);
+    h(`small.sx-chg${percent >= 10 ? '.hot' : ''}`, `${percent > 0 ? '↑' : percent < 0 ? '↓' : ''}${Math.abs(percent)}%`);
 
   const rule = (list) => h('ul.sx-list', list.map((row) => h('li', row)));
 
@@ -57,8 +59,9 @@
       () => get('categories', { range }),
       (d) => [
         title('Where it went'),
-        hero(amount(d.total, d.currency, d.exact), periodName(range, d.period)),
-        h(
+        hero(amount(d.total, d.currency, d.exact), d.categories.length ? periodName(range, d.period) : 'Nothing spent'),
+        !!d.categories.length &&
+          h(
           'div',
           h('.sx-cols', h('span', 'Each week'), h('span', 'Total')),
           rule(
@@ -68,7 +71,7 @@
                 { type: 'button', onclick: () => purchases({ range, category: c.id }) },
                 h('span.sx-tile', catIcon(c.icon)),
                 h('span.sx-name', h('b', c.name), h('small', `${Math.round(c.share * 100)}% of spending`)),
-                bars(c.trend, 26, 'sx-spark'),
+                bars(c.trend, d.weeks, 26, 'sx-spark'),
                 h('span.sx-fig', amount(c.amount, d.currency, d.exact), change(c.change)),
               ),
             ),
@@ -79,6 +82,7 @@
     );
   }
 
+  const OTHER = 'Other';
   const visits = (n) => `${n} ${n === 1 ? 'visit' : 'visits'}`;
 
   function places(range) {
@@ -90,7 +94,7 @@
         return [
           title('Top places'),
           lead
-            ? hero(lead.name, [visits(lead.visits), ' · ', amount(lead.amount, d.currency, d.exact)], lead.name.length > 12)
+            ? hero(lead.name || OTHER, [visits(lead.visits), ' · ', amount(lead.amount, d.currency, d.exact)], (lead.name || OTHER).length > 12)
             : hero(amount(0, d.currency), 'Nothing spent'),
           rule(
             d.places.map((p) => {
@@ -99,8 +103,8 @@
               return h(
                 'button.sx-row.sx-place',
                 { type: 'button', onclick: () => purchases({ range, place: p.key }) },
-                h('span.sx-tile.init', p.initial),
-                h('span.sx-name', h('span.sx-twin', h('b', p.name), h('small', visits(p.visits))), h('span.sx-share', fill)),
+                h('span.sx-tile.init', p.initial || '?'),
+                h('span.sx-name', h('span.sx-twin', h('b', p.name || OTHER), h('small', visits(p.visits))), h('span.sx-share', fill)),
                 h('span.sx-fig', amount(p.amount, d.currency, d.exact)),
               );
             }),
@@ -124,7 +128,7 @@
   function group(label, g, currency, exact) {
     return h(
       'section.sx-day',
-      h('.sx-dayhead', h('h3', label), h('span', amount(g.total, currency, exact, false))),
+      h('.sx-dayhead', h('h3', label), h('span', amount(g.total, currency, exact))),
       h(
         'ul.sx-buys',
         g.purchases.map((p) =>
@@ -132,9 +136,9 @@
             'li',
             h(
               '.sx-buy',
-              h('span.sx-tile.init', p.initial),
-              h('span.sx-name', h('b', p.name), h('small', [p.time, p.category].filter(Boolean).join(' · '))),
-              h('span.sx-fig', amount(p.amount, currency, exact, false)),
+              h('span.sx-tile.init', p.initial || '?'),
+              h('span.sx-name', h('b', p.name || OTHER), h('small', [p.time, p.category].filter(Boolean).join(' · '))),
+              h('span.sx-fig', amount(p.amount, currency, exact)),
             ),
           ),
         ),
@@ -153,10 +157,10 @@
           const under = d.left != null && d.left >= 0;
           const sub = empty
             ? 'Nothing spent'
-            : d.left != null && [amount(Math.abs(d.left), d.currency, d.budgetExact, false), under ? ' under' : ' over'];
+            : d.left != null && [amount(Math.abs(d.left), d.currency, d.budgetExact), under ? ' under' : ' over'];
           return [
             title(name),
-            hero(amount(d.total, d.currency, d.exact, false), sub),
+            hero(amount(d.total, d.currency, d.exact), sub),
             !empty && group('Purchases', d, d.currency, d.exact),
           ];
         },
@@ -167,13 +171,14 @@
     return open(
       () => get('purchases', query),
       (d) => [
-        title(d.name),
+        title(d.name || OTHER),
         hero(
           amount(d.total, d.currency, d.exact),
           d.kind === 'place' ? [visits(d.visits), d.category && ` · ${d.category}`] : periodName(d.range, d.period),
         ),
         bars(
           d.weeks.map((w) => w.amount),
+          d.weeks,
           54,
           'sx-strip',
         ),
@@ -203,7 +208,7 @@
     const r = page.recap;
     if (!r) return;
     const cur = page.currency;
-    const weeks = page.streak?.weeks ?? 0;
+    const streak = page.streak?.weeks > 0 ? page.streak : null;
     const sameMonth = r.first.slice(0, 7) === r.last.slice(0, 7);
     const dates = `${day(r.first, sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'short' })} to ${day(r.last, { day: 'numeric', month: 'short' })}`;
     const line = (name, ...value) => h('div', h('dt', name), h('dd', value));
@@ -212,8 +217,8 @@
         h('div', { id: 'sheet-title' }, h('h2', 'Your week'), h('p', dates)),
         h(
           '.sx-lead',
-          h('p.sx-count', String(weeks)),
-          h('p.sx-in', weeks === 1 ? 'week in a row' : 'weeks in a row', h('br'), 'under budget'),
+          streak && h('p.sx-count', `${streak.weeks}${streak.edge ? '+' : ''}`),
+          streak && h('p.sx-in', streak.weeks === 1 && !streak.edge ? 'week in a row' : 'weeks in a row', h('br'), 'under budget'),
           h(
             '.sx-rings',
             r.days.map((d, i) => {

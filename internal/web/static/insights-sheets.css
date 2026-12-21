@@ -18,7 +18,7 @@
   letter-spacing: -1px;
   overflow-wrap: anywhere;
 }
-.sx-big.long {
+.sx-big.sx-long {
   font-size: 34px;
   line-height: 1.25;
 }
@@ -199,9 +199,13 @@
   flex: 1;
   border-radius: 4px 4px 2px 2px;
 }
-.sx-spark .now,
-.sx-strip .now {
+.sx-spark .sx-now,
+.sx-strip .sx-now {
   background: var(--blue);
+}
+.sx-spark .sx-gap,
+.sx-strip .sx-gap {
+  opacity: 0.45;
 }
 @keyframes sx-grow {
   from {
@@ -255,7 +259,7 @@
   inset: 0;
   border-radius: 0;
   box-shadow: none;
-  background: linear-gradient(168deg, #1d3fd1 25%, #132c9e);
+  background: radial-gradient(120% 60% at 85% 0, rgb(120 150 255/0.45), transparent 60%), linear-gradient(168deg, #1d3fd1 25%, #132c9e);
 }
 .recap .grip {
   display: none;
