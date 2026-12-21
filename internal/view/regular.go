@@ -40,6 +40,7 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 	count := 0
 	for _, g := range rules.FindRegular(s.counted(), r.Today()) {
 		pay := s.regularPayment(g, c, slices.Contains(left, g.ID))
+		amount := c.cents(g.Amount) // what it is, though a member is not shown it
 		switch {
 		case g.Flag == model.RegularStopped:
 			page.Stopped = append(page.Stopped, pay)
@@ -50,13 +51,13 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 			}
 			page.Coming = append(page.Coming, pay)
 			if !pay.LeftOut {
-				page.ComingSum += pay.Amount * model.Cents(n)
+				page.ComingSum += amount * model.Cents(n)
 				count += n
 			}
 		default:
 			page.Later = append(page.Later, pay)
 			if !pay.LeftOut {
-				page.LaterSum += pay.Amount
+				page.LaterSum += amount
 			}
 		}
 	}
@@ -109,16 +110,12 @@ func (s *sight) regularPayment(g rules.Regular, c conv, leftOut bool) model.Regu
 		p.Day %= 7 // the rules count from Monday as 1 to Sunday as 7
 	}
 	// What was paid before the look-back is not shown: not when, nor at what price. A payment last made before it
-	// stays listed, as the household's commitment, with its next day and current amount. One that has stopped has
-	// no future, so it shows no amount either.
+	// stays listed, as the household's commitment, with its next day, but with no amount.
 	from := s.money.from()
 	if from != "" && g.LastSeen < from {
-		p.LastSeen = ""
-		if g.Flag == model.RegularStopped {
-			p.Amount = 0
-		}
+		p.LastSeen, p.Amount = "", 0
 	}
-	if g.Previous != nil && (from == "" || previousDay(g) >= from) {
+	if g.Previous != nil && (from == "" || g.PreviousDay >= from) {
 		prev := c.cents(*g.Previous)
 		p.Previous = &prev
 	}
@@ -126,12 +123,4 @@ func (s *sight) regularPayment(g rules.Regular, c conv, leftOut bool) model.Regu
 		p.Flag = model.RegularNone
 	}
 	return p
-}
-
-// previousDay is about when the payment before the latest one was made.
-func previousDay(g rules.Regular) model.Date {
-	if g.Cadence == model.CadenceWeekly {
-		return g.LastSeen.AddDays(-7)
-	}
-	return monthsBefore(g.LastSeen, 1)
 }

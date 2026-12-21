@@ -160,7 +160,29 @@ func TestAMemberSeesTheHouseholdsRegularPaymentsButNothingFromBeforeTheirLookBac
 	// Last paid before the look-back, it is still the household's commitment.
 	h.limit(h.sam, model.LookBackPeriod) // from 3 May
 	cloud := find(t, h.regular(h.sam).Coming, "Cloudnest")
-	if cloud.Amount != 5400 || cloud.LastSeen != "" || cloud.Next != "2027-05-06" {
+	if cloud.Amount != 0 || cloud.LastSeen != "" || cloud.Next != "2027-05-06" {
 		t.Errorf("Cloudnest: %+v", cloud)
+	}
+	if got := h.regular(h.sam); got.ComingSum != 6799 || got.Free != h.regular(h.alex).Free {
+		t.Errorf("hiding an amount changed what is still to come: %d, free %d", got.ComingSum, got.Free)
+	}
+}
+
+func TestAMemberIsNotShownAnOldPriceFromBeforeTheirLookBack(t *testing.T) {
+	t.Parallel()
+	// The price rose on 1 May; the payment before it came early, on 28 March, before the week of 29 March that
+	// a month back starts from, though a month before the rise is 1 April.
+	var rows []model.Entry
+	rows = append(rows, subscription("StreamBox", "01", 1199, "02", "03")...)
+	rows = append(rows, purchaseAt("2027-03-28", "StreamBox", "", 1199), purchaseAt("2027-05-01", "StreamBox", "", 1399))
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, rows...)
+	h.limit(h.sam, model.LookBackMonth)
+
+	if got := find(t, h.regular(h.alex).Later, "StreamBox"); got.Previous == nil || *got.Previous != 1199 || got.Flag != model.RegularUp {
+		t.Fatalf("the admin lost the old price: %+v", got)
+	}
+	got := find(t, h.regular(h.sam).Later, "StreamBox")
+	if got.Previous != nil || got.Flag != model.RegularNone || got.Amount != 1399 {
+		t.Errorf("the old price from 28 March shows: %+v", got)
 	}
 }
