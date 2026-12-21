@@ -1,0 +1,196 @@
+// Package alerts works out which alerts a person is due now, and what each says.
+package alerts
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
+)
+
+const (
+	// freshFor is how old the page's figures may be and still count as fresh: the age at which the page itself
+	// says they are old.
+	freshFor = 3 * time.Hour
+	// readGap is how long since the banks were read before the evening alert says so.
+	readGap = 12 * time.Hour
+	// topUpHour is the local hour from which a late top-up is spoken of.
+	topUpHour = 9
+	// eveningHour is the one local hour in which the evening alert is due.
+	eveningHour = 21
+
+	shortTTL = 10800
+	longTTL  = 43200
+)
+
+// Views is what the person's own pages are built from.
+type Views interface {
+	Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error)
+	Regular(ctx context.Context, p model.Person) (model.RegularPage, error)
+	Limits(ctx context.Context, p model.Person) (model.Limits, error)
+}
+
+// Alert is one notification a person is due. Day is the local date of the kinds sent once a day, empty for the
+// others, which are sent once for their subject.
+type Alert struct {
+	Kind    model.AlertKind
+	Subject string
+	Day     string
+	Title   string
+	Body    string
+	TTL     int
+	Topic   string
+}
+
+// Zone is the person's own time zone, else the one their device last sent, else UTC.
+func Zone(p model.Person) *time.Location {
+	if loc := model.ParseTimeZone(p.TimeZone); loc != nil {
+		return loc
+	}
+	if loc := model.ParseTimeZone(p.LastZone); loc != nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// Candidates says which of the kinds in the mask the person is due at now, from the figures their page shows.
+// Nothing is computed for a kind that is off. Where a kind is once a day, the caller keeps the day; where once
+// for a subject, the subject.
+func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now time.Time) ([]Alert, error) {
+	loc := Zone(p)
+	now = now.In(loc)
+	on := func(k model.AlertKind) bool { return kinds&k.Bit() != 0 }
+	evening := on(model.AlertEvening) && now.Hour() == eveningHour
+	pageKinds := on(model.AlertOnCourse) || on(model.AlertLateTopUp) || on(model.AlertRegular) || on(model.AlertLimit)
+	if !pageKinds && !evening {
+		return nil, nil
+	}
+	ctx = model.WithTimeZone(ctx, loc)
+	page, err := v.Period(ctx, p, 0)
+	if err != nil {
+		return nil, err
+	}
+	if page.Period == nil || page.Period.Now == nil {
+		return nil, nil
+	}
+	fresh := page.State == model.StateLive && page.Updated != nil && time.Duration(page.AgeSeconds)*time.Second <= freshFor
+	cur := page.Currency
+	var out []Alert
+	add := func(k model.AlertKind, subject, day, title, body string) {
+		ttl := longTTL
+		if k == model.AlertOnCourse || k == model.AlertEvening {
+			ttl = shortTTL
+		}
+		out = append(out, Alert{Kind: k, Subject: subject, Day: day, Title: title, Body: body, TTL: ttl, Topic: topic(k, subject)})
+	}
+	today := model.DateOf(now)
+	period := page.Period
+
+	if on(model.AlertOnCourse) && fresh {
+		if over, perDay, ok := onCourse(period, page.Today); ok {
+			title, body := onCourseWords(over, perDay, page.Today, period.Last, cur)
+			add(model.AlertOnCourse, string(period.First), string(today), title, body)
+		}
+	}
+	if on(model.AlertLateTopUp) {
+		if e := period.Now.Expected; e != nil && lateEnough(*e, period.Every, page.Updated, loc) {
+			title, body := lateTopUpWords(*e, period.Every, cur)
+			add(model.AlertLateTopUp, string(period.First), "", title, body)
+		}
+	}
+	if on(model.AlertRegular) && fresh {
+		reg, err := v.Regular(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range changed(reg) {
+			title, body := regularWords(g, reg.Currency)
+			add(model.AlertRegular, g.Stream+"|"+string(g.Flag)+"|"+strconv.FormatInt(int64(g.Amount), 10), "", title, body)
+		}
+	}
+	if on(model.AlertLimit) && fresh {
+		lim, err := v.Limits(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range lim.Rows {
+			first, _ := rules.LimitWindow(r.Every, page.Today, period.First, period.Last)
+			subject := strconv.FormatInt(r.Category, 10) + "|" + string(first) + "|"
+			if r.State == model.LimitCaution || r.State == model.LimitOver {
+				title, body := limitWords(r, false, lim.Currency)
+				add(model.AlertLimit, subject+"80", "", title, body)
+			}
+			if r.State == model.LimitOver {
+				title, body := limitWords(r, true, lim.Currency)
+				add(model.AlertLimit, subject+"over", "", title, body)
+			}
+		}
+	}
+	if evening && period.Budget != nil {
+		left := period.Now.BudgetLeft
+		var perDay model.Cents
+		if ahead := model.Cents(page.Today.DaysTo(period.Last)); ahead > 0 {
+			perDay = left / ahead
+		}
+		title, body := eveningWords(left, perDay, period.Every, page.Today, period.Last, cur)
+		if page.Updated != nil && now.Sub(*page.Updated) > readGap {
+			body = join(body, readWords(*page.Updated, now))
+		}
+		add(model.AlertEvening, string(today), string(today), title, body)
+	}
+	return out, nil
+}
+
+// onCourse says whether the budget ends overspent at the pace so far, by how much, and what a day keeps it.
+func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cents, ok bool) {
+	pace := p.Now.Pace
+	if pace == nil || p.Budget == nil || (pace.Kind != model.PaceRunsOut && pace.Kind != model.PaceUseExtra) {
+		return 0, 0, false
+	}
+	// The pace carries the spending so far to the period's end and rounds it once; so does this.
+	passed := model.Cents(p.First.DaysTo(today) + 1)
+	ahead := model.Cents(today.DaysTo(p.Last))
+	coming := (2*max(0, p.Spent)*ahead + passed) / (2 * passed)
+	left := p.Now.BudgetLeft
+	if over = coming - left; over <= 0 {
+		return 0, 0, false
+	}
+	if left > 0 {
+		perDay = left / (ahead + 1)
+	}
+	return over, perDay, true
+}
+
+// lateEnough says the top-up has been waited for past its allowance, and the banks were read since 09:00 on the
+// day after.
+func lateEnough(e model.Expected, every model.Length, read *time.Time, loc *time.Location) bool {
+	usual, err := model.ParseDate(e.On)
+	if err != nil || read == nil {
+		return false
+	}
+	allowance := 0
+	switch every {
+	case model.Weekly:
+		allowance = 2
+	case model.Monthly:
+		allowance = 4
+	}
+	from := usual.AddDays(allowance + 1)
+	start, err := time.ParseInLocation(time.DateTime, string(from)+" "+strconv.Itoa(topUpHour)+":00:00", loc)
+	return err == nil && !read.Before(start)
+}
+
+// changed are the regular payments whose flag is up, down or stopped, those left out apart.
+func changed(reg model.RegularPage) []model.RegularPayment {
+	var out []model.RegularPayment
+	for _, list := range [][]model.RegularPayment{reg.Coming, reg.Later, reg.Stopped} {
+		for _, g := range list {
+			if !g.LeftOut && (g.Flag == model.RegularUp || g.Flag == model.RegularDown || g.Flag == model.RegularStopped) {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
