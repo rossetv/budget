@@ -857,6 +857,21 @@ func TestARulesOrFrozenPickSetToTheSameCategoryIsRewrittenAsClaudes(t *testing.T
 	}
 }
 
+func TestAFrozenPickConfirmedWithTheSameCategoryIsRewrittenAsClaudes(t *testing.T) {
+	h := newHome(t)
+	cat, other := h.newCategory("Odds"), h.newCategory("Ends")
+	id := h.follower(cat, 1234)
+	h.must(h.store.SetMerchantCategory(t.Context(), "Corner Grocer", &other))
+	if got := h.purchaseNow(id); got.CategoryID != cat || got.CategorySet != "frozen" {
+		t.Fatalf("setup: %d %q", got.CategoryID, got.CategorySet)
+	}
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 || out.Changed[0].Before.Source != "frozen" || out.Changed[0].After == nil || out.Changed[0].After.Source != "claude" {
+		t.Fatalf("answer: %+v", out)
+	}
+}
+
 func TestSetPurchaseCategoriesDescriptionNamesTheSourceFieldsAndHowPuttingBackIsRecorded(t *testing.T) {
 	h := newHome(t)
 	res, err := h.claude(h.sam.Email).ListTools(t.Context(), nil)
