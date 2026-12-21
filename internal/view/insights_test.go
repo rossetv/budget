@@ -2,6 +2,7 @@ package view
 
 import (
 	"errors"
+	"math/big"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -273,16 +274,46 @@ func TestInsightsOverviewOverMeansAtLeastOneMinorUnitOver(t *testing.T) {
 	}
 }
 
-func TestInsightsOverviewDividesAMonthlyBudgetByItsStartingMonth(t *testing.T) {
+// shares adds up the day shares of the period ago back, and says which period it was.
+func (h *home) shares(ago int) (total *big.Rat, p model.Period) {
+	h.t.Helper()
+	s, err := h.look(h.t.Context(), h.alex)
+	h.must(err)
+	g := s.glance()
+	p = g.period(ago).Period
+	total = new(big.Rat)
+	for d := p.First; d <= p.Last; d = d.AddDays(1) {
+		total.Add(total, g.share(d))
+	}
+	return total, p
+}
+
+func TestInsightsOverviewDaySharesOfAMonthlyBudgetAddUpToItWhateverTheMonthsBetween(t *testing.T) {
 	t.Parallel()
-	for days, want := range map[int]int64{27: 31, 28: 31, 30: 31, 31: 31} {
-		p := model.Period{Every: model.Monthly, First: "2027-05-01", Last: model.Date("2027-05-01").AddDays(days - 1)}
-		if got := glanceLength(p); got != want {
-			t.Errorf("%d days: %d", days, got)
+	h, _ := oneAccount(t, "2027-03-10T12:00:00Z", 100000, bought("2027-01-20", "1111", 700))
+	h.setBudget(model.Rhythm{Every: model.Monthly, Day: 31})
+	for ago, want := range map[int][2]model.Date{0: {"2027-02-28", "2027-03-30"}, 1: {"2027-01-31", "2027-02-27"}} {
+		total, p := h.shares(ago)
+		if p.First != want[0] || p.Last != want[1] {
+			t.Fatalf("period %d is %s to %s", ago, p.First, p.Last)
+		}
+		if total.Cmp(big.NewRat(3000, 1)) != 0 {
+			t.Errorf("%s to %s: the days add up to %s, not 3000", p.First, p.Last, total.FloatString(4))
 		}
 	}
-	p := model.Period{Every: model.Monthly, First: "2027-02-10", Last: "2027-02-28"}
-	if got := glanceLength(p); got != 28 {
-		t.Errorf("february: %d", got)
+}
+
+func TestInsightsOverviewDaySharesOfAPeriodCutByTheTrackingStartAreOfTheWholeOne(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-03-10T12:00:00Z", 100000, bought("2027-01-30", "1111", 700))
+	h.setBudget(model.Rhythm{Every: model.Monthly, Day: 25})
+	h.trackFrom("2027-02-03")
+	total, p := h.shares(1)
+	if p.First != "2027-02-03" || p.Last != "2027-02-24" {
+		t.Fatalf("period is %s to %s", p.First, p.Last)
+	}
+	// The 22 tracked days of a period of 31 are 22/31 of its budget.
+	if want := big.NewRat(3000*22, 31); total.Cmp(want) != 0 {
+		t.Errorf("the days add up to %s, not %s", total.FloatString(4), want.FloatString(4))
 	}
 }

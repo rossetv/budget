@@ -33,3 +33,15 @@ func TestFrameIsPeriodWithoutItsSpending(t *testing.T) {
 		}
 	}
 }
+
+func TestLengthIsTheWholePeriodWhateverCutItShort(t *testing.T) {
+	r := usual(t).asOf("2026-03-26 12:00")
+	for ago := 0; ago <= r.Oldest(); ago++ {
+		if got := r.Length(ago); got != 7 {
+			t.Errorf("ago %d: %d days", ago, got)
+		}
+	}
+	if got := r.Length(-1) + r.Length(r.Oldest()+1); got != 0 {
+		t.Errorf("outside the periods: %d", got)
+	}
+}

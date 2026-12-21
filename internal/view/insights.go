@@ -105,26 +105,12 @@ func (g *glance) periodOf(d model.Date) int { return max(g.s.money.rules.Ago(d),
 
 // share is a day's part of its period's budget, in the account's cents; nil when the day has none.
 func (g *glance) share(d model.Date) *big.Rat {
-	p := g.period(g.periodOf(d))
+	ago := g.periodOf(d)
+	p := g.period(ago)
 	if p.Budget == nil {
 		return nil
 	}
-	return big.NewRat(int64(*p.Budget), glanceLength(p.Period))
-}
-
-// glanceLength is how many days a whole period of its length has. A period cut short by a change of budget or
-// the tracking start still counts by the whole: a monthly one by the days of the month it begins in.
-func glanceLength(p model.Period) int64 {
-	switch p.Every {
-	case model.Daily:
-		return 1
-	case model.Weekly:
-		return 7
-	case model.Monthly:
-		first, _ := time.Parse(time.DateOnly, string(p.First))
-		return int64(time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day())
-	}
-	return int64(p.First.DaysTo(p.Last)) + 1
+	return big.NewRat(int64(*p.Budget), int64(g.s.money.rules.Length(ago)))
 }
 
 // translation finds the rate of every period the visible days of the page fall in, as translate does: when any

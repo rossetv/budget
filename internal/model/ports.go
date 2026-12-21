@@ -229,6 +229,8 @@ type Rules interface {
 	Period(ago int) PeriodSum
 	// Frame is Period without its spending: the period and its budget.
 	Frame(ago int) PeriodSum
+	// Length is how many days the whole of a period lasts by its rhythm, even when it was cut short.
+	Length(ago int) int
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
 	// Oldest is how many periods back the stored entries reach.
