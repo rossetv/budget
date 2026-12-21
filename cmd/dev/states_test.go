@@ -305,6 +305,8 @@ func withSampleLeftOut(s shown) {
 
 // promises is what each state must come to. Every state has one.
 var promises = map[string]func(shown){
+	"regular": regularFound, "regular-member": regularMember, "limits": limitsSet, "trends": trendsShown,
+	"search": searchShown, "search-member": searchMember, "rules": rulesMade, "alerts": alertsOn,
 	"usual": usualWeek, "menu": usualWeek, "sam": usualWeek, "ticking": usualWeek,
 	"saved": usualWeek, "profile-admin": usualWeek, "profile-member": usualWeek, "setup-done": usualWeek,
 	"ticked": tickedWays, "bottom": tickedWays, "alex": tickedWays,
@@ -864,4 +866,146 @@ func TestTheTengeWeeksShowApproximateAndExactOriginals(t *testing.T) {
 			t.Errorf("%d weeks back: approximate tenge %v, exact dollars %v, no original %v", ago, approximate, exact, none)
 		}
 	}
+}
+
+// as is the household's person with this email, whom a screen is answered to.
+func (s shown) as(email string) model.Person {
+	s.t.Helper()
+	for _, p := range s.people {
+		if p.Email == email {
+			return p
+		}
+	}
+	s.t.Fatalf("there is no %s", email)
+	return model.Person{}
+}
+
+func regularNamed(page model.RegularPage) map[string]model.RegularPayment {
+	out := map[string]model.RegularPayment{}
+	for _, group := range [][]model.RegularPayment{page.Coming, page.Later, page.Stopped} {
+		for _, p := range group {
+			out[p.Name] = p
+		}
+	}
+	return out
+}
+
+func regularFound(s shown) {
+	page, err := s.h.view.Regular(s.t.Context(), s.as(alex))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	by := regularNamed(page)
+	s.is("the five regular payments are found, and no others", len(by) == 5)
+	box := by["StreamBox"]
+	s.is("StreamBox is up from 11.99 to 13.99", box.Flag == model.RegularUp && box.Amount == 13_99 && box.Previous != nil && *box.Previous == 11_99)
+	s.is("the gym comes weekly and the phone plan is a direct debit", by["Harbour Gym"].Cadence == model.CadenceWeekly && by["Linkup Mobile"].DirectDebit)
+	s.is("the magazine has stopped", by["Pocket Reads"].Flag == model.RegularStopped && len(page.Stopped) == 1)
+	s.is("the library is left out", by["Lantern Library"].LeftOut && !by["Harbour Gym"].LeftOut)
+}
+
+func regularMember(s shown) {
+	page, err := s.h.view.Regular(s.t.Context(), s.as(sam))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	by := regularNamed(page)
+	s.is("Sam sees the regular payments still going", by["Harbour Gym"].Cadence == model.CadenceWeekly && by["Linkup Mobile"].DirectDebit && by["StreamBox"].Amount == 13_99)
+	s.is("the stopped magazine is named without when it was last paid", by["Pocket Reads"].Flag == model.RegularStopped && by["Pocket Reads"].LastSeen == "")
+}
+
+func limitsSet(s shown) {
+	set, err := s.store.Limits(s.t.Context())
+	if err != nil || len(set) != 3 {
+		s.t.Fatalf("the limits are %v, %v", set, err)
+	}
+	page, err := s.h.view.Limits(s.t.Context(), s.as(alex))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	state := map[int64]model.LimitState{}
+	for _, r := range page.Rows {
+		state[r.Category] = r.State
+	}
+	s.is("eating out is near its limit, groceries are well within and fuel is over", state[model.CategoryEatingOut] == model.LimitCaution &&
+		state[model.CategoryGroceries] == model.LimitOK && state[model.CategoryTransport] == model.LimitOver)
+	s.is("the other categories have none", len(page.Unset) > 0 && len(page.Rows) == 3)
+}
+
+func trendsShown(s shown) {
+	bars := func(by model.TrendBy) model.Trends {
+		t, err := s.h.view.Trends(s.t.Context(), s.as(alex), by, 0)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		return t
+	}
+	weeks, months := bars(model.TrendWeek), bars(model.TrendMonth)
+	over := 0
+	for _, b := range weeks.Bars {
+		if b.Over {
+			over++
+		}
+	}
+	s.is("there are eight weeks and six months of bars", len(weeks.Bars) >= 8 && len(months.Bars) >= 6)
+	s.is("a week is over its budget", over >= 1)
+}
+
+func searchFor(s shown, as, text string) model.SearchResult {
+	r, err := s.h.view.Search(s.t.Context(), s.as(as), model.SearchQuery{Text: text})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return r
+}
+
+func searchShown(s shown) {
+	found := searchFor(s, alex, "Harbour")
+	by := map[int64]bool{}
+	var notes int
+	for _, p := range found.Rows {
+		if p.Merchant == "Harbour Deli" {
+			by[p.By] = true
+		}
+		if p.Note != "" {
+			notes++
+		}
+	}
+	s.is("two people bought at Harbour Deli", len(by) == 2)
+	s.is("a search for a note finds the purchase", searchFor(s, alex, "landlord").Count == 1)
+	s.is("there are notes among the purchases of Harbour", notes >= 2)
+}
+
+func searchMember(s shown) {
+	s.is("Sam finds fewer purchases than Alex does, as Sam sees back one month",
+		searchFor(s, sam, "Harbour").Count < searchFor(s, alex, "Harbour").Count)
+}
+
+func rulesMade(s shown) {
+	set, err := s.store.Rules(s.t.Context())
+	if err != nil || len(set) != 3 || set[0].Contains != "cafe" || !set[0].Past {
+		s.t.Fatalf("the rules are %v, %v", set, err)
+	}
+	var own, ruled, remembered int
+	for _, e := range s.Entries {
+		switch name := model.MerchantOf(e, s.Accounts); {
+		case name == "Station Cafe" && e.CategorySource == model.SourceHand && *e.Category == model.CategoryGroceries:
+			own++
+		case name == "Station Cafe" && e.CategorySource == model.SourceRule && *e.Category == model.CategoryEatingOut:
+			ruled++
+		case name == "Pier Cafe" && e.Category == nil:
+			remembered++
+		}
+	}
+	s.is("one cafe purchase is filed by hand, the others by the rule, and Pier Cafe keeps its merchant's category", own == 1 && ruled > 10 && remembered > 5)
+}
+
+func alertsOn(s shown) {
+	devices, err := s.store.PushDevices(s.t.Context(), s.as(alex).ID)
+	if err != nil || len(devices) != 1 {
+		s.t.Fatalf("the devices are %v, %v", devices, err)
+	}
+	d := devices[0]
+	s.is("the phone takes the first four kinds and not the evening one", d.Has(model.AlertOnCourse) && d.Has(model.AlertLateTopUp) &&
+		d.Has(model.AlertRegular) && d.Has(model.AlertLimit) && !d.Has(model.AlertEvening))
 }
