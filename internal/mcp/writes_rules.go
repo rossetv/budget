@@ -46,7 +46,7 @@ type rulePreviewed struct {
 }
 
 func previewOf(p model.RulePreview) rulePreviewed {
-	out := rulePreviewed{Matches: p.Matches, Same: p.Same, Kept: p.Kept, Changes: len(p.Changes), Shown: []shownChange{}}
+	out := rulePreviewed{Matches: p.Matches, Same: p.Same, Kept: p.Kept, Changes: p.Change, Shown: []shownChange{}}
 	for _, c := range p.Changes[:min(len(p.Changes), maxShownChanges)] {
 		s := shownChange{Date: c.Purchase.Date, From: c.From}
 		s.Untrusted.Name = shortened(c.Purchase.Name)
@@ -84,7 +84,7 @@ func (t *tools) previewRule(ctx context.Context, in ruleIn) (any, string, error)
 		return nil, "", err
 	}
 	out := previewOf(p)
-	return out, fmt.Sprintf("Would match %s: %d would change, %d are already so, %d are kept.", plural(p.Matches, "purchase"), len(p.Changes), p.Same, p.Kept), nil
+	return out, fmt.Sprintf("Would match %s: %d would change, %d are already so, %d are kept.", plural(p.Matches, "purchase"), p.Change, p.Same, p.Kept), nil
 }
 
 type ruleCreated struct {
@@ -114,7 +114,7 @@ func (t *tools) createRule(ctx context.Context, in ruleIn) (any, string, error) 
 		// The rule exists, so a second create_category_rule would make a twin: to try again, delete it first.
 		said += " Putting it on past purchases failed, so they may be unchanged. To try again, delete_category_rule this one and make it again."
 	} else if in.Past {
-		said += fmt.Sprintf(" %s changed.", plural(len(p.Changes), "past purchase"))
+		said += fmt.Sprintf(" %s changed.", plural(p.Change, "past purchase"))
 	}
 	return out, said, nil
 }

@@ -278,3 +278,26 @@ func TestARuleThatCannotBeAppliedToPastPurchasesIsStillReturnedAndSaidSo(t *test
 		t.Errorf("the answer does not say applying failed and how to retry: %q", said)
 	}
 }
+
+func TestARulePreviewAndTheRuleMadeCountEveryChangeBeyondTheListedFew(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var rows []model.Entry
+	for i := range 60 {
+		rows = append(rows, shop(bought("2027-05-03", "1111", model.Cents(100+i)), "Bulkshop"))
+	}
+	h.alsoRead(rows...)
+	alex := h.claude(h.alex.Email)
+	args := map[string]any{"contains": "bulkshop", "band": "any", "category": h.newCategory("Ruled"), "past": true}
+
+	var preview ruleAnswer
+	said, _ := call(t, alex, "preview_category_rule", args, &preview.Preview)
+	if preview.Preview.Changes != 60 || !strings.Contains(said, "60 would change") {
+		t.Errorf("preview counts %d changes, said %q", preview.Preview.Changes, said)
+	}
+	var made ruleAnswer
+	said, _ = call(t, alex, "create_category_rule", args, &made)
+	if !strings.Contains(said, "60 past purchases changed") {
+		t.Errorf("made: %q", said)
+	}
+}
