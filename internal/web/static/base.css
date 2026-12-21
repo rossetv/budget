@@ -187,6 +187,22 @@ h2 {
   scrollbar-width: none;
   transform-origin: 50% 0;
 }
+/* Insights is stepped into, not slid in. While the sheets move, the blue carries on below the hero, with
+   the gradient where it always is and plain blue beyond it, so that no edge shows. */
+.screen.ins.stepping {
+  background: none;
+  overflow: hidden;
+}
+.stepping .ins-hero {
+  overflow: visible;
+}
+.stepping .ins-hero > .sky,
+.week.dropped .hero .sky {
+  bottom: -900px;
+  background:
+    linear-gradient(168deg, var(--h1) 25%, var(--h3)) 0 0 / 100% var(--sky) no-repeat,
+    var(--h3);
+}
 .sr {
   position: absolute;
   width: 1px;
