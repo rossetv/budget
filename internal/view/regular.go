@@ -109,11 +109,14 @@ func (s *sight) regularPayment(g rules.Regular, c conv, leftOut bool) model.Regu
 	if g.Cadence == model.CadenceWeekly {
 		p.Day %= 7 // the rules count from Monday as 1 to Sunday as 7
 	}
-	// What was paid before the look-back is not shown: not when, nor at what price. A payment last made before it
-	// stays listed, as the household's commitment, with its next day, but with no amount.
+	// What was paid before the look-back is not shown: not when, nor at what price. A payment still running shows
+	// the charge it is expected to make; a stopped one, which has nothing to come, shows no amount.
 	from := s.money.from()
 	if from != "" && g.LastSeen < from {
-		p.LastSeen, p.Amount = "", 0
+		p.LastSeen = ""
+		if g.Flag == model.RegularStopped {
+			p.Amount = 0
+		}
 	}
 	if g.Previous != nil && (from == "" || g.PreviousDay >= from) {
 		prev := c.cents(*g.Previous)

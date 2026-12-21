@@ -157,10 +157,11 @@ func TestAMemberSeesTheHouseholdsRegularPaymentsButNothingFromBeforeTheirLookBac
 		t.Error("the admin lost the gym's date")
 	}
 
-	// Last paid before the look-back, it is still the household's commitment.
+	// Last paid before the look-back, it is still the household's commitment: its next charge shows, the date it was
+	// last paid does not.
 	h.limit(h.sam, model.LookBackPeriod) // from 3 May
 	cloud := find(t, h.regular(h.sam).Coming, "Cloudnest")
-	if cloud.Amount != 0 || cloud.LastSeen != "" || cloud.Next != "2027-05-06" {
+	if cloud.Amount != 5400 || cloud.LastSeen != "" || cloud.Next != "2027-05-06" {
 		t.Errorf("Cloudnest: %+v", cloud)
 	}
 	if got := h.regular(h.sam); got.ComingSum != 6799 || got.Free != h.regular(h.alex).Free {
