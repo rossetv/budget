@@ -5,10 +5,9 @@
   const { h, vars, drawing, icons, catIcon, calm, move, cash, face, api, day, toast } = kit;
 
   const sheet = (name, ...args) => budget.insightsSheets?.[name]?.(...args);
-  const pressable = (el, label, press) => {
-    el.setAttribute('role', 'button');
-    el.tabIndex = 0;
-    el.setAttribute('aria-label', label);
+  // Not a button until the page says there is something to open. A button's content is presentational, so
+  // its name carries the content too.
+  const pressable = (el, press) => {
     el.addEventListener('click', press);
     el.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -112,7 +111,25 @@
     // ---- drawing a range
 
     let recap = null;
-    for (const el of [rings, lines]) pressable(el, 'Recap', () => recap && sheet('recap', recap));
+    for (const el of [rings, lines]) pressable(el, () => recap && sheet('recap', recap));
+    const name = (el) =>
+      el === rings
+        ? ['Recap', ...[...rings.children].map((r) => r.getAttribute('aria-label'))].join('. ')
+        : ['Recap', ...[...lines.children].map((r) => [...r.children].map((c) => c.textContent).join(' '))].join('. ');
+    const arm = () => {
+      for (const el of [rings, lines]) {
+        el.classList.toggle('open', !!recap);
+        if (recap) {
+          el.setAttribute('role', 'button');
+          el.tabIndex = 0;
+          el.setAttribute('aria-label', name(el));
+        } else {
+          el.removeAttribute('role');
+          el.removeAttribute('tabindex');
+          el.removeAttribute('aria-label');
+        }
+      }
+    };
 
     function drawHero(d) {
       const { hero: figures, currency } = d;
@@ -139,16 +156,7 @@
       lines.replaceChildren(first, row(d.range === 'week' ? 'Average day' : 'Average week', average));
 
       recap = d.recap ? d : null;
-      for (const el of [rings, lines]) {
-        el.classList.toggle('open', !!recap);
-        if (recap) {
-          el.setAttribute('role', 'button');
-          el.tabIndex = 0;
-        } else {
-          el.removeAttribute('role');
-          el.removeAttribute('tabindex');
-        }
-      }
+      arm();
     }
 
     const ringWords = {
@@ -173,6 +181,7 @@
       );
       vars(rings, { '--n': d.buckets.length });
       rings.classList.toggle('wait', !armed);
+      arm();
       if (armed && !dropped) drop();
     }
 
