@@ -50,7 +50,8 @@
     const start = row?.getBoundingClientRect();
     if (swap) {
       $('.panel', sheet).replaceWith(panel);
-      motions = motions.filter((motion) => shared.has(motion) || !motion.cancel());
+      motions.filter((motion) => !shared.has(motion)).forEach((motion) => motion.cancel());
+      motions = motions.filter((motion) => shared.has(motion));
     } else {
       from = row || document.activeElement;
       sheet.replaceChildren(dim, panel);
@@ -63,9 +64,22 @@
     unwatch();
     const syncBody = () => body.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 1);
     syncBody();
+    // The body's own box stays put when its content grows, so each child is watched too. Bars that grow by
+    // a transform change no box at all: the body is measured again once the animations in it end.
     const resizing = new ResizeObserver(syncBody);
-    resizing.observe(panel);
-    const changing = new MutationObserver(syncBody);
+    const sizes = () => {
+      for (const motion of panel.getAnimations({ subtree: true })) motion.finished.then(syncBody, () => {});
+      resizing.disconnect();
+      resizing.observe(panel);
+      resizing.observe(body);
+      for (const child of body.children) resizing.observe(child);
+    };
+    sizes();
+    requestAnimationFrame(sizes);
+    const changing = new MutationObserver(() => {
+      sizes();
+      syncBody();
+    });
     changing.observe(panel, {
       subtree: true,
       childList: true,
@@ -75,6 +89,7 @@
     });
     watchers = [resizing, changing];
     document.fonts?.ready.then(syncBody);
+    body.addEventListener('load', syncBody, true);
 
     const isWide = wide();
     const base = { fill: 'both', easing: EASE, duration: 520 };
