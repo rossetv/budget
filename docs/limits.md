@@ -59,6 +59,8 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A payment that misses its usual day by more than the allowance is flagged as stopped and no longer counts as still to come. Leaving one out is shared by the household and lasts until someone brings it back.
 - Free to spend is what is left of the period less the regular payments still to come, so a payment the app has not found is not in it.
 - A category limit is a week (the budget period) or a calendar month, in the account's currency. Income categories have none.
+- A limit shows no forecast in its first days: the first day of a week, the first two days of a month, counted from when tracking starts or a member's look-back.
+- A category with no limit shows what was spent in it this calendar month, within a member's look-back.
 - Trends show the last 8 weeks or 6 months. The current one is not over yet, so its total is so far.
 - Search covers every transaction a person may see, with text of at most 200 characters; a member's look-back still applies.
 - A category rule matches text in the purchase's name and an amount band, tried in order, first match wins. It never overrides a category a person picked.
