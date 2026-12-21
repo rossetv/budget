@@ -2711,6 +2711,58 @@ try {
     }
   }
 
+  // The wide card's legend: Spent is the period's own spent figure and only shows above nothing, and what is
+  // free never reads as a negative figure beside a legend of nothing.
+  await withState('regular', 'alex', async (dev) => {
+    await check('the regular payments card legend shows what was spent only when something was, and reads short by when payments exceed what is left', async () => {
+      const page = await open(dev.address, computer);
+      const { today } = await asJson(page, '/api/period?ago=0');
+      const first = `${today.slice(0, 8)}01`;
+      const legend = async () => {
+        await page.run('location.reload()');
+        await page.run(PAGE_HELPERS);
+        await fromMenu(page, 'Regular payments', 'Regular payments');
+        await page.until(`!!top_().querySelector('button.reg') && top_().querySelectorAll('.reg-legend div').length >= 2`, 'the legend');
+        await page.settled();
+        return page.run(`({
+          lines: [...top_().querySelectorAll('.reg-legend div')].map((d) => [d.querySelector('span').textContent, d.querySelector('b').textContent]),
+          big: top_().querySelector('.deck-fig .fig').textContent,
+          free: top_().querySelector('.reg-bar i:first-child').getBoundingClientRect().width,
+        })`);
+      };
+      const body = { amount: 120000, every: 'month', day: 1 };
+      const budgetOf = async (amount) => {
+        const [saved] = await (amount === 120000
+          ? ask(page, 'POST', '/api/budgets', { first, ...body })
+          : ask(page, 'PUT', `/api/budgets/${first}`, { first, ...body, amount }));
+        expect(saved === 204, `a monthly budget of ${amount} answered ${saved}`);
+      };
+      const euros = (cents) => `€${(cents / 100).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`;
+
+      await budgetOf(120000);
+      const roomy = await legend();
+      const { period } = await asJson(page, '/api/period?ago=0');
+      const spent = roomy.lines.find(([label]) => label === 'Spent');
+      expect(period.spent > 0, `nothing was spent by ${today}, so the legend has no figure to match`);
+      expect(spent?.[1] === euros(period.spent), `the legend reads ${JSON.stringify(roomy.lines)} with ${period.spent} spent`);
+      expect(roomy.lines[0][0] === 'Free to spend' && roomy.lines[0][1] === roomy.big && roomy.free > 0, `the free line reads ${JSON.stringify(roomy)}`);
+
+      // a budget the payments to come do not fit in: the free line says how short, and the bar has no free part
+      await budgetOf(5000);
+      const short = await legend();
+      const owed = short.lines.find(([label]) => label === 'Still to come')?.[1];
+      expect(short.big.startsWith('-') || short.big.startsWith('−'), `the big figure reads ${short.big}, not a negative`);
+      expect(short.lines[0][0] === 'Short by' && short.lines[0][1] === short.big.replace(/^[-−]/, '') && short.free === 0, `the legend reads ${JSON.stringify(short)}`);
+      expect(owed && !/Free to spend/.test(short.lines.map((l) => l[0]).join()), `the legend reads ${JSON.stringify(short.lines)}`);
+      // a period that has begun today has spent nothing, and the legend has no Spent line
+      expect((await ask(page, 'POST', '/api/budgets', { first: today, amount: 120000, every: 'month', day: Number(today.slice(8)) }))[0] === 204, 'a budget from today was not saved');
+      const none = await legend();
+      expect(!none.lines.some(([label]) => label === 'Spent'), `the legend reads ${JSON.stringify(none.lines)} with nothing spent`);
+      await fits(page);
+      await finished(page);
+    });
+  }, '2027-05-04');
+
   await withState('regular', 'alex', async (dev) => {
     await check('a weekly payment is counted each time it falls before the end of a month’s budget', async () => {
       const page = await open(dev.address, phone);
@@ -2860,6 +2912,35 @@ try {
     });
     expect(bars.some((bar) => bar.line != null), `no ${by} has a budget to draw`);
   }
+  // the newest budget's figure sits above the chart, inside its width, and touches no bar, amount or ▲ mark
+  async function keyClear(page) {
+    await pause(600);
+    const found = await page.run(`(() => {
+      const chart = top_().querySelector('.tr-chart');
+      const key = top_().querySelector('.tr-key')?.getBoundingClientRect();
+      if (!key) return null;
+      const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+      const crowded = chart.classList.contains('crowded');
+      const others = [];
+      for (const bar of chart.querySelectorAll('.tr-bar')) {
+        const fill = bar.querySelector('.tr-fill');
+        const f = fill.getBoundingClientRect();
+        others.push(['bar', box(f)]);
+        const amount = bar.querySelector('.tr-amt');
+        if (amount.offsetParent) others.push(['amount', box(amount.getBoundingClientRect())]);
+        if (fill.classList.contains('above')) others.push(['mark', { left: f.left, right: f.right, top: f.top - (crowded ? 17 : 35), bottom: f.top - (crowded ? 17 : 35) + 11 }]);
+      }
+      const c = chart.getBoundingClientRect();
+      const chips = top_().querySelector('.chips').getBoundingClientRect();
+      if (key.top < chips.bottom + 4) others.push(['row of chips', box(chips)]);
+      const hit = others.find(([, o]) => key.left < o.right && o.left < key.right && key.top < o.bottom && o.top < key.bottom);
+      return { inside: key.left >= c.left - 0.5 && key.right <= c.right + 0.5, hit: hit?.[0] || null, marks: others.filter(([what]) => what === 'mark').length };
+    })()`);
+    expect(found, 'the chart has no budget figure above it');
+    expect(found.inside, 'the budget figure spills outside the chart');
+    expect(!found.hit, `the budget figure lies over a ${found.hit}`);
+    return found;
+  }
   // the card of each bar tapped in turn, with nothing printed as a missing value
   async function everyBarCompares(page) {
     const count = await page.run(`top_().querySelectorAll('.tr-bar').length`);
@@ -2923,9 +3004,25 @@ try {
       expect(rows.length > 10 && rows.every((r) => dated.test(r)), `a row does not read as a dated one: ${rows.find((r) => !dated.test(r))}`);
       expect(rows.every((r) => /^Today /.test(r) || !/\d:\d\d/.test(r)), 'a row that is not from today shows a time');
       expect(rows.some((r) => /^(?:Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}) · [A-Z]/.test(r)), `no row reads day · category: ${rows.slice(0, 4)}`);
-      const line = await page.run(`top_().querySelector('.srch-line').innerText`);
-      const since = `since 1 ${began.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}`;
-      expect(line.includes(` ${since}`), `the total line reads “${line}”, not since ${since}`);
+      const month = (style) => began.toLocaleDateString('en-GB', { month: style, timeZone: 'UTC' });
+      if (size === computer) {
+        // the card beside the list has room for the month in full
+        const head = await page.run(`top_().querySelector('.srch > .deck-card .deck-head small, .deck-card .deck-head small').textContent`);
+        expect(head.endsWith(`since 1 ${month('long')}`), `the card reads “${head}”, not since 1 ${month('long')}`);
+      } else {
+        // the line on a phone is short, and the date does not come apart over two lines
+        const found = await page.run(`(() => {
+          const span = top_().querySelector('.srch-line').children[1];
+          const text = span.firstChild;
+          const at = text.data.indexOf('since');
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, text.data.length);
+          return { line: top_().querySelector('.srch-line').innerText, pieces: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
+        })()`);
+        expect(new RegExp(` since 1 ${month('short')}(?![a-z])`).test(found.line), `the total line reads “${found.line}”, not since 1 ${month('short')}`);
+        expect(found.pieces === 1, `the date of “${found.line}” is on ${found.pieces} lines`);
+      }
       await snap(page, 'search-dated');
 
       // a note written in the sheet shows on the row behind it
@@ -2956,6 +3053,49 @@ try {
       await finished(page);
     }));
   }
+
+  // A top-up reads as the budget allowance by its badge alone, and the other rows keep their category.
+  for (const size of [{ width: 360, height: 640 }, computer]) {
+    await withState('search', 'alex', (dev) => check(`Search shows a top-up by its badge only, and other rows with their category at ${size.width}x${size.height}`, async () => {
+      const page = await open(dev.address, size);
+      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      await page.run(`document.querySelector('.lookup').click()`);
+      await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search with purchases');
+      for (let i = 0; i < 30 && (await page.run(`!top_().querySelector('.srch-more').hidden`)); i++) {
+        const had = await page.run(`top_().querySelectorAll('.srch-list li').length`);
+        await page.run(`top_().querySelector('.srch-more').click()`);
+        await page.until(`top_().querySelectorAll('.srch-list li').length > ${had}`, 'more results');
+      }
+      const rows = await page.run(`[...top_().querySelectorAll('.srch-list li')].map((li) => ({ up: li.classList.contains('topup'), small: li.querySelector('.what small').textContent, badge: li.querySelector('small.badge')?.textContent || '' }))`);
+      const ups = rows.filter((r) => r.up);
+      expect(ups.length > 0, `no top-up among ${rows.length} results`);
+      expect(ups.every((r) => r.badge === 'Budget allowance' && !/Allowance/i.test(r.small)), `a top-up reads ${JSON.stringify(ups.find((r) => r.badge !== 'Budget allowance' || /Allowance/i.test(r.small)))}`);
+      expect(rows.some((r) => !r.up && / · [A-Z]/.test(r.small)), 'no ordinary row names its category');
+      await finished(page);
+    }));
+  }
+
+  // A search that falls back to the account's currency, where a rate is missing, opens sheets in that currency, not the one the home page shows.
+  for (const [state, symbol] of [['tenge', '₸'], ['tenge-earlier', '€']]) await withState(state, '', async (dev) => {
+    await check(`a result of a search in ${state} opens a sheet in the currency of its row`, async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      await page.run(`document.querySelector('.lookup').click()`);
+      await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search with purchases');
+      await page.settled();
+      for (const at of [0, 1, 2]) {
+        const row = await page.run(`top_().querySelectorAll('.srch-list .buy')[${at}].innerText.match(/${symbol}[\\d,.]+/)?.[0]`);
+        await page.run(`top_().querySelectorAll('.srch-list .buy')[${at}].click()`);
+        await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+        await settleSheet(page);
+        const big = await page.run(`document.querySelector('#sheet .paid').innerText`);
+        expect(row && big.includes(row), `the row reads ${row} and its sheet ${JSON.stringify(big)}`);
+        await page.run(`document.querySelector('#sheet button.shut').click()`);
+        await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+      }
+      await finished(page);
+    });
+  });
 
   for (const size of narrowPhones) {
     for (const dark of [false, true]) {
@@ -3100,8 +3240,44 @@ try {
       const said = await page.run(`byText_('button.limits-row', 'Transport', top_()).querySelector('.sub span').textContent`);
       const day = new Date(`${from}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
       expect(said.endsWith(` spent since ${day}`), `Transport reads “${said}”, not since ${day}`);
+      // the forecast counts from that day, so the card's pace is the API's figure, put in words
+      await tap(page, 'button.limits-row', 'Transport');
+      const row = await page.run(`${limitOf('Transport')}`);
+      const pace = await page.run(`top_().querySelector('.limits-card').innerText`);
+      const gap = Math.round(Math.abs(row.forecast - row.limit) / 100);
+      const wanted = row.over ? `about €${gap.toLocaleString('en-GB')} over` : `about €${gap.toLocaleString('en-GB')} to spare`;
+      expect(Math.abs(row.forecast - row.limit) < 50 || pace.includes(`At this pace, ${wanted} by `), `Transport's card reads “${pace}” for a forecast of ${row.forecast} against ${row.limit}`);
       await fits(page);
       await finished(page);
+    });
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('a forecast within half a unit of a limit reads as on course, and a larger gap as a figure', async () => {
+      for (const [extra, words] of [[40, /^On course to land right on the limit by \S/m], [-40, /^On course to land right on the limit by \S/m], [150, /^At this pace, about €[\d,]+ over by /m]]) {
+        const page = await open(dev.address, { width: 360, height: 640 }, false, (page) =>
+          page.send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `(() => {
+              const ask = window.fetch;
+              window.fetch = async (...args) => {
+                const answer = await ask(...args);
+                if (!String(args[0]?.url || args[0]).endsWith('/api/limits')) return answer;
+                const found = await answer.json();
+                for (const row of found.rows) if (row.limit) { row.forecast = row.limit + ${extra}; row.over = ${extra} > 0; }
+                return new Response(JSON.stringify(found), { status: 200, headers: { 'Content-Type': 'application/json' } });
+              };
+            })()`,
+          }),
+        );
+        await fromMenu(page, 'Limits', 'Limits');
+        await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+        await tap(page, 'button.limits-row', 'Groceries');
+        await page.settled();
+        const card = await page.run(`top_().querySelector('.limits-card').innerText`);
+        expect(words.test(card), `a forecast ${extra} from the limit reads “${card}”`);
+        await fits(page);
+        await finished(page);
+      }
     });
   });
 
@@ -3148,6 +3324,7 @@ try {
     const amounts = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => [b.querySelector('.tr-amt').textContent, !!b.querySelector('.tr-amt').offsetParent, b.querySelector('.tr-amt').scrollWidth - b.clientWidth])`);
     expect(amounts.every(([said, shown, spill]) => /^€[\d,]+$/.test(said) && shown && spill <= 0), `the amounts over the bars read ${JSON.stringify(amounts)}`);
     await ticksAlign(page, 'week');
+    expect((await keyClear(page)).marks > 0, 'no bar is over its budget to check the figure against');
     await everyBarCompares(page);
     // the bar of the week so far is compared against the average of the others, and says so
     await page.run(`top_().querySelectorAll('.tr-bar')[${weeks - 1}].click()`);
@@ -3164,6 +3341,7 @@ try {
     await page.until(`top_().querySelectorAll('.tr-bar').length !== ${weeks} && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the months');
     await page.until(`/Budget €/.test(top_().innerText) && /Against the average month/.test(top_().innerText)`, 'the months against their budget');
     await ticksAlign(page, 'month');
+    await keyClear(page);
     await everyBarCompares(page);
     await page.run(`top_().querySelectorAll('.tr-bar')[top_().querySelectorAll('.tr-bar').length - 1].click()`);
     expect(await page.run(`top_().querySelector('.tr-cap')?.textContent`) === 'So far, against the average month', 'the month so far is not headed so');
@@ -3183,15 +3361,34 @@ try {
         await barsFit(page);
         await fits(page);
         await ticksAlign(page, 'week');
+        await keyClear(page);
         await tap(page, '.segment button', 'Months');
         await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
         await barsFit(page);
         await fits(page);
         await ticksAlign(page, 'month');
+        await keyClear(page);
         await finished(page);
       }
     });
 
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('every category chip of trends has spending behind it', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
+      for (const by of ['week', 'month']) {
+        const { categories } = await asJson(page, `/api/trends?by=${by}`);
+        expect(categories.length > 1, `${by}: ${categories.length} categories to chip`);
+        for (const one of categories) {
+          const { bars } = await asJson(page, `/api/trends?by=${by}&category=${one.id}`);
+          expect(bars.some((bar) => bar.total > 0), `${one.name} has a chip by ${by} and no spending`);
+        }
+      }
+      await finished(page);
+    });
   });
 
   await withState('trends', 'alex', async (dev) => {
@@ -3247,6 +3444,7 @@ try {
         expect(shown.crowded && (hidden ? shown.amounts === 0 : shown.amounts > 6), `at ${size.width} the chart shows ${JSON.stringify(shown)}`);
         await barsFit(page);
         await fits(page);
+        await keyClear(page);
         await snap(page, 'trends-crowded');
         await finished(page);
       }
