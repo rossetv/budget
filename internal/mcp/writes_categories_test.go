@@ -838,3 +838,36 @@ func TestAnIncomeDefaultForAPayerBeyondTheLookBackIsNotFound(t *testing.T) {
 		t.Errorf("stored for a hidden payer: %+v %v", d, err)
 	}
 }
+
+func TestARulesOrFrozenPickSetToTheSameCategoryIsRewrittenAsClaudes(t *testing.T) {
+	h := newHome(t)
+	cat := h.newCategory("Odds")
+	id := h.idOf("Corner Grocer")
+	r, err := h.store.CreateRule(t.Context(), model.CategoryRule{Contains: "grocer", Band: model.BandAny, Category: cat})
+	h.must(err)
+	_, err = h.store.ApplyRule(t.Context(), r.ID, []string{id})
+	h.must(err)
+	if got := h.purchaseNow(id); got.CategoryID != cat || got.CategorySet != "rule" {
+		t.Fatalf("setup: %d %q", got.CategoryID, got.CategorySet)
+	}
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 || out.Changed[0].Before.Source != "rule" || out.Changed[0].After == nil || out.Changed[0].After.Source != "claude" {
+		t.Fatalf("answer: %+v", out)
+	}
+}
+
+func TestSetPurchaseCategoriesDescriptionNamesTheSourceFieldsAndHowPuttingBackIsRecorded(t *testing.T) {
+	h := newHome(t)
+	res, err := h.claude(h.sam.Email).ListTools(t.Context(), nil)
+	h.must(err)
+	for _, tool := range res.Tools {
+		if tool.Name != "set_purchase_categories" {
+			continue
+		}
+		if strings.Contains(tool.Description, "categorySet") || !strings.Contains(tool.Description, "categorySource") ||
+			!strings.Contains(tool.Description, "recorded as Claude's pick") {
+			t.Errorf("description: %s", tool.Description)
+		}
+	}
+}
