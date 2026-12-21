@@ -184,7 +184,7 @@ func TestLimitAtEightyThenOverBothComeTheSameDay(t *testing.T) {
 	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitMonth, Limit: 12000, Left: 2400, State: model.LimitCaution}
 	f := &fake{page: pageAt(wed), lim: model.Limits{Currency: eur, Rows: []model.LimitRow{row}}}
 	got := run(t, f, dublin, mask(model.AlertLimit), wed)
-	if len(got) != 1 || got[0].Title != "Eating out is at 80%" || got[0].Body != "€24 left of €120 this month" {
+	if len(got) != 1 || got[0].Silent || got[0].Title != "Eating out is at 80%" || got[0].Body != "€24 left of €120 this month" {
 		t.Fatalf("caution: %v", got)
 	}
 	if got[0].Subject != "3|2027-05-01|80" {
