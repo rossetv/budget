@@ -91,11 +91,15 @@
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     }
 
+    let asked = 0; // the newest request; an older answer is dropped
+
     async function toggle(p, button) {
       if (button.disabled) return;
       button.disabled = true;
+      const mine = ++asked;
       try {
-        draw(await api(p.leftOut ? 'DELETE' : 'PUT', `/api/regular/${encodeURIComponent(p.stream)}/out`), p.stream);
+        const answer = await api(p.leftOut ? 'DELETE' : 'PUT', `/api/regular/${encodeURIComponent(p.stream)}/out`);
+        if (mine === asked) draw(answer, p.stream);
         budget.reread();
       } catch (failure) {
         button.disabled = false;
