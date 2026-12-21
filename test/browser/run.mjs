@@ -2687,6 +2687,153 @@ try {
     });
   });
 
+  // ---- limits and trends
+
+  const small = (page) =>
+    page.run(`[...top_().querySelectorAll('button, input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.className || e.textContent)`);
+  const limitOf = (name) => `fetch('/api/limits').then((r) => r.json()).then((j) => j.rows.find((r) => r.name === ${quoted(name)}))`;
+  // every bar is wide enough to tap, and its label stays under it.
+  async function barsFit(page) {
+    const shape = await page.run(`[...top_().querySelectorAll('.tr-bar')].map((b) => [b.getBoundingClientRect().width, b.querySelector('.tr-lab').scrollWidth - b.querySelector('.tr-lab').clientWidth])`);
+    expect(shape.every(([width]) => width >= 30), `a bar is under 30px wide: ${shape.map(([w]) => Math.round(w))}`);
+    expect(shape.every(([, spill]) => spill <= 0), 'a bar’s label spills over its neighbour');
+  }
+  const raise = (page) => page.run(`top_().querySelectorAll('.stepper button')[1].click()`);
+
+  await everyLook('limits show each category with its state, and a raised limit is saved after a pause', 'limits', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await fromMenu(page, 'Limits', 'Limits');
+    await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+    await page.settled();
+    const text = await page.run(`top_().innerText`);
+    for (const word of ['Groceries', 'Eating out', 'Transport', 'Set a limit', 'even pace today', 'Shared by the household']) {
+      expect(text.includes(word), `Limits lacks “${word}”: ${text.slice(0, 200)}`);
+    }
+    // eating out is 80% used, transport is over, groceries is neither; each limit has its even-pace marker
+    const flag = (name) => page.run(`byText_('button.limits-row', ${quoted(name)}, top_()).querySelector('.flag')?.textContent || ''`);
+    expect((await flag('Eating out')) === '80% used', `Eating out is flagged “${await flag('Eating out')}”`);
+    expect((await flag('Transport')) === 'Over the limit', `Transport is flagged “${await flag('Transport')}”`);
+    expect((await flag('Groceries')) === '', 'Groceries is flagged');
+    expect(await page.run(`top_().querySelectorAll('.limits-row .meter b[style*="--at"]').length`) === 3, 'a limit lacks its even-pace marker');
+    expect(!/0\.00/.test(text), 'a figure shows as 0.00');
+    await fits(page);
+    const tiny = await small(page);
+    expect(!tiny.length, `targets under 44px: ${tiny}`);
+    await snap(page, 'limits');
+    await tap(page, 'button.limits-row', 'Eating out');
+    await raise(page);
+    await page.until(`${limitOf('Eating out')}.then((r) => r.limit === 13000)`, 'the raised limit to be saved');
+    await page.until(`top_().querySelector('.limits-card').innerText.includes('€130')`, 'the card to show €130');
+    await finished(page);
+  });
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('limits changed in two categories at once are both kept, and a limit is each week or each month', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await fromMenu(page, 'Limits', 'Limits');
+      await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+      await tap(page, 'button.limits-row', 'Groceries');
+      await raise(page);
+      await tap(page, 'button.limits-row', 'Eating out');
+      await raise(page);
+      await page.until(`Promise.all([${limitOf('Groceries')}, ${limitOf('Eating out')}]).then(([g, e]) => g.limit === 31000 && e.limit === 13000)`, 'both limits to be saved');
+      await tap(page, 'button', 'Each week');
+      await page.until(`${limitOf('Eating out')}.then((r) => r.every === 'week')`, 'a weekly limit');
+      await page.until(`byText_('button.limits-row', 'Eating out', top_()).innerText.includes('a week')`, 'the row to say a week');
+      await tap(page, 'button', 'Each month');
+      await page.until(`${limitOf('Eating out')}.then((r) => r.every === 'month')`, 'a monthly limit');
+      await fits(page);
+      await finished(page);
+    });
+
+    await check('a limit the server refuses is told on its own card only', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await fromMenu(page, 'Limits', 'Limits');
+      await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
+      const id = (await page.run(`${limitOf('Transport')}`)).category;
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = (url, init) =>
+          init?.method === 'PUT' && String(url).endsWith('/api/limits/${id}')
+            ? Promise.resolve(new Response('{"code":"bad-request","field":"amount"}', { status: 400 }))
+            : real(url, init);
+      })()`);
+      await tap(page, 'button.limits-row', 'Transport');
+      await raise(page);
+      await page.until(`!!top_().querySelector('.limits-wrong')`, 'the refusal on Transport');
+      const card = await page.run(`top_().querySelector('.limits-card').innerText`);
+      expect(/Not saved/.test(card) && !/Saving/.test(card), `the card of a refused limit reads: ${card.split('\\n').slice(0, 6)}`);
+      await tap(page, 'button.limits-row', 'Groceries');
+      await page.settled();
+      expect(await page.run(`!top_().querySelector('.limits-wrong')`), 'Groceries shows Transport’s refusal');
+      await tap(page, 'button.limits-row', 'Transport');
+      await page.until(`!!top_().querySelector('.limits-wrong')`, 'the refusal to stay with Transport');
+      expect(await page.run(`${limitOf('Transport')}.then((r) => r.limit === 4000)`), 'the refused amount was saved');
+      await finished(page);
+    });
+  });
+
+  await everyLook('trends switch between weeks and months and pick a category, and a bar compares with the average', 'trends', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await fromMenu(page, 'Trends', 'Trends');
+    await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
+    await page.settled();
+    const text = await page.run(`top_().innerText`);
+    for (const word of ['Weeks', 'Months', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only']) {
+      expect(text.includes(word), `Trends lacks “${word}”: ${text.slice(0, 200)}`);
+    }
+    const weeks = await page.run(`top_().querySelectorAll('.tr-bar').length`);
+    await barsFit(page);
+    await fits(page);
+    const tiny = await small(page);
+    expect(!tiny.length, `targets under 44px: ${tiny}`);
+    await snap(page, 'trends');
+    const head = () => page.run(`top_().querySelector('.tr-card .deck-head b').textContent`);
+    const first = await head();
+    await page.run(`top_().querySelectorAll('.tr-bar')[1].click()`);
+    expect((await head()) !== first && (await page.run(`top_().querySelectorAll('.tr-bar')[1].getAttribute('aria-pressed')`)) === 'true', 'a tapped bar is not compared');
+    await tap(page, '.segment button', 'Months');
+    await page.until(`top_().querySelectorAll('.tr-bar').length !== ${weeks} && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the months');
+    await page.until(`/Budget €/.test(top_().innerText) && /Against the average month/.test(top_().innerText)`, 'the months against their budget');
+    await tap(page, 'button.chip', 'Groceries');
+    await page.until(`/Groceries/.test(top_().querySelector('.tr-card .deck-head small').textContent) && top_().querySelector('.tr-card').innerText.includes('than the average month')`, 'Groceries against its average');
+    await fits(page);
+    await finished(page);
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends bars stay readable on a 360 wide phone, by week and by month, in both colour schemes', async () => {
+      for (const dark of [false, true]) {
+        const page = await open(dev.address, { width: 360, height: 640 }, dark);
+        await fromMenu(page, 'Trends', 'Trends');
+        await page.until(`top_().querySelectorAll('.tr-bar').length > 6`, 'the weeks');
+        await barsFit(page);
+        await fits(page);
+        await tap(page, '.segment button', 'Months');
+        await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
+        await barsFit(page);
+        await fits(page);
+        await finished(page);
+      }
+    });
+  });
+
+  for (const [state, screen] of [['limits', 'Limits'], ['trends', 'Trends']]) {
+    await withState(state, 'sam', async (dev) => {
+      await check(`a member sees no amount of 0.00 on ${screen}, and it fits a 360 wide phone`, async () => {
+        for (const dark of [false, true]) {
+          const page = await open(dev.address, { width: 360, height: 640 }, dark);
+          await fromMenu(page, screen, screen);
+          await page.until(`!!top_().querySelector('.limits-row, .tr-bar')`, 'the screen');
+          await page.settled();
+          expect(!/0\.00/.test(await page.run(`top_().innerText`)), `${screen} shows 0.00`);
+          await fits(page);
+          await finished(page);
+        }
+      });
+    });
+  }
+
   // ---- a member
 
   await withState('usual', 'sam', async (dev) => {
