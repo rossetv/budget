@@ -879,14 +879,13 @@
           'span.what',
           h('b', p.name),
           h('small', capital([p.time, how, kindWord(p)].filter(Boolean).join(', '))),
-          p.topUp
-            ? h('small.badge', kit.catIcon('star'), 'Budget allowance')
-            : p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
+          p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
+          p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
           'span.sum',
-          h(`em${green ? '.back' : ''}`, moneyIn && '+', big),
+          h(`em${green ? '.back' : ''}`, moneyIn && p.amount !== 0 && '+', big),
           small && h('small', small),
         ),
       ),

@@ -1947,7 +1947,18 @@ try {
       await openPurchaseSheet(page, 'Sam Quill');
       const big = await page.run(`document.querySelector('#sheet .paid').className + '|' + document.querySelector('#sheet .paid').textContent`);
       expect(!big.includes('back') && big.includes('+'), `the sheet amount of Sam Quill left out reads ${big}`);
+      const paidBack = () => page.run(`document.querySelector('#sheet .paid').classList.contains('back')`);
       await flipExcluded(page, sam.id, false);
+      await openPurchaseSheet(page, 'Sam Quill');
+      expect(await paidBack(), 'the sheet amount of Sam Quill counted is not green');
+      await page.run(`document.getElementById('exclude-switch').click()`);
+      await page.until(`document.querySelector('#sheet .paid').classList.contains('off')`, 'the sheet amount to fade');
+      expect(!(await paidBack()), 'the sheet amount stays green right after leaving it out');
+      await page.run(`document.getElementById('exclude-switch').click()`);
+      await page.until(`!document.querySelector('#sheet .paid').classList.contains('off')`, 'the sheet amount to come back');
+      expect(await paidBack(), 'the sheet amount is not green again right after counting it');
+      await page.run(`document.querySelector('#sheet button.shut').click()`);
+      await page.until(`document.getElementById('sheet').hidden`, 'the details to close');
       await finished(page);
     });
 
@@ -2008,6 +2019,23 @@ try {
     expect(await rowIs(page, 'li.topup', 'Budget allowance'), 'the top-up row is not tinted');
     const said = await page.run(`${rowWith('Budget allowance')}.querySelectorAll('small.badge, small.cat').length`);
     expect(said === 1, `the top-up row names its allowance ${said} times, not once`);
+    // A top-up given another category shows it beside the badge.
+    const topUp = (await daysOf(page)).flatMap((d) => d.purchases).find((p) => p.topUp);
+    const { categories } = await asJson(page, '/api/period?ago=0');
+    const salary = categories.find((c) => c.name === 'Salary');
+    const give = (id) => ask(page, 'PUT', `/api/purchases/${encodeURIComponent(topUp.id)}/category`, { categoryId: id });
+    const [saved] = await give(salary.id);
+    expect(saved === 200, `giving the top-up Salary answered ${saved}`);
+    await page.open(dev.address);
+    await page.run(PAGE_HELPERS);
+    await page.settled();
+    const named = await page.run(`${rowWith('Budget allowance')}.querySelectorAll('small.badge, small.cat').length`);
+    expect(named === 2 && (await listRow(page, 'Budget allowance')).includes('Salary'), `the top-up given Salary shows ${named} lines`);
+    const [back] = await give(categories.find((c) => c.allowance).id);
+    expect(back === 200, `putting the top-up back answered ${back}`);
+    await page.open(dev.address);
+    await page.run(PAGE_HELPERS);
+    await page.settled();
     await openPurchaseSheet(page, 'Budget allowance');
     const locked = await page.run(`document.getElementById('exclude-switch').disabled && !document.getElementById('exclude-switch').checked`);
     expect(locked, 'the switch of the top-up is not locked off');

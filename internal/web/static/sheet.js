@@ -515,6 +515,7 @@
         await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/excluded`, { excluded: wanted });
         p.excluded = wanted;
         $('.paid', sheet)?.classList.toggle('off', wanted);
+        $('.paid', sheet)?.classList.toggle('back', back && !wanted);
         $('.kindline', sheet)?.replaceChildren(aboutPayment(p));
         budget.reread();
       } catch (failure) {
