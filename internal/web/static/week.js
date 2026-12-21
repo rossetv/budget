@@ -545,14 +545,14 @@
     bar.classList.toggle('two', extra > 0 && budget > 0);
     vars(bar.children[0], { '--v': `${budget}%` });
     vars(bar.children[1], { '--l': `${budget}%`, '--v': `${extra}%` });
-    rowsOfSplit(past ? 'past' : w.budget === null ? 'extra' : 'budget', named(w), still);
+    rowsOfSplit(past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget', named(w), still);
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);
     else {
       const coming = w.now.expected;
-      split.firstElementChild.classList.toggle('due', !!coming && w.budget !== null);
+      split.firstElementChild.classList.toggle('due', !!coming);
       split.firstElementChild.classList.toggle('late', !!coming?.late);
-      if (w.budget !== null) {
+      if (coming || w.budget !== null) {
         const left = cash(coming ? coming.amount : w.now.budgetLeft);
         roll(figures[0], left, still);
         const of = coming ? `due ${dueDay(coming)}` : `of ${round(w.budget)}`;
