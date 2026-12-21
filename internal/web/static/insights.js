@@ -111,6 +111,9 @@
 
     // ---- drawing a range
 
+    let recap = null;
+    for (const el of [rings, lines]) pressable(el, 'Recap', () => recap && sheet('recap', recap));
+
     function drawHero(d) {
       const { hero: figures, currency } = d;
       const hidden = figures.hidden || !figures.leftOver;
@@ -135,8 +138,17 @@
         : '–';
       lines.replaceChildren(first, row(d.range === 'week' ? 'Average day' : 'Average week', average));
 
-      for (const el of [rings, lines]) el.classList.toggle('open', !!d.recap);
-      rings.onclick = lines.onclick = d.recap ? () => sheet('recap', d) : null;
+      recap = d.recap ? d : null;
+      for (const el of [rings, lines]) {
+        el.classList.toggle('open', !!recap);
+        if (recap) {
+          el.setAttribute('role', 'button');
+          el.tabIndex = 0;
+        } else {
+          el.removeAttribute('role');
+          el.removeAttribute('tabindex');
+        }
+      }
     }
 
     const ringWords = {
