@@ -543,6 +543,41 @@
 .paid.back {
   color: var(--good);
 }
+.buy > .mark {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--mute);
+}
+.buy > .mark svg {
+  width: 20px;
+  height: 20px;
+}
+.buy > .mark.in {
+  color: var(--good);
+}
+li.off .buy {
+  opacity: 0.45;
+}
+li.off .buy em {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+li.topup .buy {
+  background: var(--tint);
+}
+.buy small.badge {
+  width: fit-content;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--well);
+  font-size: 12px;
+}
 .buy.lifted {
   visibility: hidden;
 }

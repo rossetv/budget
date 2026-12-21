@@ -807,27 +807,57 @@
 
   const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
 
+  // Rows with no face show a mark instead; a missing icon falls back to the tag.
+  const markIcon = (name) => (icons[name] || kit.catIcon)();
+  const markOf = { move: 'between', exchange: 'exchange', check: 'check', foreign: 'globe' };
+
+  // What a row is, when it is not a plain purchase.
+  function kindWord(p) {
+    if (p.kind === 'check') return p.way.kind === 'card' ? 'card check' : 'no amount';
+    const word = {
+      move: 'between your accounts',
+      exchange: 'exchange',
+      cancelled: 'cancelled',
+      declined: 'declined',
+      scheduled: 'scheduled',
+      other: 'not booked',
+      foreign: 'other currency',
+    }[p.kind];
+    if (word) return word;
+    if (p.as === 'refund') return 'refund';
+    if (p.as === 'income') return 'money in';
+    return p.excluded && p.excludedBy === 'person' ? 'excluded' : '';
+  }
+
+  const counts = (p) => !p.excluded && (p.as === 'spending' || p.as === 'refund');
+
   function row(p) {
-    const back = p.amount < 0;
+    const green = (p.as === 'refund' || p.as === 'income') && !p.excluded;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
     const cat = p.category ? categoryOf(p) : null;
-    const { big, small } = amounts(p);
+    let { big, small } = amounts(p);
+    if (p.kind === 'foreign') {
+      big = p.original?.amount ? paidAs(p.original) : '';
+      small = '';
+    }
+    const mark = !p.by && (markOf[p.kind] || (p.as === 'income' ? 'in' : 'tag'));
     return h(
-      'li',
+      `li${p.topUp ? '.topup' : ''}${p.excluded ? '.off' : ''}`,
       h(
         'button.buy',
         { 'data-k': keys.get(p), onclick: (e) => budget.details(p, e.currentTarget) },
-        face(buyer(p.by)),
+        mark ? h(`span.mark${green ? '.in' : ''}`, markIcon(mark)) : face(buyer(p.by)),
         h(
           'span.what',
           h('b', p.name),
-          h('small', capital([p.time, how, back && 'money back'].filter(Boolean).join(', '))),
+          h('small', capital([p.time, how, kindWord(p)].filter(Boolean).join(', '))),
           p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
+          p.topUp && h('small.badge', 'Budget allowance'),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
           'span.sum',
-          h(`em${back ? '.back' : ''}`, back && '+', big),
+          h(`em${green ? '.back' : ''}`, green && '+', big),
           small && h('small', small),
         ),
       ),
@@ -857,7 +887,7 @@
               '.day',
               { 'data-k': d.date },
               h('h3', dayName(d.date, period)),
-              h('span', cash(d.total, false, ago)),
+              h('span', d.purchases.some(counts) ? cash(d.total, false, ago) : ''),
             ),
             h('ul', d.purchases.map(row)),
           ),
@@ -1286,7 +1316,9 @@
     const news = fresh.days.flatMap((d) => d.purchases).filter((p) => !known.has(keys.get(p)));
     if (news.length > 1) toast(`${news.length} new purchases`, true);
     else if (!news.length) toast(`Nothing new since ${since}`, true);
-    else if (news[0].amount < 0) toast(`Money back, ${cash(-news[0].amount)}`, true);
+    else if (news[0].as === 'refund') toast(`Refund, ${cash(-news[0].amount)}`, true);
+    else if (news[0].as === 'income') toast(`Money in, ${cash(-news[0].amount)}`, true);
+    else if (news[0].as !== 'spending') toast('1 new transaction', true);
     else toast(`1 new purchase, ${cash(news[0].amount)}`, true);
   }
 
