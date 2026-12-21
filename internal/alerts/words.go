@@ -126,40 +126,36 @@ func onCourseWords(over, perDay model.Cents, today, last model.Date, cur model.C
 func lateTopUpWords(e model.Expected, every model.Length, cur model.Currency) (title, body string) {
 	usual := "on " + e.On
 	if d, err := model.ParseDate(e.On); err == nil {
-		usual = "on " + d.Weekday().String() + "s"
+		usual = "on " + d.Weekday().String()
 		if every == model.Monthly {
 			usual = "on the " + ordinal(dayOf(d))
 		}
 	}
-	return "Your top-up is late", fmt.Sprintf("The usual %s, due %s, has not arrived.", cash(e.Amount, cur), usual)
+	return "The top-up is late", fmt.Sprintf("The %s usually arrives %s.", wholeCash(e.Amount, cur), usual)
 }
 
+// regularWords is only for a payment whose flag is up, down or stopped, and whose last date the person is shown.
 func regularWords(p model.RegularPayment, cur model.Currency) (title, body string) {
+	every := "a month"
+	if p.Cadence == model.CadenceWeekly {
+		every = "a week"
+	}
 	switch p.Flag {
 	case model.RegularStopped:
-		since := "lately"
-		if p.LastSeen != "" {
-			since = "since " + monthName(p.LastSeen)
-		}
-		every := "a month"
-		if p.Cadence == model.CadenceWeekly {
-			every = "a week"
-		}
-		body = ""
 		if p.Amount > 0 {
 			body = fmt.Sprintf("Usually %s %s.", cash(p.Amount, cur), every)
 		}
-		return fmt.Sprintf("%s not seen %s: stopped?", p.Name, since), body
+		return fmt.Sprintf("%s not seen since %s: stopped?", p.Name, monthName(p.LastSeen)), body
 	case model.RegularUp, model.RegularDown:
 		dir := "up"
 		if p.Flag == model.RegularDown {
 			dir = "down"
 		}
-		body = cash(p.Amount, cur)
+		body = fmt.Sprintf("%s %s", cash(p.Amount, cur), every)
 		if p.Previous != nil {
-			body += fmt.Sprintf(", %s from %s", dir, cash(*p.Previous, cur))
+			body += fmt.Sprintf(", was %s", cash(*p.Previous, cur))
 		}
-		return fmt.Sprintf("%s went %s", p.Name, dir), body
+		return fmt.Sprintf("%s went %s", p.Name, dir), body + "."
 	}
 	return "", ""
 }

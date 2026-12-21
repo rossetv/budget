@@ -16,6 +16,15 @@ type fake struct {
 	periods, regs int
 	limits        int
 	zone          *time.Location
+	// newest is when the banks were last read at all; the page's own Updated is the oldest read.
+	newest *time.Time
+}
+
+func (f *fake) NewestRead(context.Context, model.Person) (*time.Time, error) {
+	if f.newest != nil {
+		return f.newest, nil
+	}
+	return f.page.Updated, nil
 }
 
 func (f *fake) Period(ctx context.Context, _ model.Person, _ int) (model.PeriodPage, error) {
@@ -52,7 +61,7 @@ func pageAt(read time.Time) model.PeriodPage {
 	budget := model.Cents(70000)
 	return model.PeriodPage{
 		State: model.StateLive, Currency: eur, Today: "2027-05-05",
-		Freshness: model.Freshness{Updated: &read, AgeSeconds: 60},
+		Freshness: model.Freshness{Updated: &read},
 		Period: &model.PeriodFigures{
 			PeriodSum: model.PeriodSum{
 				Period: model.Period{First: "2027-05-03", Last: "2027-05-09", Every: model.Weekly},
@@ -100,7 +109,8 @@ func TestOnCourseIsQuietWhenThePaceLeavesMoney(t *testing.T) {
 
 func TestStalePageSuppressesKindsOneThreeAndFour(t *testing.T) {
 	f := &fake{page: pageAt(wed)}
-	f.page.AgeSeconds = 4 * 3600
+	old := wed.Add(-4 * time.Hour)
+	f.newest = &old
 	f.reg = model.RegularPage{Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: model.RegularUp, Amount: 1399}}}
 	f.lim = model.Limits{Rows: []model.LimitRow{{Category: 3, Name: "Eating out", State: model.LimitOver}}}
 	got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertRegular, model.AlertLimit), wed)
@@ -139,7 +149,7 @@ func TestLateTopUpWaitsForNineOnTheDayAfterItsAllowance(t *testing.T) {
 		t.Fatalf("at 09:00: %v", got)
 	}
 	if got[0].Subject != "2027-05-03" || got[0].Day != "" || got[0].TTL != 43200 ||
-		got[0].Body != "The usual €400, due on Mondays, has not arrived." {
+		got[0].Title != "The top-up is late" || got[0].Body != "The €400 usually arrives on Monday." {
 		t.Errorf("got %+v", got[0])
 	}
 }
@@ -150,22 +160,20 @@ func TestRegularPaymentWordsForPriceUpDownAndStopped(t *testing.T) {
 	f.reg = model.RegularPage{
 		Currency: eur,
 		Coming: []model.RegularPayment{
-			{Stream: "a", Name: "StreamBox", Flag: model.RegularUp, Amount: 1399, Previous: &prev},
-			{Stream: "b", Name: "Gym", Flag: model.RegularDown, Amount: 1199, Previous: &prev},
-			{Stream: "c", Name: "Quiet", Flag: model.RegularUp, Amount: 500, LeftOut: true},
+			{Stream: "a", Name: "StreamBox", Cadence: model.CadenceMonthly, Flag: model.RegularUp, FlagDay: "2027-04-08", Amount: 1399, Previous: &prev},
+			{Stream: "b", Name: "Gym", Cadence: model.CadenceWeekly, Flag: model.RegularDown, FlagDay: "2027-04-30", Amount: 1199, Previous: &prev},
+			{Stream: "c", Name: "Quiet", Flag: model.RegularUp, FlagDay: "2027-04-08", Amount: 500, LeftOut: true},
 			{Stream: "d", Name: "Plain", Flag: model.RegularNone, Amount: 500},
 		},
 		Stopped: []model.RegularPayment{
-			{Stream: "e", Name: "StreamBox", Flag: model.RegularStopped, Amount: 1199, LastSeen: "2026-11-20"},
-			{Stream: "f", Name: "Old", Flag: model.RegularStopped, LastSeen: ""},
+			{Stream: "e", Name: "Paper", Cadence: model.CadenceMonthly, Flag: model.RegularStopped, FlagDay: "2026-11-20", Amount: 1199, LastSeen: "2026-11-20"},
 		},
 	}
 	got := run(t, f, dublin, mask(model.AlertRegular), wed)
 	want := [][2]string{
-		{"StreamBox went up", "€13.99, up from €11.99"},
-		{"Gym went down", "€11.99, down from €11.99"},
-		{"StreamBox not seen since November: stopped?", "Usually €11.99 a month."},
-		{"Old not seen lately: stopped?", ""},
+		{"StreamBox went up", "€13.99 a month, was €11.99."},
+		{"Gym went down", "€11.99 a week, was €11.99."},
+		{"Paper not seen since November: stopped?", "Usually €11.99 a month."},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %v", got)
@@ -177,6 +185,18 @@ func TestRegularPaymentWordsForPriceUpDownAndStopped(t *testing.T) {
 	}
 	if got[0].Subject == got[1].Subject {
 		t.Error("subjects must differ")
+	}
+}
+
+func TestAStoppedPaymentWhoseLastDateThePersonIsNotShownIsNotToldOf(t *testing.T) {
+	f := &fake{page: pageAt(wed)}
+	f.reg = model.RegularPage{Currency: eur, Stopped: []model.RegularPayment{
+		{Stream: "e", Name: "Old Gym", Flag: model.RegularStopped, FlagDay: "2026-11-20"}, // before the look-back: no last date, no amount
+		{Stream: "f", Name: "Paper", Flag: model.RegularStopped, FlagDay: "2027-03-20", LastSeen: "2027-03-20"},
+	}}
+	got := run(t, f, dublin, mask(model.AlertRegular), wed)
+	if len(got) != 1 || got[0].Title != "Paper not seen since March: stopped?" {
+		t.Errorf("got %v", got)
 	}
 }
 
@@ -221,7 +241,6 @@ func TestEveningIsDueOnlyBetweenNineAndTen(t *testing.T) {
 func TestEveningSaysWhenTheBanksWereLastReadAfterTwelveHours(t *testing.T) {
 	f := &fake{page: pageAt(time.Date(2027, 5, 4, 13, 5, 0, 0, time.UTC))} // Tuesday 14:05 in Dublin
 	f.page.Period.Now.BudgetLeft = 21200
-	f.page.AgeSeconds = 30 * 3600
 	now := time.Date(2027, 5, 5, 20, 30, 0, 0, time.UTC)
 	got := run(t, f, dublin, mask(model.AlertEvening), now)
 	if len(got) != 1 || got[0].Body != "€53 a day until Sunday. Banks last read Tuesday 14:05" {
@@ -273,18 +292,39 @@ func TestLimitThatJumpsPastTheLimitSendsOnlyTheOverAlert(t *testing.T) {
 	}
 }
 
-func TestRegularPaymentSubjectChangesWithTheNewAmount(t *testing.T) {
+func TestRegularPaymentSubjectFollowsTheDayOfTheChangeNotTheAmountInTheShownCurrency(t *testing.T) {
 	f := &fake{page: pageAt(wed)}
-	subject := func(amount model.Cents) string {
-		f.reg = model.RegularPage{Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: model.RegularUp, Amount: amount}}}
+	subject := func(flag model.RegularFlag, day model.Date, amount model.Cents) string {
+		prev := amount - 200
+		f.reg = model.RegularPage{Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: flag, FlagDay: day, Amount: amount, Previous: &prev}}}
 		got := run(t, f, dublin, mask(model.AlertRegular), wed)
 		if len(got) != 1 {
 			t.Fatalf("got %v", got)
 		}
 		return got[0].Subject
 	}
-	if a, b := subject(1399), subject(1499); a == b {
-		t.Errorf("same subject %q for two amounts", a)
+	// The amount is the one the person is shown, so it moves with the rate from day to day.
+	if a, b := subject(model.RegularUp, "2027-04-08", 1399), subject(model.RegularUp, "2027-04-08", 1402); a != b {
+		t.Errorf("the subject moved with the amount: %q then %q", a, b)
+	}
+	if a, b := subject(model.RegularUp, "2027-04-08", 1399), subject(model.RegularUp, "2027-05-08", 1399); a == b {
+		t.Errorf("a second rise has the subject %q of the first", a)
+	}
+}
+
+func TestKindsOneToFourGoByTheNewestReadWhileTheBanksAreReadHoursApart(t *testing.T) {
+	// One bank was read six hours ago, the other just now: the page speaks of the older read.
+	oldest := wed.Add(-6 * time.Hour)
+	f := &fake{page: pageAt(oldest), newest: &wed}
+	f.page.AgeSeconds = 6 * 3600
+	f.reg = model.RegularPage{Currency: eur, Coming: []model.RegularPayment{{Stream: "s", Name: "StreamBox", Flag: model.RegularUp, FlagDay: "2027-04-08", Amount: 1399}}}
+	if got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertRegular), wed); len(got) != 2 {
+		t.Errorf("got %v", got)
+	}
+	both := wed.Add(-4 * time.Hour)
+	f.newest = &both
+	if got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertRegular), wed); len(got) != 0 {
+		t.Errorf("when every bank is old: %v", got)
 	}
 }
 
@@ -293,7 +333,6 @@ func TestEveningOnTheLastDayJoinsItsSentencesWithOneFullStop(t *testing.T) {
 	f := &fake{page: pageAt(read)}
 	f.page.Period.Now.BudgetLeft = 21200
 	f.page.Period.Last = f.page.Today
-	f.page.AgeSeconds = 30 * 3600
 	got := run(t, f, dublin, mask(model.AlertEvening), time.Date(2027, 5, 5, 20, 30, 0, 0, time.UTC))
 	if len(got) != 1 || got[0].Body != "Today is the last day. Banks last read Saturday 14:05" {
 		t.Fatalf("got %+v", got)

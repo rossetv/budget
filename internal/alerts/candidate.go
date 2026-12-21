@@ -30,6 +30,8 @@ type Views interface {
 	Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error)
 	Regular(ctx context.Context, p model.Person) (model.RegularPage, error)
 	Limits(ctx context.Context, p model.Person) (model.Limits, error)
+	// NewestRead is when the banks were last read successfully, by the one read most recently.
+	NewestRead(ctx context.Context, p model.Person) (*time.Time, error)
 }
 
 // Alert is one notification a person is due. Day is the local date of the kinds sent once a day, empty for the
@@ -78,7 +80,16 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	if page.Period == nil || page.Period.Now == nil {
 		return nil, 0, nil
 	}
-	fresh := page.State == model.StateLive && page.Updated != nil && time.Duration(page.AgeSeconds)*time.Second <= freshFor
+	// The page's own age is of the bank read longest ago. Banks are read on their own turns, hours apart, so
+	// what is judged here is the newest read: a change is told once any bank has lately been read.
+	fresh := false
+	if page.State == model.StateLive && pageKinds {
+		newest, err := v.NewestRead(ctx, p)
+		if err != nil {
+			return nil, 0, err
+		}
+		fresh = newest != nil && now.Sub(*newest) <= freshFor
+	}
 	cur := page.Currency
 	add := func(k model.AlertKind, subject, day, title, body string) {
 		ttl := longTTL
@@ -111,7 +122,8 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		worked |= model.AlertRegular.Bit()
 		for _, g := range changed(reg) {
 			title, body := regularWords(g, reg.Currency)
-			add(model.AlertRegular, g.Stream+"|"+string(g.Flag)+"|"+strconv.FormatInt(int64(g.Amount), 10), "", title, body)
+			// The subject holds nothing that moves with the rate, so that a change is told once.
+			add(model.AlertRegular, g.Stream+"|"+string(g.Flag)+"|"+string(g.FlagDay), "", title, body)
 		}
 	}
 	if on(model.AlertLimit) && fresh {
@@ -189,12 +201,16 @@ func lateEnough(e model.Expected, every model.Length, read *time.Time, loc *time
 	return err == nil && !read.Before(start)
 }
 
-// changed are the regular payments whose flag is up, down or stopped, those left out apart.
+// changed are the regular payments whose flag is up, down or stopped, those left out apart, and a stopped one
+// whose last date the person is not shown, as they are not to learn from the alert what their look-back hides.
 func changed(reg model.RegularPage) []model.RegularPayment {
 	var out []model.RegularPayment
 	for _, list := range [][]model.RegularPayment{reg.Coming, reg.Later, reg.Stopped} {
 		for _, g := range list {
-			if !g.LeftOut && (g.Flag == model.RegularUp || g.Flag == model.RegularDown || g.Flag == model.RegularStopped) {
+			if g.LeftOut || g.FlagDay == "" {
+				continue
+			}
+			if g.Flag == model.RegularUp || g.Flag == model.RegularDown || g.Flag == model.RegularStopped && g.LastSeen != "" {
 				out = append(out, g)
 			}
 		}

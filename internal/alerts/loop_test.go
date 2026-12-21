@@ -114,9 +114,10 @@ func TestAlertsTurnedOnSendNothingOfWhatAlreadyStood(t *testing.T) {
 func TestAlertsLookedAtWhileFiguresAreStaleAreStillSeededWhenFiguresComeBack(t *testing.T) {
 	h := newHome(t, mask(model.AlertLimit))
 	h.f.lim = model.Limits{Rows: []model.LimitRow{limitRow(3, model.LimitCaution), limitRow(4, model.LimitOver)}}
-	h.f.page.AgeSeconds = 5 * 3600
+	old := wed.Add(-5 * time.Hour)
+	h.f.newest = &old
 	h.pass(t)
-	h.f.page.AgeSeconds = 60
+	h.f.newest = nil
 	h.pass(t)
 	if h.snd.count() != 0 {
 		t.Fatalf("sent %d of what already stood", h.snd.count())
@@ -126,12 +127,10 @@ func TestAlertsLookedAtWhileFiguresAreStaleAreStillSeededWhenFiguresComeBack(t *
 func TestALateTopUpAlreadyLateWhileFiguresWereStaleIsSeededNotSent(t *testing.T) {
 	h := newHome(t, mask(model.AlertLateTopUp))
 	h.f.page.Period.Now.Expected = &model.Expected{Amount: 40000, On: "2027-05-03", Late: true}
-	h.f.page.AgeSeconds = 5 * 3600
 	h.now = time.Date(2027, 5, 6, 10, 0, 0, 0, time.UTC)
-	h.pass(t)
+	h.pass(t) // the banks were last read on Wednesday: too long ago to say
 	read := time.Date(2027, 5, 6, 9, 30, 0, 0, time.UTC)
 	h.f.page.Updated = &read
-	h.f.page.AgeSeconds = 60
 	h.pass(t)
 	if h.snd.count() != 0 {
 		t.Fatalf("sent %d of a top-up that was already late", h.snd.count())
@@ -239,5 +238,26 @@ func TestPruneKeepsTheOnceRowsOfAWindowStillRunning(t *testing.T) {
 	h.pass(t)
 	if h.snd.count() != 1 {
 		t.Fatalf("sent %d, want 1", h.snd.count())
+	}
+}
+
+func TestTurningAKindBackOnSendsNothingOfWhatStillStands(t *testing.T) {
+	h := newHome(t, mask(model.AlertLimit))
+	h.f.lim = model.Limits{Rows: []model.LimitRow{limitRow(3, model.LimitCaution)}}
+	h.pass(t) // seeds what stands
+	device := model.PushDevice{Person: h.p.ID, Endpoint: "https://push.example/secret-a", P256dh: "k", Auth: "a"}
+	device.Kinds = mask(model.AlertEvening)
+	if err := h.st.SavePushDevice(t.Context(), device); err != nil {
+		t.Fatal(err)
+	}
+	h.pass(t)
+	h.f.lim.Rows = append(h.f.lim.Rows, limitRow(4, model.LimitCaution)) // came up while the kind was off
+	device.Kinds = mask(model.AlertLimit)
+	if err := h.st.SavePushDevice(t.Context(), device); err != nil {
+		t.Fatal(err)
+	}
+	h.pass(t)
+	if h.snd.count() != 0 {
+		t.Fatalf("sent %d of what already stood when the kind was turned back on", h.snd.count())
 	}
 }
