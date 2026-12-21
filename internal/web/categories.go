@@ -7,27 +7,14 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// categoryInput checks a category as the page gives it: a name of 1 to 30 characters, and a drawing the
-// page has.
-func categoryInput(in model.CategoryInput) (name string, icon string, err error) {
-	name, ok := validName(in.Name)
-	if !ok {
-		return "", "", badField("name")
-	}
-	if !model.ValidIcon(in.Icon) {
-		return "", "", badField("icon")
-	}
-	return name, in.Icon, nil
-}
-
 func (s *server) addCategory(w http.ResponseWriter, r *http.Request, _ model.Person) error {
 	var in model.CategoryInput
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	name, icon, err := categoryInput(in)
+	name, icon, err := model.CheckCategory(in)
 	if err != nil {
-		return err
+		return asProblem(err)
 	}
 	if err := s.store.AddCategory(r.Context(), name, icon); err != nil {
 		return err
@@ -44,9 +31,9 @@ func (s *server) changeCategory(w http.ResponseWriter, r *http.Request, _ model.
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	name, icon, err := categoryInput(in)
+	name, icon, err := model.CheckCategory(in)
 	if err != nil {
-		return err
+		return asProblem(err)
 	}
 	if err := s.store.RenameCategory(r.Context(), id, name, icon); err != nil {
 		return err
@@ -99,8 +86,8 @@ func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, 
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if in.CategoryID != nil && *in.CategoryID < 0 {
-		return badField("categoryId")
+	if err := model.CheckPurchaseCategory(in.CategoryID); err != nil {
+		return asProblem(err)
 	}
 	list, err := s.view.Purchase(r.Context(), me, id)
 	if err != nil {

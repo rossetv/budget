@@ -1,0 +1,141 @@
+package model
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func fieldOf(err error) string {
+	var f *FieldError
+	if errors.As(err, &f) {
+		return f.Field
+	}
+	return ""
+}
+
+func TestNamesAreTrimmedAndBounded(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in, want, field string
+	}{
+		{"  Food ", "Food", ""},
+		{strings.Repeat("é", 30), strings.Repeat("é", 30), ""},
+		{strings.Repeat("é", 31), "", "name"},
+		{"   ", "", "name"},
+		{"a\tb", "", "name"},
+		{"a\xffb", "", "name"},
+	} {
+		got, err := CheckName(c.in)
+		if fieldOf(err) != c.field || (c.field == "" && got != c.want) {
+			t.Errorf("CheckName(%q) = %q, %v; want %q, field %q", c.in, got, err, c.want, c.field)
+		}
+	}
+}
+
+func TestACategoryNeedsAKnownIcon(t *testing.T) {
+	t.Parallel()
+	name, icon, err := CheckCategory(CategoryInput{Name: " Pets ", Icon: CategoryIcons[0]})
+	if err != nil || name != "Pets" || icon != CategoryIcons[0] {
+		t.Fatalf("got %q %q %v", name, icon, err)
+	}
+	if f := fieldOf(second(CheckCategory(CategoryInput{Name: "Pets", Icon: "nope"}))); f != "icon" {
+		t.Errorf("bad icon field = %q", f)
+	}
+	if f := fieldOf(second(CheckCategory(CategoryInput{Name: "", Icon: CategoryIcons[0]}))); f != "name" {
+		t.Errorf("bad name field = %q", f)
+	}
+}
+
+func second(_, _ string, err error) error { return err }
+
+func TestADayMustBeARealCalendarDay(t *testing.T) {
+	t.Parallel()
+	for d, want := range map[Date]bool{"2024-02-29": true, "2023-02-29": false, "2024-2-9": false, "": false, "x": false} {
+		if got := ValidDay(d); got != want {
+			t.Errorf("ValidDay(%q) = %v", d, got)
+		}
+	}
+}
+
+func TestTrackingNeedsAFromThatIsEmptyOrADay(t *testing.T) {
+	t.Parallel()
+	empty, day, junk := Date(""), Date("2024-03-01"), Date("2024-13-01")
+	if _, err := CheckTracking(nil); fieldOf(err) != "from" {
+		t.Errorf("nil: %v", err)
+	}
+	if _, err := CheckTracking(&junk); fieldOf(err) != "from" {
+		t.Errorf("junk: %v", err)
+	}
+	if c, err := CheckTracking(&empty); err != nil || c.From != "" {
+		t.Errorf("empty: %v %v", c, err)
+	}
+	if c, err := CheckTracking(&day); err != nil || c.From != day {
+		t.Errorf("day: %v %v", c, err)
+	}
+}
+
+func TestABudgetNamesTheFieldAtFault(t *testing.T) {
+	t.Parallel()
+	ok := BudgetInput{Amount: 100, Rhythm: Rhythm{Every: Monthly, Day: 31}}
+	with := func(f func(*BudgetInput)) BudgetInput { in := ok; f(&in); return in }
+	for name, c := range map[string]struct {
+		in    BudgetInput
+		field string
+	}{
+		"fine":               {ok, ""},
+		"top amount":         {with(func(b *BudgetInput) { b.Amount = MaxBudget }), ""},
+		"zero amount":        {with(func(b *BudgetInput) { b.Amount = 0 }), "amount"},
+		"too much":           {with(func(b *BudgetInput) { b.Amount = MaxBudget + 1 }), "amount"},
+		"bad first":          {with(func(b *BudgetInput) { b.First = "2024-02-30" }), "first"},
+		"long pick":          {with(func(b *BudgetInput) { b.Pick = strings.Repeat("a", MaxPick+1) }), "pick"},
+		"pick at limit":      {with(func(b *BudgetInput) { b.Pick = strings.Repeat("a", MaxPick) }), ""},
+		"matched skips rest": {BudgetInput{Matched: true, Pick: "x"}, ""},
+		"matched long pick":  {BudgetInput{Matched: true, Pick: strings.Repeat("a", MaxPick+1)}, "pick"},
+		"no rhythm":          {with(func(b *BudgetInput) { b.Every = "" }), "every"},
+		"daily with day":     {with(func(b *BudgetInput) { b.Every, b.Day = Daily, 1 }), "day"},
+		"daily":              {with(func(b *BudgetInput) { b.Every, b.Day = Daily, 0 }), ""},
+		"weekly day 8":       {with(func(b *BudgetInput) { b.Every, b.Day = Weekly, 8 }), "day"},
+		"weekly day 7":       {with(func(b *BudgetInput) { b.Every, b.Day = Weekly, 7 }), ""},
+		"monthly day 32":     {with(func(b *BudgetInput) { b.Day = 32 }), "day"},
+		"monthly day 0":      {with(func(b *BudgetInput) { b.Day = 0 }), "day"},
+		"first ignores day":  {with(func(b *BudgetInput) { b.First, b.Day = "2024-03-01", 99 }), ""},
+		"first, bad every":   {with(func(b *BudgetInput) { b.First, b.Every = "2024-03-01", "yearly" }), "every"},
+	} {
+		if got := fieldOf(CheckBudget(c.in)); got != c.field {
+			t.Errorf("%s: field %q, want %q", name, got, c.field)
+		}
+	}
+}
+
+func TestTimeZoneCurrencyAndPurchaseCategory(t *testing.T) {
+	t.Parallel()
+	if CheckTimeZone("") != nil || CheckTimeZone("Europe/Dublin") != nil {
+		t.Error("empty and a real zone are fine")
+	}
+	if fieldOf(CheckTimeZone("Mars/Base")) != "timeZone" || fieldOf(CheckTimeZone("Local")) != "timeZone" {
+		t.Error("unknown zones are refused")
+	}
+
+	other := OwnCurrencies[0]
+	if k, w, err := CheckCurrency("", "EUR"); k != "" || w || err != nil {
+		t.Error("empty stays empty")
+	}
+	if k, w, err := CheckCurrency("EUR", "EUR"); k != "" || w || err != nil {
+		t.Error("the account's own is kept as empty")
+	}
+	if k, w, err := CheckCurrency(other, "ZZZ"); k != other || !w || err != nil {
+		t.Errorf("an offered currency is kept and wakes rates: %q %v %v", k, w, err)
+	}
+	if _, _, err := CheckCurrency("QQQ", "EUR"); fieldOf(err) != "currency" {
+		t.Error("an unknown currency is refused")
+	}
+
+	zero, neg, pos := int64(0), int64(-1), int64(5)
+	if CheckPurchaseCategory(nil) != nil || CheckPurchaseCategory(&zero) != nil || CheckPurchaseCategory(&pos) != nil {
+		t.Error("nil, 0 and a positive id are fine")
+	}
+	if fieldOf(CheckPurchaseCategory(&neg)) != "categoryId" {
+		t.Error("a negative id is refused")
+	}
+}

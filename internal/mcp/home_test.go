@@ -111,7 +111,7 @@ func newHome(t *testing.T) *home {
 	}))
 
 	log := slog.New(slog.NewTextHandler(h.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	srv := httptest.NewServer(New(h.view, h.find, access.New(team, audiences), log))
+	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store}, access.New(team, audiences), log))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
 	return h

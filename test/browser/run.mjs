@@ -456,6 +456,32 @@ try {
       await finished(page);
     });
 
+    await check('the admin opens Categories from Settings, adds a category, renames it and removes it', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const saved = async () => ((await (await fetch(dev.site + '/api/settings')).json()).categories || []).map((c) => c.name);
+      await tap(page, 'button.row', 'Categories');
+      await page.until(`heading_() === 'Categories'`, 'Categories');
+      await tap(page, 'button.row', 'Add a category');
+      await page.until(`heading_() === 'Add a category'`, 'the form');
+      await type(page, 'input[name=name]', 'Pets');
+      await tap(page, 'button', 'Add');
+      await page.until(`heading_() === 'Categories' && !!byText_('button.row', 'Pets')`, 'Pets in the list');
+      expect((await saved()).includes('Pets'), 'Pets was not saved');
+      await tap(page, 'button.row', 'Pets');
+      await type(page, 'input[name=name]', 'Animals');
+      await tap(page, 'button', 'Save');
+      await page.until(`heading_() === 'Categories' && !!byText_('button.row', 'Animals')`, 'Animals in the list');
+      const renamed = await saved();
+      expect(renamed.includes('Animals') && !renamed.includes('Pets'), `the rename was not saved: ${renamed}`);
+      await tap(page, 'button.row', 'Animals');
+      await tap(page, 'button', 'Remove Animals');
+      await tap(page, 'button', 'Remove Animals', 'document');
+      await page.until(`heading_() === 'Categories' && !byText_('button.row', 'Animals')`, 'Animals gone');
+      expect(!(await saved()).includes('Animals'), 'Animals was not removed');
+      await finished(page);
+    });
+
     await check('Settings shows the budget and the banks, and opens each', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
@@ -473,6 +499,35 @@ try {
       await page.until(`heading_() === 'Settings'`, 'Settings again');
       await page.run(`byText_('button.row', 'Example Bank').click()`);
       await page.until(`heading_().includes('Example Bank')`, 'the bank');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', 'sam', async (dev) => {
+    await check('a member opens Categories from their profile, adds a category and removes it', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await page.until(`!!byText_('button.row', 'Categories')`, 'the Categories row');
+      await snap(page, 'member-profile');
+      await tap(page, 'button.row', 'Categories');
+      await page.until(`heading_() === 'Categories'`, 'Categories');
+      await tap(page, 'button.row', 'Add a category');
+      await page.until(`heading_() === 'Add a category'`, 'the form');
+      await page.run(`top_().querySelector('label[for]').click()`);
+      await page.until(
+        `document.activeElement === top_().querySelector('input[name=name]') && document.activeElement.id !== 'name'`,
+        'the Name label to focus the category field',
+      );
+      await type(page, 'input[name=name]', 'Pets');
+      await tap(page, 'button', 'Add');
+      await page.until(`heading_() === 'Categories' && !!byText_('button.row', 'Pets')`, 'Pets in the list');
+      await tap(page, 'button.row', 'Pets');
+      await tap(page, 'button', 'Remove Pets');
+      await tap(page, 'button', 'Remove Pets', 'document');
+      await page.until(`heading_() === 'Categories' && !byText_('button.row', 'Pets')`, 'Pets gone');
       await fits(page);
       await finished(page);
     });

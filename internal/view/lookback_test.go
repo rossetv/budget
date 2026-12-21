@@ -120,6 +120,16 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				for _, id := range ids {
 					values = append(values, id)
 				}
+			case reflect.TypeFor[Filter]():
+				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
+			case reflect.TypeFor[[]string]():
+				values = []any{ids, []string{"unknown"}}
+			case reflect.TypeFor[Grouping]():
+				values = []any{ByCategory, ByMerchant, ByWeek, ByMonth, ByPeriod}
+			case reflect.TypeFor[Range]():
+				values = []any{Range{}, Range{From: "2027-02-20"}}
+			case reflect.TypeFor[*Range]():
+				values = []any{(*Range)(nil), &Range{From: "2027-02-20"}}
 			default:
 				t.Fatalf("%s takes a %s: give it one here, so that this test covers it", name, want)
 			}

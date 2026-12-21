@@ -7,6 +7,7 @@ import (
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/view"
 	"github.com/rossetv/budget/internal/web"
 )
@@ -14,7 +15,7 @@ import (
 // parts is what the app is built from. Every check in them is the real one.
 type parts struct {
 	store  model.Store
-	reader model.Reader
+	reader *reader.Reader
 	view   *view.View
 	rates  model.Rates
 	access *access.Checker
@@ -37,7 +38,7 @@ func newApp(p parts) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, p.access, p.log))
+	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates}, p.access, p.log))
 	mux.Handle("GET /static/states/", http.StripPrefix("/static/", http.FileServer(http.Dir(pages))))
 	return mux, nil
 }

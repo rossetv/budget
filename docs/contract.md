@@ -61,9 +61,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
 | `PUT /api/budgets/{first}` | site | admin | `BudgetInput` | 204, in place of that budget; errors as for `POST` |
 | `DELETE /api/budgets/{first}` | site | admin | | 204; 404; 409 `only-budget` |
-| `POST /api/categories` | site | admin | `CategoryInput` | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
-| `PATCH /api/categories/{id}` | site | admin | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
-| `DELETE /api/categories/{id}` | site | admin | | 204; 404. Purchases and merchants that had it become uncategorised |
+| `POST /api/categories` | site | person | `CategoryInput` | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
+| `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
+| `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised |
 | `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
 | `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing category; 403 `out-of-reach` and 404 as `Period` |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
@@ -77,7 +77,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/claim` | site | anyone until claimed | `ClaimRequest` | 204 |
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
-| `/mcp` | mcp | person | | Claude's tools |
+| `/mcp` | mcp | person | | Claude's tools: reads, and writes (admin-only for the budget, tracking start and counted accounts) |
 
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
@@ -183,12 +183,12 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 
 ## Categories and merchants
 
-- A category is a name of 1 to 30 characters and one of `CategoryIcons`. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Only the admin changes the list.
+- A category is a name of 1 to 30 characters and one of `CategoryIcons`. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Any person changes the list; it is the household's.
 - A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`.
 - A purchase's category is settled in order: its own choice (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), then the default of the merchant it is from (`Merchants`), then `DefaultCategoryFor` of the bank's ISO 18245 merchant category code (`Entry.MerchantCode`, empty when the bank sends none). `DefaultCategoryFor` names a built-in id, so a renamed built-in is still found and a removed one is no category. `Purchase.Category` and `CategoryID` are the result; `OwnCategory` says the first step decided it and `MerchantCategoryID` is the merchant's default, 0 when none.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers.
 - A pending entry's own category lasts while it does: a read replaces pending entries and a pending entry books under a new key. `SaveRead` moves the choice to the entry of the next read that matches it in content, direction, amount and currency and is within seven days, and keeps it when the key is merely renamed.
-- Claude's `purchase` carries `category` and `merchant`; `untrusted.shop` is the custom name when one is shown.
+- Claude's `purchase` carries `categoryId` and `categorySource`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 
 ## The budget
 

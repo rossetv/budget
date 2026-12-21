@@ -1,0 +1,566 @@
+package view
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// PageSize is how many purchases one page of Found holds.
+const PageSize = 100
+
+// Basis says in what currency a figure is and how far back the person may see. NoRate is set only when the
+// person chose another currency and a rate was missing: every figure then stays in the account's, and Why says so.
+type Basis struct {
+	Currency  model.Currency  `json:"currency"`
+	Since     model.Date      `json:"since"`
+	TrackFrom model.Date      `json:"trackFrom"`
+	NoRate    *model.RateLine `json:"noRate"`
+	// Rate is the rate the first range's figures were translated at, with Shown and Account the sums of that
+	// range's purchases in the shown currency and in the account's. All are empty when nothing was translated.
+	Rate    *model.RateLine `json:"-"`
+	Shown   model.Cents     `json:"-"`
+	Account model.Cents     `json:"-"`
+}
+
+// Slot is a count and the sum of what they cost.
+type Slot struct {
+	Count int         `json:"count"`
+	Total model.Cents `json:"total"`
+}
+
+func (s *Slot) add(p model.Purchase) {
+	s.Count++
+	s.Total += p.Amount
+}
+
+// CategoryRow is one category's slot; the uncategorised row has ID 0 and no name.
+type CategoryRow struct {
+	model.Category
+	Slot
+}
+
+type CategorySummary struct {
+	Basis
+	Categories    []CategoryRow `json:"categories"`
+	Uncategorised CategoryRow   `json:"uncategorised"`
+}
+
+// Source says where a purchase's category came from.
+type Source string
+
+const (
+	SourceOwn      Source = "own"
+	SourceMerchant Source = "merchant"
+	SourceBank     Source = "bank"
+	SourceNone     Source = "none"
+	// SourceOwnNone is a purchase marked uncategorised on purpose: its own choice, which beats a merchant default.
+	SourceOwnNone Source = "own-none"
+)
+
+// Found is a purchase with where its category came from.
+type Found struct {
+	model.Purchase
+	Source Source `json:"source"`
+}
+
+// Filter narrows purchases; each part that is set must hold. CategoryID 0 asks for no category in particular.
+type Filter struct {
+	From, To      model.Date
+	CategoryID    int64
+	Uncategorised bool         // no category of its own, from the merchant or from the bank's code
+	Merchant      string       // the bank's name for it, or the household's custom one; matched as MerchantKey does
+	Text          string       // in the name, the merchant or the bank's text, whatever the case
+	Min, Max      *model.Cents // on the amount as shown
+	// Bounds, when set, gives Min and Max once the currency the list is shown in is known, which is the
+	// account's when any period of the range has no rate. Its error is Find's.
+	Bounds func(shown model.Currency) (min, max *model.Cents, err error)
+}
+
+type PurchasePage struct {
+	Basis
+	Purchases []Found `json:"purchases"`
+	Total     int     `json:"total"` // all that match, not only this page
+	More      bool    `json:"more"`
+}
+
+// MerchantRow is one merchant, by the bank's name, with the person's rules for it.
+type MerchantRow struct {
+	Merchant   string `json:"merchant"`
+	Key        string `json:"key"`
+	Custom     string `json:"custom"`
+	CategoryID int64  `json:"categoryId"` // the merchant's default; 0 for none
+	Category   string `json:"category"`
+	Slot
+}
+
+type MerchantSummary struct {
+	Basis
+	Merchants []MerchantRow `json:"merchants"`
+	Total     int           `json:"total"` // all merchants, not only those after the offset
+}
+
+// Grouping is how Totals sorts purchases into groups.
+type Grouping string
+
+const (
+	ByCategory Grouping = "category"
+	ByMerchant Grouping = "merchant"
+	ByWeek     Grouping = "week"
+	ByMonth    Grouping = "month"
+	ByPeriod   Grouping = "period"
+)
+
+// Range is a span of days, both ends included; an empty end is open.
+type Range struct{ From, To model.Date }
+
+func (r Range) has(d model.Date) bool { return d >= r.From && (r.To == "" || d <= r.To) }
+
+// Group is one group's slot, with the second range's beside it when one was asked for.
+type Group struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Slot
+	Other *Slot       `json:"other"`
+	Diff  model.Cents `json:"diff"` // Slot.Total less Other.Total
+}
+
+// MaxTimeGroups is how many groups of time Totals keeps: the newest.
+const MaxTimeGroups = 200
+
+type Totals struct {
+	Basis
+	Groups []Group `json:"groups"`
+	// AllGroups is how many groups there were; Cut is "older" when groups of time past MaxTimeGroups were left
+	// off the old end, and empty when none were. The sums are of all of them.
+	AllGroups int    `json:"allGroups"`
+	Cut       string `json:"cut"`
+	Slot
+	Other *Slot       `json:"other"`
+	Diff  model.Cents `json:"diff"`
+}
+
+// scan gives the purchases of the days wanted as the page's list does: only what the person may see, each as
+// the view shows it. The list is translated whole, so that all of it is in one currency whatever is asked of it
+// afterwards.
+func (v *View) scan(ctx context.Context, p model.Person, wanted func(model.Date) bool) (*sight, model.PurchaseList, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return nil, model.PurchaseList{}, err
+	}
+	list := model.PurchaseList{Currency: s.money.rules.Currency(), Purchases: []model.Purchase{}}
+	for _, b := range s.money.spending() {
+		if wanted(b.Day()) {
+			list.Purchases = append(list.Purchases, s.purchase(b))
+		}
+	}
+	return s, list, s.translate(ctx, &list)
+}
+
+// basis says what the list is in. With nothing in it there is no purchase to carry the reason a rate is
+// missing, so it is asked for again.
+func (s *sight) basis(ctx context.Context, list model.PurchaseList, mine func(model.Date) bool) (Basis, error) {
+	b := Basis{Currency: list.Currency, Since: s.money.from(), TrackFrom: s.ledger.Installation.TrackFrom}
+	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil {
+		if list.Purchases[0].Rate.Why != "" {
+			b.NoRate = list.Purchases[0].Rate
+		} else {
+			for _, p := range list.Purchases {
+				if !mine(p.Date) {
+					continue
+				}
+				if b.Rate == nil {
+					b.Rate = p.Rate
+				}
+				b.Shown += p.Amount
+				if p.Paid != nil {
+					b.Account += *p.Paid
+				}
+			}
+			// With none in the first range, a comparison's purchases still say what the figures were translated at.
+			if b.Rate == nil {
+				b.Rate = list.Purchases[0].Rate
+			}
+		}
+	}
+	if _, ok := s.wanted(); ok && len(list.Purchases) == 0 && list.Currency == s.money.rules.Currency() {
+		c, err := s.conversion(ctx, s.money.rules.Today())
+		if err != nil {
+			return Basis{}, err
+		}
+		if !c.active() {
+			b.NoRate = c.line
+		}
+	}
+	return b, nil
+}
+
+func inRange(from, to model.Date) func(model.Date) bool { return Range{from, to}.has }
+
+// CategorySummary counts and adds up the purchases of the days, by the category each shows.
+func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to model.Date) (CategorySummary, error) {
+	s, list, err := v.scan(ctx, p, inRange(from, to))
+	if err != nil {
+		return CategorySummary{}, err
+	}
+	basis, err := s.basis(ctx, list, inRange(from, to))
+	if err != nil {
+		return CategorySummary{}, err
+	}
+	out := CategorySummary{Basis: basis, Categories: []CategoryRow{}}
+	at := map[int64]int{}
+	for _, c := range s.categoryList() {
+		at[c.ID] = len(out.Categories)
+		out.Categories = append(out.Categories, CategoryRow{Category: c})
+	}
+	for _, pu := range list.Purchases {
+		if i, ok := at[pu.CategoryID]; ok && pu.CategoryID != 0 {
+			out.Categories[i].add(pu)
+		} else {
+			out.Uncategorised.add(pu)
+		}
+	}
+	return out, nil
+}
+
+// SourceOf says where a purchase's category came from, as the page does.
+func SourceOf(p model.Purchase) Source {
+	switch {
+	case p.OwnCategory && p.CategoryID == 0:
+		return SourceOwnNone
+	case p.CategoryID == 0:
+		return SourceNone
+	case p.OwnCategory:
+		return SourceOwn
+	case p.MerchantCategoryID != 0:
+		return SourceMerchant
+	}
+	return SourceBank
+}
+
+func (f Filter) matches(p model.Purchase) bool {
+	text := strings.ToLower(f.Text)
+	switch {
+	case f.CategoryID != 0 && p.CategoryID != f.CategoryID,
+		f.Uncategorised && p.CategoryID != 0,
+		f.Merchant != "" && model.MerchantKey(p.Merchant) != model.MerchantKey(f.Merchant),
+		f.Min != nil && p.Amount < *f.Min,
+		f.Max != nil && p.Amount > *f.Max:
+		return false
+	}
+	if text == "" {
+		return true
+	}
+	for _, field := range []string{p.Name, p.Merchant, p.BankText} {
+		if strings.Contains(strings.ToLower(field), text) {
+			return true
+		}
+	}
+	return false
+}
+
+// Find gives the purchases that match the filter, newest first, PageSize of them from offset on.
+func (v *View) Find(ctx context.Context, p model.Person, f Filter, offset int) (PurchasePage, error) {
+	return v.find(ctx, p, f, max(offset, 0), PageSize)
+}
+
+// FindAll gives every purchase that matches the filter, newest first, from one scan of the ledger.
+func (v *View) FindAll(ctx context.Context, p model.Person, f Filter) (PurchasePage, error) {
+	return v.find(ctx, p, f, 0, -1)
+}
+
+func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit int) (PurchasePage, error) {
+	s, list, err := v.scan(ctx, p, inRange(f.From, f.To))
+	if err != nil {
+		return PurchasePage{}, err
+	}
+	basis, err := s.basis(ctx, list, inRange(f.From, f.To))
+	if err != nil {
+		return PurchasePage{}, err
+	}
+	out := PurchasePage{Basis: basis, Purchases: []Found{}}
+	if f.Merchant != "" {
+		key, seen, err := s.merchantKey(f.Merchant)
+		if err != nil {
+			return PurchasePage{}, err
+		}
+		if seen {
+			f.Merchant = key
+		}
+	}
+	if f.Bounds != nil {
+		if f.Min, f.Max, err = f.Bounds(list.Currency); err != nil {
+			return PurchasePage{}, err
+		}
+	}
+	for _, pu := range list.Purchases {
+		if !f.matches(pu) {
+			continue
+		}
+		if out.Total >= offset && (limit < 0 || len(out.Purchases) < limit) {
+			out.Purchases = append(out.Purchases, Found{Purchase: pu, Source: SourceOf(pu)})
+		}
+		out.Total++
+	}
+	out.More = offset+len(out.Purchases) < out.Total
+	return out, nil
+}
+
+// Lookup is one id asked of PurchasesByID: Found is nil when the person cannot have it, whether it is older
+// than their look-back or does not exist.
+type Lookup struct {
+	ID    string `json:"id"`
+	Found *Found `json:"found"`
+}
+
+// PurchasesByID gives each id's purchase as the person sees it, in the order asked, from one load of the ledger.
+func (v *View) PurchasesByID(ctx context.Context, p model.Person, ids []string) ([]Lookup, error) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	list, err := v.list(ctx, p, func(b model.Spending) bool { return want[b.ID()] })
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]model.Purchase{}
+	for _, pu := range list.Purchases {
+		seen[pu.ID] = pu
+	}
+	out := make([]Lookup, 0, len(ids))
+	for _, id := range ids {
+		l := Lookup{ID: id}
+		if pu, ok := seen[id]; ok {
+			l.Found = &Found{Purchase: pu, Source: SourceOf(pu)}
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+// MerchantSummary counts and adds up the purchases of the days by the bank's name for where they were made.
+func (v *View) MerchantSummary(ctx context.Context, p model.Person, from, to model.Date) (MerchantSummary, error) {
+	return v.MerchantSummaryFrom(ctx, p, from, to, 0)
+}
+
+// MerchantSummaryFrom is MerchantSummary without its first offset merchants, biggest first, so that every
+// merchant can be paged; Total is all of them.
+func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to model.Date, offset int) (MerchantSummary, error) {
+	s, list, err := v.scan(ctx, p, inRange(from, to))
+	if err != nil {
+		return MerchantSummary{}, err
+	}
+	basis, err := s.basis(ctx, list, inRange(from, to))
+	if err != nil {
+		return MerchantSummary{}, err
+	}
+	out := MerchantSummary{Basis: basis, Merchants: []MerchantRow{}}
+	at := map[string]int{}
+	for _, pu := range list.Purchases {
+		key := model.MerchantKey(pu.Merchant)
+		i, ok := at[key]
+		if !ok {
+			i = len(out.Merchants)
+			at[key] = i
+			out.Merchants = append(out.Merchants, MerchantRow{
+				Merchant: pu.Merchant, Key: key, Custom: s.merchants[key].Custom,
+				CategoryID: pu.MerchantCategoryID, Category: s.categories[pu.MerchantCategoryID].Name,
+			})
+		}
+		out.Merchants[i].add(pu)
+	}
+	slices.SortStableFunc(out.Merchants, func(a, b MerchantRow) int {
+		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Key, b.Key))
+	})
+	out.Total = len(out.Merchants)
+	out.Merchants = out.Merchants[min(max(offset, 0), out.Total):]
+	return out, nil
+}
+
+// ResolveMerchant gives the key of the merchant that name means among the purchases the person may see, and
+// whether there is one, so that a rule for a merchant they have never seen can be refused. The name is the
+// bank's or the household's custom one, whatever the case; where both could mean a merchant the bank's wins,
+// and a custom name shared by several merchants is refused.
+func (v *View) ResolveMerchant(ctx context.Context, p model.Person, name string) (string, bool, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return "", false, err
+	}
+	return s.merchantKey(name)
+}
+
+func (s *sight) merchantKey(name string) (string, bool, error) {
+	want := model.MerchantKey(name)
+	keys := map[string]bool{}
+	for _, b := range s.money.spending() {
+		keys[model.MerchantKey(s.purchase(b).Merchant)] = true
+	}
+	if keys[want] {
+		return want, true, nil
+	}
+	var found []string
+	for key := range keys {
+		if custom := s.merchants[key].Custom; custom != "" && model.MerchantKey(custom) == want {
+			found = append(found, key)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return "", false, nil
+	case 1:
+		return found[0], true, nil
+	}
+	return "", false, &model.FieldError{Field: "merchant", Message: "Several shops show that name: use the bank's own name for the one meant."}
+}
+
+// MerchantPurchases lists the purchases the person may see from the merchant, newest first.
+func (v *View) MerchantPurchases(ctx context.Context, p model.Person, merchant string) (PurchasePage, error) {
+	return v.Find(ctx, p, Filter{Merchant: merchant}, 0)
+}
+
+// Totals adds up the purchases of a range by group. With a second range, each group has both sums and their
+// difference. Both ranges are in one currency: when one would stay in the account's for want of a rate, both do.
+func (v *View) Totals(ctx context.Context, p model.Person, by Grouping, a Range, b *Range) (Totals, error) {
+	switch by {
+	case ByCategory, ByMerchant, ByWeek, ByMonth, ByPeriod:
+	default:
+		return Totals{}, fmt.Errorf("cannot group by %q", by)
+	}
+	s, list, err := v.scan(ctx, p, func(d model.Date) bool { return a.has(d) || b != nil && b.has(d) })
+	if err != nil {
+		return Totals{}, err
+	}
+	basis, err := s.basis(ctx, list, a.has)
+	if err != nil {
+		return Totals{}, err
+	}
+	out := Totals{Basis: basis, Groups: []Group{}}
+	if b != nil {
+		out.Other = &Slot{}
+	}
+	at := map[string]int{}
+	// A period's sum is translated once, as the page does, so each group of periods adds up account amounts.
+	type asked struct {
+		last        model.Date
+		ago         int
+		mine, other model.Cents
+	}
+	periods, ago := map[int]model.PeriodSum{}, map[string]*asked{}
+	period := func(n int) model.PeriodSum {
+		if _, ok := periods[n]; !ok {
+			periods[n] = s.money.rules.Period(n)
+		}
+		return periods[n]
+	}
+	account := func(p model.Purchase) model.Cents {
+		if p.Paid != nil {
+			return *p.Paid
+		}
+		return p.Amount
+	}
+	for _, pu := range list.Purchases {
+		key, label := s.groupOf(by, pu, period)
+		i, ok := at[key]
+		if !ok {
+			i = len(out.Groups)
+			at[key] = i
+			g := Group{Key: key, Label: label}
+			if b != nil {
+				g.Other = &Slot{}
+			}
+			out.Groups = append(out.Groups, g)
+			n := max(s.money.rules.Ago(pu.Date), 0)
+			ago[key] = &asked{ago: n}
+			if by == ByPeriod {
+				ago[key].last = period(n).Last
+			}
+		}
+		if a.has(pu.Date) {
+			out.Groups[i].add(pu)
+			out.add(pu)
+			ago[key].mine += account(pu)
+		}
+		if b != nil && b.has(pu.Date) {
+			out.Groups[i].Other.add(pu)
+			out.Other.add(pu)
+			ago[key].other += account(pu)
+		}
+	}
+	if _, translated := s.wanted(); by == ByPeriod && translated && out.Currency != s.money.rules.Currency() {
+		out.Total = 0
+		if out.Other != nil {
+			out.Other.Total = 0
+		}
+		for i := range out.Groups {
+			g, w := &out.Groups[i], ago[out.Groups[i].Key]
+			c, err := s.conversion(ctx, s.stands(w.ago, w.last))
+			if err != nil {
+				return Totals{}, err
+			}
+			g.Total = c.cents(w.mine)
+			out.Total += g.Total
+			if g.Other != nil {
+				g.Other.Total = c.cents(w.other)
+				out.Other.Total += g.Other.Total
+			}
+		}
+	}
+	for i := range out.Groups {
+		if g := &out.Groups[i]; g.Other != nil {
+			g.Diff = g.Total - g.Other.Total
+		}
+	}
+	if out.Other != nil {
+		out.Diff = out.Total - out.Other.Total
+	}
+	out.AllGroups = len(out.Groups)
+	if by == ByCategory || by == ByMerchant {
+		slices.SortStableFunc(out.Groups, func(x, y Group) int {
+			return cmp.Or(cmp.Compare(max(y.Total, y.Other.total()), max(x.Total, x.Other.total())), cmp.Compare(x.Key, y.Key))
+		})
+	} else {
+		slices.SortFunc(out.Groups, func(x, y Group) int { return cmp.Compare(x.Key, y.Key) })
+		if len(out.Groups) > MaxTimeGroups {
+			out.Groups = out.Groups[len(out.Groups)-MaxTimeGroups:]
+			out.Cut = "older"
+		}
+	}
+	return out, nil
+}
+
+func (s *Slot) total() model.Cents {
+	if s == nil {
+		return 0
+	}
+	return s.Total
+}
+
+// groupOf gives the key a purchase is grouped under, which sorts in time order for the groups of time, and
+// the words for it.
+func (s *sight) groupOf(by Grouping, p model.Purchase, period func(ago int) model.PeriodSum) (key, label string) {
+	switch by {
+	case ByCategory:
+		if p.CategoryID == 0 {
+			return "0", "Uncategorised"
+		}
+		return strconv.FormatInt(p.CategoryID, 10), p.Category
+	case ByMerchant:
+		return model.MerchantKey(p.Merchant), p.Merchant
+	case ByPeriod:
+		per := period(max(s.money.rules.Ago(p.Date), 0))
+		return string(per.First), string(per.First) + " to " + string(per.Last)
+	}
+	t, _ := time.Parse(time.DateOnly, string(p.Date))
+	if by == ByMonth {
+		return t.Format("2006-01"), t.Format("January 2006")
+	}
+	year, week := t.ISOWeek()
+	key = fmt.Sprintf("%d-W%02d", year, week)
+	return key, key
+}

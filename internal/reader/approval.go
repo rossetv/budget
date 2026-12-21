@@ -149,15 +149,8 @@ func (r *Reader) Finish(_ context.Context, state, code string, v model.Visitor) 
 func (r *Reader) Count(ctx context.Context, accounts []string, v model.Visitor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	keep, err := r.keep(ctx)
+	before, err := r.saveCount(ctx, accounts)
 	if err != nil {
-		return err
-	}
-	var before model.Ledger
-	if err := r.store.Count(ctx, accounts, func(l model.Ledger) model.Kept {
-		before = l
-		return keep(l)
-	}); err != nil {
 		return err
 	}
 	var changed []int64
@@ -173,6 +166,32 @@ func (r *Reader) Count(ctx context.Context, accounts []string, v model.Visitor) 
 		}
 	}
 	return nil
+}
+
+// CountQuietly saves the same choice as Count, with the same refusals, but asks no bank. An account
+// whose tick changed is read in full at the next read of its bank, from the schedule or the page.
+func (r *Reader) CountQuietly(ctx context.Context, accounts []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, err := r.saveCount(ctx, accounts); err != nil {
+		return err
+	}
+	r.log.Info("accounts that count were chosen without reading a bank")
+	return nil
+}
+
+// saveCount gives the ledger as it was before the choice. The caller holds the lock.
+func (r *Reader) saveCount(ctx context.Context, accounts []string) (model.Ledger, error) {
+	keep, err := r.keep(ctx)
+	if err != nil {
+		return model.Ledger{}, err
+	}
+	var before model.Ledger
+	err = r.store.Count(ctx, accounts, func(l model.Ledger) model.Kept {
+		before = l
+		return keep(l)
+	})
+	return before, err
 }
 
 func (r *Reader) Disconnect(ctx context.Context, connection int64, v model.Visitor) error {

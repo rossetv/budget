@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func (fiveHundred) Rate(_ context.Context, from, to string, _ model.Date) (model
 func (h *home) served(opts ...view.Option) {
 	h.t.Helper()
 	v := view.New(h.store, func() time.Time { return noon }, opts...)
-	srv := httptest.NewServer(New(v, h.find, access.New(team, audiences), slog.New(slog.NewTextHandler(h.log, nil))))
+	srv := httptest.NewServer(New(v, h.find, Changes{}, access.New(team, audiences), slog.New(slog.NewTextHandler(h.log, nil))))
 	h.t.Cleanup(srv.Close)
 	h.url = srv.URL
 }
@@ -246,5 +247,124 @@ func TestTheInstructionsTellClaudeToSayAboutForAnApproximateOriginal(t *testing.
 	t.Parallel()
 	if !strings.Contains(instructions, `"approximate"`) || !strings.Contains(instructions, `say "about"`) {
 		t.Error("the instructions do not cover an approximate original")
+	}
+}
+
+// rateFromMay has a rate only for days in May: the period of an earlier purchase has none.
+type rateFromMay struct{ fiveHundred }
+
+func (r rateFromMay) Rate(ctx context.Context, from, to string, day model.Date) (model.Rate, error) {
+	if day < "2027-05-01" {
+		return model.Rate{}, model.ErrNoRate
+	}
+	return r.fiveHundred.Rate(ctx, from, to, day)
+}
+
+func TestAnAmountFilterIsReadInTheCurrencyTheListFallsBackTo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(rateFromMay{}))
+
+	// December has no rate, so the whole list stays in euros: "20" is 20 euros, not 20 tenge.
+	var page foundAnswer
+	call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"from": "2026-12-01", "to": "2027-05-05", "max": "20"}, &page)
+	if !slices.Equal(page.names(), []string{"Corner Grocer"}) {
+		t.Errorf("a max of 20 euros finds %v", page.names())
+	}
+}
+
+func TestAComparisonWithAnUnratedSpanKeepsEverythingInTheAccountAndSaysNoTranslationHappened(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(rateFromMay{}))
+
+	// May has a rate and December does not, so both spans stay in euros: no rate, no pair, no claim of translation.
+	var out totals
+	said, failed := call(t, h.claude("alex@example.com"), "spending_totals",
+		map[string]any{"group_by": "month", "from": "2027-05-01", "compare_from": "2026-12-01", "compare_to": "2026-12-31"}, &out)
+	if failed || out.Currency != "EUR" || out.Other == nil {
+		t.Fatalf("failed %v, currency %q, compare %+v", failed, out.Currency, out.Other)
+	}
+	if out.Rate != nil || out.Total.InAccount != nil || strings.Contains(said, "Amounts are translated") || !strings.Contains(said, "not translated") {
+		t.Errorf("rate %+v, total %+v, said %q", out.Rate, out.Total, said)
+	}
+}
+
+// rateByMonth gives 400 tenge to the euro before May and 500 from then on, so two spans have two rates.
+type rateByMonth struct{ fiveHundred }
+
+func (r rateByMonth) Rate(ctx context.Context, from, to string, day model.Date) (model.Rate, error) {
+	rt, err := r.fiveHundred.Rate(ctx, from, to, day)
+	if day < "2027-05-01" {
+		rt.Value = 400
+	}
+	return rt, err
+}
+
+func TestTheAccountTotalOfAComparisonCoversTheFirstSpanAloneAndTheAnswerSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.alsoRead(bought("2027-04-20", "1111", 7000))
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(rateByMonth{}))
+	sam := h.claude("sam@example.com")
+
+	var list purchases
+	call(t, sam, "list_purchases", map[string]any{"from": "2027-05-01"}, &list)
+	var out totals
+	said, failed := call(t, sam, "spending_totals", map[string]any{"group_by": "month", "from": "2027-05-01",
+		"compare_from": "2027-04-01", "compare_to": "2027-04-30"}, &out)
+	if failed || out.Other == nil || out.Other.Count == 0 || list.Total == nil || list.Total.InAccount == nil {
+		t.Fatalf("failed %v, compare %+v, list total %+v", failed, out.Other, list.Total)
+	}
+	if out.Total.InAccount == nil || out.Total.InAccount.Amount != list.Total.InAccount.Amount {
+		t.Errorf("the account total is %+v, the first span alone is %+v", out.Total.InAccount, list.Total.InAccount)
+	}
+	if !strings.Contains(said, "first span") {
+		t.Errorf("the sentence does not say the account total is of the first span only: %s", said)
+	}
+}
+
+func TestAnEmptyFirstSpanWithATranslatedComparisonStillGivesTheRate(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.chooseTenge()
+
+	var out totals
+	said, failed := call(t, h.claude("sam@example.com"), "spending_totals", map[string]any{"group_by": "month",
+		"from": "2027-04-10", "to": "2027-04-20", "compare_from": "2027-05-01"}, &out)
+	if failed || out.Other == nil || out.Other.Count == 0 || out.Count != 0 {
+		t.Fatalf("failed %v, count %d, compare %+v", failed, out.Count, out.Other)
+	}
+	if out.Rate == nil || out.Rate.Rate != 500 || !strings.Contains(said, "500 KZT") {
+		t.Errorf("the converted figures have no rate: %+v, %s", out.Rate, said)
+	}
+}
+
+func TestOnlyAnAnswerWhoseAmountsHaveAnAccountAmountSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.chooseTenge()
+	sam := h.claude("sam@example.com")
+
+	var f figures
+	call(t, sam, "get_budget", nil, &f)
+	if f.Rate == nil || !strings.Contains(f.Rate.Said, "inAccount") {
+		t.Errorf("a budget's amounts each have the account's own, but its rate says %+v", f.Rate)
+	}
+	var out totals
+	call(t, sam, "spending_totals", map[string]any{"group_by": "category", "from": "2027-05-01"}, &out)
+	if out.Rate == nil || strings.Contains(out.Rate.Said, "Each amount") {
+		t.Errorf("a group has no account amount, but the rate says %+v", out.Rate)
+	}
+	var cats categories
+	call(t, sam, "list_categories", map[string]any{"from": "2027-05-01"}, &cats)
+	if cats.Rate == nil || strings.Contains(cats.Rate.Said, "Each amount") {
+		t.Errorf("a category has no account amount, but the rate says %+v", cats.Rate)
 	}
 }

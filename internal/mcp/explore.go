@@ -1,0 +1,548 @@
+package mcp
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
+)
+
+// maxRows keeps a list of merchants or groups within what a model reads well; the totals stay whole.
+const maxRows = 200
+
+// maxSearch is far longer than any shop's name.
+const maxSearch = 100
+
+func (t *tools) explore(s *sdk.Server) {
+	read(s, "list_categories", "The categories, each with its id, name, icon, how many purchases it holds between two days and what they add up to, and the same for the purchases with no category. Use it to find a category's id, or to see where the money went by category.", t.categories)
+	read(s, "find_purchases", "Purchases that match all of the filters given, newest first, 100 at a time with the number of all that match. Each has its id, day, amount, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: chosen for this purchase; own-none: set to uncategorised by a person, which beats the shop's default; merchant: the shop's default; bank: the bank's own code; none: it follows its shop or bank code, which give nothing). Use uncategorised to find what still needs a category: it leaves out purchases that get one from their shop. When next is given, more match: call again with the same filters and that next.", t.find)
+	read(s, "list_merchants", "The shops purchases were made at between two days, by the bank's own name for them: the household's custom name if any, the default category if any, how many purchases and what they add up to. Biggest first, 200 at a time with the number of all shops. When next is given, more shops follow: call again with the same days and that next.", t.merchants)
+	read(s, "spending_totals", "What was spent between two days, added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'. When the amounts are translated, the account's own total is of the first span only.", t.totals)
+}
+
+type exploreRange struct {
+	From string `json:"from,omitempty" jsonschema:"the first day, YYYY-MM-DD; leave out to start as far back as this person may see"`
+	To   string `json:"to,omitempty" jsonschema:"the last day, YYYY-MM-DD; leave out for up to today"`
+}
+
+func (r exploreRange) days() (view.Range, error) {
+	from, err := optionalDate("from", r.From)
+	if err != nil {
+		return view.Range{}, err
+	}
+	to, err := optionalDate("to", r.To)
+	if err != nil {
+		return view.Range{}, err
+	}
+	if from != "" && to != "" && to < from {
+		return view.Range{}, badInput{"to", "to comes before from."}
+	}
+	return view.Range{From: from, To: to}, nil
+}
+
+// reached refuses a span that ends before what this person may see, and otherwise says how far back they
+// can see when the span starts earlier.
+func reached(b view.Basis, r view.Range) (said string, since model.Date, err error) {
+	if b.Since == "" {
+		return "", "", nil
+	}
+	if r.To != "" && r.To < b.Since {
+		if b.Since == b.TrackFrom {
+			return "", "", &model.NotTrackedError{From: b.TrackFrom}
+		}
+		return "", "", &view.OutOfReachError{Since: b.Since}
+	}
+	if r.From >= b.Since {
+		return "", "", nil
+	}
+	if b.Since == b.TrackFrom {
+		return " Tracking began on " + string(b.Since) + ", so nothing before it is included.", b.Since, nil
+	}
+	return " This person can see back to " + string(b.Since) + " only, so nothing before it is included.", b.Since, nil
+}
+
+// basisSaid says what the amounts are in when no rate could translate them.
+func basisSaid(b view.Basis) string {
+	if b.NoRate == nil {
+		return ""
+	}
+	return " " + rateOf(b.NoRate).Said
+}
+
+// noFigures answers when no account counts: the one sentence list_purchases gives, and none of the usual figures.
+func noFigures(key string) (any, string, error) {
+	return map[string]any{key: []any{}}, noAccount, nil
+}
+
+// translated is how the figures of a span were translated for a person who chose another currency than the
+// account's: the rate, and what the span adds up to in each currency.
+type translated struct {
+	rate           *rate
+	shown, account model.Cents
+}
+
+// translation is nil when nothing was translated.
+// field is the key of the answer that holds the total with the account's own beside it.
+func translation(b view.Basis, field string) *translated {
+	if b.Rate == nil {
+		return nil
+	}
+	r := rateOf(b.Rate)
+	// Only the one total of the answer has the account's own beside it, not each group or row.
+	r.Said = r.fact + " The account's own total is in inAccount of " + field + "."
+	return &translated{rate: r, shown: b.Shown, account: b.Account}
+}
+
+// both gives an amount in the shown currency with the account's own beside it.
+func (tr *translated) both(c, account model.Cents, cur model.Currency) money {
+	return both(c, cur, &account, model.CurrencyOf(tr.rate.From))
+}
+
+// translatedSaid is the sentence for a list whose amounts are translated; each purchase is at the rate of its own period.
+func translatedSaid(r *rate) string {
+	if r == nil {
+		return ""
+	}
+	return " " + r.fact + " Each purchase is translated at the rate of the period it falls in."
+}
+
+type slot struct {
+	Count int   `json:"count"`
+	Total money `json:"total"`
+}
+
+func slotOf(s view.Slot, cur model.Currency) slot {
+	return slot{Count: s.Count, Total: amount(s.Total, cur)}
+}
+
+type categoryRow struct {
+	ID        int64        `json:"id"`
+	Icon      string       `json:"icon"`
+	Untrusted categoryName `json:"untrusted"`
+	slot
+}
+
+// categoryName is typed by household members.
+type categoryName struct {
+	Name string `json:"name"`
+}
+
+type categories struct {
+	Currency      string        `json:"currency"`
+	From          model.Date    `json:"from"`
+	To            model.Date    `json:"to"`
+	VisibleFrom   model.Date    `json:"visibleFrom,omitempty"`
+	Categories    []categoryRow `json:"categories"`
+	Uncategorised slot          `json:"uncategorised"`
+	// All is everything of the span, with the account's own amount beside it; only when the figures are translated.
+	All  *money `json:"all,omitempty"`
+	Rate *rate  `json:"rate,omitempty"`
+}
+
+func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, error) {
+	r, err := in.days()
+	if err != nil {
+		return nil, "", err
+	}
+	sum, err := t.view.CategorySummary(ctx, t.me, r.From, r.To)
+	if err != nil {
+		return nil, "", err
+	}
+	note, since, err := reached(sum.Basis, r)
+	if err != nil {
+		return nil, "", err
+	}
+	if sum.Currency.Code == "" {
+		return noFigures("categories")
+	}
+	cur := sum.Currency
+	out := categories{Currency: cur.Code, From: r.From, To: r.To, VisibleFrom: since, Categories: []categoryRow{},
+		Uncategorised: slotOf(sum.Uncategorised.Slot, cur)}
+	for _, c := range sum.Categories {
+		out.Categories = append(out.Categories, categoryRow{ID: c.ID, Icon: c.Icon, Untrusted: categoryName{shortened(c.Name)}, slot: slotOf(c.Slot, cur)})
+	}
+	if tr := translation(sum.Basis, "all"); tr != nil {
+		all := tr.both(tr.shown, tr.account, cur)
+		out.Rate, out.All = tr.rate, &all
+	}
+	said := fmt.Sprintf("%s; %s uncategorised for %s.", plural(len(out.Categories), "category"),
+		plural(out.Uncategorised.Count, "purchase"), out.Uncategorised.Total)
+	return out, said + translatedSaid(out.Rate) + note + basisSaid(sum.Basis), nil
+}
+
+type findIn struct {
+	exploreRange
+	CategoryID    int64   `json:"category_id,omitempty" jsonschema:"only purchases showing this category, by its id from list_categories"`
+	Uncategorised bool    `json:"uncategorised,omitempty" jsonschema:"only purchases with no category: none of their own, none from their shop, none from the bank"`
+	Merchant      string  `json:"merchant,omitempty" jsonschema:"only purchases from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
+	Text          string  `json:"text,omitempty" jsonschema:"only purchases with this text in the name, the shop or the bank's text; case does not matter"`
+	Min           *string `json:"min,omitempty" jsonschema:"only purchases of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
+	Max           *string `json:"max,omitempty" jsonschema:"only purchases of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
+	Next          string  `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
+}
+
+// found is one purchase of a search: what is needed to tell it apart and to put a category on it.
+type found struct {
+	ID             string     `json:"id"`
+	Date           model.Date `json:"date"`
+	Amount         money      `json:"amount"`
+	CategoryID     int64      `json:"categoryId"`
+	CategorySource string     `json:"categorySource"` // own, own-none, merchant, bank or none
+	Untrusted      foundNames `json:"untrusted"`
+}
+
+// foundNames are names that shops, the bank or the household wrote.
+type foundNames struct {
+	Name       string `json:"name"`       // the one shown: the custom name when there is one
+	Merchant   string `json:"merchant"`   // the bank's own name for the shop
+	CustomName string `json:"customName"` // empty when there is none
+	Category   string `json:"category"`   // household members type these
+}
+
+type foundList struct {
+	From        model.Date `json:"from"`
+	To          model.Date `json:"to"`
+	VisibleFrom model.Date `json:"visibleFrom,omitempty"`
+	Total       int        `json:"total"` // all that match, not only this page
+	Next        string     `json:"next,omitempty"`
+	Rate        *rate      `json:"rate,omitempty"` // how the amounts were translated, when they were
+	Purchases   []found    `json:"purchases"`
+}
+
+func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
+	r, err := in.days()
+	if err != nil {
+		return nil, "", err
+	}
+	offset, err := cursor(in.Next)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(in.Text) > maxSearch {
+		return nil, "", badInput{"text", "text is at most 100 characters."}
+	}
+	if len(in.Merchant) > maxSearch {
+		return nil, "", badInput{"merchant", "merchant is at most 100 characters."}
+	}
+	if in.CategoryID < 0 {
+		return nil, "", badInput{"category_id", "category_id is a category's id from list_categories."}
+	}
+	if in.CategoryID != 0 && in.Uncategorised {
+		return nil, "", badInput{"uncategorised", "uncategorised and category_id cannot both be asked for."}
+	}
+	f := view.Filter{From: r.From, To: r.To, CategoryID: in.CategoryID, Uncategorised: in.Uncategorised,
+		Merchant: in.Merchant, Text: in.Text}
+	if in.Min != nil || in.Max != nil {
+		f.Bounds = func(shown model.Currency) (lo, hi *model.Cents, err error) {
+			decimals := shown.Decimals
+			if shown.Code == "" {
+				decimals = 2
+			}
+			if lo, err = cents("min", in.Min, decimals); err != nil {
+				return nil, nil, err
+			}
+			if hi, err = cents("max", in.Max, decimals); err != nil {
+				return nil, nil, err
+			}
+			if lo != nil && hi != nil && *lo > *hi {
+				return nil, nil, badInput{"max", "max is below min."}
+			}
+			return lo, hi, nil
+		}
+	}
+	page, err := t.view.Find(ctx, t.me, f, offset)
+	if err != nil {
+		return nil, "", err
+	}
+	note, since, err := reached(page.Basis, r)
+	if err != nil {
+		return nil, "", err
+	}
+	if page.Currency.Code == "" {
+		return noFigures("purchases")
+	}
+	out := foundList{From: r.From, To: r.To, VisibleFrom: since, Total: page.Total, Purchases: []found{}}
+	for _, b := range page.Purchases {
+		m := amount(b.Amount, page.Currency)
+		if b.Paid != nil && b.Rate != nil {
+			m = both(b.Amount, page.Currency, b.Paid, b.Rate.From)
+		}
+		if out.Rate == nil && b.Paid != nil && b.Rate != nil {
+			out.Rate = rateOf(b.Rate)
+		}
+		out.Purchases = append(out.Purchases, found{
+			ID: b.ID, Date: b.Date, Amount: m, CategoryID: b.CategoryID, CategorySource: string(b.Source),
+			Untrusted: foundNames{Name: shortened(b.Name), Merchant: shortened(b.Merchant), CustomName: shortened(customName(b.Purchase)),
+				Category: shortened(b.Category)},
+		})
+	}
+	said := fmt.Sprintf("%d of %s %s.", len(out.Purchases), plural(page.Total, "purchase"), matches(page.Total))
+	if offset > 0 {
+		said = fmt.Sprintf("%d from number %d, of %s that match.", len(out.Purchases), offset+1, plural(page.Total, "purchase"))
+	}
+	if page.More {
+		out.Next = strconv.Itoa(offset + len(out.Purchases))
+		said += " More match: call again with the same filters and next " + out.Next + "."
+	}
+	return out, said + translatedSaid(out.Rate) + note + basisSaid(page.Basis), nil
+}
+
+// cursor reads the next of a last answer: the number of matches already given.
+func cursor(s string) (int, error) {
+	if s == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > 1_000_000 {
+		return 0, badInput{"next", "next is the one from the last answer, unchanged."}
+	}
+	return n, nil
+}
+
+// cents reads a decimal string such as "-12.50" in major units.
+func cents(field string, s *string, decimals int) (*model.Cents, error) {
+	if s == nil {
+		return nil, nil
+	}
+	bad := badInput{field, field + " is a decimal number in major units, such as \"12.50\", with at most " + plural(decimals, "decimal") + "."}
+	text := strings.TrimSpace(*s)
+	neg := strings.HasPrefix(text, "-")
+	whole, frac, _ := strings.Cut(strings.TrimPrefix(text, "-"), ".")
+	if whole == "" || len(whole) > 12 || len(frac) > decimals || strings.ContainsFunc(whole+frac, func(r rune) bool { return r < '0' || r > '9' }) {
+		return nil, bad
+	}
+	n, err := strconv.ParseInt(whole+frac+strings.Repeat("0", decimals-len(frac)), 10, 64)
+	if err != nil {
+		return nil, bad
+	}
+	if neg {
+		n = -n
+	}
+	c := model.Cents(n)
+	return &c, nil
+}
+
+type merchantRow struct {
+	Untrusted  merchantNames `json:"untrusted"`
+	CategoryID int64         `json:"categoryId"` // the shop's default category, 0 for none
+	slot
+}
+
+type merchantNames struct {
+	Merchant   string `json:"merchant"`   // the bank's own name for the shop
+	CustomName string `json:"customName"` // empty when there is none
+	Category   string `json:"category"`   // the shop's default category's name, which household members type
+}
+
+type merchants struct {
+	Currency    string     `json:"currency"`
+	VisibleFrom model.Date `json:"visibleFrom,omitempty"`
+	Total       int        `json:"total"` // how many shops, not only those listed
+	Next        string     `json:"next,omitempty"`
+	// All is everything of the span, with the account's own amount beside it; only when the figures are translated.
+	All       *money        `json:"all,omitempty"`
+	Rate      *rate         `json:"rate,omitempty"`
+	Merchants []merchantRow `json:"merchants"`
+}
+
+type merchantsIn struct {
+	exploreRange
+	Next string `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 200 shops of the same days"`
+}
+
+func (t *tools) merchants(ctx context.Context, in merchantsIn) (any, string, error) {
+	r, err := in.days()
+	if err != nil {
+		return nil, "", err
+	}
+	offset, err := cursor(in.Next)
+	if err != nil {
+		return nil, "", err
+	}
+	sum, err := t.view.MerchantSummaryFrom(ctx, t.me, r.From, r.To, offset)
+	if err != nil {
+		return nil, "", err
+	}
+	note, since, err := reached(sum.Basis, r)
+	if err != nil {
+		return nil, "", err
+	}
+	if sum.Currency.Code == "" {
+		return noFigures("merchants")
+	}
+	out := merchants{Currency: sum.Currency.Code, VisibleFrom: since, Total: sum.Total, Merchants: []merchantRow{}}
+	for i, m := range sum.Merchants {
+		if i == maxRows {
+			out.Next = strconv.Itoa(offset + maxRows)
+			break
+		}
+		out.Merchants = append(out.Merchants, merchantRow{
+			Untrusted:  merchantNames{Merchant: shortened(m.Merchant), CustomName: shortened(m.Custom), Category: shortened(m.Category)},
+			CategoryID: m.CategoryID, slot: slotOf(m.Slot, sum.Currency),
+		})
+	}
+	if tr := translation(sum.Basis, "all"); tr != nil {
+		all := tr.both(tr.shown, tr.account, sum.Currency)
+		out.Rate, out.All = tr.rate, &all
+	}
+	said := plural(out.Total, "shop") + "."
+	if out.Next != "" || offset > 0 {
+		said = fmt.Sprintf("%d from number %d, of %s, biggest first.", len(out.Merchants), offset+1, plural(out.Total, "shop"))
+	}
+	if out.Next != "" {
+		said += " More follow: call again with the same days and next " + out.Next + "."
+	}
+	return out, said + translatedSaid(out.Rate) + note + basisSaid(sum.Basis), nil
+}
+
+type totalsIn struct {
+	exploreRange
+	GroupBy     string `json:"group_by" jsonschema:"how to group: category, merchant, week, month or period (the budget's own period)"`
+	CompareFrom string `json:"compare_from,omitempty" jsonschema:"the first day of a second span to compare with, YYYY-MM-DD"`
+	CompareTo   string `json:"compare_to,omitempty" jsonschema:"the last day of the second span, YYYY-MM-DD"`
+}
+
+type group struct {
+	Key       string     `json:"key,omitempty"` // empty for a merchant, whose key is the bank's text
+	Untrusted groupLabel `json:"untrusted"`
+	Count     int        `json:"count"`
+	Total     money      `json:"total"`
+	Other     *slot      `json:"compare,omitempty"`
+	Diff      *money     `json:"difference,omitempty"` // total less the second span's
+}
+
+// groupLabel is a merchant's name from the bank or a category's from a household member; for a week or a month
+// it is made by the app.
+type groupLabel struct {
+	Label string `json:"label"`
+}
+
+type totals struct {
+	Currency    string     `json:"currency"`
+	GroupBy     string     `json:"groupBy"`
+	VisibleFrom model.Date `json:"visibleFrom,omitempty"`
+	Groups      []group    `json:"groups"`
+	Truncated   bool       `json:"truncated,omitempty"` // category or merchant groups past the biggest 200 are left out
+	AllGroups   int        `json:"allGroups"`
+	Cut         string     `json:"cut,omitempty"` // "older" when the oldest groups of time were left out
+	Rate        *rate      `json:"rate,omitempty"`
+	slot
+	Other *slot  `json:"compare,omitempty"`
+	Diff  *money `json:"difference,omitempty"`
+}
+
+func (t *tools) totals(ctx context.Context, in totalsIn) (any, string, error) {
+	by := view.Grouping(in.GroupBy)
+	switch by {
+	case view.ByCategory, view.ByMerchant, view.ByWeek, view.ByMonth, view.ByPeriod:
+	default:
+		return nil, "", badInput{"group_by", "group_by is category, merchant, week, month or period."}
+	}
+	r, err := in.days()
+	if err != nil {
+		return nil, "", err
+	}
+	var other *view.Range
+	if in.CompareFrom != "" || in.CompareTo != "" {
+		o, err := compareRange(in.CompareFrom, in.CompareTo)
+		if err != nil {
+			return nil, "", err
+		}
+		other = &o
+	}
+	sum, err := t.view.Totals(ctx, t.me, by, r, other)
+	if err != nil {
+		return nil, "", err
+	}
+	note, since, err := reached(sum.Basis, r)
+	if err != nil {
+		return nil, "", err
+	}
+	if other != nil {
+		onote, osince, err := reached(sum.Basis, *other)
+		if err != nil {
+			return nil, "", err
+		}
+		if note == "" {
+			note, since = onote, osince
+		}
+	}
+	if sum.Currency.Code == "" {
+		return noFigures("groups")
+	}
+	cur := sum.Currency
+	diff := func(c model.Cents) *money {
+		if other == nil {
+			return nil
+		}
+		m := amount(c, cur)
+		return &m
+	}
+	second := func(s *view.Slot) *slot {
+		if s == nil {
+			return nil
+		}
+		o := slotOf(*s, cur)
+		return &o
+	}
+	out := totals{Currency: cur.Code, GroupBy: in.GroupBy, VisibleFrom: since, Groups: []group{},
+		slot: slotOf(sum.Slot, cur), Other: second(sum.Other), Diff: diff(sum.Diff)}
+	out.AllGroups, out.Cut = sum.AllGroups, sum.Cut
+	for i, g := range sum.Groups {
+		if i == maxRows && sum.Cut == "" {
+			out.Truncated = true
+			break
+		}
+		key := g.Key
+		if by == view.ByMerchant {
+			key = ""
+		}
+		out.Groups = append(out.Groups, group{Key: key, Untrusted: groupLabel{shortened(g.Label)}, Count: g.Count,
+			Total: amount(g.Total, cur), Other: second(g.Other), Diff: diff(g.Diff)})
+	}
+	if tr := translation(sum.Basis, "total"); tr != nil {
+		out.Rate = tr.rate
+		out.Total = tr.both(sum.Total, tr.account, cur)
+	}
+	said := fmt.Sprintf("%s, %s in all, in %s.", plural(out.Count, "purchase"), out.Total, plural(sum.AllGroups, "group"))
+	if out.Other != nil {
+		said += fmt.Sprintf(" The second span has %s, %s in all; the difference is %s.", plural(out.Other.Count, "purchase"), out.Other.Total, out.Diff)
+	}
+	if out.Other != nil && out.Rate != nil {
+		said += " The account's own total in inAccount covers the first span only."
+	}
+	if out.Truncated {
+		said += fmt.Sprintf(" The biggest %d groups are listed; the totals are of all of them.", maxRows)
+	}
+	if out.Cut != "" {
+		said += fmt.Sprintf(" Left out, the oldest: %s. Listed, the newest: %s. The totals are of all of them.", plural(sum.AllGroups-len(out.Groups), "group"), plural(len(out.Groups), "group"))
+	}
+	return out, said + translatedSaid(out.Rate) + note + basisSaid(sum.Basis), nil
+}
+
+func compareRange(from, to string) (view.Range, error) {
+	f, err := optionalDate("compare_from", from)
+	if err != nil {
+		return view.Range{}, err
+	}
+	t, err := optionalDate("compare_to", to)
+	if err != nil {
+		return view.Range{}, err
+	}
+	if f != "" && t != "" && t < f {
+		return view.Range{}, badInput{"compare_to", "compare_to comes before compare_from."}
+	}
+	return view.Range{From: f, To: t}, nil
+}
+
+func matches(n int) string {
+	if n == 1 {
+		return "matches"
+	}
+	return "match"
+}

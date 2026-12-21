@@ -795,6 +795,17 @@
       [
         h('.pic', faceParts(p, who)),
         form,
+        self &&
+          !isAdmin && [
+            h('h2.sec', 'Purchases'),
+            h(
+              'div',
+              goRow('categories', null, null, 'Categories', [
+                `${(house.categories || []).length} categories`,
+                'Names, pictures, and adding your own',
+              ]),
+            ),
+          ],
         canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
       ],
       act,
@@ -1799,9 +1810,11 @@
   function categoryForm(p, category) {
     const adding = !category;
     const was = { name: category?.name || '', icon: category?.icon || 'tag' };
+    // The profile page may sit below this one, and its name field is called "name".
+    const nameId = `name-${p.name}-${p.id ?? ''}`;
     const name = h('input', {
       type: 'text',
-      id: 'name',
+      id: nameId,
       name: 'name',
       maxlength: 30,
       autocomplete: 'off',
@@ -1824,8 +1837,11 @@
         ),
       ),
     );
-    const act = saveButton(adding ? 'Add' : 'Save');
+    // The profile page may sit below this one, and its form is called "save".
+    const formId = `save-${p.name}-${p.id ?? ''}`;
+    const act = saveButton(adding ? 'Add' : 'Save', formId);
     const form = saving(p, act, {
+      id: formId,
       check: () => {
         if (!name.value.trim()) shake(name);
         return !!name.value.trim();
@@ -1840,7 +1856,7 @@
     p.changed = () =>
       marks(form, act, name.value.trim() !== was.name || (form.elements.icon?.value || was.icon) !== was.icon);
     form.append(
-      h('.row', h('label.t', { for: 'name' }, h('b', 'Name')), name),
+      h('.row', h('label.t', { for: nameId }, h('b', 'Name')), name),
       h('.field', h('b', 'Picture'), grid),
     );
     return page(adding ? 'Add a category' : category.name, [
