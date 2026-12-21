@@ -46,16 +46,50 @@ func TestACategoryFromTheShopOrNoneSaysSo(t *testing.T) {
 		shop("2027-05-03", "1111", "Pier Cafe", 600),
 	)
 	h.must(h.store.SetPurchaseCategoryOnly(t.Context(), h.id("Pier Cafe"), model.CategoryEatingOut))
-	h.must(h.store.ClearPurchaseCategory(t.Context(), h.id("Pier Cafe")))
 	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryShopping)))
+	h.must(h.store.ClearPurchaseCategory(t.Context(), h.id("Pier Cafe"))) // setting the default pinned it
 	if p := h.row("Harbour Cafe"); p.CategorySet != "none" {
 		t.Errorf("no category: %q", p.CategorySet)
 	}
+	if p := h.row("Pier Cafe"); p.CategorySet != "shop" || p.CategoryID != model.CategoryShopping {
+		t.Errorf("the shop's default: category %d set by %q, want shop", p.CategoryID, p.CategorySet)
+	}
+}
+
+func TestMoneyInFromAPayerTakingItsDefaultSaysShop(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, paidIn("2027-05-03", "Example Employer", 90000))
+	gifts := h.incomeCategory("Gifts")
+	h.must(h.store.SetPayerCategory(t.Context(), "Example Employer", &gifts))
+	h.must(h.store.ClearPurchaseCategory(t.Context(), h.row("Example Employer").ID)) // setting the default pinned it
+	if p := h.row("Example Employer"); p.CategoryID != gifts || p.CategorySet != "shop" {
+		t.Errorf("payer default: category %d set by %q, want %d by shop", p.CategoryID, p.CategorySet, gifts)
+	}
+}
+
+func TestATopUpWithNoOwnRowSaysNoneEvenWhileTheAllowanceShows(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, paidIn("2027-05-03", "Example Employer", 90000))
 	s, err := h.look(t.Context(), h.alex)
 	h.must(err)
-	_ = s
-	if SourceOf(model.Purchase{CategorySet: "shop"}) != SourceShop {
-		t.Error("SourceOf does not give the label the purchase carries")
+	b := s.money.spending()[0]
+	b.TopUp = true
+	p := s.purchase(b)
+	if p.Category != "Budget allowance" || p.CategorySet != "none" {
+		t.Errorf("top-up shows %q set by %q, want the allowance set by none", p.Category, p.CategorySet)
+	}
+}
+
+func TestAnOwnRowFromTheOtherFlowStillNamesItsSetter(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, paidIn("2027-05-03", "Example Employer", 90000))
+	s, err := h.look(t.Context(), h.alex)
+	h.must(err)
+	b := s.money.spending()[0]
+	b.CategorySource = model.SourceHand
+	b.Category = ptr(model.CategoryGroceries)
+	if p := s.purchase(b); p.CategoryID != 0 || p.CategorySet != "person" {
+		t.Errorf("a spending category on income: category %d set by %q, want none set by person", p.CategoryID, p.CategorySet)
 	}
 }
 

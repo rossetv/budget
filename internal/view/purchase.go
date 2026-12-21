@@ -32,7 +32,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	case model.SourcePin:
 		set = SourceFrozen
 	default:
-		if categoryID != 0 && !(b.TopUp && b.Category == nil) {
+		if categoryID != 0 && (!b.TopUp || b.Category != nil) {
 			set = SourceShop
 		}
 	}

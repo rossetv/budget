@@ -181,7 +181,9 @@ type Purchase struct {
 	Category   string `json:"category"`
 	CategoryID int64  `json:"categoryId"`
 	// CategorySet says who set the category shown: "person", "claude", "rule", "frozen" (pinned for the
-	// merchant), "shop" (remembered for the merchant or payer) or "none".
+	// merchant), "shop" (remembered for the merchant or payer) or "none". A top-up with no own row reads
+	// "none" even when the allowance category shows, and an own row reads its setter even when its
+	// category does not fit the flow (and so shows none).
 	CategorySet string     `json:"categorySet"`
 	Note        string     `json:"note"`        // the household's line about it; empty when none
 	Receipt     string     `json:"receipt"`     // the address of its receipt, version included; empty when none
