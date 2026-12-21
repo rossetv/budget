@@ -1,0 +1,156 @@
+package view
+
+import (
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// subscription is one payment a month on the same day of each given month of 2027.
+func subscription(name string, day string, amount model.Cents, months ...string) []model.Entry {
+	var out []model.Entry
+	for _, m := range months {
+		out = append(out, purchaseAt(model.Date("2027-"+m+"-"+day), name, "", amount))
+	}
+	return out
+}
+
+// regularHome is read on Tuesday 4 May 2027, in a week with a budget of 200. StreamBox went from 11.99 to 13.99
+// on 8 April and is due on the 8th; Cloudnest is 54 on the 6th; Old Gym stopped coming after March.
+func regularHome(t *testing.T) *home {
+	t.Helper()
+	var rows []model.Entry
+	rows = append(rows, subscription("StreamBox", "08", 1199, "01", "02", "03")...)
+	rows = append(rows, subscription("StreamBox", "08", 1399, "04")...)
+	rows = append(rows, subscription("Cloudnest", "06", 5400, "02", "03", "04")...)
+	rows = append(rows, subscription("Old Gym", "12", 2500, "01", "02", "03")...)
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, rows...)
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 20000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
+	}))
+	return h
+}
+
+func (h *home) regular(p model.Person) model.RegularPage {
+	h.t.Helper()
+	page, err := h.Regular(h.t.Context(), p)
+	h.must(err)
+	return page
+}
+
+func find(t *testing.T, list []model.RegularPayment, name string) model.RegularPayment {
+	t.Helper()
+	for _, p := range list {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("%s is not in %+v", name, list)
+	return model.RegularPayment{}
+}
+
+func TestWhatIsStillToComeTakesFromWhatIsFreeToSpend(t *testing.T) {
+	t.Parallel()
+	h := regularHome(t)
+	page := h.regular(h.alex)
+	stream := find(t, page.Coming, "StreamBox")
+	if stream.Amount != 1399 || stream.Flag != model.RegularUp || stream.Previous == nil || *stream.Previous != 1199 ||
+		stream.Next != "2027-05-08" || stream.Cadence != model.CadenceMonthly || stream.Day != 8 {
+		t.Errorf("StreamBox: %+v", stream)
+	}
+	if page.ComingSum != 6799 || len(page.Coming) != 2 || page.Free != 20000-6799 {
+		t.Errorf("still to come %d in %d, free %d", page.ComingSum, len(page.Coming), page.Free)
+	}
+	if got := h.period(h.alex, 0).Period.StillToCome; got == nil || *got != (model.StillToCome{Amount: 6799, By: "2027-05-09", Count: 2}) {
+		t.Errorf("the period says %+v", got)
+	}
+
+	// Leaving Cloudnest out keeps it listed, faded, and takes it off both sums.
+	h.must(h.store.SetLeftOut(t.Context(), find(t, page.Coming, "Cloudnest").Stream, true))
+	page = h.regular(h.alex)
+	if !find(t, page.Coming, "Cloudnest").LeftOut || page.ComingSum != 1399 || page.Free != 20000-1399 {
+		t.Errorf("with Cloudnest left out: %d, free %d, %+v", page.ComingSum, page.Free, page.Coming)
+	}
+	if got := h.period(h.alex, 0).Period.StillToCome; got == nil || got.Amount != 1399 || got.Count != 1 {
+		t.Errorf("the period says %+v", got)
+	}
+}
+
+func TestAStoppedPaymentIsListedAndNotCounted(t *testing.T) {
+	t.Parallel()
+	h := regularHome(t)
+	page := h.regular(h.alex)
+	gym := find(t, page.Stopped, "Old Gym")
+	if gym.Flag != model.RegularStopped || gym.LastSeen != "2027-03-12" || gym.Next != "" {
+		t.Errorf("Old Gym: %+v", gym)
+	}
+	for _, p := range append(page.Coming, page.Later...) {
+		if p.Name == "Old Gym" {
+			t.Errorf("Old Gym is also in %+v", p)
+		}
+	}
+}
+
+func TestEachWeeklyPaymentUpToTheEndOfALongerPeriodIsStillToCome(t *testing.T) {
+	t.Parallel()
+	var rows []model.Entry
+	for _, d := range []model.Date{"2027-04-09", "2027-04-16", "2027-04-23", "2027-04-30"} {
+		rows = append(rows, purchaseAt(d, "Pool", "", 800))
+	}
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, rows...)
+	h.setBudget(model.Rhythm{Every: model.Monthly, Day: 1})
+	page := h.regular(h.alex)
+	pool := find(t, page.Coming, "Pool")
+	if pool.Cadence != model.CadenceWeekly || pool.Day != 5 || pool.Next != "2027-05-07" {
+		t.Errorf("Pool: %+v", pool)
+	}
+	if page.ComingSum != 4*800 { // the 7th, 14th, 21st and 28th
+		t.Errorf("still to come %d", page.ComingSum)
+	}
+	if got := h.period(h.alex, 0).Period.StillToCome; got == nil || got.Count != 4 || got.By != "2027-05-31" {
+		t.Errorf("the period says %+v", got)
+	}
+}
+
+func TestThePeriodSaysNothingWhenNothingIsStillToCome(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, purchaseAt("2027-05-03", "Kestrel Market", "", 500))
+	if got := h.period(h.alex, 0).Period.StillToCome; got != nil {
+		t.Errorf("got %+v", got)
+	}
+	if got := asJSON(t, h.period(h.alex, 0).Period); len(got) == 0 || contains(got, "stillToCome") {
+		t.Errorf("sent %s", got)
+	}
+	h = regularHome(t)
+	if got := h.period(h.alex, 1).Period.StillToCome; got != nil {
+		t.Errorf("an earlier period says %+v", got)
+	}
+}
+
+func contains(s, part string) bool {
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAMemberFindsRegularPaymentsOnlyInWhatTheirLookBackShows(t *testing.T) {
+	t.Parallel()
+	h := regularHome(t)
+
+	h.limit(h.sam, model.LookBackMonth) // from the week of 5 April: too little to show a rhythm
+	if page := h.regular(h.sam); len(page.Coming)+len(page.Later)+len(page.Stopped) != 0 || page.ComingSum != 0 {
+		t.Errorf("a month shows %+v", page)
+	}
+	if got := h.period(h.sam, 0).Period.StillToCome; got != nil {
+		t.Errorf("the period says %+v", got)
+	}
+
+	h.limit(h.sam, model.LookBackYear)
+	page := h.regular(h.sam)
+	if find(t, page.Coming, "StreamBox").Previous == nil || find(t, page.Stopped, "Old Gym").LastSeen != "2027-03-12" {
+		t.Errorf("a year shows %+v", page)
+	}
+}

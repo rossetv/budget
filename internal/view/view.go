@@ -124,6 +124,15 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 			page.InAccount = page.Period
 		}
 		page.Period = c.figures(page.Period)
+		if ago == 0 {
+			coming, count, err := v.regular(ctx, s, c)
+			if err != nil {
+				return model.PeriodPage{}, err
+			}
+			if count > 0 {
+				page.Period.StillToCome = &model.StillToCome{Amount: coming.ComingSum, By: sum.Last, Count: count}
+			}
+		}
 	}
 	return page, nil
 }
