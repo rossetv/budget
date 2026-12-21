@@ -1,0 +1,233 @@
+package view
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func shop(day model.Date, card, name string, amount model.Cents) model.Entry {
+	e := bought(day, card, amount)
+	e.Creditor.Name = name
+	e.Reference += "-" + name
+	return e
+}
+
+func (h *home) id(name string) string {
+	h.t.Helper()
+	return h.row(name).ID
+}
+
+func (h *home) category(name string) int64 {
+	h.t.Helper()
+	return h.row(name).CategoryID
+}
+
+func eatOut(contains string, past bool) model.RuleDraft {
+	return model.RuleDraft{Contains: contains, Band: model.BandAny, Category: model.CategoryEatingOut, Past: past}
+}
+
+// cafes is five cafe purchases and a grocer: Harbour and Pier have no category of their own, Pier's merchant
+// being remembered as Shopping from now on; Dock was picked by hand; the two Quay ones came from an earlier rule.
+func cafes(t *testing.T) *home {
+	t.Helper()
+	h, _ := oneAccount(t, tuesday, 100000,
+		shop("2027-05-03", "1111", "Harbour Cafe", 500),
+		shop("2027-05-03", "1111", "Pier Cafe", 600),
+		shop("2027-05-02", "1111", "Dock Cafe", 700),
+		shop("2027-05-02", "1111", "Quay Cafe", 800),
+		shop("2027-05-01", "1111", "Quay Cafe", 900),
+		shop("2027-05-01", "1111", "Kestrel Market", 1000),
+	)
+	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryShopping)))
+	h.must(h.store.SetPurchaseCategory(t.Context(), h.id("Dock Cafe"), model.CategoryShopping))
+	if _, _, err := h.CreateRule(t.Context(), h.alex, eatOut("quay", true)); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestAPreviewCountsWhatChangesWhatStaysAndWhatIsKept(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	pre, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if pre.Matches != 5 || len(pre.Changes) != 2 || pre.Same != 0 || pre.Kept != 3 {
+		t.Fatalf("preview %+v", pre)
+	}
+	from := map[string]int64{}
+	for _, c := range pre.Changes {
+		from[c.Purchase.Name] = c.From
+	}
+	if len(from) != 2 || from["Harbour Cafe"] != 0 || from["Pier Cafe"] != 0 {
+		t.Errorf("changes %v", from)
+	}
+	if h.category("Dock Cafe") != model.CategoryShopping {
+		t.Errorf("a preview wrote something")
+	}
+}
+
+func TestACreatedRuleCategorisesThePastAndNeverAHandPickOrAnEarlierRule(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	rule, pre, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if rule.ID == 0 || rule.Key != "cafe" || len(pre.Changes) != 2 || pre.Kept != 3 {
+		t.Fatalf("rule %+v preview %+v", rule, pre)
+	}
+	want := map[string]int64{"Harbour Cafe": model.CategoryEatingOut, "Pier Cafe": model.CategoryEatingOut,
+		"Dock Cafe": model.CategoryShopping, "Kestrel Market": 0}
+	for name, c := range want {
+		if got := h.category(name); got != c {
+			t.Errorf("%s is in category %d, want %d", name, got, c)
+		}
+	}
+	again, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if len(again.Changes) != 0 || again.Same != 0 || again.Kept != 5 {
+		t.Errorf("a second preview, where the rule just made comes first, %+v", again)
+	}
+}
+
+func TestARuleWithoutPastLeavesThePastAlone(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	_, pre, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", false))
+	h.must(err)
+	if len(pre.Changes) != 2 || h.category("Harbour Cafe") != 0 {
+		t.Errorf("preview %+v, Harbour in %d", pre, h.category("Harbour Cafe"))
+	}
+}
+
+func TestANewPurchaseTakesTheFirstRuleOverItsRememberedMerchant(t *testing.T) {
+	t.Parallel()
+	h, conn := oneAccount(t, tuesday, 100000, shop("2027-05-01", "1111", "Kestrel Market", 1000))
+	h.must(h.store.SetMerchantCategory(t.Context(), "Station Cafe", ptr(model.CategoryShopping)))
+	_, _, err := h.CreateRule(t.Context(), h.alex, model.RuleDraft{Contains: "cafe", Band: model.BandOver, Amount: ptr(model.Cents(300)), Category: model.CategoryEatingOut})
+	h.must(err)
+
+	read := model.Read{Connection: conn, At: h.now, Accounts: []model.AccountRead{counted("main", 100000,
+		shop("2027-05-01", "1111", "Kestrel Market", 1000), shop("2027-05-03", "1111", "Station Cafe", 450),
+		shop("2027-05-03", "1111", "Station Cafe", 200), shop("2027-05-03", "1111", "Plain Shop", 450))}}
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	read.Accounts[0].Ticks = l.Accounts[0].Ticks
+	fresh, err := h.store.SaveRead(t.Context(), read)
+	h.must(err)
+	if len(fresh) != 3 {
+		t.Fatalf("new entries %v", fresh)
+	}
+	h.must(h.CategoriseNew(t.Context(), fresh))
+	got := map[model.Cents]int64{}
+	for _, p := range h.purchases(h.alex).Purchases {
+		got[p.Amount+model.Cents(len(p.Name))*100000] = p.CategoryID
+	}
+	if got[450+12*100000] != model.CategoryEatingOut || got[200+12*100000] != model.CategoryShopping || got[450+10*100000] != 0 {
+		t.Errorf("categories %v", got)
+	}
+}
+
+func TestAHandPickIsKeptWhenANewPurchaseIsNamed(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	_, _, err := h.CreateRule(t.Context(), h.alex, eatOut("market", false))
+	h.must(err)
+	h.must(h.store.SetPurchaseCategory(t.Context(), h.id("Kestrel Market"), model.CategoryGroceries))
+	ledger, err := h.store.Ledger(t.Context())
+	h.must(err)
+	var keys []model.EntryKey
+	for _, e := range ledger.Entries {
+		keys = append(keys, model.EntryKey{Account: e.Account, Key: e.Key})
+	}
+	h.must(h.CategoriseNew(t.Context(), keys))
+	if h.category("Kestrel Market") != model.CategoryGroceries {
+		t.Errorf("a hand pick changed to %d", h.category("Kestrel Market"))
+	}
+}
+
+func TestAMemberSeesOnlyWhatTheirLookBackReaches(t *testing.T) {
+	t.Parallel()
+	h := searched(t)
+	draft := model.RuleDraft{Contains: "ltd", Band: model.BandAny, Category: model.CategoryShopping}
+	all, err := h.PreviewRule(t.Context(), h.alex, draft)
+	h.must(err)
+	mine, err := h.PreviewRule(t.Context(), h.sam, draft)
+	h.must(err)
+	if all.Matches != 2 || mine.Matches != 1 {
+		t.Errorf("alex %d, sam %d", all.Matches, mine.Matches)
+	}
+	if _, _, err := h.CreateRule(t.Context(), h.sam, model.RuleDraft{Contains: "ltd", Band: model.BandAny, Category: model.CategoryShopping, Past: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range h.purchases(h.alex).Purchases {
+		if p.Merchant == "Ancient Ltd" && p.CategoryID != 0 {
+			t.Errorf("a purchase beyond the look-back was categorised")
+		}
+	}
+}
+
+func TestMovesMoneyInAndLeftOutPurchasesAreNeverMatched(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, paidIn("2027-05-01", "Cafe Employer", 5000), shop("2027-05-02", "1111", "Left Cafe", 400), shop("2027-05-02", "1111", "Own Cafe", 300))
+	h.must(h.store.SetExcluded(t.Context(), h.id("Left Cafe"), true))
+	pre, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if pre.Matches != 1 || pre.Changes[0].Purchase.Name != "Own Cafe" {
+		t.Errorf("preview %+v", pre)
+	}
+
+	b := withBankRows(t)
+	var move model.Purchase
+	for _, p := range b.purchases(b.alex).Purchases {
+		if p.Kind == model.KindMove {
+			move = p
+		}
+	}
+	pre, err = b.PreviewRule(t.Context(), b.alex, model.RuleDraft{Contains: move.Name, Band: model.BandAny, Category: model.CategoryShopping})
+	b.must(err)
+	for _, c := range pre.Changes {
+		if c.Purchase.ID == move.ID {
+			t.Errorf("a move was matched")
+		}
+	}
+}
+
+func TestBadDraftsAreRefusedWithTheFieldAtFault(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	income := h.incomeCategory("Salary")
+	for field, d := range map[string]model.RuleDraft{
+		"contains": {Contains: "   ", Band: model.BandAny, Category: model.CategoryShopping},
+		"band":     {Contains: "x", Band: "near", Category: model.CategoryShopping},
+		"amount":   {Contains: "x", Band: model.BandUnder, Category: model.CategoryShopping},
+		"category": {Contains: "x", Band: model.BandAny, Category: income},
+	} {
+		for name, call := range map[string]func() error{
+			"preview": func() error { _, err := h.PreviewRule(t.Context(), h.alex, d); return err },
+			"create":  func() error { _, _, err := h.CreateRule(t.Context(), h.alex, d); return err },
+		} {
+			var f *model.FieldError
+			if err := call(); !errors.As(err, &f) || f.Field != field {
+				t.Errorf("%s of a bad %s gives %v", name, field, err)
+			}
+		}
+	}
+	for name, d := range map[string]model.RuleDraft{
+		"any with amount": {Contains: "x", Band: model.BandAny, Amount: ptr(model.Cents(5)), Category: model.CategoryShopping},
+		"zero amount":     {Contains: "x", Band: model.BandOver, Amount: ptr(model.Cents(0)), Category: model.CategoryShopping},
+		"no category":     {Contains: "x", Band: model.BandAny, Category: 9999},
+	} {
+		var f *model.FieldError
+		if _, err := h.PreviewRule(t.Context(), h.alex, d); !errors.As(err, &f) {
+			t.Errorf("%s gives %v", name, err)
+		}
+	}
+	list, err := h.Rules(t.Context(), h.sam)
+	h.must(err)
+	if len(list) != 1 || list[0].Contains != "quay" {
+		t.Errorf("rules %+v", list)
+	}
+}
