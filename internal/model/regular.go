@@ -42,4 +42,6 @@ type RegularPage struct {
 	LaterSum  Cents            `json:"laterSum"`
 	Stopped   []RegularPayment `json:"stopped"` // flagged stopped; a member also has one last paid before their look-back, with no date or amount
 	Free      Cents            `json:"free"`    // left of the budget less what is still to come
+	Left      *Cents           `json:"left"`    // left of the budget before what is still to come; null with no budget
+	Last      Date             `json:"last"`    // the period's last day
 }

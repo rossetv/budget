@@ -61,6 +61,9 @@ func TestWhatIsStillToComeTakesFromWhatIsFreeToSpend(t *testing.T) {
 	if page.ComingSum != 6799 || len(page.Coming) != 2 || page.Free != 20000-6799 {
 		t.Errorf("still to come %d in %d, free %d", page.ComingSum, len(page.Coming), page.Free)
 	}
+	if page.Left == nil || *page.Left != 20000 || page.Last != "2027-05-09" {
+		t.Errorf("left %v, last day %s", page.Left, page.Last)
+	}
 	if got := h.period(h.alex, 0).Period.StillToCome; got == nil || *got != (model.StillToCome{Amount: 6799, By: "2027-05-09", Count: 2}) {
 		t.Errorf("the period says %+v", got)
 	}

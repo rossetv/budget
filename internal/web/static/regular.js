@@ -66,13 +66,15 @@
     function draw(next, focus) {
       page = next;
       const coming = page.comingSum;
+      const before = day(page.last, { weekday: 'long' });
+      const of = page.left == null ? '' : `of ${money(page.left)} left, `;
       figure.replaceChildren(
         h('span.fig', money(page.free)),
         h(
           'p',
           coming > 0
-            ? `after ${money(coming)} still to come this period`
-            : 'nothing else is due this period',
+            ? `${of}after ${money(coming)} still to come before ${before}`
+            : `${of}nothing else is due before ${before}`,
         ),
       );
       const any = page.coming.length || page.later.length || page.stopped.length;

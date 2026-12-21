@@ -38,8 +38,8 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 	r := s.money.rules
 	end := r.Period(0).Last
 	page := model.RegularPage{
-		Currency: c.currency(r.Currency()),
-		Coming:   []model.RegularPayment{}, Later: []model.RegularPayment{}, Stopped: []model.RegularPayment{},
+		Currency: c.currency(r.Currency()), Last: end,
+		Coming: []model.RegularPayment{}, Later: []model.RegularPayment{}, Stopped: []model.RegularPayment{},
 	}
 	count := 0
 	for _, g := range rules.FindRegular(s.counted(), r.Today(), secret) {
@@ -66,7 +66,9 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 		}
 	}
 	if r.Period(0).Budget != nil {
-		page.Free = c.cents(r.Now().BudgetLeft) - page.ComingSum
+		left := c.cents(r.Now().BudgetLeft)
+		page.Left = &left
+		page.Free = left - page.ComingSum
 	}
 	return page, count, nil
 }
