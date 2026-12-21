@@ -513,7 +513,7 @@ func TestAFailedRetryKeepsThePurchasesAndTheNewOnesJoinThem(t *testing.T) {
 		a.catErr = nil
 		time.Sleep(pullGap)
 		a.refresh()
-		equal(t, len(a.categorised[3]), 2) // each once, however often it failed
+		equal(t, len(a.categorised[3]), 2) // the two purchases, the first kept through both failures
 		time.Sleep(pullGap)
 		a.refresh()
 		equal(t, len(a.categorised[4]), 0)

@@ -421,7 +421,9 @@ func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
 	if r.categorise != nil {
 		batch := r.takePending(keys)
 		if err := r.categorise(ctx, batch); err != nil {
-			r.log.Error("cannot categorise the new purchases", "err", err)
+			if ctx.Err() == nil {
+				r.log.Error("cannot categorise the new purchases", "err", err)
+			}
 			r.keepPending(batch)
 		}
 	}
@@ -430,30 +432,21 @@ func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
 	}
 }
 
-// takePending gives the purchases waiting for a retry and then keys, each once, and empties the list. Reads of
+// takePending gives the purchases waiting for a retry and then keys, and empties the list. Reads of
 // different banks may be here together, so each takes only what nobody else has.
 func (r *Reader) takePending(keys []model.EntryKey) []model.EntryKey {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
 	batch := slices.Concat(r.pending, keys)
 	r.pending = nil
-	return dedupe(batch)
+	return batch
 }
 
-// keepPending puts purchases back to wait for the next read, without doubling any already waiting.
+// keepPending puts purchases back to wait for the next read.
 func (r *Reader) keepPending(keys []model.EntryKey) {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
-	r.pending = dedupe(slices.Concat(r.pending, keys))
-}
-
-func dedupe(keys []model.EntryKey) []model.EntryKey {
-	seen := make(map[model.EntryKey]bool, len(keys))
-	return slices.DeleteFunc(keys, func(k model.EntryKey) bool {
-		dup := seen[k]
-		seen[k] = true
-		return dup
-	})
+	r.pending = slices.Concat(r.pending, keys)
 }
 
 func (r *Reader) saveRead(ctx context.Context, got model.Read) ([]model.EntryKey, error) {
