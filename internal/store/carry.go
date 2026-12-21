@@ -255,7 +255,17 @@ type holds struct {
 	entries    []model.Entry
 	own        map[string]*int64 // a hold's own category, by key; a nil one is uncategorised
 	attached   map[string]bool   // the keys with a note or a receipt
-	remembered map[string]int64  // each merchant's category, by its key
+	excluded   map[string]bool   // a person's choice about leaving it out, by key
+	remembered map[string]int64  // each merchant's spending category, by its key
+	income     map[string]int64  // each payer's income category, by its key
+}
+
+// rememberedFor is the category the merchant gives an entry of this flow, 0 for none.
+func (h holds) rememberedFor(f model.Flow, merchant string) int64 {
+	if f == model.FlowIncome {
+		return h.income[merchant]
+	}
+	return h.remembered[merchant]
 }
 
 func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err error) {
@@ -269,13 +279,19 @@ func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err erro
 	if h.attached, err = attachedKeys(ctx, tx, account); err != nil {
 		return h, err
 	}
+	if h.excluded, err = exclusionsOf(ctx, tx, account); err != nil {
+		return h, err
+	}
 	all, err := merchants(ctx, tx)
 	if err != nil {
 		return h, err
 	}
-	h.remembered = map[string]int64{}
+	h.remembered, h.income = map[string]int64{}, map[string]int64{}
 	for _, m := range all {
 		h.remembered[m.Merchant] = m.CategoryID
+		if m.IncomeCategoryID != nil {
+			h.income[m.Merchant] = *m.IncomeCategoryID
+		}
 	}
 	return h, nil
 }
@@ -306,7 +322,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	claims, err := list(ctx, tx, func(scan func(...any) error) (c claim, err error) {
 		err = scan(&c.id, &c.reference, &c.merchant, &c.content, &c.credit, &c.currency, &c.amount, &c.day, &c.things, &c.shows)
 		return c, err
-	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL,
+	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL OR excluded IS NOT NULL,
 		category IS NOT NULL FROM parked WHERE account = ? ORDER BY id`, account)
 	if err != nil {
 		return err
@@ -321,14 +337,14 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	for _, p := range place(claims, targets) {
 		taken[p.key] = true
 		merchant := purchaseOf(byKey[p.key], accounts).merchant
-		if err := give(ctx, tx, p.claim, p.key, merchant, before.remembered[merchant] != 0); err != nil {
+		if err := give(ctx, tx, p.claim, p.key, merchant, before.rememberedFor(byKey[p.key].Flow(), merchant) != 0); err != nil {
 			return err
 		}
 	}
 	// A claim that only showed its merchant's category is kept no longer than its read: left parked, it would
 	// put that category on another shop's purchase of the same amount, and nothing the person set is lost.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND NOT has_category AND note IS NULL AND image IS NULL
-		AND category IS NOT NULL`, account); err != nil {
+		AND excluded IS NULL AND category IS NOT NULL`, account); err != nil {
 		return err
 	}
 	var booked []model.Entry
@@ -342,7 +358,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 		key := h.Key
 		if to, ok := moved[h.Key]; ok {
 			key = to
-			for _, table := range []string{"notes", "receipts"} {
+			for _, table := range []string{"notes", "receipts", "exclusions"} {
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
 					return err
 				}
@@ -363,23 +379,26 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) error {
 	own, hasOwn := before.own[h.Key]
 	p := purchaseOf(h, accounts)
-	if !hasOwn && !before.attached[h.Key] && h.Reference == "" && before.remembered[p.merchant] == 0 {
+	excluded, hasExcl := before.excluded[h.Key]
+	remembered := before.rememberedFor(h.Flow(), p.merchant)
+	if !hasOwn && !hasExcl && !before.attached[h.Key] && h.Reference == "" && remembered == 0 {
 		return nil
 	}
 	category := optionalID(own)
-	if id := before.remembered[p.merchant]; !hasOwn && id != 0 {
+	if id := remembered; !hasOwn && id != 0 {
 		category = id
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
-		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at)
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
 			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
-			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12)`,
-		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at)); err != nil {
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13)`,
+		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
+		parkedExclusion(excluded, hasExcl)); err != nil {
 		return err
 	}
-	for _, table := range []string{"notes", "receipts"} {
+	for _, table := range []string{"notes", "receipts", "exclusions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
 			return err
 		}
@@ -394,6 +413,8 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 	for _, q := range []string{
 		`INSERT OR IGNORE INTO entry_categories (account, key, category) SELECT account, ?2, category FROM parked
 			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL AND NOT ?4)`,
+		`INSERT OR IGNORE INTO exclusions (account, key, excluded) SELECT account, ?2, excluded FROM parked
+			WHERE id = ?1 AND excluded IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
 		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
 		`DELETE FROM parked WHERE id = ?1`,
@@ -426,6 +447,31 @@ func twins(kept, booked []model.Entry) map[string]string {
 		}
 	}
 	return out
+}
+
+// parkedExclusion writes a person's choice for the parked table: null for none.
+func parkedExclusion(excluded, has bool) any {
+	if !has {
+		return nil
+	}
+	return excluded
+}
+
+// exclusionsOf reads a person's choices about one account's entries, by key.
+func exclusionsOf(ctx context.Context, tx *sql.Tx, account string) (map[string]bool, error) {
+	type choice struct {
+		key      string
+		excluded bool
+	}
+	rows, err := list(ctx, tx, func(scan func(...any) error) (c choice, err error) {
+		err = scan(&c.key, &c.excluded)
+		return c, err
+	}, `SELECT key, excluded FROM exclusions WHERE account = ?`, account)
+	out := map[string]bool{}
+	for _, c := range rows {
+		out[c.key] = c.excluded
+	}
+	return out, err
 }
 
 // attachedKeys gives the keys of one account that have a note or a receipt.

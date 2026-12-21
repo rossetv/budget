@@ -42,8 +42,26 @@ func (s *Store) ledger(ctx context.Context, tx *sql.Tx) (l model.Ledger, err err
 	if l.Categories, err = categories(ctx, tx); err != nil {
 		return l, err
 	}
-	l.Merchants, err = merchants(ctx, tx)
+	if l.Merchants, err = merchants(ctx, tx); err != nil {
+		return l, err
+	}
+	l.Exclusions, err = exclusions(ctx, tx)
 	return l, err
+}
+
+func exclusions(ctx context.Context, tx *sql.Tx) (map[[2]string]bool, error) {
+	type choice struct {
+		account, key string
+		excluded     bool
+	}
+	all, err := list(ctx, tx, func(scan func(...any) error) (c choice, err error) {
+		return c, scan(&c.account, &c.key, &c.excluded)
+	}, `SELECT account, key, excluded FROM exclusions`)
+	out := make(map[[2]string]bool, len(all))
+	for _, c := range all {
+		out[[2]string{c.account, c.key}] = c.excluded
+	}
+	return out, err
 }
 
 func kept(ctx context.Context, tx *sql.Tx) (k model.Kept, err error) {

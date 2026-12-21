@@ -11,14 +11,14 @@ import (
 
 func categories(ctx context.Context, tx *sql.Tx) ([]model.Category, error) {
 	out := []model.Category{}
-	rows, err := tx.QueryContext(ctx, `SELECT id, name, icon FROM categories ORDER BY id`)
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, icon, income, allowance FROM categories ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var c model.Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Icon); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Icon, &c.Income, &c.Allowance); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -28,15 +28,19 @@ func categories(ctx context.Context, tx *sql.Tx) ([]model.Category, error) {
 
 func merchants(ctx context.Context, tx *sql.Tx) ([]model.Merchant, error) {
 	out := []model.Merchant{}
-	rows, err := tx.QueryContext(ctx, `SELECT merchant, custom, coalesce(category, 0) FROM merchants ORDER BY merchant`)
+	rows, err := tx.QueryContext(ctx, `SELECT merchant, custom, coalesce(category, 0), income_category FROM merchants ORDER BY merchant`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var m model.Merchant
-		if err := rows.Scan(&m.Merchant, &m.Custom, &m.CategoryID); err != nil {
+		var income sql.NullInt64
+		if err := rows.Scan(&m.Merchant, &m.Custom, &m.CategoryID, &income); err != nil {
 			return nil, err
+		}
+		if income.Valid {
+			m.IncomeCategoryID = &income.Int64
 		}
 		out = append(out, m)
 	}
@@ -66,22 +70,46 @@ func nameTaken(ctx context.Context, tx *sql.Tx, name string, butNot int64) error
 	return model.ErrNameTaken
 }
 
-// categoryExists gives ErrNoCategory for an id that is none.
-func categoryExists(ctx context.Context, tx *sql.Tx, id int64) error {
-	var one int
-	err := tx.QueryRowContext(ctx, `SELECT 1 FROM categories WHERE id = ?`, id).Scan(&one)
+// categoryFor gives ErrNoCategory for an id that is none, and ErrWrongList for one from the other list than
+// the flow's: money in takes an income category, spending and money back a spending one.
+func categoryFor(ctx context.Context, tx *sql.Tx, id int64, flow model.Flow) error {
+	var income bool
+	err := tx.QueryRowContext(ctx, `SELECT income FROM categories WHERE id = ?`, id).Scan(&income)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.ErrNoCategory
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if income != (flow == model.FlowIncome) {
+		return model.ErrWrongList
+	}
+	return nil
+}
+
+// columnOf is the merchants column that holds the default for this flow.
+func columnOf(flow model.Flow) string {
+	if flow == model.FlowIncome {
+		return "income_category"
+	}
+	return "category"
 }
 
 func (s *Store) AddCategory(ctx context.Context, name, icon string) error {
+	return s.addCategory(ctx, name, icon, false)
+}
+
+// AddIncomeCategory adds a category for money in, ErrNameTaken when another has that name.
+func (s *Store) AddIncomeCategory(ctx context.Context, name, icon string) error {
+	return s.addCategory(ctx, name, icon, true)
+}
+
+func (s *Store) addCategory(ctx context.Context, name, icon string, income bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if err := nameTaken(ctx, tx, name, 0); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO categories (name, icon) VALUES (?, ?)`, name, icon)
+		_, err := tx.ExecContext(ctx, `INSERT INTO categories (name, icon, income) VALUES (?, ?, ?)`, name, icon, income)
 		return err
 	})
 }
@@ -118,7 +146,7 @@ func (s *Store) RenameMerchant(ctx context.Context, merchant, custom string) err
 			ON CONFLICT (merchant) DO UPDATE SET custom = excluded.custom`, key, custom); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM merchants WHERE merchant = ? AND custom = '' AND category IS NULL`, key)
+		_, err := tx.ExecContext(ctx, `DELETE FROM merchants WHERE merchant = ? AND custom = '' AND category IS NULL AND income_category IS NULL`, key)
 		return err
 	})
 }
@@ -126,26 +154,35 @@ func (s *Store) RenameMerchant(ctx context.Context, merchant, custom string) err
 // SetMerchantCategory makes a category the merchant's for its purchases from now on. The ones already there
 // keep what they show.
 func (s *Store) SetMerchantCategory(ctx context.Context, merchant string, category *int64) error {
+	return s.setDefault(ctx, merchant, category, model.FlowSpending)
+}
+
+// SetPayerCategory does the same for the money in from a payer, on the income list.
+func (s *Store) SetPayerCategory(ctx context.Context, merchant string, category *int64) error {
+	return s.setDefault(ctx, merchant, category, model.FlowIncome)
+}
+
+func (s *Store) setDefault(ctx context.Context, merchant string, category *int64, flow model.Flow) error {
 	key := model.MerchantKey(merchant)
 	if key == "" {
 		return model.ErrNotFound
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if category != nil {
-			if err := categoryExists(ctx, tx, *category); err != nil {
+			if err := categoryFor(ctx, tx, *category, flow); err != nil {
 				return err
 			}
 		}
-		if err := pinMerchant(ctx, tx, key); err != nil {
+		if err := pinMerchant(ctx, tx, key, flow); err != nil {
 			return err
 		}
-		return rememberCategory(ctx, tx, key, optionalID(category))
+		return rememberCategory(ctx, tx, key, flow, optionalID(category))
 	})
 }
 
-// pinMerchant gives every entry of the merchant that has no row of its own a row holding the category it
-// shows now, so that a change of the merchant's category reaches only what is bought later.
-func pinMerchant(ctx context.Context, tx *sql.Tx, key string) error {
+// pinMerchant gives every entry of the merchant of this flow's list that has no row of its own a row holding
+// the category it shows now, so that a change of the merchant's category reaches only what is bought later.
+func pinMerchant(ctx context.Context, tx *sql.Tx, key string, flow model.Flow) error {
 	accounts, err := accounts(ctx, tx, nil, nil)
 	if err != nil {
 		return err
@@ -155,11 +192,11 @@ func pinMerchant(ctx context.Context, tx *sql.Tx, key string) error {
 		return err
 	}
 	var shown sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT category FROM merchants WHERE merchant = ?`, key).Scan(&shown); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT `+columnOf(flow)+` FROM merchants WHERE merchant = ?`, key).Scan(&shown); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	for _, e := range entries {
-		if model.MerchantKey(model.MerchantOf(e, accounts)) != key {
+		if (e.Flow() == model.FlowIncome) != (flow == model.FlowIncome) || model.MerchantKey(model.MerchantOf(e, accounts)) != key {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
@@ -170,12 +207,13 @@ func pinMerchant(ctx context.Context, tx *sql.Tx, key string) error {
 	return nil
 }
 
-func rememberCategory(ctx context.Context, tx *sql.Tx, key string, category any) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO merchants (merchant, category) VALUES (?, ?)
-		ON CONFLICT (merchant) DO UPDATE SET category = excluded.category`, key, category); err != nil {
+func rememberCategory(ctx context.Context, tx *sql.Tx, key string, flow model.Flow, category any) error {
+	column := columnOf(flow)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO merchants (merchant, `+column+`) VALUES (?, ?)
+		ON CONFLICT (merchant) DO UPDATE SET `+column+` = excluded.`+column, key, category); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM merchants WHERE merchant = ? AND custom = '' AND category IS NULL`, key)
+	_, err := tx.ExecContext(ctx, `DELETE FROM merchants WHERE merchant = ? AND custom = '' AND category IS NULL AND income_category IS NULL`, key)
 	return err
 }
 
@@ -183,11 +221,6 @@ func rememberCategory(ctx context.Context, tx *sql.Tx, key string, category any)
 // category of the merchant's purchases from now on. The merchant's other purchases keep what they show.
 func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if category != 0 {
-			if err := categoryExists(ctx, tx, category); err != nil {
-				return err
-			}
-		}
 		accounts, err := accounts(ctx, tx, nil, nil)
 		if err != nil {
 			return err
@@ -201,9 +234,15 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 			return model.ErrNotFound
 		}
 		e := entries[i]
+		flow := e.Flow()
+		if category != 0 {
+			if err := categoryFor(ctx, tx, category, flow); err != nil {
+				return err
+			}
+		}
 		key := model.MerchantKey(model.MerchantOf(e, accounts))
 		if key != "" {
-			if err := pinMerchant(ctx, tx, key); err != nil {
+			if err := pinMerchant(ctx, tx, key, flow); err != nil {
 				return err
 			}
 		}
@@ -214,6 +253,6 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 		if key == "" {
 			return nil
 		}
-		return rememberCategory(ctx, tx, key, optionalID(&category))
+		return rememberCategory(ctx, tx, key, flow, optionalID(&category))
 	})
 }

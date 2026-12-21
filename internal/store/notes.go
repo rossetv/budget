@@ -37,6 +37,19 @@ func purchaseKey(ctx context.Context, q reader, id string) (account, key string,
 	return "", "", model.ErrNotFound
 }
 
+// SetExcluded records a person's choice to leave the purchase Entry.ID names out of the figures, or to count it.
+func (s *Store) SetExcluded(ctx context.Context, id string, excluded bool) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		account, key, err := purchaseKey(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO exclusions (account, key, excluded) VALUES (?, ?, ?)
+			ON CONFLICT (account, key) DO UPDATE SET excluded = excluded.excluded`, account, key, excluded)
+		return err
+	})
+}
+
 func (s *Store) SetNote(ctx context.Context, id, text string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		account, key, err := purchaseKey(ctx, tx, id)
