@@ -21,27 +21,43 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		name = rule.Custom
 	}
 	category, categoryID := s.categoryOf(b, rule)
+	set := SourceNone
+	switch b.CategorySource {
+	case model.SourceHand:
+		set = SourcePerson
+	case model.SourceClaude:
+		set = SourceClaude
+	case model.SourceRule:
+		set = SourceRule
+	case model.SourcePin:
+		set = SourceFrozen
+	default:
+		if categoryID != 0 && !(b.TopUp && b.Category == nil) {
+			set = SourceShop
+		}
+	}
 	out := model.Purchase{
-		ID:         b.ID(),
-		Reference:  b.Reference,
-		Date:       b.Day(),
-		Name:       name,
-		Merchant:   merchant,
-		Amount:     b.Cost,
-		Pending:    b.Status != model.StatusBooked,
-		Way:        b.Way,
-		Network:    b.Card.Network,
-		Original:   b.Original,
-		BankText:   otherText(b.Text, merchant),
-		IBAN:       other.IBAN,
-		Category:   category,
-		CategoryID: categoryID,
-		Kind:       b.Kind,
-		As:         b.As,
-		Excluded:   b.Excluded,
-		ExcludedBy: b.ExcludedBy,
-		Locked:     b.Locked,
-		TopUp:      b.TopUp,
+		ID:          b.ID(),
+		Reference:   b.Reference,
+		Date:        b.Day(),
+		Name:        name,
+		Merchant:    merchant,
+		Amount:      b.Cost,
+		Pending:     b.Status != model.StatusBooked,
+		Way:         b.Way,
+		Network:     b.Card.Network,
+		Original:    b.Original,
+		BankText:    otherText(b.Text, merchant),
+		IBAN:        other.IBAN,
+		Category:    category,
+		CategoryID:  categoryID,
+		CategorySet: string(set),
+		Kind:        b.Kind,
+		As:          b.As,
+		Excluded:    b.Excluded,
+		ExcludedBy:  b.ExcludedBy,
+		Locked:      b.Locked,
+		TopUp:       b.TopUp,
 	}
 	if !faceless(b) {
 		out.By = s.owner(b.Way)
@@ -50,6 +66,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		out.Note = a.Note
 		if a.Receipt != "" {
 			out.Receipt = ReceiptAddress(out.ID, a.Receipt)
+			out.ReceiptKind = a.ReceiptKind
 		}
 	}
 	for _, a := range s.ledger.Accounts {

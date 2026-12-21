@@ -157,13 +157,13 @@ func TestFiltersCombineAndUncategorisedLeavesOutAMerchantsDefault(t *testing.T) 
 	}
 }
 
-func TestEachPurchaseSaysWhetherItHasACategory(t *testing.T) {
+func TestEachPurchaseSaysWhoSetItsCategory(t *testing.T) {
 	t.Parallel()
 	h := shopped(t)
 	got, err := h.Find(t.Context(), h.alex, Filter{From: "2027-04-01"}, 0)
 	h.must(err)
 	for _, p := range got.Purchases {
-		want := SourceOwn
+		want := SourcePerson
 		if p.Merchant == "Mystery Co" {
 			want = SourceNone
 		}

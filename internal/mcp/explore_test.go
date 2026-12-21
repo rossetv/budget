@@ -145,7 +145,7 @@ func TestUncategorisedLeavesOutWhatHasACategory(t *testing.T) {
 	}
 	var groceries foundAnswer
 	call(t, alex, "find_purchases", map[string]any{"category_id": 1}, &groceries)
-	if len(groceries.Purchases) != 1 || groceries.Purchases[0].CategorySource != "own" || groceries.Purchases[0].CategoryID != 1 {
+	if len(groceries.Purchases) != 1 || groceries.Purchases[0].CategorySource != "person" || groceries.Purchases[0].CategoryID != 1 {
 		t.Errorf("groceries: %+v", groceries)
 	}
 	var cats categories
@@ -212,7 +212,7 @@ func TestPurchasesNameTheirCategoryAndWhereItCameFrom(t *testing.T) {
 	h.must(h.store.SetPurchaseCategory(t.Context(), found.Purchases[0].ID, 1))
 	var one onePurchase
 	call(t, alex, "get_purchase", map[string]any{"id": found.Purchases[0].ID}, &one)
-	if p := one.Purchase; p.CategoryID != 1 || p.CategorySource != "own" || p.Untrusted.Category == "" || strings.TrimSpace(p.Untrusted.CustomName) != "" {
+	if p := one.Purchase; p.CategoryID != 1 || p.CategorySource != "person" || p.Untrusted.Category == "" || strings.TrimSpace(p.Untrusted.CustomName) != "" {
 		t.Errorf("%+v", p)
 	}
 }

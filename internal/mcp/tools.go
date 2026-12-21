@@ -37,6 +37,11 @@ type Store interface {
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
 	AddIncomeCategory(ctx context.Context, name, icon string) error
 	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
+	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error
+	ClearPurchaseCategory(ctx context.Context, id string) error
+	SetNote(ctx context.Context, id, text string) error
+	SetReceipt(ctx context.Context, id string, data []byte) (string, error)
+	RemoveReceipt(ctx context.Context, id string) error
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	RenameMerchant(ctx context.Context, merchant, custom string) error

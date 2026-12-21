@@ -129,14 +129,14 @@ func TestSettingPurchaseCategories(t *testing.T) {
 	}
 
 	out := sets(fmt.Sprint(cat))
-	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Untrusted.Category != "Odds" || out.Changed[0].After.Source != "own" ||
+	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Untrusted.Category != "Odds" || out.Changed[0].After.Source != "person" ||
 		out.Changed[0].Before.Source != "none" || out.Changed[0].Before.Put != "none" {
 		t.Errorf("own: %+v", out)
 	}
 	if out = sets(fmt.Sprint(cat)); len(out.Unchanged) != 1 || len(out.Changed) != 0 {
 		t.Errorf("the same twice: %+v", out)
 	}
-	if out = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "none" || out.Changed[0].Before.Put != fmt.Sprint(cat) || shown().CategoryID != 0 {
+	if out = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "person" || out.Changed[0].Before.Put != fmt.Sprint(cat) || shown().CategoryID != 0 {
 		t.Errorf("none: %+v", out)
 	}
 	var bad refusal

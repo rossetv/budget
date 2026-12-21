@@ -54,12 +54,17 @@ type CategorySummary struct {
 	Uncategorised CategoryRow   `json:"uncategorised"`
 }
 
-// Source says where a purchase's category came from.
+// Source says who set a purchase's category: a person, Claude, a rule, a pin for the merchant (frozen), the
+// category remembered for its shop, or nobody.
 type Source string
 
 const (
-	SourceOwn  Source = "own"
-	SourceNone Source = "none"
+	SourcePerson Source = "person"
+	SourceClaude Source = "claude"
+	SourceRule   Source = "rule"
+	SourceFrozen Source = "frozen"
+	SourceShop   Source = "shop"
+	SourceNone   Source = "none"
 )
 
 // Found is a purchase with where its category came from.
@@ -245,13 +250,8 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 	return out, nil
 }
 
-// SourceOf says where a purchase's category came from, as the page does.
-func SourceOf(p model.Purchase) Source {
-	if p.CategoryID == 0 {
-		return SourceNone
-	}
-	return SourceOwn
-}
+// SourceOf says who set a purchase's category, as the page does.
+func SourceOf(p model.Purchase) Source { return Source(p.CategorySet) }
 
 func (f Filter) matches(p model.Purchase) bool {
 	text := strings.ToLower(f.Text)
