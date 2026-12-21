@@ -111,11 +111,14 @@ func TestInsightsOverviewWithoutABudgetGivesOnlySpending(t *testing.T) {
 	}
 }
 
-// shortSight is Sam, who may see the current day only, beside spending from before it.
+// shortSight is Sam, who may see the current day only, beside spending from before it unless before is 0.
 func shortSight(t *testing.T, before model.Cents) *home {
 	t.Helper()
-	h, _ := oneAccount(t, tuesday, 100000,
-		bought("2027-05-04", "1111", 600), bought("2027-05-03", "1111", before), bought("2027-04-27", "1111", before+1))
+	entries := []model.Entry{bought("2027-05-04", "1111", 600)}
+	if before != 0 {
+		entries = append(entries, bought("2027-05-03", "1111", before), bought("2027-04-27", "1111", before+1))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, entries...)
 	h.setBudget(model.Rhythm{Every: model.Daily})
 	h.limit(h.sam, model.LookBackPeriod)
 	return h
@@ -141,8 +144,10 @@ func TestInsightsOverviewHidesWhatALookBackCutsAndKeepsNoTraceOfIt(t *testing.T)
 		if hidden == 0 {
 			t.Errorf("%s: nothing is hidden", rng)
 		}
-		if other := shortSight(t, 9999).overview(h.sam, rng); asJSON(t, other) != asJSON(t, got) {
-			t.Errorf("%s: what lies before the look-back shows:\n%s\n%s", rng, asJSON(t, got), asJSON(t, other))
+		for _, before := range []model.Cents{9999, 0} {
+			if other := shortSight(t, before).overview(h.sam, rng); asJSON(t, other) != asJSON(t, got) {
+				t.Errorf("%s: what lies before the look-back shows:\n%s\n%s", rng, asJSON(t, got), asJSON(t, other))
+			}
 		}
 	}
 	if alex := h.overview(h.alex, model.InsightsWeek); alex.Hero.Hidden || alex.Hero.Spent != exact(2600) {
@@ -240,5 +245,18 @@ func TestInsightsOverviewRefusesAnUnknownRange(t *testing.T) {
 	h, _ := oneAccount(t, tuesday, 0)
 	if _, err := h.Insights(t.Context(), h.alex, "year"); !errors.Is(err, model.ErrInsightsRange) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestInsightsOverviewCountsADayOfAMonthlyBudgetAsOneDayOfItsMonth(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-20", "1111", 700))
+	h.setBudget(model.Rhythm{Every: model.Monthly, Day: 1})
+	week, month := h.overview(h.alex, model.InsightsWeek), h.overview(h.alex, model.InsightsMonth)
+	if !is(week.Hero.Budget, rounded(677)) || !is(week.Line, rounded(97)) {
+		t.Errorf("the week's budget is %v, a day's %v", week.Hero.Budget, week.Line)
+	}
+	if !is(month.Hero.Budget, exact(3000)) || !is(month.Line, rounded(677)) || !is(month.Buckets[0].Budget, rounded(194)) {
+		t.Errorf("the month's budget is %v, a week's %v, its first two days' %v", month.Hero.Budget, month.Line, month.Buckets[0].Budget)
 	}
 }

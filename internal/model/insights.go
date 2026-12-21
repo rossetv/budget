@@ -42,7 +42,7 @@ type InsightsStreak struct {
 // InsightsHero is the top of the page.
 type InsightsHero struct {
 	Spent  InsightsAmount  `json:"spent"`  // so far in the range, of the days the person may see
-	Budget *InsightsAmount `json:"budget"` // of the whole range; null where any of its days has none
+	Budget *InsightsAmount `json:"budget"` // of the whole range; null where any of its days has none, and when Hidden
 	// LeftOver is Budget less Spent, below zero when over. Null without a budget, and when Hidden.
 	LeftOver *InsightsAmount `json:"leftOver"`
 	// Hidden says part of the range is older than the person may see; the page then shows Spent.

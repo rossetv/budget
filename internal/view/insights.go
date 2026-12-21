@@ -125,8 +125,8 @@ func glanceLength(p model.Period) int64 {
 	return days
 }
 
-// translation finds the rate of every period the page's days fall in, as translate does: when any has none,
-// every amount stays in the account's currency.
+// translation finds the rate of every period the visible days of the page fall in, as translate does: when any
+// has none, every amount stays in the account's currency.
 func (g *glance) translation(ctx context.Context, spans ...model.InsightsSpan) (*model.RateLine, error) {
 	if _, ok := g.s.wanted(); !ok {
 		return nil, nil
@@ -136,7 +136,7 @@ func (g *glance) translation(ctx context.Context, spans ...model.InsightsSpan) (
 		return today.line, err
 	}
 	for _, sp := range spans {
-		for d := sp.First; d <= sp.Last; d = d.AddDays(1) {
+		for d := max(sp.First, g.from); d <= sp.Last; d = d.AddDays(1) {
 			day := g.rateDay(d)
 			c, seen := g.rates[day]
 			if !seen {
@@ -247,9 +247,10 @@ func (g *glance) bucket(first, last model.Date) model.InsightsBucket {
 
 func (g *glance) hero(rng model.InsightsSpan, unit model.Length) model.InsightsHero {
 	spent, budget := g.tally(rng.First, rng.Last)
-	h := model.InsightsHero{Spent: *g.amount(spent), Budget: g.amount(budget), Hidden: !g.visible(rng.First)}
+	h := model.InsightsHero{Spent: *g.amount(spent), Hidden: !g.visible(rng.First)}
+	// The budget of days hidden from the person would tell whether anything is stored there.
 	if budget != nil && !h.Hidden {
-		h.LeftOver = g.amount(budget.minus(spent))
+		h.Budget, h.LeftOver = g.amount(budget), g.amount(budget.minus(spent))
 	}
 	first, last := rng.First, min(rng.Last, g.today)
 	if g.from > first {
