@@ -116,6 +116,9 @@ func TestPruneForgetsOnceRowsOfWindowsLongOverAndKeepsTheRest(t *testing.T) {
 		{model.AlertLateTopUp, "seeded", true},
 		{model.AlertLimit, "seeded", true},
 		{model.AlertRegular, "stream|up|1200", true},
+		{model.AlertRegular, "stream|up|2025-03-01", false},
+		{model.AlertRegular, "stream|stopped|2025-12-20", true},
+		{model.AlertRegular, "seeded", true},
 	}
 	for _, r := range rows {
 		must(t, s.MarkAlertSent(ctx, alex.ID, r.kind, r.subject, ""))
@@ -146,4 +149,41 @@ func TestTheLastZoneIsKeptPerPerson(t *testing.T) {
 	equal(t, zone(sam.ID), "")
 	must(t, s.SetLastZone(ctx, alex.ID, "Asia/Almaty"))
 	equal(t, zone(alex.ID), "Asia/Almaty")
+}
+
+func TestAKindNoDeviceTakesAnyMoreForgetsWhatWasSeeded(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	ctx := t.Context()
+	seeded := func(p model.Person, k model.AlertKind) bool {
+		return get[bool](t)(s.HasSentAlert(ctx, p.ID, k, "seeded", ""))
+	}
+	lim, reg := model.AlertLimit, model.AlertRegular
+	a, b := "https://push.example/a", "https://push.example/b"
+	must(t, s.SavePushDevice(ctx, device(alex.ID, a, lim.Bit()|reg.Bit())))
+	must(t, s.SavePushDevice(ctx, device(alex.ID, b, lim.Bit())))
+	must(t, s.SavePushDevice(ctx, device(sam.ID, "https://push.example/c", lim.Bit())))
+	for _, p := range []model.Person{alex, sam} {
+		must(t, s.MarkAlertSent(ctx, p.ID, lim, "seeded", ""))
+		must(t, s.MarkAlertSent(ctx, p.ID, reg, "seeded", ""))
+	}
+
+	// Switching a kind off on the one device that took it forgets it; the kind the other device still takes stays.
+	must(t, s.SavePushDevice(ctx, device(alex.ID, a, lim.Bit())))
+	equal(t, seeded(alex, reg), false)
+	equal(t, seeded(alex, lim), true)
+	equal(t, seeded(sam, reg), true) // another person's marks are theirs
+
+	// Removing a device forgets what no other device takes; removing the last forgets all.
+	must(t, s.RemovePushDevice(ctx, alex.ID, a))
+	equal(t, seeded(alex, lim), true)
+	must(t, s.RemovePushDevice(ctx, alex.ID, b))
+	equal(t, seeded(alex, lim), false)
+
+	// A device taken over by another person leaves its old person with nothing to be seeded for.
+	must(t, s.SavePushDevice(ctx, device(sam.ID, "https://push.example/c", reg.Bit())))
+	equal(t, seeded(sam, lim), false)
+	equal(t, seeded(sam, reg), true)
+	must(t, s.SavePushDevice(ctx, device(alex.ID, "https://push.example/c", lim.Bit())))
+	equal(t, seeded(sam, reg), false)
 }

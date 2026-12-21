@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -44,25 +45,48 @@ func (s *Store) SavePushDevice(ctx context.Context, dev model.PushDevice) error 
 		created = time.Now().Unix()
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
+		var before sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT person_id FROM push_devices WHERE endpoint = ? AND person_id <> ?`,
+			dev.Endpoint, dev.Person).Scan(&before)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE endpoint = ? AND person_id <> ?`,
 			dev.Endpoint, dev.Person); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO push_devices (person_id, endpoint, p256dh, auth, kinds, server_key, created_at)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO push_devices (person_id, endpoint, p256dh, auth, kinds, server_key, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
 				kinds = excluded.kinds, server_key = excluded.server_key`,
-			dev.Person, dev.Endpoint, dev.P256dh, dev.Auth, dev.Kinds, dev.ServerKey, created)
-		return err
+			dev.Person, dev.Endpoint, dev.P256dh, dev.Auth, dev.Kinds, dev.ServerKey, created); err != nil {
+			return err
+		}
+		if before.Valid {
+			if err := forgetSeeded(ctx, tx, before.Int64); err != nil {
+				return err
+			}
+		}
+		return forgetSeeded(ctx, tx, dev.Person)
 	})
 }
 
 // RemovePushDevice removes the device only when the person holds it.
 func (s *Store) RemovePushDevice(ctx context.Context, person int64, endpoint string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE person_id = ? AND endpoint = ?`, person, endpoint)
-		return err
+		if _, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE person_id = ? AND endpoint = ?`, person, endpoint); err != nil {
+			return err
+		}
+		return forgetSeeded(ctx, tx, person)
 	})
+}
+
+// forgetSeeded clears, for each kind that none of the person's devices takes any more, the mark that what already
+// stood was recorded, so that turning the kind on again records afresh instead of sending all that still stands.
+func forgetSeeded(ctx context.Context, tx *sql.Tx, person int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM sent_alerts WHERE person_id = ? AND subject = 'seeded' AND day = '' AND NOT EXISTS (
+		SELECT 1 FROM push_devices WHERE person_id = ? AND kinds & (1 << (sent_alerts.kind - 1)) <> 0)`, person, person)
+	return err
 }
 
 func (s *Store) PushDeviceByEndpoint(ctx context.Context, endpoint string) (model.PushDevice, error) {

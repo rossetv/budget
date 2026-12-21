@@ -25,12 +25,16 @@ func (s *Store) MarkAlertSent(ctx context.Context, person int64, kind model.Aler
 // month, and then more for a period that a change of budget lengthened.
 const onceWindowDays = 62
 
+// regularDays is how old the day a regular payment's alert is about must be for the alert to be forgotten.
+const regularDays = 400
+
 // PruneSentAlerts forgets alerts of days before the one given. Of those sent once per subject, it forgets the
 // limit and late top-up ones whose window began so long before that it is over, since their subject carries the
-// window's first day and can never come up again. The regular payment ones have no date and stay, so that a
-// price change is not told twice.
+// window's first day and can never come up again. A regular payment one ends in the day of the payment that
+// raised its flag, and goes once that is over regularDays old, by which time the payment is no longer listed.
 func (s *Store) PruneSentAlerts(ctx context.Context, before model.Date) error {
 	over := string(before.AddDays(-onceWindowDays))
+	regular := string(before.AddDays(-regularDays))
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sent_alerts WHERE day <> '' AND day < ?`, string(before)); err != nil {
 			return err
@@ -38,8 +42,9 @@ func (s *Store) PruneSentAlerts(ctx context.Context, before model.Date) error {
 		// The seeded marker sorts after any date, so it stays.
 		_, err := tx.ExecContext(ctx, `DELETE FROM sent_alerts WHERE day = '' AND (
 			(kind = ? AND subject < ?) OR
-			(kind = ? AND substr(subject, instr(subject, '|') + 1, 10) < ?))`,
-			model.AlertLateTopUp, over, model.AlertLimit, over)
+			(kind = ? AND substr(subject, instr(subject, '|') + 1, 10) < ?) OR
+			(kind = ? AND subject GLOB '*|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(subject, -10) < ?))`,
+			model.AlertLateTopUp, over, model.AlertLimit, over, model.AlertRegular, regular)
 		return err
 	})
 }
