@@ -674,3 +674,86 @@ func TestAnIncomeCategoryOnAShopIsThePayersDefaultForLaterMoneyIn(t *testing.T) 
 		}
 	}
 }
+
+func TestAnIncomeCategoryOnAShopWithNoMoneyInIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	income := h.incomeCategory("Wages")
+	var out refusal
+	_, failed := call(t, h.claude(h.alex.Email), "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(income)}, &out)
+	if !failed || out.Error.Code != model.ProblemBadRequest {
+		t.Fatalf("answer %+v failed %v", out, failed)
+	}
+	d, _, err := h.view.MerchantDefaults(t.Context(), h.alex, "Corner Grocer")
+	h.must(err)
+	if d.Payer != nil {
+		t.Errorf("a payer default was stored: %d", *d.Payer)
+	}
+}
+
+func TestSettingThePayerCategoryTwiceReportsTheStoredOneAndNoChange(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, salaryEntry())
+	alex := h.claude(h.alex.Email)
+	wages, bonus := h.incomeCategory("Wages"), h.incomeCategory("Bonus")
+	set := func(id int64) merchantDefault {
+		var out merchantDefault
+		call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": fmt.Sprint(id)}, &out)
+		return out
+	}
+	if first := set(wages); first.Before != nil || !first.Changed {
+		t.Fatalf("first: %+v", first)
+	}
+	if same := set(wages); same.Changed || same.Before == nil || same.Before.ID != wages {
+		t.Errorf("same again: %+v", same)
+	}
+	if moved := set(bonus); !moved.Changed || moved.Before == nil || moved.Before.ID != wages {
+		t.Errorf("moved: %+v", moved)
+	}
+}
+
+func TestNoneClearsAPayerDefaultAndBothWhenBothAreStored(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, salaryEntry())
+	alex := h.claude(h.alex.Email)
+	wages := h.incomeCategory("Wages")
+	var out merchantDefault
+	call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": fmt.Sprint(wages)}, &out)
+	if _, failed := call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": "none"}, &out); failed || !out.Changed || out.Before == nil || out.Before.ID != wages {
+		t.Fatalf("clear: %+v failed %v", out, failed)
+	}
+	if d, _, err := h.view.MerchantDefaults(t.Context(), h.alex, "Example Employer"); err != nil || d.Payer != nil {
+		t.Errorf("payer default left: %+v %v", d, err)
+	}
+
+	// A merchant with money in and a shop default: none clears both.
+	both := salaryEntry()
+	both.BookingDate, both.Reference = "2027-05-05", "in-refund"
+	both.Credit, both.Debtor = false, model.Party{}
+	both.Creditor = model.Party{Name: "Example Employer"}
+	h.alsoRead(both)
+	spend := h.newCategory("Odds")
+	call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": fmt.Sprint(spend)}, &out)
+	call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": fmt.Sprint(wages)}, &out)
+	call(t, alex, "set_merchant_category", map[string]any{"merchant": "Example Employer", "category": "none"}, &out)
+	if d, _, err := h.view.MerchantDefaults(t.Context(), h.alex, "Example Employer"); err != nil || d.Payer != nil || d.Shop != 0 {
+		t.Errorf("defaults left: %+v %v", d, err)
+	}
+}
+
+func TestAnIncomeDefaultForAPayerBeyondTheLookBackIsNotFound(t *testing.T) {
+	t.Parallel()
+	old := salaryEntry()
+	old.BookingDate, old.Reference = "2026-12-12", "in-old"
+	old.Debtor = model.Party{Name: "Old Employer"}
+	h := newHome(t, old)
+	income := h.incomeCategory("Wages")
+	var out refusal
+	_, failed := call(t, h.claude(h.sam.Email), "set_merchant_category", map[string]any{"merchant": "Old Employer", "category": fmt.Sprint(income)}, &out)
+	if !failed || out.Error.Code != model.ProblemNotFound {
+		t.Fatalf("answer %+v failed %v", out, failed)
+	}
+	if d, _, err := h.view.MerchantDefaults(t.Context(), h.alex, "Old Employer"); err != nil || d.Payer != nil {
+		t.Errorf("stored for a hidden payer: %+v %v", d, err)
+	}
+}

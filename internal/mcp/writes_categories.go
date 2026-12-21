@@ -31,7 +31,7 @@ func (t *tools) categoryWrites(s *sdk.Server) {
 	write(s, "delete_category", "Delete a category of either list by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists the purchases this person can see that showed it (chosen for themselves or taken from their shop's default) and the shops they can see that had it as default. After create_category, put purchases back with set_purchase_categories, which also sets each purchase's shop's default, so then use set_merchant_category to set that shop's default as you want it.", true, t.deleteCategory)
 	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, or \"none\" to make it uncategorised. Spending and money back take a category of the spending list, money in one of the income list (income true in list_categories); a purchase given one of the other list fails on its own with that said. The choice is also what the purchase's shop starts its later purchases with, and it changes no other purchase from that shop already there. When several purchases of one shop get different categories in one call, the last one is what the shop remembers, even for a purchase that already had the category.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now, the ones that already had it, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back, but that does not restore the shop's remembered category. The answer's shops lists each shop whose remembered category moved, with before and after: tell the person, and to put a shop back call set_merchant_category with the before value.", false, t.setPurchaseCategories)
 	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of this person's purchases show it.", false, t.renameMerchant)
-	write(s, "set_merchant_category", "Set what a shop's later purchases start with, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove it. With a spending category it is what the shop's spending starts with; with an income category it is what money in from that payer starts with (none always removes the spending default). No purchase already there changes."+shared+" The answer says the category before and after.", false, t.setMerchantCategory)
+	write(s, "set_merchant_category", "Set what a shop's later purchases start with, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove it. With a spending category it is what the shop's spending starts with; with an income category it is what money in from that payer starts with, and it is refused for a shop this person sees no money in from. \"none\" removes the spending default, and the payer default too when one is stored. No purchase already there changes."+shared+" The answer says the category before and after.", false, t.setMerchantCategory)
 }
 
 type categoryRef struct {
@@ -559,7 +559,24 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 		r := refOf(c)
 		after = &r
 		if c.Income {
-			return t.setPayerCategory(ctx, in.Merchant, want, after)
+			return t.setPayerCategory(ctx, in.Merchant, want, after, list)
+		}
+	}
+	var payer *int64
+	if want == 0 {
+		d, seen, err := t.view.MerchantDefaults(ctx, t.me, in.Merchant)
+		if err != nil {
+			return nil, "", err
+		}
+		if seen && d.Payer != nil {
+			if d.Shop == 0 {
+				if err := t.store.SetPayerCategory(ctx, d.Key, nil); err != nil {
+					return nil, "", err
+				}
+				out := merchantDefault{Untrusted: merchantName{shortened(in.Merchant)}, Before: payerRef(list, d.Payer), Changed: true}
+				return out, "Money in from this payer now starts uncategorised; none already there changed.", nil
+			}
+			payer = d.Payer
 		}
 	}
 	row, err := t.merchantRow(ctx, in.Merchant)
@@ -584,24 +601,50 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 	}
 	out.Changed = true
 	if after == nil {
-		return out, "The shop's later purchases start uncategorised; none already there changed.", nil
+		said := "The shop's later purchases start uncategorised; none already there changed."
+		if payer != nil {
+			if err := t.store.SetPayerCategory(ctx, row.Key, nil); err != nil {
+				return nil, "", err
+			}
+			said = "The shop's later purchases and the money in from it both start uncategorised; none already there changed."
+		}
+		return out, said, nil
 	}
 	return out, fmt.Sprintf("The shop's later purchases start with the category with id %d; none already there changed.", after.ID), nil
 }
 
-// setPayerCategory sets the income category that money in from a payer starts with. What it started with
-// before is not shown to a reader, so Before is left empty.
-func (t *tools) setPayerCategory(ctx context.Context, merchant string, want int64, after *categoryRef) (any, string, error) {
-	key, seen, err := t.view.ResolveMerchant(ctx, t.me, merchant)
+// setPayerCategory sets the income category that money in from a payer starts with. A shop the person sees
+// no money in from has no payer default to set.
+func (t *tools) setPayerCategory(ctx context.Context, merchant string, want int64, after *categoryRef, list []model.Category) (any, string, error) {
+	d, seen, err := t.view.MerchantDefaults(ctx, t.me, merchant)
 	if err != nil {
 		return nil, "", err
 	}
 	if !seen {
 		return nil, "", model.ErrNotFound
 	}
-	if err := t.store.SetPayerCategory(ctx, key, &want); err != nil {
+	if !d.HasPaid {
+		return nil, "", &model.FieldError{Field: "category", Message: "That shop has no money in from it, so an income category does not apply: use a spending category for it."}
+	}
+	out := merchantDefault{Untrusted: merchantName{shortened(merchant)}, Before: payerRef(list, d.Payer), After: after}
+	if d.Payer != nil && *d.Payer == want {
+		return out, "Nothing changed: money in from this payer already starts with that category.", nil
+	}
+	if err := t.store.SetPayerCategory(ctx, d.Key, &want); err != nil {
 		return nil, "", err
 	}
-	out := merchantDefault{Untrusted: merchantName{shortened(merchant)}, After: after, Changed: true}
+	out.Changed = true
 	return out, fmt.Sprintf("Money in from this payer later starts with the income category with id %d; none already there changed.", want), nil
+}
+
+func payerRef(list []model.Category, id *int64) *categoryRef {
+	if id == nil {
+		return nil
+	}
+	c, ok := categoryByID(list, *id)
+	if !ok {
+		return nil
+	}
+	r := refOf(c)
+	return &r
 }

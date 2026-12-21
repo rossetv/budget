@@ -78,3 +78,19 @@ func TestSettingExclusionsNamingOneTwiceChangesNothing(t *testing.T) {
 		t.Errorf("answer %+v failed %v", out, failed)
 	}
 }
+
+func TestExcludingATransactionBeyondTheLookBackIsNotFoundAndStaysAsItWas(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.idOf("Winter Market")
+	var out exclusionsAnswer
+	call(t, h.claude(h.sam.Email), "set_exclusions", map[string]any{"changes": []map[string]any{{"id": old, "excluded": true}}}, &out)
+	if len(out.Failed) != 1 || out.Failed[0].Why != "No such transaction." || len(out.Changed) != 0 {
+		t.Fatalf("answer: %+v", out)
+	}
+	l, err := h.view.Purchase(t.Context(), h.alex, old)
+	h.must(err)
+	if l.Purchases[0].Excluded {
+		t.Error("the transaction beyond the look-back was excluded")
+	}
+}

@@ -426,6 +426,36 @@ func (s *sight) merchantKey(name string) (string, bool, error) {
 	return "", false, &model.FieldError{Field: "merchant", Message: "Several shops show that name: use the bank's own name for the one meant."}
 }
 
+// PayerDefaults is what is stored for a merchant the person may see: the category its purchases start with, the
+// income category its money in starts with (nil for none), and whether the person sees any money in from it.
+type PayerDefaults struct {
+	Key     string
+	Shop    int64
+	Payer   *int64
+	HasPaid bool
+}
+
+// MerchantDefaults gives the stored defaults of the merchant that name means among the purchases the person
+// may see, and whether there is one.
+func (v *View) MerchantDefaults(ctx context.Context, p model.Person, name string) (PayerDefaults, bool, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return PayerDefaults{}, false, err
+	}
+	key, seen, err := s.merchantKey(name)
+	if err != nil || !seen {
+		return PayerDefaults{}, false, err
+	}
+	out := PayerDefaults{Key: key, Shop: s.merchants[key].CategoryID, Payer: s.merchants[key].IncomeCategoryID}
+	for _, b := range s.money.spending() {
+		if b.As == model.FlowIncome && model.MerchantKey(s.purchase(b).Merchant) == key {
+			out.HasPaid = true
+			break
+		}
+	}
+	return out, true, nil
+}
+
 // MerchantPurchases lists the purchases the person may see from the merchant, newest first.
 func (v *View) MerchantPurchases(ctx context.Context, p model.Person, merchant string) (PurchasePage, error) {
 	return v.Find(ctx, p, Filter{Merchant: merchant}, 0)
