@@ -8,15 +8,22 @@ import (
 )
 
 func (s *server) addCategory(w http.ResponseWriter, r *http.Request, _ model.Person) error {
-	var in model.CategoryInput
+	var in struct {
+		model.CategoryInput
+		Income bool `json:"income"`
+	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	name, icon, err := model.CheckCategory(in)
+	name, icon, err := model.CheckCategory(in.CategoryInput)
 	if err != nil {
 		return asProblem(err)
 	}
-	if err := s.store.AddCategory(r.Context(), name, icon); err != nil {
+	add := s.store.AddCategory
+	if in.Income {
+		add = s.store.AddIncomeCategory
+	}
+	if err := add(r.Context(), name, icon); err != nil {
 		return err
 	}
 	return noContent(w)
@@ -108,4 +115,41 @@ func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, 
 		return model.ErrNotFound
 	}
 	return writeJSON(w, updated.Purchases[0])
+}
+
+// changeExcluded leaves a purchase out of the figures or counts it again. The matched top-up and a line in
+// another currency are not the household's to move.
+func (s *server) changeExcluded(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	var in struct {
+		Excluded *bool `json:"excluded"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Excluded == nil {
+		return badField("excluded")
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		return model.ErrNotFound
+	}
+	seen, err := s.view.Purchase(r.Context(), me, id)
+	if err != nil {
+		return err
+	}
+	if len(seen.Purchases) == 0 {
+		return model.ErrNotFound
+	}
+	switch seen.Purchases[0].Locked {
+	case model.LockedTopUp:
+		http.Error(w, "This sets the budget. Set the budget by hand to exclude it.", http.StatusConflict)
+		return nil
+	case model.LockedCurrency:
+		http.Error(w, "In another currency, so it can't be added to the totals.", http.StatusConflict)
+		return nil
+	}
+	if err := s.store.SetExcluded(r.Context(), id, *in.Excluded); err != nil {
+		return err
+	}
+	return noContent(w)
 }

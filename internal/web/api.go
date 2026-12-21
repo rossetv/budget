@@ -78,7 +78,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, model.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, model.ProblemNotFound, "")
 		return
-	case errors.Is(err, model.ErrNoCategory):
+	case errors.Is(err, model.ErrNoCategory), errors.Is(err, model.ErrWrongList):
 		writeProblem(w, http.StatusBadRequest, model.ProblemBadRequest, "categoryId")
 		return
 	}
