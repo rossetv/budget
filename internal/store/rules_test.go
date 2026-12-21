@@ -131,3 +131,45 @@ func TestARuleOverwritesALowerOnesResultButNotAHigherOnes(t *testing.T) {
 	equal(t, [2]int64{cat, by}, [2]int64{model.CategoryEatingOut, mid.ID})
 	wantErr(t, s.DeleteRule(ctx, gone.ID), model.ErrNotFound)
 }
+
+func TestRulePositionsStayOneToNWhateverIsAskedOrDeleted(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := t.Context()
+	first := ruleFor("bus", model.CategoryEatingOut)
+	first.Position = 5
+	a := get[model.CategoryRule](t)(s.CreateRule(ctx, first))
+	second := ruleFor("rail", model.CategoryEatingOut)
+	second.Position = 5
+	b := get[model.CategoryRule](t)(s.CreateRule(ctx, second))
+	c := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("tram", model.CategoryEatingOut)))
+	equal(t, [3]int{a.Position, b.Position, c.Position}, [3]int{1, 2, 3})
+
+	must(t, s.DeleteRule(ctx, a.ID))
+	got := get[[]model.CategoryRule](t)(s.Rules(ctx))
+	equal(t, [2]any{got[0].ID, got[0].Position}, [2]any{b.ID, 1})
+	equal(t, [2]any{got[1].ID, got[1].Position}, [2]any{c.ID, 2})
+}
+
+func TestApplyingARuleLeavesWhatIsAlreadyInItsCategoryAndWhatItDoesNotTake(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	pinned, other, back := entry("a", model.StatusBooked, 100), entry("b", model.StatusBooked, 200), entry("c", model.StatusBooked, 300)
+	other.Creditor.Name = "Harbour Grill"
+	back.Credit, back.Kind, back.Card = true, model.EntryTransfer, model.Card{}
+	back.Debtor = model.Party{Name: "Corner Bakery"}
+	read(t, s, id, pinned, other, back)
+	pinned, other, back = byAmount(t, s, 100), byAmount(t, s, 200), byAmount(t, s, 300)
+	put(t, s, pinned, model.CategoryGroceries, model.SourcePin, nil)
+
+	r := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryGroceries)))
+	changed := get[[]string](t)(s.ApplyRule(ctx, r.ID, []string{pinned.ID(), other.ID(), back.ID()}))
+	equal(t, len(changed), 0)
+	cat, src, by := sourceOf(t, s, pinned)
+	equal(t, [3]any{cat, src, by}, [3]any{int64(model.CategoryGroceries), model.SourcePin, int64(0)})
+	for _, e := range []model.Entry{other, back} {
+		_, src, _ := sourceOf(t, s, e)
+		equal(t, src, "")
+	}
+}

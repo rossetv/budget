@@ -41,7 +41,7 @@ func (s *Store) Rules(ctx context.Context) ([]model.CategoryRule, error) {
 	return out, err
 }
 
-// CreateRule keeps the rule at the position it names, or last when it names none.
+// CreateRule puts the rule last, whatever position it names, so that positions stay 1..n.
 func (s *Store) CreateRule(ctx context.Context, r model.CategoryRule) (model.CategoryRule, error) {
 	key, ok := model.NewRuleKey(r.Contains)
 	if !ok || (r.Band == model.BandAny) != (r.Amount == nil) || (r.Band != model.BandAny && r.Band != model.BandUnder && r.Band != model.BandOver) {
@@ -55,10 +55,8 @@ func (s *Store) CreateRule(ctx context.Context, r model.CategoryRule) (model.Cat
 		if err := categoryFor(ctx, tx, r.Category, model.FlowSpending); err != nil {
 			return err
 		}
-		if r.Position <= 0 {
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM category_rules`).Scan(&r.Position); err != nil {
-				return err
-			}
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM category_rules`).Scan(&r.Position); err != nil {
+			return err
 		}
 		var amount any
 		if r.Amount != nil {
@@ -107,12 +105,25 @@ func (s *Store) ReorderRules(ctx context.Context, ids []int64) error {
 // DeleteRule removes the rule only: the categories it put stay, with the rule's id remembered.
 func (s *Store) DeleteRule(ctx context.Context, id int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		return changeOne(ctx, tx, `DELETE FROM category_rules WHERE id = ?`, id)
+		if err := changeOne(ctx, tx, `DELETE FROM category_rules WHERE id = ?`, id); err != nil {
+			return err
+		}
+		left, err := rules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for i, r := range left {
+			if _, err := tx.ExecContext(ctx, `UPDATE category_rules SET position = ? WHERE id = ?`, i+1, r.ID); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
-// ApplyRule gives each purchase, named by Entry.ID, the rule's category, unless a person picked its category
-// or a rule that comes earlier in the order put it. It gives the ids it changed.
+// ApplyRule gives each money-out purchase the rule matches, named by Entry.ID, the rule's category, wherever
+// model.Classify says it would change: never a hand pick, never what an earlier rule put, never what is already
+// there. Ids that name no entry, or one the rule does not match, are left alone. It gives the ids it changed.
 func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]string, error) {
 	var changed []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -126,36 +137,43 @@ func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]st
 			return model.ErrNotFound
 		}
 		rule := all[i]
-		position := map[int64]int{}
-		for _, r := range all {
-			position[r.ID] = r.Position
+		wanted := map[string]bool{}
+		for _, id := range ids {
+			wanted[id] = true
 		}
-		entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+		if len(wanted) == 0 {
+			return nil
+		}
+		taken, err := entriesNamed(ctx, tx, wanted)
 		if err != nil {
 			return err
 		}
-		byID := map[string]model.Entry{}
-		for _, e := range entries {
-			byID[e.ID()] = e
+		accts, err := accounts(ctx, tx, nil, nil)
+		if err != nil {
+			return err
 		}
-		for _, id := range ids {
-			e, ok := byID[id]
-			if !ok || slices.Contains(changed, id) {
+		known, err := merchants(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, e := range taken {
+			name := model.MerchantOf(e, accts)
+			if k := slices.IndexFunc(known, func(m model.Merchant) bool { return m.Merchant == model.MerchantKey(name) }); k >= 0 && known[k].Custom != "" {
+				name = known[k].Custom
+			}
+			if e.Flow() != model.FlowSpending || !rule.Matches(name, e.Amount) {
 				continue
 			}
+			var category sql.NullInt64
 			var source string
 			var by sql.NullInt64
-			err := tx.QueryRowContext(ctx, `SELECT source, rule_id FROM entry_categories WHERE account = ? AND key = ?`, e.Account, e.Key).Scan(&source, &by)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			err := tx.QueryRowContext(ctx, `SELECT category, source, rule_id FROM entry_categories WHERE account = ? AND key = ?`, e.Account, e.Key).Scan(&category, &source, &by)
+			if errors.Is(err, sql.ErrNoRows) {
+				source = model.SourceNone
+			} else if err != nil {
 				return err
 			}
-			switch {
-			case errors.Is(err, sql.ErrNoRows), source == model.SourcePin:
-			case source == model.SourceRule && by.Valid && by.Int64 != ruleID:
-				if p, kept := position[by.Int64]; kept && p <= rule.Position {
-					continue
-				}
-			default:
+			if model.Classify(rule, all, category.Int64, source, by.Int64) != model.OutcomeChange {
 				continue
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, 'rule', ?)
@@ -163,7 +181,7 @@ func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]st
 				e.Account, e.Key, rule.Category, ruleID); err != nil {
 				return err
 			}
-			changed = append(changed, id)
+			changed = append(changed, e.ID())
 		}
 		return nil
 	})
@@ -171,4 +189,25 @@ func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]st
 		return nil, err
 	}
 	return changed, nil
+}
+
+// entriesNamed reads the entries whose Entry.ID is wanted. An id is a digest of the account and key, so it
+// cannot be looked up in the table: the rows are read one at a time and only the wanted ones are kept.
+func entriesNamed(ctx context.Context, tx *sql.Tx, wanted map[string]bool) ([]model.Entry, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT `+entryColumns+` FROM entries`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []model.Entry
+	for rows.Next() {
+		e, err := scanEntry(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		if wanted[e.ID()] {
+			out = append(out, e)
+		}
+	}
+	return out, rows.Err()
 }
