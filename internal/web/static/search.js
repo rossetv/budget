@@ -2,7 +2,7 @@
 // Search: every purchase since tracking started, found as you type and narrowed by chips, with what each
 // person paid within the match.
 {
-  const { h, icons, api, words, face, capital, day, daysBetween, cash } = kit;
+  const { h, icons, api, words, face, day, cash } = kit;
 
   const WAIT = 250;
   const NEEDLE_MAX = 200;
@@ -74,43 +74,6 @@
     more.hidden = true;
     const box = h('.srch-results', { 'aria-live': 'polite' }, list, status, more);
 
-    // The date as the list of purchases shows it: the weekday and day for this year, with the year for older.
-    function when(p) {
-      const ago = daysBetween(p.date, page.today);
-      const date =
-        ago === 0
-          ? 'Today'
-          : ago === 1
-            ? 'Yesterday'
-            : day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...(p.date.slice(0, 4) === page.today.slice(0, 4) ? {} : { year: 'numeric' }) });
-      return [date, p.time].filter(Boolean).join(' ');
-    }
-
-    function row(p) {
-      const moneyIn = p.as === 'refund' || p.as === 'income';
-      const green = moneyIn && !p.excluded;
-      const { big, small } = budget.amounts(p);
-      const kind = budget.rowKind(p) || (p.as === 'refund' ? 'refund' : p.as === 'income' ? 'money in' : p.excluded && p.excludedBy === 'person' ? 'excluded' : '');
-      const buyer = personOf(p.by);
-      const mark = !buyer && (p.as === 'income' ? 'in' : 'tag');
-      return h(
-        `li${p.excluded ? '.off' : ''}`,
-        h(
-          'button.buy',
-          { type: 'button', onclick: (e) => budget.details(p, e.currentTarget) },
-          mark ? h(`span.mark${green ? '.in' : ''}`, (icons[mark] || kit.catIcon)()) : face(buyer),
-          h(
-            'span.what',
-            h('b', p.name),
-            h('small', capital([when(p), kind].filter(Boolean).join(', '))),
-            p.category && h('small.cat', kit.catIcon(categories.find((c) => c.id === p.categoryId)?.icon), p.category),
-            (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
-          ),
-          h('span.sum', h(`em${green ? '.back' : ''}`, moneyIn && p.amount !== 0 && '+', big), small && h('small', small)),
-        ),
-      );
-    }
-
     function totals() {
       figure.textContent = cash(result.total, result.currency);
       count.textContent = `${result.count} ${result.count === 1 ? 'transaction' : 'transactions'}`;
@@ -151,7 +114,7 @@
         if (mine !== asked) return;
         result = answer;
         totals();
-        const rows = answer.rows.map(row);
+        const rows = answer.rows.map(budget.row);
         if (next) list.append(...rows);
         else list.replaceChildren(...rows);
         drawn = from + answer.rows.length;

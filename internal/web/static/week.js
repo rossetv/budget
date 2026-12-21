@@ -1594,6 +1594,7 @@
     when,
     amounts,
     rowKind,
+    row,
     menu,
     openMenu,
     turn,
