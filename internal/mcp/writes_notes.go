@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -54,11 +55,11 @@ func (t *tools) reached(ctx context.Context, id string) (model.Purchase, error) 
 }
 
 func (t *tools) setNote(ctx context.Context, in noteIn) (any, string, error) {
-	note, err := model.CheckNote(&in.Note)
+	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
 		return nil, "", err
 	}
-	cur, err := t.reached(ctx, in.PurchaseID)
+	note, err := model.CheckNote(&in.Note)
 	if err != nil {
 		return nil, "", err
 	}
@@ -96,10 +97,16 @@ type receiptAttached struct {
 }
 
 func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (any, string, error) {
+	cur, err := t.reached(ctx, in.PurchaseID)
+	if err != nil {
+		return nil, "", err
+	}
 	if in.Kind != receipt.KindPhoto && in.Kind != receipt.KindPDF {
 		return nil, "", badInput{"kind", "kind is photo or pdf."}
 	}
-	if base64.StdEncoding.DecodedLen(len(in.Content)) > receipt.MaxReceiptBytes+2 {
+	// The decoder skips line breaks, so they do not count towards the size.
+	content := len(in.Content) - strings.Count(in.Content, "\n") - strings.Count(in.Content, "\r")
+	if base64.StdEncoding.DecodedLen(content) > receipt.MaxReceiptBytes+2 {
 		return nil, "", badInput{"content", fmt.Sprintf("The receipt is too large: at most %d MiB.", receipt.MaxReceiptBytes>>20)}
 	}
 	sent, err := base64.StdEncoding.DecodeString(in.Content)
@@ -107,10 +114,6 @@ func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (any, string, e
 		return nil, "", badInput{"content", "content is the receipt file in base64."}
 	}
 	stored, err := checkedReceipt(in.Kind, sent)
-	if err != nil {
-		return nil, "", err
-	}
-	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
 		return nil, "", err
 	}

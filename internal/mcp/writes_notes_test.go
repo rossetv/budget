@@ -246,3 +246,42 @@ func TestAReceiptOnAPurchaseOutOfReachCannotBeAttachedOrRemoved(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOverLongNoteOnAPurchaseOutOfReachIsNotFoundNotBadInput(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.idOf("Winter Market")
+	var r refusal
+	_, failed := call(t, h.claude(h.sam.Email), "set_purchase_note", map[string]any{"purchase_id": old, "note": strings.Repeat("a", model.MaxNote+1)}, &r)
+	if !failed || (r.Error.Code != model.ProblemNotFound && r.Error.Code != model.ProblemOutOfReach) {
+		t.Errorf("out of reach: %v %+v", failed, r)
+	}
+}
+
+// wrapped is b64 broken into lines of 76 columns, as mail and many tools write it.
+func wrapped(b []byte) string {
+	s, sb := b64(b), strings.Builder{}
+	for len(s) > 76 {
+		sb.WriteString(s[:76] + "\r\n")
+		s = s[76:]
+	}
+	sb.WriteString(s)
+	return sb.String()
+}
+
+func TestAReceiptJustUnderTheCapGetsThroughWhenItsBase64IsWrappedAndOneOverIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Corner Grocer")
+	alex := h.claude(h.alex.Email)
+	var out receiptAnswer
+	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": wrapped(pdfOf(receipt.MaxReceiptBytes - 10)), "kind": "pdf"}, &out)
+	if out.After.Kind != "pdf" {
+		t.Errorf("wrapped, under the cap: %+v", out)
+	}
+	var r refusal
+	_, failed := call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": wrapped(pdfOf(receipt.MaxReceiptBytes + 100)), "kind": "pdf"}, &r)
+	if !failed || r.Error.Code != model.ProblemBadRequest {
+		t.Errorf("wrapped, over the cap: %v %+v", failed, r)
+	}
+}
