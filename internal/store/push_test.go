@@ -99,6 +99,33 @@ func TestAnAlertIsMarkedOnceAndPrunedByDay(t *testing.T) {
 	equal(t, has(""), true)
 }
 
+func TestPruneForgetsOnceRowsOfWindowsLongOverAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
+	s, alex, _ := household(t)
+	ctx := t.Context()
+	rows := []struct {
+		kind    model.AlertKind
+		subject string
+		kept    bool
+	}{
+		{model.AlertLimit, "3|2026-01-01|80", false},
+		{model.AlertLimit, "3|2026-01-01|over", false},
+		{model.AlertLimit, "3|2026-05-01|80", true},
+		{model.AlertLateTopUp, "2026-01-05", false},
+		{model.AlertLateTopUp, "2026-05-04", true},
+		{model.AlertLateTopUp, "seeded", true},
+		{model.AlertLimit, "seeded", true},
+		{model.AlertRegular, "stream|up|1200", true},
+	}
+	for _, r := range rows {
+		must(t, s.MarkAlertSent(ctx, alex.ID, r.kind, r.subject, ""))
+	}
+	must(t, s.PruneSentAlerts(ctx, "2026-05-10"))
+	for _, r := range rows {
+		equal(t, get[bool](t)(s.HasSentAlert(ctx, alex.ID, r.kind, r.subject, "")), r.kept)
+	}
+}
+
 func TestTheLastZoneIsKeptPerPerson(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
