@@ -30,7 +30,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     await page.until(`!!document.querySelector('#sheet .sx-buy')`, `the purchases of ${what}`);
     await pause(400);
     const text = await page.run(`[...document.querySelectorAll('#sheet .sx-buy')].map((r) => r.textContent).join('\\n')`);
-    expect(!/\b(Alex|Sam)\b/.test(text), `a purchase in ${what} names a person: ${text}`);
+    expect(!/Alex|Sam/.test(text), `a purchase in ${what} names a person: ${text}`);
     const title = await sheetTitle(page);
     await page.run(`document.querySelector('#sheet .sx-buy').click()`);
     await pause(500);
@@ -44,7 +44,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
   await everyLook('insights opens from the chart button and goes back', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
-    expect(await page.run(`!!document.querySelector('.cap .acct.chart + .acct, .cap .me')`), 'no avatar on the week page');
+    expect(await page.run(`!!document.querySelector('.cap .acct.chart + .acct button.me')`), 'no avatar on the week page');
     const [chart, avatar] = await page.run(`(() => {
       const box = (e) => e && { left: e.getBoundingClientRect().left, top: e.getBoundingClientRect().top, right: e.getBoundingClientRect().right };
       return [box(document.querySelector('.cap .chart button.me')), box(document.querySelector('.cap .acct:not(.chart) button.me'))];
@@ -94,17 +94,22 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     expect(await sheetTitle(page), 'the day sheet has no title');
     await sheetShut(page);
 
-    // A day with nothing spent says so, where the state has one.
+    // A day with nothing spent says so; the state has a few within its last 56 days.
     const quiet = await page.run(`(async () => {
-      const d = await kit.api('GET', '/api/insights?range=week');
-      return d.buckets.find((b) => b.state !== 'future' && b.state !== 'hidden' && !b.spent?.amount)?.first || null;
+      for (let ago = 1; ago <= 56; ago++) {
+        const d = new Date();
+        d.setDate(d.getDate() - ago);
+        const date = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('-');
+        const day = await kit.api('GET', '/api/insights/day?date=' + date);
+        if (!day.purchases?.length) return date;
+      }
+      return null;
     })()`);
-    if (quiet) {
-      await page.run(`budget.insightsSheets.purchases({ day: ${quoted(quiet)} })`);
-      await sheetOpen(page, 'a day with nothing spent');
-      expect(await page.run(`document.querySelector('#sheet .panel').textContent.includes('Nothing spent')`), 'a day with nothing spent does not say so');
-      await sheetShut(page);
-    }
+    expect(quiet, 'no day of the last 56 has nothing spent');
+    await page.run(`budget.insightsSheets.purchases({ day: ${quoted(quiet)} })`);
+    await sheetOpen(page, 'a day with nothing spent');
+    expect(await page.run(`document.querySelector('#sheet .panel').textContent.includes('Nothing spent')`), 'a day with nothing spent does not say so');
+    await sheetShut(page);
 
     for (const [button, list, opens] of [
       ['All categories', 'categories', '.sx-row'],
@@ -133,7 +138,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     const page = await open(dev.address, size, dark);
     await intoInsights(page);
     for (const part of ['.ip-rings', '.ip-lines']) {
-      if (!(await page.run(`top_().querySelector('${part}').classList.contains('open')`))) continue;
+      expect(await page.run(`top_().querySelector('${part}').classList.contains('open')`), `${part} is not open`);
       await page.run(`top_().querySelector('${part}').click()`);
       await page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.recap')`, `the recap from ${part}`);
       expect(await page.run(`document.querySelector('#sheet .recap .sx-rings')?.children.length > 0`), 'the recap has no rings');
@@ -151,7 +156,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
       await page.settled();
       await pause(500);
       // The page sets custom properties through the style object, which the content policy allows; any other inline style it would block.
-      const styled = await page.run(`[...top_().querySelectorAll('[style]')]
+      const styled = await page.run(`[...top_().querySelectorAll('[style]'), ...document.querySelectorAll('#sheet [style]')]
         .filter((e) => [...e.style].some((name) => !name.startsWith('--')))
         .map((e) => e.tagName + '.' + e.className)`);
       expect(styled.length === 0, `${range}: elements with an inline style: ${styled.slice(0, 5).join(', ')}`);
