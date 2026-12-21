@@ -63,7 +63,7 @@ var states = []state{
 	{"pending", alex, "/", "", noBalance},
 
 	{"regular", alex, "/", "open Regular payments: a gym, StreamBox up from 11.99 to 13.99, a phone plan, a magazine that stopped and a library left out", regularPayments},
-	{"regular-member", sam, "/", "open Regular payments: Sam sees back one month, so what stopped longer ago is not named", regularPayments},
+	{"regular-member", sam, "/", "open Regular payments: Sam sees back one month, so what stopped longer ago is named, with no month and no amount", regularPayments},
 	{"limits", alex, "/", "open Limits: eating out at 82% of 120 a month, groceries at 34% of 300, fuel over 40 a week", limits},
 	{"trends", alex, "/", "open Trends: eight months of spending, and one week over its budget", trends},
 	{"search", alex, "/", "open Search and look for Harbour: two people bought there, and some purchases have notes", searchable},
