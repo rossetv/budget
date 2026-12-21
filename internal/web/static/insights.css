@@ -9,7 +9,7 @@
 }
 .insights .ins-hero {
   position: relative;
-  height: 339px;
+  height: var(--lead, 339px);
   color: #fff;
   overflow: hidden;
 }
@@ -35,11 +35,13 @@
 .insights .ins-back,
 .insights .ip-me {
   top: 22px;
+}
+.insights .ins-back {
   width: 46px;
   height: 46px;
 }
 .ip-me {
-  right: 21px;
+  right: 22px;
 }
 .ip-me .me {
   transform: none;
@@ -84,7 +86,7 @@
   gap: 8px;
   height: 36px;
 }
-.ip-rings.wait .ip-ring {
+.ip-rings.ip-wait .ip-ring {
   opacity: 0;
 }
 .ip-ring {
@@ -103,21 +105,21 @@
   stroke-linejoin: round;
   display: none;
 }
-.ip-ring.under circle {
+.ip-ring.ip-under circle {
   fill: #fff;
 }
-.ip-ring.under path {
+.ip-ring.ip-under path {
   display: inline;
 }
-.ip-ring.over circle {
+.ip-ring.ip-over circle {
   stroke: var(--extra);
 }
-.ip-ring.current circle {
+.ip-ring.ip-current circle {
   stroke: rgb(255 255 255/0.55);
   stroke-dasharray: 4 4;
 }
-.ip-ring.future circle,
-.ip-ring.hidden circle {
+.ip-ring.ip-future circle,
+.ip-ring.ip-hidden circle {
   stroke: rgb(255 255 255/0.28);
   stroke-dasharray: 4 4;
 }
@@ -253,14 +255,14 @@
   background: var(--blue);
   border-radius: 5px 5px 3px 3px;
 }
-.ip-bar.over .base {
+.ip-bar.capped .base {
   border-radius: 0 0 3px 3px;
 }
-.ip-bar.current .base {
+.ip-bar.ip-current .base {
   background: var(--now);
 }
-.ip-bar.future .base,
-.ip-bar.hidden .base {
+.ip-bar.ip-future .base,
+.ip-bar.ip-hidden .base {
   background: var(--well);
 }
 .ip-labels {
@@ -369,33 +371,34 @@
     height: calc(100cqh - 28px);
     border-radius: 26px;
   }
+  /* the card is 14px wider than the week's caption, so what hangs from its right edge sits 14px further out */
   .ip-title {
     left: 28px;
-    top: 28px;
+    top: 26px;
   }
   .insights .ins-back,
   .insights .ip-me {
     top: 24px;
   }
   .ip-me {
-    right: 24px;
+    right: 38px;
   }
   .ins-back {
-    right: 79px;
+    right: 93px;
   }
   .ip-big {
-    left: 28px;
-    top: 230px;
+    left: 26px;
+    top: calc(50cqh - 150px);
     font-size: var(--fs, 88px);
   }
   .ip-rings {
     left: 28px;
-    top: 356px;
+    top: calc(50cqh - 24px);
   }
   .ip-lines {
     left: 28px;
     right: 28px;
-    top: 424px;
+    top: calc(50cqh + 44px);
   }
   .insights .ins-panel {
     margin: 0;

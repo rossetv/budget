@@ -16,15 +16,21 @@
     });
   };
 
-  // ---- figures. An amount that is not exact is shown in whole units, after a grey ~.
+  // ---- figures. An exact amount is written as the week writes it. One that is not exact is shown in whole
+  // units, after a grey ~.
 
-  const whole = (amount, currency) => cash(amount, currency, true);
-  const figure = (a, currency) => [...(a.exact ? [] : [h('span.ip-about', '~')]), whole(a.amount, currency)];
+  const whole = (amount, currency) =>
+    currency.code
+      ? cash(amount, currency, true)
+      : Math.round(amount / 10 ** currency.decimals).toLocaleString('en-IE');
+  const text = (a, currency) => (a.exact ? kit.wholeCash(a.amount, currency) : '~' + whole(a.amount, currency));
+  const figure = (a, currency) =>
+    a.exact ? [kit.wholeCash(a.amount, currency)] : [h('span.ip-about', '~'), whole(a.amount, currency)];
   const cents = (amount, exact) => ({ amount, exact });
 
   // The hero's figure: dollars big and cents small, as the week's balance is.
   function bigFigure(a, currency) {
-    if (!a.exact || !currency.decimals) return figure(a, currency);
+    if (!a.exact || !currency.decimals || !currency.code) return figure(a, currency);
     const full = cash(a.amount, currency);
     const cut = full.length - currency.decimals - 1;
     return [full.slice(0, cut), h('small', full.slice(cut))];
@@ -66,7 +72,12 @@
       '.ip-me',
       person ? h('button.me', { 'aria-label': 'Your profile', onclick: () => budget.push('profile') }, face(person)) : null,
     );
+    // The panel sits where the week's does, so that the page seems to step in place.
+    const paper = document.querySelector('.week .paper');
+    const lead = paper && paper.getBoundingClientRect().top - document.querySelector('.week').getBoundingClientRect().top;
     const hero = h('header.ins-hero', kit.sky(), h('.ip-title', title, sub), back, me, big, rings, lines);
+
+    if (lead > 0) vars(hero, { '--lead': lead + 'px' });
 
     const pick = (name) =>
       h('button', { 'aria-pressed': String(name === range), onclick: () => choose(name) }, name === 'week' ? 'This week' : 'This month');
@@ -106,7 +117,11 @@
       const size = parseFloat(getComputedStyle(big).fontSize);
       if (room > 0 && big.offsetWidth > room) vars(big, { '--fs': Math.floor(((size * room) / big.offsetWidth) * 10) / 10 + 'px' });
     }
-    new ResizeObserver(fit).observe(hero);
+    // The figure is measured again when the hero changes size and when its own size changes, as it does when
+    // the font arrives.
+    const sizes = new ResizeObserver(fit);
+    sizes.observe(hero);
+    sizes.observe(big);
 
     // ---- drawing a range
 
@@ -139,7 +154,7 @@
       const shown = hidden ? figures.spent : figures.leftOver;
       big.replaceChildren(...bigFigure(shown, currency));
       big.setAttribute('role', 'img');
-      big.setAttribute('aria-label', whole(shown.amount, currency));
+      big.setAttribute('aria-label', big.textContent);
       fit();
 
       const row = (name, value) => h('div', h('dt', name), h('dd', value));
@@ -160,9 +175,9 @@
     }
 
     const ringWords = {
-      under: 'Under budget',
-      over: 'Over budget',
-      current: 'So far',
+      under: 'Under budget, spent',
+      over: 'Over budget, spent',
+      current: 'So far, spent',
       done: 'Spent',
       future: 'Not yet',
       hidden: 'Not shown',
@@ -171,16 +186,16 @@
       rings.replaceChildren(
         ...d.buckets.map((b) => {
           const svg = ringShape();
-          svg.classList.add(b.state);
+          svg.classList.add('ip-' + b.state);
           svg.setAttribute(
             'aria-label',
-            ringWords[b.state] + (b.spent && b.state !== 'future' ? ', ' + whole(b.spent.amount, d.currency) : ''),
+            ringWords[b.state] + (b.spent && b.state !== 'future' ? ' ' + text(b.spent, d.currency) : ''),
           );
           return svg;
         }),
       );
       vars(rings, { '--n': d.buckets.length });
-      rings.classList.toggle('wait', !armed);
+      rings.classList.toggle('ip-wait', !armed);
       arm();
       if (armed && !dropped) drop();
     }
@@ -200,15 +215,18 @@
         ...buckets.map((b, i) => {
           const spent = b.spent?.amount ?? 0;
           const empty = b.state === 'future' || b.state === 'hidden';
-          const over = b.state === 'over' ? Math.min(px(spent - scale), 36) : 0;
-          const base = empty ? 4 : Math.max(4, px(b.state === 'over' ? scale : spent));
+          // Whatever the state, a bar stays in its box: up to the budget line, and a little above it.
+          const full = b.state === 'over' || spent > scale;
+          const over = empty ? 0 : Math.min(px(spent - scale), 36);
+          const base = empty ? 4 : Math.max(4, px(full ? scale : spent));
           const opens = d.range === 'week' && !empty;
           const bar = h(opens ? 'button.ip-bar' : '.ip-bar', h('i.top'), h('i.base'));
-          bar.classList.add(b.state);
+          bar.classList.add('ip-' + b.state);
+          if (over) bar.classList.add('capped');
           if (opens) {
             bar.classList.add('open');
             bar.addEventListener('click', () => sheet('purchases', { day: b.first }));
-            bar.setAttribute('aria-label', `${day(b.first, { weekday: 'long' })}, ${whole(spent, currency)}`);
+            bar.setAttribute('aria-label', `${day(b.first, { weekday: 'long' })}, ${text(b.spent ?? cents(0, true), currency)}`);
           }
           vars(bar, { '--b': base + 'px', '--o': over + 'px' });
           if (!calm()) {
@@ -275,28 +293,40 @@
       drawTop(top);
     }
 
+    // The range on show changes once its figures are in; until then, and if they never come, the buttons
+    // still say what is on the page.
+    let want = range;
     async function choose(name) {
-      range = name;
-      weekButton.setAttribute('aria-pressed', name === 'week');
-      monthButton.setAttribute('aria-pressed', name === 'month');
+      want = name;
       const got = (caches[name] ??= Promise.all([
         api('GET', `/api/insights?range=${name}`),
         api('GET', `/api/insights/top?range=${name}`),
       ]));
       try {
         const [d, t] = await got;
-        if (range !== name) return;
-        [data, top] = [d, t];
+        if (want !== name) return;
+        [range, data, top] = [name, d, t];
+        weekButton.setAttribute('aria-pressed', String(name === 'week'));
+        monthButton.setAttribute('aria-pressed', String(name === 'month'));
         draw();
       } catch {
         delete caches[name];
+        if (want !== name) return;
+        want = range;
+        if (!data) {
+          title.textContent = 'Spent';
+          sub.textContent = name === 'week' ? 'This week' : 'This month';
+          big.removeAttribute('role');
+          big.removeAttribute('aria-label');
+          big.textContent = '–';
+        }
         toast('Could not load the figures');
       }
     }
 
     function drop() {
       dropped = true;
-      rings.classList.remove('wait');
+      rings.classList.remove('ip-wait');
       [...rings.children].forEach((ring, i) =>
         move(
           ring,

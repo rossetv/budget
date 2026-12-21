@@ -157,10 +157,24 @@
     $('.ins-back', el)?.addEventListener('click', () => leave());
     el.focus({ preventScroll: true });
     if (calm()) return budget.insights?.dropIn?.();
+    // Nothing on the page takes a tap before it has landed: a second tap on the button that opened it would
+    // land on the button that goes back.
+    const hero = $('.ins-hero', el);
+    if (hero) hero.inert = true;
+    const landed = () => {
+      if (hero) hero.inert = false;
+      if (!stack.includes(p)) return;
+      el.classList.remove('stepping');
+      budget.insights?.dropIn?.();
+    };
     if (wide()) {
-      move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }).onfinish = () => {
-        if (stack.includes(p)) budget.insights?.dropIn?.();
-      };
+      // The cover fades in over the week while the page's own words wait, and then they fade in: the two
+      // pages' words are never on show together.
+      move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+      $$('.ins-hero > :not(.sky), .ins-panel > *', el).forEach((word, i, all) => {
+        const fade = move(word, [{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: 200, easing: 'ease' });
+        if (i === all.length - 1) fade.onfinish = landed;
+      });
       return;
     }
     vars(el, { '--sky': `${$('.ins-hero > .sky', el)?.offsetHeight}px` });
@@ -176,11 +190,6 @@
     });
     blue.forEach((part) => move(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: 180, easing: 'ease' }));
     words.forEach((word) => move(word, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: 300, easing: 'ease' }));
-    const landed = () => {
-      if (!stack.includes(p)) return;
-      el.classList.remove('stepping');
-      budget.insights?.dropIn?.();
-    };
     if (!panel) return landed();
     move(panel, [{ translate: far }, { translate: '0 0' }], { duration: 400, delay: 300, easing: RISE }).onfinish =
       landed;
@@ -196,13 +205,18 @@
       el.remove();
       p.drop?.cancel();
       week.classList.remove('dropped');
-      const back = p.back?.isConnected ? p.back : $('.chart .me', home);
+      // A tap does not always focus the button it lands on, and then the page was opened from nothing.
+      const back = p.back?.isConnected && p.back !== document.body ? p.back : $('.chart .me', home);
       (back || home).focus({ preventScroll: true });
     };
     if (calm()) return end();
     leaving = { el, p };
     if (wide()) {
-      leaving.anim = move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+      // The words go first, then the cover fades off the week.
+      $$('.ins-hero > :not(.sky), .ins-panel > *', el).forEach((word) =>
+        move(word, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'ease', fill: 'forwards' }),
+      );
+      leaving.anim = move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: 120, easing: 'ease-in', fill: 'forwards' });
       leaving.anim.onfinish = end;
       return;
     }
