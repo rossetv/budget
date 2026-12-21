@@ -60,9 +60,26 @@ func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries
 	if err != nil {
 		return nil, nil, err
 	}
+	origins, err := list(ctx, tx, func(scan func(...any) error) (o struct {
+		account, key, source string
+		rule                 sql.NullInt64
+	}, err error) {
+		err = scan(&o.account, &o.key, &o.source, &o.rule)
+		return o, err
+	}, `SELECT account, key, source, rule_id FROM entry_categories`)
+	if err != nil {
+		return nil, nil, err
+	}
+	at := map[[2]string]int{}
 	for i := range all {
+		at[[2]string{all[i].Account, all[i].Key}] = i
 		if category, ok := overrides[[2]string{all[i].Account, all[i].Key}]; ok {
 			all[i].Category = category
+		}
+	}
+	for _, o := range origins {
+		if i, ok := at[[2]string{o.account, o.key}]; ok {
+			all[i].CategorySource, all[i].CategoryRule = o.source, o.rule.Int64
 		}
 	}
 	holders := holdersOf(accounts)
@@ -111,7 +128,7 @@ func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, boo
 }
 
 func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.EntryKey, err error) {
-	return fresh, s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *sql.Tx) error {
 		fresh = nil
 		accounts, err := s.accountsOf(ctx, tx, r)
 		if err != nil {
@@ -143,6 +160,7 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 		}
 		return saveTry(ctx, tx, r.Connection, model.Try{LastTry: r.At})
 	})
+	return fresh, err
 }
 
 // accountsOf gives ErrNotShown when the read no longer fits what is stored.
