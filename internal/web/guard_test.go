@@ -68,6 +68,8 @@ func TestEveryKindOfAnswerCarriesTheSecurityHeaders(t *testing.T) {
 		{"redirect", "GET", "/setup", alex, 303, false},
 		{"not found", "GET", "/nothing", sam, 404, false},
 		{"script", "GET", "/static/kit.js", sam, 200, true},
+		{"worker", "GET", "/sw.js", sam, 200, true},
+		{"manifest", "GET", "/manifest.webmanifest", sam, 200, true},
 		{"font", "GET", "/static/fonts/inter-400.woff2", sam, 200, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {

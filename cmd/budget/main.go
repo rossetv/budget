@@ -26,6 +26,7 @@ import (
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/push"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
@@ -113,7 +114,11 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 		code = web.SetupCode()
 		log.Info("setup is not done: claim the site with this code", "code", code)
 	}
-	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Access: check, Site: c.Site, Code: code, Log: log})
+	pushKey, err := push.LoadOrCreateKey(dir)
+	if err != nil {
+		return err
+	}
+	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Access: check, Site: c.Site, Code: code, Log: log, PushKey: pushKey})
 	if err != nil {
 		return err
 	}

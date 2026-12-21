@@ -19,7 +19,7 @@ import (
 // The page's files are taken by kind. The made-up answers in static/states are for the development
 // program alone and must never be packed.
 //
-//go:embed static/*.html static/*.css static/*.js static/fonts
+//go:embed static/*.html static/*.css static/*.js static/*.webmanifest static/*.png static/fonts
 var files embed.FS
 
 type file struct {
@@ -29,10 +29,12 @@ type file struct {
 }
 
 var kinds = map[string]string{
-	".css":   "text/css; charset=utf-8",
-	".js":    "text/javascript; charset=utf-8",
-	".woff2": "font/woff2",
-	".txt":   "text/plain; charset=utf-8",
+	".css":         "text/css; charset=utf-8",
+	".js":          "text/javascript; charset=utf-8",
+	".woff2":       "font/woff2",
+	".txt":         "text/plain; charset=utf-8",
+	".png":         "image/png",
+	".webmanifest": "application/manifest+json",
 }
 
 // assets are the files under /static/, by their path. The two pages are served at their own addresses only.
@@ -133,7 +135,20 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // static serves the page's own files. They hold nothing personal, so they may be kept, and asked again.
-func (s *server) static(w http.ResponseWriter, r *http.Request) {
+func (s *server) static(w http.ResponseWriter, r *http.Request) { s.serveAsset(w, r, r.URL.Path) }
+
+// serviceWorker is served at the root so that its scope is the whole site. The browser's fetch of it carries
+// the sign-in cookie, so it stays behind the same check as the other files.
+func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Service-Worker-Allowed", "/")
+	s.serveAsset(w, r, "/static/sw.js")
+}
+
+func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
+	s.serveAsset(w, r, "/static/manifest.webmanifest")
+}
+
+func (s *server) serveAsset(w http.ResponseWriter, r *http.Request, name string) {
 	c, err := s.caller(r, access.Site)
 	switch {
 	case err != nil:
@@ -143,7 +158,7 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 		refuse(w)
 		return
 	}
-	f, ok := assets[r.URL.Path]
+	f, ok := assets[name]
 	if !ok {
 		http.NotFound(w, r)
 		return
