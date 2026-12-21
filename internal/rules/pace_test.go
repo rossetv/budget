@@ -36,10 +36,10 @@ func TestThePaceSaysWhatThisWeekLeadsTo(t *testing.T) {
 		{"just enough", bought("2026-03-26", 30000), "2026-03-27", 40000, model.Pace{Kind: model.PaceUseExtra, Amount: 25000}},
 		{"the first day, whatever was bought", bought("2026-03-25", 30000), "2026-03-25", 20000, model.Pace{Kind: model.PaceNewPeriod}},
 		{"nothing bought yet", nothing, "2026-03-28", 60000, model.Pace{Kind: model.PaceNewPeriod}},
-		{"only money back so far", func(h *history) {
+		{"only refunds so far", func(h *history) {
 			h.add(h.clock("2026-03-26 09:00"), model.Entry{Kind: model.EntryCard, Credit: true, Amount: 800})
 		}, "2026-03-28", 60000, model.Pace{Kind: model.PaceNewPeriod}},
-		{"more money back than bought", func(h *history) {
+		{"more refunds than bought", func(h *history) {
 			h.buy("2026-03-26 08:00", 300)
 			h.add(h.clock("2026-03-26 09:00"), model.Entry{Kind: model.EntryCard, Credit: true, Amount: 800})
 		}, "2026-03-28", 60000, model.Pace{Kind: model.PaceLeft, Amount: 60000}},

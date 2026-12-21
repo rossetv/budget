@@ -27,7 +27,7 @@ func TestSpendingUsesTheBudgetFirstAndThenExtra(t *testing.T) {
 		{"inside the budget", 9000, 0, 39500, 36000},
 		{"past the budget", 47200, 0, 11800, 0},
 		{"money moved out of the account", 9000, 0, 20000, 20000},
-		{"money back counts against spending", 9000, 2000, 60000, 38000},
+		{"refund counts against spending", 9000, 2000, 60000, 38000},
 		{"an overdrawn account", 9000, 0, -1500, 0},
 	}
 	for _, c := range cases {

@@ -25,7 +25,7 @@ const (
 	kindIgnored  kind = iota // not counted, in another currency, of nothing, or an exchange
 	kindOwnMove              // between the owner's own accounts
 	kindMoneyIn              // only raises Extra
-	kindRefund               // money back for spending
+	kindRefund               // refund for spending
 	kindSpending             // purchases, cash, bills, fees and money sent to others
 )
 
@@ -279,7 +279,7 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 			moves = append(moves, model.Move{Account: e.Account, Key: e.Key, Other: other})
 		case !e.Credit:
 			x.kind = kindSpending
-		// Money back is known only where the bank ties it to a payment: on a card, or a direct debit paid back.
+		// A refund is known only where the bank ties it to a payment: on a card, or a direct debit paid back.
 		// Cash paid in, interest and other credits are no spending at all.
 		case e.Card.Last4 != "" || e.Kind == model.EntryCard || e.Kind == model.EntryDebit:
 			x.kind = kindRefund
@@ -301,7 +301,7 @@ func (s *sorter) learnBank(all []sorted) {
 		}
 		// A repayment to the owner's own name says nothing of how the bank names the accounts of others.
 		party := s.otherSide(x.Entry)
-		if x.kind == kindSpending && party.Number() != "" && !(canPair(x.Entry) && s.holder(party.Name)) {
+		if x.kind == kindSpending && party.Number() != "" && (!canPair(x.Entry) || !s.holder(party.Name)) {
 			s.numbers[bank] = true
 		}
 	}

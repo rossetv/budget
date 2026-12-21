@@ -33,8 +33,8 @@ func TestAnOriginalIsWorkedOutFromTheBanksRate(t *testing.T) {
 		{"the roundest of several tenge amounts", purchase(378, "503.40"), &model.Original{Currency: "KZT", Amount: "1900.00", Approximate: true}},
 		{"a multiple of five when no hundred fits", purchase(381, "503.40"), &model.Original{Currency: "KZT", Amount: "1915.00", Approximate: true}},
 		{"one amount fits", purchase(1856, "1.0778"), &model.Original{Currency: "USD", Amount: "20.00"}},
-		{"money back", purchase(378, "503.40", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "KZT", Amount: "1900.00", Approximate: true}},
-		{"money back rounded either way", purchase(1855, "1.0778", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "USD", Amount: "20.00", Approximate: true}},
+		{"refund", purchase(378, "503.40", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "KZT", Amount: "1900.00", Approximate: true}},
+		{"refund rounded either way", purchase(1855, "1.0778", func(e *model.Entry) { e.Credit = true }), &model.Original{Currency: "USD", Amount: "20.00", Approximate: true}},
 		{"the lower edge is no fit", purchase(1, "503.40"), &model.Original{Currency: "KZT", Amount: "5.00", Approximate: true}},
 		{"a fee inside the amount", purchase(1900, "1.0778", func(e *model.Entry) { e.Exchange.InstructedAmount = "18.56" }), &model.Original{Currency: "USD", Amount: "20.00"}},
 		{"a fee and an amount that is no number", purchase(1900, "1.0778", func(e *model.Entry) { e.Exchange.InstructedAmount = "x" }), &model.Original{Currency: "USD"}},
@@ -133,7 +133,7 @@ func TestTheEnumerationIsBounded(t *testing.T) {
 	}
 }
 
-// Whatever it names must turn into the euro amount taken: rounded up to the cent (money back, to either cent), at some rate the bank's digits allow.
+// Whatever it names must turn into the euro amount taken: rounded up to the cent (refund, to either cent), at some rate the bank's digits allow.
 func TestAnAmountNamedAlwaysFits(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 3000 {
@@ -157,11 +157,11 @@ func TestAnAmountNamedAlwaysFits(t *testing.T) {
 			hi := new(big.Rat).Quo(o, new(big.Rat).Sub(r, half))
 			cent := big.NewRat(1, 100)
 			above := lo.Cmp(e) > 0
-			if back { // money back may have been rounded either way
+			if back { // refund may have been rounded either way
 				above = lo.Cmp(new(big.Rat).Add(e, cent)) >= 0
 			}
 			if hi.Cmp(new(big.Rat).Sub(e, cent)) <= 0 || above {
-				t.Fatalf("%s at %s named for %s euro (money back %v) does not fit", got, rs, e.FloatString(2), back)
+				t.Fatalf("%s at %s named for %s euro (refund %v) does not fit", got, rs, e.FloatString(2), back)
 			}
 		}
 	}

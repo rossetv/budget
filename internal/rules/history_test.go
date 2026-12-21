@@ -125,7 +125,7 @@ func firsts(r *Rules) []model.Date {
 	return out
 }
 
-// countedRows lists what counts as spending or money back, which is what the list held before every row was in it.
+// countedRows lists what counts as spending or refund, which is what the list held before every row was in it.
 func countedRows(r *Rules) []model.Spending {
 	return slices.DeleteFunc(slices.Clone(r.Spending()), func(s model.Spending) bool { return s.Excluded || s.As == model.FlowIncome })
 }

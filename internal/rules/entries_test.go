@@ -30,7 +30,7 @@ func TestOnlyWhatLeavesTheHouseholdIsSpending(t *testing.T) {
 		{"a person whose name is like a currency", transfer(model.Party{}, "To ANA Example"), 4100, model.WayTransfer},
 		{"a person with an account and an odd note", transfer(model.Party{Name: "Ana", OtherID: "x1"}, "To EUR"), 4100, model.WayTransfer},
 		{"a direct debit the bank marks", model.Entry{Kind: model.EntryDebit, Amount: 4100, Creditor: model.Party{Name: "Northlight Energy"}}, 4100, model.WayDebit},
-		{"money back on a card the bank gives no kind for", model.Entry{Credit: true, Amount: 900, Card: model.Card{Last4: "2222"}}, -900, model.WayCard},
+		{"refund on a card the bank gives no kind for", model.Entry{Credit: true, Amount: 900, Card: model.Card{Last4: "2222"}}, -900, model.WayCard},
 		{"a card payment turned round", model.Entry{Kind: model.EntryCard, Credit: true, Amount: 900, Card: model.Card{Last4: "2222"}}, -900, model.WayCard},
 		{"a card without its digits", model.Entry{Kind: model.EntryCard, Amount: 900}, 900, model.WayOther},
 		{"a fee", model.Entry{Kind: model.EntryOther, Amount: 300}, 300, model.WayOther},
@@ -211,7 +211,7 @@ func TestTheBanksOwnOriginalAmountIsShown(t *testing.T) {
 	}{
 		{"with a rate", dollars(func(*model.Entry) {}), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
 		{"without a rate", dollars(func(e *model.Entry) { e.Exchange.Rate = "" }), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
-		{"money back", dollars(func(e *model.Entry) { e.Credit = true }), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
+		{"refund", dollars(func(e *model.Entry) { e.Credit = true }), "EUR", &model.Original{Currency: "USD", Amount: "12.34"}},
 		{"to fewer decimals than the currency has", dollars(func(e *model.Entry) { e.Exchange.InstructedAmount = "12.5" }), "EUR", &model.Original{Currency: "USD", Amount: "12.50"}},
 		{"an amount that is no number", dollars(func(e *model.Entry) { e.Exchange.InstructedAmount = "twelve" }), "EUR", &model.Original{Currency: "USD"}},
 		{"from an account in pounds", dollars(func(e *model.Entry) { e.Exchange.Currency = "GBP" }), "GBP", &model.Original{Currency: "USD", Amount: "12.34"}},
