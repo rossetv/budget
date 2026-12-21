@@ -540,3 +540,24 @@ func mustRat(s string) *big.Rat {
 	r, _ := new(big.Rat).SetString(s)
 	return r
 }
+
+func TestTypedAmountInAThreeDecimalCurrencyAlsoReadsTheMarkAsDecimal(t *testing.T) {
+	t.Parallel()
+	p := model.Purchase{Amount: 12345}
+	for _, c := range []struct {
+		decimals int
+		text     string
+		want     bool
+	}{
+		{3, "12.345", true},
+		{3, "12,345", true},
+		{3, "12345", false},
+		{2, "12.345", false},
+		{2, "123,45", true},
+	} {
+		f := Filter{Text: c.text, shownDecimals: c.decimals}
+		if got := f.amountIs(p); got != c.want {
+			t.Errorf("%d decimals, %q: got %v, want %v", c.decimals, c.text, got, c.want)
+		}
+	}
+}

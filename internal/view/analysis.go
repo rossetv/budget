@@ -281,6 +281,12 @@ func (f Filter) matches(p model.Purchase) bool {
 
 // typedAmount reads what a person typed as a number, ignoring a currency sign and either decimal mark.
 func typedAmount(text string) (*big.Rat, bool) {
+	return readAmount(text, false)
+}
+
+// readAmount is typedAmount, except that with decimal a single mark is always the decimal one, as in a currency
+// of three decimals, where "12.345" may be twelve and a third of a unit.
+func readAmount(text string, decimal bool) (*big.Rat, bool) {
 	text = strings.Map(func(r rune) rune {
 		if strings.ContainsRune("€$£₸ \u00a0", r) {
 			return -1
@@ -288,7 +294,11 @@ func typedAmount(text string) (*big.Rat, bool) {
 		return r
 	}, text)
 	text = strings.TrimPrefix(text, "-")
-	text = withoutThousands(text)
+	if decimal && strings.Count(text, ".")+strings.Count(text, ",") == 1 {
+		text = strings.Replace(text, ",", ".", 1)
+	} else {
+		text = withoutThousands(text)
+	}
 	if !amountText.MatchString(text) {
 		return nil, false
 	}
@@ -319,15 +329,17 @@ var amountText = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
 // amountIs says whether the typed text is the purchase's amount as shown or as the account was charged.
 func (f Filter) amountIs(p model.Purchase) bool {
-	want, ok := typedAmount(f.Text)
-	if !ok {
-		return false
-	}
 	is := func(a model.Cents, decimals int) bool {
 		if a < 0 {
 			a = -a
 		}
-		return new(big.Rat).SetFrac(big.NewInt(int64(a)), pow10(decimals)).Cmp(want) == 0
+		have := new(big.Rat).SetFrac(big.NewInt(int64(a)), pow10(decimals))
+		for _, decimal := range []bool{false, decimals == 3} {
+			if want, ok := readAmount(f.Text, decimal); ok && have.Cmp(want) == 0 {
+				return true
+			}
+		}
+		return false
 	}
 	if is(p.Amount, f.shownDecimals) {
 		return true
