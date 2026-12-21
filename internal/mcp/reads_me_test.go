@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/rossetv/budget/internal/model"
 )
 
 type meAnswer struct {
@@ -37,6 +39,23 @@ func TestWhoAmIGivesAMemberOnlyTheirOwnWays(t *testing.T) {
 	}
 	if s := strings.ToLower(string(raw)); strings.Contains(s, "alex") || strings.Contains(s, "1111") || strings.Contains(s, "3333") {
 		t.Errorf("another person's details in %s", raw)
+	}
+}
+
+func TestWhoAmIGivesAMemberTheirCardLastUsedBeforeTheirLookBack(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, shop(bought("2026-12-10", "4444", 1500), "Winter Market"))
+	// Sam's look-back is a month, so this card's only purchase is out of sight; it is Sam's all the same.
+	old := model.WayOwner{Way: model.Way{Kind: model.WayCard, Last4: "4444"}, Person: h.sam.ID}
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Pays: []model.WayOwner{old}}))
+	var got meAnswer
+	call(t, h.claude(h.sam.Email), "who_am_i", nil, &got)
+	cards := map[string]string{}
+	for _, w := range got.Ways {
+		cards[w.Way+w.Last4] = w.Network
+	}
+	if len(got.Ways) != 2 || cards["card2222"] == "" || cards["card4444"] == "" || cards["card1111"] != "" {
+		t.Errorf("the member's ways: %+v", got.Ways)
 	}
 }
 
