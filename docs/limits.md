@@ -24,7 +24,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - Payments older than about 400 days show no original.
 - On a fresh install nothing is named until the National Bank's history is filled in, about 7 minutes.
 - Dollar and pound payments mostly come out exact; a few show only the currency.
-- Money back is worked out the same way but, as the bank may round it either way, more often shows a rounded amount with the tilde or only the currency.
+- A refund is worked out the same way but, as the bank may round it either way, more often shows a rounded amount with the tilde or only the currency.
 - Approximate amounts may not add up to a day's total.
 
 ## Exchange rates
@@ -41,10 +41,17 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - Entries with no way of paying (bank fees, purchases made inside Revolut) show nothing at the right of their details.
 - Categories come only from the household's picks. The bank's merchant category code is stored and decides nothing, so a purchase stays uncategorised until someone chooses; a merchant remembers the last category picked for it and gives it to its new purchases. A renamed merchant and its default go by the shop name the app shows, ignoring case and spacing, so two names that differ in other ways are two merchants. Removing a category leaves its purchases uncategorised.
 - A transfer between counted accounts can skew the balance until both banks show it.
-- A transfer to your own account at another bank shows as spending until the other side arrives.
+- A transfer to your own account at another bank shows as spending until the other side arrives. A transfer to someone with your own name is spending too, so a card repayment counts as one, in past periods as well.
 - Topping up with another account's card counts as spending.
 - Two unrelated payments of the same amount a few days apart can be taken for an own transfer.
 - With a booked balance, Extra is too high until pending purchases book.
+
+## Every transaction
+
+- Declined, rejected or cancelled payments show only if the bank reports them, and only for as long as it does. Many banks never report a declined card payment, and a pending payment the bank drops leaves the list.
+- A pending payment that books looking quite different, next to an identical pending one, or more than two weeks after the bank dropped it may not be known as the same, and its exclude switch returns to its default. A switch set on a pending payment that never books is lost. Categories, notes and receipts behave the same.
+- A name belongs to one category across both lists, so a household that already has a spending category named like a new income one gets that income category under a slightly different name.
+- A transaction the app excluded stays excluded after it gets a category, until its switch is turned off.
 
 ## Budgets and periods
 
@@ -52,6 +59,8 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A budget holds from its first day until the day before the next one's. The period in which a new budget begins ends the day before and keeps its whole budget, as does one cut short by the tracking start. The only budget cannot be removed.
 - Whenever a budget is changed, the finished periods of an automatic budget are kept as they were shown. An amount whose transfer is lost stays. The later periods of the last automatic budget can still change if its transfers do.
 - If the bank that held the transfers is disconnected, setting a budget by hand over finished periods replaces their amounts for good, and removing it again does not bring them back (the preview says how many periods change). With the bank still connected they do come back.
+- In past weeks whose budget was already fixed, the Budget allowance badge goes on the payment the app picks today, which rarely is not the one that set that week's budget.
+- A top-up counts only up to 2 days off its usual day for a weekly budget, 4 for a monthly one. Later, or on a new day, the budget is called late and none of it counts until the new day has come often enough to be matched.
 - If the top-up is missing and another transfer from the same pocket arrives, it is taken for a changed top-up.
 - A top-up moved for good by a day or two is read as a late one until the new day has occurred more often than the old; then the periods of the automatic budget in use are re-dated (amounts unchanged).
 - While a top-up arrives late, a smaller transfer from the same account that arrived on the due day is shown as that period's budget until the usual one arrives (up to two days).
