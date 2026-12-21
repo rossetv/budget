@@ -89,6 +89,9 @@ func (t *tools) setLimit(ctx context.Context, in limitIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if after == nil {
+		return nil, "", model.ErrNotFound // the category went between the write and the read
+	}
 	out := limitChanged{Category: in.Category, Before: before, After: after, Untrusted: categoryName{shortened(name)}}
 	return out, fmt.Sprintf("The limit is now %s a %s.", after.Limit, after.Every), nil
 }
