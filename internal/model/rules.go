@@ -11,8 +11,6 @@ const (
 	BandOver  RuleBand = "over" // the amount or more
 )
 
-// CategoryRule puts a category on new purchases whose merchant contains a text, in the order of Position,
-// lowest first; the first that matches wins.
 // RulesPage is the rules in the order they are tried, with the categories they name and the currency of
 // their amounts (the account's, whatever a person views in).
 type RulesPage struct {
@@ -21,6 +19,8 @@ type RulesPage struct {
 	Currency   Currency       `json:"currency"`
 }
 
+// CategoryRule puts a category on new purchases whose merchant contains a text, in the order of Position,
+// lowest first; the first that matches wins.
 type CategoryRule struct {
 	ID       int64    `json:"id"`
 	Position int      `json:"position"`
