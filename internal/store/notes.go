@@ -75,9 +75,9 @@ func (s *Store) SetReceipt(ctx context.Context, id string, data []byte) (string,
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO receipts (account, key, image, version) VALUES (?, ?, ?, ?)
-			ON CONFLICT (account, key) DO UPDATE SET image = excluded.image, version = excluded.version`,
-			account, key, data, version)
+		_, err = tx.ExecContext(ctx, `INSERT INTO receipts (account, key, image, version, kind) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (account, key) DO UPDATE SET image = excluded.image, version = excluded.version, kind = excluded.kind`,
+			account, key, data, version, receipt.Kind(data))
 		return err
 	})
 	if err != nil {
@@ -139,20 +139,18 @@ func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment
 			return nil, err
 		}
 	}
-	// Only the first bytes are read, to tell a photo from a PDF, never whole receipts.
-	rows, err := s.db.QueryContext(ctx, `SELECT account, key, substr(image, 1, 5) FROM receipts`)
+	rows, err := s.db.QueryContext(ctx, `SELECT account, key, kind FROM receipts`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var account, key string
-		var head []byte
-		if err := rows.Scan(&account, &key, &head); err != nil {
+		var account, key, kind string
+		if err := rows.Scan(&account, &key, &kind); err != nil {
 			return nil, err
 		}
 		a := out[[2]string{account, key}]
-		a.ReceiptKind = receipt.Kind(head)
+		a.ReceiptKind = kind
 		out[[2]string{account, key}] = a
 	}
 	return out, rows.Err()

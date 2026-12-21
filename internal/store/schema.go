@@ -377,6 +377,13 @@ ALTER TABLE parked ADD COLUMN source_new TEXT NOT NULL DEFAULT 'hand' CHECK (sou
 UPDATE parked SET source_new = source;
 ALTER TABLE parked DROP COLUMN source;
 ALTER TABLE parked RENAME COLUMN source_new TO source;
+`, `
+-- A receipt's kind is told once, as it is saved, so reading the attachments never loads the images.
+ALTER TABLE receipts ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'photo', 'pdf'));
+UPDATE receipts SET kind = CASE
+	WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo'
+	WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf'
+	ELSE '' END;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")
