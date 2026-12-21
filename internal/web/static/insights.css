@@ -375,13 +375,13 @@
   }
   .insights .ins-back,
   .insights .ip-me {
-    top: 28px;
+    top: 24px;
   }
   .ip-me {
-    right: 28px;
+    right: 24px;
   }
   .ins-back {
-    right: 84px;
+    right: 79px;
   }
   .ip-big {
     left: 28px;
@@ -400,8 +400,9 @@
   .insights .ins-panel {
     margin: 0;
     border-radius: 0;
-    padding: 28px 40px 44px;
-    height: 100cqh;
+    padding: 28px 40px 28px;
+    align-self: start;
+    max-height: 100cqh;
     max-width: 760px;
     width: 100%;
     justify-self: center;
