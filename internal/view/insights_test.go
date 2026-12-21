@@ -1,0 +1,244 @@
+package view
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func (h *home) overview(p model.Person, rng model.InsightsRange) model.Insights {
+	h.t.Helper()
+	out, err := h.Insights(h.t.Context(), p, rng)
+	h.must(err)
+	return out
+}
+
+func (h *home) budgets(items ...model.BudgetItem) {
+	h.t.Helper()
+	h.must(h.store.ChangeBudgets(h.t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: items}, nil
+	}))
+}
+
+func weeklyFrom(first model.Date, amount model.Cents) model.BudgetItem {
+	return model.BudgetItem{First: first, Budget: model.Budget{Amount: amount, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}
+}
+
+func exact(a model.Cents) model.InsightsAmount { return model.InsightsAmount{Amount: a, Exact: true} }
+
+func rounded(a model.Cents) model.InsightsAmount { return model.InsightsAmount{Amount: a} }
+
+func is(got *model.InsightsAmount, want model.InsightsAmount) bool { return got != nil && *got == want }
+
+func TestInsightsOverviewWeekCountsEachDayAtASeventhOfTheWeeklyBudget(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 2000), bought("2027-05-04", "1111", 500))
+	h.budgets(weeklyFrom("", 40000))
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Period != (model.InsightsSpan{First: "2027-05-03", Last: "2027-05-09"}) || got.Unit != model.Daily || len(got.Buckets) != 7 {
+		t.Fatalf("period %+v unit %s, %d buckets", got.Period, got.Unit, len(got.Buckets))
+	}
+	hero := got.Hero
+	if hero.Spent != exact(2500) || !is(hero.Budget, exact(40000)) || !is(hero.LeftOver, exact(37500)) || hero.Hidden || !is(hero.Average, exact(1250)) {
+		t.Errorf("hero %+v budget %v left %v average %v", hero.Spent, hero.Budget, hero.LeftOver, hero.Average)
+	}
+	if !is(got.Line, rounded(5714)) {
+		t.Errorf("the line is %v, want a rounded 57.14", got.Line)
+	}
+	mon, tue, wed := got.Buckets[0], got.Buckets[1], got.Buckets[2]
+	if mon.State != model.BucketUnder || !is(mon.Spent, exact(2000)) || !is(mon.Budget, rounded(5714)) || mon.Over != nil {
+		t.Errorf("Monday %+v", mon)
+	}
+	if tue.State != model.BucketCurrent || !is(tue.Spent, exact(500)) {
+		t.Errorf("Tuesday %+v", tue)
+	}
+	if wed.State != model.BucketFuture || wed.Spent != nil || !is(wed.Budget, rounded(5714)) {
+		t.Errorf("Wednesday %+v", wed)
+	}
+}
+
+func TestInsightsOverviewMonthIsTheWeeksTouchingItWithOnlyItsOwnDays(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-30", "1111", 9900), bought("2027-05-01", "1111", 1500), bought("2027-05-03", "1111", 50000))
+	h.budgets(weeklyFrom("", 40000))
+	got := h.overview(h.alex, model.InsightsMonth)
+	if got.Period != (model.InsightsSpan{First: "2027-05-01", Last: "2027-05-31"}) || got.Unit != model.Weekly || len(got.Buckets) != 6 {
+		t.Fatalf("period %+v unit %s, %d buckets", got.Period, got.Unit, len(got.Buckets))
+	}
+	first, current, last := got.Buckets[0], got.Buckets[1], got.Buckets[5]
+	if first.InsightsSpan != (model.InsightsSpan{First: "2027-05-01", Last: "2027-05-02"}) || !is(first.Spent, exact(1500)) ||
+		!is(first.Budget, rounded(11429)) || first.State != model.BucketUnder {
+		t.Errorf("the first week is %+v, spent %v budget %v", first.InsightsSpan, first.Spent, first.Budget)
+	}
+	if current.State != model.BucketCurrent || !is(current.Budget, exact(40000)) || !is(current.Over, exact(10000)) {
+		t.Errorf("the current week is %+v, budget %v over %v", current.State, current.Budget, current.Over)
+	}
+	if last.InsightsSpan != (model.InsightsSpan{First: "2027-05-31", Last: "2027-05-31"}) || last.State != model.BucketFuture {
+		t.Errorf("the last week is %+v", last)
+	}
+	// 31 days at 400/7, and 515 over the four days so far, by seven.
+	if got.Hero.Spent != exact(51500) || !is(got.Hero.Budget, rounded(177143)) || !is(got.Hero.Average, exact(90125)) || !is(got.Line, exact(40000)) {
+		t.Errorf("hero %+v budget %v average %v line %v", got.Hero.Spent, got.Hero.Budget, got.Hero.Average, got.Line)
+	}
+}
+
+func TestInsightsOverviewDaysCountAtTheBudgetOfTheirOwnPeriodWhenItChangesMidWeek(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 2000))
+	h.budgets(weeklyFrom("", 40000), weeklyFrom("2027-05-04", 70000))
+	got := h.overview(h.alex, model.InsightsWeek)
+	if !is(got.Buckets[0].Budget, rounded(5714)) || !is(got.Buckets[1].Budget, exact(10000)) || !is(got.Line, exact(10000)) {
+		t.Errorf("Monday %v, Tuesday %v, line %v", got.Buckets[0].Budget, got.Buckets[1].Budget, got.Line)
+	}
+	if !is(got.Hero.Budget, rounded(65714)) || !is(got.Hero.LeftOver, rounded(63714)) {
+		t.Errorf("budget %v left over %v", got.Hero.Budget, got.Hero.LeftOver)
+	}
+}
+
+func TestInsightsOverviewWithoutABudgetGivesOnlySpending(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 2000), bought("2027-04-27", "1111", 700))
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Hero.Spent != exact(2000) || got.Hero.Budget != nil || got.Hero.LeftOver != nil || got.Line != nil || got.Streak != nil {
+		t.Errorf("hero %+v, line %v, streak %v", got.Hero, got.Line, got.Streak)
+	}
+	if mon := got.Buckets[0]; mon.State != model.BucketDone || mon.Budget != nil || !is(mon.Spent, exact(2000)) {
+		t.Errorf("Monday %+v", mon)
+	}
+	if got.Recap == nil || got.Recap.Spent != exact(700) || got.Recap.Budget != nil || got.Recap.LeftOver != nil {
+		t.Errorf("recap %+v", got.Recap)
+	}
+}
+
+// shortSight is Sam, who may see the current day only, beside spending from before it.
+func shortSight(t *testing.T, before model.Cents) *home {
+	t.Helper()
+	h, _ := oneAccount(t, tuesday, 100000,
+		bought("2027-05-04", "1111", 600), bought("2027-05-03", "1111", before), bought("2027-04-27", "1111", before+1))
+	h.setBudget(model.Rhythm{Every: model.Daily})
+	h.limit(h.sam, model.LookBackPeriod)
+	return h
+}
+
+func TestInsightsOverviewHidesWhatALookBackCutsAndKeepsNoTraceOfIt(t *testing.T) {
+	t.Parallel()
+	h := shortSight(t, 2000)
+	for _, rng := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
+		got := h.overview(h.sam, rng)
+		if !got.Hero.Hidden || got.Hero.LeftOver != nil || got.Hero.Spent != exact(600) || got.Recap != nil || got.Streak != nil {
+			t.Errorf("%s: hero %+v, recap %v, streak %v", rng, got.Hero, got.Recap, got.Streak)
+		}
+		hidden := 0
+		for _, b := range got.Buckets {
+			if b.State == model.BucketHidden {
+				hidden++
+				if b.Spent != nil || b.Budget != nil || b.Over != nil {
+					t.Errorf("%s: hidden %+v carries an amount", rng, b.InsightsSpan)
+				}
+			}
+		}
+		if hidden == 0 {
+			t.Errorf("%s: nothing is hidden", rng)
+		}
+		if other := shortSight(t, 9999).overview(h.sam, rng); asJSON(t, other) != asJSON(t, got) {
+			t.Errorf("%s: what lies before the look-back shows:\n%s\n%s", rng, asJSON(t, got), asJSON(t, other))
+		}
+	}
+	if alex := h.overview(h.alex, model.InsightsWeek); alex.Hero.Hidden || alex.Hero.Spent != exact(2600) {
+		t.Errorf("Alex sees %+v", alex.Hero)
+	}
+}
+
+func TestInsightsOverviewStreakCountsFinishedWeeksUnderBudgetInTheHistory(t *testing.T) {
+	t.Parallel()
+	// The budget is 30 a week; each week from Monday 29 March to Monday 26 April spends one amount.
+	for _, tc := range []struct {
+		name  string
+		weeks [5]model.Cents
+		want  model.InsightsStreak
+	}{
+		{"an earlier run as long", [5]model.Cents{100, 200, 4000, 300, 400}, model.InsightsStreak{Weeks: 2}},
+		{"the longest run", [5]model.Cents{4000, 200, 4000, 300, 400}, model.InsightsStreak{Weeks: 2, Best: true}},
+		{"back to where the history begins", [5]model.Cents{100, 200, 3000, 300, 400}, model.InsightsStreak{Weeks: 5, Edge: true}},
+		{"over last week", [5]model.Cents{100, 200, 300, 400, 4000}, model.InsightsStreak{Weeks: 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var entries []model.Entry
+			for i, amount := range tc.weeks {
+				entries = append(entries, bought(model.Date("2027-03-29").AddDays(7*i), "1111", amount))
+			}
+			h, _ := oneAccount(t, tuesday, 100000, entries...)
+			h.setBudget(model.Rhythm{Every: model.Weekly, Day: 1})
+			got := h.overview(h.alex, model.InsightsWeek)
+			if got.Streak == nil || *got.Streak != tc.want {
+				t.Errorf("streak %+v, want %+v", got.Streak, tc.want)
+			}
+			if r := got.Recap; r == nil || r.First != "2027-04-26" || len(r.Days) != 7 || r.Spent != exact(tc.weeks[4]) || !is(r.LeftOver, exact(3000-tc.weeks[4])) {
+				t.Errorf("recap %+v", r)
+			}
+		})
+	}
+}
+
+func TestInsightsOverviewTranslatesAtEachPeriodsRateOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	h := translated(t, fakeRates{"2027-04-01": 480, "2027-05-02": 500, "2027-05-04": 503})
+	got := h.overview(h.sam, model.InsightsWeek)
+	page := h.period(h.sam, 0).Period
+	if got.Currency.Code != "KZT" || got.Hero.Spent != rounded(page.Spent) || !is(got.Hero.Budget, rounded(*page.Budget)) {
+		t.Errorf("currency %s, hero %+v budget %v; the week page has %d of %d", got.Currency.Code, got.Hero.Spent, got.Hero.Budget, page.Spent, *page.Budget)
+	}
+	// The week before is at its last day's rate.
+	if got.Recap == nil || got.Recap.Spent != rounded(495) {
+		t.Errorf("recap %+v", got.Recap)
+	}
+	for _, b := range got.Buckets {
+		if b.Budget != nil && b.Budget.Exact || b.Spent != nil && b.Spent.Exact {
+			t.Errorf("%s is exact", b.First)
+		}
+	}
+	for name, rates := range map[string]fakeRates{"no rate": {}, "none for last week": {"2027-05-04": 503}} {
+		h.with(rates)
+		got := h.overview(h.sam, model.InsightsWeek)
+		if got.Currency.Code != "EUR" || got.Rate == nil || got.Rate.Why != model.RateNone || got.Hero.Spent != exact(30840) || got.Recap.Spent != exact(99) {
+			t.Errorf("%s: currency %s rate %+v hero %+v", name, got.Currency.Code, got.Rate, got.Hero.Spent)
+		}
+	}
+}
+
+func TestInsightsOverviewNetsRefundsOffTheirDay(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 5000), moneyBack("2027-05-03", "1111", 8000))
+	h.budgets(weeklyFrom("", 40000))
+	got := h.overview(h.alex, model.InsightsWeek)
+	if mon := got.Buckets[0]; !is(mon.Spent, exact(-3000)) || mon.State != model.BucketUnder || !is(got.Hero.LeftOver, exact(43000)) {
+		t.Errorf("Monday %+v, left over %v", mon, got.Hero.LeftOver)
+	}
+}
+
+func TestInsightsOverviewOfAnEmptyHouseholdIsEmptyAndWhole(t *testing.T) {
+	t.Parallel()
+	for name, h := range map[string]*home{"no account": newHome(t, tuesday), "no history": func() *home { h, _ := oneAccount(t, tuesday, 0); return h }()} {
+		for _, rng := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
+			got, err := h.Insights(t.Context(), h.alex, rng)
+			if err != nil || len(got.Buckets) == 0 || got.Hero.Spent != exact(0) {
+				t.Errorf("%s, %s: %v, %d buckets, spent %+v", name, rng, err, len(got.Buckets), got.Hero.Spent)
+			}
+			for _, b := range got.Buckets {
+				if b.Spent != nil && b.Spent.Amount != 0 {
+					t.Errorf("%s, %s: %s spent %d", name, rng, b.First, b.Spent.Amount)
+				}
+			}
+		}
+	}
+}
+
+func TestInsightsOverviewRefusesAnUnknownRange(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 0)
+	if _, err := h.Insights(t.Context(), h.alex, "year"); !errors.Is(err, model.ErrInsightsRange) {
+		t.Errorf("got %v", err)
+	}
+}
