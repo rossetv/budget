@@ -96,7 +96,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 			add(model.AlertOnCourse, string(period.First), string(today), title, body)
 		}
 	}
-	if on(model.AlertLateTopUp) {
+	if on(model.AlertLateTopUp) && fresh {
 		worked |= model.AlertLateTopUp.Bit()
 		if e := period.Now.Expected; e != nil && lateEnough(*e, period.Every, page.Updated, loc) {
 			title, body := lateTopUpWords(*e, period.Every, cur)

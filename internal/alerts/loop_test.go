@@ -123,6 +123,21 @@ func TestAlertsLookedAtWhileFiguresAreStaleAreStillSeededWhenFiguresComeBack(t *
 	}
 }
 
+func TestALateTopUpAlreadyLateWhileFiguresWereStaleIsSeededNotSent(t *testing.T) {
+	h := newHome(t, mask(model.AlertLateTopUp))
+	h.f.page.Period.Now.Expected = &model.Expected{Amount: 40000, On: "2027-05-03", Late: true}
+	h.f.page.AgeSeconds = 5 * 3600
+	h.now = time.Date(2027, 5, 6, 10, 0, 0, 0, time.UTC)
+	h.pass(t)
+	read := time.Date(2027, 5, 6, 9, 30, 0, 0, time.UTC)
+	h.f.page.Updated = &read
+	h.f.page.AgeSeconds = 60
+	h.pass(t)
+	if h.snd.count() != 0 {
+		t.Fatalf("sent %d of a top-up that was already late", h.snd.count())
+	}
+}
+
 func TestASilentAlertIsRecordedAndNeverSent(t *testing.T) {
 	h := newHome(t, mask(model.AlertLimit))
 	h.pass(t) // seeds
