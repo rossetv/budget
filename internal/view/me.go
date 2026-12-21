@@ -9,11 +9,11 @@ import (
 // Me is the signed-in person's own details and the ways of paying given to them in Settings. Nothing of anyone else.
 type Me struct {
 	Person model.PersonDetail
-	// Ways holds only the ways named for this person in Settings; a way nobody was given is not here, even for the admin.
+	// Ways holds the ways the app counts as this person's: those given to them in Settings and, for the admin, every one nobody else has.
 	Ways []model.OwnedWay
 }
 
-// Me gives p's own details. A way of paying is listed only when Settings assigned it to p.
+// Me gives p's own details. A way of paying is listed when the app counts it as p's.
 func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
@@ -27,7 +27,7 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	ways, _ := s.ways(spending)
 	mine := ways[:0:0]
 	for _, w := range ways {
-		if id, given := s.owners[w.Way]; given && id == s.me.ID {
+		if s.owner(w.Way) == s.me.ID {
 			mine = append(mine, w)
 		}
 	}

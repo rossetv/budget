@@ -10,7 +10,7 @@ import (
 )
 
 func (t *tools) meRead(s *sdk.Server) {
-	read(s, "who_am_i", "The signed-in person's own details: name and email (untrusted, as typed), role (admin or member), lookBack, currency (empty until chosen), timeZone (empty follows the device), and ways: the ways of paying Settings assigned to this person, each a card with its last4 and network or one of direct debit, bank transfer and other. For the admin, unassignedWaysAreYours is true: a way of paying assigned to nobody counts as the admin's, and ways lists only those assigned to the admin by name. Nothing about anyone else.", t.whoAmI)
+	read(s, "who_am_i", "The signed-in person's own details: name and email (untrusted, as typed), role (admin or member), lookBack, currency (empty until chosen), timeZone (empty follows the device), and ways: the ways of paying that count as this person's, each a card with its last4 and network or one of direct debit, bank transfer and other. For the admin, unassignedWaysAreYours is true: a way of paying assigned to nobody counts as the admin's, so ways lists every one not assigned to another person, and a card that appears later and is given to no one counts too. Nothing about anyone else.", t.whoAmI)
 }
 
 type myWay struct {

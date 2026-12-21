@@ -40,7 +40,7 @@ func TestWhoAmIGivesAMemberOnlyTheirOwnWays(t *testing.T) {
 	}
 }
 
-func TestWhoAmIGivesTheAdminTheFlagAndNoUnassignedWays(t *testing.T) {
+func TestWhoAmIGivesTheAdminEveryWayNoOtherPersonHas(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	var got meAnswer
@@ -48,9 +48,13 @@ func TestWhoAmIGivesTheAdminTheFlagAndNoUnassignedWays(t *testing.T) {
 	if got.Role != "admin" || !got.UnassignedWaysAreYours || got.Untrusted.Name != "Alex" {
 		t.Errorf("the admin: %+v", got)
 	}
-	// Cards 1111 and 3333 and the rent are nobody's by assignment, and Sam's card is Sam's.
-	if len(got.Ways) != 0 {
-		t.Errorf("the admin's assigned ways: %+v", got.Ways)
+	// Cards 1111 and 3333, direct debit and bank transfer are nobody's by assignment, so the admin's; Sam's card is Sam's.
+	cards := map[string]bool{}
+	for _, w := range got.Ways {
+		cards[w.Way+w.Last4] = true
+	}
+	if len(got.Ways) != 4 || !cards["card1111"] || !cards["card3333"] || cards["card2222"] {
+		t.Errorf("the admin's ways: %+v", got.Ways)
 	}
 }
 
