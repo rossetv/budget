@@ -218,3 +218,31 @@ func TestGetPurchaseDoesNotEmbedAPDFOverAMegabyteAndSaysSo(t *testing.T) {
 		t.Errorf("%d parts, text %q", len(res.Content), res.Content[0].(*sdk.TextContent).Text)
 	}
 }
+
+func TestAReceiptOnAPurchaseOutOfReachCannotBeAttachedOrRemoved(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.idOf("Winter Market")
+	pdf := pdfOf(300)
+	_, err := h.store.SetReceipt(t.Context(), old, pdf)
+	h.must(err)
+	sam := h.claude(h.sam.Email)
+	for name, args := range map[string]struct {
+		tool string
+		in   map[string]any
+	}{
+		"attach": {"attach_receipt", map[string]any{"purchase_id": old, "content": b64(bigPhoto(t)), "kind": "photo"}},
+		"remove": {"remove_receipt", map[string]any{"purchase_id": old}},
+	} {
+		var r refusal
+		_, failed := call(t, sam, args.tool, args.in, &r)
+		if !failed || (r.Error.Code != model.ProblemNotFound && r.Error.Code != model.ProblemOutOfReach) {
+			t.Errorf("%s: %v %+v", name, failed, r)
+		}
+		stored, _, err := h.store.Receipt(t.Context(), old)
+		h.must(err)
+		if !bytes.Equal(stored, pdf) {
+			t.Errorf("%s changed the stored receipt", name)
+		}
+	}
+}
