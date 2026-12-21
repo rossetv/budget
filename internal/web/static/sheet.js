@@ -9,6 +9,7 @@
   let from = null; // the row the sheet grew out of
   let motions = [];
   let watchers = [];
+  let frame = 0;
   let closing = false;
   let pending = null; // saves what the open purchase's fields still hold
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
@@ -16,6 +17,7 @@
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
     watchers = [];
+    cancelAnimationFrame(frame);
   }
 
   const under = () => budget.stack.at(-1)?.el || home;
@@ -75,7 +77,7 @@
       for (const child of body.children) resizing.observe(child);
     };
     sizes();
-    requestAnimationFrame(sizes);
+    frame = requestAnimationFrame(sizes);
     const changing = new MutationObserver(() => {
       sizes();
       syncBody();
