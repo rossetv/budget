@@ -70,6 +70,8 @@ var states = []state{
 	{"earlier-5", alex, "/", "step back 5 weeks, to one that spent its budget exactly", now(earlierWeeks)},
 	{"earlier-month", alex, "/", "step back a month", month},
 
+	{"insights", alex, "/", "open Insights from the menu", now(insights)},
+
 	{"new-admin", alex, "/", "", settledIn},
 	{"new-member", sam, "/", "", settledIn},
 	{"disconnected-admin", alex, "/", "", disconnected},
@@ -674,6 +676,14 @@ func purchases() devbank.Ledger {
 		Again(moneyBack, in2027(time.May, 3, 10, 20), sameAmount).
 		Again(inTheBank, in2027(time.May, 3, 16, 3), sameAmount).
 		WithBalance(122_25 + extraBefore)
+}
+
+// insights is thirteen weeks of purchases at many merchants, most of them more than once, with refunds, days
+// with nothing spent, weeks over their budget and the latest weeks under it.
+func insights() devbank.Ledger {
+	return devbank.First().
+		Again(inPounds, in2027(time.April, 20, 19, 30), sameAmount).
+		Again(inPounds, in2027(time.May, 2, 13, 10), 18_90)
 }
 
 func earlierWeeks() devbank.Ledger {
