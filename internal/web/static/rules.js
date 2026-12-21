@@ -63,10 +63,13 @@
       if (state.band !== 'any' && !d.amount) return 'Enter an amount to see what it matches.';
       if (!preview) return 'Looking at past purchases…';
       if (!preview.matches) return 'Nothing so far matches. It will still apply to new purchases.';
+      if (!state.past) {
+        const one = preview.matches === 1;
+        return `${plural(preview.matches, 'past purchase', 'past purchases')} ${one ? 'matches' : 'match'}${seen()}. ${one ? 'It stays' : 'They stay'} as ${one ? 'it is' : 'they are'}; new ones will follow this rule.`;
+      }
       let text = `Matches ${plural(preview.matches, 'past purchase', 'past purchases')}${seen()}; ${preview.change} would change.`;
       if (preview.kept) text += ` ${plural(preview.kept, 'keeps', 'keep')} its category.`;
       if (preview.same) text += ` ${preview.same} already ${preview.same === 1 ? 'has' : 'have'} it.`;
-      if (!state.past && preview.change) text += ' Past purchases stay as they are.';
       return text;
     }
 
@@ -221,8 +224,7 @@
         amountField,
         h('.rl-field', { 'data-field': 'category', role: 'group', 'aria-label': 'put it in' }, h('p', 'put it in'), h('.rl-pills', categoryButtons)),
         h('label.rl-past', h('span.t', h('b', 'Past purchases too'), h('small', 'Never one someone picked by hand')), past),
-        summary,
-        save,
+        h('.rl-foot', summary, save),
       );
       form.addEventListener('input', () => (form.dataset.changed = ''));
       form.addEventListener('submit', async (e) => {

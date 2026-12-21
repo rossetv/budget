@@ -139,11 +139,13 @@
             : 'Saving…'
           : 'No limit yet';
       const gap = lead ? Math.abs(row.forecast - row.limit) : 0;
-      const pace = lead
-        ? gap < unit(page) / 2
-          ? `On course to land right on the limit by ${endOf(row)}.`
-          : `At this pace, about ${wholeMoney(gap)} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`
-        : 'Choose how often, then raise it with + to set a limit.';
+      const pace = !lead
+        ? 'Choose how often, then raise it with + to set a limit.'
+        : row.early
+          ? 'Too early to tell where this lands.'
+          : gap < unit(page) / 2
+            ? `On course to land right on the limit by ${endOf(row)}.`
+            : `At this pace, about ${wholeMoney(gap)} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`;
       const pick = (choice, label) =>
         h('button', { type: 'button', 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
       const output = h('output', { 'aria-live': 'polite' }, set ? money(now.amount) : 'None');
@@ -202,6 +204,7 @@
         'button.limits-row',
         { type: 'button', 'aria-pressed': String(category.id === sel), onclick: () => pick(category.id) },
         h('.top', h('b.name', category.name), h('span.left.add', 'Set a limit')),
+        h('.sub', h('span', category.spent > 0 ? `${money(category.spent)} spent this month` : 'Nothing spent this month')),
       );
 
     function pick(id) {

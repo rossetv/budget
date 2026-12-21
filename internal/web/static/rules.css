@@ -91,6 +91,12 @@
   color: #1d3fd1;
 }
 
+.rl-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 /* ---- what the body holds */
 .rl {
   display: flex;
@@ -216,5 +222,20 @@
   }
   .rl-preview {
     margin-top: 16px;
+  }
+}
+
+/* the card is a fixed height here: its form scrolls inside, with the preview and Save pinned at the bottom */
+@container app (min-width:760px) and (min-height:560px) {
+  .deck-in:has(.rl-new) {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .rl-foot {
+    position: sticky;
+    bottom: -28px;
+    margin: 0 -28px -28px;
+    padding: 28px 28px 28px;
+    background: linear-gradient(transparent, var(--h3) 22px);
   }
 }
