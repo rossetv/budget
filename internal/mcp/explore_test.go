@@ -528,3 +528,18 @@ func TestPersonNamedRefusesAShared(t *testing.T) {
 		t.Errorf("unique name: %d %v %v", id, ok, amb)
 	}
 }
+
+func TestMineWithSomeoneElsesNameFindsNothingNotWhatNobodyPaid(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, salaryEntry())
+	alex := h.claude("alex@example.com")
+	var all, none foundAnswer
+	call(t, alex, "find_purchases", map[string]any{"persons": []string{"Sam"}}, &all)
+	call(t, alex, "find_purchases", map[string]any{"persons": []string{"Sam"}, "mine": true}, &none)
+	if all.Total == 0 {
+		t.Fatalf("setup: Sam paid nothing in range")
+	}
+	if none.Total != 0 || len(none.Purchases) != 0 {
+		t.Errorf("mine with only Sam named found %d purchases: %+v", none.Total, none.Purchases)
+	}
+}

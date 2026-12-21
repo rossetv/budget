@@ -309,11 +309,12 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		}
 		f.Persons = append(f.Persons, id)
 	}
+	nobody := false
 	if in.Mine {
 		if len(f.Persons) == 0 || slices.Contains(f.Persons, t.me.ID) {
 			f.Persons = []int64{t.me.ID}
 		} else {
-			f.Persons = []int64{0} // nobody has id 0: persons and mine together match nothing
+			nobody = true // persons and mine together match nothing; id 0 would match what nobody paid
 		}
 	}
 	if f.Kind, f.As, err = in.parse(); err != nil {
@@ -345,6 +346,9 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	page, err := t.view.FindAll(ctx, t.me, f)
 	if err != nil {
 		return nil, "", err
+	}
+	if nobody {
+		page.Purchases = nil
 	}
 	all := page.Purchases
 	from := min(offset, len(all))
