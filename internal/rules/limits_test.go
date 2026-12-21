@@ -81,3 +81,10 @@ func TestLimitFiguresOverASevenDayWeek(t *testing.T) {
 		t.Errorf("row = %+v", row)
 	}
 }
+
+func TestLimitFiguresForAWindowBackToFrontAreOneDayAndDoNotPanic(t *testing.T) {
+	row := LimitFigures(1000, 400, "2026-03-10", "2026-03-05", "2026-03-07")
+	if row.Forecast != 400 || row.Pace != 1 || row.Left != 600 {
+		t.Errorf("row = %+v", row)
+	}
+}

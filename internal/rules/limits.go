@@ -16,7 +16,7 @@ func LimitWindow(every model.LimitEvery, day, periodFirst, periodLast model.Date
 // LimitFigures fills the money and pace of a limit row for the window first..last as of today.
 // Today counts as a day gone; a today outside the window is held to its nearest end.
 func LimitFigures(limit, spent model.Cents, first, last, today model.Date) model.LimitRow {
-	days := first.DaysTo(last) + 1
+	days := max(first.DaysTo(last)+1, 1)
 	elapsed := min(max(first.DaysTo(today)+1, 1), days)
 
 	row := model.LimitRow{
