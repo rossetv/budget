@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -115,7 +116,6 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
 		if err != nil {
 			return err
 		}
-		holders := holdersOf(accounts)
 		for _, read := range r.Accounts {
 			a := accounts[slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == read.Account })]
 			if err := saveState(ctx, tx, r.Connection, a.Hash, read.State); err != nil {
@@ -124,7 +124,7 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) error {
 			if read.State != model.AccountOpen {
 				continue
 			}
-			if err := saveAccountRead(ctx, tx, a, read, holders); err != nil {
+			if err := saveAccountRead(ctx, tx, a, read, accounts, r.At); err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
@@ -165,7 +165,7 @@ func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]mod
 	return accounts, nil
 }
 
-func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, holders []string) error {
+func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time) error {
 	for _, e := range read.Entries {
 		if e.Account != a.Hash {
 			return errors.New("an entry belongs to another account")
@@ -174,26 +174,13 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			return errors.New("an entry has no day")
 		}
 	}
-	var carried []categoryChoice
-	remaining := map[string]*int64{}
+	var before holds
 	if a.Counts {
 		// A purchase's own category lasts while it does, including as a pending one books under a new key.
-		pending, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status <> ? ORDER BY id`,
-			a.Hash, model.StatusBooked)
-		if err != nil {
+		var err error
+		if before, err = holdsOf(ctx, tx, a.Hash); err != nil {
 			return err
 		}
-		overrides, err := accountOverrides(ctx, tx, a.Hash)
-		if err != nil {
-			return err
-		}
-		for _, e := range pending {
-			if category, ok := overrides[e.Key]; ok {
-				carried = append(carried, categoryChoice{entry: e, category: category})
-				delete(overrides, e.Key)
-			}
-		}
-		remaining = overrides
 		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
 			(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
 			return err
@@ -208,72 +195,29 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
-		for _, table := range []string{"entries", "traces", "moves", "entry_categories"} {
+		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
 				return err
 			}
-		}
-		if category, ok := remaining[old]; ok {
-			delete(remaining, old)
-			remaining[key] = category
 		}
 	}
 	if a.Counts {
 		if err := saveEntries(ctx, tx, entries); err != nil {
 			return err
 		}
-		return carryCategories(ctx, tx, a.Hash, carried, entries, remaining)
+		isNew := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			isNew[e.Key] = true
+		}
+		for _, k := range stored {
+			delete(isNew, k.key)
+		}
+		for _, key := range renamed {
+			delete(isNew, key)
+		}
+		return carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at)
 	}
-	return saveTraces(ctx, tx, a, entries, holders)
-}
-
-// categoryChoice is a pending entry's own category, kept while the entry is read again.
-type categoryChoice struct {
-	entry    model.Entry
-	category *int64 // nil for uncategorised
-}
-
-// carryCategories gives the pending entries' categories to the entries of the new read they became. Two
-// entries are the same purchase when they agree on everything the bank says about it and are within a week:
-// a pending entry is keyed by its contents, and when it books the bank may give it a new day and key.
-func carryCategories(ctx context.Context, tx *sql.Tx, account string, carried []categoryChoice, entries []model.Entry, kept map[string]*int64) error {
-	taken := make(map[string]bool, len(entries))
-	used := make([]bool, len(carried))
-	for _, e := range entries {
-		if _, ok := kept[e.Key]; ok {
-			taken[e.Key] = true
-		}
-	}
-	for _, e := range entries {
-		if taken[e.Key] {
-			continue
-		}
-		best, gap := -1, 8
-		for i, c := range carried {
-			if used[i] || !samePurchase(c.entry, e) {
-				continue
-			}
-			d := absDays(c.entry.Day().DaysTo(e.Day()))
-			if d < gap {
-				best, gap = i, d
-			}
-		}
-		if best < 0 {
-			continue
-		}
-		used[best], taken[e.Key] = true, true
-		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
-			account, e.Key, optionalID(carried[best].category)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func absDays(n int) int { return max(n, -n) }
-
-func samePurchase(a, b model.Entry) bool {
-	return a.Credit == b.Credit && a.Amount == b.Amount && a.Currency == b.Currency && content(a) == content(b)
+	return saveTraces(ctx, tx, a, entries, holdersOf(accounts))
 }
 
 // optionalID writes a category choice for SQL: nil for uncategorised, otherwise the id.

@@ -93,8 +93,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "dcdb12f42d73f472807a369d4da91144",
@@ -119,8 +119,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -151,8 +151,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "a3917b72549398ecf972a71a14b236ce",
@@ -177,8 +177,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "440a8d9066a4b31e9150c7c64045a460",
@@ -206,8 +206,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -241,8 +241,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "6a21efc57f2ba8aa045004f2f18eb222",
@@ -267,8 +267,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           }
         ]
       }

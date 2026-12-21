@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -48,10 +49,26 @@ type household struct {
 
 	bankAddress string
 	bankServer  *http.Server
+
+	// twin makes another household like this one, to go through a state once before the real one does.
+	twin  func(context.Context) (*household, error)
+	spare string // the folder of a twin, taken away when it closes
 }
 
 func newHousehold(ctx context.Context, dir, site string, start time.Time, key *rsa.PrivateKey, log *slog.Logger) (*household, error) {
 	h := &household{start: start, clock: &clock{}}
+	h.twin = func(ctx context.Context) (*household, error) {
+		spare, err := os.MkdirTemp("", "budget-dev-twin-")
+		if err != nil {
+			return nil, err
+		}
+		t, err := newHousehold(ctx, spare, site, start, key, log)
+		if err != nil {
+			return nil, errors.Join(err, os.RemoveAll(spare))
+		}
+		t.spare = spare
+		return t, nil
+	}
 	h.clock.set(start)
 	h.bank = devbank.New(devbank.Settings{Application: application, Key: &key.PublicKey, Site: site, Now: h.clock.now})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -102,7 +119,11 @@ func (h *household) close() error {
 	done, cancel := context.WithCancel(context.Background())
 	cancel()
 	h.reader.Run(done) // ends the read that may be running
-	return errors.Join(h.bankServer.Close(), h.store.Close())
+	err := errors.Join(h.bankServer.Close(), h.store.Close())
+	if h.spare != "" {
+		err = errors.Join(err, os.RemoveAll(h.spare))
+	}
+	return err
 }
 
 // moveIn makes Alex the admin, and adds Sam, who pays with one card, and Jamie, who sees only the

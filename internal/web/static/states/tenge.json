@@ -103,8 +103,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           },
           {
             "id": "t02",
@@ -129,8 +129,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           }
         ]
       },
@@ -161,8 +161,8 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
-            "ownCategory": false,
-            "merchantCategoryId": 0
+            "note": "",
+            "receipt": ""
           }
         ]
       }

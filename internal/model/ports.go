@@ -114,12 +114,29 @@ type Store interface {
 	// RenameMerchant gives a merchant the name shown in place of the bank's, or leaves custom empty for the
 	// bank's own. The store makes the key with MerchantKey.
 	RenameMerchant(ctx context.Context, merchant, custom string) error
-	// SetMerchantCategory makes a category the default for every purchase from a merchant, or removes it
-	// with nil. ErrNoCategory for one that does not exist.
+	// SetMerchantCategory makes a category the default for the merchant's purchases from now on, or removes it
+	// with nil; the ones already there keep what they show. ErrNoCategory for one that does not exist.
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
-	// SetPurchaseCategory sets a purchase's own category by Purchase.ID, or removes it with nil. The store
-	// makes the key with MerchantKey; ErrNotFound for an unknown id, ErrNoCategory for a missing category.
-	SetPurchaseCategory(ctx context.Context, id string, category *int64) error
+	// SetPurchaseCategory sets a purchase's category by Purchase.ID, 0 for none, and makes it the category of
+	// the merchant's purchases from now on; the ones already there keep what they show. ErrNotFound for an
+	// unknown id, ErrNoCategory for a missing category.
+	SetPurchaseCategory(ctx context.Context, id string, category int64) error
+	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
+	SetNote(ctx context.Context, id, text string) error
+	// SetReceipt keeps a purchase's receipt photo and gives its version, a short hash of the bytes.
+	SetReceipt(ctx context.Context, id string, jpeg []byte) (version string, err error)
+	// RemoveReceipt removes a purchase's receipt photo; ErrNotFound for an unknown id.
+	RemoveReceipt(ctx context.Context, id string) error
+	// Receipt gives a purchase's receipt photo and its version; ErrNotFound when there is none.
+	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
+	// Attachments gives every note and receipt version, by account and entry key, without the images.
+	Attachments(ctx context.Context) (map[[2]string]Attachment, error)
+}
+
+// Attachment is a purchase's note and the version of its receipt photo; each is empty when there is none.
+type Attachment struct {
+	Note    string
+	Receipt string
 }
 
 // DayRates holds the rates of one day.

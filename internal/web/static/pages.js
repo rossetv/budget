@@ -1793,7 +1793,7 @@
     return page('Categories', [
       h(
         'p.hint.under',
-        'Purchases take the category the bank sends, or one you choose. Each merchant can have a default you set from a purchase.',
+        'Purchases start uncategorised until you pick one. A merchant remembers the last category you chose, and its new purchases start with that.',
       ),
       cats.length
         ? h(

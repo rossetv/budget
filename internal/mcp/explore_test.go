@@ -132,10 +132,10 @@ func TestFindPurchasesPagesReachEveryMatchOnceAndNextEndsWithTheLast(t *testing.
 	}
 }
 
-func TestUncategorisedLeavesOutWhatTheShopGivesACategory(t *testing.T) {
+func TestUncategorisedLeavesOutWhatHasACategory(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	h.must(h.store.SetMerchantCategory(t.Context(), "Harbour Bakery", new(int64(1))))
+	h.must(h.store.SetPurchaseCategory(t.Context(), h.idOf("Harbour Bakery"), 1))
 	alex := h.claude("alex@example.com")
 
 	var none foundAnswer
@@ -145,7 +145,7 @@ func TestUncategorisedLeavesOutWhatTheShopGivesACategory(t *testing.T) {
 	}
 	var groceries foundAnswer
 	call(t, alex, "find_purchases", map[string]any{"category_id": 1}, &groceries)
-	if len(groceries.Purchases) != 1 || groceries.Purchases[0].CategorySource != "merchant" || groceries.Purchases[0].CategoryID != 1 {
+	if len(groceries.Purchases) != 1 || groceries.Purchases[0].CategorySource != "own" || groceries.Purchases[0].CategoryID != 1 {
 		t.Errorf("groceries: %+v", groceries)
 	}
 	var cats categories
@@ -209,7 +209,7 @@ func TestPurchasesNameTheirCategoryAndWhereItCameFrom(t *testing.T) {
 	alex := h.claude("alex@example.com")
 	var found foundAnswer
 	call(t, alex, "find_purchases", map[string]any{"text": "grocer"}, &found)
-	h.must(h.store.SetPurchaseCategory(t.Context(), found.Purchases[0].ID, new(int64(1))))
+	h.must(h.store.SetPurchaseCategory(t.Context(), found.Purchases[0].ID, 1))
 	var one onePurchase
 	call(t, alex, "get_purchase", map[string]any{"id": found.Purchases[0].ID}, &one)
 	if p := one.Purchase; p.CategoryID != 1 || p.CategorySource != "own" || p.Untrusted.Category == "" || strings.TrimSpace(p.Untrusted.CustomName) != "" {
@@ -307,7 +307,7 @@ func TestTotalsByCategoryOrMerchantPastTheCapListTheBiggestAndCountAllTheGroups(
 							continue
 						}
 						n, _ := strconv.Atoi(strings.TrimPrefix(p.Untrusted.Name, "Stall "))
-						h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, &cats[len(cats)-groups+n].ID))
+						h.must(h.store.SetPurchaseCategory(t.Context(), p.ID, cats[len(cats)-groups+n].ID))
 					}
 					if found.Next == "" {
 						break
@@ -412,7 +412,7 @@ func TestNamesTypedByTheHouseholdAreUnderUntrustedInEveryList(t *testing.T) {
 	cat := h.newCategory(inj)
 	var found foundAnswer
 	call(t, alex, "find_purchases", map[string]any{"text": "grocer"}, &found)
-	h.must(h.store.SetPurchaseCategory(t.Context(), found.Purchases[0].ID, &cat))
+	h.must(h.store.SetPurchaseCategory(t.Context(), found.Purchases[0].ID, cat))
 
 	top := func(tool string, args map[string]any, list string) []map[string]any {
 		var raw map[string]any

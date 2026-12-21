@@ -121,11 +121,29 @@ func CheckCurrency(code, own string) (kept string, wake bool, err error) {
 	return "", false, bad("currency", "must be the account's currency or one of the offered currencies")
 }
 
-// CheckPurchaseCategory checks the category of a purchase: nil follows the default, 0 is none, any other
-// positive number chooses a category, and a negative one is refused.
+// CheckPurchaseCategory checks the category of a purchase: it must be given, 0 is none, any other positive
+// number chooses a category, and a negative one is refused.
 func CheckPurchaseCategory(id *int64) error {
-	if id != nil && *id < 0 {
+	if id == nil {
+		return bad("categoryId", "is required")
+	}
+	if *id < 0 {
 		return bad("categoryId", "must not be negative")
 	}
 	return nil
+}
+
+// MaxNote is the most characters a purchase's note may hold.
+const MaxNote = 200
+
+// CheckNote checks a purchase's note and gives it on one line, trimmed; empty removes it.
+func CheckNote(in *string) (string, error) {
+	if in == nil {
+		return "", bad("note", "is required")
+	}
+	note := strings.TrimSpace(strings.Join(strings.FieldsFunc(*in, func(r rune) bool { return r == '\n' || r == '\r' }), " "))
+	if utf8.RuneCountInString(note) > MaxNote {
+		return "", bad("note", "is too long")
+	}
+	return note, nil
 }

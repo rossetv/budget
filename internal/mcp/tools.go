@@ -32,8 +32,9 @@ type Store interface {
 	AddCategory(ctx context.Context, name, icon string) error
 	RenameCategory(ctx context.Context, id int64, name, icon string) error
 	RemoveCategory(ctx context.Context, id int64) error
-	SetPurchaseCategory(ctx context.Context, id string, category *int64) error
+	SetPurchaseCategory(ctx context.Context, id string, category int64) error
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
+	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
 }
@@ -79,7 +80,7 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
 	read(s, "get_period", "One period's figures and every purchase in it, by day; amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "The purchases between two days, newest first, with the total; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: a person chose it; own-none: a person set it to uncategorised on purpose; none: it follows its merchant or bank code, which give nothing), and the bank's own name for the shop when a custom name is shown.", t.purchase)
+	read(s, "get_purchase", "Everything about one purchase, by its id from a list: who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: it has one; none: uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt photo, the answer carries the image too.", t.purchase)
 	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the money that is never counted as spending. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
 	t.categoryWrites(s)
@@ -118,6 +119,11 @@ func serve[In any](s *sdk.Server, tool *sdk.Tool, run func(context.Context, In) 
 				}
 			}
 			return result(p.Message, map[string]problem{"error": p}, true), nil, nil
+		}
+		if r, ok := out.(withReceipt); ok {
+			res := result(said, r.onePurchase, false)
+			res.Content = append(res.Content, &sdk.ImageContent{Data: r.jpeg, MIMEType: "image/jpeg"})
+			return res, r.onePurchase, nil
 		}
 		return result(said, out, false), out, nil
 	})
@@ -597,7 +603,23 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 		}
 		said = fmt.Sprintf("Money back of %s on %s.", back, p.Date)
 	}
-	return out, said + " " + out.Freshness.Said, nil
+	said += " " + out.Freshness.Said
+	if p.HasReceipt {
+		jpeg, _, err := t.store.Receipt(ctx, in.ID)
+		if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return nil, "", err
+		}
+		if err == nil {
+			return withReceipt{out, jpeg}, said, nil
+		}
+	}
+	return out, said, nil
+}
+
+// withReceipt is a purchase's answer that carries its receipt photo beside the text.
+type withReceipt struct {
+	onePurchase
+	jpeg []byte
 }
 
 // names come with the current period, which everyone may see. With no purchase to name them for, they are not asked.

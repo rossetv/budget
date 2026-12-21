@@ -56,12 +56,8 @@ type CategorySummary struct {
 type Source string
 
 const (
-	SourceOwn      Source = "own"
-	SourceMerchant Source = "merchant"
-	SourceBank     Source = "bank"
-	SourceNone     Source = "none"
-	// SourceOwnNone is a purchase marked uncategorised on purpose: its own choice, which beats a merchant default.
-	SourceOwnNone Source = "own-none"
+	SourceOwn  Source = "own"
+	SourceNone Source = "none"
 )
 
 // Found is a purchase with where its category came from.
@@ -95,7 +91,7 @@ type MerchantRow struct {
 	Merchant   string `json:"merchant"`
 	Key        string `json:"key"`
 	Custom     string `json:"custom"`
-	CategoryID int64  `json:"categoryId"` // the merchant's default; 0 for none
+	CategoryID int64  `json:"categoryId"` // the category remembered for it; 0 for none
 	Category   string `json:"category"`
 	Slot
 }
@@ -231,17 +227,10 @@ func (v *View) CategorySummary(ctx context.Context, p model.Person, from, to mod
 
 // SourceOf says where a purchase's category came from, as the page does.
 func SourceOf(p model.Purchase) Source {
-	switch {
-	case p.OwnCategory && p.CategoryID == 0:
-		return SourceOwnNone
-	case p.CategoryID == 0:
+	if p.CategoryID == 0 {
 		return SourceNone
-	case p.OwnCategory:
-		return SourceOwn
-	case p.MerchantCategoryID != 0:
-		return SourceMerchant
 	}
-	return SourceBank
+	return SourceOwn
 }
 
 func (f Filter) matches(p model.Purchase) bool {
@@ -368,10 +357,12 @@ func (v *View) MerchantSummaryFrom(ctx context.Context, p model.Person, from, to
 		if !ok {
 			i = len(out.Merchants)
 			at[key] = i
-			out.Merchants = append(out.Merchants, MerchantRow{
-				Merchant: pu.Merchant, Key: key, Custom: s.merchants[key].Custom,
-				CategoryID: pu.MerchantCategoryID, Category: s.categories[pu.MerchantCategoryID].Name,
-			})
+			remembered, _ := s.categoryOf(model.Entry{}, s.merchants[key])
+			row := MerchantRow{Merchant: pu.Merchant, Key: key, Custom: s.merchants[key].Custom, Category: remembered}
+			if remembered != "" {
+				row.CategoryID = s.merchants[key].CategoryID
+			}
+			out.Merchants = append(out.Merchants, row)
 		}
 		out.Merchants[i].add(pu)
 	}

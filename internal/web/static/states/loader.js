@@ -114,7 +114,13 @@
     }
     if (isRefresh && page.state === 'live' && !page.nextTry) [page.ageSeconds, page.due] = [0, false];
     for (const day of page.period?.days || []) {
-      for (const purchase of day.purchases) purchase.by = owner(purchase.way, purchase.by);
+      for (const purchase of day.purchases) {
+        purchase.by = owner(purchase.way, purchase.by);
+        purchase.note = notes[purchase.id] || '';
+        purchase.receipt = receipts[purchase.id] || '';
+        if (names[purchase.merchant]) purchase.name = names[purchase.merchant];
+        sorted(purchase, page.categories || []);
+      }
     }
     return page;
   }
@@ -141,6 +147,34 @@
     changes.budgets ??= all.budgets.entries;
     all.budgets = listed(changes.budgets, (await period(0)).today);
     return all;
+  }
+
+  // ---- categories: a purchase's own choice, else its merchant's default
+
+  const names = {};
+  const notes = { a3917b72549398ecf972a71a14b236ce: 'Anniversary dinner' };
+  const receipts = {};
+  const own = { a5323e5fdb153b15e5444e662285b64d: 1 };
+  const merchantDefault = { 'Quick Courier': 2, 'Corner Coffee': 2, 'Noodle House': 2, 'City Trams': 3 };
+  function sorted(purchase, categories) {
+    const mine = own[purchase.id];
+    purchase.categoryId = mine ?? (merchantDefault[purchase.merchant] || 0);
+    purchase.category = categories.find((c) => c.id === purchase.categoryId)?.name || '';
+  }
+  async function category(id, { merchant, categoryId }) {
+    const page = await period(0);
+    const find = () => page.period.days.flatMap((d) => d.purchases).find((one) => one.id === id);
+    const purchase = find();
+    // The pick is this purchase's, and the merchant's for purchases still to come: the ones already
+    // here that followed the merchant keep the category they have now.
+    for (const one of page.period.days.flatMap((d) => d.purchases)) {
+      if (one.merchant === purchase.merchant && own[one.id] === undefined) own[one.id] = one.categoryId;
+    }
+    own[id] = categoryId;
+    if (categoryId) merchantDefault[purchase.merchant] = categoryId;
+    else delete merchantDefault[purchase.merchant];
+    sorted(purchase, page.categories);
+    return purchase;
   }
 
   // A refusal, as the page reads one.
@@ -212,6 +246,24 @@
 
   async function answer(method, path, body) {
     const id = +path.split('/')[3];
+    if (path.startsWith('/api/purchases/') && path.endsWith('/note')) {
+      notes[decodeURIComponent(path.split('/')[3])] = JSON.parse(body).note;
+      return;
+    }
+    if (path.startsWith('/api/purchases/') && path.endsWith('/receipt')) {
+      const id = decodeURIComponent(path.split('/')[3]);
+      if (method === 'DELETE') return void delete receipts[id];
+      receipts[id] = URL.createObjectURL(body);
+      return { receipt: receipts[id] };
+    }
+    if (path === '/api/merchants') {
+      const { merchant, name } = JSON.parse(body);
+      if (name) names[merchant] = name;
+      else delete names[merchant];
+      return;
+    }
+    if (path.startsWith('/api/purchases/') && path.endsWith('/category'))
+      return category(decodeURIComponent(path.split('/')[3]), JSON.parse(body));
     if (path.startsWith('/api/period')) return period(+path.split('=')[1]);
     if (path === '/api/refresh') {
       refreshes++;

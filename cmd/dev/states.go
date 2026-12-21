@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color" //nolint:misspell // standard library package name
+	"image/jpeg"
+	"strconv"
 	"strings"
 	"time"
 
@@ -70,7 +75,7 @@ var states = []state{
 	{"reconnect-admin", alex, "/", "renew Sample Savings from the line about it", reconnect},
 
 	{"menu", alex, "/", "open the menu", usual},
-	{"details", sam, "/", "open a purchase", now(purchases)},
+	{"details", sam, "/", "open a purchase", withNoteAndReceipt},
 	{"debit", alex, "/", "open the direct debit", now(purchases)},
 	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
 	{"refund", alex, "/", "open the money back", now(purchases)},
@@ -100,6 +105,158 @@ var states = []state{
 	{"setup-budget-outside", alex, "/setup", "", budgetStep(devbank.First().NoTopUps)},
 	{"setup-budget-none", alex, "/setup", "", budgetStepPlain},
 	{"setup-done", alex, "/setup?connect=done", "", usual},
+}
+
+// Every state remembers a category for each merchant that gave its bank's code, as a household that had
+// sorted its purchases would. The categories are there before the first purchase is read, so purchases
+// follow them; a twin goes through the state first to say which merchants there will be. One grocery
+// purchase has a category of its own.
+func init() {
+	for i := range states {
+		seed := states[i].seed
+		states[i].seed = func(ctx context.Context, h *household) error {
+			twin, err := h.twin(ctx)
+			if err != nil {
+				return err
+			}
+			remembered, err := merchantCategories(ctx, twin, seed)
+			if err := errors.Join(err, twin.close()); err != nil {
+				return err
+			}
+			for merchant, category := range remembered {
+				if err := h.store.SetMerchantCategory(ctx, merchant, &category); err != nil {
+					return err
+				}
+			}
+			if err := seed(ctx, h); err != nil {
+				return err
+			}
+			return ownCategory(ctx, h)
+		}
+	}
+}
+
+// merchantCategories is what the sample household files each merchant of the state under.
+func merchantCategories(ctx context.Context, h *household, seed func(context.Context, *household) error) (map[string]int64, error) {
+	if err := seed(ctx, h); err != nil {
+		return nil, err
+	}
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]int64{}
+	for _, e := range l.Entries {
+		if category := categoryOfCode(e.MerchantCode); category != 0 {
+			found[model.MerchantKey(model.MerchantOf(e, l.Accounts))] = category
+		}
+	}
+	return found, nil
+}
+
+// ownCategory files the latest grocery purchase under Home while the merchant stays under Groceries.
+func ownCategory(ctx context.Context, h *household) error {
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	var id string
+	var latest model.Date
+	for _, e := range l.Entries {
+		if model.MerchantOf(e, l.Accounts) == "Green Basket" && !e.Credit && e.Day() >= latest {
+			id, latest = e.ID(), e.Day()
+		}
+	}
+	if id == "" {
+		return nil
+	}
+	if err := h.store.SetPurchaseCategory(ctx, id, model.CategoryHome); err != nil {
+		return err
+	}
+	groceries := model.CategoryGroceries
+	return h.store.SetMerchantCategory(ctx, model.MerchantKey("Green Basket"), &groceries)
+}
+
+// categoryOfCode is the category the sample household files a merchant code under, or 0.
+func categoryOfCode(code string) int64 {
+	n, err := strconv.Atoi(code)
+	switch {
+	case err != nil:
+		return 0
+	case n >= 6010 && n <= 6012:
+		return model.CategoryCash
+	case n >= 5411 && n <= 5499:
+		return model.CategoryGroceries
+	case n >= 5811 && n <= 5814:
+		return model.CategoryEatingOut
+	case n == 5912 || n >= 8011 && n <= 8099 || n == 7991:
+		return model.CategoryHealth
+	case n >= 4111 && n <= 4131 || n == 5541 || n == 5542:
+		return model.CategoryTransport
+	case n == 4900 || n >= 4812 && n <= 4816:
+		return model.CategoryBills
+	case n >= 7832 && n <= 7841 || n >= 7911 && n <= 7999:
+		return model.CategoryEntertainment
+	case n >= 5200 && n <= 5261:
+		return model.CategoryHome
+	case n >= 5000 && n <= 5999:
+		return model.CategoryShopping
+	}
+	return 0
+}
+
+// withNoteAndReceipt is the week of purchases, with a coffee that has a note and a receipt and a name of
+// the household's own.
+func withNoteAndReceipt(ctx context.Context, h *household) error {
+	if err := now(purchases)(ctx, h); err != nil {
+		return err
+	}
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	var id string
+	var latest model.Date
+	for _, e := range l.Entries {
+		if model.MerchantOf(e, l.Accounts) == "Harbour Cafe" && !e.Credit && e.Day() >= latest {
+			id, latest = e.ID(), e.Day()
+		}
+	}
+	if id == "" {
+		return errors.New("no coffee to give a note")
+	}
+	if err := h.store.RenameMerchant(ctx, model.MerchantKey("Harbour Cafe"), "Morning coffee"); err != nil {
+		return err
+	}
+	if err := h.store.SetNote(ctx, id, "Anniversary breakfast, the table by the window"); err != nil {
+		return err
+	}
+	_, err = h.store.SetReceipt(ctx, id, receiptPhoto())
+	return err
+}
+
+// receiptPhoto is a small picture of a till slip: pale paper with a few dark lines.
+func receiptPhoto() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 600, 900))
+	paper, ink := color.RGBA{244, 240, 228, 255}, color.RGBA{50, 48, 44, 255} //nolint:misspell // standard library type
+	for y := range 900 {
+		for x := range 600 {
+			img.Set(x, y, paper)
+		}
+	}
+	for line := range 14 {
+		y, width := 120+line*46, 200+line*37%300
+		for dy := range 8 {
+			for x := 90; x < 90+width; x++ {
+				img.Set(x, y+dy, ink)
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 70}); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
 }
 
 // otherNames are those of the approved pictures, where they differ.

@@ -220,6 +220,41 @@ ALTER TABLE entries ADD COLUMN merchant_code TEXT NOT NULL DEFAULT '';
 `, `
 ALTER TABLE people ADD COLUMN time_zone TEXT NOT NULL DEFAULT '';
 ALTER TABLE installation DROP COLUMN time_zone;
+`, `
+-- A purchase's note and receipt photo, keyed like its own category. The version is a short hash of the image.
+CREATE TABLE notes (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	text    TEXT NOT NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
+CREATE TABLE receipts (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	image   BLOB NOT NULL,
+	version TEXT NOT NULL,
+	PRIMARY KEY (account, key)
+) STRICT;
+`, `
+-- What a pending purchase that left the bank's list had, kept a while for the purchase it books as. The
+-- category is the one it showed: its own where has_category, else its merchant's. Null note and image: none.
+CREATE TABLE parked (
+	id           INTEGER PRIMARY KEY,
+	account      TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	reference    TEXT NOT NULL,
+	merchant     TEXT NOT NULL,
+	content      TEXT NOT NULL,
+	credit       INTEGER NOT NULL,
+	currency     TEXT NOT NULL,
+	amount       INTEGER NOT NULL,
+	day          TEXT NOT NULL,
+	has_category INTEGER NOT NULL,
+	category     INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+	note         TEXT,
+	image        BLOB,
+	version      TEXT,
+	parked_at    INTEGER NOT NULL
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

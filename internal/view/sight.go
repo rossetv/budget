@@ -33,6 +33,8 @@ type sight struct {
 	// categories and merchants are the ledger's categories by id and merchant rules by MerchantKey.
 	categories map[int64]model.Category
 	merchants  map[string]model.Merchant
+	// attachments are the notes and receipt versions by account and entry key.
+	attachments map[[2]string]model.Attachment
 }
 
 func isAdmin(p model.Person) bool { return p.Admin }
@@ -61,7 +63,11 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	}
 	days := v.rateDays(ctx, l, at)
 	r := rules.NewWith(l, at, days)
-	s := &sight{ledger: l, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
+	attached, err := v.store.Attachments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := &sight{ledger: l, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
 		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{}}
 	for _, c := range l.Categories {

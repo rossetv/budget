@@ -343,7 +343,24 @@ var promises = map[string]func(shown){
 		s.is("its entries were read, and are only traces until a balance comes", len(s.Entries) == 0 && len(s.Traces) > 0)
 	},
 
-	"purchases": oneOfEach, "details": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
+	"details": func(s shown) {
+		oneOfEach(s)
+		attached, err := s.store.Attachments(s.t.Context())
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		var both bool
+		for _, a := range attached {
+			both = both || a.Note != "" && a.Receipt != ""
+		}
+		s.is("a purchase has a note and a receipt", both)
+		var named bool
+		for _, m := range s.Merchants {
+			named = named || m.Custom != ""
+		}
+		s.is("a merchant has a name of the household's own", named)
+	},
+	"purchases": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
 	"earlier": earlier, "earlier-1": earlier, "earlier-2": earlier, "earlier-3": earlier, "earlier-4": earlier, "earlier-5": earlier,
 
 	"new-admin": noBankYet, "new-member": noBankYet, "setup-people": noBankYet, "banks": noBankYet,
@@ -401,6 +418,48 @@ var promises = map[string]func(shown){
 		s.is("the one account counts by itself, and nothing comes regularly", s.account(devbank.Everyday).InFigures() &&
 			!s.Installation.SetUp && len(b.Transfers) == 0 && b.Looked)
 	},
+}
+
+func TestEveryStateRemembersACategoryForTheCardMerchants(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2027, time.February, 10, 9, 0, 0, 0, devbank.Zone)
+	for _, name := range []string{"usual", "details"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st, _ := find(name)
+			h := open(t, start)
+			if err := st.seed(t.Context(), h); err != nil {
+				t.Fatal(err)
+			}
+			s := look(t, h)
+			for merchant, category := range map[string]int64{
+				"Harbour Cafe": model.CategoryEatingOut, "Green Basket": model.CategoryGroceries, "City Trams": model.CategoryTransport,
+			} {
+				i := slices.IndexFunc(s.Merchants, func(m model.Merchant) bool { return m.Merchant == model.MerchantKey(merchant) })
+				s.is(merchant+" is remembered under its category", i >= 0 && s.Merchants[i].CategoryID == category)
+			}
+			// What a purchase shows is its own category, else its merchant's.
+			remembered := map[string]int64{}
+			for _, m := range s.Merchants {
+				remembered[m.Merchant] = m.CategoryID
+			}
+			var follows, own, bare int
+			for _, e := range s.Entries {
+				key := model.MerchantKey(model.MerchantOf(e, s.Accounts))
+				switch {
+				case e.Category != nil && *e.Category != remembered[key]:
+					own++
+				case e.Category == nil && remembered[key] != 0:
+					follows++
+				case remembered[key] == 0 && e.Category == nil:
+					bare++
+				}
+			}
+			s.is("most purchases follow their merchant's category", follows > len(s.Entries)/3)
+			s.is("one purchase has a category of its own", own == 1)
+			s.is("some purchases have none", bare > 0)
+		})
+	}
 }
 
 func TestEachStateShowsWhatItsNameSays(t *testing.T) {

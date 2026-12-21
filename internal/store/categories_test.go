@@ -21,7 +21,7 @@ func TestCategoriesStartWithTheBuiltInsAndCanBeChanged(t *testing.T) {
 	pets := cats[len(cats)-1].ID
 	wantErr(t, s.AddCategory(ctx, "groceries", "cart"), model.ErrNameTaken)
 
-	// A renamed built-in keeps its id, so a merchant category code still finds it.
+	// A renamed built-in keeps its id.
 	must(t, s.RenameCategory(ctx, model.CategoryGroceries, "Food", "cup"))
 	if c := categoryNamed(t, s, "Food"); c.ID != model.CategoryGroceries || c.Icon != "cup" {
 		t.Errorf("renamed to %+v", c)
@@ -86,29 +86,127 @@ func TestAPurchaseHasACategoryOfItsOwn(t *testing.T) {
 	e := onlyEntry(t, s)
 	cat := model.CategoryGroceries
 
-	must(t, s.SetPurchaseCategory(ctx, e.ID(), &cat))
+	must(t, s.SetPurchaseCategory(ctx, e.ID(), cat))
 	if got := onlyEntry(t, s).Category; got == nil || *got != cat {
 		t.Fatalf("category is %v", got)
 	}
-	zero := int64(0)
-	must(t, s.SetPurchaseCategory(ctx, e.ID(), &zero))
+	must(t, s.SetPurchaseCategory(ctx, e.ID(), 0))
 	if got := onlyEntry(t, s).Category; got == nil || *got != 0 {
 		t.Fatalf("uncategorised is %v, want a pointer to 0", got)
 	}
-	must(t, s.SetPurchaseCategory(ctx, e.ID(), nil))
-	if got := onlyEntry(t, s).Category; got != nil {
-		t.Fatalf("removed choice is %v", got)
-	}
-	wantErr(t, s.SetPurchaseCategory(ctx, "no such purchase", &cat), model.ErrNotFound)
-	unknown := int64(999)
-	wantErr(t, s.SetPurchaseCategory(ctx, e.ID(), &unknown), model.ErrNoCategory)
+	wantErr(t, s.SetPurchaseCategory(ctx, "no such purchase", cat), model.ErrNotFound)
+	wantErr(t, s.SetPurchaseCategory(ctx, e.ID(), 999), model.ErrNoCategory)
 
 	// Removing the category leaves the purchase explicitly uncategorised.
-	must(t, s.SetPurchaseCategory(ctx, e.ID(), &cat))
+	must(t, s.SetPurchaseCategory(ctx, e.ID(), cat))
 	must(t, s.RemoveCategory(ctx, cat))
 	if got := onlyEntry(t, s).Category; got == nil || *got != 0 {
 		t.Fatalf("after removing its category it is %v", got)
 	}
+}
+
+// shownBy says the category a purchase shows: its own, else the one remembered for its merchant.
+func shownBy(l model.Ledger, reference string) int64 {
+	for _, e := range l.Entries {
+		if e.Reference != reference {
+			continue
+		}
+		if e.Category != nil {
+			return *e.Category
+		}
+		for _, m := range l.Merchants {
+			if m.Merchant == model.MerchantKey(model.MerchantOf(e, l.Accounts)) {
+				return m.CategoryID
+			}
+		}
+	}
+	return 0
+}
+
+func TestAPickNeverChangesWhatAPurchaseAlreadyThereShows(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	pick := func(reference string, category int64) {
+		t.Helper()
+		for _, e := range ledger(t, s).Entries {
+			if e.Reference == reference {
+				must(t, s.SetPurchaseCategory(ctx, e.ID(), category))
+				return
+			}
+		}
+		t.Fatalf("no purchase %q", reference)
+	}
+	refund := entry("R", "BOOK", 100)
+	refund.Credit, refund.Creditor, refund.Debtor = true, model.Party{}, model.Party{Name: "CORNER  bakery"}
+
+	// B has a choice of its own; the merchant's remembered category moves on without it.
+	read(t, s, id, entry("B", "BOOK", 100), entry("X", "BOOK", 100))
+	pick("B", model.CategoryEatingOut)
+	pick("X", model.CategoryShopping)
+	// A and the refund R follow what is remembered.
+	read(t, s, id, entry("A", "BOOK", 100), refund, entry("C", "BOOK", 100))
+	before := map[string]int64{}
+	for _, r := range []string{"A", "B", "R", "X"} {
+		before[r] = shownBy(ledger(t, s), r)
+	}
+	if before["A"] != model.CategoryShopping || before["R"] != model.CategoryShopping || before["B"] != model.CategoryEatingOut {
+		t.Fatalf("set up wrongly: %v", before)
+	}
+
+	pick("C", model.CategoryHealth)
+
+	l := ledger(t, s)
+	for r, want := range before {
+		if got := shownBy(l, r); got != want {
+			t.Errorf("%s shows %d after a pick on C, showed %d", r, got, want)
+		}
+	}
+	if got := shownBy(l, "C"); got != model.CategoryHealth {
+		t.Errorf("C shows %d, want the pick", got)
+	}
+	read(t, s, id, entry("D", "BOOK", 100))
+	if got := shownBy(ledger(t, s), "D"); got != model.CategoryHealth {
+		t.Errorf("a purchase added afterwards shows %d, want the pick", got)
+	}
+
+	// Picking none makes the next new purchase uncategorised, and the earlier ones still show theirs.
+	pick("D", 0)
+	read(t, s, id, entry("E", "BOOK", 100))
+	l = ledger(t, s)
+	if got := shownBy(l, "E"); got != 0 {
+		t.Errorf("after picking none a new purchase shows %d", got)
+	}
+	if got := shownBy(l, "C"); got != model.CategoryHealth {
+		t.Errorf("C shows %d after a pick of none on D", got)
+	}
+}
+
+func TestAPickOnAPurchaseWithNoMerchantLeavesMerchantsAlone(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	nameless := entry("N", "BOOK", 100)
+	nameless.Creditor = model.Party{}
+	read(t, s, id, nameless, entry("B", "BOOK", 100))
+	must(t, s.SetPurchaseCategory(ctx, onlyNamed(t, s, "N").ID(), model.CategoryHealth))
+	if got := onlyNamed(t, s, "N").Category; got == nil || *got != model.CategoryHealth {
+		t.Fatalf("category is %v", got)
+	}
+	if l := ledger(t, s); len(l.Merchants) != 0 || onlyNamed(t, s, "B").Category != nil {
+		t.Errorf("a nameless pick touched merchants %v or another purchase", l.Merchants)
+	}
+}
+
+func onlyNamed(t *testing.T, s *Store, reference string) model.Entry {
+	t.Helper()
+	for _, e := range ledger(t, s).Entries {
+		if e.Reference == reference {
+			return e
+		}
+	}
+	t.Fatalf("no purchase %q", reference)
+	return model.Entry{}
 }
 
 func TestAPendingPurchasesCategoryLastsWhileItIsReadAgainAndWhenItBooks(t *testing.T) {
@@ -119,7 +217,7 @@ func TestAPendingPurchasesCategoryLastsWhileItIsReadAgainAndWhenItBooks(t *testi
 	read(t, s, id, pending)
 	e := onlyEntry(t, s)
 	cat := model.CategoryGroceries
-	must(t, s.SetPurchaseCategory(ctx, e.ID(), &cat))
+	must(t, s.SetPurchaseCategory(ctx, e.ID(), cat))
 
 	// Still pending, under the same temporary key.
 	read(t, s, id, pending)

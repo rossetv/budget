@@ -188,7 +188,7 @@ func call(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]any,
 	if err != nil {
 		t.Fatalf("%s: %v", tool, err)
 	}
-	if len(res.Content) != 2 {
+	if len(res.Content) < 2 {
 		t.Fatalf("%s gave %d parts, want a sentence and the JSON", tool, len(res.Content))
 	}
 	data := res.Content[1].(*sdk.TextContent).Text

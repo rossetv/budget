@@ -214,10 +214,10 @@ type purchase struct {
 	Original      *original  `json:"original"`
 	IBAN          string     `json:"iban"` // the other side's, empty when the bank gives none
 	CategoryID    int64      `json:"categoryId"`
-	// CategorySource says where the category came from: own (chosen for this purchase), own-none (set to
-	// uncategorised by a person), merchant (the shop's default), bank (the bank's own code) or none (it follows its
-	// shop or bank code, which give nothing).
+	// CategorySource says where the category came from: own (a category was chosen, for this purchase or
+	// remembered from its shop when it came in) or none (uncategorised).
 	CategorySource string    `json:"categorySource"`
+	HasReceipt     bool      `json:"hasReceipt"` // get_purchase gives the photo itself
 	Untrusted      strangers `json:"untrusted"`
 }
 
@@ -241,6 +241,7 @@ type strangers struct {
 	CustomName string `json:"customName"` // the household's name for the shop, empty when there is none
 	Category   string `json:"category"`   // the category it shows, empty when uncategorised; household members type these
 	Account    string `json:"account"`    // the bank's name for the account it was paid from
+	Note       string `json:"note"`       // the household's line about the purchase, empty when none
 }
 
 var kinds = map[model.WayKind]string{
@@ -262,9 +263,9 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 	out := purchase{
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
-		IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)),
+		IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)), HasReceipt: p.Receipt != "",
 		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText), Merchant: shortened(p.Merchant),
-			CustomName: shortened(customName(p)), Category: shortened(p.Category), Account: shortened(p.Account)},
+			CustomName: shortened(customName(p)), Category: shortened(p.Category), Account: shortened(p.Account), Note: shortened(p.Note)},
 	}
 	if p.Paid != nil {
 		if p.Rate != nil {

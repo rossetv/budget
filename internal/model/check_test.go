@@ -132,8 +132,11 @@ func TestTimeZoneCurrencyAndPurchaseCategory(t *testing.T) {
 	}
 
 	zero, neg, pos := int64(0), int64(-1), int64(5)
-	if CheckPurchaseCategory(nil) != nil || CheckPurchaseCategory(&zero) != nil || CheckPurchaseCategory(&pos) != nil {
-		t.Error("nil, 0 and a positive id are fine")
+	if CheckPurchaseCategory(&zero) != nil || CheckPurchaseCategory(&pos) != nil {
+		t.Error("0 and a positive id are fine")
+	}
+	if fieldOf(CheckPurchaseCategory(nil)) != "categoryId" {
+		t.Error("a missing id is refused")
 	}
 	if fieldOf(CheckPurchaseCategory(&neg)) != "categoryId" {
 		t.Error("a negative id is refused")

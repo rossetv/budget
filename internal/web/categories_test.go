@@ -34,7 +34,7 @@ func withPurchase(t *testing.T, references ...string) (*site, []string) {
 		entries = append(entries, model.Entry{
 			Account: "main", Reference: ref, Status: model.StatusBooked, Amount: 500 + model.Cents(i), Currency: "EUR",
 			Kind: model.EntryCard, BookingDate: "2027-03-01", Creditor: model.Party{Name: "Kestrel Market"},
-			Card: model.Card{Last4: "1111"}, MerchantCode: "5411",
+			Card: model.Card{Last4: "1111"},
 		})
 	}
 	must(t, s.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{
@@ -190,7 +190,7 @@ func TestAPersonRenamesAMerchantAndGivesAPurchaseACategory(t *testing.T) {
 		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
 	}
 	p := purchase(ids[0])
-	if p.Name != "Corner shop" || p.Merchant != "Kestrel Market" || p.Category != "Groceries" || p.CategoryID != model.CategoryGroceries {
+	if p.Name != "Corner shop" || p.Merchant != "Kestrel Market" || p.Category != "" {
 		t.Fatalf("renamed purchase: %+v", p)
 	}
 	wantProblem(t, s.do(t, "PATCH", "/api/merchants", sam, `{"merchant":"","name":"x"}`), http.StatusBadRequest, model.ProblemBadRequest)
@@ -198,46 +198,30 @@ func TestAPersonRenamesAMerchantAndGivesAPurchaseACategory(t *testing.T) {
 		t.Errorf("a 31-character name got %d", w.Code)
 	}
 
-	// Its own category goes on this purchase alone.
-	got := put(ids[0], `{"merchant":false,"categoryId":4}`)
-	if got.Category != "Shopping" || got.CategoryID != 4 || !got.OwnCategory || got.MerchantCategoryID != 0 {
-		t.Fatalf("own category: %+v", got)
+	// A pick is for this purchase and the merchant's later ones; the ones already there keep what they show.
+	got := put(ids[0], `{"categoryId":4}`)
+	if got.Category != "Shopping" || got.CategoryID != 4 {
+		t.Fatalf("pick: %+v", got)
 	}
-	if other := purchase(ids[1]); other.Category != "Groceries" || other.CategoryID != model.CategoryGroceries {
+	if other := purchase(ids[1]); other.CategoryID != 0 {
 		t.Errorf("another purchase of the merchant changed: %+v", other)
 	}
-
-	// The merchant's default takes the category for every purchase of it, and drops this one's own choice.
-	got = put(ids[0], `{"merchant":true,"categoryId":2}`)
-	if got.Category != "Eating out" || got.CategoryID != 2 || got.OwnCategory || got.MerchantCategoryID != 2 {
-		t.Fatalf("merchant default: %+v", got)
+	got = put(ids[1], `{"categoryId":0}`)
+	if got.Category != "" || got.CategoryID != 0 {
+		t.Fatalf("uncategorised: %+v", got)
 	}
-	for _, id := range ids[1:] {
-		if q := purchase(id); q.Category != "Eating out" || q.CategoryID != 2 || q.MerchantCategoryID != 2 {
-			t.Errorf("purchase %s under the merchant's default: %+v", id, q)
-		}
+	if first := purchase(ids[0]); first.CategoryID != 4 {
+		t.Errorf("an earlier pick changed: %+v", first)
 	}
 
-	// One purchase can say uncategorised on purpose, whatever its merchant's default is.
-	got = put(ids[1], `{"merchant":false,"categoryId":0}`)
-	if got.Category != "" || got.CategoryID != 0 || !got.OwnCategory || got.MerchantCategoryID != 2 {
-		t.Fatalf("uncategorised on purpose: %+v", got)
-	}
-	// And go back to following the default.
-	got = put(ids[1], `{"merchant":false,"categoryId":null}`)
-	if got.Category != "Eating out" || got.OwnCategory || got.MerchantCategoryID != 2 {
-		t.Fatalf("following the default: %+v", got)
+	// The category is required, and the merchant is not a field any more.
+	for _, body := range []string{`{}`, `{"categoryId":null}`, `{"merchant":true,"categoryId":4}`} {
+		wantProblem(t, s.do(t, "PUT", "/api/purchases/"+ids[0]+"/category", sam, body), http.StatusBadRequest, model.ProblemBadRequest)
 	}
 
-	// Removing the merchant's default leaves each purchase to its own choice or the bank's code.
-	got = put(ids[1], `{"merchant":true,"categoryId":null}`)
-	if got.Category != "Groceries" || got.CategoryID != model.CategoryGroceries || got.MerchantCategoryID != 0 {
-		t.Fatalf("default removed: %+v", got)
-	}
-
-	wantProblem(t, s.do(t, "PUT", "/api/purchases/nothing/category", alex, `{"merchant":false,"categoryId":4}`), http.StatusNotFound, model.ProblemNotFound)
-	wantProblem(t, s.do(t, "PUT", "/api/purchases/nothing/category", sam, `{"merchant":false,"categoryId":4}`), http.StatusForbidden, model.ProblemOutOfReach)
-	wantBadField := s.do(t, "PUT", "/api/purchases/"+ids[0]+"/category", sam, `{"merchant":false,"categoryId":999}`)
+	wantProblem(t, s.do(t, "PUT", "/api/purchases/nothing/category", alex, `{"categoryId":4}`), http.StatusNotFound, model.ProblemNotFound)
+	wantProblem(t, s.do(t, "PUT", "/api/purchases/nothing/category", sam, `{"categoryId":4}`), http.StatusForbidden, model.ProblemOutOfReach)
+	wantBadField := s.do(t, "PUT", "/api/purchases/"+ids[0]+"/category", sam, `{"categoryId":999}`)
 	wantProblem(t, wantBadField, http.StatusBadRequest, model.ProblemBadRequest)
 	if p := problemIn(t, wantBadField); p.Field != "categoryId" {
 		t.Errorf("missing category names field %q", p.Field)

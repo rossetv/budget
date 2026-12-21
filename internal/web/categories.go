@@ -75,8 +75,7 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.
 	return noContent(w)
 }
 
-// changePurchaseCategory sets a purchase's category, or, with Merchant, makes it the default for every
-// purchase from that merchant and drops this purchase's own choice so that it follows the default.
+// changePurchaseCategory sets a purchase's category, which its merchant's later purchases take too.
 func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id := r.PathValue("id")
 	if id == "" {
@@ -89,36 +88,16 @@ func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, 
 	if err := model.CheckPurchaseCategory(in.CategoryID); err != nil {
 		return asProblem(err)
 	}
-	list, err := s.view.Purchase(r.Context(), me, id)
+	// Seeing the purchase first keeps a person to the days they may see.
+	seen, err := s.view.Purchase(r.Context(), me, id)
 	if err != nil {
 		return err
 	}
-	if len(list.Purchases) == 0 {
+	if len(seen.Purchases) == 0 {
 		return model.ErrNotFound
 	}
-	merchant := list.Purchases[0].Merchant
-	switch {
-	case !in.Merchant:
-		// nil follows the default; a pointer to 0 is uncategorised; any other id chooses it.
-		if err := s.store.SetPurchaseCategory(r.Context(), id, in.CategoryID); err != nil {
-			return err
-		}
-	default:
-		if merchant == "" {
-			return badField("merchant")
-		}
-		var category *int64
-		if in.CategoryID != nil && *in.CategoryID > 0 {
-			category = in.CategoryID
-		}
-		if err := s.store.SetMerchantCategory(r.Context(), merchant, category); err != nil {
-			return err
-		}
-		if category != nil {
-			if err := s.store.SetPurchaseCategory(r.Context(), id, nil); err != nil {
-				return err
-			}
-		}
+	if err := s.store.SetPurchaseCategory(r.Context(), id, *in.CategoryID); err != nil {
+		return err
 	}
 	// The purchase as it now stands, so that the sheet can show the category that the change gives it.
 	updated, err := s.view.Purchase(r.Context(), me, id)

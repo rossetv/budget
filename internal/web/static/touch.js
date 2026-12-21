@@ -230,7 +230,7 @@
   // ---- keys
 
   const canFocus =
-    'button:not(:disabled),input:not(:disabled):not([type=hidden]),select,a[href],area[href],[tabindex]:not([tabindex="-1"])';
+    'button:not(:disabled),input:not(:disabled):not([type=hidden]),textarea:not(:disabled),select,a[href],area[href],[tabindex]:not([tabindex="-1"])';
 
   // Only what a keyboard can really reach: not hidden, not inert, not collapsed to nothing, not invisible.
   const reachable = (el) =>
@@ -243,18 +243,16 @@
     const menu = budget.openMenu();
     if (e.key === 'Escape') {
       if (!sheet.hidden) {
-        // An open picker or rename form folds away before the sheet does; a key inside the form stops
-        // this handler before it gets here.
+        // The receipt's full view, then an open category list fold away before the sheet does; the
+        // title and note fields end their own edit and stop the key before it gets here.
+        const full = $('.receiptfull', sheet);
         const picker = $('.catpick', sheet);
         const button = $('.catbtn', sheet);
-        const form = $('.rename', sheet);
-        const toggle = $('.editlink', sheet);
-        if (picker && !picker.hidden && button) {
+        if (full) {
+          full.click();
+        } else if (picker && !picker.hidden && button) {
           button.click();
           button.focus();
-        } else if (form && !form.hidden && toggle) {
-          toggle.click();
-          toggle.focus();
         } else {
           budget.shut();
         }

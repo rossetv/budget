@@ -389,37 +389,44 @@
   }
 
   // Drawing the picture again also drops what is hidden in the file, such as where it was taken.
-  async function shrink(file) {
+  // The default is a 512 px square for a portrait; fit 'long' keeps the whole picture, its longer
+  // side at most 1600 px and never enlarged.
+  async function shrink(file, fit) {
     const address = URL.createObjectURL(file);
+    let picture;
     try {
-      const picture = new Image();
-      picture.src = address;
-      await picture.decode();
+      // Both ways of decoding turn a phone photo upright by its EXIF orientation.
+      if (fit === 'long' && window.createImageBitmap) {
+        picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } else {
+        picture = new Image();
+        picture.src = address;
+        await picture.decode();
+      }
+      const wide = picture.naturalWidth || picture.width;
+      const high = picture.naturalHeight || picture.height;
       const canvas = document.createElement('canvas');
-      const side = Math.min(picture.naturalWidth, picture.naturalHeight);
-      canvas.width = canvas.height = 512;
+      const side = Math.min(wide, high);
+      let [sx, sy, sw, sh] = [(wide - side) / 2, (high - side) / 2, side, side];
+      if (fit === 'long') {
+        const scale = Math.min(1, 1600 / Math.max(wide, high));
+        [sx, sy, sw, sh] = [0, 0, wide, high];
+        canvas.width = Math.max(1, Math.round(wide * scale));
+        canvas.height = Math.max(1, Math.round(high * scale));
+      } else canvas.width = canvas.height = 512;
       const pen = canvas.getContext('2d');
       pen.fillStyle = '#fff';
-      pen.fillRect(0, 0, 512, 512);
+      pen.fillRect(0, 0, canvas.width, canvas.height);
       pen.imageSmoothingQuality = 'high';
-      pen.drawImage(
-        picture,
-        (picture.naturalWidth - side) / 2,
-        (picture.naturalHeight - side) / 2,
-        side,
-        side,
-        0,
-        0,
-        512,
-        512,
-      );
-      const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.86));
+      pen.drawImage(picture, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', fit === 'long' ? 0.85 : 0.86));
       if (!blob) throw new Failure('not-a-picture');
       return blob;
     } catch {
       throw new Failure('not-a-picture');
     } finally {
       URL.revokeObjectURL(address);
+      picture?.close?.();
     }
   }
 
