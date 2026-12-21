@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -309,6 +310,72 @@ func TestCategoriseNewTwiceOnTheSameKeysLeavesAHandPickAlone(t *testing.T) {
 	got := []int64{h.category("Kestrel Market"), h.category("Pier Cafe"), h.category("Dock Cafe")}
 	if want := []int64{0, model.CategoryEatingOut, model.CategoryShopping}; !slices.Equal(got, want) {
 		t.Errorf("categories %v, want %v", got, want)
+	}
+}
+
+// failingRates is a rate service that is down, which is not the same as having no rate for a day.
+type failingRates struct{}
+
+func (failingRates) Wake() {}
+
+func (failingRates) Rate(context.Context, string, string, model.Date) (model.Rate, error) {
+	return model.Rate{}, errors.New("rates are down")
+}
+
+// laterBuy reads one more purchase into the account, with no category row of its own.
+func laterBuy(h *home, conn int64, existing ...model.Entry) []model.EntryKey {
+	h.t.Helper()
+	l, err := h.store.Ledger(h.t.Context())
+	h.must(err)
+	read := model.Read{Connection: conn, At: h.now, Accounts: []model.AccountRead{counted("main", 100000, existing...)}}
+	read.Accounts[0].Ticks = l.Accounts[0].Ticks
+	fresh, err := h.store.SaveRead(h.t.Context(), read)
+	h.must(err)
+	return fresh
+}
+
+func TestAPurchaseRememberedInTheRulesCategoryIsAlreadyThereNotAChange(t *testing.T) {
+	t.Parallel()
+	first := shop("2027-05-03", "1111", "Kestrel Market", 1000)
+	h, conn := oneAccount(t, tuesday, 100000, first)
+	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryEatingOut)))
+	laterBuy(h, conn, first, shop("2027-05-05", "1111", "Pier Cafe", 600))
+
+	pre, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	if pre.Matches != 1 || pre.Change != 0 || len(pre.Changes) != 0 || pre.Same != 1 {
+		t.Errorf("preview %+v", pre)
+	}
+	if len(pre.Stays) != 1 || pre.Stays[0].Why != model.StaySame || pre.Stays[0].From != model.CategoryEatingOut {
+		t.Errorf("stays %+v", pre.Stays)
+	}
+}
+
+func TestCategorisingNewPurchasesNeedsNoExchangeRates(t *testing.T) {
+	t.Parallel()
+	first := shop("2027-05-03", "1111", "Kestrel Market", 1000)
+	h, conn := oneAccount(t, tuesday, 100000, first)
+	_, _, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", false))
+	h.must(err)
+	h.currency(h.alex, "KZT")
+	h.with(failingRates{})
+	fresh := laterBuy(h, conn, first, shop("2027-05-05", "1111", "Pier Cafe", 600))
+	h.must(h.CategoriseNew(t.Context(), fresh))
+	h.currency(h.alex, "")
+	if got := h.category("Pier Cafe"); got != model.CategoryEatingOut {
+		t.Errorf("category %d, want eating out", got)
+	}
+}
+
+func TestOnlyAMemberWithALookBackIsToldTheirRulesSeeLess(t *testing.T) {
+	t.Parallel()
+	h := searched(t)
+	alex, err := h.Rules(t.Context(), h.alex)
+	h.must(err)
+	sam, err := h.Rules(t.Context(), h.sam)
+	h.must(err)
+	if alex.Limited || !sam.Limited {
+		t.Errorf("limited: alex %v, sam %v", alex.Limited, sam.Limited)
 	}
 }
 

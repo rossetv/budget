@@ -137,7 +137,7 @@
   font: 500 14px var(--head);
   color: var(--mute);
 }
-.rl-tags {
+.rl-list .rl-tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

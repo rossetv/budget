@@ -17,6 +17,9 @@ type RulesPage struct {
 	Rules      []CategoryRule `json:"rules"`
 	Categories []Category     `json:"categories"`
 	Currency   Currency       `json:"currency"`
+	// Limited is set when the person's look-back hides some past purchases, which a rule they make then
+	// leaves as they are.
+	Limited bool `json:"limited"`
 }
 
 // CategoryRule puts a category on new purchases whose merchant contains a text, in the order of Position,
@@ -83,13 +86,16 @@ func FirstRule(rules []CategoryRule, name string, amount Cents) (CategoryRule, b
 	return best, found
 }
 
-// Classify says what rule does to a purchase now in category current (0 for none) with the given source and,
+// Classify says what rule does to a purchase now in category current (0 for none, or the merchant's remembered one when it has no row) with the given source and,
 // for a rule source, the id of the rule that put it. A hand pick is always kept.
 func Classify(rule CategoryRule, rules []CategoryRule, current int64, source string, currentRule int64) RuleOutcome {
 	switch source {
 	case SourceHand:
 		return OutcomeKeptHand
 	case SourceNone:
+		if current == rule.Category {
+			return OutcomeSame
+		}
 		return OutcomeChange
 	}
 	if source == SourceRule {

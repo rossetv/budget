@@ -55,13 +55,15 @@
     }
 
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    // A member's rule reaches only the past purchases they can see.
+    const seen = () => (page.limited ? ' within what you can see' : '');
     function describe() {
       const d = draft();
       if (!d.contains) return 'Type part of a shop’s name.';
       if (state.band !== 'any' && !d.amount) return 'Enter an amount to see what it matches.';
       if (!preview) return 'Looking at past purchases…';
       if (!preview.matches) return 'Nothing so far matches. It will still apply to new purchases.';
-      let text = `Matches ${plural(preview.matches, 'past purchase', 'past purchases')}; ${preview.change} would change.`;
+      let text = `Matches ${plural(preview.matches, 'past purchase', 'past purchases')}${seen()}; ${preview.change} would change.`;
       if (preview.kept) text += ` ${plural(preview.kept, 'keeps', 'keep')} its category.`;
       if (preview.same) text += ` ${preview.same} already ${preview.same === 1 ? 'has' : 'have'} it.`;
       if (!state.past && preview.change) text += ' Past purchases stay as they are.';
@@ -78,6 +80,7 @@
         : [];
       const outcome = (c) => {
         const now = c.from ? categoryName(c.from) : 'No category';
+        if (c.why === 'change' && !state.past) return now;
         if (c.why === 'same') return `already ${now}`;
         if (c.why === 'hand') return `${now}, picked by hand: kept`;
         if (c.why === 'rule') return `${now}, set by an earlier rule: kept`;
@@ -174,7 +177,7 @@
         }),
       );
       function drawBands() {
-        const typed = state.band !== 'any' && parseAmount(state.amount, page.currency.decimals);
+        const typed = parseAmount(state.amount, page.currency.decimals);
         const figure = typed > 0 ? money(typed) : '';
         const labels = { any: 'Any amount', under: figure ? `Under ${figure}` : 'Under…', over: figure ? `${figure} or more` : '…or more' };
         bandButtons.forEach((button, i) => {
@@ -245,10 +248,12 @@
           drawPreview();
           drawRules();
           toast(made.rule.past && made.preview.change
-            ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')} changed.`
+            ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')}${seen()} changed.`
             : 'Rule saved.', true);
         } catch (failure) {
           tell(failure, form);
+          // The rule may have been saved before applying it failed: show the list as it is.
+          await reload();
         } finally {
           save.disabled = false;
         }
@@ -313,6 +318,18 @@
         toast(`Now number ${place} of ${page.rules.length}.`, true);
       } catch (failure) {
         toast(words(failure));
+        await reload();
+      }
+    }
+
+    // reload redraws the rules from the server, for when the list on screen may be out of date.
+    async function reload() {
+      try {
+        page = { ...page, ...(await api('GET', '/api/rules')) };
+        drawRules();
+        ask();
+      } catch {
+        // The failure already shown stands.
       }
     }
 

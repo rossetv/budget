@@ -65,6 +65,7 @@ func TestClassify(t *testing.T) {
 		want    RuleOutcome
 	}{
 		{"no row", 0, SourceNone, 0, OutcomeChange},
+		{"no row, already remembered in the rule's category", 9, SourceNone, 0, OutcomeSame},
 		{"pin", 3, SourcePin, 0, OutcomeChange},
 		{"pin already there", 9, SourcePin, 0, OutcomeSame},
 		{"hand", 3, SourceHand, 0, OutcomeKeptHand},

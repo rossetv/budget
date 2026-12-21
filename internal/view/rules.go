@@ -24,7 +24,7 @@ func (v *View) Rules(ctx context.Context, p model.Person) (model.RulesPage, erro
 	if rules == nil {
 		rules = []model.CategoryRule{}
 	}
-	return model.RulesPage{Rules: rules, Categories: cats, Currency: s.money.rules.Currency()}, nil
+	return model.RulesPage{Rules: rules, Categories: cats, Currency: s.money.rules.Currency(), Limited: s.money.since != ""}, nil
 }
 
 // PreviewRule says what a rule that came last would do to the purchases the person may see.
@@ -37,7 +37,7 @@ func (v *View) PreviewRule(ctx context.Context, p model.Person, d model.RuleDraf
 	if err != nil {
 		return model.RulePreview{}, err
 	}
-	cands, err := s.candidates(ctx)
+	cands, err := s.candidates(ctx, true)
 	if err != nil {
 		return model.RulePreview{}, err
 	}
@@ -56,7 +56,7 @@ func (v *View) CreateRule(ctx context.Context, p model.Person, d model.RuleDraft
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
-	cands, err := s.candidates(ctx)
+	cands, err := s.candidates(ctx, true)
 	if err != nil {
 		return model.CategoryRule{}, model.RulePreview{}, err
 	}
@@ -94,7 +94,7 @@ func (v *View) CategoriseNew(ctx context.Context, keys []model.EntryKey) error {
 	if err != nil {
 		return err
 	}
-	cands, err := s.candidates(ctx)
+	cands, err := s.candidates(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,9 @@ type candidate struct {
 	by           int64
 }
 
-func (s *sight) candidates(ctx context.Context) ([]candidate, error) {
+// candidates lists the purchases a rule may take. Only a list shown to a person needs the amounts translated, which
+// asks for exchange rates that categorising has no use for.
+func (s *sight) candidates(ctx context.Context, translated bool) ([]candidate, error) {
 	list := model.PurchaseList{Purchases: []model.Purchase{}}
 	var out []candidate
 	for _, b := range s.money.spending() {
@@ -179,8 +181,10 @@ func (s *sight) candidates(ctx context.Context) ([]candidate, error) {
 		out = append(out, candidate{account: b.Account, key: b.Key, name: name, amount: b.Amount,
 			current: pu.CategoryID, source: b.CategorySource, by: b.CategoryRule})
 	}
-	if err := s.translate(ctx, &list); err != nil {
-		return nil, err
+	if translated {
+		if err := s.translate(ctx, &list); err != nil {
+			return nil, err
+		}
 	}
 	for i := range out {
 		out[i].purchase = list.Purchases[i]
