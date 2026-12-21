@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
+import { insightsChecks } from './insights.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const phone = { width: 390, height: 844 };
@@ -2694,6 +2695,9 @@ try {
     expect(status === 200 && JSON.parse(body).trackFrom === from, `the tracking start is ${status === 200 && JSON.parse(body).trackFrom}, not ${from}`);
     await finished(page, ['403 (Forbidden) ' + dev.site + '/api/setup/claim']);
   });
+  // ---- the insights page and its sheets
+
+  await insightsChecks({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, phone });
 } finally {
   await browser?.close();
   rmSync(scratch, { recursive: true, force: true });
