@@ -30,8 +30,9 @@
     const money = (cents) => cash(Math.abs(cents), data.currency, true);
     const when = (bar) => (data.by === 'month' ? bar.label : `Week of ${bar.label}`);
     const what = () => (data.category ? names.get(data.category) || 'This category' : 'All spending');
-    // The line across the bars: one value, the latest the server gave.
-    const line = () => data.bars.map((bar) => bar.line).findLast((value) => value != null) ?? null;
+    // With one category the line is the same average over every bar, so it runs across the chart; the budget
+    // differs from bar to bar, so each bar carries its own tick.
+    const average = () => (data.line === 'average' ? (data.bars.find((bar) => bar.line != null)?.line ?? null) : null);
 
     function change(next) {
       if (next.by && next.by !== by) {
@@ -81,9 +82,20 @@
       );
     }
 
+    // A bar's own budget as a short dashed tick across it; the newest bar's carries the figure.
+    function tick(bar, i, top) {
+      const mark = vars(h('span.tr-tick', { 'aria-hidden': 'true' }), { '--at': String(Math.max(0, bar.line) / top) });
+      if (i === data.bars.length - 1) mark.append(h('span', `Budget ${money(bar.line)}`));
+      return mark;
+    }
+
     function drawChart() {
-      const value = line();
-      const top = Math.max(1, value ?? 0, ...data.bars.map((bar) => bar.total)) * 1.12;
+      const value = average();
+      const top = Math.max(1, value ?? 0, ...data.bars.flatMap((bar) => [bar.total, bar.line ?? 0])) * 1.12;
+      const budgets = data.line === 'budget';
+      const amounts = data.bars.map((bar) => money(bar.total));
+      // Eight wide amounts do not fit side by side on a narrow screen.
+      chart.classList.toggle('crowded', data.bars.length > 6 && amounts.some((text) => text.length > 5));
       const shown = (bar, i) => {
         const [day, month] = bar.label.split(' ');
         const before = data.bars[i - 1]?.label.split(' ')[1];
@@ -92,12 +104,14 @@
       const plot = h(
         '.tr-plot',
         data.bars.map((bar, i) => {
-          const spoken = [`${when(bar)}: ${money(bar.total)}`, bar.soFar && 'so far', bar.over && (data.line === 'budget' ? 'over budget' : 'over average')];
+          const spoken = [`${when(bar)}: ${money(bar.total)}`, bar.soFar && 'so far', bar.over && (budgets ? 'over budget' : 'over average'), budgets && bar.line != null && `budget ${money(bar.line)}`];
           return h(
             'button.tr-bar',
             { type: 'button', 'aria-pressed': String(i === picked), 'aria-label': spoken.filter(Boolean).join(', '), onclick: () => pick(i) },
+            h('span.tr-amt', { 'aria-hidden': 'true' }, amounts[i]),
             vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' over' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
             h('span.tr-lab', { 'aria-hidden': 'true' }, shown(bar, i)),
+            budgets && bar.line != null && tick(bar, i, top),
           );
         }),
       );
@@ -113,7 +127,7 @@
       chart.removeAttribute('aria-busy');
       const over = data.bars.some((bar) => bar.over);
       note.hidden = false;
-      note.textContent = `Counted spending only.${data.bars.some((bar) => bar.soFar) ? ' The striped bar is the period so far.' : ''}${over ? ` ▲ marks a period over the ${data.line}.` : ''}`;
+      note.textContent = `Counted spending only.${data.bars.some((bar) => bar.soFar) ? ' The striped bar is the period so far.' : ''}${over ? ` ▲ marks a period over the ${data.line}.` : ''} Tap a bar to compare it.`;
     }
 
     function pick(i) {
@@ -146,7 +160,7 @@
         top.length > 0 &&
           h(
             '.deck-foot',
-            h('b.tr-cap', `Against the average ${sub}`),
+            h('b.tr-cap', `${bar.soFar ? 'So far, against' : 'Against'} the average ${sub}`),
             h(
               'ul.tr-top',
               top.map((one) =>

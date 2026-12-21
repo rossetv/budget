@@ -1,6 +1,7 @@
 package view
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -37,16 +38,124 @@ func TestTrendBarsOverTheBudgetAreMarkedAndTheCurrentOneIsSoFar(t *testing.T) {
 	}
 }
 
-func TestTrendMonthsHaveNoLineWhereTheBudgetIsUnknown(t *testing.T) {
+func TestTrendMonthsEachHaveTheirOwnBudgetLine(t *testing.T) {
 	t.Parallel()
 	h := shopped(t)
 	h.weekly(40000)
 	got := h.trends(h.alex, model.TrendMonth, 0)
-	if len(got.Bars) != 5 || got.Bars[0].First != "2027-01-01" || got.Bars[0].Line != nil || got.Bars[0].Compare.Against != nil {
-		t.Fatalf("january: %+v", got.Bars[0])
+	feb, mar := got.Bars[0], got.Bars[1]
+	if feb.First != "2027-02-01" || feb.Line == nil || *feb.Line != 160000 {
+		t.Errorf("february %s line %v, want 4 weeks of 400", feb.First, feb.Line)
 	}
-	if l := got.Bars[1].Line; l == nil || *l != 160000 {
-		t.Errorf("february line %v, want 4 weeks of 400", l)
+	if mar.Line == nil || *mar.Line == *feb.Line {
+		t.Errorf("march line %v is not its own", mar.Line)
+	}
+}
+
+// halfYear is a household whose data begins on 12 January, so January is only part of a month.
+func halfYear(t *testing.T) *home {
+	t.Helper()
+	h, _ := oneAccount(t, tuesday, 100000,
+		purchaseAt("2027-01-12", "Grocer", "", 9000),
+		purchaseAt("2027-02-10", "Grocer", "", 2000),
+		purchaseAt("2027-02-11", "Cafe", "", 1000),
+		purchaseAt("2027-03-10", "Grocer", "", 2500),
+		purchaseAt("2027-03-11", "Cafe", "", 1000),
+		purchaseAt("2027-04-10", "Grocer", "", 3000),
+		purchaseAt("2027-04-11", "Cafe", "", 1050),
+		purchaseAt("2027-05-03", "Grocer", "", 500),
+	)
+	h.spendIn("Grocer", model.CategoryGroceries)
+	h.spendIn("Cafe", model.CategoryEatingOut)
+	h.weekly(40000)
+	return h
+}
+
+func TestTrendLeavesOutAMonthThatStartedBeforeTheData(t *testing.T) {
+	t.Parallel()
+	h := halfYear(t)
+	got := h.trends(h.alex, model.TrendMonth, 0)
+	if len(got.Bars) != 4 || got.Bars[0].First != "2027-02-01" {
+		t.Fatalf("bars %+v", got.Bars)
+	}
+	// 9000 of January would lift the average of the others to 4000 if it counted.
+	if a := got.Bars[0].Compare.Top; len(a) == 0 || a[0].Before != 2750 {
+		t.Errorf("february against %+v", a)
+	}
+}
+
+func TestTrendDifferenceUnderOneWholeUnitIsAboutTheSame(t *testing.T) {
+	t.Parallel()
+	h := halfYear(t)
+	apr := h.trends(h.alex, model.TrendMonth, 0).Bars[2].Compare.Top
+	if len(apr) != 2 || apr[0].Diff != 750 || apr[0].Same || apr[1].Name != "Eating out" || apr[1].Diff != 50 || !apr[1].Same {
+		t.Errorf("april: %+v", apr)
+	}
+}
+
+func TestTrendAnUnknownOrIncomeCategoryIsNotFound(t *testing.T) {
+	t.Parallel()
+	h := shopped(t)
+	h.must(h.store.AddIncomeCategory(t.Context(), "Wages", "coin"))
+	var wages int64
+	prof, err := h.Profile(t.Context(), h.alex)
+	h.must(err)
+	for _, c := range prof.Categories {
+		if c.Income {
+			wages = c.ID
+		}
+	}
+	for _, id := range []int64{9999, wages} {
+		if _, err := h.Trends(t.Context(), h.alex, model.TrendWeek, id); !errors.Is(err, model.ErrNotFound) {
+			t.Errorf("category %d: %v", id, err)
+		}
+	}
+	if got := h.trends(h.alex, model.TrendWeek, model.CategoryTravel); len(got.Bars) != 8 {
+		t.Errorf("a spending category with none spent shows %d bars", len(got.Bars))
+	}
+}
+
+func TestTrendIsInOneCurrencyWhenARateIsMissingForPartOfTheWindow(t *testing.T) {
+	t.Parallel()
+	h := halfYear(t)
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 500})
+	got := h.trends(h.alex, model.TrendMonth, 0)
+	if got.Currency.Code != "EUR" {
+		t.Fatalf("currency %s: February has no rate, so none is translated", got.Currency.Code)
+	}
+	apr := got.Bars[2]
+	if apr.Total != 4050 || apr.Compare.Top[0].Total != 3000 || *got.Bars[0].Line != 160000 {
+		t.Errorf("april %d, its top %+v, february line %v", apr.Total, apr.Compare.Top, got.Bars[0].Line)
+	}
+}
+
+func TestTrendAPeriodWithoutARateHasNoLineRatherThanOneInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000,
+		purchaseAt("2027-03-02", "Grocer", "", 700),
+		purchaseAt("2027-04-12", "Grocer", "", 900),
+		purchaseAt("2027-05-03", "Grocer", "", 500),
+	)
+	h.weekly(40000)
+	h.currency(h.alex, "KZT")
+	h.with(fakeRates{"2027-04-01": 500})
+	got := h.trends(h.alex, model.TrendWeek, 0)
+	if got.Currency.Code != "KZT" || len(got.Bars) != 8 {
+		t.Fatalf("currency %s, %d bars", got.Currency.Code, len(got.Bars))
+	}
+	for _, b := range got.Bars[:2] {
+		if b.Line != nil {
+			t.Errorf("%s has no rate yet a line %d", b.First, *b.Line)
+		}
+	}
+	for _, b := range got.Bars[2:] {
+		if b.Line == nil {
+			t.Fatalf("%s has a rate yet no line", b.First)
+		}
+		if *b.Line != 200000 {
+			t.Errorf("%s line %d, want 400 euros at 500 tenge a euro", b.First, *b.Line)
+		}
 	}
 }
 
@@ -73,20 +182,6 @@ func TestTrendOneCategoryIsHeldAgainstTheAverageOfTheOtherFinishedPeriods(t *tes
 	}
 	if len(got.Categories) != 3 {
 		t.Errorf("chips %+v", got.Categories)
-	}
-}
-
-func TestTrendDifferenceUnderOneWholeUnitIsAboutTheSame(t *testing.T) {
-	t.Parallel()
-	h := shopped(t)
-	h.weekly(40000)
-	jan := h.trends(h.alex, model.TrendMonth, 0).Bars[0].Compare.Top
-	if len(jan) != 2 || jan[1].Name != "Uncategorised" || jan[1].Diff != 17 || !jan[1].Same {
-		t.Errorf("17 cents from its average: %+v", jan)
-	}
-	apr := h.trends(h.alex, model.TrendMonth, 0).Bars[3].Compare.Top
-	if len(apr) != 3 || apr[0].Diff != 1200 || apr[0].Same || apr[2].Diff != 217 || apr[2].Same {
-		t.Errorf("april: %+v", apr)
 	}
 }
 

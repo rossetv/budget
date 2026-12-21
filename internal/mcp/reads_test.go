@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -22,7 +23,7 @@ type regularAnswer struct {
 	ComingTotal money         `json:"comingTotal"`
 	Later       []regularItem `json:"later"`
 	Stopped     []regularItem `json:"stopped"`
-	Free        money         `json:"free"`
+	Free        *money        `json:"free"`
 }
 
 type regularItem struct {
@@ -63,8 +64,23 @@ func TestARegularPaymentIsListedWithItsStreamCadenceAndNextDay(t *testing.T) {
 	if rent.Stream == "" || rent.Cadence != "monthly" || rent.Day != "2" || rent.Amount.Amount != "850.00" || rent.Next == "" {
 		t.Errorf("rent: %+v", rent)
 	}
-	if got.Free.Currency != "EUR" {
-		t.Errorf("free to spend: %+v", got.Free)
+	if got.Free == nil || got.Free.Currency != "EUR" || !strings.Contains(said, "to spend once they are paid") {
+		t.Errorf("free to spend: %+v, said %q", got.Free, said)
+	}
+}
+
+func TestWithNoBudgetThereIsNoFreeToSpendToSay(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.payRent()
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) { return model.BudgetPlan{}, nil }))
+	var got regularAnswer
+	said, failed := call(t, h.claude("alex@example.com"), "list_regular_payments", nil, &got)
+	if failed {
+		t.Fatal(said)
+	}
+	if got.Free != nil || strings.Contains(said, "to spend") {
+		t.Errorf("free %+v, said %q", got.Free, said)
 	}
 }
 
@@ -150,6 +166,16 @@ func TestSpendingTrendsGivesEachWeekWithTheBudgetLine(t *testing.T) {
 	}
 	if _, failed := call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "year"}, &got); !failed {
 		t.Error("an unknown by was accepted")
+	}
+}
+
+func TestSpendingTrendsForAnUnknownCategoryIsNotFoundNotEmpty(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var got trendList
+	said, failed := call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "week", "category_id": 9999}, &got)
+	if !failed || len(got.Bars) != 0 {
+		t.Errorf("failed %v, %d bars, said %q", failed, len(got.Bars), said)
 	}
 }
 

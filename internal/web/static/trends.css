@@ -49,7 +49,7 @@
   --area: 200px;
   --lab: 36px;
   position: relative;
-  margin-top: 28px;
+  margin-top: 44px;
 }
 .tr-plot {
   display: flex;
@@ -61,6 +61,7 @@
   border-bottom: 2px solid var(--line);
 }
 .tr-bar {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -72,6 +73,17 @@
   background: none;
   color: var(--mute);
   font: inherit;
+}
+.tr-amt {
+  display: block;
+  padding-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+.tr-bar[aria-pressed='true'] .tr-amt {
+  color: var(--ink);
 }
 .tr-fill {
   position: relative;
@@ -94,7 +106,7 @@
 .tr-fill.over::after {
   content: '▲';
   position: absolute;
-  inset: -17px 0 auto;
+  inset: -35px 0 auto;
   font-size: 11px;
   line-height: 1;
   text-align: center;
@@ -124,7 +136,16 @@
   pointer-events: none;
   transition: bottom 0.35s var(--ease);
 }
-.tr-line span {
+.tr-tick {
+  position: absolute;
+  inset-inline: -3px;
+  bottom: calc(var(--lab) + var(--area) * var(--at));
+  border-top: 2px dashed var(--mute);
+  pointer-events: none;
+  transition: bottom 0.35s var(--ease);
+}
+.tr-line span,
+.tr-tick span {
   position: absolute;
   right: 0;
   bottom: 3px;
@@ -141,6 +162,15 @@
   line-height: 1.45;
   color: var(--mute);
   text-wrap: pretty;
+}
+
+@container app (max-width: 480px) {
+  .tr-chart.crowded .tr-amt {
+    display: none;
+  }
+  .tr-chart.crowded .tr-fill.over::after {
+    inset-block-start: -17px;
+  }
 }
 
 /* a phone shows the chart first and the comparison beneath it */
@@ -162,7 +192,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tr-fill,
-  .tr-line {
+  .tr-line,
+  .tr-tick {
     transition: none;
   }
 }

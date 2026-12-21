@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -35,34 +34,123 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	if err != nil {
 		return model.Trends{}, err
 	}
+	if c, ok := s.categories[category]; category != 0 && (!ok || c.Income) {
+		return model.Trends{}, model.ErrNotFound
+	}
 	r := s.money.rules
 	spans, periods := s.trendSpans(by)
+	out := model.Trends{Currency: r.Currency(), By: by, Category: category, Bars: []model.TrendBar{}, Categories: []model.TrendCategory{}}
 
-	from := r.Today()
-	if len(spans) > 0 {
-		from = spans[0].first
+	// One pass over the window: what each bar and category spent, in the account's currency, by the budget
+	// period it fell in, since each period is translated at its own rate.
+	type tally struct {
+		all model.Cents
+		cat map[int64]model.Cents
 	}
-	grouping := ByPeriod
-	if by == model.TrendMonth {
-		grouping = ByMonth
+	tallies := make([]map[int]*tally, len(spans))
+	names := map[int64]string{0: "Uncategorised"}
+	seen := map[int64]bool{}
+	agos := map[int]bool{}
+	for _, b := range s.money.spending() {
+		if len(spans) == 0 || b.Day() < spans[0].first || !inSpending(b) {
+			continue
+		}
+		i := slices.IndexFunc(spans, func(sp span) bool { return b.Day() >= sp.first && b.Day() <= sp.last })
+		if i < 0 {
+			continue
+		}
+		pu := s.purchase(b)
+		ago := max(r.Ago(pu.Date), 0)
+		if tallies[i] == nil {
+			tallies[i] = map[int]*tally{}
+		}
+		t := tallies[i][ago]
+		if t == nil {
+			t = &tally{cat: map[int64]model.Cents{}}
+			tallies[i][ago] = t
+		}
+		t.all += pu.Amount
+		t.cat[pu.CategoryID] += pu.Amount
+		names[pu.CategoryID] = cmp.Or(pu.Category, names[pu.CategoryID])
+		seen[pu.CategoryID] = true
+		agos[ago] = true
 	}
-	totals, err := v.Totals(ctx, p, grouping, Range{From: from}, nil)
-	if err != nil {
-		return model.Trends{}, err
+
+	// The chart is in one currency: the person's when every period it shows has a rate, else the account's.
+	rates := map[int]conv{}
+	rate := func(ago int) (conv, error) {
+		if c, ok := rates[ago]; ok {
+			return c, nil
+		}
+		var last model.Date
+		if ago < len(periods) {
+			last = periods[ago].Last
+		}
+		c, err := s.conversion(ctx, s.stands(ago, last))
+		rates[ago] = c
+		return c, err
 	}
-	out := model.Trends{Currency: totals.Currency, By: by, Category: category, Bars: []model.TrendBar{}, Categories: []model.TrendCategory{}}
+	translating := false
+	if _, wants := s.wanted(); wants {
+		translating = true
+		if len(agos) == 0 {
+			agos[0] = true
+		}
+		for ago := range agos {
+			c, err := rate(ago)
+			if err != nil {
+				return model.Trends{}, err
+			}
+			if !c.active() {
+				translating = false
+			}
+			out.Currency = c.currency(r.Currency())
+		}
+		if !translating {
+			out.Currency = r.Currency()
+		}
+	}
+	at := func(ago int) (conv, error) {
+		if !translating {
+			return conv{}, nil
+		}
+		return rate(ago)
+	}
 	if len(spans) == 0 {
 		return out, nil
 	}
 
-	// Each period's budget is at the rate of its own day, as its spending is.
-	if totals.Currency != r.Currency() {
-		for i := range periods {
-			c, err := s.conversion(ctx, s.stands(i, periods[i].Last))
+	whole := make([]model.Cents, len(spans))
+	byCat := make([]map[int64]model.Cents, len(spans))
+	size := map[int64]model.Cents{}
+	for i := range spans {
+		byCat[i] = map[int64]model.Cents{}
+		for ago, t := range tallies[i] {
+			c, err := at(ago)
 			if err != nil {
 				return model.Trends{}, err
 			}
+			whole[i] += c.cents(t.all)
+			for id, sum := range t.cat {
+				shown := c.cents(sum)
+				byCat[i][id] += shown
+				size[id] += shown
+			}
+		}
+	}
+
+	// A period without a rate has no budget, rather than one in another currency.
+	for i := range periods {
+		c, err := at(i)
+		if err != nil {
+			return model.Trends{}, err
+		}
+		switch {
+		case !translating:
+		case c.active():
 			periods[i].Budget = c.maybe(periods[i].Budget)
+		default:
+			periods[i].Budget = nil
 		}
 	}
 	for i := range spans {
@@ -72,31 +160,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 			spans[i].budget = periods[ago].Budget
 		}
 	}
-	whole := map[string]model.Cents{}
-	for _, g := range totals.Groups {
-		whole[g.Key] = g.Total
-	}
-
-	// byCat[i] is each category's spending in bar i; size is how much each has in all of them.
-	byCat := make([]map[int64]model.Cents, len(spans))
-	names := map[int64]string{0: "Uncategorised"}
-	size := map[int64]model.Cents{}
-	for i, sp := range spans {
-		got, err := v.Totals(ctx, p, ByCategory, Range{From: sp.first, To: sp.last}, nil)
-		if err != nil {
-			return model.Trends{}, err
-		}
-		byCat[i] = map[int64]model.Cents{}
-		for _, g := range got.Groups {
-			id, _ := strconv.ParseInt(g.Key, 10, 64)
-			byCat[i][id] = g.Total
-			names[id] = g.Label
-			if g.Count > 0 {
-				size[id] += g.Total
-			}
-		}
-	}
-	for id := range size {
+	for id := range seen {
 		if id != 0 {
 			out.Categories = append(out.Categories, model.TrendCategory{ID: id, Name: names[id]})
 		}
@@ -111,7 +175,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		out.Line = model.LineAverage
 	}
 	unit := model.Cents(1)
-	for range totals.Currency.Decimals {
+	for range out.Currency.Decimals {
 		unit *= 10
 	}
 	same := func(d model.Cents) bool { return d < unit && -d < unit }
@@ -119,7 +183,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	totalOf := make([]model.Cents, len(spans))
 	finished := make([]bool, len(spans))
 	for i, sp := range spans {
-		totalOf[i] = whole[sp.key]
+		totalOf[i] = whole[i]
 		if one {
 			totalOf[i] = byCat[i][category]
 		}
@@ -200,7 +264,8 @@ func roundedDiv(sum model.Cents, n int) model.Cents {
 }
 
 // trendSpans lists the bars to draw, oldest first: only periods or months wholly inside what the person may
-// see, and for months none that ended before the oldest period. It also gives the budget periods the bars
+// see, and for months none that started before the oldest period, as such a month is only part of one, unless it
+// is the current month, which is drawn as so far and counts in no average. It also gives the budget periods the bars
 // touch, newest first from the current one, and no older: each costs a scan of all spending.
 func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 	r := s.money.rules
@@ -230,10 +295,11 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 	this, _ := time.Parse(time.DateOnly, string(r.Today()))
 	this = time.Date(this.Year(), this.Month(), 1, 0, 0, 0, 0, time.UTC)
 	need := 0
+	begun := r.Period(r.Oldest()).First
 	for back := trendMonths - 1; back >= 0; back-- {
 		start := this.AddDate(0, -back, 0)
 		first, last := model.DateOf(start), model.DateOf(start.AddDate(0, 1, -1))
-		if first >= since && r.Ago(last) <= r.Oldest() {
+		if first >= since && (first >= begun || last >= r.Today()) {
 			out = append(out, span{first: first, last: last, key: start.Format("2006-01"), label: start.Format("Jan")})
 			need = max(need, min(r.Ago(first), r.Oldest()))
 		}
