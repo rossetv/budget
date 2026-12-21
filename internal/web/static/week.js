@@ -7,6 +7,19 @@
 
   // ---- the parts of the page
 
+  const draw = (shapes, width = 1.9) =>
+    kit.drawing(
+      `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`,
+    );
+  // For the menu and the list's header, and the screens they lead to.
+  Object.assign(icons, {
+    search: draw('<circle cx="9" cy="9" r="5.6"></circle><path d="m13.4 13.4 4 4"></path>', 2),
+    trends: draw('<path d="M4.5 16.5V9.5M10 16.5V3.5M15.5 16.5v-5.5"></path>', 2),
+    regular: draw('<path d="M4 10a6 6 0 0 1 10.6-3.8L16 7.6M16 3.8v3.8h-3.8M16 10a6 6 0 0 1-10.6 3.8L4 12.4M4 16.2v-3.8h3.8"></path>', 1.8),
+    limits: draw('<path d="M3.5 5h13M3.5 10h8M3.5 15h11"></path>', 2),
+    rules: draw('<path d="M3.5 6h9M10 3.2 12.8 6 10 8.8M3.5 14h13"></path>', 1.9),
+  });
+
   const bold = (text) => ({ strong: text });
   const ring = kit.drawing(
     '<svg class="ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" pathLength="1"></circle><path d="m10.5 16.5 3.8 3.8 7.4-8" pathLength="1"></path></svg>',
@@ -27,9 +40,11 @@
   const later = h('button', { onclick: () => step(-1) }, icons.arrow());
   const which = h('h2');
   const steps = h('.step', earlier, which, later);
+  const lookup = h('button.lookup', { 'aria-label': 'Search', onclick: () => budget.push('search') }, icons.search());
+  const listtop = h('.listtop', steps, lookup);
   const edge = h('p.edge', 'This is as far back as you can see');
   const pager = h('.pager');
-  const paper = h('.paper', notice, steps, edge, pager);
+  const paper = h('.paper', notice, listtop, edge, pager);
   const week = h('.week.blank', { 'data-tone': 'ok' }, cap, hero, paper);
   const first = h('.first', { 'data-tone': 'ok' });
   const home = h('.screen', { id: 'home' }, week, first);
@@ -728,6 +743,11 @@
       h(
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
+        h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),
+        h('button', { role: 'menuitem', onclick: go('regular') }, icons.regular(), 'Regular payments'),
+        h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
+        h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
+        h('hr', { role: 'separator' }),
         h('button', { role: 'menuitem', onclick: go('profile') }, icons.face(), 'Your profile'),
         h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
       ),

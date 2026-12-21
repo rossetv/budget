@@ -137,11 +137,33 @@
     if (under?.name === 'budgets') return 'Budgets';
     return under?.name === 'person' ? under.who.name : 'Back';
   }
+  // A screen of its own: the blue card (the figure it is about) over its body, which on a computer
+  // stand side by side as the home screen does. card and body are nodes or lists of nodes.
+  function screen({ title, card, body }) {
+    const first = stack.indexOf(drawing) < 1;
+    return h(
+      '.in.deck',
+      h(
+        '.lead',
+        h('button.backto', { onclick: () => leave() }, icons.arrow(), first ? 'Home' : backTo()),
+        h('h1', title),
+      ),
+      h('header.deck-card', kit.sky(), h('.deck-in', card)),
+      h('.deck-body', body),
+    );
+  }
+  // Puts a screen at a name that push() opens; build(p) returns screen({ title, card, body }).
+  function register(name, build) {
+    VIEWS[name] = build;
+    own.add(name);
+  }
   const saveButton = (label = 'Save', formId = 'save') =>
     h('button.btn.main.save', { form: formId, disabled: true }, h('span', label), icons.tick());
 
+  // A screen that holds no part of Settings is drawn at once, without waiting for it to be read.
+  const own = new Set();
   function fill(p) {
-    if (!house) {
+    if (!house && !own.has(p.name)) {
       const bones = [70, 52, 64].map((width) =>
         h(
           '.bones',
@@ -1923,5 +1945,5 @@
     'add-income-category': (p) => categoryForm(p, null, true),
   };
 
-  Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse });
+  Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register });
 }
