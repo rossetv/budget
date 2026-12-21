@@ -230,7 +230,7 @@
   function mini(way, person, isLarge) {
     const mark = () => {
       if (way.kind === 'debit') return icons.calendar();
-      if (way.kind === 'transfer') return icons.exchange();
+      if (way.kind === 'transfer') return icons.between();
       if (way.kind === 'other') return icons.more();
       return isLarge ? icons.chip() : cardMark(way.network);
     };
@@ -1788,26 +1788,30 @@
 
   function categoriesPage(p) {
     const cats = house.categories || [];
-    const addRow = goRow('add-category', null, h('span.av.plus', icons.plus()), 'Add a category', []);
-    addRow.classList.add('add');
+    // Each list has its own add row, which tells the form which list the new category is for.
+    const list = (title, income) => {
+      const mine = cats.filter((c) => !!c.income === income);
+      const addRow = goRow(income ? 'add-income-category' : 'add-category', null, h('span.av.plus', icons.plus()), `Add to ${title.toLowerCase()}`, []);
+      addRow.classList.add('add');
+      return [
+        h('h2.listhead', title),
+        mine.length
+          ? h('div', mine.map((c) => goRow('category', c.id, h('span.catav', kit.catIcon(c.icon)), c.name, [])))
+          : h('.none', h('h3', `No ${title.toLowerCase()} categories yet`)),
+        h('div', addRow),
+      ];
+    };
     return page('Categories', [
       h(
         'p.hint.under',
         'Purchases start uncategorised until you pick one. A merchant remembers the last category you chose, and its new purchases start with that.',
       ),
-      cats.length
-        ? h(
-            'div',
-            cats.map((c) =>
-              goRow('category', c.id, h('span.catav', kit.catIcon(c.icon)), c.name, []),
-            ),
-          )
-        : h('.none', h('h3', 'No categories yet'), 'Add one to start sorting purchases.'),
-      h('div', addRow),
+      ...list('Spending', false),
+      ...list('Income', true),
     ]);
   }
 
-  function categoryForm(p, category) {
+  function categoryForm(p, category, income = false) {
     const adding = !category;
     const was = { name: category?.name || '', icon: category?.icon || 'tag' };
     // The profile page may sit below this one, and its name field is called "name".
@@ -1849,7 +1853,7 @@
       save: () => {
         const body = { name: name.value.trim(), icon: form.elements.icon.value };
         return adding
-          ? api('POST', '/api/categories', body)
+          ? api('POST', '/api/categories', income ? { ...body, income: true } : body)
           : api('PATCH', `/api/categories/${category.id}`, body);
       },
     });
@@ -1916,6 +1920,7 @@
     categories: categoriesPage,
     category: (p) => categoryForm(p, (house.categories || []).find((c) => c.id === p.id)),
     'add-category': (p) => categoryForm(p, null),
+    'add-income-category': (p) => categoryForm(p, null, true),
   };
 
   Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse });

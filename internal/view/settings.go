@@ -14,6 +14,12 @@ const (
 	maxShops = 50
 )
 
+// plainSpending is a purchase or a refund of one on a way of paying, as against money in or a line that
+// only moves money: only those say who holds a card.
+func plainSpending(b model.Spending) bool {
+	return b.Kind == model.KindPlain && b.As != model.FlowIncome
+}
+
 // ways lists the cards used since the tracking start, newest first, then those given to a member and not used,
 // then direct debits, bank transfers, and everything else where it was used or given. A card used only before
 // the start is left out, and older lists them.
@@ -25,6 +31,9 @@ func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older []
 	debit, transfer, other := blank(model.Way{Kind: model.WayDebit}), blank(model.Way{Kind: model.WayTransfer}), blank(model.Way{Kind: model.WayOther})
 	rows[debit.Way], rows[transfer.Way], rows[other.Way] = &debit, &transfer, &other
 	for _, b := range spending {
+		if !plainSpending(b) {
+			continue
+		}
 		row := rows[b.Way]
 		if row == nil {
 			row = &model.OwnedWay{Way: b.Way, Shops: []string{}}
@@ -48,7 +57,9 @@ func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older []
 	since := map[model.Way]bool{}
 	if len(s.usedBefore) > 0 {
 		for _, b := range s.money.rules.Spending() {
-			since[b.Way] = true
+			if plainSpending(b) {
+				since[b.Way] = true
+			}
 		}
 	}
 	older = []model.OlderWay{}

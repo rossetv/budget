@@ -135,7 +135,7 @@ func TestAReceiptIsKeptAsAJPEGAndServedWithItsVersion(t *testing.T) {
 	}
 }
 
-func TestAMemberPastTheLookBackReachesNoNoteOrReceipt(t *testing.T) {
+func TestAMemberPastTheLookBackReachesNoNoteReceiptOrExclusion(t *testing.T) {
 	t.Parallel()
 	s, ids := withPurchase(t, "one")
 	ctx := t.Context()
@@ -172,6 +172,7 @@ func TestAMemberPastTheLookBackReachesNoNoteOrReceipt(t *testing.T) {
 		{"GET", "/api/purchases/" + old + "/receipt", ""},
 		{"DELETE", "/api/purchases/" + old + "/receipt", ""},
 		{"PUT", "/api/purchases/" + old + "/note", `{"note":"mine"}`},
+		{"PUT", "/api/purchases/" + old + "/excluded", `{"excluded":true}`},
 	} {
 		wantProblem(t, s.do(t, c.method, c.path, sam, c.body), http.StatusForbidden, model.ProblemOutOfReach)
 	}

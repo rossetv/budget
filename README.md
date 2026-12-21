@@ -161,6 +161,8 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 - Accounts count in one currency, and personal accounts only: not credit cards or overdrafts.
 - A monthly budget is found after about 3 months, since matching needs the same transfer three times.
   Until then, set it by hand.
+- The list shows every transaction, but only the bank's word on a declined or cancelled payment: many banks send none.
+- Card repayments count as spending, even to someone with your own name.
 - Only about 90 days of history are read at first; older history builds up from then on.
 - A foreign card payment's original amount is worked out from the euro taken and the bank's rate, so it can be
   off; the roundest fit is shown with a tilde (~₸1,900).

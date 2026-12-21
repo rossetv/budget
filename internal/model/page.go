@@ -111,6 +111,15 @@ type Now struct {
 	BudgetLeft Cents `json:"budgetLeft"`
 	Extra      Cents `json:"extra"`
 	Pace       *Pace `json:"pace"` // null when there is nothing to say, as when disconnected
+	// Expected is set only in the current period of a matched budget whose top-up has not arrived.
+	Expected *Expected `json:"expected,omitempty"`
+}
+
+// Expected is the top-up the budget waits for.
+type Expected struct {
+	Amount Cents  `json:"amount"`
+	On     string `json:"on"` // YYYY-MM-DD, the day it was due
+	Late   bool   `json:"late"`
 }
 
 type PaceKind string
@@ -147,7 +156,7 @@ type Purchase struct {
 	Time      string    `json:"time"`      // 15:04 in the person's time zone, or empty when the bank gives no time on that date
 	Name      string    `json:"name"`      // the merchant's custom name when one is set, otherwise Merchant
 	Merchant  string    `json:"merchant"`  // the merchant's own name, as the bank gave it
-	Amount    Cents     `json:"amount"`    // negative for money back
+	Amount    Cents     `json:"amount"`    // negative for a refund
 	Paid      *Cents    `json:"paid"`      // what the account was charged, in RateLine.From; null unless Amount is translated
 	Rate      *RateLine `json:"rate"`      // in a PurchaseList only: the rate of the period this purchase falls in; null in a page, which has its own
 	Pending   bool      `json:"pending"`
@@ -160,10 +169,16 @@ type Purchase struct {
 	IBAN      string    `json:"iban"`     // the other side's
 	// Category and CategoryID are the category it shows: its own, else the one remembered for its merchant.
 	// Both empty and 0 when it has none.
-	Category   string `json:"category"`
-	CategoryID int64  `json:"categoryId"`
-	Note       string `json:"note"`    // the household's line about it; empty when none
-	Receipt    string `json:"receipt"` // the address of its receipt photo, version included; empty when none
+	Category   string     `json:"category"`
+	CategoryID int64      `json:"categoryId"`
+	Note       string     `json:"note"`    // the household's line about it; empty when none
+	Receipt    string     `json:"receipt"` // the address of its receipt photo, version included; empty when none
+	Kind       Kind       `json:"kind,omitempty"`
+	As         Flow       `json:"as"`
+	Excluded   bool       `json:"excluded"`
+	ExcludedBy ExcludedBy `json:"excludedBy,omitempty"`
+	Locked     Locked     `json:"locked,omitempty"`
+	TopUp      bool       `json:"topUp,omitempty"`
 }
 
 type Original struct {

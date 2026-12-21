@@ -97,6 +97,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("DELETE /api/categories/{id}", s.person(s.removeCategory))
 	mux.Handle("PATCH /api/merchants", s.person(s.renameMerchant))
 	mux.Handle("PUT /api/purchases/{id}/category", s.person(s.changePurchaseCategory))
+	mux.Handle("PUT /api/purchases/{id}/excluded", s.person(s.changeExcluded))
 	mux.Handle("PUT /api/purchases/{id}/note", s.person(s.changeNote))
 	mux.Handle("GET /api/purchases/{id}/receipt", s.person(s.showReceipt))
 	mux.Handle("PUT /api/purchases/{id}/receipt", s.person(s.saveReceipt))

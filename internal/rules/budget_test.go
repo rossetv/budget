@@ -27,7 +27,7 @@ func TestSpendingUsesTheBudgetFirstAndThenExtra(t *testing.T) {
 		{"inside the budget", 9000, 0, 39500, 36000},
 		{"past the budget", 47200, 0, 11800, 0},
 		{"money moved out of the account", 9000, 0, 20000, 20000},
-		{"money back counts against spending", 9000, 2000, 60000, 38000},
+		{"refund counts against spending", 9000, 2000, 60000, 38000},
 		{"an overdrawn account", 9000, 0, -1500, 0},
 	}
 	for _, c := range cases {
@@ -61,7 +61,7 @@ func TestSalaryPassingThroughChangesOnlyExtra(t *testing.T) {
 	if before.Extra != 7000 || paid.Extra != 217000 || moved.Extra != 27000 {
 		t.Errorf("extra went %d, %d, %d", before.Extra, paid.Extra, moved.Extra)
 	}
-	if n := len(r.Spending()); n != 1 {
+	if n := len(countedRows(r)); n != 1 {
 		t.Errorf("%d purchases are listed, want 1", n)
 	}
 }
@@ -112,7 +112,7 @@ func TestTheRepeatedHourKeepsItsOrder(t *testing.T) {
 	card := model.Entry{Kind: model.EntryCard, Amount: 1}
 	h.add(winter, card)
 	h.add(summer, card)
-	list := h.asOf("2026-10-25 12:00").Spending()
+	list := countedRows(h.asOf("2026-10-25 12:00"))
 	if a, b := list[0].At.Format("15:04"), list[1].At.Format("15:04"); a != "01:10" || b != "01:50" {
 		t.Errorf("newest first gives %s, %s, want 01:10, 01:50", a, b)
 	}
@@ -144,8 +144,8 @@ func TestAccountsThatCountAreOneBalanceAndOneList(t *testing.T) {
 	h.pocketIn("savings", "2026-05-13 09:00", 4000)
 	r := h.asOf("2026-05-13 12:00")
 	now := r.Now()
-	if now.Balance != 50000 || !now.Booked || r.Period(0).Spent != 4000 || len(r.Spending()) != 2 {
-		t.Errorf("balance %d booked %v, spent %d in %d purchases", now.Balance, now.Booked, r.Period(0).Spent, len(r.Spending()))
+	if now.Balance != 50000 || !now.Booked || r.Period(0).Spent != 4000 || len(countedRows(r)) != 2 {
+		t.Errorf("balance %d booked %v, spent %d in %d purchases", now.Balance, now.Booked, r.Period(0).Spent, len(countedRows(r)))
 	}
 	if r.Budget().Looked {
 		t.Error("the budget was looked for while an account that counts was still unread")
@@ -222,7 +222,7 @@ func TestAnyHistoryAddsUp(t *testing.T) {
 		g.Shuffle(len(h.Entries), func(i, j int) { h.Entries[i], h.Entries[j] = h.Entries[j], h.Entries[i] })
 		g.Shuffle(len(h.Traces), func(i, j int) { h.Traces[i], h.Traces[j] = h.Traces[j], h.Traces[i] })
 		again := h.asOf(string(last) + " 20:00")
-		if !reflect.DeepEqual(again.Spending(), r.Spending()) || !reflect.DeepEqual(again.periods, r.periods) || !reflect.DeepEqual(again.Budget(), r.Budget()) {
+		if !reflect.DeepEqual(countedRows(again), countedRows(r)) || !reflect.DeepEqual(again.periods, r.periods) || !reflect.DeepEqual(again.Budget(), r.Budget()) {
 			t.Fatalf("seed %d: another order of the same entries gives another answer", seed)
 		}
 		listed := map[string]bool{}
@@ -234,7 +234,7 @@ func TestAnyHistoryAddsUp(t *testing.T) {
 				t.Fatalf("seed %d: period %d starts on %s", seed, ago, p.First)
 			}
 		}
-		for _, s := range r.Spending() {
+		for _, s := range countedRows(r) {
 			if listed[s.Key] || s.Cost != cost[s.Key] || s.Cost == 0 {
 				t.Fatalf("seed %d: %+v is listed twice or wrongly", seed, s)
 			}

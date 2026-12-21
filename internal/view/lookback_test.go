@@ -122,6 +122,8 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				}
 			case reflect.TypeFor[Filter]():
 				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
+			case reflect.TypeFor[int64]():
+				values = []any{int64(0), int64(1)}
 			case reflect.TypeFor[[]string]():
 				values = []any{ids, []string{"unknown"}}
 			case reflect.TypeFor[Grouping]():

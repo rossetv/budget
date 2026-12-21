@@ -25,7 +25,7 @@ const (
 	kindIgnored  kind = iota // not counted, in another currency, of nothing, or an exchange
 	kindOwnMove              // between the owner's own accounts
 	kindMoneyIn              // only raises Extra
-	kindRefund               // money back for spending
+	kindRefund               // refund for spending
 	kindSpending             // purchases, cash, bills, fees and money sent to others
 )
 
@@ -33,7 +33,8 @@ const (
 type sorted struct {
 	model.Entry
 	kind  kind
-	other string // Account.Hash of the other side of an own move, when known
+	row   model.Kind // what sort of line it is listed as
+	other string     // Account.Hash of the other side of an own move, when known
 	at    time.Time
 }
 
@@ -64,6 +65,11 @@ func newSorter(l model.Ledger, currency string) *sorter {
 	return s
 }
 
+// holder says whether a name is that of an approved account's holder: the owner, at another bank too.
+func (s *sorter) holder(name string) bool {
+	return slices.ContainsFunc(s.holders, func(h string) bool { return model.SameName(h, name) })
+}
+
 // accountNumbered finds an approved account by the number the bank names. Of an account connected twice, it
 // gives the same one each time.
 func (s *sorter) accountNumbered(number string) (string, bool) {
@@ -74,11 +80,6 @@ func (s *sorter) accountNumbered(number string) (string, bool) {
 		}
 	}
 	return found, found != ""
-}
-
-// holder says whether a name is that of an approved account's holder: the owner, at another bank too.
-func (s *sorter) holder(name string) bool {
-	return slices.ContainsFunc(s.holders, func(h string) bool { return model.SameName(h, name) })
 }
 
 func (s *sorter) otherSide(e model.Entry) model.Party { return s.accounts[e.Account].OtherSide(e) }
@@ -196,13 +197,45 @@ func (s *sorter) marksOwn(t model.Trace) bool {
 
 // toPocket recognises the bank's words for a pocket it does not name otherwise, as in "To EUR Savings".
 func (s *sorter) toPocket(e model.Entry) bool {
+	return s.pocketWording(e, func(code string) bool { return s.currencies[code] })
+}
+
+// pocketWording is the text test of toPocket, with the currencies it takes as a pocket's given.
+func (s *sorter) pocketWording(e model.Entry, isCurrency func(string) bool) bool {
 	if s.otherSide(e) != (model.Party{}) || !canPair(e) {
 		return false
 	}
 	return slices.ContainsFunc(e.Text, func(line string) bool {
 		words := strings.Fields(line)
-		return len(words) >= 2 && words[0] == "To" && s.currencies[words[1]]
+		return len(words) >= 2 && words[0] == "To" && isCurrency(words[1])
 	})
+}
+
+// codeLike says whether a word is shaped like a currency code, for when the account it names may be gone.
+func codeLike(word string) bool {
+	return len(word) == 3 && strings.ToUpper(word) == word && strings.ToLower(word) != word
+}
+
+// rowKind says what an entry is listed as before anyone asks whether it is an own move: a plain one is for the
+// matching to place. The currency comes first, whatever the status.
+func (s *sorter) rowKind(e model.Entry) model.Kind {
+	switch own := s.accounts[e.Account].Currency; {
+	case e.Currency != s.currency || own != "" && e.Currency != own:
+		return model.KindForeign
+	case e.Status == model.StatusCancelled:
+		return model.KindCancelled
+	case e.Status == model.StatusRejected:
+		return model.KindDeclined
+	case e.Status == model.StatusScheduled:
+		return model.KindScheduled
+	case !counted(e):
+		return model.KindOther
+	case e.Amount == 0:
+		return model.KindCheck
+	case e.Kind == model.EntryExchange:
+		return model.KindExchange
+	}
+	return model.KindPlain
 }
 
 // sort decides what each entry is, and gives the own moves it recognised, traces' sides included.
@@ -216,11 +249,16 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 	var moves []model.Move
 	for i, e := range l.Entries {
 		x := sorted{Entry: e, at: timeOf(e, loc)}
-		if !counted(e) || e.Amount == 0 || e.Currency != s.currency || e.Kind == model.EntryExchange {
+		if row := s.rowKind(e); row != model.KindPlain {
+			x.row = row
 			out = append(out, x)
 			continue
 		}
 		other, own := kept[[2]string{e.Account, e.Key}]
+		// A move kept with no other side is one by wording, or by a rule that is gone: only the wording still holds.
+		if own && other == "" && !s.pocketWording(e, codeLike) {
+			own = false
+		}
 		if p, ok := paired[i]; ok {
 			own = true
 			other = cmp.Or(other, p.account)
@@ -232,16 +270,16 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 		if hash, ok := s.accountNumbered(party.Number()); ok {
 			own, other = true, cmp.Or(other, hash)
 		}
-		if !own && canPair(e) && s.holder(party.Name) || !own && s.toPocket(e) {
+		if !own && s.toPocket(e) {
 			own = true
 		}
 		switch {
 		case own:
-			x.kind, x.other = kindOwnMove, other
+			x.kind, x.row, x.other = kindOwnMove, model.KindMove, other
 			moves = append(moves, model.Move{Account: e.Account, Key: e.Key, Other: other})
 		case !e.Credit:
 			x.kind = kindSpending
-		// Money back is known only where the bank ties it to a payment: on a card, or a direct debit paid back.
+		// A refund is known only where the bank ties it to a payment: on a card, or a direct debit paid back.
 		// Cash paid in, interest and other credits are no spending at all.
 		case e.Card.Last4 != "" || e.Kind == model.EntryCard || e.Kind == model.EntryDebit:
 			x.kind = kindRefund
@@ -261,7 +299,9 @@ func (s *sorter) learnBank(all []sorted) {
 		if x.Kind == model.EntryDebit {
 			s.debits[bank] = true
 		}
-		if x.kind == kindSpending && s.otherSide(x.Entry).Number() != "" {
+		// A repayment to the owner's own name says nothing of how the bank names the accounts of others.
+		party := s.otherSide(x.Entry)
+		if x.kind == kindSpending && party.Number() != "" && (!canPair(x.Entry) || !s.holder(party.Name)) {
 			s.numbers[bank] = true
 		}
 	}

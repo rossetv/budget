@@ -38,6 +38,10 @@ var states = []state{
 	{"soon", alex, "/", "renew Example Bank from Settings", soon},
 	{"slow", sam, "/", "the first read takes about a minute", slow},
 	{"purchases", alex, "/", "", now(purchases)},
+	{"every-kind", alex, "/", "open the list of every transaction", now(devbank.First().EveryKind)},
+	{"budget-due", alex, "/", "the budget's top-up is due today and has not come", now(devbank.First().BudgetDue)},
+	{"budget-late", alex, "/", "the budget's top-up was due yesterday and has not come", now(devbank.First().BudgetLate)},
+	{"budget-here", alex, "/", "the budget's top-up came today", topUpToday},
 	{"computer", sam, "/", "make the window wide", now(devbank.First)},
 	{"no-budget", sam, "/", "", now(devbank.First().NoTopUps)},
 	{"day", sam, "/", "", now(daily)},
@@ -78,7 +82,7 @@ var states = []state{
 	{"details", sam, "/", "open a purchase", withNoteAndReceipt},
 	{"debit", alex, "/", "open the direct debit", now(purchases)},
 	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
-	{"refund", alex, "/", "open the money back", now(purchases)},
+	{"refund", alex, "/", "open the refund", now(purchases)},
 	{"settings", alex, "/", "open Settings from the menu, where another bank can be connected", withSample},
 	{"updated", alex, "/", "open Settings, then the budgets: the days before this Monday are single days with no budget", updated},
 	{"settings-by-hand", alex, "/", "open Settings from the menu", settingsByHand},
@@ -649,6 +653,14 @@ func gone() devbank.Ledger {
 }
 
 func firstDay() devbank.Ledger { return devbank.First().Until(in2027(time.April, 30, 9, 50)) }
+
+// topUpToday has the week's top-up arrive on the day the state opens, so the row is marked as the budget's own.
+// The sample ledger tops up four days before its last day, so it is placed four days on and cut at the end of today.
+func topUpToday(ctx context.Context, h *household) error {
+	y, m, d := h.start.In(devbank.Zone).Date()
+	endOfToday := time.Date(y, m, d, 23, 59, 0, 0, devbank.Zone)
+	return h.connect(ctx, h.start, devbank.First().At(h.start.AddDate(0, 0, 4)).Until(endOfToday))
+}
 
 // daily has the pocket send 40 each morning.
 func daily() devbank.Ledger { return devbank.First().Daily(40_00) }

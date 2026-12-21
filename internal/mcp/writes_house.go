@@ -293,7 +293,7 @@ type trackingIn struct {
 
 type trackingState struct {
 	From   model.Date `json:"from"`   // empty when everything is tracked
-	Hidden int        `json:"hidden"` // purchases dated before it
+	Hidden int        `json:"hidden"` // counted purchases and refunds dated before it
 }
 
 type trackingChanged struct {

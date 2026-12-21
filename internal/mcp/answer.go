@@ -204,16 +204,27 @@ type purchase struct {
 	Date          model.Date `json:"date"`
 	Time          string     `json:"time"` // 15:04 in the person's time zone, empty when the bank gives no time
 	Amount        money      `json:"amount"`
-	MoneyBack     bool       `json:"moneyBack"`
+	Refund        bool       `json:"refund"` // a refund of spending: the amount is negative
 	Pending       bool       `json:"pending"`
-	Kind          string     `json:"kind"`
-	Card          *card      `json:"card"`
-	PaidBy        string     `json:"paidBy"`
-	PaidByYou     bool       `json:"paidByYou"`
-	Rate          *rate      `json:"rate,omitempty"` // how Amount was translated, for a purchase in a list
-	Original      *original  `json:"original"`
-	IBAN          string     `json:"iban"` // the other side's, empty when the bank gives none
-	CategoryID    int64      `json:"categoryId"`
+	Way           string     `json:"way"` // how it was paid: card, direct debit, bank transfer or other
+	// Kind is what sort of transaction it is: empty for a plain one, else move, exchange, check, cancelled,
+	// declined, scheduled, other or foreign.
+	Kind string `json:"kind"`
+	// As is what it counts as when it counts: spending, refund or income.
+	As string `json:"as"`
+	// Excluded transactions are in no total; ExcludedBy says who left it out: person or app.
+	Excluded   bool   `json:"excluded"`
+	ExcludedBy string `json:"excludedBy"`
+	// Locked says why the switch cannot be moved: top-up (always counted) or currency (never counted).
+	Locked     string    `json:"locked"`
+	TopUp      bool      `json:"topUp"` // the period's matched budget top-up
+	Card       *card     `json:"card"`
+	PaidBy     string    `json:"paidBy"`
+	PaidByYou  bool      `json:"paidByYou"`
+	Rate       *rate     `json:"rate,omitempty"` // how Amount was translated, for a purchase in a list
+	Original   *original `json:"original"`
+	IBAN       string    `json:"iban"` // the other side's, empty when the bank gives none
+	CategoryID int64     `json:"categoryId"`
 	// CategorySource says where the category came from: own (a category was chosen, for this purchase or
 	// remembered from its shop when it came in) or none (uncategorised).
 	CategorySource string    `json:"categorySource"`
@@ -262,7 +273,8 @@ func shortened(s string) string {
 func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me int64, from model.Currency) purchase {
 	out := purchase{
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
-		MoneyBack: p.Amount < 0, Pending: p.Pending, Kind: kinds[p.Way.Kind], PaidBy: names[p.By], PaidByYou: p.By == me,
+		Refund: p.As == model.FlowRefund, Pending: p.Pending, Way: kinds[p.Way.Kind], Kind: string(p.Kind), As: string(p.As),
+		Excluded: p.Excluded, ExcludedBy: string(p.ExcludedBy), Locked: string(p.Locked), TopUp: p.TopUp, PaidBy: names[p.By], PaidByYou: p.By == me,
 		IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)), HasReceipt: p.Receipt != "",
 		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText), Merchant: shortened(p.Merchant),
 			CustomName: shortened(customName(p)), Category: shortened(p.Category), Account: shortened(p.Account), Note: shortened(p.Note)},

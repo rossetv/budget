@@ -53,12 +53,54 @@ type shown struct {
 	owners map[model.Way]int64
 	model.Ledger
 	rules model.Rules
+	h     *household
+}
+
+// page is what the app gives Alex for the current week.
+func (s shown) page() model.PeriodPage {
+	s.t.Helper()
+	i := slices.IndexFunc(s.people, func(p model.Person) bool { return p.Email == alex })
+	if i < 0 {
+		s.t.Fatal("Alex is not there")
+	}
+	page, err := s.h.view.Period(s.t.Context(), s.people[i], 0)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return page
+}
+
+// rows are the page's purchases of the current week.
+func (s shown) rows() []model.Purchase {
+	var out []model.Purchase
+	for _, d := range s.page().Period.Days {
+		out = append(out, d.Purchases...)
+	}
+	return out
+}
+
+func (s shown) row(name string) (model.Purchase, bool) {
+	i := slices.IndexFunc(s.rows(), func(p model.Purchase) bool { return p.Name == name })
+	if i < 0 {
+		return model.Purchase{}, false
+	}
+	return s.rows()[i], true
+}
+
+func expected(late bool) func(shown) {
+	return func(s shown) {
+		e := s.page().Period.Now.Expected
+		s.is("the top-up is waited for", e != nil && e.Late == late && e.On != "")
+		for _, p := range s.rows() {
+			s.is("no row is marked as the top-up", !p.TopUp)
+		}
+	}
 }
 
 func look(t *testing.T, h *household) shown {
 	t.Helper()
 	ctx := t.Context()
-	s := shown{t: t, store: h.store, start: h.start}
+	s := shown{t: t, store: h.store, start: h.start, h: h}
 	var err error
 	ok := func() {
 		t.Helper()
@@ -359,6 +401,18 @@ var promises = map[string]func(shown){
 			named = named || m.Custom != ""
 		}
 		s.is("a merchant has a name of the household's own", named)
+	},
+	"every-kind": func(s shown) {
+		check, ok := s.row("Amazon")
+		s.is("the card check of nothing is left out", ok && check.Excluded && check.Amount == 0)
+		repaid, ok := s.row("Alex Robin Sample")
+		s.is("the card repayment to the holder's own name counts as spending",
+			ok && !repaid.Excluded && repaid.As == model.FlowSpending && repaid.Amount == 612_35)
+	},
+	"budget-due": expected(false), "budget-late": expected(true),
+	"budget-here": func(s shown) {
+		s.is("no top-up is waited for", s.page().Period.Now.Expected == nil)
+		s.is("a row is the budget's top-up", slices.ContainsFunc(s.rows(), func(p model.Purchase) bool { return p.TopUp }))
 	},
 	"purchases": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
 	"earlier": earlier, "earlier-1": earlier, "earlier-2": earlier, "earlier-3": earlier, "earlier-4": earlier, "earlier-5": earlier,

@@ -11,10 +11,10 @@ func TestTheOtherSideIsTheOneThatIsNotTheAccount(t *testing.T) {
 		want Party
 	}{
 		"paid":                          {Entry{Creditor: shop, Debtor: me}, shop},
-		"money back":                    {Entry{Credit: true, Creditor: shop, Debtor: me}, shop},
-		"money back, sides swapped":     {Entry{Credit: true, Creditor: me, Debtor: shop}, shop},
+		"refund":                        {Entry{Credit: true, Creditor: shop, Debtor: me}, shop},
+		"refund, sides swapped":         {Entry{Credit: true, Creditor: me, Debtor: shop}, shop},
 		"to the owner at another bank":  {Entry{Creditor: Party{Name: "Example Alex"}}, Party{Name: "Example Alex"}},
-		"money back from nobody named":  {Entry{Credit: true, Creditor: me}, Party{}},
+		"refund from nobody named":      {Entry{Credit: true, Creditor: me}, Party{}},
 		"from the same account somehow": {Entry{Credit: true, Creditor: me, Debtor: me}, me},
 	} {
 		if got := main.OtherSide(c.e); got != c.want {

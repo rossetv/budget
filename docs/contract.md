@@ -61,7 +61,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
 | `PUT /api/budgets/{first}` | site | admin | `BudgetInput` | 204, in place of that budget; errors as for `POST` |
 | `DELETE /api/budgets/{first}` | site | admin | | 204; 404; 409 `only-budget` |
-| `POST /api/categories` | site | person | `CategoryInput` | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
+| `PUT /api/purchases/{id}/excluded` | site | person | `{"excluded": bool}` | 204; 400 with field `excluded` when missing; 409 when the row is locked; 403 and 404 as above |
+| `POST /api/categories` | site | person | `CategoryInput`, with `income` for a category of money in | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
 | `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised |
 | `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
@@ -158,7 +159,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   read; for an entry not yet booked, the day of the read. A booked entry with none of them, like any entry it
   cannot read, makes that account's read fail as `ErrUnavailable`, without anything from the entry in the
   error. `ErrUnreadable` is kept for a bank that will not give the account. It gives the bank's `HOLD` as
-  pending, and works out `Entry.Kind` from the bank's codes, its description and the other side. A code with the word `REFUND` gives the card kind, so that a credit with it is money back for a purchase.
+  pending, and works out `Entry.Kind` from the bank's codes, its description and the other side. A code with the word `REFUND` gives the card way, so that a credit with it is a refund of a purchase. It also sets `Entry.Kind`: a move between own accounts or pockets, an exchange, a zero-amount check, a declined, cancelled or scheduled payment, another status, or `foreign` for a currency other than its account's.
 - `Entry.Day` is the day an entry counts on: the transaction date where the bank gives one, otherwise the booking
   date. It decides the day of a purchase and its period, the day of a top-up, and how far apart the two sides
   of a transfer are. The booking date is used only for the key and for how far back each read goes.
@@ -186,17 +187,24 @@ copy of it can find the number by trying every one; that is why the copies stay 
 The bank's reference is kept as it is, as both sides of a transfer can carry it; the time of day of an
 arrival comes from the entry in the account that counts. Traces are never shown as purchases.
 
+## Every transaction
+
+- The list holds every entry of the counted accounts, not only spending. A `Purchase` carries `kind` (empty for a plain one, else `move`, `exchange`, `check`, `declined`, `cancelled`, `scheduled`, `other` or `foreign`) and `as` (`spending`, `refund` or `income`; a refund has a negative `amount`). A row dated after the current period shows when its period comes.
+- `excluded` rows count in no total: day totals, `Spent`, budget left, Extra, pace and Claude's totals. `excludedBy` says `app` or `person`. The app excludes by default moves, exchanges, checks, declined, cancelled, scheduled and other-status payments, and `foreign` ones. Anyone flips a row with `PUT /api/purchases/{id}/excluded`.
+- `locked` is `top-up` for the matched budget's top-up (`topUp` is true on it), which always counts, and `currency` for a `foreign` row, which never does; both answer 409 to the call above.
+- The old rule that read a transfer to someone with the holder's name as an own move is gone. Past periods recount, so card repayments count as spending.
+
 ## Categories and merchants
 
-- A category is a name of 1 to 30 characters and one of `CategoryIcons`. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Any person changes the list; it is the household's.
+- A category is a name of 1 to 30 characters and one of `CategoryIcons`, on the spending list or, with `income`, the income list (`DefaultCategories` holds only spending categories; the income ones, Budget allowance, Salary, Interest, Gifts and Other income, are added by a store migration, under a suffixed name such as `Salary (income)` where the plain one was taken). Names are unique across both lists. The category a matched top-up takes has `allowance`. A payer remembers an income category as a shop remembers a spending one. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Any person changes the list; it is the household's.
 - A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`.
 - A purchase's category is its own pick (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), else the category remembered for its merchant (`Merchants`), else uncategorised. `Purchase.Category` and `CategoryID` are the result.
 - A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none); it has no `ownCategory` or `merchantCategoryId`.
 - A pending purchase's category, note and receipt follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads; a hold the bank cancels loses them after that.
-- Claude's `purchase` carries `categoryId` and `categorySource`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
+- Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 - Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude cannot write a note or a receipt.
-- `set_purchase_categories` takes a category id or `none` for each purchase; when one call gives a shop's purchases different categories, the last one is the shop's default. `set_merchant_category` sets only that default and changes no existing purchase.
+- `set_purchase_categories` takes a category id or `none` for each purchase; when one call gives a shop's purchases different categories, the last one is the shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
 
 ## The budget
 
@@ -236,6 +244,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   cut where that budget ends: the period in which another budget begins ends the day before and keeps its
   whole budget, and pace and "left by" use that end. Then it is cut at the tracking start. No period after
   the one holding today is made, so a budget that begins later changes nothing before its day.
+- Until a matched budget's top-up arrives, budget left is 0 and `Now.expected` (`amount`, `on`, `late`) is set. On the due day the budget line is hollow, "due today"; from the day after, `late` is true and it shows in the warning colour. The top-up row is tinted with a "Budget allowance" badge.
 - A matched budget follows its transfer's own days. When its first day is not one of them, it opens with a short
   period up to the next, whose budget is the latest such transfer before the first day, or none. `Opens` of
   `BudgetOutlook` is where the first full period begins.
@@ -388,6 +397,8 @@ name says which: `setup-*` is `Setup`, `profile-*` is `Profile`, `settings*` is 
 the rest are `PeriodPage`. `earlier-1` to `earlier-5` answer `ago=1` to `ago=5` beside any weekly one, and
 `earlier-month` beside `month`; `purchases` has one purchase of each kind, `disconnected-unread-*` is access that
 ended before the first read, and `plain` a bank that gives no card numbers, times or references.
+
+The program `go run ./cmd/dev` has states of its own, among them `every-kind` (one row of each kind), `budget-due`, `budget-late` and `budget-here`: `go run ./cmd/dev -state budget-due -day 2027-05-10`.
 
 They never reach the program. `internal/web` embeds files by kind (`static/*.html`, `static/*.css`, `static/*.js`,
 `static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.

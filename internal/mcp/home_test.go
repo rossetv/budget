@@ -64,7 +64,7 @@ type home struct {
 	shut      atomic.Bool
 }
 
-func newHome(t *testing.T) *home {
+func newHome(t *testing.T, extra ...model.Entry) *home {
 	t.Helper()
 	ctx := t.Context()
 	s, err := store.Open(ctx, t.TempDir())
@@ -98,13 +98,13 @@ func newHome(t *testing.T) *home {
 	rent.Kind, rent.Card, rent.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: "Sample Lettings", IBAN: rentIBAN}
 	h.must(s.SaveRead(ctx, model.Read{Connection: conn, At: noon.Add(-8 * time.Minute), Accounts: []model.AccountRead{{
 		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000},
-		Entries: []model.Entry{
+		Entries: append([]model.Entry{
 			shop(bought("2027-05-04", "1111", 98765), canaryShop),
 			shop(bought("2027-05-04", "3333", 4210), "Harbour Bakery"),
 			shop(bought("2027-05-03", "2222", 1999), "Corner Grocer"),
 			rent,
 			shop(bought("2026-12-10", "1111", 3000), "Winter Market"),
-		},
+		}, extra...),
 	}}}))
 	h.must(s.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
 		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 30000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil

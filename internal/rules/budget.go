@@ -72,40 +72,85 @@ func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	all, moves := r.sorter.sort(l, now.Location())
 	r.moves = moves
 	for _, x := range all {
-		if x.kind != kindSpending && x.kind != kindRefund {
-			continue
+		s := model.Spending{
+			Entry: x.Entry, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
+			Kind: x.row, As: x.Flow(),
 		}
-		cost := x.Amount
-		if x.kind == kindRefund {
-			cost = -cost
+		if x.row == model.KindForeign {
+			s.Original = ownAmount(x.Entry)
+		} else {
+			s.Cost = x.Amount
+			if x.Credit {
+				s.Cost = -s.Cost
+			}
+			s.Original = paidIn(x.Entry, r.currency, days)
 		}
-		r.all = append(r.all, model.Spending{
-			Entry: x.Entry, Cost: cost, Way: r.sorter.wayOf(x.Entry), Other: r.sorter.otherSide(x.Entry), At: x.at,
-			Original: paidIn(x.Entry, r.currency, days),
-		})
+		s.Excluded, s.ExcludedBy, s.Locked = r.exclusion(s)
+		r.all = append(r.all, s)
 	}
 	slices.SortFunc(r.all, func(a, b model.Spending) int {
 		return cmp.Or(cmp.Compare(b.Day(), a.Day()), b.At.Compare(a.At), cmp.Compare(a.Account, b.Account), cmp.Compare(a.Key, b.Key))
 	})
 	r.payments = newPayments(r.sorter.arrivals(all, r.today), r.today)
 	for _, x := range all {
-		if x.kind != kindIgnored && (r.first == "" || x.Day() < r.first) {
+		if r.first == "" || x.Day() < r.first {
 			r.first = x.Day()
 		}
 	}
-	r.spending = r.all[:len(r.all)-r.Hidden(l.Installation.TrackFrom)]
 	r.items = r.budgetItems()
 	r.divide()
+	r.markTopUps()
+	// Rows the bank dates after the current period, such as scheduled payments, show when their period comes.
+	ahead := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() <= r.whole[len(r.whole)-1].Last })
+	behind := len(r.all) - r.before(l.Installation.TrackFrom)
+	if ahead < 0 || ahead > behind {
+		ahead = behind
+	}
+	r.spending = r.all[ahead:behind]
 	return r
 }
 
-// Hidden relies on the purchases being newest first.
-func (r *Rules) Hidden(from model.Date) int {
+// exclusion is the one place that says whether a listed row is left out of the figures. Matching has been done
+// by now and never reads this: only the figures do. The app leaves out whatever is not a plain line; a person's
+// choice overrides that, except for a line in another currency, which has no amount to count.
+func (r *Rules) exclusion(s model.Spending) (bool, model.ExcludedBy, model.Locked) {
+	if s.Kind == model.KindForeign {
+		return true, model.ExcludedApp, model.LockedCurrency
+	}
+	if out, chosen := r.ledger.Exclusions[[2]string{s.Account, s.Key}]; chosen {
+		if out {
+			return true, model.ExcludedPerson, model.LockedNone
+		}
+		return false, model.ExcludedNone, model.LockedNone
+	}
+	if s.Kind != model.KindPlain {
+		return true, model.ExcludedApp, model.LockedNone
+	}
+	return false, model.ExcludedNone, model.LockedNone
+}
+
+// ownAmount is a line's amount in its own currency, for one that has no cost in the account's.
+func ownAmount(e model.Entry) *model.Original {
+	return &model.Original{Currency: e.Currency, Amount: decimal(e.Amount, model.CurrencyOf(e.Currency).Decimals)}
+}
+
+// before counts the rows dated before from, which come last, as the rows are newest first.
+func (r *Rules) before(from model.Date) int {
 	i := slices.IndexFunc(r.all, func(s model.Spending) bool { return s.Day() < from })
 	if i < 0 {
 		return 0
 	}
 	return len(r.all) - i
+}
+
+func (r *Rules) Hidden(from model.Date) int {
+	n := 0
+	for _, s := range r.all[len(r.all)-r.before(from):] {
+		if s.As != model.FlowIncome && !s.Excluded {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *Rules) Today() model.Date { return r.today }
@@ -137,7 +182,7 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 	sum := model.PeriodSum{Period: p.Period, Budget: p.budget}
 	for _, s := range r.spending {
 		if s.Day() >= p.First && s.Day() <= p.Last {
-			sum.Spent += s.Cost
+			sum.Spent += s.Spent()
 		}
 	}
 	if ago > 0 && p.budget != nil {
@@ -153,6 +198,7 @@ func (r *Rules) Now() model.Now {
 	now.BudgetLeft = budgetLeft(sum.Budget, sum.Spent, now.Balance)
 	now.Extra = now.Balance - now.BudgetLeft
 	now.Pace = r.pace(sum, now)
+	now.Expected = r.expected()
 	return now
 }
 

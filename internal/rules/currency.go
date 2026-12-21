@@ -63,7 +63,7 @@ func nameCurrency(days []model.DayRates, day model.Date, rate string) string {
 // roundestAmount finds, in a currency with the given decimals, the amount that turns into the account's amount
 // at the rate. That amount was rounded up to the cent, so the price lies just below it; the rate was rounded to
 // its last digit, so it is known to half a unit of it. The price lies strictly above the cent below the amount
-// and at most at the amount; money back may have been rounded either way, so it lies strictly between the cents
+// and at most at the amount; refund may have been rounded either way, so it lies strictly between the cents
 // either side. One fitting amount is exact. Of
 // several, the roundest is given and approximate is true; it is "" when none or no single roundest one is.
 func roundestAmount(amount, rate string, baseDecimals, decimals int, back bool) (string, bool) {
@@ -116,7 +116,7 @@ func fitting(amount, rate string, baseDecimals, decimals int, back bool) (first,
 	scale := new(big.Rat).SetInt(pow10(decimals))
 	eLow := new(big.Rat).Sub(e, unit)
 
-	// n/scale = rate * price, for a price in (eLow, e] (money back: (eLow, e+unit)) and a rate in [rLow, rHigh]
+	// n/scale = rate * price, for a price in (eLow, e] (refund: (eLow, e+unit)) and a rate in [rLow, rHigh]
 	first = floor(mul(eLow, rLow, scale))
 	first.Add(first, big.NewInt(1))
 	if back {

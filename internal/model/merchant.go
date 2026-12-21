@@ -2,11 +2,11 @@ package model
 
 import "strings"
 
-// RefundPrefix is how some banks begin the text of money back.
+// RefundPrefix is how some banks begin the text of a refund.
 const RefundPrefix = "Refund from "
 
 // OtherParty gives the other side of an entry paid from its account, among all the accounts the household
-// has. Where a bank names only the household on the other side, as some do for money back, the other side
+// has. Where a bank names only the household on the other side, as some do for a refund, the other side
 // is not known and the result is empty.
 func OtherParty(e Entry, accounts []Account) Party {
 	var from Account

@@ -11,11 +11,20 @@ func TestCategoriesStartWithTheBuiltInsAndCanBeChanged(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
 	ctx := t.Context()
-	equal(t, get[[]model.Category](t)(s.Categories(ctx)), model.DefaultCategories)
+	all := get[[]model.Category](t)(s.Categories(ctx))
+	equal(t, all[:len(model.DefaultCategories)], model.DefaultCategories)
+	var income []string
+	for _, c := range all[len(model.DefaultCategories):] {
+		if !c.Income || c.Allowance != (c.Name == "Budget allowance") {
+			t.Fatalf("%+v is not a plain income category", c)
+		}
+		income = append(income, c.Name)
+	}
+	equal(t, income, []string{"Budget allowance", "Salary", "Interest", "Gifts", "Other income"})
 
 	must(t, s.AddCategory(ctx, "Pets", "paw"))
 	cats := get[[]model.Category](t)(s.Categories(ctx))
-	if len(cats) != len(model.DefaultCategories)+1 || cats[len(cats)-1].Name != "Pets" || cats[len(cats)-1].Icon != "paw" {
+	if len(cats) != len(all)+1 || cats[len(cats)-1].Name != "Pets" || cats[len(cats)-1].Icon != "paw" {
 		t.Fatalf("Pets was not added: %+v", cats[len(cats)-1])
 	}
 	pets := cats[len(cats)-1].ID

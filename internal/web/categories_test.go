@@ -13,7 +13,21 @@ import (
 // withPurchase is a household whose Main account holds these purchases from Kestrel Market.
 func withPurchase(t *testing.T, references ...string) (*site, []string) {
 	t.Helper()
-	s := household(t)
+	var entries []model.Entry
+	for i, ref := range references {
+		entries = append(entries, model.Entry{
+			Account: "main", Reference: ref, Status: model.StatusBooked, Amount: 500 + model.Cents(i), Currency: "EUR",
+			Kind: model.EntryCard, BookingDate: "2027-03-01", Creditor: model.Party{Name: "Kestrel Market"},
+			Card: model.Card{Last4: "1111"},
+		})
+	}
+	return withEntries(t, entries)
+}
+
+// withEntries is a household whose Main account holds these entries.
+func withEntries(t *testing.T, entries []model.Entry, v ...model.View) (*site, []string) {
+	t.Helper()
+	s := household(t, v...)
 	ctx := t.Context()
 	main := model.Account{Hash: "main", UID: "uid-main", Holder: "Alex Example", Name: "Main", Kind: model.AccountCurrent,
 		IBAN: "IE29AIBK93115212345678", Currency: "EUR", State: model.AccountOpen}
@@ -28,14 +42,6 @@ func withPurchase(t *testing.T, references ...string) (*site, []string) {
 		if a.Hash == "main" {
 			ticks = a.Ticks
 		}
-	}
-	var entries []model.Entry
-	for i, ref := range references {
-		entries = append(entries, model.Entry{
-			Account: "main", Reference: ref, Status: model.StatusBooked, Amount: 500 + model.Cents(i), Currency: "EUR",
-			Kind: model.EntryCard, BookingDate: "2027-03-01", Creditor: model.Party{Name: "Kestrel Market"},
-			Card: model.Card{Last4: "1111"},
-		})
 	}
 	must(t, s.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{
 		Account: "main", Ticks: ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 10000}, Entries: entries,
@@ -67,8 +73,14 @@ func TestAnyPersonChangesTheCategories(t *testing.T) {
 		}
 		return out
 	}
-	if cats := settings().Categories; len(cats) != len(model.DefaultCategories) {
-		t.Fatalf("a new household has %d categories, want the built-ins", len(cats))
+	spending := 0
+	for _, c := range settings().Categories {
+		if !c.Income {
+			spending++
+		}
+	}
+	if spending != len(model.DefaultCategories) {
+		t.Fatalf("a new household has %d spending categories, want the built-ins", spending)
 	}
 
 	for _, c := range []struct {

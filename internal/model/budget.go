@@ -116,4 +116,7 @@ type Ledger struct {
 	Kept         Kept
 	Categories   []Category // every category there is, in the order they were made
 	Merchants    []Merchant // the merchants a person has renamed or given a default category
+	// Exclusions holds a person's choice for an entry, by account and key: true left it out, false put it
+	// in. An entry not in it follows the app's default.
+	Exclusions map[[2]string]bool
 }

@@ -389,6 +389,22 @@
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
 
+  // The day a budget is due: "today", a weekday within a week of today, or the date.
+  function dueDay({ on: date }) {
+    const gap = Math.abs(daysBetween(view.page.today, date));
+    if (gap === 0) return 'today';
+    if (gap <= 6) return weekday(date);
+    return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
+  }
+
+  function dueWords(period) {
+    const { expected } = period.now;
+    const said = named(period);
+    if (!expected.late) return `${said.budget} hasn’t arrived yet. It’s due ${dueDay(expected)}.`;
+    const late = daysBetween(expected.on, view.page.today);
+    return `${said.budget} is ${late === 1 ? 'a day' : `${late} days`} late. It was due ${dueDay(expected)}.`;
+  }
+
   // Only a budget matched with a transfer speaks of a top-up.
   function paceWords(period) {
     if (!period.now.pace) return '';
@@ -429,6 +445,7 @@
   function toneOf(period) {
     if (view.ago) return 'past';
     if (isOld()) return 'old';
+    if (period.now.expected?.late) return 'fast';
     return ['spent', 'runs-out'].includes(period.now.pace?.kind) ? 'fast' : 'ok';
   }
   function tint(tone) {
@@ -516,7 +533,9 @@
         ? pastWords(w)
         : isOld()
           ? `Not updated since ${when(page.updated)}. The real amount may be lower.`
-          : paceWords(w);
+          : w.now.expected
+            ? dueWords(w)
+            : paceWords(w);
     // A day has no pace to tell, and then nothing stands between the amount and the bar.
     say.classList.toggle('empty', !sentence);
     text(say, sentence || ' ', 0, 8, still);
@@ -526,16 +545,20 @@
     bar.classList.toggle('two', extra > 0 && budget > 0);
     vars(bar.children[0], { '--v': `${budget}%` });
     vars(bar.children[1], { '--l': `${budget}%`, '--v': `${extra}%` });
-    rowsOfSplit(past ? 'past' : w.budget === null ? 'extra' : 'budget', named(w), still);
+    rowsOfSplit(past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget', named(w), still);
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);
     else {
-      if (w.budget !== null) {
-        const left = cash(w.now.budgetLeft);
+      const coming = w.now.expected;
+      split.firstElementChild.classList.toggle('due', !!coming);
+      split.firstElementChild.classList.toggle('late', !!coming?.late);
+      if (coming || w.budget !== null) {
+        const left = cash(coming ? coming.amount : w.now.budgetLeft);
         roll(figures[0], left, still);
-        $('.of', split).textContent = `of ${round(w.budget)}`;
+        const of = coming ? `due ${dueDay(coming)}` : `of ${round(w.budget)}`;
+        $('.of', split).textContent = of;
         // Longer figures, as in yen or past a thousand, still fit on one line on a phone.
-        split.classList.toggle('tight', left.length + round(w.budget).length > 13);
+        split.classList.toggle('tight', left.length + of.length > 13);
       }
       roll(figures.at(-1), cash(w.now.extra), still);
     }
@@ -807,27 +830,62 @@
 
   const categoryOf = (p) => (view.page.categories || []).find((c) => c.id === p.categoryId);
 
+  // Rows with no face show a mark instead; a missing icon falls back to the tag.
+  const markIcon = (name) => (icons[name] || kit.catIcon)();
+  const markOf = { move: 'between', exchange: 'exchange', check: 'check', foreign: 'globe' };
+
+  // What a row is, when it is not a plain purchase.
+  function rowKind(p) {
+    if (p.kind === 'check') return p.way.kind === 'card' ? 'card check' : 'no amount';
+    return {
+      move: 'between your accounts',
+      exchange: 'exchange',
+      cancelled: 'cancelled',
+      declined: 'declined',
+      scheduled: 'scheduled',
+      other: 'not booked',
+      foreign: 'other currency',
+    }[p.kind];
+  }
+
+  function kindWord(p) {
+    const word = rowKind(p);
+    if (word) return word;
+    if (p.as === 'refund') return 'refund';
+    if (p.as === 'income') return 'money in';
+    return p.excluded && p.excludedBy === 'person' ? 'excluded' : '';
+  }
+
+  const counts = (p) => !p.excluded && (p.as === 'spending' || p.as === 'refund');
+
   function row(p) {
-    const back = p.amount < 0;
+    const moneyIn = p.as === 'refund' || p.as === 'income';
+    const green = moneyIn && !p.excluded;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
     const cat = p.category ? categoryOf(p) : null;
-    const { big, small } = amounts(p);
+    let { big, small } = amounts(p);
+    if (p.kind === 'foreign') {
+      big = p.original?.amount ? paidAs(p.original) : '';
+      small = '';
+    }
+    const mark = !p.by && (markOf[p.kind] || (p.as === 'income' ? 'in' : 'tag'));
     return h(
-      'li',
+      `li${p.topUp ? '.topup' : ''}${p.excluded ? '.off' : ''}`,
       h(
         'button.buy',
         { 'data-k': keys.get(p), onclick: (e) => budget.details(p, e.currentTarget) },
-        face(buyer(p.by)),
+        mark ? h(`span.mark${green ? '.in' : ''}`, markIcon(mark)) : face(buyer(p.by)),
         h(
           'span.what',
           h('b', p.name),
-          h('small', capital([p.time, how, back && 'money back'].filter(Boolean).join(', '))),
-          p.category && h('small.cat', kit.catIcon(cat?.icon), p.category),
+          h('small', capital([p.time, how, kindWord(p)].filter(Boolean).join(', '))),
+          p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
+          p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
           'span.sum',
-          h(`em${back ? '.back' : ''}`, back && '+', big),
+          h(`em${green ? '.back' : ''}`, moneyIn && p.amount !== 0 && '+', big),
           small && h('small', small),
         ),
       ),
@@ -857,7 +915,7 @@
               '.day',
               { 'data-k': d.date },
               h('h3', dayName(d.date, period)),
-              h('span', cash(d.total, false, ago)),
+              h('span', d.purchases.some(counts) ? cash(d.total, false, ago) : ''),
             ),
             h('ul', d.purchases.map(row)),
           ),
@@ -1286,7 +1344,9 @@
     const news = fresh.days.flatMap((d) => d.purchases).filter((p) => !known.has(keys.get(p)));
     if (news.length > 1) toast(`${news.length} new purchases`, true);
     else if (!news.length) toast(`Nothing new since ${since}`, true);
-    else if (news[0].amount < 0) toast(`Money back, ${cash(-news[0].amount)}`, true);
+    else if (news[0].as === 'refund') toast(`Refund, ${cash(-news[0].amount)}`, true);
+    else if (news[0].as === 'income') toast(`Money in, ${cash(-news[0].amount)}`, true);
+    else if (news[0].as !== 'spending') toast('1 new transaction', true);
     else toast(`1 new purchase, ${cash(news[0].amount)}`, true);
   }
 
@@ -1501,6 +1561,7 @@
     cash,
     when,
     amounts,
+    rowKind,
     menu,
     openMenu,
     turn,

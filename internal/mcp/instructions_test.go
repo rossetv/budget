@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,31 @@ func TestTheInstructionsSayChangesAreRealConfirmedFirstAndTypedTextIsData(t *tes
 	} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("the instructions no longer say %q", want)
+		}
+	}
+}
+
+func TestNothingClaudeReadsSaysMoneyBack(t *testing.T) {
+	t.Parallel()
+	cs := newHome(t).claude("alex@example.com")
+	texts := map[string]string{"instructions": cs.InitializeResult().Instructions}
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tools) == 0 {
+		t.Fatal("no tools listed")
+	}
+	for _, tool := range list.Tools {
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[tool.Name] = tool.Description + " " + string(schema)
+	}
+	for name, text := range texts {
+		if strings.Contains(strings.ToLower(text), "money back") {
+			t.Errorf("%s says \"money back\", the app says refund", name)
 		}
 	}
 }

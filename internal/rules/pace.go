@@ -7,7 +7,7 @@ import "github.com/rossetv/budget/internal/model"
 func (r *Rules) pace(p model.PeriodSum, now model.Now) *model.Pace {
 	passed := model.Cents(p.First.DaysTo(r.today) + 1)
 	ahead := model.Cents(r.today.DaysTo(p.Last))
-	// More money back than spent does not mean that money keeps coming.
+	// More refunds than spent does not mean that money keeps coming.
 	spent := max(0, p.Spent)
 	coming := (2*spent*ahead + passed) / (2 * passed)
 	switch {
@@ -33,7 +33,7 @@ func (r *Rules) pace(p model.PeriodSum, now model.Now) *model.Pace {
 
 func (r *Rules) bought(p model.PeriodSum) bool {
 	for _, s := range r.spending {
-		if s.Cost > 0 && s.Day() >= p.First && s.Day() <= p.Last {
+		if s.Spent() > 0 && s.Day() >= p.First && s.Day() <= p.Last {
 			return true
 		}
 	}

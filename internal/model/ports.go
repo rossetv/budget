@@ -29,6 +29,7 @@ var (
 	ErrNoRate        = errors.New("no rate is known for these currencies")
 	ErrNameTaken     = errors.New("another category has that name")
 	ErrNoCategory    = errors.New("no such category")
+	ErrWrongList     = errors.New("a category of the other list: spending and refunds take a spending category, money in an income one")
 )
 
 // NotTrackedError is an ErrOutOfReach for a day before the tracking start, which From is.
@@ -107,6 +108,8 @@ type Store interface {
 	Categories(ctx context.Context) ([]Category, error)
 	// AddCategory adds one, ErrNameTaken when another has that name.
 	AddCategory(ctx context.Context, name, icon string) error
+	// AddIncomeCategory adds one to the list for money in, ErrNameTaken when another has that name.
+	AddIncomeCategory(ctx context.Context, name, icon string) error
 	// RenameCategory puts another name and icon on one; ErrNotFound, or ErrNameTaken for a name another has.
 	RenameCategory(ctx context.Context, id int64, name, icon string) error
 	// RemoveCategory deletes one. Purchases and merchants that had it become uncategorised.
@@ -115,12 +118,18 @@ type Store interface {
 	// bank's own. The store makes the key with MerchantKey.
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	// SetMerchantCategory makes a category the default for the merchant's purchases from now on, or removes it
-	// with nil; the ones already there keep what they show. ErrNoCategory for one that does not exist.
+	// with nil; the ones already there keep what they show. ErrNoCategory for one that does not exist, ErrWrongList for an income one.
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
+	// SetPayerCategory is SetMerchantCategory for the money in from a payer, with an income category;
+	// ErrWrongList for a spending one.
+	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
 	// SetPurchaseCategory sets a purchase's category by Purchase.ID, 0 for none, and makes it the category of
 	// the merchant's purchases from now on; the ones already there keep what they show. ErrNotFound for an
-	// unknown id, ErrNoCategory for a missing category.
+	// unknown id, ErrNoCategory for a missing category, ErrWrongList for one from the other list than the
+	// purchase's: money in takes an income category, the rest a spending one.
 	SetPurchaseCategory(ctx context.Context, id string, category int64) error
+	// SetExcluded leaves a purchase out of the figures, or counts it, by Purchase.ID. ErrNotFound for an unknown id.
+	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
 	SetNote(ctx context.Context, id, text string) error
 	// SetReceipt keeps a purchase's receipt photo and gives its version, a short hash of the bytes.
@@ -239,19 +248,96 @@ type Rules interface {
 	Plan(e BudgetEdit) (BudgetPlan, error)
 	// Outlook is what the edit would do, with the errors of Plan.
 	Outlook(e BudgetEdit) (BudgetOutlook, error)
-	// Hidden counts the purchases dated before from, whatever the tracking start is. Spending gives only
-	// those from the start on.
+	// Hidden counts the purchases and refunds dated before from that are not left out of the figures, whatever
+	// the tracking start is. Spending gives only the rows from the start on.
 	Hidden(from Date) int
 }
 
-// Spending is a purchase, or money back for one.
+// Spending is a listed transaction: a purchase, a refund of one, or money in, of any kind.
 type Spending struct {
 	Entry
-	Cost     Cents // negative for money back
-	Way      Way
-	Other    Party     // the other side, as Account.OtherSide
-	At       time.Time // zero when the bank gives no time on Entry.Day
-	Original *Original // as Purchase.Original
+	Cost       Cents // money out positive, money in negative, whether refund or income; 0 for a foreign one
+	Way        Way
+	Other      Party     // the other side, as Account.OtherSide
+	At         time.Time // zero when the bank gives no time on Entry.Day
+	Original   *Original // as Purchase.Original; a foreign row's own amount
+	Kind       Kind      // what sort of line it is, empty for a plain one
+	As         Flow      // what it counts as when it counts
+	Excluded   bool
+	ExcludedBy ExcludedBy
+	Locked     Locked
+	TopUp      bool // the period's matched top-up
+}
+
+// Kind is what sort of line a listed transaction is; empty for a plain one.
+type Kind string
+
+const (
+	KindPlain     Kind = ""
+	KindMove      Kind = "move" // between the household's own accounts
+	KindExchange  Kind = "exchange"
+	KindCheck     Kind = "check" // an amount of nothing
+	KindCancelled Kind = "cancelled"
+	KindDeclined  Kind = "declined"
+	KindScheduled Kind = "scheduled"
+	KindOther     Kind = "other"
+	KindForeign   Kind = "foreign" // in a currency other than its account's
+)
+
+// Flow is what a transaction counts as: spending, a refund of spending, or income.
+type Flow string
+
+const (
+	FlowSpending Flow = "spending"
+	FlowRefund   Flow = "refund"
+	FlowIncome   Flow = "income"
+)
+
+// ExcludedBy says who left a transaction out of the figures.
+type ExcludedBy string
+
+const (
+	ExcludedNone   ExcludedBy = ""
+	ExcludedPerson ExcludedBy = "person"
+	ExcludedApp    ExcludedBy = "app"
+)
+
+// Locked says why the switch to exclude a transaction cannot be moved.
+type Locked string
+
+const (
+	LockedNone     Locked = ""
+	LockedTopUp    Locked = "top-up"   // the matched top-up: always counted
+	LockedCurrency Locked = "currency" // another currency: never counted
+)
+
+// Flow decides from the entry alone what it counts as: money out is spending; money in on a card, or a
+// direct debit paid back, is a refund of spending; any other money in is income.
+func (e Entry) Flow() Flow {
+	switch {
+	case !e.Credit:
+		return FlowSpending
+	case e.Card.Last4 != "" || e.Kind == EntryCard || e.Kind == EntryDebit:
+		return FlowRefund
+	default:
+		return FlowIncome
+	}
+}
+
+// Spent is the cost when it counts as spending or a refund, else 0.
+func (s Spending) Spent() Cents {
+	if s.Excluded || s.As == FlowIncome {
+		return 0
+	}
+	return s.Cost
+}
+
+// Income is the money in when it counts as income, else 0.
+func (s Spending) Income() Cents {
+	if s.Excluded || s.As != FlowIncome {
+		return 0
+	}
+	return -s.Cost
 }
 
 // View gives what one person may see, for the page and for Claude alike.

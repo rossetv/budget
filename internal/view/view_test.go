@@ -52,6 +52,10 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		}
 		// These rows are dated past the time the stored national bank rates name a currency in: see the test below.
 		want.ID, want.Reference, want.Account = got.ID, got.Reference, "Main"
+		want.As = model.FlowSpending
+		if want.Amount < 0 {
+			want.As = model.FlowRefund
+		}
 		if a, b := asJSON(t, one.Purchases[0]), asJSON(t, want); a != b {
 			t.Errorf("got  %s\nwant %s", a, b)
 		}
@@ -161,7 +165,7 @@ func TestARangeOfPurchasesHoldsItsFirstAndLastDay(t *testing.T) {
 	h := withBankRows(t)
 	list, err := h.Purchases(t.Context(), h.alex, "2027-04-17", "2027-04-19")
 	h.must(err)
-	if n := len(list.Purchases); n != 7 || list.Purchases[0].Date != "2027-04-19" || list.Purchases[n-1].Date != "2027-04-17" {
+	if n := len(list.Purchases); n != 9 || list.Purchases[0].Date != "2027-04-19" || list.Purchases[n-1].Date != "2027-04-17" {
 		t.Errorf("got %d purchases: %s", n, asJSON(t, list.Purchases))
 	}
 }
@@ -172,7 +176,7 @@ func TestAWayOfPayingThatChangesHandsTakesItsEarlierPurchasesAlong(t *testing.T)
 	buyers := func(way model.Way) map[int64]int {
 		out := map[int64]int{}
 		for _, p := range h.purchases(h.alex).Purchases {
-			if p.Way == way {
+			if p.Way == way && p.By != 0 {
 				out[p.By]++
 			}
 		}

@@ -195,7 +195,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
-		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts"} {
+		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts", "exclusions"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
 				return err
 			}

@@ -93,7 +93,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           }
         ]
       },
@@ -125,7 +127,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           },
           {
             "id": "37c048759fe25e2a1934e5ca76447e19",
@@ -151,7 +155,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           }
         ]
       },
@@ -183,7 +189,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           }
         ]
       },
@@ -215,7 +223,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           }
         ]
       },
@@ -247,7 +257,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           }
         ]
       },
@@ -279,7 +291,9 @@
             "category": "",
             "categoryId": 0,
             "note": "",
-            "receipt": ""
+            "receipt": "",
+            "as": "spending",
+            "excluded": false
           }
         ]
       }
@@ -290,62 +304,105 @@
     {
       "id": 1,
       "name": "Groceries",
-      "icon": "cart"
+      "icon": "cart",
+      "income": false
     },
     {
       "id": 2,
       "name": "Eating out",
-      "icon": "fork"
+      "icon": "fork",
+      "income": false
     },
     {
       "id": 3,
       "name": "Transport",
-      "icon": "bus"
+      "icon": "bus",
+      "income": false
     },
     {
       "id": 4,
       "name": "Shopping",
-      "icon": "bag"
+      "icon": "bag",
+      "income": false
     },
     {
       "id": 5,
       "name": "Bills & utilities",
-      "icon": "bolt"
+      "icon": "bolt",
+      "income": false
     },
     {
       "id": 6,
       "name": "Entertainment",
-      "icon": "play"
+      "icon": "play",
+      "income": false
     },
     {
       "id": 7,
       "name": "Health & beauty",
-      "icon": "heart"
+      "icon": "heart",
+      "income": false
     },
     {
       "id": 8,
       "name": "Travel",
-      "icon": "plane"
+      "icon": "plane",
+      "income": false
     },
     {
       "id": 9,
       "name": "Home",
-      "icon": "house"
+      "icon": "house",
+      "income": false
     },
     {
       "id": 10,
       "name": "Cash",
-      "icon": "cash"
+      "icon": "cash",
+      "income": false
     },
     {
       "id": 11,
       "name": "Fees & charges",
-      "icon": "receipt"
+      "icon": "receipt",
+      "income": false
     },
     {
       "id": 12,
       "name": "Other",
-      "icon": "tag"
+      "icon": "tag",
+      "income": false
+    },
+    {
+      "id": 13,
+      "name": "Budget allowance",
+      "icon": "house",
+      "income": true,
+      "allowance": true
+    },
+    {
+      "id": 14,
+      "name": "Salary",
+      "icon": "cash",
+      "income": true
+    },
+    {
+      "id": 15,
+      "name": "Interest",
+      "icon": "star",
+      "income": true
+    },
+    {
+      "id": 16,
+      "name": "Gifts",
+      "icon": "gift",
+      "income": true
+    },
+    {
+      "id": 17,
+      "name": "Other income",
+      "icon": "tag",
+      "income": true
     }
   ],
   "timeZone": "Europe/Dublin"

@@ -19,10 +19,11 @@ const maxRows = 200
 const maxSearch = 100
 
 func (t *tools) explore(s *sdk.Server) {
-	read(s, "list_categories", "The categories, each with its id, name, icon, how many purchases it holds between two days and what they add up to, and the same for the purchases with no category. Use it to find a category's id, or to see where the money went by category.", t.categories)
-	read(s, "find_purchases", "Purchases that match all of the filters given, newest first, 100 at a time with the number of all that match. Each has its id, day, amount, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: it has a category; none: uncategorised), and the household's note if any. Use uncategorised to find what still needs a category. When next is given, more match: call again with the same filters and that next.", t.find)
+	read(s, "income_totals", "What came in between two days, left-out transactions excluded, added up by income category (with the money in that has no income category) and by the budget's own period, oldest first, with the total. A refund from a shop is not income. Amounts are positive.", t.income)
+	read(s, "list_categories", "The categories, each with its id, name, icon, which list it is on (income: the list for money in; otherwise the spending list; allowance: the one a matched budget top-up takes), how many counted purchases it holds between two days and what they add up to, and the same for the purchases with no category. Excluded transactions are not counted. Use it to find a category's id, or to see where the money went by category.", t.categories)
+	read(s, "find_purchases", "Transactions that match all of the filters given, newest first, 100 at a time with the number of all that match; with no kind, as or excluded filter, every transaction matches, the excluded ones too. Each has its id, day, amount, kind, as (spending, refund or income), excluded and excludedBy, topUp, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: it has a category; none: uncategorised), and the household's note if any. Use uncategorised to find what still needs a category. When next is given, more match: call again with the same filters and that next.", t.find)
 	read(s, "list_merchants", "The shops purchases were made at between two days, by the bank's own name for them: the household's custom name if any, the category its later purchases start with, if any, how many purchases and what they add up to. Biggest first, 200 at a time with the number of all shops. When next is given, more shops follow: call again with the same days and that next.", t.merchants)
-	read(s, "spending_totals", "What was spent between two days, added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'. When the amounts are translated, the account's own total is of the first span only.", t.totals)
+	read(s, "spending_totals", "What was spent between two days (excluded transactions and income are left out), added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'. When the amounts are translated, the account's own total is of the first span only.", t.totals)
 }
 
 type exploreRange struct {
@@ -123,6 +124,8 @@ func slotOf(s view.Slot, cur model.Currency) slot {
 type categoryRow struct {
 	ID        int64        `json:"id"`
 	Icon      string       `json:"icon"`
+	Income    bool         `json:"income"`    // on the list for money in, not the spending list
+	Allowance bool         `json:"allowance"` // the category a matched budget top-up takes
 	Untrusted categoryName `json:"untrusted"`
 	slot
 }
@@ -164,7 +167,7 @@ func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, e
 	out := categories{Currency: cur.Code, From: r.From, To: r.To, VisibleFrom: since, Categories: []categoryRow{},
 		Uncategorised: slotOf(sum.Uncategorised.Slot, cur)}
 	for _, c := range sum.Categories {
-		out.Categories = append(out.Categories, categoryRow{ID: c.ID, Icon: c.Icon, Untrusted: categoryName{shortened(c.Name)}, slot: slotOf(c.Slot, cur)})
+		out.Categories = append(out.Categories, categoryRow{ID: c.ID, Icon: c.Icon, Income: c.Income, Allowance: c.Allowance, Untrusted: categoryName{shortened(c.Name)}, slot: slotOf(c.Slot, cur)})
 	}
 	if tr := translation(sum.Basis, "all"); tr != nil {
 		all := tr.both(tr.shown, tr.account, cur)
@@ -177,13 +180,44 @@ func (t *tools) categories(ctx context.Context, in exploreRange) (any, string, e
 
 type findIn struct {
 	exploreRange
-	CategoryID    int64   `json:"category_id,omitempty" jsonschema:"only purchases showing this category, by its id from list_categories"`
-	Uncategorised bool    `json:"uncategorised,omitempty" jsonschema:"only purchases with no category"`
-	Merchant      string  `json:"merchant,omitempty" jsonschema:"only purchases from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
-	Text          string  `json:"text,omitempty" jsonschema:"only purchases with this text in the name, the shop or the bank's text; case does not matter"`
-	Min           *string `json:"min,omitempty" jsonschema:"only purchases of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
-	Max           *string `json:"max,omitempty" jsonschema:"only purchases of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; money back is negative"`
-	Next          string  `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
+	CategoryID    int64  `json:"category_id,omitempty" jsonschema:"only transactions showing this category, by its id from list_categories"`
+	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only transactions with no category"`
+	Merchant      string `json:"merchant,omitempty" jsonschema:"only transactions from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
+	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop or the bank's text; case does not matter"`
+	rowFilter
+	Min  *string `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
+	Max  *string `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
+	Next string  `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
+}
+
+// rowFilter narrows transactions by what sort they are and whether the figures leave them out.
+type rowFilter struct {
+	Kind     string `json:"kind,omitempty" jsonschema:"only transactions of this kind: plain, move, exchange, check, cancelled, declined, scheduled, other or foreign"`
+	As       string `json:"as,omitempty" jsonschema:"only transactions that count as spending, refund or income"`
+	Excluded *bool  `json:"excluded,omitempty" jsonschema:"true for only the transactions left out of every total, false for only those counted"`
+}
+
+func (r rowFilter) parse() (*model.Kind, model.Flow, error) {
+	var kind *model.Kind
+	switch k := model.Kind(r.Kind); k {
+	case "":
+	case "plain":
+		kind = new(model.Kind)
+	case model.KindMove, model.KindExchange, model.KindCheck, model.KindCancelled, model.KindDeclined, model.KindScheduled, model.KindOther, model.KindForeign:
+		kind = &k
+	default:
+		return nil, "", badInput{"kind", "kind is plain, move, exchange, check, cancelled, declined, scheduled, other or foreign."}
+	}
+	switch as := model.Flow(r.As); as {
+	case "", model.FlowSpending, model.FlowRefund, model.FlowIncome:
+		return kind, as, nil
+	}
+	return nil, "", badInput{"as", "as is spending, refund or income."}
+}
+
+// match is the filter applied to a list that is already in hand.
+func (r rowFilter) match(kind *model.Kind, as model.Flow, p model.Purchase) bool {
+	return (kind == nil || p.Kind == *kind) && (as == "" || p.As == as) && (r.Excluded == nil || p.Excluded == *r.Excluded)
 }
 
 // found is one purchase of a search: what is needed to tell it apart and to put a category on it.
@@ -191,6 +225,11 @@ type found struct {
 	ID             string     `json:"id"`
 	Date           model.Date `json:"date"`
 	Amount         money      `json:"amount"`
+	Kind           string     `json:"kind"` // empty for a plain one
+	As             string     `json:"as"`
+	Excluded       bool       `json:"excluded"`
+	ExcludedBy     string     `json:"excludedBy"`
+	TopUp          bool       `json:"topUp"`
 	CategoryID     int64      `json:"categoryId"`
 	CategorySource string     `json:"categorySource"` // own or none
 	Untrusted      foundNames `json:"untrusted"`
@@ -237,7 +276,10 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		return nil, "", badInput{"uncategorised", "uncategorised and category_id cannot both be asked for."}
 	}
 	f := view.Filter{From: r.From, To: r.To, CategoryID: in.CategoryID, Uncategorised: in.Uncategorised,
-		Merchant: in.Merchant, Text: in.Text}
+		Merchant: in.Merchant, Text: in.Text, Excluded: in.Excluded}
+	if f.Kind, f.As, err = in.parse(); err != nil {
+		return nil, "", err
+	}
 	if in.Min != nil || in.Max != nil {
 		f.Bounds = func(shown model.Currency) (lo, hi *model.Cents, err error) {
 			decimals := shown.Decimals
@@ -277,7 +319,8 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 			out.Rate = rateOf(b.Rate)
 		}
 		out.Purchases = append(out.Purchases, found{
-			ID: b.ID, Date: b.Date, Amount: m, CategoryID: b.CategoryID, CategorySource: string(b.Source),
+			ID: b.ID, Date: b.Date, Amount: m, Kind: string(b.Kind), As: string(b.As), Excluded: b.Excluded,
+			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source),
 			Untrusted: foundNames{Name: shortened(b.Name), Merchant: shortened(b.Merchant), CustomName: shortened(customName(b.Purchase)),
 				Category: shortened(b.Category), Note: shortened(b.Note)},
 		})
@@ -546,4 +589,59 @@ func matches(n int) string {
 		return "matches"
 	}
 	return "match"
+}
+
+type periodGroup struct {
+	First model.Date `json:"first"`
+	Label string     `json:"label"`
+	slot
+}
+
+type incomeAnswer struct {
+	Currency      string        `json:"currency"`
+	From          model.Date    `json:"from"`
+	To            model.Date    `json:"to"`
+	VisibleFrom   model.Date    `json:"visibleFrom,omitempty"`
+	Categories    []categoryRow `json:"categories"` // the income categories
+	Uncategorised slot          `json:"uncategorised"`
+	Periods       []periodGroup `json:"periods"` // oldest first
+	slot
+	// All is the total with the account's own beside it; only when the figures are translated.
+	All  *money `json:"all,omitempty"`
+	Rate *rate  `json:"rate,omitempty"`
+}
+
+func (t *tools) income(ctx context.Context, in exploreRange) (any, string, error) {
+	r, err := in.days()
+	if err != nil {
+		return nil, "", err
+	}
+	sum, err := t.view.IncomeTotals(ctx, t.me, r.From, r.To)
+	if err != nil {
+		return nil, "", err
+	}
+	note, since, err := reached(sum.Basis, r)
+	if err != nil {
+		return nil, "", err
+	}
+	if sum.Currency.Code == "" {
+		return noFigures("categories")
+	}
+	cur := sum.Currency
+	out := incomeAnswer{Currency: cur.Code, From: r.From, To: r.To, VisibleFrom: since, Categories: []categoryRow{}, Periods: []periodGroup{},
+		Uncategorised: slotOf(sum.Uncategorised.Slot, cur), slot: slotOf(sum.Slot, cur)}
+	for _, c := range sum.Categories {
+		out.Categories = append(out.Categories, categoryRow{ID: c.ID, Icon: c.Icon, Income: c.Income, Allowance: c.Allowance,
+			Untrusted: categoryName{shortened(c.Name)}, slot: slotOf(c.Slot, cur)})
+	}
+	for _, g := range sum.Periods {
+		out.Periods = append(out.Periods, periodGroup{First: model.Date(g.Key), Label: g.Label, slot: slotOf(g.Slot, cur)})
+	}
+	if tr := translation(sum.Basis, "all"); tr != nil {
+		all := tr.both(tr.shown, tr.account, cur)
+		out.Rate, out.All = tr.rate, &all
+	}
+	said := fmt.Sprintf("%s came in, %s in all, in %s and %s.", plural(out.Count, "transaction"), out.Total,
+		plural(len(out.Categories), "income category"), plural(len(out.Periods), "period"))
+	return out, said + translatedSaid(out.Rate) + note + basisSaid(sum.Basis), nil
 }
