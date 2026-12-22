@@ -133,8 +133,9 @@ func TestAHiddenPurchaseAndOneThatNeverWasAreRefusedAlike(t *testing.T) {
 		}
 	}
 	h.trackFrom("2027-04-30")
-	_, a := h.Purchase(t.Context(), h.alex, old.ID)
-	_, b := h.Purchase(t.Context(), h.alex, "no such purchase")
+	// Not the account's owner, who opens all of it.
+	_, a := h.Purchase(t.Context(), h.sam, old.ID)
+	_, b := h.Purchase(t.Context(), h.sam, "no such purchase")
 	var untracked *model.NotTrackedError
 	if !errors.As(a, &untracked) || a.Error() != b.Error() {
 		t.Errorf("a hidden purchase gives %v, none at all %v", a, b)

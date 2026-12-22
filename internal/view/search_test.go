@@ -1,6 +1,9 @@
 package view
 
 import (
+	"context"
+	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -165,5 +168,171 @@ func TestSearchWithNothingMatchingIsEmptyNotNull(t *testing.T) {
 	r := h.search(h.alex, model.SearchQuery{Text: "zzz"})
 	if r.Rows == nil || len(r.Rows) != 0 || r.Count != 0 || r.Total != 0 || r.More {
 		t.Errorf("%+v", r)
+	}
+}
+
+func TestSearchCoversTheAccountsThePersonSeesAndNamesEach(t *testing.T) {
+	t.Parallel()
+	recent, old := ownEntry(1200, "2027-05-02"), ownEntry(900, "2027-01-10")
+	h := privately(t, recent, old)
+
+	accounts := func(p model.Person) []string {
+		var out []string
+		for _, row := range h.search(p, model.SearchQuery{}).Rows {
+			out = append(out, fmt.Sprintf("%s %d %v", row.Account, row.Amount, row.Private))
+		}
+		return out
+	}
+	both := []string{"Main account 500 false", "Own account 1200 true", "Own account 900 true"}
+	if got := accounts(h.alex); !slices.Equal(got, both) {
+		t.Errorf("alex: %v", got)
+	}
+	if got := accounts(h.sam); !slices.Equal(got, both[:2]) {
+		t.Errorf("sam, whose look-back is a month: %v", got)
+	}
+	if got := accounts(h.jamie); !slices.Equal(got, both[:1]) {
+		t.Errorf("jamie: %v", got)
+	}
+	r := h.search(h.alex, model.SearchQuery{Categories: []int64{model.CategoryGroceries}, Persons: []int64{h.alex.ID}})
+	if r.Count != 3 || r.Total != 2600 {
+		t.Errorf("the shop's category and the owner reach the private rows: count %d total %d", r.Count, r.Total)
+	}
+}
+
+// pairRates knows the rate between the pairs it names, and no other.
+type pairRates map[string]float64
+
+func (pairRates) Wake() {}
+
+func (r pairRates) Rate(_ context.Context, from, to string, day model.Date) (model.Rate, error) {
+	v := r[from+" "+to]
+	if v == 0 {
+		return model.Rate{}, model.ErrNoRate
+	}
+	return model.Rate{Value: v, Day: day}, nil
+}
+
+func TestSearchTotalsLeaveOutMoneyInAndACurrencyWithNoRate(t *testing.T) {
+	t.Parallel()
+	wage := ownEntry(90000, "2027-05-02")
+	wage.Credit, wage.Kind, wage.Card = true, model.EntryTransfer, model.Card{}
+	pounds, francs := ownEntry(1000, "2027-05-02"), ownEntry(3000, "2027-05-01")
+	pounds.Currency, francs.Currency = "GBP", "CHF"
+	h := privately(t, wage, pounds, francs)
+	h.with(pairRates{"GBP EUR": 1.2})
+
+	r := h.search(h.alex, model.SearchQuery{})
+	if r.Count != 4 || r.Total != 500+1200 || r.Currency.Code != "EUR" {
+		t.Fatalf("count %d total %d %s", r.Count, r.Total, r.Currency.Code)
+	}
+	rows := map[model.Cents]model.Purchase{}
+	for _, row := range r.Rows {
+		rows[row.Amount] = row
+	}
+	if p := rows[1200]; p.Paid == nil || *p.Paid != 1000 || p.Currency != nil || p.Rate.From.Code != "GBP" {
+		t.Errorf("converted: %+v", p)
+	}
+	if p := rows[3000]; p.Currency == nil || p.Currency.Code != "CHF" || p.Paid != nil {
+		t.Errorf("no rate: %+v", p)
+	}
+	if got := rows[-90000]; got.As != model.FlowIncome {
+		t.Errorf("money in: %+v", rows)
+	}
+	r = h.search(h.alex, model.SearchQuery{Min: true})
+	if r.Count != 0 {
+		t.Errorf("20 or more: %d rows, %+v", r.Count, r.Rows)
+	}
+}
+
+func TestSearchFindsForTheOwnerTheCountedRowsFromBeforeTheTrackingStart(t *testing.T) {
+	t.Parallel()
+	h := privately(t)
+	old := bought("2027-01-10", "1111", 700)
+	h.read(h.conn, counted("main", 100000, old))
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackFrom = "2027-05-01" }))
+
+	r := h.search(h.alex, model.SearchQuery{})
+	if r.Count != 2 || r.Total != 500+700 || r.Rows[1].Amount != 700 || r.Rows[1].Private {
+		t.Errorf("alex: count %d total %d %+v", r.Count, r.Total, r.Rows)
+	}
+	// The total reaches back further than tracking does, whichever rows the page holds.
+	if past := h.search(h.alex, model.SearchQuery{Page: 1}); !r.Older || !past.Older || len(past.Rows) != 0 {
+		t.Errorf("alex: older %v, and %v on a page with %d rows", r.Older, past.Older, len(past.Rows))
+	}
+	// Sam has a look-back, Jamie has none: neither owns the account.
+	for _, p := range []model.Person{h.sam, h.jamie} {
+		if r := h.search(p, model.SearchQuery{}); r.Count != 1 || r.Total != 500 || r.Older {
+			t.Errorf("%s: count %d total %d older %v", p.Name, r.Count, r.Total, r.Older)
+		}
+	}
+}
+
+func TestSearchOfABudgetInTengeKeepsTheBanksAmounts(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, tuesday)
+	main := account("main", "Main account", "IE29AIBK93115212345678")
+	main.Currency = "KZT"
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), main)
+	h.count("main")
+	bill := bought("2027-05-03", "1111", 1500000)
+	bill.Currency = "KZT"
+	h.read(conn, counted("main", 100000, bill))
+	h.setUp()
+
+	r := h.search(h.alex, model.SearchQuery{Text: "15000", Min: true})
+	if r.Currency != model.CurrencyOf("KZT") || r.Count != 1 || r.Total != 1500000 {
+		t.Errorf("%+v count %d total %d", r.Currency, r.Count, r.Total)
+	}
+}
+
+func TestSearchAddsNoRowOfNothingToWhatTheBudgetLists(t *testing.T) {
+	t.Parallel()
+	// A card check on the account that does not count, and a purchase there in another currency than its own,
+	// which has no amount in it and is shown by what was paid.
+	abroad := ownIn("GBP", 1000, "2027-05-01")
+	h := privately(t, ownEntry(0, "2027-05-02"), ownEntry(1200, "2027-05-02"))
+	h.read(h.conn, counted("main", 100000, bought("2027-05-03", "1111", 0), bought("2027-01-10", "1111", 0)), leftOut("own", abroad))
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackFrom = "2027-05-01" }))
+
+	var got []string
+	for _, p := range h.search(h.alex, model.SearchQuery{}).Rows {
+		got = append(got, fmt.Sprintf("%s %s %d %s", p.Date, p.Account, p.Amount, p.Kind))
+	}
+	// The counted account's own check is listed, as the budget lists it.
+	want := []string{"2027-05-03 Main account 500 ", "2027-05-03 Main account 0 check", "2027-05-02 Own account 1200 ", "2027-05-01 Own account 0 foreign"}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("alex finds %v", got)
+	}
+}
+
+func TestSearchTellsAccountsOfOneNameApartByTheirEndings(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, tuesday)
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90),
+		account("main", "Main account, Current, EUR, ending 5678", "IE29AIBK93115212345678"),
+		account("own", "Main account, Current, EUR, ending 0000", ownIBAN),
+		account("rent", "Rent, Current, EUR, ending 0001", "IE29AIBK93115212340001"),
+		// Two pockets of one number, which only the whole label tells apart.
+		account("pot", "Pot, EUR", ""), account("jar", "Pot, Current, EUR", ""))
+	h.count("main")
+	at := func(account string, amount model.Cents) model.Entry {
+		e := bought("2027-05-02", "1111", amount)
+		e.Account = account
+		return e
+	}
+	h.read(conn, counted("main", 1, at("main", 100)), leftOut("own", at("own", 200)), leftOut("rent", at("rent", 300)),
+		leftOut("pot", at("pot", 400)), leftOut("jar", at("jar", 500)))
+	h.setUp()
+
+	got := map[model.Cents]string{}
+	for _, p := range h.search(h.alex, model.SearchQuery{}).Rows {
+		got[p.Amount] = p.Account
+	}
+	want := map[model.Cents]string{100: "Main account ending 5678", 200: "Main account ending 0000", 300: "Rent",
+		400: "Pot, EUR", 500: "Pot, Current, EUR"}
+	if !maps.Equal(got, want) {
+		t.Errorf("found in %v", got)
 	}
 }

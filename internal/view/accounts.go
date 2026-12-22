@@ -1,0 +1,308 @@
+package view
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+const (
+	// entryPage is how many entries an account page gets at once, give or take the rest of the last day.
+	entryPage = 200
+	// oldBalance is how long after its read a balance is marked as old.
+	oldBalance = 24 * time.Hour
+)
+
+func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage, error) {
+	s, seen, stored, in, err := v.accountSight(ctx, p)
+	if err != nil {
+		return model.AccountsPage{}, err
+	}
+	assets, err := s.assetList(ctx, stored, in)
+	if err != nil {
+		return model.AccountsPage{}, err
+	}
+	key, err := v.store.PriceKey(ctx)
+	if err != nil {
+		return model.AccountsPage{}, err
+	}
+	page := model.AccountsPage{
+		Currency: in, Kept: assets.Total, Prices: "off",
+		LeftOut: []model.LeftOut{}, Accounts: []model.AccountRow{}, Assets: assets.Assets,
+	}
+	if key.Key != "" && key.State != model.KeyRefused {
+		page.Prices = "on"
+	}
+	for _, a := range seen {
+		if leftByRenewal(a) {
+			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: a.Hash, Name: shortName(a.Account), Why: model.WhyGone})
+			continue
+		}
+		row, err := s.accountRow(ctx, a, in)
+		if err != nil {
+			return model.AccountsPage{}, err
+		}
+		if row.Worth != nil {
+			page.Banks += *row.Worth
+			if read := s.updated(a.BalanceRead); page.Oldest == nil || read.Before(*page.Oldest) {
+				page.Oldest = read
+			}
+		} else {
+			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: row.ID, Name: row.Name, Why: *row.Why})
+		}
+		page.Accounts = append(page.Accounts, row)
+	}
+	page.LeftOut = append(page.LeftOut, assets.LeftOut...)
+	page.Total = page.Banks + page.Kept
+	return page, nil
+}
+
+func (v *View) Account(ctx context.Context, p model.Person, id string) (model.AccountPage, error) {
+	s, seen, _, in, err := v.accountSight(ctx, p)
+	if err != nil {
+		return model.AccountPage{}, err
+	}
+	i := slices.IndexFunc(seen, func(a seenAccount) bool { return a.Hash == id })
+	if i < 0 {
+		return model.AccountPage{}, model.ErrNotFound
+	}
+	row, err := s.accountRow(ctx, seen[i], in)
+	if err != nil {
+		return model.AccountPage{}, err
+	}
+	page := model.AccountPage{AccountRow: row, WorthIn: in}
+	if row.Mine {
+		page.People = faces(s.people)
+	}
+	return page, nil
+}
+
+// accountSight is what the page of all accounts and of one share: the accounts and things the person may see,
+// and the currency their totals are in.
+func (v *View) accountSight(ctx context.Context, p model.Person) (*sight, []seenAccount, []model.Asset, model.Currency, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return nil, nil, nil, model.Currency{}, err
+	}
+	seen, err := v.seen(ctx, s)
+	if err != nil {
+		return nil, nil, nil, model.Currency{}, err
+	}
+	stored, err := v.store.Assets(ctx, s.me)
+	if err != nil {
+		return nil, nil, nil, model.Currency{}, err
+	}
+	// With no currency chosen and no shared budget, the accounts that could be in the total have a say too.
+	all := slices.Clone(stored)
+	for _, a := range seen {
+		if !leftByRenewal(a) && a.Currency != "" && a.Kind != model.AccountCard && a.Kind != model.AccountLoan {
+			all = append(all, model.Asset{AssetInput: model.AssetInput{Currency: a.Currency}})
+		}
+	}
+	return s, seen, stored, s.assetCurrency(all), nil
+}
+
+// leftByRenewal says that a bank's renewal left the account out, so that it is read no more. As in Settings,
+// it is not listed, and the page only names it.
+func leftByRenewal(a seenAccount) bool { return a.State == model.AccountNotApproved && !a.Counts }
+
+func accountKind(a model.Account) string {
+	switch {
+	case a.Kind == model.AccountCard || a.Kind == model.AccountLoan:
+	case a.Number() == "":
+		return "pocket"
+	case a.Kind != model.AccountSavings:
+		return string(model.AccountCurrent)
+	}
+	return string(a.Kind)
+}
+
+var (
+	// repeated is what tells apart two accounts a bank labels alike.
+	repeated = regexp.MustCompile(` \(\d+\)$`)
+	// typeWords are the words a bank's kind of account adds to its label. Cash is of no kind of its own.
+	typeWords = map[model.AccountKind][]string{
+		model.AccountCurrent: {"Current", "Transacting"}, model.AccountSavings: {"Savings"},
+		model.AccountCard: {"Card"}, model.AccountLoan: {"Loan"}, "": {"Cash"},
+	}
+)
+
+// shortName is an account's own name: its label without the type, currency and ending that the pages show apart.
+// One the bank gave no name is called by its type.
+func shortName(a model.Account) string {
+	again := repeated.FindString(a.Name)
+	parts := strings.Split(strings.TrimSuffix(a.Name, again), ", ")
+	cut := func(added func(string) bool) {
+		if n := len(parts); n > 0 && added(parts[n-1]) {
+			parts = parts[:n-1]
+		}
+	}
+	number := strings.Join(strings.Fields(a.Number()), "")
+	cut(func(part string) bool { return len(number) >= 4 && part == "ending "+number[len(number)-4:] })
+	cut(func(part string) bool { return part == a.Currency })
+	// A type word on its own is the name.
+	cut(func(part string) bool { return len(parts) > 1 && slices.Contains(typeWords[a.Kind], part) })
+	return cmp.Or(strings.Join(parts, ", "), "Account") + again
+}
+
+func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency) (model.AccountRow, error) {
+	number := a.Number()
+	row := model.AccountRow{
+		ID: a.Hash, Name: shortName(a.Account), Bank: a.Approval.Bank.Name, Ending: number[max(0, len(number)-numberEnding):],
+		Kind: accountKind(a.Account), Currency: a.Currency, Counts: a.Counts, Mine: a.Mine, Owner: a.Owner,
+		Read: s.updated(cmp.Or(a.BalanceRead, a.LastRead)),
+	}
+	if a.Mine {
+		row.Viewers = append([]int64{}, a.Viewers...)
+	}
+	switch {
+	case !a.Approval.Connected(s.at):
+		trouble := model.TroubleEnded
+		row.Trouble = &trouble
+	case row.Read != nil && s.at.Sub(*row.Read) > oldBalance:
+		trouble := model.TroubleOld
+		row.Trouble = &trouble
+	}
+	known := !a.BalanceRead.IsZero() && a.Currency != ""
+	if known {
+		balance := a.Amount
+		row.Balance = &balance
+	}
+	without := func(why string) (model.AccountRow, error) {
+		row.Why = &why
+		return row, nil
+	}
+	switch {
+	case a.Kind == model.AccountCard:
+		return without(model.WhyCard)
+	case a.Kind == model.AccountLoan:
+		return without(model.WhyLoan)
+	case a.Currency == "" || in.Code == "":
+		return without(model.WhyCurrencies)
+	case !known:
+		return without(model.WhyNoBalance)
+	}
+	worth, rateDay, err := s.worthIn(ctx, a.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
+	if errors.Is(err, model.ErrNoRate) {
+		return without(model.WhyNoRate)
+	}
+	if errors.Is(err, errTooLarge) {
+		return without(model.WhyTooLarge)
+	}
+	if err != nil {
+		return model.AccountRow{}, err
+	}
+	row.Worth, row.RateDay = &worth, rateDay
+	return row, nil
+}
+
+func (v *View) AccountEntries(ctx context.Context, p model.Person, id string, before model.Date) (model.AccountEntries, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return model.AccountEntries{}, err
+	}
+	seen, err := v.seen(ctx, s)
+	if err != nil {
+		return model.AccountEntries{}, err
+	}
+	i := slices.IndexFunc(seen, func(a seenAccount) bool { return a.Hash == id })
+	if i < 0 {
+		return model.AccountEntries{}, model.ErrNotFound
+	}
+	account := seen[i]
+	older := func(day model.Date) bool { return before == "" || day < before }
+	// A row the budget's own list holds is given as it is there, matched with the other accounts that count.
+	var rows []model.Purchase
+	listed := map[string]bool{}
+	if account.Counts {
+		for _, b := range s.money.everything() {
+			if b.Account == id && b.Day() >= account.Since && older(b.Day()) {
+				rows = append(rows, s.purchase(b))
+				listed[b.ID()] = true
+			}
+		}
+	}
+	var in model.Currency
+	if account.Currency != "" {
+		in = model.CurrencyOf(account.Currency)
+	}
+	rest, in, err := v.beyond(ctx, s, in, func(a seenAccount) bool { return a.Hash == id },
+		func(e model.Entry) bool { return !listed[e.ID()] && older(e.Day()) })
+	if err != nil {
+		return model.AccountEntries{}, err
+	}
+	rows = append(rows, rest...)
+	slices.SortStableFunc(rows, func(a, b model.Purchase) int {
+		return cmp.Or(cmp.Compare(b.Date, a.Date), cmp.Compare(booked(a), booked(b)), cmp.Compare(b.Time, a.Time))
+	})
+	n := min(entryPage, len(rows))
+	for n < len(rows) && rows[n].Date == rows[n-1].Date {
+		n++
+	}
+	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
+	lines, err := v.ticked(ctx, s, account, rows[:n])
+	if err != nil {
+		return model.AccountEntries{}, err
+	}
+	for _, row := range rows[:n] {
+		row.Account = shortName(account.Account)
+		row.Theirs = s.theirs(row, id)
+		out.Entries = append(out.Entries, model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]})
+	}
+	return out, nil
+}
+
+// ticked gives, by Purchase.ID, the name of the line of the person's own plan that each of these rows of an
+// account, newest first, ticks. A plan someone shares with them says nothing here.
+func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows []model.Purchase) (map[string]string, error) {
+	stored, err := v.store.Plan(ctx, s.me, s.me.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 || !slices.ContainsFunc(stored.Lines, func(l model.PlanLine) bool { return l.Account == account.Hash }) {
+		return nil, nil
+	}
+	f, err := v.feed(ctx, s.me, s.me.ID)
+	if err != nil {
+		return nil, err
+	}
+	// The month reads a few months back, and these rows may be older: this account's payments are read again,
+	// from far enough before them for the times they compete for.
+	for key, a := range f.plan.Accounts {
+		if strings.HasPrefix(key, planAccount(account.Hash, "")) {
+			a.Payments = nil
+			f.plan.Accounts[key] = a
+		}
+	}
+	oldest, newest := rows[len(rows)-1].Date, rows[0].Date
+	span := model.AccountSpan{Account: account.Hash, Since: max(account.Since, oldest.AddDays(-62))}
+	if err := v.feedPayments(ctx, &f, s.me, []model.AccountSpan{span}); err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	times := f.plan.Match(oldest.AddDays(-31), newest.AddDays(31))
+	for i, line := range f.stored.Lines {
+		if line.Account != account.Hash {
+			continue
+		}
+		for _, t := range times[i] {
+			if t.Payment != "" {
+				names[model.Entry{Account: account.Hash, Key: t.Payment}.ID()] = line.Name
+			}
+		}
+	}
+	return names, nil
+}
+
+func booked(p model.Purchase) int {
+	if p.Pending {
+		return 0
+	}
+	return 1
+}

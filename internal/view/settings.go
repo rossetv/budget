@@ -116,21 +116,37 @@ func (s *sight) settings() model.Settings {
 }
 
 // bank lists the accounts read through a connection, but not one that a renewal left out and that does not count.
+// Of those it gives another's as Gone.
 func (s *sight) bank(c model.Connection) model.BankStatus {
 	out := model.BankStatus{
 		ID: c.ID, BankID: c.Bank, Connected: c.Connected(s.at), AccessEnds: s.accessEnds(c), Accounts: []model.AccountChoice{},
 	}
 	var reads, counted []time.Time
 	for _, a := range s.ledger.Accounts {
-		if a.Connection != c.ID || a.State == model.AccountNotApproved && !a.Counts {
+		if a.Connection != c.ID {
+			continue
+		}
+		if a.State == model.AccountNotApproved && !a.Counts {
+			if a.Owner != s.people[0].ID {
+				out.Gone = append(out.Gone, model.GoneAccount{Name: a.Name, Owner: a.Owner})
+			}
+			continue
+		}
+		// Of another's account the admin, who alone sees Settings, gets the name as it is kept here and whose it is.
+		if a.Owner != s.people[0].ID {
+			out.Accounts = append(out.Accounts, model.AccountChoice{ID: a.Hash, Name: a.Name, Counts: a.Counts, Owner: a.Owner})
+			if a.Counts {
+				counted = append(counted, a.BalanceRead)
+			}
 			continue
 		}
 		number := a.Number()
 		out.Accounts = append(out.Accounts, model.AccountChoice{
-			ID: a.Hash, Name: a.Name, Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
+			ID: a.Hash, Name: shortName(a), Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
-		reads = append(reads, a.BalanceRead)
+		// No balance was kept for an account that did not count, so it says when its entries were read.
+		reads = append(reads, a.LastRead)
 		if a.Counts {
 			counted = append(counted, a.BalanceRead)
 		}

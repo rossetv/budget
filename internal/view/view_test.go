@@ -275,8 +275,13 @@ func TestWhileNothingCountsThePageNamesOnlyTheBanksConnected(t *testing.T) {
 	}
 
 	b.approve(0, "Sample Savings", b.now.AddDate(0, 0, 90), account("joint", "Joint account", ""), account("pocket", "Pocket", ""))
-	if page := b.period(b.sam, 0); page.State != model.StateNew || !slices.Equal(page.Banks, []string{"Sample Savings"}) {
-		t.Errorf("with a bank connected and nothing ticked the page is %s and names %q", page.State, page.Banks)
+	for _, c := range []struct {
+		who  model.Person
+		want []string
+	}{{b.alex, []string{"Sample Savings"}}, {b.sam, []string{}}} {
+		if page := b.period(c.who, 0); page.State != model.StateNew || !slices.Equal(page.Banks, c.want) {
+			t.Errorf("with a bank connected and nothing ticked %s's page is %s and names %q", c.who.Name, page.State, page.Banks)
+		}
 	}
 }
 
@@ -306,11 +311,13 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 		{"ticked and not read", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+			h.count("main")
 			return h
 		}, want{state: model.StateLoading, due: true, missing: "Main"}},
 		{"refused before the first read", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+			h.count("main")
 			h.must(h.store.SaveTry(t.Context(), conn, model.Try{LastTry: h.now, NextTry: h.now.Add(hour)}))
 			return h
 		}, want{state: model.StateLoading, nextTry: "2027-05-04T12:30:00Z", missing: "Main"}},
@@ -345,6 +352,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 		{"a bank gives the entries of the only account and no balance", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main", ""))
+			h.count("main")
 			h.read(conn, model.AccountRead{Account: "main", State: model.AccountOpen, NoBalance: true, Entries: []model.Entry{bought("2027-05-04", "1111", 200)}})
 			return h
 		}, want{state: model.StateLive, missing: "Main"}},
@@ -428,6 +436,7 @@ func TestEachStateOfTheBanksShowsAsItself(t *testing.T) {
 		{"the approval of a bank that counts ran out before the first read", func(t *testing.T) *home {
 			h := newHome(t, "2027-05-04T11:30:00Z")
 			h.approve(0, "Example Bank", h.now, account("main", "Main", ""))
+			h.count("main")
 			return h
 		}, want{state: model.StateDisconnected, missing: "Main", alex: "Example Bank ended, counts", sam: "Example Bank ended, counts"}},
 		{"a bank with only a left-out account has ended", func(t *testing.T) *home {

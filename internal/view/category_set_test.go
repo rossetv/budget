@@ -10,7 +10,7 @@ func TestAPurchaseSaysWhoSetItsCategory(t *testing.T) {
 	t.Parallel()
 	h := cafes(t)
 	ctx := t.Context()
-	h.must(h.store.SetPurchaseCategoryOnly(ctx, h.id("Harbour Cafe"), model.CategoryEatingOut))
+	h.must(h.store.SetPurchaseCategoryOnly(ctx, h.id("Harbour Cafe"), model.CategoryEatingOut, model.SourceClaude))
 	h.must(h.store.SetPurchaseCategory(ctx, h.id("Kestrel Market"), 0))
 	for name, want := range map[string]Source{
 		"Harbour Cafe":   SourceClaude,
@@ -30,7 +30,7 @@ func TestAnOwnRowWithNoCategoryStillSaysWhoSetIt(t *testing.T) {
 	h := cafes(t)
 	ctx := t.Context()
 	h.must(h.store.SetPurchaseCategory(ctx, h.id("Dock Cafe"), 0))
-	h.must(h.store.SetPurchaseCategoryOnly(ctx, h.id("Harbour Cafe"), 0))
+	h.must(h.store.SetPurchaseCategoryOnly(ctx, h.id("Harbour Cafe"), 0, model.SourceClaude))
 	for name, want := range map[string]Source{"Dock Cafe": SourcePerson, "Harbour Cafe": SourceClaude} {
 		p := h.row(name)
 		if p.CategoryID != 0 || Source(p.CategorySet) != want {
@@ -45,7 +45,7 @@ func TestACategoryFromTheShopOrNoneSaysSo(t *testing.T) {
 		shop("2027-05-03", "1111", "Harbour Cafe", 500),
 		shop("2027-05-03", "1111", "Pier Cafe", 600),
 	)
-	h.must(h.store.SetPurchaseCategoryOnly(t.Context(), h.id("Pier Cafe"), model.CategoryEatingOut))
+	h.must(h.store.SetPurchaseCategoryOnly(t.Context(), h.id("Pier Cafe"), model.CategoryEatingOut, model.SourceClaude))
 	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryShopping)))
 	h.must(h.store.ClearPurchaseCategory(t.Context(), h.id("Pier Cafe"))) // setting the default pinned it
 	if p := h.row("Harbour Cafe"); p.CategorySet != "none" {

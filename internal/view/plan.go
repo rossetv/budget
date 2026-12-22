@@ -1,0 +1,408 @@
+package view
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/planner"
+)
+
+// planMonthsBack is how far back payments are read: the planner looks two months before the month it is asked
+// about, which the late times reach one month further back than, and a window opens days before its due time.
+const planMonthsBack = 4
+
+// beyondSight is a day before which nothing of an account can be seen, for one the person may know nothing of.
+const beyondSight = model.Date("9999-12-31")
+
+// planFeed is a plan with what the person looking may know of the accounts it names.
+type planFeed struct {
+	s      *sight
+	stored model.PersonPlan
+	plan   planner.Plan // Lines as stored.Lines; an account is keyed by its id and a line's currency
+	// accounts are the ones the person may be told the name of, by id.
+	accounts map[string]seenAccount
+	hidden   map[string]bool   // the lines of someone else's plan whose account the person may not know of
+	withheld map[planDue]bool  // the times whose tick the person may not know of
+	names    map[string]string // who each payment was with, by account key and payment id
+	// oldTicks are the times whose hand-typed amount was brought into the line's currency at an old rate.
+	oldTicks map[planDue]model.Date
+	// known are the accounts the maker may see: only their numbers may change what a payment is called.
+	known []model.Account
+}
+
+type planDue struct {
+	line string
+	due  model.Date
+}
+
+// planAccount keeps the payments of an account that holds several currencies apart.
+func planAccount(account, currency string) string {
+	if account == "" {
+		return ""
+	}
+	return account + "\x00" + currency
+}
+
+// feed gathers what the planner needs. Payments come through the gate alone: those of the person looking, and
+// for someone else's plan those of the accounts its maker owns, from the day the person can see back to.
+func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return planFeed{}, err
+	}
+	// No look at the plan matches a time before this.
+	today := s.money.rules.Today()
+	month, err := time.Parse(time.DateOnly, string(today[:8])+"01")
+	if err != nil {
+		return planFeed{}, err
+	}
+	stored, err := v.store.Plan(ctx, s.me, of, model.DateOf(month.AddDate(0, -planMonthsBack-1, 0)))
+	if err != nil {
+		return planFeed{}, err
+	}
+	seen, err := v.seen(ctx, s)
+	if err != nil {
+		return planFeed{}, err
+	}
+	f := planFeed{s: s, stored: stored, accounts: map[string]seenAccount{}, hidden: map[string]bool{}, withheld: map[planDue]bool{}, names: map[string]string{}, oldTicks: map[planDue]model.Date{},
+		plan: planner.Plan{Accounts: map[string]planner.Account{}, Today: s.money.rules.Today()}}
+	for _, a := range seen {
+		f.accounts[a.Hash] = a
+		if of == s.me.ID {
+			f.known = append(f.known, a.Account)
+		}
+	}
+
+	// The maker's own accounts that the person looking does not see are used, and never named.
+	var maker model.Person
+	makers := map[string]seenAccount{}
+	if i := slices.IndexFunc(s.people, func(one model.Person) bool { return one.ID == of }); of != s.me.ID && i >= 0 {
+		maker = s.people[i]
+		theirs, err := v.store.SeenAccounts(ctx, maker)
+		if err != nil {
+			return planFeed{}, err
+		}
+		for _, a := range theirs {
+			f.known = append(f.known, a.Account)
+			if _, ok := f.accounts[a.Hash]; a.Mine && !ok {
+				makers[a.Hash] = seenAccount{SeenAccount: a, Since: s.money.since}
+			}
+		}
+	}
+
+	floor := model.DateOf(s.at.AddDate(0, -planMonthsBack, 0))
+	var mine, others []model.AccountSpan
+	for _, l := range stored.Lines {
+		key := planAccount(l.Account, l.Currency)
+		line := planner.Line{ID: l.ID, Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Currency: l.Currency, Varies: l.Varies,
+			Every: l.Every, Weekday: l.Weekday, Monthday: l.Monthday, Start: l.Start, Account: key, ByHand: l.ByHand, Words: l.Words,
+			Created: model.DateOf(l.Created.In(s.at.Location()))}
+		a, ok := f.accounts[l.Account]
+		spans := &mine
+		if !ok {
+			a, ok = makers[l.Account]
+			spans = &others
+		}
+		switch {
+		case ok:
+			if _, done := f.plan.Accounts[key]; !done {
+				account := planner.Account{From: a.Since}
+				if !a.LastRead.IsZero() {
+					account.Read = model.DateOf(a.LastRead.In(s.at.Location()))
+				}
+				f.plan.Accounts[key] = account
+				*spans = append(*spans, model.AccountSpan{Account: a.Hash, Since: max(a.Since, floor)})
+			}
+		case l.Account != "" && of != s.me.ID:
+			// Neither what the maker said of it nor whether the account is still there is passed on.
+			f.hidden[l.ID], line.ByHand = true, false
+			f.plan.Accounts[key] = planner.Account{From: beyondSight}
+		}
+		f.plan.Lines = append(f.plan.Lines, line)
+	}
+	lines := map[string]string{} // each line's currency, by its id
+	for _, l := range stored.Lines {
+		lines[l.ID] = l.Currency
+	}
+	for _, t := range stored.Ticks {
+		a, seen := f.accounts[t.Account]
+		if !seen {
+			a, seen = makers[t.Account]
+		}
+		switch {
+		case f.hidden[t.Line]:
+		// A picked amount is of its payment's account and day, whatever the line names now.
+		case of != s.me.ID && t.Account != "" && (!seen || t.Day < a.Since):
+			f.withheld[planDue{t.Line, t.Due}] = true
+		default:
+			tick := planner.Tick{Line: t.Line, Due: t.Due, Paid: t.Paid, Amount: t.Amount, Day: t.Day}
+			if to := lines[t.Line]; t.Amount != nil && t.Currency != to {
+				tick.Made = t.Currency
+				worth, old, err := s.worthIn(ctx, *t.Amount, model.CurrencyOf(t.Currency), model.CurrencyOf(to), f.plan.Today)
+				f.oldTicks[planDue{t.Line, t.Due}] = old
+				switch {
+				case err == nil:
+					tick.InLine = &worth
+				case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
+					return planFeed{}, err
+				}
+			}
+			f.plan.Ticks = append(f.plan.Ticks, tick)
+		}
+	}
+
+	if err := v.feedPayments(ctx, &f, s.me, mine); err != nil {
+		return planFeed{}, err
+	}
+	return f, v.feedPayments(ctx, &f, maker, others)
+}
+
+func (v *View) feedPayments(ctx context.Context, f *planFeed, reader model.Person, spans []model.AccountSpan) error {
+	if len(spans) == 0 {
+		return nil
+	}
+	entries, err := v.store.SeenEntries(ctx, reader, spans)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		key := planAccount(e.Account, e.Currency)
+		account, wanted := f.plan.Accounts[key]
+		// A pending one counts: nothing is kept, so a hold that goes away or changes puts itself right.
+		if !wanted || e.Status != model.StatusBooked && e.Status != model.StatusPending {
+			continue
+		}
+		amount := e.Amount
+		if !e.Credit {
+			amount = -amount
+		}
+		merchant := model.MerchantOf(e.Entry, f.known)
+		account.Payments = append(account.Payments, planner.Payment{ID: e.Key, Day: e.Day(), Amount: amount, Words: model.MerchantKey(merchant)})
+		f.plan.Accounts[key] = account
+		f.names[key+"\x00"+e.Key] = merchant
+	}
+	return nil
+}
+
+func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMonth, error) {
+	f, err := v.feed(ctx, p, of)
+	if err != nil {
+		return model.PlanMonth{}, err
+	}
+	currencies := make([]model.Asset, len(f.stored.Lines))
+	for i, l := range f.stored.Lines {
+		currencies[i].Currency = l.Currency
+	}
+	in := f.s.assetCurrency(currencies)
+	var rateErr error
+	old := map[string]model.Date{} // the currencies converted at an old rate, with its day
+	month := f.plan.Month(func(amount model.Cents, currency string) (model.Cents, bool) {
+		if in.Code == "" {
+			return 0, false
+		}
+		worth, day, err := f.s.worthIn(ctx, amount, model.CurrencyOf(currency), in, f.plan.Today)
+		if day != "" {
+			old[currency] = day
+		}
+		if err != nil && !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge) {
+			rateErr = err
+		}
+		return worth, err == nil
+	})
+	if rateErr != nil {
+		return model.PlanMonth{}, rateErr
+	}
+
+	out := model.PlanMonth{
+		Month: string(f.plan.Today[:7]), Today: f.plan.Today, Currency: in, Mine: of == f.s.me.ID, Owner: f.stored.Owner,
+		Left: month.Left, In: month.In, Out: month.Out, Paid: month.Paid, ToPay: month.ToPay, ToArrive: month.ToArrive,
+		LeftOut: append([]string{}, month.LeftOut...), Lines: []model.PlanMonthLine{},
+	}
+	if out.Mine {
+		out.Viewers = append([]int64{}, f.stored.Viewers...)
+		shared, err := v.store.SharedPlans(ctx, f.s.me)
+		if err != nil {
+			return model.PlanMonth{}, err
+		}
+		out.Shared = append([]int64{}, shared...)
+	}
+	for i, l := range f.stored.Lines {
+		line := f.line(l, month.Lines[i])
+		line.RateDay = f.rateDay(l, month.Lines[i], old)
+		out.RateDay = oldest(out.RateDay, line.RateDay)
+		if !out.Mine {
+			line.LateBefore = nil
+		}
+		out.Lines = append(out.Lines, line)
+	}
+	return out, nil
+}
+
+// rateDay is the day of the oldest old rate a figure of the line stands on, or empty.
+func (f planFeed) rateDay(l model.PlanLine, m planner.LineMonth, old map[string]model.Date) (day model.Date) {
+	if m.CountsNow != nil && m.Counts != 0 {
+		day = old[l.Currency]
+	}
+	for _, t := range m.Times {
+		if t.Made != nil {
+			day = oldest(day, oldest(old[t.Made.Made], f.oldTicks[planDue{l.ID, t.Due}]))
+		}
+	}
+	return day
+}
+
+// oldest is the earlier of two days, of which either may be empty.
+func oldest(a, b model.Date) model.Date {
+	if a == "" || b != "" && b < a {
+		return b
+	}
+	return a
+}
+
+// line is one line as the person looking may be told of it.
+func (f planFeed) line(l model.PlanLine, m planner.LineMonth) model.PlanMonthLine {
+	out := model.PlanMonthLine{
+		ID: l.ID, Incoming: l.Incoming, Name: l.Name, Section: l.Section, Group: l.Group, Amount: l.Amount, Currency: l.Currency,
+		Varies: l.Varies, Every: l.Every, Weekday: l.Weekday, Monthday: l.Monthday, Start: l.Start, ByHand: l.ByHand,
+		AccountGone: m.AccountGone, CountsNow: m.CountsNow, Status: string(m.State), Times: []model.PlanTime{},
+	}
+	if a, ok := f.accounts[l.Account]; ok {
+		out.Account = &model.PlanAccount{ID: a.Hash, Name: shortName(a.Account)}
+	}
+	if m.NotReadSince != "" {
+		out.NotReadSince = &m.NotReadSince
+	}
+	var unsure, late bool
+	for _, t := range m.Times {
+		// The maker said it was paid, so without that it is not to be called late.
+		if t.State == planner.StateLate && f.withheld[planDue{l.ID, t.Due}] {
+			t.State, unsure = planner.StateUnknown, true
+		}
+		late = late || t.State == planner.StateLate
+		out.Times = append(out.Times, f.time(l.ID, t))
+	}
+	for _, t := range m.LateBefore {
+		out.LateBefore = append(out.LateBefore, f.time(l.ID, t))
+	}
+	if unsure && !late {
+		out.Status = string(planner.StateUnknown)
+	}
+	return out
+}
+
+func (f planFeed) time(line string, t planner.Time) model.PlanTime {
+	one := model.PlanTime{Due: t.Due, State: string(t.State), Amount: t.Amount, Over: t.Over}
+	if t.Day != "" {
+		one.Day = &t.Day
+	}
+	by := string(t.By)
+	// Said "not paid" by hand: the page offers to take that back.
+	if slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool { return k.Line == line && k.Due == t.Due && !k.Paid }) {
+		by = string(planner.ByHand)
+	}
+	if by != "" {
+		one.By = &by
+	}
+	return one
+}
+
+// recent gives what became of every time that the payments read can speak of, those of next month with them,
+// as they may have been paid early.
+func (f planFeed) recent() [][]planner.Time {
+	return f.plan.Match(model.DateOf(f.s.at.AddDate(0, 1-planMonthsBack, 0)), f.plan.Today.AddDays(31))
+}
+
+func (v *View) PlanWords(ctx context.Context, p model.Person, line string) (string, error) {
+	f, err := v.feed(ctx, p, p.ID)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(f.plan.Lines, func(l planner.Line) bool { return l.ID == line })
+	if i < 0 || f.plan.Lines[i].Words != "" {
+		return "", nil
+	}
+	var last planner.Time
+	for _, t := range f.recent()[i] {
+		if t.Payment != "" && t.Day > last.Day {
+			last = t
+		}
+	}
+	for _, pay := range f.plan.Accounts[f.plan.Lines[i].Account].Payments {
+		if pay.ID == last.Payment {
+			return pay.Words, nil
+		}
+	}
+	return "", nil
+}
+
+func (v *View) PlanFoundByWords(ctx context.Context, p model.Person, line string, due model.Date) (bool, error) {
+	f, err := v.feed(ctx, p, p.ID)
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(f.plan.Lines, func(l planner.Line) bool { return l.ID == line })
+	if i < 0 {
+		return false, nil
+	}
+	l := f.plan.Lines[i]
+	for _, t := range f.plan.Match(due, due)[i] {
+		for _, pay := range f.plan.Accounts[l.Account].Payments {
+			if t.By == planner.ByBank && pay.ID == t.Payment {
+				return l.Learned(pay.Words), nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, due model.Date) ([]model.PlanPayment, error) {
+	f, err := v.feed(ctx, p, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(f.plan.Lines, func(l planner.Line) bool { return l.ID == line })
+	if i < 0 {
+		return nil, model.ErrNotFound
+	}
+	l := f.plan.Lines[i]
+	from, to, ok := l.Window(due)
+	if !ok {
+		return nil, &model.FieldError{Field: "due", Message: "is not a day this line falls due"}
+	}
+	account := f.stored.Lines[i].Account
+	// What each payment ticks off now, so that none is taken from another line without knowing.
+	taken := map[string]string{}
+	for j, times := range f.recent() {
+		for _, t := range times {
+			if j != i && f.plan.Lines[j].Account == l.Account && t.Payment != "" {
+				taken[t.Payment] = f.plan.Lines[j].Name
+			}
+		}
+	}
+	out := []model.PlanPayment{}
+	for _, pay := range f.plan.Accounts[l.Account].Payments {
+		if pay.Day < from || pay.Day > to || pay.Amount == 0 || (pay.Amount > 0) != l.Incoming {
+			continue
+		}
+		out = append(out, model.PlanPayment{ID: pay.ID, Day: pay.Day, Name: f.names[l.Account+"\x00"+pay.ID],
+			Amount: max(pay.Amount, -pay.Amount), Words: pay.Words, Account: account, TicksOff: taken[pay.ID]})
+	}
+	// The free ones first.
+	slices.SortStableFunc(out, func(a, b model.PlanPayment) int { return min(len(a.TicksOff), 1) - min(len(b.TicksOff), 1) })
+	return out, nil
+}
+
+func (v *View) LatePlanLines(ctx context.Context, p model.Person) ([]model.LatePlanLine, error) {
+	f, err := v.feed(ctx, p, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.LatePlanLine
+	for _, o := range f.plan.Late() {
+		out = append(out, model.LatePlanLine{Line: o.Line, Name: o.Name, Due: o.Due, InMonth: o.InMonth})
+	}
+	return out, nil
+}
