@@ -196,3 +196,20 @@ func TestAParkedPhotoAndPDFReceiptKeepTheirKindWhenTheirPurchaseIsBooked(t *test
 		t.Errorf("the PDF's kind is %q", got)
 	}
 }
+
+func TestAPrivateRowTakesANoteAndAReceiptButIsNotExcluded(t *testing.T) {
+	t.Parallel()
+	s, counted, private := shopOnBoth(t)
+	ctx := t.Context()
+
+	wantErr(t, s.SetExcluded(ctx, private.ID(), true), model.ErrNotFound)
+	must(t, s.SetExcluded(ctx, counted.ID(), true))
+	equal(t, ledger(t, s).Exclusions, map[[2]string]bool{{main, "shared"}: true})
+
+	must(t, s.SetNote(ctx, private.ID(), "Present"))
+	version := get[string](t)(s.SetReceipt(ctx, private.ID(), []byte("one")))
+	_, got, err := s.Receipt(ctx, private.ID())
+	must(t, err)
+	equal(t, got, version)
+	must(t, s.RemoveReceipt(ctx, private.ID()))
+}

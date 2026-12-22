@@ -76,7 +76,7 @@ func TestAVersionOneDatabaseComesThroughWithTheBudgetFromTheRightDay(t *testing.
 var untouched = []string{
 	`SELECT * FROM moves ORDER BY account, key`,
 	`SELECT * FROM periods ORDER BY first`,
-	`SELECT * FROM accounts ORDER BY hash`,
+	`SELECT hash, holder, name, kind, iban, other_id, currency, counts, ticks, last_read, balance_read, balance, booked FROM accounts ORDER BY hash`,
 	// The columns of the first version, as later ones add to the table.
 	`SELECT id, account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
 		creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network,
@@ -210,8 +210,8 @@ func TestKeptPeriodsWithAGapAreSavedAgainByEveryPathThatSavesThem(t *testing.T) 
 	}))
 	gapped := []model.KeptPeriod{week("2026-02-02"), week("2026-02-16")}
 	same := func(l model.Ledger) model.Kept { return model.Kept{Periods: l.Kept.Periods} }
-	must(t, s.Count(t.Context(), []string{main}, same))
-	must(t, s.Count(t.Context(), []string{main, savings}, same))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, same))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, savings}}, same))
 	must(t, s.ChangeBudgets(t.Context(), func(l model.Ledger) (model.BudgetPlan, error) {
 		return model.BudgetPlan{Budgets: l.Budgets, Periods: l.Kept.Periods}, nil
 	}))

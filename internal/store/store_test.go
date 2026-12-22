@@ -81,7 +81,7 @@ func connected(t *testing.T) (*Store, int64) {
 	t.Helper()
 	s := open(t, t.TempDir())
 	id := get[int64](t)(s.SaveApproval(t.Context(), 0, exampleBank, approval("approval", account(main, "Main", "EUR"), account(savings, "Holidays", "EUR"))))
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
 	return s, id
 }
 
@@ -268,45 +268,6 @@ func TestAnAccountReachedThroughTwoApprovalsIsOneAccount(t *testing.T) {
 	equal(t, find(t, s, main).Counts, true)
 }
 
-func TestTheOnlyAccountThatCanCountCountsByItself(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		accounts []model.Account
-		counts   []bool
-	}{
-		"one":                       {[]model.Account{account(main, "Main", "EUR")}, []bool{true}},
-		"two":                       {[]model.Account{account(main, "Main", "EUR"), account(savings, "Holidays", "EUR")}, []bool{false, false}},
-		"one beside a closed one":   {[]model.Account{account(main, "Main", "EUR"), {Hash: savings, Name: "Old", Currency: "EUR", State: model.AccountClosed}}, []bool{true, false}},
-		"one in several currencies": {[]model.Account{account(main, "Main", "")}, []bool{false}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := open(t, t.TempDir())
-			get[int64](t)(s.SaveApproval(t.Context(), 0, exampleBank, approval("approval", c.accounts...)))
-			var counts []bool
-			for _, a := range ledger(t, s).Accounts {
-				counts = append(counts, a.Counts)
-			}
-			equal(t, counts, c.counts)
-		})
-	}
-}
-
-func TestTheOnlyAccountLeftAfterADisconnectionCountsByItselfAndIsReadWhole(t *testing.T) {
-	t.Parallel()
-	s := open(t, t.TempDir())
-	first := get[int64](t)(s.SaveApproval(t.Context(), 0, exampleBank, approval("first", account(main, "Main", "EUR"))))
-	second := get[int64](t)(s.SaveApproval(t.Context(), 0, sampleBank, approval("second", account(joint, "Joint", "EUR"))))
-	read(t, s, second)
-	before := find(t, s, joint)
-
-	must(t, s.Disconnect(t.Context(), first, nothingKept))
-	after := find(t, s, joint)
-	equal(t, after.Counts, true)
-	equal(t, after.Ticks, before.Ticks+1)
-	equal(t, after.LastRead, time.Time{})
-}
-
 func TestWhatCountsMustBeOpenAndInOneCurrency(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
@@ -324,10 +285,10 @@ func TestWhatCountsMustBeOpenAndInOneCurrency(t *testing.T) {
 		{[]string{"hash-many"}, model.ErrUnusable},
 		{[]string{"hash-elsewhere"}, model.ErrNotFound},
 	} {
-		wantErr(t, s.Count(t.Context(), c.ticked, nothingKept), c.err)
+		wantErr(t, s.Count(t.Context(), model.CountChoice{Accounts: c.ticked}, nothingKept), c.err)
 	}
 	equal(t, find(t, s, main).Counts, false)
-	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{savings}}, nothingKept))
 	equal(t, find(t, s, savings).Counts, true)
 }
 
@@ -336,7 +297,7 @@ func TestAnAccountThatCountsMayGoOnCountingOnceItCannotBeRead(t *testing.T) {
 	s, id := connected(t)
 	must(t, noKeys(s.SaveRead(t.Context(), model.Read{Connection: id, At: noon, Accounts: []model.AccountRead{{Account: main, Ticks: 1, State: model.AccountBlocked}}})))
 	equal(t, find(t, s, main).State, model.AccountBlocked)
-	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, savings}}, nothingKept))
 }
 
 func TestTickingAnewWaitsForAFreshRead(t *testing.T) {
@@ -344,11 +305,11 @@ func TestTickingAnewWaitsForAFreshRead(t *testing.T) {
 	s, id := connected(t)
 	read(t, s, id, entry("a", "BOOK", 100))
 	equal(t, find(t, s, main).InFigures(), true)
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
 	equal(t, find(t, s, main).InFigures(), true)
 
-	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{savings}}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
 	a := find(t, s, main)
 	equal(t, a.Counts, true)
 	equal(t, a.LastRead, time.Time{})
@@ -364,7 +325,7 @@ func TestChangesThatLoseEntriesKeepWhatWasWorkedOutFromThemFirst(t *testing.T) {
 	s, id := connected(t)
 	read(t, s, id, entry("in", "BOOK", 60000))
 	var seen []int
-	must(t, s.Count(t.Context(), []string{main, savings}, func(l model.Ledger) model.Kept {
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, savings}}, func(l model.Ledger) model.Kept {
 		seen = append(seen, len(l.Entries))
 		return model.Kept{Moves: []model.Move{{Account: main, Key: "in"}}, Periods: []model.KeptPeriod{week("2026-02-16"), week("2026-02-23")}}
 	}))
@@ -392,9 +353,9 @@ func TestAMoveOnceRecognisedKeepsTheOtherSideFirstFound(t *testing.T) {
 			return model.Kept{Moves: []model.Move{{Account: savings, Key: "k", Other: other}}}
 		}
 	}
-	must(t, s.Count(t.Context(), []string{main}, keep("")))
-	must(t, s.Count(t.Context(), []string{savings}, keep(main)))
-	must(t, s.Count(t.Context(), []string{main}, keep("hash-third")))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, keep("")))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{savings}}, keep(main)))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, keep("hash-third")))
 	equal(t, ledger(t, s).Kept.Moves, []model.Move{{Account: savings, Key: "k", Other: main}})
 }
 
@@ -420,12 +381,12 @@ func TestDisconnectingDeletesTheBanksDataAndSessionOnly(t *testing.T) {
 	t.Parallel()
 	s, first := connected(t)
 	second := get[int64](t)(s.SaveApproval(t.Context(), 0, sampleBank, approval("second", account(joint, "Joint", "EUR"))))
-	must(t, s.Count(t.Context(), []string{main, joint}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, joint}}, nothingKept))
 	read(t, s, first, entry("mine", "BOOK", 100), traced(savings, "pocket", 200))
 	jointEntry := entry("theirs", "BOOK", 300)
 	jointEntry.Account = joint
 	must(t, noKeys(s.SaveRead(t.Context(), model.Read{Connection: second, At: noon, Accounts: []model.AccountRead{{Account: joint, Ticks: 1, State: model.AccountOpen, Entries: []model.Entry{jointEntry}}}})))
-	must(t, s.Count(t.Context(), []string{joint}, func(model.Ledger) model.Kept {
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{joint}}, func(model.Ledger) model.Kept {
 		return model.Kept{Moves: []model.Move{{Account: joint, Key: "theirs", Other: main}, {Account: main, Key: "mine"}}}
 	}))
 

@@ -1,9 +1,12 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -35,6 +38,52 @@ type sight struct {
 	merchants  map[string]model.Merchant
 	// attachments are the notes and receipt versions by account and entry key.
 	attachments map[[2]string]model.Attachment
+	// names are the labels this person reads where one differs from what is kept, by Account.Hash.
+	names map[string]string
+	// moved is, by Purchase.ID, the other side of each row that beyond found to move money between accounts,
+	// and own the person's accounts, by Account.Hash.
+	moved map[string]string
+	own   map[string]bool
+}
+
+// theirs says that a move between accounts has neither side among the person's own.
+func (s *sight) theirs(p model.Purchase, account string) bool {
+	return p.Kind == model.KindMove && !s.own[account] && !s.own[s.moved[p.ID]]
+}
+
+func (s *sight) name(a model.Account) string { return cmp.Or(s.names[a.Hash], a.Name) }
+
+// ownNames counts a bank's " (2)" among the accounts the person may see alone, so that no name tells of another.
+func ownNames(accounts []model.Account, person int64) map[string]string {
+	seen := slices.DeleteFunc(slices.Clone(accounts), func(a model.Account) bool {
+		return !a.Counts && a.Owner != person && !slices.Contains(a.Viewers, person)
+	})
+	numbered := func(a model.Account) (label string, n int) {
+		suffix := repeated.FindString(a.Name)
+		n, err := strconv.Atoi(strings.Trim(suffix, " ()"))
+		if err != nil {
+			n = 1
+		}
+		return strings.TrimSuffix(a.Name, suffix), n
+	}
+	names := map[string]string{}
+	for _, a := range seen {
+		label, n := numbered(a)
+		if n == 1 {
+			continue
+		}
+		place := 1
+		for _, b := range seen {
+			if other, m := numbered(b); b.Connection == a.Connection && other == label && m < n {
+				place++
+			}
+		}
+		if place > 1 {
+			label = fmt.Sprintf("%s (%d)", label, place)
+		}
+		names[a.Hash] = label
+	}
+	return names
 }
 
 func isAdmin(p model.Person) bool { return p.Admin }
@@ -62,14 +111,16 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		return nil, err
 	}
 	days := v.rateDays(ctx, l, at)
-	r := rules.NewWith(l, at, days)
+	seenByAdmin := adminsNames(l, people)
+	r := rules.NewWith(seenByAdmin, at, days)
 	attached, err := v.store.Attachments(ctx)
 	if err != nil {
 		return nil, err
 	}
 	s := &sight{ledger: l, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
 		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
-		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{}}
+		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{},
+		names: ownNames(l.Accounts, people[me].ID)}
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
 	}
@@ -82,7 +133,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		}
 	}
 	if from := l.Installation.TrackFrom; from != "" && r.Hidden(from) > 0 {
-		whole := l
+		whole := seenByAdmin
 		whole.Installation.TrackFrom = ""
 		s.usedBefore = map[model.Way]string{}
 		for _, b := range rules.NewWith(whole, at, days).Spending() {
@@ -95,6 +146,19 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	}
 	s.ledger.Entries, s.ledger.Traces = nil, nil
 	return s, nil
+}
+
+// adminsNames is the ledger without the names of the accounts the admin cannot see, so that no figure names one:
+// the rules then use the statement's words.
+func adminsNames(l model.Ledger, people []model.Person) model.Ledger {
+	admin := people[0].ID
+	l.Accounts = slices.Clone(l.Accounts)
+	for i, a := range l.Accounts {
+		if !a.Counts && a.Owner != admin && !slices.Contains(a.Viewers, admin) {
+			l.Accounts[i].Name = ""
+		}
+	}
+	return l
 }
 
 // ledger gives what is stored, and the moment in the time zone the request works in.
@@ -147,18 +211,18 @@ func (s *sight) accountNames(which func(model.Account) bool) []string {
 	names := []string{}
 	for _, a := range s.ledger.Accounts {
 		if which(a) {
-			names = append(names, a.Name)
+			names = append(names, s.name(a))
 		}
 	}
 	return names
 }
 
-// banks names those of the accounts that count, or while none does those connected.
+// banks names those of the accounts that count, or while none does, to the admin, those connected.
 func (s *sight) banks() []string {
 	counting := s.counting()
 	names := []string{}
 	for _, c := range s.ledger.Connections {
-		named := len(counting) == 0 || slices.ContainsFunc(counting, func(a model.Account) bool { return a.Connection == c.ID })
+		named := len(counting) == 0 && s.me.Admin || slices.ContainsFunc(counting, func(a model.Account) bool { return a.Connection == c.ID })
 		if named && !slices.Contains(names, c.Bank.Name) {
 			names = append(names, c.Bank.Name)
 		}

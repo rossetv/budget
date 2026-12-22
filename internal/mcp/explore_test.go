@@ -507,7 +507,7 @@ func TestACountOfOneAgreesInTheFindAndPurchaseSentences(t *testing.T) {
 	h.crowd("2027-05-04", 1, "Lone Shop")
 	var found foundAnswer
 	said, _ := call(t, h.claude("alex@example.com"), "find_purchases", map[string]any{"text": "lone shop"}, &found)
-	if !strings.HasPrefix(said, "1 of 1 purchase matches.") {
+	if !strings.HasPrefix(said, "1 of 1 purchase in the shared budget matches.") {
 		t.Errorf("said %q", said)
 	}
 	for kind, want := range map[string]string{"other": "A payment of EUR 3.49", "": "A payment of EUR 3.49",

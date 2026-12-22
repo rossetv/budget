@@ -60,6 +60,7 @@ func TestARefusalWaitsUntilTheTimeTheBankGivesWithinLimits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
 				id := a.connect(exampleBank, household)
+				a.tick(household)
 				a.bank.fail(&model.RefusedError{RetryAt: c.given(time.Now())})
 				a.refresh()
 				equal(t, time.Until(a.connection(id).NextTry), c.want)
@@ -71,6 +72,7 @@ func TestARefusalWaitsUntilTheTimeTheBankGivesWithinLimits(t *testing.T) {
 func TestAFailureWaitsLongerEachTimeUpToALimit(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		a.bank.fail(errors.New("connection reset"))
 		for _, want := range []time.Duration{time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour} {
 			a.refresh()
@@ -86,6 +88,7 @@ func TestAFailureWaitsLongerEachTimeUpToALimit(t *testing.T) {
 func TestABankThatNeverAnswersIsGivenUpOn(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		a.bank.ask = func(ctx context.Context, _ call) error {
 			<-ctx.Done()
 			return ctx.Err()
@@ -143,7 +146,7 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
 				id := a.connect(exampleBank, household, pocket, savings)
-				a.tick(household)
+				a.tick(household, pocket)
 				a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
 				a.bank.entries[savings.UID] = []model.Entry{transfer(savings, household, "top-up")}
 				a.bank.fail(c.err, pocket)
@@ -159,24 +162,226 @@ func TestAnAccountTheBankWillNotAnswerForHoldsBackNoOther(t *testing.T) {
 	}
 }
 
-func TestOfALeftOutAccountOnlyEntriesAreAskedFor(t *testing.T) {
+func TestEveryAccountIsAskedForEntriesAndBalanceThoseThatCountFirst(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, pocket, household)
+		a.tick(household)
+		a.refresh()
+		var asked []string
+		for _, c := range a.bank.calls {
+			asked = append(asked, c.what+" "+c.account)
+		}
+		equal(t, asked, []string{"entries uid-household", "balance uid-household", "entries uid-pocket", "balance uid-pocket"})
+		equal(t, a.account(pocket).Amount, model.Cents(500))
+		equal(t, a.account(pocket).BalanceRead, time.Now().UTC())
+	})
+}
+
+func TestABalanceTheBankDoesNotGiveStaysUnknown(t *testing.T) {
+	several := pocket
+	several.Currency = ""
+	for name, c := range map[string]struct {
+		account model.Account
+		err     error
+	}{
+		"none it can use, one in another currency included": {pocket, model.ErrUnavailable},
+		"an account of several currencies":                  {several, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household, c.account, savings)
+				a.tick(household)
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "balance" && asked.account == c.account.UID {
+						return c.err
+					}
+					return nil
+				}
+				a.refresh()
+				equal(t, a.account(c.account).LastRead, time.Now().UTC())
+				equal(t, a.account(c.account).BalanceRead, time.Time{})
+				equal(t, a.account(savings).Amount, model.Cents(99900))
+				equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
+			})
+		})
+	}
+}
+
+func TestTroubleWithAnAccountThatDoesNotCountLeavesTheBankAsItWas(t *testing.T) {
+	for name, c := range map[string]struct {
+		err   error
+		after int // the reads of the account behind the one in trouble
+	}{
+		"a refusal":       {&model.RefusedError{}, 0},
+		"an ended access": {model.ErrAccessEnded, 0},
+		"a failure":       {model.ErrUnavailable, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household, pocket, savings)
+				a.tick(household)
+				a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+				a.bank.fail(c.err, pocket)
+				a.refresh()
+
+				equal(t, a.stored(household), []string{"bread"})
+				equal(t, len(a.bank.reads(savings)), c.after)
+				equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
+				equal(t, a.connection(id).Ended, false)
+			})
+		})
+	}
+}
+
+func TestARefusalForAnAccountThatDoesNotCountIsWaitedOut(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, pocket, savings)
+		a.tick(household)
+		a.bank.fail(&model.RefusedError{RetryAt: time.Now().Add(2 * time.Hour)}, pocket)
+		a.refresh()
+
+		a.bank.fail(nil)
+		time.Sleep(2*time.Hour - time.Second)
+		a.refresh()
+		equal(t, len(a.bank.reads(household)), 2)
+		equal(t, len(a.bank.reads(pocket)), 1)
+		equal(t, len(a.bank.reads(savings)), 0)
+
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, len(a.bank.reads(pocket)), 2)
+		equal(t, len(a.bank.reads(savings)), 1)
+	})
+}
+
+func TestAnEndedAccessForAnAccountThatDoesNotCountIsWaitedOutOrApprovedAnew(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household, pocket)
+		a.tick(household)
+		a.bank.fail(model.ErrAccessEnded, pocket)
+		a.refresh()
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, len(a.bank.reads(pocket)), 1)
+
+		a.bank.fail(nil)
+		_, err := a.approve(model.ConnectRequest{Connection: id}, approvalOf("second", exampleBank, renewed(household), renewed(pocket)))
+		must(t, err)
+		synctest.Wait()
+		equal(t, len(a.bank.reads(renewed(pocket))), 1)
+	})
+}
+
+func TestSlowAccountsThatDoNotCountShareATimeLimitAndTakeTurns(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household, pocket, savings)
+		a.tick(household)
+		a.bank.ask = func(ctx context.Context, c call) error {
+			if c.account != pocket.UID {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		began := time.Now()
+		a.refresh()
+		equal(t, time.Since(began), 45*time.Second)
+		equal(t, a.account(household).LastRead, began.UTC())
+		equal(t, a.account(pocket).State, model.AccountOpen)
+		equal(t, a.account(savings).State, model.AccountOpen)
+		equal(t, len(a.bank.reads(savings)), 0)
+		equal(t, a.connection(id).Try, model.Try{LastTry: began.UTC()})
+
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, len(a.bank.reads(savings)), 1)
+	})
+}
+
+func TestASlowAccountThatDoesNotCountIsStillReadWithNobodyWaiting(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household, pocket)
 		a.tick(household)
-		a.refresh()
-		for _, c := range a.bank.calls {
-			if c.what == "balance" && c.account == pocket.UID {
-				t.Error("asked for the balance of an account left out")
+		a.bank.ask = func(ctx context.Context, c call) error {
+			if c.account != pocket.UID || c.what != "entries" {
+				return nil
+			}
+			select {
+			case <-time.After(50 * time.Second):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 		}
-		equal(t, len(a.bank.reads(pocket)), 1)
+		began := time.Now()
+		a.readWhenDue(t.Context())
+		equal(t, a.account(pocket).LastRead, began.UTC())
 	})
+}
+
+func TestAfterAFailureOnAnAccountThatCountsTheWaitIsNotSetByOneThatDoesNot(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household, pocket)
+		a.tick(household)
+		a.bank.ask = func(_ context.Context, c call) error {
+			if c.account == pocket.UID {
+				return &model.RefusedError{}
+			}
+			return model.ErrUnavailable
+		}
+		a.refresh()
+		equal(t, time.Until(a.connection(id).NextTry), time.Minute)
+	})
+}
+
+func TestABankWithNoAccountThatCountsNotesItsOwnTroubleAndIsNotWaitedFor(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		private := a.connect(sampleBank, savings)
+		a.tick(household)
+		release := a.bank.hold(savings, &model.RefusedError{})
+		waiting := a.refreshing(t.Context())
+		select {
+		case err := <-waiting:
+			must(t, err)
+		default:
+			t.Error("the refresh waits for a bank with nothing that counts")
+		}
+		release()
+		synctest.Wait()
+		equal(t, time.Until(a.connection(private).NextTry), refusalWait)
+	})
+}
+
+func TestAWaitingEntryOfAnAccountThatDoesNotCountIsReadBackToAfterARestart(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, pocket)
+		a.tick(household)
+		a.bank.entries[pocket.UID] = []model.Entry{pending(pocket, "hold", today().AddDays(-20))}
+		a.refresh()
+		from := today().AddDays(-20 - overlapDays)
+
+		a.restart()
+		time.Sleep(24 * time.Hour)
+		a.refresh()
+		equal(t, a.bank.reads(pocket)[1].since, from)
+	})
+}
+
+func TestAnAccountStillToBeCaughtUpIsReadWhole(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+	a := household
+	a.Connection, a.LastRead, a.CatchUp = 1, now.Add(-time.Hour), true
+	l := model.Ledger{Accounts: []model.Account{a}}
+	equal(t, planFor(l, 1, now).accounts[0].since, "")
 }
 
 func TestAnAccountOfTwoApprovalsIsReadOnceThroughTheOneThatLastsLongest(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(sampleBank, household)
 		a.connect(exampleBank, renewed(household))
+		a.tick(household)
 		a.refresh()
 		equal(t, len(a.bank.calls), 2) // the entries and the balance
 		equal(t, a.bank.calls[0].account, renewed(household).UID)
@@ -223,6 +428,7 @@ func TestAReadReachesBackFarEnough(t *testing.T) {
 func TestPeopleAndTheTimerShareOneRead(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
+		a.tick(household)
 		release := a.bank.hold(household, nil)
 		ctx, leave := context.WithCancel(t.Context())
 		first := a.refreshing(ctx)
@@ -243,6 +449,7 @@ func TestPeopleAndTheTimerShareOneRead(t *testing.T) {
 func TestPullingAgainWithinAMinuteAsksNoBankButJoinsARunningRead(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
+		a.tick(household)
 		a.refresh()
 		for range 30 {
 			a.refresh()
@@ -301,6 +508,7 @@ func TestWithNobodyWaitingEachBankIsAskedFourTimesADayAtMost(t *testing.T) {
 func TestATryCountsEvenWhenTheAppDiesDuringIt(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		a.bank.hold(household, nil)
 		a.refreshing(t.Context())
 		equal(t, a.connection(id).LastTry, time.Now().UTC())
@@ -310,6 +518,7 @@ func TestATryCountsEvenWhenTheAppDiesDuringIt(t *testing.T) {
 func TestStoppingEndsTheReadAndBlamesNobody(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		left := false
 		a.bank.ask = func(ctx context.Context, _ call) error {
 			<-ctx.Done()
@@ -347,6 +556,7 @@ func TestTheReaderGoesByTheClockItIsGiven(t *testing.T) {
 		a.restart()
 		id, err := a.store.SaveApproval(t.Context(), 0, exampleBank.BankID, approvalOf("session", model.BankInfo{MaxAccess: 500 * 24 * time.Hour}, household))
 		must(t, err)
+		a.tick(household)
 		a.refresh()
 		equal(t, a.connection(id).LastTry, ahead.UTC())
 		equal(t, a.account(household).LastRead, ahead.UTC())
@@ -356,6 +566,7 @@ func TestTheReaderGoesByTheClockItIsGiven(t *testing.T) {
 func TestAnUnusableBalanceKeepsTheEntriesAndTheLastBalance(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
+		a.tick(household)
 		a.refresh()
 		firstRead := time.Now().UTC()
 		time.Sleep(time.Hour)
@@ -382,7 +593,7 @@ func TestAReadThatWaitsForAnEarlierOneHasItsOwnTimeLimit(t *testing.T) {
 		a.tick(household)
 		a.bank.hold(pocket, nil) // never let go: the first read runs to its limit
 		waiting := a.refreshing(t.Context())
-		must(t, a.Count(t.Context(), []string{household.Hash, pocket.Hash}, phone))
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash, pocket.Hash}}, phone))
 		must(t, <-waiting)
 		equal(t, a.account(pocket).InFigures(), true)
 	})
@@ -391,6 +602,7 @@ func TestAReadThatWaitsForAnEarlierOneHasItsOwnTimeLimit(t *testing.T) {
 func TestTheTimerLoadsEverythingOnlyWhenABankIsDue(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
+		a.tick(household)
 		a.refresh()
 		a.loads.Store(0)
 		ctx, end := context.WithTimeout(t.Context(), 12*time.Hour)
@@ -406,6 +618,7 @@ func TestTheTimerLoadsEverythingOnlyWhenABankIsDue(t *testing.T) {
 func TestABankThatGivesNoAccountThatCountsWholeIsTriedAgainOnlyAfterAWait(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		a.bank.ask = func(_ context.Context, c call) error {
 			if c.what == "balance" {
 				return fmt.Errorf("no balance the app can use: %w", model.ErrUnavailable)

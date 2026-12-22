@@ -13,4 +13,7 @@ func TestDefaultAlertKindsAreTheFirstFour(t *testing.T) {
 	if d.Has(AlertEvening) {
 		t.Error("the evening alert is on by default")
 	}
+	if d.Has(AlertPlanLate) {
+		t.Error("the late plan alert is on by default")
+	}
 }

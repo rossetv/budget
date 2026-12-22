@@ -1,0 +1,175 @@
+package view
+
+import (
+	"context"
+	"errors"
+	"math/big"
+	"strconv"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/prices"
+)
+
+var errTooLarge = errors.New("the worth is above what the page can show")
+
+// oldPrice is how many days a looked-up price may be behind today before it is marked as old.
+const oldPrice = 5
+
+func (v *View) Assets(ctx context.Context, p model.Person) (model.AssetList, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return model.AssetList{}, err
+	}
+	stored, err := v.store.Assets(ctx, s.me)
+	if err != nil {
+		return model.AssetList{}, err
+	}
+	return s.assetList(ctx, stored, s.assetCurrency(stored))
+}
+
+func (v *View) CheckAsset(ctx context.Context, p model.Person, in model.AssetInput) (model.AssetInput, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return in, err
+	}
+	in, err = model.CheckAsset(in)
+	if err != nil {
+		return in, err
+	}
+	in.SetOn = s.money.rules.Today()
+	noRate := &model.FieldError{Field: "currency", Message: "has no exchange rate"}
+	if s.rates == nil {
+		return in, noRate
+	}
+	_, err = s.rates.Rate(ctx, in.Currency, "KZT", in.SetOn)
+	if errors.Is(err, model.ErrNoRate) {
+		return in, noRate
+	}
+	return in, err
+}
+
+// assetCurrency is the person's chosen currency, else the shared budget's, else the one all the things share;
+// empty when there is none of these.
+func (s *sight) assetCurrency(stored []model.Asset) model.Currency {
+	if to, ok := s.wanted(); ok {
+		return model.Shown(to)
+	}
+	if own := s.money.rules.Currency(); own.Code != "" {
+		return own
+	}
+	if s.me.Currency != "" {
+		return model.Shown(s.me.Currency)
+	}
+	code := ""
+	for _, a := range stored {
+		if code != "" && a.Currency != code {
+			return model.Currency{}
+		}
+		code = a.Currency
+	}
+	return model.CurrencyOf(code)
+}
+
+// assetList works out each thing's worth in the currency given.
+func (s *sight) assetList(ctx context.Context, stored []model.Asset, in model.Currency) (model.AssetList, error) {
+	list := model.AssetList{Currency: in, LeftOut: []model.LeftOut{}, Assets: []model.AssetRow{}}
+	for _, a := range stored {
+		row, err := s.assetRow(ctx, a, in)
+		if err != nil {
+			return model.AssetList{}, err
+		}
+		// Neither is above MaxFigure, so their sum cannot wrap.
+		if row.Worth != nil && list.Total+*row.Worth > model.MaxFigure {
+			why := model.WhyTooLarge
+			row.Why = &why
+		}
+		if row.Why == nil {
+			list.Total += *row.Worth
+		} else {
+			list.LeftOut = append(list.LeftOut, model.LeftOut{ID: row.ID, Name: row.Name, Why: *row.Why})
+		}
+		list.Assets = append(list.Assets, row)
+	}
+	return list, nil
+}
+
+func (s *sight) assetRow(ctx context.Context, a model.Asset, in model.Currency) (model.AssetRow, error) {
+	today := s.money.rules.Today()
+	row := model.AssetRow{
+		ID: a.ID, Kind: a.Kind, Name: a.Name, Symbol: a.Symbol, Exchange: a.Exchange, Currency: a.Currency,
+		Units: a.Units, Amount: a.Amount, SetOn: a.SetOn, Mine: a.Owner == s.me.ID, Owner: a.Owner,
+	}
+	if row.Mine {
+		row.Viewers = append([]int64{}, a.Viewers...)
+	}
+	without := func(why string) (model.AssetRow, error) {
+		row.Why = &why
+		return row, nil
+	}
+	value := a.Amount
+	if a.Kind == model.AssetShares {
+		switch q := a.Quote; {
+		case a.Symbol == "":
+			price := a.Price
+			row.Price, row.PriceDay, row.Typed = &price, a.SetOn, true
+		case q != nil && q.Price > 0 && prices.Currency(q.Currency) == a.Currency:
+			price := q.Price
+			row.Price, row.PriceDay, row.Old = &price, q.Day, q.Day.DaysTo(today) > oldPrice
+		}
+		if row.Price == nil {
+			return without(model.WhyNoPrice)
+		}
+		var fits bool
+		if value, fits = model.ValueOf(a.Units, *row.Price, model.CurrencyOf(a.Currency)); !fits {
+			return without(model.WhyTooLarge)
+		}
+	}
+	if in.Code == "" {
+		return without(model.WhyCurrencies)
+	}
+	worth, rateDay, err := s.worthIn(ctx, value, model.CurrencyOf(a.Currency), in, today)
+	if errors.Is(err, model.ErrNoRate) {
+		return without(model.WhyNoRate)
+	}
+	if errors.Is(err, errTooLarge) {
+		return without(model.WhyTooLarge)
+	}
+	if err != nil {
+		return model.AssetRow{}, err
+	}
+	row.Worth, row.RateDay = &worth, rateDay
+	return row, nil
+}
+
+// worthIn translates an amount as the figures are translated; the day is given only when the rate is old.
+func (s *sight) worthIn(ctx context.Context, a model.Cents, from, to model.Currency, today model.Date) (model.Cents, model.Date, error) {
+	if from == to {
+		if a > model.MaxFigure {
+			return 0, "", errTooLarge
+		}
+		return a, "", nil
+	}
+	rate := model.Rate{Value: 1, Day: today}
+	if from.Code != to.Code {
+		if s.rates == nil {
+			return 0, "", model.ErrNoRate
+		}
+		var err error
+		if rate, err = s.rates.Rate(ctx, from.Code, to.Code, today); err != nil {
+			return 0, "", err
+		}
+	}
+	mul, ok := new(big.Rat).SetString(strconv.FormatFloat(rate.Value, 'f', -1, 64))
+	if !ok || mul.Sign() <= 0 {
+		return 0, "", model.ErrNoRate
+	}
+	c := conv{mul: mul.Mul(mul, new(big.Rat).SetFrac(pow10(to.Decimals), pow10(from.Decimals)))}
+	if new(big.Rat).Mul(new(big.Rat).SetInt64(int64(a)), c.mul).Cmp(new(big.Rat).SetInt64(model.MaxFigure)) > 0 {
+		return 0, "", errTooLarge
+	}
+	var old model.Date
+	if rate.Day.DaysTo(today) > oldRate {
+		old = rate.Day
+	}
+	return c.cents(a), old, nil
+}

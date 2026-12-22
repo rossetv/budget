@@ -161,8 +161,8 @@ func TestAReferenceGivenToTwoEntriesKeepsBoth(t *testing.T) {
 	fee := entry("shared", "BOOK", 150)
 	fee.Kind, fee.Card = model.EntryOther, model.Card{}
 	read(t, s, id, purchase)
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
-	must(t, s.Count(t.Context(), []string{main, savings}, func(model.Ledger) model.Kept {
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, savings}}, func(model.Ledger) model.Kept {
 		return model.Kept{Moves: []model.Move{{Account: main, Key: "shared"}}}
 	}))
 	read(t, s, id, purchase)
@@ -226,7 +226,7 @@ func TestAnUntickedAccountKeepsItsEntriesAndIsTracedOnce(t *testing.T) {
 	s, id := connected(t)
 	move := traced(main, "move", 300)
 	read(t, s, id, entry("earlier", "BOOK", 100), move)
-	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{savings}}, nothingKept))
 	for range 2 {
 		read(t, s, id, move, traced(main, "later", 400))
 	}
@@ -237,11 +237,9 @@ func TestAnUntickedAccountKeepsItsEntriesAndIsTracedOnce(t *testing.T) {
 	equal(t, traces, []string{"later", "move"})
 
 	// Ticked again, its purchases are back once it has been read, and what it left as traces only if the bank gives it.
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
 	equal(t, len(brief(t, s)), 0)
 	read(t, s, id, move)
-	equal(t, keys(t, s), []string{"earlier", "move"})
-	read(t, s, id, move, traced(main, "later", 400))
 	equal(t, keys(t, s), []string{"earlier", "later", "move"})
 }
 
@@ -260,7 +258,7 @@ func TestAnAccountTickedLaterKeepsTheKeysOfItsTraces(t *testing.T) {
 	read(t, s, id, purchase, moveIn)
 	traceKey := ledger(t, s).Traces[0].Key
 
-	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{savings}}, nothingKept))
 	read(t, s, id, purchase, moveIn)
 	for _, e := range ledger(t, s).Entries {
 		if (e.Key == traceKey) != (e.Kind == model.EntryTransfer) {
@@ -277,15 +275,15 @@ func TestAReadThatNoLongerFitsSavesNothing(t *testing.T) {
 	before := ledger(t, s)
 
 	late := readOf(t, s, id, entry("c", "BOOK", 300))
-	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, savings}}, nothingKept))
 	wantErr(t, noKeys(s.SaveRead(t.Context(), late)), model.ErrNotShown)
 	equal(t, ledger(t, s).Entries, before.Entries)
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
 
 	// Unticked and ticked again while it ran: the read may have covered only a recent stretch.
 	late = readOf(t, s, id, entry("c", "BOOK", 300))
-	must(t, s.Count(t.Context(), []string{savings}, nothingKept))
-	must(t, s.Count(t.Context(), []string{main}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{savings}}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
 	wantErr(t, noKeys(s.SaveRead(t.Context(), late)), model.ErrNotShown)
 	read(t, s, id, entry("a", "BOOK", 100), entry("b", "PDNG", 200))
 	before = ledger(t, s)
@@ -405,4 +403,73 @@ func TestEntriesReadWithoutABalanceKeepTheBalanceAndItsTime(t *testing.T) {
 	equal(t, a.Balance, model.Balance{Amount: 5000})
 	equal(t, []time.Time{a.LastRead, a.BalanceRead}, []time.Time{noon.Add(time.Hour), noon})
 	equal(t, len(brief(t, s)), 2)
+}
+
+// stored writes out the account's rows of a table.
+func stored(t *testing.T, s *Store, table, account string) string {
+	t.Helper()
+	return rows(t, s.db, `SELECT key FROM `+table+` WHERE account = '`+account+`' ORDER BY key`)
+}
+
+func saved(account, reference, status string, day model.Date) model.Entry {
+	e := traced(account, reference, 500)
+	e.Status, e.BookingDate = status, day
+	return e
+}
+
+func TestEntriesOfAnAccountThatDoesNotCountAreKeptWholeAndStayOutOfTheFigures(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	card := saved(savings, "card", model.StatusBooked, "2026-03-01")
+	card.Kind, card.Card = model.EntryCard, model.Card{Last4: "3333"}
+	fresh := get[[]model.EntryKey](t)(s.SaveRead(t.Context(), readOf(t, s, id, card, saved(savings, "waiting", model.StatusPending, "2026-03-01"))))
+	equal(t, len(fresh), 0)
+	equal(t, stored(t, s, "entries", savings), "card\npending/waiting/2026-03-01/+500/EUR#1\n")
+	equal(t, len(ledger(t, s).Entries), 0)
+	equal(t, len(ledger(t, s).Traces), 0)
+}
+
+func TestACatchUpReadTracesOnlyTheDaysAnOrdinaryReadCovers(t *testing.T) {
+	t.Parallel()
+	// The second is of an account ticked and unticked before it was read again.
+	for name, forget := range map[string]string{"read before": "", "not read since a tick": `UPDATE accounts SET last_read = 0 WHERE counts = 0`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			leftover := saved(savings, "leftover", model.StatusBooked, "2025-12-01")
+			read(t, s, id, leftover, saved(savings, "waiting", model.StatusPending, "2026-02-01"))
+			// As an older version left an account that once counted: an entry with no trace.
+			for _, q := range []string{`DELETE FROM traces`, `UPDATE accounts SET catch_up = 1 WHERE counts = 0`, forget} {
+				_, err := s.db.Exec(q)
+				must(t, err)
+			}
+			equal(t, len(ledger(t, s).Traces), 1)
+
+			whole := []model.Entry{
+				saved(savings, "before", model.StatusBooked, "2026-01-01"),      // older than an ordinary read reaches
+				saved(savings, "by the hold", model.StatusBooked, "2026-01-20"), // reached for the waiting entry
+				saved(savings, "recent", model.StatusBooked, "2026-03-01"),
+			}
+			for range 2 {
+				read(t, s, id, whole...)
+				equal(t, stored(t, s, "traces", savings), "by the hold\nleftover\nrecent\n")
+				equal(t, len(ledger(t, s).Traces), 3)
+				equal(t, find(t, s, savings).CatchUp, false)
+			}
+			equal(t, stored(t, s, "entries", savings), "before\nby the hold\nleftover\nrecent\n")
+		})
+	}
+}
+
+func TestAnAccountThatStartsToCountHandsOnWhatWasSavedWhileItDidNot(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	old := saved(savings, "old", model.StatusBooked, "2026-02-01")
+	read(t, s, id, old, saved(savings, "new", model.StatusBooked, "2026-03-01"))
+	both := []string{main, savings}
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: both, Confirmed: both}, nothingKept))
+
+	fresh := get[[]model.EntryKey](t)(s.SaveRead(t.Context(), readOf(t, s, id, old)))
+	equal(t, fresh, []model.EntryKey{{Account: savings, Key: "new"}, {Account: savings, Key: "old"}})
+	equal(t, len(get[[]model.EntryKey](t)(s.SaveRead(t.Context(), readOf(t, s, id, old)))), 0)
 }

@@ -37,7 +37,7 @@ func (s *server) savePush(w http.ResponseWriter, r *http.Request, me model.Perso
 	}
 	mask := 0
 	for _, k := range in.Kinds {
-		if k < int(model.AlertOnCourse) || k > int(model.AlertEvening) {
+		if k < int(model.AlertOnCourse) || k > int(model.AlertPlanLate) {
 			return badField("kinds")
 		}
 		mask |= model.AlertKind(k).Bit()
@@ -93,7 +93,7 @@ func (s *server) checkPush(w http.ResponseWriter, r *http.Request, me model.Pers
 	default:
 		out.Mine = true
 		out.KeyMatches = d.ServerKey == s.pushKey
-		for k := model.AlertOnCourse; k <= model.AlertEvening; k++ {
+		for k := model.AlertOnCourse; k <= model.AlertPlanLate; k++ {
 			if d.Has(k) {
 				out.Kinds = append(out.Kinds, int(k))
 			}

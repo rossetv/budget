@@ -131,7 +131,7 @@ func (f *fakeReader) Finish(_ context.Context, _, code string, _ model.Visitor) 
 	return f.added, f.finish
 }
 
-func (f *fakeReader) Count(context.Context, []string, model.Visitor) error {
+func (f *fakeReader) Count(context.Context, model.CountChoice, model.Visitor) error {
 	f.called("count")
 	return nil
 }
@@ -191,7 +191,7 @@ func newSite(t *testing.T, v ...model.View) *site {
 		shown = v[0]
 	}
 	s.h, err = New(Parts{
-		Store: st, Reader: s.reader, View: shown, Rates: s.rates, Access: access.New(team, audiences),
+		Store: st, Reader: s.reader, View: shown, Rates: s.rates, Prices: &fakePrices{}, Access: access.New(team, audiences),
 		Site: siteURL, Code: code, Log: slog.New(slog.NewTextHandler(s.logs, nil)),
 	})
 	if err != nil {

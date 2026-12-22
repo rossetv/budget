@@ -48,6 +48,8 @@ var conflicts = []struct {
 	{model.ErrNoneCounts, model.ProblemNoneCounts},
 	{model.ErrCurrencies, model.ProblemCurrencies},
 	{model.ErrUnusable, model.ProblemUnusable},
+	{model.ErrNotShared, model.ProblemNotShared},
+	{model.ErrChanged, model.ProblemChanged},
 	{model.ErrOnlyBudget, model.ProblemOnlyBudget},
 	{model.ErrNameTaken, model.ProblemNameTaken},
 }

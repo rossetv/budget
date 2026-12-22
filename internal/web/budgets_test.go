@@ -162,7 +162,7 @@ func TestTheAccountsOwnCurrencyIsKeptAsEmptyAndWakesNothing(t *testing.T) {
 	_, err := s.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Example Bank"},
 		model.Session{ID: "approval", ValidUntil: noon.AddDate(0, 3, 0), Accounts: []model.Account{main}})
 	must(t, err)
-	must(t, s.store.Count(t.Context(), []string{"main"}, func(model.Ledger) model.Kept { return model.Kept{} }))
+	must(t, s.store.Count(t.Context(), model.CountChoice{Accounts: []string{"main"}, Confirmed: []string{"main"}}, func(model.Ledger) model.Kept { return model.Kept{} }))
 	own := fmt.Sprintf("/api/people/%d", s.sam.ID)
 	s.do(t, "PATCH", own, sam, `{"currency":"USD"}`)
 	if w := s.do(t, "PATCH", own, sam, `{"currency":"EUR"}`); w.Code != http.StatusNoContent {

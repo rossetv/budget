@@ -58,7 +58,7 @@ func parse(args []string, errs io.Writer) (options, error) {
 	flags.SetOutput(errs)
 	name := flags.String("state", "usual", "what to show; a wrong name lists them all")
 	as := flags.String("as", "", "who is signed in: alex, sam or jamie (default: whoever the state is about)")
-	day := flags.String("day", "", "the day it is, such as 2027-05-04, at 12:30 (default: now)")
+	day := flags.String("day", "", "the day it is, such as 2027-05-04, at 12:30 (default: now, and 10 February 2027 for the several- states)")
 	port := flags.Int("port", 8080, "the port on 127.0.0.1; 0 takes a free one")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
@@ -75,6 +75,9 @@ func parse(args []string, errs io.Writer) (options, error) {
 			names = append(names, s.name)
 		}
 		return o, fmt.Errorf("there is no state %q; there are:\n  %s", *name, strings.Join(names, "\n  "))
+	}
+	if *day == "" && strings.HasPrefix(o.state.name, "several-") {
+		*day = severalDay
 	}
 	switch *as {
 	case "":
@@ -154,7 +157,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 		return err
 	}
 	app, err := newApp(parts{
-		store: h.store, reader: h.reader, view: h.view, rates: h.rates, access: access.New(team, audiences),
+		store: h.store, reader: h.reader, view: h.view, rates: h.rates, prices: h.prices, access: access.New(team, audiences),
 		site: site, code: code, log: log, pushKey: pushKey,
 	})
 	if err != nil {
@@ -168,6 +171,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	defer running.Wait()
 	running.Go(func() { h.reader.Run(ctx) })
 	running.Go(func() { h.rates.Run(ctx) })
+	running.Go(func() { h.prices.Run(ctx) })
 	running.Go(func() { <-ctx.Done(); _ = server.Close() })
 
 	announce(out, o, site)

@@ -118,6 +118,7 @@ func TestBankTextInTheAdminsAnswersStaysUnderUntrusted(t *testing.T) {
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: bank},
 		model.Session{ID: "s-3", ValidUntil: noon.AddDate(0, 0, 3), Accounts: []model.Account{odd}})
 	h.must(err)
+	h.share("odd")
 	var pay []model.Entry
 	for _, day := range []model.Date{"2027-03-04", "2027-04-04", "2027-05-04"} {
 		in := bought(day, "", 50000)

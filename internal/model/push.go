@@ -9,6 +9,7 @@ const (
 	AlertRegular   AlertKind = 3 // a regular payment changed
 	AlertLimit     AlertKind = 4
 	AlertEvening   AlertKind = 5
+	AlertPlanLate  AlertKind = 6 // something in the person's own plan is late
 )
 
 // Bit is the kind's bit in a kinds mask.
@@ -21,6 +22,7 @@ var AlertName = map[AlertKind]string{
 	AlertRegular:   "regular-changed",
 	AlertLimit:     "limit",
 	AlertEvening:   "evening",
+	AlertPlanLate:  "plan-late",
 }
 
 // DefaultAlertKinds is what a new device gets: kinds 1 to 4.

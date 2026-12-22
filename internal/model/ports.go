@@ -49,6 +49,11 @@ func (e *RefusedError) Unwrap() error { return ErrRefused }
 // Store is the app's own copy of everything. Each method is one transaction. A function given to it runs
 // inside that transaction, so it must not call the store.
 type Store interface {
+	SightStore
+	AssetStore
+	PriceStore
+	PlanStore
+
 	Installation(ctx context.Context) (Installation, error)
 	UpdateInstallation(ctx context.Context, change func(*Installation)) error
 
@@ -61,7 +66,8 @@ type Store interface {
 	// ChangePerson applies all of the change or none of it. ErrAdminFixed for a different address for the
 	// admin: the admin command changes that through a method of the store itself, not of this interface.
 	ChangePerson(ctx context.Context, id int64, c PersonChange) error
-	// RemovePerson leaves what they paid with to the admin. ErrAdminFixed for the admin.
+	// RemovePerson leaves what they paid with to the admin. Their assets and plan go, and so does what they
+	// put on their accounts that do not count; the accounts become the admin's. ErrAdminFixed for the admin.
 	RemovePerson(ctx context.Context, id int64) error
 	Picture(ctx context.Context, id int64) ([]byte, error)
 	// SavePicture stores a JPEG; nil removes the picture.
@@ -72,21 +78,22 @@ type Store interface {
 	Ledger(ctx context.Context) (Ledger, error)
 	// SaveApproval takes in a new bank when connection is 0, and renews that connection otherwise, which
 	// keeps what is ticked and leaves NextTry alone. It gives the connection's id, or ErrNotFound when it
-	// was disconnected meanwhile. While none counts, the only account that can be ticked counts by itself.
+	// was disconnected meanwhile. No account starts to count by it.
 	SaveApproval(ctx context.Context, connection int64, bank BankID, s Session) (int64, error)
 	// SaveTry gives ErrNotFound for a connection that is no longer there.
 	SaveTry(ctx context.Context, connection int64, t Try) error
 	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked
 	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
 	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
-	// removed, and only a booked one updates it. Of a left-out account it keeps only traces. It sets LastTry
+	// removed, and only a booked one updates it. Of a left-out account it keeps traces too. It sets LastTry
 	// and clears the rest of Try. It gives the entries new in the read that have no category row of their
 	// own once the read is saved, which leaves out a hold's entry that took the hold's row as it booked.
 	SaveRead(ctx context.Context, r Read) ([]EntryKey, error)
 
-	// Count ticks these accounts and no others. ErrNoneCounts, ErrCurrencies, ErrUnusable for one ticked
-	// anew, or ErrNotFound. It first saves what keep gives: Rules.Keep of the Ledger as it was.
-	Count(ctx context.Context, accounts []string, keep func(Ledger) Kept) error
+	// Count makes these accounts count and no others, and sets who is ticked on each that changes.
+	// ErrNoneCounts, ErrCurrencies, ErrUnusable or ErrNotShared for one ticked anew, or ErrNotFound. It first
+	// saves what keep gives: Rules.Keep of the Ledger as it was.
+	Count(ctx context.Context, choice CountChoice, keep func(Ledger) Kept) error
 	// Disconnect deletes the connection, its session and the accounts no other connection reaches, with
 	// all their entries and traces. It first saves what keep gives, as Count does.
 	Disconnect(ctx context.Context, connection int64, keep func(Ledger) Kept) error
@@ -125,18 +132,25 @@ type Store interface {
 	// SetPayerCategory is SetMerchantCategory for the money in from a payer, with an income category;
 	// ErrWrongList for a spending one.
 	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
+	// HouseholdCategories gives, for each entry and in its order, the default of its shop or payer, else what the
+	// first matching rule would put on it. Its own pick is not looked at and nothing is written. The shop is named
+	// as seen, the accounts the person asking may see, lets it be.
+	HouseholdCategories(ctx context.Context, entries []Entry, seen []Account) ([]HouseholdCategory, error)
 	// SetPurchaseCategory sets a purchase's category by Purchase.ID, 0 for none, and makes it the category of
 	// the merchant's purchases from now on; the ones already there keep what they show. ErrNotFound for an
 	// unknown id, ErrNoCategory for a missing category, ErrWrongList for one from the other list than the
-	// purchase's: money in takes an income category, the rest a spending one.
+	// purchase's: money in takes an income category, the rest a spending one. A purchase of an account that does
+	// not count is unknown to it.
 	SetPurchaseCategory(ctx context.Context, id string, category int64) error
-	// SetPurchaseCategoryOnly sets one purchase's category as Claude's pick, 0 for none, and leaves the
-	// merchant's category and every other purchase as they are. The errors are SetPurchaseCategory's.
-	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error
+	// SetPurchaseCategoryOnly sets one purchase's category, 0 for none, as the pick of source (SourceHand for a
+	// person, SourceClaude for Claude), and leaves the merchant's category and every other purchase as they are.
+	// It takes a purchase of any account, with the errors of SetPurchaseCategory.
+	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64, source string) error
 	// ClearPurchaseCategory removes a purchase's own category, so that it follows its merchant's again.
 	// ErrNotFound for an unknown id; a purchase with none of its own is not an error.
 	ClearPurchaseCategory(ctx context.Context, id string) error
-	// SetExcluded leaves a purchase out of the figures, or counts it, by Purchase.ID. ErrNotFound for an unknown id.
+	// SetExcluded leaves a purchase out of the figures, or counts it, by Purchase.ID. ErrNotFound for an unknown id,
+	// or one of an account that does not count.
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
 	SetNote(ctx context.Context, id, text string) error
@@ -189,7 +203,7 @@ type Store interface {
 	// DeleteRule removes a rule; the purchases it categorised keep their category.
 	DeleteRule(ctx context.Context, id int64) error
 	// ApplyRule writes the rule's category on those entries that may take it (none, remembered, or set by a
-	// lower rule) and gives the ids of those it changed.
+	// lower rule) and gives the ids of those it changed. Entries of an account that does not count are left alone.
 	ApplyRule(ctx context.Context, rule int64, entries []string) (changed []string, err error)
 }
 
@@ -199,6 +213,13 @@ type Attachment struct {
 	Receipt string
 	// ReceiptKind is "photo", "pdf", or "" when there is no receipt or its bytes are not known.
 	ReceiptKind string
+}
+
+// HouseholdCategory is what the household's shop defaults and category rules show on an entry that has no pick
+// of its own: the category, 0 for none, and the rule that gave it, 0 when none did.
+type HouseholdCategory struct {
+	Category int64
+	Rule     int64
 }
 
 // DayRates holds the rates of one day.
@@ -262,9 +283,8 @@ type Reader interface {
 	// added says that the approval was for another bank and not a renewal.
 	Finish(ctx context.Context, state, code string, v Visitor) (added bool, err error)
 	// Count is Store.Count, and then starts a read for the admin without waiting for it, as Finish does.
-	Count(ctx context.Context, accounts []string, v Visitor) error
-	// Disconnect is Store.Disconnect. A read of that bank under way is dropped. An account that then starts
-	// to count is read for the admin, as in Count, without waiting for it.
+	Count(ctx context.Context, choice CountChoice, v Visitor) error
+	// Disconnect is Store.Disconnect. A read of that bank under way is dropped.
 	Disconnect(ctx context.Context, connection int64, v Visitor) error
 	// SetTracking sets the tracking start, or clears it for an empty day, and marks that setup asked. ErrFuture
 	// for a day after today, in the person's time zone. Nothing stored is changed or deleted.
@@ -395,6 +415,11 @@ func (s Spending) Income() Cents {
 
 // View gives what one person may see, for the page and for Claude alike.
 type View interface {
+	AccountsView
+	AssetsView
+	PlanView
+	RepeatsView
+
 	// Period gives ErrOutOfReach past the person's look-back, a *NotTrackedError (also an ErrOutOfReach) past
 	// the tracking start, and ErrNotFound past the oldest one stored.
 	Period(ctx context.Context, p Person, ago int) (PeriodPage, error)

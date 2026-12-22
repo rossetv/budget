@@ -26,6 +26,7 @@ type Store struct {
 	dir    string
 	db     *sql.DB
 	backup sync.Mutex
+	now    func() time.Time
 }
 
 var _ model.Store = (*Store)(nil)
@@ -57,7 +58,7 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	}
 	// One connection makes callers queue, where several would poll for SQLite's lock.
 	db.SetMaxOpenConns(1)
-	s := &Store{dir: dir, db: db}
+	s := &Store{dir: dir, db: db, now: time.Now}
 	if err := s.backUpBeforeUpdate(ctx, versions); err != nil {
 		return nil, errors.Join(fmt.Errorf("the database is not updated, as its copy could not be made: %w", err), db.Close())
 	}
@@ -68,6 +69,10 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// SetClock puts another clock in place of the machine's, before the store is used. The program that opens
+// the app on a day of its own needs what is added there to be of that day.
+func (s *Store) SetClock(now func() time.Time) { s.now = now }
 
 // private creates an empty file only its owner can read, or makes an existing one so. SQLite
 // gives its side files the same mode.

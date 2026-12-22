@@ -14,11 +14,12 @@ import (
 const maxShownChanges = 20
 
 func (t *tools) ruleWrites(s *sdk.Server) {
+	const private = " This person's private purchases with no category of their own or from their shop show a new rule's category at once, past or not, and are not counted."
 	const draft = "contains is the text a purchase's name must contain; band is any, under or over (over includes the amount); amount is in major units, a decimal string such as \"20.00\", in the account's currency, and is left out for any; category is a spending category's id, from list_categories."
-	write(s, "preview_category_rule", "Say what a new rule would do, without making it, to the purchases this person can see: how many it matches, which would change category (with the one they show now), how many are already in the category, and how many are kept because someone picked their category or a rule above takes them. "+draft, false, t.previewRule)
-	write(s, "create_category_rule", "Make a rule that puts a category on purchases whose name contains a text; it is tried after the rules already there, and new purchases are given its category from now on. "+draft+" past true also gives it to the purchases already there that this person can see, but never one whose category a person picked, nor one an earlier rule takes. Deleting the rule later does not undo that: the purchases keep the category, and the answer lists no ids to put them back by. So call preview_category_rule first, and when past purchases would change, tell the person how many and confirm with them before you create it with past true. The answer says what changed and the order of the rules after."+shared, false, t.createRule)
+	write(s, "preview_category_rule", "Say what a new rule would do, without making it, to the budget's purchases that this person can see: how many it matches, which would change category (with the one they show now), how many are already in the category, and how many are kept because someone picked their category or a rule above takes them."+private+" "+draft, false, t.previewRule)
+	write(s, "create_category_rule", "Make a rule that puts a category on purchases whose name contains a text; it is tried after the rules already there, and new purchases are given its category from now on. "+draft+" past true also gives it to the budget's purchases already there that this person can see, but never one whose category a person picked, nor one an earlier rule takes. Deleting the rule later does not undo that: the purchases keep the category, and the answer lists no ids to put them back by. So call preview_category_rule first, and when past purchases would change, tell the person how many and confirm with them before you create it with past true. The answer says what changed and the order of the rules after."+private+shared, false, t.createRule)
 	write(s, "reorder_category_rules", "Put the category rules in a new order, first tried first: ids is every rule's id, each once, as list_category_rules gives them. The answer says the order before and after."+shared, false, t.reorderRules)
-	write(s, "delete_category_rule", "Delete one category rule by its id. Purchases it already gave a category keep it; new purchases are no longer given it. Say what will change and ask the person to confirm first."+shared, true, t.deleteRule)
+	write(s, "delete_category_rule", "Delete one category rule by its id. The budget's purchases it already gave a category keep it, but this person's private ones that showed it only because of the rule no longer do; new purchases are no longer given it. Say what will change and ask the person to confirm first."+shared, true, t.deleteRule)
 }
 
 type ruleIn struct {
@@ -131,7 +132,7 @@ func (t *tools) createRule(ctx context.Context, in ruleIn) (any, string, error) 
 // within says the figures leave out what the person cannot see.
 func within(limited bool) string {
 	if limited {
-		return " within what this person can see"
+		return " of the budget's that this person can see"
 	}
 	return ""
 }
@@ -222,5 +223,5 @@ func (t *tools) deleteRule(ctx context.Context, in ruleDeleteIn) (any, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	return ruleDeleted{Before: *gone, Order: ruleOrder(page.Rules)}, "The rule is deleted; purchases it already gave a category keep it.", nil
+	return ruleDeleted{Before: *gone, Order: ruleOrder(page.Rules)}, "The rule is deleted. The budget's purchases it already gave a category keep it; private ones of this person's that showed it only because of the rule no longer do.", nil
 }

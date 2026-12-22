@@ -14,7 +14,7 @@ func TestMigratingKeepsEntryCategoriesAsHandPicks(t *testing.T) {
 	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	must(t, err)
 	before := &Store{dir: dir, db: old}
-	must(t, before.migrate(t.Context(), versions[:len(versions)-1]))
+	must(t, before.migrate(t.Context(), versions[:7]))
 	for _, q := range []string{
 		`INSERT INTO connections (id, bank_country, bank_name, access_ends) VALUES (1, 'IE', 'Example Bank', 0)`,
 		`INSERT INTO accounts (hash, holder, name, kind, iban, other_id, currency, counts, last_read, balance_read) VALUES ('hash-main', 'Alex Example', 'Main', 'current', 'IE00', '', 'EUR', 1, 1, 1)`,

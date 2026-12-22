@@ -50,7 +50,7 @@ func (t *tools) setExclusions(ctx context.Context, in exclusionChanges) (any, st
 		seen[c.ID] = true
 		ids[i] = c.ID
 	}
-	found, err := t.view.PurchasesByID(ctx, t.me, ids)
+	found, err := t.lookup(ctx, ids)
 	if err != nil {
 		return nil, "", err
 	}
@@ -61,6 +61,10 @@ func (t *tools) setExclusions(ctx context.Context, in exclusionChanges) (any, st
 			continue
 		}
 		cur := found[i].Found.Purchase
+		if cur.Private {
+			out.Failed = append(out.Failed, failedPurchase{c.ID, "This account does not count in the shared budget, so there is nothing to leave it out of."})
+			continue
+		}
 		switch cur.Locked {
 		case model.LockedTopUp:
 			out.Failed = append(out.Failed, failedPurchase{c.ID, "This sets the budget. Set the budget by hand to exclude it."})

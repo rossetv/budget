@@ -95,12 +95,15 @@ func TestSetupEndsOnlyOnceAnAccountCounts(t *testing.T) {
 	s := household(t)
 	wantProblem(t, s.do(t, "POST", "/api/setup/done", alex, ""), http.StatusConflict, model.ProblemNoneCounts)
 
-	// The only account a bank approves counts by itself.
+	// Even the only account a bank approves counts only once the admin ticks it.
 	_, err := s.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Example Bank"}, model.Session{
 		ID: "session-1", ValidUntil: noon.Add(90 * 24 * time.Hour),
 		Accounts: []model.Account{{Hash: "hash-main", UID: "uid-main", Name: "Main", Currency: "EUR", State: model.AccountOpen}},
 	})
 	must(t, err)
+	wantProblem(t, s.do(t, "POST", "/api/setup/done", alex, ""), http.StatusConflict, model.ProblemNoneCounts)
+	must(t, s.store.Count(t.Context(), model.CountChoice{Accounts: []string{"hash-main"}, Confirmed: []string{"hash-main"}},
+		func(model.Ledger) model.Kept { return model.Kept{} }))
 	if w := s.do(t, "POST", "/api/setup/done", alex, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}

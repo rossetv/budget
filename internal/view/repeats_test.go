@@ -1,0 +1,188 @@
+package view
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// repeating is a payment on each of the days, to or from whom, under one reference apiece.
+func repeating(account, whom string, amount model.Cents, in bool, days ...model.Date) []model.Entry {
+	var out []model.Entry
+	for _, day := range days {
+		e := bought(day, "", amount)
+		e.Account, e.Kind, e.Card, e.Credit = account, model.EntryTransfer, model.Card{}, in
+		e.Creditor = model.Party{Name: whom}
+		if in {
+			e.Creditor, e.Debtor = model.Party{}, e.Creditor
+		}
+		e.Reference = fmt.Sprintf("%s-%s-%d-%s", account, whom, amount, day)
+		out = append(out, e)
+	}
+	return out
+}
+
+var monthly = []model.Date{"2026-09-25", "2026-10-25", "2026-11-25"}
+
+func (h *home) repeats(p model.Person) []model.Repeat {
+	h.t.Helper()
+	list, err := h.Repeats(h.t.Context(), p)
+	h.must(err)
+	return list
+}
+
+func (h *home) wantRepeats(p model.Person, want ...model.Repeat) {
+	h.t.Helper()
+	if got := h.repeats(p); !slices.Equal(got, want) {
+		h.t.Errorf("%s is offered\n%+v\nwant\n%+v", p.Email, got, want)
+	}
+}
+
+var (
+	mainAccount = model.RepeatAccount{ID: "main", Name: "Main account"}
+	ownAccount  = model.RepeatAccount{ID: "own", Name: "Own account"}
+)
+
+func twoAccounts(t *testing.T, main, own []model.Entry) *home {
+	t.Helper()
+	h := newHome(t, "2026-12-22T12:00:00Z")
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90),
+		account("main", "Main account, Current, EUR, ending 5678", "IE29AIBK93115212345678"), account("own", "Own account", "IE29AIBK93115212340000"))
+	h.count("main")
+	h.read(conn, counted("main", 100, main...), counted("own", 100, own...))
+	h.setUp()
+	return h
+}
+
+// rent goes by transfer to the person's other account, so only the bank's text says what it is.
+func rent() []model.Entry {
+	out := repeating("main", holder, 90000, false, "2026-10-01", "2026-11-01", "2026-12-01")
+	for i := range out {
+		out[i].Creditor.IBAN = "IE29AIBK93115212340000"
+		out[i].Text = []string{"Monthly  RENT"}
+	}
+	return out
+}
+
+func TestRepeatsAreOfferedMoneyInFirstThenTheLargest(t *testing.T) {
+	t.Parallel()
+	main := slices.Concat(
+		rent(),
+		repeating("main", "Example Employer", 250000, true, monthly...),
+		repeating("main", "Sample Cleaner", 3000, false, "2026-12-03", "2026-12-10", "2026-12-17"),
+		// Stopped: three missed cycles short of being forgotten, but no longer running.
+		repeating("main", "Old Gym", 4000, false, "2026-08-05", "2026-09-05", "2026-10-05"),
+	)
+	pending := repeating("main", "Pending Club", 1000, false, monthly...)
+	for i := range pending {
+		pending[i].Status = model.StatusPending
+	}
+	h := twoAccounts(t, append(main, pending...), nil)
+
+	h.wantRepeats(h.alex,
+		model.Repeat{Name: "Example Employer", Incoming: true, Amount: 250000, Currency: "EUR", Account: mainAccount,
+			Every: model.EveryMonth, Monthday: 25, Words: "example employer"},
+		model.Repeat{Name: "Monthly  RENT", Amount: 90000, Currency: "EUR", Account: mainAccount,
+			Every: model.EveryMonth, Monthday: 1, Words: "monthly rent"},
+		model.Repeat{Name: "Sample Cleaner", Amount: 3000, Currency: "EUR", Account: mainAccount,
+			Every: model.EveryWeek, Weekday: 4, Words: "sample cleaner"},
+	)
+}
+
+func TestRepeatsLeaveOutWhatALineCovers(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		repeating("main", "Sample Power", 6000, false, monthly...),
+		repeating("main", "Sample Power", 20000, false, "2026-09-10", "2026-10-10", "2026-11-10", "2026-12-10"),
+		repeating("main", "Example Phone", 2000, false, monthly...),
+	), nil)
+	_, err := h.store.AddPlanLines(t.Context(), h.alex, []model.PlanLine{
+		// Covers by its learned words; the other amount from the same shop is past double.
+		{Name: "Heating", Amount: 6500, Currency: "EUR", Every: model.EveryMonth, Monthday: 2, Account: "main", Words: "sample power"},
+		// Another rhythm covers nothing without the payment's words.
+		{Name: "Example Phone", Amount: 2000, Currency: "EUR", Every: model.EveryWeek, Weekday: 1, Account: "main"},
+		// Nor does money the other way.
+		{Name: "Phone", Incoming: true, Amount: 2000, Currency: "EUR", Every: model.EveryMonth, Monthday: 25, Account: "main", Words: "example phone"},
+	})
+	h.must(err)
+
+	var got []model.Cents
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, r.Amount)
+	}
+	if want := []model.Cents{20000, 2000}; !slices.Equal(got, want) {
+		t.Errorf("offered %v, want %v", got, want)
+	}
+}
+
+func TestRepeatsComeOnlyFromAccountsThePersonMaySee(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, nil, repeating("own", "Sample Cleaner", 3000, false, monthly...))
+	line := model.Repeat{Name: "Sample Cleaner", Amount: 3000, Currency: "EUR", Account: ownAccount,
+		Every: model.EveryMonth, Monthday: 25, Words: "sample cleaner"}
+
+	h.wantRepeats(h.alex, line)
+	h.wantRepeats(h.sam)
+
+	h.must(h.store.SetViewers(t.Context(), h.alex, "own", []int64{h.sam.ID}))
+	h.limit(h.sam, model.LookBackEverything)
+	h.wantRepeats(h.sam, line)
+
+	h.must(h.store.SetViewers(t.Context(), h.alex, "own", nil))
+	h.wantRepeats(h.sam)
+}
+
+func TestRepeatsAreAnEmptyListWhenNothingRepeats(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, nil, nil)
+	if got := asJSON(t, h.repeats(h.alex)); got != "[]" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestRepeatsALineCoversOnePaymentTheBestMatchFirst(t *testing.T) {
+	t.Parallel()
+	all := slices.Concat(
+		repeating("main", "Sample Choir", 2200, false, monthly...),
+		repeating("main", "Sample Cinema", 1800, false, monthly...),
+		repeating("main", "Sample Pool", 1500, false, monthly...),
+		repeating("main", "Sample Phone", 1700, false, monthly...),
+	)
+	h := twoAccounts(t, all, nil)
+	h.planLines(h.alex,
+		model.PlanLine{Name: "Memberships", Amount: 1900, Currency: "EUR", Varies: true, Every: model.EveryMonth, Monthday: 25, Account: "main"},
+		// Keeps its payee though it is now ticked off by hand, and yearly.
+		model.PlanLine{Name: "Mobile", Amount: 20400, Currency: "EUR", Every: model.EveryYear, Start: "2027-01-01", ByHand: true, Words: "sample phone"},
+	)
+	var got []model.Cents
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, r.Amount)
+	}
+	// All of the first three are near enough to 19.00 for a line that varies: the nearest is the line's.
+	if want := []model.Cents{2200, 1500}; !slices.Equal(got, want) {
+		t.Errorf("offered %v, want %v", got, want)
+	}
+}
+
+func TestRepeatsPaidAtEveryMonthsEndAreOfferedForTheLastDay(t *testing.T) {
+	t.Parallel()
+	ends := []model.Date{"2026-09-30", "2026-10-31", "2026-11-30"}
+	// Pay that comes twice a month: the payment in the middle is no part of the one at the end, of its own sum or of
+	// the same one.
+	middles := []model.Date{"2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"}
+	entries := repeating("main", "Sample Choir", 2200, false, ends...)
+	entries = append(entries, repeating("main", "Example Employer", 60000, true, middles...)...)
+	entries = append(entries, repeating("main", "Example Employer", 150000, true, ends...)...)
+	entries = append(entries, repeating("main", "Sample Agency", 40000, true, append(middles, ends...)...)...)
+	h := twoAccounts(t, entries, nil)
+	var got []string
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, fmt.Sprintf("%s %d", r.Name, r.Monthday))
+	}
+	slices.Sort(got)
+	if want := []string{"Example Employer 15", "Example Employer 31", "Sample Agency 15", "Sample Agency 31", "Sample Choir 31"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

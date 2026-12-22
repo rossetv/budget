@@ -10,18 +10,13 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-func TestAnotherBankIsAddedAndItsOnlyAccountCountsAndIsReadAtOnce(t *testing.T) {
+func TestAnotherBankIsAddedAndReadAtOnceButItsOnlyAccountDoesNotCount(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		added, err := a.approve(model.ConnectRequest{BankID: exampleBank.BankID}, approvalOf("first", exampleBank, household))
 		must(t, err)
 		equal(t, added, true)
 		synctest.Wait()
-		equal(t, a.account(household).Counts, true)
-		equal(t, a.account(household).Amount, model.Cents(12345))
-		reads := a.bank.reads(household)
-		equal(t, len(reads), 1)
-		equal(t, reads[0].since, "")
-		equal(t, *reads[0].visitor, phone)
+		equal(t, a.account(household).Counts, false)
 	})
 }
 
@@ -84,6 +79,7 @@ func TestAnApprovalThatCannotBeUsedLeavesTheOldOne(t *testing.T) {
 func TestALateFailureOfTheOldApprovalDoesNotEndTheNewOne(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		release := a.bank.hold(household, model.ErrAccessEnded)
 		waiting := a.refreshing(t.Context())
 		_, err := a.approve(model.ConnectRequest{Connection: id}, approvalOf("second", exampleBank, renewed(household)))
@@ -99,6 +95,7 @@ func TestALateFailureOfTheOldApprovalDoesNotEndTheNewOne(t *testing.T) {
 func TestARefusalOfAReadCutShortStillHolds(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		id := a.connect(exampleBank, household)
+		a.tick(household)
 		release := a.bank.hold(household, &model.RefusedError{})
 		waiting := a.refreshing(t.Context())
 		_, err := a.approve(model.ConnectRequest{Connection: id}, approvalOf("second", exampleBank, renewed(household)))
@@ -118,7 +115,7 @@ func TestCountingReadsAgainOnlyTheBanksWhoseTicksChanged(t *testing.T) {
 		a.refresh()
 		a.kept = model.Kept{Moves: []model.Move{{Account: savings.Hash, Key: "k"}}}
 
-		must(t, a.Count(t.Context(), []string{household.Hash, savings.Hash}, phone))
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash, savings.Hash}}, phone))
 		synctest.Wait()
 		equal(t, len(a.bank.reads(household)), 1)
 		reads := a.bank.reads(savings)
@@ -135,8 +132,8 @@ func TestCountingPassesOnWhatTheStoreRefuses(t *testing.T) {
 	dollars := model.Account{UID: "uid-dollars", Hash: "hash-dollars", Name: "Dollars", Currency: "USD", State: model.AccountOpen}
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household, dollars)
-		wantErr(t, a.Count(t.Context(), nil, phone), model.ErrNoneCounts)
-		wantErr(t, a.Count(t.Context(), []string{household.Hash, dollars.Hash}, phone), model.ErrCurrencies)
+		wantErr(t, a.Count(t.Context(), model.CountChoice{Accounts: nil}, phone), model.ErrNoneCounts)
+		wantErr(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash, dollars.Hash}}, phone), model.ErrCurrencies)
 		synctest.Wait()
 		equal(t, len(a.bank.calls), 0)
 	})
@@ -174,7 +171,7 @@ func TestATickChangedDuringAReadIsReadAgainAfterIt(t *testing.T) {
 		a.tick(household)
 		release := a.bank.hold(pocket, nil)
 		waiting := a.refreshing(t.Context())
-		must(t, a.Count(t.Context(), []string{household.Hash, pocket.Hash}, phone))
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash, pocket.Hash}}, phone))
 		release()
 		must(t, <-waiting)
 		equal(t, len(a.bank.reads(pocket)), 2)
@@ -203,41 +200,87 @@ func TestDisconnectingKeepsWhatTheRulesGiveAndDropsTheRead(t *testing.T) {
 	})
 }
 
-func TestDisconnectingReadsAtOnceTheAccountThatStartsToCount(t *testing.T) {
+func TestDisconnectingMakesNoAccountCount(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		example := a.connect(exampleBank, household)
 		a.connect(sampleBank, savings)
 		a.tick(household)
-		a.refresh() // the other bank was tried a moment ago
 
 		must(t, a.Disconnect(t.Context(), example, phone))
 		synctest.Wait()
-		equal(t, a.account(savings).Counts, true)
-		equal(t, a.account(savings).LastRead, time.Now().UTC())
-		equal(t, a.account(savings).InFigures(), true)
-		reads := a.bank.calls
-		equal(t, len(reads) > 0, true)
-		for _, c := range reads[len(reads)-2:] {
-			equal(t, *c.visitor, phone) // the admin waits, so it is not one of the four background reads
-		}
+		equal(t, a.account(savings).Counts, false)
+		equal(t, len(a.bank.calls), 0)
 	})
 }
 
-func TestDisconnectingDoesNotAskABankThatRefused(t *testing.T) {
+func TestTheFirstReadAfterAnAccountStartsToCountHandsOverTheRowsAlreadyHeld(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
-		example := a.connect(exampleBank, household)
-		sample := a.connect(sampleBank, savings)
+		a.connect(exampleBank, household, pocket)
 		a.tick(household)
-		a.bank.fail(&model.RefusedError{RetryAt: time.Now().Add(2 * time.Hour)}, savings)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.bank.entries[pocket.UID] = []model.Entry{purchase(pocket, "held", today())}
 		a.refresh()
-		asked := len(a.bank.calls)
-
-		must(t, a.Disconnect(t.Context(), example, phone))
+		time.Sleep(pullGap)
+		a.bank.fail(&model.RefusedError{})
+		a.refresh()
+		a.categorised = nil
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash, pocket.Hash}, Confirmed: []string{pocket.Hash}}, phone))
 		synctest.Wait()
-		equal(t, a.account(savings).Counts, true)
-		equal(t, a.account(savings).LastRead, time.Time{})
-		equal(t, len(a.bank.calls), asked)
-		equal(t, a.connection(sample).NextTry, time.Now().Add(2*time.Hour).UTC())
+		equal(t, len(a.categorised), 0) // the bank may not be asked yet
+
+		a.bank.fail(nil)
+		time.Sleep(refusalWait)
+		a.refresh()
+		equal(t, a.categorised, [][]model.EntryKey{{{Account: pocket.Hash, Key: "held"}}})
+
+		time.Sleep(pullGap)
+		a.bank.entries[pocket.UID] = append(a.bank.entries[pocket.UID], purchase(pocket, "lamp", today()))
+		a.categorised = nil
+		a.refresh()
+		equal(t, a.categorised, [][]model.EntryKey{{{Account: pocket.Hash, Key: "lamp"}}})
+	})
+}
+
+func TestAnAccountStoppedOnItsOwnPageKeepsWhatTheRulesGaveAndItsViewers(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, pocket)
+		admin, err := a.store.Claim(t.Context(), "alex@example.test")
+		must(t, err)
+		sam, err := a.store.AddPerson(t.Context(), model.NewPerson{Name: "Sam", Email: "sam@example.test"})
+		must(t, err)
+		both := []string{household.Hash, pocket.Hash}
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: both, Confirmed: both}, phone))
+		a.kept = model.Kept{Periods: []model.KeptPeriod{{First: "2026-02-16", Last: "2026-02-22", Rhythm: model.DefaultRhythm, Currency: "EUR", Matched: true}}}
+
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash}, Viewers: map[string][]int64{pocket.Hash: {admin.ID, sam.ID}}}, phone))
+		synctest.Wait()
+
+		equal(t, a.ledger().Kept.Periods, a.kept.Periods)
+		equal(t, a.account(pocket).Viewers, []int64{sam.ID})
+	})
+}
+
+func TestAnAccountCountedAgainHandsOverOnlyWhatArrivedSinceItStopped(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household, pocket)
+		a.tick(household, pocket)
+		old := purchase(pocket, "old", today().AddDays(-3))
+		a.bank.entries[pocket.UID] = []model.Entry{old}
+		a.refresh()
+		time.Sleep(24 * time.Hour)
+		a.tick(household)
+		// "late" was booked before the account stopped, and the bank first sends it now.
+		a.bank.entries[pocket.UID] = []model.Entry{old, purchase(pocket, "between", today()), purchase(pocket, "late", today().AddDays(-2))}
+		a.refresh()
+
+		// Counted and stopped again with no read between, which gives no row its turn.
+		a.tick(household, pocket)
+		time.Sleep(24 * time.Hour)
+		a.tick(household)
+		a.tick(household, pocket)
+		a.categorised = nil
+		a.refresh()
+		equal(t, a.categorised, [][]model.EntryKey{{{Account: pocket.Hash, Key: "between"}, {Account: pocket.Hash, Key: "late"}}})
 	})
 }
 
@@ -348,12 +391,15 @@ func TestTheLogSaysWhatHappenedAndNothingPrivate(t *testing.T) {
 		a.bank.entries[pocket.UID] = []model.Entry{transfer(pocket, household, "reference-2")}
 		_, err := a.approve(model.ConnectRequest{BankID: exampleBank.BankID}, approvalOf("session-secret", exampleBank, household, pocket, savings))
 		must(t, err)
-		must(t, a.Count(t.Context(), []string{household.Hash}, phone))
+		must(t, a.Count(t.Context(), model.CountChoice{Accounts: []string{household.Hash}}, phone))
 		synctest.Wait()
 		a.bank.fail(model.ErrUnreadable, savings)
 		time.Sleep(pullGap)
 		a.refresh()
+		a.bank.fail(model.ErrRefused, pocket)
 		time.Sleep(pullGap)
+		a.refresh()
+		time.Sleep(refusalWait)
 		for _, failure := range []error{model.ErrUnavailable, model.ErrRefused, model.ErrAccessEnded} {
 			a.bank.fail(failure)
 			a.refresh()
@@ -368,7 +414,7 @@ func TestTheLogSaysWhatHappenedAndNothingPrivate(t *testing.T) {
 				t.Errorf("the log does not say %q", said)
 			}
 		}
-		for _, secret := range []string{"12345", "123.45", "2550", "60000", "Corner", household.IBAN, pocket.OtherID, "Alex", "Household", "Pocket",
+		for _, secret := range []string{"does not count", " counts=", "12345", "123.45", "2550", "60000", "Corner", household.IBAN, pocket.OtherID, "Alex", "Household", "Pocket",
 			"session-secret", "one-time-code", "made-up-state", household.UID, phone.IP, "reference-1", "reference-2", "@"} {
 			if strings.Contains(log, secret) {
 				t.Errorf("the log holds %q", secret)

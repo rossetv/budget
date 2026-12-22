@@ -75,7 +75,7 @@ var known = map[reflect.Type][]string{
 	reflect.TypeFor[WayKind]():      {string(WayCard), string(WayDebit), string(WayTransfer), string(WayOther)},
 	reflect.TypeFor[LookBack]():     {string(LookBackPeriod), string(LookBackMonth), string(LookBackQuarter), string(LookBackYear), string(LookBackEverything)},
 	reflect.TypeFor[Length]():       {"", string(Daily), string(Weekly), string(Monthly)},
-	reflect.TypeFor[AccountKind]():  {string(AccountOther), string(AccountCurrent), string(AccountSavings)},
+	reflect.TypeFor[AccountKind]():  {string(AccountOther), string(AccountCurrent), string(AccountSavings), string(AccountCard), string(AccountLoan)},
 	reflect.TypeFor[AccountState](): {string(AccountOpen), string(AccountClosed), string(AccountBlocked), string(AccountUnreadable), string(AccountNotApproved)},
 }
 

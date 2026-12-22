@@ -1,0 +1,139 @@
+package planner
+
+import "github.com/rossetv/budget/internal/model"
+
+// Convert turns an amount into the person's own currency, or says there is no rate.
+type Convert func(amount model.Cents, currency string) (model.Cents, bool)
+
+// Month is a plan's month. Its sums are in the person's own currency.
+type Month struct {
+	Left, In, Out model.Cents // Left is below 0 when the month comes up short
+	Paid          model.Cents // of Out
+	ToPay         model.Cents // of Out: still to pay or set aside
+	ToArrive      model.Cents // of In
+	LeftOut       []string    // the names of the lines that have no rate and are in no sum
+	Lines         []LineMonth // as Plan.Lines
+}
+
+// LineMonth is what one line comes to in the month.
+type LineMonth struct {
+	State        State
+	Times        []Time       // those that fall due in the month
+	LateBefore   []Time       // earlier ones that are late and still worth an alert
+	NotReadSince model.Date   // the account's last read, when that is why a time is unknown
+	AccountGone  bool         // the line names an account the person cannot see, so it is ticked by hand
+	Counts       model.Cents  // in the line's currency
+	CountsNow    *model.Cents // Counts in the person's own currency; nil without a rate
+}
+
+// Month gives the month holding today.
+func (p Plan) Month(convert Convert) Month {
+	first := firstOfMonth(p.Today)
+	times := p.Match(min(first, p.Today.AddDays(-alertUntil)), lastOfMonth(p.Today))
+	m := Month{Lines: make([]LineMonth, len(p.Lines))}
+	for i, l := range p.Lines {
+		line := &m.Lines[i]
+		for _, t := range times[i] {
+			switch {
+			case t.Due >= first:
+				line.Times = append(line.Times, t)
+			case t.State == StateLate && t.Due >= p.Today.AddDays(-alertUntil) && t.Due >= l.Created:
+				line.LateBefore = append(line.LateBefore, t)
+			}
+		}
+		account, seen := p.Accounts[l.Account]
+		line.AccountGone = l.Account != "" && !seen
+		line.State = lineState(l, line.Times)
+		for _, t := range line.Times {
+			if t.State == StateUnknown && seen && t.Due < p.Today && account.Read <= t.Due {
+				line.NotReadSince = account.Read
+			}
+		}
+
+		paid, rest, made := counted(l, line.Times)
+		line.Counts = paid + rest
+		var paidNow, restNow model.Cents
+		ok := true
+		if line.Counts != 0 {
+			var restOK bool
+			paidNow, ok = convert(paid, l.Currency)
+			restNow, restOK = convert(rest, l.Currency)
+			ok = ok && restOK
+		}
+		// What was paid in another currency is converted from that one, not by way of the line's.
+		for _, t := range made {
+			worth, known := convert(*t.Made.Amount, t.Made.Made)
+			paidNow, ok = paidNow+worth, ok && known
+			if t.Amount != nil {
+				line.Counts += *t.Amount
+			}
+		}
+		if !ok {
+			m.LeftOut = append(m.LeftOut, l.Name)
+			continue
+		}
+		now := paidNow + restNow
+		line.CountsNow = &now
+		if l.Incoming {
+			m.In += now
+			m.ToArrive += restNow
+		} else {
+			m.Out += now
+			m.Paid += paidNow
+			m.ToPay += restNow
+		}
+	}
+	m.Left = m.In - m.Out
+	return m
+}
+
+// share is how many months a line's amount is spread over, 0 when it counts in the months it falls due.
+func (l Line) share() model.Cents {
+	switch l.Every {
+	case model.EveryThreeMonths:
+		return 3
+	case model.EveryYear:
+		return 12
+	}
+	return 0
+}
+
+// counted splits what the line comes to this month into what is paid or has arrived and what is not. made are
+// the times paid in another currency than the line's, which are in neither.
+func counted(l Line, times []Time) (paid, rest model.Cents, made []Time) {
+	if n := l.share(); n != 0 {
+		part := (l.Amount + n/2) / n
+		if len(times) > 0 && times[0].State == StatePaid {
+			return part, 0, nil
+		}
+		return 0, part, nil
+	}
+	for _, t := range times {
+		switch {
+		case t.State != StatePaid:
+			rest += l.Amount
+		case t.Made != nil:
+			made = append(made, t)
+		default:
+			paid += *t.Amount
+		}
+	}
+	return paid, rest, made
+}
+
+func lineState(l Line, times []Time) State {
+	if len(times) == 0 {
+		if l.share() != 0 {
+			return StateAside
+		}
+		return StateOtherMonth
+	}
+	for _, worst := range []State{StateLate, StateUnknown, StateDue} {
+		for _, t := range times {
+			if t.State == worst {
+				return worst
+			}
+		}
+	}
+	return StatePaid
+}

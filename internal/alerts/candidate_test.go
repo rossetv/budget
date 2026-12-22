@@ -13,8 +13,9 @@ type fake struct {
 	page          model.PeriodPage
 	reg           model.RegularPage
 	lim           model.Limits
+	late          []model.LatePlanLine
 	periods, regs int
-	limits        int
+	limits, lates int
 	zone          *time.Location
 }
 
@@ -27,6 +28,11 @@ func (f *fake) Period(ctx context.Context, _ model.Person, _ int) (model.PeriodP
 func (f *fake) Regular(context.Context, model.Person) (model.RegularPage, error) {
 	f.regs++
 	return f.reg, nil
+}
+
+func (f *fake) LatePlanLines(context.Context, model.Person) ([]model.LatePlanLine, error) {
+	f.lates++
+	return f.late, nil
 }
 
 func (f *fake) Limits(context.Context, model.Person) (model.Limits, error) {

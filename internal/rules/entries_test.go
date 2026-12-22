@@ -257,12 +257,13 @@ func TestOnlyMoneyBackOnACardOrForADirectDebitIsARefund(t *testing.T) {
 
 // Every request works the figures out again, so matching must grow with the history, not with its square.
 func TestMatchingAYearsLongDailyTopUpGrowsWithTheHistory(t *testing.T) {
-	took := func(days int) time.Duration {
+	took := func(days int, private bool) time.Duration {
 		h := newHistory(t)
 		for i := range days {
 			h.pocketIn("savings", string(model.Date("2020-01-01").AddDays(i))+" 06:00", 4000)
 		}
 		s := newSorter(h.Ledger, "EUR")
+		s.private = private
 		fastest := time.Duration(math.MaxInt64)
 		for range 3 {
 			start := time.Now()
@@ -274,10 +275,12 @@ func TestMatchingAYearsLongDailyTopUpGrowsWithTheHistory(t *testing.T) {
 		}
 		return fastest
 	}
-	short, long := took(250), took(1000)
-	// Growing with the history gives about 4, with its square about 16; 10 leaves room for a busy runner.
-	if long > 10*short {
-		t.Errorf("four times the history took %.1f times as long", float64(long)/float64(short))
+	for _, private := range []bool{false, true} {
+		short, long := took(250, private), took(1000, private)
+		// Growing with the history gives about 4, with its square about 16; 10 leaves room for a busy runner.
+		if long > 10*short {
+			t.Errorf("private %t: four times the history took %.1f times as long", private, float64(long)/float64(short))
+		}
 	}
 }
 

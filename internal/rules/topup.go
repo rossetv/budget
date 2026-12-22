@@ -49,7 +49,8 @@ func (s *sorter) arrivals(all []sorted, today model.Date) []arrival {
 		party := s.otherSide(x.Entry)
 		switch {
 		case x.other != "":
-			a.source, a.own, a.from = "account:"+x.other, true, s.accounts[x.other].Name
+			// An account without a name is one the reader of the figures may not see.
+			a.source, a.own, a.from = "account:"+x.other, true, cmp.Or(s.accounts[x.other].Name, party.Name, model.MerchantOf(x.Entry, nil))
 		case party.Number() != "":
 			a.source, a.from = "number:"+strings.ToUpper(strings.Join(strings.Fields(party.Number()), "")), party.Name
 		case party.Name != "":

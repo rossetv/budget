@@ -37,17 +37,13 @@ func planFor(l model.Ledger, connection int64, now time.Time) plan {
 	// Reads are shared and the stored copy is kept in UTC, so their days are counted in UTC.
 	loc := time.UTC
 	today := model.DateOf(now.In(loc))
-	unbooked := map[string]model.Date{}
-	for _, e := range l.Entries {
-		if e.Status != model.StatusBooked {
-			if d, ok := unbooked[e.Account]; !ok || e.BookingDate < d {
-				unbooked[e.Account] = e.BookingDate
-			}
-		}
-	}
 	p := plan{connection: connection, at: now, loc: loc}
 	for _, a := range readable(l, connection) {
-		p.accounts = append(p.accounts, planned{a, since(a.LastRead, unbooked[a.Hash], today, loc)})
+		from := since(a.LastRead, a.Waiting, today, loc)
+		if a.CatchUp {
+			from = ""
+		}
+		p.accounts = append(p.accounts, planned{a, from})
 	}
 	slices.SortStableFunc(p.accounts, func(a, b planned) int { return worse(!a.Counts, !b.Counts) })
 	return p
@@ -85,41 +81,75 @@ func since(lastRead time.Time, unbooked, today model.Date, loc *time.Location) m
 // ask reads every account of the plan it can. It stops at a refusal or the end of access, which it gives
 // with what it read before. An account the bank cannot be reached for, or gives no balance for, is left as
 // it was or marked NoBalance. Its error is given only when no account that counts came back whole, so
-// that the bank is left alone for a while then, and only then.
-func (r *Reader) ask(ctx context.Context, p plan) (model.Read, error) {
-	got := model.Read{Connection: p.connection, At: p.at}
+// that the bank is left alone for a while then, and only then. Where a connection has accounts that count,
+// trouble with one that does not is that account's alone, as it is not the connection's to show; a refusal
+// or the end of access still ends the read, and is given as held. Those also share a time limit while a person waits.
+func (r *Reader) ask(ctx context.Context, p plan) (got model.Read, held, err error) {
+	got = model.Read{Connection: p.connection, At: p.at}
 	var failure error
 	whole := false
+	shared, limited := p.accounts[0].Counts, false
 	for _, a := range p.accounts {
+		private := shared && !a.Counts
+		if private {
+			// They come last, so the limit is theirs alone. With nobody waiting there is none, as one that takes
+			// longer would lose what it fetched at every read.
+			if !limited && p.visitor != nil {
+				var stop context.CancelFunc
+				ctx, stop = context.WithTimeout(ctx, privateLimit)
+				defer stop()
+				limited = true
+			}
+			r.mu.Lock()
+			r.tried[a.Hash] = p.at
+			r.mu.Unlock()
+		}
 		ar, err := r.askAccount(ctx, p, a)
+		shut := errors.Is(err, model.ErrRefused) || errors.Is(err, model.ErrAccessEnded)
+		ended := shut || ctx.Err() != nil
 		switch {
 		case err == nil:
 			got.Accounts = append(got.Accounts, ar)
 			whole = whole || a.Counts
 			continue
-		case errors.Is(err, model.ErrRefused), errors.Is(err, model.ErrAccessEnded), ctx.Err() != nil:
-			return got, err
-		case errors.Is(err, model.ErrUnreadable):
-			r.log.Warn("a bank answers, but not for one of its accounts", "connection", p.connection, "counts", a.Counts, "err", err)
+		case !ended && errors.Is(err, model.ErrUnreadable):
+			r.log.Warn("a bank answers, but not for one of its accounts", "connection", p.connection, "err", err)
 			got.Accounts = append(got.Accounts, model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountUnreadable})
 			continue
-		case ar.NoBalance:
+		case !ended && ar.NoBalance:
 			got.Accounts = append(got.Accounts, ar)
+			if a.Counts {
+				failure = err
+			}
+			continue
+		}
+		if private {
+			// Worded as for any account: the log does not say which of them count.
+			r.log.Warn("an account of a bank could not be read", "connection", p.connection, "err", err)
+			if shut {
+				held = err
+			}
+			if ended {
+				break
+			}
+			continue
+		}
+		if ended {
+			return got, nil, err
 		}
 		failure = err
 	}
 	if failure != nil && len(got.Accounts) > 0 {
-		r.log.Warn("an account of a bank could not be read in full; the rest was", "connection", p.connection, "err", failure)
+		r.log.Warn("an account of a bank could not be read", "connection", p.connection, "err", failure)
 	}
 	if whole {
-		return got, nil
+		return got, held, nil
 	}
-	return got, failure
+	return got, held, failure
 }
 
-// askAccount reads the balance of an account that counts only, as the store keeps nothing else of the others
-// than the traces it makes of their entries. A balance the bank cannot give leaves a read marked NoBalance,
-// which comes with the error.
+// askAccount reads the entries and the balance of an account. A balance the bank cannot give leaves a read
+// marked NoBalance, which comes with the error.
 func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.AccountRead, error) {
 	ar := model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountOpen}
 	entries, err := r.bank.Entries(ctx, a.Account, a.since, p.loc, p.visitor)
@@ -127,7 +157,9 @@ func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.Accou
 		return ar, known(err)
 	}
 	ar.Entries = entries
-	if !a.Counts {
+	// An account of several currencies has no one balance.
+	if !a.Counts && a.Currency == "" {
+		ar.NoBalance = true
 		return ar, nil
 	}
 	balance, err := r.bank.Balance(ctx, a.Account, p.visitor)

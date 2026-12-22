@@ -742,8 +742,8 @@
       ? 'Access to the account has run out. Approving it again takes about a minute.'
       : `${admin().name} can reconnect it in Settings. It takes about a minute.`;
 
-  // The person's picture, which opens their menu.
-  function account(box = corner) {
+  // The person's picture, which opens their menu. A bare one has only what works with no shared budget.
+  function account(box = corner, bare = false) {
     const person = me();
     const key = JSON.stringify(person);
     if (box.key === key) return;
@@ -763,11 +763,16 @@
       h(
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
-        h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),
-        h('button', { role: 'menuitem', onclick: go('regular') }, icons.regular(), 'Regular payments'),
-        h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
-        h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
+        h('button', { role: 'menuitem', onclick: go('accounts') }, icons.check(), 'Accounts'),
+        h('button', { role: 'menuitem', onclick: go('plan') }, icons.calendar(), 'Plan'),
         h('hr', { role: 'separator' }),
+        !bare && [
+          h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),
+          h('button', { role: 'menuitem', onclick: go('regular') }, icons.regular(), 'Regular payments'),
+          h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
+          h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
+          h('hr', { role: 'separator' }),
+        ],
         h('button', { role: 'menuitem', onclick: go('profile') }, icons.face(), 'Your profile'),
         person.admin && h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
       ),
@@ -858,12 +863,14 @@
   // The pair a purchase shows: the large figure and the small one under it. With the person's own currency
   // being the one it was paid in, the original leads and what the account paid follows.
   function amounts(p, listed) {
-    if (listed) return { big: kit.cash(Math.abs(p.amount), listed), small: p.original && paidAs(p.original) };
+    // An amount with no rate to the answer's currency stays in its own, which it names.
+    const own = p.currency || listed;
+    if (own) return { big: kit.cash(Math.abs(p.amount), own), small: p.original && paidAs(p.original) };
     const ago = agoOf.get(p);
     const { rate, currency } = answerAt(ago);
-    const own =
+    const asPaid =
       p.original?.amount && p.paid != null && rate && !rate.why && currency.code === p.original.currency;
-    if (own) {
+    if (asPaid) {
       return { big: paidAs(p.original), small: kit.cash(Math.abs(p.paid), rate.from) };
     }
     return { big: cash(Math.abs(p.amount), false, ago), small: p.original && paidAs(p.original) };
@@ -879,7 +886,7 @@
   function rowKind(p) {
     if (p.kind === 'check') return p.way.kind === 'card' ? 'card check' : 'no amount';
     return {
-      move: 'between your accounts',
+      move: p.theirs ? 'between accounts' : 'between your accounts',
       exchange: 'exchange',
       cancelled: 'cancelled',
       declined: 'declined',
@@ -907,8 +914,9 @@
     return day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(p.date, view.page.today) });
   }
 
-  // A row of the home list; in a list across days, { dated, currency } names the day and the list's currency.
-  function row(p, { dated = false, currency = null } = {}) {
+  // A row of the home list; in a list across days, { dated, currency } names the day and the list's currency,
+  // and named the account each row is from.
+  function row(p, { dated = false, currency = null, named = false } = {}) {
     const moneyIn = p.as === 'refund' || p.as === 'income';
     const green = moneyIn && !p.excluded;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
@@ -933,6 +941,7 @@
             capital([dated ? stamp(p) : p.time, how, kindWord(p)].filter(Boolean).join(', ')) +
               (dated && p.category && !(p.topUp && (!cat || cat.allowance)) ? ` · ${p.category}` : ''),
           ),
+          named && p.account && h('small.from', icons.check(), h('span', p.account)),
           p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
           !dated && p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
@@ -1160,14 +1169,14 @@
   }
 
   // A screen of one colour with one thing to say, for when there is nothing else to show.
-  function screen({ tone = 'ok', heading, body, button, withAccount }) {
+  function screen({ tone = 'ok', heading, body, button, withAccount, bare }) {
     home.classList.add('new');
     first.dataset.tone = tone;
     tint(tone);
     pill.classList.remove('on');
     const full = h('.full', h('.art', icons.link()), h('h2', heading), h('p', body), button);
     const box = h('.acct');
-    if (withAccount) account(box);
+    if (withAccount) account(box, bare);
     first.replaceChildren(sky(), full, ...(withAccount ? [box] : []));
     [...full.children].forEach((e, i) =>
       move(
@@ -1206,6 +1215,8 @@
       button:
         isAdmin &&
         h('button.btn.white.wide', { onclick: (e) => firstBank(e.currentTarget) }, h('span', connectIt)),
+      withAccount: true,
+      bare: true,
     });
   }
 
@@ -1442,8 +1453,13 @@
 
   // Coming back to a page left open counts as opening it.
   let left = 0;
+  let came = 0;
   function comeBack() {
-    if (view.page) reread();
+    // A page brought back from memory can say so twice over, and it is read once.
+    if (!view.page || Date.now() - came < 1000) return;
+    came = Date.now();
+    // Not the reread of this file: what is open over the list adds its own to budget's.
+    budget.reread();
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) left = Date.now();
@@ -1616,6 +1632,7 @@
     when,
     amounts,
     rowKind,
+    seconds,
     row,
     menu,
     openMenu,

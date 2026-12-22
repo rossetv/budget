@@ -25,8 +25,9 @@ func (t *tools) houseWrites(s *sdk.Server) {
 		"and they come back if the start moves earlier. from is a day, YYYY-MM-DD, never after today, or an empty string to track everything. "+
 		"The answer says the start before and after, and how many purchases are hidden before and after; the same start changes nothing.", true, t.setTracking)
 	write(s, "set_counted_accounts", "Admin only. Choose which accounts count in everyone's figures: accounts is every account that counts from now on, by the ids that "+
-		"what_is_not_counted lists, with every account's id. At least one, all in one currency, all open. This asks no bank anything: an account newly counted "+
-		"shows figures only once the app next reads its bank on its own. The answer lists the counted accounts before and after.", true, t.setCounted)
+		"what_is_not_counted lists, with every account's id. At least one, all in one currency, all open. An account can be newly counted only if everyone "+
+		"already sees it (otherwise its owner shares it first, in the app: Accounts, open it, \"Who sees\"), and one no longer counted stays seen by everyone, which its owner changes in the same place. This asks no bank anything: "+
+		"an account newly counted shows figures only once the app next reads its bank on its own. The answer lists the counted accounts before and after.", true, t.setCounted)
 	write(s, "change_my_profile", "Change the signed-in person's own name, currency or time zone (nobody else's). Leave out what stays. "+
 		"currency is a code the app offers or the account's own, and an empty string goes back to the account's currency; time_zone is an IANA name such as Europe/Dublin, "+
 		"and an empty string follows the device. The answer gives the profile before and after.", false, t.changeProfile)
@@ -364,11 +365,20 @@ func (t *tools) counted(ctx context.Context) ([]countedAccount, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Settings gives no currency for another's account.
+	seen, err := t.store.SeenAccounts(ctx, t.me)
+	if err != nil {
+		return nil, err
+	}
 	out := []countedAccount{}
 	for _, b := range s.Banks {
 		for _, a := range b.Accounts {
 			if a.Counts {
-				out = append(out, countedAccount{a.ID, a.Ending, a.Currency, accountText{shortened(a.Name)}})
+				currency := a.Currency
+				if i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == a.ID }); i >= 0 {
+					currency = seen[i].Currency
+				}
+				out = append(out, countedAccount{a.ID, a.Ending, currency, accountText{shortened(a.Name)}})
 			}
 		}
 	}
@@ -405,6 +415,11 @@ func (t *tools) setCounted(ctx context.Context, in countedIn) (any, string, erro
 	}
 	if fresh > 0 {
 		said += " A newly counted account shows figures only once the app next reads its bank on its own; no bank was asked now."
+	}
+	if slices.ContainsFunc(before, func(b countedAccount) bool {
+		return !slices.ContainsFunc(after, func(a countedAccount) bool { return a.ID == b.ID })
+	}) {
+		said += " The people who saw an account that no longer counts still see it: its owner changes that in the app, under Accounts, by opening it and choosing \"Who sees\"."
 	}
 	return countedChanged{Changed: true, Before: before, After: after}, said, nil
 }
