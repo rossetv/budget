@@ -155,11 +155,16 @@ func TestTheCountingAccountsAreNotSavedFromAPageThatIsOutOfDate(t *testing.T) {
 		w := s.do(t, "PUT", "/api/accounts", alex, `{"accounts":["main","spare"],"confirm":["spare"],"was":`+was+`}`)
 		wantProblem(t, w, http.StatusConflict, model.ProblemChanged)
 	}
+	// A bank was disconnected since, with an account that counted.
+	w := s.do(t, "PUT", "/api/accounts", alex, `{"accounts":["main","gone"],"confirm":[],"was":["main","own","gone"]}`)
+	wantProblem(t, w, http.StatusConflict, model.ProblemChanged)
+	w = s.do(t, "PUT", "/api/accounts", alex, `{"accounts":["main","own","no-such"],"confirm":[],"was":["main","own"]}`)
+	wantProblem(t, w, http.StatusNotFound, model.ProblemNotFound)
 	wantField(t, s.do(t, "PUT", "/api/accounts", alex, `{"accounts":["main"],"confirm":[]}`), "was")
 	if after := seenBy(t, s, s.alex); fmt.Sprint(after) != fmt.Sprint(before) {
 		t.Errorf("it went from %v to %v", before, after)
 	}
-	w := s.do(t, "PUT", "/api/accounts", alex, `{"accounts":["main"],"confirm":[],"was":["main","own"]}`)
+	w = s.do(t, "PUT", "/api/accounts", alex, `{"accounts":["main"],"confirm":[],"was":["main","own"]}`)
 	if w.Code != http.StatusNoContent {
 		t.Errorf("from a page that is up to date: %d %q", w.Code, w.Body.String())
 	}

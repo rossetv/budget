@@ -95,7 +95,9 @@ func (s *server) stood(ctx context.Context, me model.Person, counted []string) (
 		return nil, err
 	}
 	was := map[string]model.Standing{}
+	here := map[string]bool{}
 	for _, a := range seen {
+		here[a.Hash] = true
 		if !a.Counts {
 			continue
 		}
@@ -109,6 +111,10 @@ func (s *server) stood(ctx context.Context, me model.Person, counted []string) (
 		was[a.Hash] = model.Standing{People: viewers}
 	}
 	for _, hash := range counted {
+		// Disconnected or hidden since: answered alike, so that neither is told apart.
+		if !here[hash] {
+			return nil, model.ErrChanged
+		}
 		standing := was[hash]
 		standing.Counts = true
 		was[hash] = standing
