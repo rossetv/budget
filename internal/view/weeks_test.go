@@ -180,3 +180,46 @@ func TestInsightsMonthMarksAShareOfAComingBudgetAsInexact(t *testing.T) {
 		})
 	}
 }
+
+func TestInsightsRecapIsOfAFinishedWeekOfTheHistory(t *testing.T) {
+	t.Parallel()
+	weekly := rhythmFrom("", 36500, model.Weekly, 5)
+	monthly := rhythmFrom("", 150000, model.Monthly, 1)
+	for _, tc := range []struct {
+		name    string
+		first   model.Date // the oldest entry
+		budgets []model.BudgetItem
+		want    *model.InsightsSpan
+	}{
+		{"no budget week has finished since a switch to weekly", "2027-03-01",
+			[]model.BudgetItem{monthly, rhythmFrom("2027-05-04", 36500, model.Weekly, 2)}, nil},
+		{"the history starts in this budget week", "2027-05-01", []model.BudgetItem{weekly}, nil},
+		{"the last budget week has an entry", "2027-04-29", []model.BudgetItem{weekly},
+			&model.InsightsSpan{First: "2027-04-23", Last: "2027-04-29"}},
+		{"the whole week lies before the history", "2027-05-04", []model.BudgetItem{rhythmFrom("", 1000, model.Daily, 0)}, nil},
+		{"the history starts inside the week", "2027-05-04", []model.BudgetItem{monthly},
+			&model.InsightsSpan{First: "2027-04-26", Last: "2027-05-02"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := oneAccount(t, tuesday, 100000, bought(tc.first, "1111", 100))
+			h.budgets(tc.budgets...)
+			got := h.overview(h.alex, model.InsightsWeek).Recap
+			if (got == nil) != (tc.want == nil) || got != nil && got.InsightsSpan != *tc.want {
+				t.Errorf("recap %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInsightsRecapOfALimitedPersonDoesNotDependOnWhatLiesBeforeTheirReach(t *testing.T) {
+	t.Parallel()
+	for name, older := range map[string][]model.Entry{"nothing older": nil, "a purchase in January": {bought("2027-01-04", "1111", 100)}} {
+		h, _ := oneAccount(t, tuesday, 100000, append(older, bought("2027-05-03", "1111", 100))...)
+		h.budgets(weeklyFrom("", 40000))
+		h.limit(h.sam, model.LookBackMonth)
+		if got := h.overview(h.sam, model.InsightsWeek).Recap; got != nil {
+			t.Errorf("%s: recap %+v", name, got)
+		}
+	}
+}

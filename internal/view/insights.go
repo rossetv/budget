@@ -43,8 +43,10 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 
 	recap := g.week(g.week(today).First.AddDays(-1))
 	if g.visible(recap.First) && !s.currentOnly() {
-		if out.Recap, err = g.recap(ctx, recap, rate); err != nil {
-			return model.Insights{}, err
+		if g.recapped(recap) {
+			if out.Recap, err = g.recap(ctx, recap, rate); err != nil {
+				return model.Insights{}, err
+			}
 		}
 		out.Streak = g.streak(recap.First)
 		// The first day of the look-back itself: that of its oldest period would depend on what is stored.
@@ -374,6 +376,26 @@ func (g *glance) line(unit model.Length) *model.InsightsAmount {
 	return g.amount(f)
 }
 
+// historyFrom is where the history begins: with the oldest period, and for a person with a limit with the period of
+// the oldest entry they may see, as periods stored before it must not tell of themselves. False without such an entry.
+func (g *glance) historyFrom() (model.Date, bool) {
+	if g.s.money.since == "" {
+		return g.oldest, true
+	}
+	seen := g.s.money.spending()
+	if len(seen) == 0 {
+		return "", false
+	}
+	return g.period(g.periodOf(seen[len(seen)-1].Day())).First, true
+}
+
+// recapped says that the week before this one has a recap: it does not lie wholly before the history, and with a
+// weekly budget it is a period of that budget, as the weeks before the first one are not.
+func (g *glance) recapped(week model.InsightsSpan) bool {
+	from, ok := g.historyFrom()
+	return ok && week.Last >= from && week.First >= g.weekly
+}
+
 // recap is in the page's currency, or in the account's where a day of that week has no rate.
 func (g *glance) recap(ctx context.Context, week model.InsightsSpan, rate *model.RateLine) (*model.InsightsRecap, error) {
 	at := *g
@@ -396,19 +418,14 @@ func (g *glance) recap(ctx context.Context, week model.InsightsSpan, rate *model
 }
 
 // streak counts back from the week that begins on first. It stops at a week the person may not see all of, one
-// before the oldest period (for a person with a limit, the oldest with an entry they may see), one from before the budget ran by the week when it does now, and one without a budget
-// on every day: there the history it may count ends. The run is an edge for a person with a look-back limit when
-// no week of it was over budget and it ran into the limit or the start of the history, whether or not anything is
-// stored before the limit: the page must not tell.
+// before the history (see historyFrom), one from before the budget ran by the week when it does now, and one
+// without a budget on every day: there the history it may count ends. The run is an edge for a person with a
+// look-back limit when no week of it was over budget and it ran into the limit or the start of the history, whether
+// or not anything is stored before the limit: the page must not tell.
 func (g *glance) streak(first model.Date) *model.InsightsStreak {
-	oldest := g.oldest
-	// Periods stored before a limited person's first entry in reach must not lengthen the run: it would tell of them.
-	if g.s.money.since != "" {
-		seen := g.s.money.spending()
-		if len(seen) == 0 {
-			return nil
-		}
-		oldest = g.period(g.s.money.rules.Ago(seen[len(seen)-1].Day())).First
+	oldest, ok := g.historyFrom()
+	if !ok {
+		return nil
 	}
 	var runs []int // newest first; the last one is cut where the history ends
 	n, ended := 0, false
