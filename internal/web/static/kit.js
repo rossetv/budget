@@ -204,6 +204,37 @@
       ...(calm() ? { duration: 1, delay: 0 } : {}),
     });
 
+  // Opens or closes a part of the page by its height, from wherever it stands if it was already moving. A
+  // closed part is hidden, and one that is closing can no longer be used. Padding goes on what is inside.
+  const folds = new WeakMap();
+  function fold(el, open) {
+    const height = el.hidden ? 0 : el.offsetHeight;
+    const opacity = el.hidden ? 0 : getComputedStyle(el).opacity;
+    folds.get(el)?.cancel();
+    el.hidden = false;
+    el.inert = !open;
+    el.classList.add('folding');
+    const motion = move(
+      el,
+      [
+        { height: `${height}px`, opacity },
+        { height: `${open ? el.offsetHeight : 0}px`, opacity: open ? 1 : 0 },
+      ],
+      { duration: 340, easing: EASE, fill: 'both' },
+    );
+    folds.set(el, motion);
+    // A later fold of the same part cancels this one, and takes over from it.
+    return motion.finished.then(
+      () => {
+        el.hidden = !open;
+        el.classList.remove('folding');
+        motion.cancel();
+        return true;
+      },
+      () => false,
+    );
+  }
+
   // Moves x to its target, starting at velocity v, and gives a function that stops it.
   function spring(x, to, v, set, end, stiffness = 300) {
     if (calm()) {
@@ -796,6 +827,7 @@
     calm,
     wait,
     move,
+    fold,
     spring,
     POP,
     EASE,

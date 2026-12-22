@@ -1,7 +1,7 @@
 'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark } = kit;
+  const { $, $$, h, icons, move, fold, spring, EASE, day, capital, face, cardMark } = kit;
   const { view, app, home, pill, wide, buyer } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
@@ -382,7 +382,7 @@
         type: 'button',
         'aria-expanded': 'false',
         'aria-controls': 'category-picker',
-        onclick: () => togglePicker(),
+        onclick: () => showPicker(!open),
       },
       catIconBox,
       h('span.t', h('b', 'Category'), catName),
@@ -392,73 +392,311 @@
 
     const search = h('input.search', {
       type: 'text',
-      placeholder: 'Search categories',
+      placeholder: 'Search or add',
       autocomplete: 'off',
       spellcheck: 'false',
-      enterkeyhint: 'search',
+      enterkeyhint: 'done',
       'aria-label': 'Search categories',
-      oninput: () => draw(),
-      onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
+      oninput: () => glide(draw),
+      onkeydown: (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (!editor) $('.catadd', list)?.click();
+      },
     });
-    const searchBox = h('.searchbox', search, SEARCH());
     const list = h('.ways.catlist', {
       role: 'radiogroup',
       'aria-label': 'Category',
       'aria-describedby': p.private && 'category-only',
     });
+    let open = false;
     let busy = false;
     let settle = 0;
     let arrowed = false;
+    let editor = null; // the open form, and the row it is in
     list.addEventListener('keydown', (e) => {
-      arrowed = e.key.startsWith('Arrow');
+      arrowed = e.target.name === 'cat' && e.key.startsWith('Arrow');
+    });
+    // Only the row in use adds its picture and its name to the Tab order.
+    list.addEventListener('focusin', (e) => {
+      const row = e.target.closest('.catrow');
+      $$('.catedits', list).forEach((button) => (button.tabIndex = row?.contains(button) ? 0 : -1));
+    });
+    picker.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !editor) return;
+      e.preventDefault();
+      e.stopPropagation();
+      editor.back();
     });
 
+    // Lets the list take its new height by degrees when what it holds changes.
+    let gliding = null;
+    function glide(change) {
+      const from = list.offsetHeight;
+      gliding?.cancel();
+      change();
+      const to = list.offsetHeight;
+      gliding = from === to ? null : move(list, [{ height: `${from}px` }, { height: `${to}px` }], { duration: 280, easing: EASE });
+    }
+
     // A pick is a click or tap, or Enter or Space; arrow keys only move through the list.
-    function option(value, picture, name, hint, chosen, wanted) {
-      const input = h('input', { type: 'radio', name: 'cat', checked: chosen, disabled: busy });
-      const pick = () => (choose(value));
+    // edits holds what the picture and the letters of the name do, for a category that can be changed.
+    function option(value, icon, name, chosen, wanted, edits) {
+      const input = h('input', { type: 'radio', name: 'cat', checked: chosen, disabled: busy, 'aria-label': name });
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
-        pick();
+        choose(value);
       });
-      const label = h(
-        'label.way.plain',
-        input,
-        h('span.caticon', picture),
-        h('span.t', h('b', marked(name, wanted)), hint && h('span.hint', hint)),
-        h('span.tickbox', icons.tick()),
-      );
       // Every activation, a tap on the label included, ends as one click on the input. An arrow key
       // makes that click too, so it is the only one left out.
       input.addEventListener('click', () => {
         if (arrowed) arrowed = false;
-        else pick();
+        else choose(value);
       });
-      return label;
+      const part = (tag, label, onclick, ...inside) =>
+        h(tag, { type: 'button', tabindex: '-1', 'aria-label': `${label} ${name}`, onclick }, ...inside);
+      return h(
+        'label.way.plain',
+        input,
+        edits
+          ? part('button.caticon.catedits.catpic', 'Change the picture of', edits.picture, icon)
+          : h('span.caticon', icon),
+        h(
+          'span.t',
+          edits
+            ? part('button.catedits.catword', 'Rename', edits.name, h('b', marked(name, wanted)))
+            : h('b', marked(name, wanted)),
+        ),
+        h('span.tickbox', icons.tick()),
+      );
+    }
+
+    function categoryRow(c, wanted) {
+      const line = h('.catline');
+      const row = h('.catrow', line);
+      const at = { row, line, category: c, fill };
+      function fill(found) {
+        const { id, icon, name } = at.category;
+        line.replaceChildren(
+          option(id, kit.catIcon(icon), name, state.categoryId === id, found, {
+            picture: () => editPicture(at),
+            name: () => editWord(at),
+          }),
+        );
+      }
+      fill(wanted);
+      return row;
+    }
+
+    function addRow(typed) {
+      const line = h('.catline');
+      const row = h('.catrow', line);
+      line.append(
+        h(
+          'button.catadd',
+          { type: 'button', onclick: () => addHere(row, line) },
+          h('span.caticon', icons.plus()),
+          h('b', `Add “${typed}”`),
+        ),
+      );
+      return row;
+    }
+
+    // Opens a form under a row's line, and gives what folds it away again.
+    function unfold(row, form) {
+      const holder = h('.catform', { hidden: true }, form);
+      row.append(holder);
+      fold(holder, true);
+      follow(row);
+      return () => fold(holder, false).then((done) => done && holder.remove());
+    }
+
+    function addHere(row, line) {
+      if (busy) return;
+      const { form, focus, back } = budget.addForm({
+        typed: search.value.trim(),
+        income,
+        refused,
+        cancelled: () => {
+          close();
+          search.focus({ preventScroll: true });
+        },
+        saved: async (now) => {
+          const known = new Set(categoriesOf().map((c) => c.id));
+          await readCategories();
+          const added = categoriesOf().find((c) => !known.has(c.id) && c.name === now.name);
+          if (!added) return draw();
+          showPicker(false);
+          catBtn.focus();
+          return choose(added.id);
+        },
+      });
+      const away = unfold(row, form);
+      const close = () => {
+        editor = null;
+        fold(line, true);
+        away();
+      };
+      editor = { close, back };
+      fold(line, false);
+      focus();
+    }
+
+    // What was stored shows in the row, if it is still there, and in the purchase when it is its category.
+    async function changed(at, now) {
+      at.category = { ...at.category, ...now };
+      await readCategories();
+      if (state.categoryId === at.category.id) state.category = at.category.name;
+      paintButton();
+      if (at.line.isConnected) at.fill();
+      else if (open && !editor) draw();
+    }
+
+    function editPicture(at) {
+      if (busy) return;
+      const mine = editor?.at === at && editor.picture;
+      editor?.close();
+      if (mine) return;
+      const { category, row, line } = at;
+      const button = () => $('.catpic', line);
+      const show = (icon) => button().replaceChildren(kit.catIcon(icon));
+      const { form, focus, back } = budget.pictureForm({
+        category,
+        refused,
+        passed: show,
+        cancelled: () => {
+          close();
+          button().focus({ preventScroll: true });
+        },
+        saved: async (now) => {
+          await changed(at, now);
+          close();
+          button()?.focus({ preventScroll: true });
+        },
+        removed: async () => {
+          await readCategories();
+          if (state.categoryId === category.id) Object.assign(state, { category: '', categoryId: 0 });
+          paintButton();
+          editor = null;
+          catBtn.focus({ preventScroll: true });
+          await fold(row, false);
+          if (!editor) glide(draw);
+        },
+      });
+      const away = unfold(row, form);
+      const close = () => {
+        editor = null;
+        button()?.setAttribute('aria-expanded', 'false');
+        if (button()) show(at.category.icon);
+        away();
+      };
+      button().setAttribute('aria-expanded', 'true');
+      editor = { at, picture: true, close, back };
+      focus();
+    }
+
+    // Saved on Enter or on leaving the field; an empty name leaves it as it was.
+    function editWord(at) {
+      if (busy) return;
+      editor?.close();
+      const { category, line } = at;
+      const field = h('input.catrename', {
+        type: 'text',
+        maxlength: 30,
+        autocomplete: 'off',
+        enterkeyhint: 'done',
+        'aria-label': 'Name',
+        value: category.name,
+      });
+      let done = false;
+      const close = () => {
+        done = true;
+        if (editor?.field === field) editor = null;
+        at.fill();
+      };
+      const back = () => {
+        close();
+        $('.catword', line).focus({ preventScroll: true });
+      };
+      const save = async () => {
+        if (done) return;
+        const name = field.value.trim();
+        if (!name || name === category.name) return close();
+        done = true;
+        try {
+          await kit.api('PATCH', `/api/categories/${category.id}`, { name, icon: category.icon });
+          if (editor?.field === field) editor = null;
+          await changed(at, { name });
+        } catch (failure) {
+          // What was typed stays in the field, to try again or to leave with Escape.
+          done = false;
+          refused(failure);
+          if (field.isConnected && failure.code === 'name-taken') kit.shake(field);
+        }
+      };
+      field.addEventListener('blur', save);
+      field.addEventListener('keydown', async (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        await save();
+        if (done) $('.catword', line)?.focus({ preventScroll: true });
+      });
+      $('.catword', line).replaceWith(field);
+      editor = { field, close: save, back };
+      field.focus({ preventScroll: true });
+      field.select();
+      follow(at.row);
+    }
+
+    // Keeps a row in view while its form grows, or a phone's keyboard comes up, and the list makes room.
+    function follow(row) {
+      const end = performance.now() + 420;
+      const step = () => {
+        if (!row.isConnected) return;
+        row.scrollIntoView({ block: 'nearest' });
+        if (performance.now() < end) requestAnimationFrame(step);
+      };
+      step();
+    }
+
+    // The page under the sheet takes no news until the sheet closes, so the list takes its own.
+    async function readCategories() {
+      const { categories } = await kit.api('GET', '/api/period?ago=0');
+      view.page.categories = categories;
+      budget.reread();
     }
 
     function draw() {
-      const wanted = search.value.trim().toLowerCase();
-      const current = state.categoryId;
-      const rows = [];
-      const add = (value, ...rest) => rows.push(option(value, ...rest, current === value, wanted));
-      for (const c of categoriesOf()) {
-        if (!!c.income === income && (!wanted || c.name.toLowerCase().includes(wanted))) add(c.id, kit.catIcon(c.icon), c.name, '');
+      editor = null;
+      const typed = search.value.trim();
+      const wanted = typed.toLowerCase();
+      const mine = categoriesOf().filter((c) => !!c.income === income);
+      const rows = mine.filter((c) => c.name.toLowerCase().includes(wanted)).map((c) => categoryRow(c, wanted));
+      if ('uncategorised'.includes(wanted)) {
+        rows.push(h('.catrow', option(0, icons.uncat(), 'Uncategorised', !state.categoryId, wanted)));
       }
-      if (!wanted || 'uncategorised'.includes(wanted)) add(0, icons.uncat(), 'Uncategorised', '');
-      list.replaceChildren(...(rows.length ? rows : [h('p.catempty', `No category called “${search.value.trim()}”.`)]));
+      const same = categoriesOf().find((c) => c.name.toLowerCase() === wanted);
+      if (same && !!same.income !== income) {
+        rows.push(h('p.catempty', `“${same.name}” is ${income ? 'a spending' : 'an income'} category.`));
+      } else if (wanted && !same && wanted !== 'uncategorised') rows.push(addRow(typed));
+      list.replaceChildren(...rows);
     }
 
-    if (p.private) picker.append(h('p.onlyone', { id: 'category-only' }, 'This changes only this transaction.'));
-    picker.append(searchBox, list);
+    picker.append(
+      h(
+        '.catbody',
+        p.private && h('p.onlyone', { id: 'category-only' }, 'This changes only this transaction.'),
+        h('.searchbox', search, SEARCH()),
+        list,
+      ),
+    );
 
-    function paint() {
+    function paintButton() {
       const chosen = categoryOf(state.categoryId);
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
       catName.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      if (!picker.hidden) draw();
     }
 
     async function choose(categoryId) {
@@ -475,25 +713,29 @@
         budget.reread();
         // The tick shows for a moment before the list folds away.
         clearTimeout(settle);
-        settle = setTimeout(() => !picker.hidden && togglePicker(), 380);
+        settle = setTimeout(() => showPicker(false), 380);
       } catch (failure) {
         refused(failure);
       } finally {
         busy = false;
         list.removeAttribute('aria-busy');
-        paint();
+        paintButton();
+        if (open) draw();
         if (inList) catBtn.focus();
       }
     }
 
-    function togglePicker() {
-      picker.hidden = !picker.hidden;
-      catBtn.setAttribute('aria-expanded', String(!picker.hidden));
-      paint();
-      if (picker.hidden) return;
-      search.value = '';
-      draw();
-      reveal();
+    function showPicker(show) {
+      clearTimeout(settle);
+      if (show === open) return;
+      open = show;
+      catBtn.setAttribute('aria-expanded', String(open));
+      if (open) {
+        search.value = '';
+        draw();
+      }
+      fold(picker, open);
+      if (open) reveal();
     }
 
     // Shows the chosen option in the list alone: scrollIntoView would also move the outer sheet body.
@@ -506,7 +748,7 @@
       if (row.bottom > box.bottom) list.scrollTop = row.top - box.top - box.height / 2 + row.height / 2;
     }
 
-    paint();
+    paintButton();
 
     // ---- whether it counts in the totals
 
@@ -600,6 +842,7 @@
     }
     note.addEventListener('blur', saveNote);
     pending = () => {
+      if (editor?.field) editor.close();
       saveName();
       saveNote();
     };
