@@ -182,6 +182,22 @@ export default async function accounts({
     check('accounts giving one to someone else asks first and leaves the list', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);
+      const asked = () => page.run(`document.querySelector('#sheet .ask').textContent`);
+      const loses = 'If your plan has lines paid through it, they are then ticked off by hand.';
+      // One that counts stays in sight, so the plan loses nothing.
+      await openAccount(page, 'Main account');
+      await tap(page, 'button.row', 'Whose account it is');
+      await page.until(`heading_() === 'Whose account it is'`, 'the people');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      expect(!(await asked()).includes(loses), await asked());
+      await answer(page, 'Keep it mine');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      await back(page);
+      await page.until(`heading_() === 'Main account'`, 'the account');
+      await back(page);
+      await list(page);
+      await page.settled();
       await openAccount(page, 'Current account');
       await tap(page, 'button.row', 'Whose account it is');
       await page.until(`heading_() === 'Whose account it is'`, 'the people');
@@ -189,6 +205,7 @@ export default async function accounts({
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
       expect(await question(page) === 'Give Current account to Sam?', await question(page));
       expect(await sheetOpen(page), 'no question');
+      expect((await asked()).includes(loses), await asked());
       await answer(page, 'Give it to Sam');
       await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Current account')`, 'the list without it');
       await finished(page);

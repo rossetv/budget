@@ -484,10 +484,12 @@
   });
 
   function whosePage(a) {
+    // One that counts stays in sight. Whether the plan has a line paid through it is not known here.
+    const lost = a.counts ? '' : ' If your plan has lines paid through it, they are then ticked off by hand.';
     const give = (person) =>
       budget.ask({
         heading: `Give ${a.name} to ${person.name}?`,
-        body: `${person.name} decides who sees it from now on, and you see it only if they tick you or while it counts in the shared budget. Its notes, receipts and categories go with it. The people you ticked are not kept.`,
+        body: `${person.name} decides who sees it from now on, and you see it only if they tick you or while it counts in the shared budget.${lost} Its notes, receipts and categories go with it. The people you ticked are not kept.`,
         yes: `Give it to ${person.name}`,
         no: 'Keep it mine',
         act: async () => {
