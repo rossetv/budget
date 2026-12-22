@@ -28,6 +28,7 @@ func (e *OutOfReachError) Unwrap() error { return model.ErrOutOfReach }
 // store each time, so that a change or a removal counts at once. A removed person gets ErrNobody.
 type View struct {
 	store model.Store
+	goals model.GoalStore // nil when the store keeps none
 	now   func() time.Time
 	fx    model.Rates // the daily rates amounts are translated at; nil knows none
 }
@@ -43,6 +44,7 @@ func WithFX(r model.Rates) Option { return func(v *View) { v.fx = r } }
 
 func New(store model.Store, now func() time.Time, opts ...Option) *View {
 	v := &View{store: store, now: now}
+	v.goals, _ = store.(model.GoalStore)
 	for _, o := range opts {
 		o(v)
 	}

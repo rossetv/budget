@@ -28,7 +28,10 @@ type sight struct {
 	me     model.Person
 	at     time.Time // in the person's time zone
 	money  money
-	rates  model.Rates // nil: no rate is known
+	// goalRules are money's own rules, for the goals in goalLedger, which was read with ledger.
+	goalRules  model.GoalRules
+	goalLedger model.GoalLedger
+	rates      model.Rates // nil: no rate is known
 	// earliest is the oldest day any entry read so far has; usedBefore the ways of the purchases the tracking
 	// start leaves out, each with its network when one of them says.
 	earliest   model.Date
@@ -106,13 +109,13 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if err != nil {
 		return nil, err
 	}
-	l, at, err := v.ledger(ctx)
+	l, goals, at, err := v.ledgers(ctx)
 	if err != nil {
 		return nil, err
 	}
 	days := v.rateDays(ctx, l, at)
 	seenByAdmin := adminsNames(l, people)
-	r := rules.NewWith(seenByAdmin, at, days)
+	r := rules.NewWithGoals(seenByAdmin, at, days, goals)
 	attached, err := v.store.Attachments(ctx)
 	if err != nil {
 		return nil, err
@@ -120,6 +123,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	s := &sight{ledger: l, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
 		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{},
+		goalRules: r, goalLedger: goals,
 		names: ownNames(l.Accounts, people[me].ID)}
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
@@ -168,6 +172,19 @@ func (v *View) ledger(ctx context.Context) (model.Ledger, time.Time, error) {
 		return l, time.Time{}, err
 	}
 	return l, v.now().In(model.TimeZone(ctx)), nil
+}
+
+// ledgers is ledger with the goals', both of one moment.
+func (v *View) ledgers(ctx context.Context) (model.Ledger, model.GoalLedger, time.Time, error) {
+	if v.goals == nil {
+		l, at, err := v.ledger(ctx)
+		return l, model.GoalLedger{}, at, err
+	}
+	l, g, err := v.goals.ReadGoals(ctx)
+	if err != nil {
+		return l, g, time.Time{}, err
+	}
+	return l, g, v.now().In(model.TimeZone(ctx)), nil
 }
 
 func (s *sight) connection(id int64) (model.Connection, bool) {
