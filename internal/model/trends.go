@@ -19,7 +19,11 @@ type TrendBar struct {
 	Over  bool `json:"over"`
 	// Line is the budget of the period (or its monthly equivalent), or for one category the average of the
 	// finished periods shown; null when there is none.
-	Line    *Cents       `json:"line"`
+	Line *Cents `json:"line"`
+	// LineShared says a budget line holds a share of a period's budget, or does not come out in whole cents.
+	LineShared bool `json:"-"`
+	// Every is the rhythm of the budget period a week bar stands for; empty for a month.
+	Every   Length       `json:"-"`
 	Compare TrendCompare `json:"compare"`
 }
 

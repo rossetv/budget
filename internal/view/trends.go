@@ -22,6 +22,8 @@ type span struct {
 	key         string
 	label       string
 	budget      *model.Cents
+	shared      bool         // see model.TrendBar.LineShared
+	every       model.Length // of a week bar
 }
 
 // Trends gives the counted spending of the last 8 budget periods or 6 calendar months, for all spending or for
@@ -157,11 +159,15 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	for i := range spans {
 		if by == model.TrendMonth && spans[i].last >= r.Today() {
 			// The current month is on the card above the chart too: one rule, one figure.
-			if spans[i].budget, err = s.cardBudget(ctx, translating, spans[i].first); err != nil {
+			if spans[i].budget, spans[i].shared, err = s.cardBudget(ctx, translating, spans[i].first); err != nil {
 				return model.Trends{}, err
 			}
 		} else if by == model.TrendMonth {
 			spans[i].budget = rules.MonthlyBudget(periods, spans[i].first, spans[i].last)
+			spans[i].shared = slices.ContainsFunc(periods, func(p model.PeriodSum) bool {
+				overlaps := p.First <= spans[i].last && p.Last >= spans[i].first
+				return overlaps && (p.First < spans[i].first || p.Last > spans[i].last)
+			})
 		} else if ago := r.Ago(spans[i].first); ago >= 0 && ago < len(periods) {
 			spans[i].budget = periods[ago].Budget
 		}
@@ -219,7 +225,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 	}
 
 	for i, sp := range spans {
-		bar := model.TrendBar{Label: sp.label, First: sp.first, Last: sp.last, Total: totalOf[i], SoFar: !finished[i], Line: sp.budget}
+		bar := model.TrendBar{Label: sp.label, First: sp.first, Last: sp.last, Total: totalOf[i], SoFar: !finished[i], Line: sp.budget, Every: sp.every}
 		c := model.TrendCompare{Total: totalOf[i], Top: []model.TrendDiff{}}
 		if one {
 			bar.Line = average
@@ -227,6 +233,7 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 				c.Against = &a
 			}
 		} else {
+			bar.LineShared = sp.shared
 			bar.Over = sp.budget != nil && totalOf[i] > *sp.budget
 			c.Against = sp.budget
 			c.Top = topThree(i, byCat, names, others, same)
@@ -242,20 +249,21 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 }
 
 // cardBudget is the budget of a month as the overview of it has it; none when the chart is translated and the
-// month cannot be.
-func (s *sight) cardBudget(ctx context.Context, translating bool, first model.Date) (*model.Cents, error) {
+// month cannot be. It also says whether that budget is inexact.
+func (s *sight) cardBudget(ctx context.Context, translating bool, first model.Date) (*model.Cents, bool, error) {
 	g := s.glance()
 	month := monthOf(first)
 	if translating {
 		if _, err := g.translation(ctx, month); err != nil || !g.shown {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	_, budget := g.tally(month.First, month.Last)
 	if budget == nil {
-		return nil, nil
+		return nil, false, nil
 	}
-	return &g.amount(budget).Amount, nil
+	a := g.amount(budget)
+	return &a.Amount, !a.Exact, nil
 }
 
 // topThree is the three largest categories of bar i against their average over the other finished bars. With
@@ -311,7 +319,7 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 			p := periods[ago]
 			if p.First >= since {
 				t, _ := time.Parse(time.DateOnly, string(p.First))
-				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan")})
+				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan"), every: p.Every})
 			}
 		}
 		return out, periods

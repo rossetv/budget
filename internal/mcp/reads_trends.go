@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -10,7 +11,7 @@ import (
 )
 
 func (t *tools) trendReads(s *sdk.Server) {
-	read(s, "spending_trends", "Counted spending by week (the last 8 periods) or month (the last 6), for all of it or one category: each period's total, soFar (the current one is not over), the line (the budget for all spending, otherwise the average of the finished periods; see lineKind), over (above the budget line), and the comparison with before, with the top three categories behind the change. same means less than one whole unit apart: say \"about the same\". An amount marked approximate is translated, or is a month's budget worked out from shares of the budget's periods: say about.", t.trends)
+	read(s, "spending_trends", "Counted spending by week (the last 8 budget periods, which are weeks only when the budget runs by the week: with a monthly budget each is a whole budget month, from its start day, and with a daily one a day) or month (the last 6 calendar months), for all of it or one category: each period's total, soFar (the current one is not over), the line (the budget for all spending, otherwise the average of the finished periods; see lineKind), over (above the budget line), and the comparison with before, with the top three categories behind the change. same means less than one whole unit apart: say \"about the same\". An amount marked approximate is translated, or is a month's budget worked out from shares of the budget's periods: say about.", t.trends)
 }
 
 type trendsIn struct {
@@ -67,7 +68,7 @@ func (t *tools) trends(ctx context.Context, in trendsIn) (any, string, error) {
 		return noFigures("bars")
 	}
 	cur := page.Currency
-	// The page of the month says whether there is a rate, and whether this month's budget is a share.
+	// The page of the month says whether there is a rate.
 	month, err := t.view.Insights(ctx, t.me, model.InsightsMonth)
 	if err != nil {
 		return nil, "", err
@@ -85,9 +86,7 @@ func (t *tools) trends(ctx context.Context, in trendsIn) (any, string, error) {
 	for _, b := range page.Bars {
 		bar := trendBar{Label: shortened(b.Label), First: b.First, Last: b.Last, Total: figure(b.Total), SoFar: b.SoFar, Over: b.Over, Line: opt(b.Line)}
 		bar.Compare.Against, bar.Compare.Diff, bar.Compare.Same = opt(b.Compare.Against), figure(b.Compare.Diff), b.Compare.Same
-		// A month's budget adds up shares of the periods' budgets; this month's is the card's, which says if it is one.
-		card := month.Hero.Budget
-		if by == model.TrendMonth && page.Line == model.LineBudget && bar.Line != nil && (!b.SoFar || card == nil || !card.Exact) {
+		if b.LineShared && bar.Line != nil {
 			bar.Line.Approximate, bar.Compare.Against.Approximate, bar.Compare.Diff.Approximate = true, true, true
 		}
 		bar.Compare.Top = []trendDiff{}
@@ -97,5 +96,20 @@ func (t *tools) trends(ctx context.Context, in trendsIn) (any, string, error) {
 		}
 		out.Bars = append(out.Bars, bar)
 	}
-	return out, fmt.Sprintf("%s of spending by %s.", plural(len(out.Bars), "period"), by), nil
+	return out, barsSaid(by, page.Bars), nil
+}
+
+// barsSaid counts the bars by what they are: a week bar is a budget period, whatever its rhythm.
+func barsSaid(by model.TrendBy, bars []model.TrendBar) string {
+	if by == model.TrendMonth {
+		return plural(len(bars), "calendar month") + " of spending."
+	}
+	said := plural(len(bars), "budget period") + " of spending"
+	if len(bars) == 0 {
+		return said + "."
+	}
+	if slices.ContainsFunc(bars, func(b model.TrendBar) bool { return b.Every != bars[0].Every }) {
+		return said + ", not all of one length."
+	}
+	return fmt.Sprintf("%s, each a %s.", said, bars[0].Every)
 }
