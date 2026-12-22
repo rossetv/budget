@@ -194,6 +194,13 @@ type Purchase struct {
 	ExcludedBy  ExcludedBy `json:"excludedBy,omitempty"`
 	Locked      Locked     `json:"locked,omitempty"`
 	TopUp       bool       `json:"topUp,omitempty"`
+	// Private says that the account does not count, so only this purchase can be changed; AccountID names it then.
+	Private   bool   `json:"private,omitempty"`
+	AccountID string `json:"accountId,omitempty"`
+	// Theirs says of a move between accounts that neither side is known to be the person's own.
+	Theirs bool `json:"theirs,omitempty"`
+	// Currency is that of Amount where it is not the answer's, for want of a rate.
+	Currency *Currency `json:"currency,omitempty"`
 }
 
 type Original struct {
@@ -330,6 +337,13 @@ type BankStatus struct {
 	AccessEnds Date            `json:"accessEnds"`
 	Updated    *time.Time      `json:"updated"`  // of its accounts that count the one read longest ago, or of all when none counts
 	Accounts   []AccountChoice `json:"accounts"` // those read through it, so that each account is in one place only
+	// Gone are others' accounts that do not count and a renewal left out: not listed, though disconnecting deletes them.
+	Gone []GoneAccount `json:"gone,omitempty"`
+}
+
+type GoneAccount struct {
+	Name  string `json:"name"`
+	Owner int64  `json:"owner"` // Person.ID
 }
 
 type AccountChoice struct {
@@ -340,6 +354,8 @@ type AccountChoice struct {
 	Currency string       `json:"currency"` // empty for an account in several, which cannot be ticked
 	State    AccountState `json:"state"`    // only an open one can be ticked
 	Counts   bool         `json:"counts"`
+	// Owner is the Person.ID of an account that is not the admin's, of which only the id, name and Counts are given besides.
+	Owner int64 `json:"owner,omitempty"`
 }
 
 type SetupStep string
@@ -412,6 +428,10 @@ type WayOwner struct {
 // AccountsChange holds every account that counts from now on.
 type AccountsChange struct {
 	Accounts []string `json:"accounts"` // AccountChoice.ID
+	// Confirm are those of Accounts, the admin's own, that the admin was asked about and said yes to sharing.
+	Confirm []string `json:"confirm"`
+	// Was is every account that counted when the page was drawn.
+	Was []string `json:"was"`
 }
 
 // BudgetInput is a budget as the admin gives it, to add or to put in place of another.

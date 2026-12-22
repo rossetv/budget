@@ -119,6 +119,9 @@ func TestPruneForgetsOnceRowsOfWindowsLongOverAndKeepsTheRest(t *testing.T) {
 		{model.AlertRegular, "stream|up|2025-03-01", false},
 		{model.AlertRegular, "stream|stopped|2025-12-20", true},
 		{model.AlertRegular, "seeded", true},
+		{model.AlertPlanLate, "line|2026-03-01", false},
+		{model.AlertPlanLate, "line|2026-04-26", true}, // due 14 days before the pruning day
+		{model.AlertPlanLate, "seeded", true},
 	}
 	for _, r := range rows {
 		must(t, s.MarkAlertSent(ctx, alex.ID, r.kind, r.subject, ""))

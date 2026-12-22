@@ -47,6 +47,8 @@ type sorter struct {
 	currencies map[string]bool // of approved accounts, which pockets are named by
 	debits     map[int64]bool  // banks that mark direct debits themselves
 	numbers    map[int64]bool  // banks that give the other side's account for transfers
+	// holderPairs lets an entry that names only a holder be one side of a pair, as a trace of it would be.
+	holderPairs bool
 }
 
 func newSorter(l model.Ledger, currency string) *sorter {
@@ -120,7 +122,8 @@ type pair struct{ a, b int }
 func (s *sorter) pairs(entries []model.Entry, traces []model.Trace) map[int]side {
 	var sides []side
 	for i, e := range entries {
-		if counted(e) && canPair(e) && !s.someoneElse(e) {
+		mine := !s.someoneElse(e) || s.holderPairs && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name)
+		if counted(e) && canPair(e) && mine {
 			sides = append(sides, side{e.Account, e.Key, e.Reference, e.Credit, e.Amount, e.Currency, e.Day(), i})
 		}
 	}
@@ -290,6 +293,26 @@ func (s *sorter) sort(l model.Ledger, loc *time.Location) ([]sorted, []model.Mov
 	}
 	s.learnBank(out)
 	return out, moves
+}
+
+// Moves finds the ledger's rows that only move money between its accounts, by account and entry key, and gives
+// the Account.Hash of the other side, or "" where the rows do not tell which it is.
+func Moves(l model.Ledger) map[[2]string]string {
+	out := map[[2]string]string{}
+	done := map[string]bool{}
+	for _, e := range l.Entries {
+		if done[e.Currency] {
+			continue
+		}
+		done[e.Currency] = true
+		s := newSorter(l, e.Currency)
+		s.holderPairs = true
+		_, moves := s.sort(l, time.UTC)
+		for _, m := range moves {
+			out[[2]string{m.Account, m.Key}] = m.Other
+		}
+	}
+	return out
 }
 
 // learnBank finds out what each bank tells: whether it marks direct debits, and whether it names accounts.

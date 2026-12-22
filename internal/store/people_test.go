@@ -171,3 +171,41 @@ func TestAPicturesVersionChangesWithIt(t *testing.T) {
 	equal(t, get[model.Person](t)(s.PersonByEmail(t.Context(), sam.Email)), sam)
 	wantErr(t, s.SavePicture(t.Context(), 99, []byte("picture")), model.ErrNotFound)
 }
+
+func TestARemovedPersonsPrivateAccountsGoBackToTheAdminWithoutWhatTheyWrote(t *testing.T) {
+	t.Parallel()
+	s, _, sam, jamie := threeAtHome(t)
+	// Sam owns both: main counts and savings does not. Both hold what Sam wrote.
+	for _, q := range []string{
+		`INSERT INTO notes (account, key, text) SELECT hash, 'k', 'a note' FROM accounts`,
+		`INSERT INTO receipts (account, key, image, version) SELECT hash, 'k', x'00', 'v' FROM accounts`,
+		`INSERT INTO entry_categories (account, key) SELECT hash, 'k' FROM accounts`,
+		`INSERT INTO exclusions (account, key, excluded) SELECT hash, 'k', 1 FROM accounts`,
+		`INSERT INTO parked (account, reference, merchant, content, credit, currency, amount, day, has_category, parked_at)
+			SELECT hash, '', '', '', 0, 'EUR', 1, '2026-01-01', 0, 0 FROM accounts`,
+	} {
+		_, err := s.db.ExecContext(t.Context(), q)
+		must(t, err)
+	}
+	sees(t, s, sam, jamie)
+	_, err := s.db.ExecContext(t.Context(), `UPDATE accounts SET owner = ? WHERE hash = ?`, sam, main)
+	must(t, err)
+
+	must(t, s.RemovePerson(t.Context(), sam))
+
+	for _, table := range []string{"notes", "receipts", "entry_categories", "exclusions", "parked", "account_viewers"} {
+		var private, counted int
+		must(t, s.db.QueryRow(`SELECT count(*) FILTER (WHERE account = ?), count(*) FILTER (WHERE account = ?) FROM `+table, savings, main).Scan(&private, &counted))
+		want := 1
+		if table == "account_viewers" {
+			want = 0
+		}
+		if private != 0 || counted != want {
+			t.Errorf("%s: %d rows of the private account and %d of the counted one, want 0 and %d", table, private, counted, want)
+		}
+	}
+	var owned int
+	must(t, s.db.QueryRow(`SELECT count(*) FROM accounts WHERE owner IS NOT NULL`).Scan(&owned))
+	equal(t, owned, 0)
+	equal(t, find(t, s, main).Counts, true)
+}

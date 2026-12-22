@@ -180,6 +180,13 @@ func (s *Store) RemovePerson(ctx context.Context, id int64) error {
 		if admin {
 			return model.ErrAdminFixed
 		}
+		// Their accounts go back to the admin, who must not find what they wrote on those that are not shared.
+		// An account that counts stays as it is.
+		for _, table := range []string{"notes", "receipts", "entry_categories", "exclusions", "parked", "account_viewers"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account IN (SELECT hash FROM accounts WHERE owner = ? AND counts = 0)`, id); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM people WHERE id = ?`, id)
 		return err
 	})

@@ -180,14 +180,18 @@ func (s *Store) setDefault(ctx context.Context, merchant string, category *int64
 	})
 }
 
-// pinMerchant gives every entry of the merchant of this flow's list that has no row of its own a row holding
+// countedEntries reads the rows of the accounts that count: the only ones that what the household shares, a
+// shop's default, a rule or leaving out, may be written on.
+const countedEntries = `SELECT ` + entryColumns + ` FROM entries WHERE account IN (SELECT hash FROM accounts WHERE counts = 1)`
+
+// pinMerchant gives every counted entry of the merchant of this flow's list that has no row of its own a row holding
 // the category it shows now, so that a change of the merchant's category reaches only what is bought later.
 func pinMerchant(ctx context.Context, tx *sql.Tx, key string, flow model.Flow) error {
 	accounts, err := accounts(ctx, tx, nil, nil)
 	if err != nil {
 		return err
 	}
-	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+	entries, err := list(ctx, tx, scanEntry, countedEntries)
 	if err != nil {
 		return err
 	}
@@ -225,15 +229,10 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 		if err != nil {
 			return err
 		}
-		entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+		e, err := entryByID(ctx, tx, countedEntries, id)
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(entries, func(e model.Entry) bool { return e.ID() == id })
-		if i < 0 {
-			return model.ErrNotFound
-		}
-		e := entries[i]
 		flow := e.Flow()
 		if category != 0 {
 			if err := categoryFor(ctx, tx, category, flow); err != nil {
@@ -257,11 +256,12 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 	})
 }
 
-// SetPurchaseCategoryOnly sets the category of the purchase Entry.ID names as Claude's pick, 0 for none. Only
-// that purchase's own row is written: the merchant's category and its other purchases stay as they are.
-func (s *Store) SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error {
+// SetPurchaseCategoryOnly sets the category of the purchase Entry.ID names, 0 for none, as the pick of source:
+// model.SourceHand for a person, model.SourceClaude for Claude. Only that purchase's own row is written: the
+// merchant's category and its other purchases stay as they are.
+func (s *Store) SetPurchaseCategoryOnly(ctx context.Context, id string, category int64, source string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		e, err := entryByID(ctx, tx, id)
+		e, err := entryByID(ctx, tx, allEntries, id)
 		if err != nil {
 			return err
 		}
@@ -270,8 +270,8 @@ func (s *Store) SetPurchaseCategoryOnly(ctx context.Context, id string, category
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, 'claude', NULL)
-			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category, source = 'claude', rule_id = NULL`, e.Account, e.Key, optionalID(&category))
+		_, err = tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, ?, NULL)
+			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category, source = excluded.source, rule_id = NULL`, e.Account, e.Key, optionalID(&category), source)
 		return err
 	})
 }
@@ -279,7 +279,7 @@ func (s *Store) SetPurchaseCategoryOnly(ctx context.Context, id string, category
 // ClearPurchaseCategory removes the purchase's own category row, so that it follows its merchant's again.
 func (s *Store) ClearPurchaseCategory(ctx context.Context, id string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		e, err := entryByID(ctx, tx, id)
+		e, err := entryByID(ctx, tx, allEntries, id)
 		if err != nil {
 			return err
 		}
@@ -288,8 +288,11 @@ func (s *Store) ClearPurchaseCategory(ctx context.Context, id string) error {
 	})
 }
 
-func entryByID(ctx context.Context, tx *sql.Tx, id string) (model.Entry, error) {
-	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+const allEntries = `SELECT ` + entryColumns + ` FROM entries`
+
+// entryByID finds the entry Entry.ID names among those the query reads.
+func entryByID(ctx context.Context, tx *sql.Tx, query, id string) (model.Entry, error) {
+	entries, err := list(ctx, tx, scanEntry, query)
 	if err != nil {
 		return model.Entry{}, err
 	}
@@ -298,4 +301,65 @@ func entryByID(ctx context.Context, tx *sql.Tx, id string) (model.Entry, error) 
 		return model.Entry{}, model.ErrNotFound
 	}
 	return entries[i], nil
+}
+
+// merchantNamed gives what the household keeps about the merchant of this name, the zero value when nothing.
+func merchantNamed(known []model.Merchant, name string) model.Merchant {
+	key := model.MerchantKey(name)
+	if i := slices.IndexFunc(known, func(m model.Merchant) bool { return m.Merchant == key }); i >= 0 {
+		return known[i]
+	}
+	return model.Merchant{}
+}
+
+func (s *Store) HouseholdCategories(ctx context.Context, entries []model.Entry, seen []model.Account) ([]model.HouseholdCategory, error) {
+	out := make([]model.HouseholdCategory, len(entries))
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		accts, err := accounts(ctx, tx, nil, nil)
+		if err != nil {
+			return err
+		}
+		known, err := merchants(ctx, tx)
+		if err != nil {
+			return err
+		}
+		all, err := rules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		// A rule's amount is in the shared budget's currency, so an entry in another one takes only rules without one.
+		var shared string
+		if i := slices.IndexFunc(accts, func(a model.Account) bool { return a.Counts }); i >= 0 {
+			shared = accts[i].Currency
+		}
+		anyAmount := slices.DeleteFunc(slices.Clone(all), func(r model.CategoryRule) bool { return r.Band != model.BandAny })
+		for i, e := range entries {
+			name := model.MerchantOf(e, seen)
+			m := merchantNamed(known, name)
+			if e.Flow() == model.FlowIncome {
+				if m.IncomeCategoryID != nil {
+					out[i].Category = *m.IncomeCategoryID
+				}
+				continue
+			}
+			if out[i].Category = m.CategoryID; m.CategoryID != 0 || e.Flow() != model.FlowSpending {
+				continue
+			}
+			usable := all
+			if e.Currency != shared {
+				usable = anyAmount
+			}
+			if m.Custom != "" {
+				name = m.Custom
+			}
+			if r, ok := model.FirstRule(usable, name, e.Amount); ok {
+				out[i] = model.HouseholdCategory{Category: r.Category, Rule: r.ID}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }

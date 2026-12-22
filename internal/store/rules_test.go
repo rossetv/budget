@@ -173,3 +173,13 @@ func TestApplyingARuleLeavesWhatIsAlreadyInItsCategoryAndWhatItDoesNotTake(t *te
 		equal(t, src, "")
 	}
 }
+
+func TestARuleIsNeverAppliedToAnAccountThatDoesNotCount(t *testing.T) {
+	t.Parallel()
+	s, counted, private := shopOnBoth(t)
+	ctx := t.Context()
+	r := get[model.CategoryRule](t)(s.CreateRule(ctx, ruleFor("bakery", model.CategoryGroceries)))
+	equal(t, get[[]string](t)(s.ApplyRule(ctx, r.ID, []string{counted.ID(), private.ID()})), []string{counted.ID()})
+	_, src, _ := sourceOf(t, s, private)
+	equal(t, src, "")
+}
