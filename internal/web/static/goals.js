@@ -199,17 +199,18 @@
     return { g, open, amount, after, gain, said, left: o.amount, first: o.first };
   }
 
-  // What a button saves. A failure says so and leaves the same button, to try again with, and reads again: the save
-  // may have held with its answer lost, which stands tells.
+  // What a button saves. A failure reads again, as the save may have held with its answer lost, which stands tells.
+  // One that did not says so and leaves the same button, to try again with.
   async function save(button, label, work, done, stands) {
     button.disabled = true;
     try {
       await work();
     } catch (failure) {
+      // A slow read is not waited for: the button must not stay dead.
+      if ((await Promise.race([G.load(), kit.wait(1500)])) && stands()) return done();
       button.disabled = false;
       label.textContent = 'Retry';
       toast(`Not saved. ${failure.message}`);
-      if ((await G.load()) && stands()) done();
       return;
     }
     done();
