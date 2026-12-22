@@ -173,6 +173,13 @@ type app struct {
 	clock func() time.Time
 	loads atomic.Int64 // of the whole Ledger
 
+	// What the reader handed on after each save.
+	seen        sync.Mutex // guards categorised, catLocked and signals, which concurrent reads write
+	categorised [][]model.EntryKey
+	signals     int
+	catErr      error // what the categoriser gives
+	catLocked   bool  // the reader's lock was held while it categorised
+
 	// For the rules:
 	ledgers    []model.Ledger
 	times      []time.Time
@@ -209,7 +216,19 @@ func (a *app) restart() {
 		a.ledgers, a.times = append(a.ledgers, l), append(a.times, now)
 		return pretendRules{app: a}
 	}
-	a.Reader = New(countedStore{a.store, &a.loads}, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }))
+	a.Reader = New(countedStore{a.store, &a.loads}, a.bank, rules, slog.New(slog.NewTextHandler(a.logs, nil)), WithClock(func() time.Time { return a.clock() }),
+		WithCategoriser(func(_ context.Context, keys []model.EntryKey) error {
+			locked := !a.mu.TryLock()
+			if !locked {
+				a.mu.Unlock()
+			}
+			a.seen.Lock()
+			defer a.seen.Unlock()
+			a.catLocked = a.catLocked || locked
+			a.categorised = append(a.categorised, keys)
+			return a.catErr
+		}),
+		WithAfterRead(func() { a.seen.Lock(); a.signals++; a.seen.Unlock() }))
 }
 
 // countedStore counts how often everything stored is loaded.

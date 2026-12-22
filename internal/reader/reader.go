@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	// backgroundGap keeps reads of one bank with nobody waiting to four in any 24 hours, which is all many
+	// BackgroundGap keeps reads of one bank with nobody waiting to four in any 24 hours, which is all many
 	// banks allow. The minutes over six hours keep a fifth out when the calls take unequal time to arrive.
-	backgroundGap = 6*time.Hour + 5*time.Minute
+	BackgroundGap = 6*time.Hour + 5*time.Minute
 	checkEvery    = 5 * time.Minute
 	// refusalWait is what Enable Banking advises. It is for a refusal that gives no time.
 	refusalWait = 6 * time.Hour
@@ -45,6 +45,14 @@ type Reader struct {
 	rules Rules
 	log   *slog.Logger
 	now   func() time.Time
+	// categorise gives the purchases new in a read their rule's category; afterRead runs once each read is saved.
+	categorise func(ctx context.Context, keys []model.EntryKey) error
+	afterRead  func()
+
+	// pending holds the new purchases of reads whose categorising failed, for the next read to try again.
+	// They are in memory only: a crash between saving a read and categorising it loses them, which is accepted.
+	pendingMu sync.Mutex
+	pending   []model.EntryKey
 
 	// ctx carries the reads, so that they outlive the request that began them.
 	ctx    context.Context
@@ -76,6 +84,14 @@ type Option func(*Reader)
 
 // WithClock gives the time the reader goes by, in place of the machine's.
 func WithClock(now func() time.Time) Option { return func(r *Reader) { r.now = now } }
+
+// WithCategoriser gives each read's new purchases to f to categorise, before afterRead is called.
+func WithCategoriser(f func(ctx context.Context, keys []model.EntryKey) error) Option {
+	return func(r *Reader) { r.categorise = f }
+}
+
+// WithAfterRead has f called each time a read has been saved.
+func WithAfterRead(f func()) Option { return func(r *Reader) { r.afterRead = f } }
 
 func New(store model.Store, bank model.Bank, rules Rules, log *slog.Logger, opts ...Option) *Reader {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -115,7 +131,7 @@ func (r *Reader) readWhenDue(ctx context.Context) {
 	now := r.now()
 	r.mu.Lock()
 	// A due time further off than one gap means the clock was put back.
-	early := now.Before(r.due) && r.due.Sub(now) <= backgroundGap
+	early := now.Before(r.due) && r.due.Sub(now) <= BackgroundGap
 	r.mu.Unlock()
 	if early {
 		return
@@ -128,10 +144,10 @@ func (r *Reader) readWhenDue(ctx context.Context) {
 		return
 	}
 	// A bank read now is next due one gap on, as is one connected meanwhile, whose approval read it.
-	next := now.Add(backgroundGap)
+	next := now.Add(BackgroundGap)
 	var due []int64
 	for _, c := range connectable(l) {
-		at := c.LastTry.Add(backgroundGap)
+		at := c.LastTry.Add(BackgroundGap)
 		if c.NextTry.After(at) {
 			at = c.NextTry
 		}
@@ -353,50 +369,94 @@ func find(l model.Ledger, connection int64) (model.Connection, bool) {
 
 // settle saves what a read gave, and then why it ended early, if it did.
 func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, cause error) error {
+	fresh, saved, err := r.settleLocked(ctx, rd, p, got, cause)
+	// Categorising loads the whole ledger, so it waits until nobody else is held up by r.mu.
+	if saved {
+		r.afterSave(ctx, fresh)
+	}
+	return err
+}
+
+// settleLocked is settle under r.mu. It says whether the read was saved, and the purchases new in it.
+func (r *Reader) settleLocked(ctx context.Context, rd *read, p plan, got model.Read, cause error) ([]model.EntryKey, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
+	var fresh []model.EntryKey
 	var saved error
 	switch {
 	case rd.dropped:
 		saved = model.ErrNotShown
 	case len(got.Accounts) > 0:
-		saved = r.save(ctx, got)
+		fresh, saved = r.saveRead(ctx, got)
 	}
+	didSave := len(got.Accounts) > 0 && !rd.dropped && saved == nil
 	// A read cut short says nothing about the bank, but a refusal holds whoever was asking.
 	cut := rd.dropped || r.ctx.Err() != nil
 	if cause != nil && (!cut || errors.Is(cause, model.ErrRefused)) {
 		if err := r.note(ctx, p, cause, now); err != nil {
 			r.log.Error("cannot save how the read of a bank ended", "connection", p.connection, "err", err)
-			return err
+			return fresh, didSave, err
 		}
 	}
 	switch {
 	case errors.Is(saved, model.ErrNotShown):
 		r.log.Info("dropped a read of a bank: its approval or accounts changed meanwhile", "connection", p.connection)
-		return saved
+		return nil, false, saved
 	case saved != nil:
 		r.log.Error("cannot save what a bank sent", "connection", p.connection, "err", saved)
-		return saved
+		return nil, false, saved
 	case len(got.Accounts) == 0 && r.ctx.Err() != nil:
-		return r.ctx.Err()
+		return nil, false, r.ctx.Err()
 	case len(got.Accounts) == 0:
-		return cause
+		return nil, false, cause
 	}
 	r.log.Info("read a bank", "connection", p.connection, "accounts", len(got.Accounts), "person waiting", p.visitor != nil)
-	return nil
+	return fresh, true, nil
 }
 
-// save leaves out of the read each account that was ticked or unticked, or is read through another
-// approval, since it began, and saves the rest.
-func (r *Reader) save(ctx context.Context, got model.Read) error {
-	err := r.store.SaveRead(ctx, got)
+// afterSave gives the new purchases of a saved read their rules, along with those of earlier reads whose
+// categorising failed, and then tells the notifier. Purchases whose categorising fails are kept for the next read.
+func (r *Reader) afterSave(ctx context.Context, keys []model.EntryKey) {
+	if r.categorise != nil {
+		batch := r.takePending(keys)
+		if err := r.categorise(ctx, batch); err != nil {
+			if ctx.Err() == nil {
+				r.log.Error("cannot categorise the new purchases", "err", err)
+			}
+			r.keepPending(batch)
+		}
+	}
+	if r.afterRead != nil {
+		r.afterRead()
+	}
+}
+
+// takePending gives the purchases waiting for a retry and then keys, and empties the list. Reads of
+// different banks may be here together, so each takes only what nobody else has.
+func (r *Reader) takePending(keys []model.EntryKey) []model.EntryKey {
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	batch := slices.Concat(r.pending, keys)
+	r.pending = nil
+	return batch
+}
+
+// keepPending puts purchases back to wait for the next read.
+func (r *Reader) keepPending(keys []model.EntryKey) {
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	r.pending = slices.Concat(r.pending, keys)
+}
+
+func (r *Reader) saveRead(ctx context.Context, got model.Read) ([]model.EntryKey, error) {
+	keys, err := r.store.SaveRead(ctx, got)
 	if !errors.Is(err, model.ErrNotShown) {
-		return err
+		return keys, err
 	}
 	l, err := r.store.Ledger(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var still []model.AccountRead
 	for _, ar := range got.Accounts {
@@ -407,7 +467,7 @@ func (r *Reader) save(ctx context.Context, got model.Read) error {
 		}
 	}
 	if len(still) == 0 || len(still) == len(got.Accounts) {
-		return model.ErrNotShown
+		return nil, model.ErrNotShown
 	}
 	r.log.Info("left out of a read the accounts whose tick changed meanwhile", "connection", got.Connection,
 		"left out", len(got.Accounts)-len(still))

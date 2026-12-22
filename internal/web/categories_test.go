@@ -43,9 +43,9 @@ func withEntries(t *testing.T, entries []model.Entry, v ...model.View) (*site, [
 			ticks = a.Ticks
 		}
 	}
-	must(t, s.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{
+	must(t, noKeys(s.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{
 		Account: "main", Ticks: ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 10000}, Entries: entries,
-	}}}))
+	}}})))
 	s.setUp(t)
 	l, err = s.store.Ledger(ctx)
 	must(t, err)
@@ -241,3 +241,6 @@ func TestAPersonRenamesAMerchantAndGivesAPurchaseACategory(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// noKeys drops the new entries SaveRead names, for a test that needs only its error.
+func noKeys(_ []model.EntryKey, err error) error { return err }

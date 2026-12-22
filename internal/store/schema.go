@@ -302,6 +302,88 @@ INSERT INTO categories (name, icon, income, allowance)
 -- A payer's default income category, apart from the shop default.
 ALTER TABLE merchants ADD COLUMN income_category INTEGER REFERENCES categories (id) ON DELETE SET NULL;
 ALTER TABLE parked ADD COLUMN excluded INTEGER;
+`, `
+-- A limit on one category's spending, per week (the budget period) or calendar month.
+CREATE TABLE category_limits (
+	category_id  INTEGER PRIMARY KEY REFERENCES categories (id) ON DELETE CASCADE,
+	amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+	every        TEXT NOT NULL CHECK (every IN ('week', 'month'))
+) STRICT;
+
+-- Category rules, first in position wins. Position has no unique index so that a reorder can pass through
+-- equal values. Key is the merchant key of contains; amount_minor is null exactly when band is any.
+CREATE TABLE category_rules (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	position     INTEGER NOT NULL,
+	contains     TEXT NOT NULL,
+	key          TEXT NOT NULL,
+	band         TEXT NOT NULL CHECK (band IN ('any', 'under', 'over')),
+	amount_minor INTEGER CHECK ((band = 'any') = (amount_minor IS NULL)),
+	category_id  INTEGER NOT NULL REFERENCES categories (id) ON DELETE CASCADE,
+	past         INTEGER NOT NULL CHECK (past IN (0, 1)),
+	created_at   INTEGER NOT NULL
+) STRICT;
+
+-- Where a purchase's own category came from: a person's pick, a remembered merchant pin, or a rule. rule_id
+-- is set only for a rule, and is not a foreign key: a deleted rule's id stays.
+ALTER TABLE entry_categories ADD COLUMN source TEXT NOT NULL DEFAULT 'hand' CHECK (source IN ('hand', 'pin', 'rule'));
+ALTER TABLE entry_categories ADD COLUMN rule_id INTEGER;
+ALTER TABLE parked ADD COLUMN source TEXT NOT NULL DEFAULT 'hand' CHECK (source IN ('hand', 'pin', 'rule'));
+ALTER TABLE parked ADD COLUMN rule_id INTEGER;
+
+-- Regular payments a person has left out of the list, by stream id.
+CREATE TABLE regular_left_out (
+	stream TEXT PRIMARY KEY,
+	at     INTEGER NOT NULL
+) STRICT;
+
+-- A phone or browser that takes alerts. kinds is a bitmask; server_key is the public key it subscribed with.
+CREATE TABLE push_devices (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	person_id  INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	endpoint   TEXT NOT NULL UNIQUE,
+	p256dh     TEXT NOT NULL,
+	auth       TEXT NOT NULL,
+	kinds      INTEGER NOT NULL,
+	server_key TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+) STRICT;
+
+-- An alert already sent, so that it is not sent twice; day is empty for the kinds sent once per subject.
+CREATE TABLE sent_alerts (
+	person_id INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	kind      INTEGER NOT NULL,
+	subject   TEXT NOT NULL,
+	day       TEXT NOT NULL,
+	PRIMARY KEY (person_id, kind, subject, day)
+) STRICT;
+
+-- The last IANA zone a device of the person sent, for alerts that need their local day.
+ALTER TABLE people ADD COLUMN last_zone TEXT;
+`, `
+-- The key that names regular payments, made once. It lives here so that it travels with a backup.
+CREATE TABLE stream_secret (
+	id     INTEGER PRIMARY KEY CHECK (id = 1),
+	secret BLOB NOT NULL CHECK (length(secret) = 32)
+) STRICT;
+`, `
+-- A category Claude picked is told from a person's: source takes 'claude'. A CHECK cannot be widened in place,
+-- so the column is swapped for a wider one.
+ALTER TABLE entry_categories ADD COLUMN source_new TEXT NOT NULL DEFAULT 'hand' CHECK (source_new IN ('hand', 'pin', 'rule', 'claude'));
+UPDATE entry_categories SET source_new = source;
+ALTER TABLE entry_categories DROP COLUMN source;
+ALTER TABLE entry_categories RENAME COLUMN source_new TO source;
+ALTER TABLE parked ADD COLUMN source_new TEXT NOT NULL DEFAULT 'hand' CHECK (source_new IN ('hand', 'pin', 'rule', 'claude'));
+UPDATE parked SET source_new = source;
+ALTER TABLE parked DROP COLUMN source;
+ALTER TABLE parked RENAME COLUMN source_new TO source;
+`, `
+-- A receipt's kind is told once, as it is saved, so reading the attachments never loads the images.
+ALTER TABLE receipts ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'photo', 'pdf'));
+UPDATE receipts SET kind = CASE
+	WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo'
+	WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf'
+	ELSE '' END;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

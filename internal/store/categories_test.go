@@ -256,3 +256,141 @@ func onlyEntry(t *testing.T, s *Store) model.Entry {
 	}
 	return list[0]
 }
+
+// merchantRow reads what a shop remembers: its spending and income categories, 0 for none.
+func merchantRow(t *testing.T, s *Store, key string) (spending, income int64) {
+	t.Helper()
+	var a, b *int64
+	err := s.db.QueryRowContext(t.Context(), `SELECT category, income_category FROM merchants WHERE merchant = ?`, key).Scan(&a, &b)
+	if err != nil {
+		return 0, 0
+	}
+	if a != nil {
+		spending = *a
+	}
+	if b != nil {
+		income = *b
+	}
+	return spending, income
+}
+
+func TestAClaudePickLeavesTheShopAndItsOtherPurchasesAlone(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	groceries := model.CategoryGroceries
+	read(t, s, id, entry("a", "BOOK", 100), entry("b", "BOOK", 200), salaryIn("p1", "BOOK", 90000), salaryIn("p2", "BOOK", 80000))
+	salary := incomeCategory(t, s, "Salary")
+	must(t, s.SetMerchantCategory(ctx, "Corner Bakery", &groceries))
+	spendA, spendB := entryKeyed(t, s, "a"), entryKeyed(t, s, "b")
+	payA, payB := entryKeyed(t, s, "p1"), entryKeyed(t, s, "p2")
+	shopBefore, _ := merchantRow(t, s, "corner bakery")
+	_, payerBefore := merchantRow(t, s, "example employer")
+
+	must(t, s.SetPurchaseCategoryOnly(ctx, spendA.ID(), model.CategoryShopping))
+	must(t, s.SetPurchaseCategoryOnly(ctx, payA.ID(), salary))
+	if c, src, rule := sourceOf(t, s, spendA); c != model.CategoryShopping || src != "claude" || rule != 0 {
+		t.Fatalf("spending row is %d, %q, %d", c, src, rule)
+	}
+	if c, src, _ := sourceOf(t, s, payA); c != salary || src != "claude" {
+		t.Fatalf("income row is %d, %q", c, src)
+	}
+	shopAfter, _ := merchantRow(t, s, "corner bakery")
+	_, payerAfter := merchantRow(t, s, "example employer")
+	equal(t, []int64{shopAfter, payerAfter}, []int64{shopBefore, payerBefore})
+	for _, e := range []model.Entry{spendB, payB} {
+		// spendB was pinned by the shop's own change above; payB has no row at all.
+		if _, src, _ := sourceOf(t, s, e); src == "claude" || (e.Key == payB.Key && src != "") {
+			t.Fatalf("another purchase of the shop took a row with source %q", src)
+		}
+	}
+
+	// Two purchases of one shop in a row, and none: no row for the third, shop unchanged.
+	read(t, s, id, entry("a", "BOOK", 100), entry("b", "BOOK", 200), entry("c", "BOOK", 300))
+	spendC := entryKeyed(t, s, "c")
+	must(t, s.SetPurchaseCategoryOnly(ctx, spendB.ID(), model.CategoryTransport))
+	if _, src, _ := sourceOf(t, s, spendC); src != "" {
+		t.Fatalf("a third purchase got a row with source %q", src)
+	}
+	must(t, s.SetPurchaseCategoryOnly(ctx, spendA.ID(), 0))
+	if c, src, _ := sourceOf(t, s, spendA); c != 0 || src != "claude" {
+		t.Fatalf("none is %d, %q; want a claude row with no category", c, src)
+	}
+	shopAfter, _ = merchantRow(t, s, "corner bakery")
+	equal(t, shopAfter, shopBefore)
+
+	ledger := ledger(t, s)
+	for _, e := range ledger.Entries {
+		if e.Key == spendB.Key {
+			equal(t, e.CategorySource, "claude")
+		}
+	}
+}
+
+func TestAClaudePickWithNoShopRowMakesNoShopRow(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("a", "BOOK", 100), entry("b", "BOOK", 200))
+	must(t, s.SetPurchaseCategoryOnly(t.Context(), entryKeyed(t, s, "a").ID(), model.CategoryShopping))
+	if c, i := merchantRow(t, s, "corner bakery"); c != 0 || i != 0 {
+		t.Fatalf("the shop remembers %d, %d", c, i)
+	}
+	if _, src, _ := sourceOf(t, s, entryKeyed(t, s, "b")); src != "" {
+		t.Fatalf("the other purchase got a row with source %q", src)
+	}
+}
+
+func TestAClaudePickIsCheckedAgainstTheList(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	read(t, s, id, entry("shop", "BOOK", 100), salaryIn("pay", "BOOK", 90000))
+	wantErr(t, s.SetPurchaseCategoryOnly(ctx, entryKeyed(t, s, "shop").ID(), incomeCategory(t, s, "Salary")), model.ErrWrongList)
+	wantErr(t, s.SetPurchaseCategoryOnly(ctx, entryKeyed(t, s, "pay").ID(), model.CategoryGroceries), model.ErrWrongList)
+	wantErr(t, s.SetPurchaseCategoryOnly(ctx, entryKeyed(t, s, "shop").ID(), 999), model.ErrNoCategory)
+	wantErr(t, s.SetPurchaseCategoryOnly(ctx, "no such purchase", model.CategoryGroceries), model.ErrNotFound)
+	wantErr(t, s.ClearPurchaseCategory(ctx, "no such purchase"), model.ErrNotFound)
+	if _, src, _ := sourceOf(t, s, entryKeyed(t, s, "shop")); src != "" {
+		t.Fatalf("a refused pick left a row with source %q", src)
+	}
+}
+
+func TestClearingAPurchaseCategoryLetsItFollowItsShopAgain(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	read(t, s, id, entry("a", "BOOK", 100))
+	e := entryKeyed(t, s, "a")
+	must(t, s.ClearPurchaseCategory(ctx, e.ID())) // no row: not an error
+	must(t, s.SetPurchaseCategoryOnly(ctx, e.ID(), model.CategoryShopping))
+	must(t, s.ClearPurchaseCategory(ctx, e.ID()))
+	if _, src, _ := sourceOf(t, s, e); src != "" {
+		t.Fatalf("row still there with source %q", src)
+	}
+}
+
+func TestAShopCategoryChangeDoesNotOverwriteAClaudePick(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	ctx := t.Context()
+	read(t, s, id, entry("a", "BOOK", 100), entry("b", "BOOK", 200))
+	must(t, s.SetPurchaseCategoryOnly(ctx, entryKeyed(t, s, "a").ID(), model.CategoryShopping))
+	groceries := model.CategoryGroceries
+	must(t, s.SetMerchantCategory(ctx, "Corner Bakery", &groceries))
+	if c, src, _ := sourceOf(t, s, entryKeyed(t, s, "a")); c != model.CategoryShopping || src != "claude" {
+		t.Fatalf("the pick became %d, %q", c, src)
+	}
+}
+
+func TestAClaudePickSurvivesItsPendingPurchaseBooking(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
+	must(t, s.SetPurchaseCategoryOnly(t.Context(), byAmount(t, s, 2000).ID(), model.CategoryShopping))
+	read(t, s, id)
+	read(t, s, id, meal("final", "BOOK", 2300, "2026-03-02", "Dinner incl. service"))
+	c, source, rule := sourceOf(t, s, byAmount(t, s, 2300))
+	if c != model.CategoryShopping || source != "claude" || rule != 0 {
+		t.Fatalf("booked entry has %d, %q, %d; want shopping, claude, none", c, source, rule)
+	}
+}

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,7 +22,7 @@ const maxSearch = 100
 func (t *tools) explore(s *sdk.Server) {
 	read(s, "income_totals", "What came in between two days, left-out transactions excluded, added up by income category (with the money in that has no income category) and by the budget's own period, oldest first, with the total. A refund from a shop is not income. Amounts are positive.", t.income)
 	read(s, "list_categories", "The categories, each with its id, name, icon, which list it is on (income: the list for money in; otherwise the spending list; allowance: the one a matched budget top-up takes), how many counted purchases it holds between two days and what they add up to, and the same for the purchases with no category. Excluded transactions are not counted. Use it to find a category's id, or to see where the money went by category.", t.categories)
-	read(s, "find_purchases", "Transactions that match all of the filters given, newest first, 100 at a time with the number of all that match; with no kind, as or excluded filter, every transaction matches, the excluded ones too. Each has its id, day, amount, kind, as (spending, refund or income), excluded and excludedBy, topUp, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: it has a category; none: uncategorised), and the household's note if any. Use uncategorised to find what still needs a category. When next is given, more match: call again with the same filters and that next.", t.find)
+	read(s, "find_purchases", "Transactions that match all of the filters given, newest first, 100 at a time with the number of all that match; with no kind, as or excluded filter, every transaction matches, the excluded ones too. Each has its id, day, amount, kind, as (spending, refund or income), excluded and excludedBy, topUp, the name shown, the bank's own name for the shop, the household's custom name if any, its category and where that came from (own: it has a category; none: uncategorised), and the household's note if any. Use uncategorised to find what still needs a category. text also matches the note, the category's name and an amount; persons, categories and minimum narrow it further. Besides the page it gives spent (what counts as spending among all that match) and each person's count and share. When next is given, more match: call again with the same filters and that next.", t.find)
 	read(s, "list_merchants", "The shops purchases were made at between two days, by the bank's own name for them: the household's custom name if any, the category its later purchases start with, if any, how many purchases and what they add up to. Biggest first, 200 at a time with the number of all shops. When next is given, more shops follow: call again with the same days and that next.", t.merchants)
 	read(s, "spending_totals", "What was spent between two days (excluded transactions and income are left out), added up by group_by: category, merchant, week, month or the budget's own period (past 200 groups of time the oldest are left out, and the answer says so). With compare_from and compare_to, each group also has the same figures for that second span and the difference (from minus compare), to answer 'more or less than last month'. When the amounts are translated, the account's own total is of the first span only.", t.totals)
 }
@@ -183,11 +184,15 @@ type findIn struct {
 	CategoryID    int64  `json:"category_id,omitempty" jsonschema:"only transactions showing this category, by its id from list_categories"`
 	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only transactions with no category"`
 	Merchant      string `json:"merchant,omitempty" jsonschema:"only transactions from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
-	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop or the bank's text; case does not matter"`
+	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop, the bank's text, the note or the category name, or this amount; case does not matter"`
 	rowFilter
-	Min  *string `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
-	Max  *string `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
-	Next string  `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
+	Min        *string  `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
+	Max        *string  `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
+	Persons    []string `json:"persons,omitempty" jsonschema:"only transactions paid by any of these people, by the names the answers give"`
+	Categories []int64  `json:"categories,omitempty" jsonschema:"only transactions in any of these categories, by their ids from list_categories"`
+	Mine       bool     `json:"mine,omitempty" jsonschema:"true for only the transactions the signed-in person paid; with persons, only if that person is in it"`
+	Minimum    bool     `json:"minimum,omitempty" jsonschema:"only transactions of 20 or more in the currency shown (10000 for tenge)"`
+	Next       string   `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
 }
 
 // rowFilter narrows transactions by what sort they are and whether the figures leave them out.
@@ -231,7 +236,8 @@ type found struct {
 	ExcludedBy     string     `json:"excludedBy"`
 	TopUp          bool       `json:"topUp"`
 	CategoryID     int64      `json:"categoryId"`
-	CategorySource string     `json:"categorySource"` // own or none
+	ReceiptKind    string     `json:"receiptKind"`    // photo or pdf; empty when there is none or it is not known
+	CategorySource string     `json:"categorySource"` // person, claude, rule, frozen, shop or none
 	Untrusted      foundNames `json:"untrusted"`
 }
 
@@ -252,6 +258,16 @@ type foundList struct {
 	Next        string     `json:"next,omitempty"`
 	Rate        *rate      `json:"rate,omitempty"` // how the amounts were translated, when they were
 	Purchases   []found    `json:"purchases"`
+	// Spent is what counts as spending among every match, refunds taken off; People says how much of it each person paid.
+	Spent  money        `json:"spent"`
+	People []foundShare `json:"people"`
+}
+
+// foundShare is one person's part of every match; a row with no payer is in no share.
+type foundShare struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+	Spent money  `json:"spent"`
 }
 
 func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
@@ -276,11 +292,35 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		return nil, "", badInput{"uncategorised", "uncategorised and category_id cannot both be asked for."}
 	}
 	f := view.Filter{From: r.From, To: r.To, CategoryID: in.CategoryID, Uncategorised: in.Uncategorised,
-		Merchant: in.Merchant, Text: in.Text, Excluded: in.Excluded}
+		Merchant: in.Merchant, Text: in.Text, Excluded: in.Excluded, Categories: in.Categories}
+	var who map[int64]string
+	if len(in.Persons) > 0 {
+		if who, err = t.names(ctx, 1); err != nil {
+			return nil, "", err
+		}
+	}
+	for _, name := range in.Persons {
+		id, ok, ambiguous := personNamed(who, name)
+		if ambiguous {
+			return nil, "", badInput{"persons", "persons holds a name that two people of this household share, so it cannot say which."}
+		}
+		if !ok {
+			return nil, "", badInput{"persons", "persons holds a name that is nobody's of this household."}
+		}
+		f.Persons = append(f.Persons, id)
+	}
+	nobody := false
+	if in.Mine {
+		if len(f.Persons) == 0 || slices.Contains(f.Persons, t.me.ID) {
+			f.Persons = []int64{t.me.ID}
+		} else {
+			nobody = true // persons and mine together match nothing; id 0 would match what nobody paid
+		}
+	}
 	if f.Kind, f.As, err = in.parse(); err != nil {
 		return nil, "", err
 	}
-	if in.Min != nil || in.Max != nil {
+	if in.Min != nil || in.Max != nil || in.Minimum {
 		f.Bounds = func(shown model.Currency) (lo, hi *model.Cents, err error) {
 			decimals := shown.Decimals
 			if shown.Code == "" {
@@ -292,16 +332,28 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 			if hi, err = cents("max", in.Max, decimals); err != nil {
 				return nil, nil, err
 			}
+			if in.Minimum {
+				if round := view.MinShown(shown); lo == nil || *lo < round {
+					lo = &round
+				}
+			}
 			if lo != nil && hi != nil && *lo > *hi {
 				return nil, nil, badInput{"max", "max is below min."}
 			}
 			return lo, hi, nil
 		}
 	}
-	page, err := t.view.Find(ctx, t.me, f, offset)
+	page, err := t.view.FindAll(ctx, t.me, f)
 	if err != nil {
 		return nil, "", err
 	}
+	if nobody {
+		page.Purchases = nil
+	}
+	all := page.Purchases
+	from := min(offset, len(all))
+	to := min(from+model.PageSize, len(all))
+	page.Purchases, page.Total, page.More = all[from:to], len(all), to < len(all)
 	note, since, err := reached(page.Basis, r)
 	if err != nil {
 		return nil, "", err
@@ -310,6 +362,12 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		return noFigures("purchases")
 	}
 	out := foundList{From: r.From, To: r.To, VisibleFrom: since, Total: page.Total, Purchases: []found{}}
+	if who == nil {
+		if who, err = t.names(ctx, 1); err != nil {
+			return nil, "", err
+		}
+	}
+	out.Spent, out.People = foundTotals(all, page.Currency, who)
 	for _, b := range page.Purchases {
 		m := amount(b.Amount, page.Currency)
 		if b.Paid != nil && b.Rate != nil {
@@ -320,7 +378,7 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		}
 		out.Purchases = append(out.Purchases, found{
 			ID: b.ID, Date: b.Date, Amount: m, Kind: string(b.Kind), As: string(b.As), Excluded: b.Excluded,
-			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source),
+			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source), ReceiptKind: b.ReceiptKind,
 			Untrusted: foundNames{Name: shortened(b.Name), Merchant: shortened(b.Merchant), CustomName: shortened(customName(b.Purchase)),
 				Category: shortened(b.Category), Note: shortened(b.Note)},
 		})
@@ -334,6 +392,55 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		said += " More match: call again with the same filters and next " + out.Next + "."
 	}
 	return out, said + translatedSaid(out.Rate) + note + basisSaid(page.Basis), nil
+}
+
+// personNamed finds a person by the name the answers give, whatever the case; two people of one name are ambiguous.
+func personNamed(who map[int64]string, name string) (id int64, ok, ambiguous bool) {
+	for one, n := range who {
+		if strings.EqualFold(strings.TrimSpace(n), strings.TrimSpace(name)) {
+			if ok {
+				return 0, false, true
+			}
+			id, ok = one, true
+		}
+	}
+	return id, ok, false
+}
+
+// foundTotals adds up what counts as spending among every match, and each person's part of it. Everyone is
+// listed, those with nothing too.
+func foundTotals(all []view.Found, cur model.Currency, who map[int64]string) (money, []foundShare) {
+	ids := make([]int64, 0, len(who))
+	for id := range who {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	type share struct {
+		count int
+		spent model.Cents
+	}
+	shares := map[int64]*share{}
+	for _, id := range ids {
+		shares[id] = &share{}
+	}
+	var total model.Cents
+	for _, f := range all {
+		counted := !f.Excluded && (f.As == model.FlowSpending || f.As == model.FlowRefund)
+		if counted {
+			total += f.Amount
+		}
+		if s, ok := shares[f.By]; ok {
+			s.count++
+			if counted {
+				s.spent += f.Amount
+			}
+		}
+	}
+	people := make([]foundShare, 0, len(ids))
+	for _, id := range ids {
+		people = append(people, foundShare{Name: who[id], Count: shares[id].count, Spent: amount(shares[id].spent, cur)})
+	}
+	return amount(total, cur), people
 }
 
 // cursor reads the next of a last answer: the number of matches already given.

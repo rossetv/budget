@@ -199,7 +199,7 @@ func pinMerchant(ctx context.Context, tx *sql.Tx, key string, flow model.Flow) e
 		if (e.Flow() == model.FlowIncome) != (flow == model.FlowIncome) || model.MerchantKey(model.MerchantOf(e, accounts)) != key {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source) VALUES (?, ?, ?, 'pin')
 			ON CONFLICT (account, key) DO NOTHING`, e.Account, e.Key, shown); err != nil {
 			return err
 		}
@@ -246,8 +246,8 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
-			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category`, e.Account, e.Key, optionalID(&category)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, 'hand', NULL)
+			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category, source = 'hand', rule_id = NULL`, e.Account, e.Key, optionalID(&category)); err != nil {
 			return err
 		}
 		if key == "" {
@@ -255,4 +255,47 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 		}
 		return rememberCategory(ctx, tx, key, flow, optionalID(&category))
 	})
+}
+
+// SetPurchaseCategoryOnly sets the category of the purchase Entry.ID names as Claude's pick, 0 for none. Only
+// that purchase's own row is written: the merchant's category and its other purchases stay as they are.
+func (s *Store) SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		e, err := entryByID(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if category != 0 {
+			if err := categoryFor(ctx, tx, category, e.Flow()); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, 'claude', NULL)
+			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category, source = 'claude', rule_id = NULL`, e.Account, e.Key, optionalID(&category))
+		return err
+	})
+}
+
+// ClearPurchaseCategory removes the purchase's own category row, so that it follows its merchant's again.
+func (s *Store) ClearPurchaseCategory(ctx context.Context, id string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		e, err := entryByID(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key = ?`, e.Account, e.Key)
+		return err
+	})
+}
+
+func entryByID(ctx context.Context, tx *sql.Tx, id string) (model.Entry, error) {
+	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries`)
+	if err != nil {
+		return model.Entry{}, err
+	}
+	i := slices.IndexFunc(entries, func(e model.Entry) bool { return e.ID() == id })
+	if i < 0 {
+		return model.Entry{}, model.ErrNotFound
+	}
+	return entries[i], nil
 }

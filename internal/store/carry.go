@@ -254,10 +254,17 @@ func closer(a, b []edge) bool {
 type holds struct {
 	entries    []model.Entry
 	own        map[string]*int64 // a hold's own category, by key; a nil one is uncategorised
+	origin     map[string]origin // where each own category came from, by key
 	attached   map[string]bool   // the keys with a note or a receipt
 	excluded   map[string]bool   // a person's choice about leaving it out, by key
 	remembered map[string]int64  // each merchant's spending category, by its key
 	income     map[string]int64  // each payer's income category, by its key
+}
+
+// origin is where a purchase's own category came from: source is hand, pin or rule, and rule is the rule's id.
+type origin struct {
+	source string
+	rule   sql.NullInt64
 }
 
 // rememberedFor is the category the merchant gives an entry of this flow, 0 for none.
@@ -274,6 +281,9 @@ func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err erro
 		return h, err
 	}
 	if h.own, err = accountOverrides(ctx, tx, account); err != nil {
+		return h, err
+	}
+	if h.origin, err = originsOf(ctx, tx, account); err != nil {
 		return h, err
 	}
 	if h.attached, err = attachedKeys(ctx, tx, account); err != nil {
@@ -294,6 +304,22 @@ func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err erro
 		}
 	}
 	return h, nil
+}
+
+func originsOf(ctx context.Context, tx *sql.Tx, account string) (map[string]origin, error) {
+	type row struct {
+		key string
+		origin
+	}
+	rows, err := list(ctx, tx, func(scan func(...any) error) (r row, err error) {
+		err = scan(&r.key, &r.source, &r.rule)
+		return r, err
+	}, `SELECT key, source, rule_id FROM entry_categories WHERE account = ?`, account)
+	out := map[string]origin{}
+	for _, r := range rows {
+		out[r.key] = r.origin
+	}
+	return out, err
 }
 
 // carry gives what the holds had to the entries of the read they became. isNew holds the keys new in the read;
@@ -365,8 +391,9 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 			}
 		}
 		if category, ok := before.own[h.Key]; ok {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entry_categories (account, key, category) VALUES (?, ?, ?)`,
-				account, key, optionalID(category)); err != nil {
+			o := before.origin[h.Key]
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, ?, ?)`,
+				account, key, optionalID(category), o.source, o.rule); err != nil {
 				return err
 			}
 		}
@@ -385,17 +412,21 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 		return nil
 	}
 	category := optionalID(own)
+	o := before.origin[h.Key]
+	if !hasOwn {
+		o = origin{source: "pin"}
+	}
 	if id := remembered; !hasOwn && id != 0 {
 		category = id
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
-		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded)
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded, source, rule_id)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
 			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
-			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13)`,
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15)`,
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
-		parkedExclusion(excluded, hasExcl)); err != nil {
+		parkedExclusion(excluded, hasExcl), o.source, o.rule); err != nil {
 		return err
 	}
 	for _, table := range []string{"notes", "receipts", "exclusions"} {
@@ -411,12 +442,14 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 // matched by amount alone, it may be another shop's purchase.
 func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remembered bool) error {
 	for _, q := range []string{
-		`INSERT OR IGNORE INTO entry_categories (account, key, category) SELECT account, ?2, category FROM parked
+		`INSERT OR IGNORE INTO entry_categories (account, key, category, source, rule_id) SELECT account, ?2, category, source, rule_id FROM parked
 			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL AND NOT ?4)`,
 		`INSERT OR IGNORE INTO exclusions (account, key, excluded) SELECT account, ?2, excluded FROM parked
 			WHERE id = ?1 AND excluded IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
-		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
+		`INSERT OR IGNORE INTO receipts (account, key, image, version, kind) SELECT account, ?2, image, version, CASE
+			WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END
+			FROM parked WHERE id = ?1 AND image IS NOT NULL`,
 		`DELETE FROM parked WHERE id = ?1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id, key, merchant, remembered); err != nil {

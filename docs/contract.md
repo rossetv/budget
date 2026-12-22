@@ -12,12 +12,12 @@ types cannot say.
 | Port | 8080, plain HTTP, every address |
 | Health | `GET /health` on 127.0.0.1:8081 only, so nothing outside the container reaches it. `budget health` asks it and exits 0 or 1, as the image has no shell |
 | User | 65532:65532 |
-| Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank) and `backups/` |
-| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session nor the bank key |
+| Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank), `push.json` (the key alerts are signed with) and `backups/` |
+| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session, the bank key nor `push.json` |
 | Before an update | the copy as it was goes into `backups/budget-version-N.db` (N the version it was), made with SQLite, never thinned out; if it cannot be made the update does not start. Nothing is copied for a new or current database |
 | Putting a copy back | stop the app, delete a leftover `budget.db-journal` (left by a crash; SQLite would replay it over the copy), put the copy in the place of `budget.db`, owned by user 65532; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
-| Outgoing | `api.enablebanking.com`, the Access team's host and `nationalbank.kz`, all over HTTPS, through `HTTPS_PROXY` when set. The last is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request |
+| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz` and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. The last is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
 
 Every setting is required. One that is missing or malformed is named in the log and the app exits.
@@ -44,6 +44,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /` | site | person | | the page; to `/setup` for the admin until the step is `done` |
 | `GET /setup` | site | anyone until claimed, then the admin | | the setup page; to `/` once done |
 | `GET /static/…` | site | anyone until claimed, then a person | | scripts, styles, fonts |
+| `GET /sw.js` | site | anyone until claimed, then a person | | the service worker, from `static/sw.js` |
+| `GET /manifest.webmanifest` | site | anyone until claimed, then a person | | the web app manifest, from `static/manifest.webmanifest` |
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
 | `GET /api/insights?range=week` | site | person | | `Insights`; `range` is `week` (the default) or `month`, anything else is 400 `bad-request` with field `range` |
 | `GET /api/insights/top?range=week` | site | person | | `InsightsTop`: the biggest categories and places; `range` as above |
@@ -52,7 +54,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/insights/purchases?range=week&category=3` | site | person | | `InsightsPurchases` of a category, 0 being uncategorised; or `place=<key>` for a place. Exactly one of the two, else 400 `bad-request` with field `category`; 404 for a category that does not exist or a place with no purchases in the range |
 | `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
-| `GET /api/profile` | site | person | | `Profile` |
+| `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
 | `PUT /api/people/{id}/picture` | site | admin, or the person | JPEG or PNG | 204 |
@@ -79,6 +81,22 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/purchases/{id}/receipt` | site | person | | 204; 403 and 404 as above |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
 | `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
+| `GET /api/regular` | site | person | | `RegularPage`: `Coming`, `Later` and `Stopped` regular payments and free to spend |
+| `PUT /api/regular/{stream}/out` | site | person | | `RegularPage` with that payment left out; 404 for a stream not listed |
+| `DELETE /api/regular/{stream}/out` | site | person | | `RegularPage` with it counted again; 404 |
+| `GET /api/limits` | site | person | | `Limits` |
+| `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month"}` | `Limits`; 400 with field `amount` or `every`; 404 |
+| `DELETE /api/limits/{category}` | site | person | | `Limits`; 404 |
+| `GET /api/trends?by=week&category=…` | site | person | | `Trends`; `by` is `week` (default) or `month`, `category` optional; 400 with field `category` |
+| `GET /api/search?q=…&person=…&category=…&min=1&page=0` | site | person | | `SearchResult`; `person` and `category` repeat, `q` is at most 200 characters, `min=1` keeps only larger amounts; 400 with the field at fault |
+| `GET /api/rules` | site | person | | `RulesPage`, the rules in the order they are tried |
+| `POST /api/rules/preview` | site | person | `RuleDraft` | `RulePreview` of what the rule would change, without making it |
+| `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault |
+| `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
+| `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
+| `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..5]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
+| `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
+| `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
 | `DELETE /api/banks/{id}` | site | admin | | 204: disconnects `BankStatus.ID` |
 | `POST /api/connect` | site | admin | `ConnectRequest` | `ConnectResponse` |
@@ -102,7 +120,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
 - The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a picture of a purchase's receipt.
-- Everything but `/static` is sent with `Cache-Control: no-store`.
+- Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
 
@@ -210,11 +228,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`.
 - A purchase's category is its own pick (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), else the category remembered for its merchant (`Merchants`), else uncategorised. `Purchase.Category` and `CategoryID` are the result.
 - A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
-- A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none); it has no `ownCategory` or `merchantCategoryId`.
+- A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none). `receiptKind` is `photo`, `pdf` or empty. `categorySet` says who set the category shown: `person`, `claude`, `rule`, `frozen` (pinned for the merchant), `shop` (the shop's or payer's default shows) or `none`. A purchase with its own category row reads that row's setter, even when its category does not fit the flow and none shows; with no own row it reads `shop` or `none`, and a top-up reads `none` even while the allowance category shows. It has no `ownCategory` or `merchantCategoryId`.
 - A pending purchase's category, note and receipt follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads; a hold the bank cancels loses them after that.
-- Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
+- Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, and `receiptKind`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 - Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude cannot write a note or a receipt.
-- `set_purchase_categories` takes a category id or `none` for each purchase; when one call gives a shop's purchases different categories, the last one is the shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
+- `set_purchase_categories` takes a category id, `none` or `shop` (follow the shop's default again) for each purchase and changes only that purchase, never a shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
 
 ## The budget
 
@@ -411,5 +429,5 @@ ended before the first read, and `plain` a bank that gives no card numbers, time
 The program `go run ./cmd/dev` has states of its own, among them `every-kind` (one row of each kind), `budget-due`, `budget-late` and `budget-here`: `go run ./cmd/dev -state budget-due -day 2027-05-10`.
 
 They never reach the program. `internal/web` embeds files by kind (`static/*.html`, `static/*.css`, `static/*.js`,
-`static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.
+`static/*.webmanifest`, `static/*.png`, `static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.
 Whatever loads them lives in that folder too, so the page itself has no switch for it.

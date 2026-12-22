@@ -7,6 +7,19 @@
 
   // ---- the parts of the page
 
+  const draw = (shapes, width = 1.9) =>
+    kit.drawing(
+      `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`,
+    );
+  // For the menu and the list's header, and the screens they lead to.
+  Object.assign(icons, {
+    search: draw('<circle cx="9" cy="9" r="5.6"></circle><path d="m13.4 13.4 4 4"></path>', 2),
+    trends: draw('<path d="M4.5 16.5V9.5M10 16.5V3.5M15.5 16.5v-5.5"></path>', 2),
+    regular: draw('<path d="M4 10a6 6 0 0 1 10.6-3.8L16 7.6M16 3.8v3.8h-3.8M16 10a6 6 0 0 1-10.6 3.8L4 12.4M4 16.2v-3.8h3.8"></path>', 1.8),
+    limits: draw('<path d="M3.5 5h13M3.5 10h8M3.5 15h11"></path>', 2),
+    rules: draw('<path d="M3.5 6h9M10 3.2 12.8 6 10 8.8M3.5 14h13"></path>', 1.9),
+  });
+
   const bold = (text) => ({ strong: text });
   const ring = kit.drawing(
     '<svg class="ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" pathLength="1"></circle><path d="m10.5 16.5 3.8 3.8 7.4-8" pathLength="1"></path></svg>',
@@ -24,18 +37,21 @@
   const cap = h('.cap', h('.capbg'), ring, title, age, big, insightsButton(), corner);
   new ResizeObserver(() => cap.classList.toggle('wraps', age.offsetHeight > 30)).observe(age);
   const say = h('p.say', { 'aria-live': 'polite' });
-  const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'));
+  const bar = h('.bar', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i.due'));
+  const still = h('button.still', { onclick: () => budget.push('regular') });
   const split = h('dl.split');
   const foot = h('.foot', bar, split);
-  const hero = h('header.hero', sky(), h('.stay', say, foot));
+  const hero = h('header.hero', sky(), h('.stay', say, still, foot));
   const notice = h('.notice');
   const earlier = h('button', { onclick: () => step(1) }, icons.arrow());
   const later = h('button', { onclick: () => step(-1) }, icons.arrow());
   const which = h('h2');
   const steps = h('.step', earlier, which, later);
+  const lookup = h('button.lookup', { 'aria-label': 'Search', onclick: () => view.page && budget.push('search') }, icons.search());
+  const listtop = h('.listtop', steps, lookup);
   const edge = h('p.edge', 'This is as far back as you can see');
   const pager = h('.pager');
-  const paper = h('.paper', notice, steps, edge, pager);
+  const paper = h('.paper', notice, listtop, edge, pager);
   const week = h('.week.blank', { 'data-tone': 'ok' }, cap, hero, paper);
   const first = h('.first', { 'data-tone': 'ok' });
   const home = h('.screen', { id: 'home' }, week, first);
@@ -359,6 +375,14 @@
     if (ahead <= 6 && every !== 'month') return weekday(date);
     return day(date, { day: 'numeric', month: 'long', ...yearOf(date, view.page.today) });
   }
+  // What a date is "before": today, tomorrow, a weekday up to six days off, and further off the date.
+  function beforeDay(date) {
+    const ahead = daysBetween(view.page.today, date);
+    if (ahead <= 0) return 'today';
+    if (ahead === 1) return 'before tomorrow';
+    if (ahead <= 6) return `before ${weekday(date)}`;
+    return `before ${day(date, { day: 'numeric', month: 'short', ...yearOf(date, view.page.today) })}`;
+  }
   const on = (date, every) => (daysBetween(view.page.today, date) <= 1 ? '' : 'on ') + dayCalled(date, every);
 
   // "today", "yesterday" or the date, for when the figures are from
@@ -393,6 +417,16 @@
     if (period.leftOver === 0) return said.allSpent;
     if (period.leftOver < 0) return [bold(cash(-period.leftOver, false, period.ago)), said.overspent];
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
+  }
+
+  // The line under the pace: what regular payments still take before the period ends.
+  function paintStill(coming) {
+    still.hidden = !coming;
+    if (!coming) return;
+    const by = beforeDay(coming.by);
+    const amount = cash(coming.amount);
+    still.setAttribute('aria-label', `${amount} still to come ${by}. Open regular payments`);
+    still.replaceChildren(icons.regular(), h('span', h('b', amount), ` still to come ${by}`), icons.arrow());
   }
 
   // The day a budget is due: "today", a weekday within a week of today, or the date.
@@ -476,10 +510,15 @@
   // The shares of the bar. The whole is what the week began with: its budget and the extra from before.
   function shares(period) {
     const budget = period.budget || 0;
-    if (view.ago) return [budget > 0 ? Math.min(100, (Math.max(0, period.spent) / budget) * 100) : 0, 0];
+    if (view.ago) return [budget > 0 ? Math.min(100, (Math.max(0, period.spent) / budget) * 100) : 0, 0, 0];
     const { budgetLeft, extra } = period.now;
     const begun = budget + Math.max(0, extra + (budget ? Math.max(0, period.spent - budget) : 0));
-    return begun ? [(budgetLeft / begun) * 100, (Math.max(0, extra) / begun) * 100] : [0, 0];
+    if (!begun) return [0, 0, 0];
+    const left = (budgetLeft / begun) * 100;
+    const extras = (Math.max(0, extra) / begun) * 100;
+    // What is still to come is cut from the end of what is left, so the bar never grows past its whole.
+    const owed = Math.min(((period.stillToCome?.amount || 0) / begun) * 100, Math.max(0, left));
+    return [Math.max(0, left) - owed, extras, owed];
   }
 
   function rowsOfSplit(kind, said, still) {
@@ -546,11 +585,13 @@
     say.classList.toggle('empty', !sentence);
     text(say, sentence || ' ', 0, 8, still);
 
-    const [budget, extra] = shares(w);
+    const [budget, extra, due] = shares(w);
     foot.hidden = past && w.budget === null;
-    bar.classList.toggle('two', extra > 0 && budget > 0);
+    bar.classList.toggle('two', (extra > 0 || due > 0) && budget > 0);
     vars(bar.children[0], { '--v': `${budget}%` });
-    vars(bar.children[1], { '--l': `${budget}%`, '--v': `${extra}%` });
+    vars(bar.children[1], { '--l': `${budget + due}%`, '--v': `${extra}%` });
+    vars(bar.children[2], { '--l': `${budget}%`, '--v': `${due}%` });
+    paintStill(past ? null : w.stillToCome);
     rowsOfSplit(past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget', named(w), still);
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);
@@ -707,18 +748,12 @@
       ? 'Access to the account has run out. Approving it again takes about a minute.'
       : `${admin().name} can reconnect it in Settings. It takes about a minute.`;
 
-  // The person's picture, which opens their profile, or the admin's menu.
+  // The person's picture, which opens their menu.
   function account(box = corner) {
     const person = me();
     const key = JSON.stringify(person);
     if (box.key === key) return;
     box.key = key;
-    if (!person.admin) {
-      const open = () => budget.push('profile');
-      return box.replaceChildren(
-        h('button.me', { 'aria-label': 'Your profile', onclick: open }, face(person)),
-      );
-    }
     const go = (page) => () => budget.push(page);
     box.replaceChildren(
       h(
@@ -734,8 +769,13 @@
       h(
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
+        h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),
+        h('button', { role: 'menuitem', onclick: go('regular') }, icons.regular(), 'Regular payments'),
+        h('button', { role: 'menuitem', onclick: go('limits') }, icons.limits(), 'Limits'),
+        h('button', { role: 'menuitem', onclick: go('rules') }, icons.rules(), 'Category rules'),
+        h('hr', { role: 'separator' }),
         h('button', { role: 'menuitem', onclick: go('profile') }, icons.face(), 'Your profile'),
-        h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
+        person.admin && h('button', { role: 'menuitem', onclick: go('settings') }, icons.knobs(), 'Settings'),
       ),
     );
   }
@@ -823,7 +863,8 @@
 
   // The pair a purchase shows: the large figure and the small one under it. With the person's own currency
   // being the one it was paid in, the original leads and what the account paid follows.
-  function amounts(p) {
+  function amounts(p, listed) {
+    if (listed) return { big: kit.cash(Math.abs(p.amount), listed), small: p.original && paidAs(p.original) };
     const ago = agoOf.get(p);
     const { rate, currency } = answerAt(ago);
     const own =
@@ -864,12 +905,21 @@
 
   const counts = (p) => !p.excluded && (p.as === 'spending' || p.as === 'refund');
 
-  function row(p) {
+  // Where a row stands in a list of many days: its day, and the time on today's.
+  function stamp(p) {
+    const gap = daysBetween(p.date, view.page.today);
+    if (gap === 0) return ['Today', p.time].filter(Boolean).join(' ');
+    if (gap === 1) return 'Yesterday';
+    return day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(p.date, view.page.today) });
+  }
+
+  // A row of the home list; in a list across days, { dated, currency } names the day and the list's currency.
+  function row(p, { dated = false, currency = null } = {}) {
     const moneyIn = p.as === 'refund' || p.as === 'income';
     const green = moneyIn && !p.excluded;
     const how = { transfer: 'bank transfer', debit: 'direct debit' }[p.way.kind];
     const cat = p.category ? categoryOf(p) : null;
-    let { big, small } = amounts(p);
+    let { big, small } = amounts(p, currency);
     if (p.kind === 'foreign') {
       big = p.original?.amount ? paidAs(p.original) : '';
       small = '';
@@ -879,14 +929,18 @@
       `li${p.topUp ? '.topup' : ''}${p.excluded ? '.off' : ''}`,
       h(
         'button.buy',
-        { 'data-k': keys.get(p), onclick: (e) => budget.details(p, e.currentTarget) },
+        { 'data-k': keys.get(p), onclick: (e) => budget.details(p, e.currentTarget, currency) },
         mark ? h(`span.mark${green ? '.in' : ''}`, markIcon(mark)) : face(buyer(p.by)),
         h(
           'span.what',
           h('b', p.name),
-          h('small', capital([p.time, how, kindWord(p)].filter(Boolean).join(', '))),
+          h(
+            'small',
+            capital([dated ? stamp(p) : p.time, how, kindWord(p)].filter(Boolean).join(', ')) +
+              (dated && p.category && !(p.topUp && (!cat || cat.allowance)) ? ` · ${p.category}` : ''),
+          ),
           p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
-          p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
+          !dated && p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
@@ -923,7 +977,7 @@
               h('h3', dayName(d.date, period)),
               h('span', d.purchases.some(counts) ? cash(d.total, false, ago) : ''),
             ),
-            h('ul', d.purchases.map(row)),
+            h('ul', d.purchases.map((p) => row(p))),
           ),
         ),
       ];
@@ -1568,6 +1622,7 @@
     when,
     amounts,
     rowKind,
+    row,
     menu,
     openMenu,
     turn,
@@ -1584,6 +1639,7 @@
     pulled: () => Y,
     farPulled: () => Y > PULL + 10,
     reread,
+    beforeDay,
     apply,
     connect,
     start,

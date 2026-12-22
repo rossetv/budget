@@ -1,7 +1,8 @@
-package web
+package receipt
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/draw"
 	"image/jpeg"
@@ -9,8 +10,21 @@ import (
 	"io"
 )
 
+// The ways a receipt is refused, each a reason a person can read.
+var (
+	ErrTooLarge   = errors.New("the receipt is too large")
+	ErrNotPicture = errors.New("the receipt is not a picture or a PDF")
+	ErrBadPDF     = errors.New("the PDF is damaged")
+)
+
+// The kinds of receipt, told by the first bytes of what is stored.
 const (
-	// MaxReceiptBytes is the most a receipt photo may weigh; callers cap the body at this size.
+	KindPhoto = "photo"
+	KindPDF   = "pdf"
+)
+
+const (
+	// MaxReceiptBytes is the most a receipt, photo or PDF, may weigh; callers cap the body at this size.
 	MaxReceiptBytes = 3 << 20
 	maxReceiptSide  = 3200
 	receiptSide     = 1600
@@ -22,12 +36,12 @@ const (
 // receiptSlot lets one receipt be redrawn at a time, since a large photo takes memory to decode.
 var receiptSlot = make(chan struct{}, 1)
 
-// redrawReceipt takes a JPEG or a PNG, told by its content, and draws it again as a JPEG whose longer side is
+// Redraw takes a JPEG or a PNG, told by its content, and draws it again as a JPEG whose longer side is
 // at most receiptSide, never enlarged and never cropped. Transparency turns white and metadata is dropped.
 // The size is read before the pixels, so a small file claiming a huge picture is refused unread.
-func redrawReceipt(sent []byte) ([]byte, error) {
+func Redraw(sent []byte) ([]byte, error) {
 	if len(sent) > MaxReceiptBytes {
-		return nil, errTooLarge
+		return nil, ErrTooLarge
 	}
 	var config func(io.Reader) (image.Config, error)
 	var decode func(io.Reader) (image.Image, error)
@@ -37,18 +51,18 @@ func redrawReceipt(sent []byte) ([]byte, error) {
 	case bytes.HasPrefix(sent, []byte("\x89PNG\r\n\x1a\n")):
 		config, decode = png.DecodeConfig, png.Decode
 	default:
-		return nil, errNotPicture
+		return nil, ErrNotPicture
 	}
 	size, err := config(bytes.NewReader(sent))
 	switch {
 	case err != nil || size.Width < 1 || size.Height < 1:
-		return nil, errNotPicture
+		return nil, ErrNotPicture
 	case size.Width > maxReceiptSide || size.Height > maxReceiptSide:
-		return nil, errTooLarge
+		return nil, ErrTooLarge
 	}
 
 	if bytes.HasPrefix(sent, []byte("\xff\xd8")) && countScans(sent) > maxReceiptScans {
-		return nil, errNotPicture
+		return nil, ErrNotPicture
 	}
 
 	receiptSlot <- struct{}{}
@@ -56,7 +70,7 @@ func redrawReceipt(sent []byte) ([]byte, error) {
 
 	picture, err := decode(bytes.NewReader(sent))
 	if err != nil {
-		return nil, errNotPicture
+		return nil, ErrNotPicture
 	}
 	b := picture.Bounds()
 	flat := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
@@ -133,4 +147,28 @@ func fitWithin(src *image.RGBA, limit int) *image.RGBA {
 		}
 	}
 	return dst
+}
+
+// Kind tells what stored receipt bytes are from their first bytes: KindPhoto, KindPDF, or "" when unknown.
+func Kind(b []byte) string {
+	switch {
+	case bytes.HasPrefix(b, []byte("\xff\xd8")):
+		return KindPhoto
+	case bytes.HasPrefix(b, []byte("%PDF-")):
+		return KindPDF
+	}
+	return ""
+}
+
+// CheckPDF accepts a PDF that starts with its header and ends with its end marker within the last kilobyte,
+// and weighs at most MaxReceiptBytes. It is stored as sent, so the check is the only gate.
+func CheckPDF(sent []byte) error {
+	if len(sent) > MaxReceiptBytes {
+		return ErrTooLarge
+	}
+	tail := sent[max(0, len(sent)-1024):]
+	if !bytes.HasPrefix(sent, []byte("%PDF-")) || !bytes.Contains(tail, []byte("%%EOF")) {
+		return ErrBadPDF
+	}
+	return nil
 }

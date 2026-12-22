@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -439,5 +440,82 @@ func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainWithoutAWait(t *testing.
 		time.Sleep(pullGap)
 		a.refresh()
 		equal(t, len(a.bank.reads(household)), 2)
+	})
+}
+
+func TestASavedReadHandsItsNewPurchasesOnAndThenSignals(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.refresh()
+		equal(t, len(a.categorised), 1)
+		equal(t, len(a.categorised[0]), 1)
+		equal(t, a.signals, 1)
+
+	})
+}
+
+func TestPurchasesAreCategorisedWithoutHoldingTheReadersLock(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.refresh()
+		equal(t, len(a.categorised), 1)
+		equal(t, a.catLocked, false)
+	})
+}
+
+func TestAMissedCategorisingIsRetriedWithExactlyThosePurchasesByTheNextRead(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.catErr = errors.New("the ledger could not be loaded")
+		a.refresh()
+		equal(t, a.signals, 1) // the notifier is still told
+		equal(t, len(a.categorised), 1)
+		missed := a.categorised[0]
+		equal(t, len(missed), 1)
+
+		a.catErr = nil
+		time.Sleep(pullGap)
+		a.refresh() // brings nothing new
+		equal(t, len(a.categorised), 2)
+		equal(t, slices.Equal(a.categorised[1], missed), true)
+
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, len(a.categorised[2]), 0) // nothing is missed any more
+	})
+}
+
+func TestAFailedRetryKeepsThePurchasesAndTheNewOnesJoinThem(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.catErr = errors.New("the ledger could not be loaded")
+		a.refresh()
+		missed := a.categorised[0]
+
+		time.Sleep(pullGap)
+		a.refresh() // fails again, with the same purchase still waiting
+		equal(t, slices.Equal(a.categorised[1], missed), true)
+
+		a.bank.entries[household.UID] = append(a.bank.entries[household.UID], purchase(household, "milk", today()))
+		time.Sleep(pullGap)
+		a.refresh() // fails again, with a new purchase besides
+		equal(t, len(a.categorised[2]), 2)
+		equal(t, slices.Contains(a.categorised[2], missed[0]), true)
+
+		a.catErr = nil
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, len(a.categorised[3]), 2) // the two purchases, the first kept through both failures
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, len(a.categorised[4]), 0)
 	})
 }

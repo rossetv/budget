@@ -12,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/receipt"
 	"github.com/rossetv/budget/internal/view"
 )
 
@@ -37,10 +38,20 @@ type Store interface {
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
 	AddIncomeCategory(ctx context.Context, name, icon string) error
 	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
+	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error
+	ClearPurchaseCategory(ctx context.Context, id string) error
+	SetNote(ctx context.Context, id, text string) error
+	SetReceipt(ctx context.Context, id string, data []byte) (string, error)
+	RemoveReceipt(ctx context.Context, id string) error
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
+	SetLimit(ctx context.Context, l model.CategoryLimit) error
+	RemoveLimit(ctx context.Context, category int64) error
+	ReorderRules(ctx context.Context, ids []int64) error
+	DeleteRule(ctx context.Context, id int64) error
+	SetLeftOut(ctx context.Context, stream string, out bool) error
 }
 
 // Reader is what the write tools call on the reader. Only Refresh asks the bank for entries or balances.
@@ -64,12 +75,15 @@ type Changes struct {
 var readNames = []string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
+	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
 }
 
 var writeNames = []string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
-	"refresh_from_bank", "set_exclusions",
+	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
+	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
+	"set_purchase_note", "attach_receipt", "remove_receipt",
 }
 
 var toolNames = slices.Concat(readNames, writeNames)
@@ -86,12 +100,21 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
 	read(s, "get_period", "One period's figures and every transaction in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "Every transaction between two days, newest first: purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: it has one; none: uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt photo, the answer carries the image too.", t.purchase)
+	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt, hasReceipt says so and receiptKind says photo or pdf: a photo comes with the answer as an image, and a PDF is embedded when small enough, else the text says it is too large to show here.", t.purchase)
 	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
+	t.meRead(s)
+	t.regularReads(s)
+	t.limitReads(s)
+	t.trendReads(s)
+	t.ruleReads(s)
 	t.categoryWrites(s)
 	t.excludeWrites(s)
+	t.limitWrites(s)
+	t.ruleWrites(s)
+	t.regularWrites(s)
 	t.houseWrites(s)
+	t.noteWrites(s)
 	t.refreshes(s)
 }
 
@@ -135,7 +158,7 @@ func serveFor[In any](s *sdk.Server, tool *sdk.Tool, limit time.Duration, run fu
 		}
 		if r, ok := out.(withReceipt); ok {
 			res := result(said, r.onePurchase, false)
-			res.Content = append(res.Content, &sdk.ImageContent{Data: r.jpeg, MIMEType: "image/jpeg"})
+			res.Content = append(res.Content, r.attachment())
 			return res, r.onePurchase, nil
 		}
 		return result(said, out, false), out, nil
@@ -486,6 +509,7 @@ type rangeIn struct {
 	From string `json:"from,omitempty" jsonschema:"the first day, YYYY-MM-DD; leave out to start as far back as this person may see"`
 	To   string `json:"to,omitempty" jsonschema:"the last day, YYYY-MM-DD; leave out for up to today"`
 	rowFilter
+	Mine bool `json:"mine,omitempty" jsonschema:"true for only the transactions the signed-in person paid; the total covers only those"`
 }
 
 type purchases struct {
@@ -518,7 +542,7 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	if err != nil {
 		return nil, "", err
 	}
-	list.Purchases = slices.DeleteFunc(list.Purchases, func(p model.Purchase) bool { return !in.match(kind, as, p) })
+	list.Purchases = slices.DeleteFunc(list.Purchases, func(p model.Purchase) bool { return !in.match(kind, as, p) || in.Mine && p.By != t.me.ID })
 	if list.Since != "" && to != "" && to < list.Since {
 		if list.Since == list.TrackFrom {
 			return nil, "", &model.NotTrackedError{From: list.TrackFrom}
@@ -628,21 +652,40 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	}
 	said += " " + out.Freshness.Said
 	if p.HasReceipt {
-		jpeg, _, err := t.store.Receipt(ctx, in.ID)
+		data, _, err := t.store.Receipt(ctx, in.ID)
 		if err != nil && !errors.Is(err, model.ErrNotFound) {
 			return nil, "", err
 		}
-		if err == nil {
-			return withReceipt{out, jpeg}, said, nil
+		switch kind := receipt.Kind(data); {
+		case err != nil:
+		case kind == receipt.KindPhoto:
+			return withReceipt{out, data, in.ID, kind}, said, nil
+		case kind == receipt.KindPDF && len(data) <= maxEmbeddedPDF:
+			return withReceipt{out, data, in.ID, kind}, said, nil
+		case kind == receipt.KindPDF:
+			said += " The receipt is a PDF too large to show here."
 		}
 	}
 	return out, said, nil
 }
 
-// withReceipt is a purchase's answer that carries its receipt photo beside the text.
+// maxEmbeddedPDF is the largest PDF receipt that is sent along with get_purchase.
+const maxEmbeddedPDF = 1 << 20
+
+// withReceipt is a purchase's answer that carries its receipt beside the text.
 type withReceipt struct {
 	onePurchase
-	jpeg []byte
+	data []byte
+	id   string
+	kind string
+}
+
+// attachment is the receipt as the client takes it: a photo as an image, a PDF as an embedded resource.
+func (r withReceipt) attachment() sdk.Content {
+	if r.kind == receipt.KindPDF {
+		return &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "receipt://" + r.id, MIMEType: "application/pdf", Blob: r.data}}
+	}
+	return &sdk.ImageContent{Data: r.data, MIMEType: "image/jpeg"}
 }
 
 // names come with the current period, which everyone may see. With no purchase to name them for, they are not asked.

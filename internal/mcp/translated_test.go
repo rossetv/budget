@@ -135,9 +135,9 @@ func (h *home) alsoRead(entries ...model.Entry) {
 	h.t.Helper()
 	l, err := h.store.Ledger(h.t.Context())
 	h.must(err)
-	h.must(h.store.SaveRead(h.t.Context(), model.Read{Connection: l.Connections[0].ID, At: noon.Add(-time.Minute), Accounts: []model.AccountRead{{
+	h.must(noKeys(h.store.SaveRead(h.t.Context(), model.Read{Connection: l.Connections[0].ID, At: noon.Add(-time.Minute), Accounts: []model.AccountRead{{
 		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: entries,
-	}}}))
+	}}})))
 }
 
 func (h *home) chooseTenge() {

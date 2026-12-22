@@ -129,61 +129,19 @@ func TestSettingPurchaseCategories(t *testing.T) {
 	}
 
 	out := sets(fmt.Sprint(cat))
-	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Untrusted.Category != "Odds" || out.Changed[0].After.Source != "own" ||
-		out.Changed[0].Before.Source != "none" || out.Changed[0].Before.Put != "none" {
+	if len(out.Changed) != 1 || out.Changed[0].After == nil || out.Changed[0].After.Untrusted.Category != "Odds" || out.Changed[0].After.Source != "claude" ||
+		out.Changed[0].Before.Source != "none" || out.Changed[0].Before.Put != "shop" {
 		t.Errorf("own: %+v", out)
 	}
 	if out = sets(fmt.Sprint(cat)); len(out.Unchanged) != 1 || len(out.Changed) != 0 {
 		t.Errorf("the same twice: %+v", out)
 	}
-	if out = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "none" || out.Changed[0].Before.Put != fmt.Sprint(cat) || shown().CategoryID != 0 {
+	if out = sets("none"); len(out.Changed) != 1 || out.Changed[0].After.Source != "claude" || out.Changed[0].Before.Put != fmt.Sprint(cat) || shown().CategoryID != 0 {
 		t.Errorf("none: %+v", out)
 	}
 	var bad refusal
 	if _, failed := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": "merchant"}}}, &bad); !failed || bad.Error.Code != model.ProblemBadRequest {
 		t.Errorf("a follow-the-shop choice gave %+v", bad)
-	}
-}
-
-func TestAPickIsWhatTheShopsNewPurchasesStartWithAndChangesNoOtherOne(t *testing.T) {
-	h := newHome(t)
-	ctx := t.Context()
-	first := h.idOf("Corner Grocer")
-	h.alsoRead(shop(bought("2027-05-05", "2222", 777), "Corner Grocer"))
-	var twin string
-	list, err := h.view.Purchases(ctx, h.alex, "", "")
-	h.must(err)
-	for _, p := range list.Purchases {
-		if p.Merchant == "Corner Grocer" && p.ID != first {
-			twin = p.ID
-		}
-	}
-	if twin == "" {
-		t.Fatal("no second purchase from the shop")
-	}
-	cat := h.newCategory("Odds")
-	var out purchasesChanged
-	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": first, "category": fmt.Sprint(cat)}}}, &out)
-	if len(out.Changed) != 1 {
-		t.Fatalf("answer: %+v", out)
-	}
-	if l, err := h.view.Purchase(ctx, h.alex, twin); err != nil || l.Purchases[0].CategoryID != 0 {
-		t.Errorf("the other purchase already there changed: %+v %v", l, err)
-	}
-	h.alsoRead(shop(bought("2027-05-05", "2222", 888), "Corner Grocer"))
-	list, err = h.view.Purchases(ctx, h.alex, "", "")
-	h.must(err)
-	started := 0
-	for _, p := range list.Purchases {
-		if p.Merchant == "Corner Grocer" && p.ID != first && p.ID != twin {
-			started++
-			if p.CategoryID != cat {
-				t.Errorf("a new purchase started with category %d, want %d", p.CategoryID, cat)
-			}
-		}
-	}
-	if started != 1 {
-		t.Errorf("found %d new purchases", started)
 	}
 }
 
@@ -222,50 +180,173 @@ func TestPurchaseCategoriesCanBePutBackFromTheBeforeValues(t *testing.T) {
 	}
 }
 
-func TestAPickSaysWhichShopsRememberedCategoryMovedAndItCanBePutBack(t *testing.T) {
+func (h *home) shopDefault(merchant string) int64 {
+	row, err := (&tools{view: h.view, me: h.alex}).merchantRow(h.t.Context(), merchant)
+	h.must(err)
+	return row.CategoryID
+}
+
+// follower sets Corner Grocer's default and reads in a new purchase of the shop, which follows that default.
+func (h *home) follower(def int64, amount model.Cents) string {
+	ctx := h.t.Context()
+	known := map[string]bool{}
+	list, err := h.view.Purchases(ctx, h.alex, "", "")
+	h.must(err)
+	for _, p := range list.Purchases {
+		known[p.ID] = true
+	}
+	h.must(h.store.SetMerchantCategory(ctx, "Corner Grocer", &def))
+	h.alsoRead(shop(bought("2027-05-05", "2222", amount), "Corner Grocer"))
+	list, err = h.view.Purchases(ctx, h.alex, "", "")
+	h.must(err)
+	for _, p := range list.Purchases {
+		if !known[p.ID] && p.Merchant == "Corner Grocer" {
+			return p.ID
+		}
+	}
+	h.t.Fatal("no new purchase")
+	return ""
+}
+
+func (h *home) purchaseNow(id string) model.Purchase {
+	l, err := h.view.Purchase(h.t.Context(), h.alex, id)
+	h.must(err)
+	return l.Purchases[0]
+}
+
+func TestAPersonsPickSetToTheSameCategoryIsUnchangedAndStaysTheirs(t *testing.T) {
+	h := newHome(t)
+	cat := h.newCategory("Odds")
+	id := h.idOf("Corner Grocer")
+	h.must(h.store.SetPurchaseCategory(t.Context(), id, cat))
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Unchanged) != 1 || len(out.Changed) != 0 {
+		t.Fatalf("answer: %+v", out)
+	}
+	if got := h.purchaseNow(id).CategorySet; got != "person" {
+		t.Errorf("set by %q, want person", got)
+	}
+}
+
+func TestAShopFollowingPurchasePickedTheSameCategoryBecomesClaudes(t *testing.T) {
+	h := newHome(t)
+	cat := h.newCategory("Odds")
+	id := h.follower(cat, 777)
+	if got := h.purchaseNow(id); got.CategoryID != cat || got.CategorySet != "shop" {
+		t.Fatalf("setup: %d %q", got.CategoryID, got.CategorySet)
+	}
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 || out.Changed[0].Before.Source != "shop" || out.Changed[0].After == nil || out.Changed[0].After.Source != "claude" {
+		t.Fatalf("answer: %+v", out)
+	}
+}
+
+func TestPicksOfOneShopMoveNeitherTheShopsDefaultNorOtherPurchases(t *testing.T) {
+	h := newHome(t)
+	cat, was := h.newCategory("Odds"), h.newCategory("Was")
+	first := h.follower(was, 777)
+	twin := h.follower(was, 888)
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": first, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 {
+		t.Fatalf("answer: %+v", out)
+	}
+	if got := h.shopDefault("Corner Grocer"); got != was {
+		t.Errorf("the shop's default moved to %d, want %d", got, was)
+	}
+	if p := h.purchaseNow(twin); p.CategoryID != was || p.CategorySet != "shop" {
+		t.Errorf("the other purchase changed: %d %q", p.CategoryID, p.CategorySet)
+	}
+}
+
+func TestShopGivesAPurchaseBackToItsShopAndPutValuesRoundTrip(t *testing.T) {
 	h := newHome(t)
 	ctx := t.Context()
 	sam := h.claude(h.sam.Email)
 	cat, was := h.newCategory("Odds"), h.newCategory("Was")
-	id := h.idOf("Corner Grocer")
-	h.must(h.store.SetMerchantCategory(ctx, "Corner Grocer", &was))
-	shopCategory := func() int64 {
-		row, err := (&tools{view: h.view, me: h.alex}).merchantRow(ctx, "Corner Grocer")
-		h.must(err)
-		return row.CategoryID
+	plain, picked := h.follower(was, 777), h.idOf("Harbour Bakery")
+	h.must(h.store.SetPurchaseCategory(ctx, picked, was))
+	type state struct {
+		cat int64
+		set string
 	}
-
-	var moved purchasesChanged
-	said, _ := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &moved)
-	if len(moved.Shops) != 1 || moved.Shops[0].Untrusted.Merchant != "Corner Grocer" ||
-		moved.Shops[0].Before == nil || moved.Shops[0].Before.ID != was || moved.Shops[0].After == nil || moved.Shops[0].After.ID != cat {
-		t.Fatalf("shops: %+v", moved.Shops)
+	read := func() []state {
+		var out []state
+		for _, id := range []string{plain, picked} {
+			p := h.purchaseNow(id)
+			out = append(out, state{p.CategoryID, p.CategorySet})
+		}
+		return out
 	}
-	if !strings.Contains(said, "set_merchant_category") {
-		t.Errorf("the answer does not say how to put the shop back: %s", said)
+	before := read()
+	var done purchasesChanged
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{
+		{"purchase_id": plain, "category": fmt.Sprint(cat)}, {"purchase_id": picked, "category": "none"},
+	}}, &done)
+	if len(done.Changed) != 2 {
+		t.Fatalf("change: %+v", done)
 	}
-
-	// The purchase's own put value does not bring the shop's earlier category back; the shop's before value does.
-	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": moved.Changed[0].Before.Put}}}, &purchasesChanged{})
-	if got := shopCategory(); got == was {
-		t.Fatalf("the purchase's put value brought the shop's category back: %d", got)
+	var undo []map[string]any
+	for _, c := range done.Changed {
+		undo = append(undo, map[string]any{"purchase_id": c.PurchaseID, "category": c.Before.Put})
 	}
-	call(t, sam, "set_merchant_category", map[string]any{"merchant": "Corner Grocer", "category": fmt.Sprint(moved.Shops[0].Before.ID)}, &merchantDefault{})
-	if got := shopCategory(); got != was {
-		t.Errorf("the shop remembers %d, want %d", got, was)
+	if undo[0]["category"] != "shop" || undo[1]["category"] != fmt.Sprint(was) {
+		t.Fatalf("put values: %v", undo)
+	}
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": undo}, &purchasesChanged{})
+	// A put value restores the category and where it came from, except that a person's pick put back is Claude's.
+	before[1].set = "claude"
+	if now := read(); now[0] != before[0] || now[1] != before[1] {
+		t.Errorf("was %v, now %v", before, now)
+	}
+	var again purchasesChanged
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": plain, "category": "shop"}}}, &again)
+	if len(again.Unchanged) != 1 {
+		t.Errorf("shop on a purchase with no own category: %+v", again)
 	}
 }
 
-func TestAPickThatLeavesTheShopsCategoryAloneNamesNoShop(t *testing.T) {
+func TestPickingNoneIsClaudesOwnAndUnchangedTheSecondTime(t *testing.T) {
 	h := newHome(t)
-	sam := h.claude(h.sam.Email)
-	cat := h.newCategory("Odds")
 	id := h.idOf("Corner Grocer")
-	h.must(h.store.SetPurchaseCategory(h.t.Context(), id, cat))
+	sam := h.claude(h.sam.Email)
 	var out purchasesChanged
-	said, _ := call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
-	if len(out.Shops) != 0 || len(out.Unchanged) != 1 || strings.Contains(said, "remembered") {
-		t.Errorf("answer: %+v, %s", out, said)
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": "none"}}}, &out)
+	if len(out.Changed) != 1 || out.Changed[0].After.Source != "claude" || out.Changed[0].After.Put != "none" {
+		t.Fatalf("answer: %+v", out)
+	}
+	out = purchasesChanged{}
+	call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": "none"}}}, &out)
+	if len(out.Unchanged) != 1 {
+		t.Errorf("second time: %+v", out)
+	}
+}
+
+func TestSetPurchaseCategoriesAnswersWithNoShopsList(t *testing.T) {
+	h := newHome(t)
+	cat := h.newCategory("Odds")
+	var out map[string]any
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": h.idOf("Corner Grocer"), "category": fmt.Sprint(cat)}}}, &out)
+	if _, has := out["shops"]; has || len(out) == 0 {
+		t.Errorf("answer: %v", out)
+	}
+}
+
+func TestAPurchaseDescriptionSaysItsReceiptKind(t *testing.T) {
+	h := newHome(t)
+	id := h.idOf("Corner Grocer")
+	_, err := h.store.SetReceipt(t.Context(), id, []byte("\xff\xd8\xff\xe0 pretend photo \xff\xd9"))
+	h.must(err)
+	var out struct {
+		Purchase struct {
+			ReceiptKind string `json:"receiptKind"`
+		} `json:"purchase"`
+	}
+	call(t, h.claude(h.sam.Email), "get_purchase", map[string]any{"id": id}, &out)
+	if out.Purchase.ReceiptKind != "photo" {
+		t.Errorf("receiptKind %q", out.Purchase.ReceiptKind)
 	}
 }
 
@@ -755,5 +836,53 @@ func TestAnIncomeDefaultForAPayerBeyondTheLookBackIsNotFound(t *testing.T) {
 	}
 	if d, _, err := h.view.MerchantDefaults(t.Context(), h.alex, "Old Employer"); err != nil || d.Payer != nil {
 		t.Errorf("stored for a hidden payer: %+v %v", d, err)
+	}
+}
+
+func TestARulesOrFrozenPickSetToTheSameCategoryIsRewrittenAsClaudes(t *testing.T) {
+	h := newHome(t)
+	cat := h.newCategory("Odds")
+	id := h.idOf("Corner Grocer")
+	r, err := h.store.CreateRule(t.Context(), model.CategoryRule{Contains: "grocer", Band: model.BandAny, Category: cat})
+	h.must(err)
+	_, err = h.store.ApplyRule(t.Context(), r.ID, []string{id})
+	h.must(err)
+	if got := h.purchaseNow(id); got.CategoryID != cat || got.CategorySet != "rule" {
+		t.Fatalf("setup: %d %q", got.CategoryID, got.CategorySet)
+	}
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 || out.Changed[0].Before.Source != "rule" || out.Changed[0].After == nil || out.Changed[0].After.Source != "claude" {
+		t.Fatalf("answer: %+v", out)
+	}
+}
+
+func TestAFrozenPickConfirmedWithTheSameCategoryIsRewrittenAsClaudes(t *testing.T) {
+	h := newHome(t)
+	cat, other := h.newCategory("Odds"), h.newCategory("Ends")
+	id := h.follower(cat, 1234)
+	h.must(h.store.SetMerchantCategory(t.Context(), "Corner Grocer", &other))
+	if got := h.purchaseNow(id); got.CategoryID != cat || got.CategorySet != "frozen" {
+		t.Fatalf("setup: %d %q", got.CategoryID, got.CategorySet)
+	}
+	var out purchasesChanged
+	call(t, h.claude(h.sam.Email), "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmt.Sprint(cat)}}}, &out)
+	if len(out.Changed) != 1 || out.Changed[0].Before.Source != "frozen" || out.Changed[0].After == nil || out.Changed[0].After.Source != "claude" {
+		t.Fatalf("answer: %+v", out)
+	}
+}
+
+func TestSetPurchaseCategoriesDescriptionNamesTheSourceFieldsAndHowPuttingBackIsRecorded(t *testing.T) {
+	h := newHome(t)
+	res, err := h.claude(h.sam.Email).ListTools(t.Context(), nil)
+	h.must(err)
+	for _, tool := range res.Tools {
+		if tool.Name != "set_purchase_categories" {
+			continue
+		}
+		if strings.Contains(tool.Description, "categorySet") || !strings.Contains(tool.Description, "categorySource") ||
+			!strings.Contains(tool.Description, "recorded as Claude's pick") {
+			t.Errorf("description: %s", tool.Description)
+		}
 	}
 }

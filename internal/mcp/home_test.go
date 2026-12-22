@@ -96,7 +96,7 @@ func newHome(t *testing.T, extra ...model.Entry) *home {
 	h.must(err)
 	rent := bought("2027-05-02", "", 85000)
 	rent.Kind, rent.Card, rent.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: "Sample Lettings", IBAN: rentIBAN}
-	h.must(s.SaveRead(ctx, model.Read{Connection: conn, At: noon.Add(-8 * time.Minute), Accounts: []model.AccountRead{{
+	h.must(noKeys(s.SaveRead(ctx, model.Read{Connection: conn, At: noon.Add(-8 * time.Minute), Accounts: []model.AccountRead{{
 		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000},
 		Entries: append([]model.Entry{
 			shop(bought("2027-05-04", "1111", 98765), canaryShop),
@@ -105,7 +105,7 @@ func newHome(t *testing.T, extra ...model.Entry) *home {
 			rent,
 			shop(bought("2026-12-10", "1111", 3000), "Winter Market"),
 		}, extra...),
-	}}}))
+	}}})))
 	h.must(s.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
 		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 30000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
 	}))

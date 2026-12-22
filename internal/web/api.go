@@ -132,6 +132,7 @@ func (s *server) signedIn(admin bool, f handler) http.Handler {
 		case admin && !c.Admin:
 			err = errForbidden
 		default:
+			s.keepZone(r, c.Person)
 			ctx := model.WithTimeZone(r.Context(), model.EffectiveTimeZone(c.TimeZone, r.Context()))
 			err = f(w, r.WithContext(ctx), c.Person)
 		}

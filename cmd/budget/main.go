@@ -21,11 +21,13 @@ import (
 	_ "time/tzdata" // the image has no zone files, and people may choose their own zone
 
 	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/alerts"
 	"github.com/rossetv/budget/internal/bank"
 	"github.com/rossetv/budget/internal/config"
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/push"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
@@ -99,9 +101,16 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	defer func() { err = errors.Join(err, s.Close()) }()
 
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
-	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log)
 	rates := fx.New(s, ratesBase, func() model.Date { return model.DateOf(time.Now().UTC()) }, log)
 	v := view.New(s, time.Now, view.WithFX(rates))
+	pushKey, err := push.LoadOrCreateKey(dir)
+	if err != nil {
+		return err
+	}
+	notifier := alerts.NewNotifier(s, v, push.NewSender(pushKey, c.Site), log, time.Now)
+	rd := reader.New(s, bank.New(c.BankApplication, c.BankKey, c.Site), figures, log,
+		reader.WithCategoriser(v.CategoriseNew),
+		reader.WithAfterRead(notifier.Signal))
 	check := access.New(c.Team, c.Audiences)
 
 	i, err := s.Installation(ctx)
@@ -113,7 +122,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 		code = web.SetupCode()
 		log.Info("setup is not done: claim the site with this code", "code", code)
 	}
-	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Access: check, Site: c.Site, Code: code, Log: log})
+	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Access: check, Site: c.Site, Code: code, Log: log, PushKey: pushKey})
 	if err != nil {
 		return err
 	}
@@ -126,8 +135,9 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	// The reader outlives the servers, as a request under way may still use it.
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBackground()
-	running := make(chan struct{}, 3)
+	running := make(chan struct{}, 4)
 	go func() { rd.Run(background); running <- struct{}{} }()
+	go func() { notifier.Run(background); running <- struct{}{} }()
 	go func() { rates.Run(background); running <- struct{}{} }()
 	go func() { backUp(background, s, log); running <- struct{}{} }()
 	served := make(chan error, 2)
@@ -149,9 +159,9 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 		_ = healthServer.Close()
 	}
 	stopBackground()
-	<-running
-	<-running
-	<-running
+	for range cap(running) {
+		<-running
+	}
 	log.Info("stopped")
 	return err
 }

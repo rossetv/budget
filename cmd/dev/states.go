@@ -62,6 +62,15 @@ var states = []state{
 	{"closed", alex, "/", "", closed},
 	{"pending", alex, "/", "", noBalance},
 
+	{"regular", alex, "/", "open Regular payments: a gym, StreamBox up from 11.99 to 13.99, a phone plan, a magazine that stopped and a library left out", regularPayments},
+	{"regular-member", sam, "/", "open Regular payments: Sam sees back one month, so what stopped longer ago is named, with no month and no amount", regularPayments},
+	{"limits", alex, "/", "open Limits: eating out at 82% of 120 a month, groceries at 34% of 300, fuel over 40 a week", limits},
+	{"trends", alex, "/", "open Trends: eight months of spending, and one week over its budget", trends},
+	{"search", alex, "/", "open Search and look for Harbour: two people bought there, and some purchases have notes", searchable},
+	{"search-member", sam, "/", "open Search as Sam, who sees back one month", searchable},
+	{"rules", alex, "/", "open Category rules: three rules, one of which put cafes under Eating out", categoryRules},
+	{"alerts", alex, "/", "open account menu, Your profile, Alerts on this phone: this phone takes the first four kinds; nothing is ever sent", alerts},
+
 	{"earlier", sam, "/", "step back a week", now(earlierWeeks)},
 	{"earlier-1", sam, "/", "step back 1 week, to one with money left over", now(earlierWeeks)},
 	{"earlier-2", sam, "/", "step back 2 weeks, to one that passed its budget", now(earlierWeeks)},
@@ -692,4 +701,173 @@ func earlierWeeks() devbank.Ledger {
 		Without(in2027(time.April, 9, 8, 0), in2027(time.April, 16, 0, 30)).
 		Without(in2027(time.April, 2, 0, 0), in2027(time.April, 2, 16, 0)).
 		Again(furniture, in2027(time.March, 27, 11, 0), 89_47)
+}
+
+// monthsOf is the household of eight months of spending, without the sample bank's own purchases.
+func monthsOf() devbank.Ledger { return devbank.First().Quiet().WithMonths() }
+
+// fileCafes remembers both cafes, which the bank gives no category for, under Eating out. It comes before the first
+// read, as the purchases take the category their merchant has when they arrive.
+func fileCafes(ctx context.Context, h *household) error {
+	eating := model.CategoryEatingOut
+	for _, cafe := range []string{"Station Cafe", "Pier Cafe"} {
+		if err := h.store.SetMerchantCategory(ctx, model.MerchantKey(cafe), &eating); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newest gives the id of the latest purchase at the merchant, by the card when it is not empty.
+func newest(ctx context.Context, h *household, merchant, card string) (string, error) {
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return "", err
+	}
+	var id string
+	var latest model.Date
+	for _, e := range l.Entries {
+		if model.MerchantOf(e, l.Accounts) == merchant && !e.Credit && (card == "" || e.Card.Last4 == card) && e.Day() >= latest {
+			id, latest = e.ID(), e.Day()
+		}
+	}
+	if id == "" {
+		return "", errors.New("no purchase at " + merchant)
+	}
+	return id, nil
+}
+
+// regularPayments has the gym, StreamBox, the phone plan, a magazine that stopped and a library, which is left out.
+func regularPayments(ctx context.Context, h *household) error {
+	if err := now(monthsOf)(ctx, h); err != nil {
+		return err
+	}
+	admin, err := h.store.PersonByEmail(ctx, alex)
+	if err != nil {
+		return err
+	}
+	page, err := h.view.Regular(ctx, admin)
+	if err != nil {
+		return err
+	}
+	for _, group := range [][]model.RegularPayment{page.Coming, page.Later, page.Stopped} {
+		for _, p := range group {
+			if p.Name == "Lantern Library" {
+				return h.store.SetLeftOut(ctx, p.Stream, true)
+			}
+		}
+	}
+	return errors.New("the library is not a regular payment")
+}
+
+// limits has eating out at 98 of 120 a month, groceries at 100.50 of 300 a month and fuel at 52 of 40 a week,
+// all spent today so that the figures hold on any day.
+func limits(ctx context.Context, h *household) error {
+	if err := now(func() devbank.Ledger { return devbank.First().Quiet().Limited() })(ctx, h); err != nil {
+		return err
+	}
+	for _, l := range []model.CategoryLimit{
+		{Category: model.CategoryEatingOut, Amount: 120_00, Every: model.LimitMonth},
+		{Category: model.CategoryGroceries, Amount: 300_00, Every: model.LimitMonth},
+		{Category: model.CategoryTransport, Amount: 40_00, Every: model.LimitWeek},
+	} {
+		if err := h.store.SetLimit(ctx, l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// trends has eight months of purchases under their categories, one week of them over its budget.
+func trends(ctx context.Context, h *household) error {
+	if err := fileCafes(ctx, h); err != nil {
+		return err
+	}
+	return now(monthsOf)(ctx, h)
+}
+
+// searchable has purchases of two people over months, and a note on a few.
+func searchable(ctx context.Context, h *household) error {
+	if err := trends(ctx, h); err != nil {
+		return err
+	}
+	for _, n := range []struct{ merchant, card, text string }{
+		{"Harbour Deli", devbank.AlexCard, "Picnic lunch for the weekend away"},
+		{"Harbour Deli", devbank.SamCard, "Cheese for Alex's birthday"},
+		{"Station Cafe", "", "Coffee with the landlord"},
+	} {
+		id, err := newest(ctx, h, n.merchant, n.card)
+		if err != nil {
+			return err
+		}
+		if err := h.store.SetNote(ctx, id, n.text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// categoryRules has three rules. The first puts every cafe under Eating out and was applied to the past ones, except
+// a coffee a person filed under Groceries and Pier Cafe, which the bank has read since and whose merchant is
+// remembered under Entertainment.
+func categoryRules(ctx context.Context, h *household) error {
+	// Remembered before the first read, so that its purchases follow it.
+	entertainment := model.CategoryEntertainment
+	if err := h.store.SetMerchantCategory(ctx, model.MerchantKey("Pier Cafe"), &entertainment); err != nil {
+		return err
+	}
+	if err := now(monthsOf)(ctx, h); err != nil {
+		return err
+	}
+	coffee, err := newest(ctx, h, "Station Cafe", "")
+	if err != nil {
+		return err
+	}
+	if err := h.store.SetPurchaseCategory(ctx, coffee, model.CategoryGroceries); err != nil {
+		return err
+	}
+	cafe, err := h.store.CreateRule(ctx, model.CategoryRule{
+		Contains: "cafe", Band: model.BandAny, Category: model.CategoryEatingOut, Past: true,
+	})
+	if err != nil {
+		return err
+	}
+	l, err := h.store.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	var past []string
+	for _, e := range l.Entries {
+		if model.MerchantOf(e, l.Accounts) == "Station Cafe" {
+			past = append(past, e.ID())
+		}
+	}
+	if _, err := h.store.ApplyRule(ctx, cafe.ID, past); err != nil {
+		return err
+	}
+	fuel, deli := model.Cents(40_00), model.Cents(10_00)
+	for _, r := range []model.CategoryRule{
+		{Contains: "fuel", Band: model.BandOver, Amount: &fuel, Category: model.CategoryTransport},
+		{Contains: "deli", Band: model.BandUnder, Amount: &deli, Category: model.CategoryEatingOut},
+	} {
+		if _, err := h.store.CreateRule(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// alerts has Alex's phone take the first four kinds of alert. Nothing is ever sent from here.
+func alerts(ctx context.Context, h *household) error {
+	if err := now(devbank.First)(ctx, h); err != nil {
+		return err
+	}
+	admin, err := h.store.PersonByEmail(ctx, alex)
+	if err != nil {
+		return err
+	}
+	return h.store.SavePushDevice(ctx, model.PushDevice{
+		Person: admin.ID, Endpoint: "https://fcm.googleapis.com/fcm/send/dev-sample",
+		P256dh: "dev-sample-p256dh-key", Auth: "dev-sample-auth", Kinds: model.DefaultAlertKinds, ServerKey: "dev-sample-server-key",
+	})
 }

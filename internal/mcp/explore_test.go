@@ -145,7 +145,7 @@ func TestUncategorisedLeavesOutWhatHasACategory(t *testing.T) {
 	}
 	var groceries foundAnswer
 	call(t, alex, "find_purchases", map[string]any{"category_id": 1}, &groceries)
-	if len(groceries.Purchases) != 1 || groceries.Purchases[0].CategorySource != "own" || groceries.Purchases[0].CategoryID != 1 {
+	if len(groceries.Purchases) != 1 || groceries.Purchases[0].CategorySource != "person" || groceries.Purchases[0].CategoryID != 1 {
 		t.Errorf("groceries: %+v", groceries)
 	}
 	var cats categories
@@ -212,7 +212,7 @@ func TestPurchasesNameTheirCategoryAndWhereItCameFrom(t *testing.T) {
 	h.must(h.store.SetPurchaseCategory(t.Context(), found.Purchases[0].ID, 1))
 	var one onePurchase
 	call(t, alex, "get_purchase", map[string]any{"id": found.Purchases[0].ID}, &one)
-	if p := one.Purchase; p.CategoryID != 1 || p.CategorySource != "own" || p.Untrusted.Category == "" || strings.TrimSpace(p.Untrusted.CustomName) != "" {
+	if p := one.Purchase; p.CategoryID != 1 || p.CategorySource != "person" || p.Untrusted.Category == "" || strings.TrimSpace(p.Untrusted.CustomName) != "" {
 		t.Errorf("%+v", p)
 	}
 }
@@ -515,5 +515,31 @@ func TestACountOfOneAgreesInTheFindAndPurchaseSentences(t *testing.T) {
 		if got := purchaseSaid(purchase{Way: kind, Amount: money{Currency: "EUR", Amount: "3.49"}}); !strings.HasPrefix(got, want) {
 			t.Errorf("kind %q: %q, want it to start %q", kind, got, want)
 		}
+	}
+}
+
+func TestPersonNamedRefusesAShared(t *testing.T) {
+	t.Parallel()
+	who := map[int64]string{1: "Sam", 2: " sam ", 3: "Robin"}
+	if _, ok, amb := personNamed(who, "SAM"); ok || !amb {
+		t.Errorf("shared name: ok=%v ambiguous=%v", ok, amb)
+	}
+	if id, ok, amb := personNamed(who, "robin"); id != 3 || !ok || amb {
+		t.Errorf("unique name: %d %v %v", id, ok, amb)
+	}
+}
+
+func TestMineWithSomeoneElsesNameFindsNothingNotWhatNobodyPaid(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, salaryEntry())
+	alex := h.claude("alex@example.com")
+	var all, none foundAnswer
+	call(t, alex, "find_purchases", map[string]any{"persons": []string{"Sam"}}, &all)
+	call(t, alex, "find_purchases", map[string]any{"persons": []string{"Sam"}, "mine": true}, &none)
+	if all.Total == 0 {
+		t.Fatalf("setup: Sam paid nothing in range")
+	}
+	if none.Total != 0 || len(none.Purchases) != 0 {
+		t.Errorf("mine with only Sam named found %d purchases: %+v", none.Total, none.Purchases)
 	}
 }

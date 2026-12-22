@@ -2,6 +2,7 @@ package view
 
 import (
 	"errors"
+	"math/big"
 	"slices"
 	"strconv"
 	"testing"
@@ -156,13 +157,13 @@ func TestFiltersCombineAndUncategorisedLeavesOutAMerchantsDefault(t *testing.T) 
 	}
 }
 
-func TestEachPurchaseSaysWhetherItHasACategory(t *testing.T) {
+func TestEachPurchaseSaysWhoSetItsCategory(t *testing.T) {
 	t.Parallel()
 	h := shopped(t)
 	got, err := h.Find(t.Context(), h.alex, Filter{From: "2027-04-01"}, 0)
 	h.must(err)
 	for _, p := range got.Purchases {
-		want := SourceOwn
+		want := SourcePerson
 		if p.Merchant == "Mystery Co" {
 			want = SourceNone
 		}
@@ -506,6 +507,57 @@ func TestResolvingAMerchantGivesTheBanksKeyForEitherName(t *testing.T) {
 		key, seen, err := h.ResolveMerchant(t.Context(), h.sam, name)
 		if err != nil || key != want.key || seen != want.seen {
 			t.Errorf("%q: %q %v %v", name, key, seen, err)
+		}
+	}
+}
+
+func TestTypedAmountReadsSeparators(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"11,175", "11175", true},
+		{"1,234", "1234", true},
+		{"1.234", "1234", true},
+		{"1.234,56", "1234.56", true},
+		{"1,234.56", "1234.56", true},
+		{"1,234,567", "1234567", true},
+		{"12,5", "12.5", true},
+		{"12.50", "12.5", true},
+		{"0,125", "0.125", true},
+		{"€ 7", "7", true},
+		{"1,2,3x", "", false},
+	} {
+		got, ok := typedAmount(c.in)
+		if ok != c.ok || ok && got.Cmp(mustRat(c.want)) != 0 {
+			t.Errorf("typedAmount(%q) = %v, %v; want %s, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func mustRat(s string) *big.Rat {
+	r, _ := new(big.Rat).SetString(s)
+	return r
+}
+
+func TestTypedAmountInAThreeDecimalCurrencyAlsoReadsTheMarkAsDecimal(t *testing.T) {
+	t.Parallel()
+	p := model.Purchase{Amount: 12345}
+	for _, c := range []struct {
+		decimals int
+		text     string
+		want     bool
+	}{
+		{3, "12.345", true},
+		{3, "12,345", true},
+		{3, "12345", false},
+		{2, "12.345", false},
+		{2, "123,45", true},
+	} {
+		f := Filter{Text: c.text, shownDecimals: c.decimals}
+		if got := f.amountIs(p); got != c.want {
+			t.Errorf("%d decimals, %q: got %v, want %v", c.decimals, c.text, got, c.want)
 		}
 	}
 }

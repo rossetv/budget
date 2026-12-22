@@ -29,6 +29,7 @@ var (
 	ErrNoRate        = errors.New("no rate is known for these currencies")
 	ErrNameTaken     = errors.New("another category has that name")
 	ErrNoCategory    = errors.New("no such category")
+	ErrNotBuilt      = errors.New("not built yet")
 	ErrWrongList     = errors.New("a category of the other list: spending and refunds take a spending category, money in an income one")
 )
 
@@ -79,8 +80,9 @@ type Store interface {
 	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
 	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
 	// removed, and only a booked one updates it. Of a left-out account it keeps only traces. It sets LastTry
-	// and clears the rest of Try.
-	SaveRead(ctx context.Context, r Read) error
+	// and clears the rest of Try. It gives the entries new in the read that have no category row of their
+	// own once the read is saved, which leaves out a hold's entry that took the hold's row as it booked.
+	SaveRead(ctx context.Context, r Read) ([]EntryKey, error)
 
 	// Count ticks these accounts and no others. ErrNoneCounts, ErrCurrencies, ErrUnusable for one ticked
 	// anew, or ErrNotFound. It first saves what keep gives: Rules.Keep of the Ledger as it was.
@@ -128,6 +130,12 @@ type Store interface {
 	// unknown id, ErrNoCategory for a missing category, ErrWrongList for one from the other list than the
 	// purchase's: money in takes an income category, the rest a spending one.
 	SetPurchaseCategory(ctx context.Context, id string, category int64) error
+	// SetPurchaseCategoryOnly sets one purchase's category as Claude's pick, 0 for none, and leaves the
+	// merchant's category and every other purchase as they are. The errors are SetPurchaseCategory's.
+	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error
+	// ClearPurchaseCategory removes a purchase's own category, so that it follows its merchant's again.
+	// ErrNotFound for an unknown id; a purchase with none of its own is not an error.
+	ClearPurchaseCategory(ctx context.Context, id string) error
 	// SetExcluded leaves a purchase out of the figures, or counts it, by Purchase.ID. ErrNotFound for an unknown id.
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
@@ -140,12 +148,57 @@ type Store interface {
 	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	// Attachments gives every note and receipt version, by account and entry key, without the images.
 	Attachments(ctx context.Context) (map[[2]string]Attachment, error)
+
+	// Limits gives every category limit.
+	Limits(ctx context.Context) ([]CategoryLimit, error)
+	// SetLimit adds or replaces the limit of its category. ErrNoCategory, ErrWrongList for an income one.
+	SetLimit(ctx context.Context, l CategoryLimit) error
+	// RemoveLimit removes a category's limit; no error when it has none.
+	RemoveLimit(ctx context.Context, category int64) error
+
+	// LeftOut gives the stream ids of the regular payments left out of the list.
+	LeftOut(ctx context.Context) ([]string, error)
+	SetLeftOut(ctx context.Context, stream string, out bool) error
+	// StreamSecret gives the install's key for naming regular payments, made on first use and kept with the data.
+	StreamSecret(ctx context.Context) ([]byte, error)
+
+	PushDevices(ctx context.Context, person int64) ([]PushDevice, error)
+	// SavePushDevice adds the device or, for a known endpoint of the same person, updates it.
+	SavePushDevice(ctx context.Context, d PushDevice) error
+	// RemovePushDevice removes the person's own device only; no error when there is none.
+	RemovePushDevice(ctx context.Context, person int64, endpoint string) error
+	// PushDeviceByEndpoint gives the device whoever holds it, or ErrNotFound.
+	PushDeviceByEndpoint(ctx context.Context, endpoint string) (PushDevice, error)
+	// DevicesWithKind gives every device, of anyone, that has the kind switched on.
+	DevicesWithKind(ctx context.Context, kind AlertKind) ([]PushDevice, error)
+
+	// HasSentAlert says whether the alert went out; day is empty for the kinds sent once per subject.
+	HasSentAlert(ctx context.Context, person int64, kind AlertKind, subject, day string) (bool, error)
+	MarkAlertSent(ctx context.Context, person int64, kind AlertKind, subject, day string) error
+	// PruneSentAlerts forgets the alerts of days before the given one.
+	PruneSentAlerts(ctx context.Context, before Date) error
+	// SetLastZone keeps the person's last time zone, writing only when it changes.
+	SetLastZone(ctx context.Context, person int64, zone string) error
+
+	// Rules gives the category rules, lowest position first.
+	Rules(ctx context.Context) ([]CategoryRule, error)
+	// CreateRule puts the rule last and gives it with its id. ErrNoCategory, ErrWrongList for an income category.
+	CreateRule(ctx context.Context, r CategoryRule) (CategoryRule, error)
+	// ReorderRules sets the order to ids, which must be every rule once.
+	ReorderRules(ctx context.Context, ids []int64) error
+	// DeleteRule removes a rule; the purchases it categorised keep their category.
+	DeleteRule(ctx context.Context, id int64) error
+	// ApplyRule writes the rule's category on those entries that may take it (none, remembered, or set by a
+	// lower rule) and gives the ids of those it changed.
+	ApplyRule(ctx context.Context, rule int64, entries []string) (changed []string, err error)
 }
 
 // Attachment is a purchase's note and the version of its receipt photo; each is empty when there is none.
 type Attachment struct {
 	Note    string
 	Receipt string
+	// ReceiptKind is "photo", "pdf", or "" when there is no receipt or its bytes are not known.
+	ReceiptKind string
 }
 
 // DayRates holds the rates of one day.
@@ -372,4 +425,18 @@ type View interface {
 	InsightsCategoryPurchases(ctx context.Context, p Person, r InsightsRange, id int64) (InsightsPurchases, error)
 	InsightsPlacePurchases(ctx context.Context, p Person, r InsightsRange, key string) (InsightsPurchases, error)
 	InsightsDay(ctx context.Context, p Person, day Date) (InsightsDay, error)
+
+	// The rest, up to Rules, is as the person: their look-back is kept, amounts are in their currency.
+	Regular(ctx context.Context, p Person) (RegularPage, error)
+	Limits(ctx context.Context, p Person) (Limits, error)
+	// Trends with a category of 0 is for all of them.
+	Trends(ctx context.Context, p Person, by TrendBy, category int64) (Trends, error)
+	Search(ctx context.Context, p Person, q SearchQuery) (SearchResult, error)
+	Rules(ctx context.Context, p Person) (RulesPage, error)
+	// PreviewRule changes nothing.
+	PreviewRule(ctx context.Context, p Person, d RuleDraft) (RulePreview, error)
+	// CreateRule stores the rule and, when it says Past, applies it to the purchases the person may see.
+	CreateRule(ctx context.Context, p Person, d RuleDraft) (CategoryRule, RulePreview, error)
+	// CategoriseNew gives each new purchase without a category the one the first matching rule names.
+	CategoriseNew(ctx context.Context, keys []EntryKey) error
 }

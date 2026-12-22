@@ -58,14 +58,6 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request, me model.Person
 	return writeJSON(w, page)
 }
 
-func (s *server) profile(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	p, err := s.view.Profile(r.Context(), me)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, p)
-}
-
 func (s *server) settings(w http.ResponseWriter, r *http.Request, _ model.Person) error {
 	settings, err := s.view.Settings(r.Context())
 	if err != nil {

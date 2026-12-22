@@ -1,4 +1,4 @@
-package web
+package receipt
 
 import (
 	"bytes"
@@ -25,7 +25,7 @@ func pngOf(t *testing.T, img image.Image) []byte {
 func redrawnSize(t *testing.T, w, h int) image.Rectangle {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	out, err := redrawReceipt(pngOf(t, img))
+	out, err := Redraw(pngOf(t, img))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestReceiptTransparencyTurnsWhite(t *testing.T) {
 			img.Set(x, y, color.NRGBA{0, 0, 0, 255}) //nolint:misspell // standard library type
 		}
 	}
-	out, err := redrawReceipt(pngOf(t, img))
+	out, err := Redraw(pngOf(t, img))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +80,8 @@ func TestReceiptHugeClaimIsRefusedUnread(t *testing.T) {
 	head = append(head, chunk...)
 	head = binary.BigEndian.AppendUint32(head, crc32.ChecksumIEEE(head[12:]))
 	// No pixel data follows, so a full decode would fail as not a picture, not as too large.
-	if _, err := redrawReceipt(head); !errors.Is(err, errTooLarge) {
-		t.Errorf("got %v, want errTooLarge", err)
+	if _, err := Redraw(head); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("got %v, want ErrTooLarge", err)
 	}
 }
 
@@ -124,10 +124,10 @@ func TestReceiptRefusesJPEGRepeatingScansWithoutDecoding(t *testing.T) {
 	if _, err := jpeg.Decode(bytes.NewReader(many)); err != nil {
 		t.Fatalf("fixture must decode without the limit: %v", err)
 	}
-	if _, err := redrawReceipt(many); !errors.Is(err, errNotPicture) {
-		t.Errorf("got %v, want errNotPicture", err)
+	if _, err := Redraw(many); !errors.Is(err, ErrNotPicture) {
+		t.Errorf("got %v, want ErrNotPicture", err)
 	}
-	if _, err := redrawReceipt(repeatFirstScan(t, 2)); err != nil {
+	if _, err := Redraw(repeatFirstScan(t, 2)); err != nil {
 		t.Errorf("a few repeated scans refused: %v", err)
 	}
 }
@@ -139,19 +139,54 @@ func TestReceiptCountsScansPastEntropyData(t *testing.T) {
 	if got := countScans(withScans(t, 9)); got != 10 {
 		t.Errorf("progressive-like: got %d scans, want 10", got)
 	}
-	if _, err := redrawReceipt(withScans(t, 0)); err != nil {
+	if _, err := Redraw(withScans(t, 0)); err != nil {
 		t.Errorf("baseline JPEG refused: %v", err)
 	}
 }
 
 func TestReceiptRefusesGarbageAndOversizeBody(t *testing.T) {
-	if _, err := redrawReceipt([]byte("not a picture")); !errors.Is(err, errNotPicture) {
+	if _, err := Redraw([]byte("not a picture")); !errors.Is(err, ErrNotPicture) {
 		t.Errorf("garbage: got %v", err)
 	}
-	if _, err := redrawReceipt([]byte("\xff\xd8\xff garbage")); !errors.Is(err, errNotPicture) {
+	if _, err := Redraw([]byte("\xff\xd8\xff garbage")); !errors.Is(err, ErrNotPicture) {
 		t.Errorf("bad jpeg: got %v", err)
 	}
-	if _, err := redrawReceipt(make([]byte, MaxReceiptBytes+1)); !errors.Is(err, errTooLarge) {
+	if _, err := Redraw(make([]byte, MaxReceiptBytes+1)); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("oversize: got %v", err)
+	}
+}
+
+const tinyPDF = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+
+func TestAPDFIsAcceptedOnlyWithItsHeaderAndEndMarker(t *testing.T) {
+	if err := CheckPDF([]byte(tinyPDF)); err != nil {
+		t.Errorf("a PDF refused: %v", err)
+	}
+	long := tinyPDF + string(bytes.Repeat([]byte{' '}, 900))
+	if err := CheckPDF([]byte(long)); err != nil {
+		t.Errorf("a PDF with trailing padding refused: %v", err)
+	}
+	for name, b := range map[string]string{
+		"no header":      "\n" + tinyPDF,
+		"no end marker":  "%PDF-1.4\n1 0 obj<<>>endobj\n",
+		"marker too far": tinyPDF + string(bytes.Repeat([]byte{' '}, 1100)),
+		"a zip":          "PK\x03\x04word/document.xml%%EOF",
+	} {
+		if err := CheckPDF([]byte(b)); !errors.Is(err, ErrBadPDF) {
+			t.Errorf("%s: got %v, want ErrBadPDF", name, err)
+		}
+	}
+	big := append([]byte(tinyPDF), make([]byte, MaxReceiptBytes)...)
+	big = append(big, "%%EOF"...)
+	if err := CheckPDF(big); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("oversize: got %v", err)
+	}
+}
+
+func TestKindIsToldFromTheFirstBytes(t *testing.T) {
+	for want, b := range map[string]string{KindPhoto: "\xff\xd8\xff\xe0", KindPDF: tinyPDF, "": "PK\x03\x04"} {
+		if got := Kind([]byte(b)); got != want {
+			t.Errorf("Kind(%.6q) = %q, want %q", b, got, want)
+		}
 	}
 }

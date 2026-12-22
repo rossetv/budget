@@ -28,8 +28,8 @@ func (t *tools) categoryWrites(s *sdk.Server) {
 		"id":   map[string]any{"type": "integer", "description": "the category's id from list_categories"},
 		"name": map[string]any{"type": "string", "description": "the new name, 1 to 30 characters"},
 	}, "id"), "Rename a category on either list, change its icon, or both, by its id from list_categories."+shared+" Its purchases stay in it. The answer says what it was and what it is now; if nothing differs it says nothing changed.", false, t.changeCategory)
-	write(s, "delete_category", "Delete a category of either list by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists the purchases this person can see that showed it (chosen for themselves or taken from their shop's default) and the shops they can see that had it as default. After create_category, put purchases back with set_purchase_categories, which also sets each purchase's shop's default, so then use set_merchant_category to set that shop's default as you want it.", true, t.deleteCategory)
-	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, or \"none\" to make it uncategorised. Spending and refunds take a category of the spending list, money in one of the income list (income true in list_categories); a purchase given one of the other list fails on its own with that said. The choice is also what the purchase's shop starts its later purchases with, and it changes no other purchase from that shop already there. When several purchases of one shop get different categories in one call, the last one is what the shop remembers, even for a purchase that already had the category.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now, the ones that already had it, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back, but that does not restore the shop's remembered category. The answer's shops lists each shop whose remembered category moved, with before and after: tell the person, and to put a shop back call set_merchant_category with the before value.", false, t.setPurchaseCategories)
+	write(s, "delete_category", "Delete a category of either list by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists the purchases this person can see that showed it (chosen for themselves or taken from their shop's default) and the shops they can see that had it as default. After create_category, put purchases back with set_purchase_categories, which changes only those purchases and never a shop's default, then use set_merchant_category to set each shop's default as you want it.", true, t.deleteCategory)
+	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised, or \"shop\" to take the purchase's own category away so that it follows its shop's default again. Spending and refunds take a category of the spending list, money in one of the income list (income true in list_categories); a purchase given one of the other list fails on its own with that said. Only the purchase itself changes: no shop's default ever moves and no other purchase of the shop is touched; set_merchant_category is how to change a shop's default. Each purchase shows who set its category as categorySource, and in before and after as source (person, claude, rule, frozen, shop or none), so a person's or a rule's pick can be seen before it is replaced.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now (category and source), the ones that already had it as their own, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back; putting back restores the category, recorded as Claude's pick.", false, t.setPurchaseCategories)
 	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of this person's purchases show it.", false, t.renameMerchant)
 	write(s, "set_merchant_category", "Set what a shop's later purchases start with, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove it. With a spending category it is what the shop's spending starts with; with an income category it is what money in from that payer starts with, and it is refused for a shop this person sees no money in from. \"none\" removes the spending default, and the payer default too when one is stored. No purchase already there changes."+shared+" The answer says the category before and after.", false, t.setMerchantCategory)
 }
@@ -243,7 +243,7 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if err := t.store.RemoveCategory(ctx, in.ID); err != nil {
 		return nil, "", err
 	}
-	said := fmt.Sprintf("Deleted the category with id %d. It was shown by %s and the default of %s that this person can see; after create_category, put purchases back with set_purchase_categories, which also sets each one's shop default, then set each shop's default as wanted with set_merchant_category.",
+	said := fmt.Sprintf("Deleted the category with id %d. It was shown by %s and the default of %s that this person can see; after create_category, put purchases back with set_purchase_categories, which changes only the purchases, then set each shop's default as wanted with set_merchant_category.",
 		c.ID, plural(out.PurchasesTotal, "purchase"), plural(len(out.Merchants), "shop"))
 	if t.me.LookBack != model.LookBackEverything {
 		said += " Purchases this person cannot see may also have lost it; they are not listed."
@@ -256,7 +256,7 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 
 type purchaseChange struct {
 	PurchaseID string `json:"purchase_id" jsonschema:"the purchase's id, from a list of purchases"`
-	Category   string `json:"category" jsonschema:"a category id as a string, or \"none\""`
+	Category   string `json:"category" jsonschema:"a category id as a string, \"none\", or \"shop\" to follow the shop's default again"`
 }
 
 type purchaseChanges struct {
@@ -266,18 +266,36 @@ type purchaseChanges struct {
 type categoryState struct {
 	Untrusted  stateName `json:"untrusted"`
 	CategoryID int64     `json:"categoryId"`
-	Source     string    `json:"source"` // own or none
-	Put        string    `json:"put"`    // the category to pass to put it back as it is
+	Source     string    `json:"source"` // who set it: person, claude, rule, frozen, shop or none
+	Put        string    `json:"put"`    // the category to pass to put it back as it is: an id, "none" or "shop"
 }
 
 type stateName struct {
 	Category string `json:"category"` // empty when it has none
 }
 
+// hasOwnRow tells whether the purchase has a category of its own, set by someone, and not the shop's.
+func hasOwnRow(p model.Purchase) bool {
+	switch view.SourceOf(p) {
+	case "person", "claude", "rule", "frozen":
+		return true
+	}
+	return false
+}
+
+// mineOrClaudes tells whether a person or Claude set the purchase's own category, which a rule or a freeze did not.
+func mineOrClaudes(p model.Purchase) bool {
+	s := view.SourceOf(p)
+	return s == "person" || s == "claude"
+}
+
 func stateOf(p model.Purchase) categoryState {
-	put := "none"
-	if p.CategoryID != 0 {
-		put = strconv.FormatInt(p.CategoryID, 10)
+	put := "shop"
+	if hasOwnRow(p) {
+		put = "none"
+		if p.CategoryID != 0 {
+			put = strconv.FormatInt(p.CategoryID, 10)
+		}
 	}
 	return categoryState{Untrusted: stateName{shortened(p.Category)}, CategoryID: p.CategoryID, Source: string(view.SourceOf(p)), Put: put}
 }
@@ -297,14 +315,10 @@ type purchasesChanged struct {
 	Changed   []changedPurchase `json:"changed"`
 	Unchanged []string          `json:"unchanged"`
 	Failed    []failedPurchase  `json:"failed"`
-	Shops     []shopMoved       `json:"shops"` // the shops whose remembered category the call moved
 }
 
-type shopMoved struct {
-	Untrusted merchantName `json:"untrusted"`
-	Before    *categoryRef `json:"before"` // null when it had none
-	After     *categoryRef `json:"after"`
-}
+// toShop is the category value that takes a purchase's own category away so that it follows its shop again.
+const toShop = "shop"
 
 // pick reads a category choice: 0 is none, otherwise an id.
 func pick(field, s string) (int64, error) {
@@ -313,7 +327,7 @@ func pick(field, s string) (int64, error) {
 	}
 	id, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, badInput{field, `category is a category id as a string, or "none".`}
+		return 0, badInput{field, `category is a category id as a string, "none", or "shop".`}
 	}
 	return id, nil
 }
@@ -333,6 +347,9 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 	for i, c := range in.Changes {
 		if len(c.PurchaseID) == 0 || len(c.PurchaseID) > 200 {
 			return nil, "", badInput{"changes", "each change needs the id of a purchase."}
+		}
+		if c.Category == toShop {
+			continue
 		}
 		if wants[i], err = pick("changes", c.Category); err != nil {
 			return nil, "", err
@@ -358,30 +375,26 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 	if err != nil {
 		return nil, "", err
 	}
-	out := purchasesChanged{Changed: []changedPurchase{}, Unchanged: []string{}, Failed: []failedPurchase{}, Shops: []shopMoved{}}
-	var shops []string // the own names of the shops these purchases come from, once each
-	for _, f := range found {
-		if f.Found != nil && !slices.Contains(shops, f.Found.Merchant) {
-			shops = append(shops, f.Found.Merchant)
-		}
-	}
-	remembered, err := t.remembered(ctx)
-	if err != nil {
-		return nil, "", err
-	}
+	out := purchasesChanged{Changed: []changedPurchase{}, Unchanged: []string{}, Failed: []failedPurchase{}}
 	for i, c := range in.Changes {
 		if found[i].Found == nil {
 			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, "No such purchase."})
 			continue
 		}
 		cur, pick := found[i].Found.Purchase, wants[i]
-		// Even a purchase already showing it is sent: the pick is also what its shop remembers.
-		if err := t.store.SetPurchaseCategory(ctx, c.PurchaseID, pick); err != nil {
-			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
-			continue
-		}
-		if cur.CategoryID == pick {
+		own := hasOwnRow(cur)
+		var err error
+		switch {
+		case c.Category == toShop && !own, c.Category != toShop && mineOrClaudes(cur) && cur.CategoryID == pick:
 			out.Unchanged = append(out.Unchanged, c.PurchaseID)
+			continue
+		case c.Category == toShop:
+			err = t.store.ClearPurchaseCategory(ctx, c.PurchaseID)
+		default:
+			err = t.store.SetPurchaseCategoryOnly(ctx, c.PurchaseID, pick)
+		}
+		if err != nil {
+			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
 			continue
 		}
 		out.Changed = append(out.Changed, changedPurchase{PurchaseID: c.PurchaseID, Before: stateOf(cur)})
@@ -400,45 +413,11 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 			}
 		}
 	}
-	if after, err := t.remembered(ctx); err == nil {
-		for _, shop := range shops {
-			key := model.MerchantKey(shop)
-			if remembered[key] == after[key] {
-				continue
-			}
-			moved := shopMoved{Untrusted: merchantName{shortened(shop)}}
-			if c, ok := categoryByID(list, remembered[key]); ok {
-				r := refOf(c)
-				moved.Before = &r
-			}
-			if c, ok := categoryByID(list, after[key]); ok {
-				r := refOf(c)
-				moved.After = &r
-			}
-			out.Shops = append(out.Shops, moved)
-		}
-	}
 	said := fmt.Sprintf("Changed %s, %d already had it, %d failed.", plural(len(out.Changed), "purchase"), len(out.Unchanged), len(out.Failed))
 	if len(out.Changed) == 0 && len(out.Failed) == 0 {
 		said = "Nothing changed: every purchase already had it."
 	}
-	if len(out.Shops) > 0 {
-		said += fmt.Sprintf(" The remembered category, which later purchases start with, moved for %s; put purchases back with their put value, and a shop back with set_merchant_category and its before value.", plural(len(out.Shops), "shop"))
-	}
 	return out, said, nil
-}
-
-// remembered gives the category each shop this person can see starts its later purchases with, by shop key.
-func (t *tools) remembered(ctx context.Context) (map[string]int64, error) {
-	sum, err := t.view.MerchantSummary(ctx, t.me, "", "")
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]int64, len(sum.Merchants))
-	for _, m := range sum.Merchants {
-		out[m.Key] = m.CategoryID
-	}
-	return out, nil
 }
 
 // whyFailed says why one purchase failed. A purchase this person cannot see and one that does not exist are

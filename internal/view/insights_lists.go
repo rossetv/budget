@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	topRows           = 4
-	trendWeeks        = 6 // the weeks of a trend under This week; under This month they are the month's own
-	uncategorised     = "Uncategorised"
-	uncategorisedIcon = "tag"
+	topRows            = 4
+	insightsTrendWeeks = 6 // the weeks of a trend under This week; under This month they are the month's own
+	uncategorised      = "Uncategorised"
+	uncategorisedIcon  = "tag"
 	// noMerchantKey is the place of purchases that name no merchant. A merchant's key is lower case, so none is this.
 	noMerchantKey = "NO-MERCHANT"
 )
@@ -47,7 +47,7 @@ func (s *sight) insightsFrame(r model.InsightsRange) (insightsFrame, error) {
 		f.sofar = model.InsightsSpan{First: first, Last: f.today}
 		n := first.DaysTo(f.today)
 		f.prev = model.InsightsSpan{First: first.AddDays(-7), Last: first.AddDays(-7 + n)}
-		for i := trendWeeks - 1; i >= 0; i-- {
+		for i := insightsTrendWeeks - 1; i >= 0; i-- {
 			w := first.AddDays(-7 * i)
 			f.weeks = append(f.weeks, model.InsightsSpan{First: w, Last: w.AddDays(6)})
 		}
