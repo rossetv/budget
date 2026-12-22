@@ -115,7 +115,7 @@ export default async function assets({ withState, check, open, phone, finished, 
         const wrong = cases.flatMap((c, i) => (read[i] === c[column] ? [] : [`${c[0]} with ${c[1]} decimals read as ${read[i]}`]));
         expect(!wrong.length, `${column === 3 ? 'de-DE' : 'en-IE'}: ${wrong.join(', ')}`);
         // What the app writes into a field, of an amount kept in thousandths or hundredths, is read back as it was.
-        const back = await page.run(`[[1234500, 3], [12500, 3], [123450, 2], [120000, 2]].flatMap(([amount, decimals]) =>
+        const back = await page.run(`[[1234500, 3], [12500, 3], [123450, 2], [120000, 2], [1255, 3]].flatMap(([amount, decimals]) =>
           [{}, { least: 0, grouped: true }].map((how) => [amount, kit.writeNumber(amount / 10 ** decimals, decimals, how), decimals]))`);
         const lost = await page.run(`${JSON.stringify(back)}.filter(([amount, text, decimals]) => kit.parseAmount(text, decimals) !== amount)`);
         expect(!lost.length, JSON.stringify(lost));
