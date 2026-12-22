@@ -90,6 +90,7 @@ var readNames = slices.Concat([]string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
+	"spending_overview", "spending_breakdown",
 }, accountTools().reads, assetTools().reads, planTools().reads)
 
 var writeNames = slices.Concat([]string{
@@ -121,6 +122,7 @@ func (t *tools) register(s *sdk.Server) {
 	t.regularReads(s)
 	t.limitReads(s)
 	t.trendReads(s)
+	t.insightReads(s)
 	t.ruleReads(s)
 	t.categoryWrites(s)
 	t.excludeWrites(s)

@@ -199,8 +199,8 @@ var toolAnswers = map[string]toolAnswer{
 	"what_is_not_counted": {reads: []string{`{}`}, none: "takes nothing"},
 	"income_totals":       {args: "from to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
 	"list_categories":     {args: "from to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
-	"find_purchases": {args: "as categories category_id excluded from kind max merchant min mine minimum next persons text to uncategorised",
-		reads: []string{`{}`, `{"from":"2026-01-01"}`, `{"from":"2026-01-01","text":"e"}`}, probes: []probe{
+	"find_purchases": {args: "as categories category_id excluded from kind max merchant min mine minimum next no_merchant persons text to uncategorised",
+		reads: []string{`{}`, `{"from":"2026-01-01"}`, `{"from":"2026-01-01","text":"e"}`, `{"no_merchant":true}`}, probes: []probe{
 			toolProbe("word", `{"text":"{}"}`), toolProbe("payee", `{"text":"{}"}`), toolProbe("payee", `{"merchant":"{}"}`), toolProbe("amount", `{"text":"{}"}`),
 		}},
 	"list_merchants":                   {args: "from next to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
@@ -209,6 +209,8 @@ var toolAnswers = map[string]toolAnswer{
 	"list_regular_payments":            {reads: []string{`{}`}, none: "takes nothing"},
 	"list_category_limits":             {reads: []string{`{}`}, none: "takes nothing"},
 	"spending_trends":                  {args: "by category_id", reads: []string{`{"by":"week"}`, `{"by":"month"}`}, none: "the household's categories"},
+	"spending_overview":                {args: "date range", reads: []string{`{"range":"week"}`, `{"range":"month"}`, `{"range":"week","date":"2027-02-10"}`}, none: "takes a day"},
+	"spending_breakdown":               {args: "by range", reads: []string{`{"range":"week","by":"category"}`, `{"range":"week","by":"place"}`, `{"range":"month","by":"category"}`, `{"range":"month","by":"place"}`}, none: "counted accounts only"},
 	"list_category_rules":              {reads: []string{`{}`}, none: "takes nothing"},
 	"list_accounts":                    {reads: []string{`{}`}, none: "takes nothing"},
 	"list_account_transactions":        {args: "account before text", reads: []string{`{"account":"{account}"}`}, probes: []probe{toolProbe("account", `{"account":"{}"}`), toolProbe("account", `{"account":"{}","before":"2027-01-20"}`), {kind: "account", body: `{"account":"{}","before":"nonsense"}`, bad: true}}},
@@ -262,6 +264,7 @@ var excuses = []excuse{
 	{where: "GET /api/tickers", text: "EXBF.AMS", why: "the price source lists it for anyone"},
 	{where: "GET /api/tickers", text: "SMEN.DEX", why: "the price source lists it for anyone"},
 	{where: "tool find_ticker", text: "EXBF.AMS", why: "the price source lists it for anyone"},
+	{where: "tool spending_overview", text: "2027-02-07", why: "the last day of a calendar week, which is named whatever was paid in it"},
 	{where: "GET /api/insights", text: "2027-02-07", why: "the last day of a calendar week, which is named whatever was paid in it"},
 }
 

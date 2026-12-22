@@ -10,7 +10,7 @@ import (
 )
 
 func (t *tools) trendReads(s *sdk.Server) {
-	read(s, "spending_trends", "Counted spending by week (the last 8 periods) or month (the last 6), for all of it or one category: each period's total, soFar (the current one is not over), the line (the budget for all spending, otherwise the average of the finished periods; see lineKind), over (above the budget line), and the comparison with before, with the top three categories behind the change. same means less than one whole unit apart: say \"about the same\".", t.trends)
+	read(s, "spending_trends", "Counted spending by week (the last 8 periods) or month (the last 6), for all of it or one category: each period's total, soFar (the current one is not over), the line (the budget for all spending, otherwise the average of the finished periods; see lineKind), over (above the budget line), and the comparison with before, with the top three categories behind the change. same means less than one whole unit apart: say \"about the same\". An amount marked approximate is translated, or is a month's budget worked out from shares of the budget's periods: say about.", t.trends)
 }
 
 type trendsIn struct {
@@ -67,21 +67,33 @@ func (t *tools) trends(ctx context.Context, in trendsIn) (any, string, error) {
 		return noFigures("bars")
 	}
 	cur := page.Currency
+	// The page of the month says whether there is a rate, and whether this month's budget is a share.
+	month, err := t.view.Insights(ctx, t.me, model.InsightsMonth)
+	if err != nil {
+		return nil, "", err
+	}
+	translated := month.Rate != nil && cur.Code == month.Rate.To.Code
+	figure := func(c model.Cents) money { return figureOf(c, cur, !translated) }
 	opt := func(c *model.Cents) *money {
 		if c == nil {
 			return nil
 		}
-		m := amount(*c, cur)
+		m := figure(*c)
 		return &m
 	}
 	out := trendList{Currency: cur.Code, By: string(page.By), Category: page.Category, LineKind: string(page.Line), Bars: []trendBar{}}
 	for _, b := range page.Bars {
-		bar := trendBar{Label: shortened(b.Label), First: b.First, Last: b.Last, Total: amount(b.Total, cur), SoFar: b.SoFar, Over: b.Over, Line: opt(b.Line)}
-		bar.Compare.Against, bar.Compare.Diff, bar.Compare.Same = opt(b.Compare.Against), amount(b.Compare.Diff, cur), b.Compare.Same
+		bar := trendBar{Label: shortened(b.Label), First: b.First, Last: b.Last, Total: figure(b.Total), SoFar: b.SoFar, Over: b.Over, Line: opt(b.Line)}
+		bar.Compare.Against, bar.Compare.Diff, bar.Compare.Same = opt(b.Compare.Against), figure(b.Compare.Diff), b.Compare.Same
+		// A month's budget adds up shares of the periods' budgets; this month's is the card's, which says if it is one.
+		card := month.Hero.Budget
+		if by == model.TrendMonth && page.Line == model.LineBudget && bar.Line != nil && (!b.SoFar || card == nil || !card.Exact) {
+			bar.Line.Approximate, bar.Compare.Against.Approximate, bar.Compare.Diff.Approximate = true, true, true
+		}
 		bar.Compare.Top = []trendDiff{}
 		for _, d := range b.Compare.Top {
-			bar.Compare.Top = append(bar.Compare.Top, trendDiff{Category: d.Category, Total: amount(d.Total, cur),
-				Average: amount(d.Before, cur), Diff: amount(d.Diff, cur), Same: d.Same, Untrusted: categoryName{shortened(d.Name)}})
+			bar.Compare.Top = append(bar.Compare.Top, trendDiff{Category: d.Category, Total: figure(d.Total),
+				Average: figure(d.Before), Diff: figure(d.Diff), Same: d.Same, Untrusted: categoryName{shortened(d.Name)}})
 		}
 		out.Bars = append(out.Bars, bar)
 	}

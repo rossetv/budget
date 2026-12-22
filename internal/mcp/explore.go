@@ -184,6 +184,7 @@ type findIn struct {
 	CategoryID    int64  `json:"category_id,omitempty" jsonschema:"only transactions showing this category, by its id from list_categories"`
 	Uncategorised bool   `json:"uncategorised,omitempty" jsonschema:"only transactions with no category"`
 	Merchant      string `json:"merchant,omitempty" jsonschema:"only transactions from this shop, by the bank's own name for it (as in list_merchants); case and spacing do not matter"`
+	NoMerchant    bool   `json:"no_merchant,omitempty" jsonschema:"only transactions that name no shop: the place without a name in spending_breakdown"`
 	Text          string `json:"text,omitempty" jsonschema:"only transactions with this text in the name, the shop, the bank's text, the note or the category name, or this amount; case does not matter"`
 	rowFilter
 	Min        *string  `json:"min,omitempty" jsonschema:"only transactions of at least this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
@@ -291,6 +292,9 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	if in.CategoryID != 0 && in.Uncategorised {
 		return nil, "", badInput{"uncategorised", "uncategorised and category_id cannot both be asked for."}
 	}
+	if in.NoMerchant && in.Merchant != "" {
+		return nil, "", badInput{"no_merchant", "no_merchant and merchant cannot both be asked for."}
+	}
 	f := view.Filter{From: r.From, To: r.To, CategoryID: in.CategoryID, Uncategorised: in.Uncategorised,
 		Merchant: in.Merchant, Text: in.Text, Excluded: in.Excluded, Categories: in.Categories}
 	var who map[int64]string
@@ -349,6 +353,9 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	}
 	if nobody {
 		page.Purchases = nil
+	}
+	if in.NoMerchant {
+		page.Purchases = slices.DeleteFunc(page.Purchases, func(p view.Found) bool { return model.MerchantKey(p.Merchant) != "" })
 	}
 	all := page.Purchases
 	from := min(offset, len(all))
