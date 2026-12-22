@@ -12,6 +12,7 @@
   let watchers = [];
   let frame = 0;
   let closing = false;
+  let closes = 0; // what is left of an earlier close must not end a later one
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
@@ -204,6 +205,7 @@
   function shut(dragged = 0) {
     if (sheet.hidden || closing) return;
     closing = true;
+    const mine = ++closes;
     shown = null;
     // A field removed from the page may fire no blur, so what it holds is saved now.
     pending?.();
@@ -222,7 +224,7 @@
       motion.play();
     }
     const end = () => {
-      if (!closing) return;
+      if (!closing || mine !== closes) return;
       closing = false;
       unwatch();
       sheet.hidden = true;
