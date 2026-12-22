@@ -1,0 +1,587 @@
+package rules
+
+import (
+	"errors"
+	"math/rand/v2"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// saver is a household with €150 a week from Monday, typed in, and €1,000 in the account. In 2026 the
+// Mondays of March are the 2nd, 9th, 16th, 23rd and 30th.
+type saver struct {
+	*history
+	g model.GoalLedger
+}
+
+func newSaver(t *testing.T) *saver {
+	h := newHistory(t)
+	h.Budgets = []model.BudgetItem{weeklyFrom("", 1, 15000)}
+	h.balance(100000)
+	h.buy("2026-02-03 09:00", 100)
+	return &saver{history: h, g: model.GoalLedger{Zone: "Europe/Dublin"}}
+}
+
+func weeklyFrom(first model.Date, day int, amount model.Cents) model.BudgetItem {
+	return model.BudgetItem{First: first, Budget: model.Budget{Amount: amount, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: day}}}
+}
+
+func monthlyFrom(first model.Date, amount model.Cents) model.BudgetItem {
+	return model.BudgetItem{First: first, Budget: model.Budget{Amount: amount, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}}
+}
+
+// goal adds one, saving an amount a week from a day on unless the amount is 0.
+func (s *saver) goal(price model.Cents, from model.Date, amount model.Cents) int64 {
+	id := int64(len(s.g.Goals) + 1)
+	s.g.Goals = append(s.g.Goals, model.Goal{ID: id, GoalDetails: model.GoalDetails{Name: "Bicycle", Price: price}, Currency: "EUR"})
+	if amount > 0 {
+		s.rate(id, from, amount, model.Weekly)
+	}
+	return id
+}
+
+func (s *saver) rate(id int64, from model.Date, amount model.Cents, every model.Length) {
+	s.g.Rates = append(s.g.Rates, model.GoalRate{Goal: id, From: from, Amount: amount, Every: every})
+}
+
+func (s *saver) move(id int64, day model.Date, kind model.MoveKind, amount model.Cents) {
+	s.g.Moves = append(s.g.Moves, model.GoalMove{Goal: id, Day: day, Kind: kind, Amount: amount})
+}
+
+func (s *saver) on(at string) *Rules {
+	l := s.Ledger
+	l.Accounts = slices.Clone(l.Accounts)
+	l.Accounts[0].LastRead = s.clock(at)
+	return NewWithGoals(l, s.clock(at), nil, s.g)
+}
+
+// pin stores what is due, as the store does.
+func (s *saver) pin(at string) {
+	w := s.on(at).Due()
+	s.g.Moves = append(s.g.Moves, w.Moves...)
+	s.g.Settled = append(s.g.Settled, w.Settled...)
+}
+
+// takes lists what is due as day, goal and amount.
+func takes(r *Rules) []model.GoalMove {
+	var out []model.GoalMove
+	for _, m := range r.Due().Moves {
+		out = append(out, model.GoalMove{Goal: m.Goal, First: m.First, Amount: m.Amount})
+	}
+	return out
+}
+
+func took(id int64, first model.Date, amount model.Cents) model.GoalMove {
+	return model.GoalMove{Goal: id, First: first, Amount: amount}
+}
+
+func sameTakes(t *testing.T, r *Rules, want ...model.GoalMove) {
+	t.Helper()
+	if got := takes(r); !slices.Equal(got, want) {
+		t.Errorf("due %+v, want %+v", got, want)
+	}
+}
+
+func netOf(p model.PeriodSum) model.Cents {
+	if p.Budget == nil {
+		return -1
+	}
+	return *p.Budget
+}
+
+func TestAChangeMadeTodayLeavesTheCurrentPeriodAlone(t *testing.T) {
+	s := newSaver(t)
+	s.goal(52000, "2026-03-16", 2000)
+	r := s.on("2026-03-11 12:00")
+	now := r.Now()
+	sameTakes(t, r)
+	if p := r.Period(0); netOf(p) != 15000 || p.Saving != 0 || now.BudgetLeft != 15000 || now.Saved != 0 {
+		t.Errorf("this week %+v, now %+v", p, now)
+	}
+	if now.NextBudget == nil || *now.NextBudget != 13000 {
+		t.Errorf("next week's budget %v, want 13000", now.NextBudget)
+	}
+
+	s.rate(1, "2026-03-23", 5000, model.Weekly)
+	r = s.on("2026-03-16 00:30")
+	now = r.Now()
+	if again := r.Split("2026-03-16", 15000); again != nil {
+		t.Errorf("the period already saved for would save %+v again", again)
+	}
+	sameTakes(t, r, took(1, "2026-03-16", 2000))
+	if p := r.Period(0); netOf(p) != 13000 || p.Saving != 2000 || now.Saved != 2000 || now.BudgetLeft != 13000 || now.Extra != 85000 || *now.NextBudget != 10000 {
+		t.Errorf("next week %+v, now %+v", p, now)
+	}
+}
+
+func TestEveryPeriodMissedIsSavedAtOnceEachBuildingOnTheLast(t *testing.T) {
+	s := newSaver(t)
+	s.goal(2500, "2026-03-09", 1000)
+	r := s.on("2026-04-01 12:00")
+	sameTakes(t, r, took(1, "2026-03-09", 1000), took(1, "2026-03-16", 1000), took(1, "2026-03-23", 500))
+	if n := len(r.Due().Settled); n != 4 {
+		t.Errorf("%d periods are settled, want the one that took nothing too", n)
+	}
+	if p := r.Period(1); p.Saving != 500 || *p.LeftOver != 14500 {
+		t.Errorf("last week %+v", p)
+	}
+}
+
+func TestOnePeriodIsSharedInTheOrderTheGoalsWereAdded(t *testing.T) {
+	s := newSaver(t)
+	s.goal(300, "2026-03-09", 10000) // its price is reached part way
+	s.goal(90000, "2026-03-09", 10000)
+	s.goal(90000, "2026-03-09", 10000) // the budget runs out here
+	s.goal(90000, "2026-03-09", 10000)
+	r := s.on("2026-03-09 12:00")
+	sameTakes(t, r, took(1, "2026-03-09", 300), took(2, "2026-03-09", 10000), took(3, "2026-03-09", 4700))
+	if p := r.Period(0); netOf(p) != 0 || p.Saving != 15000 {
+		t.Errorf("this week %+v", p)
+	}
+}
+
+func TestAPeriodThatTookNothingIsNeverSavedForLater(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(1000, "2026-03-09", 1000)
+	s.move(id, "2026-03-03", model.MovePutIn, 1000)
+	s.pin("2026-03-18 12:00")
+	s.move(id, "2026-03-18", model.MoveTakenOut, -600)
+	sameTakes(t, s.on("2026-03-18 13:00"))
+	sameTakes(t, s.on("2026-03-23 12:00"), took(id, "2026-03-23", 600))
+}
+
+func TestABoughtGoalSavesNoMoreAndItsPeriodKeepsWhatItTook(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(9000, "2026-03-09", 1000)
+	s.pin("2026-03-10 12:00")
+	s.g.Goals[0].Bought = "2026-03-11"
+	s.move(id, "2026-03-11", model.MoveReleased, -1000)
+	r := s.on("2026-03-11 12:00")
+	now := r.Now()
+	if p := r.Period(0); netOf(p) != 14000 || p.Saving != 1000 || now.Saved != 0 || now.Extra != 86000 {
+		t.Errorf("this week %+v, now %+v", p, now)
+	}
+	sameTakes(t, s.on("2026-03-24 12:00"))
+}
+
+func TestABudgetRecutFromMonthsToWeeksSavesNoDayTwice(t *testing.T) {
+	s := newSaver(t)
+	s.Budgets = []model.BudgetItem{monthlyFrom("", 60000)}
+	s.goal(90000, "", 0)
+	s.rate(1, "2026-03-01", 10000, model.Monthly)
+	s.pin("2026-03-05 12:00")
+	s.Budgets = append(s.Budgets, weeklyFrom("2026-03-16", 1, 15000))
+	r := s.on("2026-04-08 12:00")
+	// The weeks of 16, 23 and 30 March begin inside the month already saved for.
+	sameTakes(t, r, took(1, "2026-04-06", 2300))
+	if got := s.on("2026-03-17 12:00"); got.Split("2026-03-23", 15000) != nil || got.Now().NextBudget != nil {
+		t.Errorf("a week inside the settled month would save %+v", got.Split("2026-03-23", 15000))
+	}
+}
+
+func TestABudgetStartingMidWeekSavesNoDayTwice(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "2026-03-09", 1000)
+	s.pin("2026-03-09 12:00")
+	s.Budgets = append(s.Budgets, weeklyFrom("2026-03-11", 3, 14000))
+	r := s.on("2026-03-18 12:00")
+	sameTakes(t, r, took(1, "2026-03-18", 1000))
+	if p := r.Period(1); p.First != "2026-03-11" || p.Saving != 0 || netOf(p) != 14000 {
+		t.Errorf("the week of the new budget %+v", p)
+	}
+}
+
+func TestMovingTheTrackingStartToTodayKeepsTheSavingOfThePeriod(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "2026-03-09", 1000)
+	s.pin("2026-03-09 12:00")
+	s.Installation.TrackFrom = "2026-03-12"
+	r := s.on("2026-03-12 12:00")
+	if p := r.Period(0); p.First != "2026-03-12" || p.Saving != 1000 || netOf(p) != 14000 {
+		t.Errorf("this week %+v", p)
+	}
+	sameTakes(t, r)
+}
+
+func TestAMatchedPeriodSavesOnceItsTransferShows(t *testing.T) {
+	s := newSaver(t)
+	s.history = usual(t)
+	s.goal(90000, "2026-04-01", 2000)
+	r := s.on("2026-04-02 12:00")
+	sameTakes(t, r)
+	if _, next := r.Next(); next == nil || *next != 45000 || r.Room(0) != 43000 {
+		t.Errorf("before the transfer, next %v and room %d", next, r.Room(0))
+	}
+	s.pin("2026-04-02 12:00")
+	s.pocketIn("savings", "2026-04-03 07:10", 45000)
+	r = s.on("2026-04-03 12:00")
+	sameTakes(t, r, took(1, "2026-04-01", 2000))
+	if p := r.Period(0); netOf(p) != 43000 || p.Saving != 2000 {
+		t.Errorf("this week %+v", p)
+	}
+}
+
+func TestMoneyBelowWhatIsSavedShowsAsShortAndNothingGoesIn(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(90000, "", 0)
+	s.move(id, "2026-03-03", model.MovePutIn, 46500)
+	s.balance(44000)
+	r := s.on("2026-03-11 12:00")
+	now := r.Now()
+	if now.Saved != 46500 || now.BudgetLeft != 0 || now.Extra != -2500 || now.Pace == nil || now.Pace.Kind != model.PaceSpent {
+		t.Errorf("now %+v, pace %+v", now, now.Pace)
+	}
+	if err := r.CheckPutIn(id, 1); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("putting in gave %v", err)
+	}
+}
+
+func TestMoneyGoesInFromExtraAndOutFromWhatIsSaved(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(20000, "", 0)
+	big := s.goal(500000, "", 0)
+	bought, dollars, gone := s.goal(100, "", 0), s.goal(100, "", 0), s.goal(100, "", 0)
+	s.g.Goals[bought-1].Bought, s.g.Goals[dollars-1].Currency, s.g.Goals[gone-1].Removed = "2026-03-02", "USD", "2026-03-02"
+	s.move(id, "2026-03-03", model.MovePutIn, 5000)
+	s.move(dollars, "2026-03-03", model.MovePutIn, 70)
+	s.move(bought, "2026-03-03", model.MovePutIn, 90)
+	r := s.on("2026-03-11 12:00")
+	if now := r.Now(); now.Saved != 5000 || now.Extra != 80000 {
+		t.Fatalf("now %+v", now)
+	}
+	for _, c := range []struct {
+		name string
+		got  error
+		want error
+	}{
+		{"what is still needed", r.CheckPutIn(id, 15000), nil},
+		{"more than is needed", r.CheckPutIn(id, 15001), model.ErrNotEnough},
+		{"all of Extra", r.CheckPutIn(big, 80000), nil},
+		{"more than Extra", r.CheckPutIn(big, 80001), model.ErrNotEnough},
+		{"no amount", r.CheckPutIn(id, -1), model.ErrNotEnough},
+		{"all that is saved", r.CheckTakeOut(id, 5000), nil},
+		{"more than is saved", r.CheckTakeOut(id, 5001), model.ErrNotEnough},
+		{"a bought goal", r.CheckPutIn(bought, 1), model.ErrBought},
+		{"another currency", r.CheckTakeOut(dollars, 1), model.ErrOtherCurrency},
+		{"a removed goal", r.CheckPutIn(gone, 1), model.ErrNotFound},
+	} {
+		if !errors.Is(c.got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, c.got, c.want)
+		}
+	}
+	if row, err := r.Goal(dollars); err != nil || !row.Dormant || row.Currency.Code != "USD" || row.Saved != 70 {
+		t.Errorf("the dollar goal %+v %v", row, err)
+	}
+	if _, err := r.Goal(gone); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a removed goal gave %v", err)
+	}
+}
+
+func TestAnAmountIsAlwaysConvertedFromHowItWasSet(t *testing.T) {
+	s := newSaver(t)
+	s.Budgets = []model.BudgetItem{monthlyFrom("", 60000)}
+	id := s.goal(900000, "", 0)
+	s.rate(id, "2026-03-01", 10000, model.Monthly)
+	saving := func() model.Cents {
+		row, err := s.on("2026-03-11 12:00").Goal(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row.Saving
+	}
+	month := saving()
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 15000)}
+	week := saving()
+	s.Budgets = []model.BudgetItem{monthlyFrom("", 60000)}
+	if month != 10000 || week != 2300 || saving() != 10000 {
+		t.Errorf("a month %d, a week %d, a month again %d", month, week, saving())
+	}
+	r := s.on("2026-03-11 12:00")
+	for _, c := range []struct {
+		amount   model.Cents
+		from, to model.Length
+		want     model.Cents
+	}{
+		{100, model.Daily, model.Weekly, 700},
+		{700, model.Weekly, model.Daily, 100},
+		{1600, model.Daily, model.Monthly, 48700},
+		{2300, model.Weekly, model.Monthly, 10001},
+		{7, model.Weekly, model.Daily, 1},
+		{3, model.Weekly, model.Daily, 0},
+	} {
+		if got := r.Convert(c.amount, c.from, c.to); got != c.want {
+			t.Errorf("%d a %s is %d a %s, want %d", c.amount, c.from, got, c.to, c.want)
+		}
+	}
+}
+
+func TestALaterChangeReplacesOneThatWasStillToCome(t *testing.T) {
+	s := newSaver(t)
+	s.goal(900000, "2026-04-06", 5000)
+	s.rate(1, "2026-03-16", 1000, model.Weekly)
+	sameTakes(t, s.on("2026-04-06 12:00"),
+		took(1, "2026-03-16", 1000), took(1, "2026-03-23", 1000), took(1, "2026-03-30", 1000), took(1, "2026-04-06", 1000))
+}
+
+func TestRoomIsWhatTheOtherGoalsLeaveOfTheWholeBudget(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "2026-03-16", 1000)
+	s.goal(200, "2026-03-16", 500) // takes only what remains of its price
+	third := s.goal(5000, "", 0)
+	r := s.on("2026-03-11 12:00")
+	if r.Room(0) != 13800 || r.Room(third) != 5000 || r.Room(1) != 14800 || r.Room(99) != 0 {
+		t.Errorf("room %d, %d, %d", r.Room(0), r.Room(third), r.Room(1))
+	}
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 800)}
+	r = s.on("2026-03-11 12:00")
+	if r.Room(0) != 0 || r.Presets(5000) != nil {
+		t.Errorf("with the budget below what goals save, room %d and presets %v", r.Room(0), r.Presets(5000))
+	}
+	// The goal added first is served first, so the second is left nothing and has no date.
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 800)}
+	row, _ := r.Goal(2)
+	if row.Saving != 500 || row.Finish != "" || row.State != model.GoalNoPlan {
+		t.Errorf("the goal left without %+v", row)
+	}
+}
+
+func TestWithoutABudgetNothingIsSavedOrOffered(t *testing.T) {
+	s := newSaver(t)
+	s.Budgets = []model.BudgetItem{{Budget: model.Budget{Matched: true}}}
+	id := s.goal(9000, "2026-03-09", 1000)
+	r := s.on("2026-03-18 12:00")
+	sameTakes(t, r)
+	_, next := r.Next()
+	row, _ := r.Goal(id)
+	if next != nil || r.Room(0) != 0 || r.Presets(9000) != nil || row.Finish != "" || r.CheckPutIn(id, 9000) != nil {
+		t.Errorf("next %v, room %d, row %+v", next, r.Room(0), row)
+	}
+}
+
+func TestAGoalSaysHowItIsGoing(t *testing.T) {
+	// Today is Wednesday 11 March, and €10 a week from the 16th finishes €40 in the week of 6 April.
+	for _, c := range []struct {
+		name   string
+		target model.Date
+		amount model.Cents
+		resume model.Cents
+		saved  model.Cents
+		want   model.GoalState
+		off    int
+	}{
+		{"with no date", "", 1000, 0, 0, model.GoalSaving, 0},
+		{"the week it is wanted", "2026-04-08", 1000, 0, 0, model.GoalOnTrack, 0},
+		{"a week early", "2026-04-13", 1000, 0, 0, model.GoalOnTrack, 0},
+		{"three weeks early", "2026-04-27", 1000, 0, 0, model.GoalEarly, 3},
+		{"two weeks late", "2026-03-23", 1000, 0, 0, model.GoalLate, 2},
+		{"past its date", "2026-02-25", 1000, 0, 0, model.GoalOverDate, 2},
+		{"paused", "2026-04-08", 0, 1000, 0, model.GoalPaused, 0},
+		{"turned off", "", 0, 0, 0, model.GoalNoPlan, 0},
+		{"saved in full", "2026-02-25", 1000, 0, 4000, model.GoalDone, 0},
+	} {
+		s := newSaver(t)
+		id := s.goal(4000, "", 0)
+		s.g.Goals[0].Target = c.target
+		s.g.Rates = []model.GoalRate{{Goal: id, From: "2026-03-16", Amount: c.amount, Resume: c.resume, Every: model.Weekly}}
+		if c.saved > 0 {
+			s.move(id, "2026-03-03", model.MovePutIn, c.saved)
+		}
+		row, err := s.on("2026-03-11 12:00").Goal(id)
+		if err != nil || row.State != c.want || row.Off != c.off || row.Resume != c.resume {
+			t.Errorf("%s: %s %d, resume %d, want %s %d", c.name, row.State, row.Off, row.Resume, c.want, c.off)
+		}
+		if c.name == "with no date" && (row.Saving != 1000 || row.Periods != 4 || row.Finish != "2026-04-06" || !row.Ready || row.Room != 4000) {
+			t.Errorf("%s: %+v", c.name, row)
+		}
+	}
+}
+
+func TestADateAndAnAmountAnswerEachOther(t *testing.T) {
+	s := newSaver(t)
+	r := s.on("2026-03-11 12:00") // saving starts on Monday 16 March
+	for _, c := range []struct {
+		by   model.Date
+		want model.Cents
+	}{
+		{"2026-04-06", 2500},
+		{"2026-04-12", 2500},
+		{"2026-04-07", 2500},
+		{"2026-04-13", 2000},
+		{"2026-03-12", 15000}, // too soon: the most there is
+	} {
+		if got := r.AmountBy(0, 10000, c.by); got != c.want {
+			t.Errorf("by %s: %d, want %d", c.by, got, c.want)
+		}
+	}
+	if got := r.AmountBy(0, 10001, "2026-04-06"); got != 2501 {
+		t.Errorf("a cent more over four weeks: %d", got)
+	}
+	if n, last := r.Finish(10000, 3000); n != 4 || last != "2026-04-06" {
+		t.Errorf("finish %d %s", n, last)
+	}
+	// The dearest thing at a cent a week still has a date that can be written.
+	n, last := r.Finish(1_000_000_000_000, 1)
+	if _, err := model.ParseDate(string(last)); n != 1_000_000_000_000 || err != nil || last < "2200-01-01" {
+		t.Errorf("finish %d %q", n, last)
+	}
+
+	s.Budgets = []model.BudgetItem{{Budget: model.Budget{Amount: 90000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}}}
+	r = s.on("2026-03-11 12:00")
+	if n, last := r.Finish(300, 100); n != 3 || last != "2026-05-31" {
+		t.Errorf("months from the 31st: %d %s", n, last)
+	}
+	if got := r.AmountBy(0, 300, "2026-05-30"); got != 150 {
+		t.Errorf("two months fit before 30 May, got %d", got)
+	}
+}
+
+func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
+	amounts := func(p []model.GoalPreset) []model.Cents {
+		var out []model.Cents
+		for _, x := range p {
+			out = append(out, x.Amount)
+		}
+		return out
+	}
+	s := newSaver(t)
+	// Without history they are 5, 10 and 15 in a hundred of €150.
+	s.Entries = nil
+	for _, c := range []struct {
+		remaining model.Cents
+		want      []model.Cents
+	}{
+		{90000, []model.Cents{700, 1500, 2200}},
+		{1050, []model.Cents{700, 1100, 1100}},
+	} {
+		if got := amounts(s.on("2026-03-11 12:00").Presets(c.remaining)); !slices.Equal(got, c.want) {
+			t.Errorf("for %d: %v, want %v", c.remaining, got, c.want)
+		}
+	}
+	// Three closed weeks that left €78 in the middle one.
+	s = newSaver(t)
+	s.buy("2026-02-17 12:00", 7200)
+	s.buy("2026-02-24 12:00", 7100)
+	s.buy("2026-03-03 12:00", 9000)
+	s.Entries = s.Entries[1:]
+	if got := amounts(s.on("2026-03-11 12:00").Presets(90000)); !slices.Equal(got, []model.Cents{1900, 3900, 5500}) {
+		t.Errorf("from what is usually left: %v", got)
+	}
+	// So little left still gives three amounts apart.
+	s = newSaver(t)
+	s.buy("2026-02-17 12:00", 14700)
+	s.buy("2026-02-24 12:00", 14700)
+	s.buy("2026-03-03 12:00", 14700)
+	s.Entries = s.Entries[1:]
+	if got := amounts(s.on("2026-03-11 12:00").Presets(90000)); !slices.Equal(got, []model.Cents{100, 200, 300}) {
+		t.Errorf("from very little left: %v", got)
+	}
+	// Usually nothing left goes back to shares of the budget.
+	s.buy("2026-02-18 12:00", 20000)
+	s.buy("2026-02-25 12:00", 20000)
+	if got := amounts(s.on("2026-03-11 12:00").Presets(90000)); !slices.Equal(got, []model.Cents{700, 1500, 2200}) {
+		t.Errorf("when nothing is usually left: %v", got)
+	}
+}
+
+func TestLeftoverIsOfferedOnceAndNeverCountsWhatWasSaved(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(90000, "2026-03-09", 1000)
+	s.buy("2026-03-10 12:00", 10000)
+	offer := s.on("2026-03-18 12:00").Leftover()
+	if want := (model.GoalLeftover{Amount: 4000, First: "2026-03-09", Last: "2026-03-15"}); offer == nil || *offer != want {
+		t.Fatalf("offered %+v", offer)
+	}
+	s.g.Goals[0].Price = 2500
+	if o := s.on("2026-03-18 12:00").Leftover(); o == nil || o.Amount != 500 {
+		t.Errorf("for a goal needing 500, offered %+v", o)
+	}
+	s.g.Goals[0].Price = 90000
+	s.balance(2000 + 14000 + 700)
+	if o := s.on("2026-03-18 12:00").Leftover(); o == nil || o.Amount != 700 {
+		t.Errorf("with 700 of Extra, offered %+v", o)
+	}
+	s.g.Moves = append(s.g.Moves, model.GoalMove{Goal: id, Day: "2026-03-18", Kind: model.MoveLeftover, Amount: 100, First: "2026-03-09", Last: "2026-03-15"})
+	if o := s.on("2026-03-18 12:00").Leftover(); o != nil {
+		t.Errorf("offered again %+v", o)
+	}
+}
+
+func TestSavingGoesByTheAdminsZoneWhoeverIsLooking(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "2026-03-16", 1000)
+	s.g.Zone = "Pacific/Kiritimati" // 14 hours ahead: Monday there while it is Sunday in Dublin
+	r := s.on("2026-03-15 12:00")
+	sameTakes(t, r, took(1, "2026-03-16", 1000))
+	if now := r.Now(); r.Today() != "2026-03-15" || now.Saved != 1000 || r.Period(0).Saving != 0 {
+		t.Errorf("today %s, now %+v", r.Today(), now)
+	}
+	s.g.Zone = ""
+	sameTakes(t, s.on("2026-03-15 12:00"))
+}
+
+func TestGoalsThatHoldAndSaveNothingLeaveEveryFigureAsItWas(t *testing.T) {
+	h := usual(t)
+	h.buy("2026-03-18 12:00", 5000)
+	h.buy("2026-03-26 12:00", 9000)
+	h.balance(60000)
+	s := &saver{history: h}
+	s.goal(9000, "", 0)
+	with, without := s.on("2026-03-27 12:00"), h.asOf("2026-03-27 12:00")
+	for ago := range without.Oldest() + 1 {
+		if a, b := with.Period(ago), without.Period(ago); !reflect.DeepEqual(a, b) {
+			t.Errorf("period %d: %+v, without goals %+v", ago, a, b)
+		}
+	}
+	if a, b := with.Now(), without.Now(); !reflect.DeepEqual(a, b) || !reflect.DeepEqual(with.Keep(), without.Keep()) {
+		t.Errorf("now %+v, without goals %+v", a, b)
+	}
+}
+
+func TestTheSumHoldsAndPinningChangesNothingOverManyMadeUpHouseholds(t *testing.T) {
+	for seed := range uint64(40) {
+		random := rand.New(rand.NewPCG(seed, 1))
+		s := newSaver(t)
+		s.Budgets = []model.BudgetItem{weeklyFrom("", 1, model.Cents(1+random.IntN(20000)))}
+		for range random.IntN(5) {
+			price := model.Cents(1 + random.IntN(40000))
+			id := s.goal(price, model.Date("2026-03-02").AddDays(7*random.IntN(3)), model.Cents(random.IntN(9000)))
+			if random.IntN(2) == 0 {
+				s.move(id, "2026-02-27", model.MovePutIn, model.Cents(1+random.IntN(int(price))))
+			}
+		}
+		for i := range 6 {
+			s.buy(string(model.Date("2026-03-03").AddDays(7*i))+" 12:00", model.Cents(random.IntN(20000)))
+		}
+		s.balance(model.Cents(random.IntN(60000) - 5000))
+		step := &saver{history: s.history, g: s.g}
+		for day := model.Date("2026-03-02"); day <= "2026-04-08"; day = day.AddDays(7) {
+			step.pin(string(day) + " 12:00")
+		}
+		const last = "2026-04-08 12:00"
+		r, pinned := s.on(last), step.on(last)
+		if got, want := step.g.Moves[len(s.g.Moves):], r.Due().Moves; !slices.Equal(got, want) {
+			t.Fatalf("seed %d: pinned week by week %+v, all at once %+v", seed, got, want)
+		}
+		now := r.Now()
+		if !reflect.DeepEqual(now, pinned.Now()) || len(pinned.Due().Settled) != 0 {
+			t.Fatalf("seed %d: now %+v, pinned %+v, still due %+v", seed, now, pinned.Now(), pinned.Due())
+		}
+		balance := s.Accounts[0].Amount
+		if now.BudgetLeft+now.Extra+now.Saved != balance || now.BudgetLeft < 0 || now.BudgetLeft > max(0, balance-now.Saved) || (now.Extra < 0) != (balance < now.Saved) {
+			t.Fatalf("seed %d: balance %d, now %+v", seed, balance, now)
+		}
+		for _, g := range s.g.Goals {
+			if row, _ := r.Goal(g.ID); row.Saved > g.Price {
+				t.Fatalf("seed %d: %d saved of %d", seed, row.Saved, g.Price)
+			}
+		}
+		for ago := range r.Oldest() + 1 {
+			if p := r.Period(ago); *p.Budget < 0 || *p.Budget+p.Saving != s.Budgets[0].Amount {
+				t.Fatalf("seed %d: period %+v", seed, p)
+			}
+		}
+	}
+}
