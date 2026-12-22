@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -216,14 +217,20 @@ func TestGoalsTwoPeopleCannotPutInMoreThanThereIs(t *testing.T) {
 	if _, err := h.MoveGoalMoney(t.Context(), h.sam, two.ID, in); !errors.Is(err, model.ErrNotEnough) {
 		t.Errorf("more than Extra gave %v", err)
 	}
-	in.Amount = 40001
-	if _, err := h.MoveGoalMoney(t.Context(), h.sam, one.ID, in); !errors.Is(err, model.ErrNotEnough) {
+	small := h.add(h.alex, thing("Paddle", 1000))
+	in.Amount = 1001
+	if _, err := h.MoveGoalMoney(t.Context(), h.sam, small.ID, in); !errors.Is(err, model.ErrNotEnough) {
 		t.Errorf("more than is needed gave %v", err)
 	}
 	g := thing("Boat", 90000)
 	g.First = 33001
 	if _, err := h.AddGoal(t.Context(), h.sam, g); !errors.Is(err, model.ErrNotEnough) {
 		t.Errorf("buying now more than Extra gave %v", err)
+	}
+	g = thing("Boat", 100)
+	g.First = 101
+	if _, err := h.AddGoal(t.Context(), h.sam, g); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("a first amount above the price gave %v", err)
 	}
 }
 
@@ -560,9 +567,190 @@ func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) 
 	if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, model.GoalMoneyInput{Kind: model.AskTakeOut, Amount: 100}); !errors.Is(err, model.ErrOtherCurrency) {
 		t.Errorf("taking out gave %v", err)
 	}
+	if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100}); !errors.Is(err, model.ErrOtherCurrency) {
+		t.Errorf("putting in gave %v", err)
+	}
 	if _, err := h.MarkGoalBought(t.Context(), h.alex, row.ID, ""); !errors.Is(err, model.ErrOtherCurrency) {
 		t.Errorf("buying gave %v", err)
 	}
 	_, err = h.RemoveGoal(t.Context(), h.alex, row.ID)
 	h.must(err)
+}
+
+// recounted changes the budget's currency between the reading of a request and its transaction.
+type recounted struct{ model.GoalStore }
+
+func (s recounted) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (int64, error) {
+	return s.GoalStore.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+		l.Accounts = slices.Clone(l.Accounts)
+		for i := range l.Accounts {
+			l.Accounts[i].Currency = "USD"
+		}
+		return change(l, g)
+	})
+}
+
+func TestGoalsMoneyTypedForAnotherBudgetCurrencyIsNotMoved(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	row := h.add(h.alex, thing("Canoe", 9000))
+	h.View.goals = recounted{h.View.goals}
+	in := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100}
+	if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, in); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestGoalsALeftoverFromPastALookBackIsNotInTheHistory(t *testing.T) {
+	t.Parallel()
+	h, id := limited(t)
+	h.move(h.alex, id, model.AskLeftover, 17000)
+	all, some := h.goals(h.alex).Goals[0], h.goals(h.sam).Goals[0]
+	if len(all.History) != 2 || len(some.History) != 0 || some.Saved != 22000 {
+		t.Errorf("Alex %+v, Sam %+v saved %d", all.History, some.History, some.Saved)
+	}
+}
+
+func TestGoalsANameGuessesNoCategoryFromAShopPastALookBack(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t, named(bought("2027-04-20", "1111", 700), "Pier Outfitters"))
+	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Outfitters", ptr(model.CategoryShopping)))
+	h.limit(h.sam, model.LookBackPeriod)
+	ask := model.GoalPlanAsk{Name: "Pier Outfitters voucher", Price: 5000}
+	for _, c := range []struct {
+		who  model.Person
+		want int64
+	}{{h.alex, model.CategoryShopping}, {h.sam, 0}} {
+		got, err := h.SuggestGoalPlan(t.Context(), c.who, ask)
+		h.must(err)
+		if added := h.add(c.who, thing(ask.Name, ask.Price)); got.Category != c.want || added.Category != c.want {
+			t.Errorf("%s: suggested %d, added %d, want %d", c.who.Name, got.Category, added.Category, c.want)
+		}
+	}
+}
+
+// zoned is a goal home at a moment, with the admin, whose zone goals go by, and Sam each in a zone and Sam
+// seeing only their own current week. The weeks start on Monday, and last week's purchase is the only one of it.
+func zoned(t *testing.T, at time.Time, admins, sams string) (*home, int64) {
+	t.Helper()
+	h := goalHome(t)
+	h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{TimeZone: &admins}))
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{TimeZone: &sams}))
+	h.limit(h.sam, model.LookBackPeriod)
+	h.now = at
+	return h, h.add(h.alex, thing("Canoe", 90000)).ID
+}
+
+func TestGoalsAMemberWhereTheWeekHasNotBegunCanDoAllThatThePageShows(t *testing.T) {
+	t.Parallel()
+	// Monday for the admin, still Sunday for Sam.
+	h, id := zoned(t, time.Date(2027, 5, 10, 1, 0, 0, 0, time.UTC), "Europe/Dublin", "America/New_York")
+	page := h.goals(h.sam)
+	if all := h.goals(h.alex); page.Extra != all.Extra || page.First != all.First || page.Every != all.Every {
+		t.Errorf("Sam is shown %d from %s, the admin %d from %s", page.Extra, page.First, all.Extra, all.First)
+	}
+	ask, err := h.SuggestGoalPlan(t.Context(), h.sam, model.GoalPlanAsk{Name: "Tent", Price: 100})
+	h.must(err)
+	if ask.Extra != page.Extra {
+		t.Errorf("a new goal is told of %d, the page of %d", ask.Extra, page.Extra)
+	}
+	if page.Leftover == nil {
+		t.Fatal("no leftover is offered")
+	}
+	h.move(h.sam, id, model.AskLeftover, page.Leftover.Amount)
+	h.move(h.sam, id, model.AskPutIn, h.goals(h.sam).Extra)
+	// Sam's week still holds the purchase of the 3rd, which the admin's no longer does.
+	recent := listed(t, h, h.sam, id)
+	if len(recent) != 1 {
+		t.Fatalf("Sam may pick %v", recent)
+	}
+	_, err = h.MarkGoalBought(t.Context(), h.sam, id, recent[0])
+	h.must(err)
+}
+
+func TestGoalsAMemberWhereTheWeekHasBegunCannotTieAPurchaseThePageHides(t *testing.T) {
+	t.Parallel()
+	// Sunday for the admin, already Monday for Sam.
+	h, id := zoned(t, time.Date(2027, 5, 9, 20, 0, 0, 0, time.UTC), "Europe/Dublin", "Pacific/Auckland")
+	old := h.purchaseOf(3000)
+	if got := listed(t, h, h.sam, id); len(got) != 0 {
+		t.Fatalf("Sam may pick %v", got)
+	}
+	if _, err := h.MarkGoalBought(t.Context(), h.sam, id, old); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestGoalsAllThatExtraShowsGoesInThoughTheGoalShowsTheSameAndNeedsMore(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	// Extra is 829.95 and the second goal needs 829.96: both show as 691.63 pounds.
+	h.goal(5, 0, "2027-05-03", 5)
+	h.goal(82996, 0, "2027-05-03", 0)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	page := h.goals(h.sam)
+	id := page.Goals[1].ID
+	if page.Extra != 69163 || page.Goals[1].Price != 69163 {
+		t.Fatalf("extra %d, price %d", page.Extra, page.Goals[1].Price)
+	}
+	h.move(h.sam, id, model.AskPutIn, page.Extra)
+	if got := h.goals(h.alex); got.Extra != 0 || got.Goals[1].Saved != 82995 {
+		t.Errorf("extra %d, saved %d", got.Extra, got.Goals[1].Saved)
+	}
+}
+
+func TestGoalsTheLeftoverFillsAGoalByWhatItShowsAsStillNeeded(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t, bought("2027-04-27", "1111", 3000))
+	// 10.00 is needed, and 10.04 less 0.04 shows in pounds as 8.34, which is 10.01 back.
+	h.goal(1004, 0, "2027-05-03", 4)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	row := h.goals(h.sam).Goals[0]
+	if c := h.move(h.sam, row.ID, model.AskLeftover, row.Price-row.Saved); c.After.State != model.GoalDone {
+		t.Errorf("%+v", c.After)
+	}
+}
+
+func TestGoalsANewTargetForAReachedGoalIsKeptAndStartsNoSaving(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 3000)
+	g.First = 3000
+	id := h.add(h.alex, g).ID
+	target, amount := model.Date("2027-09-01"), model.Cents(500)
+	for name, in := range map[string]model.GoalSavingInput{"a date": {Target: &target}, "a date and an amount": {Target: &target, Amount: &amount}} {
+		row := h.saving(h.alex, id, in)
+		if row.Target != target || row.Saving != 0 || row.State != model.GoalDone {
+			t.Errorf("%s: %+v", name, row)
+		}
+		h.saving(h.alex, id, model.GoalSavingInput{Target: ptr(model.Date(""))})
+	}
+	_, stored, err := h.store.ReadGoals(t.Context())
+	h.must(err)
+	if len(stored.Rates) != 0 {
+		t.Errorf("rates %+v", stored.Rates)
+	}
+}
+
+// 10 May 2027 is a Monday, the first day of a week. Nothing here records saving, so the figures work it out
+// from the rates as they stand.
+func TestGoalsSavingChangedOnTheFirstDayOfAPeriodChangesFromTheNext(t *testing.T) {
+	t.Parallel()
+	h := savingHome(t)
+	h.goal(90000, 0, "2027-05-03", 0)
+	h.goal(90000, 1000, "2027-05-03", 0)
+	h.now = time.Date(2027, 5, 10, 12, 0, 0, 0, time.UTC)
+	goals := h.goals(h.alex).Goals
+	if goals[1].Saved != 2000 {
+		t.Fatalf("saved %d", goals[1].Saved)
+	}
+	amount, yes := model.Cents(700), true
+	if row := h.saving(h.alex, goals[0].ID, model.GoalSavingInput{Amount: &amount}); row.Saved != 0 {
+		t.Errorf("started on the first day, it has %d already", row.Saved)
+	}
+	if row := h.saving(h.alex, goals[1].ID, model.GoalSavingInput{Paused: &yes}); row.Saved != 2000 {
+		t.Errorf("paused on the first day, it is left with %d", row.Saved)
+	}
 }

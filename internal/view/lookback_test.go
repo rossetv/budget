@@ -153,6 +153,28 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				for _, l := range month.Lines {
 					values = append(values, model.PlanLine{ID: l.ID, Name: "Fitness", Amount: 3150})
 				}
+			case reflect.TypeFor[model.NewGoal]():
+				values = []any{model.NewGoal{}, model.NewGoal{GoalDetails: model.GoalDetails{Name: "Grocer trip", Price: 70000}, Saving: 500, First: 100}}
+			case reflect.TypeFor[model.GoalEdit]():
+				// Each goal as a change that renames it, which the check on what it was lets through.
+				page, err := v.Goals(t.Context(), p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				values = []any{model.GoalEdit{}}
+				for _, g := range page.Goals {
+					edit := model.GoalEdit{Was: g.GoalDetails, GoalDetails: g.GoalDetails}
+					edit.Name = "Kayak"
+					values = append(values, edit)
+				}
+			case reflect.TypeFor[model.GoalSavingInput]():
+				amount, target, yes := model.Cents(1000), model.Date("2027-09-01"), true
+				values = []any{model.GoalSavingInput{Amount: &amount}, model.GoalSavingInput{Target: &target}, model.GoalSavingInput{Paused: &yes}}
+			case reflect.TypeFor[model.GoalMoneyInput]():
+				values = []any{model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100}, model.GoalMoneyInput{Kind: model.AskLeftover, Amount: 100},
+					model.GoalMoneyInput{Kind: model.AskTakeOut, Amount: 50}}
+			case reflect.TypeFor[model.GoalPlanAsk]():
+				values = []any{model.GoalPlanAsk{Name: "Grocer trip", Price: 500000}}
 			case reflect.TypeFor[model.AssetInput]():
 				values = []any{model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR"}}
 			case reflect.TypeFor[func(model.Entry) bool]():
@@ -165,6 +187,9 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				if l, isLine := value.(model.PlanLine); isLine {
 					l.ID = ""
 					shown = l
+				}
+				if in, ok := value.(model.GoalSavingInput); ok {
+					shown = asJSON(t, in) // it prints as addresses, which differ between the households
 				}
 				if _, isContext := value.(context.Context); !isContext {
 					next = fmt.Sprintf("%s %v", name, shown)
@@ -256,6 +281,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 				}))
 				// The bank rows pay a gym on both sides of each limit.
 				h.planLines(h.sam, monthlyLine("Gym", "main", 5, 3150))
+				h.goal(500000, 0, "2027-05-04", 1000)
 				return h, conn
 			}
 			whole, conn := household(c.entries)

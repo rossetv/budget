@@ -195,6 +195,8 @@ func (r *Rules) following() period {
 	return p
 }
 
+func (r *Rules) GoalsDay() model.GoalRules { return r.goals.at }
+
 func (r *Rules) Next() (model.Date, *model.Cents) {
 	p := r.goals.at.following()
 	if p.budget == nil {
@@ -313,15 +315,16 @@ func (r *Rules) clamped() bool {
 	return len(r.periods) > 0 && r.periods[0].First != r.whole[len(r.whole)-len(r.periods)].First
 }
 
-// usuallyLeft is the middle of what the last closed periods had left, 0 when there is too little to go by.
-func (r *Rules) usuallyLeft() model.Cents {
+// usuallyLeft is the middle of what the last closed periods from since on had left, 0 when there is too
+// little to go by.
+func (r *Rules) usuallyLeft(since model.Date) model.Cents {
 	clamped := r.clamped()
 	var left []model.Cents
 	for ago := 1; ago <= min(leftoverHistory, r.Oldest()); ago++ {
 		if clamped && ago == r.Oldest() {
 			break
 		}
-		if p := r.Period(ago); p.LeftOver != nil {
+		if p := r.Period(ago); p.LeftOver != nil && p.First >= since {
 			left = append(left, *p.LeftOver)
 		}
 	}
@@ -347,7 +350,7 @@ func roundDown(amount, unit model.Cents) model.Cents {
 	}
 }
 
-func (r *Rules) Presets(id int64, remaining model.Cents, in model.Currency, show func(model.Cents) model.Cents) []model.GoalPreset {
+func (r *Rules) Presets(id int64, remaining model.Cents, since model.Date, in model.Currency, show func(model.Cents) model.Cents) []model.GoalPreset {
 	_, budget := r.Next()
 	if budget == nil || remaining <= 0 {
 		return nil
@@ -360,7 +363,7 @@ func (r *Rules) Presets(id int64, remaining model.Cents, in model.Currency, show
 	if most < 3*unit {
 		return nil
 	}
-	left := show(r.goals.at.usuallyLeft())
+	left := show(r.goals.at.usuallyLeft(since))
 	from := [3]model.Cents{left / 4, left / 2, left / 4 * 3}
 	if left == 0 {
 		whole := show(*budget)

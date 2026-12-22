@@ -476,14 +476,14 @@ func TestADateAndAnAmountAnswerEachOther(t *testing.T) {
 
 // presets are those of a new goal, in the account's own currency.
 func presets(r *Rules, remaining model.Cents) []model.GoalPreset {
-	return r.Presets(0, remaining, r.Currency(), func(c model.Cents) model.Cents { return c })
+	return r.Presets(0, remaining, "", r.Currency(), func(c model.Cents) model.Cents { return c })
 }
 
 func TestAGoalsPresetsUseItsOwnRoom(t *testing.T) {
 	s := newSaver(t)
 	id := s.goal(90000, "2026-03-16", 14700)
 	r := s.on("2026-03-11 12:00")
-	if got := r.Presets(id, 90000, r.Currency(), func(c model.Cents) model.Cents { return c }); len(got) != 3 || got[2].Amount != 11000 {
+	if got := r.Presets(id, 90000, "", r.Currency(), func(c model.Cents) model.Cents { return c }); len(got) != 3 || got[2].Amount != 11000 {
 		t.Errorf("the goal that holds the room is offered %v", got)
 	}
 	if got := presets(r, 90000); len(got) != 3 || got[2].Amount != 300 {
@@ -495,7 +495,7 @@ func TestPresetsAreRoundInTheCurrencyShown(t *testing.T) {
 	s := newSaver(t)
 	r := s.on("2026-03-11 12:00")
 	// Without decimals and 500 to the euro, a cent is 5 of them.
-	got := r.Presets(0, 90000, model.Currency{Code: "KZT"}, func(c model.Cents) model.Cents { return c * 5 })
+	got := r.Presets(0, 90000, "", model.Currency{Code: "KZT"}, func(c model.Cents) model.Cents { return c * 5 })
 	want := []model.Cents{18000, 37000, 55000}
 	for i, p := range got {
 		if p.Amount != want[i] {
@@ -551,6 +551,30 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 	s.buy("2026-02-25 12:00", 20000)
 	if got := amounts(presets(s.on("2026-03-11 12:00"), 90000)); !slices.Equal(got, []model.Cents{700, 1500, 2200}) {
 		t.Errorf("when nothing is usually left: %v", got)
+	}
+}
+
+func TestPresetsGoByTheWeeksAPersonMaySeeAlone(t *testing.T) {
+	s := newSaver(t)
+	// Four closed weeks: €140 left in the oldest, then €80, €20 and €20.
+	s.buy("2026-02-10 12:00", 1000)
+	s.buy("2026-02-17 12:00", 7000)
+	s.buy("2026-02-24 12:00", 13000)
+	s.buy("2026-03-03 12:00", 13000)
+	s.Entries = s.Entries[1:]
+	r := s.on("2026-03-11 12:00")
+	for _, c := range []struct {
+		since model.Date
+		want  model.Cents // the balanced one
+	}{
+		{"", 2500},           // of all four, €50 is the middle
+		{"2026-02-16", 1000}, // of three, €20
+		{"2026-02-23", 1500}, // two say nothing: a tenth of the budget
+	} {
+		got := r.Presets(0, 90000, c.since, r.Currency(), func(c model.Cents) model.Cents { return c })
+		if len(got) != 3 || got[1].Amount != c.want {
+			t.Errorf("since %q: offered %v, want %d in the middle", c.since, got, c.want)
+		}
 	}
 }
 

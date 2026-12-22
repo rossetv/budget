@@ -353,12 +353,7 @@ func (s *sight) figures(sum model.PeriodSum) *model.PeriodFigures {
 
 // leftover is what this person is offered of the last period's leftover: nothing when that period is further
 // back than they may look.
-func (s *sight) leftover() *model.GoalLeftover {
-	if offer := s.goalRules.Leftover(); offer != nil && offer.Last >= s.money.since {
-		return offer
-	}
-	return nil
-}
+func (s *sight) leftover() *model.GoalLeftover { return offered(s.goalRules, s.money) }
 
 // goalsWaiting says that a leftover waits, or that Extra could pay for a goal.
 func (s *sight) goalsWaiting() bool {

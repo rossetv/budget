@@ -76,6 +76,14 @@ func (s goalSight) meant(typed, own model.Cents, limits ...model.Cents) model.Ce
 	return own
 }
 
+// offered is the leftover for goals, nil when its period is further back than seen reaches.
+func offered(r model.GoalRules, seen money) *model.GoalLeftover {
+	if offer := r.Leftover(); offer != nil && offer.Last >= seen.since {
+		return offer
+	}
+	return nil
+}
+
 // actorName is the name a move keeps of the person who made it.
 func actorName(p model.Person) string {
 	switch {
@@ -85,10 +93,6 @@ func actorName(p model.Person) string {
 		return "the admin"
 	}
 	return "Someone"
-}
-
-func goalsZone(g model.GoalLedger) *time.Location {
-	return cmp.Or(model.ParseTimeZone(g.Zone), time.UTC)
 }
 
 // liveGoal is the goal with this id, unless it is removed.
@@ -150,12 +154,12 @@ func (s goalSight) option(ctx context.Context, kind model.GoalPresetKind, shown,
 
 // suggest is what to offer a goal with no saving: what meets its date, else the middle preset.
 func (s goalSight) suggest(ctx context.Context, goal model.Goal, remaining, room model.Cents) (*model.GoalOption, error) {
-	r := s.goalRules
+	r := s.goalRules.GoalsDay()
 	if goal.Target > r.Today() {
 		need := r.AmountBy(goal.ID, remaining, goal.Target)
 		return s.option(ctx, "", s.ceilShown(need, room), remaining, room)
 	}
-	for _, p := range r.Presets(goal.ID, remaining, s.conv.currency(s.own), s.conv.cents) {
+	for _, p := range r.Presets(goal.ID, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents) {
 		if p.Kind == model.PresetBalanced {
 			return s.option(ctx, p.Kind, p.Amount, remaining, room)
 		}
@@ -165,7 +169,7 @@ func (s goalSight) suggest(ctx context.Context, goal model.Goal, remaining, room
 
 // nearer is the amount, as shown, that brings a finish more than farYears off back within them, or 0.
 func (s goalSight) nearer(ctx context.Context, id int64, finish model.Date, remaining, room model.Cents) (model.Cents, error) {
-	today, err := time.Parse(time.DateOnly, string(s.goalRules.Today()))
+	today, err := time.Parse(time.DateOnly, string(s.goalRules.GoalsDay().Today()))
 	if err != nil {
 		return 0, err
 	}
@@ -198,7 +202,8 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	row.Owners = append([]int64{}, row.Owners...)
 	row.History = []model.GoalEntry{}
 	for _, m := range slices.Backward(s.goalLedger.Moves) {
-		if m.Goal == id && m.Day >= s.money.since {
+		// A leftover's amount is what its own period had left, so it goes by that period too.
+		if m.Goal == id && m.Day >= s.money.since && (m.Last == "" || m.Last >= s.money.since) {
 			row.History = append(row.History, model.GoalEntry{Day: m.Day, Kind: m.Kind, Amount: m.Amount, Person: m.Person, Name: m.Name})
 		}
 	}
@@ -237,16 +242,16 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	if err != nil {
 		return model.GoalsPage{}, err
 	}
-	r, c := s.goalRules, s.conv
+	r, c := s.goalRules.GoalsDay(), s.conv
 	now := r.Now()
 	first, budget := r.Next()
 	page := model.GoalsPage{
 		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
-		Today: r.Today(), Every: r.Period(0).NextEvery, First: first, Budget: c.maybe(budget), NextBudget: c.maybe(now.NextBudget),
+		Today: s.goalRules.Today(), Every: r.Period(0).NextEvery, First: first, Budget: c.maybe(budget), NextBudget: c.maybe(now.NextBudget),
 		Extra: c.cents(now.Extra), Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
-	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, page.Currency, c.cents)...)
+	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.from(), page.Currency, c.cents)...)
 	var saving model.Cents
 	for _, goal := range s.goalLedger.Goals {
 		row, err := s.row(ctx, goal.ID)
@@ -296,9 +301,13 @@ func (s goalSight) category(rules []model.CategoryRule, name string, price model
 		w := words(text)
 		return w != "  " && strings.Contains(said, w)
 	}
+	seen := map[string]bool{}
+	for _, b := range s.money.spending() {
+		seen[model.MerchantKey(model.MerchantOf(b.Entry, s.ledger.Accounts))] = true
+	}
 	found := map[int64]bool{}
 	for _, m := range s.ledger.Merchants {
-		if spending(m.CategoryID) && says(m.Merchant) {
+		if seen[m.Merchant] && spending(m.CategoryID) && says(m.Merchant) {
 			found[m.CategoryID] = true
 		}
 	}
@@ -386,7 +395,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
-	r, c := s.goalRules, s.conv
+	r, c := s.goalRules.GoalsDay(), s.conv
 	first, budget := r.Next()
 	extra, room := r.Now().Extra, min(r.Room(0), price)
 	out := model.GoalSuggestion{
@@ -410,7 +419,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
-	for _, preset := range r.Presets(0, price, out.Currency, c.cents) {
+	for _, preset := range r.Presets(0, price, s.money.from(), out.Currency, c.cents) {
 		if err := add(preset.Kind, preset.Amount); err != nil {
 			return model.GoalSuggestion{}, err
 		}
@@ -418,22 +427,23 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	return out, nil
 }
 
-// changeGoals makes what write gives of the ledgers as they stand, and gives the goal before and after. id is
-// 0 for a goal to be added, which write then names through it when a retry finds it there.
+// changeGoals makes what write gives of the ledgers as they stand, and gives the goal before and after. write's
+// rules are of the goals' day, as the page's figures are, and seen is what the person may see on their own. id
+// is 0 for a goal to be added, which write then names through it when a retry finds it there.
 func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id *int64,
-	write func(model.GoalRules, model.Ledger, model.GoalLedger) (model.GoalWrites, error),
+	write func(r model.GoalRules, seen money, g model.GoalLedger) (model.GoalWrites, error),
 ) (model.GoalChange, error) {
 	adding := *id == 0
 	var ledger model.Ledger
 	var goals model.GoalLedger
 	added, err := v.goals.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		ledger, goals = l, g
-		r := rules.NewWithGoals(adminsNames(l, s.people), v.now().In(goalsZone(g)), nil, g)
+		r := rules.NewWithGoals(adminsNames(l, s.people), v.now().In(s.at.Location()), nil, g)
 		// The amounts typed were translated into the currency the budget had then.
 		if r.Currency() != s.own {
 			return model.GoalWrites{}, model.ErrChanged
 		}
-		return write(r, l, g)
+		return write(r.GoalsDay(), within(s.me.LookBack, r, l.Installation.TrackFrom), g)
 	})
 	if err != nil {
 		return model.GoalChange{}, err
@@ -498,10 +508,10 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 		}
 		details.Category = s.category(categoryRules, details.Name, details.Price)
 	}
-	var id, there int64
-	out, err := v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+	var id int64
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
 		if i := slices.IndexFunc(g.Goals, func(one model.Goal) bool { return in.Token != "" && one.Token == in.Token }); i >= 0 {
-			there = g.Goals[i].ID
+			id = g.Goals[i].ID
 			return model.GoalWrites{}, nil
 		}
 		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: v.now(), Token: in.Token}}
@@ -529,15 +539,6 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 		}
 		return w, nil
 	})
-	if err != nil || there == 0 {
-		return out, err
-	}
-	after, err := v.goalSight(ctx, p)
-	if err != nil {
-		return model.GoalChange{}, err
-	}
-	out.After, err = after.row(ctx, there)
-	return out, err
 }
 
 // shownDetails are a goal's details as the person was given them.
@@ -569,7 +570,7 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return model.GoalWrites{}, err
@@ -604,7 +605,7 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 			return model.GoalChange{}, err
 		}
 	}
-	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
@@ -620,7 +621,8 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 			goal.Target = *in.Target
 			w.Change = []model.Goal{goal}
 		}
-		byDate := in.Amount == nil && in.Target != nil && *in.Target != ""
+		reached := row.Saved >= goal.Price
+		byDate := !reached && in.Amount == nil && in.Target != nil && *in.Target != ""
 		given := in.Amount != nil || byDate
 		if !given && in.Paused == nil {
 			return w, nil
@@ -658,6 +660,10 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 			w.Rates = []model.GoalRate{stopped(r, id, set, every)}
 		case given || paused:
 			if room == 0 {
+				// A reached goal has no room by its nature, which is no reason to lose its new target.
+				if reached && in.Target != nil {
+					return w, nil
+				}
 				return w, model.ErrNoRoom
 			}
 			if r.Convert(set, every, next) > room {
@@ -689,7 +695,7 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, l model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		// Looked for before any check: what the first try took is no longer there to take.
 		if in.Token != "" && slices.ContainsFunc(g.Moves, func(m model.GoalMove) bool { return m.Token == in.Token }) {
 			return w, nil
@@ -703,24 +709,31 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 			return w, err
 		}
 		remaining := goal.Price - row.Saved
+		// The price and what is saved, each rounded as shown, can differ from what remains by a digit.
+		asNeeded := in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved)
 		move := model.GoalMove{Goal: id, Day: r.Today(), Person: s.me.ID, Name: actorName(s.me), Token: in.Token}
 		switch in.Kind {
 		case model.AskPutIn:
-			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, r.Now().Extra, remaining)
-			// The price and what is saved, each rounded as shown, can differ from what remains by a digit.
-			if in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved) {
+			extra := r.Now().Extra
+			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, extra, remaining)
+			if asNeeded {
 				move.Amount = remaining
+				if in.Amount == s.conv.cents(extra) {
+					move.Amount = min(extra, remaining)
+				}
 			}
 			err = r.CheckPutIn(id, move.Amount)
 		case model.AskLeftover:
-			offer := r.Leftover()
-			if offer == nil || offer.Last < within(s.me.LookBack, r, l.Installation.TrackFrom).since {
+			offer := offered(r, seen)
+			if offer == nil {
 				return w, model.ErrNoLeftover
 			}
 			move.Kind, move.First, move.Last = model.MoveLeftover, offer.First, offer.Last
 			// The offer is for any goal, so taking it whole gives one that needs less what it needs.
 			if in.Amount == s.conv.cents(offer.Amount) {
 				move.Amount = min(offer.Amount, remaining)
+			} else if asNeeded && remaining <= offer.Amount {
+				move.Amount = remaining
 			} else if move.Amount = s.meant(in.Amount, typed, remaining); move.Amount > offer.Amount {
 				return w, model.ErrNotEnough
 			}
@@ -777,25 +790,24 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, pur
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, l model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
 		}
-		m := within(s.me.LookBack, r, l.Installation.TrackFrom)
 		if purchase != "" {
-			free, taken := pickable(m, g, goal)
+			free, taken := pickable(seen, g, goal)
 			is := func(b model.Spending) bool { return b.ID() == purchase }
 			switch {
 			case slices.ContainsFunc(free, is):
 				w.Link = &model.GoalLink{Goal: id, Purchase: purchase}
 			// Only one the person may see is said to be taken.
-			case taken[purchase] && slices.ContainsFunc(m.spending(), is):
+			case taken[purchase] && slices.ContainsFunc(seen.spending(), is):
 				return w, model.ErrPurchaseTaken
 			default:
 				return w, model.ErrNotFound
 			}
-		} else if slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase }) {
+		} else if slices.ContainsFunc(seen.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase }) {
 			// A purchase the person cannot see is not theirs to untie by naming none.
 			w.Link = &model.GoalLink{Goal: id}
 		}
@@ -821,7 +833,7 @@ func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64) (model.
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := liveGoal(g, id)
 		if err != nil {
 			return w, err

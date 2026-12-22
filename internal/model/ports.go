@@ -485,14 +485,17 @@ type GoalRules interface {
 	Split(first Date, budget Cents) []GoalMove
 	// Goal gives a goal's figures, without History and in no one's currency but its own.
 	Goal(id int64) (GoalRow, error)
+	// GoalsDay is these rules as of that day, for the figures that are the same whoever looks.
+	GoalsDay() GoalRules
 	// Room is the most a goal can save each period from the next one: what the others leave of the whole
 	// budget, or what is left of its price. An id of 0 is a new goal of any price.
 	Room(id int64) Cents
 	// Convert gives an amount each period of one length as one of another.
 	Convert(amount Cents, from, to Length) Cents
 	// Presets are the amounts to start from for a goal's price still to save, an id of 0 being a new goal; none
-	// without a budget or room. They are round amounts of the currency in, which show translates into.
-	Presets(id int64, remaining Cents, in Currency, show func(Cents) Cents) []GoalPreset
+	// without a budget or room. They are round amounts of the currency in, which show translates into. What
+	// is usually left goes by the periods from since on, the first day the person may see; empty for any.
+	Presets(id int64, remaining Cents, since Date, in Currency, show func(Cents) Cents) []GoalPreset
 	// Finish says how many periods an amount takes, and the first day of the last one. amount is above 0.
 	Finish(remaining, amount Cents) (periods int, last Date)
 	// AmountBy is the amount each period that saves remaining by a day, or the most a goal can take.
