@@ -33,6 +33,7 @@ type Views interface {
 	Period(ctx context.Context, p model.Person, ago int) (model.PeriodPage, error)
 	Regular(ctx context.Context, p model.Person) (model.RegularPage, error)
 	Limits(ctx context.Context, p model.Person) (model.Limits, error)
+	LatePlanLines(ctx context.Context, p model.Person) ([]model.LatePlanLine, error)
 }
 
 // Alert is one notification a person is due. Day is the local date of the kinds sent once a day, empty for the
@@ -63,28 +64,19 @@ func Zone(p model.Person) *time.Location {
 // Candidates says which of the kinds in the mask the person is due at now, from the figures their page shows.
 // Nothing is computed for a kind that is off. Where a kind is once a day, the caller keeps the day; where once
 // for a subject, the subject. The mask it gives back holds the kinds it worked out in full: a kind is left out
-// of it when the figures were too old, or there was no period, to say what is due.
+// of it when the figures were too old, or there was no period, to say what is due. The plan's late lines need
+// neither, as the plan itself calls a time late only when it can know.
 func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now time.Time) (out []Alert, worked int, err error) {
 	loc := Zone(p)
 	now = now.In(loc)
 	on := func(k model.AlertKind) bool { return kinds&k.Bit() != 0 }
 	evening := on(model.AlertEvening) && now.Hour() == eveningHour
 	pageKinds := on(model.AlertOnCourse) || on(model.AlertLateTopUp) || on(model.AlertRegular) || on(model.AlertLimit)
-	if !pageKinds && !evening {
+	planLate := on(model.AlertPlanLate)
+	if !pageKinds && !evening && !planLate {
 		return nil, 0, nil
 	}
 	ctx = model.WithTimeZone(ctx, loc)
-	page, err := v.Period(ctx, p, 0)
-	if err != nil {
-		return nil, 0, err
-	}
-	if page.Period == nil || page.Period.Now == nil {
-		return nil, 0, nil
-	}
-	// Every account in the figures must have been read lately: one bank read just now says nothing of another
-	// whose read has been failing, and an alert on its stale figures would mislead.
-	fresh := page.State == model.StateLive && pageKinds && page.Updated != nil && now.Sub(*page.Updated) <= freshFor
-	cur := page.Currency
 	add := func(k model.AlertKind, subject, day, title, body string) {
 		ttl := longTTL
 		if k == model.AlertOnCourse || k == model.AlertEvening {
@@ -92,6 +84,31 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		}
 		out = append(out, Alert{Kind: k, Subject: subject, Day: day, Title: title, Body: body, TTL: ttl, Topic: topic(k, subject)})
 	}
+	if planLate {
+		lines, err := v.LatePlanLines(ctx, p)
+		if err != nil {
+			return nil, 0, err
+		}
+		worked |= model.AlertPlanLate.Bit()
+		for _, l := range lines {
+			title, body := planLateWords(l)
+			add(model.AlertPlanLate, l.Line+"|"+string(l.Due), "", title, body)
+		}
+	}
+	if !pageKinds && !evening {
+		return out, worked, nil
+	}
+	page, err := v.Period(ctx, p, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	if page.Period == nil || page.Period.Now == nil {
+		return out, worked, nil
+	}
+	// Every account in the figures must have been read lately: one bank read just now says nothing of another
+	// whose read has been failing, and an alert on its stale figures would mislead.
+	fresh := page.State == model.StateLive && pageKinds && page.Updated != nil && now.Sub(*page.Updated) <= freshFor
+	cur := page.Currency
 	today := model.DateOf(now)
 	period := page.Period
 

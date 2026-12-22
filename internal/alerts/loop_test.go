@@ -262,3 +262,100 @@ func TestTurningAKindBackOnSendsNothingOfWhatStillStands(t *testing.T) {
 		t.Fatalf("sent %d of what already stood when the kind was turned back on", h.snd.count())
 	}
 }
+
+func TestALateLineInThePlanIsToldOnceWithItsNameAndDayAndNothingElse(t *testing.T) {
+	h := newHome(t, mask(model.AlertPlanLate))
+	h.f.page = model.PeriodPage{} // a plan needs no shared budget
+	h.f.late = []model.LatePlanLine{{Line: "a", Name: "Water", Due: "2027-04-26"}}
+	h.pass(t)
+	if h.snd.count() != 0 {
+		t.Fatalf("sent %d of what was late before it was switched on", h.snd.count())
+	}
+	h.f.late = append(h.f.late, model.LatePlanLine{Line: "b", Name: "Rent", Due: "2027-05-01"})
+	h.pass(t)
+	h.f.late[1].Name = "Flat"
+	h.pass(t)
+	if h.snd.count() != 1 {
+		t.Fatalf("sent %d, want the newly late time once", h.snd.count())
+	}
+	want := `"title":"Something in your plan is late","body":"Rent was due on Saturday 1 May."`
+	if got := h.snd.got[0].body; !strings.Contains(got, want) {
+		t.Errorf("sent %s", got)
+	}
+	h.f.late = []model.LatePlanLine{{Line: "b", Name: "Flat", Due: "2027-06-01"}}
+	h.pass(t)
+	if h.snd.count() != 2 {
+		t.Errorf("sent %d, want the next time it is late told too", h.snd.count())
+	}
+}
+
+func TestALateLineDueInAMonthNamesTheMonthAndNoDay(t *testing.T) {
+	t.Parallel()
+	_, body := planLateWords(model.LatePlanLine{Name: "Boiler service", Due: "2027-02-28", InMonth: true})
+	if body != "Boiler service was due in February." {
+		t.Errorf("got %q", body)
+	}
+}
+
+func TestALateLineIsToldByTheClockWithNoBankRead(t *testing.T) {
+	h := newHome(t, mask(model.AlertPlanLate))
+	h.n.tick(t.Context()) // records what stood, which is nothing
+	h.f.late = []model.LatePlanLine{{Line: "a", Name: "Rent", Due: "2027-05-01"}}
+	h.now = time.Date(2027, 5, 6, 0, 10, 0, 0, time.UTC)
+	h.n.tick(t.Context())
+	if h.snd.count() != 0 {
+		t.Fatal("sent in the night")
+	}
+	h.now = h.now.Add(10 * time.Hour)
+	h.n.tick(t.Context())
+	h.pass(t) // a bank read just after
+	if h.snd.count() != 1 {
+		t.Fatalf("sent %d, want the late line once", h.snd.count())
+	}
+	looks := h.f.lates
+	h.now = h.now.Add(10 * time.Minute)
+	h.n.tick(t.Context())
+	if h.f.lates != looks {
+		t.Error("the plan was looked at again within the hour")
+	}
+}
+
+func TestALateLineFoundAtNightWaitsForTheMorning(t *testing.T) {
+	h := newHome(t, mask(model.AlertPlanLate))
+	h.now = time.Date(2027, 5, 5, 23, 50, 0, 0, time.UTC)
+	h.pass(t) // records what stood, which is nothing
+	h.f.late = []model.LatePlanLine{{Line: "a", Name: "Rent", Due: "2027-05-01"}}
+	h.now = time.Date(2027, 5, 6, 0, 10, 0, 0, time.UTC)
+	h.pass(t) // a bank read, or a start-up
+	if h.snd.count() != 0 {
+		t.Fatal("sent in the night")
+	}
+	h.now = time.Date(2027, 5, 6, 9, 0, 0, 0, time.UTC)
+	h.n.tick(t.Context())
+	h.pass(t)
+	if h.snd.count() != 1 {
+		t.Fatalf("sent %d, want the late line once", h.snd.count())
+	}
+}
+
+func TestALateLineFoundLateInTheEveningWaitsByThePersonsOwnClock(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, mask(model.AlertPlanLate))
+	zone := "Asia/Tokyo"
+	if err := h.st.ChangePerson(t.Context(), h.p.ID, model.PersonChange{TimeZone: &zone}); err != nil {
+		t.Fatal(err)
+	}
+	h.now = time.Date(2027, 5, 5, 3, 0, 0, 0, time.UTC)
+	h.pass(t) // records what stood, which is nothing
+	h.f.late = []model.LatePlanLine{{Line: "a", Name: "Rent", Due: "2027-05-01"}}
+	h.now = time.Date(2027, 5, 5, 13, 0, 0, 0, time.UTC) // 22:00 in Tokyo
+	h.pass(t)
+	if h.snd.count() != 0 {
+		t.Fatal("sent late in the evening")
+	}
+	h.now = time.Date(2027, 5, 6, 0, 0, 0, 0, time.UTC) // 09:00 in Tokyo
+	h.pass(t)
+	if h.snd.count() != 1 {
+		t.Fatalf("sent %d, want the late line once", h.snd.count())
+	}
+}

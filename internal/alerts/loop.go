@@ -11,6 +11,9 @@ import (
 const (
 	// checkEvery is how often the evening alert is looked for, as it falls in a different hour for each zone.
 	checkEvery = 10 * time.Minute
+	// lateEvery is how often the clock looks for late plan lines: they change with the day, and working them out
+	// takes the whole plan.
+	lateEvery = time.Hour
 	// keepDays is how long the alerts sent once a day are remembered.
 	keepDays = 7
 	// seeded marks, for a person and a kind sent once for its subject, that what already stood was recorded.
@@ -27,6 +30,8 @@ type Notifier struct {
 	now    func() time.Time
 	wake   chan struct{}
 	pruned model.Date
+	// lateLooked is when the clock last looked for late plan lines.
+	lateLooked time.Time
 }
 
 // NewNotifier makes a Notifier that goes by now, as time.Now does.
@@ -55,13 +60,24 @@ func (n *Notifier) Run(ctx context.Context) {
 		case <-n.wake:
 			n.pass(ctx, allKinds)
 		case <-tick.C:
-			n.pass(ctx, model.AlertEvening.Bit())
-			n.prune(ctx)
+			n.tick(ctx)
 		}
 	}
 }
 
-const allKinds = 1<<5 - 1
+const allKinds = 1<<6 - 1
+
+// tick is the look that goes by the clock, with no bank read behind it. A plan line can turn late with none: it
+// may be ticked by hand, name no account, or be on a bank whose access has ended.
+func (n *Notifier) tick(ctx context.Context) {
+	only := model.AlertEvening.Bit()
+	if now := n.now(); now.Sub(n.lateLooked) >= lateEvery {
+		only |= model.AlertPlanLate.Bit()
+		n.lateLooked = now
+	}
+	n.pass(ctx, only)
+	n.prune(ctx)
+}
 
 func (n *Notifier) prune(ctx context.Context) {
 	today := model.DateOf(n.now())
@@ -114,7 +130,7 @@ func (n *Notifier) person(ctx context.Context, p model.Person, only int) error {
 		return err
 	}
 	var first []model.AlertKind
-	for _, k := range []model.AlertKind{model.AlertLateTopUp, model.AlertRegular, model.AlertLimit} {
+	for _, k := range []model.AlertKind{model.AlertLateTopUp, model.AlertRegular, model.AlertLimit, model.AlertPlanLate} {
 		// A kind not worked out has no list yet, so what already stands is still to be recorded.
 		if kinds&k.Bit() == 0 || worked&k.Bit() == 0 {
 			continue
@@ -132,7 +148,13 @@ func (n *Notifier) person(ctx context.Context, p model.Person, only int) error {
 		}
 		first = append(first, k)
 	}
+	// A day begins at midnight, and a late plan line is never urgent enough to wake anyone with.
+	hour := n.now().In(Zone(p)).Hour()
+	night := hour < topUpHour || hour > eveningHour
 	for _, a := range list {
+		if night && a.Kind == model.AlertPlanLate && !a.Silent {
+			continue
+		}
 		sent, err := n.store.HasSentAlert(ctx, p.ID, a.Kind, a.Subject, a.Day)
 		if err != nil {
 			return err
