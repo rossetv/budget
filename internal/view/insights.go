@@ -348,11 +348,13 @@ func (g *glance) hero(rng model.InsightsSpan, unit model.Length) model.InsightsH
 		first = g.from
 	}
 	if first <= last {
+		// Spending dated after today is in no day counted here.
+		soFar, _ := g.tally(first, last)
 		per := int64(1)
 		if unit == model.Weekly {
 			per = 7
 		}
-		h.Average = g.amount(spent.times(per, int64(first.DaysTo(last))+1))
+		h.Average = g.amount(soFar.times(per, int64(first.DaysTo(last))+1))
 	}
 	return h
 }

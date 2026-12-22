@@ -547,3 +547,16 @@ func TestInsightsOverviewAnAccountWithoutABalanceDoesNotShowNothingLeft(t *testi
 		t.Errorf("left over %v", got)
 	}
 }
+
+func TestInsightsOverviewAverageLeavesOutSpendingDatedLater(t *testing.T) {
+	t.Parallel()
+	// Tuesday 4 May, the fifth day of a week from Friday and the fourth of May.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-01", "1111", 1000), bought("2027-05-06", "1111", 9000))
+	h.budgets(rhythmFrom("", 36500, model.Weekly, 5))
+	for rng, want := range map[model.InsightsRange]model.Cents{model.InsightsWeek: 200, model.InsightsMonth: 1750} {
+		hero := h.overview(h.alex, rng).Hero
+		if !is(hero.Average, exact(want)) || hero.Spent != exact(10000) {
+			t.Errorf("%s: average %v, spent %+v", rng, hero.Average, hero.Spent)
+		}
+	}
+}
