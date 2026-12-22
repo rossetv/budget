@@ -11,6 +11,8 @@ import (
 func (s *server) goalRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/goals", s.person(s.goalsPage))
 	mux.Handle("POST /api/goals", s.person(s.addGoal))
+	// A POST, so that names stay out of addresses; it changes nothing.
+	mux.Handle("POST /api/goals/plan", s.person(s.suggestGoalPlan))
 	mux.Handle("PUT /api/goals/{id}", s.person(s.changeGoal))
 	mux.Handle("PUT /api/goals/{id}/saving", s.person(s.setGoalSaving))
 	mux.Handle("POST /api/goals/{id}/moves", s.person(s.moveGoalMoney))
@@ -59,6 +61,15 @@ func (s *server) addGoal(w http.ResponseWriter, r *http.Request, me model.Person
 	}
 	change, err := s.goals.AddGoal(r.Context(), me, in)
 	return answerGoal(w, change, err)
+}
+
+func (s *server) suggestGoalPlan(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	var ask model.GoalPlanAsk
+	if err := decode(r, &ask); err != nil {
+		return err
+	}
+	got, err := s.goals.SuggestGoalPlan(r.Context(), me, ask)
+	return answerGoal(w, got, err)
 }
 
 func (s *server) changeGoal(w http.ResponseWriter, r *http.Request, me model.Person) error {

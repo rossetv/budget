@@ -115,6 +115,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
 | `GET /api/goals` | site | person | | `GoalsPage` |
 | `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409 |
+| `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
 | `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was` |
 | `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409 |
 | `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409 |

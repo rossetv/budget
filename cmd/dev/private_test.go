@@ -155,6 +155,7 @@ var routeAnswers = map[string]routeAnswer{
 	"GET /api/currencies":                {reads: []string{"/api/currencies"}, none: "takes no id"},
 	"GET /api/goals":                     {reads: []string{"/api/goals"}, none: "the household's goals"},
 	"POST /api/goals":                    {none: "adds a goal of the household"},
+	"POST /api/goals/plan":               {reads: []string{"/api/goals/plan"}, body: `{"name":"Walk","price":10000}`, none: "a name and figures"},
 	"PUT /api/goals/{id}":                {none: "the household's goals and people"},
 	"PUT /api/goals/{id}/saving":         {none: "the household's goals"},
 	"POST /api/goals/{id}/moves":         {none: "the household's goals"},

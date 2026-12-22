@@ -81,11 +81,20 @@ func TestAMemberDoesEveryGoalAction(t *testing.T) {
 	}
 }
 
+func TestAMemberIsToldTheCategoryOfAGoalsName(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	got := goalAnswer[model.GoalSuggestion](t, s, "POST", "/api/goals/plan", sam, `{"name":"Summer trip","price":3000}`)
+	if got.Category != model.CategoryTravel {
+		t.Errorf("guessed %d", got.Category)
+	}
+}
+
 func TestGoalsAreRefusedToTheSignedOut(t *testing.T) {
 	t.Parallel()
 	s, _ := goalSite(t)
 	for _, route := range []string{
-		"GET /api/goals", "POST /api/goals", "PUT /api/goals/1", "PUT /api/goals/1/saving", "POST /api/goals/1/moves",
+		"GET /api/goals", "POST /api/goals", "POST /api/goals/plan", "PUT /api/goals/1", "PUT /api/goals/1/saving", "POST /api/goals/1/moves",
 		"GET /api/goals/1/purchases", "PUT /api/goals/1/bought", "DELETE /api/goals/1",
 	} {
 		method, path, _ := strings.Cut(route, " ")
