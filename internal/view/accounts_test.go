@@ -64,6 +64,30 @@ func TestTheAccountsTotalLeavesOutAndNamesWhatItCannotKnow(t *testing.T) {
 	}
 }
 
+func TestACardIsShownInTheChosenCurrencyAndStaysOutOfTheTotal(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	card := func(currency string) (model.AccountRow, model.AccountsPage) {
+		h.must(h.store.ChangePerson(t.Context(), h.alex.ID, model.PersonChange{Currency: &currency}))
+		page, err := h.Accounts(t.Context(), h.alex)
+		h.must(err)
+		return page.Accounts[slices.IndexFunc(page.Accounts, func(a model.AccountRow) bool { return a.ID == "card" })], page
+	}
+	if own, _ := card(""); own.Converted != nil {
+		t.Errorf("in its own currency the card is converted to %d", *own.Converted)
+	}
+	// 7.00 euros owed, at 500 tenge and at 450 tenge a dollar.
+	for currency, want := range map[string]model.Cents{"KZT": -3500, "USD": -778} {
+		got, page := card(currency)
+		if got.Converted == nil || *got.Converted != want || got.Worth != nil || *got.Balance != -700 {
+			t.Errorf("in %s the card shows %+v", currency, got)
+		}
+		if !slices.ContainsFunc(page.LeftOut, func(l model.LeftOut) bool { return l.ID == "card" }) {
+			t.Errorf("in %s the card is in the total", currency)
+		}
+	}
+}
+
 func TestAnAccountSaysWhenItsFigureCanNoLongerBeTrusted(t *testing.T) {
 	t.Parallel()
 	h, _ := manyAccounts(t)

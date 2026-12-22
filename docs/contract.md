@@ -226,7 +226,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Limits, Regular payments, Category rules) cover the accounts that count only.
 - A total in Accounts is in the person's currency, else the shared budget's, else the one all share. A card, a
   loan, an account with no balance or no rate and a thing with no price or rate are listed and left out of it,
-  with the reason. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
+  with the reason; a card's or a loan's balance is still given in that currency, as `converted`. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
 
 ## Share prices
 

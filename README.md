@@ -24,8 +24,8 @@ Beyond the week's balance:
 - **Search** over every transaction you may see, by text, person, category and a minimum amount.
 - **Category rules**: a purchase whose name contains some text gets a category before anyone picks it.
 
-Accounts and Plan are in the account menu (the person's picture), as are Trends, Regular payments, Limits
-and Category rules, which are about the shared budget only.
+Plan is in the account menu (the person's picture), as are Trends, Regular payments, Limits and Category rules,
+which are about the shared budget only. Accounts is in Your profile, which that menu opens.
 Search is the button in the transaction list's header. Alerts are switched on, per device, in Your profile.
 On an iPhone, add budget to the Home Screen first (Share, Add to Home Screen), open it from there and sign in
 once: Safari only allows alerts to a Home Screen app.

@@ -106,6 +106,53 @@
   }
 }
 
+/* The accounts and cards of the person signed in, on their profile. */
+.holds {
+  margin: 6px 0 14px;
+  padding: 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+.holds > div.row {
+  position: relative;
+  border: 0;
+}
+.holds > button.row + div.row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 56px;
+  height: 1px;
+  background: var(--line);
+}
+.holds-sum {
+  font: 600 17px/1 var(--head);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity 0.2s;
+}
+.holds-sum.dim {
+  opacity: 0.3;
+}
+.cards-tile {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex: none;
+}
+.cards-tile .mini {
+  position: absolute;
+  inset: 7px 0;
+  width: 42px;
+  height: 28px;
+  border-radius: 7px;
+}
+.cards-tile .mini:first-child:not(:last-child) {
+  translate: -2px -4px;
+}
+.cards-tile .mini + .mini {
+  translate: 2px 4px;
+}
+
 /* Things kept by hand. */
 .acc-tile {
   width: 42px;

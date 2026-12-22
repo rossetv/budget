@@ -178,11 +178,24 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		row.Why = &why
 		return row, nil
 	}
+	// A card or a loan is in no total, yet its balance is shown in the list's currency like the others.
+	uncounted := func(why string) (model.AccountRow, error) {
+		if known && in.Code != "" && in.Code != a.Currency {
+			converted, rateDay, err := s.worthIn(ctx, a.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
+			switch {
+			case err == nil:
+				row.Converted, row.RateDay = &converted, rateDay
+			case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
+				return model.AccountRow{}, err
+			}
+		}
+		return without(why)
+	}
 	switch {
 	case a.Kind == model.AccountCard:
-		return without(model.WhyCard)
+		return uncounted(model.WhyCard)
 	case a.Kind == model.AccountLoan:
-		return without(model.WhyLoan)
+		return uncounted(model.WhyLoan)
 	case a.Currency == "" || in.Code == "":
 		return without(model.WhyCurrencies)
 	case !known:

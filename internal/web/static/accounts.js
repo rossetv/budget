@@ -33,6 +33,8 @@
   const place = (a) =>
     [a.bank, a.kind === 'pocket' ? 'pocket' : a.ending && `ending ${a.ending}`].filter(Boolean).join(', ');
   const counted = (a) => a.why == null && a.worth != null;
+  // In the person's currency, for one in no total too.
+  const worthOf = (a) => (a.why == null ? a.worth : a.converted);
   const why = (a) => WHY[a.why === 'currencies' && a.currency ? 'no-one-currency' : a.why];
   // The large figure shrinks on a computer, so that a long amount is not broken over two lines.
   const figureClass = (text) => `span.fig${text.length > 11 ? '.acc-longer' : text.length > 8 ? '.acc-long' : ''}`;
@@ -269,14 +271,15 @@
   }
 
   function accountRow(a, currency) {
-    const converted = a.worth != null && a.currency !== currency.code && a.balance != null;
+    const worth = worthOf(a);
+    const converted = worth != null && a.currency !== currency.code && a.balance != null;
     const figure =
-      a.worth != null && a.why == null
-        ? cash(a.worth, currency)
+      worth != null
+        ? cash(worth, currency)
         : a.balance != null && a.currency
           ? money(a.balance, a.currency)
           : '';
-    const inside = [converted && a.why == null && money(a.balance, a.currency), a.why && why(a), rateNote(a)]
+    const inside = [converted && money(a.balance, a.currency), a.why && why(a), rateNote(a)]
       .filter(Boolean)
       .join(', ');
     return h(
@@ -311,12 +314,6 @@
     // Past three, two are named and the rest counted, so that long names don't fill a phone's screen.
     const some = (names) => both(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names);
     const gone = data.left_out.filter((one) => one.why === 'gone').map((one) => one.name);
-    const unsummed = data.left_out.filter((one) => one.why !== 'gone');
-    const leftOut = unsummed.map((one) => {
-      const thing = things.find((row) => row.id === one.id);
-      const twin = unsummed.some((other) => other !== one && other.name === one.name);
-      return `${one.name}${twin && thing?.ending ? ` ending ${thing.ending}` : ''}`;
-    });
     const groups = new Map();
     for (const a of accounts) {
       const names = sharedWith(a);
@@ -331,18 +328,14 @@
       h('span.t', h('b', 'Add something you own')),
       icons.arrow(),
     );
-    // With no one currency there is nothing to add up, so no total and no sums are shown.
-    const summed = !!currency.code;
+    // With no one currency, or nothing that could be added up, no total and no sums are shown.
+    const summed = !!currency.code && (!things.length || things.some(counted));
     const figure = amount(data.total);
     const card = [
       h('.deck-head', h('b', 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
       summed
-        ? h(
-            '.deck-fig',
-            h(figureClass(figure), figure),
-            h('p', `In ${currencyName(currency.code)}. Only you see this total.`),
-          )
-        : things.length > 0 && h('.deck-fig', h('p', 'What is here is in more than one currency, so there is no total.')),
+        ? h('.deck-fig', h(figureClass(figure), figure))
+        : !currency.code && things.length > 0 && h('.deck-fig', h('p', 'What is here is in more than one currency, so there is no total.')),
       summed && h(
         '.deck-foot',
         h(
@@ -350,7 +343,6 @@
           h('div', h('i'), h('span', 'At your banks'), h('b', amount(data.banks))),
           h('div', h('i.left'), h('span', 'Kept by hand'), h('b', amount(data.kept))),
         ),
-        leftOut.length > 0 && h('small.fine', `Not in the total: ${some(leftOut)}.`),
         gone.length > 0 && h('small.fine', `No longer given by the bank: ${some(gone)}.`),
       ),
     ];
@@ -383,6 +375,53 @@
     new MutationObserver(() => !p.el.inert && p.again()).observe(p.el, { attributeFilter: ['inert'] });
     return screen;
   });
+
+  // The way to the page from one's own profile, with the total. p.again reads it again; p.dimTotal greys it
+  // until the next read.
+  budget.accountsRow = (p) => {
+    const count = h('span.hint', '\u00a0');
+    const sum = h('b.holds-sum');
+    let asked = 0;
+    const show = ({ accounts, assets, currency, total }) => {
+      count.textContent = accounts.length ? `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'}` : 'None yet';
+      const figure = currency.code && [...accounts, ...assets].some(counted) ? wholeCash(total, currency) : '';
+      if (figure && figure !== sum.textContent) {
+        kit.move(sum, [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }]);
+      }
+      sum.textContent = figure;
+      sum.classList.remove('dim');
+    };
+    p.dimTotal = () => {
+      asked++;
+      sum.classList.add('dim');
+    };
+    p.again = async () => {
+      const mine = ++asked;
+      try {
+        const answer = await api('GET', '/api/accounts');
+        if (mine === asked) show((p.total = answer));
+      } catch {
+        // Greyed, it may be in a currency no longer chosen.
+        if (mine === asked && sum.classList.contains('dim')) sum.textContent = '';
+      }
+    };
+    if (p.total) {
+      show(p.total);
+      sum.getAnimations().forEach((one) => one.finish());
+    }
+    p.again();
+    // What the pages opened from here change is read when they are left.
+    p.watch ??= new MutationObserver(() => !p.el.inert && p.again());
+    p.watch.observe(p.el, { attributeFilter: ['inert'] });
+    return h(
+      'button.row',
+      { type: 'button', 'data-go': 'accounts/', onclick: () => budget.push('accounts') },
+      h('span.acc-tile', icons.check()),
+      h('span.t', h('b', 'Accounts'), count),
+      sum,
+      icons.arrow(),
+    );
+  };
 
   // ---- who sees an account
 
@@ -613,7 +652,7 @@
           '.deck-fig',
           h(figureClass(figureOf(a)), figureOf(a)),
           h('p', a.counts ? 'Counts in the shared budget.' : 'Doesn’t count in the shared budget.'),
-          a.worth != null && a.currency !== a.worth_in.code && h('p', `Worth ${cash(a.worth, a.worth_in)} in ${currencyName(a.worth_in.code)}.`),
+          worthOf(a) != null && a.currency !== a.worth_in.code && h('p', `Worth ${cash(worthOf(a), a.worth_in)} in ${currencyName(a.worth_in.code)}.`),
           a.why && h('p', `${why(a)}.`),
           a.trouble && h('p', `${trouble(a)}.`),
           rateNote(a) && h('p', `${rateNote(a)}.`),

@@ -27,18 +27,21 @@ type AccountRow struct {
 	Bank   string `json:"bank"`
 	Ending string `json:"ending"` // the number's last four characters, or empty
 	// Kind is "current", "savings", "pocket" (the bank gives no number), "card" or "loan".
-	Kind     string     `json:"kind"`
-	Currency string     `json:"currency"`           // empty for an account in several
-	Balance  *Cents     `json:"balance"`            // in Currency; null when unknown
-	Worth    *Cents     `json:"worth"`              // in the list's currency; null when it is in no total
-	RateDay  Date       `json:"rate_day,omitempty"` // the day of the rate Worth is at, only when it is old
-	Why      *string    `json:"why"`                // why there is no worth
-	Counts   bool       `json:"counts"`
-	Mine     bool       `json:"mine"`
-	Owner    int64      `json:"owner"`            // Person.ID
-	Viewers  []int64    `json:"viewers,omitzero"` // only when Mine; empty while it counts
-	Read     *time.Time `json:"read"`             // when the balance, or else the entries, were last read
-	Trouble  *Trouble   `json:"trouble"`
+	Kind     string `json:"kind"`
+	Currency string `json:"currency"` // empty for an account in several
+	Balance  *Cents `json:"balance"`  // in Currency; null when unknown
+	Worth    *Cents `json:"worth"`    // in the list's currency; null when it is in no total
+	// Converted is the balance of a card or a loan, which no total holds, in the list's currency. It is absent
+	// when that is Currency, or with no rate to it.
+	Converted *Cents     `json:"converted,omitzero"`
+	RateDay   Date       `json:"rate_day,omitempty"` // the day of the rate Worth or Converted is at, only when it is old
+	Why       *string    `json:"why"`                // why there is no worth
+	Counts    bool       `json:"counts"`
+	Mine      bool       `json:"mine"`
+	Owner     int64      `json:"owner"`            // Person.ID
+	Viewers   []int64    `json:"viewers,omitzero"` // only when Mine; empty while it counts
+	Read      *time.Time `json:"read"`             // when the balance, or else the entries, were last read
+	Trouble   *Trouble   `json:"trouble"`
 }
 
 // AccountsPage answers GET /api/accounts.
