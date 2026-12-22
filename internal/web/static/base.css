@@ -1203,6 +1203,12 @@ mark.hit {
   }
 }
 
+/* The page behind a sheet on a phone. */
+.sunk {
+  border-radius: 30px;
+  will-change: transform;
+}
+
 /* The sheet's switch for leaving a purchase out of the totals. */
 .excluderow {
   display: flex;

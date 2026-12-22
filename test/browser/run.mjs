@@ -1349,6 +1349,94 @@ try {
     });
   }
 
+  // How far the sheet's surface has got 80 ms after being dismissed, and how far it jumped on the spot.
+  const dismissal = (page, dismiss) =>
+    page.run(`(async () => {
+      const edges = () => {
+        const r = document.querySelector('#sheet .slab').getBoundingClientRect();
+        return [r.top, r.right, r.bottom, r.left];
+      };
+      const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      const before = edges();
+      const at = performance.now();
+      ${dismiss};
+      const jump = far(before, edges());
+      while (performance.now() - at < 80) await new Promise(requestAnimationFrame);
+      const after = edges();
+      return { jump, moved: far(before, after), down: after[0] - before[0] };
+    })()`);
+  const dismissals = {
+    'a tap outside': `document.querySelector('#sheet .dim').click()`,
+    Escape: `dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`,
+    'its close button': `document.querySelector('#sheet button.shut').click()`,
+  };
+  const question = `budget.ask({ heading: 'Sure?', body: 'This cannot be undone.', yes: 'Yes', no: 'No', act: async () => {} })`;
+  const gone = (page) => page.until(`document.getElementById('sheet').hidden`, 'the sheet to go');
+  // A sheet that grew out of a row goes back to it; a question goes down and away.
+  const startsAtOnce = ({ jump, moved, down }, how) => {
+    expect(jump < 3, `${how}: the sheet jumped ${jump}px as it was dismissed`);
+    const got = how.startsWith('a question') ? down : moved;
+    expect(got > 40, `${how}: the sheet had moved only ${got}px after 80 ms`);
+  };
+
+  for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
+    await withState('details', '', async (dev) => {
+      await check(`a dismissed sheet starts to move at once on ${name}`, async () => {
+        const page = await open(dev.address, size);
+        await page.settled();
+        for (const [how, dismiss] of Object.entries(dismissals)) {
+          await openPurchaseSheet(page, 'Quickdish.example');
+          startsAtOnce(await dismissal(page, dismiss), `a purchase, ${how}`);
+          await gone(page);
+          await page.run(question);
+          await settleSheet(page);
+          startsAtOnce(await dismissal(page, dismiss), `a question, ${how}`);
+          await gone(page);
+        }
+        await page.run(question);
+        await settleSheet(page);
+        await page.run(`budget.drag(200)`);
+        startsAtOnce(await dismissal(page, `budget.drop(200, 0, false)`), 'a question, pulled down');
+        await gone(page);
+        // Dismissed while still on its way up.
+        await page.run(`(async () => { ${question}; await new Promise((done) => setTimeout(done, 90)); })()`);
+        startsAtOnce(await dismissal(page, dismissals.Escape), 'a question still opening');
+        await gone(page);
+        expect(!(await page.run(`!!document.querySelector('.sunk, .lifted')`)), 'the page or a row kept the look of an open sheet');
+        await finished(page);
+      });
+    });
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('a sheet raised while another leaves ends up open and usable', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await page.run(`budget.shut(); budget.raise([kit.h('h2', { id: 'sheet-title' }, 'Second'), kit.h('p', 'Body')], { cls: 'second' })`);
+      // Longer than the first one could take to leave, so its end would have run by now.
+      await pause(1000);
+      expect((await sheetOpen(page)) && (await titleOf(page)) === 'Second', 'the second sheet is not open');
+      expect(await page.run(`document.activeElement === document.querySelector('#sheet .panel.second')`), 'the second sheet lacks its class or focus');
+      expect(!(await page.run(`!!document.querySelector('.lifted')`)), 'the first sheet’s row stayed lifted');
+      // A sheet is gone only when its own leaving ends, not when an earlier one's time runs out.
+      const took = await page.run(`(async () => {
+        const sheet = document.getElementById('sheet');
+        budget.shut();
+        ${question};
+        await new Promise((done) => setTimeout(done, 500));
+        const at = performance.now();
+        const hidden = new Promise((done) => new MutationObserver(done).observe(sheet, { attributeFilter: ['hidden'] }));
+        budget.shut();
+        await hidden;
+        return performance.now() - at;
+      })()`);
+      expect(took >= 300, `the last sheet was gone after ${took} ms`);
+      expect(!(await page.run(`!!document.querySelector('.second, .sunk') || !!document.querySelector('[inert] .list')`)), 'something of the sheets was left behind');
+      await finished(page);
+    });
+  });
+
   for (const [width, height] of [[360, 640], [390, 844]]) {
     await withState('details', '', async (dev) => {
       await check(`the purchase sheet collapses only the category picker on Escape at ${width}x${height}`, async () => {
