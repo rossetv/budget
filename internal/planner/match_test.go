@@ -483,3 +483,21 @@ func TestThePaymentOfThePickedDayIsTheOneTaken(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestATickOnADayTheLineIsNotDueSaysNothing(t *testing.T) {
+	t.Parallel()
+	line := monthly5("rent", "Rent", 115000)
+	p := Plan{
+		Lines:    []Line{line},
+		Accounts: readAccount(out("p", "2027-03-05", 115000, "Rent")),
+		Ticks: []Tick{
+			{Line: "rent", Due: "2027-03-06", Paid: true, Amount: cents(90000)},
+			{Line: "rent", Due: "2027-03-12"},
+		},
+		Today: "2027-03-20",
+	}
+	want := []string{"03-05 paid p 115000 bank"}
+	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
