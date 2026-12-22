@@ -569,6 +569,40 @@ func TestPlanAChangeTeachesOnlyThePaymentFoundByTheLinesName(t *testing.T) {
 	}
 }
 
+func TestPlanAChangedLineKeepsNoPaymentStillPending(t *testing.T) {
+	t.Parallel()
+	pay := func(reference string, amount model.Cents, status string) model.Entry {
+		e := paidOut("main", reference, "2027-04-18", amount, model.Party{Name: "Corner Gym"})
+		e.Status = status
+		return e
+	}
+	for name, c := range map[string]struct {
+		first       string
+		then        []model.Entry
+		gym, second []string
+		words       string
+	}{
+		"the bank drops it": {model.StatusPending, nil, []string{"04-18 late"}, []string{"04-18 late"}, ""},
+		"booked at another amount": {model.StatusPending, []model.Entry{pay("2", 2400, model.StatusBooked)},
+			[]string{"04-18 paid 04-18 2400"}, []string{"04-18 late"}, ""},
+		"booked before the change": {model.StatusBooked, nil, []string{"04-18 paid 04-18 2390"}, []string{"04-18 late"}, "corner gym"},
+	} {
+		h := planHome(t, pay("1", 2390, c.first))
+		ids := h.planLines(h.alex, monthlyLine("Gym", "main", 18, 2390), monthlyLine("Swim", "main", 18, 2420))
+		h.change(ids[0], monthlyLine("Fitness", "main", 18, 2390))
+		stored, err := h.store.Plan(t.Context(), h.alex, h.alex.ID)
+		h.must(err)
+		if got := stored.Lines[0].Words; got != c.words {
+			t.Errorf("%s: learned %q", name, got)
+		}
+		// A booked payment is kept even once the bank no longer lists it.
+		h.read(1, counted("main", 100000, c.then...))
+		if gym, second := h.toldOf(0), h.toldOf(1); !slices.Equal(gym, c.gym) || !slices.Equal(second, c.second) {
+			t.Errorf("%s: %q and %q", name, gym, second)
+		}
+	}
+}
+
 func TestPlanARaisedAmountKeepsThisMonthsPaymentAndLooksForTheNewOneNext(t *testing.T) {
 	t.Parallel()
 	payee := model.Party{Name: "Sample Utility"}

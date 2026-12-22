@@ -339,7 +339,8 @@ func (v *View) PlanFound(ctx context.Context, p model.Person, to model.PlanLine)
 	var last model.Date
 	for _, t := range f.recent()[i] {
 		pay, ok := payments[t.Payment]
-		if !ok {
+		// A pending one may be dropped, or booked as another amount and in other words.
+		if !ok || f.pending[l.Account+"\x00"+pay.ID] {
 			continue
 		}
 		// One found by its amount alone may be a stranger's.

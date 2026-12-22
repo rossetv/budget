@@ -268,8 +268,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
-- A change to a line turns what the bank ticked off since the start of last month into ticks by hand of those
-  payments, so that they stay; not a change of its section or group alone, nor one that has it look in another
+- A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
+  hand of them, so that they stay; not a change of its section or group alone, nor one that has it look in another
   account or for money the other way.
 - Ticks from last month on move with a line's changed day or rhythm, each to the day of its own week, else the
   nearest free one of its month, and return when the old day does. One with no day there counts for nothing until
