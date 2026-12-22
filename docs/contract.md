@@ -52,7 +52,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/insights/categories?range=week` | site | person | | `InsightsCategories`; `range` as above |
 | `GET /api/insights/places?range=week` | site | person | | `InsightsPlaces`; `range` as above |
 | `GET /api/insights/purchases?range=week&category=3` | site | person | | `InsightsPurchases` of a category, 0 being uncategorised; or `place=<key>` for a place. Exactly one of the two, else 400 `bad-request` with field `category`; 404 for a category that does not exist or a place with no purchases in the range |
-| `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day; 404 for a day to come or before tracking begins |
+| `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day; 404 for a day after the current week or before tracking begins |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
