@@ -280,3 +280,22 @@ func (b bothWays) Rate(ctx context.Context, from, to string, day model.Date) (mo
 	}
 	return b.fiveHundred.Rate(ctx, from, to, day)
 }
+
+func TestAGoalBoughtBeforeThePersonCanSeeIsStillSaidToBeBought(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	g := addGoal(t, h, "sam@example.com", "Trip")
+	// A day further back than Sam, who looks back one month, may see.
+	_, err := h.store.ChangeGoals(t.Context(), func(_ model.Ledger, l model.GoalLedger) (model.GoalWrites, error) {
+		goal := l.Goals[0]
+		goal.Bought = "2027-01-10"
+		return model.GoalWrites{Change: []model.Goal{goal}}, nil
+	})
+	h.must(err)
+
+	var out goalChanged
+	said, failed := call(t, h.claude("sam@example.com"), "mark_goal_bought", map[string]any{"id": g.ID, "no_purchase": true}, &out)
+	if failed || out.After == nil || out.After.Bought != "" || !strings.Contains(said, "already bought") {
+		t.Errorf("%q %+v", said, out.After)
+	}
+}

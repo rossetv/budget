@@ -564,7 +564,7 @@ func (t *tools) markBought(ctx context.Context, in boughtIn) (any, string, error
 	}
 	said := "The goal is marked bought."
 	switch {
-	case row.Bought != "":
+	case row.State == model.GoalBought:
 		said = "The goal was already bought."
 	case c.Before.Saved > 0:
 		said += fmt.Sprintf(" Its %s is no longer marked as saved.", out.Before.Saved)
