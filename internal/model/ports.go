@@ -304,6 +304,9 @@ type Rules interface {
 	Frame(ago int) PeriodSum
 	// Length is how many days the whole of a period lasts by its rhythm, even when it was cut short.
 	Length(ago int) int
+	// Ahead gives the periods after the current one, oldest first, up to the one that holds until, from the
+	// planned budgets; one whose budget is not known has the current one's.
+	Ahead(until Date) []PeriodSum
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
 	// Oldest is how many periods back the stored entries reach.
