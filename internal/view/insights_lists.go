@@ -437,7 +437,7 @@ func (in insights) sheet(r model.InsightsRange, kind, key string, wanted func(mo
 }
 
 // InsightsDay gives one day's purchases, and how far it was from its share of the budget. A day the person may
-// not see is refused as the week page refuses it, a day to come is ErrNotFound. A day with no period stored,
+// not see is refused as the week page refuses it, a day after the current week is ErrNotFound. A day with no period stored,
 // before the oldest, is an empty day. The amounts are in the currency the week that holds the day has as an
 // overview, which may not be that of the month's.
 func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) (model.InsightsDay, error) {
@@ -445,7 +445,9 @@ func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) 
 	if err != nil {
 		return model.InsightsDay{}, err
 	}
-	if day > s.money.rules.Today() {
+	g := s.glance()
+	// Days to come of this week are on the page, with what is already dated in them.
+	if day > g.span(model.InsightsWeek).Last {
 		return model.InsightsDay{}, model.ErrNotFound
 	}
 	if from := s.money.from(); day < from {
@@ -454,7 +456,6 @@ func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) 
 		}
 		return model.InsightsDay{}, &OutOfReachError{Since: from}
 	}
-	g := s.glance()
 	// The day is in the currency its week has on the page.
 	rate, err := g.translation(ctx, g.week(day))
 	if err != nil {

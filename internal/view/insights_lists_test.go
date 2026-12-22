@@ -195,8 +195,12 @@ func TestInsightsListsADayShowsItsShareOfTheBudgetAndAnEmptyDayIsEmpty(t *testin
 	if empty.Purchases == nil || len(empty.Purchases) != 0 || empty.Total != 0 || empty.Left == nil || *empty.Left != 5714 {
 		t.Errorf("%+v", empty)
 	}
-	if _, err := h.InsightsDay(t.Context(), h.alex, "2027-05-06"); !errors.Is(err, model.ErrNotFound) {
-		t.Errorf("a day to come: %v", err)
+	last, err := h.InsightsDay(t.Context(), h.alex, "2027-05-09")
+	if err != nil || len(last.Purchases) != 0 {
+		t.Errorf("the last day of the week: %v, %+v", err, last)
+	}
+	if _, err := h.InsightsDay(t.Context(), h.alex, "2027-05-10"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a day after this week: %v", err)
 	}
 }
 

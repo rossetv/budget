@@ -312,6 +312,10 @@ func (g *glance) bucket(first, last model.Date) model.InsightsBucket {
 	switch {
 	case first > g.today:
 		b.State, b.Budget = model.BucketFuture, g.amount(budget)
+		// Spending can be dated ahead, and the total and the lists count it.
+		if g.spentIn(first, last) {
+			b.Spent, b.Over = g.amount(spent), g.excess(spent, budget)
+		}
 		return b
 	case !g.visible(first):
 		b.State = model.BucketHidden
@@ -328,6 +332,16 @@ func (g *glance) bucket(first, last model.Date) model.InsightsBucket {
 	b.Spent, b.Budget = g.amount(spent), g.amount(budget)
 	b.Over = g.excess(spent, budget)
 	return b
+}
+
+// spentIn says whether any spending is dated from first to last.
+func (g *glance) spentIn(first, last model.Date) bool {
+	for d := first; d <= last; d = d.AddDays(1) {
+		if _, ok := g.spent[d]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // lookBackHides says that the look-back cuts a stretch, and before the tracking start does.

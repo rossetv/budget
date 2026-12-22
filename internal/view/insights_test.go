@@ -560,3 +560,29 @@ func TestInsightsOverviewAverageLeavesOutSpendingDatedLater(t *testing.T) {
 		}
 	}
 }
+
+func TestInsightsOverviewADayOrWeekToComeHasTheSpendingDatedInIt(t *testing.T) {
+	t.Parallel()
+	// Tuesday 4 May; Thursday 6 May and the week of 17 May are to come.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-06", "1111", 9000), bought("2027-05-18", "1111", 700))
+	h.budgets(weeklyFrom("", 40000))
+
+	week := h.overview(h.alex, model.InsightsWeek)
+	if thu := week.Buckets[3]; thu.State != model.BucketFuture || !is(thu.Spent, exact(9000)) || !is(thu.Over, rounded(3286)) {
+		t.Errorf("Thursday %s, spent %v over %v", thu.State, thu.Spent, thu.Over)
+	}
+	if fri := week.Buckets[4]; fri.Spent != nil || fri.Over != nil {
+		t.Errorf("Friday, with nothing dated in it, has spent %v over %v", fri.Spent, fri.Over)
+	}
+	day, err := h.InsightsDay(t.Context(), h.alex, "2027-05-06")
+	if err != nil || day.Total != 9000 || len(day.Purchases) != 1 {
+		t.Errorf("Thursday's purchases: %v, total %d, %d of them", err, day.Total, len(day.Purchases))
+	}
+
+	// A month's budget period holds the weeks to come, so what is dated in them is counted already.
+	h.budgets(rhythmFrom("", 150000, model.Monthly, 1))
+	month := h.overview(h.alex, model.InsightsMonth)
+	if w := month.Buckets[3]; w.First != "2027-05-17" || w.State != model.BucketFuture || !is(w.Spent, exact(700)) || w.Over != nil {
+		t.Errorf("week of %s: %s, spent %v over %v", w.First, w.State, w.Spent, w.Over)
+	}
+}
