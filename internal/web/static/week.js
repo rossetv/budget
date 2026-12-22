@@ -409,7 +409,7 @@
   function pastWords(period) {
     const said = named(period);
     if (period.budget === null) return period.topUp ? said.noTopUp : said.noBudget;
-    if (period.leftOver === 0) return said.allSpent;
+    if (period.leftOver === 0) return period.saving ? 'Everything but what was saved was spent' : said.allSpent;
     if (period.leftOver < 0) return [bold(cash(-period.leftOver, false, period.ago)), said.overspent];
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
@@ -451,10 +451,10 @@
     const next = dayCalled(period.next, after);
     const topUp = period.nextEvery ? period.nextTopUp : period.topUp;
     if (kind === 'spent') {
-      if (topUp) return `Everything is spent. The next top-up is ${on(period.next, after)}`;
-      return after === 'day'
-        ? 'Everything is spent'
-        : `Everything is spent. The new ${after} starts ${on(period.next, after)}`;
+      // What goals hold is still in the bank, so it has not been spent.
+      const spent = period.now.saved > 0 ? 'Everything but what is saved is spent' : 'Everything is spent';
+      if (topUp) return `${spent}. The next top-up is ${on(period.next, after)}`;
+      return after === 'day' ? spent : `${spent}. The new ${after} starts ${on(period.next, after)}`;
     }
     if (kind === 'new-period') return said.started;
     if (kind === 'budget-gone') return `${said.budget} is used up`;

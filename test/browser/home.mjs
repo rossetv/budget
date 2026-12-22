@@ -166,7 +166,19 @@ export default async function home(helpers) {
       const rows = await page.run(split);
       const wanted = ['This week’s budget €0.00 of €135', 'Extra -€25.00'];
       expect(quoted(rows) === quoted(wanted), `the figures read ${quoted(rows)}`);
+      const sentence = `document.querySelector('.say').textContent.trim()`;
+      const now = await page.run(sentence);
+      expect(now.startsWith('Everything but what is saved is spent. The new week starts'), `the week is told as ${now}`);
       await finished(page);
+
+      const before = await changing(dev.address, 'period.saving = 1500; period.leftOver = 0', { from: true, ago: 1 });
+      await before.settled();
+      await before.run(`document.querySelector('.week .step button').click()`);
+      await before.until(`document.querySelector('.week').dataset.tone === 'past' && !document.querySelector('.week.wait')`, 'last week');
+      await before.until(`(${sentence}).endsWith('was spent')`, 'what is said of last week');
+      const then = await before.run(sentence);
+      expect(then === 'Everything but what was saved was spent', `last week is told as ${then}`);
+      await finished(before);
     });
   });
 
