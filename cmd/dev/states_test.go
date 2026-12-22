@@ -520,7 +520,7 @@ var promises = map[string]func(shown){
 	"goals-never": goalsShow(goalFigures{goals: 3, saved: 346_00, extra: 107_40, left: 127_60}, func(s shown, r *rules.Rules, goals map[string]model.GoalRow) {
 		s.is("the piano is more than five years off", goals["Piano"].Periods > 5*53)
 		s.is("the boat is paused", goals["Boat"].State == model.GoalPaused)
-		presets := r.Presets(0, 900_00, model.CurrencyOf("EUR"), func(c model.Cents) model.Cents { return c })
+		presets := r.Presets(0, 900_00, "", model.CurrencyOf("EUR"), func(c model.Cents) model.Cents { return c })
 		s.is("the balanced amount is half of what is usually left", len(presets) == 3 && presets[1].Amount == 19_00)
 	}),
 	"goals-twelve": goalsShow(goalFigures{goals: 12, saved: 1230_00, extra: 142_70, left: 92_30}, nil),
