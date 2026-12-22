@@ -246,6 +246,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ip-cats .ip-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .ip-sum {
   font-size: 13px;
   color: var(--mute);

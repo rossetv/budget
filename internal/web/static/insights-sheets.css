@@ -137,9 +137,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* On a narrow phone a category's name takes a second line before it is cut. */
+/* A category's name is read in full, on as many lines as it takes. */
 .sx-row:not(.sx-place) .sx-name b {
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sx-name small {
   font-size: 13px;

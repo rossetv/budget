@@ -53,9 +53,8 @@
   font-size: 15px;
 }
 .tr-top span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tr-top em {
   flex: none;
