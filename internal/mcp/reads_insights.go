@@ -371,7 +371,8 @@ func trendOf(weekly []*model.Cents, cur model.Currency, exact bool) []*money {
 	return out
 }
 
-// noChange names the look-back when it is why no category has a change against the previous period.
+// noChange says what a change against the previous period needs, where the look-back may be why none is there. It
+// does not say which of the two it is: that would turn on what is stored.
 func (t *tools) noChange(page model.InsightsCategories) string {
 	words, currentOnly := lookBackWords(t.me.LookBack)
 	switch {
@@ -381,8 +382,9 @@ func (t *tools) noChange(page model.InsightsCategories) string {
 		slices.ContainsFunc(page.Categories, func(c model.InsightsCategoryRow) bool { return c.Change != nil }):
 		return ""
 	}
-	// Only a month's previous one can begin before a longer limit does.
-	return " There is no change against last month: this person can look back " + words + "."
+	last := "last " + string(page.Range)
+	return " No category has a change against " + last + ": a change needs the same days of " + last +
+		" to be all within what this person can see, with spending of that category in them. This person can look back " + words + "."
 }
 
 func (t *tools) byPlace(ctx context.Context, rng model.InsightsRange) (any, string, error) {

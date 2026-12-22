@@ -60,6 +60,7 @@ type home struct {
 	view      *view.View
 	alex, sam model.Person
 	log       *syncBuffer
+	now       time.Time // the view's clock; set it before the first call
 	url       string
 	shut      atomic.Bool
 }
@@ -72,7 +73,8 @@ func newHome(t *testing.T, extra ...model.Entry) *home {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	h := &home{t: t, store: s, view: view.New(s, func() time.Time { return noon }), log: &syncBuffer{}}
+	h := &home{t: t, store: s, log: &syncBuffer{}, now: noon}
+	h.view = view.New(s, func() time.Time { return h.now })
 
 	h.alex, err = s.Claim(ctx, "alex@example.com")
 	h.must(err)

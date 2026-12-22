@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -452,6 +453,19 @@ func TestAMissingChangeIsNamedTheSameWhateverIsStored(t *testing.T) {
 				t.Errorf("said %q", said)
 			}
 		})
+	}
+}
+
+// The look-back reaches all of April here, so the change is missing for want of spending on its first two days.
+func TestAMissingChangeIsNotBlamedOnTheLookBackAlone(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, bought("2027-04-20", "2222", 500))
+	h.budget(300000, model.Monthly, 1)
+	h.now = time.Date(2027, 5, 2, 11, 0, 0, 0, time.UTC)
+	var rows breakdown
+	said, _ := call(t, h.claude("sam@example.com"), "spending_breakdown", map[string]any{"range": "month", "by": "category"}, &rows)
+	if len(rows.Categories) == 0 || !strings.Contains(said, "with spending of that category") || !strings.Contains(said, "look back one month") {
+		t.Errorf("%+v said %q", rows.Categories, said)
 	}
 }
 
