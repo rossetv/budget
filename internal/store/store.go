@@ -27,6 +27,7 @@ type Store struct {
 	db     *sql.DB
 	backup sync.Mutex
 	now    func() time.Time
+	due    func(model.Ledger, model.GoalLedger) model.GoalWrites
 }
 
 var _ model.Store = (*Store)(nil)
@@ -145,7 +146,7 @@ func (s *Store) Installation(ctx context.Context) (model.Installation, error) {
 }
 
 func (s *Store) UpdateInstallation(ctx context.Context, change func(*model.Installation)) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.settled(ctx, func(tx *sql.Tx) error {
 		i, err := installation(ctx, tx)
 		if err != nil {
 			return err

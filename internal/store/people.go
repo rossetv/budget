@@ -114,7 +114,8 @@ func giveWay(ctx context.Context, tx *sql.Tx, w model.Way, person int64) error {
 }
 
 func (s *Store) ChangePerson(ctx context.Context, id int64, c model.PersonChange) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	// The admin's time zone is what the day of goals goes by.
+	return s.settled(ctx, func(tx *sql.Tx) error {
 		p, err := scanPerson(tx.QueryRowContext(ctx, selectPerson+`WHERE id = ?`, id).Scan)
 		if err != nil {
 			return err
@@ -182,12 +183,17 @@ func (s *Store) RemovePerson(ctx context.Context, id int64) error {
 		}
 		// Their accounts go back to the admin, who must not find what they wrote on those that are not shared.
 		// An account that counts stays as it is.
-		for _, table := range []string{"notes", "receipts", "entry_categories", "exclusions", "parked", "account_viewers"} {
+		for _, table := range []string{"notes", "receipts", "entry_categories", "exclusions", "goal_purchases", "parked", "account_viewers"} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account IN (SELECT hash FROM accounts WHERE owner = ? AND counts = 0)`, id); err != nil {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM people WHERE id = ?`, id)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM people WHERE id = ?`, id); err != nil {
+			return err
+		}
+		// A goal always has an owner: one that lost its last is the admin's.
+		_, err := tx.ExecContext(ctx, `INSERT INTO goal_owners (goal, person) SELECT goals.id, people.id FROM goals, people
+			WHERE people.admin = 1 AND goals.id NOT IN (SELECT goal FROM goal_owners)`)
 		return err
 	})
 }

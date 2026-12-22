@@ -140,7 +140,7 @@ func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, boo
 }
 
 func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.EntryKey, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	err = s.settled(ctx, func(tx *sql.Tx) error {
 		fresh = nil
 		accounts, err := s.accountsOf(ctx, tx, r)
 		if err != nil {
@@ -232,7 +232,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
-		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts", "exclusions"} {
+		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts", "exclusions", "goal_purchases"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
 				return nil, err
 			}
