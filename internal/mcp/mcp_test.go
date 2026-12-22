@@ -145,12 +145,7 @@ func TestWhatIsPastTheLookBackIsOutOfReachAndSaysHowFarBackTheyCanSee(t *testing
 	if existing != made {
 		t.Errorf("an old purchase %+v and none at all %+v can be told apart", existing, made)
 	}
-	// Sam's periods end at the one of their first purchase in reach, so that asking past it says nothing of
-	// what is stored before the look-back.
-	var past refusal
-	if _, failed := call(t, sam, "get_period", map[string]any{"ago": 10}, &past); !failed || past.Error.Code != model.ProblemNotFound || past.Error.VisibleFrom != "2027-04-05" {
-		t.Errorf("an old period: %+v, want not found, visible from 2027-04-05", past)
-	}
+	outOfReach("an old period", "get_period", map[string]any{"ago": 10})
 	outOfReach("December", "list_purchases", map[string]any{"from": "2026-12-01", "to": "2026-12-31"})
 
 	var since purchases
@@ -274,7 +269,7 @@ func TestARefusedCallLogsItsProblemCodeAndAnInternalOneItsError(t *testing.T) {
 	var r refusal
 	call(t, alex, "list_purchases", map[string]any{"from": "not a day"}, &r)
 	call(t, alex, "get_purchase", map[string]any{"id": "no-such-purchase"}, &r)
-	call(t, h.claude("sam@example.com"), "get_purchase", map[string]any{"id": "no-such-purchase"}, &r)
+	call(t, h.claude("sam@example.com"), "get_period", map[string]any{"ago": 10}, &r)
 	log := h.log.String()
 	for _, code := range []string{"problem=bad-request", "problem=not-found", "problem=out-of-reach"} {
 		if !strings.Contains(log, code) {
