@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
 )
@@ -303,5 +305,102 @@ func TestThisMonthsTrendLineIsExactWhenTheCardsBudgetIs(t *testing.T) {
 	call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "month"}, &got)
 	if last := got.Bars[len(got.Bars)-1]; last.Line == nil || *last.Line != eur("3000.00") {
 		t.Errorf("line %+v", last.Line)
+	}
+}
+
+func (h *home) lookBack(p model.Person, l model.LookBack) {
+	h.t.Helper()
+	h.must(h.store.ChangePerson(h.t.Context(), p.ID, model.PersonChange{LookBack: &l}))
+}
+
+func (h *home) trackFrom(day model.Date) {
+	h.t.Helper()
+	h.must(h.store.UpdateInstallation(h.t.Context(), func(i *model.Installation) { i.TrackFrom = day }))
+}
+
+func TestARangeCountedInPartSaysSoAndNamesTheLookBackOnlyWhenItIsTheReason(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		track    model.Date
+		lookBack model.LookBack
+		monthly  bool
+		rng      string
+		hidden   bool
+		named    bool
+	}{
+		"the current period only":                             {lookBack: model.LookBackPeriod, rng: "month", hidden: true, named: true},
+		"tracking began inside the month":                     {track: "2027-05-03", lookBack: model.LookBackEverything, rng: "month", hidden: true},
+		"tracking began inside the current period":            {track: "2027-05-03", lookBack: model.LookBackPeriod, monthly: true, rng: "month", hidden: true},
+		"tracking began before the current period":            {track: "2027-04-01", lookBack: model.LookBackPeriod, rng: "month", hidden: true, named: true},
+		"a week that is all in the current period":            {lookBack: model.LookBackPeriod, rng: "week"},
+		"a month that is all within a longer look-back limit": {lookBack: model.LookBackMonth, rng: "month"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			if c.monthly {
+				h.budget(300000, model.Monthly, 1)
+			}
+			if c.track != "" {
+				h.trackFrom(c.track)
+			}
+			h.lookBack(h.sam, c.lookBack)
+			sam := h.claude("sam@example.com")
+
+			check := func(tool string, hidden bool, said string) {
+				t.Helper()
+				partly := "Only part of this " + c.rng + " can be counted"
+				named := "Part of this " + c.rng + " is hidden: this person can look back at the current period only"
+				if hidden != c.hidden || strings.Contains(said, named) != c.named || strings.Contains(said, partly) != (c.hidden && !c.named) {
+					t.Errorf("%s: hidden %v, said %q", tool, hidden, said)
+				}
+			}
+			var got overview
+			said, _ := call(t, sam, "spending_overview", map[string]any{"range": c.rng}, &got)
+			check("overview", got.Hidden, said)
+			for _, by := range []string{"category", "place"} {
+				var rows breakdown
+				said, _ := call(t, sam, "spending_breakdown", map[string]any{"range": c.rng, "by": by}, &rows)
+				check(by, rows.Hidden, said)
+			}
+		})
+	}
+}
+
+func TestAStreakThatMayBeLongerNamesTheLookBackOnlyWhenTrackingDoesNotCutItFirst(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		track model.Date
+		want  string
+	}{
+		"tracking began after the look-back does": {"2027-04-19", "at least 2 weeks in a row."},
+		"nothing else cuts it":                    {"", "this person can look back one year."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t, bought("2027-04-20", "1111", 100))
+			h.budget(10000000, model.Weekly, 1)
+			if c.track != "" {
+				h.trackFrom(c.track)
+			}
+			h.lookBack(h.sam, model.LookBackYear)
+			var got overview
+			said, _ := call(t, h.claude("sam@example.com"), "spending_overview", map[string]any{"range": "week"}, &got)
+			if got.Streak == nil || !got.Streak.AtLeast || !strings.Contains(said, c.want) || (c.track != "" && strings.Contains(said, "look back")) {
+				t.Errorf("streak %+v, said %q", got.Streak, said)
+			}
+		})
+	}
+}
+
+func TestTheBreakdownSaysToLeaveIncomeOutOfARowsPurchases(t *testing.T) {
+	t.Parallel()
+	list, err := newHome(t).claude("alex@example.com").ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list.Tools, func(tool *sdk.Tool) bool { return tool.Name == "spending_breakdown" })
+	if !strings.Contains(list.Tools[i].Description, "leave out the rows whose as is income") {
+		t.Errorf("the description lets income be listed with a row: %s", list.Tools[i].Description)
 	}
 }

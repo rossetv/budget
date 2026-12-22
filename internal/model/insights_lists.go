@@ -68,6 +68,9 @@ type InsightsCategories struct {
 	Rate       *RateLine             `json:"rate"`
 	Weeks      []InsightsSpan        `json:"weeks"` // what each Trend value stands for
 	Categories []InsightsCategoryRow `json:"categories"`
+	// Hidden and LookBackHides are as in InsightsHero.
+	Hidden        bool `json:"-"`
+	LookBackHides bool `json:"-"`
 }
 
 // InsightsPlaces is every place of the range, the largest first.
@@ -79,6 +82,9 @@ type InsightsPlaces struct {
 	Exact    bool               `json:"exact"`
 	Rate     *RateLine          `json:"rate"`
 	Places   []InsightsPlaceRow `json:"places"`
+	// Hidden and LookBackHides are as in InsightsHero.
+	Hidden        bool `json:"-"`
+	LookBackHides bool `json:"-"`
 }
 
 // InsightsPurchase is one row of a purchases sheet. It never says who paid.

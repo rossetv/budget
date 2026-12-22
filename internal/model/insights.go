@@ -51,6 +51,8 @@ type InsightsHero struct {
 	Over *InsightsAmount `json:"over"`
 	// Hidden says part of the range is older than the person may see; the page then shows Spent.
 	Hidden bool `json:"hidden"`
+	// LookBackHides says the look-back is why, rather than the tracking start.
+	LookBackHides bool `json:"-"`
 	// Average is spent per day so far (a week range) or per seven days (a month range); null before any day the
 	// person may see has begun.
 	Average *InsightsAmount `json:"average"`
@@ -88,4 +90,6 @@ type Insights struct {
 	// The four that took most.
 	Categories []InsightsCategory `json:"categories"`
 	Places     []InsightsPlace    `json:"places"`
+	// StreakByLookBack says that a streak with an edge ends at the look-back, not at the tracking start.
+	StreakByLookBack bool `json:"-"`
 }

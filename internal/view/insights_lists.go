@@ -80,8 +80,10 @@ type insights struct {
 	exact     bool
 	spent     model.Cents // of the range so far, as the overview adds it up
 	only      bool        // the person may see the current period only
-	rate      *model.RateLine
-	unrated   map[model.Date]bool // days of the history that have no rate while the amounts are translated
+	// hidden and lookBackHides are those of the overview's hero.
+	hidden, lookBackHides bool
+	rate                  *model.RateLine
+	unrated               map[model.Date]bool // days of the history that have no rate while the amounts are translated
 }
 
 // rated says that every day of a stretch has the rate its amounts were translated at.
@@ -105,7 +107,8 @@ func (v *View) insights(ctx context.Context, p model.Person, r model.InsightsRan
 func (g *glance) lists(ctx context.Context, r model.InsightsRange, rate *model.RateLine) (insights, error) {
 	s, f := g.s, g.frame(r)
 	in := insights{sight: s, f: f, purchases: []model.Purchase{}, currency: g.currency(rate), exact: !g.shown,
-		rate: rate, unrated: map[model.Date]bool{}, only: s.currentOnly()}
+		rate: rate, unrated: map[model.Date]bool{}, only: s.currentOnly(),
+		hidden: !g.visible(f.period.First), lookBackHides: g.lookBackHides(f.period)}
 	// The overview's own sum, so that the hero and the lists' total are one figure: the amounts of single
 	// purchases are each rounded after the rate, and they add up to a little more or less.
 	spent, _ := g.tally(f.period.First, f.period.Last)
@@ -297,7 +300,7 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 	}
 	total := in.total()
 	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}}
+		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides}
 	for _, t := range in.tallies(byCategory) {
 		out.Categories = append(out.Categories, model.InsightsCategoryRow{
 			InsightsCategory: in.category(t), Share: share(t.cur, total), Trend: in.trend(t.weekly)})
@@ -328,7 +331,7 @@ func (v *View) InsightsPlaces(ctx context.Context, p model.Person, r model.Insig
 	}
 	total := in.total()
 	out := model.InsightsPlaces{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Places: []model.InsightsPlaceRow{}}
+		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides}
 	for _, t := range in.tallies(byPlace) {
 		out.Places = append(out.Places, model.InsightsPlaceRow{InsightsPlace: in.place(t), Share: share(t.cur, total)})
 	}

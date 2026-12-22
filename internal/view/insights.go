@@ -47,6 +47,8 @@ func (v *View) Insights(ctx context.Context, p model.Person, rng model.InsightsR
 			return model.Insights{}, err
 		}
 		out.Streak = g.streak(recap.First)
+		// The first day of the look-back itself: that of its oldest period would depend on what is stored.
+		out.StreakByLookBack = firstDay(p.LookBack, today) > s.money.track
 	}
 
 	in, err := g.lists(ctx, rng, rate)
@@ -326,9 +328,15 @@ func (g *glance) bucket(first, last model.Date) model.InsightsBucket {
 	return b
 }
 
+// lookBackHides says that the look-back cuts a stretch, and before the tracking start does.
+func (g *glance) lookBackHides(sp model.InsightsSpan) bool {
+	since := g.s.money.since
+	return since > sp.First && since > g.s.money.track
+}
+
 func (g *glance) hero(rng model.InsightsSpan, unit model.Length) model.InsightsHero {
 	spent, budget := g.tally(rng.First, rng.Last)
-	h := model.InsightsHero{Spent: *g.amount(spent), Hidden: !g.visible(rng.First)}
+	h := model.InsightsHero{Spent: *g.amount(spent), Hidden: !g.visible(rng.First), LookBackHides: g.lookBackHides(rng)}
 	// The budget of days hidden from the person would tell whether anything is stored there.
 	if budget != nil && !h.Hidden {
 		h.Budget, h.LeftOver, h.Over = g.amount(budget), g.amount(budget.minus(spent)), g.excess(spent, budget)
