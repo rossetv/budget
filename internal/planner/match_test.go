@@ -1,0 +1,485 @@
+package planner
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func monthly5(id, name string, amount model.Cents) Line {
+	return Line{ID: id, Name: name, Amount: amount, Currency: "EUR", Every: model.EveryMonth, Monthday: 5, Account: "a", Created: "2026-01-01"}
+}
+
+func readAccount(payments ...Payment) map[string]Account {
+	return map[string]Account{"a": {From: "2026-01-01", Read: "2027-04-01", Payments: payments}}
+}
+
+func out(id string, day model.Date, amount model.Cents, words string) Payment {
+	return Payment{ID: id, Day: day, Amount: -amount, Words: words}
+}
+
+func cents(n model.Cents) *model.Cents { return &n }
+
+// told writes each line's times as "due state payment amount over by", a line per entry.
+func told(times [][]Time) []string {
+	var all []string
+	for _, line := range times {
+		var s []string
+		for _, t := range line {
+			words := []string{string(t.Due[5:]), string(t.State), t.Payment}
+			if t.Amount != nil {
+				words = append(words, fmt.Sprint(*t.Amount))
+			}
+			if t.Over != nil {
+				words = append(words, fmt.Sprintf("over=%d", *t.Over))
+			}
+			words = append(words, string(t.By))
+			s = append(s, strings.Join(strings.Fields(strings.Join(words, " ")), " "))
+		}
+		all = append(all, strings.Join(s, ", "))
+	}
+	return all
+}
+
+func TestMatching(t *testing.T) {
+	t.Parallel()
+	rent := monthly5("rent", "Rent", 115000)
+	gas := monthly5("gas", "Gas", 6000)
+	gas.Varies = true
+	incoming := rent
+	incoming.Incoming = true
+	byHand := rent
+	byHand.ByHand = true
+	learned := monthly5("b", "Water", 5000)
+	learned.Words = "Example Utilities"
+	weekly := Line{ID: "w", Name: "Pocket money", Amount: 2000, Every: model.EveryWeek, Weekday: 1, Account: "a"}
+
+	cases := map[string]struct {
+		lines    []Line
+		payments []Payment
+		ticks    []Tick
+		from, to model.Date
+		want     []string
+	}{
+		"rent paid on its day": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 115000, "Example Lettings")},
+			want:     []string{"03-05 paid p 115000 bank"},
+		},
+		"money of the other direction is not the line's": {
+			lines:    []Line{incoming},
+			payments: []Payment{out("p", "2027-03-05", 115000, "Rent")},
+			want:     []string{"03-05 late"},
+		},
+		"a fixed bill 2.10 over says so": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 115210, "")},
+			want:     []string{"03-05 paid p 115210 over=210 bank"},
+		},
+		"a varying bill 2.10 over says nothing": {
+			lines:    []Line{gas},
+			payments: []Payment{out("p", "2027-03-05", 6210, "")},
+			want:     []string{"03-05 paid p 6210 bank"},
+		},
+		"a varying bill more than 15% over says so": {
+			lines:    []Line{gas},
+			payments: []Payment{out("p", "2027-03-05", 7000, "")},
+			want:     []string{"03-05 paid p 7000 over=1000 bank"},
+		},
+		"without words a fixed line allows 1% and no more": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 116151, "Example Lettings")},
+			want:     []string{"03-05 late"},
+		},
+		"words allow half the amount": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 57500, "RENT, flat 2")},
+			want:     []string{"03-05 paid p 57500 over=-57500 bank"},
+		},
+		"words do not allow less than half": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 57499, "rent")},
+			want:     []string{"03-05 late"},
+		},
+		"a name is found in whole words only, whatever their case and accents": {
+			lines:    []Line{monthly5("g", "Électricité", 5000), monthly5("r", "Car", 9000)},
+			payments: []Payment{out("p", "2027-03-05", 8000, "ELECTRICITE co"), out("q", "2027-03-05", 12000, "Card shop")},
+			want:     []string{"03-05 paid p 8000 over=3000 bank", "03-05 late"},
+		},
+		"an accent written after its letter is no break in the word": {
+			lines:    []Line{monthly5("g", "Électricité", 5000)},
+			payments: []Payment{out("p", "2027-03-05", 8000, "E\u0301lectricite\u0301")},
+			want:     []string{"03-05 paid p 8000 over=3000 bank"},
+		},
+		"a payment on 30 January ticks February's": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-01-30", 115000, "")},
+			from:     "2027-01-01", to: "2027-02-28",
+			want: []string{"01-05 late, 02-05 paid p 115000 bank"},
+		},
+		"one payment ticks one of two equal lines, the first": {
+			lines:    []Line{monthly5("a", "One", 5000), monthly5("b", "Two", 5000)},
+			payments: []Payment{out("p", "2027-03-05", 5000, "")},
+			want:     []string{"03-05 paid p 5000 bank", "03-05 late"},
+		},
+		"not paid frees the payment for the other line": {
+			lines:    []Line{monthly5("a", "One", 5000), monthly5("b", "Two", 5000)},
+			payments: []Payment{out("p", "2027-03-05", 5000, "")},
+			ticks:    []Tick{{Line: "a", Due: "2027-03-05"}},
+			want:     []string{"03-05 late", "03-05 paid p 5000 bank"},
+		},
+		"learned words win over a nearer amount": {
+			lines:    []Line{monthly5("a", "One", 5000), learned},
+			payments: []Payment{out("p", "2027-03-05", 5000, "EXAMPLE UTILITIES ref 7"), out("q", "2027-03-05", 9000, "Example Utilities")},
+			want:     []string{"03-05 late", "03-05 paid p 5000 bank"},
+		},
+		"learned words take a payment the other line matches exactly": {
+			lines:    []Line{monthly5("a", "One", 5000), learned},
+			payments: []Payment{out("p", "2027-03-05", 5100, "Example Utilities")},
+			want:     []string{"03-05 late", "03-05 paid p 5100 over=100 bank"},
+		},
+		"the nearer day wins between equal amounts": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-01", 115000, ""), out("q", "2027-03-06", 115000, "")},
+			want:     []string{"03-05 paid q 115000 bank"},
+		},
+		"three of four weekly ones": {
+			lines: []Line{weekly},
+			payments: []Payment{
+				out("a", "2027-03-01", 2000, ""), out("b", "2027-03-08", 2000, ""), out("c", "2027-03-22", 2000, ""),
+			},
+			from: "2027-03-01", to: "2027-03-22",
+			want: []string{"03-01 paid a 2000 bank, 03-08 paid b 2000 bank, 03-15 late, 03-22 paid c 2000 bank"},
+		},
+		"paid by hand with no payment counts the planned amount": {
+			lines: []Line{rent},
+			ticks: []Tick{{Line: "rent", Due: "2027-03-05", Paid: true}},
+			want:  []string{"03-05 paid 115000 hand"},
+		},
+		"paid by hand counts the payment that fits": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-04", 115100, "")},
+			ticks:    []Tick{{Line: "rent", Due: "2027-03-05", Paid: true}},
+			want:     []string{"03-05 paid p 115100 over=100 hand"},
+		},
+		"paid with the real amount takes that payment from every other line": {
+			lines:    []Line{monthly5("a", "One", 9000), monthly5("b", "Two", 5000)},
+			payments: []Payment{out("p", "2027-03-05", 5000, "")},
+			ticks:    []Tick{{Line: "a", Due: "2027-03-05", Paid: true, Amount: cents(5000)}},
+			want:     []string{"03-05 paid p 5000 over=-4000 hand", "03-05 late"},
+		},
+		"paid with a typed amount counts it though no payment has it": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 115000, "")},
+			ticks:    []Tick{{Line: "rent", Due: "2027-03-05", Paid: true, Amount: cents(90000)}},
+			want:     []string{"03-05 paid 90000 over=-25000 hand"},
+		},
+		"a line ticked by hand takes nothing by itself": {
+			lines:    []Line{byHand},
+			payments: []Payment{out("p", "2027-03-05", 115000, "")},
+			want:     []string{"03-05 late"},
+		},
+		"a tick for a day that no longer falls due is ignored": {
+			lines:    []Line{rent},
+			payments: []Payment{out("p", "2027-03-05", 115000, "")},
+			ticks:    []Tick{{Line: "rent", Due: "2027-03-06"}},
+			want:     []string{"03-05 paid p 115000 bank"},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if c.from == "" {
+				c.from, c.to = "2027-03-01", "2027-03-31"
+			}
+			// Either order of the payments must say the same.
+			for range 2 {
+				p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Ticks: c.ticks, Today: "2027-03-30"}
+				if got := told(p.Match(c.from, c.to)); !slices.Equal(got, c.want) {
+					t.Errorf("got %q, want %q", got, c.want)
+				}
+				slices.Reverse(c.payments)
+			}
+		})
+	}
+}
+
+func TestWhatCannotBeSaid(t *testing.T) {
+	t.Parallel()
+	line := monthly5("rent", "Rent", 115000)
+	cases := map[string]struct {
+		from, read, today model.Date
+		ticks             []Tick
+		want              State
+	}{
+		"due on its day":                                {"2026-01-01", "2027-03-05", "2027-03-05", nil, StateDue},
+		"late from the next day":                        {"2026-01-01", "2027-03-06", "2027-03-06", nil, StateLate},
+		"not read since the due day":                    {"2026-01-01", "2027-03-05", "2027-03-20", nil, StateUnknown},
+		"never read":                                    {"2026-01-01", "", "2027-03-20", nil, StateUnknown},
+		"a due day the person cannot see back to":       {"2027-03-06", "2027-03-20", "2027-03-20", nil, StateUnknown},
+		"the person's word needs no read of an account": {"2027-03-06", "", "2027-03-20", []Tick{{Line: "rent", Due: "2027-03-05"}}, StateLate},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := Plan{Lines: []Line{line}, Accounts: map[string]Account{"a": {From: c.from, Read: c.read}}, Ticks: c.ticks, Today: c.today}
+			if got := p.Match("2027-03-01", "2027-03-31")[0][0].State; got != c.want {
+				t.Errorf("got %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestALineCoversAPayment(t *testing.T) {
+	t.Parallel()
+	line := monthly5("rent", "Rent", 115000)
+	cases := map[string]struct {
+		account string
+		payment Payment
+		want    bool
+	}{
+		"by amount":       {"a", out("p", "2027-03-05", 115000, ""), true},
+		"by words":        {"a", out("p", "2027-03-05", 100000, "rent"), true},
+		"neither":         {"a", out("p", "2027-03-05", 100000, ""), false},
+		"another account": {"b", out("p", "2027-03-05", 115000, ""), false},
+		"money coming in": {"a", Payment{Amount: 115000}, false},
+	}
+	for name, c := range cases {
+		if got := line.Fits(c.account, c.payment); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestASalaryPaidTheWeekBeforeChristmasIsDecembers(t *testing.T) {
+	t.Parallel()
+	salary := Line{ID: "s", Name: "Salary", Incoming: true, Amount: 200000, Every: model.EveryMonth, Monthday: 31, Account: "a"}
+	accounts := readAccount(
+		Payment{ID: "dec", Day: "2027-12-18", Amount: 200000},
+		Payment{ID: "jan", Day: "2028-01-29", Amount: 200000},
+	)
+	got := told(Plan{Lines: []Line{salary}, Accounts: accounts, Today: "2028-02-01"}.Match("2027-11-01", "2028-01-31"))
+	want := []string{"11-30 unknown, 12-31 paid dec 200000 bank, 01-31 paid jan 200000 bank"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestWhichWordsOfANameAreEnough(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		name, payment string
+		want          bool
+	}{
+		"a short word among longer ones is not": {"Gym and pool", "Shop and Co", false},
+		"one word of 4 letters is":              {"Gym and pool", "Example Pool", true},
+		"a name of one short word":              {"Gym", "Example GYM", true},
+		"all of a name of short words":          {"TV tax", "tax on tv", true},
+		"not a part of a name of short words":   {"TV tax", "Example tax office", false},
+		"nothing of a name that has no words":   {"-", "Shop", false},
+	}
+	for name, c := range cases {
+		// Far enough from the planned amount that only the words can speak.
+		if got := monthly5("l", c.name, 1000).Fits("a", out("p", "2027-03-05", 1500, c.payment)); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestATimeLeftWithoutAPaymentTakesARivalsThatHasAnother(t *testing.T) {
+	t.Parallel()
+	due := func(id string, day int) Line {
+		l := monthly5(id, id, 5000)
+		l.Monthday = day
+		return l
+	}
+	varying := monthly5("varying", "varying", 5000)
+	varying.Varies = true
+	water := monthly5("water", "Water", 5000)
+	water.Words = "Example Utilities"
+	varyingWater, water2 := water, water
+	varyingWater.Varies, water2.ID = true, "water2"
+	february := func(days ...string) (paid []Payment) {
+		for _, d := range days {
+			paid = append(paid, out(d, model.Date("2027-02-"+d), 5000, ""))
+		}
+		return paid
+	}
+	cases := map[string]struct {
+		lines    []Line
+		payments []Payment
+		ticks    []Tick
+		want     []string
+	}{
+		"the one due later takes the later payment, and the other the earlier": {
+			lines:    []Line{due("a", 10), due("b", 13)},
+			payments: append(february("10", "13"), out("p", "2027-03-02", 5000, ""), out("q", "2027-03-10", 5000, "")),
+			want:     []string{"03-10 paid p 5000 bank", "03-13 paid q 5000 bank"},
+		},
+		"a line that varies moves over for a fixed one": {
+			lines:    []Line{varying, due("fixed", 5)},
+			payments: []Payment{out("p", "2027-03-05", 5000, ""), out("q", "2027-03-05", 5600, "")},
+			want:     []string{"03-05 paid q 5600 bank", "03-05 paid p 5000 bank"},
+		},
+		"through a chain of three": {
+			lines: []Line{due("a", 10), due("b", 13), due("c", 20)},
+			payments: append(february("10", "13", "20"),
+				out("p", "2027-03-02", 5000, ""), out("q", "2027-03-05", 5000, ""), out("r", "2027-03-10", 5000, "")),
+			want: []string{"03-10 paid p 5000 bank", "03-13 paid q 5000 bank", "03-20 paid r 5000 bank"},
+		},
+		"a rival does not move to weaker evidence": {
+			lines:    []Line{varyingWater, water2},
+			payments: []Payment{out("p", "2027-03-05", 5000, "example utilities"), out("q", "2027-03-05", 5600, "")},
+			want:     []string{"03-05 paid p 5000 bank", "03-05 late"},
+		},
+		"a payment picked by hand stays": {
+			lines:    []Line{varying, due("fixed", 5)},
+			payments: []Payment{out("p", "2027-03-05", 5000, ""), out("q", "2027-03-05", 5600, "")},
+			ticks:    []Tick{{Line: "varying", Due: "2027-03-05", Paid: true, Amount: cents(5000)}},
+			want:     []string{"03-05 paid p 5000 hand", "03-05 late"},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for range 2 {
+				p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Ticks: c.ticks, Today: "2027-03-30"}
+				if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, c.want) {
+					t.Errorf("got %q, want %q", got, c.want)
+				}
+				slices.Reverse(c.payments)
+			}
+		})
+	}
+}
+
+func TestAReferenceInTheLearnedWordsDoesNotLoseThePayment(t *testing.T) {
+	t.Parallel()
+	electric := monthly5("e", "Electric", 5000)
+	electric.Words = "example electric ref 88120501"
+	other := monthly5("o", "Other", 5000)
+	cases := map[string]struct {
+		words string
+		want  []string
+	}{
+		"another reference":                {"example electric ref 88220602", []string{"03-05 late", "03-05 paid p 5000 bank"}},
+		"other words, the name still fits": {"sample electric", []string{"03-05 late", "03-05 paid p 5000 bank"}},
+	}
+	for name, c := range cases {
+		p := Plan{Lines: []Line{other, electric}, Accounts: readAccount(out("p", "2027-03-05", 5000, c.words)), Today: "2027-03-30"}
+		if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+func TestLearnedWordsRankAboveTheName(t *testing.T) {
+	t.Parallel()
+	named := monthly5("n", "Electric", 5000)
+	learned := monthly5("l", "Power", 5000)
+	learned.Words = "example electric ref 88120501"
+	p := Plan{
+		Lines:    []Line{named, learned},
+		Accounts: readAccount(out("p", "2027-03-05", 5000, "example electric ref 88220602")),
+		Today:    "2027-03-30",
+	}
+	if got, want := told(p.Match("2027-03-01", "2027-03-31")), []string{"03-05 late", "03-05 paid p 5000 bank"}; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestATimeDoesNotTakeAPaymentThatIsRightlyAnothers(t *testing.T) {
+	t.Parallel()
+	phone := monthly5("phone", "Phone", 2000)
+	phone.Words = "example mobile"
+	gym := monthly5("gym", "Gym", 2000)
+	gym.Monthday = 14
+	mobile := []Payment{out("p", "2027-03-05", 2000, "example mobile"), out("q", "2027-03-05", 3500, "example mobile")}
+	varying := monthly5("varying", "varying", 5000)
+	varying.Varies = true
+	cases := map[string]struct {
+		lines    []Line
+		payments []Payment
+		today    model.Date
+		want     []string
+	}{
+		"one not due yet": {[]Line{phone, gym}, mobile, "2027-03-10", []string{"03-05 paid p 2000 bank", "03-14 due"}},
+		"one never paid, against better words": {
+			[]Line{phone, gym}, mobile, "2027-03-30", []string{"03-05 paid p 2000 bank", "03-14 late"},
+		},
+		"one not due yet, where the holder could move": {
+			[]Line{varying, monthly5("fixed", "fixed", 5000)},
+			[]Payment{out("p", "2027-03-05", 5000, ""), out("q", "2027-03-05", 5600, "")},
+			"2027-03-05", []string{"03-05 paid p 5000 bank", "03-05 due"},
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := Plan{Lines: c.lines, Accounts: readAccount(c.payments...), Today: c.today}
+			if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, c.want) {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestOneWordOfEveryPaymentIsNotALinesLearnedWords(t *testing.T) {
+	t.Parallel()
+	electric := monthly5("e", "Electric", 5000)
+	cases := map[string]struct {
+		learned, payment string
+		want             bool
+	}{
+		"a word banks write on any payment": {"payment 88120501", "payment to example shoes", false},
+		"several of them":                   {"Direct Debit Card 88120501", "card debit direct example shoes", false},
+		"only short words left":             {"to 88120501", "payment to example shoes", false},
+		"the name still speaks":             {"payment 88120501", "payment example electric", true},
+		"the words beside them still do":    {"payment example power 88120501", "example power", true},
+	}
+	for name, c := range cases {
+		electric.Words = c.learned
+		// Far enough from the planned amount that only the words can speak.
+		if got := electric.Fits("a", out("p", "2027-03-05", 7500, c.payment)); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestAShortNameStillFindsItsPayment(t *testing.T) {
+	t.Parallel()
+	phone := monthly5("p", "Phone", 2000)
+	cases := map[string]struct {
+		learned, payment string
+		want             bool
+	}{
+		"the name alone":                    {"ee", "ee", true},
+		"with a reference and a bank word":  {"ee 88120501", "card payment EE 90210", true},
+		"among other words":                 {"to", "payment to example shoes", false},
+		"one of two short words is missing": {"ee tv", "ee", false},
+		"nothing but bank words":            {"payment", "payment", false},
+	}
+	for name, c := range cases {
+		phone.Words = c.learned
+		// Far enough from the planned amount that only the words can speak.
+		if got := phone.Fits("a", out("p", "2027-03-05", 2100, c.payment)); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestThePaymentOfThePickedDayIsTheOneTaken(t *testing.T) {
+	t.Parallel()
+	line := monthly5("gym", "Gym", 3000)
+	other := monthly5("club", "Club", 3000)
+	payments := []Payment{out("early", "2027-03-02", 3000, ""), out("late", "2027-03-20", 3000, "")}
+	p := Plan{Lines: []Line{line, other}, Accounts: readAccount(payments...), Today: "2027-03-25",
+		Ticks: []Tick{{Line: "gym", Due: "2027-03-05", Paid: true, Amount: cents(3000), Day: "2027-03-20"}}}
+	want := []string{"03-05 paid late 3000 hand", "03-05 paid early 3000 bank"}
+	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
