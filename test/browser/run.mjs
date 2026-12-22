@@ -2509,6 +2509,60 @@ try {
     });
   });
 
+  // ---- a category removed while a goal's sheet still offers it
+
+  const goalsOf = async (page) => (await asJson(page, '/api/goals')).goals;
+  const onGoals = async (dev) => {
+    const page = await open(dev.address, phone);
+    await page.settled();
+    await page.run(`document.querySelector('button.me').click()`);
+    await tap(page, '[role=menuitem]', 'Goals', 'document');
+    await page.until(`!!top_().querySelector('.gl-new')`, 'the goals');
+    return page;
+  };
+  const removeCategory = async (page, id) => {
+    const [status] = await ask(page, 'DELETE', `/api/categories/${id}`);
+    expect(status === 204, `removing the category answered ${status}`);
+  };
+  // The first try is refused, and Retry then holds.
+  const retried = async (page, id) => {
+    await page.run(`document.querySelector('#sheet form button[type=submit]').click()`);
+    await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
+    await page.until(`!document.querySelector('#sheet form input[name=category][value="${id}"]')`, 'the removed category to leave the sheet');
+    await page.run(`document.querySelector('#sheet .gl-failed button').click()`);
+  };
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('a goal is still saved after the category its edit sheet shows was removed', async () => {
+      const page = await onGoals(dev);
+      const goal = (await goalsOf(page)).find((g) => g.name === 'Washing machine');
+      await page.run(`budget.goalSheets.open(${goal.id})`);
+      await tap(page, '#sheet button', 'Edit', 'document');
+      await page.until(`!!document.querySelector('#sheet form.gl-edit')`, 'the edit sheet');
+      await setField(page, '#sheet input[name=name]', 'Washer');
+      await removeCategory(page, goal.category);
+      await retried(page, goal.category);
+      await page.until(`!document.querySelector('#sheet form.gl-edit')`, 'the save to hold');
+      const now = (await goalsOf(page)).find((g) => g.id === goal.id);
+      expect(now.name === 'Washer' && now.category === 0, `the server has ${JSON.stringify([now.name, now.category])}`);
+      await finished(page, ['400']);
+    });
+
+    await check('a new goal is still added after the category picked for it was removed', async () => {
+      const page = await onGoals(dev);
+      await page.run(`budget.goalSheets.add()`);
+      await setField(page, '#sheet input[name=name]', 'Paddle board');
+      await setField(page, '#sheet input[name=price]', '300');
+      const id = (await asJson(page, '/api/goals')).categories.find((c) => c.name === 'Travel').id;
+      await page.run(`document.querySelector('#sheet input[name=category][value="${id}"]').click()`);
+      await removeCategory(page, id);
+      await retried(page, id);
+      await page.until(`document.getElementById('sheet').hidden`, 'the save to hold');
+      expect((await goalsOf(page)).some((g) => g.name === 'Paddle board'), 'the goal was not added');
+      await finished(page, ['400']);
+    });
+  });
+
   // ---- the tracking start: older purchases go, and come back with the start
 
   await everyLook('the admin sets the tracking start, and moves it back', 'usual', '', async (dev, size, dark) => {

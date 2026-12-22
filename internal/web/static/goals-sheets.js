@@ -362,20 +362,19 @@
   // ---- a new goal
 
   const spendingCategories = () => data().categories.filter((c) => !c.income);
-  function categoryGrid(chosen) {
-    return h(
-      '.icongrid',
-      { role: 'radiogroup', 'aria-label': 'Category' },
-      spendingCategories().map((c) =>
-        h(
-          'label.ico',
-          { title: c.name },
-          h('input', { type: 'radio', name: 'category', value: c.id, checked: c.id === chosen, 'aria-label': c.name }),
-          catIcon(c.icon),
-        ),
+  const categoryChoices = (chosen) =>
+    spendingCategories().map((c) =>
+      h(
+        'label.ico',
+        { title: c.name },
+        h('input', { type: 'radio', name: 'category', value: c.id, checked: c.id === chosen, 'aria-label': c.name }),
+        catIcon(c.icon),
       ),
     );
-  }
+  const categoryGrid = (chosen) => h('.icongrid', { role: 'radiogroup', 'aria-label': 'Category' }, categoryChoices(chosen));
+  // After a refused save has read them again: one removed meanwhile would be sent, and refused, for ever.
+  const followCategories = (grid) =>
+    grid.replaceChildren(...categoryChoices(Number($('input:checked', grid)?.value || 0)));
 
   function add() {
     if (!data()) return;
@@ -617,6 +616,10 @@
         buyTried = sent.buy && !refusal(failure);
         await loaded;
         if (!form.isConnected) return;
+        if (failure.field === 'category') {
+          followCategories(cats);
+          paintTile();
+        }
         plan.refresh(data().room);
         paintWay();
       },
@@ -1134,6 +1137,7 @@
       const now = G.goal(id);
       if (!now) return budget.shut();
       const next = detailsOf(now);
+      followCategories(grid);
       $$('.gl-changed', form).forEach((el) => el.remove());
       for (const [key, [typed, filled, set, said]] of Object.entries(controls)) {
         if (typed() === filled(was)) set(filled(next));
@@ -1171,7 +1175,7 @@
         await wait(420);
         if (sent.isConnected) open(id, read ? undefined : answer.after);
       },
-      (failure, loaded) => failure.code === 'changed' && changed(loaded),
+      (failure, loaded) => (failure.code === 'changed' || failure.field === 'category') && changed(loaded),
     );
     raise(heading(goal.name), form);
   }
