@@ -270,6 +270,7 @@ type secret struct {
 type hidden struct {
 	secrets []secret
 	ids     map[string][]string
+	shared  []string // the ids of a shared plan's lines, which are among ids
 }
 
 type walk struct {
@@ -346,6 +347,8 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 	server := httptest.NewServer(signIn.Front(app, alex))
 	t.Cleanup(server.Close)
 	w.url = server.URL
+
+	w.addLineOnThirdAccount()
 
 	routes := routesOf(web.Routes())
 	w.everyRouteHasAnAnswer(routes)
@@ -570,6 +573,31 @@ func (w *walk) addPrivateThings() {
 	}
 }
 
+// thirdDay is the day of a payment on a third person's account, which fits a line of the shared plan.
+const thirdDay = "2027-02-07"
+
+// addLineOnThirdAccount gives the shared plan something to hide: a line on Alex's account that Sam, its
+// maker, may see and Jamie, its viewer, may not.
+func (w *walk) addLineOnThirdAccount() {
+	t := w.t
+	t.Helper()
+	res, err := w.db.ExecContext(t.Context(), `UPDATE entries SET booking_date = ?1, value_date = ?1, transaction_date = iif(transaction_date = '', '', ?1)
+		WHERE rowid = (SELECT max(rowid) FROM entries WHERE account = ?2)`, thirdDay, samsViewing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatalf("moving the payment changed %d rows", n)
+	}
+	body := `[{"name":"Pelican studio sublet","incoming":true,"amount":61000,"currency":"USD","varies":true,"every":"month","monthday":4,"account":"` + samsViewing + `"}]`
+	if a := w.do("sam", "POST", "/api/plan/lines", body); a.status >= http.StatusBadRequest {
+		t.Fatalf("adding the line: %d %s", a.status, a.all)
+	}
+	if a := w.do("sam", "GET", "/api/plan", ""); !strings.Contains(a.all, `"day":"`+thirdDay+`"`) {
+		t.Fatalf("the payment does not tick its maker's line, so there is nothing to hide: %s", a.all)
+	}
+}
+
 // Who may see what, written out rather than asked of the gate that is on trial: the Main account counts,
 // and Alex has ticked Sam on the dollar savings and on the tenge cash.
 const (
@@ -721,6 +749,9 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			// maker typed as paid. The words that find a payment stay the maker's.
 			for _, l := range plan.Lines {
 				text(name+"'s words for a shared line", l.Words)
+				// Not secrets, but still not the viewer's to change.
+				out.ids["line"] = append(out.ids["line"], l.ID)
+				out.shared = append(out.shared, l.ID)
 			}
 			continue
 		}
@@ -739,6 +770,9 @@ func (w *walk) hiddenFrom(walker string) hidden {
 				amount(name+"'s tick", int64(*tick.Amount))
 			}
 		}
+	}
+	if walker == "jamie" {
+		text("the day of a payment on a third person's account", thirdDay)
 	}
 	for _, bank := range banksHidden {
 		if !banksKnown[bank] {
@@ -868,7 +902,7 @@ func (w *walk) do(walker, method, path, body string) answer {
 
 // unbroken fails on an error, which two askings would share and so pass for a refusal or an answer.
 func (w *walk) unbroken(asked string, a answer) {
-	if a.status >= http.StatusInternalServerError || a.status == -1 {
+	if a.status >= http.StatusInternalServerError || a.status == -1 || a.status == -2 && strings.Contains(a.all, `"code":"internal"`) {
 		w.t.Errorf("%s failed: %d %s", asked, a.status, a.all)
 	}
 }
@@ -1223,7 +1257,13 @@ func (w *walk) probe(walker, where string, p probe, others hidden, k known, ask 
 		// The settled exception: the admin knows every linked account by name, so may be told that one of
 		// them is another's where a made-up one is unknown.
 		adminCounting := walker == "alex" && p.kind == "account" && (where == "PUT /api/accounts" || where == "tool set_counted_accounts")
-		if (got.status != nothing.status || got.all != nothing.all) && !adminCounting {
+		shared := p.kind == "line" && slices.Contains(others.shared, real)
+		if shared && got.status >= 0 && got.status < http.StatusBadRequest {
+			t.Errorf("LEAK: %s: %s %s %s is not refused to a viewer of the shared line %s: %d %s", walker, where, p.path, p.body, real, got.status, got.all)
+		}
+		// Claude is told that a shared line is its owner's to change, which its viewer knows.
+		ownersToChange := shared && strings.HasPrefix(where, "tool ")
+		if (got.status != nothing.status || got.all != nothing.all) && !adminCounting && !ownersToChange {
 			t.Errorf("LEAK: %s: %s %s %s tells another's %s %q from a made-up one:\n  theirs: %d %s\n  made up: %d %s",
 				walker, where, p.path, p.body, p.kind, real, got.status, got.all, nothing.status, nothing.all)
 		}
@@ -1371,7 +1411,9 @@ func (w *walk) call(s *sdk.ClientSession, name, args string) answer {
 			got = append(got, e.Resource.Blob...)
 		}
 	}
-	return answer{status, string(got)}
+	a := answer{status, string(got)}
+	w.unbroken("the tool "+name+" "+args, a)
+	return a
 }
 
 // staticFiles are the files the page is made of, as the app serves them.
