@@ -52,6 +52,17 @@
     hidden: 'Not shown',
   };
 
+  // Runs a redraw of parts and, if it threw away the element that had the focus, gives the focus to the one
+  // with the same data-go, or else to fallback.
+  budget.keepFocus = (parts, fallback, redraw) => {
+    const held = parts.some((part) => part.contains(document.activeElement)) && document.activeElement;
+    redraw();
+    if (!held || (held.isConnected && held.offsetParent)) return;
+    const { go } = held.dataset;
+    const next = go && parts.map((part) => part.querySelector(`[data-go="${go}"]`)).find((el) => el?.offsetParent);
+    (next || fallback).focus({ preventScroll: true });
+  };
+
   // Gives the blue card's content, the two sections under it, and load(range) to fill them.
   budget.insights = () => {
     const title = h('h2');
@@ -61,7 +72,7 @@
     const lines = h('dl.ip-lines');
     const figures = h('.ip-figures', title, sub, big, rings, lines);
     const failed = h('.ip-failed', { hidden: true });
-    const card = h('.ip-card', figures, failed);
+    const card = h('.ip-card', { tabindex: '-1' }, figures, failed);
 
     const eachName = h('h3');
     const eachNote = h('span');
@@ -80,8 +91,8 @@
     const placeList = h('.ip-list');
     // The range of the figures on show, which is what their rows open.
     let shown = null;
-    const allCats = h('button.ip-all', { onclick: () => shown && sheet('categories', shown) }, 'All categories');
-    const allPlaces = h('button.ip-all', { onclick: () => shown && sheet('places', shown) }, 'All places');
+    const allCats = h('button.ip-all', { 'data-go': 'trends-categories/', onclick: () => shown && sheet('categories', shown) }, 'All categories');
+    const allPlaces = h('button.ip-all', { 'data-go': 'trends-places/', onclick: () => shown && sheet('places', shown) }, 'All places');
     const where = h(
       'section.ip-where',
       h('.ip-hd', h('h3', 'Where it went'), total),
@@ -209,6 +220,7 @@
           if (opens) {
             bar.classList.add('open');
             bar.type = 'button';
+            bar.dataset.go = `trends-day/${b.first}`;
             bar.addEventListener('click', () => sheet('purchases', { day: b.first }));
             const spent = text(b.spent ?? cents(0, true), currency);
             bar.setAttribute('aria-label', `${day(b.first, { weekday: 'long' })}, ${spent}${b.over ? ', over budget' : ''}`);
@@ -230,10 +242,10 @@
       total.replaceChildren(...figure(cents(d.total, d.exact), currency));
       const quiet = () => h('.ip-empty', 'Nothing spent');
       const amount = (value) => h('span.ip-amt', figure(cents(value, d.exact), currency));
-      const row = (arg, tile, name, ...sum) =>
+      const row = (go, arg, tile, name, ...sum) =>
         h(
           'button.ip-row',
-          { type: 'button', onclick: () => sheet('purchases', { range, ...arg }) },
+          { type: 'button', 'data-go': go, onclick: () => sheet('purchases', { range, ...arg }) },
           tile,
           h('span.ip-what', h('span.ip-name', name), h('span.ip-sum', sum)),
         );
@@ -243,13 +255,17 @@
               const hot = c.change != null && c.change >= 10;
               const change =
                 c.change == null ? null : h(hot ? 'b.hot' : 'b', `${c.change > 0 ? '↑' : c.change < 0 ? '↓' : ''}${Math.abs(c.change)}%`);
-              return row({ category: c.id }, h('span.ip-tile', catIcon(c.icon)), c.name, amount(c.amount), ' ', change);
+              return row(`trends-category/${c.id}`, { category: c.id }, h('span.ip-tile', catIcon(c.icon)), c.name, amount(c.amount), ' ', change);
             })
           : [quiet()]),
       );
       placeList.replaceChildren(
         ...(d.places.length
-          ? d.places.map((p) => row({ place: p.key }, h('span.ip-tile.initial', p.initial), p.name, amount(p.amount), ` ${p.visits}×`))
+          ? d.places.map((p) =>
+              // A key is free text, and data-go is read back inside a quoted selector. The purchases with no
+              // merchant come with no name.
+              row(`trends-place/${encodeURIComponent(p.key)}`, { place: p.key }, h('span.ip-tile.initial', p.initial), p.name || 'Other', amount(p.amount), ` ${p.visits}×`),
+            )
           : [quiet()]),
       );
     }
@@ -276,7 +292,7 @@
       failed.replaceChildren(
         h('h2', 'This didn’t load'),
         h('p', words(failure)),
-        h('button.btn.white', { type: 'button', onclick: () => load(range) }, h('span', 'Try again')),
+        h('button.btn.white', { type: 'button', 'data-go': 'trends-reload/', onclick: () => load(range) }, h('span', 'Try again')),
       );
     }
 
@@ -293,17 +309,19 @@
       lines.replaceChildren();
     }
 
+    const redraw = (work) => budget.keepFocus([card, barsSection, where], card, work);
+
     // An answer to a range that has since been left is dropped.
     let asked = 0;
     async function load(range) {
       const mine = ++asked;
-      if (!shown) waiting();
+      if (!shown) redraw(waiting);
       card.setAttribute('aria-busy', 'true');
       try {
         const answer = await api('GET', `/api/insights?range=${range}`);
-        if (mine === asked) draw(answer);
+        if (mine === asked) redraw(() => draw(answer));
       } catch (failure) {
-        if (mine === asked) fail(failure, range);
+        if (mine === asked) redraw(() => fail(failure, range));
       }
       if (mine === asked) card.removeAttribute('aria-busy');
     }

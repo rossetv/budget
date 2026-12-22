@@ -14,7 +14,7 @@
 
     const top = budget.insights();
     const compare = h('.tr-compare', { 'aria-live': 'polite' });
-    const chart = h('.tr-chart');
+    const chart = h('.tr-chart', { tabindex: '-1' });
     const note = h('p.tr-note');
     const chips = h('.chips', { role: 'group', 'aria-label': 'Category' });
     const segment = h(
@@ -28,9 +28,23 @@
       ),
     );
 
-    const unit = () => (data.by === 'month' ? 'month' : 'week');
+    // Under Week a bar is a budget period, which a monthly or daily budget makes no week of.
+    const days = (bar) => kit.daysBetween(bar.first, bar.last) + 1;
+    const unit = () => {
+      if (data.by === 'month') return 'month';
+      const every = (least, most) => data.bars.every((bar) => days(bar) >= least && days(bar) <= most);
+      return every(7, 7) ? 'week' : every(28, 31) ? 'month' : 'period';
+    };
+    const calendarMonth = (bar) => bar.first.endsWith('-01') && bar.first.slice(0, 7) === bar.last.slice(0, 7) && days(bar) >= 28;
     const money = (cents) => cash(Math.abs(cents), data.currency, true);
-    const when = (bar) => (data.by === 'month' ? bar.label : `Week of ${bar.label}`);
+    // As the server writes a bar's label, which en-GB does not for September.
+    const date = (iso) => `${Number(iso.slice(8))} ${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+    const when = (bar) => {
+      if (data.by === 'month') return bar.label;
+      if (days(bar) === 7) return `Week of ${bar.label}`;
+      if (calendarMonth(bar)) return bar.label.split(' ')[1];
+      return bar.first === bar.last ? bar.label : `${bar.label} to ${date(bar.last)}`;
+    };
     const what = () => (data.category ? names.get(data.category) || 'This category' : 'All spending');
     // With one category the line is the same average over every bar, so it runs across the chart; the budget
     // differs from bar to bar, so each bar carries its own tick.
@@ -58,18 +72,22 @@
         const last = data.bars.length - 1;
         // The latest finished period, as the thing to compare, unless there is only the one.
         if (picked < 0 || picked > last) picked = Math.max(0, data.bars.length > 1 ? last - 1 : last);
-        draw();
+        redraw(draw);
       } catch (failure) {
         if (mine !== asked) return;
         data = null;
         compare.replaceChildren();
-        chart.replaceChildren(
-          h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { onclick: load }, h('span', 'Try again'))),
+        redraw(() =>
+          chart.replaceChildren(
+            h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { 'data-go': 'trends-retry/', onclick: load }, h('span', 'Try again'))),
+          ),
         );
         chart.removeAttribute('aria-busy');
         note.hidden = true;
       }
     }
+
+    const redraw = (work) => budget.keepFocus([chips, chart], chart, work);
 
     function drawChips() {
       const wanted = [{ id: 0, name: 'All' }, ...data.categories];
@@ -78,7 +96,7 @@
         ...wanted.map((one) =>
           h(
             'button.chip',
-            { type: 'button', 'aria-pressed': String(one.id === category), onclick: () => change({ category: one.id }) },
+            { type: 'button', 'data-go': `trends-chip/${one.id}`, 'aria-pressed': String(one.id === category), onclick: () => change({ category: one.id }) },
             h('span', one.name),
           ),
         ),
@@ -98,6 +116,7 @@
       // Eight wide amounts do not fit side by side on a narrow screen.
       chart.classList.toggle('crowded', data.bars.length > 6 && amounts.some((text) => text.length > 5));
       const shown = (bar, i) => {
+        if (data.by === 'week' && calendarMonth(bar)) return when(bar);
         const [day, month] = bar.label.split(' ');
         const before = data.bars[i - 1]?.label.split(' ')[1];
         return data.by === 'week' && month && i > 0 && month === before ? day : bar.label;
@@ -108,7 +127,7 @@
           const spoken = [`${when(bar)}: ${money(bar.total)}`, bar.soFar && 'so far', bar.over && (budgets ? 'over budget' : 'over average'), budgets && bar.line != null && `budget ${money(bar.line)}`];
           return h(
             'button.tr-bar',
-            { type: 'button', 'aria-pressed': String(i === picked), 'aria-label': spoken.filter(Boolean).join(', '), onclick: () => pick(i) },
+            { type: 'button', 'data-go': `trends-bar/${bar.first}`, 'aria-pressed': String(i === picked), 'aria-label': spoken.filter(Boolean).join(', '), onclick: () => pick(i) },
             h('span.tr-amt', { 'aria-hidden': 'true' }, amounts[i]),
             vars(h('span', { class: `tr-fill${bar.soFar ? ' sofar' : ''}${bar.over ? ' above' : ''}` }), { '--v': String(Math.max(0, bar.total) / top) }),
             h('span.tr-lab', { 'aria-hidden': 'true' }, shown(bar, i)),

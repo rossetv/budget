@@ -3652,6 +3652,133 @@ try {
     });
   });
 
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends call a bar and its average a week only when the periods are weeks', async () => {
+      const page = await open(dev.address, phone);
+      for (const [every, day, label, lab, noun] of [
+        ['month', 1, /^[A-Z][a-z]{2}$/, /^[A-Z][a-z]{2}$/, 'month'],
+        ['month', 25, /^25 [A-Z][a-z]{2} to 24 [A-Z][a-z]{2}$/, /^25 [A-Z][a-z]{2}$/, 'month'],
+        ['day', 0, /^\d{1,2} [A-Z][a-z]{2}$/, /^\d{1,2}( [A-Z][a-z]{2})?$/, 'period'],
+      ]) {
+        const budget = { first: '', matched: false, pick: '', amount: every === 'day' ? 4000 : 120000, every, day };
+        const [status] = await ask(page, 'PUT', '/api/budgets/beginning', budget);
+        expect(status === 204, `saving a budget by the ${every} answered ${status}`);
+        await reload(page);
+        await fromMenu(page, 'Trends', 'Trends');
+        await page.until(`top_().querySelectorAll('.tr-bar').length > 1 && !!top_().querySelector('.tr-cap')`, `the bars of a budget by the ${every}`);
+        const seen = await page.run(`({
+          spoken: [...top_().querySelectorAll('.tr-bar')].map((b) => b.getAttribute('aria-label').split(': ')[0]),
+          axis: [...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent),
+          head: top_().querySelector('.tr-head').textContent.split(' · ')[0],
+          cap: top_().querySelector('.tr-cap').textContent,
+          chart: top_().querySelector('.tr-chart').getAttribute('aria-label'),
+        })`);
+        const what = `by the ${every} from the ${day}: ${JSON.stringify(seen)}`;
+        expect(seen.spoken.every((said) => label.test(said)) && label.test(seen.head), `the bars are misnamed ${what}`);
+        expect(seen.axis.every((said) => lab.test(said)), `the axis is mislabelled ${what}`);
+        expect(seen.cap === `Against the average ${noun}` && seen.chart === `Spending by ${noun}`, `the comparison is misnamed ${what}`);
+        await tap(page, 'button.chip', 'Groceries');
+        await page.until(`top_().querySelector('.tr-compare p').textContent.includes('average ${noun} (')`, `Groceries against the average ${noun}`);
+      }
+      await finished(page);
+    });
+  });
+
+  // Lets a check change what the page is told: window.answer(path, answer) may alter it, or give false to fail it.
+  const telling = (answer) => (page) =>
+    page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.answer = ${answer};
+        const ask = window.fetch;
+        window.fetch = async (...args) => {
+          const path = String(args[0]?.url || args[0]);
+          const real = await ask(...args);
+          if (!/\\/api\\/(insights|trends)\\?/.test(path)) return real;
+          const found = await real.json();
+          if (window.answer(path, found) === false) throw new TypeError('Failed to fetch');
+          return new Response(JSON.stringify(found), { status: real.status, headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`,
+    });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends name the place that has no merchant', async () => {
+      const page = await open(dev.address, phone, false, telling(`(path, found) => { if (found.places) Object.assign(found.places[0], { name: '', initial: '?' }); }`));
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-two > div:last-child .ip-row')`, 'the places');
+      const name = await page.run(`top_().querySelector('.ip-two > div:last-child .ip-name').textContent`);
+      expect(name === 'Other', `the place reads “${name}”`);
+      await finished(page);
+    });
+  });
+
+  const holding = (page) =>
+    page.run(`(() => { const e = document.activeElement; return e === document.body ? 'the body' : (e.dataset.go || e.className) + (e.offsetParent ? '' : ', hidden'); })()`);
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends keep the keyboard focus after Try again in either part', async () => {
+      const down = telling(`(path) => !(window.down ??= { insights: true, trends: true })[path.includes('/insights') ? 'insights' : 'trends']`);
+      const page = await open(dev.address, phone, false, down);
+      await fromMenu(page, 'Trends', 'Trends');
+      for (const [part, holder, path] of [['.ip-card', 'ip-card', 'insights'], ['.tr-chart', 'tr-chart', 'trends']]) {
+        const retry = `top_().querySelector('${part} button.btn')`;
+        await page.until(`!!${retry}`, `Try again in ${part}`);
+        // once while it still fails, then once it answers
+        await page.run(`(() => { const b = ${retry}; window.old = b; b.focus(); b.click(); })()`);
+        await page.until(`!!${retry} && ${retry} !== window.old`, `${part} to fail again`);
+        const still = await holding(page);
+        expect(still !== 'the body', `after a second failure in ${part} the focus is on ${still}`);
+        await page.run(`(() => { window.down.${path} = false; const b = ${retry}; b.focus(); b.click(); })()`);
+        await page.until(`!${retry} && !!top_().querySelector('${part === '.ip-card' ? '.ip-bar' : '.tr-bar'}')`, `${part} on a try that works`);
+        const after = await holding(page);
+        expect(after.startsWith(holder), `after Try again in ${part} the focus is on ${after}`);
+      }
+      await finished(page);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends keep the keyboard focus when a purchase edited from a sheet redraws the page', async () => {
+      const page = await open(dev.address, phone);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-row') && !!top_().querySelector('.tr-bar')`, 'the figures');
+      await page.settled();
+      const [found] = (await asJson(page, '/api/insights?range=week')).places;
+      const { days } = await asJson(page, `/api/insights/purchases?range=week&place=${encodeURIComponent(found.key)}`);
+      const { id } = days[0].purchases[0];
+      // What says each thing is the same one after a redraw.
+      for (const [what, from, said] of [
+        ['a category row', `top_().querySelector('.ip-row')`, `e.querySelector('.ip-name')?.textContent`],
+        ['a place row', `top_().querySelector('.ip-two > div:last-child .ip-row')`, `e.querySelector('.ip-name')?.textContent`],
+        ['a day bar', `[...top_().querySelectorAll('.ip-bar.open')].at(-1)`, `e.getAttribute?.('aria-label')?.split(',')[0]`],
+        ['a bar over time', `[...top_().querySelectorAll('.tr-bar')].at(-2)`, `e.getAttribute?.('aria-label')?.split(':')[0]`],
+      ]) {
+        const name = () => page.run(`(() => { const e = document.activeElement; return e.tagName + ' ' + ${said}; })()`);
+        await page.run(`(() => { const e = ${from}; window.old = e; e.focus(); })()`);
+        const before = await name();
+        // a row opens its own sheet; the purchase then takes that one's place
+        if (what !== 'a bar over time') {
+          await page.run(`window.old.click()`);
+          await page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, `the sheet of ${what}`);
+        }
+        await page.run(`budget.openPurchase(${quoted(id)})`);
+        await page.until(`!!document.querySelector('#sheet #exclude-switch')`, 'the purchase');
+        await page.run(`document.querySelector('#sheet #exclude-switch').click()`);
+        await page.until(`!window.old.isConnected`, `${what} to be drawn again`);
+        await page.settled();
+        await page.run(`document.querySelector('#sheet button.shut').click()`);
+        await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+        const after = await name();
+        expect(after === before && (await page.run(`document.activeElement.isConnected`)), `the focus was on ${before} of ${what} and is on ${after}`);
+      }
+      await page.run(`(() => { const chip = byText_('button.chip', 'Groceries'); window.old = chip; chip.focus(); chip.click(); })()`);
+      await page.until(`!window.old.isConnected`, 'the chips to be drawn again');
+      const chip = await page.run(`document.activeElement.textContent`);
+      expect(chip === 'Groceries', `after a chip is pressed the focus is on “${chip.slice(0, 40)}”`);
+      await finished(page);
+    });
+  });
+
   for (const [state, screen] of [['limits', 'Limits'], ['trends', 'Trends']]) {
     await withState(state, 'sam', async (dev) => {
       await check(`a member sees no amount of 0.00 on ${screen}, and it fits a 360 wide phone`, async () => {
