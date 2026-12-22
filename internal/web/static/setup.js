@@ -734,6 +734,12 @@
       tell(line);
     }
 
+    // Two the bank labels alike are told apart by their endings.
+    const toldApart = (account) =>
+      account.ending && accounts().some((one) => one !== account && one.name === account.name)
+        ? `${account.name} ending ${account.ending}`
+        : account.name;
+
     const banks = house().banks.map((bank) =>
       h(
         'section.bank',
@@ -768,12 +774,6 @@
         ),
       ),
     );
-
-    // Two the bank labels alike are told apart by their endings.
-    const toldApart = (account) =>
-      account.ending && accounts().some((one) => one !== account && one.name === account.name)
-        ? `${account.name} ending ${account.ending}`
-        : account.name;
 
     async function send(e) {
       e.preventDefault();

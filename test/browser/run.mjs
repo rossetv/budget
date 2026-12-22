@@ -511,6 +511,38 @@ try {
     });
   });
 
+  await withState('setup-accounts', '', async (dev) => {
+    await check('setup draws an account that has a number but cannot be used, and goes on', async () => {
+      // No pretend bank gives a closed account at this step, so the page's answer is given one.
+      const page = await open(dev.address, phone, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const send = window.fetch;
+            window.fetch = async (url, options) => {
+              const answer = await send(url, options);
+              if (!String(url).endsWith('/api/setup')) return answer;
+              const setup = await answer.json();
+              setup.settings.banks[0].accounts.at(-1).state = 'closed';
+              return new Response(JSON.stringify(setup), answer);
+            };
+          })()`,
+        }),
+      );
+      await page.until(`heading_() === 'Which accounts do you spend from?'`, 'the accounts step');
+      const closed = (await asJson(page, '/api/setup')).settings.banks[0].accounts.at(-1);
+      const row = await page.run(`top_().querySelector('label.way.off')?.innerText || ''`);
+      expect(closed.ending && row.includes(closed.name) && row.includes('Closed'), `the closed account reads ${row}`);
+      await page.run(`(() => {
+        const first = top_().querySelector('label.way input:not(:disabled)');
+        first.click();
+        first.form.requestSubmit();
+        top_().querySelector('.sure:not([hidden]) .danger')?.click();
+      })()`);
+      await page.until(`heading_() === 'Track from when?'`, 'the tracking question');
+      await finished(page);
+    });
+  });
+
   // ---- the week page and what opens from it, for the admin
 
   await withState('usual', '', async (dev) => {
