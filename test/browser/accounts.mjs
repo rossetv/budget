@@ -89,7 +89,8 @@ export default async function accounts({
     for (const private_ of ['Current account', 'Savings Sample', 'Example Bond Fund']) {
       expect(!shown.includes(private_), `Sam sees “${private_}”: ${shown}`);
     }
-    expect((await rows(page)).some((r) => r.includes('Alex shares it')), `Sam's rows read ${(await rows(page)).join('; ')}`);
+    const shared = await page.run(`${row('Dollar savings')}?.textContent`);
+    expect(shared?.includes('Alex shares it'), `Sam's shared account reads ${shared}`);
     await fits(page);
     await snap(page, 'member-accounts');
     await openAccount(page, 'Main account');
