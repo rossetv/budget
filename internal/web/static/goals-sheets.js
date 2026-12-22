@@ -105,14 +105,24 @@
   const unmark = (root) => $('.gl-failed', root)?.remove();
   // A failure the server did not give a reason for may hide a save that held.
   const refusal = (failure) => ['bad-request', 'conflict', 'changed', 'not-found'].includes(failure.code);
+  // Whether what a failed save asked for is there all the same, its answer lost. The read that tells is given a moment,
+  // so that a slow one does not hold back the mark.
+  const landed = async (loaded, stands) => (await Promise.race([loaded, wait(1500)])) === true && stands();
+  const sameDetails = (a, b) => {
+    const of = (d) => JSON.stringify([d.name, d.price, d.target, d.category, d.note, [...d.owners].sort()]);
+    return of(a) === of(b);
+  };
 
   // Sends a form's save: one at a time, and only the sheet still there is closed or marked. make gives the request,
   // or nothing when what was typed will not do. held runs once it holds.
   // typed is for a save that adds something, and gives what the person has typed and chosen: while that stands, a
   // save that may have held goes again as it was, token and all, so that it counts once.
-  function sends(form, button, make, held, refused, typed) {
+  // stands is for one the page can read back: whether the request's outcome is there.
+  function sends(form, button, make, held, refused, typed, stands) {
     let busy = false;
     let kept = null;
+    // What is typed is not to be lost to the reload that renews a sign-in.
+    form.addEventListener('input', () => (form.dataset.changed = ''));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (busy) return;
@@ -124,22 +134,26 @@
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
       let answer;
+      let loaded;
       try {
         answer = await G.act(...request);
       } catch (failure) {
-        busy = false;
-        button.disabled = false;
-        form.removeAttribute('aria-busy');
-        kept = typed && !refusal(failure) ? { what, request } : null;
-        const loaded = G.load();
-        if (!form.isConnected) return toast(`Not saved. ${failure.message}`);
-        notSaved(failure, button);
-        const wrong = failure.field && form.elements.namedItem(failure.field);
-        if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
-        return refused?.(failure, loaded);
+        loaded = G.load();
+        if (!(stands && (await landed(loaded, () => stands(request))))) {
+          busy = false;
+          button.disabled = false;
+          form.removeAttribute('aria-busy');
+          kept = typed && !refusal(failure) ? { what, request } : null;
+          if (!form.isConnected) return toast(`Not saved. ${failure.message}`);
+          notSaved(failure, button);
+          const wrong = failure.field && form.elements.namedItem(failure.field);
+          if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
+          return refused?.(failure, loaded);
+        }
       }
+      delete form.dataset.changed;
       button.classList.add('done');
-      await held(answer, G.load(), form);
+      await held(answer, loaded || G.load(), form);
     });
   }
   // Closes the sheet the form is in, once its tick has shown.
@@ -159,6 +173,19 @@
     });
     watch.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
   }
+
+  // The second press of a double one lands on what the first drew there: a button that would undo it or send it again,
+  // or the shade that closes the sheet. So it is passed over, on the goals page and on the sheets about goals.
+  document.addEventListener(
+    'click',
+    (e) => {
+      const hit = e.detail > 1 && e.target.closest('button, .dim');
+      if (!hit || !(hit.closest('.gl-panel') || $('.gl-sheet, .gl-ask', budget.sheet)?.parentNode.contains(hit))) return;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true,
+  );
 
   // A sheet raised over another has nothing on the page to give the focus back to, so what opened the first is kept.
   function raise(title, body) {
@@ -200,14 +227,21 @@
   const KINDS = { easy: 'Easy', balanced: 'Balanced', fast: 'Fast' };
 
   // room is the most the goal can take each period. A null amount starts at the balanced one.
-  function planner({ room, saved = 0, amount: chosen = null, target = '', onPick }) {
+  // goal is the one planned for, none for a new one. kept is what it saves now, {amount, periods, date}: it is shown
+  // as it is, above room too, until the person touches the planner. draft carries on from another planner's draft().
+  function planner({ room, saved = 0, amount = null, target = '', goal, kept, draft, onPick }) {
     const { every, first, budget: whole, presets } = data();
     const box = h('.gl-planner');
     let remaining = 0; // nothing until there is a price
+    let chosen = draft ? draft.chosen : amount;
+    if (draft) target = draft.target;
     // The amount follows the date until one is chosen.
-    let byDate = chosen === null && !!target;
+    let byDate = draft ? draft.byDate : chosen === null && !!target;
+    let touched = !!draft;
+    const held = () => (touched ? null : kept);
     const most = () => (remaining ? Math.min(room, remaining) : room);
-    const used = () => Math.min(most(), chosen ?? presets.find((p) => p.kind === 'balanced')?.amount ?? most());
+    const used = () =>
+      held()?.amount ?? Math.min(most(), chosen ?? presets.find((p) => p.kind === 'balanced')?.amount ?? most());
     const low = () => Math.min(Math.max(1, Math.round(unitAmount() / 2)), most());
     const toPlace = (a) =>
       !remaining || a <= low() ? 0 : a >= most() ? TOP : (Math.log(a / low()) / Math.log(most() / low())) * TOP;
@@ -261,7 +295,8 @@
     // from: the control being used, which is left as the person has it
     function paint(from) {
       const amount = used();
-      const plan = remaining > 0 && amount > 0 ? G.finishFor(amount, remaining) : null;
+      let plan = held() || (remaining > 0 && amount > 0 ? G.finishFor(amount, remaining, goal) : null);
+      if (!plan?.periods) plan = null; // too little to count, or nothing saves it as things stand
       if (from !== input) input.value = amount ? written(amount) : '';
       input.parentNode.classList.toggle('long', input.value.length > 7);
       if (from !== range) range.value = toPlace(amount);
@@ -275,9 +310,10 @@
       due.replaceChildren(...(target && !(plan && plan.date === target) ? [marks.flag(), G.date(target)] : []));
       if (from !== date) date.value = target;
       paintChips(amount);
-      onPick(plan && { amount, target, date: plan.date });
+      onPick(!held() && plan ? { amount, target, date: plan.date } : null);
     }
     function pick(amount, from) {
+      touched = true;
       chosen = amount;
       byDate = false;
       paint(from);
@@ -298,7 +334,8 @@
     });
     date.addEventListener('input', () => {
       target = date.value && date.value < first ? first : date.value;
-      if (target && remaining) chosen = G.amountFor(target, remaining);
+      touched = true;
+      if (target && remaining) chosen = G.amountFor(target, remaining, goal);
       byDate = !!target;
       paint(date);
     });
@@ -306,10 +343,16 @@
 
     box.update = (price) => {
       remaining = Math.max(0, (price || 0) - saved);
-      if (byDate && remaining) chosen = G.amountFor(target, remaining);
+      if (byDate && remaining) chosen = G.amountFor(target, remaining, goal);
       paint();
     };
     box.typed = () => [byDate ? null : chosen, target];
+    box.draft = () => (touched ? { chosen, target, byDate } : null);
+    // Pressed to be saved, what is shown counts as chosen.
+    box.press = () => {
+      chosen = used();
+      touched = true;
+    };
     box.refresh = (to) => {
       room = to;
       paint();
@@ -696,42 +739,48 @@
     if (!found) return;
     const body = h('.gl-detail');
     let busy = false;
+    let plan = null; // the planner now drawn
 
-    // One save at a time. after is where the mark of a failed one goes, redo what tries it again.
-    async function save(after, request, said) {
+    // One save at a time. after is where the mark of a failed one goes, request what is sent, stands whether what it
+    // asks is there, again what tries it again where that is not simply the same request.
+    async function save(after, request, stands, { said, again } = {}) {
       if (busy) return;
       busy = true;
       unmark(body);
       body.setAttribute('aria-busy', 'true');
       let answer;
+      let loaded;
       try {
         answer = await G.act(...request());
       } catch (failure) {
-        busy = false;
-        body.removeAttribute('aria-busy');
         const figures = () => JSON.stringify([G.goal(id), data().extra]);
         const drawn = figures();
-        const loaded = G.load();
-        if (!body.isConnected) return toast(`Not saved. ${failure.message}`);
-        const mark = (at) => notSaved(failure, at, () => save(at, request, said));
-        mark(after);
-        await loaded;
-        // Unless another try is under way by now, what no longer is so is drawn again.
-        if (!body.isConnected || busy || figures() === drawn) return;
-        const now = G.goal(id);
-        if (!now) {
-          toast(failure.message);
-          return budget.shut();
+        loaded = G.load();
+        if (!(await landed(loaded, stands))) {
+          busy = false;
+          body.removeAttribute('aria-busy');
+          if (!body.isConnected) return toast(`Not saved. ${failure.message}`);
+          const retry = (at) => (again ? again(at) : save(at, request, stands, { said }));
+          const mark = (at) => notSaved(failure, at, () => retry(at));
+          mark(after);
+          await loaded;
+          // Unless another try is under way by now, what no longer is so is drawn again.
+          if (!body.isConnected || busy || figures() === drawn) return;
+          const now = G.goal(id);
+          if (!now) {
+            toast(failure.message);
+            return budget.shut();
+          }
+          const marked = $('.gl-failed', body);
+          fill(now, plan?.draft());
+          // Where the planner was may now be the Extra row, or nothing: the mark stays all the same.
+          const at = $(`[data-after="${after.dataset.after}"]`, body) || $('.gl-only', body) || $('[data-after="acts"]', body);
+          if (marked) mark(at || body.lastChild);
+          return;
         }
-        const marked = $('.gl-failed', body);
-        fill(now);
-        // Where the planner was may now be the Extra row, or nothing: the mark stays all the same.
-        const at = $(`[data-after="${after.dataset.after}"]`, body) || $('.gl-only', body) || $('[data-after="acts"]', body);
-        if (marked) mark(at || body.lastChild);
-        return;
       }
       if (said) toast(said, true);
-      const read = await G.load();
+      const read = await (loaded || G.load());
       busy = false;
       body.removeAttribute('aria-busy');
       if (!body.isConnected) return;
@@ -755,12 +804,13 @@
               onclick: (e) => {
                 if (on && goal.owners.length === 1) return toast('At least one owner');
                 // Made from the goal as it stands when sent, so that a second try goes by what it says by then.
-                save(e.currentTarget.parentNode, () => {
+                const request = () => {
                   const now = G.goal(id) || goal;
                   const owners = now.owners.filter((o) => o !== p.id);
                   if (!on) owners.push(p.id);
                   return ['PUT', `/${id}`, { ...detailsOf(now), owners, was: detailsOf(now) }];
-                });
+                };
+                save(e.currentTarget.parentNode, request, () => G.goal(id)?.owners.includes(p.id) === !on);
               },
             },
             h('span.gl-pface', face(p), h('i', icons.tick())),
@@ -771,7 +821,7 @@
     }
 
     // The goal's saving, on the same planner as a new one, with a button once it differs from what is kept.
-    function pace(goal) {
+    function pace(goal, draft) {
       const d = data();
       if (goal.room <= 0) {
         return h(
@@ -785,23 +835,48 @@
       const remaining = Math.max(0, goal.price - goal.saved);
       let pick = null;
       const keep = h('button.btn.main.wide.gl-keep', { type: 'button', hidden: true, 'data-after': 'pace' }, h('span'));
+      // Sends what the planner shows as it is pressed, for a second try too.
       keep.addEventListener('click', () => {
+        if (!pick) return void shake($('input[name=saving]', box));
+        plan.press();
         const to = { amount: pick.amount, ...(pick.target !== goal.target && { target: pick.target }) };
-        save(keep, () => ['PUT', `/${id}/saving`, to], `${money(to.amount)} a ${d.every} from ${G.date(d.first)}`);
+        const request = () => ['PUT', `/${id}/saving`, to];
+        const stands = () => {
+          const now = G.goal(id);
+          return now?.saving === to.amount && (to.target === undefined || now.target === to.target);
+        };
+        save(keep, request, stands, {
+          said: `${money(to.amount)} a ${d.every} from ${G.date(d.first)}`,
+          // By the button now drawn. Where none is, the server says why not.
+          again: (at) => {
+            const button = $('.gl-keep', body);
+            if (button) button.click();
+            else save(at, request, stands);
+          },
+        });
       });
-      const plan = planner({
+      plan = planner({
         room: goal.room,
         saved: goal.saved,
         amount: kept || goal.suggested?.amount || null,
         target: goal.target,
+        goal,
+        // Paused, the server dates nothing, so the date is the one resuming would give.
+        kept: goal.saving
+          ? { amount: goal.saving, periods: goal.periods, date: goal.finish }
+          : goal.resume && { amount: goal.resume, ...G.finishFor(goal.resume, remaining, goal) },
+        draft,
         onPick: (x) => {
           pick = x;
           keep.hidden = !x || (x.amount === Math.min(kept, remaining) && x.target === goal.target);
           if (x) keep.firstChild.textContent = `${goal.saving ? 'Change' : 'Start'} ${G.date(d.first)} · ${money(x.amount)} /${G.unit()}`;
+          box.toggleAttribute('data-changed', !keep.hidden && !!plan.draft());
         },
       });
+      // A form, though its button submits nothing, so that the sign-in reload sees a change in it.
+      const box = h('form.gl-bpace', { novalidate: true, onsubmit: (e) => e.preventDefault() }, plan, keep);
       plan.update(goal.price);
-      return h('.gl-bpace', plan, keep);
+      return box;
     }
 
     function head(goal) {
@@ -830,7 +905,11 @@
       const full = goal.state === 'done';
       // A pause is asked for by its own name, so that the same press can be tried again.
       const pause = (paused, e) =>
-        save(e.currentTarget.parentNode, () => ['PUT', `/${id}/saving`, { paused }]);
+        save(
+          e.currentTarget.parentNode,
+          () => ['PUT', `/${id}/saving`, { paused }],
+          () => (paused ? G.goal(id)?.resume : G.goal(id)?.saving) > 0,
+        );
       return h(
         '.gl-acts',
         { 'data-after': 'acts' },
@@ -883,9 +962,9 @@
           try {
             await G.act('DELETE', `/${id}`);
           } catch (failure) {
-            G.load();
+            const loaded = G.load();
             // Removed already, by someone else or by a first try that did get through.
-            if (failure.code !== 'not-found') {
+            if (failure.code !== 'not-found' && !(await landed(loaded, () => !G.goal(id)))) {
               if (button?.isConnected) notSaved(failure, button, () => button.click());
               throw failure;
             }
@@ -893,9 +972,11 @@
           G.load();
         },
       });
+      $('.panel', budget.sheet).classList.add('gl-ask');
     }
 
-    function fill(goal) {
+    function fill(goal, draft) {
+      plan = null;
       const at = body.contains(document.activeElement) && document.activeElement.dataset.k;
       const d = data();
       const live = goal.state !== 'bought' && !goal.dormant;
@@ -924,7 +1005,7 @@
           live && goal.state !== 'done' && d.extra <= 0 && (d.budget == null || goal.room > 0) &&
             h('.gl-extra', h('span', 'Extra'), h('b', money(d.extra))),
           goal.state === 'bought' && !goal.dormant && purchase(goal),
-          live && goal.state !== 'done' && d.budget != null && section('Pace', pace(goal)),
+          live && goal.state !== 'done' && d.budget != null && section('Pace', pace(goal, draft)),
           live && several && section('Owners', ownerPicker(goal)),
           section('History', history(goal)),
           leave,
@@ -1051,7 +1132,7 @@
   function finishAfter(goal, add, after) {
     if (after >= 1) return h('span.gl-pill.gl-good', icons.tick(), 'Done');
     const then = add && G.finishWith(goal, add);
-    if (!then) return h('b', G.pct(after));
+    if (!then?.date) return h('b', G.pct(after));
     const was = G.finishWith(goal, 0);
     const sooner = was.periods - then.periods;
     if (!sooner) return h('b', planDate(then.date));
@@ -1176,6 +1257,9 @@
         if (sent.isConnected) open(id, read ? undefined : answer.after);
       },
       (failure, loaded) => (failure.code === 'changed' || failure.field === 'category') && changed(loaded),
+      null,
+      // Saved if the goal now stands as typed, whoever made it so.
+      ([, , { was: _, ...to }]) => !!G.goal(id) && sameDetails(detailsOf(G.goal(id)), to),
     );
     raise(heading(goal.name), form);
   }
@@ -1260,6 +1344,8 @@
       },
       // The purchase may have gone, or be another goal's by now.
       (failure) => ['conflict', 'not-found'].includes(failure.code) && load(),
+      null,
+      ([, , { purchase }]) => G.goal(id)?.state === 'bought' && G.goal(id).purchase === (purchase || ''),
     );
     raise(titleFor(already ? 'Purchase' : 'Bought', goal), form);
     load();

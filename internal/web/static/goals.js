@@ -200,8 +200,8 @@
   }
 
   // What a button saves. A failure says so and leaves the same button, to try again with, and reads again: the save
-  // may have held with its answer lost.
-  async function save(button, label, work, done) {
+  // may have held with its answer lost, which stands tells.
+  async function save(button, label, work, done, stands) {
     button.disabled = true;
     try {
       await work();
@@ -209,7 +209,7 @@
       button.disabled = false;
       label.textContent = 'Retry';
       toast(`Not saved. ${failure.message}`);
-      await G.load();
+      if ((await G.load()) && stands()) done();
       return;
     }
     done();
@@ -246,10 +246,19 @@
         'data-key': 'pour',
         'aria-label': `Put ${money(amount)} in ${g.name}`,
         onclick: () =>
-          save(button, label, pour, () => {
-            tried = {};
-            toast(gain > 0 ? `${G.count(gain)} sooner · ${g.name}` : `${money(amount)} · ${g.name}`, true);
-          }),
+          save(
+            button,
+            label,
+            pour,
+            () => {
+              tried = {};
+              toast(gain > 0 ? `${G.count(gain)} sooner · ${g.name}` : `${money(amount)} · ${g.name}`, true);
+            },
+            () => {
+              const now = G.goal(g.id);
+              return now?.history[0]?.kind === 'leftover' && now.saved === g.saved + amount;
+            },
+          ),
       },
       label,
       icons.tick(),
@@ -336,13 +345,17 @@
             type: 'button',
             'data-key': `fix${g.id}`,
             onclick: () =>
-              save(fix, label, () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer }), () =>
-                toast(`${money(g.nearer)} a ${G.data().every}`, true),
+              save(
+                fix,
+                label,
+                () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer }),
+                () => toast(`${money(g.nearer)} a ${G.data().every}`, true),
+                () => G.goal(g.id)?.saving === g.nearer,
               ),
           },
           icons.plus(),
           label,
-          h('span', '→ ', G.date(G.finishFor(g.nearer, g.price - g.saved).date)),
+          h('span', '→ ', G.date(G.finishFor(g.nearer, g.price - g.saved, g).date)),
         );
       }
     } else {
@@ -367,15 +380,21 @@
     return [full.slice(0, at), h('small', full.slice(at))];
   }
 
-  function topFigures(list, near) {
+  // active are the goals not yet done. One in another currency than the budget's counts in no figure.
+  function topFigures(active, near) {
     const d = G.data();
+    const list = active.filter((g) => !g.dormant);
     // No goals yet: what could go into one today.
     if (!d.goals.length) return { title: 'Extra', sub: '0 goals', parts: [h('.gl-big.gl-sum', bigMoney(d.extra))] };
     const inside = near.filter((g) => finishOf(g).kind !== 'ghost');
     const latest = inside.map((g) => finishOf(g).date).sort().at(-1);
     const price = d.goals.filter((g) => !g.dormant && g.state !== 'bought').reduce((sum, g) => sum + g.price, 0);
     const line = (label, value, cls = '') => h(`div${cls}`, h('dt', label), h('dd', value));
-    const part = price ? Math.min(1, d.saved / price) : 0;
+    const goals = `${active.length} ${active.length === 1 ? 'goal' : 'goals'}`;
+    const short = d.extra < 0 && line('Extra', money(d.extra), '.gl-neg');
+    // With no goal that counts there is nothing to date or to total.
+    if (!price) return { title: 'Goals', sub: goals, parts: short ? [h('dl.gl-lines', short)] : [] };
+    const part = Math.min(1, d.saved / price);
     const total = vars(h('i'), { '--v': part });
     if (shown.part != null && part && Math.abs(shown.part - part) > 1e-3 && !calm()) {
       const filled = (share) => ({ transform: `translateX(${(share - 1) * 100}%)` });
@@ -389,11 +408,10 @@
       line('Saved', [money(d.saved), h('span.gl-of', `of ${money(price)}`)]),
       line('Saving', d.budget == null ? '–' : [money(d.saving), h('span.gl-of', `/${G.unit()}`)]),
     ];
-    if (d.extra < 0) lines.push(line('Extra', money(d.extra), '.gl-neg'));
-    const goals = `${list.length} ${list.length === 1 ? 'goal' : 'goals'}`;
+    if (short) lines.push(short);
     return {
       title: latest ? 'All by' : 'Goals',
-      sub: latest && inside.length < list.length ? `${inside.length} of ${goals}` : goals,
+      sub: latest && inside.length < active.length ? `${inside.length} of ${goals}` : goals,
       parts: [h('.gl-big', big), h('.gl-total', { 'aria-hidden': 'true' }, total), h('dl.gl-lines', lines)],
     };
   }
@@ -438,7 +456,7 @@
     const near = byDate(at('near'));
     const scale = scaleFor(near);
     const how = { first, laneWidth: $('.gl-lane', page.panel)?.clientWidth || 280 };
-    top(topFigures(active.filter((g) => !g.dormant), near));
+    top(topFigures(active, near));
     const of = offer();
     const further = [
       ...byDate(at('later')).map((g) => laterCard(g, 'later')),
