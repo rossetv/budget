@@ -108,13 +108,16 @@ func TestGoalsGoByTheAdminsTimeZone(t *testing.T) {
 	dublin, tokyo := "Europe/Dublin", "Asia/Tokyo"
 	must(t, s.ChangePerson(t.Context(), sam.ID, model.PersonChange{TimeZone: &tokyo}))
 	equal(t, goals(t, s).Zone, "")
+	// An admin who follows their device goes by the zone it last sent.
+	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))
+	equal(t, goals(t, s).Zone, tokyo)
 	var seen []string
 	s.SettleGoalsWith(func(_ model.Ledger, g model.GoalLedger) model.GoalWrites {
 		seen = append(seen, g.Zone)
 		return model.GoalWrites{}
 	})
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{TimeZone: &dublin}))
-	equal(t, seen, []string{"", dublin})
+	equal(t, seen, []string{tokyo, dublin})
 	_, err := s.ChangeGoals(t.Context(), func(_ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		equal(t, g.Zone, dublin)
 		return model.GoalWrites{}, nil

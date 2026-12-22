@@ -108,7 +108,7 @@ func retried(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (added int64, 
 }
 
 func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error) {
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT time_zone FROM people WHERE admin = 1), '')`).Scan(&g.Zone); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT COALESCE(NULLIF(time_zone, ''), last_zone) FROM people WHERE admin = 1), '')`).Scan(&g.Zone); err != nil {
 		return g, err
 	}
 	g.Goals, err = list(ctx, tx, func(scan func(...any) error) (o model.Goal, err error) {
