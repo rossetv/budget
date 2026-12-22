@@ -256,22 +256,27 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
   learned from a payment picked by hand, else the line's name) it may be half to double the amount; without them
   within 1%, or 25% on a line that varies. One payment ticks off one time only: the one the person picked goes
-  first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now.
+  first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
+  ones are offered, and picking one takes it from the time that kept it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
   read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
-  of a line ticked by hand that fell due before the line was made or changed is `due`. A line with none this month
+  of a line ticked by hand that fell due before the line was made is `due`, and so is a time of any line that fell
+  due before its rhythm, day, start, account, direction or by hand last changed. A line with none this month
   is `aside` (3 months, year: a third or a twelfth of its planned amount counts every month) or `other-month`.
   Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
   `late_before`, for the maker alone, holds earlier times that are late and still alerted.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
-- Ticks of this month and the last move with a line's changed day or rhythm, each to the day of its own week,
-  else the nearest free one of its month. One with no day there stays, and counts for nothing until that day is
-  due again. A tick from a picked payment teaches
-  the line the bank's words, and taking it back gives the line its old ones. A change to a line with no words
-  teaches it those of the payment that last ticked it off; saying `not paid` of a time its words found forgets
-  them.
+- A change to a line turns what the bank ticked off since the start of last month into ticks by hand of those
+  payments, so that they stay; not a change of its section or group alone, nor one that has it look in another
+  account or for money the other way.
+- Ticks from last month on move with a line's changed day or rhythm, each to the day of its own week, else the
+  nearest free one of its month, and return when the old day does. One with no day there counts for nothing until
+  its day is due again.
+- A tick from a picked payment teaches the line the bank's words, and taking it back gives the line its old ones.
+  A new name or amount on a line with no words teaches it those of the last payment its name found, never of one
+  found by the amount alone; saying `not paid` of a time its words found forgets them.
 - `keep_account` in a change leaves the line on an account the maker can no longer see.
 - A plan is shared to look at only. A viewer sees whether, when and with how much each line was paid, also from
   the maker's own account that they may not see, which is not named. A payment from a third person's account they
@@ -281,8 +286,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 
 The kind `plan-late` (6) is off until switched on per device. It goes once per due time of the person's own plan
 that is late by 3 working days, counted up to the account's last read unless the line is ticked by hand, and by
-at most 14 days; not for a day before the line was made or last changed in direction, amount, currency, rhythm,
-day, start, account or by hand. It names only the month for a line due in a month, and no amount or account. It is
+at most 14 days; not for a day before the line was made or last changed in direction, rhythm, day, start, account
+or by hand. It names only the month for a line due in a month, and no amount or account. It is
 sent from 09:00 to 21:59 in the person's time zone.
 
 ## Claude and accounts
