@@ -3,6 +3,7 @@
 package reader
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -25,6 +26,9 @@ const (
 	maxRefusalWait = 24 * time.Hour
 	// readLimit frees those waiting when the bank never answers.
 	readLimit = 5 * time.Minute
+	// privateLimit is how long the accounts that do not count, beside one that does, may take together while a
+	// person waits: a read is saved only as it ends, and the page waits for the figures they are not in.
+	privateLimit = 45 * time.Second
 	// pullGap keeps people who pull again and again from using up the reads the bank allows everyone.
 	pullGap = time.Minute
 )
@@ -62,6 +66,11 @@ type Reader struct {
 	mu       sync.Mutex // never held while a bank is asked
 	current  map[int64]*read
 	approval *approval
+	// waits holds back, by connection, the accounts that do not count beside one that does. It is in memory
+	// only, so that the connection shows and stores nothing of their trouble.
+	waits map[int64]privateWait
+	// tried is when each of those accounts, by hash, was last asked.
+	tried map[string]time.Time
 	// due is when the timer must look at the banks again. Before it, no bank can be due for a read with
 	// nobody waiting, so it need not load everything stored.
 	due time.Time
@@ -80,6 +89,13 @@ type read struct {
 	next *read // the read that came after this one, for those who waited for it
 }
 
+// privateWait is how long accounts are not asked after a refusal, or an end of access, which a new
+// approval cuts short.
+type privateWait struct {
+	until time.Time
+	ended bool
+}
+
 type Option func(*Reader)
 
 // WithClock gives the time the reader goes by, in place of the machine's.
@@ -95,7 +111,7 @@ func WithAfterRead(f func()) Option { return func(r *Reader) { r.afterRead = f }
 
 func New(store model.Store, bank model.Bank, rules Rules, log *slog.Logger, opts ...Option) *Reader {
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &Reader{store: store, bank: bank, rules: rules, log: log, now: time.Now, ctx: ctx, cancel: cancel, current: map[int64]*read{}}
+	r := &Reader{store: store, bank: bank, rules: rules, log: log, now: time.Now, ctx: ctx, cancel: cancel, current: map[int64]*read{}, waits: map[int64]privateWait{}, tried: map[string]time.Time{}}
 	for _, o := range opts {
 		o(r)
 	}
@@ -117,6 +133,10 @@ func (r *Reader) Run(ctx context.Context) {
 		}
 	}
 }
+
+// Wait returns once no read is running, those a Refresh does not wait for included. It is for a caller
+// after which nothing else starts one meanwhile.
+func (r *Reader) Wait() { r.reads.Wait() }
 
 func (r *Reader) stop() {
 	r.mu.Lock()
@@ -164,7 +184,7 @@ func (r *Reader) readWhenDue(ctx context.Context) {
 	r.mu.Lock()
 	r.due = next
 	r.mu.Unlock()
-	_ = r.waitAll(ctx, due, nil, nil) // already logged
+	_ = r.waitAll(ctx, due, nil, nil, nil) // already logged
 }
 
 func (r *Reader) Refresh(ctx context.Context, v model.Visitor) error {
@@ -173,8 +193,11 @@ func (r *Reader) Refresh(ctx context.Context, v model.Visitor) error {
 		return err
 	}
 	now := r.now()
-	var ids, recent []int64
+	var ids, recent, private []int64
 	for _, c := range connectable(l) {
+		if !slices.ContainsFunc(readable(l, c.ID), func(a model.Account) bool { return a.Counts }) {
+			private = append(private, c.ID)
+		}
 		if mayAsk(c, now) == nil {
 			ids = append(ids, c.ID)
 		}
@@ -182,7 +205,7 @@ func (r *Reader) Refresh(ctx context.Context, v model.Visitor) error {
 			recent = append(recent, c.ID)
 		}
 	}
-	return r.waitAll(ctx, ids, recent, &v)
+	return r.waitAll(ctx, ids, recent, private, &v)
 }
 
 // connectable gives the connections that have an account the bank can be asked about.
@@ -217,9 +240,10 @@ func readable(l model.Ledger, connection int64) []model.Account {
 	return found
 }
 
-// waitAll joins or starts a read of each connection and waits for all of them; of those in joinOnly it
-// only joins one already running. How each bank answered is in the store, so it gives only the app's own errors.
-func (r *Reader) waitAll(ctx context.Context, ids, joinOnly []int64, v *model.Visitor) error {
+// waitAll joins or starts a read of each connection and waits for all of them but those in unawaited; of
+// those in joinOnly it only joins one already running. How each bank answered is in the store, so it gives only
+// the app's own errors.
+func (r *Reader) waitAll(ctx context.Context, ids, joinOnly, unawaited []int64, v *model.Visitor) error {
 	r.mu.Lock()
 	var reads []*read
 	for _, id := range ids {
@@ -227,7 +251,7 @@ func (r *Reader) waitAll(ctx context.Context, ids, joinOnly []int64, v *model.Vi
 		if rd == nil && !slices.Contains(joinOnly, id) {
 			rd = r.start(id, v, false)
 		}
-		if rd != nil {
+		if rd != nil && !slices.Contains(unawaited, id) {
 			reads = append(reads, rd)
 		}
 	}
@@ -286,6 +310,10 @@ func (r *Reader) start(connection int64, v *model.Visitor, drop bool) *read {
 		}
 	}
 	r.current[connection] = rd
+	// Only an approval drops a read, and it gives access again.
+	if drop && r.waits[connection].ended {
+		delete(r.waits, connection)
+	}
 	r.reads.Go(func() {
 		defer cancel()
 		if old != nil {
@@ -323,8 +351,8 @@ func (r *Reader) perform(ctx context.Context, rd *read, connection int64, v *mod
 		}
 		return err
 	}
-	got, err := r.ask(ctx, p)
-	return r.settle(context.WithoutCancel(ctx), rd, p, got, err)
+	got, held, err := r.ask(ctx, p)
+	return r.settle(context.WithoutCancel(ctx), rd, p, got, held, err)
 }
 
 // prepare gives an error when the bank may not be asked. Otherwise it notes the try before
@@ -355,6 +383,14 @@ func (r *Reader) prepare(ctx context.Context, rd *read, connection int64, v *mod
 	if rd.dropped {
 		return plan{}, model.ErrNotShown
 	}
+	// Those that count come first, and are asked whatever the others met.
+	if p.accounts[0].Counts && now.Before(r.waits[connection].until) {
+		p.accounts = slices.DeleteFunc(p.accounts, func(a planned) bool { return !a.Counts })
+	}
+	// Those asked longest ago go first, so that slow ones cannot keep the rest from ever being asked.
+	slices.SortStableFunc(p.accounts, func(a, b planned) int {
+		return cmp.Or(worse(!a.Counts, !b.Counts), r.tried[a.Hash].Compare(r.tried[b.Hash]))
+	})
 	return p, r.store.SaveTry(ctx, connection, p.try)
 }
 
@@ -368,8 +404,8 @@ func find(l model.Ledger, connection int64) (model.Connection, bool) {
 }
 
 // settle saves what a read gave, and then why it ended early, if it did.
-func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, cause error) error {
-	fresh, saved, err := r.settleLocked(ctx, rd, p, got, cause)
+func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, held, cause error) error {
+	fresh, saved, err := r.settleLocked(ctx, rd, p, got, held, cause)
 	// Categorising loads the whole ledger, so it waits until nobody else is held up by r.mu.
 	if saved {
 		r.afterSave(ctx, fresh)
@@ -378,7 +414,7 @@ func (r *Reader) settle(ctx context.Context, rd *read, p plan, got model.Read, c
 }
 
 // settleLocked is settle under r.mu. It says whether the read was saved, and the purchases new in it.
-func (r *Reader) settleLocked(ctx context.Context, rd *read, p plan, got model.Read, cause error) ([]model.EntryKey, bool, error) {
+func (r *Reader) settleLocked(ctx context.Context, rd *read, p plan, got model.Read, held, cause error) ([]model.EntryKey, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
@@ -393,6 +429,12 @@ func (r *Reader) settleLocked(ctx context.Context, rd *read, p plan, got model.R
 	didSave := len(got.Accounts) > 0 && !rd.dropped && saved == nil
 	// A read cut short says nothing about the bank, but a refusal holds whoever was asking.
 	cut := rd.dropped || r.ctx.Err() != nil
+	switch {
+	case errors.Is(held, model.ErrRefused):
+		r.waits[p.connection] = privateWait{until: afterRefusal(held, now)}
+	case held != nil && !cut:
+		r.waits[p.connection] = privateWait{until: now.Add(refusalWait), ended: true}
+	}
 	if cause != nil && (!cut || errors.Is(cause, model.ErrRefused)) {
 		if err := r.note(ctx, p, cause, now); err != nil {
 			r.log.Error("cannot save how the read of a bank ended", "connection", p.connection, "err", err)

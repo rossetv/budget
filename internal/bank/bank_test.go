@@ -1099,3 +1099,12 @@ func TestAnApprovalThatWouldEndAlreadyIsNotAskedFor(t *testing.T) {
 		t.Fatalf("%d calls", len(f.calls))
 	}
 }
+
+func TestCardsAndLoansAreToldFromOtherAccounts(t *testing.T) {
+	t.Parallel()
+	for code, want := range map[string]model.AccountKind{"CARD": "card", "LOAN": "loan", "CASH": ""} {
+		if got := account(rawAccount{CashAccountType: code}).Kind; got != want {
+			t.Errorf("%s: got %q", code, got)
+		}
+	}
+}

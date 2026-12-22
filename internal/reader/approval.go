@@ -146,16 +146,20 @@ func (r *Reader) Finish(_ context.Context, state, code string, v model.Visitor) 
 
 // Count reads anew only the banks of the accounts whose tick changed. A read of one already running is
 // left to end, and saves what still holds.
-func (r *Reader) Count(ctx context.Context, accounts []string, v model.Visitor) error {
+func (r *Reader) Count(ctx context.Context, choice model.CountChoice, v model.Visitor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	before, err := r.saveCount(ctx, accounts)
+	before, err := r.saveCount(ctx, choice)
 	if err != nil {
 		return err
 	}
 	var changed []int64
 	for _, a := range before.Accounts {
-		if a.Counts != slices.Contains(accounts, a.Hash) && !slices.Contains(changed, a.Connection) {
+		counts := slices.Contains(choice.Accounts, a.Hash)
+		if a.Counts == counts {
+			continue
+		}
+		if !slices.Contains(changed, a.Connection) {
 			changed = append(changed, a.Connection)
 		}
 	}
@@ -173,7 +177,7 @@ func (r *Reader) Count(ctx context.Context, accounts []string, v model.Visitor) 
 func (r *Reader) CountQuietly(ctx context.Context, accounts []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, err := r.saveCount(ctx, accounts); err != nil {
+	if _, err := r.saveCount(ctx, model.CountChoice{Accounts: accounts, KeepEveryone: true}); err != nil {
 		return err
 	}
 	r.log.Info("accounts that count were chosen without reading a bank")
@@ -181,20 +185,20 @@ func (r *Reader) CountQuietly(ctx context.Context, accounts []string) error {
 }
 
 // saveCount gives the ledger as it was before the choice. The caller holds the lock.
-func (r *Reader) saveCount(ctx context.Context, accounts []string) (model.Ledger, error) {
+func (r *Reader) saveCount(ctx context.Context, choice model.CountChoice) (model.Ledger, error) {
 	keep, err := r.keep(ctx)
 	if err != nil {
 		return model.Ledger{}, err
 	}
 	var before model.Ledger
-	err = r.store.Count(ctx, accounts, func(l model.Ledger) model.Kept {
+	err = r.store.Count(ctx, choice, func(l model.Ledger) model.Kept {
 		before = l
 		return keep(l)
 	})
 	return before, err
 }
 
-func (r *Reader) Disconnect(ctx context.Context, connection int64, v model.Visitor) error {
+func (r *Reader) Disconnect(ctx context.Context, connection int64, _ model.Visitor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	keep, err := r.keep(ctx)
@@ -206,22 +210,6 @@ func (r *Reader) Disconnect(ctx context.Context, connection int64, v model.Visit
 	}
 	r.drop(connection)
 	r.log.Info("the admin disconnected a bank", "connection", connection)
-	// The store may now count the only account left, as new, and the page has nothing to show until it is read.
-	l, err := r.store.Ledger(ctx)
-	if err != nil {
-		// The bank is already disconnected, so the admin is not told it failed.
-		r.log.Error("the ledger could not be read after a disconnect", "error", err)
-		return nil
-	}
-	var started []int64
-	for _, a := range l.Accounts {
-		if a.Counts && a.LastRead.IsZero() && !slices.Contains(started, a.Connection) {
-			started = append(started, a.Connection)
-			if c, ok := find(l, a.Connection); ok && mayAsk(c, r.now()) == nil {
-				r.start(a.Connection, &v, false)
-			}
-		}
-	}
 	return nil
 }
 

@@ -176,6 +176,7 @@ func account(r rawAccount) model.Account {
 
 var accountKinds = map[string]model.AccountKind{
 	"CACC": model.AccountCurrent, "TRAN": model.AccountCurrent, "SVGS": model.AccountSavings,
+	"CARD": model.AccountCard, "LOAN": model.AccountLoan,
 }
 
 var accountWords = map[string]string{
