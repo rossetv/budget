@@ -110,7 +110,7 @@ var states = []state{
 	{"several-stale", alex, "/", "a week on: share prices not fetched, one bank to connect again and one that does not answer", severalStale},
 
 	{"goals-usual", alex, "/", "open Goals from the menu: three goals, one late, one with a suggested amount, and last week's leftover. The same household for the menu, a goal's sheet, putting in, taking out, editing, removing, a new goal with a date too soon, and a save that fails once the server is stopped", saving(usualGoals)},
-	{"goals-main-next", alex, "/", "open Goals, start the summer trip's suggested amount and go back: next week's budget has its line", saving(usualGoals)},
+	{"goals-main-next", alex, "/", "the summer trip saves from next week, so next week's budget has its line", saving(mainNextGoals)},
 	{"goals-add-buynow", alex, "/", "open Goals, New goal, and type Headphones and 95", saving(usualGoals)},
 	{"goals-empty", alex, "/", "open Goals from the menu", saving(emptyGoals)},
 	{"goals-nobudget", alex, "/", "open Goals from the menu", saving(noBudgetGoals)},

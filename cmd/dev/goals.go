@@ -14,7 +14,7 @@ type goalsHome struct {
 	balance model.Cents
 	today   []model.Cents // each purchase of today
 	// left is what each of the last weeks had left of its budget, last week first. Without any, tracking
-	// begins this Monday and no leftover is offered.
+	// begins this Monday.
 	left     []model.Cents
 	noBudget bool
 	joined   []string // who is there beside Alex, Sam and Jamie
@@ -43,6 +43,9 @@ type gift struct {
 
 var everyone = []string{"Alex", "Sam", "Jamie"}
 
+// noOffer is weeks that usually leave something, the last of which left nothing to offer.
+func noOffer() []model.Cents { return []model.Cents{0, 38_00, 38_00, 38_00} }
+
 func usualGoals() goalsHome {
 	return goalsHome{
 		balance: 700_00,
@@ -59,9 +62,16 @@ func usualGoals() goalsHome {
 	}
 }
 
+// mainNextGoals has the summer trip saving from next Monday.
+func mainNextGoals() goalsHome {
+	g := usualGoals()
+	g.goals[2].weekly, g.goals[2].later = 32_15, true
+	return g
+}
+
 func emptyGoals() goalsHome {
 	g := usualGoals()
-	g.balance, g.left, g.goals = 235_00, nil, nil
+	g.balance, g.goals = 235_00, nil
 	return g
 }
 
@@ -103,7 +113,7 @@ func kztGoals() goalsHome {
 
 func laterGoals() goalsHome {
 	g := usualGoals()
-	g.balance, g.left = 845_00, nil
+	g.balance, g.left = 845_00, noOffer()
 	washing, desk := g.goals[0], g.goals[1]
 	washing.wanted, washing.owners, washing.putIn = 28, []string{"Alex"}, []gift{{21, 390_00, "Alex"}, {6, 80_00, "Sam"}}
 	g.goals = []pretendGoal{
@@ -115,7 +125,7 @@ func laterGoals() goalsHome {
 
 func neverGoals() goalsHome {
 	g := usualGoals()
-	g.balance, g.left = 581_00, nil
+	g.balance, g.left = 581_00, noOffer()
 	g.goals = []pretendGoal{
 		{name: "Piano", price: 180_00, category: model.CategoryEntertainment, owners: []string{"Alex"}, weekly: 50, later: true},
 		{name: "Boat", price: 900_00, category: model.CategoryTravel, owners: []string{"Alex"}, putIn: []gift{{12, 1_00, "Alex"}}, paused: 5_00},
@@ -126,7 +136,7 @@ func neverGoals() goalsHome {
 
 func twelveGoals() goalsHome {
 	g := usualGoals()
-	g.balance, g.left, g.goals = 1465_00, nil, nil
+	g.balance, g.left, g.goals = 1465_00, noOffer(), nil
 	names := []string{"Piano", "Sofa", "Boat", "Winter tyres", "Bike", "Camera lens", "Standing desk", "Garden shed", "Summer trip", "Hiking boots", "Concert tickets", "New glasses"}
 	categories := []int64{
 		model.CategoryEntertainment, model.CategoryHome, model.CategoryTravel, model.CategoryTransport, model.CategoryTransport, model.CategoryShopping,
