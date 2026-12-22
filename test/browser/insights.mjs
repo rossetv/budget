@@ -218,6 +218,29 @@ export default async function insights({ everyLook, open, finished, fits, expect
     await finished(page);
   });
 
+  await everyLook('insights a day to come with spending dated in it has its bar, which opens its purchases', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    let dated;
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights' || range !== 'week') return answer;
+      // Today's figures, on the last day of the week.
+      const last = answer.buckets.at(-1);
+      dated = last.first;
+      Object.assign(last, { state: 'future', spent: { amount: 100000, exact: true }, over: { amount: 1000, exact: true } });
+      return answer;
+    });
+    await intoTrends(page);
+    const [tag, name, tall, others] = await page.run(`(() => {
+      const bars = [...top_().querySelectorAll('.ip-bar')];
+      const last = bars.at(-1);
+      return [last.tagName, last.getAttribute('aria-label'), last.querySelector('.base').getBoundingClientRect().height,
+        bars.filter((b) => b !== last && b.classList.contains('ip-future') && b.tagName === 'BUTTON').length];
+    })()`);
+    expect(tag === 'BUTTON' && tall > 50 && /1,000, over budget$|1,000\.00, over budget$/.test(name), `the bar of ${dated} is a ${tag}, ${tall} pixels, named ${name}`);
+    expect(others === 0, `${others} bars of days with nothing dated in them open`);
+    await finished(page);
+  });
+
   await everyLook('insights card says Over budget and by how much', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await reshape(page, (path, range, answer) => {

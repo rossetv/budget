@@ -8,17 +8,13 @@
   const get = (path, query) => kit.api('GET', `/api/insights/${path}?${new URLSearchParams(query)}`);
 
   // Nothing opens until its data is here and its parts are built, so a sheet never shows half-made.
-  let busy = false;
   async function open(load, build, options) {
-    if (busy) return;
-    busy = true;
+    const still = budget.latestTap();
     try {
       const data = await load();
-      budget.raise(build(data).flat().filter(Boolean), options);
+      if (still()) budget.raise(build(data).flat().filter(Boolean), options);
     } catch (failure) {
-      kit.toast(kit.words(failure));
-    } finally {
-      busy = false;
+      if (still()) kit.toast(kit.words(failure));
     }
   }
 
@@ -232,7 +228,8 @@
         h(
           'dl.sx-totals',
           line('Spent', amount(r.spent.amount, cur, r.spent.exact), r.budget && h('span.sx-of', ' of ', amount(r.budget.amount, cur, r.budget.exact))),
-          r.leftOver && line('Left over', amount(r.leftOver.amount, cur, r.leftOver.exact)),
+          r.leftOver &&
+            line(r.leftOver.amount < 0 ? 'Over budget' : 'Left over', amount(Math.abs(r.leftOver.amount), cur, r.leftOver.exact)),
           page.streak?.best && line('Your best run', h('span.sx-record', 'New record')),
         ),
       ],

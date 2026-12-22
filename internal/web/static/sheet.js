@@ -253,6 +253,8 @@
   const shows = (el) => !!el?.getClientRects().length;
   function nearby() {
     for (const el of around) {
+      // A part that did not load names what stands in for it.
+      if (shows(el.standIn)) return el.standIn;
       const button = el.isConnected && [...el.querySelectorAll('button')].find(shows);
       if (button) return button;
     }
@@ -1013,19 +1015,25 @@
   }
 
   let asked = 0; // the latest tap wins, and an earlier request that stalls holds no other up
+  // Asked as something is tapped; says, once its data is here, whether it may still open: nothing was tapped
+  // since, and the sheet and the screen under it are those it was tapped on.
+  function latestTap() {
+    const turn = ++asked;
+    const [panel, screen, shuts] = [$('.panel', sheet), budget.stack.at(-1), closes];
+    return () => turn === asked && closes === shuts && $('.panel', sheet) === panel && budget.stack.at(-1) === screen;
+  }
+
   // For a list that knows only the purchase's id.
   async function openPurchase(id) {
-    const turn = ++asked;
-    const from = $('.panel', sheet);
+    const still = latestTap();
     try {
       const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
-      // The sheet that was tapped may have been closed or replaced while this was on its way.
-      if (turn === asked && !closing && $('.panel', sheet) === from) details(purchases[0], null, currency);
+      if (still()) details(purchases[0], null, currency);
     } catch (failure) {
-      if (turn !== asked) return;
+      if (!still()) return;
       refused(failure, 'Not opened.');
       // The list still shows a purchase that is no longer there.
-      if (goneCodes.includes(failure.code) && $('.panel', sheet) === from) shut();
+      if (goneCodes.includes(failure.code)) shut();
     }
   }
 
@@ -1098,5 +1106,5 @@
     });
   }
 
-  Object.assign(budget, { sheet, raise, details, openPurchase, ask, shut, drag, drop });
+  Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
 }

@@ -1,7 +1,7 @@
 // The sheets of the insights page, opened straight from their entry points: their bars, empty states and figures.
 // run.mjs calls this with what it shares between its checks.
 export default async function insightsSheets(shared) {
-  const { everyLook, withState, check, open, finished, fits, expect, pause, quoted, fromMenu, snap, toastText, phone } = shared;
+  const { everyLook, withState, check, open, finished, fits, expect, pause, quoted, fromMenu, snap, toastText, pressKey, phone } = shared;
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel')`, what);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .panel').textContent`);
   const sheetShut = async (page) => {
@@ -119,21 +119,28 @@ export default async function insightsSheets(shared) {
     return page.run(`kit.api('GET', '/api/insights/${query}').then((d) => (d.days || [d]).flatMap((g) => g.purchases.map((p) => p.id)))`);
   };
 
-  // Holds back each request for one purchase; release(i) lets the i-th one asked for go on.
-  async function holdPurchases(page) {
+  // Holds back each request that matches. The function it gives waits for that many of them, then lets the
+  // ones named go on, or fails them.
+  async function hold(page, urlPattern = '*/api/purchases/*') {
     const held = [];
-    await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/purchases/*', requestStage: 'Request' }] });
+    await page.send('Fetch.enable', { patterns: [{ urlPattern, requestStage: 'Request' }] });
     page.browser.listeners.add((m) => {
       if (m.sessionId === page.sessionId && m.method === 'Fetch.requestPaused') held.push(m.params.requestId);
     });
-    return async (asked, ...release) => {
-      await page.until(() => held.length >= asked, `${asked} requests for a purchase`);
+    const answer = async (asked, release, fail) => {
+      await page.until(() => held.length >= asked, `${asked} requests for ${urlPattern}`);
       for (const i of release) {
-        await page.send('Fetch.continueRequest', { requestId: held[i] });
+        if (fail) await page.send('Fetch.failRequest', { requestId: held[i], errorReason: 'Failed' });
+        else await page.send('Fetch.continueRequest', { requestId: held[i] });
         await pause(300);
       }
     };
+    const release = (asked, ...which) => answer(asked, which, false);
+    release.fail = (asked, ...which) => answer(asked, which, true);
+    return release;
   }
+  const sheetHidden = (page) => page.run(`document.getElementById('sheet').hidden`);
+  const toasting = (page) => page.run(`!!document.querySelector('#toast.on')`);
 
   await everyLook('insights-sheets a purchase in a category, a place and a day list opens its sheet', 'insights', '', async (dev, size, dark) => {
     const page = await intoTrends(dev, size, dark);
@@ -245,26 +252,33 @@ export default async function insightsSheets(shared) {
     expect(await page.run(`!!document.activeElement.closest('.ip-where') && document.activeElement.tagName === 'BUTTON'`), `the focus is on ${await focusedOn(page)}`);
   });
 
-  await inTrends('the focus leaves a row that a failed reload has hidden for a button that shows', async (page) => {
-    const go = await firstRow(page, 'category');
-    await openList(page, go);
-    await tapPurchase(page);
-    await page.run(`(() => {
-      const send = window.fetch;
-      window.fetch = (url, options) => (String(url).startsWith('/api/insights?') ? Promise.reject(new TypeError('offline')) : send(url, options));
-    })()`);
-    await page.run(`document.querySelector('#sheet #exclude-switch').click()`);
-    await page.until(`!!top_().querySelector('.ip-failed:not([hidden])')`, 'the reload to fail');
-    await sheetShut(page);
-    expect(await page.run(`document.activeElement.tagName === 'BUTTON' && !!document.activeElement.offsetParent`), `the focus is on ${await focusedOn(page)}`);
-  });
+  for (const [when, late] of [['before', 0], ['after', 1500]]) {
+    await inTrends(`the focus goes to Try again when the reload fails ${when} the sheet closes`, async (page) => {
+      const go = await firstRow(page, 'category');
+      await openList(page, go);
+      await tapPurchase(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = (url, options) =>
+          /^\\/api\\/(insights\\?|trends)/.test(url)
+            ? new Promise((done, fail) => setTimeout(() => fail(new TypeError('offline')), ${late}))
+            : send(url, options);
+      })()`);
+      await page.run(`document.querySelector('#sheet #exclude-switch').click()`);
+      if (!late) await page.until(`!!top_().querySelector('.ip-failed:not([hidden])')`, 'the reload to fail');
+      else await page.settled();
+      await sheetShut(page);
+      await page.until(`!!top_().querySelector('.ip-failed:not([hidden])')`, 'the reload to fail');
+      expect((await focusedOn(page)) === 'trends-reload/', `the focus is on ${await focusedOn(page)}`);
+    });
+  }
 
   await inTrends('the latest tap on a purchase wins, and none opens once its list is closed', async (page) => {
     const go = await firstRow(page, 'category');
     await openList(page, go);
     const names = await page.run(`[...document.querySelectorAll('#sheet .sx-buy b')].map((b) => b.textContent)`);
     const second = names.findIndex((name) => name !== names[0]);
-    const release = await holdPurchases(page);
+    const release = await hold(page);
     await page.run(`(() => { const rows = document.querySelectorAll('#sheet .sx-buy'); rows[0].click(); rows[${second}].click(); })()`);
     await release(2, 0, 1);
     await page.until(PURCHASE, 'the purchase');
@@ -276,6 +290,69 @@ export default async function insightsSheets(shared) {
     await sheetShut(page);
     await release(3, 2);
     expect(await page.run(`document.getElementById('sheet').hidden`), 'a purchase opened after its list was closed');
+  });
+
+  await inTrends('a list still on its way stays shut once its sheet is closed, by Close or Escape, or Home is gone back to', async (page) => {
+    const release = await hold(page, '*/api/insights/purchases*');
+    for (const [i, close] of [() => sheetShut(page), () => pressKey(page, 'Escape')].entries()) {
+      await page.run(`top_().querySelector('button.ip-all').click()`);
+      await sheetOpen(page, 'the categories');
+      await page.run(`document.querySelector('#sheet .sx-row').click()`);
+      await release(i + 1);
+      await close();
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+      await release(i + 1, i);
+      expect(await sheetHidden(page), `the list opened after sheet ${i} was closed`);
+    }
+    await page.run(`${rowOn(await firstRow(page, 'category'))}.click()`);
+    await release(3);
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await pause(900);
+    await release(3, 2);
+    expect(await sheetHidden(page), 'the list opened over Home');
+  });
+
+  await inTrends('a list tapped while another is on its way wins', async (page) => {
+    const [first, second] = await page.run(`[...top_().querySelectorAll('[data-go^="trends-category/"]')].map((r) => r.dataset.go)`);
+    const name = await page.run(`${rowOn(second)}.querySelector('.ip-name').textContent`);
+    const release = await hold(page, '*/api/insights/purchases*');
+    await page.run(`${rowOn(first)}.click(); ${rowOn(second)}.click()`);
+    await release(2, 1, 0);
+    await sheetOpen(page, 'a list');
+    expect((await page.run(`document.getElementById('sheet-title').textContent`)) === name, `the list of the first tap opened, not ${name}`);
+  });
+
+  await withState('insights', '', (dev) =>
+    check('insights-sheets a purchase that fails to load after its list is closed says nothing', async () => {
+      const page = await intoTrends(dev);
+      await openList(page, await firstRow(page, 'category'));
+      const release = await hold(page);
+      await page.run(`document.querySelector('#sheet .sx-buy').click()`);
+      await release(1);
+      await sheetShut(page);
+      await release.fail(1, 0);
+      expect(!(await toasting(page)), `it says ${await toastText(page)}`);
+      await finished(page, ['ERR_FAILED']);
+    }),
+  );
+
+  await inTrends('a close does not end early the close of a sheet opened just after another’s', async (page) => {
+    // The first sheet's close leaves a timer behind, which runs out while the second is closing.
+    const took = await page.run(`(async () => {
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const raise = (name) => budget.raise([kit.h('h2', { id: 'sheet-title' }, name)]);
+      raise('One');
+      await wait(700);
+      budget.shut();
+      raise('Two');
+      await wait(600);
+      const sheet = document.getElementById('sheet');
+      const from = performance.now();
+      budget.shut();
+      while (!sheet.hidden) await wait(10);
+      return performance.now() - from;
+    })()`);
+    expect(took > 250, `the second close ended after ${Math.round(took)} ms`);
   });
 
   await inTrends('a note still being written is saved when another sheet takes its place', async (page) => {
@@ -305,6 +382,65 @@ export default async function insightsSheets(shared) {
     await page.run(`document.querySelector('#sheet .sx-buy').click()`);
     await page.until(`document.getElementById('sheet').hidden`, 'the list to close');
     expect((await toastText(page)).startsWith('Not opened. It was removed'), `it says ${await toastText(page)}`);
+  });
+
+  await inTrends('every ring and every week’s bar says which it is', async (page) => {
+    const ringNames = () => page.run(`[...top_().querySelectorAll('.ip-ring')].map((r) => r.getAttribute('aria-label'))`);
+    const named = (date, part) => page.run(`kit.day(${quoted(date)}, ${quoted(part)})`);
+    const figures = (range) => page.run(`kit.api('GET', '/api/insights?range=${range}')`);
+
+    const week = await figures('week');
+    for (const [i, name] of (await ringNames()).entries()) {
+      const weekday = await named(week.buckets[i].first, { weekday: 'long' });
+      expect(name.startsWith(weekday), `the ring of ${weekday} is named ${name}`);
+    }
+    const button = await page.run(`top_().querySelector('.ip-rings').getAttribute('aria-label')`);
+    expect(button === 'Weekly recap', `the rings’ button is named ${button}`);
+
+    await page.run(`byText_('.segment button', 'Month', top_()).click()`);
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each week'`, 'the month');
+    const month = await figures('month');
+    const rings = await ringNames();
+    const bars = await page.run(`[...top_().querySelectorAll('.ip-bar')].map((b) => [b.getAttribute('role'), b.getAttribute('aria-label')])`);
+    for (const [i, b] of month.buckets.entries()) {
+      const last = await named(b.last, { day: 'numeric', month: 'short' });
+      const [role, bar] = bars[i];
+      expect(rings[i].includes(last), `the ring of the week to ${last} is named ${rings[i]}`);
+      expect(role === 'img' && bar?.includes(last), `the bar of the week to ${last} is a ${role} named ${bar}`);
+      if (b.spent && b.state !== 'future') {
+        const amount = (b.spent.exact ? '' : '~') + (await page.run(`kit.wholeCash(${b.spent.amount}, ${quoted(month.currency)})`));
+        expect(!b.spent.exact || bar.includes(amount), `the bar reads ${bar}, without ${amount}`);
+      }
+      if (b.state === 'over') expect(/over budget/i.test(bar), `the bar of a week over budget reads ${bar}`);
+    }
+  });
+
+  await inTrends('the comparison is announced only after a bar is tapped', async (page) => {
+    const live = () => page.run(`top_().querySelector('.tr-compare').getAttribute('aria-live')`);
+    expect(!(await live()) || (await live()) === 'off', 'the comparison is live on opening');
+    await page.run(`top_().querySelector('.tr-bar').click()`);
+    expect((await live()) === 'polite', 'a tapped bar’s comparison is not announced');
+    await page.run(`byText_('.segment button', 'Month', top_()).click()`);
+    await page.settled();
+    expect((await live()) !== 'polite', 'the comparison is live on a reload');
+  });
+
+  await inTrends('a failure to load is announced', async (page) => {
+    await page.run(`(() => { window.fetch = () => Promise.reject(new TypeError('offline')); })()`);
+    await page.run(`byText_('.segment button', 'Month', top_()).click()`);
+    await page.until(`top_().textContent.split('This didn’t load').length > 2`, 'both parts to fail');
+    const roles = await page.run(`['.ip-failed', '.tr-chart .none'].map((s) => top_().querySelector(s).getAttribute('role'))`);
+    expect(roles.join() === 'alert,alert', `the failures are ${roles.join()}`);
+  });
+
+  await inTrends('the recap of a week over its budget says so, with no minus', async (page) => {
+    await page.run(`kit.api('GET', '/api/insights?range=week').then((d) => {
+      d.recap.leftOver = { amount: -1234, exact: true };
+      budget.insightsSheets.recap(d);
+    })`);
+    await sheetOpen(page, 'the recap');
+    const totals = await page.run(`[...document.querySelectorAll('#sheet .sx-totals > div')].map((r) => r.textContent).join(' | ')`);
+    expect(/Over budget[^|]*12\.34/.test(totals) && !/Left over|[-−]/.test(totals), `the recap reads ${totals}`);
   });
 
   await inTrends('the recap is written in its own currency', async (page) => {

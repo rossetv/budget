@@ -13,7 +13,7 @@
     const names = new Map();
 
     const top = budget.insights();
-    const compare = h('.tr-compare', { 'aria-live': 'polite' });
+    const compare = h('.tr-compare');
     const chart = h('.tr-chart', { tabindex: '-1' });
     const note = h('p.tr-note');
     const chips = h('.chips', { role: 'group', 'aria-label': 'Category' });
@@ -79,10 +79,11 @@
         // The chosen category has been deleted.
         if (category && failure.code === 'not-found') return change({ category: 0 });
         data = null;
+        compare.removeAttribute('aria-live');
         compare.replaceChildren();
         redraw(() =>
           chart.replaceChildren(
-            h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { 'data-go': 'trends-retry/', onclick: load }, h('span', 'Try again'))),
+            h('.none', { role: 'alert' }, h('h3', 'This didn’t load'), words(failure), h('button.btn', { 'data-go': 'trends-retry/', onclick: load }, h('span', 'Try again'))),
           ),
         );
         chart.removeAttribute('aria-busy');
@@ -90,7 +91,7 @@
       }
     }
 
-    const redraw = (work) => budget.keepFocus([chips, chart], chart, work);
+    const redraw = (work) => budget.keepFocus([chips, chart], () => chart.querySelector('.none button') || chart, work);
 
     function drawChips() {
       const wanted = [{ id: 0, name: 'All' }, ...data.categories];
@@ -159,6 +160,8 @@
     function pick(i) {
       picked = i;
       [...chart.querySelectorAll('.tr-bar')].forEach((button, at) => button.setAttribute('aria-pressed', String(at === i)));
+      // Read out after a tap only, not each time the figures arrive.
+      compare.setAttribute('aria-live', 'polite');
       drawCompare();
     }
 
@@ -207,6 +210,7 @@
     function draw() {
       drawChips();
       drawChart();
+      compare.removeAttribute('aria-live');
       drawCompare();
     }
 

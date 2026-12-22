@@ -52,18 +52,26 @@
     hidden: 'Not shown',
   };
 
+  // Which day or week a ring or a bar stands for.
+  const whichOf = (b, unit) => {
+    if (unit !== 'week') return day(b.first, { weekday: 'long' });
+    const short = (date) => day(date, { day: 'numeric', month: 'short' });
+    return b.first === b.last ? short(b.first) : `${short(b.first)} to ${short(b.last)}`;
+  };
+  const stateOf = (b, currency) => ringWords[b.state] + (b.spent && b.state !== 'future' ? ' ' + text(b.spent, currency) : '');
+
   // The purchases that name no merchant are one place, and come with no name.
   budget.placeName = (name) => name || 'Other';
 
   // Runs a redraw of parts and, if it threw away the element that had the focus, gives the focus to the one
-  // with the same data-go, or else to fallback.
+  // with the same data-go, or else to what fallback gives.
   budget.keepFocus = (parts, fallback, redraw) => {
     const held = parts.some((part) => part.contains(document.activeElement)) && document.activeElement;
     redraw();
     if (!held || (held.isConnected && held.offsetParent)) return;
     const { go } = held.dataset;
     const next = go && parts.map((part) => part.querySelector(`[data-go="${go}"]`)).find((el) => el?.offsetParent);
-    (next || fallback).focus({ preventScroll: true });
+    (next || fallback()).focus({ preventScroll: true });
   };
 
   // Gives the blue card's content, the two sections under it, and load(range) to fill them.
@@ -75,6 +83,7 @@
     const lines = h('dl.ip-lines');
     const figures = h('.ip-figures', title, sub, big, rings, lines);
     const failed = h('.ip-failed', { hidden: true });
+    failed.setAttribute('role', 'alert');
     const card = h('.ip-card', { tabindex: '-1' }, figures, failed);
 
     const eachName = h('h3');
@@ -90,7 +99,7 @@
     );
 
     const total = h('span');
-    const catList = h('.ip-list');
+    const catList = h('.ip-list.ip-cats');
     const placeList = h('.ip-list');
     // The range of the figures on show, which is what their rows open.
     let shown = null;
@@ -120,9 +129,10 @@
 
     let recap = null;
     for (const el of [rings, lines]) pressable(el, () => recap && sheet('recap', recap));
+    // The rings say what the bars below say too; the lines are said nowhere else, and a button's content is not read.
     const name = (el) =>
       el === rings
-        ? ['Recap', ...[...rings.children].map((r) => r.getAttribute('aria-label'))].join('. ')
+        ? 'Weekly recap'
         : ['Recap', ...[...lines.children].map((r) => [...r.children].map((c) => c.textContent).join(' '))].join('. ');
     const arm = () => {
       for (const el of [rings, lines]) {
@@ -165,10 +175,7 @@
         ...d.buckets.map((b) => {
           const svg = ringShape();
           svg.classList.add('ip-' + b.state);
-          svg.setAttribute(
-            'aria-label',
-            ringWords[b.state] + (b.spent && b.state !== 'future' ? ' ' + text(b.spent, d.currency) : ''),
-          );
+          svg.setAttribute('aria-label', `${whichOf(b, d.unit)}: ${stateOf(b, d.currency)}`);
           return svg;
         }),
       );
@@ -194,7 +201,7 @@
 
     // Each bar is measured against its own budget, and all the budgets stand at one line.
     function heights(b, scale) {
-      if (b.state === 'future' || b.state === 'hidden') return [4, 0];
+      if (b.state === 'hidden' || (b.state === 'future' && !b.spent)) return [4, 0];
       const spent = b.spent?.amount ?? 0;
       const own = b.budget?.amount;
       const full = own > 0 ? own : scale;
@@ -216,9 +223,11 @@
       columns.replaceChildren(
         ...buckets.map((b, i) => {
           const [base, over] = heights(b, scale);
-          const opens = d.range === 'week' && b.state !== 'future' && b.state !== 'hidden';
+          // A day to come has an amount only when spending is already dated in it.
+          const dated = b.state === 'future' && !!b.spent;
+          const opens = d.range === 'week' && b.state !== 'hidden' && (b.state !== 'future' || dated);
           const bar = h(opens ? 'button.ip-bar' : '.ip-bar', h('i.top'), h('i.base'));
-          bar.classList.add('ip-' + b.state);
+          bar.classList.add('ip-' + (dated ? 'done' : b.state));
           if (over) bar.classList.add('capped');
           if (opens) {
             bar.classList.add('open');
@@ -226,7 +235,11 @@
             bar.dataset.go = `trends-day/${b.first}`;
             bar.addEventListener('click', () => sheet('purchases', { day: b.first }));
             const spent = text(b.spent ?? cents(0, true), currency);
-            bar.setAttribute('aria-label', `${day(b.first, { weekday: 'long' })}, ${spent}${b.over ? ', over budget' : ''}`);
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}, ${spent}${b.over ? ', over budget' : ''}`);
+          } else {
+            const said = dated ? text(b.spent, currency) : stateOf(b, currency);
+            bar.setAttribute('role', 'img');
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}: ${said}${b.over && dated ? ', over budget' : ''}`);
           }
           vars(bar, { '--b': base + 'px', '--o': over + 'px' });
           if (rise && !calm()) move(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 800, delay: i * 50 });
@@ -296,6 +309,7 @@
         h('p', words(failure)),
         h('button.btn.white', { type: 'button', 'data-go': 'trends-reload/', onclick: () => load(range) }, h('span', 'Try again')),
       );
+      barsSection.standIn = where.standIn = failed.lastElementChild;
     }
 
     function waiting() {
@@ -311,7 +325,8 @@
       lines.replaceChildren();
     }
 
-    const redraw = (work) => budget.keepFocus([card, barsSection, where], card, work);
+    const redraw = (work) =>
+      budget.keepFocus([card, barsSection, where], () => failed.querySelector('button') || card, work);
 
     // An answer to a range that has since been left is dropped.
     let asked = 0;
