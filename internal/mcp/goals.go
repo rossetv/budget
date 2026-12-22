@@ -34,11 +34,11 @@ const (
 )
 
 func (t *tools) goalRegister(s *sdk.Server) {
-	read(s, "list_goals", "The household's goals, things it saves up for, and their figures: price, saved, saving each period, room (the most it can save each period), finish, state (and off, in periods), owners, history, and for a goal with no saving a suggested way. Also extra, saved in all, saving in all, next (the first day of the next period) with its budget and what can be spent of it, the leftover of the last period when one waits, and the people who can own a goal.", t.listGoals)
+	read(s, "list_goals", "The household's goals, things it saves up for, and their figures: price, saved, saving each period, room (the most it can save each period), finish, state (and off, in periods), owners, history, and for a goal with no saving a suggested way. Also extra, saved in all, saving in all, next (the first day saving can start), the next period's budget and what can be spent of it, the leftover of the last period when one waits, and the people who can own a goal.", t.listGoals)
 	read(s, "suggest_goal_plan", "Ways to save for a thing before adding it: its name and price, and optionally a target date or an amount each period. The answer gives the guessed category, room, extra, buyNow (extra covers the price) and the options: amount each period, number of periods and finish. "+goalAmounts, t.suggestGoal)
-	write(s, "add_goal", "Add a goal. Name and price are enough: the person owns it unless owners (ids from list_goals) say otherwise, and the category is guessed from the name. saving saves that much each period, from the next one; put_in puts that much in at once from extra. "+goalAmounts+goalToken, false, t.addGoal)
+	write(s, "add_goal", "Add a goal. Name and price are enough: the person owns it unless owners (ids from list_goals) say otherwise, and the category is guessed from the name. saving saves that much each period, from next in list_goals on; put_in puts that much in at once from extra. "+goalAmounts+goalToken, false, t.addGoal)
 	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. "+goalAmounts, false, t.changeGoal)
-	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period, from the next period on. amount is per period and \"0\" turns saving off; target, a date, works out the amount that reaches it (empty clears the date); paused true stops it and false resumes it. An amount above room becomes the most possible. Giving an amount resumes a paused goal. "+goalAmounts, false, t.setSaving)
+	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date, works out the amount that reaches it (empty clears the date); paused true stops it and false resumes it. An amount above room becomes the most possible. Giving an amount resumes a paused goal. "+goalAmounts, false, t.setSaving)
 	write(s, "move_goal_money", "Put money into a goal from extra (put-in), return saved money to extra (take-out), or put the last period's leftover into it (leftover, offered by list_goals once). Nothing moves at the bank. "+goalAmounts+goalToken, false, t.moveGoalMoney)
 	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal.", true, t.markBought)
 	write(s, "remove_goal", "Remove a goal by its id from list_goals: what it holds goes back to extra, and a purchase it was bought as stays left out of the budget. It cannot be undone. Ask the person first, naming the amount.", true, t.removeGoal)
@@ -48,7 +48,7 @@ type goalAnswer struct {
 	ID      int64           `json:"id"`
 	Price   money           `json:"price"`
 	Saved   money           `json:"saved"`
-	Saving  money           `json:"saving"` // each period from the next one
+	Saving  money           `json:"saving"` // each period from the day saving can start
 	Resume  *money          `json:"resume,omitempty"`
 	Room    money           `json:"room"`
 	State   model.GoalState `json:"state"`
@@ -138,12 +138,12 @@ func (t *tools) goalPage(ctx context.Context, id int64) (model.GoalsPage, model.
 type goalsAnswer struct {
 	Today      model.Date   `json:"today"`
 	Every      model.Length `json:"every"`
-	Next       model.Date   `json:"next"`           // the first day of the next period
+	Next       model.Date   `json:"next"`           // the first day saving can start
 	Budget     *money       `json:"budget"`         // the next period's whole, of which saving may take all; null without one
 	NextBudget *money       `json:"nextBudget"`     // what of it can be spent once goals have taken from it
 	Extra      money        `json:"extra"`          // below 0 while the balance is short of what is saved
 	Saved      money        `json:"saved"`          // marked for goals
-	Saving     money        `json:"saving"`         // each period from the next one
+	Saving     money        `json:"saving"`         // each period from Next on
 	Room       money        `json:"room"`           // the most a new goal can save each period
 	Leftover   *goalLeft    `json:"leftover"`       // the last period's, while it waits to be put into a goal
 	Rate       *rate        `json:"rate,omitempty"` // how the amounts were translated
@@ -337,7 +337,7 @@ type addGoalIn struct {
 	Category int64   `json:"category,omitempty" jsonschema:"a spending category's id; leave out to have it guessed"`
 	Note     string  `json:"note,omitempty" jsonschema:"at most 200 characters"`
 	Owners   []int64 `json:"owners,omitempty" jsonschema:"ids from list_goals; leave out for the person themselves"`
-	Saving   string  `json:"saving,omitempty" jsonschema:"each period, from the next one"`
+	Saving   string  `json:"saving,omitempty" jsonschema:"each period, from next in list_goals on"`
 	PutIn    string  `json:"put_in,omitempty" jsonschema:"put in at once from extra"`
 	Token    string  `json:"token"`
 }

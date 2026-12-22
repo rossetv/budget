@@ -256,7 +256,8 @@ func TestTheInstructionsExplainGoalsWithinWhatClaudeMayRead(t *testing.T) {
 	for _, want := range []string{
 		"budgetLeft + extra + saved = balance",
 		"a mark on money that stays in the accounts",
-		"starts next period and lowers that period's budget",
+		"starts next period at the earliest",
+		"lowers that period's budget, never this one's",
 		"mark_goal_bought, remove_goal",
 		"marking a goal bought",
 		// Rules that goals must not push out of what Claude reads.
