@@ -773,13 +773,17 @@ func TestAPickWithNoLookupsLeftStillTellsTheLoopItsCurrency(t *testing.T) {
 	t.Parallel()
 	r := newRig(t).keyed()
 	r.pass(context.Background()) // the stand-in, while nothing is held
-	r.search()
+	alex := model.Asking(context.Background(), model.Person{ID: 1})
+	r.reply = listed
+	if _, err := r.Search(alex, "EXBD"); err != nil {
+		t.Fatal(err)
+	}
 	for range 9 {
 		if _, err := r.db.TakeLookup(context.Background(), "2027-02-10", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_, err := r.Price(context.Background(), "EXBD.LON")
+	_, err := r.Price(alex, "EXBD.LON")
 	r.holdFrom(noon, "EXBD.LON")
 	r.pass(context.Background())
 	if !errors.Is(err, model.ErrNoLookups) || !slices.Equal(r.made()[2:], []string{"TIME_SERIES_DAILY EXBD.LON"}) || !slices.Equal(r.shown(), []string{"2027-02-09 1"}) {
@@ -1003,6 +1007,13 @@ func TestAKeyIsKeptOnlyIfTheSourceDoesNotRefuseIt(t *testing.T) {
 
 func TestAHoldingAddedAfterItsPickIsPricedAtTheNextLook(t *testing.T) {
 	t.Parallel()
+	// The pick learns the listing but gets no price, which is left for the look at the holding.
+	unpriced := func(q url.Values) string {
+		if q.Get("function") == "SYMBOL_SEARCH" {
+			return bondSearch
+		}
+		return unknown
+	}
 	for name, c := range map[string]struct {
 		reply string
 		shown string
@@ -1013,9 +1024,9 @@ func TestAHoldingAddedAfterItsPickIsPricedAtTheNextLook(t *testing.T) {
 		r := newRig(t).keyed()
 		ctx := context.Background()
 		r.pass(ctx) // the stand-in, while nothing is held
-		r.reply = listed
-		if _, err := r.Price(ctx, "EXBD.LON"); err != nil {
-			t.Fatal(err)
+		r.reply = unpriced
+		if _, err := r.Price(model.Asking(ctx, model.Person{ID: 1}), "EXBD.LON"); !errors.Is(err, model.ErrUnknownSymbol) {
+			t.Fatalf("%s: the pick got %v", name, err)
 		}
 		r.now = noon.Add(time.Minute)
 		r.pass(ctx) // between the pick and the adding
