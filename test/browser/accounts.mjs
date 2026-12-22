@@ -497,6 +497,27 @@ export default async function accounts({
     });
   });
 
+  await withState('several-accounts', '', (dev) =>
+    check('accounts giving one to a person since removed reads the people again', async () => {
+      const current = await account(dev, 'Current account');
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await tap(page, 'button.row', 'Whose account it is');
+      await page.until(`heading_() === 'Whose account it is'`, 'the people');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await did(dev, 'alex', `/api/people/${current.sam}`, 'DELETE');
+      await answer(page, 'Give it to Sam');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'the reason');
+      await page.until(
+        `document.getElementById('sheet').hidden && !top_().innerText.includes('Sam') && top_().innerText.includes('Jamie')`,
+        'the people there are now',
+      );
+      await finished(page, ['404']);
+    }),
+  );
+
   // Every read fails while cut_ is on, though saves still go through; failed_ holds the ones that did. While
   // hang_ is on the home page is never answered.
   const cutReads = (page) =>

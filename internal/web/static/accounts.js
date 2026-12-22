@@ -67,6 +67,14 @@
 
   const notSaved = (failure) => toast(`Not saved. ${words(failure)}`);
 
+  // Somebody to be ticked or given to may be gone from the household, or the thing itself.
+  function changedUnder() {
+    notSaved(new kit.Failure('changed'));
+    // The pages do not wait for the main one, which gives the people there are now.
+    rereadPages();
+    budget.reread();
+  }
+
   function seesPage(p, what) {
     const { heading, back, owner, people, lead, note, below, save, locked } = what;
     let ticked = what.ticked; // as the server last said, never what is hoped for
@@ -82,12 +90,8 @@
           // A read sent before a save can answer after it, with what the save replaced.
           p.reads++;
         } catch (failure) {
-          // Somebody ticked may be gone from the household, or the thing itself.
           if (!['changed', 'not-found'].includes(failure.code)) throw failure;
-          notSaved(new kit.Failure('changed'));
-          // The pages do not wait for the main one, which gives the people there are now.
-          rereadPages();
-          budget.reread();
+          changedUnder();
         } finally {
           if (!--waiting) draw();
         }
@@ -493,7 +497,12 @@
         yes: `Give it to ${person.name}`,
         no: 'Keep it mine',
         act: async () => {
-          await api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/owner`, { person: person.id });
+          try {
+            await api('PUT', `/api/accounts/${encodeURIComponent(a.id)}/owner`, { person: person.id });
+          } catch (failure) {
+            if (failure.code !== 'not-found') throw failure;
+            return changedUnder();
+          }
           // An account that does not count is out of sight from now, so its pages go too.
           budget.pop();
           if (!a.counts) budget.pop();
