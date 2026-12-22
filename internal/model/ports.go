@@ -468,6 +468,8 @@ type View interface {
 	Trends(ctx context.Context, p Person, by TrendBy, category int64) (Trends, error)
 	Search(ctx context.Context, p Person, q SearchQuery) (SearchResult, error)
 	Rules(ctx context.Context, p Person) (RulesPage, error)
+	// CategoryUses counts only the purchases the person may see. ErrNotFound for an unknown category.
+	CategoryUses(ctx context.Context, p Person, category int64) (CategoryUses, error)
 	// PreviewRule changes nothing.
 	PreviewRule(ctx context.Context, p Person, d RuleDraft) (RulePreview, error)
 	// CreateRule stores the rule and, when it says Past, applies it to the purchases the person may see.

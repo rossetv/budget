@@ -1656,24 +1656,13 @@ button.row.add > svg {
   width: 20px;
   height: 20px;
 }
-.catpick {
+.folding {
+  overflow: hidden;
+}
+.catbody {
   padding: 4px 0 10px;
   display: grid;
   gap: 12px;
-}
-.catav {
-  width: 42px;
-  height: 42px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 13px;
-  background: var(--well);
-  color: var(--ink);
-}
-.catav svg {
-  width: 22px;
-  height: 22px;
 }
 .icongrid {
   display: grid;
@@ -1735,6 +1724,7 @@ button.row.add > svg {
 }
 .catlist {
   max-height: 42vh;
+  transition: max-height 0.34s var(--ease);
   overflow-y: auto;
   margin: 0 -6px;
   padding: 0 16px;
@@ -1744,16 +1734,8 @@ button.row.add > svg {
   min-height: 54px;
   gap: 12px;
 }
-.catlist .way.plain + .way.plain:before {
-  left: 58px;
-}
 .catlist .way .caticon {
   background: none;
-}
-.catlist .hint {
-  display: block;
-  font-size: 13px;
-  color: var(--mute);
 }
 .catempty {
   margin: 12px 4px;
@@ -1761,6 +1743,167 @@ button.row.add > svg {
 }
 .catlist .tickbox {
   box-shadow: none;
+}
+/* Room for the whole form, its buttons included. */
+.catlist:has(.catform:not([hidden], [inert])) {
+  max-height: max(42vh, 404px);
+}
+.catrow + .catrow {
+  border-top: 1px solid var(--line);
+}
+/* As wide as a row's highlight, so that folding does not cut it. */
+.catline,
+.catform {
+  position: relative;
+  margin: 0 -10px;
+  padding: 0 10px;
+}
+/* Over the row's own field, which takes a tap anywhere else. */
+.catedits,
+.catlist .way .catrename {
+  position: relative;
+  z-index: 1;
+}
+.catedits {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+.catlist .way .catpic {
+  background: var(--well);
+  transition:
+    background 0.2s,
+    color 0.2s,
+    scale 0.3s var(--ease);
+}
+/* A finger needs more room than the picture takes. */
+.catpic:before {
+  content: '';
+  position: absolute;
+  inset: -9px -6px -9px -10px;
+}
+.catpic:active {
+  scale: 0.92;
+}
+.catlist .way .catpic[aria-expanded='true'] {
+  background: #1d3fd1;
+  color: #fff;
+}
+.catword {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 44px;
+  background: none;
+  cursor: text;
+}
+.catlist .way .catrename {
+  inset: auto;
+  width: calc(100% + 12px);
+  height: 40px;
+  margin: 0 -12px;
+  padding: 0 11px;
+  opacity: 1;
+  font-weight: 500;
+  cursor: text;
+}
+.catlist .way:has(.catedits:focus-visible, .catrename:focus-visible) {
+  outline: 0;
+}
+.catlist .way:has(.catedits:active) {
+  scale: 1;
+}
+@media (hover: hover) {
+  .catlist .way .catpic:not([aria-expanded='true']):hover {
+    background: var(--lift);
+  }
+  .catword:hover b {
+    text-decoration: underline;
+    text-decoration-color: var(--edge);
+    text-underline-offset: 4px;
+  }
+}
+.catadd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  text-align: left;
+}
+.catadd .caticon {
+  background: none;
+  color: inherit;
+}
+.catadd b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.catadd:focus-visible {
+  outline-offset: -3px;
+}
+.cateditor {
+  outline: 0;
+}
+.cathead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.cathead input[type='text'] {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+}
+.catfields,
+.catsure {
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+.catlist .icongrid {
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding-top: 5px;
+}
+.catlist .ico {
+  border-radius: 12px;
+}
+.catlist .ico svg {
+  width: 20px;
+  height: 20px;
+}
+.catacts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 0 14px;
+}
+.catacts .quiet {
+  margin: 0;
+}
+.catacts .catdel {
+  margin: 0 auto 0 -14px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  color: light-dark(#b3260b, #ff9c85);
+}
+.catacts .btn {
+  min-width: 84px;
+  min-height: 40px;
+  border-radius: 20px;
+  font-size: 15px;
+}
+.catsure p {
+  margin: 4px 0 0;
+  color: var(--mute);
+  font-size: 15px;
 }
 .titlebox {
   display: grid;

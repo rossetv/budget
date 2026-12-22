@@ -264,7 +264,7 @@
         const button = $('.catbtn', sheet);
         if (full) {
           full.click();
-        } else if (picker && !picker.hidden && button) {
+        } else if (picker && button.getAttribute('aria-expanded') === 'true') {
           button.click();
           button.focus();
         } else {

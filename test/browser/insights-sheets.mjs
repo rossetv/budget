@@ -168,6 +168,71 @@ export default async function insightsSheets(shared) {
     expect((await focusedOn(page)) === go, `the focus is on ${await focusedOn(page)}`);
   });
 
+  await inTrends('a category added, renamed and deleted in a list’s purchase shows in Trends, filtered to it or not', async (page) => {
+    const go = await firstRow(page, 'category');
+    const id = go.split('/')[1];
+    const chip = (of) => `top_().querySelector('[data-go="trends-chip/${of}"]')`;
+    const chips = () => page.run(`[...top_().querySelectorAll('.chips .chip')].map((c) => c.textContent)`);
+    const pickerOfFirst = async () => {
+      await openList(page, go);
+      await tapPurchase(page);
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await page.until(`!!document.querySelector('#sheet .catlist label:has(:checked)')`, 'the categories');
+    };
+    const press = (selector) => page.run(`document.querySelector('#sheet ${selector}').click()`);
+
+    await page.run(`${chip(id)}.click()`);
+    await page.until(`${chip(id)}.getAttribute('aria-pressed') === 'true' && !top_().querySelector('.tr-chart[aria-busy]')`, 'the chart of one category');
+    // As when the category has nothing spent in the chart's weeks, so that no answer names it.
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await send(url, options);
+        if (!String(url).startsWith('/api/trends') || !answer.ok) return answer;
+        const body = await answer.json();
+        body.categories = body.categories.filter((c) => c.id !== ${id});
+        return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+      };
+    })()`);
+
+    await pickerOfFirst();
+    await press('.catlist label:has(:checked) .catword');
+    await page.run(`(() => {
+      const field = document.querySelector('#sheet .catrename');
+      field.value = 'Renamed';
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    })()`);
+    await page.until(`${rowOn(go)}?.textContent.includes('Renamed') && ${chip(id)}?.textContent === 'Renamed'`, 'the new name on the row and the chip');
+    await sheetShut(page);
+    expect((await focusedOn(page)) === go, `after the rename the focus is on ${await focusedOn(page)}`);
+
+    await pickerOfFirst();
+    await press('.catlist label:has(:checked) .catpic');
+    await press('.catdel');
+    await page.until(`document.querySelector('#sheet .catsure')?.hidden === false`, 'the question');
+    await press('.catgone');
+    await page.until(`!${rowOn(go)} && ${chip(0)}.getAttribute('aria-pressed') === 'true'`, 'the row to go and the chart to show all spending');
+    await page.settled();
+    await sheetShut(page);
+    expect(await page.run(`!!document.activeElement.closest('.ip-where') && document.activeElement.tagName === 'BUTTON'`), `after the delete the focus is on ${await focusedOn(page)}`);
+
+    const next = await firstRow(page, 'category');
+    await openList(page, next);
+    await tapPurchase(page);
+    await press('.catbtn');
+    await page.run(`(() => {
+      const search = document.querySelector('#sheet .catpick .search');
+      search.value = 'Added';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await press('.catadd');
+    await press('.catsave');
+    await page.until(`[...top_().querySelectorAll('.chips .chip')].some((c) => c.textContent === 'Added')`, 'the new category on the page');
+    await page.settled();
+    await sheetShut(page);
+    expect(await page.run(`document.activeElement.tagName === 'BUTTON' && !!document.activeElement.offsetParent`), `after the add the focus is on ${await focusedOn(page)}, with chips ${quoted(await chips())}`);
+  });
+
   await inTrends('the focus goes to a button near a row that an edit removed', async (page) => {
     const go = await page.run(`[...top_().querySelectorAll('[data-go^="trends-category/"]')].at(-1).dataset.go`);
     await openList(page, go);

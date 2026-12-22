@@ -68,13 +68,16 @@
         const answer = await api('GET', `/api/trends?by=${by}${category ? `&category=${category}` : ''}`);
         if (mine !== asked) return;
         data = answer;
-        for (const one of data.categories) names.set(one.id, one.name);
+        // The answer names only categories with spending, and the chosen one may have none.
+        for (const one of [...(budget.view.page.categories || []), ...data.categories]) names.set(one.id, one.name);
         const last = data.bars.length - 1;
         // The latest finished period, as the thing to compare, unless there is only the one.
         if (picked < 0 || picked > last) picked = Math.max(0, data.bars.length > 1 ? last - 1 : last);
         redraw(draw);
       } catch (failure) {
         if (mine !== asked) return;
+        // The chosen category has been deleted.
+        if (category && failure.code === 'not-found') return change({ category: 0 });
         data = null;
         compare.replaceChildren();
         redraw(() =>
