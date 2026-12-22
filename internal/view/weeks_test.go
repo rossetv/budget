@@ -155,3 +155,28 @@ func TestInsightsMonthKeepsTheWholeBudgetOfACutWeekOnceAnotherRhythmRuns(t *test
 		}
 	}
 }
+
+func TestInsightsMonthMarksAShareOfAComingBudgetAsInexact(t *testing.T) {
+	t.Parallel()
+	// February 2027 begins on a Monday: two weeks of 70, then 14 of its 28 days at the budget from the 15th.
+	for _, tc := range []struct {
+		name string
+		now  string
+		then model.BudgetItem
+		want model.InsightsAmount
+	}{
+		{"a month to come", "2027-02-10T11:30:00Z", monthlyFrom("2027-02-15", 100000), rounded(64000)},
+		{"the same month once current", "2027-02-16T11:30:00Z", monthlyFrom("2027-02-15", 100000), rounded(64000)},
+		{"an amount carried into another rhythm", "2027-02-10T11:30:00Z",
+			model.BudgetItem{First: "2027-02-15", Budget: model.Budget{Matched: true, Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}}, rounded(28000)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := oneAccount(t, tc.now, 100000, bought("2027-02-01", "1111", 100))
+			h.budgets(weeklyFrom("", 7000), tc.then)
+			if got := h.overview(h.alex, model.InsightsMonth).Hero.Budget; !is(got, tc.want) {
+				t.Errorf("budget %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

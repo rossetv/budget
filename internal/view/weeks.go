@@ -15,6 +15,7 @@ type portion struct {
 	of     model.Date // the first day of the period
 	budget *model.Cents
 	days   int
+	part   bool // budget is already a share of an amount, see model.PlannedPeriod
 }
 
 // budgetWeeks gives the first day of the unbroken run of weekly periods that ends with the current one, as far
@@ -57,15 +58,17 @@ func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
 	switch {
 	case d > g.period(0).Last:
 		p := g.coming(d)
+		planned := byPeriod(p.PeriodSum)
+		planned.part = p.Share
 		if g.weekly == "" {
-			return week, byPeriod(p)
+			return week, planned
 		}
 		if p.Every == model.Weekly {
-			return model.InsightsSpan{First: p.First, Last: p.Last}, byPeriod(p)
+			return model.InsightsSpan{First: p.First, Last: p.Last}, planned
 		}
-		other := slices.IndexFunc(g.ahead, func(p model.PeriodSum) bool { return p.Every != model.Weekly })
+		other := slices.IndexFunc(g.ahead, func(p model.PlannedPeriod) bool { return p.Every != model.Weekly })
 		week.First = max(week.First, g.ahead[other].First)
-		return week, byPeriod(p)
+		return week, planned
 	case g.weekly == "":
 		return week, byRhythm()
 	case d >= g.weekly:
@@ -87,11 +90,11 @@ func (g *glance) week(d model.Date) model.InsightsSpan {
 }
 
 // coming is the planned period that holds a day after the current one.
-func (g *glance) coming(d model.Date) model.PeriodSum {
+func (g *glance) coming(d model.Date) model.PlannedPeriod {
 	if len(g.ahead) == 0 || g.ahead[len(g.ahead)-1].Last < d {
 		g.ahead = g.s.money.rules.Ahead(d)
 	}
-	return g.ahead[slices.IndexFunc(g.ahead, func(p model.PeriodSum) bool { return p.Last >= d })]
+	return g.ahead[slices.IndexFunc(g.ahead, func(p model.PlannedPeriod) bool { return p.Last >= d })]
 }
 
 // weeksIn cuts a stretch into its weeks, those at its ends with only their days inside it.

@@ -125,10 +125,10 @@ type glance struct {
 	oldest  model.Date                 // the first day of the oldest period
 	spent   map[model.Date]model.Cents // of the days the person may see only
 	periods map[int]model.PeriodSum
-	weekly  model.Date          // see budgetWeeks
-	ahead   []model.PeriodSum   // the planned periods, as far as they were asked for
-	rates   map[model.Date]conv // by the day the rate stands for
-	shown   bool                // amounts are translated into the person's currency
+	weekly  model.Date            // see budgetWeeks
+	ahead   []model.PlannedPeriod // the planned periods, as far as they were asked for
+	rates   map[model.Date]conv   // by the day the rate stands for
+	shown   bool                  // amounts are translated into the person's currency
 }
 
 func (s *sight) glance() *glance {
@@ -277,6 +277,7 @@ func (g *glance) tally(first, last model.Date) (*figure, *figure) {
 		g.add(spent, d, new(big.Rat).SetInt64(int64(g.spent[d])))
 		if _, p := g.weekOf(d); p.budget != nil && budget != nil {
 			g.add(budget, d, p.share())
+			budget.prorated = budget.prorated || p.part
 			days[p.of]++
 			whole[p.of] = p.days
 		} else {
