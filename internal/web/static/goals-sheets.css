@@ -65,6 +65,7 @@
   outline: 0;
 }
 .gl-sheet input.gl-name {
+  text-overflow: ellipsis;
   flex: 1;
   width: auto;
   height: 48px;
@@ -81,6 +82,10 @@
   letter-spacing: -1px;
   border-bottom: 2px solid var(--line);
   transition: border-color 0.2s;
+}
+.gl-pricerow.long,
+.gl-amtbox.long {
+  font-size: 32px;
 }
 .gl-pricerow:focus-within {
   border-color: var(--blue);
@@ -765,17 +770,13 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-amtbox .unit {
   color: var(--mute);
 }
-.gl-sheet input.gl-amt,
-.gl-sheet input.gl-amt:focus {
+/* Its height, corners and ring when focused stay the app's fields'. */
+.gl-sheet input.gl-amt {
   width: 100%;
   min-width: 0;
-  height: auto;
   border: 0;
-  border-radius: 0;
   background: none;
-  box-shadow: none;
   padding: 0;
-  outline: 0;
   font: inherit;
   letter-spacing: inherit;
   font-variant-numeric: tabular-nums;
@@ -933,6 +934,22 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   margin: 16px 0 0;
   color: var(--gl-late);
   font-weight: 600;
+}
+.gl-failed small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mute);
+}
+/* The question before removing pops a message of its own over its buttons, and the mark says it already. */
+#app:has(#sheet:not([hidden]) [role='alertdialog'] .gl-failed) > #toast {
+  display: none;
+}
+/* Above the button that stays in reach, or it would be out of sight under it. */
+.gl-buy > .gl-failed {
+  position: sticky;
+  bottom: 56px;
+  background: var(--paper);
 }
 .gl-failed > span:first-child {
   flex: none;
