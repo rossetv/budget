@@ -36,10 +36,8 @@ func TestSchemaGoalsLeavesWhatWasThere(t *testing.T) {
 	must(t, old.Close())
 
 	db := open(t, dir).db
-	var version int
-	must(t, db.QueryRow(`PRAGMA user_version`).Scan(&version))
-	if version != 13 {
-		t.Fatalf("version %d, not 13", version)
+	if got := rows(t, db, `SELECT count(*) FROM goals`); got != "0\n" {
+		t.Fatalf("goals holds %q", got)
 	}
 	for i, q := range beforeGoalsTables {
 		if got := rows(t, db, q); got != was[i] {
@@ -91,7 +89,7 @@ func TestSchemaGoalsRefuseBadRows(t *testing.T) {
 		"a move's token again":     `INSERT INTO goal_moves (goal, day, kind, amount, token) VALUES (2, '2026-03-02', 'put-in', 1, 'once')`,
 		"a new goal's token again": `UPDATE goals SET token = 'add'`,
 		"a price of nothing":       `INSERT INTO goals (name, price, currency, added) VALUES ('Kite', 0, 'EUR', 3)`,
-		"an unknown kind":          `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'found', 1)`,
+		"an unknown kind":          `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'found', -1)`,
 		"money taken out upwards":  `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'taken-out', 1)`,
 		"saved without a period":   `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'saved', 1)`,
 		"a backwards period":       `INSERT INTO goal_periods (first_day, last_day) VALUES ('2026-03-08', '2026-03-02')`,

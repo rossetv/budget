@@ -469,12 +469,14 @@ type GoalStore interface {
 
 // GoalRules is Rules that know the goals: Period and Now report Budget less what was saved from it, with
 // Saving beside it. It counts what is due as saved, though nothing is stored yet. Amounts are in Currency,
-// and goals in another one are left out. Days are those of the zone it was made in.
+// and goals in another one are left out. What is saved and when goes by the admin's time zone, UTC without
+// one, whoever is looking, while Today stays the viewer's.
 type GoalRules interface {
 	Rules
-	// Due gives the saving of the periods that have begun and are not settled.
+	// Due gives the saving of the periods that have begun on that day, after the last settled one, worked
+	// out on every period, those before the tracking start too.
 	Due() GoalWrites
-	// Next gives the first day of the next period and its whole budget, nil when none is known.
+	// Next gives the first day of the period after the one that holds that day, and its whole budget, nil when none is known.
 	Next() (first Date, budget *Cents)
 	// Split shares a period's budget among the goals that save in it, in the order they were added.
 	Split(first Date, budget Cents) []GoalMove
@@ -491,7 +493,7 @@ type GoalRules interface {
 	Finish(remaining, amount Cents) (periods int, last Date)
 	// AmountBy is the amount each period that saves remaining by a day, or the most a goal can take.
 	AmountBy(id int64, remaining Cents, by Date) Cents
-	// CheckPutIn gives ErrNotEnough past what Extra holds or the goal still needs, and ErrNotFound,
+	// CheckPutIn gives ErrNotEnough past what Extra holds on that day or the goal still needs, and ErrNotFound,
 	// ErrBought or ErrOtherCurrency for a goal that takes no money.
 	CheckPutIn(id int64, amount Cents) error
 	// CheckTakeOut gives ErrNotEnough past what is saved, and the errors of CheckPutIn.

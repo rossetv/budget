@@ -53,7 +53,7 @@ type GoalMove struct {
 	Goal   int64
 	Day    Date
 	Kind   MoveKind
-	Amount Cents // positive into the goal, negative out of it
+	Amount Cents // positive into the goal, negative out of it, never 0: with nothing saved there is no move
 	Person int64 // 0 for the app itself, and for a person since removed, whose Name stays
 	Name   string
 	// First and Last are the period saved from, or whose leftover it was; empty otherwise.
