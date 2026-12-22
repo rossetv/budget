@@ -111,7 +111,7 @@
     const bar = barOf(kind, fill, { '--w': `${fx}%`, '--t': `${cut}%` });
     const end = vars(h(`span.gl-end${kind}`, f.kind === 'ready' && icons.tick()), { '--x': `${fx}%` });
     const gain = preview && f.kind === 'run' && vars(h('span.gl-end.gl-next'), { '--x': `${scale.x(preview)}%` });
-    const flag = g.target && g.target <= scale.end && vars(h('span.gl-flag', flagPole()), { '--x': `${scale.x(g.target)}%` });
+    const flag = g.target >= today && g.target <= scale.end && vars(h('span.gl-flag', flagPole()), { '--x': `${scale.x(g.target)}%` });
     const el = h('.gl-lane', grid(scale), bar, gain, end, flag);
 
     const was = shown.lanes.get(g.id);
@@ -303,7 +303,7 @@
     const f = finishOf(g);
     const text = f.kind === 'ready' ? 'Today' : G.date(f.date);
     return h(
-      `.gl-card${g.target && g.target <= scale.end ? '' : '.gl-flat'}`,
+      `.gl-card${g.target >= G.data().today && g.target <= scale.end ? '' : '.gl-flat'}`,
       { 'data-goal': g.id },
       head(
         g,
