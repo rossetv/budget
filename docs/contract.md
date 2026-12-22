@@ -249,7 +249,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   or a day the month lacks, is its last); every 3 months, every year and once "in a month", whose due time is
   that month's last day.
 - A line covers at most one `Repeat`, so another like it is still offered. A payment on the last day of each
-  month is offered with `monthday` 31.
+  month is offered with `monthday` 31, whatever else that payee pays in the month.
 - A payment counts for a due time from 2 days before it (weekly), 4 (2 or 4 weeks), or 10 (monthly; 14 for money
   in) until the day before the next one's window opens; for one due in a month, from 10 days before the month to
   45 days after it.
@@ -266,7 +266,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
-- Ticks of this month and the last move with a line's changed day or rhythm. A tick from a picked payment teaches
+- Ticks of this month and the last move with a line's changed day or rhythm, each to the day of its own week,
+  else the nearest free one of its month. One with no day there stays, and counts for nothing until that day is
+  due again. A tick from a picked payment teaches
   the line the bank's words, and taking it back gives the line its old ones. A change to a line with no words
   teaches it those of the payment that last ticked it off; saying `not paid` of a time its words found forgets
   them.
