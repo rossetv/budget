@@ -1,0 +1,473 @@
+export default async function plan(helpers) {
+  const { withState, everyLook, check, open, phone, finished, fits, expect, tap, type, snap, quoted, ask, asJson, browser, toastText } = helpers;
+
+  const openPlan = async (page) => {
+    await page.until(`!!document.querySelector('button.me')`, 'the page');
+    await page.run(`budget.push('plan')`);
+    await page.until(`!!top_().querySelector('.acc-list section, .plan-empty')`, 'the plan');
+  };
+  const text = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
+  const says = async (page, ...wanted) => {
+    const found = await text(page);
+    for (const one of wanted) expect(found.includes(one), `${quoted(one)} is not in ${quoted(found)}`);
+  };
+  const added = async (page, lines) => {
+    const [status, answer] = await ask(page, 'POST', '/api/plan/lines', lines);
+    expect(status === 200, `the lines were refused: ${answer}`);
+  };
+  const byHand = (name, monthday) => ({
+    name, amount: 3000, currency: 'EUR', every: 'month', monthday, section: 'Health', by_hand: true,
+  });
+  // Changes what the server answers for the plan before the page sees it.
+  const answering = (change) => async (page) => {
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const real = window.fetch;
+        window.fetch = async (...args) => {
+          const answer = await real(...args);
+          if (String(args[0]) !== '/api/plan') return answer;
+          const body = await answer.json();
+          (${change})(body);
+          return new Response(JSON.stringify(body), answer);
+        };
+      })()`,
+    });
+  };
+
+  await everyLook('plan shows the month in the person’s sections and groups', 'several-accounts', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await openPlan(page);
+    const heads = await page.run(`[...top_().querySelectorAll('.reg-head h2')].map((e) => e.textContent)`);
+    expect(quoted(heads) === quoted(['Money in', 'Home', 'Getting around', 'Every day', 'Free time']), `the headings are ${quoted(heads)}`);
+    await says(
+      page,
+      'Left over in February',
+      'Only you see your plan',
+      'still to arrive',
+      'Due Thu 25',
+      'Arrived 4 Feb',
+      'Paid 1 Feb',
+      'Late, due Mon 8',
+      '1 of 4 paid',
+      '€180 a year',
+      'Set aside',
+      'Apr, by hand',
+      '€260 every Friday',
+      'Add to your plan',
+    );
+    await snap(page, 'plan-usual');
+    await fits(page);
+    await page.run(`top_().scrollTop = top_().scrollHeight`);
+    await snap(page, 'plan-usual-end');
+    await finished(page);
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan ticks off a line by hand and keeps the focus on it', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await added(page, [byHand('Gym', 20), byHand('Dentist', 2)]);
+      await openPlan(page);
+      // A day that was past when the line was made is not late: nobody could have ticked it.
+      expect(!(await text(page)).includes('Late, due Tue 2'), 'a time from before the line was made is late');
+      await page.until(`!!top_().querySelector('[aria-label="Tick off Dentist"]')`, 'it can still be ticked');
+      await page.run(`top_().querySelector('[aria-label="Tick off Gym"]').focus()`);
+      await page.run(`document.activeElement.click()`);
+      await page.until(`!top_().querySelector('[aria-label="Tick off Gym"]')`, 'the tick to be taken');
+      await says(page, 'Paid by hand');
+      const focused = await page.run(`document.activeElement.textContent`);
+      expect(focused.includes('Gym'), `the focus is on ${quoted(focused)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan is shared by ticking a person, who can look and not change it', async () => {
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await tap(page, 'button.row', 'Who sees your plan');
+      await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
+      await page.run(`byText_('label.way', 'Sam', top_()).querySelector('input').click()`);
+      await page.until(`!!byText_('.hint', 'Sam can look at your plan', top_())`, 'the tick to be saved');
+      await page.run(`top_().querySelector('button.backto').click()`);
+      await page.until(`heading_() === 'Plan' && top_().innerText.includes('You and Sam see your plan')`, 'the plan, shared');
+
+      await finished(page);
+
+      // The cookie outlives the page and every program on this address, so it is taken away whatever happens.
+      const cookie = { name: 'dev-as', url: dev.site };
+      let theirs;
+      try {
+        theirs = await open(dev.address, phone, false, (p) => p.send('Network.setCookie', { ...cookie, value: 'sam@example.com' }));
+        await theirs.until(`!!document.querySelector('button.me')`, 'Sam’s page');
+        await theirs.run(`budget.push('plan')`);
+        await tap(theirs, 'button.row', 'Alex’s plan');
+        await theirs.until(`heading_() === 'Alex’s plan' && !!top_().querySelector('.reg')`, 'Alex’s plan');
+        await says(theirs, 'Alex shared it with you', 'Rent', 'Money in');
+        const controls = await theirs.run(`[...top_().querySelectorAll('button')].map((b) => b.textContent)`);
+        expect(controls.length === 1 && controls[0] === 'Plan', `the shared plan offers ${quoted(controls)}`);
+        const found = await text(theirs);
+        expect(!/account hasn|account is gone/i.test(found), `the shared plan speaks of an account: ${found}`);
+        await snap(theirs, 'plan-shared');
+        await finished(theirs);
+      } finally {
+        await browser.newPage({ ...phone }).then(async (p) => {
+          await p.send('Network.deleteCookies', cookie);
+          await p.close();
+        });
+      }
+    });
+  });
+
+  await everyLook('plan empty starts from what repeats', 'several-no-plan', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await openPlan(page);
+    await says(page, 'Left over each month', 'No plan yet', '10 payments repeat in your accounts', 'Start from nothing');
+    await snap(page, 'plan-empty');
+    await fits(page);
+    await tap(page, 'button', 'Look at the 10');
+    await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+    await says(page, 'Payments that repeat', 'Money in', 'Money out', 'Every Friday');
+    await snap(page, 'plan-found');
+    await fits(page);
+    // The last one is like no other, so no line that is added covers it.
+    await page.run(`[...top_().querySelectorAll('.way input')].at(-1).click()`);
+    await tap(page, 'button', 'Add 9 to your plan');
+    await page.until(`heading_() === 'Plan' && !!top_().querySelector('.acc-list section')`, 'the plan');
+    const { lines } = await asJson(page, '/api/plan');
+    expect(lines.length === 9 && lines.every((l) => l.account), `the plan holds ${quoted(lines.map((l) => l.name))}`);
+    await says(page, '1 more payment repeats');
+    await finished(page);
+  });
+
+  await withState('several-stale', '', async (dev) => {
+    await check('plan says why it cannot tell', async () => {
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await says(page, 'Can’t tell', 'Its account hasn’t been read since 4 Feb');
+      await snap(page, 'plan-stale');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan names what is left out of the sums and an account that is gone', async () => {
+      const page = await open(dev.address, { width: 360, height: 780 }, false, answering((body) => {
+        const pocket = body.lines.find((l) => l.name === 'Main account');
+        Object.assign(pocket, { status: 'late' });
+        pocket.times[1].state = 'late';
+        body.left_out = ['Boat club'];
+        body.left = -12345;
+        body.rate_day = '2027-02-01';
+        body.lines.find((l) => l.name === 'Water').rate_day = '2027-02-01';
+        const rent = body.lines.find((l) => l.name === 'Rent');
+        Object.assign(rent, { account: null, account_gone: true, status: 'due', times: [{ due: '2027-02-25', state: 'due' }] });
+        rent.name = 'A very long name for a line of a plan that goes on and on without end';
+        rent.amount = 123456789012;
+      }));
+      await openPlan(page);
+      await says(page, 'Short in February', 'Not counted, with no exchange rate: Boat club', 'Its account is gone, so tick it by hand', 'Tick off');
+      const old = await page.run(`[...top_().querySelectorAll('.flag')].filter((f) => f.textContent === 'Old rate').length`);
+      expect(old === 2, `"Old rate" stands ${old} times, not on the card and the one line`);
+      // Which is late is said in words, not by the colour alone.
+      await says(page, '1 of 4 paid, 1 late');
+      await snap(page, 'plan-old-rate');
+      await fits(page);
+      await finished(page);
+    });
+
+    await check('plan that did not load can be tried again', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = (...args) => {
+          if (String(args[0]) !== '/api/plan') return real(...args);
+          window.fetch = real;
+          return Promise.reject(new TypeError('offline'));
+        };
+        budget.push('plan');
+      })()`);
+      await tap(page, 'button', 'Try again');
+      await page.until(`!!top_().querySelector('.acc-list section')`, 'the plan');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan from what repeats is sorted into sections and what is left over follows', async () => {
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await tap(page, 'button', 'Look at the 10');
+      await tap(page, 'button', 'Add 10 to your plan');
+      await page.until(`heading_() === 'Plan' && !!top_().querySelector('.acc-list section')`, 'the plan');
+      const read = () => asJson(page, '/api/plan');
+      const change = async (name, fields) => {
+        const { id } = (await read()).lines.find((l) => l.name === name);
+        await page.run(`top_().querySelector('[data-go="plan-line/${id}"]').click()`);
+        await page.until(`!!top_().querySelector('form [name="amount"]')`, `the page of ${name}`);
+        for (const [field, value] of fields) await type(page, `form [name="${field}"]`, value);
+        await page.run(`top_().querySelector('button.btn.main').click()`);
+        await page.until(`heading_() === 'Plan' && !top_().querySelector('#pl-form')`, 'the plan again');
+      };
+      const heads = () => page.run(`[...top_().querySelectorAll('.reg-head h2')].map((e) => e.textContent)`);
+      // The figure on the card, without the currency and the separators.
+      const shown = () => page.run(`+top_().querySelector('.deck-fig .fig').textContent.replace(/[^0-9]/g, '')`);
+      const before = await read();
+
+      await change('Water', [['under', 'section'], ['fresh', 'Home'], ['amount', '39']]);
+      await change('Choir', [['under', 'section'], ['fresh', 'Fun']]);
+      await page.until(`[...top_().querySelectorAll('.reg-head h2')].some((e) => e.textContent === 'Fun')`, 'the new sections');
+      const found = await heads();
+      expect(found.includes('Home') && found.includes('Fun'), `the headings are ${quoted(found)}`);
+      const after = await read();
+      expect(before.left - after.left === 1500, `what is left went from ${before.left} to ${after.left}`);
+      expect((await shown()) === Math.round(Math.abs(after.left) / 100), `the card reads ${await shown()} for ${after.left}`);
+      await finished(page);
+    });
+  });
+
+  // What the server answers Alex, whom it takes one with no cookie to be, asked from outside the page.
+  const alexOf = (dev) => async (path, method = 'GET', body) => {
+    const answer = await fetch(dev.site + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    expect(answer.ok, `${method} ${path} answered ${answer.status}`);
+    return answer.status === 204 ? null : answer.json();
+  };
+  // Every read fails while cut_ is on, though saves still go through; failed_ holds the ones that did.
+  const cutReads = (page) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      window.cut_ = true;
+      window.failed_ = [];
+      window.fetch = (url, options) => {
+        if (!cut_ || (options?.method || 'GET') !== 'GET') return send(url, options);
+        failed_.push(String(url));
+        return Promise.reject(new TypeError('gone'));
+      };
+    })()`);
+  const comeBack = (page) => page.run(`document.dispatchEvent(new Event('visibilitychange'))`);
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan that stops being shared while it is open leaves nothing of it behind', async () => {
+      const alex = alexOf(dev);
+      const sam = (await alex('/api/period?ago=0')).people.find((one) => one.name === 'Sam').id;
+      await alex('/api/plan/viewers', 'PUT', { people: [sam], was: [] });
+      const names = (await alex('/api/plan')).lines.map((line) => line.name);
+
+      const cookie = { name: 'dev-as', url: dev.site };
+      try {
+        const page = await open(dev.address, phone, false, (p) => p.send('Network.setCookie', { ...cookie, value: 'sam@example.com' }));
+        await page.until(`!!document.querySelector('button.me')`, 'Sam’s page');
+        await page.run(`budget.push('plan')`);
+        await tap(page, 'button.row', 'Alex’s plan');
+        await page.until(`heading_() === 'Alex’s plan' && !!top_().querySelector('.reg')`, 'Alex’s plan');
+        await alex('/api/plan/viewers', 'PUT', { people: [], was: [sam] });
+        await comeBack(page);
+        await page.until(`top_().innerText.includes('This plan isn’t shared with you.')`, 'the plan to say it is not shared');
+        const found = await text(page);
+        const left = [...names, '€'].filter((one) => found.includes(one));
+        expect(!left.length, `the page still shows ${quoted(left)}`);
+        await finished(page, ['404']);
+      } finally {
+        const p = await browser.newPage({ ...phone });
+        await p.send('Network.deleteCookies', cookie);
+        await p.close();
+      }
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan stays as it is, and says nothing, when coming back finds no network', async () => {
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await page.settled();
+      const before = await text(page);
+      await page.run(`window.fetch = (address) => {
+        if (String(address) === '/api/plan') window.asked_ = true;
+        return Promise.reject(new TypeError('offline'));
+      }`);
+      await comeBack(page);
+      await page.until(`window.asked_`, 'the plan to be asked for');
+      expect((await toastText(page)) === '', `it says ${quoted(await toastText(page))}`);
+      expect((await text(page)) === before, 'the screen changed');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan read again on coming back keeps the focus and the scroll', async () => {
+      const page = await open(dev.address, { ...phone, height: 420 });
+      await openPlan(page);
+      await page.settled();
+      const scrolled = await page.run(`(() => {
+        const button = byText_('button', 'Start from nothing', top_());
+        button.focus({ preventScroll: true });
+        window.old_ = button;
+        top_().scrollTop = 60;
+        return top_().scrollTop;
+      })()`);
+      expect(scrolled > 0, 'the page does not scroll');
+      await comeBack(page);
+      await page.until(`!window.old_.isConnected`, 'the plan to be drawn again');
+      const [focused, at] = await page.run(`[document.activeElement.textContent, top_().scrollTop]`);
+      expect(focused === 'Start from nothing' && at === scrolled, `the focus is on ${quoted(focused)}, scrolled to ${at}`);
+      await finished(page);
+    });
+  });
+
+  // Holds one request back until release_() is called, and never answers the one for the home page, so that
+  // nothing is read again after a save.
+  const holding = (page, method, path) =>
+    page.run(`(() => {
+      const real = window.fetch;
+      const gate = new Promise((done) => (window.release_ = done));
+      window.fetch = async (address, options) => {
+        if (String(address).startsWith('/api/period')) return new Promise(() => {});
+        if (options.method !== ${quoted(method)} || String(address) !== ${quoted(path)}) return real(address, options);
+        await gate;
+        const answer = await real(address, options);
+        window.answered_ = true;
+        return answer;
+      };
+    })()`);
+  const back = async (page, heading) => {
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await page.until(`heading_() === ${quoted(heading)}`, heading);
+  };
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan does not share again with a person just taken off, before it is read again', async () => {
+      const page = await open(dev.address, phone);
+      const id = async (name) => (await asJson(page, '/api/period?ago=0')).people.find((one) => one.name === name).id;
+      const [sam, jamie] = [await id('Sam'), await id('Jamie')];
+      await ask(page, 'PUT', '/api/plan/viewers', { people: [sam], was: [] });
+      await openPlan(page);
+      await holding(page, 'PUT', '/api/plan/viewers');
+      const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
+      await tap(page, 'button.row', 'Who sees your plan');
+      await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
+      await page.run(`${box('Sam')}.click()`);
+      await back(page, 'Plan');
+      await tap(page, 'button.row', 'Who sees your plan');
+      await page.run('release_()');
+      await page.until(`window.answered_ && heading_() === 'Who sees your plan'`, 'who sees the plan, again');
+      expect(!(await page.run(`${box('Sam')}.checked`)), 'Sam is shown ticked again');
+      await page.run(`${box('Jamie')}.click()`);
+      await page.until(`!!byText_('.hint', 'Jamie can look', top_())`, 'the tick to be saved');
+      const { viewers } = await asJson(page, '/api/plan');
+      expect(quoted(viewers) === quoted([jamie]), `the server holds ${quoted(viewers)}`);
+      await back(page, 'Plan');
+      await says(page, 'You and Jamie see your plan');
+      await finished(page);
+    });
+  });
+
+  // A plan being started from what repeats, with the request that adds the lines still unanswered.
+  const adding = async (dev) => {
+    const page = await open(dev.address, phone);
+    await openPlan(page);
+    await holding(page, 'POST', '/api/plan/lines');
+    await tap(page, 'button', 'Look at the 10');
+    await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+    await tap(page, 'button', 'Add 10 to your plan');
+    return page;
+  };
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan keeps the button off while the lines are added, whatever is ticked', async () => {
+      const page = await adding(dev);
+      await page.run(`top_().querySelector('.way input').click()`);
+      expect(await page.run(`top_().querySelector('button.btn.main').disabled`), 'the button can be pressed again');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan closes no page but its own when the lines are added after going back', async () => {
+      const page = await adding(dev);
+      await back(page, 'Plan');
+      await tap(page, 'button', 'Look at the 10');
+      await page.run('release_()');
+      await page.until(`window.answered_`, 'the lines to be added');
+      await page.settled();
+      const heading = await page.run('heading_()');
+      expect(heading === 'Payments that repeat', `the page on top is ${quoted(heading)}`);
+      await says(page, 'Nothing that repeats is missing from your plan.');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan reads again who sees it on coming back, and keeps the focus', async () => {
+      const page = await open(dev.address, phone);
+      const id = async (name) => (await asJson(page, '/api/period?ago=0')).people.find((one) => one.name === name).id;
+      const [sam, jamie] = [await id('Sam'), await id('Jamie')];
+      await openPlan(page);
+      await tap(page, 'button.row', 'Who sees your plan');
+      await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
+      const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
+      await page.run(`${box('Jamie')}.focus()`);
+      // As a change made on another device would.
+      await ask(page, 'PUT', '/api/plan/viewers', { people: [sam], was: [] });
+      await comeBack(page);
+      await page.until(`${box('Sam')}.checked`, 'Sam to be ticked');
+      expect(await page.run(`document.activeElement === ${box('Jamie')}`), 'the focus moved');
+      await page.run(`${box('Jamie')}.click()`);
+      await page.until(`!!byText_('.hint', 'Sam and Jamie can look', top_())`, 'the tick to be saved');
+      const { viewers } = await asJson(page, '/api/plan');
+      expect(quoted(viewers.toSorted()) === quoted([sam, jamie].toSorted()), `the server holds ${quoted(viewers)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan a tick on a page that is out of date shares with nobody taken off since', async () => {
+      const alex = alexOf(dev);
+      const { people } = await alex('/api/period?ago=0');
+      const [sam, jamie] = ['Sam', 'Jamie'].map((name) => people.find((one) => one.name === name).id);
+      await alex('/api/plan/viewers', 'PUT', { people: [sam], was: [] });
+      const page = await open(dev.address, phone);
+      await openPlan(page);
+      await tap(page, 'button.row', 'Who sees your plan');
+      await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
+      const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
+      await cutReads(page);
+      await alex('/api/plan/viewers', 'PUT', { people: [], was: [sam] });
+      await comeBack(page);
+      await page.until(`failed_.filter((url) => url === '/api/plan').length === 2`, 'the reads that fail');
+      await page.run(`cut_ = false; ${box('Jamie')}.focus(); ${box('Jamie')}.click()`);
+      await page.until(`!${box('Sam')}.checked`, 'Sam to be shown as taken off');
+      const { viewers } = await alex('/api/plan');
+      expect(!viewers.length && !(await page.run(`${box('Jamie')}.checked`)), `the server holds ${quoted(viewers)}`);
+      expect((await toastText(page)).includes('had changed since'), await toastText(page));
+      expect(await page.run(`document.activeElement === ${box('Jamie')}`), 'the focus moved');
+      await back(page, 'Plan');
+      await page.until(`top_().innerText.includes('Only you see your plan')`, 'the plan to say only you');
+      await tap(page, 'button.row', 'Who sees your plan');
+      await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan, again');
+      await page.run(`${box('Jamie')}.click()`);
+      await page.until(`!!byText_('.hint', 'Jamie can look', top_())`, 'the tick to be saved');
+      const after = (await alex('/api/plan')).viewers;
+      expect(quoted(after) === quoted([jamie]), `the server holds ${quoted(after)}`);
+      await finished(page, ['409']);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('plan with no currency to add up in shows its lines and no sum', async () => {
+      // What the server answers once no bank is connected and the lines are in several currencies.
+      const page = await open(dev.address, phone, false, answering((body) => {
+        Object.assign(body, { currency: { code: '', decimals: 0 }, left: 0, in: 0, out: 0, paid: 0, to_pay: 0, to_arrive: 0 });
+        body.left_out = body.lines.map((line) => line.name);
+        for (const line of body.lines) line.counts_now = null;
+      }));
+      await openPlan(page);
+      await says(page, 'Your lines are in more than one currency, so they aren’t added up.', 'Rent', '€980');
+      const sums = await page.run(`[...top_().querySelectorAll('.deck-card .fig, .reg-head span, .acc-legend')].map((e) => e.textContent)`);
+      expect(!sums.length, `it adds up ${quoted(sums)}`);
+      await fits(page);
+      await finished(page);
+    });
+  });
+}

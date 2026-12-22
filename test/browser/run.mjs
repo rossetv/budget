@@ -1,12 +1,19 @@
 // Opens the whole app, as the development program serves it, in a headless Chrome: the pages people use, at
 // a phone's size and a computer's, light and dark. Run it from anywhere: node test/browser/run.mjs
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
+// MODULE=home runs the checks of home.mjs alone, and ONLY=a pattern those whose names match it.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import accounts from './accounts.mjs';
+import assets from './assets.mjs';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
+import home from './home.mjs';
+import plan from './plan.mjs';
+import planline from './planline.mjs';
+import prices from './prices.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const phone = { width: 390, height: 844 };
@@ -14,6 +21,15 @@ const computer = { width: 1280, height: 800 };
 // With SHOTS=a folder, the screens these checks walk through are saved there as pictures.
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
+
+const parts = { home, accounts, assets, prices, plan, planline };
+const only = process.env.MODULE;
+if (only && !Object.hasOwn(parts, only)) {
+  console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
+  process.exit(1);
+}
+// True while the checks written in this file are passed over, so that nothing is started for them.
+let skipping = !!only;
 
 const chromePath = findChrome();
 if (!chromePath) {
@@ -29,20 +45,41 @@ if (built.status !== 0) {
   process.exit(1);
 }
 
-// In the page: the screen on top, an element on it by its text, and the page wider than the window.
+// In the page: the screen on top, an element on it by its text, and how far anything spills sideways.
 const PAGE_HELPERS = `
   window.top_ = () => [...document.querySelectorAll('#app > .screen')].at(-1);
   window.byText_ = (selector, text, within = document) =>
     [...within.querySelectorAll(selector)].filter((e) => e.offsetParent && e.textContent.includes(text)).at(-1);
   window.heading_ = () => top_()?.querySelector('h1')?.textContent || '';
-  window.overflow_ = () => document.documentElement.scrollWidth - innerWidth;
+  // A screen and a sheet hide what spills over them, so the document's width alone says nothing about them.
+  window.overflow_ = async () => {
+    const boxes = () => [top_(), ...document.querySelectorAll('#sheet:not([hidden]) :is(.panel, .sheet-body)')];
+    const spill = () => Math.max(document.documentElement.scrollWidth - innerWidth, ...boxes().map((b) => b.scrollWidth - b.clientWidth));
+    // Something still sliding in reads a few pixels wide, so a wide reading is taken again with all of it arrived.
+    if (spill() > 0) {
+      for (const moving of document.getAnimations())
+        if (moving.playState === 'running' && moving.effect.getComputedTiming().endTime !== Infinity) moving.finish();
+      // Chrome can keep counting the room something took while it flew into place, until the box changes.
+      for (const box of boxes()) {
+        const nudge = box.appendChild(document.createElement('i'));
+        spill();
+        nudge.remove();
+      }
+    }
+    return spill();
+  };
 `;
+
+// True once the home page has its figures. A slow answer shows the page's shape before that, search button and
+// all, so being no longer blank is not enough.
+const LOADED = `!!document.querySelector('.week:not(.blank, .wait) .lookup')`;
 
 let browser;
 const failures = [];
 let checks = 0;
 
 async function check(name, work) {
+  if (skipping) return;
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   checks++;
   try {
@@ -66,6 +103,7 @@ const zeroMoney = /(?<![\d.,])0\.00|[€£$₸]0(?![\d.,])/;
 // withState runs the program in a state for the checks given, and stops it after. A day of the year it is not
 // can be given, for what depends on the day, such as the regular payments still to come.
 async function withState(state, as, checks, day) {
+  if (skipping) return;
   if (!day) {
     const dev = await startDev(binary, root, state, as);
     try {
@@ -107,6 +145,14 @@ try {
     return page;
   }
 
+  // reload is over only once the new page is there: helpers put in at once can land in the one going away.
+  async function reload(page) {
+    const before = page.loads;
+    await page.send('Page.reload');
+    await page.until(() => page.loads > before, 'the page to load again');
+    await page.run(PAGE_HELPERS);
+  }
+
   // finished closes a page, and fails for anything it wrote as an error but the refusals the check expects.
   async function finished(page, expected = []) {
     await page.close();
@@ -117,7 +163,7 @@ try {
 
   async function fits(page) {
     const over = await page.run('overflow_()');
-    if (over > 0) throw new Error(`the page is ${over} pixels wider than the window`);
+    if (over > 0) throw new Error(`the page is ${over} pixels wider than its room`);
   }
 
   function expect(ok, what) {
@@ -2759,8 +2805,7 @@ try {
       const { today } = await asJson(page, '/api/period?ago=0');
       const first = `${today.slice(0, 8)}01`;
       const legend = async () => {
-        await page.run('location.reload()');
-        await page.run(PAGE_HELPERS);
+        await reload(page);
         await fromMenu(page, 'Regular payments', 'Regular payments');
         await page.until(`!!top_().querySelector('button.reg') && top_().querySelectorAll('.reg-legend div').length >= 2`, 'the legend');
         await page.settled();
@@ -2845,7 +2890,7 @@ try {
 
   await everyLook('search finds a shop, narrows by a person, and says when nothing matches', 'search', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+    await page.until(LOADED, 'the home page');
     await page.run(`document.querySelector('.lookup').click()`);
     await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, `Search with purchases, now ${await page.run('heading_() + top_().innerText.slice(0, 80)')}`);
     expect(/\d+ transactions/.test(await page.run(`top_().innerText`)), 'Search does not count what it found');
@@ -2877,14 +2922,16 @@ try {
           })()`,
         }));
       await page.until(`!!document.querySelector('.lookup')`, 'the search button');
-      expect(await page.run(`!!document.querySelector('.week.blank') || !document.querySelector('.week:not(.blank) .lookup')`), 'the home page had loaded already');
+      // A slow answer brings out the shape of the page, on which a tap still does nothing.
+      await page.until(`!document.querySelector('.week.blank')`, 'the shape of the page');
+      expect(!(await page.run(LOADED)), 'the shape of the page is taken for the loaded page');
       await page.run(`document.querySelector('.lookup').click()`);
       await page.settled();
       expect(await page.run(`heading_() !== 'Search'`), 'Search opened before the home page had loaded');
       await fits(page);
       await page.run(`window.release()`);
       await page.until(`/€\\d/.test(document.querySelector('.week').innerText)`, 'the home page');
-      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      await page.until(LOADED, 'the home page');
       expect(await page.run(`heading_() !== 'Search'`), 'the early tap opened Search later');
       await page.run(`document.querySelector('.lookup').click()`);
       await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search after the home page loaded');
@@ -2893,7 +2940,7 @@ try {
     await check('Search fits a 360 wide phone in both colour schemes, with targets of 44px', async () => {
       for (const dark of [false, true]) {
         const page = await open(dev.address, { width: 360, height: 640 }, dark);
-        await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+        await page.until(LOADED, 'the home page');
         await page.run(`document.querySelector('.lookup').click()`);
         await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search');
         await fits(page);
@@ -3001,7 +3048,7 @@ try {
         for (const dark of [false, true]) {
           await check(`Search for ${who} reads field, filters, then the total as a line, with no 0.00, at ${size.width}x${size.height}, ${dark ? 'dark' : 'light'}`, async () => {
             const page = await open(dev.address, size, dark);
-            await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+            await page.until(LOADED, 'the home page');
             await page.run(`document.querySelector('.lookup').click()`);
             await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`, 'Search with purchases');
             await page.settled();
@@ -3033,63 +3080,76 @@ try {
       const began = new Date(Date.parse(`${today}T00:00:00Z`));
       began.setUTCMonth(began.getUTCMonth() - 2, 1);
       expect((await ask(page, 'PUT', '/api/tracking', { from: began.toISOString().slice(0, 10) }))[0] === 204, 'the tracking start was not saved');
-      await page.run('location.reload()');
-      await page.run(PAGE_HELPERS);
-      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
-      await page.run(`document.querySelector('.lookup').click()`);
-      await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`, 'Search with purchases');
-      await page.settled();
-      const rows = await page.run(`[...top_().querySelectorAll('.srch-list li')].map((li) => li.querySelector('.what small').textContent)`);
-      const dated = /^(?:Today(?: \d{1,2}:\d{2})?|Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}(?: \d{4})?)(?:, [^·]+)?(?: · [^·]+)?$/;
-      expect(rows.length > 10 && rows.every((r) => dated.test(r)), `a row does not read as a dated one: ${rows.find((r) => !dated.test(r))}`);
-      expect(rows.every((r) => /^Today /.test(r) || !/\d:\d\d/.test(r)), 'a row that is not from today shows a time');
-      expect(rows.some((r) => /^(?:Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}) · [A-Z]/.test(r)), `no row reads day · category: ${rows.slice(0, 4)}`);
-      const month = (style) => began.toLocaleDateString('en-GB', { month: style, timeZone: 'UTC' });
-      if (size === computer) {
-        // the card beside the list has room for the month in full
-        const head = await page.run(`top_().querySelector('.srch > .deck-card .deck-head small, .deck-card .deck-head small').textContent`);
-        expect(head.endsWith(`since 1 ${month('long')}`), `the card reads “${head}”, not since 1 ${month('long')}`);
-      } else {
-        // the line on a phone is short, and the date does not come apart over two lines
-        const found = await page.run(`(() => {
-          const span = top_().querySelector('.srch-line').children[1];
-          const text = span.firstChild;
-          const at = text.data.indexOf('since');
-          const range = document.createRange();
-          range.setStart(text, at);
-          range.setEnd(text, text.data.length);
-          return { line: top_().querySelector('.srch-line').innerText, pieces: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
-        })()`);
-        expect(new RegExp(` since 1 ${month('short')}(?![a-z])`).test(found.line), `the total line reads “${found.line}”, not since 1 ${month('short')}`);
-        expect(found.pieces === 1, `the date of “${found.line}” is on ${found.pieces} lines`);
-      }
-      await snap(page, 'search-dated');
+      const search = async () => {
+        await reload(page);
+        await page.until(LOADED, 'the home page');
+        await page.run(`document.querySelector('.lookup').click()`);
+        await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li') && !top_().querySelector('.srch-line').hidden`, 'Search with purchases');
+        await page.settled();
+      };
+      // the account's owner finds what is older than the tracking start too, so no total counts from it
+      await search();
+      const owners = await page.run(`[...top_().querySelectorAll('.srch-line, .deck-card .deck-head small')].map((e) => e.textContent).join(' / ')`);
+      expect(!owners.includes('since'), `the owner is told “${owners}”`);
+      // The cookie outlives the page and every program on this address, so it is taken away whatever happens.
+      const cookie = { name: 'dev-as', url: dev.site };
+      await page.send('Network.setCookie', { ...cookie, value: 'sam@example.com' });
+      try {
+        await search();
+        const rows = await page.run(`[...top_().querySelectorAll('.srch-list li')].map((li) => li.querySelector('.what small').textContent)`);
+        const dated = /^(?:Today(?: \d{1,2}:\d{2})?|Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}(?: \d{4})?)(?:, [^·]+)?(?: · [^·]+)?$/;
+        expect(rows.length > 10 && rows.every((r) => dated.test(r)), `a row does not read as a dated one: ${rows.find((r) => !dated.test(r))}`);
+        expect(rows.every((r) => /^Today /.test(r) || !/\d:\d\d/.test(r)), 'a row that is not from today shows a time');
+        expect(rows.some((r) => /^(?:Yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}) · [A-Z]/.test(r)), `no row reads day · category: ${rows.slice(0, 4)}`);
+        const month = (style) => began.toLocaleDateString('en-GB', { month: style, timeZone: 'UTC' });
+        if (size === computer) {
+          // the card beside the list has room for the month in full
+          const head = await page.run(`top_().querySelector('.srch > .deck-card .deck-head small, .deck-card .deck-head small').textContent`);
+          expect(head.endsWith(`since 1 ${month('long')}`), `the card reads “${head}”, not since 1 ${month('long')}`);
+        } else {
+          // the line on a phone is short, and the date does not come apart over two lines
+          const found = await page.run(`(() => {
+            const span = top_().querySelector('.srch-line').children[1];
+            const text = span.firstChild;
+            const at = text.data.indexOf('since');
+            const range = document.createRange();
+            range.setStart(text, at);
+            range.setEnd(text, text.data.length);
+            return { line: top_().querySelector('.srch-line').innerText, pieces: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
+          })()`);
+          expect(new RegExp(` since 1 ${month('short')}(?![a-z])`).test(found.line), `the total line reads “${found.line}”, not since 1 ${month('short')}`);
+          expect(found.pieces === 1, `the date of “${found.line}” is on ${found.pieces} lines`);
+        }
+        await snap(page, 'search-dated');
 
-      // a note written in the sheet shows on the row behind it
-      await page.run(`top_().querySelector('.srch-list li button.buy').click()`);
-      await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
-      await settleSheet(page);
-      await setField(page, '#sheet textarea.notefield', 'found again');
-      await pressKey(page, 'Enter');
-      await page.until(`!!top_().querySelector('.srch-list li .memo')?.textContent.includes('found again')`, 'the note on the first result');
-      await page.run(`document.querySelector('#sheet button.shut').click()`);
-      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+        // a note written in the sheet shows on the row behind it
+        await page.run(`top_().querySelector('.srch-list li button.buy').click()`);
+        await page.until(`!document.getElementById('sheet').hidden`, 'the purchase details');
+        await settleSheet(page);
+        await setField(page, '#sheet textarea.notefield', 'found again');
+        await pressKey(page, 'Enter');
+        await page.until(`!!top_().querySelector('.srch-list li .memo')?.textContent.includes('found again')`, 'the note on the first result');
+        await page.run(`document.querySelector('#sheet button.shut').click()`);
+        await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
 
-      if (size === computer) {
-        const chips = await page.run(`(() => {
-          const box = top_().querySelector('.chips');
-          const tops = new Set([...box.children].map((c) => Math.round(c.getBoundingClientRect().top)));
-          return { wrap: getComputedStyle(box).flexWrap, lines: tops.size, spill: box.scrollWidth - box.clientWidth };
-        })()`);
-        expect(chips.wrap === 'wrap' && chips.lines > 1 && chips.spill <= 0, `the chips are ${JSON.stringify(chips)}`);
-        // with a person chosen, the other person's nothing is not listed on the card
-        await tap(page, 'button.chip', 'Sam');
-        await page.until(`top_().querySelectorAll('.srch-share').length === 1`, 'one person on the card');
-        const card = await page.run(`top_().querySelector('.srch-shares').innerText`);
-        expect(/Sam/.test(card) && !/Alex/.test(card) && !zeroMoney.test(card), `the card lists “${card}”`);
-        await snap(page, 'search-shares');
+        if (size === computer) {
+          const chips = await page.run(`(() => {
+            const box = top_().querySelector('.chips');
+            const tops = new Set([...box.children].map((c) => Math.round(c.getBoundingClientRect().top)));
+            return { wrap: getComputedStyle(box).flexWrap, lines: tops.size, spill: box.scrollWidth - box.clientWidth };
+          })()`);
+          expect(chips.wrap === 'wrap' && chips.lines > 1 && chips.spill <= 0, `the chips are ${JSON.stringify(chips)}`);
+          // with a person chosen, the other person's nothing is not listed on the card
+          await tap(page, 'button.chip', 'Sam');
+          await page.until(`top_().querySelectorAll('.srch-share').length === 1`, 'one person on the card');
+          const card = await page.run(`top_().querySelector('.srch-shares').innerText`);
+          expect(/Sam/.test(card) && !/Alex/.test(card) && !zeroMoney.test(card), `the card lists “${card}”`);
+          await snap(page, 'search-shares');
+        }
+        await fits(page);
+      } finally {
+        await page.send('Network.deleteCookies', cookie);
       }
-      await fits(page);
       await finished(page);
     }));
   }
@@ -3098,7 +3158,7 @@ try {
   for (const size of [{ width: 360, height: 640 }, computer]) {
     await withState('search', 'alex', (dev) => check(`Search shows a top-up by its badge only, and other rows with their category at ${size.width}x${size.height}`, async () => {
       const page = await open(dev.address, size);
-      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      await page.until(LOADED, 'the home page');
       await page.run(`document.querySelector('.lookup').click()`);
       await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search with purchases');
       for (let i = 0; i < 30 && (await page.run(`!top_().querySelector('.srch-more').hidden`)); i++) {
@@ -3119,7 +3179,7 @@ try {
   for (const [state, symbol] of [['tenge', '₸'], ['tenge-earlier', '€']]) await withState(state, '', async (dev) => {
     await check(`a result of a search in ${state} opens a sheet in the currency of its row`, async () => {
       const page = await open(dev.address, phone);
-      await page.until(`!!document.querySelector('.week:not(.blank) .lookup')`, 'the home page');
+      await page.until(LOADED, 'the home page');
       await page.run(`document.querySelector('.lookup').click()`);
       await page.until(`heading_() === 'Search' && !!top_().querySelector('.srch-list li')`, 'Search with purchases');
       await page.settled();
@@ -3170,8 +3230,7 @@ try {
       const first = new Date(Date.parse(`${today}T00:00:00Z`) - back * 86400000);
       const day = every === 'week' ? first.getUTCDay() : first.getUTCDate();
       expect((await ask(page, 'POST', '/api/budgets', { first: first.toISOString().slice(0, 10), amount: 120000, every, day }))[0] === 204, 'the budget was not saved');
-      await page.run('location.reload()');
-      await page.run(PAGE_HELPERS);
+      await reload(page);
       await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
       const said = await page.run(`document.querySelector('.still').innerText.replace(/\\s+/g, ' ').trim()`);
       expect(wanted.test(said) && !said.includes('…'), `the line reads “${said}”`);
@@ -3270,8 +3329,7 @@ try {
         expect(!!(await asJson(page, '/api/limits')).rows.find((r) => r.name === 'Transport').early === early, `Transport with tracking from ${from} is ${early ? 'not ' : ''}early`);
       }
       await ask(page, 'PUT', '/api/tracking', { from: today });
-      await page.run('location.reload()');
-      await page.run(PAGE_HELPERS);
+      await reload(page);
       await fromMenu(page, 'Limits', 'Limits');
       await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
       await tap(page, 'button.limits-row', 'Transport');
@@ -3325,8 +3383,7 @@ try {
       expect(period.first < today, `the week began on ${period.first}, today is ${today}`);
       const from = new Date(Date.parse(`${period.first}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
       expect((await ask(page, 'PUT', '/api/tracking', { from }))[0] === 204, 'the tracking start was not saved');
-      await page.run('location.reload()');
-      await page.run(PAGE_HELPERS);
+      await reload(page);
       await fromMenu(page, 'Limits', 'Limits');
       await page.until(`top_().querySelectorAll('.limits-row').length > 3`, 'the categories');
       const said = await page.run(`byText_('button.limits-row', 'Transport', top_()).querySelector('.sub span').textContent`);
@@ -3510,8 +3567,7 @@ try {
       const began = new Date(Date.parse(`${today}T00:00:00Z`));
       began.setUTCMonth(began.getUTCMonth() - 3, 10);
       expect((await ask(page, 'PUT', '/api/tracking', { from: began.toISOString().slice(0, 10) }))[0] === 204, 'the tracking start was not saved');
-      await page.run('location.reload()');
-      await page.run(PAGE_HELPERS);
+      await reload(page);
       await fromMenu(page, 'Trends', 'Trends');
       await tap(page, '.segment button', 'Months');
       await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
@@ -3874,7 +3930,7 @@ try {
       expect(text.includes(word), `the alerts lack “${word}”: ${text.slice(0, 300)}`);
     }
     expect(!printsMissing.test(text), 'the alerts print a missing value');
-    expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)}`);
+    expect((await switches(page)).join() === 'true,true,true,true,false,false', `the switches read ${await switches(page)}`);
     expect(!/left this week/.test(text), 'the evening alert is previewed while it is off');
     expect((await page.run(`top_().querySelectorAll('.alerts-push').length`)) === 4, 'the previews are not one for each kind that is on');
     await sectionFits(page);
@@ -3914,13 +3970,13 @@ try {
   await everyLook('alerts are switched on from the browser with the evening summary off', 'usual', '', async (dev, size, dark) => {
     const page = await inAlerts(dev, size, dark, { permission: 'default' });
     expect(!(await page.run(`!!top_().querySelector('.alerts-guide')`)), 'a guide shows where alerts can be switched on');
-    expect((await switches(page)).join() === 'false,false,false,false,false', `the switches read ${await switches(page)} before alerts are on`);
+    expect((await switches(page)).join() === 'false,false,false,false,false,false', `the switches read ${await switches(page)} before alerts are on`);
     expect(await page.run(`[...top_().querySelectorAll('.alerts-row input')].every((i) => i.disabled)`), 'the switches can be used before alerts are on');
     await sectionFits(page);
     await snap(page, 'alerts-off');
     await tap(page, 'button', 'Switch alerts on');
     await page.until(`!!byText_('button', 'Stop alerts on this phone', top_())`, 'alerts to be on');
-    expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)} once on`);
+    expect((await switches(page)).join() === 'true,true,true,true,false,false', `the switches read ${await switches(page)} once on`);
     expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
     expect(!/left this week/.test(await sectionText(page)), 'the evening alert is previewed while it is off');
     await finished(page);
@@ -3969,7 +4025,7 @@ try {
         await snap(page, 'alerts-iphone-home-screen');
         await tap(page, 'button', 'Switch alerts on');
         await page.until(`!!byText_('button', 'Stop alerts on this phone', top_())`, 'alerts to be on');
-        expect((await switches(page)).join() === 'true,true,true,true,false', `the switches read ${await switches(page)} once on`);
+        expect((await switches(page)).join() === 'true,true,true,true,false,false', `the switches read ${await switches(page)} once on`);
         expect((await kindsOnServer(page)) === '1,2,3,4', `the server holds ${await kindsOnServer(page)}`);
         await sectionFits(page);
         await finished(page);
@@ -3999,7 +4055,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
+      expect(items === 'Accounts|Plan|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
@@ -4122,6 +4178,23 @@ try {
     expect(status === 200 && JSON.parse(body).trackFrom === from, `the tracking start is ${status === 200 && JSON.parse(body).trackFrom}, not ${from}`);
     await finished(page, ['403 (Forbidden) ' + dev.site + '/api/setup/claim']);
   });
+
+  // ---- each part's own checks, in a file each
+
+  // Start every check's name with its file's name and a space, so that ONLY='^plan ' runs that file's alone.
+  const helpers = {
+    // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
+    withState, everyLook, check, open, finished, browser, phone, computer,
+    // on a page
+    fits, expect, tap, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
+    ask, asJson, periods, failRequests, toastText,
+    // the purchase's sheet
+    openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
+    // what text must not hold
+    printsMissing, zeroMoney,
+  };
+  skipping = false;
+  for (const part of only ? [parts[only]] : Object.values(parts)) await part(helpers);
 } finally {
   await browser?.close();
   rmSync(scratch, { recursive: true, force: true });
