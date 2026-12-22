@@ -582,8 +582,8 @@ func TestSavingIsRecordedWhileTheAppRunsWithNobodyLooking(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Only now, so that nothing is recorded yet: what was due is left for the loop.
-	s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
-		return rules.NewWithGoals(l, time.Now(), nil, g).Due()
+	s.SettleGoalsWith(func(now time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, now, nil, g).Due()
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan struct{})

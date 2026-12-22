@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -113,13 +115,24 @@ func TestGoalsGoByTheAdminsTimeZone(t *testing.T) {
 	// An admin who follows their device goes by the zone it last sent.
 	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))
 	equal(t, goals(t, s).Zone, tokyo)
+	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+	// A week is due under each zone, so that what a change of zone makes due is seen to be stored.
+	weeks := map[string]model.Date{tokyo: "2026-03-02", dublin: "2026-03-09"}
 	var seen []string
-	s.SettleGoalsWith(func(_ model.Ledger, g model.GoalLedger) model.GoalWrites {
+	s.SettleGoalsWith(func(_ time.Time, _ model.Ledger, g model.GoalLedger) model.GoalWrites {
 		seen = append(seen, g.Zone)
-		return model.GoalWrites{}
+		first, due := weeks[g.Zone]
+		if !due || slices.ContainsFunc(g.Settled, func(p model.SettledPeriod) bool { return p.First == first }) {
+			return model.GoalWrites{}
+		}
+		return model.GoalWrites{
+			Moves:   []model.GoalMove{{Goal: g.Goals[0].ID, Day: first, Kind: model.MoveSaved, Amount: 10, First: first, Last: first.AddDays(6)}},
+			Settled: []model.SettledPeriod{{First: first, Last: first.AddDays(6)}},
+		}
 	})
 	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{TimeZone: &dublin}))
 	equal(t, seen, []string{tokyo, dublin})
+	equal(t, savedFor(t, s), []model.Date{"2026-03-02", "2026-03-09"})
 	_, err := s.ChangeGoals(t.Context(), func(_ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		equal(t, g.Zone, dublin)
 		return model.GoalWrites{}, nil
@@ -270,7 +283,7 @@ func TestRemovingAPersonForgetsWhichGoalBoughtTheirPrivatePurchase(t *testing.T)
 }
 
 // saveOnce saves 10 in the first goal for one period, unless that period is settled.
-func saveOnce(_ model.Ledger, g model.GoalLedger) model.GoalWrites {
+func saveOnce(_ time.Time, _ model.Ledger, g model.GoalLedger) model.GoalWrites {
 	if len(g.Goals) == 0 || len(g.Settled) > 0 {
 		return model.GoalWrites{}
 	}
@@ -337,7 +350,7 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 			writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
 			var saw []int
 			calls := 0
-			s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+			s.SettleGoalsWith(func(_ time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
 				calls++
 				if path.seen != nil {
 					saw = append(saw, path.seen(l))
@@ -382,8 +395,9 @@ func march(day int) time.Time { return time.Date(2026, 3, day, 12, 0, 0, 0, time
 func onItsDays(s *Store) *time.Time {
 	now := new(time.Time)
 	*now = march(9)
-	s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
-		return figures.NewWithGoals(l, *now, nil, g).Due()
+	s.SetClock(func() time.Time { return *now })
+	s.SettleGoalsWith(func(at time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return figures.NewWithGoals(l, at, nil, g).Due()
 	})
 	return now
 }
@@ -451,21 +465,30 @@ func TestABudgetTypedForWeeksThatHaveEndedSavesNoneOfThem(t *testing.T) {
 	equal(t, savedFor(t, s), []model.Date{"2026-03-09"})
 }
 
-func TestAWeekIsSavedForWhenItsTransferComesLate(t *testing.T) {
-	t.Parallel()
+// transfer is the pair of bank entries that brings €450 of budget on a day.
+func transfer(day model.Date) []model.Entry {
+	in := traced(main, "in-"+string(day), 45000)
+	out := traced(savings, "out-"+string(day), 45000)
+	out.Credit = false
+	in.BookingDate, out.BookingDate = day, day
+	return []model.Entry{in, out}
+}
+
+// matchedWeekly follows a weekly transfer that last came on 2 March.
+func matchedWeekly(t *testing.T) (*Store, int64, *time.Time) {
+	t.Helper()
 	s, id := connected(t)
-	transfer := func(day model.Date) []model.Entry {
-		in := traced(main, "in-"+string(day), 45000)
-		out := traced(savings, "out-"+string(day), 45000)
-		out.Credit = false
-		in.BookingDate, out.BookingDate = day, day
-		return []model.Entry{in, out}
-	}
 	for _, day := range []model.Date{"2026-02-09", "2026-02-16", "2026-02-23", "2026-03-02"} {
 		read(t, s, id, transfer(day)...)
 	}
 	now := onItsDays(s)
 	savingWeekly(t, s)
+	return s, id, now
+}
+
+func TestAWeekIsSavedForWhenItsTransferComesLate(t *testing.T) {
+	t.Parallel()
+	s, id, now := matchedWeekly(t)
 	*now = march(11)
 	writeGoals(t, s, model.GoalWrites{})
 	equal(t, savedFor(t, s), []model.Date(nil))
@@ -475,18 +498,95 @@ func TestAWeekIsSavedForWhenItsTransferComesLate(t *testing.T) {
 	equal(t, savedFor(t, s), []model.Date{"2026-03-09"})
 }
 
+func TestAWeekWhoseTransferComesAfterALaterWeekIsSavedForSavesNothing(t *testing.T) {
+	t.Parallel()
+	s, id, now := matchedWeekly(t)
+	*now = march(16)
+	read(t, s, id, transfer("2026-03-16")...)
+	read(t, s, id, transfer("2026-03-09")...)
+
+	equal(t, savedFor(t, s), []model.Date{"2026-03-16"})
+}
+
+func TestABudgetTypedTheDayItsWeekBeginsSavesThatWeek(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		op   model.BudgetOp
+		zone string
+		at   time.Time
+	}{
+		"added":   {op: model.BudgetOpAdd, at: march(16)},
+		"changed": {op: model.BudgetOpChange, at: march(16)},
+		// Sunday evening in UTC, and Monday already where the goals go by.
+		"added where the day has begun": {model.BudgetOpAdd, "Asia/Tokyo", time.Date(2026, 3, 15, 20, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _, now := matchedWeekly(t)
+			if c.zone != "" {
+				alex := get[model.Person](t)(s.Claim(t.Context(), "alex@example.com"))
+				must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{TimeZone: &c.zone}))
+			}
+			*now = c.at
+
+			editBudget(t, s, now.In(cmp.Or(model.ParseTimeZone(c.zone), time.UTC)), model.BudgetEdit{Op: c.op, Input: byHand("2026-03-16", 15000, model.Weekly)})
+
+			equal(t, savedFor(t, s), []model.Date{"2026-03-16"})
+		})
+	}
+}
+
+func TestABankConnectedAnewSavesTheWeekThatBeginsThatDay(t *testing.T) {
+	t.Parallel()
+	s, now := typedWeekly(t)
+	*now = march(13)
+	must(t, s.Disconnect(t.Context(), ledger(t, s).Connections[0].ID, nothingKept))
+	*now = march(16)
+	get[int64](t)(s.SaveApproval(t.Context(), 0, exampleBank, approval("anew", account(main, "Main", "EUR"))))
+
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
+
+	equal(t, savedFor(t, s), []model.Date{"2026-03-09", "2026-03-16"})
+}
+
+func TestGoalsAreSettledAsOfOneMomentAroundAChange(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	// A clock that passes midnight between one reading and the next.
+	now := time.Date(2026, 3, 15, 23, 59, 59, 0, time.UTC)
+	s.SetClock(func() time.Time {
+		now = now.Add(time.Second)
+		return now.Add(-time.Second)
+	})
+	var seen []time.Time
+	s.SettleGoalsWith(func(at time.Time, _ model.Ledger, _ model.GoalLedger) model.GoalWrites {
+		seen = append(seen, at)
+		return model.GoalWrites{}
+	})
+
+	must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
+
+	equal(t, len(seen), 2)
+	equal(t, seen[1], seen[0])
+}
+
 func TestADeviceZoneSettlesOnlyWhenGoalsGoByIt(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
+	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
 	var seen []string
-	s.SettleGoalsWith(func(_ model.Ledger, g model.GoalLedger) model.GoalWrites {
+	s.SettleGoalsWith(func(_ time.Time, _ model.Ledger, g model.GoalLedger) model.GoalWrites {
 		seen = append(seen, g.Zone)
-		return model.GoalWrites{}
+		if g.Zone == "" || len(g.Moves) > 0 {
+			return model.GoalWrites{}
+		}
+		return model.GoalWrites{Moves: []model.GoalMove{{Goal: g.Goals[0].ID, Day: "2026-03-02", Kind: model.MoveSaved, Amount: 10, First: "2026-03-02", Last: "2026-03-08"}}}
 	})
 	dublin, tokyo := "Europe/Dublin", "Asia/Tokyo"
 
 	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))
 	equal(t, seen, []string{"", tokyo})
+	equal(t, savedFor(t, s), []model.Date{"2026-03-02"})
 
 	seen = nil
 	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))

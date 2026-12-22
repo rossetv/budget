@@ -27,7 +27,7 @@ type Store struct {
 	db     *sql.DB
 	backup sync.Mutex
 	now    func() time.Time
-	due    func(model.Ledger, model.GoalLedger) model.GoalWrites
+	due    func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites
 }
 
 var _ model.Store = (*Store)(nil)

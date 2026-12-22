@@ -1,9 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -54,9 +57,10 @@ func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model
 }
 
 // SettleGoalsWith is for the start of the app, before the store is in use. A change a person makes to what
-// budgets are cuts periods anew, and those it makes due are closed with nothing saved: they have ended or are
-// already running. A bank read, an approval and a zone change save what they make due.
-func (s *Store) SettleGoalsWith(due func(model.Ledger, model.GoalLedger) model.GoalWrites) {
+// budgets are cuts periods anew, and those it makes due are closed with nothing saved, unless they begin that
+// day: the others have ended or are already running. A bank read, an approval and a zone change save what
+// they make due.
+func (s *Store) SettleGoalsWith(due func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites) {
 	s.due = due
 }
 
@@ -66,25 +70,32 @@ func (s *Store) settled(ctx context.Context, do func(*sql.Tx) error) error {
 	return s.around(ctx, do, true)
 }
 
-// recut does a change a person makes to what budgets are, saving what goals are due only as things stood before.
+// recut does a change a person makes to what budgets are; after it, only a period beginning that day saves.
 func (s *Store) recut(ctx context.Context, do func(*sql.Tx) error) error {
 	return s.around(ctx, do, false)
 }
 
 func (s *Store) around(ctx context.Context, do func(*sql.Tx) error, saveAfter bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := s.settle(ctx, tx, true); err != nil {
+		// One moment for both, so that no period begins between them.
+		now := s.now()
+		if err := s.settleAt(ctx, tx, now, true); err != nil {
 			return err
 		}
 		if err := do(tx); err != nil {
 			return err
 		}
-		return s.settle(ctx, tx, saveAfter)
+		return s.settleAt(ctx, tx, now, saveAfter)
 	})
 }
 
-// settle closes the periods that are due, with what goals take from them when save is set.
 func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
+	return s.settleAt(ctx, tx, s.now(), save)
+}
+
+// settleAt closes the periods due at now, with what goals take from them. Without save, only those beginning
+// that day by the goals' zone keep theirs.
+func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bool) error {
 	if s.due == nil {
 		return nil
 	}
@@ -96,9 +107,10 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
 	if err != nil {
 		return err
 	}
-	w := s.due(l, g)
+	w := s.due(now, l, g)
 	if !save {
-		w.Moves = nil
+		today := model.DateOf(now.In(cmp.Or(model.ParseTimeZone(g.Zone), time.UTC)))
+		w.Moves = slices.DeleteFunc(w.Moves, func(m model.GoalMove) bool { return m.First != today })
 	}
 	_, err = saveGoals(ctx, tx, w)
 	return err

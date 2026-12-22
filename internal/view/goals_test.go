@@ -16,7 +16,7 @@ import (
 func goalHome(t *testing.T, earlier ...model.Entry) *home {
 	t.Helper()
 	h := savingHome(t, append(earlier, bought("2027-05-03", "1111", 3000))...)
-	h.store.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+	h.store.SettleGoalsWith(func(_ time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
 		return rules.NewWithGoals(l, h.now, nil, g).Due()
 	})
 	return h

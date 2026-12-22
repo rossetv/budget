@@ -465,9 +465,10 @@ type GoalStore interface {
 	ChangeGoals(ctx context.Context, change func(Ledger, GoalLedger) (GoalWrites, error)) (added int64, err error)
 	// SettleGoalsWith sets how what is due is worked out, which the store does before and after whatever
 	// changes a budget, reads a bank or moves the zone goals go by, in the same transaction. After a change a
-	// person makes to what budgets are, the periods it makes due are closed with no moves: they have ended or
-	// are already running. A period whose budget is not known stays open for its transfer to come late.
-	SettleGoalsWith(due func(Ledger, GoalLedger) GoalWrites)
+	// person makes to what budgets are, the periods it makes due are closed with no moves, unless they begin that
+	// day: the others have ended or are already running. A period whose budget is not known stays open for its
+	// transfer to come late only until a later one is settled; then it saves nothing, so no day saves twice.
+	SettleGoalsWith(due func(time.Time, Ledger, GoalLedger) GoalWrites)
 }
 
 // GoalRules is Rules that know the goals: Period and Now report Budget less what was saved from it, with

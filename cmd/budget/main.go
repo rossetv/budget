@@ -107,8 +107,8 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
 
-	s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
-		return rules.NewWithGoals(l, time.Now(), nil, g).Due()
+	s.SettleGoalsWith(func(now time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, now, nil, g).Due()
 	})
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rates := fx.New(s, ratesBase, func() model.Date { return model.DateOf(time.Now().UTC()) }, log)
