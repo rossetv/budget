@@ -411,6 +411,45 @@ func TestInsightsOverviewLimitedPersonsStreakHasAnEdgeOnlyWhereTheRunItselfReach
 	}
 }
 
+func TestInsightsStreakOfALimitedPersonStartsAtTheFirstEntryTheyMaySeeWhateverElseIsStored(t *testing.T) {
+	t.Parallel()
+	older, unseen := bought("2027-03-10", "1111", 100), ownEntry(100, "2027-04-14")
+	weekly, monthly := model.Rhythm{Every: model.Weekly, Day: 1}, model.Rhythm{Every: model.Monthly, Day: 1}
+	streakWith := func(t *testing.T, rhythm model.Rhythm, own []model.Entry, main ...model.Entry) *model.InsightsStreak {
+		t.Helper()
+		h := newHome(t, "2027-05-18T11:30:00Z")
+		conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main account", "IE29AIBK93115212345678"), account("own", "Own account", ownIBAN))
+		h.count("main")
+		h.read(conn, counted("main", 100000, main...), leftOut("own", own...))
+		h.setUp()
+		h.setBudget(rhythm)
+		return h.overview(h.sam, model.InsightsWeek).Streak
+	}
+	for _, tc := range []struct {
+		name   string
+		rhythm model.Rhythm
+		first  []model.Entry // the entries in reach
+		want   *model.InsightsStreak
+	}{
+		{"a weekly budget", weekly, []model.Entry{bought("2027-05-05", "1111", 100)}, &model.InsightsStreak{Weeks: 2, Edge: true}},
+		{"a monthly budget whose first period starts inside a week", monthly, []model.Entry{bought("2027-05-01", "1111", 100)}, &model.InsightsStreak{Weeks: 2, Edge: true}},
+		{"nothing in reach", weekly, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			for name, got := range map[string]*model.InsightsStreak{
+				"nothing else stored":          streakWith(t, tc.rhythm, nil, tc.first...),
+				"an entry before the limit":    streakWith(t, tc.rhythm, nil, append([]model.Entry{older}, tc.first...)...),
+				"another person's private one": streakWith(t, tc.rhythm, []model.Entry{unseen}, append([]model.Entry{older}, tc.first...)...),
+			} {
+				if asJSON(t, got) != asJSON(t, tc.want) {
+					t.Errorf("%s: streak %s, want %s", name, asJSON(t, got), asJSON(t, tc.want))
+				}
+			}
+		})
+	}
+}
+
 func TestInsightsOverviewGivesAPersonOfTheCurrentPeriodNoRecapOrStreakWhateverTheRhythm(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, "2027-05-19T11:30:00Z", 100000, bought("2027-04-12", "1111", 100), bought("2027-05-12", "1111", 100), bought("2027-05-19", "1111", 100))

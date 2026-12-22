@@ -396,16 +396,25 @@ func (g *glance) recap(ctx context.Context, week model.InsightsSpan, rate *model
 }
 
 // streak counts back from the week that begins on first. It stops at a week the person may not see all of, one
-// before the oldest period, one from before the budget ran by the week when it does now, and one without a budget
+// before the oldest period (for a person with a limit, the oldest with an entry they may see), one from before the budget ran by the week when it does now, and one without a budget
 // on every day: there the history it may count ends. The run is an edge for a person with a look-back limit when
 // no week of it was over budget and it ran into the limit or the start of the history, whether or not anything is
 // stored before the limit: the page must not tell.
 func (g *glance) streak(first model.Date) *model.InsightsStreak {
+	oldest := g.oldest
+	// Periods stored before a limited person's first entry in reach must not lengthen the run: it would tell of them.
+	if g.s.money.since != "" {
+		seen := g.s.money.spending()
+		if len(seen) == 0 {
+			return nil
+		}
+		oldest = g.period(g.s.money.rules.Ago(seen[len(seen)-1].Day())).First
+	}
 	var runs []int // newest first; the last one is cut where the history ends
 	n, ended := 0, false
 	week := g.week(first)
 	for weeks := 0; weeks < glanceWeeks; weeks, week = weeks+1, g.week(week.First.AddDays(-1)) {
-		if !g.visible(week.First) || week.First < g.oldest {
+		if !g.visible(week.First) || week.First < oldest {
 			ended = true
 			break
 		}
