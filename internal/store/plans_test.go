@@ -285,7 +285,6 @@ func TestAPlanLinesDayMovesOnlyWithWhatItExpectsAndWhen(t *testing.T) {
 	line.ID = addLine(t, s, alex, line)
 	line.Account = ""
 	must(t, s.ChangePlanLine(t.Context(), alex, line))
-	made = planOf(t, s, alex, alex.ID).Lines[0].Created
 	// In this order: each change starts from the line the one before left.
 	for _, c := range []struct {
 		name   string
