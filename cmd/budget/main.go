@@ -42,6 +42,8 @@ const (
 	healthAddress = "127.0.0.1:8081"
 	// backupEvery only looks for the day's copy, which is made once.
 	backupEvery = time.Hour
+	// pinEvery is how long after a period begins its saving may stay unrecorded.
+	pinEvery = 10 * time.Minute
 	// shutdownWait lets requests under way finish; a refresh still waiting on a bank is cut. It stays under the 10 seconds docker stop allows.
 	shutdownWait = 8 * time.Second
 )
@@ -105,6 +107,9 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
 
+	s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, time.Now(), nil, g).Due()
+	})
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rates := fx.New(s, ratesBase, func() model.Date { return model.DateOf(time.Now().UTC()) }, log)
 	quotes := prices.New(s, pricesBase, time.Now, log)
@@ -141,12 +146,15 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	// The reader outlives the servers, as a request under way may still use it.
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBackground()
-	running := make(chan struct{}, 5)
+	// What fell due while the app was off is recorded before anyone is answered.
+	pinGoals(ctx, s, log)
+	running := make(chan struct{}, 6)
 	go func() { rd.Run(background); running <- struct{}{} }()
 	go func() { notifier.Run(background); running <- struct{}{} }()
 	go func() { rates.Run(background); running <- struct{}{} }()
 	go func() { quotes.Run(background); running <- struct{}{} }()
 	go func() { backUp(background, s, log); running <- struct{}{} }()
+	go func() { keepGoalsPinned(background, s, log); running <- struct{}{} }()
 	served := make(chan error, 2)
 	go func() { served <- server.Serve(site) }()
 	go func() { served <- healthServer.Serve(well) }()
@@ -201,6 +209,29 @@ func backUp(ctx context.Context, s *store.Store, log *slog.Logger) {
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+// keepGoalsPinned records what goals save soon after each period begins, until ctx is done.
+func keepGoalsPinned(ctx context.Context, s *store.Store, log *slog.Logger) {
+	tick := time.NewTicker(pinEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			pinGoals(ctx, s, log)
+		}
+	}
+}
+
+// pinGoals records what goals are due now, whether or not anyone has looked.
+func pinGoals(ctx context.Context, s *store.Store, log *slog.Logger) {
+	// The store saves what is due before every change, so a change of nothing saves just that.
+	_, err := s.ChangeGoals(ctx, func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) { return model.GoalWrites{}, nil })
+	if err != nil && ctx.Err() == nil {
+		log.Error("what goals save could not be recorded", "err", err)
 	}
 }
 
