@@ -23,9 +23,12 @@ Beyond the week's balance:
 - **Trends**: the last 8 weeks or 6 months, compared, for everything or one category.
 - **Search** over every transaction you may see, by text, person, category and a minimum amount.
 - **Category rules**: a purchase whose name contains some text gets a category before anyone picks it.
+- **Goals**: things the household saves up for, shared by everyone. A goal can save an amount out of each
+  period's budget, from the next one on, until its price is reached, and take money from Extra (the balance
+  beyond the budget) at any time. Saved money stays in the bank; it is only no longer shown as yours to spend.
 
-Accounts and Plan are in the account menu (the person's picture), as are Trends, Regular payments, Limits
-and Category rules, which are about the shared budget only.
+Accounts, Plan and Goals are in the account menu (the person's picture), as are Trends, Regular payments,
+Limits and Category rules, which are about the shared budget only.
 Search is the button in the transaction list's header. Alerts are switched on, per device, in Your profile.
 On an iPhone, add budget to the Home Screen first (Share, Add to Home Screen), open it from there and sign in
 once: Safari only allows alerts to a Home Screen app.
@@ -125,17 +128,19 @@ Claude can read the budget, the periods, purchases, categories and merchants, an
 merchant, week, month or budget period. It also reads the regular payments, the limits and the rules, spending
 trends, and searches the shared budget's transactions (`find_purchases`). It reads their accounts and those
 shared with them, looking for words in one account's statement at a time (`list_account_transactions`), what
-they keep by hand and their plan.
+they keep by hand and their plan, and the household's goals, with ways to save for a new one.
 
 It can change the household's categories, a purchase's category, note and receipt, a merchant's name or default
 category, category limits, category rules, whether a regular payment is left out, your own name, currency and
-time zone, what you keep by hand and your plan. Changing the budget, the tracking start and which accounts
+time zone, what you keep by hand, your plan and the goals: add, change, save, put in, take out, mark bought
+and remove. Changing the budget, the tracking start and which accounts
 count is for the admin only; Claude refuses members. Who sees anything, whose an account is and the price key
 are left to you, in the app: Claude can make an account count only if everyone sees it already, one it stops
 counting stays seen by everyone, and it cannot read or set the key.
 
 Claude asks before deleting a category, changing the budget, the tracking start or which accounts count, or
-removing a thing kept by hand or a line of the plan. Every change is answered with what it was before and
+removing a thing kept by hand, a line of the plan or a goal, or marking a goal bought. Every change is
+answered with what it was before and
 after, but the app keeps no history. Categories and merchants are shared, so a change reaches purchases
 outside a member's look-back too. Claude never moves money. It asks the bank only when you ask it for fresh
 figures, as pulling down on the page does, and you aren't at the bank then, so each ask uses one of the few
@@ -236,5 +241,5 @@ Bank text is treated as untrusted, and entry text never goes into the log or
 an error.
 
 The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids, balances, things kept by
-hand, the plan) goes to each person's Claude, so it is held by Anthropic under that person's own Claude account
+hand, the plan, goals) goes to each person's Claude, so it is held by Anthropic under that person's own Claude account
 and terms, not by this server. Add the connector only for people who are fine with that.

@@ -108,6 +108,21 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A category rule matches text in the purchase's name and an amount band, tried in order, first match wins. It never overrides a category a person picked.
 - Alerts need a browser that supports web push; an iPhone only from the Home Screen. A device the push service no longer knows is forgotten. Each kind is sent at most once a day for the same thing, and a lost `push.json` stops them until each person next opens the app, which subscribes the device again with its remembered kinds if notification permission is still granted.
 
+## Goals
+
+- Saved money is only a mark. Move it to an account that does not count and the balance falls while the goal still marks it, so it is taken off twice until you take it out of the goal.
+- Until a goal is marked bought with its purchase, the purchase counts as spending like any other.
+- A pending purchase picked for a bought goal may have to be picked again if the bank books it looking quite different.
+- A finish date assumes saving goes on at the same amount.
+- A price is at most 10,000,000,000.00, and no goal can be added while no account counts.
+- In a currency other than the budget's, each figure is rounded on its own, so sums can differ by the last digit, and a price typed in it can come back a digit off as the rate moves.
+- If the budget moves to accounts in another currency, goals in the old one stay but count in no figure, save nothing and take no money until it moves back. They can be removed.
+- A period starts for goals by the admin's time zone: someone in another zone can see its saving some hours early or late, and for a few hours around a period change the Goals page's Extra goes by the admin's day.
+- With a budget matched to a transfer, saving waits until the transfer shows in the app, and the most that can be saved and "Next week's budget" rest on the last transfer's amount.
+- When a budget change re-cuts days already saved for, what was saved stands, and the period that now holds those days saves nothing more.
+- A member whose look-back is the current period only is offered no leftover.
+- The leftover offered counts the purchases known when it is tapped.
+
 ## Budgets and periods
 
 - Automatic matching needs the same transfer three times, so a monthly budget is found after about 3 months. Until then set it by hand. A top-up shifted by more than a weekend or holiday would explain may not be matched, and its period then shows no budget.

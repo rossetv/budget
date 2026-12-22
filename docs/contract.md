@@ -2,7 +2,7 @@
 
 For whoever changes one part of the app without reading the others. The types are in
 [internal/model](../internal/model): `page.go` is the JSON, `ports.go` the interfaces, `bank.go` and
-`people.go`, `budget.go` and `own.go` what is stored and how accounts are told apart, `sight.go`, `assets.go`,
+`people.go`, `budget.go`, `goals.go` and `own.go` what is stored and how accounts are told apart, `sight.go`, `assets.go`,
 `prices.go` and `plans.go` what is private and the `view_*.go` files their pages. This page holds only what
 types cannot say.
 
@@ -113,6 +113,14 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with `paid` true and no `amount`; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
 | `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
+| `GET /api/goals` | site | person | | `GoalsPage` |
+| `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409 |
+| `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was` |
+| `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409 |
+| `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409 |
+| `GET /api/goals/{id}/purchases` | site | person | | `PurchaseList` of what the goal can be marked bought as; 404; 409 |
+| `PUT /api/goals/{id}/bought` | site | person | `{"purchase": id or null}` | `GoalChange`; 404, also for a purchase that cannot be picked; 409 |
+| `DELETE /api/goals/{id}` | site | person | | `GoalChange`; 404 |
 | `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..6]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
 | `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
 | `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
@@ -129,15 +137,19 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
+- A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, no
+  room to save each period, no leftover waiting, already bought, a purchase that is another goal's, a goal in
+  another currency than the budget.
 - The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:
   a category or note changes that entry only, and `excluded` answers 404.
 - What a person may not see answers as something that does not exist, on every path that takes an id.
 - A member removed (`DELETE /api/people/{id}`) takes their plan and the things they kept by hand. Their
   accounts go back to the admin: one that counts stays as it is, the others lose the notes, receipts and
-  categories on their entries.
+  categories on their entries. Goals and the money in them stay: one left with no owner is the admin's, and its
+  history keeps the name.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
-- Every other error under `/api` is a `Problem`, but for a refused plan line and `excluded` on a locked row, which are sentences as text. After a 204 the page reads again what it shows.
+- Every other error under `/api` is a `Problem`, but for a refused plan line, `excluded` on a locked row and a goal's refusal, which are sentences as text. After a 204 the page reads again what it shows.
 - The three `viewers` paths take the whole list of who is ticked, and in `was` who saw the thing when the page
   was drawn; everyone else in the household sees an account that counts. For an account, `counted` says whether
   it counted then. When either is no longer so, nothing is saved and the answer is 409 `changed`: read it again
@@ -198,6 +210,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 
 ## Who sees what
 
+- Goals are the household's: every member sees each one and may do everything to it. The look-back limits a
+  goal's history, the day it was bought, its purchase (also which can be picked) and the offer of a leftover.
+  What it holds is always whole.
 - Every account and thing kept by hand has one owner. An account is the admin's when its bank is linked. The
   admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), which unticks
   everyone; its notes, receipts and categories go with it. Settings then tells the admin its name, whether it
@@ -289,6 +304,41 @@ that is late by 3 working days, counted up to the account's last read unless the
 at most 14 days; not for a day before the line was made or last changed in direction, rhythm, day, start, account
 or by hand. It names only the month for a line due in a month, and no amount or account. It is
 sent from 09:00 to 21:59 in the person's time zone.
+
+## Goals
+
+A goal is a thing the household saves up for: a name, a price, one or more owners and, if wanted, a target day, a
+spending category and a note. Saved money is a mark on the balance: nothing moves at a bank. What a goal holds
+is the sum of its moves, which are only ever added; a removed goal is kept, and shown nowhere.
+
+- A goal saves nothing until somebody sets an amount each period. That amount, every change to it, a pause and a
+  resume hold from the next period. A period saves once, when it has begun and its budget is known: the goals
+  take in the order they were added, each no more than it still needs, and all together no more than the budget.
+  A period with no known budget saves nothing, and what one saved never changes.
+- A new or changed amount is cut to what the other goals leave of the next budget and to what the goal still
+  needs. When the budget's period changes, say from weeks to months, amounts are converted to the same pace.
+- The store records what is due before and after a bank read, an approval or a change of the zone goals go by,
+  and before a change to goals; the app also does at its start and every 10 minutes. A change of budgets records
+  what was due under the old ones first, and afterwards saves only for a period that begins that day.
+- Periods begin for goals by the admin's chosen time zone, else that of the admin's last device, else UTC.
+- Money is put in only from Extra and only up to the price, and taken out up to what the goal holds; both count
+  at once. The last period's leftover is offered once, to any one goal.
+- Marking a goal bought releases what it holds and stops its saving. The purchase picked for it, at once or
+  later, is left out of the budget, can be counted again like any other, and belongs to one goal at most.
+  Removing a goal returns what it holds to Extra and leaves its purchase out.
+- A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
+  be removed.
+- A `token` sent with a new goal or a move makes a retry save nothing twice.
+
+On the site, Goals is in the account menu, after Accounts and Plan. A dot there and on the picture
+(`goalsWaiting`) shows that a leftover waits or that Extra could pay for a goal. The Goals page lists the goals
+by how soon they will be reached (within about a year, later, done), and a goal opens on its own sheet with its
+planner, history and actions. On the main page, "Next week's budget" (or month's, or day's) shows while goals
+make the next one differ from this one's.
+
+Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,
+`mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
+bought or removing one.
 
 ## Claude and accounts
 
@@ -391,6 +441,9 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   budget that holds them are worked out again whenever that budget is changed, or saved as it is: so are the
   single days without a budget that an update from before the list leaves, and they become its periods. A run of
   them has no `amount`, whichever transfer is known now.
+- `Now.BudgetLeft`, `Now.Extra` and `Now.Saved` add up to `Balance`. What is left is never more than the balance
+  less what is saved, so Extra is below zero only when the balance is short of it. A period's `Budget` is given
+  less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
