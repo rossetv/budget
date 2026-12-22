@@ -1,9 +1,9 @@
 'use strict';
-// The sheets of the insights page: every category, every place, the purchases of one of them or of one day,
+// The sheets of Trends: every category, every place, the purchases of one of them or of one day,
 // and the card of the week that has just ended.
 {
   const { h, vars, drawing, catIcon, cash, wholeCash, day, daysBetween, yearOf } = kit;
-  const { view } = budget;
+  const { view, placeName } = budget;
 
   const get = (path, query) => kit.api('GET', `/api/insights/${path}?${new URLSearchParams(query)}`);
 
@@ -82,7 +82,6 @@
     );
   }
 
-  const OTHER = 'Other';
   const visits = (n) => `${n} ${n === 1 ? 'visit' : 'visits'}`;
 
   function places(range) {
@@ -94,7 +93,7 @@
         return [
           title('Top places'),
           lead
-            ? hero(lead.name || OTHER, [visits(lead.visits), ' · ', amount(lead.amount, d.currency, d.exact)], (lead.name || OTHER).length > 12)
+            ? hero(placeName(lead.name), [visits(lead.visits), ' · ', amount(lead.amount, d.currency, d.exact)], placeName(lead.name).length > 12)
             : hero(amount(0, d.currency), 'Nothing spent'),
           rule(
             d.places.map((p) => {
@@ -104,7 +103,7 @@
                 'button.sx-row.sx-place',
                 { type: 'button', onclick: () => purchases({ range, place: p.key }) },
                 h('span.sx-tile.init', p.initial || '?'),
-                h('span.sx-name', h('span.sx-twin', h('b', p.name || OTHER), h('small', visits(p.visits))), h('span.sx-share', fill)),
+                h('span.sx-name', h('span.sx-twin', h('b', placeName(p.name)), h('small', visits(p.visits))), h('span.sx-share', fill)),
                 h('span.sx-fig', amount(p.amount, d.currency, d.exact)),
               );
             }),
@@ -135,9 +134,10 @@
           h(
             'li',
             h(
-              '.sx-buy',
-              h('span.sx-tile.init', p.initial || '?'),
-              h('span.sx-name', h('b', p.name || OTHER), h('small', [p.time, p.category].filter(Boolean).join(' · '))),
+              'button.sx-buy',
+              { type: 'button', onclick: () => budget.openPurchase(p.id) },
+              h('span.sx-tile.init', { 'aria-hidden': 'true' }, p.initial || '?'),
+              h('span.sx-name', h('b', placeName(p.name)), h('small', [p.time, p.category].filter(Boolean).join(' · '))),
               h('span.sx-fig', amount(p.amount, currency, exact)),
             ),
           ),
@@ -171,7 +171,7 @@
     return open(
       () => get('purchases', query),
       (d) => [
-        title(d.name || OTHER),
+        title(placeName(d.name)),
         hero(
           amount(d.total, d.currency, d.exact),
           d.kind === 'place' ? [visits(d.visits), d.category && ` · ${d.category}`] : periodName(d.range, d.period),
@@ -203,11 +203,12 @@
   };
   const SAID = { under: 'under budget', over: 'over budget' };
 
-  // page is the answer of /api/insights, with its recap, its streak and its currency.
+  // page is the answer of /api/insights, with its recap and its streak.
   function recap(page) {
     const r = page.recap;
     if (!r) return;
-    const cur = page.currency;
+    // The recap is in the account's currency where the page's has no rate for one of its days.
+    const cur = r.currency;
     const streak = page.streak?.weeks > 0 ? page.streak : null;
     const sameMonth = r.first.slice(0, 7) === r.last.slice(0, 7);
     const dates = `${day(r.first, sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'short' })} to ${day(r.last, { day: 'numeric', month: 'short' })}`;

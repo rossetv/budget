@@ -52,6 +52,9 @@
     hidden: 'Not shown',
   };
 
+  // The purchases that name no merchant are one place, and come with no name.
+  budget.placeName = (name) => name || 'Other';
+
   // Runs a redraw of parts and, if it threw away the element that had the focus, gives the focus to the one
   // with the same data-go, or else to fallback.
   budget.keepFocus = (parts, fallback, redraw) => {
@@ -262,9 +265,8 @@
       placeList.replaceChildren(
         ...(d.places.length
           ? d.places.map((p) =>
-              // A key is free text, and data-go is read back inside a quoted selector. The purchases with no
-              // merchant come with no name.
-              row(`trends-place/${encodeURIComponent(p.key)}`, { place: p.key }, h('span.ip-tile.initial', p.initial), p.name || 'Other', amount(p.amount), ` ${p.visits}×`),
+              // A key is free text, and data-go is read back inside a quoted selector.
+              row(`trends-place/${encodeURIComponent(p.key)}`, { place: p.key }, h('span.ip-tile.initial', p.initial), budget.placeName(p.name), amount(p.amount), ` ${p.visits}×`),
             )
           : [quiet()]),
       );

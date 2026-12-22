@@ -7,6 +7,7 @@
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
   let from = null; // the row the sheet grew out of
+  let around = []; // what held that row, nearest first
   let motions = [];
   let watchers = [];
   let frame = 0;
@@ -61,6 +62,8 @@
       motions = motions.filter((motion) => shared.has(motion));
     } else {
       from = row || document.activeElement;
+      around = [];
+      for (let el = from?.parentElement; el; el = el.parentElement) around.push(el);
       sheet.replaceChildren(dim, panel);
       motions = [];
       shared = new Set();
@@ -233,13 +236,24 @@
           move(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }),
         );
       }
-      // The row may have been drawn again while the sheet was open.
-      const go = !back?.isConnected && back?.dataset.go;
-      (go ? under().querySelector(`[data-go="${go}"]`) : back)?.focus({ preventScroll: true });
+      // The row may have been drawn again while the sheet was open, hidden or removed: then a button near where
+      // it was.
+      const go = back?.dataset.go;
+      const again = back?.isConnected ? back : go && under().querySelector(`[data-go="${go}"]`);
+      (shows(again) ? again : nearby())?.focus({ preventScroll: true });
       budget.stillAgain();
     };
     Promise.allSettled(motions.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
+  }
+
+  // What is hidden takes no focus.
+  const shows = (el) => !!el?.getClientRects().length;
+  function nearby() {
+    for (const el of around) {
+      const button = el.isConnected && [...el.querySelectorAll('button')].find(shows);
+      if (button) return button;
+    }
   }
 
   // ---- one purchase
@@ -763,7 +777,10 @@
       // The sheet that was tapped may have been closed or replaced while this was on its way.
       if (turn === asked && !closing && $('.panel', sheet) === from) details(purchases[0], null, currency);
     } catch (failure) {
-      if (turn === asked) refused(failure, 'Not opened.');
+      if (turn !== asked) return;
+      refused(failure, 'Not opened.');
+      // The list still shows a purchase that is no longer there.
+      if (goneCodes.includes(failure.code) && $('.panel', sheet) === from) shut();
     }
   }
 
