@@ -1080,18 +1080,3 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
     transform: translateY(46px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .gl-sun .sun,
-  .gl-sun .rays,
-  .gl-wbig {
-    animation: none;
-  }
-  .gl-meter i,
-  .gl-pface,
-  .gl-pface i,
-  .gl-actdot,
-  .gl-chip,
-  .gl-presets button {
-    transition: none;
-  }
-}
