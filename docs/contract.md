@@ -271,8 +271,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   teaches it those of the payment that last ticked it off; saying `not paid` of a time its words found forgets
   them.
 - `keep_account` in a change leaves the line on an account the maker can no longer see.
-- A plan is shared to look at only. A payment from an account the viewer may not see is not known to them, and no
-  such account is named; an amount the maker typed is seen.
+- A plan is shared to look at only. A viewer sees whether, when and with how much each line was paid, also from
+  the maker's own account that they may not see, which is not named. A payment from a third person's account they
+  may not see is not known to them.
 
 ## Alerts for the plan
 

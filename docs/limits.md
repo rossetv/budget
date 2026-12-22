@@ -66,7 +66,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A line whose account you can no longer see keeps it, but the bank no longer ticks it off and its times are never shown as late: tick them by hand.
 - Payments made from a bank's pocket may not come through the bank connection; a line for one is then ticked off by hand.
 - The list of what repeats holds only the same amount, weekly or monthly, three times: a salary or bill that varies is added by hand.
-- On a plan shared to look at, an amount its maker typed by hand is seen by those it is shared with, and a payment from an account they may not see is shown as not known. Someone who sees the paying account can guess, from a fitting payment that was not taken, that the maker has the payee as an account in the app.
+- Those a plan is shared with see when and with how much each line was paid, also from an account of its maker's that they may not see, which is not named. A payment from a third person's account that they may not see is not known to them: the line shows only what was planned. Someone who sees the paying account can guess, from a fitting payment that was not taken, that the maker has the payee as an account in the app.
 - A plan holds at most 200 lines a person; adding very many at once (about 200 full ones) is refused as too large a request: add them in parts.
 
 ## Exchange rates
