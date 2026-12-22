@@ -282,6 +282,21 @@ func TestPlanALineTooLargeForThePageIsLeftOutAndNamed(t *testing.T) {
 }
 
 // sharePlan makes a member of Alex's plan of Sam, who from now sees back to Monday 19 April only.
+func TestPlanAnOldExchangeRateIsNamedByTheMonthAndTheLineItConverts(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	abroad := monthlyLine("Dollars", "", 1, 300)
+	abroad.Currency = "USD"
+	h.planLines(h.alex, monthlyLine("Euros", "", 1, 300), abroad)
+	for rates, want := range map[model.Date]model.Date{"2027-04-10": "2027-04-10", "2027-04-20": ""} {
+		h.with(dayRates{day: rates})
+		got := h.planOf(h.alex, h.alex)
+		if got.RateDay != want || got.Lines[0].RateDay != "" || got.Lines[1].RateDay != want {
+			t.Errorf("rates of %s: month %q, lines %q and %q", rates, got.RateDay, got.Lines[0].RateDay, got.Lines[1].RateDay)
+		}
+	}
+}
+
 func (h *home) sharePlan() {
 	h.t.Helper()
 	h.must(h.store.SetPlanViewers(h.t.Context(), h.alex, []int64{h.sam.ID}))
