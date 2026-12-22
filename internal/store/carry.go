@@ -275,7 +275,10 @@ func (h holds) rememberedFor(f model.Flow, merchant string) int64 {
 	return h.remembered[merchant]
 }
 
-func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err error) {
+// holdsOf leaves out what merchants are remembered for where the account does not count: those are the
+// shared budget's defaults.
+func holdsOf(ctx context.Context, tx *sql.Tx, a model.Account) (h holds, err error) {
+	account := a.Hash
 	if h.entries, err = list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND status <> ? ORDER BY id`,
 		account, model.StatusBooked); err != nil {
 		return h, err
@@ -291,6 +294,9 @@ func holdsOf(ctx context.Context, tx *sql.Tx, account string) (h holds, err erro
 	}
 	if h.excluded, err = exclusionsOf(ctx, tx, account); err != nil {
 		return h, err
+	}
+	if !a.Counts {
+		return h, nil
 	}
 	all, err := merchants(ctx, tx)
 	if err != nil {

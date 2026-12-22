@@ -1,0 +1,86 @@
+package model
+
+import (
+	"context"
+	"time"
+)
+
+// Why an account has no worth, besides those of a thing kept by hand.
+const (
+	WhyCard      = "card"
+	WhyLoan      = "loan"
+	WhyNoBalance = "no-balance"
+)
+
+// Trouble is why the figure of an account may no longer be true.
+type Trouble string
+
+const (
+	TroubleEnded Trouble = "ended" // the bank's access has ended
+	TroubleOld   Trouble = "old"   // read more than a day ago
+)
+
+// AccountRow is an account as the Accounts page shows it to one person.
+type AccountRow struct {
+	ID     string `json:"id"` // Account.Hash
+	Name   string `json:"name"`
+	Bank   string `json:"bank"`
+	Ending string `json:"ending"` // the number's last four characters, or empty
+	// Kind is "current", "savings", "pocket" (the bank gives no number), "card" or "loan".
+	Kind     string     `json:"kind"`
+	Currency string     `json:"currency"`           // empty for an account in several
+	Balance  *Cents     `json:"balance"`            // in Currency; null when unknown
+	Worth    *Cents     `json:"worth"`              // in the list's currency; null when it is in no total
+	RateDay  Date       `json:"rate_day,omitempty"` // the day of the rate Worth is at, only when it is old
+	Why      *string    `json:"why"`                // why there is no worth
+	Counts   bool       `json:"counts"`
+	Mine     bool       `json:"mine"`
+	Owner    int64      `json:"owner"`            // Person.ID
+	Viewers  []int64    `json:"viewers,omitzero"` // only when Mine; empty while it counts
+	Read     *time.Time `json:"read"`             // when the balance, or else the entries, were last read
+	Trouble  *Trouble   `json:"trouble"`
+}
+
+// AccountsPage answers GET /api/accounts.
+type AccountsPage struct {
+	Currency Currency     `json:"currency"`
+	Total    Cents        `json:"total"` // Banks and Kept together
+	Banks    Cents        `json:"banks"`
+	Kept     Cents        `json:"kept"`
+	Oldest   *time.Time   `json:"oldest"` // the oldest read among the bank balances in the total
+	Prices   string       `json:"prices"` // "on" when prices are looked up, else "off"
+	LeftOut  []LeftOut    `json:"left_out"`
+	Accounts []AccountRow `json:"accounts"`
+	Assets   []AssetRow   `json:"assets"`
+}
+
+// AccountPage answers GET /api/accounts/{id}.
+type AccountPage struct {
+	AccountRow
+	WorthIn Currency `json:"worth_in"`        // the currency of Worth
+	People  []Face   `json:"people,omitzero"` // everyone, for the ticks; only when Mine
+}
+
+// AccountEntry is a line of one account's statement. It is Private when the account does not count.
+type AccountEntry struct {
+	Purchase
+	Signed Cents `json:"signed"` // Amount with its direction: above 0 for money in
+	// PlanLine is the name of the line of the asking person's own plan that this row ticks.
+	PlanLine string `json:"plan_line,omitempty"`
+}
+
+// AccountEntries answers GET /api/accounts/{id}/entries: whole days, newest first, unbooked first in a day.
+type AccountEntries struct {
+	Currency Currency       `json:"currency"` // the account's; for one in several, as a search gives it
+	Entries  []AccountEntry `json:"entries"`
+	More     bool           `json:"more"` // older days follow; ask with before = the last entry's date
+}
+
+// AccountsView is what View gives for the Accounts page and one account. An account the person may not see
+// and one that does not exist give the same ErrNotFound.
+type AccountsView interface {
+	Accounts(ctx context.Context, p Person) (AccountsPage, error)
+	Account(ctx context.Context, p Person, id string) (AccountPage, error)
+	// AccountEntries gives the newest entries older than before, or from the newest when it is empty.
+	AccountEntries(ctx context.Context, p Person, id string, before Date) (AccountEntries, error)
+}

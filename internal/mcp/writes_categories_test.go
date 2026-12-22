@@ -5,12 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/view"
 )
 
 // idOf finds the id of the purchase from a shop, as Alex sees every purchase.
@@ -883,6 +890,58 @@ func TestSetPurchaseCategoriesDescriptionNamesTheSourceFieldsAndHowPuttingBackIs
 		if strings.Contains(tool.Description, "categorySet") || !strings.Contains(tool.Description, "categorySource") ||
 			!strings.Contains(tool.Description, "recorded as Claude's pick") {
 			t.Errorf("description: %s", tool.Description)
+		}
+	}
+}
+
+// readCounter counts how often the statements are read.
+type readCounter struct {
+	model.Store
+	reads atomic.Int32
+}
+
+func (c *readCounter) SeenEntries(ctx context.Context, p model.Person, spans []model.AccountSpan) ([]model.SeenEntry, error) {
+	c.reads.Add(1)
+	return c.Store.SeenEntries(ctx, p, spans)
+}
+
+func TestTheStatementsAreReadOnceForAllThePurchasesTheBudgetDoesNotHold(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.samsOwn()
+	counter := &readCounter{Store: h.store}
+	v := view.New(counter, func() time.Time { return noon })
+	srv := httptest.NewServer(New(v, h.find, Changes{Store: h.store}, access.New(team, audiences), slog.New(slog.DiscardHandler)))
+	t.Cleanup(srv.Close)
+	h.url = srv.URL
+
+	var out exclusionsChanged
+	call(t, h.claude("sam@example.com"), "set_exclusions", map[string]any{"changes": []map[string]any{
+		{"id": id, "excluded": true}, {"id": "no-such-1", "excluded": true}, {"id": "no-such-2", "excluded": true},
+	}}, &out)
+	if n := counter.reads.Load(); n != 1 || len(out.Failed) != 3 || out.Failed[0].Why == out.Failed[1].Why || out.Failed[1].Why != out.Failed[2].Why {
+		t.Errorf("%d reads, %+v", n, out.Failed)
+	}
+}
+
+func TestDeletingACategoryListsThePrivatePurchasesOfWhoeverDeletesItOnly(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.samsOwn()
+	sam, alex := h.claude("sam@example.com"), h.claude("alex@example.com")
+	for email, cs := range map[string]*sdk.ClientSession{"sam": sam, "alex": alex} {
+		cat := h.newCategory("Flowers of " + email)
+		var done purchasesChanged
+		call(t, sam, "set_purchase_categories", map[string]any{"changes": []map[string]any{{"purchase_id": id, "category": fmtID(cat)}}}, &done)
+		var out categoryDeleted
+		call(t, cs, "delete_category", map[string]any{"id": cat}, &out)
+		want := 0
+		if email == "sam" {
+			want = 1
+		}
+		if out.PurchasesTotal != want || len(out.PurchaseIDs) != want || len(out.Purchases) != want ||
+			want == 1 && (out.PurchaseIDs[0] != id || out.Purchases[0].Amount.Amount != "7.00") {
+			t.Errorf("%s is told %+v", email, out)
 		}
 	}
 }

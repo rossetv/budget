@@ -1,0 +1,158 @@
+package view
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/planner"
+	"github.com/rossetv/budget/internal/rules"
+)
+
+// maxRepeatName is the longest name a line of a plan takes.
+const maxRepeatName = 60
+
+// Repeats lists the running regular payments of the accounts the person may see, each account and direction by
+// itself, less those a line of their plan covers.
+func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := v.seen(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := v.store.SeenEntries(ctx, s.me, spans(accounts))
+	if err != nil {
+		return nil, err
+	}
+	plan, err := v.store.Plan(ctx, s.me, s.me.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	names := map[string]string{}
+	// Only the accounts seen are known here, so that no other number changes what a payment is called.
+	var known []model.Account
+	for _, a := range accounts {
+		names[a.Hash] = shortName(a.Account)
+		known = append(known, a.Account)
+	}
+	found := map[string]model.Repeat{} // what the payments of one key share
+	var payments []rules.Purchase
+	for _, e := range entries {
+		merchant := model.MerchantOf(e.Entry, known)
+		words := model.MerchantKey(merchant)
+		if e.Status != model.StatusBooked || e.Amount <= 0 || words == "" {
+			continue
+		}
+		if custom := s.merchants[words].Custom; custom != "" {
+			merchant = custom
+		}
+		key := strings.Join([]string{e.Account, e.Currency, words}, "\x00")
+		if e.Credit {
+			key += "\x00in"
+		}
+		found[key] = model.Repeat{Incoming: e.Credit, Currency: e.Currency, Words: words,
+			Account: model.RepeatAccount{ID: e.Account, Name: names[e.Account]}}
+		payments = append(payments, rules.Purchase{Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
+	}
+
+	out := []model.Repeat{}
+	// No id of a stream is given out, so there is nothing to key with a secret.
+	for _, g := range rules.FindRegular(payments, s.money.rules.Today(), nil) {
+		if g.Flag == model.RegularStopped {
+			continue
+		}
+		r := found[g.Key]
+		name := []rune(g.Name)
+		r.Name = strings.TrimSpace(string(name[:min(len(name), maxRepeatName)]))
+		r.Amount = g.Amount
+		if g.Cadence == model.CadenceWeekly {
+			r.Every, r.Weekday = model.EveryWeek, g.Rhythm.Day
+		} else {
+			r.Every, r.Monthday = model.EveryMonth, g.Rhythm.Day
+			// Month-ends of 30 days would otherwise name the 30th.
+			if !slices.ContainsFunc(payments, func(p rules.Purchase) bool { return paidAs(g, p) && p.Day.AddDays(1)[8:] != "01" }) {
+				r.Monthday = 31
+			}
+		}
+		out = append(out, r)
+	}
+	out = uncovered(out, plan.Lines)
+	slices.SortStableFunc(out, func(a, b model.Repeat) int {
+		if a.Incoming != b.Incoming {
+			if a.Incoming {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Account.ID, b.Account.ID))
+	})
+	return out, nil
+}
+
+// paidAs says the payment is one of the monthly ones: of its payee and amount, on its day or near enough for a
+// weekend or a holiday. A payee may pay twice a month.
+func paidAs(g rules.Regular, p rules.Purchase) bool {
+	if p.Key != g.Key || p.Amount != g.Amount && (g.Previous == nil || p.Amount != *g.Previous) {
+		return false
+	}
+	day := planner.Line{Every: model.EveryMonth, Monthday: g.Rhythm.Day}
+	return len(day.Due(p.Day.AddDays(-4), p.Day.AddDays(4))) > 0
+}
+
+// uncovered leaves out the repeats that a line of the plan covers: each line covers one at most, the best match
+// first, by words, then amount, then day.
+func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
+	type pair struct {
+		line, repeat, words, days int
+		off                       model.Cents
+	}
+	var pairs []pair
+	for i, l := range lines {
+		line := planner.Line{Incoming: l.Incoming, Name: l.Name, Amount: l.Amount, Varies: l.Varies, Account: l.Account, Words: l.Words}
+		for j, r := range repeats {
+			if l.Incoming != r.Incoming || l.Currency != r.Currency {
+				continue
+			}
+			payment := planner.Payment{Amount: r.Amount, Words: r.Words}
+			if !r.Incoming {
+				payment.Amount = -r.Amount
+			}
+			words, fits := line.Fit(r.Account.ID, payment)
+			// The payee the line was taught stays its own, however it is now ticked off and however often.
+			kept := line.Learned(r.Words) && (l.ByHand || l.Account == "" || l.Account == r.Account.ID)
+			if !kept && (!fits || l.Every != r.Every) {
+				continue
+			}
+			if kept {
+				words = 0
+			}
+			days := 31
+			if l.Every == r.Every {
+				days = max(l.Monthday-r.Monthday, r.Monthday-l.Monthday, l.Weekday-r.Weekday, r.Weekday-l.Weekday)
+			}
+			pairs = append(pairs, pair{i, j, words, days, max(l.Amount-r.Amount, r.Amount-l.Amount)})
+		}
+	}
+	slices.SortStableFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(a.words, b.words), cmp.Compare(a.off, b.off), cmp.Compare(a.days, b.days))
+	})
+	used, taken := map[int]bool{}, map[int]bool{}
+	for _, x := range pairs {
+		if !used[x.line] && !taken[x.repeat] {
+			used[x.line], taken[x.repeat] = true, true
+		}
+	}
+	out := []model.Repeat{}
+	for j, r := range repeats {
+		if !taken[j] {
+			out = append(out, r)
+		}
+	}
+	return out
+}

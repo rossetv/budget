@@ -1,6 +1,6 @@
 // The sheets of the insights page, opened straight from their entry points: their bars, empty states and figures.
 // run.mjs calls this with what it shares between its checks.
-export async function insightsSheetsChecks({ everyLook, open, finished, expect, pause, quoted }) {
+export default async function insightsSheets({ everyLook, open, finished, expect, pause, quoted }) {
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel')`, what);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .panel').textContent`);
   const sheetShut = async (page) => {

@@ -82,7 +82,8 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.
 	return noContent(w)
 }
 
-// changePurchaseCategory sets a purchase's category, which its merchant's later purchases take too.
+// changePurchaseCategory sets a purchase's category, which its merchant's later purchases take too unless the
+// purchase is private.
 func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id := r.PathValue("id")
 	if id == "" {
@@ -103,7 +104,12 @@ func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, 
 	if len(seen.Purchases) == 0 {
 		return model.ErrNotFound
 	}
-	if err := s.store.SetPurchaseCategory(r.Context(), id, *in.CategoryID); err != nil {
+	if seen.Purchases[0].Private {
+		err = s.store.SetPurchaseCategoryOnly(r.Context(), id, *in.CategoryID, model.SourceHand)
+	} else {
+		err = s.store.SetPurchaseCategory(r.Context(), id, *in.CategoryID)
+	}
+	if err != nil {
 		return err
 	}
 	// The purchase as it now stands, so that the sheet can show the category that the change gives it.
@@ -139,6 +145,11 @@ func (s *server) changeExcluded(w http.ResponseWriter, r *http.Request, me model
 	}
 	if len(seen.Purchases) == 0 {
 		return model.ErrNotFound
+	}
+	if seen.Purchases[0].Private {
+		// No purchase has the empty id, so this is the answer to an unknown one.
+		_, err := s.view.Purchase(r.Context(), me, "")
+		return err
 	}
 	switch seen.Purchases[0].Locked {
 	case model.LockedTopUp:

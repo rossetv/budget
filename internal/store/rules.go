@@ -123,7 +123,7 @@ func (s *Store) DeleteRule(ctx context.Context, id int64) error {
 
 // ApplyRule gives each money-out purchase the rule matches, named by Entry.ID, the rule's category, wherever
 // model.Classify says it would change: never a hand pick, never what an earlier rule put, never what is already
-// there. Ids that name no entry, or one the rule does not match, are left alone. It gives the ids it changed.
+// there. Ids that name no entry of an account that counts, or one the rule does not match, are left alone. It gives the ids it changed.
 func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]string, error) {
 	var changed []string
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -158,8 +158,8 @@ func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]st
 		}
 		for _, e := range taken {
 			name := model.MerchantOf(e, accts)
-			if k := slices.IndexFunc(known, func(m model.Merchant) bool { return m.Merchant == model.MerchantKey(name) }); k >= 0 && known[k].Custom != "" {
-				name = known[k].Custom
+			if custom := merchantNamed(known, name).Custom; custom != "" {
+				name = custom
 			}
 			if e.Flow() != model.FlowSpending || !rule.Matches(name, e.Amount) {
 				continue
@@ -191,10 +191,10 @@ func (s *Store) ApplyRule(ctx context.Context, ruleID int64, ids []string) ([]st
 	return changed, nil
 }
 
-// entriesNamed reads the entries whose Entry.ID is wanted. An id is a digest of the account and key, so it
+// entriesNamed reads the entries of accounts that count whose Entry.ID is wanted. An id is a digest of the account and key, so it
 // cannot be looked up in the table: the rows are read one at a time and only the wanted ones are kept.
 func entriesNamed(ctx context.Context, tx *sql.Tx, wanted map[string]bool) ([]model.Entry, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT `+entryColumns+` FROM entries`)
+	rows, err := tx.QueryContext(ctx, countedEntries)
 	if err != nil {
 		return nil, err
 	}

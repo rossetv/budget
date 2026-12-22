@@ -143,14 +143,23 @@ func (v *View) Purchases(ctx context.Context, p model.Person, from, to model.Dat
 	})
 }
 
-// Purchase gives a list of one, found by Purchase.ID. To a person with a limit, an older purchase and one
-// that does not exist give the same ErrOutOfReach, so that nobody learns which it was. Without a limit it
-// is ErrNotFound.
+// Purchase gives a list of one, found by Purchase.ID: from the shared budget's purchases, else from every
+// account the person may see. To a person with a limit, an older purchase, one of an account they may not see
+// and one that does not exist give the same ErrOutOfReach, so that nobody learns which it was. Without a limit
+// it is ErrNotFound.
 func (v *View) Purchase(ctx context.Context, p model.Person, id string) (model.PurchaseList, error) {
-	list, err := v.list(ctx, p, func(b model.Spending) bool { return b.ID() == id })
-	switch {
-	case err != nil || len(list.Purchases) > 0:
+	s, list, err := v.listed(ctx, p, func(b model.Spending) bool { return b.ID() == id })
+	if err != nil || len(list.Purchases) > 0 {
 		return list, err
+	}
+	every := func(seenAccount) bool { return true }
+	found, currency, err := v.beyond(ctx, s, list.Currency, every, func(e model.Entry) bool { return e.ID() == id })
+	switch {
+	case err != nil:
+		return model.PurchaseList{}, err
+	case len(found) > 0:
+		list.Purchases, list.Currency = found, currency
+		return list, nil
 	case list.Since != "" && list.Since == list.TrackFrom:
 		return model.PurchaseList{}, &model.NotTrackedError{From: list.TrackFrom}
 	case list.Since != "":
@@ -159,10 +168,28 @@ func (v *View) Purchase(ctx context.Context, p model.Person, id string) (model.P
 	return model.PurchaseList{}, model.ErrNotFound
 }
 
+// Private gives the purchases that keep takes among those p may see on accounts that do not count, with the
+// currency their amounts are meant to be in. It reads the statements once, however many it takes.
+func (v *View) Private(ctx context.Context, p model.Person, keep func(model.Entry) bool) ([]model.Purchase, model.Currency, error) {
+	s, list, err := v.listed(ctx, p, func(model.Spending) bool { return false })
+	if err != nil {
+		return nil, model.Currency{}, err
+	}
+	every := func(seenAccount) bool { return true }
+	found, currency, err := v.beyond(ctx, s, list.Currency, every, keep)
+	return slices.DeleteFunc(found, func(p model.Purchase) bool { return !p.Private }), currency, err
+}
+
 func (v *View) list(ctx context.Context, p model.Person, wanted func(model.Spending) bool) (model.PurchaseList, error) {
+	_, list, err := v.listed(ctx, p, wanted)
+	return list, err
+}
+
+// listed is list, with the sight it was read through.
+func (v *View) listed(ctx context.Context, p model.Person, wanted func(model.Spending) bool) (*sight, model.PurchaseList, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
-		return model.PurchaseList{}, err
+		return nil, model.PurchaseList{}, err
 	}
 	list := model.PurchaseList{
 		Freshness: s.freshness(), Currency: s.money.rules.Currency(), Since: s.money.from(),
@@ -173,7 +200,7 @@ func (v *View) list(ctx context.Context, p model.Person, wanted func(model.Spend
 			list.Purchases = append(list.Purchases, s.purchase(b))
 		}
 	}
-	return list, s.translate(ctx, &list)
+	return s, list, s.translate(ctx, &list)
 }
 
 // translate gives each purchase the rate of the period it falls in. When any of them has none, all stay in the

@@ -28,6 +28,14 @@ func (s *server) reach(r *http.Request, me model.Person) (string, error) {
 	return id, nil
 }
 
+// seePurchase says only that the purchase is still within the person's reach, for a page left open to ask.
+func (s *server) seePurchase(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	if _, err := s.reach(r, me); err != nil {
+		return err
+	}
+	return noContent(w)
+}
+
 func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	var in model.PurchaseNote
 	if err := decode(r, &in); err != nil {

@@ -27,6 +27,7 @@ import (
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/prices"
 	"github.com/rossetv/budget/internal/push"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
@@ -45,8 +46,12 @@ const (
 	shutdownWait = 8 * time.Second
 )
 
-// ratesBase is where the exchange rates are asked for; tests put a local source in its place.
-var ratesBase = fx.DefaultBase
+// ratesBase and pricesBase are where exchange rates and share prices are asked for; tests put a local source
+// in their place.
+var (
+	ratesBase  = fx.DefaultBase
+	pricesBase = prices.DefaultBase
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -102,6 +107,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 
 	figures := func(l model.Ledger, now time.Time) model.Rules { return rules.New(l, now) }
 	rates := fx.New(s, ratesBase, func() model.Date { return model.DateOf(time.Now().UTC()) }, log)
+	quotes := prices.New(s, pricesBase, time.Now, log)
 	v := view.New(s, time.Now, view.WithFX(rates))
 	pushKey, err := push.LoadOrCreateKey(dir)
 	if err != nil {
@@ -122,23 +128,24 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 		code = web.SetupCode()
 		log.Info("setup is not done: claim the site with this code", "code", code)
 	}
-	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Access: check, Site: c.Site, Code: code, Log: log, PushKey: pushKey})
+	page, err := web.New(web.Parts{Store: s, Reader: rd, View: v, Rates: rates, Prices: quotes, Access: check, Site: c.Site, Code: code, Log: log, PushKey: pushKey})
 	if err != nil {
 		return err
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, mcp.Changes{Store: s, Reader: rd, Rates: rates}, check, log))
+	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, mcp.Changes{Store: s, Reader: rd, Rates: rates, Prices: quotes}, check, log))
 	server := web.NewServer("", mux, log)
 	healthServer := &http.Server{Handler: healthHandler(s), ReadHeaderTimeout: 5 * time.Second}
 
 	// The reader outlives the servers, as a request under way may still use it.
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBackground()
-	running := make(chan struct{}, 4)
+	running := make(chan struct{}, 5)
 	go func() { rd.Run(background); running <- struct{}{} }()
 	go func() { notifier.Run(background); running <- struct{}{} }()
 	go func() { rates.Run(background); running <- struct{}{} }()
+	go func() { quotes.Run(background); running <- struct{}{} }()
 	go func() { backUp(background, s, log); running <- struct{}{} }()
 	served := make(chan error, 2)
 	go func() { served <- server.Serve(site) }()

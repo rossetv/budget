@@ -134,6 +134,16 @@ func lateTopUpWords(e model.Expected, every model.Length, cur model.Currency) (t
 	return "The top-up is late", fmt.Sprintf("The %s usually arrives %s.", wholeCash(e.Amount, cur), usual)
 }
 
+// planLateWords holds no amount and no account, as a lock screen can be read by anyone.
+func planLateWords(l model.LatePlanLine) (title, body string) {
+	when := fmt.Sprintf("on %s %d %s", l.Due.Weekday(), dayOf(l.Due), monthName(l.Due))
+	// The day stored for one due in a month is not one anybody gave.
+	if l.InMonth {
+		when = "in " + monthName(l.Due)
+	}
+	return "Something in your plan is late", fmt.Sprintf("%s was due %s.", l.Name, when)
+}
+
 // regularWords is only for a payment whose flag is up, down or stopped, and whose last date the person is shown.
 func regularWords(p model.RegularPayment, cur model.Currency) (title, body string) {
 	every := "a month"

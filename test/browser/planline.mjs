@@ -1,0 +1,288 @@
+// One line of the Plan: adding it, changing it, and saying what was paid. The made-up household's today is
+// 10 February 2027.
+export default async function planline(helpers) {
+  const { withState, everyLook, check, open, finished, phone, fits, expect, tap, type, snap, quoted, asJson, ask, toastText } =
+    helpers;
+
+  const save = `top_().querySelector('button.btn.main')`;
+  const control = (name) => `form [name="${name}"]`;
+  const value = (page, name) => page.run(`top_().querySelector(${quoted(control(name))}).value`);
+  const labels = (page) => page.run(`[...top_().querySelectorAll('form .field b')].map((b) => b.textContent)`);
+
+  // openLine shows the page of the line with the name, or of a new one without a name.
+  async function openLine(dev, name, size = phone, dark = false) {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    const id = name ? (await asJson(page, '/api/plan')).lines.find((l) => l.name === name).id : null;
+    await page.run(`budget.push('plan-line', ${quoted(id)})`);
+    await page.until(`!!top_().querySelector('form')`, `the page of ${name || 'a new line'}`);
+    return page;
+  }
+  const lineNamed = async (page, name) => (await asJson(page, '/api/plan')).lines.find((l) => l.name === name);
+  const gone = (page) => page.until(`!top_() || !top_().querySelector('#pl-form')`, 'the page to close');
+
+  await withState('several-accounts', 'jamie', async (dev) => {
+    await check('planline the first line of money out says why it cannot be added', async () => {
+      const page = await openLine(dev);
+      expect(!(await labels(page)).includes('Goes under'), 'the plan already has sections');
+      const said = () => page.run(`[...top_().querySelectorAll('form .wrong')].map((e) => e.textContent).join()`);
+      await type(page, control('name'), 'Gym');
+      expect(!(await said()), `it says ${quoted(await said())} before there is an amount`);
+      await type(page, control('amount'), '25');
+      expect((await said()) === 'Name the section.' && (await page.run(`${save}.disabled`)), `it says ${quoted(await said())}`);
+      await type(page, control('fresh'), 'Free time');
+      expect(!(await said()) && !(await page.run(`${save}.disabled`)), `it still says ${quoted(await said())}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('planline a new line is kept as typed, under an existing section however it is spelt', async () => {
+      const page = await openLine(dev);
+      expect(await page.run(`${save}.disabled`), 'an empty line can be added');
+      await type(page, control('name'), 'Gym');
+      // Left with a wrong amount or with no name for the new section, the field says why the button is off.
+      const said = () => page.run(`[...top_().querySelectorAll('form .wrong')].map((e) => e.textContent)`);
+      await type(page, control('amount'), '-20');
+      await page.run(`top_().querySelector(${quoted(control('amount'))}).focus(); top_().querySelector(${quoted(control('name'))}).focus()`);
+      expect((await said()).includes('Enter an amount more than zero.'), `it says ${quoted(await said())}`);
+      await type(page, control('amount'), '25.50');
+      expect((await said()).length === 0, `it still says ${quoted(await said())}`);
+      await type(page, control('under'), 'section');
+      expect((await said()).includes('Name the section.') && (await page.run(`${save}.disabled`)), `it says ${quoted(await said())}`);
+      await type(page, control('fresh'), 'free time');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      const line = await lineNamed(page, 'Gym');
+      expect(line?.amount === 2550 && line.section === 'Free time' && line.every === 'month', `kept ${quoted(line)}`);
+      expect(!!line.account && !line.by_hand, `not looked for in an account: ${quoted(line)}`);
+      await finished(page);
+    });
+
+    await check('planline every 2 weeks waits for a starting day, and every year for a month', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Window cleaner');
+      await type(page, control('amount'), '12');
+      await type(page, control('every'), '2weeks');
+      expect(await page.run(`${save}.disabled`), 'it can be added with no starting day');
+      await type(page, control('on'), '2027-02-12');
+      expect(!(await page.run(`${save}.disabled`)), 'a starting day is not enough');
+      await type(page, control('every'), 'year');
+      await type(page, control('on'), '2028-01-01');
+      await tap(page, 'form .seg label', 'Money in');
+      const shown = await labels(page);
+      expect(shown.includes('Comes into') && !shown.includes('Goes under'), `money in shows ${quoted(shown)}`);
+      await page.run(`${save}.click()`);
+      await gone(page);
+      const line = await lineNamed(page, 'Window cleaner');
+      expect(line?.every === 'year' && line.start === '2028-01-01' && line.incoming && !line.section, `kept ${quoted(line)}`);
+      await finished(page);
+    });
+
+    await check('planline a refusal is shown as it is written and loses nothing typed', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Far off');
+      await type(page, control('amount'), '5');
+      await type(page, control('every'), '4weeks');
+      await type(page, control('on'), '2060-01-01');
+      await page.run(`${save}.click()`);
+      await page.until(`document.getElementById('toast').textContent.includes('A start is within 10 years of today.')`, 'the sentence');
+      expect((await value(page, 'name')) === 'Far off' && (await value(page, 'on')) === '2060-01-01', 'what was typed is gone');
+      expect(!(await page.run(`${save}.disabled`)), 'it cannot be tried again');
+      await finished(page, ['409']);
+    });
+
+    await check('planline changing the amount keeps a line ticked by hand on its account', async () => {
+      const page = await openLine(dev, 'Parking permit');
+      const before = await lineNamed(page, 'Parking permit');
+      await type(page, control('amount'), '65');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      const after = await lineNamed(page, 'Parking permit');
+      expect(after.amount === 6500 && after.by_hand && after.start === before.start, `kept ${quoted(after)}`);
+      expect(quoted(after.account) === quoted(before.account), `the account went from ${quoted(before.account)} to ${quoted(after.account)}`);
+      await finished(page);
+    });
+
+    await check('planline a time is said paid and taken back, or given one of the bank’s payments', async () => {
+      const page = await openLine(dev, 'Phone');
+      const said = async (name) => (await lineNamed(page, name)).times[0];
+      await type(page, control('name'), 'Phone, not saved yet');
+      await tap(page, '.plan-line-time button', 'Paid');
+      await page.until(`!!byText_('.plan-line-time button', 'Take back')`, 'the way to take it back');
+      let time = await said('Phone');
+      expect(time.state === 'paid' && time.by === 'hand', `paid by hand is ${quoted(time)}`);
+      expect((await value(page, 'name')) === 'Phone, not saved yet', 'saying it lost what was typed');
+      await tap(page, '.plan-line-time button', 'Take back');
+      await page.until(`!byText_('.plan-line-time button', 'Take back')`, 'it to be taken back');
+      time = await said('Phone');
+      expect(time.by === null && time.state !== 'paid', `taken back is ${quoted(time)}`);
+      await finished(page);
+
+      const other = await openLine(dev, 'Heating');
+      await tap(other, '.plan-line-time button', 'Which payment was it?');
+      await other.until(`!!byText_('.plan-line-picks button', '74.30')`, 'the payments');
+      await other.run(`top_().scrollTop = top_().scrollHeight`);
+      await snap(other, 'plan-line-picks');
+      await tap(other, '.plan-line-picks button', '74.30');
+      await other.until(`!!byText_('.plan-line-time button', 'Take back')`, 'the pick to be kept');
+      const picked = (await lineNamed(other, 'Heating')).times[0];
+      expect(picked.by === 'hand' && picked.amount === 7430, `picked is ${quoted(picked)}`);
+      await finished(other);
+    });
+
+    await check('planline a time of last month that is still late is listed with its tick', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const { id } = await lineNamed(page, 'Phone');
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (...args) => {
+          const answer = await real(...args);
+          if (String(args[0]) !== '/api/plan') return answer;
+          const body = await answer.json();
+          body.lines.find((l) => l.id === ${quoted(id)}).late_before = [{ due: '2027-01-31', state: 'late', by: null, day: null, amount: null }];
+          return new Response(JSON.stringify(body), answer);
+        };
+      })()`);
+      await page.run(`budget.push('plan-line', ${quoted(id)})`);
+      await page.until(`!!top_().querySelector('.plan-line-time')`, 'the times');
+      const shown = await page.run(`[...top_().querySelectorAll('h2.sec, .plan-line-time .row')].map((e) => e.innerText.replace(/\\s+/g, ' '))`);
+      expect(shown[0] === 'Last month' && /31 Jan.*Late.*Paid/.test(shown[1]) && shown[2] === 'This month', `the times are ${quoted(shown)}`);
+      await finished(page);
+    });
+
+    await check('planline an account that can’t be seen is kept, and money in turned out saves the section shown', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const before = await lineNamed(page, 'Salary');
+      await page.run(`(() => {
+        const real = window.fetch;
+        window.fetch = async (...args) => {
+          const answer = await real(...args);
+          if (String(args[0]) !== '/api/plan') return answer;
+          const body = await answer.json();
+          Object.assign(body.lines.find((l) => l.id === ${quoted(before.id)}), { account: null, account_gone: true });
+          return new Response(JSON.stringify(body), answer);
+        };
+      })()`);
+      await page.run(`budget.push('plan-line', ${quoted(before.id)})`);
+      await page.until(`!!top_().querySelector('form')`, 'the page of the line');
+      expect((await value(page, 'account')) === 'gone', 'the account it has is not the one selected');
+      await tap(page, 'form .seg label', 'Money out');
+      const under = await page.run(`top_().querySelector('[name="under"]').selectedOptions[0].textContent`);
+      await page.run(`${save}.click()`);
+      await page.until(`!top_().querySelector('#pl-form')`, 'the page to close');
+      // This page's answers are changed above, so the line is read on another.
+      const fresh = await open(dev.address, phone);
+      await fresh.settled();
+      const after = await lineNamed(fresh, 'Salary');
+      expect(quoted(after.account) === quoted(before.account) && !after.by_hand, `the account went: ${quoted(after)}`);
+      expect(!after.incoming && after.section === under.split(',')[0], `"${under}" was shown and ${quoted(after.section)} saved`);
+      await finished(page);
+    });
+
+    await check('planline the capitals of a section only the line uses are taken as typed', async () => {
+      // The tram pass is the one line under its section.
+      const page = await openLine(dev, 'Tram pass');
+      await type(page, control('under'), 'section');
+      await type(page, control('fresh'), 'GETTING AROUND');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      expect((await lineNamed(page, 'Tram pass')).section === 'GETTING AROUND', 'the capitals were not kept');
+      await finished(page);
+    });
+
+    await check('planline a comma before two digits is read as decimals', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Newspaper');
+      await type(page, control('amount'), '12,50');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      expect((await lineNamed(page, 'Newspaper'))?.amount === 1250, 'the amount is not 12.50');
+      await finished(page);
+    });
+
+    await check('planline an amount of three decimals is saved unchanged by a browser with a decimal comma', async () => {
+      const german = (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator, 'language', { get: () => 'de-DE' })` });
+      const page = await open(dev.address, phone, false, german);
+      await page.settled();
+      const line = { name: 'Club dues', amount: 12500, currency: 'BHD', every: 'month', monthday: 5, section: 'Home' };
+      const [status, body] = await ask(page, 'POST', '/api/plan/lines', [line]);
+      expect(status === 200, body);
+      await page.run(`budget.push('plan-line', ${quoted(JSON.parse(body).ids[0])})`);
+      await page.until(`!!top_().querySelector('form')`, 'the page of the line');
+      await page.run(`${save}.click()`);
+      await gone(page);
+      const kept = await lineNamed(page, 'Club dues');
+      expect(kept.amount === 12500, `the amount became ${kept.amount}`);
+      await finished(page);
+    });
+
+    await check('planline a payment in focus keeps it when the page is read again', async () => {
+      const page = await openLine(dev, 'Heating');
+      await tap(page, '.plan-line-time button', 'Which payment was it?');
+      await page.until(`top_().querySelectorAll('.plan-line-picks button').length > 1`, 'the payments');
+      await page.run(`window.had_ = top_().querySelectorAll('.plan-line-picks button')[1]; had_.focus(); budget.reread()`);
+      await page.until(`!had_.isConnected`, 'the list to be drawn again');
+      expect(
+        await page.run(`document.activeElement.closest('.plan-line-picks') !== null && document.activeElement.textContent === had_.textContent`),
+        'the focus left the payment',
+      );
+      await finished(page);
+    });
+
+    await check('planline a line is taken out only after asking', async () => {
+      const page = await openLine(dev, 'Film club');
+      await tap(page, 'button.acc-remove', 'Take it out of the plan');
+      await tap(page, '#sheet button', 'Keep it', 'document');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question to go');
+      expect(!!(await lineNamed(page, 'Film club')), 'it went without a yes');
+      await tap(page, 'button.acc-remove', 'Take it out of the plan');
+      await tap(page, '#sheet button', 'Take it out', 'document');
+      await gone(page);
+      expect(!(await lineNamed(page, 'Film club')), 'it is still there');
+      expect(!(await toastText(page)).includes('no longer here'), 'the page read a line that is gone');
+      await finished(page);
+    });
+  });
+
+  await withState('new-admin', '', async (dev) => {
+    await check('planline with no currency yet a line says what is missing, and is kept once there is one', async () => {
+      const page = await openLine(dev);
+      await type(page, control('name'), 'Gym');
+      await type(page, control('amount'), '25');
+      await type(page, control('fresh'), 'Home');
+      const said = () => page.run(`top_().querySelector('form').textContent.includes('Your profile')`);
+      expect((await page.run(`${save}.disabled`)) && (await said()), 'nothing says why it cannot be added');
+      const { people } = await asJson(page, '/api/settings');
+      const [status] = await ask(page, 'PATCH', `/api/people/${people[0].id}`, { currency: 'EUR' });
+      expect(status < 300, `choosing a currency answered ${status}`);
+      await finished(page);
+
+      const again = await openLine(dev);
+      await type(again, control('name'), 'Gym');
+      await type(again, control('amount'), '25');
+      await type(again, control('fresh'), 'Home');
+      await again.run(`${save}.click()`);
+      await gone(again);
+      expect((await lineNamed(again, 'Gym'))?.currency === 'EUR', 'it was not kept');
+      await finished(again);
+    });
+  });
+
+  await everyLook('planline the pages of a new and an old line fit', 'several-accounts', '', async (dev, size, dark) => {
+    for (const [name, picture] of [[null, 'plan-line-new'], ['Heating', 'plan-line-edit']]) {
+      const page = await openLine(dev, name, size, dark);
+      await page.settled();
+      await fits(page);
+      await snap(page, picture);
+      if (name) {
+        await page.run(`top_().scrollTop = top_().scrollHeight`);
+        await snap(page, 'plan-line-edit-end');
+      }
+      await finished(page);
+    }
+  });
+}

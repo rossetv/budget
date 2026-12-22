@@ -92,6 +92,7 @@ func newHome(t *testing.T, extra ...model.Entry) *home {
 	conn, err := s.SaveApproval(ctx, 0, model.BankID{Country: "IE", Name: "Example Bank"},
 		model.Session{ID: "s-1", ValidUntil: noon.AddDate(0, 0, 3), Accounts: []model.Account{main}})
 	h.must(err)
+	h.must(s.Count(ctx, model.CountChoice{Accounts: []string{"main"}, Confirmed: []string{"main"}}, func(model.Ledger) model.Kept { return model.Kept{} }))
 	l, err := s.Ledger(ctx)
 	h.must(err)
 	rent := bought("2027-05-02", "", 85000)

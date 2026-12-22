@@ -21,6 +21,7 @@ type Parts struct {
 	Reader model.Reader
 	View   model.View
 	Rates  model.Rates
+	Prices model.Prices
 	Access *access.Checker
 	Site   string // such as https://budget.example.test
 	// Code claims the site for its admin. Whoever starts the app makes it with SetupCode and writes it in
@@ -36,6 +37,7 @@ type server struct {
 	reader model.Reader
 	view   model.View
 	rates  model.Rates
+	prices model.Prices
 	access *access.Checker
 	claim  *claim
 	log    *slog.Logger
@@ -46,7 +48,7 @@ type server struct {
 // New gives the handler for every path but /mcp and /health.
 func New(p Parts) (http.Handler, error) {
 	s := &server{
-		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, access: p.Access,
+		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, prices: p.Prices, access: p.Access,
 		claim: &claim{code: plainCode(p.Code)}, log: p.Log,
 	}
 	if p.PushKey != nil {
@@ -66,6 +68,10 @@ func New(p Parts) (http.Handler, error) {
 	}))
 	return s.logged(secured(withClientZone(guard.Handler(s.routes())))), nil
 }
+
+// Routes is the route table New serves, for the test that has to have an answer for every route. It has
+// no store behind it, so nothing may be asked of it.
+func Routes() *http.ServeMux { return (&server{}).routes() }
 
 // withClientZone keeps the browser's time zone on the request, for the handlers to fall back on.
 func withClientZone(next http.Handler) http.Handler {
@@ -128,6 +134,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("PATCH /api/categories/{id}", s.person(s.changeCategory))
 	mux.Handle("DELETE /api/categories/{id}", s.person(s.removeCategory))
 	mux.Handle("PATCH /api/merchants", s.person(s.renameMerchant))
+	mux.Handle("GET /api/purchases/{id}", s.person(s.seePurchase))
 	mux.Handle("PUT /api/purchases/{id}/category", s.person(s.changePurchaseCategory))
 	mux.Handle("PUT /api/purchases/{id}/excluded", s.person(s.changeExcluded))
 	mux.Handle("PUT /api/purchases/{id}/note", s.person(s.changeNote))
@@ -141,6 +148,11 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/setup/claim", s.claimSite)
 	mux.Handle("POST /api/setup/admin", s.admin(s.setupAdmin))
 	mux.Handle("POST /api/setup/done", s.admin(s.setupDone))
+	s.accountRoutes(mux)
+	s.assetRoutes(mux)
+	s.priceRoutes(mux)
+	s.planRoutes(mux)
+	s.repeatRoutes(mux)
 	// Anything else under /api, a known path with another method included, is a Problem too.
 	mux.Handle("/api/", s.person(func(http.ResponseWriter, *http.Request, model.Person) error {
 		return problemOf(http.StatusNotFound, model.ProblemNotFound, "")

@@ -25,7 +25,8 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 		{"PATCH", fmt.Sprintf("/api/people/%d", m), `{"name":"Sam","pays":[{"kind":"debit","last4":"","person":` + fmt.Sprint(m) + `}]}`},
 		{"DELETE", fmt.Sprintf("/api/people/%d/picture", a), ""},
 		{"GET", "/api/settings", ""},
-		{"PUT", "/api/accounts", `{"accounts":["hash-main"]}`},
+		{"PUT", "/api/accounts", `{"accounts":["hash-main"],"was":[]}`},
+		{"PUT", "/api/accounts/hash-main/owner", `{"person":2}`},
 		{"POST", "/api/budgets", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
 		{"POST", "/api/budgets/preview", `{"matched":true,"pick":"","amount":0,"every":"week","day":1}`},
 		{"PUT", "/api/tracking", `{"from":"2027-01-04"}`},
@@ -42,6 +43,9 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 		{"POST", "/api/setup/admin", `{"name":"Sam"}`},
 		{"POST", "/api/setup/done", ""},
 		{"GET", "/api/setup", ""},
+		{"GET", "/api/price-key", ""},
+		{"PUT", "/api/price-key", `{"key":"EXAMPLEKEY"}`},
+		{"DELETE", "/api/price-key", ""},
 	} {
 		t.Run(c.method+" "+c.path+" "+c.body, func(t *testing.T) {
 			t.Parallel()
@@ -56,8 +60,13 @@ func TestAMemberCanDoNoAdminAction(t *testing.T) {
 				t.Errorf("the member changed the people: %+v", people)
 			}
 			// The same request is the admin's to make, so the refusal above is the role's.
-			if w := s.do(t, c.method, c.path, alex, c.body); w.Code == http.StatusForbidden {
-				t.Errorf("the admin was refused too: %q", w.Body.String())
+			// A failure in the app would hide whether the admin was let in.
+			w := s.do(t, c.method, c.path, alex, c.body)
+			if w.Code == http.StatusForbidden || w.Code >= http.StatusInternalServerError {
+				t.Errorf("the admin was answered %d %q", w.Code, w.Body.String())
+			}
+			if c.path == "/api/price-key" && w.Code != http.StatusOK && w.Code != http.StatusNoContent {
+				t.Errorf("the admin's key request was answered %d %q", w.Code, w.Body.String())
 			}
 		})
 	}

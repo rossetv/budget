@@ -15,9 +15,9 @@ import (
 )
 
 func (t *tools) noteWrites(s *sdk.Server) {
-	write(s, "set_purchase_note", fmt.Sprintf("Set the household's note on one purchase, by its id from a list, or clear it with an empty note. A note is one line of at most %d characters. The answer gives the note before and after.", model.MaxNote)+shared, false, t.setNote)
-	write(s, "attach_receipt", fmt.Sprintf("Attach a receipt to one purchase, by its id from a list, replacing the one it has. content is the file in base64, kind is photo (JPEG or PNG) or pdf, and it may weigh at most %d MiB. The answer says whether the purchase had a receipt, and of what kind, and the kind it has now.", receipt.MaxReceiptBytes>>20)+shared, true, t.attachReceipt)
-	write(s, "remove_receipt", "Remove the receipt from one purchase, by its id from a list. The answer says whether it had one, and of what kind."+shared, true, t.removeReceipt)
+	write(s, "set_purchase_note", fmt.Sprintf("Set the household's note on one purchase, by its id from a list, or clear it with an empty note. A note is one line of at most %d characters. The answer gives the note before and after.", model.MaxNote)+shared+privateToo, false, t.setNote)
+	write(s, "attach_receipt", fmt.Sprintf("Attach a receipt to one purchase, by its id from a list, replacing the one it has. content is the file in base64, kind is photo (JPEG or PNG) or pdf, and it may weigh at most %d MiB. The answer says whether the purchase had a receipt, and of what kind, and the kind it has now.", receipt.MaxReceiptBytes>>20)+shared+privateToo, true, t.attachReceipt)
+	write(s, "remove_receipt", "Remove the receipt from one purchase, by its id from a list. The answer says whether it had one, and of what kind."+shared+privateToo, true, t.removeReceipt)
 }
 
 type noteIn struct {
@@ -39,16 +39,16 @@ type noteChanged struct {
 	} `json:"after"`
 }
 
-// reached gives the purchase as this person sees it, or model.ErrNotFound for one that does not exist or is out of reach.
+// reached gives the purchase that this person may change, or model.ErrNotFound for any other.
 func (t *tools) reached(ctx context.Context, id string) (model.Purchase, error) {
 	if id == "" || len(id) > 200 {
 		return model.Purchase{}, badInput{"purchase_id", "purchase_id is the id of a purchase, from a list of purchases."}
 	}
-	found, err := t.view.PurchasesByID(ctx, t.me, []string{id})
+	found, err := t.lookup(ctx, []string{id})
 	if err != nil {
 		return model.Purchase{}, err
 	}
-	if len(found) == 0 || found[0].Found == nil {
+	if found[0].Found == nil {
 		return model.Purchase{}, model.ErrNotFound
 	}
 	return found[0].Found.Purchase, nil

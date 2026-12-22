@@ -88,7 +88,7 @@ func TestAPushDeviceNeedsAKnownServiceAndSaneKinds(t *testing.T) {
 		"http":     subscription("http://fcm.googleapis.com/x", "[1]"),
 		"foreign":  subscription("https://evil.example.test/x", "[1]"),
 		"no kinds": subscription(endpointA, "[]"),
-		"bad kind": subscription(endpointA, "[6]"),
+		"bad kind": subscription(endpointA, "[7]"),
 	} {
 		if w := s.do(t, "PUT", "/api/push", sam, body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s answered %d", name, w.Code)
@@ -152,6 +152,18 @@ func TestCheckAnswersForMineAndDropsAnotherPersonsRow(t *testing.T) {
 	}
 	if ds, _ := s.store.PushDevices(t.Context(), s.alex.ID); len(ds) != 0 {
 		t.Error("Alex's row was kept")
+	}
+}
+
+func TestTheLatePlanKindIsKeptAndGivenBack(t *testing.T) {
+	t.Parallel()
+	s, _ := pushSite(t)
+	if w := s.do(t, "PUT", "/api/push", sam, subscription(endpointA, "[6]")); w.Code != http.StatusNoContent {
+		t.Fatalf("answered %d", w.Code)
+	}
+	w := s.do(t, "POST", "/api/push/check", sam, `{"endpoint":"`+endpointA+`"}`)
+	if !strings.Contains(w.Body.String(), `"kinds":[6]`) {
+		t.Errorf("answered %q", w.Body.String())
 	}
 }
 

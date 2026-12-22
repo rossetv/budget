@@ -1,8 +1,10 @@
 # budget
 
-A private page on your own server that shows a household what is left of its budget for the day, week or
-month. It reads the bank accounts through [Enable Banking](https://enablebanking.com), read-only: it can
-never move money.
+A private page on your own server that shows a household what is left of its budget for the day, week or month.
+Beside that shared budget, each person has **Accounts**, every account they may see and what they keep by hand
+(shares, cash, anything else), private until shared, and a **Plan** of what comes in and goes out, which the
+bank ticks off. It reads the bank accounts through [Enable Banking](https://enablebanking.com), read-only: it
+can never move money.
 
 ![The page on a phone: what is left this week in euros, the same week in tenge, and a bank that needs reconnecting](docs/screens.svg)
 
@@ -13,22 +15,24 @@ and can ask Claude about it, which gets both amounts.
 Beyond the week's balance:
 
 - **Alerts** on the phone when the week is going over budget, a top-up is late, a regular payment changes
-  price or stops, or a category nears its limit; optionally what is left each evening.
+  price or stops, a category nears its limit, or something in your plan is late; optionally what is left each
+  evening.
 - **Regular payments**: the weekly and monthly payments found in the spending, and **Free to spend**, what
   is left less what they still take this period.
 - **Limits**: a weekly or monthly limit per category, with a warning at 80%.
 - **Trends**: the last 8 weeks or 6 months, compared, for everything or one category.
-- **Search** over every transaction, by text, person, category and a minimum amount.
+- **Search** over every transaction you may see, by text, person, category and a minimum amount.
 - **Category rules**: a purchase whose name contains some text gets a category before anyone picks it.
 
-They are in the account menu (the person's picture): Trends, Regular payments, Limits and Category rules.
+Accounts and Plan are in the account menu (the person's picture), as are Trends, Regular payments, Limits
+and Category rules, which are about the shared budget only.
 Search is the button in the transaction list's header. Alerts are switched on, per device, in Your profile.
 On an iPhone, add budget to the Home Screen first (Share, Add to Home Screen), open it from there and sign in
 once: Safari only allows alerts to a Home Screen app.
 
 ## How it fits together
 
-![Alex, Sam and Claude reach budget through Cloudflare Access and your proxy; budget reads the banks through Enable Banking, the rates from the National Bank of Kazakhstan, and keeps everything in /data](docs/how-it-fits.svg)
+![Alex, Sam and Claude reach budget through Cloudflare Access and your proxy; budget reads the banks through Enable Banking, the rates from the National Bank of Kazakhstan and, only with a key, share prices from Alpha Vantage; it shows everyone the shared budget and each person what is theirs or shared with them, and keeps everything in /data](docs/how-it-fits.svg)
 
 ## Try it
 
@@ -36,8 +40,9 @@ once: Safari only allows alerts to a Home Screen app.
 go run ./cmd/dev
 ```
 
-The whole app on http://127.0.0.1:8080, against a pretend bank and a made-up household (Alex, Sam).
-`-state`, `-as`, `-day` and `-port` pick what to show; a wrong state name lists them all.
+The whole app on http://127.0.0.1:8080, against a pretend bank and a made-up household (Alex, Sam, Jamie).
+`-state`, `-as`, `-day` and `-port` pick what to show; a wrong state name lists them all, and
+`-state several-accounts` shows Accounts and a plan.
 
 ## Deploy
 
@@ -84,10 +89,10 @@ Three Access applications on the same host, each with its own audience tag (the 
 | Application | Path | Who |
 |---|---|---|
 | site | `/` | everyone in the household |
-| connect | `/connect` | the owner only |
+| connect | `/connect` | the admin only |
 | mcp | `/mcp` | everyone who uses Claude |
 
-Bank approval pages are reached only through `/connect`, so only the owner can link a bank, and a sign-in
+Bank approval pages are reached only through `/connect`, so only the admin can link a bank, and a sign-in
 for one part opens no other.
 
 ## First setup
@@ -100,12 +105,16 @@ for one part opens no other.
 2. Open the site and enter it. You become the admin; add the others.
 3. Pick the country and bank, and approve on the bank's page. Link every account at that bank in the
    Enable Banking application first: an account not linked then is not read.
-4. Tick the accounts you spend from, say from when to track (this month, everything the bank gives, or a
-   day you choose), and confirm the budget it found, or set one by hand.
+4. Tick the accounts you spend from: these count in the shared budget, and everyone in the household sees them;
+   the others are private to you, in Accounts. Say from when to track (this month, everything the bank gives, or
+   a day you choose), and confirm the budget it found, or set one by hand.
 
-In Settings the admin can move the tracking start (earlier purchases are hidden, never deleted), give each
-budget a first day, so that earlier times can have their own, and pick each person's cards from a list that
-can be searched. Each person picks their currency in their profile.
+In Settings the admin can move the tracking start (earlier purchases are hidden from the shared budget, never
+deleted), give each budget a first day, so that earlier times can have their own, and pick each person's cards
+from a list that can be searched. Each person picks their currency in their profile.
+
+For share prices, the admin pastes a free [Alpha Vantage](https://www.alphavantage.co/support/#api-key) key
+in Settings, under Share prices. There is no setting for it. Without one, prices are typed by hand.
 
 ## Claude
 
@@ -113,16 +122,24 @@ Each person adds `https://budget.example.test/mcp` as a connector in Claude and 
 They see only what the page lets them see.
 
 Claude can read the budget, the periods, purchases, categories and merchants, and total spending by category,
-merchant, week, month or budget period. It can also change the household's categories, a purchase's category,
-a merchant's name or default category, category limits, category rules, whether a regular payment is left
-out, and your own name, currency and time zone. It also reads the regular payments, the limits and the rules,
-spending trends, and searches every transaction (`find_purchases`). Changing the budget, the
-tracking start and which accounts count is for the admin only; Claude refuses members. Claude asks before
-deleting a category or changing one of those three. Every change is answered with what it was before and after,
-but the app keeps no history. Categories and merchants are shared, so a change reaches purchases outside a
-member's look-back too. Claude never moves money. It asks the bank only when you ask it for fresh figures,
-as pulling down on the page does, and you aren't at the bank then, so each ask uses one of the few reads a day
-the bank allows without you. A newly counted account shows up at the next read.
+merchant, week, month or budget period. It also reads the regular payments, the limits and the rules, spending
+trends, and searches the shared budget's transactions (`find_purchases`). It reads their accounts and those
+shared with them, looking for words in one account's statement at a time (`list_account_transactions`), what
+they keep by hand and their plan.
+
+It can change the household's categories, a purchase's category, note and receipt, a merchant's name or default
+category, category limits, category rules, whether a regular payment is left out, your own name, currency and
+time zone, what you keep by hand and your plan. Changing the budget, the tracking start and which accounts
+count is for the admin only; Claude refuses members. Who sees anything, whose an account is and the price key
+are left to you, in the app: Claude can make an account count only if everyone sees it already, one it stops
+counting stays seen by everyone, and it cannot read or set the key.
+
+Claude asks before deleting a category, changing the budget, the tracking start or which accounts count, or
+removing a thing kept by hand or a line of the plan. Every change is answered with what it was before and
+after, but the app keeps no history. Categories and merchants are shared, so a change reaches purchases
+outside a member's look-back too. Claude never moves money. It asks the bank only when you ask it for fresh
+figures, as pulling down on the page does, and you aren't at the bank then, so each ask uses one of the few
+reads a day the bank allows without you. A newly counted account shows up at the next read.
 
 1. Switch on **Managed OAuth** for the `/mcp` application (Zero Trust > Access controls > Applications >
    the `/mcp` application > Edit > Advanced settings). It is off by default. The app already checks the
@@ -140,11 +157,12 @@ the bank allows without you. A newly counted account shows up at the next read.
 
 ## Backups
 
-`/data` holds `budget.db`, `session.json` (each bank's session), `push.json` (the key alerts are signed with)
-and `backups/`. A copy goes into `backups/` each day, and the newest 14 are kept. Copies hold neither the
-bank key nor any session, nor `push.json`. Without it, alerts stop reaching a device until its owner next
-opens the app, which subscribes it again with the kinds it remembers (notification permission must still be
-granted).
+`/data` holds `budget.db`, `session.json` (each bank's session), `push.json` (the key alerts are signed with),
+`price-key.json` (the share price key, once set) and `backups/`. A copy goes into `backups/` each day, and the
+newest 14 are kept. Copies hold neither the bank key nor any session, nor `push.json`, nor `price-key.json`:
+after losing the data folder, set the price key again. Without `push.json`, alerts stop reaching a device until
+its owner next opens the app, which subscribes it again with the kinds it remembers (notification permission
+must still be granted).
 
 Before an update changes the form of the database, the app also keeps its copy as it was, as
 `backups/budget-version-N.db`, which is never thinned out. If that copy cannot be made, the update does not start.
@@ -179,7 +197,8 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 ## Limits
 
 - Only Revolut in Ireland, with a euro account, has been tried with a real bank.
-- Accounts count in one currency, and personal accounts only: not credit cards or overdrafts.
+- The accounts that count share one currency. Personal accounts only: a card or a loan is in no total.
+- Share prices are the last market close, and 15 different tickers are priced a day.
 - A monthly budget is found after about 3 months, since matching needs the same transfer three times.
   Until then, set it by hand.
 - The list shows every transaction, but only the bank's word on a declined or cancelled payment: many banks send none.
@@ -194,10 +213,17 @@ The Go types and the paths between the parts are in [docs/contract.md](docs/cont
 
 ## Privacy
 
-Nothing leaves the machine except calls to `api.enablebanking.com`, the Cloudflare Access team host and,
-while someone sees another currency, `nationalbank.kz` for the day's rates, which is sent only a date
-(`HTTPS_PROXY` is honoured). The first time somebody picks another currency, the app asks for about 400 past
-days, one date each, over about 20 minutes. Its terms of use were not checked: read them before you run the app.
+Whoever runs the server can read its database, whatever the app shows: every account, private ones too.
+
+Nothing leaves the machine except calls to `api.enablebanking.com`, the Cloudflare Access team host,
+`nationalbank.kz` for the day's rates, which is sent only a date, and, once a price key is set,
+`www.alphavantage.co` (`HTTPS_PROXY` is honoured). On a new install the app asks the National Bank for about
+400 past days, one date each, over about 7 minutes. Its terms of use were not checked: read them before you
+run the app.
+
+The price source is sent the key, what someone types to find a ticker, when they type it, the ticker they pick,
+and the tickers held: when a holding is added and once a day from 06:00 UTC. It is not told how many anyone has,
+or whose they are. While nobody holds any, it is asked for `IBM`, its own documentation's example.
 
 Alerts add one more contact, only once someone has switched them on: the app posts each alert to the push
 service of that person's device, so allow these hosts if you use an egress proxy (`HTTPS_PROXY` is honoured):
@@ -209,6 +235,6 @@ for the same alert, so it can tell that two messages are about the same thing.
 Bank text is treated as untrusted, and entry text never goes into the log or
 an error.
 
-The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids) goes to each person's
-Claude, so it is held by Anthropic under that person's own Claude account and terms, not by this server.
-Add the connector only for people who are fine with that.
+The one exception is Claude. What `/mcp` answers (purchases, IBANs, transaction ids, balances, things kept by
+hand, the plan) goes to each person's Claude, so it is held by Anthropic under that person's own Claude account
+and terms, not by this server. Add the connector only for people who are fine with that.

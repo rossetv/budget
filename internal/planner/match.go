@@ -1,0 +1,417 @@
+package planner
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// Payment is one movement of money in an account.
+type Payment struct {
+	ID     string
+	Day    model.Date
+	Amount model.Cents // above 0 came in, below 0 went out
+	Words  string      // the bank's own words for it
+}
+
+// Account is what the person may see of one account.
+type Account struct {
+	From     model.Date // the first day they can see back to
+	Read     model.Date // the day it was last read; empty if never
+	Payments []Payment
+}
+
+// Tick is what the person said by hand of one due time.
+type Tick struct {
+	Line   string
+	Due    model.Date
+	Paid   bool
+	Amount *model.Cents // the real amount, nil when none was given
+	Day    model.Date   // of the payment the amount was picked from, or empty
+	// Made is the currency Amount was given in, empty when that is the line's. InLine is then its worth in the
+	// line's currency, nil without a rate.
+	Made   string
+	InLine *model.Cents
+}
+
+// Plan is a person's lines with everything that says what became of them.
+type Plan struct {
+	Lines    []Line
+	Accounts map[string]Account // by stable id, only those the person may see
+	Ticks    []Tick
+	Today    model.Date
+}
+
+// State is what became of a due time, or of a line in a month.
+type State string
+
+const (
+	StatePaid       State = "paid" // money in has arrived
+	StateDue        State = "due"
+	StateLate       State = "late"
+	StateAside      State = "aside"       // a line only: set aside until its month
+	StateUnknown    State = "unknown"     // the accounts cannot say
+	StateOtherMonth State = "other-month" // a line only: nothing falls due this month
+)
+
+// By is who says a time was paid.
+type By string
+
+const (
+	ByBank By = "bank"
+	ByHand By = "hand"
+)
+
+// Time is one due time of a line and what became of it.
+type Time struct {
+	Due     model.Date
+	State   State
+	Day     model.Date   // of the payment; empty without one
+	Payment string       // the payment's id; empty without one
+	Amount  *model.Cents // the real amount once paid, in the line's currency; nil without a rate to it
+	Made    *Tick        // the hand tick, where its amount was given in another currency than the line's
+	By      By
+	Over    *model.Cents // real less planned, only where the difference is worth saying
+}
+
+// Fits says whether a payment in the account could be one of the line's.
+func (l Line) Fits(account string, p Payment) bool {
+	_, ok := l.Fit(account, p)
+	return ok
+}
+
+// How a payment's words speak for a line, best first.
+const (
+	learnedWords = iota
+	nameWords
+	noWords
+)
+
+// Fit is Fits, with how the payment's words speak for the line: the less, the better.
+func (l Line) Fit(account string, p Payment) (words int, ok bool) {
+	if !l.takes(account, p) {
+		return noWords, false
+	}
+	amount := abs(p.Amount)
+	// Words allow half to double the planned amount.
+	if words = l.wording(p.Words); words != noWords && 2*amount >= l.Amount && amount <= 2*l.Amount {
+		return words, true
+	}
+	percent := model.Cents(1)
+	if l.Varies {
+		percent = 25
+	}
+	return noWords, 100*abs(amount-l.Amount) <= percent*l.Amount
+}
+
+// takes says that the payment is in the line's account and goes its way.
+func (l Line) takes(account string, p Payment) bool {
+	return l.Account != "" && l.Account == account && p.Amount != 0 && (p.Amount > 0) == l.Incoming
+}
+
+// Learned says that a payment of these words is one the line was taught.
+func (l Line) Learned(words string) bool { return l.wording(words) == learnedWords }
+
+// Named says that a payment of these words is found by the line's name, not by words it was taught.
+func (l Line) Named(words string) bool { return l.wording(words) == nameWords }
+
+// bankWords are written on any payment, so they tell none apart.
+var bankWords = []string{"bank", "card", "credit", "debit", "direct", "order", "payment", "purchase", "reference", "sepa", "standing", "transfer"}
+
+// wording says how a payment's words speak for the line: by the words learned for it, else by its name.
+func (l Line) wording(payment string) int {
+	have := fields(payment)
+	learned := telling(l.Words)
+	missing := func(from []string) func(string) bool {
+		return func(w string) bool { return !slices.Contains(from, w) }
+	}
+	// Short words are in too many payments, unless they are all this one says.
+	enough := slices.ContainsFunc(learned, func(w string) bool { return len([]rune(w)) >= 4 }) ||
+		!slices.ContainsFunc(telling(payment), missing(learned))
+	if len(learned) > 0 && enough && !slices.ContainsFunc(learned, missing(have)) {
+		return learnedWords
+	}
+	if namedIn(fields(l.Name), have) {
+		return nameWords
+	}
+	return noWords
+}
+
+// telling gives the words that can tell one payment from another: not a bank's own, and not a reference, which has
+// a digit in it and is not repeated by the next payment.
+func telling(text string) []string {
+	return slices.DeleteFunc(fields(text), func(w string) bool {
+		return strings.ContainsFunc(w, unicode.IsDigit) || slices.Contains(bankWords, w)
+	})
+}
+
+// namedIn says that a name's words speak for a payment: any one of 4 letters or more, and when the name has none
+// that long, all of them, since a short word such as "and" is in too many payments.
+func namedIn(name, have []string) bool {
+	short, all := true, len(name) > 0
+	for _, w := range name {
+		in := slices.Contains(have, w)
+		all = all && in
+		if len([]rune(w)) >= 4 {
+			if in {
+				return true
+			}
+			short = false
+		}
+	}
+	return short && all
+}
+
+var accents = func() *strings.Replacer {
+	var pairs []string
+	for plain, accented := range map[string]string{
+		"a": "àáâãäåāăą", "c": "çćĉċč", "d": "ďđ", "e": "èéêëēĕėęě", "g": "ĝğġģ", "h": "ĥħ",
+		"i": "ìíîïĩīĭįı", "j": "ĵ", "k": "ķ", "l": "ĺļľŀł", "n": "ñńņň", "o": "òóôõöøōŏő", "r": "ŕŗř",
+		"s": "śŝşšș", "t": "ţťŧț", "u": "ùúûüũūŭůűų", "w": "ŵ", "y": "ýÿŷ", "z": "źżž",
+	} {
+		for _, r := range accented {
+			pairs = append(pairs, string(r), plain)
+		}
+	}
+	return strings.NewReplacer(append(pairs, "ß", "ss", "æ", "ae", "œ", "oe")...)
+}()
+
+// fields gives the words of a text without their case or accents, whether an accent is written with its letter or after it.
+func fields(text string) []string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, accents.Replace(strings.ToLower(text)))
+	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+type dueKey struct {
+	line string
+	due  model.Date
+}
+
+type paymentKey struct{ account, id string }
+
+// slot is a due time while payments are being shared out.
+type slot struct {
+	line    int
+	due     model.Date
+	tick    *Tick
+	payment *Payment
+}
+
+type pair struct {
+	slot    *slot
+	payment *Payment
+	words   int
+	off     float64 // the difference from the planned amount, as a share of it
+	days    int
+	picked  bool // of the day of the payment the person picked
+}
+
+// Match gives, for each line in order, its due times from one day to another with what became of them.
+// Nothing is kept between calls, and the order of the payments does not matter.
+func (p Plan) Match(from, to model.Date) [][]Time {
+	ticks := map[dueKey]*Tick{}
+	for i := range p.Ticks {
+		ticks[dueKey{p.Ticks[i].Line, p.Ticks[i].Due}] = &p.Ticks[i]
+	}
+	// A payment can belong to a time two months back or one month on, so those compete for it too.
+	first := monthsOn(firstOfMonth(from), -2)
+	last := lastOfMonth(monthsOn(firstOfMonth(to), 1))
+	var slots []*slot
+	for i, l := range p.Lines {
+		for _, due := range l.Due(first, last) {
+			slots = append(slots, &slot{line: i, due: due, tick: ticks[dueKey{l.ID, due}]})
+		}
+	}
+
+	used := map[paymentKey]bool{}
+	// What the person gave an amount for is shared out first: it takes a payment of exactly that amount or none.
+	p.share(slots, used, func(s *slot, account string, pay Payment) (int, bool) {
+		l := p.Lines[s.line]
+		if s.tick == nil || !s.tick.Paid || s.tick.Amount == nil || s.tick.Made != "" || !l.takes(account, pay) || abs(pay.Amount) != *s.tick.Amount {
+			return noWords, false
+		}
+		return l.wording(pay.Words), true
+	})
+	p.share(slots, used, func(s *slot, account string, pay Payment) (int, bool) {
+		if s.tick != nil && (!s.tick.Paid || s.tick.Amount != nil) || p.Lines[s.line].ByHand {
+			return noWords, false
+		}
+		return p.Lines[s.line].Fit(account, pay)
+	})
+
+	out := make([][]Time, len(p.Lines))
+	for _, s := range slots {
+		if s.due >= from && s.due <= to {
+			out[s.line] = append(out[s.line], p.time(s))
+		}
+	}
+	return out
+}
+
+// share gives payments to times, the best pairs first, each of both used once. A time past its day and left without
+// one then takes a rival's where the rival can move to another.
+func (p Plan) share(slots []*slot, used map[paymentKey]bool, fit func(*slot, string, Payment) (int, bool)) {
+	var pairs []pair
+	for _, s := range slots {
+		l := p.Lines[s.line]
+		account := p.Accounts[l.Account]
+		if s.payment != nil || len(account.Payments) == 0 {
+			continue
+		}
+		from, to, ok := l.Window(s.due)
+		if !ok {
+			continue
+		}
+		for i := range account.Payments {
+			pay := &account.Payments[i]
+			picked := s.tick != nil && s.tick.Day == pay.Day
+			// A line's day may have changed since its payment was picked.
+			if !picked && (pay.Day < from || pay.Day > to) || used[paymentKey{l.Account, pay.ID}] {
+				continue
+			}
+			words, ok := fit(s, l.Account, *pay)
+			if !ok {
+				continue
+			}
+			pairs = append(pairs, pair{
+				slot: s, payment: pay, words: words,
+				off:  float64(abs(abs(pay.Amount)-l.Amount)) / float64(l.Amount),
+				days: abs(s.due.DaysTo(pay.Day)), picked: picked,
+			})
+		}
+	}
+	rank := func(x pair) int {
+		if x.picked {
+			return 0
+		}
+		return 1
+	}
+	slices.SortFunc(pairs, func(a, b pair) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.words, b.words), cmp.Compare(a.off, b.off), cmp.Compare(a.days, b.days),
+			cmp.Compare(a.slot.line, b.slot.line), cmp.Compare(a.slot.due, b.slot.due),
+			cmp.Compare(a.payment.Day, b.payment.Day), cmp.Compare(a.payment.ID, b.payment.ID))
+	})
+	paymentOf := func(x pair) paymentKey { return paymentKey{p.Lines[x.slot.line].Account, x.payment.ID} }
+	options := map[*slot][]pair{} // each time's pairs, best first
+	held := map[paymentKey]pair{} // only what was shared out now can move
+	give := func(x pair) {
+		x.slot.payment, used[paymentOf(x)], held[paymentOf(x)] = x.payment, true, x
+	}
+	var order []*slot
+	for _, x := range pairs {
+		if options[x.slot] == nil {
+			order = append(order, x.slot)
+		}
+		options[x.slot] = append(options[x.slot], x)
+		if x.slot.payment == nil && !used[paymentOf(x)] {
+			give(x)
+		}
+	}
+
+	// take finds s a payment whose words are no worse than worst, moving its holder on, and so on down the chain.
+	var take func(s *slot, worst int, tried map[paymentKey]bool) bool
+	take = func(s *slot, worst int, tried map[paymentKey]bool) bool {
+		for _, x := range options[s] {
+			key := paymentOf(x)
+			if x.words > worst || tried[key] {
+				continue
+			}
+			if used[key] {
+				rival, movable := held[key]
+				// What its holder has on better words than this time has for it is rightly the holder's.
+				if !movable || x.words > rival.words || rival.picked && !x.picked {
+					continue
+				}
+				tried[key] = true
+				if !take(rival.slot, rival.words, tried) {
+					continue
+				}
+			}
+			give(x)
+			return true
+		}
+		return false
+	}
+	// What one search could not move, the next cannot either, until one has changed who holds what.
+	tried := map[paymentKey]bool{}
+	for _, s := range order {
+		// One not due yet waits, unless the person has said what it was paid with.
+		if s.payment == nil && (s.due < p.Today || s.tick != nil && s.tick.Amount != nil) {
+			if take(s, noWords, tried) {
+				clear(tried)
+			}
+		}
+	}
+}
+
+func (p Plan) time(s *slot) Time {
+	l := p.Lines[s.line]
+	t := Time{Due: s.due}
+	if s.payment == nil && (s.tick == nil || !s.tick.Paid) {
+		t.State = p.unpaid(l, s)
+		// Nobody could have paid by a day that was past when the line got it.
+		if t.State == StateLate && t.Due < l.Changed {
+			t.State = StateDue
+		}
+		return t
+	}
+	t.State, t.By = StatePaid, ByBank
+	amount := l.Amount
+	if s.payment != nil {
+		t.Day, t.Payment, amount = s.payment.Day, s.payment.ID, abs(s.payment.Amount)
+	}
+	if s.tick != nil {
+		t.By = ByHand
+		switch {
+		case s.tick.Made == "":
+			if s.tick.Amount != nil {
+				amount = *s.tick.Amount
+			}
+		case s.tick.InLine == nil:
+			t.Made = s.tick
+			return t
+		default:
+			t.Made, amount = s.tick, *s.tick.InLine
+		}
+	}
+	t.Amount = &amount
+	// A line that varies has to be more than 15% off.
+	if over := amount - l.Amount; over != 0 && (!l.Varies || 100*abs(over) > 15*l.Amount) {
+		t.Over = &over
+	}
+	return t
+}
+
+func (p Plan) unpaid(l Line, s *slot) State {
+	if s.due >= p.Today {
+		return StateDue
+	}
+	byHand := l.ByHand || l.Account == ""
+	// Nobody could have ticked a time that was past when the line was made.
+	if byHand && s.tick == nil && s.due < l.Created {
+		return StateDue
+	}
+	// What the person said, or has to say, does not wait for a bank.
+	if byHand || s.tick != nil {
+		return StateLate
+	}
+	// Nothing is known of an account that cannot be seen: it has never been read, as far as this goes.
+	account := p.Accounts[l.Account]
+	// It may have been paid before what can be seen, or since the last read; one on the due day may be too early.
+	if from, _, _ := l.Window(s.due); from < account.From || account.Read <= s.due {
+		return StateUnknown
+	}
+	return StateLate
+}
+
+func abs[T ~int | ~int64](n T) T {
+	return max(n, -n)
+}

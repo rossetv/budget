@@ -66,15 +66,60 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request, _ model.Person
 	return writeJSON(w, settings)
 }
 
-func (s *server) count(w http.ResponseWriter, r *http.Request, _ model.Person) error {
+func (s *server) count(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	var c model.AccountsChange
 	if err := decode(r, &c); err != nil {
 		return err
 	}
-	if err := s.reader.Count(r.Context(), c.Accounts, visitor(r)); err != nil {
+	if c.Was == nil {
+		return badField("was")
+	}
+	was, err := s.stood(r.Context(), me, c.Was)
+	if err != nil {
+		return err
+	}
+	if err := s.reader.Count(r.Context(), model.CountChoice{Accounts: c.Accounts, Confirmed: c.Confirm, Was: was}, visitor(r)); err != nil {
 		return err
 	}
 	return noContent(w)
+}
+
+// stood is how the accounts that count now, or counted when the page was drawn, must stand for its list to hold.
+func (s *server) stood(ctx context.Context, me model.Person, counted []string) (map[string]model.Standing, error) {
+	seen, err := s.store.SeenAccounts(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	people, err := s.store.People(ctx)
+	if err != nil {
+		return nil, err
+	}
+	was := map[string]model.Standing{}
+	here := map[string]bool{}
+	for _, a := range seen {
+		here[a.Hash] = true
+		if !a.Counts {
+			continue
+		}
+		// Everyone but its owner sees one that counts.
+		var viewers []int64
+		for _, p := range people {
+			if p.ID != a.Owner {
+				viewers = append(viewers, p.ID)
+			}
+		}
+		was[a.Hash] = model.Standing{People: viewers}
+	}
+	for _, hash := range counted {
+		// Disconnected or hidden since: answered alike, so that neither is told apart.
+		if !here[hash] {
+			return nil, model.ErrChanged
+		}
+		standing := was[hash]
+		standing.Counts = true
+		was[hash] = standing
+	}
+	return was, nil
 }
 
 // bankFailure is a bank or Enable Banking that did not answer, which only the admin's own asking reports.

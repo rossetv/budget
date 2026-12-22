@@ -106,6 +106,11 @@ var states = []state{
 	{"profile-admin", alex, "/", "open the profile from the menu", usual},
 	{"profile-member", sam, "/", "open the profile from the menu", usual},
 
+	{"several-accounts", alex, "/", "Alex's private and shared accounts, things kept by hand and a plan; -as sam or jamie shows what a member sees", severalAccounts},
+	{"several-no-key", alex, "/", "the same, with no key for share prices", severalNoKey},
+	{"several-no-plan", alex, "/", "the same accounts with no plan, and ten payments that repeat", severalNoPlan},
+	{"several-stale", alex, "/", "a week on: share prices not fetched, one bank to connect again and one that does not answer", severalStale},
+
 	{"setup", alex, "/setup", "nothing is set up or connected; the code is in the log", fresh},
 	{"setup-claim", alex, "/setup", "the code is in the log", fresh},
 	{"setup-admin", alex, "/setup", "", claimed},
@@ -329,11 +334,11 @@ func budgetStep(what func() devbank.Ledger) func(context.Context, *household) er
 	}
 }
 
-// budgetStepPlain has the one account at Sample Savings, which counts by itself, and nothing that
-// comes regularly.
+// budgetStepPlain has the one account at Sample Savings counting, and nothing that comes
+// regularly.
 func budgetStepPlain(ctx context.Context, h *household) error {
 	h.bank.Serve(devbank.Plain("USD").At(h.start))
-	return inTurn(ctx, h.moveIn, h.approveSample, h.trackEverything)
+	return inTurn(ctx, h.moveIn, h.approveSample, h.countEveryday, h.trackEverything)
 }
 
 // now connects the bank and reads it at once.
@@ -418,7 +423,7 @@ func slow(ctx context.Context, h *household) error {
 		return err
 	}
 	h.bank.SlowDown(devbank.Example, slowRead)
-	return h.reader.Count(ctx, []string{devbank.Main}, visitor)
+	return h.reader.Count(ctx, model.CountChoice{Accounts: []string{devbank.Main}, Confirmed: []string{devbank.Main}}, visitor)
 }
 
 func disconnected(ctx context.Context, h *household) error {
@@ -529,7 +534,7 @@ func closed(ctx context.Context, h *household) error {
 func plain(currency string) func(context.Context, *household) error {
 	return func(ctx context.Context, h *household) error {
 		h.bank.Serve(devbank.Plain(currency).At(h.start))
-		return inTurn(ctx, h.moveIn, h.approveSample, h.weekly(250_00), h.settle)
+		return inTurn(ctx, h.moveIn, h.approveSample, h.countEveryday, h.weekly(250_00), h.settle)
 	}
 }
 
@@ -538,7 +543,7 @@ func plain(currency string) func(context.Context, *household) error {
 func noBalance(ctx context.Context, h *household) error {
 	h.noBalances.Store(true)
 	h.bank.Serve(devbank.Plain("EUR").At(h.start))
-	return inTurn(ctx, h.moveIn, h.approveSample, h.settle)
+	return inTurn(ctx, h.moveIn, h.approveSample, h.countEveryday, h.settle)
 }
 
 // manyCards has 25 cards at Example Bank: 14 used lately, 6 only before tracking began 8 weeks ago, and 5
@@ -608,7 +613,7 @@ func rich(ctx context.Context, h *household) error {
 // byHand is Alex alone, with one account and no pockets, and a budget set by hand from Fridays.
 func byHand(ctx context.Context, h *household) error {
 	h.bank.Serve(devbank.Plain("USD").At(h.start))
-	return inTurn(ctx, h.alone, h.approveSample, h.weekly(170_00), h.settle)
+	return inTurn(ctx, h.alone, h.approveSample, h.countEveryday, h.weekly(170_00), h.settle)
 }
 
 // month has the admin pick the pay that comes monthly from outside as the budget.

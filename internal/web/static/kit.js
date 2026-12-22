@@ -256,6 +256,11 @@
   // the decimals out. Its own currency is the household's only one, so its plainest symbol is clear.
   function cash(amount, { code, decimals }, whole = false) {
     const value = amount / 10 ** decimals;
+    // With no currency to name, the figure stands alone: Intl refuses an empty code.
+    if (!code) {
+      const digits = whole ? 0 : decimals;
+      return value.toLocaleString('en-IE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
     return format(code, whole ? 0 : decimals, 'narrowSymbol').format(whole ? Math.round(value) : value);
   }
   // An amount without the digits after the point when they are all zero, as in "€450 every Monday".
@@ -269,13 +274,65 @@
           .formatToParts(0)
           .find((part) => part.type === 'currency').value
       : '';
-  // What someone typed, such as "€1,250.50", in the currency's smallest unit, or null when it is no amount.
-  // Only a currency's symbol or code may come before the digits, so "-5" is refused, not read as 5.
+  // How many digits a currency's smallest unit has, as the server counts it.
+  const decimalsOf = (code) =>
+    /^(BIF|CLP|DJF|GNF|ISK|JPY|KMF|KRW|PYG|RWF|UGX|UYI|VND|VUV|XAF|XOF|XPF)$/.test(code)
+      ? 0
+      : /^(BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(code)
+        ? 3
+        : /^(CLF|UYW)$/.test(code)
+          ? 4
+          : 2;
+  // "euros", "US dollars": the plural name of a currency; empty for none, the code for one with no name.
+  function currencyName(code) {
+    if (!/^[A-Z]{3}$/.test(code)) return code || '';
+    return format(code, 0, 'name')
+      .formatToParts(2)
+      .find((part) => part.type === 'currency').value;
+  }
+  // The person's decimal mark. Any that is not a comma counts as a point, which is all parseAmount reads.
+  const decimalMark = () =>
+    new Intl.NumberFormat(navigator.language, { numberingSystem: 'latn' }).format(1.5)[1] === ',' ? ',' : '.';
+  // A number as a field shows it, so that parseAmount reads it back. least is the fewest decimals shown; grouped
+  // parts thousands where the mark is a point, a point parting them not being read back in every amount.
+  function writeNumber(value, digits, { least = value % 1 ? Math.min(2, digits) : 0, grouped = false } = {}) {
+    const comma = decimalMark() === ',';
+    return new Intl.NumberFormat(comma ? navigator.language : 'en-IE', {
+      numberingSystem: 'latn',
+      useGrouping: grouped && !comma,
+      minimumFractionDigits: least,
+      maximumFractionDigits: digits,
+    }).format(value);
+  }
+  // What someone typed, such as "€1,250.50" or "12,50 €", in the smallest unit of 10^-decimals, or null when it
+  // is no number. Only a currency's symbol or code may stand beside the digits, so "-5" is refused, not read as
+  // 5. A comma or point with three digits after it can part thousands or begin the decimals. In an amount of two
+  // decimals or fewer it is read as the page writes amounts, the comma parting thousands; where more are allowed,
+  // as in a price or a count of units, as the person's language writes them.
   function parseAmount(typed, decimals) {
-    const plain = typed.replace(/[\s,]/g, '').replace(/^[\p{Sc}\p{L}]+/u, '');
-    const match = /^(\d+)(?:\.(\d*))?$/.exec(plain);
-    if (!match || (match[2] || '').length > decimals) return null;
-    const value = Number(match[1] + (match[2] || '').padEnd(decimals, '0'));
+    // The nought a leading mark leaves out goes in first: after a symbol, as in "Rs.500", the point is not one.
+    const plain = typed
+      .replace(/[\s'’]/g, '')
+      .replace(/^(?=[.,]\d)/, '0')
+      .replace(/^[\p{Sc}\p{L}]+|(\p{Sc}|[A-Z]{3}|kr|zł|Ft|Kč|lei)$/gu, (mark, end) =>
+        // A currency the browser does not know has only its code for a name.
+        /^[A-Z]{3}$/.test(end) && currencyName(end) === end ? mark : '',
+      );
+    if (!/^\d+([.,]\d*)*$/.test(plain)) return null;
+    let [whole, fraction] = [plain, ''];
+    const last = Math.max(plain.lastIndexOf('.'), plain.lastIndexOf(','));
+    if (last >= 0) {
+      const mark = plain[last];
+      const mixed = plain.includes(mark === '.' ? ',' : '.');
+      const thousands =
+        !mixed &&
+        (plain.indexOf(mark) !== last ||
+          (/^[1-9]\d{0,2}[.,]\d{3}$/.test(plain) && (decimals > 2 ? mark !== decimalMark() : mark === ',')));
+      if (!thousands) [whole, fraction] = [plain.slice(0, last), plain.slice(last + 1)];
+    }
+    // Thousands are parted by one mark throughout, in threes, or in twos above the first three.
+    if (!/^(\d+|[1-9]\d{0,2}([.,])(\d{2,3}\2)*\d{3})$/.test(whole) || fraction.length > decimals) return null;
+    const value = Number(whole.replace(/\D/g, '') + fraction.padEnd(decimals, '0'));
     return Number.isSafeInteger(value) ? value : null;
   }
   // The amount is a decimal number as text; it keeps the digits it came with. Only the household's own
@@ -448,7 +505,7 @@
 
   // ---- banks
 
-  const KINDS = { current: 'Current account', savings: 'Savings' };
+  const KINDS = { current: 'Current account', savings: 'Savings', card: 'Credit card', loan: 'Loan' };
   const tile = (name) =>
     h('span.tile', { 'aria-hidden': 'true' }, ([...name.trim()][0] || '?').toUpperCase());
   const sky = () => h('.sky', { 'aria-hidden': 'true' }, h('i.glow.a'), h('i.glow.b'));
@@ -553,6 +610,15 @@
     'none-counts': 'Tick at least one account.',
     currencies: 'The accounts that count must all be in one currency.',
     unusable: 'The bank can’t read that account. Choose another one.',
+    'not-shared': 'Not everyone sees that account yet. It has to be shown to everyone before it can count.',
+    counts: 'This account counts in the shared budget, so everyone sees it. The admin can stop it counting first.',
+    changed: 'This had changed since, so look at it again.',
+    'no-price-key': 'Share prices aren’t being looked up. The admin can set that up in Settings, under Share prices.',
+    'key-refused': 'Alpha Vantage refused the key. Check it in Settings, under Share prices.',
+    'no-lookups': 'No more prices can be looked up today. Try again tomorrow.',
+    'too-soon': 'Too many prices were asked for at once. Try again in a minute.',
+    'unknown-ticker': 'Alpha Vantage knows no share by that ticker. Check it and search again.',
+    'price-source': 'Alpha Vantage can’t be reached right now. Try again in a few minutes.',
   };
   const words = (failure) =>
     failure.message_ ||
@@ -561,6 +627,15 @@
     'Something went wrong on the server. Try again in a moment.';
 
   // ---- forms
+
+  // What stands where a page or part of one did not load, with the way to try again where there is one.
+  const didNotLoad = (failure, again) =>
+    h(
+      '.none',
+      h('h3', 'This didn’t load'),
+      words(failure),
+      again && h('button.btn', { type: 'button', onclick: again }, h('span', 'Try again')),
+    );
 
   const field = (label, control, hint) =>
     h('.field.tall', h('label', h('b', label), control), hint && h('span.hint', hint));
@@ -727,7 +802,10 @@
     cash,
     wholeCash,
     currencySymbol,
+    decimalsOf,
+    currencyName,
     parseAmount,
+    writeNumber,
     money,
     addDays,
     daysBetween,
@@ -755,6 +833,7 @@
     Failure,
     api,
     words,
+    didNotLoad,
     field,
     select,
     choices,

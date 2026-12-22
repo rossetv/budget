@@ -384,6 +384,140 @@ UPDATE receipts SET kind = CASE
 	WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo'
 	WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf'
 	ELSE '' END;
+`, `
+-- An account belongs to one person, and a null owner is the admin, who can never be removed. catch_up asks
+-- the next read for the whole history again, which accounts that did not count have never had saved.
+ALTER TABLE accounts ADD COLUMN owner INTEGER REFERENCES people (id) ON DELETE SET NULL;
+ALTER TABLE accounts ADD COLUMN catch_up INTEGER NOT NULL DEFAULT 0;
+-- traced_from is the first day an account may be given traces for, null for no limit. stopped is the highest
+-- id of its booked entries when it last stopped counting, null if it never did: those up to it have met the rules.
+ALTER TABLE accounts ADD COLUMN traced_from TEXT;
+ALTER TABLE accounts ADD COLUMN stopped INTEGER;
+-- balance_read 0 is an unknown balance: none was asked for while an account did not count.
+UPDATE accounts SET balance_read = 0, catch_up = 1 WHERE counts = 0;
+
+-- Banks give cards and loans no kind until now. It is read from the word the label puts before the
+-- currency and the last digits, so that one a person named "Card" at a bank that gives it a type stays what
+-- it is. The label writes "Card" after the bank's text, or leaves it out when that whole text is the word in
+-- any letter case.
+WITH numbered AS (
+	SELECT hash, currency, CASE
+		WHEN name GLOB '* ([0-9])' THEN substr(name, 1, length(name) - 4)
+		WHEN name GLOB '* ([0-9][0-9])' THEN substr(name, 1, length(name) - 5)
+		ELSE name END AS n
+	FROM accounts WHERE kind = ''),
+ended AS (
+	SELECT hash, currency, CASE WHEN n GLOB '*, ending ????' THEN substr(n, 1, length(n) - 13) ELSE n END AS n FROM numbered),
+worded AS (
+	SELECT hash, ', ' || CASE WHEN currency <> '' AND substr(n, -length(currency) - 2) = ', ' || currency
+		THEN substr(n, 1, length(n) - length(currency) - 2) ELSE n END AS n FROM ended)
+UPDATE accounts SET kind = CASE WHEN worded.n GLOB '*, Card' OR lower(worded.n) = ', card' THEN 'card' ELSE 'loan' END
+	FROM worded WHERE accounts.hash = worded.hash AND (worded.n GLOB '*, Card' OR lower(worded.n) = ', card'
+		OR worded.n GLOB '*, Loan' OR lower(worded.n) = ', loan');
+
+-- Who else sees an account that does not count; the rows of one that counts mean nothing.
+CREATE TABLE account_viewers (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	person  INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	PRIMARY KEY (account, person)
+) STRICT;
+
+-- A thing kept by hand. units are in hundred-millionths of a share, price in millionths of the currency,
+-- amount in minor units. created is when it was added, or its shares were given another symbol or currency. first_*
+-- is what its own look gave on that day, before the first daily round after it: nobody else's holding is shown it.
+CREATE TABLE assets (
+	id       TEXT PRIMARY KEY,
+	owner    INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	kind     TEXT NOT NULL CHECK (kind IN ('shares', 'cash', 'other')),
+	name     TEXT NOT NULL,
+	symbol   TEXT,
+	exchange TEXT,
+	currency TEXT NOT NULL,
+	units    INTEGER,
+	price    INTEGER,
+	amount   INTEGER,
+	set_on   TEXT NOT NULL,
+	created  INTEGER NOT NULL,
+	first_asked     INTEGER NOT NULL DEFAULT 0 CHECK (first_asked IN (0, 1)),
+	first_listed_in TEXT,
+	first_price     INTEGER,
+	first_day       TEXT
+) STRICT;
+CREATE TABLE asset_viewers (
+	asset  TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	PRIMARY KEY (asset, person)
+) STRICT;
+
+-- What the daily round gave, which every holder sees. listed_in is the currency as the price source writes it, pence
+-- (GBX) included; price is in millionths; answered_at is when the last round that gave a price began.
+CREATE TABLE prices (
+	symbol      TEXT PRIMARY KEY,
+	name        TEXT NOT NULL DEFAULT '',
+	exchange    TEXT NOT NULL DEFAULT '',
+	listed_in   TEXT NOT NULL DEFAULT '',
+	price       INTEGER,
+	day         TEXT,
+	asked_at    INTEGER,
+	answered_at INTEGER
+) STRICT;
+CREATE TABLE price_lookups (
+	day       TEXT PRIMARY KEY,
+	by_people INTEGER NOT NULL DEFAULT 0,
+	by_loop   INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- account is the account's stable id and no foreign key, so that a bank linked again finds its lines.
+-- weekday counts from Monday as 1, monthday 31 is the last day, and words are the bank's own for the payment.
+CREATE TABLE plan_lines (
+	id       TEXT PRIMARY KEY,
+	person   INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	incoming INTEGER NOT NULL CHECK (incoming IN (0, 1)),
+	name     TEXT NOT NULL,
+	amount   INTEGER NOT NULL,
+	currency TEXT NOT NULL,
+	varies   INTEGER NOT NULL CHECK (varies IN (0, 1)),
+	every    TEXT NOT NULL CHECK (every IN ('week', '2weeks', '4weeks', 'month', '3months', 'year', 'once')),
+	weekday  INTEGER CHECK (weekday BETWEEN 1 AND 7),
+	monthday INTEGER CHECK (monthday BETWEEN 1 AND 31),
+	start    TEXT,
+	section  TEXT NOT NULL DEFAULT '',
+	grp      TEXT NOT NULL DEFAULT '',
+	account  TEXT NOT NULL DEFAULT '',
+	by_hand  INTEGER NOT NULL DEFAULT 0 CHECK (by_hand IN (0, 1)),
+	words    TEXT NOT NULL DEFAULT '',
+	created  INTEGER NOT NULL,
+	-- When it last changed in when it falls due or where its payments are looked for, or NULL: no day before is late.
+	changed  INTEGER,
+	place    INTEGER NOT NULL,
+	CHECK (CASE every
+		WHEN 'week' THEN weekday IS NOT NULL AND monthday IS NULL AND start IS NULL
+		WHEN 'month' THEN weekday IS NULL AND monthday IS NOT NULL AND start IS NULL
+		ELSE weekday IS NULL AND monthday IS NULL AND start IS NOT NULL END)
+) STRICT;
+CREATE TABLE plan_viewers (
+	owner  INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	PRIMARY KEY (owner, person)
+) STRICT;
+CREATE TABLE plan_ticks (
+	line   TEXT NOT NULL REFERENCES plan_lines (id) ON DELETE CASCADE,
+	due    TEXT NOT NULL,
+	paid   INTEGER NOT NULL CHECK (paid IN (0, 1)),
+	amount INTEGER,
+	-- The currency the amount was given in: the line's may change afterwards.
+	currency TEXT NOT NULL DEFAULT '',
+	-- The account of the payment the amount was picked from, which not everyone shown the plan may see.
+	account TEXT NOT NULL DEFAULT '',
+	-- That payment's day, for the same reason: a look-back may end after it.
+	day TEXT NOT NULL DEFAULT '',
+	-- The line's words before this tick taught it others, and those: both NULL for one that taught none.
+	was    TEXT,
+	taught TEXT,
+	-- The due day it was first for, or NULL while that is due: it goes back there when the line's days do.
+	said   TEXT,
+	PRIMARY KEY (line, due)
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/prices"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
@@ -42,10 +43,12 @@ type household struct {
 	reader *reader.Reader
 	view   *view.View
 	rates  *fx.Service
+	prices *prices.Service
 
 	noBalances atomic.Bool // the banks answer every balance with none
 	noRates    atomic.Bool // the rate source answers every day without rates
 	ratesAsked atomic.Int64
+	noPrices   atomic.Bool // the price source is down
 
 	bankAddress string
 	bankServer  *http.Server
@@ -79,13 +82,15 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 	if err != nil {
 		return nil, errors.Join(err, listener.Close())
 	}
+	h.store.SetClock(h.clock.now)
 	h.bankAddress = "http://" + listener.Addr().String()
 	h.bankServer = &http.Server{Handler: h.bankHandler(), ReadHeaderTimeout: time.Minute}
 	go func() { _ = h.bankServer.Serve(listener) }()
 	client := bank.New(application, key, site, bank.WithBaseURL(h.bankAddress), bank.WithClock(h.clock.now))
 	h.reader = reader.New(h.store, client, figures, log, reader.WithClock(h.clock.now))
-	// The rates come from the pretend source beside the banks, never from the real one.
+	// The rates and the share prices come from pretend sources beside the banks, never from the real ones.
 	h.rates = fx.New(h.store, h.bankAddress, func() model.Date { return model.DateOf(h.clock.now().In(devbank.Zone)) }, log)
+	h.prices = prices.New(h.store, h.bankAddress, h.clock.now, log)
 	h.view = view.New(h.store, h.clock.now, view.WithFX(h.rates))
 	return h, nil
 }
@@ -97,6 +102,10 @@ func figures(l model.Ledger, now time.Time) model.Rules { return rules.New(l, no
 func (h *household) bankHandler() http.Handler {
 	rates := devbank.Rates()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/query" {
+			h.quotes(w, r)
+			return
+		}
 		if r.URL.Path == devbank.RatesPath {
 			h.ratesAsked.Add(1)
 			if h.noRates.Load() {
@@ -208,15 +217,20 @@ func (h *household) renew(ctx context.Context, bank string) error {
 
 // count ticks these accounts and no others, and waits for the read that starts.
 func (h *household) count(ctx context.Context, accounts ...string) error {
-	if err := h.reader.Count(ctx, accounts, visitor); err != nil {
+	if err := h.reader.Count(ctx, model.CountChoice{Accounts: accounts, Confirmed: accounts}, visitor); err != nil {
 		return err
 	}
 	return h.read(ctx)
 }
 
 // read asks every bank that may be asked, and joins a read already running. How each bank answered is
-// in the store.
-func (h *household) read(ctx context.Context) error { return h.reader.Refresh(ctx, visitor) }
+// in the store. A refresh does not wait for a bank with nothing that counts, and the set-up goes on to move
+// the clock, after which the pretend banks turn down a request signed before.
+func (h *household) read(ctx context.Context) error {
+	err := h.reader.Refresh(ctx, visitor)
+	h.reader.Wait()
+	return err
+}
 
 func (h *household) connection(ctx context.Context, bank string) (model.Connection, error) {
 	l, err := h.store.Ledger(ctx)
@@ -242,6 +256,7 @@ func (h *household) connect(ctx context.Context, at time.Time, l devbank.Ledger)
 func (h *household) approveExample(ctx context.Context) error { return h.approve(ctx, devbank.Example) }
 func (h *household) approveSample(ctx context.Context) error  { return h.approve(ctx, devbank.Sample) }
 func (h *household) countMain(ctx context.Context) error      { return h.count(ctx, devbank.Main) }
+func (h *household) countEveryday(ctx context.Context) error  { return h.count(ctx, devbank.Everyday) }
 
 // weekly sets the budget by hand, so much a week from Friday.
 func (h *household) weekly(amount model.Cents) func(context.Context) error {

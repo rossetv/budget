@@ -2,7 +2,8 @@
 
 For whoever changes one part of the app without reading the others. The types are in
 [internal/model](../internal/model): `page.go` is the JSON, `ports.go` the interfaces, `bank.go` and
-`people.go`, `budget.go` and `own.go` what is stored and how accounts are told apart. This page holds only what
+`people.go`, `budget.go` and `own.go` what is stored and how accounts are told apart, `sight.go`, `assets.go`,
+`prices.go` and `plans.go` what is private and the `view_*.go` files their pages. This page holds only what
 types cannot say.
 
 ## Running it
@@ -12,12 +13,12 @@ types cannot say.
 | Port | 8080, plain HTTP, every address |
 | Health | `GET /health` on 127.0.0.1:8081 only, so nothing outside the container reaches it. `budget health` asks it and exits 0 or 1, as the image has no shell |
 | User | 65532:65532 |
-| Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank), `push.json` (the key alerts are signed with) and `backups/` |
-| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session, the bank key nor `push.json` |
+| Data folder | `/data`: `budget.db`, `session.json` (the session of each connected bank), `push.json` (the key alerts are signed with), `price-key.json` (the key for share prices and what is known of it, mode 0600, once set) and `backups/` |
+| Copies | one a day into `backups/`, the newest 14 kept, with neither a bank session, the bank key, `push.json` nor `price-key.json` |
 | Before an update | the copy as it was goes into `backups/budget-version-N.db` (N the version it was), made with SQLite, never thinned out; if it cannot be made the update does not start. Nothing is copied for a new or current database |
 | Putting a copy back | stop the app, delete a leftover `budget.db-journal` (left by a crash; SQLite would replay it over the copy), put the copy in the place of `budget.db`, owned by user 65532; `session.json` stays as it is. A bank whose session is not in `session.json`, as after the data folder was lost or the bank was disconnected, needs approving again |
 | Bank key | `/run/secrets/bank-key.pem`, readable by the user above |
-| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz` and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. The last is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request |
+| Outgoing | `api.enablebanking.com`, the Access team's host, `nationalbank.kz`, once the admin sets a price key `www.alphavantage.co` and, once someone switches alerts on, the push service of their device (`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), all over HTTPS, through `HTTPS_PROXY` when set. `nationalbank.kz` is asked for exchange rates only, by the bare host (`www.` redirects), with no redirect followed and nothing of the household in the request; the price source is under [Share prices](#share-prices) |
 | Lost admin account | `budget admin <new address>`, run in the container. It uses a method of `internal/store` that is not in the `Store` interface, as nothing else may change that address |
 
 Every setting is required. One that is missing or malformed is named in the log and the app exits.
@@ -63,7 +64,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
-| `PUT /api/accounts` | site | admin | `AccountsChange` | 204; 409 `none-counts`, `currencies` or `unusable` |
+| `PUT /api/accounts` | site | admin | `AccountsChange`, whose `was` is every account that counted when the page was drawn | 204; 400 with field `was` when missing; 409 `changed` when others count by now, `none-counts`, `currencies`, `unusable` or `not-shared` |
 | `PUT /api/tracking` | site | admin | `TrackingChange` | 204; 400 `future` with field `from` for a day after today. An empty `from` tracks everything; a body without `from` is 400 `bad-request`. Also marks that setup asked |
 | `POST /api/tracking/preview` | site | admin | `TrackingChange` | `TrackingPreview`; 400 `future` as above |
 | `POST /api/budgets` | site | admin | `BudgetInput` | 204 and the new budget is in `Settings.budgets`; 400 with the field at fault; 404 for a `pick` not in the list; 409 `same-day` with field `first` |
@@ -76,8 +77,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
 | `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
 | `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
-| `GET /api/purchases/{id}/receipt` | site | person | | JPEG, with `Cache-Control: private, no-cache` and an `ETag`; 304 on a matching `If-None-Match`; 403 and 404 as above, 404 too for a purchase with none |
-| `PUT /api/purchases/{id}/receipt` | site | person | an image, JPEG or PNG | 200 `PurchaseReceipt`; 413 `too-large`; 415 `not-a-picture`; 403 and 404 as above |
+| `GET /api/purchases/{id}` | site | person | | 204 while the purchase is within the person's reach; 403 and 404 as above |
+| `GET /api/purchases/{id}/receipt` | site | person | | the JPEG, or the PDF as a download, with `Cache-Control: private, no-cache` and an `ETag`; 304 on a matching `If-None-Match`; 403 and 404 as above, 404 too for a purchase with none |
+| `PUT /api/purchases/{id}/receipt` | site | person | a JPEG, PNG or PDF | 200 `PurchaseReceipt`; 413 `too-large`; 415 `not-a-picture`; 403 and 404 as above |
 | `DELETE /api/purchases/{id}/receipt` | site | person | | 204; 403 and 404 as above |
 | `POST /api/budgets/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of adding it, `changes` counting what it would change |
 | `POST /api/budgets/{first}/preview` | site | admin | `BudgetInput` | `BudgetOutlook` of putting it in place of that budget |
@@ -88,13 +90,36 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/limits/{category}` | site | person | `{"amount": cents, "every": "week" or "month"}` | `Limits`; 400 with field `amount` or `every`; 404 |
 | `DELETE /api/limits/{category}` | site | person | | `Limits`; 404 |
 | `GET /api/trends?by=week&category=…` | site | person | | `Trends`; `by` is `week` (default) or `month`, `category` optional; 400 with field `category` |
-| `GET /api/search?q=…&person=…&category=…&min=1&page=0` | site | person | | `SearchResult`; `person` and `category` repeat, `q` is at most 200 characters, `min=1` keeps only larger amounts; 400 with the field at fault |
+| `GET /api/search?q=…&person=…&category=…&min=1&page=0` | site | person | | `SearchResult`, whose `older` says that some match, on this page or not, is from before tracking began; `person` and `category` repeat, `q` is at most 200 characters, `min=1` keeps only larger amounts; 400 with the field at fault |
 | `GET /api/rules` | site | person | | `RulesPage`, the rules in the order they are tried |
 | `POST /api/rules/preview` | site | person | `RuleDraft` | `RulePreview` of what the rule would change, without making it |
 | `POST /api/rules` | site | person | `RuleDraft` | `{rule, preview, rules}`; 400 with the field at fault |
 | `PUT /api/rules/order` | site | person | `{"ids": [...]}`, every rule once | `RulesPage`; 400 with field `ids` |
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
-| `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..5]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
+| `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
+| `GET /api/accounts/{id}` | site | person | | `AccountPage`; 404 |
+| `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); 400 with field `before`; 404 |
+| `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
+| `PUT /api/accounts/{id}/owner` | site | admin | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the admin's and the person a member |
+| `GET /api/currencies` | site | person | | the codes a thing kept by hand can be offered in: those of the newest rates kept, `KZT` and the person's own |
+| `POST /api/assets` | site | person | `AssetInput` | `{"id"}`; 400 with field `name`, `kind`, `currency` (no rate for it), `amount`, `units`, `price`, `symbol` or `exchange` |
+| `PUT /api/assets/{id}` | site | the owner | `AssetInput` | 204; 400 as for `POST`; 404 |
+| `DELETE /api/assets/{id}` | site | the owner | | 204; 404 |
+| `PUT /api/assets/{id}/viewers` | site | the owner | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404, also for an unknown person; 409 `changed` |
+| `GET /api/tickers?q=…` | site | person | | the `Listing`s found; `q` is 1 to 64 characters, 400 with field `q`; refusals as below |
+| `GET /api/tickers/price?symbol=…` | site | person | | a `Quote`, which is not stored; 400 with field `symbol`; refusals as below |
+| `GET /api/price-key` | site | admin | | `KeyStatus`: the state and the day a daily round last brought a price, never the key or how many lookups were used |
+| `PUT /api/price-key` | site | admin | `{"key"}` | `KeyStatus`, after trying the key; 400 with field `key`; 409 `key-refused`, and the key is not kept. One that could not be tried is kept as `untried` |
+| `DELETE /api/price-key` | site | admin | | 204 |
+| `GET /api/plan?of=…` | site | person | | `PlanMonth`, this month of the person's own plan, or of the plan of `of`; 404 unless they ticked the person |
+| `POST /api/plan/lines` | site | person | `[PlanLine, …]` | `{"ids"}`, all or none; 404 for an account the person may not see; 409 for a line that cannot be kept or a plan past 200 lines, with a sentence as text |
+| `PUT /api/plan/lines/{id}` | site | the maker | `PlanLine` | 204; 404; 409 as for `POST` |
+| `DELETE /api/plan/lines/{id}` | site | the maker | | 204; 404 |
+| `GET /api/plan/lines/{id}/payments?due=…` | site | the maker | | the `PlanPayment`s that can be picked for that due time; 400 with field `due` for a day the line does not fall due on; 404 |
+| `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with `paid` true and no `amount`; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
+| `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
+| `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
+| `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..6]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
 | `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
 | `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
 | `GET /api/banks?country=IE` | site | admin | | `BankList`; no banks without a country |
@@ -108,18 +133,30 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
 | `/mcp` | mcp | person | | Claude's tools: reads, writes (admin-only for the budget, tracking start and counted accounts), and `refresh_from_bank`, which is `Reader.Refresh` with no visitor, answered with `get_budget` once the read is over or, after 60 seconds, as it stands while the read goes on |
 
+- The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
+  429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
+- The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:
+  a category or note changes that entry only, and `excluded` answers 404.
+- What a person may not see answers as something that does not exist, on every path that takes an id.
+- A member removed (`DELETE /api/people/{id}`) takes their plan and the things they kept by hand. Their
+  accounts go back to the admin: one that counts stays as it is, the others lose the notes, receipts and
+  categories on their entries.
 - The insights figures are the household's, without who paid; `/api/insights/day` answers 403 `out-of-reach` for a day before the person's look-back, as `Period` does.
 - A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
 - Every insights page and the day sheet are in one currency: the person's own when every day the pages read has a rate (both ranges and the week before), else the account's. The hero's `spent` and the lists' `total` are the same figure. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it.
 - `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
-- Every other error under `/api` is a `Problem`. After a 204 the page reads again what it shows.
+- Every other error under `/api` is a `Problem`, but for a refused plan line and `excluded` on a locked row, which are sentences as text. After a 204 the page reads again what it shows.
+- The three `viewers` paths take the whole list of who is ticked, and in `was` who saw the thing when the page
+  was drawn; everyone else in the household sees an account that counts. For an account, `counted` says whether
+  it counted then. When either is no longer so, nothing is saved and the answer is 409 `changed`: read it again
+  and ask the person again.
 - Removing the admin, or changing their address, is refused by the store as well, and answers 409 `admin-fixed`.
 - Changes are refused when they come from another site (`http.CrossOriginProtection`). The two
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
-- The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a picture of a purchase's receipt.
+- The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a photo or a PDF of a purchase's receipt.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
@@ -127,7 +164,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 ### A refresh
 
 `Reader.Refresh` asks each bank on its own, so that one that refuses or is down holds back no other, and
-returns once all have answered or failed. With nobody waiting, each bank is read at most four times in 24
+returns once all have answered or failed, not waiting for a bank none of whose accounts count. With nobody waiting, each bank is read at most four times in 24
 hours. The answer is always 200 with what `View.Period` gives after it, or 500 `internal`; 502 `unavailable` is
 only for `/api/banks` and `/api/connect`. For each bank:
 
@@ -142,7 +179,9 @@ only for `/api/banks` and `/api/connect`. For each bank:
 | gives an account's entries but no usable balance | the entries (`AccountRead.NoBalance`), with `Try` as in the two rows above; the balance stays with its own time, `Account.BalanceRead` | the new purchases, and the balance with its own age |
 | is not asked: before `NextTry`, once ended, or with no account it can be asked about | nothing | the old figures |
 
-Of an account left out, only the entries are asked for, never the balance. Each account is read from 14 days
+Accounts that do not count are read with the others, after those that count, entries and balance (one in
+several currencies has no balance). Where a bank has both, those that do not count get at most 45 seconds
+while somebody waits, and their failure is theirs alone. Each account is read from 14 days
 before its last read, or before its oldest entry not booked if that is older, and over all the history the
 bank gives when it has not been read since it was ticked or unticked, or that day lies over 80 days back.
 
@@ -155,15 +194,120 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - An account is one however many approvals reach it, by `Account.Hash`, the bank's own lasting name for it.
   It is read through the approval that still works and lasts longest; Settings lists it under that bank only.
 - Ticks belong to the account, so renewing keeps them. An account the renewal leaves out stays, with the state
-  `not-approved`; Settings does not list one that is left out as well.
+  `not-approved`. One that does not count is read no more: Accounts only names it in `left_out`, with `why` `gone`,
+  and it is not in `accounts` or the total. Settings does not list it either, but names another person's in the
+  bank's `gone`, as disconnecting deletes it too.
 - At least one account counts once any does, all in one currency, and only an `open` one in a single currency
   can be ticked anew. One that counts may stay ticked once it cannot be read: its last balance stays in the sum
-  and its age shows. While none counts, the only account that can be ticked counts by itself.
+  and its age shows. The app never ticks one by itself, not even the only one there is.
 - A ticked or unticked account is not in the figures until its next read (`Account.InFigures`), which takes
   its whole history again.
 - Disconnecting deletes the bank's session, its accounts that no other approval reaches, and their entries,
   traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it back, and the bank then needs
   approving again.
+
+## Who sees what
+
+- Every account and thing kept by hand has one owner. An account is the admin's when its bank is linked. The
+  admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), which unticks
+  everyone; its notes, receipts and categories go with it. Settings then tells the admin its name, whether it
+  counts and whose it is, and nothing else.
+- Only the owner sees it until they tick people by name. An account that counts is seen by everyone, people
+  added later included. `store.SightStore` is the only way to what is in an account that does not count: it
+  takes who is asking.
+- The admin alone decides what counts. Their own account may be private when they tick it
+  (`AccountsChange.confirm` says they were asked). A member's can count only when everyone already sees it;
+  otherwise 409 `not-shared`. On "Who sees" it can be made
+  to count only with everyone ticked, by the admin only.
+- On "Who sees", unticking someone on a counted account stops it counting (409 `counts` unless that is sent),
+  which a member cannot do; the people still ticked keep seeing it. Unticked on the bank page it is private to
+  its owner again. Claude's `set_counted_accounts` leaves it seen by everyone.
+- Another person's account is read back to their look-back; one that counts no earlier than the tracking start.
+  Its owner sees all the app has, also from before the tracking start.
+- Money moved between two accounts the person may see is, on an account's page and in Search, a row of kind
+  `move`, excluded by the app unless somebody set its switch. Rows are matched among those the person sees and no
+  others, so a private account's row whose other side they do not see stays as the statement has it.
+- The details of a row of a private account are its shared row's: category, note, receipt. A category or note
+  there never changes a shop's name or default, a rule or a limit. The household's names, defaults and rules
+  show a category there.
+- Search covers every account the person may see; a row says which. Money in a currency with no rate is shown
+  in its own and is in no total, and is left out by the least amount filter. The budget's pages (home, Trends,
+  Limits, Regular payments, Category rules) cover the accounts that count only.
+- A total in Accounts is in the person's currency, else the shared budget's, else the one all share. A card, a
+  loan, an account with no balance or no rate and a thing with no price or rate are listed and left out of it,
+  with the reason. A looked-up price over 5 days old is marked old, and a balance read over 24 hours ago.
+
+## Share prices
+
+- The admin sets the key in the app only. It is kept in `price-key.json`, never in the database, an
+  environment variable, a log, an error or an answer. Members learn only whether prices are looked up.
+- `internal/prices` runs a round a day, from 06:00 UTC to the next: each held symbol, longest waiting first,
+  is asked for its last close before that day; with nothing held it asks `IBM`, the source's example, to try
+  the key. A holding added since the round began gets a look of its own within about a minute, and that answer
+  is kept on the holding alone.
+- The free plan allows 25 lookups a UTC day: 15 for the rounds and new holdings, 10 for searches and picks. Calls
+  are 1.5 seconds apart. What does not fit waits for a later day.
+- What a person looks up spares only that person a search, and a price they were shown in the last day goes on
+  their new holding with no further lookup, in the app and through Claude. Neither outlives a restart.
+- A refused key is left alone until the next round. A failed lookup leaves the last price with its day, and a
+  price in another currency than the holding's is not used. Pence (`GBX`) are kept as pounds.
+- The source is sent the key, the searched text, symbols and nothing else of the household.
+
+## The plan
+
+- A line falls due: weekly on its weekday; every 2 or 4 weeks counted from `start`; monthly on `monthday` (31,
+  or a day the month lacks, is its last); every 3 months, every year and once "in a month", whose due time is
+  that month's last day.
+- A line covers at most one `Repeat`, so another like it is still offered. A payment on the last day of each
+  month is offered with `monthday` 31, whatever else that payee pays in the month.
+- A payment counts for a due time from 2 days before it (weekly), 4 (2 or 4 weeks), or 10 (monthly; 14 for money
+  in) until the day before the next one's window opens; for one due in a month, from 10 days before the month to
+  45 days after it.
+- It must be booked or pending, in the line's account and go its way. With words that speak for the line (those
+  learned from a payment picked by hand, else the line's name) it may be half to double the amount; without them
+  within 1%, or 25% on a line that varies. One payment ticks off one time only: the one the person picked goes
+  first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
+  ones are offered, and picking one takes it from the time that kept it.
+- A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not
+  read since, it lies before what can be seen or the account can no longer be seen; it is then never `late`. A time
+  of a line ticked by hand that fell due before the line was made is `due`, and so is a time of any line that fell
+  due before its rhythm, day, start, account, direction or by hand last changed. A line with none this month
+  is `aside` (3 months, year: a third or a twelfth of its planned amount counts every month) or `other-month`.
+  Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
+  `late_before`, for the maker alone, holds earlier times that are late and still alerted.
+- A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
+  from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
+- `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
+- A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
+  hand of them, so that they stay; not a change of its section or group alone, nor one that has it look in another
+  account or for money the other way.
+- Ticks from last month on move with a line's changed day or rhythm, each to the day of its own week, else the
+  nearest free one of its month, and return when the old day does. One with no day there counts for nothing until
+  its day is due again.
+- A tick from a picked payment teaches the line the bank's words, and taking it back gives the line its old ones.
+  A new name or amount on a line with no words teaches it those of the last payment its name found, never of one
+  found by the amount alone; saying `not paid` of a time its words found forgets them.
+- `keep_account` in a change leaves the line on an account the maker can no longer see.
+- A plan is shared to look at only. A viewer sees whether, when and with how much each line was paid, also from
+  the maker's own account that they may not see, which is not named. A payment from a third person's account they
+  may not see is not known to them.
+
+## Alerts for the plan
+
+The kind `plan-late` (6) is off until switched on per device. It goes once per due time of the person's own plan
+that is late by 3 working days, counted up to the account's last read unless the line is ticked by hand, and by
+at most 14 days; not for a day before the line was made or last changed in direction, rhythm, day, start, account
+or by hand. It names only the month for a line due in a month, and no amount or account. It is
+sent from 09:00 to 21:59 in the person's time zone.
+
+## Claude and accounts
+
+`list_accounts`, `list_account_transactions`, `find_ticker`, `add_asset`, `change_asset`, `remove_asset`,
+`get_plan`, `list_repeating_payments_for_plan`, `list_plan_line_payments`, `add_plan_lines`,
+`change_plan_line`, `remove_plan_line` and `tick_plan_line` answer for the person alone, as the pages do.
+No tool changes who sees anything or whose an account is, or reads or sets the price key.
+`set_counted_accounts` counts only an account everyone sees already.
+`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, as `ticks_off` and `rate_day` above.
 
 ## Time zones
 
@@ -206,8 +350,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 
 ### Traces
 
-Of a left-out account the store keeps only booked entries that could be a transfer: not a card purchase, cash,
-a direct debit or a fee, and not of nothing. A trace holds the key, the reference, the direction, amount,
+Of a left-out account the shared figures see only booked entries that could be a transfer: not a card purchase,
+cash, a direct debit or a fee, and not of nothing. The rest of it is reached through `SightStore` alone. A trace holds the key, the reference, the direction, amount,
 currency, booking date and day, whether the other side is named as an account holder, as someone else or not
 at all, and `MarkNumber` of the other side's account number: a SHA-256 of the trace's own account and the
 number, so that marks cannot be compared across accounts. It has no key, so whoever holds the database or a
@@ -231,7 +375,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none). `receiptKind` is `photo`, `pdf` or empty. `categorySet` says who set the category shown: `person`, `claude`, `rule`, `frozen` (pinned for the merchant), `shop` (the shop's or payer's default shows) or `none`. A purchase with its own category row reads that row's setter, even when its category does not fit the flow and none shows; with no own row it reads `shop` or `none`, and a top-up reads `none` even while the allowance category shows. It has no `ownCategory` or `merchantCategoryId`.
 - A pending purchase's category, note and receipt follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads; a hold the bank cancels loses them after that.
 - Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, and `receiptKind`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
-- Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude cannot write a note or a receipt.
+- Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude writes them with `set_purchase_note`, `attach_receipt` and `remove_receipt`.
 - `set_purchase_categories` takes a category id, `none` or `shop` (follow the shop's default again) for each purchase and changes only that purchase, never a shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
 
 ## The budget
@@ -282,7 +426,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - An amount kept in another currency than the accounts that count now is no budget.
 - `RegularTransfer.ID` is made by `internal/rules`, holds the length and a hash (for example `week/<hash>`) and no longer the weekday, and is the same each time it is worked out. A pick keeps working when the most common weekday changes.
 - Settings and setup show `BudgetStatus.transfers`: with none and `looked`, nothing was found and the budget can
-  be set by hand or left to matching; with one from the owner's own accounts, it is the app's `choice` and
+  be set by hand or left to matching; with one from the admin's own accounts, it is the app's `choice` and
   `inUse`; with only payments from outside, none is `choice` or `inUse` until the admin picks.
 - `Settings.budgets` lists every `BudgetEntry` newest first: those that begin later, the one that holds today,
   the earlier ones. `current` and `next` are what the Settings row names, `next` the one that begins soonest
@@ -296,7 +440,9 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 | `internal/store` | saves `Ledger.Budgets`, `Kept`, rates and what a person or the installation holds; knows no rule. `ChangeBudgets` runs the function it is given on the ledger inside its transaction |
 | `internal/rules` | works out every period, budget, plan and outlook from the whole `Ledger`, the tracking start applied last; knows nothing of who is looking or of currencies |
 | `internal/reader` | `SetTracking` and `ChangeBudgets`: checks the day, takes the clock and the request's time zone, and joins `Store` and `Rules`; the frozen periods saved are those `Plan` gives |
-| `internal/view` | what each person sees: hides what the tracking start and the look-back hide, translates, and fills `Settings` and the previews |
+| `internal/view` | what each person sees: hides what the tracking start, the look-back and ownership hide, translates, and fills `Settings` and the previews |
+| `internal/planner` | when a plan's lines fall due, which payments tick them off and the month's sums; no store and no clock |
+| `internal/prices` | asks the price source, keeps the day's prices and holds the key |
 | `internal/web` | checks each field of input, who may ask, and turns errors into `Problem`s |
 
 ## Tracking start
@@ -304,7 +450,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `Installation.TrackFrom` is the first day purchases are shown, empty for all. `Ledger.Installation` carries
   it to rules, which gives them the whole ledger and clips spending and periods last. The balance, the
   matching of budgets and the telling of own transfers from spending still use everything stored.
-- A purchase before it appears nowhere for anyone, the admin included: not in the page, a total, an earlier
+- A purchase before it appears in none of the budget's figures for anyone, the admin included (an account's own owner still sees it in Accounts and search): not in the page, a total, an earlier
   period, a card list (`OwnedWay`, `Settings.olderWays`) or Claude's answers. Nothing is deleted, so moving
   it earlier or removing it brings everything back as it was.
 - A period that holds the tracking start begins on it and keeps its whole budget. `Oldest` stops there, and
@@ -345,7 +491,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   `Rate.Day` is the day it is really from. It never asks the source. With none, `ErrNoRate`: amounts stay in
   the account's currency and `RateLine.why` is `none`.
 - `internal/fx` asks the source for every day of the last 400 days, newest first, about one a second, then
-  once a day, and only while somebody has a currency other than the account's. `Rates.Wake` starts it at once
+  once a day, whatever currency people chose. `Rates.Wake` starts it at once
   and never waits. Each day is saved for every currency the source gives, in tenge per unit, by
   `Store.SaveRates`. A day before today already saved is never overwritten; a day answered without rates is saved
   with none, so it is not asked again; a day the source did not answer is asked again later.
@@ -401,7 +547,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   The fifth wrong one locks it.
 - Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
   draws it as a 512 pixel square JPEG first, which also turns a phone's own formats into one the server reads.
-- A receipt is at most 3 MiB, JPEG or PNG, up to 3200 pixels a side; the page shrinks it first, and the server redraws it to fit 1600 pixels as a JPEG. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
+- A receipt, from the page or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
 - A way unticked on a member's page goes to the admin. On the admin's own page a tick takes it from
   its owner, and taking one away works only with exactly one member, who gets it.
 
@@ -426,7 +572,13 @@ the rest are `PeriodPage`. `earlier-1` to `earlier-5` answer `ago=1` to `ago=5` 
 `earlier-month` beside `month`; `purchases` has one purchase of each kind, `disconnected-unread-*` is access that
 ended before the first read, and `plain` a bank that gives no card numbers, times or references.
 
-The program `go run ./cmd/dev` has states of its own, among them `every-kind` (one row of each kind), `budget-due`, `budget-late` and `budget-here`: `go run ./cmd/dev -state budget-due -day 2027-05-10`.
+The program `go run ./cmd/dev` has made-up households too: `-state several-accounts` (Alex, the admin, and
+Sam and Jamie: private and shared accounts, an account that is Sam's, things kept by hand, an old price and a
+plan), `several-no-key`, `several-no-plan` (ten payments repeat) and `several-stale`. `-as sam` or `-as jamie`
+shows a member's view; the day is 10 February 2027 unless `-day` says otherwise. The price source is pretend,
+and `cmd/dev/prices.go` has the one key it takes.
+
+It has states of its own, among them `every-kind` (one row of each kind), `budget-due`, `budget-late` and `budget-here`: `go run ./cmd/dev -state budget-due -day 2027-05-10`.
 
 They never reach the program. `internal/web` embeds files by kind (`static/*.html`, `static/*.css`, `static/*.js`,
 `static/*.webmanifest`, `static/*.png`, `static/fonts`) and never `static` as a whole, and a test there checks that no `states` folder was packed.

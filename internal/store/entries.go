@@ -13,6 +13,9 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
+// traceOverlapDays is how far an ordinary read goes back over the one before it.
+const traceOverlapDays = 14
+
 const entryColumns = `account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
 	creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange, merchant_code`
 
@@ -35,7 +38,7 @@ func scanTrace(scan func(...any) error) (t model.Trace, err error) {
 }
 
 // history gives the entries of the accounts in the figures, and the traces of all others, those that an
-// earlier entry of theirs leaves included. Both are in the order of their days.
+// entry kept from when they counted leaves included. Both are in the order of their days.
 func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries []model.Entry, traces []model.Trace, err error) {
 	inFigures := map[string]bool{}
 	for _, a := range accounts {
@@ -83,11 +86,15 @@ func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries
 		}
 	}
 	holders := holdersOf(accounts)
+	derive := map[string]bool{}
+	for _, a := range accounts {
+		derive[a.Hash] = a.Counts || untraced(a)
+	}
 	for _, e := range all {
 		switch {
 		case inFigures[e.Account]:
 			entries = append(entries, e)
-		case !have[[2]string{e.Account, e.Key}]:
+		case derive[e.Account] && !have[[2]string{e.Account, e.Key}]:
 			a := accounts[slices.IndexFunc(accounts, func(a model.Account) bool { return a.Hash == e.Account })]
 			if t, ok := traceOf(e, a, holders); ok {
 				traces = append(traces, t)
@@ -100,6 +107,10 @@ func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries
 	return entries, traces, nil
 }
 
+// untraced says that entries of an account may still have no trace though they should: none has been read
+// whole since it stopped counting. Of the entries saved by later reads, only those traced then are traces.
+func untraced(a model.Account) bool { return a.CatchUp || a.LastRead.IsZero() }
+
 func holdersOf(accounts []model.Account) []string {
 	var names []string
 	for _, a := range accounts {
@@ -108,9 +119,10 @@ func holdersOf(accounts []model.Account) []string {
 	return names
 }
 
-// traceOf keeps only an entry that can be one side of an own transfer.
+// traceOf keeps only an entry that can be one side of an own transfer, and is not older than the account's
+// traces may be.
 func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, bool) {
-	if !movable(e) {
+	if !movable(e) || e.BookingDate < a.TracedFrom {
 		return model.Trace{}, false
 	}
 	other := a.OtherSide(e)
@@ -147,7 +159,7 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 				return fmt.Errorf("save the entries: %w", err)
 			}
 			fresh = append(fresh, keys...)
-			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1, catch_up = 0 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
 				return err
 			}
 			if read.NoBalance {
@@ -195,18 +207,22 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			return nil, errors.New("an entry has no day")
 		}
 	}
-	var before holds
-	if a.Counts {
-		// A purchase's own category lasts while it does, including as a pending one books under a new key.
-		var err error
-		if before, err = holdsOf(ctx, tx, a.Hash); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
-			(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
+	// A purchase's own category lasts while it does, including as a pending one books under a new key.
+	before, err := holdsOf(ctx, tx, a)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
+		(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
+		return nil, err
+	}
+	// A first whole read also keeps the traces of what was there before it, on an account that counts too, as
+	// stopping it later must not trace anything older.
+	if a.CatchUp || !a.Counts && a.LastRead.IsZero() {
+		if err := traceKept(ctx, tx, a, holdersOf(accounts)); err != nil {
 			return nil, err
 		}
 	}
@@ -222,26 +238,76 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			}
 		}
 	}
-	if a.Counts {
-		if err := saveEntries(ctx, tx, entries); err != nil {
-			return nil, err
-		}
-		isNew := make(map[string]bool, len(entries))
-		for _, e := range entries {
-			isNew[e.Key] = true
-		}
-		for _, k := range stored {
-			delete(isNew, k.key)
-		}
-		for _, key := range renamed {
-			delete(isNew, key)
-		}
-		if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
-			return nil, err
-		}
-		return uncategorised(ctx, tx, a.Hash, isNew)
+	if err := saveEntries(ctx, tx, entries); err != nil {
+		return nil, err
 	}
-	return nil, saveTraces(ctx, tx, a, entries, holdersOf(accounts))
+	isNew := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		isNew[e.Key] = true
+	}
+	for _, k := range stored {
+		delete(isNew, k.key)
+	}
+	for _, key := range renamed {
+		delete(isNew, key)
+	}
+	if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
+		return nil, err
+	}
+	from := ordinaryFrom(a, before.entries, at)
+	if a.CatchUp {
+		// This read is of everything, and no later one may trace further back than it does.
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET traced_from = ? WHERE hash = ?`, from, a.Hash); err != nil {
+			return nil, err
+		}
+	}
+	if !a.Counts {
+		recent := slices.DeleteFunc(slices.Clone(entries), func(e model.Entry) bool { return e.BookingDate < from })
+		return nil, saveTraces(ctx, tx, a, recent, holdersOf(accounts))
+	}
+	if a.LastRead.IsZero() {
+		// What was saved while it did not count has never met a rule. What was there when it last stopped
+		// had its turn while it counted.
+		kept, err := list(ctx, tx, func(scan func(...any) error) (key string, err error) {
+			err = scan(&key)
+			return key, err
+		}, `SELECT key FROM entries WHERE account = ?1 AND id > COALESCE((SELECT stopped FROM accounts WHERE hash = ?1), 0)`, a.Hash)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range kept {
+			isNew[key] = true
+		}
+	}
+	return uncategorised(ctx, tx, a.Hash, isNew)
+}
+
+// traceKept gives a trace to every stored entry that history would make one of, and leaves stored traces be.
+func traceKept(ctx context.Context, tx *sql.Tx, a model.Account, holders []string) error {
+	entries, err := list(ctx, tx, scanEntry, `SELECT `+entryColumns+` FROM entries WHERE account = ?
+		AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.account = entries.account AND t.key = entries.key)`, a.Hash)
+	if err != nil {
+		return err
+	}
+	return saveTraces(ctx, tx, a, entries, holders)
+}
+
+// ordinaryFrom is the first day an ordinary read covers: from a while before the last read, or before the
+// oldest entry then still waiting. It is "" for an account never read, whose traces are of everything. A whole
+// read brings older entries, and tracing those would change what past rows of the shared budget were taken for.
+func ordinaryFrom(a model.Account, holds []model.Entry, at time.Time) model.Date {
+	last := a.LastRead
+	if last.IsZero() {
+		if !a.CatchUp {
+			return ""
+		}
+		last = at
+	}
+	from := model.DateOf(last.UTC())
+	for _, h := range holds {
+		from = min(from, h.BookingDate)
+	}
+	return from.AddDays(-traceOverlapDays)
 }
 
 // uncategorised gives the keys of isNew that have no category row of their own, in key order. carry has

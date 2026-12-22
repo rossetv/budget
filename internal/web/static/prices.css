@@ -1,0 +1,41 @@
+/* The page of the key for share prices. */
+.pk-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.pk-state .t {
+  display: grid;
+}
+.pk-state .t b:focus {
+  outline: 0;
+}
+.pk-state .dot {
+  flex: none;
+  margin-top: 19px;
+}
+.pk-state .dot:after {
+  content: none;
+}
+.pk-state[hidden] {
+  display: none;
+}
+.pk-form input[type='password'] {
+  height: 48px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--paper);
+  color: inherit;
+  padding: 0 14px;
+  font: inherit;
+  width: 100%;
+}
+.pk-form input[type='password']:focus {
+  outline: 0;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 4px light-dark(rgb(29 63 209/0.14), rgb(147 170 255/0.2));
+}
+.pk-form .btn {
+  margin-top: 24px;
+}

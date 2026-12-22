@@ -34,7 +34,7 @@ func withEntries(t *testing.T, entries []model.Entry, v ...model.View) (*site, [
 	conn, err := s.store.SaveApproval(ctx, 0, model.BankID{Country: "IE", Name: "Example Bank"},
 		model.Session{ID: "approval", ValidUntil: noon.AddDate(0, 3, 0), Accounts: []model.Account{main}})
 	must(t, err)
-	must(t, s.store.Count(ctx, []string{"main"}, func(model.Ledger) model.Kept { return model.Kept{} }))
+	must(t, s.store.Count(ctx, model.CountChoice{Accounts: []string{"main"}, Confirmed: []string{"main"}}, func(model.Ledger) model.Kept { return model.Kept{} }))
 	l, err := s.store.Ledger(ctx)
 	must(t, err)
 	var ticks int64

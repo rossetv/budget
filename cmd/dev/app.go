@@ -19,6 +19,7 @@ type parts struct {
 	reader *reader.Reader
 	view   *view.View
 	rates  model.Rates
+	prices model.Prices
 	access *access.Checker
 	site   string
 	code   string // the setup code, empty once setup is done
@@ -34,14 +35,14 @@ const pages = "internal/web/static"
 // newApp is the app as cmd/budget puts it together, with the made-up answers beside it.
 func newApp(p parts) (http.Handler, error) {
 	page, err := web.New(web.Parts{
-		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Access: p.access, Site: p.site, Code: p.code, Log: p.log, PushKey: p.pushKey,
+		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Prices: p.prices, Access: p.access, Site: p.site, Code: p.code, Log: p.log, PushKey: p.pushKey,
 	})
 	if err != nil {
 		return nil, err
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates}, p.access, p.log))
+	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates, Prices: p.prices}, p.access, p.log))
 	mux.Handle("GET /static/states/", http.StripPrefix("/static/", http.FileServer(http.Dir(pages))))
 	return mux, nil
 }

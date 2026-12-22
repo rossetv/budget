@@ -64,10 +64,19 @@ func houseWith(t *testing.T) (*home, *wakes) {
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Other Bank"},
 		model.Session{ID: "s-2", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{second}})
 	h.must(err)
+	h.share("second")
 	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store, Reader: r, Rates: w}, access.New(team, audiences), log))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
 	return h, w
+}
+
+// share leaves an account out of the count but seen by everyone, so that it may be counted from Claude.
+func (h *home) share(account string) {
+	h.t.Helper()
+	both, none := []string{"main", account}, func(model.Ledger) model.Kept { return model.Kept{} }
+	h.must(h.store.Count(h.t.Context(), model.CountChoice{Accounts: both, Confirmed: both}, none))
+	h.must(h.store.Count(h.t.Context(), model.CountChoice{Accounts: []string{"main"}, KeepEveryone: true}, none))
 }
 
 type budgetsOut struct {
@@ -247,6 +256,40 @@ func TestTheAdminChoosesCountedAccountsWithoutAskingTheBank(t *testing.T) {
 	}
 }
 
+func TestClaudeCountsOnlyAnAccountEveryoneSeesAndLeavesItSeen(t *testing.T) {
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	counting := func(ids ...string) refusal {
+		var out refusal
+		call(t, alex, "set_counted_accounts", map[string]any{"accounts": ids}, &out)
+		return out
+	}
+	viewers := func() []int64 {
+		l, err := h.store.Ledger(t.Context())
+		h.must(err)
+		for _, a := range l.Accounts {
+			if a.Hash == "second" {
+				return a.Viewers
+			}
+		}
+		t.Fatal("no second account")
+		return nil
+	}
+	counting("main", "second")
+	said, _ := call(t, alex, "set_counted_accounts", map[string]any{"accounts": []string{"main"}}, &countedChanged{})
+	if !strings.Contains(said, "still see") || !strings.Contains(said, "Who sees") {
+		t.Errorf("after stopping one: %q", said)
+	}
+	if got := viewers(); !slices.Equal(got, []int64{h.sam.ID}) {
+		t.Errorf("the account stopped by Claude is seen by %v, want Sam", got)
+	}
+	_, err := h.store.AddPerson(t.Context(), model.NewPerson{Name: "Jamie", Email: "jamie@example.com"})
+	h.must(err)
+	if got := counting("main", "second"); got.Error.Code != model.ProblemNotShared {
+		t.Errorf("an account one person does not see: %+v, want %q", got.Error, model.ProblemNotShared)
+	}
+}
+
 func TestAnyoneChangesTheirOwnProfile(t *testing.T) {
 	h, w := houseWith(t)
 	sam := h.claude("sam@example.com")
@@ -356,6 +399,7 @@ func TestAnAccountNameIsBankTextOnlyUnderUntrusted(t *testing.T) {
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Third Bank"},
 		model.Session{ID: "s-3", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{odd}})
 	h.must(err)
+	h.share("odd")
 	alex := h.claude("alex@example.com")
 
 	var listed struct{ Accounts []account }
@@ -402,6 +446,7 @@ func TestAMissingAccountsNameIsBankTextOnlyUnderUntrusted(t *testing.T) {
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Third Bank"},
 		model.Session{ID: "s-3", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{odd}})
 	h.must(err)
+	h.share("odd")
 	alex := h.claude("alex@example.com")
 	call(t, alex, "set_counted_accounts", map[string]any{"accounts": []string{"odd"}}, &countedChanged{})
 
@@ -431,6 +476,7 @@ func TestTheAccountsThatCountAreNamedOnlyUnderUntrusted(t *testing.T) {
 	_, err := h.store.SaveApproval(t.Context(), 0, model.BankID{Country: "IE", Name: "Third Bank"},
 		model.Session{ID: "s-3", ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{odd}})
 	h.must(err)
+	h.share("odd")
 	alex := h.claude("alex@example.com")
 	call(t, alex, "set_counted_accounts", map[string]any{"accounts": []string{"odd"}}, &countedChanged{})
 

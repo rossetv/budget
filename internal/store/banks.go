@@ -62,9 +62,25 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 		return nil, err
 	}
 	slices.SortFunc(ways, better)
+	type viewer struct {
+		account string
+		person  int64
+	}
+	viewers, err := list(ctx, tx, func(scan func(...any) error) (v viewer, err error) {
+		err = scan(&v.account, &v.person)
+		return v, err
+	}, `SELECT account, person FROM account_viewers JOIN accounts ON hash = account WHERE counts = 0 ORDER BY person`)
+	if err != nil {
+		return nil, err
+	}
 	found, err := list(ctx, tx, func(scan func(...any) error) (a model.Account, err error) {
 		var read, balanceRead int64
-		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked)
+		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Owner, &a.CatchUp, &a.TracedFrom, &a.Waiting, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked)
+		for _, v := range viewers {
+			if v.account == a.Hash {
+				a.Viewers = append(a.Viewers, v.person)
+			}
+		}
 		a.LastRead, a.BalanceRead = fromMicros(read), fromMicros(balanceRead)
 		if i := slices.IndexFunc(ways, func(w reach) bool { return w.account == a.Hash }); i >= 0 {
 			a.Connection, a.State = ways[i].connection.ID, ways[i].state
@@ -73,7 +89,11 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 			}
 		}
 		return a, err
-	}, `SELECT hash, holder, name, kind, iban, other_id, currency, counts, ticks, last_read, balance_read, balance, booked FROM accounts ORDER BY rowid`)
+	}, `SELECT hash, holder, name, kind, iban, other_id, currency, counts,
+		COALESCE(owner, (SELECT id FROM people WHERE admin = 1), 0), catch_up,
+		COALESCE(traced_from, ''),
+		COALESCE((SELECT MIN(booking_date) FROM entries WHERE account = accounts.hash AND status <> ?), ''),
+		ticks, last_read, balance_read, balance, booked FROM accounts ORDER BY rowid`, model.StatusBooked)
 	if err != nil {
 		return nil, err
 	}
@@ -103,9 +123,6 @@ func (s *Store) SaveApproval(ctx context.Context, connection int64, bank model.B
 				return err
 			}
 		}
-		if err := countTheOnlyOne(ctx, tx); err != nil {
-			return err
-		}
 		// The file comes before the commit: if the app stops between the two, the bank only has to be
 		// approved again.
 		return s.changeSessions(ctx, tx, func(all map[int64]session) { all[id] = this })
@@ -129,16 +146,6 @@ func saveAccount(ctx context.Context, tx *sql.Tx, connection int64, a model.Acco
 func saveState(ctx context.Context, tx *sql.Tx, connection int64, account string, state model.AccountState) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO reached (connection, account, state) VALUES (?, ?, ?)
 		ON CONFLICT (connection, account) DO UPDATE SET state = excluded.state`, connection, account, state)
-	return err
-}
-
-// countTheOnlyOne ticks it as Count does, as it may have been read while it did not count.
-func countTheOnlyOne(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `WITH open AS (SELECT hash FROM accounts WHERE currency <> ''
-			AND EXISTS (SELECT 1 FROM reached WHERE account = hash AND state = ?))
-		UPDATE accounts SET counts = 1, ticks = ticks + 1, last_read = 0, balance_read = 0, balance = 0, booked = 0
-		WHERE hash IN (SELECT hash FROM open)
-			AND (SELECT count(*) FROM open) = 1 AND NOT EXISTS (SELECT 1 FROM accounts WHERE counts = 1)`, model.AccountOpen)
 	return err
 }
 
@@ -170,13 +177,31 @@ func saveTry(ctx context.Context, tx *sql.Tx, connection int64, t model.Try) err
 		toMicros(t.LastTry), toMicros(t.NextTry), t.Failures, t.Ended, connection)
 }
 
-func (s *Store) Count(ctx context.Context, ticked []string, keep func(model.Ledger) model.Kept) error {
+func (s *Store) Count(ctx context.Context, choice model.CountChoice, keep func(model.Ledger) model.Kept) error {
+	ticked := choice.Accounts
 	return s.write(ctx, func(tx *sql.Tx) error {
 		l, err := s.ledger(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if err := canCount(l.Accounts, ticked); err != nil {
+		people, err := personIDs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var admin int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM people WHERE admin = 1), 0)`).Scan(&admin); err != nil {
+			return err
+		}
+		for _, a := range l.Accounts {
+			now := a.Viewers
+			if a.Counts {
+				now = slices.DeleteFunc(slices.Clone(people), func(id int64) bool { return id == a.Owner })
+			}
+			if was, ok := choice.Was[a.Hash]; ok && (was.Counts != a.Counts || !samePeople(was.People, now)) {
+				return model.ErrChanged
+			}
+		}
+		if err := canCount(l.Accounts, people, admin, choice); err != nil {
 			return err
 		}
 		if err := saveKept(ctx, tx, keep(l)); err != nil {
@@ -187,8 +212,15 @@ func (s *Store) Count(ctx context.Context, ticked []string, keep func(model.Ledg
 			if counts == a.Counts {
 				continue
 			}
-			// The balance is as old as the last read that looked at it, and the history may have a gap.
-			if err := changeOne(ctx, tx, `UPDATE accounts SET counts = ?, ticks = ticks + 1, last_read = 0, balance_read = 0, balance = 0, booked = 0 WHERE hash = ?`, counts, a.Hash); err != nil {
+			// The balance is as old as the last read that looked at it, and the history may have a gap. One stopped
+			// before any read since it was counted gave its rows no turn, so what it noted before stays.
+			if err := changeOne(ctx, tx, `UPDATE accounts SET counts = ?1, ticks = ticks + 1, last_read = 0, balance_read = 0, balance = 0, booked = 0,
+				stopped = CASE WHEN NOT ?1 AND last_read <> 0
+					THEN (SELECT COALESCE(MAX(id), 0) FROM entries WHERE account = accounts.hash AND status = ?2) ELSE stopped END
+				WHERE hash = ?3`, counts, model.StatusBooked, a.Hash); err != nil {
+				return err
+			}
+			if err := replaceViewers(ctx, tx, a, people, choice); err != nil {
 				return err
 			}
 		}
@@ -196,7 +228,42 @@ func (s *Store) Count(ctx context.Context, ticked []string, keep func(model.Ledg
 	})
 }
 
-func canCount(all []model.Account, ticked []string) error {
+func personIDs(ctx context.Context, tx *sql.Tx) ([]int64, error) {
+	return list(ctx, tx, func(scan func(...any) error) (id int64, err error) {
+		err = scan(&id)
+		return id, err
+	}, `SELECT id FROM people ORDER BY id`)
+}
+
+// replaceViewers follows a change of the tick of a: everyone sees one that counts, so it has no viewers.
+func replaceViewers(ctx context.Context, tx *sql.Tx, a model.Account, people []int64, choice model.CountChoice) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM account_viewers WHERE account = ?`, a.Hash); err != nil {
+		return err
+	}
+	if !a.Counts {
+		return nil
+	}
+	viewers := choice.Viewers[a.Hash]
+	if choice.KeepEveryone {
+		viewers = people
+	}
+	for _, id := range people {
+		if id != a.Owner && slices.Contains(viewers, id) {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO account_viewers (account, person) VALUES (?, ?)`, a.Hash, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// everyoneSees says whether nobody would learn anything new if a counted.
+func everyoneSees(a model.Account, people []int64) bool {
+	return !slices.ContainsFunc(people, func(id int64) bool { return id != a.Owner && !slices.Contains(a.Viewers, id) })
+}
+
+func canCount(all []model.Account, people []int64, admin int64, choice model.CountChoice) error {
+	ticked := choice.Accounts
 	if len(ticked) == 0 {
 		return model.ErrNoneCounts
 	}
@@ -207,6 +274,12 @@ func canCount(all []model.Account, ticked []string) error {
 			return model.ErrNotFound
 		}
 		a := all[i]
+		// An account no one else was given is the admin's, and their yes is what shares it. This is asked first, so
+		// that nothing is said of the state of an account the admin may not see.
+		confirmed := a.Owner == admin && slices.Contains(choice.Confirmed, hash)
+		if !a.Counts && !confirmed && !everyoneSees(a, people) {
+			return model.ErrNotShared
+		}
 		// One that counts already may stay, so that its purchases need not leave the page.
 		if !a.Counts && (a.State != model.AccountOpen || a.Currency == "") {
 			return model.ErrUnusable
@@ -237,9 +310,6 @@ func (s *Store) Disconnect(ctx context.Context, connection int64, keep func(mode
 			return err
 		}
 		if err := changeOne(ctx, tx, `DELETE FROM connections WHERE id = ?`, connection); err != nil {
-			return err
-		}
-		if err := countTheOnlyOne(ctx, tx); err != nil {
 			return err
 		}
 		return s.changeSessions(ctx, tx, func(all map[int64]session) { delete(all, connection) })

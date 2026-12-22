@@ -28,4 +28,5 @@ type SearchResult struct {
 	Persons  []PersonShare `json:"persons"` // every person of the household, those with nothing too
 	Page     int           `json:"page"`
 	More     bool          `json:"more"`
+	Older    bool          `json:"older"` // a match, on this page or not, is from before tracking began
 }

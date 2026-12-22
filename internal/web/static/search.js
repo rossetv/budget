@@ -26,6 +26,7 @@
     let result = null;
     let drawn = 0; // how many pages are in the list
     let asked = 0; // the newest request; an older answer is dropped
+    let olderToo = false; // what can be found reaches back before tracking started
 
     const input = h('input', {
       type: 'search',
@@ -98,7 +99,9 @@
             return h('.srch-share', face(one), h('span', one.name), h('b', cash(s.total, result.currency)));
           }),
       );
-      const from = page.trackFrom ? ` since ${trackDay(false)}` : '';
+      olderToo ||= result.older;
+      if (olderToo) since.textContent = 'Every transaction you can see';
+      const from = page.trackFrom && !olderToo ? ` since ${trackDay(false)}` : '';
       line.firstChild.textContent = cash(result.total, result.currency);
       line.children[1].textContent = ` ${count.textContent}${from}`;
       line.lastChild.replaceChildren(
@@ -147,7 +150,7 @@
         if (mine !== asked) return;
         result = answer;
         totals();
-        const rows = answer.rows.map((p) => budget.row(p, { dated: true, currency: answer.currency }));
+        const rows = answer.rows.map((p) => budget.row(p, { dated: true, currency: answer.currency, named: true }));
         if (next) list.append(...rows);
         else list.replaceChildren(...rows);
         drawn = from + answer.rows.length;

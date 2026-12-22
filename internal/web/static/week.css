@@ -187,7 +187,8 @@
   transition: none !important;
 }
 
-.me {
+.me,
+.chart .go {
   display: block;
   border: 0;
   border-radius: 50%;
@@ -200,7 +201,8 @@
     scale 0.35s var(--pop),
     background 0.2s;
 }
-.me:active {
+.me:active,
+.chart .go:active {
   scale: 0.9;
 }
 .acct {
@@ -212,7 +214,7 @@
 .acct.chart {
   right: 77px;
 }
-.chart .me {
+.chart .go {
   display: grid;
   place-items: center;
   width: 46px;
@@ -225,6 +227,9 @@
   right: 0;
   top: calc(100% + 10px);
   width: 238px;
+  /* A short window scrolls the menu, so that its last line is still within reach. */
+  max-height: calc(100cqh - 96px);
+  overflow-y: auto;
   padding: 6px;
   border-radius: 18px;
   background: light-dark(#fff, #1e222d);
@@ -1592,6 +1597,24 @@ button.row.add > svg {
   flex: none;
   opacity: 0.85;
 }
+.buy small.from {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+.buy small.from svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.buy small.from span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .edits {
   margin-top: 4px;
   padding-top: 4px;
@@ -1720,6 +1743,11 @@ button.row.add > svg {
 /* the category picker: what a choice applies to, then one list */
 .catpick .searchbox {
   margin: 0;
+}
+.onlyone {
+  margin: 0 4px;
+  color: var(--mute);
+  font-size: 14px;
 }
 .catlist {
   max-height: 42vh;

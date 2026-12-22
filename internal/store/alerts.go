@@ -28,13 +28,19 @@ const onceWindowDays = 62
 // regularDays is how old the day a regular payment's alert is about must be for the alert to be forgotten.
 const regularDays = 400
 
+// planLateDays is how old a due day must be for its alert to be forgotten: well past the fortnight for which the
+// plan still tells of a late time, in whichever zone the person is.
+const planLateDays = 30
+
 // PruneSentAlerts forgets alerts of days before the one given. Of those sent once per subject, it forgets the
 // limit and late top-up ones whose window began so long before that it is over, since their subject carries the
 // window's first day and can never come up again. A regular payment one ends in the day of the payment that
 // raised its flag, and goes once that is over regularDays old, by which time the payment is no longer listed.
+// A late plan line one ends in its due day, and goes once that is over planLateDays old.
 func (s *Store) PruneSentAlerts(ctx context.Context, before model.Date) error {
 	over := string(before.AddDays(-onceWindowDays))
 	regular := string(before.AddDays(-regularDays))
+	planLate := string(before.AddDays(-planLateDays))
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sent_alerts WHERE day <> '' AND day < ?`, string(before)); err != nil {
 			return err
@@ -43,8 +49,9 @@ func (s *Store) PruneSentAlerts(ctx context.Context, before model.Date) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM sent_alerts WHERE day = '' AND (
 			(kind = ? AND subject < ?) OR
 			(kind = ? AND substr(subject, instr(subject, '|') + 1, 10) < ?) OR
+			(kind = ? AND subject GLOB '*|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(subject, -10) < ?) OR
 			(kind = ? AND subject GLOB '*|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(subject, -10) < ?))`,
-			model.AlertLateTopUp, over, model.AlertLimit, over, model.AlertRegular, regular)
+			model.AlertLateTopUp, over, model.AlertLimit, over, model.AlertRegular, regular, model.AlertPlanLate, planLate)
 		return err
 	})
 }

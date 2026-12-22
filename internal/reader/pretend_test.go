@@ -256,10 +256,15 @@ func (a *app) tick(accounts ...model.Account) {
 	for _, x := range accounts {
 		hashes = append(hashes, x.Hash)
 	}
-	must(a.t, a.store.Count(a.t.Context(), hashes, func(model.Ledger) model.Kept { return model.Kept{} }))
+	must(a.t, a.store.Count(a.t.Context(), model.CountChoice{Accounts: hashes}, func(model.Ledger) model.Kept { return model.Kept{} }))
 }
 
-func (a *app) refresh() { a.t.Helper(); must(a.t, a.Refresh(a.t.Context(), phone)) }
+// refresh also waits out the reads a refresh starts and does not wait for.
+func (a *app) refresh() {
+	a.t.Helper()
+	must(a.t, a.Refresh(a.t.Context(), phone))
+	synctest.Wait()
+}
 
 // refreshing starts a refresh, waits until it can go no further, and gives where its answer will be.
 func (a *app) refreshing(ctx context.Context) <-chan error {

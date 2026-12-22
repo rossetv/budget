@@ -276,7 +276,7 @@
       } else if (stack.length) budget.leave();
     } else if (menu && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault();
-      const items = [...menu.children];
+      const items = $$('button', menu);
       const at = items.indexOf(document.activeElement);
       const by = e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1;
       items.at((at + by) % items.length).focus();

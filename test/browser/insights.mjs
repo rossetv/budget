@@ -1,6 +1,6 @@
 // The Insights page, opened from the chart button of the week page: its range switch, bars, lists and sheets.
 // run.mjs calls this with what it shares between its checks.
-export async function insightsChecks({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, phone }) {
+export default async function insights({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, phone }) {
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, what);
   const sheetShut = async (page) => {
     await page.run(`document.querySelector('#sheet button.shut').click()`);
@@ -48,9 +48,9 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
 
   // intoInsights taps the chart button and waits until the page has its figures and has landed.
   async function intoInsights(page) {
-    await page.until(`!!document.querySelector('.chart button.me')?.offsetParent`, 'the chart button');
+    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
     await page.settled();
-    await page.run(`document.querySelector('.chart button.me').click()`);
+    await page.run(`document.querySelector('.chart button').click()`);
     await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.insights.stepping, .ins.stepping')`, 'the insights page');
     await page.settled();
     await pause(700);
@@ -76,10 +76,10 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
   await everyLook('insights opens from the chart button and goes back', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
-    expect(await page.run(`!!document.querySelector('.cap .acct.chart + .acct button.me')`), 'no avatar on the week page');
+    expect(await page.run(`!!document.querySelector('.cap .chart + .acct button.me')`), 'no avatar on the week page');
     const [chart, avatar] = await page.run(`(() => {
       const box = (e) => e && { left: e.getBoundingClientRect().left, top: e.getBoundingClientRect().top, right: e.getBoundingClientRect().right };
-      return [box(document.querySelector('.cap .chart button.me')), box(document.querySelector('.cap .acct:not(.chart) button.me'))];
+      return [box(document.querySelector('.cap .chart button')), box(document.querySelector('.cap .acct button.me'))];
     })()`);
     expect(chart && avatar, 'the chart button and the avatar are not both on the week page');
     expect(chart.right <= avatar.left + 1 && Math.abs(chart.top - avatar.top) < 10, 'the chart button is not beside the avatar');
@@ -92,7 +92,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     near(me.top, avatar.top, 'the avatar is not where the week has it, from the top', 1.5);
     await fits(page);
     await page.run(`top_().querySelector('.ins-back').click()`);
-    await page.until(`!document.querySelector('.insights') && !!document.querySelector('.chart button.me')`, 'the week page again');
+    await page.until(`!document.querySelector('.insights') && !!document.querySelector('.chart button')`, 'the week page again');
     await finished(page);
   });
 
@@ -222,7 +222,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     const page = await open(dev.address, size, dark);
     await intoInsights(page);
     await pressKey(page, 'Escape');
-    await page.until(`!document.querySelector('.insights') && !!document.querySelector('.chart button.me')`, 'the week page after Escape');
+    await page.until(`!document.querySelector('.insights') && !!document.querySelector('.chart button')`, 'the week page after Escape');
     await finished(page);
   });
 
@@ -283,10 +283,10 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
 
   await everyLook('insights is not undone by a second tap on its button, and gives focus back', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await page.until(`!!document.querySelector('.chart button.me')?.offsetParent`, 'the chart button');
+    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
     await page.settled();
     const [x, y] = await page.run(`(() => {
-      const r = document.querySelector('.chart button.me').getBoundingClientRect();
+      const r = document.querySelector('.chart button').getBoundingClientRect();
       return [r.left + r.width / 2, r.top + r.height / 2];
     })()`);
     await clickAt(page, x, y);
@@ -298,7 +298,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     await page.run(`top_().querySelector('.ins-back').click()`);
     await page.until(`!document.querySelector('.insights')`, 'the week page again');
     // A button a tap does not focus: it was no one's focus when the page opened.
-    await page.run(`document.activeElement.blur(); document.querySelector('.chart button.me').click()`);
+    await page.run(`document.activeElement.blur(); document.querySelector('.chart button').click()`);
     await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.ins.stepping')`, 'the insights page again');
     await pause(700);
     await page.run(`top_().querySelector('.ins-back').click()`);
@@ -315,9 +315,9 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
       const hero = top_().querySelector('.ins-hero');
       return [getComputedStyle(hero).overflow, getComputedStyle(hero.querySelector('.sky')).bottom];
     })()`);
-    await page.until(`!!document.querySelector('.chart button.me')?.offsetParent`, 'the chart button');
+    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
     await page.settled();
-    await page.run(`document.querySelector('.chart button.me').click()`);
+    await page.run(`document.querySelector('.chart button').click()`);
     await page.until(`!!document.querySelector('.ins.stepping .ins-hero')`, 'the step in');
     expect((await seam()).join(' ') === 'visible -900px', `stepping in: the hero is ${(await seam()).join(', ')}`);
     await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.ins.stepping')`, 'the insights page');
@@ -331,7 +331,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
   await everyLook('insights shows the words of one page at a time on a wide screen', 'insights', '', async (dev, size, dark) => {
     if (size === phone) return;
     const page = await open(dev.address, size, dark);
-    await page.until(`!!document.querySelector('.chart button.me')?.offsetParent`, 'the chart button');
+    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
     await page.settled();
     // The cover over the week is seen as much as it is opaque, and the page's words as much as they and it are.
     const together = async (what) => {
@@ -342,7 +342,7 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
         expect(Math.min(1 - cover, cover * words) < 0.1, `${what}, ${ms} ms in: the week shows through at ${Math.round((1 - cover) * 100)}% and the page's words at ${Math.round(cover * words * 100)}%`);
       }
     };
-    await page.run(`document.querySelector('.chart button.me').click()`);
+    await page.run(`document.querySelector('.chart button').click()`);
     await together('on the way in');
     await page.run(`window.held.forEach((a) => a.finish())`);
     await page.until(`!!document.querySelector('.insights .ip-big')?.textContent`, 'the insights page');
@@ -389,12 +389,12 @@ export async function insightsChecks({ everyLook, open, finished, fits, expect, 
     for (const other of size === phone ? [{ width: 360, height: 740 }, { width: 320, height: 640 }] : [{ width: 1280, height: 600 }, { width: 1280, height: 1000 }]) {
       const page = await open(dev.address, other, dark);
       const where = `at ${other.width}x${other.height}`;
-      await page.until(`!!document.querySelector('.chart button.me')?.offsetParent`, 'the chart button');
+      await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
       await page.settled();
       await pause(1500);
       const week = {
-        chart: await rect(page, '.chart button.me'),
-        avatar: await rect(page, '.cap .acct:not(.chart) button.me'),
+        chart: await rect(page, '.chart button'),
+        avatar: await rect(page, '.cap .acct button.me'),
         big: await rect(page, '.big'),
         paper: await rect(page, '.paper'),
       };

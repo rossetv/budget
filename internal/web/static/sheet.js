@@ -12,6 +12,7 @@
   let frame = 0;
   let closing = false;
   let pending = null; // saves what the open purchase's fields still hold
+  let shown = null; // the purchase the sheet shows
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
 
   function unwatch() {
@@ -31,6 +32,7 @@
   function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
     const swap = !sheet.hidden && !closing && !row;
+    shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
     const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut() });
@@ -196,6 +198,7 @@
   function shut(dragged = 0) {
     if (sheet.hidden || closing) return;
     closing = true;
+    shown = null;
     // A field removed from the page may fire no blur, so what it holds is saved now.
     pending?.();
     pending = null;
@@ -227,7 +230,9 @@
           move(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }),
         );
       }
-      back?.focus({ preventScroll: true });
+      // The row may have been drawn again while the sheet was open.
+      const go = !back?.isConnected && back?.dataset.go;
+      (go ? under().querySelector(`[data-go="${go}"]`) : back)?.focus({ preventScroll: true });
       budget.stillAgain();
     };
     Promise.allSettled(motions.map((motion) => motion.finished)).then(end);
@@ -244,9 +249,9 @@
 
   const isRefund = (p) => (p.as ? p.as === 'refund' : p.amount < 0);
 
-  // With several accounts that count, the line names the one it was paid from or back to.
+  // With several accounts that count, or for one that does not, the line names the one it was paid from or back to.
   function aboutPayment(p) {
-    const several = view.page.accounts.length > 1 && p.account;
+    const several = (p.private || view.page.accounts.length > 1) && p.account;
     const back = isRefund(p) && (several ? `refund to ${p.account}` : 'refund');
     const isIn = p.as === 'income' && 'money in';
     const isSent = p.way.kind === 'transfer' && !back && !isIn && p.account;
@@ -310,7 +315,8 @@
       // Editing moved the text out of the button; put it back before the button is shown again.
       nameText.hidden = false;
       titleBtn.replaceChildren(nameText);
-      title.replaceChildren(state.merchant ? titleBtn : nameText);
+      // A shop's name is everyone's, so it is not changed from an account the others may not see.
+      title.replaceChildren(state.merchant && !p.private ? titleBtn : nameText);
       bankName.textContent = state.name !== state.merchant ? state.merchant : '';
       bankName.hidden = !bankName.textContent;
     }
@@ -411,7 +417,11 @@
       onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
     });
     const searchBox = h('.searchbox', search, SEARCH());
-    const list = h('.ways.catlist', { role: 'radiogroup', 'aria-label': 'Category' });
+    const list = h('.ways.catlist', {
+      role: 'radiogroup',
+      'aria-label': 'Category',
+      'aria-describedby': p.private && 'category-only',
+    });
     let busy = false;
     let settle = 0;
     let arrowed = false;
@@ -456,6 +466,7 @@
       list.replaceChildren(...(rows.length ? rows : [h('p.catempty', `No category called “${search.value.trim()}”.`)]));
     }
 
+    if (p.private) picker.append(h('p.onlyone', { id: 'category-only' }, 'This changes only this transaction.'));
     picker.append(searchBox, list);
 
     function paint() {
@@ -482,7 +493,7 @@
         clearTimeout(settle);
         settle = setTimeout(() => !picker.hidden && togglePicker(), 380);
       } catch (failure) {
-        kit.toast(`Not saved. ${kit.words(failure)}`);
+        refused(failure);
       } finally {
         busy = false;
         list.removeAttribute('aria-busy');
@@ -553,7 +564,7 @@
         budget.reread();
       } catch (failure) {
         excludeBox.checked = !wanted;
-        kit.toast(`Not saved. ${kit.words(failure)}`);
+        refused(failure);
       } finally {
         excludeBox.disabled = false;
       }
@@ -600,7 +611,7 @@
         budget.reread();
       } catch (failure) {
         savedNote = before;
-        kit.toast(`Not saved. ${kit.words(failure)}`);
+        refused(failure);
       }
     }
     note.addEventListener('blur', saveNote);
@@ -663,7 +674,7 @@
         paintReceipt();
         budget.reread();
       } catch (failure) {
-        kit.toast(`Not saved. ${kit.words(failure)}`);
+        refused(failure);
       } finally {
         receiptBusy = false;
         receiptBox.inert = false;
@@ -680,7 +691,7 @@
         paintReceipt();
         budget.reread();
       } catch (failure) {
-        kit.toast(`Not removed. ${kit.words(failure)}`);
+        refused(failure, 'Not removed.');
       } finally {
         receiptBusy = false;
         receiptBox.inert = false;
@@ -730,12 +741,39 @@
           ),
           h('span.how', paidWith(p)),
         ),
-        h('.edits', h('.catbox', catBtn, picker), excludeRow, noteRow, receiptBox),
+        h('.edits', h('.catbox', catBtn, picker), !p.private && excludeRow, noteRow, receiptBox),
         idBlock,
       ],
       { row },
     );
+    shown = p;
   }
+
+  const goneCodes = ['not-found', 'out-of-reach'];
+  // A change to a purchase that has left this person's sight reads the pages again, which closes it.
+  function refused(failure, lead = 'Not saved.') {
+    const gone = goneCodes.includes(failure.code);
+    if (gone) budget.reread();
+    kit.toast(`${lead} ${gone ? 'It was removed, or isn’t shared with you any more.' : kit.words(failure)}`);
+  }
+
+  // A purchase that is no longer this person's to see leaves the screen. Any other failure closes nothing.
+  async function closeIfGone() {
+    const p = shown;
+    if (!p) return;
+    try {
+      await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`);
+    } catch (failure) {
+      if (shown !== p || !goneCodes.includes(failure.code)) return;
+      pending = null;
+      shut();
+    }
+  }
+  const reread = budget.reread;
+  budget.reread = (...args) => {
+    closeIfGone();
+    return reread(...args);
+  };
 
   // ---- a question, before something that cannot be taken back
 

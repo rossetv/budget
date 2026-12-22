@@ -32,8 +32,7 @@ const (
 	EntryOther    EntryKind = "other" // known to be none of these, such as a fee
 )
 
-// Entry is one line of an account. It is stored only when read while its account counts, and kept
-// when the account is left out later.
+// Entry is one line of an account. It is stored for every open account, whether it counts or not.
 type Entry struct {
 	Account         string // Account.Hash
 	Key             string // tells it from the account's other entries. Store.SaveRead fills it
@@ -94,9 +93,9 @@ type Exchange struct {
 	InstructedAmount   string
 }
 
-// Trace is all the app stores of an entry read while its account is left out: enough to find the other
-// side of an own transfer, and no shop, name, text or account number. Only a booked entry that can be a
-// transfer leaves one.
+// Trace is all the shared figures see of an entry of an account that does not count: enough to find the
+// other side of an own transfer, and no shop, name, text or account number. Only a booked entry that can
+// be a transfer leaves one.
 type Trace struct {
 	Account     string
 	Key         string // as Entry.Key
@@ -125,6 +124,8 @@ const (
 	AccountOther   AccountKind = ""
 	AccountCurrent AccountKind = "current"
 	AccountSavings AccountKind = "savings"
+	AccountCard    AccountKind = "card"
+	AccountLoan    AccountKind = "loan"
 )
 
 // AccountState says whether an account can be read.
@@ -153,9 +154,14 @@ type Account struct {
 	State      AccountState
 
 	Counts      bool
+	Owner       int64     // Person.ID, the admin's for an account nobody else has been given
+	Viewers     []int64   // the people ticked on it; empty while it counts, as everyone sees it
+	CatchUp     bool      // the next read is a full one, and leaves older traces alone
+	TracedFrom  Date      // no entry booked before it is given a trace it does not have, "" for no limit
+	Waiting     Date      // the booking date of its oldest stored entry not yet booked, "" for none
 	Ticks       int64     // goes up each time it is ticked or unticked, so that a read can tell it began before
 	LastRead    time.Time // of the entries; zero until they were read in full since it was last ticked or unticked
-	BalanceRead time.Time // of Balance, which a read can leave as it was; zero alongside LastRead
+	BalanceRead time.Time // of Balance, which a read can leave as it was; zero while the balance is unknown
 	Balance
 }
 
@@ -167,7 +173,7 @@ func (a Account) InFigures() bool {
 	return a.Counts && !a.LastRead.IsZero() && !a.BalanceRead.IsZero()
 }
 
-// Balance is kept only for an account that counts.
+// Balance is asked for every account. It is unknown, never 0, until read: see Account.BalanceRead.
 type Balance struct {
 	Amount Cents
 	Booked bool // the bank gives no available balance, so this is the booked one
@@ -223,7 +229,7 @@ type Read struct {
 	Accounts   []AccountRead
 }
 
-// AccountRead holds the entries of left-out accounts in full too: Store.SaveRead makes the traces.
+// AccountRead holds the entries of every account in full: Store.SaveRead makes the traces.
 // It must hold whole booking days, and reach back to the account's oldest stored entry that is not
 // booked, because saving it drops those it does not hold.
 type AccountRead struct {
@@ -231,6 +237,6 @@ type AccountRead struct {
 	Ticks     int64  // Account.Ticks when the read began
 	State     AccountState
 	NoBalance bool    // the entries were read and the balance was not: the stored one stays
-	Balance           // of an account that counts, unless NoBalance
+	Balance           // unless NoBalance
 	Entries   []Entry // none unless State is open
 }

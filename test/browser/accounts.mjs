@@ -1,0 +1,733 @@
+// The Accounts page, one account and who sees it.
+export default async function accounts({
+  withState, everyLook, check, open, finished, expect, tap, snap, fits, fromMenu, asJson, failRequests, toastText,
+  quoted, backWord, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type,
+}) {
+  const groups = (page) =>
+    page.run(`[...top_().querySelectorAll('.acc-list .reg-head h2')].map((h) => h.textContent)`);
+  const rows = (page) =>
+    page.run(`[...top_().querySelectorAll('.acc-list button.reg')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+  const text = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
+  const list = (page) => page.until(`!!top_().querySelector('.acc-list button.reg')`, 'the accounts');
+  async function openAccounts(page) {
+    await fromMenu(page, 'Accounts', 'Accounts');
+    await list(page);
+    await page.settled();
+  }
+  const row = (name) => `[...top_().querySelectorAll('button.reg')].find((r) => r.querySelector('.reg-name').textContent === ${quoted(name)})`;
+  async function openAccount(page, name) {
+    await page.run(`${row(name)}.click()`);
+    await page.until(`heading_() === ${quoted(name)} && !!top_().querySelector('.deck-fig p')`, name);
+    await page.settled();
+  }
+  async function openSees(page) {
+    // Focused first, as a key or a mouse leaves it, so that the way back has somewhere to return to.
+    await page.until(`!!top_().querySelector('[data-go="sees/"]')`, 'the row');
+    await page.run(`(() => { const row = top_().querySelector('[data-go="sees/"]'); row.focus(); row.click(); })()`);
+    await page.until(`heading_() === 'Who sees this account'`, 'Who sees');
+    await page.settled();
+  }
+  const sentence = (page) => page.run(`top_().querySelector('p.hint').textContent`);
+  const box = (name) => `[...top_().querySelectorAll('label.way')].find((l) => l.textContent.includes(${quoted(name)})).querySelector('input')`;
+  const ticked = (page, name) => page.run(`${box(name)}.checked`);
+  const tick = (page, name) => page.run(`${box(name)}.click()`);
+  const counting = (page) => page.run(`top_().querySelector('input.switch').checked`);
+  const flip = (page) => page.run(`top_().querySelector('input.switch').click()`);
+  const idOf = async (page, name) => (await asJson(page, '/api/accounts')).accounts.find((a) => a.name === name).id;
+  const server = async (page, id) => (await asJson(page, `/api/accounts/${encodeURIComponent(id)}`));
+  const question = (page) => page.run(`document.getElementById('sheet-title')?.textContent || ''`);
+  const answer = (page, word) => page.run(`byText_('#sheet button', ${quoted(word)}, document).click()`);
+  const back = (page) => page.run(`top_().querySelector('button.backto').click()`);
+
+  await everyLook('accounts show everything a person may see, apart by who else sees it', 'several-accounts', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await openAccounts(page);
+    const heads = await groups(page);
+    expect(heads.join('|') === 'Shared with Sam and Jamie|Shared with Sam|Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+    const all = await rows(page);
+    expect(all.some((r) => /Main account.*€342\.80.*Shared budget/.test(r)), `the Main account reads ${all[0]}`);
+    expect(!all.some((r) => /Budget Example Bank, pocket.*Shared budget/.test(r)), 'a private account is tagged as counting');
+    const shown = await text(page);
+    for (const words of ['Everything here', 'Only you see this total.', 'In euros.', 'At your banks', 'Kept by hand', 'Add something you own', 'Not in the total: Credit card', 'It’s a card, so it isn’t in the total']) {
+      expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
+    }
+    expect(!printsMissing.test(shown), 'the page prints a missing value');
+    await fits(page);
+    await snap(page, 'accounts-usual');
+
+    await openAccount(page, 'Budget');
+    const account = await text(page);
+    for (const words of ['Balance', 'Example Bank, pocket', 'Doesn’t count in the shared budget.', 'Who sees this account', 'Only you', 'Saturday 6 February', 'Whose account it is', 'Between your accounts', 'Rent, in your plan']) {
+      expect(account.includes(words), `the account lacks “${words}”: ${account.slice(0, 500)}`);
+    }
+    expect(await backWord(page) === 'Accounts', `back reads ${await backWord(page)}`);
+    await fits(page);
+    await snap(page, 'accounts-bank-row');
+    await openSees(page);
+    expect(await backWord(page) === 'Budget', `back reads ${await backWord(page)}`);
+    expect(await sentence(page) === 'Sam and Jamie can’t tell it exists. It isn’t in their lists, totals, search, alerts or Claude.', await sentence(page));
+    expect(await page.run(`top_().querySelector('input.switch').disabled`), 'a private account can be made to count');
+    await fits(page);
+    await snap(page, 'sees-private');
+    await back(page);
+    await page.until(`heading_() === 'Budget'`, 'the account');
+    await back(page);
+    await page.until(`heading_() === 'Accounts'`, 'Accounts');
+    await openAccount(page, 'Main account');
+    await openSees(page);
+    expect(await ticked(page, 'Sam') && await counting(page), 'the counting account is not shown as shared and counting');
+    await snap(page, 'sees-shared');
+    await finished(page);
+  });
+
+  await everyLook('accounts give a member only what is shared with them or theirs', 'several-accounts', 'sam', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await openAccounts(page);
+    const heads = await groups(page);
+    expect(heads.join('|') === 'Shared with Alex|Only you|Kept by hand', `the groups read ${heads.join('|')}`);
+    const shown = await text(page);
+    for (const private_ of ['Current account', 'Savings Sample', 'Example Bond Fund']) {
+      expect(!shown.includes(private_), `Sam sees “${private_}”: ${shown}`);
+    }
+    const shared = await page.run(`${row('Dollar savings')}?.textContent`);
+    expect(shared?.includes('Alex shares it'), `Sam's shared account reads ${shared}`);
+    await fits(page);
+    await snap(page, 'member-accounts');
+    await openAccount(page, 'Main account');
+    expect(await page.run(`(() => { const middle = (e) => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2; }; return Math.abs(middle(top_().querySelector('h1')) - middle(top_().querySelector('.lead'))) < 2; })()`), 'the title is off the middle');
+    const main = await text(page);
+    expect(main.includes('everyone sees it') && !main.includes('Who sees this account') && !main.includes('Whose account'), `Sam's page of Alex's account reads ${main.slice(0, 300)}`);
+    await finished(page);
+  });
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a tick shares an account and unticking takes it away again', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const id = await idOf(page, 'Budget');
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await tick(page, 'Sam');
+      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Sam sees')`, 'Sam ticked');
+      expect((await server(page, id)).viewers.length === 1, 'the server has no viewer');
+      await back(page);
+      await page.until(`heading_() === 'Budget' && top_().innerText.includes('You and Sam')`, 'the account says who sees it');
+      await page.until(`document.activeElement?.dataset.go === 'sees/'`, 'the focus back on Who sees');
+      await openSees(page);
+      await tick(page, 'Sam');
+      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Sam and Jamie can’t tell')`, 'Sam unticked');
+      expect(!(await server(page, id)).viewers.length, 'the viewer stayed');
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a refused tick goes back and says why', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await failRequests(page, 'PUT', '/viewers');
+      await tick(page, 'Sam');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'the reason');
+      expect(!(await ticked(page, 'Sam')), 'the tick stayed');
+      expect(!(await toastText(page)).includes('null'), 'the reason prints a missing value');
+      await finished(page, ['500']);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts taking one out of the shared budget is asked about first', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const id = await idOf(page, 'Main account');
+      await openAccount(page, 'Main account');
+      await openSees(page);
+      await flip(page);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      expect(await question(page) === 'Take it out of the shared budget?', await question(page));
+      await answer(page, 'Keep it counting');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      expect(await counting(page) && (await server(page, id)).counts, 'saying no took it out');
+      await tick(page, 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      expect(await ticked(page, 'Sam'), 'the tick moved before the question was answered');
+      // The last one that counts stays.
+      await answer(page, 'Take it out');
+      await page.until(`document.getElementById('toast').textContent.includes('only account that counts')`, 'why it stays');
+      expect((await server(page, id)).counts, 'the last counting account was taken out');
+      await answer(page, 'Keep it counting');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      const other = await idOf(page, 'Budget');
+      const everyone = (await server(page, other)).people.filter((one) => !one.admin).map((one) => one.id);
+      const [status] = await ask(page, 'PUT', `/api/accounts/${encodeURIComponent(other)}/viewers`, { people: everyone, was: [], counted: false, counts: true });
+      expect(status < 300, `counting the second account answered ${status}`);
+      await tick(page, 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await answer(page, 'Take it out');
+      await page.until(`!${box('Sam')}.checked && !top_().querySelector('input.switch').checked`, 'taken out');
+      const after = await server(page, id);
+      expect(!after.counts && after.viewers.join() === String(everyone[1]), `the server says ${JSON.stringify(after)}`);
+      // Back in once everyone is ticked again.
+      await tick(page, 'Sam');
+      await page.until(`!top_().querySelector('input.switch').disabled`, 'the switch free');
+      await flip(page);
+      await page.until(`top_().querySelector('input.switch').checked`, 'counting');
+      expect((await server(page, id)).counts, 'the server does not count it');
+      await finished(page, ['409']);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts giving one to someone else asks first and leaves the list', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const asked = () => page.run(`document.querySelector('#sheet .ask').textContent`);
+      const loses = 'If your plan has lines paid through it, they are then ticked off by hand.';
+      // One that counts stays in sight, so the plan loses nothing.
+      await openAccount(page, 'Main account');
+      await tap(page, 'button.row', 'Whose account it is');
+      await page.until(`heading_() === 'Whose account it is'`, 'the people');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      expect(!(await asked()).includes(loses), await asked());
+      await answer(page, 'Keep it mine');
+      await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+      await back(page);
+      await page.until(`heading_() === 'Main account'`, 'the account');
+      await back(page);
+      await list(page);
+      await page.settled();
+      await openAccount(page, 'Current account');
+      await tap(page, 'button.row', 'Whose account it is');
+      await page.until(`heading_() === 'Whose account it is'`, 'the people');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      expect(await question(page) === 'Give Current account to Sam?', await question(page));
+      expect(await sheetOpen(page), 'no question');
+      expect((await asked()).includes(loses), await asked());
+      await answer(page, 'Give it to Sam');
+      await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Current account')`, 'the list without it');
+      await finished(page);
+    }),
+  );
+
+  await withState('several-stale', '', (dev) =>
+    check('accounts say when a figure is old or the bank has ended access', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const shown = await text(page);
+      expect(shown.includes('access has ended') && shown.includes('Not read since'), `the page reads ${shown}`);
+      await openAccount(page, 'Current account');
+      expect((await text(page)).includes('access has ended'), 'the account does not say so');
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts the card ages its figure, flags an old rate and counts past three names', async () => {
+      const page = await open(dev.address, phone);
+      // The home page's figures set the clock the age is counted on, so they are in before it is moved.
+      await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup')`, 'the home page');
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/accounts')) return answer;
+          const data = await answer.json();
+          data.accounts[0].rate_day = '2027-01-04';
+          data.left_out = ['One', 'Two', 'Three', 'Four'].map((name) => ({ id: name, name, why: 'card' }));
+          data.left_out.push({ id: 'old', name: 'Old savings', why: 'gone' });
+          return new Response(JSON.stringify(data), { status: answer.status, headers: answer.headers });
+        };
+        // Five hours go by before the page is opened.
+        window.hours = 5;
+        const now = Date.now;
+        Date.now = () => now() + window.hours * 3600 * 1000;
+      })()`);
+      await openAccounts(page);
+      const shown = await text(page);
+      for (const words of ['Updated 5 hours ago', 'Not in the total: One, Two and 2 more.', 'No longer given by the bank: Old savings.', 'Old rate']) {
+        expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
+      }
+      // Three more go by with it left open: the words move on and nothing else is drawn again.
+      await page.run(`(() => {
+        window.kept = top_().querySelector('.acc-list button.reg');
+        window.kept.focus();
+        window.hours = 8;
+      })()`);
+      await page.until(`top_().innerText.includes('Updated 8 hours ago')`, 'the age to move on');
+      expect(await page.run(`document.activeElement === window.kept`), 'the row lost its focus');
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts say that the page did not load and try again', async () => {
+      const page = await open(dev.address, phone);
+      await page.run(`(() => {
+        const send = window.fetch;
+        let failed = false;
+        window.fetch = (url, options) =>
+          !failed && String(url).endsWith('/api/accounts') ? ((failed = true), Promise.reject(new TypeError('gone'))) : send(url, options);
+      })()`);
+      await fromMenu(page, 'Accounts', 'Accounts');
+      await tap(page, '.none button', 'Try again');
+      await list(page);
+      await finished(page);
+    }),
+  );
+
+  // ---- what crosses screens, between two people
+
+  // What the server answers a person, asked from here so that the browser's own sign-in is left alone.
+  async function as(dev, who, path, method = 'GET', body) {
+    const answer = await fetch(dev.site + path, {
+      method,
+      headers: { Cookie: `dev-as=${who}@example.com`, 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+    return [answer.status, await answer.text()];
+  }
+  const readAs = async (dev, who, path) => JSON.parse((await as(dev, who, path))[1]);
+  const did = async (dev, who, path, method, body) => {
+    const [status, said] = await as(dev, who, path, method, body);
+    expect(status < 300, `${method} ${path} answered ${status}: ${said}`);
+  };
+  const account = async (dev, name) => {
+    const { id } = (await readAs(dev, 'alex', '/api/accounts')).accounts.find((a) => a.name === name);
+    const one = await readAs(dev, 'alex', `/api/accounts/${encodeURIComponent(id)}`);
+    const person = (who) => one.people.find((p) => p.name === who).id;
+    return { path: `/api/accounts/${encodeURIComponent(id)}`, sam: person('Sam'), jamie: person('Jamie'), alex: person('Alex') };
+  };
+  // The cookie outlives the page and every program on this address, so it is taken away whatever happens.
+  const cookie = (dev) => ({ name: 'dev-as', url: dev.site });
+  const openSam = (dev) =>
+    open(dev.address, phone, false, (p) => p.send('Network.setCookie', { ...cookie(dev), value: 'sam@example.com' }));
+  async function signOut(dev) {
+    const page = await browser.newPage({ ...phone });
+    await page.send('Network.deleteCookies', cookie(dev));
+    await page.close();
+  }
+  async function searched(page, words) {
+    await page.run(`document.querySelector('button.lookup').click()`);
+    await page.until(`heading_() === 'Search'`, 'Search');
+    await type(page, '#search-q', words);
+    await page.until(`top_().querySelector('.srch-line span').textContent.includes('transaction')`, 'what was found');
+    await page.settled();
+    return page.run(`[...top_().querySelectorAll('.srch-list button.buy')].map((row) => row.textContent)`);
+  }
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts what is shared with someone is gone for them the moment it is unshared', async () => {
+      const budget = await account(dev, 'Budget');
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam], was: [], counted: false, counts: false });
+      const entry = (await readAs(dev, 'sam', `${budget.path}/entries`)).entries[0].id;
+      try {
+        const finding = await openSam(dev);
+        await finding.settled();
+        const found = await searched(finding, 'Example Lettings');
+        expect(found.length && found.every((row) => row.includes('Budget')), `Sam finds ${quoted(found)}`);
+        await finished(finding);
+
+        const page = await openSam(dev);
+        await openAccounts(page);
+        await openAccount(page, 'Budget');
+        expect((await text(page)).includes('Alex shares it with you'), `Sam reads ${await text(page)}`);
+
+        await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [], was: [budget.sam], counted: false, counts: false });
+        const made = '/api/accounts/made-up';
+        for (const [path, unknown, method, body] of [
+          [budget.path, made],
+          [`${budget.path}/entries`, `${made}/entries`],
+          [`/api/purchases/${encodeURIComponent(entry)}/note`, '/api/purchases/made-up/note', 'PUT', { note: 'Mine' }],
+        ]) {
+          const [got, wanted] = [await as(dev, 'sam', path, method, body), await as(dev, 'sam', unknown, method, body)];
+          expect(got[0] >= 400 && quoted(got) === quoted(wanted), `${path} answered ${quoted(got)}, not ${quoted(wanted)}`);
+        }
+        // Coming back to a page left open counts as opening it.
+        await page.run(`document.dispatchEvent(new Event('visibilitychange'))`);
+        await page.until(`top_().innerText.includes('no longer here')`, 'the open page to say that it is gone');
+        const left = await text(page);
+        expect(!left.includes('Budget'), `the page still names it: ${left}`);
+        await finished(page, ['404']);
+
+        const after = await openSam(dev);
+        await after.settled();
+        expect(!(await searched(after, 'Example Lettings')).length, 'search still finds it');
+        await finished(after);
+      } finally {
+        await signOut(dev);
+      }
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts one handed over to a member can be shared back by them', async () => {
+      const current = await account(dev, 'Current account');
+      await did(dev, 'alex', `${current.path}/owner`, 'PUT', { person: current.sam });
+      expect((await as(dev, 'alex', current.path))[0] === 404, 'the admin still sees it');
+      try {
+        const theirs = await openSam(dev);
+        await openAccounts(theirs);
+        await openAccount(theirs, 'Current account');
+        await openSees(theirs);
+        await tick(theirs, 'Alex');
+        await theirs.until(`top_().querySelector('p.hint').textContent.startsWith('Alex sees')`, 'Alex ticked');
+        await finished(theirs);
+      } finally {
+        await signOut(dev);
+      }
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const heads = await groups(page);
+      expect(heads.includes('Shared with Sam'), `the groups read ${heads.join('|')}`);
+      await openAccount(page, 'Current account');
+      const shown = await text(page);
+      expect(shown.includes('Sam shares it with you') && !shown.includes('Whose account'), `Alex reads ${shown}`);
+      await finished(page);
+    });
+  });
+
+  // Coming back to the app reads what is open again through this.
+  const comeBack = (page) => page.run('budget.reread().then(() => {})');
+  const focus = (page) => page.run('document.activeElement?.dataset.go');
+  // Counts the answered looks at whether the open purchase is still there, and can cut the line for them.
+  const watchLooks = (page) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      window.looks = 0;
+      window.fetch = async (url, options) => {
+        if (!(String(url).startsWith('/api/purchases/') && options?.method === 'GET')) return send(url, options);
+        try {
+          if (window.offline) throw new TypeError('offline');
+          return await send(url, options);
+        } finally {
+          window.looks++;
+        }
+      };
+    })()`);
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts details left open close once their account is unshared, and stay until then', async () => {
+      const budget = await account(dev, 'Budget');
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam], was: [], counted: false, counts: false });
+      try {
+        const page = await openSam(dev);
+        await openAccounts(page);
+        await openAccount(page, 'Budget');
+        await watchLooks(page);
+        const entry = await page.run(`(() => { window.opened = top_().querySelector('button.buy'); opened.focus(); opened.click(); return opened.dataset.go; })()`);
+        await page.until(`!!document.querySelector('#sheet .notefield')`, 'the details');
+        await page.run(`document.querySelector('#sheet .notefield').value = 'Half typed'`);
+        const typed = () => page.run(`document.querySelector('#sheet .notefield')?.value`);
+        await comeBack(page);
+        await page.until(`window.looks === 1 && !opened.isConnected`, 'a look, and the row drawn again');
+        expect(await sheetOpen(page) && (await typed()) === 'Half typed', 'details still shared were closed or redrawn');
+        await page.run(`document.querySelector('#sheet button.shut').click()`);
+        await page.until(`document.getElementById('sheet').hidden`, 'the details closed');
+        expect(await focus(page) === entry, `the focus is on ${await focus(page)}, not ${entry}`);
+
+        await page.run(`top_().querySelector('button.buy').click()`);
+        await page.until(`!!document.querySelector('#sheet .notefield')`, 'the details');
+        await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [], was: [budget.sam], counted: false, counts: false });
+        await page.run('window.offline = true');
+        await comeBack(page);
+        await page.until(`window.looks === 2`, 'a look that fails');
+        expect(await sheetOpen(page) && !!(await typed()), 'details closed on a read that failed');
+        await page.run('window.offline = false');
+        await comeBack(page);
+        await page.until(`document.getElementById('sheet').hidden`, 'the details gone');
+        await page.until(`top_().innerText.includes('no longer here')`, 'the page gone');
+        await finished(page, ['403', '404']);
+      } finally {
+        await signOut(dev);
+      }
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts a change to a transaction no longer shared says so and takes it away', async () => {
+      const dollars = await account(dev, 'Dollar savings');
+      try {
+        const page = await openSam(dev);
+        await openAccounts(page);
+        await openAccount(page, 'Dollar savings');
+        await page.run(`top_().querySelector('button.buy').click()`);
+        await page.until(`!!document.querySelector('#sheet .catbtn')`, 'the details');
+        await page.run(`document.querySelector('#sheet .catbtn').click()`);
+        await page.until(`!!document.querySelector('#sheet .catpick input')`, 'the categories');
+        await did(dev, 'alex', `${dollars.path}/viewers`, 'PUT', { people: [], was: [dollars.sam], counted: false, counts: false });
+        await page.run(`document.querySelector('#sheet .catpick input[name=cat]:not(:checked)').click()`);
+        await page.until(`document.getElementById('toast').textContent.includes('isn’t shared with you any more')`, 'the reason');
+        await page.until(`document.getElementById('sheet').hidden && top_().innerText.includes('no longer here')`, 'the transaction and its page gone');
+        await back(page);
+        await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Dollar savings')`, 'the list without it');
+        await finished(page, ['403', '404']);
+      } finally {
+        await signOut(dev);
+      }
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts the pages of an owner show what is true on coming back', async () => {
+      const current = await account(dev, 'Current account');
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await openSees(page);
+      await page.run(`${box('Sam')}.focus()`);
+      await did(dev, 'alex', `${current.path}/viewers`, 'PUT', { people: [current.sam], was: [], counted: false, counts: false });
+      await comeBack(page);
+      await page.until(`${box('Sam')}.checked`, 'Sam ticked');
+      expect(await page.run(`document.activeElement === ${box('Sam')}`), 'the focus left the tick');
+      await back(page);
+      await page.until(`heading_() === 'Current account'`, 'the account');
+      await tap(page, 'button.row', 'Whose account it is');
+      await page.until(`heading_() === 'Whose account it is'`, 'the people');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await did(dev, 'alex', `${current.path}/owner`, 'PUT', { person: current.sam });
+      await comeBack(page);
+      await page.until(`document.getElementById('sheet').hidden && top_().innerText.includes('no longer here')`, 'the page gone');
+      const left = await page.run(`top_().innerText`);
+      expect(!left.includes('Current account') && !left.includes('Sam'), `the page still reads ${left}`);
+      await finished(page, ['404']);
+    });
+  });
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts giving one to a person since removed reads the people again', async () => {
+      const current = await account(dev, 'Current account');
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Current account');
+      await tap(page, 'button.row', 'Whose account it is');
+      await page.until(`heading_() === 'Whose account it is'`, 'the people');
+      await tap(page, 'button.row', 'Sam');
+      await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+      await did(dev, 'alex', `/api/people/${current.sam}`, 'DELETE');
+      await answer(page, 'Give it to Sam');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'the reason');
+      await page.until(
+        `document.getElementById('sheet').hidden && !top_().innerText.includes('Sam') && top_().innerText.includes('Jamie')`,
+        'the people there are now',
+      );
+      await finished(page, ['404']);
+    }),
+  );
+
+  // Every read fails while cut_ is on, though saves still go through; failed_ holds the ones that did. While
+  // hang_ is on the home page is never answered.
+  const cutReads = (page) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      window.cut_ = true;
+      window.failed_ = [];
+      window.fetch = (url, options) => {
+        if (window.hang_ && String(url).startsWith('/api/period')) return new Promise(() => {});
+        if (!cut_ || (options?.method || 'GET') !== 'GET') return send(url, options);
+        failed_.push(String(url));
+        return Promise.reject(new TypeError('gone'));
+      };
+    })()`);
+  // Waits for the server to say of an account what is wanted, and gives what it said.
+  const holds = async (dev, page, path, want, what) => {
+    for (let n = 0; n < 50; n++) {
+      const one = await readAs(dev, 'alex', path);
+      if (want(one)) return one;
+      await page.run('new Promise((done) => setTimeout(done, 100))');
+    }
+    throw new Error(`${what}: the server holds ${quoted(await readAs(dev, 'alex', path))}`);
+  };
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts who sees opened again shows what was saved, though nothing could be read since', async () => {
+      const budget = await account(dev, 'Budget');
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam], was: [], counted: false, counts: false });
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await cutReads(page);
+      const again = async () => {
+        await back(page);
+        await page.until(`heading_() === 'Budget'`, 'the account');
+        await openSees(page);
+      };
+      await tick(page, 'Sam');
+      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Sam and Jamie can’t tell')`, 'Sam unticked');
+      await back(page);
+      await page.until(`heading_() === 'Budget' && top_().querySelector('[data-go="sees/"] .hint').textContent === 'Only you'`, 'the account says only you');
+      await openSees(page);
+      expect(!(await ticked(page, 'Sam')), 'Sam shows ticked again');
+      await tick(page, 'Jamie');
+      await holds(dev, page, budget.path, (one) => one.viewers.length === 1 && one.viewers[0] !== budget.sam, 'ticking Jamie alone');
+      await page.until(`top_().querySelector('p.hint').textContent.startsWith('Jamie sees')`, 'Jamie ticked');
+      await tick(page, 'Sam');
+      await page.until(`!top_().querySelector('input.switch').disabled`, 'the switch free');
+      await flip(page);
+      await holds(dev, page, budget.path, (one) => one.counts, 'making it count');
+      await again();
+      expect(await counting(page), 'the switch shows off for an account that counts');
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts a tick on a page that is out of date shares with nobody taken off since', async () => {
+      const budget = await account(dev, 'Budget');
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam], was: [], counted: false, counts: false });
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await cutReads(page);
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [], was: [budget.sam], counted: false, counts: false });
+      await comeBack(page);
+      await page.until(`failed_.filter((url) => url === ${quoted(budget.path)}).length === 2`, 'the reads that fail');
+      await page.run('cut_ = false; hang_ = true');
+      await page.run(`${box('Jamie')}.focus()`);
+      await tick(page, 'Jamie');
+      await page.until(`!${box('Sam')}.checked`, 'Sam to be shown as taken off');
+      const { viewers } = await readAs(dev, 'alex', budget.path);
+      expect(!viewers.length && !(await ticked(page, 'Jamie')), `the server holds ${quoted(viewers)}`);
+      expect((await toastText(page)).includes('had changed since'), await toastText(page));
+      expect(await page.run(`document.activeElement === ${box('Jamie')}`), 'the focus left the tick');
+      await back(page);
+      await page.until(`heading_() === 'Budget' && top_().querySelector('[data-go="sees/"] .hint').textContent === 'Only you'`, 'the account to say only you');
+      await openSees(page);
+      await tick(page, 'Jamie');
+      const after = await holds(dev, page, budget.path, (one) => one.viewers.length, 'ticking Jamie again');
+      expect(quoted(after.viewers) === quoted([budget.jamie]), `the server holds ${quoted(after.viewers)}`);
+      await finished(page, ['409']);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts a tick after somebody ticked has left the household shows who is there now', async () => {
+      const budget = await account(dev, 'Budget');
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam], was: [], counted: false, counts: false });
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      await did(dev, 'alex', `/api/people/${budget.sam}`, 'DELETE');
+      await page.run(`${box('Jamie')}.focus()`);
+      await tick(page, 'Jamie');
+      await page.until(`![...top_().querySelectorAll('label.way')].some((row) => row.textContent.includes('Sam'))`, 'Sam gone from the page');
+      expect(await page.run(`document.activeElement === ${box('Jamie')}`), 'the focus left the tick');
+      await tick(page, 'Jamie');
+      const { viewers } = await holds(dev, page, budget.path, (one) => one.viewers.length, 'ticking Jamie');
+      expect(quoted(viewers) === quoted([budget.jamie]), `the server holds ${quoted(viewers)}`);
+      await finished(page, ['404']);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts quick ticks each start from what the one before them saved', async () => {
+      const budget = await account(dev, 'Budget');
+      await did(dev, 'alex', `${budget.path}/viewers`, 'PUT', { people: [budget.sam, budget.jamie], was: [], counted: false, counts: false });
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      await openAccount(page, 'Budget');
+      await openSees(page);
+      // Reads of the account wait in held_ until let go, and so does a save while saves_ is on.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.held_ = [];
+        window.read_ = 0;
+        window.saves_ = false;
+        window.fetch = async (url, options) => {
+          const saving = options?.method === 'PUT';
+          if (saving ? saves_ : String(url) === ${quoted(budget.path)}) await new Promise((go) => held_.push(go));
+          const answer = await send(url, options);
+          if (saving) return answer;
+          const whole = new Response(await answer.text(), answer);
+          if (String(url) === ${quoted(budget.path)}) read_++;
+          return whole;
+        };
+      })()`);
+      await tick(page, 'Jamie');
+      await page.until('held_.length === 2', 'the reads after the first save');
+      await page.run('saves_ = true');
+      await tick(page, 'Sam');
+      await page.until('held_.length === 3', 'the second save');
+      await page.run('held_.splice(0, 2).forEach((go) => go())');
+      await page.until('read_ === 2', 'the reads to land');
+      await page.settled();
+      await page.run('saves_ = false; held_.shift()()');
+      await holds(dev, page, budget.path, (one) => !one.viewers.length, 'taking both off');
+      await tick(page, 'Jamie');
+      const { viewers } = await holds(dev, page, budget.path, (one) => one.viewers.length, 'ticking Jamie');
+      expect(quoted(viewers) === quoted([budget.jamie]), `the server holds ${quoted(viewers)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts older transactions that cannot be read say why and can be asked for again', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      // The account is given an older page to ask for, which cannot be read the first time.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.older = [];
+        window.fetch = async (url, options) => {
+          if (String(url).includes('?before=')) {
+            older.push(String(url));
+            if (older.length === 1) throw new TypeError('offline');
+            return send(url, options);
+          }
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/entries')) return answer;
+          return new Response(JSON.stringify({ ...(await answer.json()), more: true }), answer);
+        };
+      })()`);
+      await openAccount(page, 'Budget');
+      const button = `top_().querySelector('[data-go="older/"]')`;
+      await page.run(`${button}.click()`);
+      await page.until(`document.getElementById('toast').textContent.includes('can’t be reached')`, 'why');
+      await page.until(`!${button}.disabled`, 'the button on again');
+      await page.run(`${button}.click()`);
+      await page.until(`older.length === 2 && !${button}`, 'the older ones');
+      expect(await page.run('older[0] === older[1]'), `asked for ${await page.run('older.join()')}`);
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts with every bank disconnected, what is kept by hand in several currencies still opens', async () => {
+      const banks = await open(dev.address, phone);
+      for (const bank of (await asJson(banks, '/api/settings')).banks) {
+        const [status, said] = await ask(banks, 'DELETE', `/api/banks/${bank.id}`);
+        expect(status === 204, `disconnecting answered ${status}: ${said}`);
+      }
+      await finished(banks);
+      const page = await open(dev.address, phone);
+      // Home holds only the way to connect a bank here, so the page is opened as the menu would.
+      await page.until(`!!window.budget?.push`, 'the page');
+      await page.run(`budget.push('accounts')`);
+      await list(page);
+      await page.settled();
+      const answer = await asJson(page, '/api/accounts');
+      expect(!answer.currency.code && !answer.accounts.length, `the household still adds up in ${quoted(answer.currency)}`);
+      const shown = await text(page);
+      expect(shown.includes('there is no total') && !zeroMoney.test(shown) && !/\bIn \.|At your banks/.test(shown), `the page reads ${shown}`);
+      expect(!printsMissing.test(shown), `the page reads ${shown}`);
+      await fits(page);
+      await snap(page, 'accounts-no-banks');
+      for (const thing of answer.assets) {
+        await page.run(`top_().querySelector('[data-go="asset/${thing.id}"]').click()`);
+        await page.until(`heading_() === ${quoted(thing.name)} && !!top_().querySelector('.deck-fig')`, thing.name);
+        await page.settled();
+        const inside = await text(page);
+        expect(!printsMissing.test(inside) && !/\bIn \./.test(inside), `${thing.name} reads ${inside}`);
+        await back(page);
+        await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      }
+      await finished(page);
+    }),
+  );
+}

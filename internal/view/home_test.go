@@ -71,7 +71,7 @@ func (h *home) approve(connection int64, bank string, until time.Time, accounts 
 
 func (h *home) count(accounts ...string) {
 	h.t.Helper()
-	h.must(h.store.Count(h.t.Context(), accounts, func(l model.Ledger) model.Kept { return rules.New(l, h.here()).Keep() }))
+	h.must(h.store.Count(h.t.Context(), model.CountChoice{Accounts: accounts, Confirmed: accounts}, func(l model.Ledger) model.Kept { return rules.New(l, h.here()).Keep() }))
 }
 
 func (h *home) here() time.Time {
@@ -121,6 +121,7 @@ func oneAccount(t *testing.T, now string, balance model.Cents, entries ...model.
 	t.Helper()
 	h := newHome(t, now)
 	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main account", "IE29AIBK93115212345678"))
+	h.count("main")
 	h.read(conn, counted("main", balance, entries...))
 	h.setUp()
 	return h, conn

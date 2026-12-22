@@ -510,3 +510,22 @@ func TestACancelledHoldsThingsStayOffAnotherHoldThatBooksUnderItsOwnReference(t 
 		t.Fatalf("the other purchase took %+v and %v", att, e.Category)
 	}
 }
+
+func TestAHoldOfAnAccountThatDoesNotCountKeepsItsNoteAndTakesNoShopDefault(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	category := model.CategoryEatingOut
+	hold := meal("", "PDNG", 2000, "2026-03-01", "Dinner")
+	hold.Account = savings
+	must(t, s.SetMerchantCategory(t.Context(), model.MerchantKey(model.MerchantOf(hold, ledger(t, s).Accounts)), &category))
+	read(t, s, id, hold)
+	_, err := s.db.Exec(`INSERT INTO notes (account, key, text) SELECT account, key, 'birthday' FROM entries WHERE account = ?`, savings)
+	must(t, err)
+
+	// Booked under another name, where a counted purchase would take the category its hold showed.
+	booked := meal("final", "BOOK", 2000, "2026-03-02", "Dinner")
+	booked.Account, booked.Creditor.Name = savings, "Quay Kitchen"
+	read(t, s, id, booked)
+	equal(t, rows(t, s.db, `SELECT key, text FROM notes`), "final birthday\n")
+	equal(t, rows(t, s.db, `SELECT key FROM entry_categories`), "")
+}

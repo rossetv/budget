@@ -1,0 +1,190 @@
+/* The Plan's pages. Rows, flags and the legend come from the Accounts pages. */
+.plan-foot[hidden] {
+  display: none;
+}
+.plan-figure .fig {
+  font-size: min(clamp(44px, 14cqw, 60px), calc(500px / var(--n, 1)));
+}
+@container app (min-width: 760px) and (min-height: 560px) {
+  .plan-figure .fig {
+    font-size: min(76px, calc(600px / var(--n, 1)));
+  }
+}
+.plan-bar {
+  display: flex;
+  height: 16px;
+  margin: 4px 0 16px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(255 255 255/0.18);
+}
+.plan-bar i {
+  height: 100%;
+  background: #fff;
+}
+.plan-bar i.due {
+  background: repeating-linear-gradient(135deg, #fff 0 5px, rgb(255 255 255/0.55) 5px 9px);
+}
+.plan-bar i.left {
+  background: var(--extra);
+}
+.plan-legend i.due {
+  background: repeating-linear-gradient(135deg, #fff 0 3px, rgb(255 255 255/0.45) 3px 5px);
+}
+.plan-group {
+  margin-bottom: 2px;
+  padding: 0 0 8px 56px;
+  border-bottom: 1px solid var(--line);
+}
+.plan-group:last-child {
+  border-bottom: 0;
+}
+.plan-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+.plan-what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-what small {
+  display: block;
+  font-size: 13px;
+  color: var(--mute);
+}
+.plan-sub b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.plan .reg-text small {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* A row's own flag colours would otherwise win over these. */
+.plan .reg .flag.problem {
+  background: light-dark(#fde6e1, #3a1a14);
+  color: var(--over);
+}
+.plan .reg .flag.caution {
+  background: light-dark(#fff3d6, #3a2f12);
+  color: var(--warn);
+}
+.plan-sub .flag.down {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+}
+.plan .reg-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+div.reg,
+div.plan-sub {
+  position: relative;
+}
+.plan-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.plan-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.btn.plan-tick {
+  position: relative;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.plan-empty {
+  padding: 18px 6px 4px;
+  text-align: center;
+}
+.plan-empty h3 {
+  margin: 0 0 6px;
+  font: 600 20px var(--head);
+}
+.plan-empty p {
+  color: var(--mute);
+  text-wrap: pretty;
+}
+.plan-starts {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+.plan-starts .btn.wide {
+  margin: 0;
+}
+.way .plan-sum {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One line of the plan. */
+.seg.plan-line-seg {
+  margin: 4px 0 6px;
+}
+.plan-line-varies {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.plan-line-varies .t {
+  flex: 1;
+}
+.plan-line-varies b {
+  font-weight: 500;
+  display: block;
+}
+.plan-line-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.plan-line-two .field {
+  border: 0;
+  padding-bottom: 0;
+}
+.plan-line-time + .plan-line-time {
+  border-top: 1px solid var(--line);
+}
+.plan-line-which {
+  display: block;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--blue);
+  font-weight: 500;
+}
+.plan-line-picks {
+  padding-bottom: 10px;
+}
+.plan-line-picks button.row {
+  width: 100%;
+}
+.plan-line-picks .row + .row::before {
+  left: 0;
+}

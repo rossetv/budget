@@ -21,7 +21,11 @@
   function askHouse() {
     if (asked) return asked;
     const mine = (asked = me().admin
-      ? api('GET', '/api/settings')
+      ? Promise.all([
+          api('GET', '/api/settings'),
+          // The row for share prices says nothing about the key when this cannot be read.
+          api('GET', '/api/price-key').catch(() => null),
+        ]).then(([settings, priceKey]) => ({ ...settings, priceKey }))
       : api('GET', '/api/profile').then(({ person, ways, accountCurrency, rate, categories }) => ({
           people: [person],
           ways,
@@ -40,6 +44,13 @@
       },
     );
     return mine;
+  }
+
+  // Settings as the server has it now. It is taken from the request itself: figures arriving first let go of
+  // what was asked, and `house` would stay as it was.
+  async function readHouse() {
+    forgetHouse();
+    house = await askHouse();
   }
 
   // ---- the stack
@@ -206,7 +217,7 @@
       p.drop?.cancel();
       week.classList.remove('dropped');
       // A tap does not always focus the button it lands on, and then the page was opened from nothing.
-      const back = p.back?.isConnected && p.back !== document.body ? p.back : $('.chart .me', home);
+      const back = p.back?.isConnected && p.back !== document.body ? p.back : $('.chart button', home);
       (back || home).focus({ preventScroll: true });
     };
     if (calm()) return end();
@@ -253,7 +264,10 @@
     if (under?.name === 'settings') return 'Settings';
     if (under?.name === 'categories') return 'Categories';
     if (under?.name === 'budgets') return 'Budgets';
-    return under?.name === 'person' ? under.who.name : 'Back';
+    if (under?.name === 'accounts') return 'Accounts';
+    if (under?.name === 'plan') return 'Plan';
+    // The person's page and one account's page keep what they show in p.who.
+    return under?.name === 'person' || under?.name === 'account' ? under.who?.name || 'Back' : 'Back';
   }
   // A screen of its own: the blue card (the figure it is about) over its body, which on a computer
   // stand side by side as the home screen does. card and body are nodes or lists of nodes.
@@ -956,7 +970,7 @@
   function remove(who) {
     budget.ask({
       heading: `Remove ${who.name}?`,
-      body: `${who.name} can’t open this page any more, and what they paid with becomes yours.`,
+      body: `${who.name} can’t open this page any more, and what they paid with becomes yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.`,
       yes: `Remove ${who.name}`,
       no: `Keep ${who.name}`,
       act: async () => {
@@ -997,6 +1011,15 @@
         p.changed();
         focused?.focus({ preventScroll: true });
         refuse(failure, form);
+        // What the page was drawn from is no longer so.
+        if (failure.code === 'changed') {
+          budget.reread();
+          // Unread, the page keeps its ticks, and saving again is refused and reads again.
+          await readHouse().then(
+            () => fill(p),
+            () => {},
+          );
+        }
         return;
       }
       form.removeAttribute('data-changed');
@@ -1058,6 +1081,15 @@
     return [counting, `Access until ${longDay(accessEnds)}`];
   }
 
+  const KEY_HINTS = {
+    none: 'No key: prices are typed by hand',
+    working: 'Working',
+    refused: 'The key is refused',
+    untried: 'Not tried yet',
+    'used-up': 'No more lookups today',
+  };
+  const keyHints = () => (house.priceKey ? [KEY_HINTS[house.priceKey.state]] : []);
+
   function settings() {
     const { banks, people, budget: wanted } = house;
     const { current, next } = house.budgets;
@@ -1110,6 +1142,8 @@
           'Names, pictures, and adding your own',
         ]),
       ),
+      h('h2.sec', 'Share prices'),
+      h('div', goRow('share-prices', null, null, 'Alpha Vantage', keyHints())),
     ]);
   }
 
@@ -1587,7 +1621,9 @@
         inputmode: currency.decimals ? 'decimal' : 'numeric',
         autocomplete: 'off',
         'aria-label': 'Amount',
-        value: draft.amount ? (draft.amount / 10 ** currency.decimals).toLocaleString('en-IE') : '',
+        value: draft.amount
+          ? kit.writeNumber(draft.amount / 10 ** currency.decimals, currency.decimals, { least: 0, grouped: true })
+          : '',
       });
       amount.addEventListener('input', () => {
         draft.amount = kit.parseAmount(amount.value, currency.decimals) ?? 0;
@@ -1695,14 +1731,44 @@
       .filter((one) => one !== bank)
       .flatMap((one) => one.accounts)
       .filter((account) => account.counts);
-    const theirs = elsewhere[0]?.currency;
+    const theirs = elsewhere.find((account) => account.currency)?.currency;
     const act = saveButton();
     const ticked = () => $$('input[name=account]:checked', form).map((input) => input.value);
     const was = bank.accounts.filter((account) => account.counts).map((account) => account.id);
+    // The accounts the admin may see, by id, once read; until then every one of theirs counts as private.
+    let seen = new Map();
+    let agreed = [];
+    const toShare = () =>
+      bank.accounts.filter(
+        (account) =>
+          !account.owner &&
+          !account.counts &&
+          ticked().includes(account.id) &&
+          !sharedWithAll(seen.get(account.id)),
+      );
+    const sharedWithAll = (row) =>
+      house.people.every((one) => one.id === view.page.me || row?.viewers?.includes(one.id));
     const form = saving(p, act, {
-      save: () => api('PUT', '/api/accounts', { accounts: [...elsewhere.map((one) => one.id), ...ticked()] }),
+      check: () => {
+        const ask = toShare().filter((account) => !agreed.includes(account.id));
+        if (!ask.length) return true;
+        askToShare(ask.map(nameOfAccount), () => {
+          agreed = toShare().map((account) => account.id);
+          form.requestSubmit();
+        });
+        return false;
+      },
+      save: () =>
+        api('PUT', '/api/accounts', {
+          accounts: [...elsewhere.map((one) => one.id), ...ticked()],
+          was: [...elsewhere.map((one) => one.id), ...was],
+          confirm: toShare().map((account) => account.id),
+        }),
     });
-    p.changed = () => marks(form, act, ticked().sort().join() !== [...was].sort().join());
+    p.changed = () => {
+      agreed = [];
+      marks(form, act, ticked().sort().join() !== [...was].sort().join());
+    };
 
     function why(account) {
       if (!account.currency) return 'In several currencies, so it can’t count';
@@ -1711,29 +1777,66 @@
         return `In ${account.currency}, and the others count in ${theirs}`;
       return '';
     }
+    // The row ends in the account's number, so its name needs it only beside a reason.
+    const nameOfAccount = (account) => toldApart(account, bank.accounts) || KINDS[account.kind] || 'Account';
+    const inputs = new Map();
     const rows = bank.accounts.map((account) => {
-      const reason = why(account);
       const kind = KINDS[account.kind] || 'Account';
-      const off = !!reason && !account.counts;
-      return h(
+      // Of someone else's account only its name and whose it is are known here.
+      const reason = account.owner ? whose(account) : why(account);
+      const off = !account.counts && !!reason;
+      const input = h('input', {
+        type: 'checkbox',
+        name: 'account',
+        value: account.id,
+        checked: account.counts,
+        disabled: off,
+      });
+      const row = h(
         `label.way.plain${off ? '.off' : ''}`,
-        h('input', {
-          type: 'checkbox',
-          name: 'account',
-          value: account.id,
-          checked: account.counts,
-          disabled: off,
-        }),
+        input,
         h(
           'span.t',
-          h('b', account.name || kind),
+          h('b', reason ? nameOfAccount(account) : account.name || kind),
           h('span.hint', reason || (account.ending ? `${kind} ending ${account.ending}` : kind)),
         ),
         h('span.tickbox.square', icons.tick()),
       );
+      inputs.set(account.id, { input, row });
+      return row;
     });
     form.append(h('.ways', rows));
+    // What was ticked and not saved when the page was drawn again, put back where it can still be ticked.
+    const { kept } = p;
+    delete p.kept;
+    function retick(id) {
+      const input = inputs.get(id)?.input;
+      if (!input || input.disabled || !kept?.has(id)) return;
+      input.checked = kept.get(id);
+      p.changed();
+    }
+    kept?.forEach((on, id) => retick(id));
 
+    api('GET', '/api/accounts').then(
+      ({ accounts }) => {
+        seen = new Map(accounts.map((account) => [account.id, account]));
+        // One of another's that the admin may see can be ticked; the server refuses it unless everyone does.
+        for (const account of bank.accounts) {
+          if (!account.owner || !seen.has(account.id)) continue;
+          const { input, row } = inputs.get(account.id);
+          input.disabled = false;
+          row.classList.remove('off');
+          retick(account.id);
+        }
+      },
+      // Without it, nothing of another's can be ticked and each of the admin's own is asked about.
+      () => {},
+    );
+
+    function whose(account) {
+      const name = house.people.find((one) => one.id === account.owner)?.name || 'Someone';
+      return `${name}’s account${account.counts ? '' : '. It can count once everyone sees it.'}`;
+    }
     const access = bank.connected
       ? `Access lasts until ${longDay(bank.accessEnds)}, then you approve it again`
       : bank.accessEnds
@@ -1744,7 +1847,9 @@
       [
         h(
           'p.hint.under',
-          'Ticked accounts count together, as one balance and one list of purchases. The others are never shown.',
+          `Ticked accounts count in the shared budget, and everyone in the household sees them. The others are ${
+            bank.accounts.some((account) => account.owner) ? 'private, in Accounts.' : 'private to you, in Accounts.'
+          }`,
         ),
         form,
         h('h2.sec', 'Access'),
@@ -1762,17 +1867,66 @@
             h('span', bank.accessEnds ? 'Reconnect' : 'Connect'),
           ),
         ),
-        h('button.quiet.leave', { onclick: () => disconnect(bank) }, `Disconnect ${bank.name}`),
+        h('button.quiet.leave', { onclick: (e) => disconnect(p, e.currentTarget) }, `Disconnect ${bank.name}`),
       ],
       act,
     );
   }
 
-  function disconnect(bank) {
+  function askToShare(names, share) {
+    budget.ask({
+      heading: names.length === 1 ? `Share ${names[0]} with everyone?` : 'Share these accounts with everyone?',
+      body: `Everyone in the household will see the balance and transactions of ${both(names)}, people added later too.`,
+      yes: 'Share and save',
+      no: names.length === 1 ? 'Keep it private' : 'Keep them private',
+      act: async () => share(),
+    });
+  }
+
+  // Two the bank labels alike are told apart by their endings. Another's name holds its own.
+  const toldApart = (account, all) =>
+    account.ending && all.some((one) => one !== account && one.name === account.name)
+      ? `${account.name} ending ${account.ending}`
+      : account.name;
+
+  // What disconnecting takes with it that is someone else's: of those accounts only the name and whose it is.
+  function othersAt(bank) {
+    const theirs = [...bank.accounts.filter((account) => account.owner), ...(bank.gone || [])].map(
+      (account) => `${account.name}, which is ${house.people.find((one) => one.id === account.owner)?.name || 'someone'}’s,`,
+    );
+    if (!theirs.length) return '';
+    return ` ${both(theirs)} ${theirs.length === 1 ? 'goes' : 'go'} too, with the notes and receipts there.`;
+  }
+
+  // Settings is read again first, as an account may have been given away on another device.
+  async function disconnect(p, button) {
+    button.disabled = true;
+    let bank;
+    try {
+      await readHouse();
+      bank = house.banks.find((one) => one.id === p.id);
+    } catch (failure) {
+      return toast(words(failure));
+    } finally {
+      button.disabled = false;
+      button.focus({ preventScroll: true });
+    }
+    if (top() !== p) return;
+    if (!bank) return fill(p);
+    // The page behind the question shows what was just read.
+    p.kept = new Map(
+      $$('input[name=account]', p.el)
+        .filter((input) => input.checked !== input.defaultChecked)
+        .map((input) => [input.value, input.checked]),
+    );
+    const { scrollTop } = p.el;
+    fill(p);
+    p.el.scrollTop = scrollTop;
+    $('.leave', p.el).focus({ preventScroll: true });
     const periods = periodOf(view.page.period?.every).units;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts. Their purchases leave earlier ${periods} too, so what those show as spent falls. What was recognised as your own transfers or top-ups stays so. ${bank.name} may not give older entries again, and the copies on the server keep them for about two weeks.`,
+      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts.${othersAt(bank)} Their purchases leave earlier ${periods} too, so what those show as spent falls. What was recognised as your own transfers or top-ups stays so. ${bank.name} may not give older entries again, and the copies on the server keep them for about two weeks. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
@@ -2066,4 +2220,5 @@
   };
 
   Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register });
+  Object.assign(budget, { page, saveButton, marks, saving, goRow, segments });
 }

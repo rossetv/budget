@@ -1,0 +1,476 @@
+package view
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// manyAccounts is a household whose admin has the shared account, and others of every sort that only they see.
+func manyAccounts(t *testing.T) (*home, int64) {
+	t.Helper()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000)
+	of := func(hash string, kind model.AccountKind, currency, iban string) model.Account {
+		a := account(hash, hash, iban)
+		a.Kind, a.Currency = kind, currency
+		return a
+	}
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+		of("saved", model.AccountSavings, "USD", "IE29AIBK93115212340001"),
+		of("card", model.AccountCard, "EUR", "IE29AIBK93115212340002"),
+		of("loan", model.AccountLoan, "EUR", "IE29AIBK93115212340003"),
+		of("wallet", model.AccountCurrent, "", ""),
+		of("francs", model.AccountCurrent, "CHF", ""),
+		of("dark", model.AccountCurrent, "EUR", ""))
+	h.read(conn,
+		counted("saved", 5000), counted("card", -700), counted("loan", -90000), counted("wallet", 1), counted("francs", 100),
+		model.AccountRead{Account: "dark", State: model.AccountOpen, NoBalance: true})
+	h.with(dayRates{day: "2027-04-20"})
+	holding(h, model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR", Amount: 250, SetOn: "2027-04-20"})
+	return h, conn
+}
+
+func TestTheAccountsTotalLeavesOutAndNamesWhatItCannotKnow(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	// 100.00 shared and 50.00 dollars at 450/500, then the 2.50 in the drawer.
+	if got.Currency.Code != "EUR" || got.Banks != 14500 || got.Kept != 250 || got.Total != 14750 {
+		t.Errorf("total %d = %d at banks + %d kept, in %s", got.Total, got.Banks, got.Kept, got.Currency.Code)
+	}
+	want := []model.LeftOut{{ID: "card", Name: "card", Why: "card"}, {ID: "loan", Name: "loan", Why: "loan"}, {ID: "wallet", Name: "wallet", Why: "currencies"}, {ID: "francs", Name: "francs", Why: "no-rate"}, {ID: "dark", Name: "dark", Why: "no-balance"}}
+	if !reflect.DeepEqual(got.LeftOut, want) {
+		t.Errorf("left out %+v", got.LeftOut)
+	}
+	rows := map[string]model.AccountRow{}
+	for _, a := range got.Accounts {
+		rows[a.ID] = a
+	}
+	if dark, wallet := rows["dark"], rows["wallet"]; dark.Balance != nil || wallet.Balance != nil || dark.Kind != "pocket" || rows["saved"].Kind != "savings" || rows["main"].Kind != "current" {
+		t.Errorf("unknown balances %v %v, kinds %q %q %q", dark.Balance, wallet.Balance, dark.Kind, rows["saved"].Kind, rows["main"].Kind)
+	}
+	if card := rows["card"]; card.Balance == nil || *card.Balance != -700 || card.Ending != "0002" || card.Bank != "Sample Bank" {
+		t.Errorf("the card shows %+v", card)
+	}
+	if got.Oldest == nil || got.Oldest.Format(time.RFC3339) != "2027-04-20T12:00:00Z" || got.Prices != "off" {
+		t.Errorf("oldest %v, prices %q", got.Oldest, got.Prices)
+	}
+}
+
+func TestAnAccountSaysWhenItsFigureCanNoLongerBeTrusted(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	trouble := func() model.Trouble {
+		a, err := h.Account(t.Context(), h.alex, "saved")
+		h.must(err)
+		if a.Trouble == nil {
+			return ""
+		}
+		return *a.Trouble
+	}
+	for _, c := range []struct {
+		later time.Duration
+		want  model.Trouble
+	}{{24 * time.Hour, ""}, {25 * time.Hour, model.TroubleOld}, {91 * 24 * time.Hour, model.TroubleEnded}} {
+		h.now = time.Date(2027, 4, 20, 12, 0, 0, 0, time.UTC).Add(c.later)
+		if got := trouble(); got != c.want {
+			t.Errorf("after %s: %q, want %q", c.later, got, c.want)
+		}
+	}
+}
+
+func TestAnAccountIsShownOnlyToThoseWhoMaySeeIt(t *testing.T) {
+	t.Parallel()
+	h, _ := manyAccounts(t)
+	h.must(h.store.SetViewers(t.Context(), h.alex, "saved", []int64{h.sam.ID}))
+	got, err := h.Accounts(t.Context(), h.sam)
+	h.must(err)
+	var ids []string
+	for _, a := range got.Accounts {
+		ids = append(ids, a.ID)
+		if a.Mine || a.Viewers != nil || a.Owner != h.alex.ID {
+			t.Errorf("Sam is told of %s: mine %v, viewers %v", a.ID, a.Mine, a.Viewers)
+		}
+	}
+	if !slices.Equal(ids, []string{"main", "saved"}) || len(got.Assets) != 0 || len(got.LeftOut) != 0 {
+		t.Errorf("Sam sees %v, %d things, left out %v", ids, len(got.Assets), got.LeftOut)
+	}
+	one, err := h.Account(t.Context(), h.sam, "saved")
+	h.must(err)
+	mine, err := h.Account(t.Context(), h.alex, "saved")
+	h.must(err)
+	if one.People != nil || len(mine.People) != 2 || !slices.Equal(mine.Viewers, []int64{h.sam.ID}) {
+		t.Errorf("people for Sam %v; for Alex %v, ticked %v", one.People, mine.People, mine.Viewers)
+	}
+	for _, id := range []string{"card", "no-such-account"} {
+		if _, err := h.Account(t.Context(), h.sam, id); !errors.Is(err, model.ErrNotFound) {
+			t.Errorf("%s: %v", id, err)
+		}
+		if _, err := h.AccountEntries(t.Context(), h.sam, id, ""); !errors.Is(err, model.ErrNotFound) {
+			t.Errorf("entries of %s: %v", id, err)
+		}
+	}
+}
+
+// on is a card purchase on an account.
+func on(account string, day model.Date, amount model.Cents) model.Entry {
+	e := bought(day, "1111", amount)
+	e.Account, e.Currency = account, "USD"
+	return e
+}
+
+func TestAStatementComesInWholeDaysNewestFirst(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	var entries []model.Entry
+	for i := range 150 {
+		entries = append(entries, on("saved", "2027-04-19", model.Cents(1000+i)), on("saved", "2027-04-18", model.Cents(2000+i)))
+	}
+	pending := on("saved", "2027-04-19", 5)
+	pending.Status = model.StatusPending
+	entries = append(entries, pending, on("saved", "2027-03-01", 7))
+	h.read(conn, counted("saved", 5000, entries...))
+
+	got, err := h.AccountEntries(t.Context(), h.alex, "saved", "")
+	h.must(err)
+	first, last := got.Entries[0], got.Entries[len(got.Entries)-1]
+	if len(got.Entries) != 301 || !got.More || !first.Pending || first.Signed != -5 || last.Date != "2027-04-18" || got.Currency.Code != "USD" || !first.Private {
+		t.Errorf("%d entries, more %v, first %+v, last on %s, in %s", len(got.Entries), got.More, first, last.Date, got.Currency.Code)
+	}
+	rest, err := h.AccountEntries(t.Context(), h.alex, "saved", last.Date)
+	h.must(err)
+	if len(rest.Entries) != 1 || rest.More || rest.Entries[0].Signed != -7 {
+		t.Errorf("older: %+v, more %v", rest.Entries, rest.More)
+	}
+	// Another's account goes back as far as the look-back does.
+	h.must(h.store.SetViewers(t.Context(), h.alex, "saved", []int64{h.sam.ID}))
+	old, err := h.AccountEntries(t.Context(), h.sam, "saved", last.Date)
+	h.must(err)
+	if len(old.Entries) != 0 || old.More {
+		t.Errorf("Sam sees %+v beyond the month", old.Entries)
+	}
+}
+
+func TestAStatementNeverSaysWhereATransferWent(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	out := on("saved", "2027-04-19", 900)
+	out.Kind, out.Card, out.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: holder, IBAN: "IE29AIBK93115212340002"}
+	out.Text = []string{"Transfer of savings"}
+	in := model.Entry{Account: "saved", Reference: "in", Status: model.StatusBooked, Credit: true, Amount: 300, Currency: "USD", Kind: model.EntryTransfer, BookingDate: "2027-04-18", Debtor: model.Party{Name: "Example Employer"}}
+	h.read(conn, counted("saved", 5000, out, in))
+	got, err := h.AccountEntries(t.Context(), h.alex, "saved", "")
+	h.must(err)
+	sent, received := got.Entries[0], got.Entries[1]
+	if sent.Name != "Transfer of savings" || sent.Kind != model.KindMove || !sent.Excluded || sent.IBAN != "" || sent.Signed != -900 || sent.Account != "saved" {
+		t.Errorf("the transfer shows %+v", sent)
+	}
+	if received.Name != "Example Employer" || received.Signed != 300 {
+		t.Errorf("the money in shows %+v", received)
+	}
+}
+
+func TestAStatementShowsTheHouseholdsCategoryAndItsOwnPick(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	_, _, err := h.CreateRule(t.Context(), h.alex, model.RuleDraft{Contains: "grocer", Band: model.BandAny, Category: model.CategoryEatingOut})
+	h.must(err)
+	first := on("saved", "2027-04-19", 100)
+	second := on("saved", "2027-04-18", 200)
+	h.read(conn, counted("saved", 5000, first, second))
+	got, err := h.AccountEntries(t.Context(), h.alex, "saved", "")
+	h.must(err)
+	h.must(h.store.SetPurchaseCategoryOnly(t.Context(), got.Entries[1].ID, 0, model.SourceHand))
+	got, err = h.AccountEntries(t.Context(), h.alex, "saved", "")
+	h.must(err)
+	if ruled, picked := got.Entries[0], got.Entries[1]; ruled.CategoryID != model.CategoryEatingOut || ruled.CategorySet != "rule" || picked.CategoryID != 0 || picked.CategorySet != "person" {
+		t.Errorf("shown as %q (%s) and %q (%s)", ruled.Category, ruled.CategorySet, picked.Category, picked.CategorySet)
+	}
+}
+
+func TestACountedAccountsStatementShowsWhatTheBudgetShowsAndWhatItLeavesOut(t *testing.T) {
+	t.Parallel()
+	h, first := oneAccount(t, "2027-04-20T12:00:00Z", 10000, bought("2027-04-19", "2222", 100), bought("2027-04-01", "2222", 200))
+	h.must(h.store.UpdateInstallation(t.Context(), func(i *model.Installation) { i.TrackFrom = "2027-04-10" }))
+	got, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	if len(got.Entries) != 2 || got.Entries[0].By != h.sam.ID || got.Entries[0].Private || got.Entries[1].Date != "2027-04-01" || got.Entries[1].Signed != -200 {
+		t.Errorf("the owner sees %+v", got.Entries)
+	}
+	mine, err := h.AccountEntries(t.Context(), h.sam, "main", "")
+	h.must(err)
+	if len(mine.Entries) != 1 {
+		t.Errorf("a member sees %d rows from before the tracking start on", len(mine.Entries))
+	}
+
+	// Only the budget's rows know that money sent to another counted account never left the household.
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("second", "Second", "IE29AIBK93115212340001"))
+	h.count("main", "second")
+	move := bought("2027-04-18", "", 300)
+	move.Kind, move.Card, move.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: holder, IBAN: "IE29AIBK93115212340001"}
+	h.read(conn, counted("second", 1))
+	h.read(first, counted("main", 10000, move))
+	got, err = h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	i := slices.IndexFunc(got.Entries, func(e model.AccountEntry) bool { return e.Signed == -300 })
+	if i < 0 || got.Entries[i].Kind != model.KindMove || !got.Entries[i].Excluded {
+		t.Errorf("the move to the other account shows as %+v", got.Entries)
+	}
+}
+
+func TestAnAccountIsNamedWithoutWhatTheAppAddedToItsLabel(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	of := func(hash, label, currency, iban string) model.Account {
+		a := account(hash, label, iban)
+		a.Currency = currency
+		return a
+	}
+	pocket := of("pocket", "Budget, Savings, EUR", "EUR", "")
+	pocket.Kind = model.AccountSavings
+	second := of("second", "Budget, Savings, EUR (2)", "EUR", "")
+	second.Kind = model.AccountSavings
+	// The bank's own name ends in a type word, and the account is of no kind the bank named.
+	house := of("house", "House, Savings, EUR", "EUR", "")
+	house.Kind = ""
+	tin := of("tin", "Tin, Cash, EUR", "EUR", "")
+	tin.Kind = ""
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90),
+		of("main", "Main account, Current, EUR, ending 5678", "EUR", "IE29AIBK93115212345678"),
+		pocket,
+		second, house, tin,
+		of("unnamed", "Current, EUR, ending 0000", "EUR", "IE29AIBK93115212340000"),
+		of("own", "Rent, Flat 2", "EUR", ""),
+		of("bare", "EUR, ending 0001", "EUR", "IE29AIBK93115212340001"))
+	h.count("main")
+	e := on("main", "2027-04-19", 100)
+	e.Currency = "EUR"
+	private := on("second", "2027-04-18", 200)
+	private.Currency = "EUR"
+	h.read(conn, counted("main", 1, e), counted("second", 1, private))
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	names := map[string]string{}
+	for _, a := range got.Accounts {
+		names[a.ID] = a.Name
+		if a.ID == "pocket" && a.Kind != "pocket" {
+			t.Errorf("the account with no number is %q", a.Kind)
+		}
+	}
+	want := map[string]string{"main": "Main account", "pocket": "Budget", "second": "Budget (2)", "unnamed": "Current", "own": "Rent, Flat 2", "bare": "Account", "house": "House, Savings", "tin": "Tin"}
+	if !maps.Equal(names, want) {
+		t.Errorf("named %q", names)
+	}
+	one, err := h.Account(t.Context(), h.alex, "main")
+	h.must(err)
+	entries, err := h.AccountEntries(t.Context(), h.alex, "main", "")
+	h.must(err)
+	found, err := h.Search(t.Context(), h.alex, model.SearchQuery{})
+	h.must(err)
+	if one.Name != "Main account" || entries.Entries[0].Account != "Main account" || found.Rows[1].Account != "Budget (2)" {
+		t.Errorf("one account %q, its entry %q, found %q", one.Name, entries.Entries[0].Account, found.Rows[1].Account)
+	}
+	if shared := found.Rows[0].Account; shared != "Main account" {
+		t.Errorf("search finds the budget's row in %q", shared)
+	}
+	// Away from search the budget's own rows keep the whole label.
+	list, err := h.Purchase(t.Context(), h.alex, found.Rows[0].ID)
+	h.must(err)
+	if label := list.Purchases[0].Account; label != "Main account, Current, EUR, ending 5678" {
+		t.Errorf("by id the budget's row is of %q", label)
+	}
+}
+
+func TestABalanceTooLargeForThePageIsLeftOutAndNamed(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", model.MaxFigure+1)
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	if want := []model.LeftOut{{ID: "main", Name: "Main account", Why: "too-large"}}; got.Total != 0 || !reflect.DeepEqual(got.LeftOut, want) {
+		t.Errorf("the total is %d, left out %+v", got.Total, got.LeftOut)
+	}
+}
+
+// sent is a bank transfer out of an account, or into it for an amount below 0.
+func sent(account string, day model.Date, amount model.Cents, text string, other model.Party) model.Entry {
+	e := model.Entry{Account: account, Reference: fmt.Sprintf("%s-%s-%d", account, day, amount), Status: model.StatusBooked,
+		Amount: max(amount, -amount), Credit: amount < 0, Currency: "EUR", Kind: model.EntryTransfer, BookingDate: day, Text: []string{text}}
+	if e.Credit {
+		e.Debtor = other
+	} else {
+		e.Creditor = other
+	}
+	return e
+}
+
+// threePockets is a household whose admin moves money from a private account to the counted one and to two other
+// private ones. Sam is ticked on the first private one alone.
+func threePockets(t *testing.T) *home {
+	t.Helper()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 100000)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("budget", "Budget", "IE29AIBK93115212340001"),
+		account("trips", "Trips", "IE29AIBK93115212340002"), account("spare", "Spare", ""))
+	h.read(main, counted("main", 100000, sent("main", "2027-04-19", -63000, "Top-up", model.Party{})))
+	h.read(conn, counted("budget", 5000,
+		sent("budget", "2027-04-19", 63000, "To Main account", model.Party{}),
+		sent("budget", "2027-04-18", 50000, "Sent on", model.Party{Name: holder, IBAN: "IE29AIBK93115212340002"}),
+		sent("budget", "2027-04-17", 7000, "Own name", model.Party{Name: holder}),
+		sent("budget", "2027-04-16", 1200, "Paid a friend", model.Party{Name: "Jamie Example"})),
+		counted("trips", 1), counted("spare", 1, sent("spare", "2027-04-17", -7000, "From me", model.Party{Name: holder})))
+	h.must(h.store.SetViewers(t.Context(), h.alex, "budget", []int64{h.sam.ID}))
+	return h
+}
+
+func TestMoneyMovedBetweenAccountsSeenIsNoSpending(t *testing.T) {
+	t.Parallel()
+	h := threePockets(t)
+	moves := func(p model.Person) map[string]bool {
+		got, err := h.AccountEntries(t.Context(), p, "budget", "")
+		h.must(err)
+		out := map[string]bool{}
+		for _, e := range got.Entries {
+			if e.Kind == model.KindMove {
+				if !e.Excluded || e.ExcludedBy != model.ExcludedApp || e.By != 0 {
+					t.Errorf("a move shows as %+v", e)
+				}
+				out[e.Name] = e.Theirs
+			}
+		}
+		return out
+	}
+	if got, want := moves(h.alex), map[string]bool{"To Main account": false, "Sent on": false, "Own name": false}; !maps.Equal(got, want) {
+		t.Errorf("Alex's moves %v", got)
+	}
+	// Sam sees the counted account and no other side of the rest.
+	if got, want := moves(h.sam), map[string]bool{"To Main account": true}; !maps.Equal(got, want) {
+		t.Errorf("Sam's moves, and whether neither side is Sam's: %v", got)
+	}
+	if got := h.search(h.alex, model.SearchQuery{}); got.Total != 1200 || got.Count != 6 {
+		t.Errorf("Alex finds %d rows, %d spent", got.Count, got.Total)
+	}
+	if got := h.search(h.sam, model.SearchQuery{}); got.Total != 58200 {
+		t.Errorf("Sam finds %d spent", got.Total)
+	}
+	row := h.search(h.alex, model.SearchQuery{Text: "Sent on"}).Rows[0]
+	byID, err := h.Purchase(t.Context(), h.alex, row.ID)
+	h.must(err)
+	if got := byID.Purchases[0]; got.Kind != model.KindMove || got.Theirs {
+		t.Errorf("by id %+v", got)
+	}
+	if spent := h.period(h.alex, 0).Period.Spent; spent != 0 {
+		t.Errorf("the shared budget spent %d", spent)
+	}
+}
+
+func TestANameNeverTellsOfAnAccountThatMayNotBeSeen(t *testing.T) {
+	t.Parallel()
+	h, main := oneAccount(t, "2027-04-20T12:00:00Z", 10000)
+	of := func(hash, label string) model.Account { return account(hash, label, "") }
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+		of("first", "Budget, EUR"), of("second", "Budget, EUR (2)"), of("joint", "Joint, EUR"), of("counts", "Joint, EUR (2)"))
+	h.count("main", "counts")
+	h.read(conn, counted("counts", 1, sent("counts", "2027-04-19", 100, "Rent", model.Party{Name: "Example Lettings"})),
+		counted("first", 1), counted("second", 1, sent("second", "2027-04-18", 200, "Gas", model.Party{Name: "Example Gas"})))
+	h.read(main, counted("main", 10000))
+	h.must(h.store.SetViewers(t.Context(), h.alex, "second", []int64{h.sam.ID}))
+	named := func(p model.Person) []string {
+		page, err := h.Accounts(t.Context(), p)
+		h.must(err)
+		var out []string
+		for _, a := range page.Accounts {
+			if a.ID == "second" || a.ID == "counts" {
+				out = append(out, a.Name)
+			}
+		}
+		one, err := h.Account(t.Context(), p, "second")
+		h.must(err)
+		entries, err := h.AccountEntries(t.Context(), p, "second", "")
+		h.must(err)
+		out = append(out, one.Name, entries.Entries[0].Account)
+		for _, row := range h.search(p, model.SearchQuery{}).Rows {
+			out = append(out, row.Account)
+		}
+		out = append(out, h.purchases(p).Purchases[0].Account)
+		return append(out, h.period(p, 0).Accounts...)
+	}
+	if got, want := named(h.sam), []string{"Budget", "Joint", "Budget", "Budget", "Joint", "Budget", "Joint, EUR", "Main account", "Joint, EUR"}; !slices.Equal(got, want) {
+		t.Errorf("Sam reads %q", got)
+	}
+	if got, want := named(h.alex), []string{"Budget (2)", "Joint (2)", "Budget (2)", "Budget (2)", "Joint (2)", "Budget (2)", "Joint, EUR (2)", "Main account", "Joint, EUR (2)"}; !slices.Equal(got, want) {
+		t.Errorf("Alex reads %q", got)
+	}
+}
+
+func TestAPrivateRowIsItsOwnersUnlessACardSaysOtherwise(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("budget", "Budget", ""))
+	name := "Sam"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Name: &name, Pays: []model.WayOwner{{Way: model.Way{Kind: model.WayTransfer}, Person: h.sam.ID}}}))
+	card := bought("2027-04-18", "2222", 100)
+	card.Account = "budget"
+	h.read(conn, counted("budget", 1, card, sent("budget", "2027-04-19", 200, "Gas", model.Party{Name: "Example Gas"})))
+	got, err := h.AccountEntries(t.Context(), h.alex, "budget", "")
+	h.must(err)
+	if got.Entries[0].By != h.alex.ID || got.Entries[1].By != h.sam.ID {
+		t.Errorf("paid by %d and %d", got.Entries[0].By, got.Entries[1].By)
+	}
+}
+
+func TestAnAccountTheBankNoLongerGivesIsNamedBesideTheTotal(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.must(h.store.SetViewers(t.Context(), h.alex, "card", []int64{h.sam.ID}))
+	a := account("saved", "saved", "IE29AIBK93115212340001")
+	a.Currency, a.Kind = "USD", model.AccountSavings
+	h.approve(conn, "Sample Bank", h.now.AddDate(0, 0, 90), a)
+	got, err := h.Accounts(t.Context(), h.alex)
+	h.must(err)
+	var gone []string
+	for _, one := range got.LeftOut {
+		if one.Why == model.WhyGone {
+			gone = append(gone, one.ID)
+		}
+	}
+	if !slices.Equal(gone, []string{"card", "loan", "wallet", "francs", "dark"}) || len(got.Accounts) != 2 || got.Total != 14750 {
+		t.Errorf("gone %v, %d rows, total %d", gone, len(got.Accounts), got.Total)
+	}
+	sams, err := h.Accounts(t.Context(), h.sam)
+	h.must(err)
+	if want := []model.LeftOut{{ID: "card", Name: "card", Why: model.WhyGone}}; !reflect.DeepEqual(sams.LeftOut, want) {
+		t.Errorf("Sam is told of %+v", sams.LeftOut)
+	}
+}
+
+func TestARowSaysWhichLineOfOnesOwnPlanItTicks(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 10000)
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("budget", "Budget", ""))
+	h.read(conn, counted("budget", 1,
+		sent("budget", "2027-04-05", 80000, "Rent April", model.Party{Name: "Example Lettings"}),
+		sent("budget", "2027-04-04", 1200, "Lunch", model.Party{Name: "Jamie Example"})))
+	h.must(h.store.SetViewers(t.Context(), h.alex, "budget", []int64{h.sam.ID}))
+	h.planLines(h.alex, monthlyLine("Rent", "budget", 5, 80000))
+	lines := func(p model.Person) []string {
+		got, err := h.AccountEntries(t.Context(), p, "budget", "")
+		h.must(err)
+		var out []string
+		for _, e := range got.Entries {
+			out = append(out, e.PlanLine)
+		}
+		return out
+	}
+	if got := lines(h.alex); !slices.Equal(got, []string{"Rent", ""}) {
+		t.Errorf("Alex's rows tick %q", got)
+	}
+	if got := lines(h.sam); !slices.Equal(got, []string{"", ""}) {
+		t.Errorf("Sam's rows tick %q", got)
+	}
+}

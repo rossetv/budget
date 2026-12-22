@@ -1,10 +1,14 @@
 package view
 
 import (
+	"context"
+	"math/big"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -71,13 +75,196 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	}
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
-			out.Account = a.Name
+			out.Account = s.name(a)
 		}
 	}
 	if !b.At.IsZero() {
 		out.Time = b.At.Format("15:04")
 	}
 	return out
+}
+
+// beyond gives the purchases that keep lets through among all those of the accounts wanted that the person may
+// see, whether or not the shared budget has them. Amounts are in the currency given, or with none in the one the
+// person chose; a purchase with no rate to it stays in its own and says which. The second result is the currency
+// the amounts are meant to be in: that one, or with neither the one they all share, if they do.
+func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted func(seenAccount) bool,
+	keep func(model.Entry) bool,
+) ([]model.Purchase, model.Currency, error) {
+	all, err := v.seen(ctx, s)
+	if err != nil {
+		return nil, in, err
+	}
+	var accounts []seenAccount
+	narrow := *s
+	// Only the accounts seen are known here, so that a row's other side reads as the statement has it.
+	narrow.ledger.Accounts = nil
+	for _, a := range all {
+		narrow.ledger.Accounts = append(narrow.ledger.Accounts, a.Account)
+		if wanted(a) {
+			accounts = append(accounts, a)
+		}
+	}
+	entries, err := v.store.SeenEntries(ctx, s.me, spans(all))
+	if err != nil {
+		return nil, in, err
+	}
+	// Money moved between accounts is matched among all the rows this person sees, and no others.
+	seenRows := model.Ledger{Accounts: narrow.ledger.Accounts}
+	for _, e := range entries {
+		seenRows.Entries = append(seenRows.Entries, e.Entry)
+	}
+	moved := rules.Moves(seenRows)
+	s.moved, s.own = map[string]string{}, map[string]bool{}
+	for row, other := range moved {
+		s.moved[model.Entry{Account: row[0], Key: row[1]}.ID()] = other
+	}
+	for _, a := range all {
+		s.own[a.Hash] = a.Mine
+	}
+	entries = slices.DeleteFunc(entries, func(e model.SeenEntry) bool {
+		return !slices.ContainsFunc(accounts, func(a seenAccount) bool { return a.Hash == e.Account })
+	})
+	raw := make([]model.Entry, len(entries))
+	for i, e := range entries {
+		raw[i] = e.Entry
+	}
+	household, err := v.store.HouseholdCategories(ctx, raw, narrow.ledger.Accounts)
+	if err != nil {
+		return nil, in, err
+	}
+
+	// The rules take one account in one currency at a time, so here they match no row with another account's.
+	type part struct{ account, currency string }
+	ledgers := map[part]*model.Ledger{}
+	var parts []part
+	// The rules build a period for every one up to their day, so that day is never taken from a bank's date: a
+	// row dated after today goes in as today's and comes out with its own.
+	today := model.DateOf(s.at)
+	ahead := map[[2]string]model.Entry{}
+	for i, e := range entries {
+		for _, a := range accounts {
+			if a.Hash != e.Account {
+				continue
+			}
+			one := a.Account
+			one.Counts, one.LastRead = true, s.at
+			if one.Currency == "" {
+				one.Currency = e.Currency
+			}
+			k := part{one.Hash, one.Currency}
+			l := ledgers[k]
+			if l == nil {
+				l = &model.Ledger{Accounts: []model.Account{one}, Exclusions: map[[2]string]bool{}}
+				ledgers[k], parts = l, append(parts, k)
+			}
+			entry := raw[i]
+			if h := household[i]; entry.Category == nil && h.Rule != 0 {
+				entry.Category, entry.CategorySource = &h.Category, model.SourceRule
+			}
+			if entry.Day() > today {
+				ahead[[2]string{e.Account, e.Key}] = entry
+				entry.BookingDate, entry.TransactionDate = today, today
+			}
+			l.Entries = append(l.Entries, entry)
+			if e.Excluded != nil {
+				l.Exclusions[[2]string{e.Account, e.Key}] = *e.Excluded
+			}
+		}
+	}
+
+	to := in.Code
+	if to == "" {
+		to = s.me.Currency
+		if to == "" && len(parts) > 0 && !slices.ContainsFunc(parts, func(k part) bool { return k.currency != parts[0].currency }) {
+			to = parts[0].currency
+		}
+		// Amounts as the bank gives them keep its decimals; only converted ones are cut to those shown.
+		in = model.CurrencyOf(to)
+		if to != "" && slices.ContainsFunc(parts, func(k part) bool { return k.currency != to }) {
+			in = model.Shown(to)
+		}
+	}
+
+	// One rate serves every row of a currency in a period.
+	type rated struct {
+		currency string
+		ago      int
+		day      model.Date
+	}
+	rates := map[rated]conv{}
+	var out []model.Purchase
+	for _, k := range parts {
+		l := ledgers[k]
+		r := rules.NewWith(*l, s.at, v.rateDays(ctx, *l, s.at))
+		narrow.money.rules, narrow.me.Currency = r, to
+		for _, b := range r.Spending() {
+			if e, ok := ahead[[2]string{b.Account, b.Key}]; ok {
+				b.Entry = e
+			}
+			if !keep(b.Entry) {
+				continue
+			}
+			// With no budget the rules would take a credit for the one that pays it in.
+			if b.TopUp {
+				b.TopUp, b.Locked = false, model.LockedNone
+			}
+			row := [2]string{b.Account, b.Key}
+			if _, isMove := moved[row]; isMove {
+				b.Kind = model.KindMove
+				if _, chosen := l.Exclusions[row]; !chosen {
+					b.Excluded, b.ExcludedBy = true, model.ExcludedApp
+				}
+			}
+			p := narrow.purchase(b)
+			p.Theirs = s.theirs(p, b.Account)
+			for _, a := range accounts {
+				if a.Hash != b.Account || a.Counts {
+					continue
+				}
+				p.Private, p.AccountID, p.Account = true, a.Hash, shortName(a.Account)
+				// Only a card says who paid; any other way of paying here is the account owner's.
+				card, known := s.owners[b.Way]
+				known = known && b.Way.Kind == model.WayCard &&
+					slices.ContainsFunc(s.people, func(one model.Person) bool { return one.ID == card })
+				if !known && !faceless(b) && a.Owner != 0 {
+					p.By = a.Owner
+				}
+			}
+			key := rated{currency: k.currency, ago: max(s.money.rules.Ago(p.Date), 0)}
+			// Older than the budget's first period there is none to take a day from, and today's would move the past.
+			if key.ago > s.money.rules.Oldest() {
+				key.day = p.Date
+			}
+			c, ok := rates[key]
+			if !ok {
+				day := key.day
+				if day == "" {
+					day = s.stands(key.ago, s.money.rules.Period(key.ago).Last)
+				}
+				if c, err = narrow.conversion(ctx, day); err != nil {
+					return nil, in, err
+				}
+				// A rate scales to the decimals shown, which are not those of an answer in the bank's own.
+				if c.active() && c.line.To.Decimals != in.Decimals {
+					c.mul.Mul(c.mul, new(big.Rat).SetFrac(pow10(in.Decimals), pow10(c.line.To.Decimals)))
+					c.line.To = in
+				}
+				rates[key] = c
+			}
+			p = c.purchase(p)
+			p.Rate = c.line
+			switch own := r.Currency(); {
+			case c.active():
+			case own.Code != in.Code:
+				p.Currency = &own
+			case own.Decimals != in.Decimals:
+				p.Amount = conv{mul: new(big.Rat).SetFrac(pow10(in.Decimals), pow10(own.Decimals))}.cents(p.Amount)
+			}
+			out = append(out, p)
+		}
+	}
+	return out, in, nil
 }
 
 // faceless says that nobody's face goes on a row: money in, and lines that only move or check money.

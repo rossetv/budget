@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +28,7 @@ import (
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/prices"
 	"github.com/rossetv/budget/internal/store"
 )
 
@@ -360,7 +363,7 @@ func TestAPersonWhoChoosesAnotherCurrencyGetsTheirPageTranslatedAtTheSourcesRate
 		if err != nil {
 			return err
 		}
-		if err := s.Count(ctx, []string{"main"}, func(model.Ledger) model.Kept { return model.Kept{} }); err != nil {
+		if err := s.Count(ctx, model.CountChoice{Accounts: []string{"main"}}, func(model.Ledger) model.Kept { return model.Kept{} }); err != nil {
 			return err
 		}
 		l, err := s.Ledger(ctx)
@@ -411,6 +414,82 @@ func TestAPersonWhoChoosesAnotherCurrencyGetsTheirPageTranslatedAtTheSourcesRate
 		t.Error("the source was asked and the page is still not translated")
 	default:
 		t.Error("the source was never asked")
+	}
+}
+
+func TestThePriceKeyIsNeverInAnAnswerTheLogOrACopyOfTheData(t *testing.T) {
+	const key = "EXAMPLEKEY" // the start of every key here, so one search finds any of them
+	sign := signIn(t)
+	// The source quotes the key it was given wherever it can, and hangs up when asked to, so that the
+	// failed call's own error holds the address with the key in it.
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		given := r.URL.Query().Get("apikey")
+		switch term := r.URL.Query().Get("keywords"); {
+		case term == "zzgone" || given == key+"LOST":
+			panic(http.ErrAbortHandler)
+		case term != "" || given == key+"WRONG":
+			_, _ = fmt.Fprintf(w, `{"Error Message":"the parameter apikey %s is invalid"}`, given)
+		default:
+			_, _ = fmt.Fprintf(w, `{"Time Series (Daily)":{"2020-01-02":{"4. close":"1.0000"}},"Meta Data":{"key":"%s"}}`, given)
+		}
+	}))
+	t.Cleanup(source.Close)
+	pricesBase = source.URL
+	t.Cleanup(func() { pricesBase = prices.DefaultBase })
+
+	dir := t.TempDir()
+	withStore(t, dir, func(ctx context.Context, s *store.Store) error {
+		_, err := s.Claim(ctx, alex)
+		return err
+	})
+	a := startApp(t, dir)
+	proof, err := sign.Proof(alex, access.Site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+		says               string
+	}{
+		{"PUT", "/api/price-key", `{"key":"` + key + `GOOD"}`, http.StatusOK, `"state":"working"`},
+		{"GET", "/api/tickers?q=zzwanted", "", http.StatusConflict, "key-refused"},
+		{"GET", "/api/tickers?q=zzgone", "", http.StatusBadGateway, "price-source"},
+		{"PUT", "/api/price-key", `{"key":"` + key + `WRONG"}`, http.StatusConflict, "key-refused"},
+		{"PUT", "/api/price-key", `{"key":"` + key + `LOST"}`, http.StatusOK, `"state":"untried"`},
+		{"GET", "/api/price-key", "", http.StatusOK, `"state":"untried"`},
+	} {
+		status, body := send(t, c.method, a.site+c.path, proof, c.body)
+		if status != c.status || !strings.Contains(body, c.says) {
+			t.Errorf("%s %s %s answered %d %q", c.method, c.path, c.body, status, body)
+		}
+		if strings.Contains(body, key) {
+			t.Errorf("%s %s answered with the key: %q", c.method, c.path, body)
+		}
+	}
+	if err := a.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if log := a.log.String(); strings.Contains(log, key) || strings.Contains(log, "zz") {
+		t.Errorf("the log holds the key or what was searched for: %s", log)
+	}
+	withStore(t, dir, func(ctx context.Context, s *store.Store) error { return s.Backup(ctx, "2027-01-01") })
+	var holding []string
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		if bytes.Contains(content, []byte(key)) {
+			holding = append(holding, d.Name())
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The key's own file, which also shows that the search finds it.
+	if !slices.Equal(holding, []string{"price-key.json"}) {
+		t.Errorf("the key is in %q", holding)
 	}
 }
 
