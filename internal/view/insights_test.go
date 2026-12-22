@@ -3,6 +3,7 @@ package view
 import (
 	"errors"
 	"math/big"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -441,5 +442,69 @@ func TestInsightsOverviewGivesAPersonOfTheCurrentPeriodNoRecapOrStreakWhateverTh
 				t.Errorf("%s: %s changes by %d", rng, c.Name, *c.Change)
 			}
 		}
+	}
+}
+
+func monthlyFrom(first model.Date, amount model.Cents) model.BudgetItem {
+	return model.BudgetItem{First: first, Budget: model.Budget{Amount: amount, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}}
+}
+
+func TestInsightsOverviewWeeksBeforeALookBackStepBackFromTheFirstOneSeen(t *testing.T) {
+	t.Parallel()
+	// Monthly, then by the week from Friday 30 April. Sam sees the week from Friday 14 May only.
+	household := func(older ...model.Entry) model.InsightsCategories {
+		h, _ := oneAccount(t, "2027-05-18T11:30:00Z", 100000, append(older, bought("2027-05-18", "1111", 100))...)
+		friday := weeklyFrom("2027-04-30", 40000)
+		friday.Day = 5
+		h.budgets(monthlyFrom("", 310000), friday)
+		h.limit(h.sam, model.LookBackPeriod)
+		got, err := h.InsightsCategories(t.Context(), h.sam, model.InsightsWeek)
+		h.must(err)
+		return got
+	}
+	want := []model.InsightsSpan{
+		{First: "2027-04-09", Last: "2027-04-15"}, {First: "2027-04-16", Last: "2027-04-22"}, {First: "2027-04-23", Last: "2027-04-29"},
+		{First: "2027-04-30", Last: "2027-05-06"}, {First: "2027-05-07", Last: "2027-05-13"}, {First: "2027-05-14", Last: "2027-05-20"},
+	}
+	for name, got := range map[string]model.InsightsCategories{"nothing older": household(), "a purchase in March": household(bought("2027-03-10", "1111", 100))} {
+		if !slices.Equal(got.Weeks, want) {
+			t.Errorf("%s: %+v", name, got.Weeks)
+		}
+	}
+}
+
+func TestInsightsOverviewMonthCountsTheDaysToComeAtThePlannedBudget(t *testing.T) {
+	t.Parallel()
+	// A month of 3,100 now, weeks of 70 from Monday 17 May: 16 days at 100 and 15 at 10.
+	for _, now := range []string{"2027-05-10T11:30:00Z", "2027-05-18T11:30:00Z"} {
+		h, _ := oneAccount(t, now, 100000, bought("2027-05-03", "1111", 100))
+		h.budgets(monthlyFrom("", 310000), weeklyFrom("2027-05-17", 7000))
+		if got := h.overview(h.alex, model.InsightsMonth).Hero.Budget; got == nil || got.Amount != 175000 {
+			t.Errorf("%s: May's budget is %v", now, got)
+		}
+	}
+}
+
+func TestInsightsOverviewWeeksBeforeAnythingStoredGoOnInStepWithTheOldestOne(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-18T11:30:00Z", 100000, bought("2027-05-12", "1111", 100))
+	friday := weeklyFrom("", 40000)
+	friday.Day = 5
+	h.budgets(friday)
+	got := h.overview(h.alex, model.InsightsMonth)
+	if got.Buckets[0].InsightsSpan != (model.InsightsSpan{First: "2027-05-01", Last: "2027-05-06"}) {
+		t.Errorf("the first week of the month is %+v", got.Buckets[0].InsightsSpan)
+	}
+}
+
+func TestInsightsOverviewAnAccountWithoutABalanceDoesNotShowNothingLeft(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, tuesday)
+	h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main account", "IE29AIBK93115212345678"))
+	h.count("main")
+	h.setUp()
+	h.budgets(weeklyFrom("", 40000))
+	if got := h.overview(h.alex, model.InsightsWeek).Hero.LeftOver; !is(got, exact(40000)) {
+		t.Errorf("left over %v", got)
 	}
 }

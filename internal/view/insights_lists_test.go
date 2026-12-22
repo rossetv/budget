@@ -397,3 +397,25 @@ func TestInsightsListsAChangeLeavesOutWhatIsDatedLaterInTheWeekWhichTheAmountCou
 		t.Errorf("%+v", list)
 	}
 }
+
+func TestInsightsListsAWeekShowsNoChangeAgainstAShorterOne(t *testing.T) {
+	t.Parallel()
+	// Ten a day. The budget is monthly until a weekly one starts on Wednesday 12 May, which leaves the week
+	// before it two days, Monday and Tuesday.
+	var daily []model.Entry
+	for day := model.Date("2027-04-01"); day <= "2027-05-18"; day = day.AddDays(1) {
+		daily = append(daily, bought(day, "1111", 1000))
+	}
+	h, _ := oneAccount(t, "2027-05-18T11:30:00Z", 100000, daily...)
+	h.budgets(
+		model.BudgetItem{Budget: model.Budget{Amount: 310000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}},
+		model.BudgetItem{First: "2027-05-12", Budget: model.Budget{Amount: 7000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 3}}},
+	)
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Period.First != "2027-05-12" || len(got.Categories) != 1 {
+		t.Fatalf("period %+v, categories %+v", got.Period, got.Categories)
+	}
+	if c := got.Categories[0].Change; c != nil {
+		t.Errorf("seven days against two give %d%%", *c)
+	}
+}

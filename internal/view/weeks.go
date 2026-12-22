@@ -17,11 +17,11 @@ type portion struct {
 	days   int
 }
 
-// budgetWeeks gives the first day of the unbroken run of weekly periods that ends with the current one, empty
-// when the budget does not run by the week now.
+// budgetWeeks gives the first day of the unbroken run of weekly periods that ends with the current one, as far
+// back as the person may see, empty when the budget does not run by the week now.
 func (g *glance) budgetWeeks() model.Date {
 	first := model.Date("")
-	for ago := 0; ago <= g.s.money.rules.Oldest() && g.period(ago).Every == model.Weekly; ago++ {
+	for ago := 0; ago <= min(g.s.money.reach(), g.s.money.rules.Oldest()) && g.period(ago).Every == model.Weekly; ago++ {
 		first = g.period(ago).First
 	}
 	return first
@@ -29,6 +29,16 @@ func (g *glance) budgetWeeks() model.Date {
 
 // weekOf gives the week that holds a day, and what the day counts against.
 func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
+	// Stored boundaries from before a look-back would tell what lies there, so the weeks before it step back
+	// from the first one seen.
+	if since := g.s.money.since; d < since {
+		week, _ := g.weekOf(since)
+		if d < week.First {
+			start := week.First.AddDays(-7 * ((d.DaysTo(week.First) + 6) / 7))
+			week = model.InsightsSpan{First: start, Last: start.AddDays(6)}
+		}
+		return week, portion{}
+	}
 	monday := d.AddDays(-((int(d.Weekday()) + 6) % 7))
 	week := model.InsightsSpan{First: monday, Last: monday.AddDays(6)}
 	// The budget of another rhythm is spread over its whole length, whatever cut the period short.
@@ -37,21 +47,23 @@ func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
 		p := g.period(ago)
 		return portion{of: p.First, budget: p.Budget, days: g.s.money.rules.Length(ago)}
 	}
-	if g.weekly == "" {
-		return week, byRhythm()
-	}
 	byPeriod := func(p model.PeriodSum) portion {
 		return portion{of: p.First, budget: p.Budget, days: p.First.DaysTo(p.Last) + 1}
 	}
 	switch {
 	case d > g.period(0).Last:
 		p := g.coming(d)
+		if g.weekly == "" {
+			return week, byPeriod(p)
+		}
 		if p.Every == model.Weekly {
 			return model.InsightsSpan{First: p.First, Last: p.Last}, byPeriod(p)
 		}
 		other := slices.IndexFunc(g.ahead, func(p model.PeriodSum) bool { return p.Every != model.Weekly })
 		week.First = max(week.First, g.ahead[other].First)
 		return week, byPeriod(p)
+	case g.weekly == "":
+		return week, byRhythm()
 	case d >= g.weekly:
 		p := g.period(g.s.money.rules.Ago(d))
 		return model.InsightsSpan{First: p.First, Last: p.Last}, byPeriod(p)

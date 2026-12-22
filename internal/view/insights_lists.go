@@ -49,7 +49,9 @@ func (g *glance) frame(r model.InsightsRange) insightsFrame {
 	// A previous period that is shorter stops at its own last day.
 	f.prev = model.InsightsSpan{First: prev.First, Last: min(prev.First.AddDays(f.period.First.DaysTo(f.today)), prev.Last)}
 	if g.s.money.rules.Oldest() >= 0 {
-		f.prevOK = f.prev.First >= max(f.from, g.oldest)
+		// A week cut short cannot be set beside more days than it had.
+		cut := r == model.InsightsWeek && f.prev.First.DaysTo(f.prev.Last) < f.period.First.DaysTo(f.today)
+		f.prevOK = !cut && f.prev.First >= max(f.from, g.oldest)
 	}
 	return f
 }
@@ -430,7 +432,8 @@ func (in insights) sheet(r model.InsightsRange, kind, key string, wanted func(mo
 
 // InsightsDay gives one day's purchases, and how far it was from its share of the budget. A day the person may
 // not see is refused as the week page refuses it, a day to come is ErrNotFound. A day with no period stored,
-// before the oldest, is an empty day. The amounts are in the currency of the overview, whichever range it shows.
+// before the oldest, is an empty day. The amounts are in the currency the week that holds the day has as an
+// overview, which may not be that of the month's.
 func (v *View) InsightsDay(ctx context.Context, p model.Person, day model.Date) (model.InsightsDay, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
