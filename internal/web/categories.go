@@ -48,6 +48,19 @@ func (s *server) changeCategory(w http.ResponseWriter, r *http.Request, _ model.
 	return noContent(w)
 }
 
+// categoryUses says what removing a category would take with it.
+func (s *server) categoryUses(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	uses, err := s.view.CategoryUses(r.Context(), me, id)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, uses)
+}
+
 func (s *server) removeCategory(w http.ResponseWriter, r *http.Request, _ model.Person) error {
 	id, err := pathID(r)
 	if err != nil {

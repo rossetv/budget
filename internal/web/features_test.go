@@ -221,6 +221,41 @@ func TestRulesAreMadePreviewedOrderedAndDeleted(t *testing.T) {
 	}
 }
 
+func TestRemovingACategoryTakesWhatItsUsesSaid(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one", "two")
+	category, _ := spendingCategory(t, s)
+	uses := "/api/categories/" + itoa(category) + "/uses"
+	if got := answer[model.CategoryUses](t, s.do(t, "GET", uses, sam, ""), http.StatusOK); got.Purchases != 0 || got.Limit || got.Rules != 0 {
+		t.Errorf("an unused category answers %+v", got)
+	}
+	must(t, s.store.SetPurchaseCategoryOnly(t.Context(), ids[0], category, model.SourceHand))
+	answer[model.Limits](t, s.do(t, "PUT", "/api/limits/"+itoa(category), sam, `{"amount":5000,"every":"week"}`), http.StatusOK)
+	rule := `{"contains":"elsewhere","band":"any","amount":null,"category":` + itoa(category) + `,"past":false}`
+	if w := s.do(t, "POST", "/api/rules", sam, rule); w.Code/100 != 2 {
+		t.Fatalf("the rule: %d %s", w.Code, w.Body.String())
+	}
+	if got := answer[model.CategoryUses](t, s.do(t, "GET", uses, alex, ""), http.StatusOK); got.Purchases != 1 || !got.Limit || got.Rules != 1 {
+		t.Errorf("a category with one purchase, a limit and a rule answers %+v", got)
+	}
+
+	if w := s.do(t, "DELETE", "/api/categories/"+itoa(category), sam, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("removing it: %d %s", w.Code, w.Body.String())
+	}
+	limits, err := s.store.Limits(t.Context())
+	must(t, err)
+	rules, err := s.store.Rules(t.Context())
+	must(t, err)
+	if len(limits) != 0 || len(rules) != 0 {
+		t.Errorf("%d limits and %d rules outlive their category", len(limits), len(rules))
+	}
+	for _, id := range []string{itoa(category), "0", "x"} {
+		if w := s.do(t, "GET", "/api/categories/"+id+"/uses", alex, ""); w.Code != http.StatusNotFound {
+			t.Errorf("the uses of category %s: %d, want 404", id, w.Code)
+		}
+	}
+}
+
 func TestFeatureChangesFromAnotherSiteAreRefused(t *testing.T) {
 	t.Parallel()
 	v := &streams{}

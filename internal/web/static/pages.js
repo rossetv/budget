@@ -262,7 +262,6 @@
   function backTo() {
     const under = stack[stack.indexOf(drawing) - 1];
     if (under?.name === 'settings') return 'Settings';
-    if (under?.name === 'categories') return 'Categories';
     if (under?.name === 'budgets') return 'Budgets';
     if (under?.name === 'accounts') return 'Accounts';
     if (under?.name === 'plan') return 'Plan';
@@ -341,7 +340,6 @@
       } else if (
         p.name === 'settings' ||
         p.name === 'budgets' ||
-        p.name === 'categories' ||
         ((p.name === 'person' || p.name === 'profile') && !$('form[data-changed]', p.el))
       ) {
         const { scrollTop } = p.el;
@@ -950,17 +948,6 @@
         h('.pic', faceParts(p, who)),
         form,
         self && budget.alerts?.(),
-        self &&
-          !isAdmin && [
-            h('h2.sec', 'Purchases'),
-            h(
-              'div',
-              goRow('categories', null, null, 'Categories', [
-                `${(house.categories || []).length} categories`,
-                'Names, pictures, and adding your own',
-              ]),
-            ),
-          ],
         canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
       ],
       act,
@@ -1133,14 +1120,6 @@
         'div',
         banks.map((bank) => goRow('bank', bank.id, tile(bank.name), bank.name, bankHints(bank))),
         another,
-      ),
-      h('h2.sec', 'Purchases'),
-      h(
-        'div',
-        goRow('categories', null, null, 'Categories', [
-          `${(house.categories || []).length} categories`,
-          'Names, pictures, and adding your own',
-        ]),
       ),
       h('h2.sec', 'Share prices'),
       h('div', goRow('share-prices', null, null, 'Alpha Vantage', keyHints())),
@@ -2079,110 +2058,6 @@
     });
   }
 
-  // ---- categories
-
-  function categoriesPage(p) {
-    const cats = house.categories || [];
-    // Each list has its own add row, which tells the form which list the new category is for.
-    const list = (title, income) => {
-      const mine = cats.filter((c) => !!c.income === income);
-      const addRow = goRow(income ? 'add-income-category' : 'add-category', null, h('span.av.plus', icons.plus()), `Add to ${title.toLowerCase()}`, []);
-      addRow.classList.add('add');
-      return [
-        h('h2.listhead', title),
-        mine.length
-          ? h('div', mine.map((c) => goRow('category', c.id, h('span.catav', kit.catIcon(c.icon)), c.name, [])))
-          : h('.none', h('h3', `No ${title.toLowerCase()} categories yet`)),
-        h('div', addRow),
-      ];
-    };
-    return page('Categories', [
-      h(
-        'p.hint.under',
-        'Purchases start uncategorised until you pick one. A merchant remembers the last category you chose, and its new purchases start with that.',
-      ),
-      ...list('Spending', false),
-      ...list('Income', true),
-    ]);
-  }
-
-  function categoryForm(p, category, income = false) {
-    const adding = !category;
-    const was = { name: category?.name || '', icon: category?.icon || 'tag' };
-    // The profile page may sit below this one, and its name field is called "name".
-    const nameId = `name-${p.name}-${p.id ?? ''}`;
-    const name = h('input', {
-      type: 'text',
-      id: nameId,
-      name: 'name',
-      maxlength: 30,
-      autocomplete: 'off',
-      value: was.name,
-    });
-    const grid = h(
-      '.icongrid',
-      { role: 'radiogroup', 'aria-label': 'Picture' },
-      kit.CATEGORY_ICONS.map((icon) =>
-        h(
-          'label.ico',
-          h('input', {
-            type: 'radio',
-            name: 'icon',
-            value: icon,
-            checked: icon === was.icon,
-            'aria-label': kit.catLabel(icon),
-          }),
-          kit.catIcon(icon),
-        ),
-      ),
-    );
-    // The profile page may sit below this one, and its form is called "save".
-    const formId = `save-${p.name}-${p.id ?? ''}`;
-    const act = saveButton(adding ? 'Add' : 'Save', formId);
-    const form = saving(p, act, {
-      id: formId,
-      check: () => {
-        if (!name.value.trim()) shake(name);
-        return !!name.value.trim();
-      },
-      save: () => {
-        const body = { name: name.value.trim(), icon: form.elements.icon.value };
-        return adding
-          ? api('POST', '/api/categories', income ? { ...body, income: true } : body)
-          : api('PATCH', `/api/categories/${category.id}`, body);
-      },
-    });
-    p.changed = () =>
-      marks(form, act, name.value.trim() !== was.name || (form.elements.icon?.value || was.icon) !== was.icon);
-    form.append(
-      h('.row', h('label.t', { for: nameId }, h('b', 'Name')), name),
-      h('.field', h('b', 'Picture'), grid),
-    );
-    return page(adding ? 'Add a category' : category.name, [
-      form,
-      !adding &&
-        h(
-          'button.quiet.leave',
-          { type: 'button', onclick: () => removeCategory(category) },
-          `Remove ${category.name}`,
-        ),
-    ], act);
-  }
-
-  function removeCategory(category) {
-    budget.ask({
-      heading: `Remove ${category.name}?`,
-      body: 'Purchases in this category become uncategorised, and a merchant that defaults to it loses that default.',
-      yes: `Remove ${category.name}`,
-      no: `Keep ${category.name}`,
-      act: async () => {
-        await api('DELETE', `/api/categories/${category.id}`);
-        await readAgain();
-        setTimeout(pop, 420);
-      },
-    });
-  }
-
   function add(p) {
     const form = kit.personForm(async (body) => {
       await api('POST', '/api/people', body);
@@ -2213,10 +2088,6 @@
     connect: connectPage,
     zone,
     add,
-    categories: categoriesPage,
-    category: (p) => categoryForm(p, (house.categories || []).find((c) => c.id === p.id)),
-    'add-category': (p) => categoryForm(p, null),
-    'add-income-category': (p) => categoryForm(p, null, true),
   };
 
   Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register });

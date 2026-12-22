@@ -136,6 +136,7 @@ var routeAnswers = map[string]routeAnswer{
 	"DELETE /api/push":                   {uncalled: noAnswer, none: "this device of one's own"},
 	"POST /api/push/check":               {uncalled: ownAnswer, none: "this device of one's own"},
 	"POST /api/categories":               {uncalled: noAnswer, none: "the household's categories"},
+	"GET /api/categories/{id}/uses":      {reads: []string{"/api/categories/{category}/uses"}, none: "the household's categories"},
 	"PATCH /api/categories/{id}":         {uncalled: noAnswer, none: "the household's categories"},
 	"DELETE /api/categories/{id}":        {uncalled: noAnswer, none: "the household's categories"},
 	"PATCH /api/merchants":               {uncalled: noAnswer, probes: []probe{{kind: "payee", path: "/api/merchants", body: `{"merchant":"{}","name":"Probe"}`, keeps: "merchants"}}},
