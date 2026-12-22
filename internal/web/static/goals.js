@@ -189,8 +189,8 @@
     const amount = Math.min(o.amount, g.price - g.saved);
     let after = null;
     let gain = 0;
-    if (g.finish) {
-      const then = G.finishFor(g.saving, g.price - g.saved - amount);
+    const then = G.finishWith(g, amount);
+    if (then) {
       after = then.date || d.today;
       gain = g.periods - then.periods;
     }

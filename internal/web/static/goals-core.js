@@ -16,6 +16,7 @@
 //                              offers Retry keeps it, and only as long as what was typed stands.
 //   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining) -> { periods, date }          amountFor(date, remaining) -> amount
+//   finishWith(goal, add) -> { periods, date } with that much more saved, null where the page cannot tell
 //   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
 {
   const { h, vars, icons, catIcon, face, api, words, cash, day, addDays, daysBetween, Failure } = kit;
@@ -131,6 +132,18 @@
     const periods = Math.ceil(remaining / amount);
     return { periods, date: periodsOn(periods - 1) };
   }
+  // A budget lowered since can leave a goal less than it is set to save, the goals before it taking theirs first:
+  // the server then dates it by an amount the page is not given.
+  function finishWith(goal, add) {
+    let free = data.budget;
+    for (const one of data.goals) {
+      free -= Math.min(one.saving, Math.max(0, one.price - one.saved));
+      if (one.id === goal.id) break;
+    }
+    const left = goal.price - goal.saved;
+    if (!goal.finish || free < 0 || finishFor(goal.saving, left).date !== goal.finish) return null;
+    return finishFor(goal.saving, left - add);
+  }
   // The amount each period that has it all by a day, in whole units; not cut to any room.
   function amountFor(by, remaining) {
     if (!(remaining > 0)) return 0;
@@ -211,6 +224,7 @@
     count,
     pct,
     finishFor,
+    finishWith,
     amountFor,
     person,
     category,
