@@ -1,0 +1,533 @@
+'use strict';
+// A person's plan for the month, the plans shared with them, and the payments that repeat, to start one from.
+{
+  const { h, icons, api, words, didNotLoad, toast, wholeCash, day, yearOf, ordinal, both, face, WEEKDAYS, decimalsOf } = kit;
+
+  // A line's amounts are in the smallest unit of its own currency, which the answer names by its code alone.
+  const own = (amount, code) => wholeCash(amount, { code, decimals: decimalsOf(code) });
+
+  const total = (lines) => lines.reduce((sum, line) => sum + (line.counts_now ?? 0), 0);
+  const monthName = (date, month = 'long') => day(date, { month });
+  const shortDay = (date) => day(date, { day: 'numeric', month: 'short' });
+  const dueDay = (date) => `${day(date, { weekday: 'short' })} ${Number(date.slice(8))}`;
+  // Every 3 months, every year and once name a month and no day.
+  const inMonth = (line) => ['3months', 'year', 'once'].includes(line.every);
+
+  function rhythm(line) {
+    if (line.every === 'week') return `Every ${WEEKDAYS[line.weekday - 1]}`;
+    if (line.every === '2weeks') return `Every second ${day(line.start, { weekday: 'long' })}`;
+    if (line.every === '4weeks') return 'Every 4 weeks';
+    if (line.every === 'month') return line.monthday >= 31 ? 'Every month-end' : `Every ${ordinal(line.monthday)}`;
+    if (line.every === '3months') return 'Every 3 months';
+    if (line.every === 'year') return `Every ${monthName(line.start)}`;
+    return `Once, in ${monthName(line.start)}`;
+  }
+
+  // The month a line that is set aside next falls in.
+  function nextMonth(line, today) {
+    if (line.every !== '3months' || line.start.slice(0, 7) > today.slice(0, 7)) return line.start;
+    const at = (date) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+    const months = at(today) + ((((at(line.start) - at(today)) % 3) + 3) % 3);
+    return `${Math.floor(months / 12)}-${String((months % 12) + 1).padStart(2, '0')}-01`;
+  }
+
+  const flag = (text, tone = '') => h(`span.flag${tone && `.${tone}`}`, text);
+  const oldRate = (of, tone = 'down') => of.rate_day && flag('Old rate', tone);
+
+  // Only the maker is told why something cannot be told: to someone else it would speak of an account.
+  const unexplained = (line, month) => !month.mine && line.status === 'unknown' && !line.account;
+
+  function status(line, month) {
+    const { times } = line;
+    const done = line.incoming ? 'arrived' : 'paid';
+    if (!times.length) {
+      if (line.status === 'aside') {
+        const next = nextMonth(line, month.today);
+        return flag(line.by_hand ? `${monthName(next, 'short')}, by hand` : monthName(next));
+      }
+      if (line.every === 'once') return flag(day(line.start, { month: 'long', ...yearOf(line.start, month.today) }));
+      return flag(`From ${shortDay(line.start)}`);
+    }
+    if (unexplained(line, month)) return null;
+    if (times.length > 1) {
+      const paid = times.filter((t) => t.state === 'paid').length;
+      const tone = line.status === 'late' ? 'problem' : line.status === 'unknown' ? 'caution' : paid ? 'acc-good' : '';
+      const late = times.filter((t) => t.state === 'late').length;
+      return flag(`${paid} of ${times.length} ${done}${late ? `, ${late} late` : ''}`, tone);
+    }
+    const [t] = times;
+    if (t.state === 'paid') {
+      const word = done === 'paid' ? 'Paid' : 'Arrived';
+      if (t.over) return flag(`${word}, ${own(Math.abs(t.over), line.currency)} ${t.over > 0 ? 'over' : 'under'}`, 'acc-good');
+      return flag(`${word} ${t.day ? shortDay(t.day) : 'by hand'}`, 'acc-good');
+    }
+    if (t.state === 'late') return flag(inMonth(line) ? 'Late' : `Late, due ${dueDay(t.due)}`, 'problem');
+    if (t.state === 'unknown') return flag('Can’t tell', 'caution');
+    return flag(inMonth(line) ? 'Due this month' : `Due ${dueDay(t.due)}`);
+  }
+
+  // Why the app cannot tell, or why the person has to.
+  function why(line, month) {
+    if (line.not_read_since && !unexplained(line, month) && (month.mine || line.account)) {
+      return `Its account hasn’t been read since ${shortDay(line.not_read_since)}`;
+    }
+    if (line.account_gone) return month.mine ? 'Its account is gone, so tick it by hand' : null;
+    return line.status === 'unknown' && month.mine ? 'The app can’t see that far back' : null;
+  }
+
+  function amount(line, month) {
+    const { times } = line;
+    if (times.length > 1) {
+      return line.counts_now === null ? own(line.amount * times.length, line.currency) : wholeCash(line.counts_now, month.currency);
+    }
+    const paid = times[0]?.state === 'paid' && times[0].amount;
+    if (paid) return own(paid, line.currency);
+    return `${line.varies ? '~' : ''}${own(line.amount, line.currency)}`;
+  }
+
+  async function tickOff(button, line, due) {
+    button.disabled = true;
+    try {
+      await api('PUT', `/api/plan/lines/${line.id}/tick`, { due, paid: true });
+    } catch (failure) {
+      button.disabled = false;
+      toast(`Not ticked. ${words(failure)}`);
+      return;
+    }
+    budget.reread();
+  }
+
+  // One line: a row of its own, or one of a group. Only the maker can open it or tick it off.
+  function lineRow(line, month, grouped) {
+    const toTick = month.mine && (line.by_hand || line.account_gone) && line.times.find((t) => t.state !== 'paid');
+    const chip = (!toTick || line.status === 'late') && status(line, month);
+    const tick =
+      toTick &&
+      h(
+        'button.btn.plan-tick',
+        { type: 'button', 'data-key': `tick/${line.id}`, 'aria-label': `Tick off ${line.name}`, onclick: (e) => tickOff(e.currentTarget, line, toTick.due) },
+        h('span', 'Tick off'),
+      );
+    const reason = why(line, month);
+    const go = { type: 'button', 'data-go': `plan-line/${line.id}`, 'data-key': `plan-line/${line.id}`, onclick: () => budget.push('plan-line', line.id) };
+    // A row that holds a button of its own cannot be one, so its name is the button, stretched over the row.
+    const name = (tag) => (tick && month.mine ? h('button.plan-open', go, line.name) : h(tag, line.name));
+    const box = (selector, ...parts) =>
+      month.mine && !tick ? h(`button${selector}`, go, parts) : h(`div${selector}`, parts);
+    if (grouped) {
+      return box(
+        '.plan-sub',
+        h('span.plan-what', name('span'), reason && h('small', reason)),
+        chip,
+        oldRate(line),
+        tick,
+        h('b', amount(line, month)),
+      );
+    }
+    const often = line.times.length > 1 ? `${own(line.amount, line.currency)} every ${rhythm(line).replace(/^Every /, '')}` : rhythm(line);
+    return box(
+      '.reg',
+      h('span.reg-icon', { 'aria-hidden': 'true' }, line.incoming ? icons.in() : icons.regular()),
+      h(
+        'span.reg-text',
+        name('span.reg-name'),
+        h('small', `${often}${line.by_hand ? ', by hand' : ''}`),
+        reason && h('small', reason),
+      ),
+      h('span.reg-end', h('b', amount(line, month)), chip, oldRate(line), tick),
+    );
+  }
+
+  function group(name, lines, month) {
+    const yearly = lines.every((l) => l.every === 'year' && l.currency === lines[0].currency);
+    const due = lines.filter((l) => l.times.length);
+    const paid = due.filter((l) => l.times.every((t) => t.state === 'paid')).length;
+    const chip = due.length ? flag(`${paid} of ${due.length} paid`) : lines.every((l) => l.status === 'aside') && flag('Set aside');
+    return [
+      h(
+        '.reg',
+        h('span.reg-icon', { 'aria-hidden': 'true' }, icons.regular()),
+        h(
+          'span.reg-text',
+          h('span.reg-name', name),
+          h(
+            'small',
+            yearly
+              ? `${own(lines.reduce((sum, l) => sum + l.amount, 0), lines[0].currency)} a year`
+              : `${lines.length} ${lines.length === 1 ? 'payment' : 'payments'}`,
+          ),
+        ),
+        h('span.reg-end', month.currency.code && h('b', wholeCash(total(lines), month.currency)), chip),
+      ),
+      h('.plan-group', lines.map((l) => lineRow(l, month, true))),
+    ];
+  }
+
+  // A section's lines in their own order, each group where its first line stands.
+  function section(title, lines, month, sum = true) {
+    const done = new Set();
+    return h(
+      'section',
+      h('.reg-head', h('h2', title), sum && month.currency.code && h('span', wholeCash(total(lines), month.currency))),
+      lines.map((line) => {
+        if (!sum || !line.group) return lineRow(line, month);
+        if (done.has(line.group)) return null;
+        done.add(line.group);
+        return group(line.group, lines.filter((l) => l.group === line.group), month);
+      }),
+    );
+  }
+
+  function sections(month) {
+    const here = month.lines.filter((l) => !(l.every === 'once' && l.status === 'other-month'));
+    const out = new Map();
+    for (const line of here) {
+      if (line.incoming) continue;
+      const title = line.section || 'Money out';
+      if (!out.has(title)) out.set(title, []);
+      out.get(title).push(line);
+    }
+    const coming = here.filter((l) => l.incoming);
+    const later = month.lines.filter((l) => !here.includes(l));
+    return [
+      coming.length > 0 && section('Money in', coming, month),
+      [...out].map(([title, lines]) => section(title, lines, month)),
+      later.length > 0 && section('Not this month', later, month, false),
+    ];
+  }
+
+  const person = (id) => budget.view.page.people.find((one) => one.id === id);
+  const nameOf = (id) => person(id)?.name || 'Someone';
+
+  // Settled once everything written from here has been answered; nothing is read before that.
+  let writing = Promise.resolve();
+  function write(method, path, body, done) {
+    const sent = api(method, path, body);
+    writing = sent.then(done, () => {});
+    return sent;
+  }
+  const read = async (path) => {
+    await writing;
+    return api('GET', path);
+  };
+
+  function whoSees(month, saved) {
+    const names = (ids) => both(ids.map(nameOf));
+    return {
+      heading: 'Who sees your plan',
+      back: 'Plan',
+      owner: month.owner,
+      people: budget.view.page.people,
+      ticked: month.viewers,
+      read: () => read('/api/plan'),
+      of: (now) => whoSees(now, saved),
+      lead: (ticked) =>
+        ticked.length ? `${names(ticked)} can look at your plan, and not change it.` : 'Only you see your plan.',
+      note: (one, on) => (one.id === month.owner ? 'It’s your plan' : on ? 'Can look at it' : 'Can’t see it'),
+      below: (ticked) =>
+        ticked.length > 0 && h('p.hint', 'It doesn’t name an account to anyone who may not see it.'),
+      save: async (people, was) => {
+        await write('PUT', '/api/plan/viewers', { people, was }, () => saved(people));
+        budget.reread();
+      },
+    };
+  }
+
+  const linkRow = (key, title, hint, start, press) =>
+    h(
+      'button.row',
+      { type: 'button', 'data-go': key, 'data-key': key, onclick: press },
+      start,
+      h('span.t', h('b', title), hint && h('span.hint', hint)),
+      icons.arrow(),
+    );
+
+  // The plans others let this person look at, and who may look at this one.
+  function sharing(month, open) {
+    return h(
+      'section',
+      month.lines.length > 0 || month.viewers.length > 0
+        ? linkRow(
+            'sees/',
+            'Who sees your plan',
+            month.viewers.length ? both(month.viewers.map(nameOf)) : 'Only you',
+            h('span.acc-faces', [month.owner, ...month.viewers].map((id) => person(id) && face(person(id)))),
+            open,
+          )
+        : null,
+      month.shared.map((id) =>
+        linkRow(`plan/${id}`, `${nameOf(id)}’s plan`, 'Shared with you', person(id) && face(person(id)), () =>
+          budget.push('plan', id),
+        ),
+      ),
+    );
+  }
+
+  function card(month) {
+    const money = (n) => wholeCash(n, month.currency);
+    const empty = !month.lines.length;
+    const whose = !month.mine
+      ? `${nameOf(month.owner)} shared it with you. You can look, not change it.`
+      : month.viewers.length
+        ? `${both(['You', ...month.viewers.map(nameOf)])} see your plan`
+        : 'Only you see your plan';
+    const name = monthName(`${month.month}-01`);
+    // Without a currency to add up in, every sum would read as nothing.
+    if (!empty && !month.currency.code) {
+      return {
+        head: [h('b', name), h('small', whose)],
+        figure: [h('p', 'Your lines are in more than one currency, so they aren’t added up.')],
+        foot: null,
+      };
+    }
+    const head = [
+      h('b', empty ? 'Left over each month' : month.left < 0 ? `Short in ${name}` : `Left over in ${name}`),
+      h('small', whose),
+    ];
+    if (month.rate_day) head.push(oldRate(month, 'caution'));
+    if (month.left_out.length) head.push(h('small', `Not counted, with no exchange rate: ${month.left_out.join(', ')}`));
+    const toArrive = month.to_arrive > 0 ? ` ${money(month.to_arrive)} is still to arrive.` : '';
+    const left = money(empty ? 0 : Math.abs(month.left));
+    const figure = [
+      // A long figure is made smaller, so that it stays on one line.
+      kit.vars(h('span.fig', left), { '--n': left.length }),
+      h(
+        'p',
+        !empty
+          ? `${money(month.in)} in, ${money(month.out)} out.${toArrive}`
+          : month.mine
+            ? 'Say what comes in and what goes out, and the bank ticks it off.'
+            : 'There is nothing in it yet.',
+      ),
+    ];
+    if (empty) return { head, figure, foot: null };
+    const whole = Math.max(month.in, month.out, 1);
+    const part = (n, of) => kit.vars(h(`i${of}`), { width: `${(Math.max(n, 0) / whole) * 100}%` });
+    const key = (of, label, n) => h('div', h(`i${of}`), h('span', label), h('b', money(n)));
+    return {
+      head,
+      figure,
+      foot: [
+        h(
+          'div',
+          h('.plan-bar', { 'aria-hidden': 'true' }, part(month.paid, ''), part(month.to_pay, '.due'), part(month.left, '.left')),
+          h(
+            '.acc-legend.plan-legend',
+            key('', 'Paid', month.paid),
+            key('.due', 'Still to pay or set aside', month.to_pay),
+            month.left >= 0 && key('.left', 'Left over', month.left),
+          ),
+        ),
+      ],
+    };
+  }
+
+  function start(repeats) {
+    const n = repeats.length;
+    const found =
+      n === 0
+        ? 'No payments repeat in your accounts yet.'
+        : n === 1
+          ? '1 payment repeats in your accounts. Start from it, or from nothing.'
+          : `${n} payments repeat in your accounts. Start from those, or from nothing.`;
+    return h(
+      '.plan-empty',
+      h('h3', 'No plan yet'),
+      h('p', found),
+      h(
+        '.plan-starts',
+        n > 0 &&
+          h(
+            'button.btn.main.wide',
+            { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
+            h('span', n === 1 ? 'Look at it' : `Look at the ${n}`),
+          ),
+        h('button.btn.wide', { type: 'button', 'data-go': 'plan-line/', 'data-key': 'plan-line/', onclick: () => budget.push('plan-line') }, h('span', 'Start from nothing')),
+      ),
+    );
+  }
+
+  function body(month, repeats, open) {
+    if (!month.mine) return month.lines.length ? sections(month) : [];
+    if (!month.lines.length) return [start(repeats), sharing(month, open)];
+    const n = repeats.length;
+    return [
+      sections(month),
+      n > 0 &&
+        h(
+          '.acc-picked',
+          h('span.t', h('b', n === 1 ? '1 more payment repeats' : `${n} more payments repeat`), h('span.hint', 'Not in your plan yet')),
+          h(
+            'button.btn',
+            { type: 'button', 'data-go': 'plan-found/', 'data-key': 'plan-found/', onclick: () => budget.push('plan-found') },
+            h('span', 'Look'),
+          ),
+        ),
+      h(
+        'button.row.add',
+        { type: 'button', 'data-go': 'plan-line/', 'data-key': 'plan-line/', onclick: () => budget.push('plan-line') },
+        h('span.av.plus', icons.plus()),
+        h('span.t', h('b', 'Add to your plan')),
+        icons.arrow(),
+      ),
+      sharing(month, open),
+    ];
+  }
+
+  const bones = () =>
+    [70, 52, 64].map((width) =>
+      h(
+        '.bones',
+        kit.vars(h('i.bone'), { width: '42px', height: '42px', 'border-radius': '50%' }),
+        h('span', kit.vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` })),
+      ),
+    );
+
+  budget.register('plan', (p) => {
+    const theirs = p.id != null && p.id !== budget.view.page.me;
+    const title = theirs ? `${nameOf(p.id)}’s plan` : 'Plan';
+    const head = h('.deck-head', h('b', theirs ? title : 'Left over this month'));
+    const figure = h('.deck-fig.plan-figure', h('span.fig', '…'));
+    const foot = h('.deck-foot.plan-foot', { hidden: true });
+    const list = h('.acc-list.plan', bones());
+    let asked = 0;
+    let shown = false;
+    let kept;
+
+    // The page of ticks opens with what the server holds, not with what this page was drawn from.
+    async function openSees() {
+      let fresh;
+      try {
+        fresh = await read('/api/plan');
+      } catch (failure) {
+        toast(words(failure));
+        return;
+      }
+      if (budget.stack.at(-1) === p) budget.whoSees(whoSees(fresh, saved));
+    }
+
+    // What was saved is shown even when the plan cannot be read again.
+    function saved(viewers) {
+      asked++;
+      draw({ ...kept.month, viewers }, kept.repeats);
+    }
+
+    function draw(month, repeats) {
+      kept = { month, repeats };
+      const next = card(month);
+      head.replaceChildren(...next.head);
+      figure.replaceChildren(...next.figure);
+      foot.hidden = !next.foot;
+      foot.replaceChildren(...(next.foot || []));
+      const { scrollTop } = p.el;
+      const focus = list.contains(document.activeElement) && document.activeElement.dataset.key;
+      list.replaceChildren(...body(month, repeats, openSees).flat(2).filter(Boolean));
+      p.el.scrollTop = scrollTop;
+      if (focus) {
+        // A line that has been ticked off has no button for it any more.
+        const to = list.querySelector(`[data-key="${focus}"]`) || list.querySelector(`[data-key="${focus.replace('tick/', 'plan-line/')}"]`);
+        to?.focus({ preventScroll: true });
+      }
+      shown = true;
+    }
+
+    async function load() {
+      const mine = ++asked;
+      try {
+        const [month, repeats] = await Promise.all([
+          read(theirs ? `/api/plan?of=${p.id}` : '/api/plan'),
+          theirs ? [] : read('/api/plan/repeats'),
+        ]);
+        if (mine === asked) draw(month, repeats);
+      } catch (failure) {
+        if (mine !== asked) return;
+        if (theirs && failure.code === 'not-found') {
+          head.replaceChildren(h('b', title));
+          figure.replaceChildren(h('p', 'This plan isn’t shared with you.'));
+          foot.hidden = true;
+          list.replaceChildren();
+          shown = true;
+        } else if (!shown) {
+          // A plan already on the screen stays as it is: what reads it again is not something the person asked for.
+          figure.replaceChildren();
+          list.replaceChildren(didNotLoad(failure, () => (list.replaceChildren(...bones()), load())));
+        }
+      }
+    }
+
+    p.again = load;
+    load();
+    return budget.screen({ title, card: [head, figure, foot], body: list });
+  });
+
+  budget.register('plan-found', (p) => {
+    const list = h('div', bones());
+
+    function draw(repeats) {
+      const picked = new Set(repeats);
+      let adding = false;
+      const act = h('button.btn.main.wide', { type: 'button', onclick: add }, h('span'));
+      const say = () => {
+        act.firstChild.textContent = `Add ${picked.size} to your plan`;
+        act.disabled = adding || !picked.size;
+      };
+      async function add() {
+        adding = true;
+        say();
+        const lines = [...picked].map(({ account, ...repeat }) => ({ ...repeat, account: account.id }));
+        try {
+          await write('POST', '/api/plan/lines', lines);
+        } catch (failure) {
+          adding = false;
+          say();
+          toast(words(failure));
+          return;
+        }
+        // Gone back while it was being added, there is only the reading again to do.
+        if (budget.stack.at(-1) === p) budget.leave();
+        budget.reread();
+      }
+      const row = (repeat) =>
+        h(
+          'label.way.plain',
+          h('input', {
+            type: 'checkbox',
+            checked: true,
+            onchange: (e) => {
+              picked[e.target.checked ? 'add' : 'delete'](repeat);
+              say();
+            },
+          }),
+          h('span.t', h('b', repeat.name), h('span.hint', `${rhythm(repeat)}, ${repeat.account.name}`)),
+          h('span.plan-sum', own(repeat.amount, repeat.currency)),
+          h('span.tickbox.square', icons.tick()),
+        );
+      const part = (title, incoming) => {
+        const these = repeats.filter((r) => r.incoming === incoming);
+        return these.length > 0 && [h('h2.sec', title), h('.ways', these.map(row))];
+      };
+      say();
+      list.replaceChildren(
+        ...(repeats.length
+          ? [
+              h('p.hint', 'Untick what doesn’t belong. You can rename and sort them into sections after.'),
+              part('Money in', true),
+              part('Money out', false),
+              act,
+            ]
+          : [h('p.hint', 'Nothing that repeats is missing from your plan.')]
+        )
+          .flat()
+          .filter(Boolean),
+      );
+    }
+
+    function load() {
+      list.replaceChildren(...bones());
+      read('/api/plan/repeats').then(draw, (failure) => list.replaceChildren(didNotLoad(failure, load)));
+    }
+
+    load();
+    return budget.page('Payments that repeat', list);
+  });
+}

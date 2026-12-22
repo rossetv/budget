@@ -5,7 +5,7 @@
   const { $, $$, h, drawing, icons, calm, wait, move, spring, POP, day, both, WEEKDAYS, ordinal, rhythm } =
     kit;
   const { lookBacks, periodOf, face, api, words, field, select, choices, shake, explain } = kit;
-  const { personForm, toast, wholeCash, parseAmount, currencySymbol, KINDS, tile, sky, bankCountry } = kit;
+  const { personForm, toast, wholeCash, parseAmount, writeNumber, currencySymbol, KINDS, tile, sky, bankCountry } = kit;
 
   const app = $('#app');
   const toastBox = $('#toast');
@@ -469,7 +469,7 @@
       leave.hidden = true;
       sure.replaceChildren(
         h('b', `Remove ${person.name}?`),
-        ' They can no longer open the budget, and the cards given to them become yours.',
+        ' They can no longer open the budget, and the cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
         h(
           '.pair',
           h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
@@ -708,14 +708,19 @@
   const accounts = () => house().banks.flatMap((bank) => bank.accounts);
   const usable = (account) => account.state === 'open' && account.currency;
 
-  function accountsStep() {
+  function accountsStep(failure) {
     const line = problem();
     const button = go('Continue');
     const rows = [];
+    const sure = h('.note.sure', { hidden: true });
+    let agreed = false;
+    // Every account is still private here, so with anyone else in the household ticking one shares it.
+    const toShare = () =>
+      house().people.length > 1 ? rows.filter((row) => row.input.checked && !row.account.counts && !row.account.owner) : [];
 
     function update() {
       const ticked = rows.filter((row) => row.input.checked);
-      const currency = ticked[0]?.account.currency;
+      const currency = ticked.find((row) => row.account.currency)?.account.currency;
       for (const { account, input, hint, base } of rows) {
         const other = usable(account) && currency && account.currency !== currency;
         input.disabled = !usable(account) || (other && !input.checked);
@@ -724,6 +729,8 @@
           other && !input.checked ? `In ${account.currency}. Those ticked are in ${currency}.` : base;
       }
       button.disabled = !ticked.length;
+      agreed = false;
+      sure.hidden = true;
       tell(line);
     }
 
@@ -735,9 +742,13 @@
           '.ways',
           bank.accounts.map((account) => {
             const kind = KINDS[account.kind] || 'Account';
-            const base = !account.currency
-              ? 'Holds several currencies, so it can’t count'
-              : STATES[account.state] || (account.ending ? `${kind} ending ${account.ending}` : kind);
+            // Of someone else's account only its name and whose it is are known here.
+            const whose = account.owner && house().people.find((one) => one.id === account.owner)?.name;
+            const base = whose
+              ? `${whose}’s account. It can count once everyone sees it.`
+              : !account.currency
+                ? 'Holds several currencies, so it can’t count'
+                : STATES[account.state] || (account.ending ? `${kind} ending ${account.ending}` : kind);
             const input = h('input', {
               type: 'checkbox',
               value: account.id,
@@ -749,7 +760,8 @@
             return h(
               'label.way.plain',
               input,
-              h('span.t', h('b', account.name || kind), hint),
+              // Where the hint below does not end in the number, the name has to.
+              h('span.t', h('b', (base.endsWith(account.ending) ? account.name : toldApart(account)) || kind), hint),
               h('span.tickbox.square', icons.tick()),
             );
           }),
@@ -757,19 +769,55 @@
       ),
     );
 
+    // Two the bank labels alike are told apart by their endings.
+    const toldApart = (account) =>
+      account.ending && accounts().some((one) => one !== account && one.name === account.name)
+        ? `${account.name} ending ${account.ending}`
+        : account.name;
+
     async function send(e) {
       e.preventDefault();
       const ticked = rows.filter((row) => row.input.checked).map((row) => row.account.id);
+      const was = rows.filter((row) => row.account.counts).map((row) => row.account.id);
+      const share = toShare();
+      if (share.length && !agreed) return ask(e.target, share);
       await busy(button, async () => {
         try {
-          await api('PUT', '/api/accounts', { accounts: ticked });
+          await api('PUT', '/api/accounts', { accounts: ticked, confirm: share.map((row) => row.account.id), was });
           saved(e.target);
           await reread();
         } catch (failure) {
-          return tell(line, failure);
+          if (failure.code !== 'changed') return tell(line, failure);
+          saved(e.target);
+          await reread().catch(() => {});
+          return show(accountsStep(failure), 0);
         }
         show(next());
       });
+    }
+
+    function ask(form, share) {
+      const names = share.map((row) => toldApart(row.account) || KINDS[row.account.kind] || 'Account');
+      const keep = () => {
+        sure.hidden = true;
+        button.focus();
+      };
+      const yes = () => {
+        agreed = true;
+        sure.hidden = true;
+        form.requestSubmit();
+      };
+      sure.hidden = false;
+      sure.replaceChildren(
+        h('b', names.length === 1 ? `Share ${names[0]} with everyone?` : 'Share these accounts with everyone?'),
+        ` Everyone in the household will see the balance and transactions of ${both(names)}, people added later too.`,
+        h(
+          '.pair',
+          h('button.btn', { type: 'button', onclick: keep }, h('span', 'Not yet')),
+          h('button.btn.danger', { type: 'button', onclick: yes }, h('span', 'Share')),
+        ),
+      );
+      $('.danger', sure).focus();
     }
 
     const screen = step(
@@ -787,12 +835,14 @@
       ),
       h(
         'p.hint.after',
-        'Ticked accounts count together, as one balance and one list of purchases. The others are never shown: the app uses them only to tell your own transfers from spending.',
+        'Ticked accounts count in the shared budget, and everyone in the household sees them. The others are private to you, in Accounts.',
       ),
+      sure,
       line,
       button,
     );
     update();
+    if (failure) tell(line, failure);
     return screen;
   }
 
@@ -1033,7 +1083,7 @@
       inputmode: currency.decimals ? 'decimal' : 'numeric',
       autocomplete: 'off',
       'data-first': true,
-      value: status.amount ? String(status.amount / unit) : '',
+      value: status.amount ? writeNumber(status.amount / unit, currency.decimals, { least: 0 }) : '',
     });
     const symbol = currencySymbol(currency.code);
     const often = [
@@ -1188,19 +1238,6 @@
     return result;
   }
 
-  // With a single account there is nothing to choose: it counts.
-  async function only() {
-    const open = accounts().filter(usable);
-    if (open.length !== 1 || accounts().some((account) => account.counts)) return false;
-    try {
-      await api('PUT', '/api/accounts', { accounts: [open[0].id] });
-      await reread();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   async function route(result = '') {
     const now = setup.step;
     if (now === 'done') return location.replace('/');
@@ -1209,9 +1246,6 @@
     if (now === 'people') return show(peopleStep());
     if (now === 'bank') return show(bankStep());
     const joined = ['done', 'added'].includes(result);
-    if (now === 'accounts' && (await only())) {
-      return joined ? connected(setup.bank.name, () => show(next())) : show(next());
-    }
     const open = () => show(now === 'accounts' || result === 'added' ? accountsStep() : next());
     if (joined) return connected(setup.bank.name, open);
     open();

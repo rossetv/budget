@@ -1,0 +1,179 @@
+/* The Accounts pages. The rules up to "Things kept by hand" serve the Plan's pages too. */
+.acc-list section + section {
+  margin-top: 26px;
+}
+.acc-list .reg {
+  border-bottom: 1px solid var(--line);
+}
+.acc-list .reg:last-child {
+  border-bottom: 0;
+}
+.acc-list .reg .flag {
+  margin-top: 0;
+}
+.flag.acc-good {
+  background: light-dark(#e2f3e9, #16301f);
+  color: var(--good);
+}
+.flag.acc-off {
+  background: none;
+  padding-inline: 0;
+}
+.seg.acc-seg {
+  margin: 4px 0 6px;
+}
+.acc-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 15px;
+}
+.acc-legend div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.acc-legend i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: #fff;
+  flex: none;
+}
+.acc-legend i.left {
+  background: var(--extra);
+}
+.acc-legend span {
+  flex: 1;
+}
+.acc-remove {
+  display: block;
+  margin: 28px auto 0;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--over);
+  font-weight: 500;
+}
+
+/* A switch and what it does, on Who sees. */
+.acc-switch {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 66px;
+}
+.acc-switch .t {
+  flex: 1;
+}
+.acc-switch b {
+  display: block;
+  font-weight: 500;
+}
+.acc-switch.off {
+  opacity: 0.5;
+}
+
+.acc-bone {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+.acc-bone + span {
+  flex: 1;
+}
+.acc-bone + span .bone {
+  display: block;
+  width: var(--w);
+  height: 15px;
+}
+/* The way back stays whole beside a long name, which is cut short. */
+.acc-page > .lead {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.acc-page > .lead h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .fig.acc-long {
+    font-size: 60px;
+  }
+  .fig.acc-longer {
+    font-size: 46px;
+  }
+}
+
+/* Things kept by hand. */
+.acc-tile {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--well);
+  color: var(--blue);
+}
+.acc-faces {
+  display: inline-flex;
+  vertical-align: -5px;
+  margin-right: 6px;
+}
+.acc-faces .av {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+.acc-faces .av + .av {
+  margin-left: -5px;
+}
+.acc-picked {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--tint);
+}
+.acc-picked .t {
+  flex: 1;
+}
+.acc-picked b {
+  font-weight: 500;
+  display: block;
+}
+.acc-picked .btn {
+  background: var(--paper);
+}
+.acc-worth {
+  margin-top: 14px;
+  min-height: 1.4em;
+  font-weight: 500;
+}
+.acc-results button.row + button.row::before {
+  left: 10px;
+}
+.acc-link {
+  display: block;
+  min-height: 44px;
+  margin-top: 18px;
+  padding-inline: 0;
+}
+.acc-results button.row > b {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.acc-page .buy > .mark {
+  color: var(--blue);
+}
+
+.acc-page .buy .what small {
+  text-wrap: balance;
+}

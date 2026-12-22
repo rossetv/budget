@@ -45,6 +45,14 @@
       title: (c) => `${c(14260)} left this week`,
       body: (c) => `${c(2800)} a day until Sunday.`,
     },
+    {
+      id: 6,
+      label: 'Something in your plan is late',
+      detail: 'Three working days after it was due',
+      when: 'Thu 09:12',
+      title: 'Something in your plan is late',
+      body: () => 'Rent was due on Monday 1 February.',
+    },
   ];
   const DEFAULT = [1, 2, 3, 4];
 
