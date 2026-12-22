@@ -1,0 +1,164 @@
+package model
+
+// GoalState is how a goal is going, in a word.
+type GoalState string
+
+const (
+	GoalOnTrack  GoalState = "on-track"
+	GoalEarly    GoalState = "early"     // Off periods before its target
+	GoalLate     GoalState = "late"      // Off periods after its target
+	GoalOverDate GoalState = "over-date" // Off periods past a target already gone
+	GoalSaving   GoalState = "saving"    // with no target
+	GoalPaused   GoalState = "paused"
+	GoalNoPlan   GoalState = "no-plan"
+	GoalDone     GoalState = "done" // the price is saved
+	GoalBought   GoalState = "bought"
+)
+
+// GoalRow is a goal and its figures. Its amounts are in the person's currency, except those of a Dormant
+// goal, which are in its own.
+type GoalRow struct {
+	ID int64 `json:"id"`
+	GoalDetails
+	Currency Currency  `json:"currency"` // of this row's amounts
+	Dormant  bool      `json:"dormant"`  // in another currency than the budget: in no figure, and only to be removed
+	Saved    Cents     `json:"saved"`    // the whole, whatever History shows
+	Saving   Cents     `json:"saving"`   // each period from the next one, 0 for none
+	Resume   Cents     `json:"resume"`   // while paused, what it would save again
+	Room     Cents     `json:"room"`     // the most it can save each period
+	Finish   Date      `json:"finish"`   // the first day of the period that completes it; empty without Saving
+	Periods  int       `json:"periods"`  // until Finish
+	State    GoalState `json:"state"`
+	Off      int       `json:"off"`
+	Ready    bool      `json:"ready"` // Extra could pay for the rest
+	Bought   Date      `json:"bought"`
+	Purchase string    `json:"purchase"` // Purchase.ID, empty for none
+	// History is newest first, and only as far back as the person may see.
+	History []GoalEntry `json:"history"`
+}
+
+// GoalEntry is a GoalMove as shown.
+type GoalEntry struct {
+	Day    Date     `json:"day"`
+	Kind   MoveKind `json:"kind"`
+	Amount Cents    `json:"amount"`
+	Person int64    `json:"person"` // 0 for the app itself or someone since removed
+	Name   string   `json:"name"`
+}
+
+// GoalPresetKind names one of the amounts offered to start from.
+type GoalPresetKind string
+
+const (
+	PresetEasy     GoalPresetKind = "easy"
+	PresetBalanced GoalPresetKind = "balanced"
+	PresetFast     GoalPresetKind = "fast"
+)
+
+// GoalPreset is an amount each period to start from.
+type GoalPreset struct {
+	Kind   GoalPresetKind `json:"kind"`
+	Amount Cents          `json:"amount"`
+}
+
+// GoalLeftover is what the last period left, offered once to a goal.
+type GoalLeftover struct {
+	Amount Cents `json:"amount"`
+	First  Date  `json:"first"`
+	Last   Date  `json:"last"`
+}
+
+// GoalsPage answers GET /api/goals.
+type GoalsPage struct {
+	Currency   Currency   `json:"currency"`
+	Rate       *RateLine  `json:"rate"`
+	Me         int64      `json:"me"`
+	People     []Face     `json:"people"`
+	Categories []Category `json:"categories"`
+	Today      Date       `json:"today"`
+	Every      Length     `json:"every"`
+	First      Date       `json:"first"`  // the first day of the next period
+	Budget     *Cents     `json:"budget"` // the next period's whole, of which saving may take all; null without one
+	// NextBudget is what of Budget can be spent, only while that differs from the current period's.
+	NextBudget *Cents        `json:"nextBudget,omitempty"`
+	Extra      Cents         `json:"extra"` // negative while the balance is below what is saved
+	Saved      Cents         `json:"saved"`
+	Saving     Cents         `json:"saving"` // what all goals save each period from the next one
+	Room       Cents         `json:"room"`   // the most a new goal can save each period
+	Presets    []GoalPreset  `json:"presets"`
+	Leftover   *GoalLeftover `json:"leftover"`
+	Waiting    bool          `json:"waiting"` // a leftover waits, or Extra could pay for a goal
+	Goals      []GoalRow     `json:"goals"`
+}
+
+// GoalPlanAsk asks how a thing could be saved for. Target and Amount are optional.
+type GoalPlanAsk struct {
+	Name   string `json:"name"`
+	Price  Cents  `json:"price"`
+	Target Date   `json:"target"`
+	Amount Cents  `json:"amount"`
+}
+
+// GoalOption is one way to save: an amount each period and where it leads.
+type GoalOption struct {
+	Kind    GoalPresetKind `json:"kind"` // empty for the one worked out from a given amount or date
+	Amount  Cents          `json:"amount"`
+	Periods int            `json:"periods"`
+	Finish  Date           `json:"finish"`
+}
+
+// GoalSuggestion answers a GoalPlanAsk.
+type GoalSuggestion struct {
+	Currency Currency     `json:"currency"`
+	Category int64        `json:"category"` // guessed from the name, 0 for no clear guess
+	Every    Length       `json:"every"`
+	First    Date         `json:"first"`  // the first day saving could start
+	Budget   *Cents       `json:"budget"` // as GoalsPage.Budget
+	Room     Cents        `json:"room"`
+	Extra    Cents        `json:"extra"`
+	BuyNow   bool         `json:"buyNow"` // Extra covers the price
+	Options  []GoalOption `json:"options"`
+}
+
+// NewGoal adds a goal. A Category of 0 is guessed from the name, and no Owners means whoever adds it.
+type NewGoal struct {
+	GoalDetails
+	Saving Cents  `json:"saving"` // each period from the next one, 0 for none
+	First  Cents  `json:"first"`  // put in at once from Extra
+	Token  string `json:"token"`
+}
+
+// GoalEdit changes a goal's details, unless they are no longer as Was.
+type GoalEdit struct {
+	GoalDetails
+	Was GoalDetails `json:"was"`
+}
+
+// GoalSavingInput starts, changes, pauses and resumes saving, from the next period. A nil field stays.
+type GoalSavingInput struct {
+	Amount *Cents `json:"amount"` // 0 turns it off
+	Target *Date  `json:"target"` // empty clears it
+	Paused *bool  `json:"paused"`
+}
+
+// GoalMoneyKind is what a person asks to do with a goal's money.
+type GoalMoneyKind string
+
+const (
+	AskPutIn    GoalMoneyKind = "put-in"
+	AskLeftover GoalMoneyKind = "leftover"
+	AskTakeOut  GoalMoneyKind = "take-out"
+)
+
+// GoalMoneyInput moves money by hand. Amount is above 0 whichever way it goes.
+type GoalMoneyInput struct {
+	Kind   GoalMoneyKind `json:"kind"`
+	Amount Cents         `json:"amount"`
+	Token  string        `json:"token"`
+}
+
+// GoalChange is a goal before and after an action: Before is nil for one added, After for one removed.
+type GoalChange struct {
+	Before *GoalRow `json:"before"`
+	After  *GoalRow `json:"after"`
+}

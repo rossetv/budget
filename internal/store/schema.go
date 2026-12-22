@@ -518,6 +518,70 @@ CREATE TABLE plan_ticks (
 	said   TEXT,
 	PRIMARY KEY (line, due)
 ) STRICT;
+`, `
+-- Things the household saves up for. A goal is never deleted: removed is the day it was taken off. target,
+-- bought and removed are days, empty for none, and token keeps a retried add from making a second one.
+CREATE TABLE goals (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	name     TEXT NOT NULL CHECK (name <> ''),
+	price    INTEGER NOT NULL CHECK (price > 0),
+	currency TEXT NOT NULL CHECK (currency <> ''),
+	target   TEXT NOT NULL DEFAULT '',
+	category INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+	note     TEXT NOT NULL DEFAULT '',
+	added    INTEGER NOT NULL,
+	bought   TEXT NOT NULL DEFAULT '',
+	removed  TEXT NOT NULL DEFAULT '',
+	token    TEXT UNIQUE CHECK (token <> '')
+) STRICT;
+CREATE TABLE goal_owners (
+	goal   INTEGER NOT NULL REFERENCES goals (id) ON DELETE CASCADE,
+	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	PRIMARY KEY (goal, person)
+) STRICT;
+
+-- The money of goals, only ever added to: what a goal holds is the sum. Nothing may delete a row, so no key
+-- cascades. person_name outlives the person. A saved or leftover row names the period it came from.
+CREATE TABLE goal_moves (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	goal        INTEGER NOT NULL REFERENCES goals (id),
+	day         TEXT NOT NULL CHECK (day <> ''),
+	kind        TEXT NOT NULL CHECK (kind IN ('saved', 'put-in', 'leftover', 'taken-out', 'released', 'returned')),
+	amount      INTEGER NOT NULL,
+	person      INTEGER REFERENCES people (id) ON DELETE SET NULL,
+	person_name TEXT NOT NULL DEFAULT '',
+	first_day   TEXT NOT NULL DEFAULT '',
+	last_day    TEXT NOT NULL DEFAULT '',
+	token       TEXT UNIQUE CHECK (token <> ''),
+	CHECK (CASE WHEN kind IN ('saved', 'put-in', 'leftover') THEN amount > 0 ELSE amount < 0 END),
+	CHECK ((kind IN ('saved', 'leftover')) = (first_day <> '') AND (first_day = '') = (last_day = '') AND first_day <= last_day)
+) STRICT;
+
+-- What a goal saves each period from a day on, the latest row winning among those of one day. An amount of 0
+-- is off, or paused where resume says what to go back to.
+CREATE TABLE goal_rates (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	goal     INTEGER NOT NULL REFERENCES goals (id),
+	from_day TEXT NOT NULL CHECK (from_day <> ''),
+	amount   INTEGER NOT NULL CHECK (amount >= 0),
+	resume   INTEGER NOT NULL DEFAULT 0 CHECK (resume >= 0 AND (resume = 0 OR amount = 0)),
+	every    TEXT NOT NULL CHECK (every IN ('day', 'week', 'month'))
+) STRICT;
+
+-- The periods whose saving is done with, whether or not anything was taken.
+CREATE TABLE goal_periods (
+	first_day TEXT PRIMARY KEY CHECK (first_day <> ''),
+	last_day  TEXT NOT NULL CHECK (first_day <= last_day)
+) STRICT;
+
+-- The purchase a bought goal became, keyed like its exclusion, and carried with it while parked.
+CREATE TABLE goal_purchases (
+	goal    INTEGER PRIMARY KEY REFERENCES goals (id) ON DELETE CASCADE,
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	UNIQUE (account, key)
+) STRICT;
+ALTER TABLE parked ADD COLUMN goal INTEGER REFERENCES goals (id) ON DELETE SET NULL;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")
