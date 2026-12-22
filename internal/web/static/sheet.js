@@ -753,20 +753,17 @@
     };
   }
 
-  let opening = false;
+  let asked = 0; // the latest tap wins, and an earlier request that stalls holds no other up
   // For a list that knows only the purchase's id.
   async function openPurchase(id) {
-    if (opening) return;
-    opening = true;
+    const turn = ++asked;
     const from = $('.panel', sheet);
     try {
       const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
       // The sheet that was tapped may have been closed or replaced while this was on its way.
-      if (!closing && $('.panel', sheet) === from) details(purchases[0], null, currency);
+      if (turn === asked && !closing && $('.panel', sheet) === from) details(purchases[0], null, currency);
     } catch (failure) {
-      refused(failure, 'Not opened.');
-    } finally {
-      opening = false;
+      if (turn === asked) refused(failure, 'Not opened.');
     }
   }
 
