@@ -47,8 +47,9 @@ type sorter struct {
 	currencies map[string]bool // of approved accounts, which pockets are named by
 	debits     map[int64]bool  // banks that mark direct debits themselves
 	numbers    map[int64]bool  // banks that give the other side's account for transfers
-	// holderPairs lets an entry that names only a holder be one side of a pair, as a trace of it would be.
-	holderPairs bool
+	// private is the matching of rows only their viewer sees, with no figures to keep: an entry that names only a
+	// holder can be one side of a pair, as a trace of it would be, and as many rows as can be find one.
+	private bool
 }
 
 func newSorter(l model.Ledger, currency string) *sorter {
@@ -112,24 +113,26 @@ type side struct {
 	amount                  model.Cents
 	currency                string
 	day                     model.Date
-	entry                   int // index into the entries, or -1 for a trace
+	entry                   int    // index into the entries, or -1 for a trace
+	number                  string // the other side's account, where an entry names it
 }
 
 type pair struct{ a, b int }
 
 // pairs matches entries and traces into own transfers: one out and one in, alike in amount and currency, a few
-// days apart, each used once. The nearest in days go first, then those that share a reference.
+// days apart, each used once. The nearest in days go first, then those that share a reference, though for private
+// rows the number of pairs comes before both.
 func (s *sorter) pairs(entries []model.Entry, traces []model.Trace) map[int]side {
 	var sides []side
 	for i, e := range entries {
-		mine := !s.someoneElse(e) || s.holderPairs && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name)
+		mine := !s.someoneElse(e) || s.private && s.otherSide(e).Number() == "" && s.holder(s.otherSide(e).Name)
 		if counted(e) && canPair(e) && mine {
-			sides = append(sides, side{e.Account, e.Key, e.Reference, e.Credit, e.Amount, e.Currency, e.Day(), i})
+			sides = append(sides, side{e.Account, e.Key, e.Reference, e.Credit, e.Amount, e.Currency, e.Day(), i, s.otherSide(e).Number()})
 		}
 	}
 	for _, t := range traces {
 		if t.Amount != 0 && t.Named != model.NamedSomeone && (t.Other == "" || s.marksOwn(t)) {
-			sides = append(sides, side{t.Account, t.Key, t.Reference, t.Credit, t.Amount, t.Currency, t.Day, -1})
+			sides = append(sides, side{t.Account, t.Key, t.Reference, t.Credit, t.Amount, t.Currency, t.Day, -1, ""})
 		}
 	}
 	type money struct {
@@ -143,6 +146,10 @@ func (s *sorter) pairs(entries []model.Entry, traces []model.Trace) map[int]side
 	}
 	var found []pair
 	for _, group := range alike {
+		if s.private {
+			found = append(found, s.mostPairs(sides, group)...)
+			continue
+		}
 		slices.SortFunc(group, func(i, j int) int { return cmp.Compare(sides[i].day, sides[j].day) })
 		for n, i := range group {
 			for _, j := range group[n+1:] {
@@ -169,7 +176,10 @@ func (s *sorter) pairs(entries []model.Entry, traces []model.Trace) map[int]side
 		}
 		return []string{fmt.Sprintf("%04d", abs(a.day.DaysTo(b.day))), shared, string(a.day), a.account, a.key, b.account, b.key}
 	}
-	slices.SortFunc(found, func(x, y pair) int { return slices.Compare(order(x), order(y)) })
+	// Private pairs share no side, so their order changes nothing.
+	if !s.private {
+		slices.SortFunc(found, func(x, y pair) int { return slices.Compare(order(x), order(y)) })
+	}
 	used := map[int]bool{}
 	other := map[int]side{}
 	for _, p := range found {
@@ -306,7 +316,7 @@ func Moves(l model.Ledger) map[[2]string]string {
 		}
 		done[e.Currency] = true
 		s := newSorter(l, e.Currency)
-		s.holderPairs = true
+		s.private = true
 		_, moves := s.sort(l, time.UTC)
 		for _, m := range moves {
 			out[[2]string{m.Account, m.Key}] = m.Other
