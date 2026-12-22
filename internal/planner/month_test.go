@@ -24,8 +24,8 @@ func sumsOf(m Month) sums { return sums{m.Left, m.In, m.Out, m.Paid, m.ToPay, m.
 
 func TestASharedLineCountsItsPartEveryMonth(t *testing.T) {
 	t.Parallel()
-	insurance := Line{ID: "i", Name: "Insurance", Amount: 90000, Currency: "EUR", Every: model.EveryYear, Start: "2027-09-01", Account: "a"}
-	payment := out("p", "2027-09-12", 94000, "insurance")
+	boiler := Line{ID: "b", Name: "Boiler service", Amount: 90000, Currency: "EUR", Every: model.EveryYear, Start: "2027-09-01", Account: "a"}
+	payment := out("p", "2027-09-12", 94000, "boiler service")
 	cases := map[string]struct {
 		today model.Date
 		state State
@@ -39,7 +39,7 @@ func TestASharedLineCountsItsPartEveryMonth(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := Plan{Lines: []Line{insurance}, Accounts: readAccount(), Today: c.today}
+			p := Plan{Lines: []Line{boiler}, Accounts: readAccount(), Today: c.today}
 			if c.today >= payment.Day {
 				p.Accounts = readAccount(payment)
 			}
