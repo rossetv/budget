@@ -346,7 +346,9 @@ func TestAChangedLineTakesTheTicksOfTheLastTwoMonthsToItsNewDays(t *testing.T) {
 	s.SetClock(func() time.Time { return time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC) })
 	weekly := model.PlanLine{Name: "Cleaner", Amount: 500, Currency: "EUR", Every: model.EveryWeek, Weekday: 1}
 	monthly := rent()
-	ids := get[[]string](t)(s.AddPlanLines(t.Context(), alex, []model.PlanLine{monthly, weekly}))
+	gym := model.PlanLine{Name: "Gym", Amount: 700, Currency: "EUR", Every: model.EveryWeek, Weekday: 2}
+	window := model.PlanLine{Name: "Window cleaner", Amount: 900, Currency: "EUR", Every: model.EveryTwoWeeks, Start: "2026-03-03"}
+	ids := get[[]string](t)(s.AddPlanLines(t.Context(), alex, []model.PlanLine{monthly, weekly, gym, window}))
 	yes := true
 	// January is out of reach. February's Mondays are four, as its Fridays are; March has five and four.
 	for _, due := range []model.Date{"2026-01-05", "2026-02-05", "2026-03-05"} {
@@ -355,15 +357,55 @@ func TestAChangedLineTakesTheTicksOfTheLastTwoMonthsToItsNewDays(t *testing.T) {
 	for _, due := range []model.Date{"2026-02-09", "2026-03-16", "2026-03-23", "2026-03-30"} {
 		must(t, s.TickPlanLine(t.Context(), alex, ids[1], due, &yes, nil, "", ""))
 	}
+	must(t, s.TickPlanLine(t.Context(), alex, ids[2], "2026-03-24", &yes, nil, "", ""))
+	// The fortnight of the 31st has no Friday left in March once the 17th's has the 20th.
+	for _, due := range []model.Date{"2026-03-17", "2026-03-31"} {
+		must(t, s.TickPlanLine(t.Context(), alex, ids[3], due, &yes, nil, "", ""))
+	}
 	monthly.ID, monthly.Monthday = ids[0], 6
 	weekly.ID, weekly.Weekday = ids[1], 5
-	must(t, s.ChangePlanLine(t.Context(), alex, monthly))
-	must(t, s.ChangePlanLine(t.Context(), alex, weekly))
+	gym.ID, gym.Weekday = ids[2], 5
+	window.ID, window.Start = ids[3], "2026-03-06"
+	for _, l := range []model.PlanLine{monthly, weekly, gym, window} {
+		must(t, s.ChangePlanLine(t.Context(), alex, l))
+	}
 	var got []string
 	for _, tick := range planOf(t, s, alex, alex.ID).Ticks {
 		got = append(got, string(tick.Due))
 	}
-	equal(t, got, []string{"2026-01-05", "2026-02-06", "2026-03-06", "2026-02-13", "2026-03-06", "2026-03-13", "2026-03-20"})
+	equal(t, got, []string{"2026-01-05", "2026-02-06", "2026-03-06", "2026-02-13", "2026-03-13", "2026-03-20", "2026-03-27",
+		"2026-03-27", "2026-03-06", "2026-03-20"})
 	// Only the days asked for are read.
-	equal(t, len(get[model.PersonPlan](t)(s.Plan(t.Context(), alex, alex.ID, "2026-03-01")).Ticks), 4)
+	equal(t, len(get[model.PersonPlan](t)(s.Plan(t.Context(), alex, alex.ID, "2026-03-01")).Ticks), 7)
+}
+
+func TestATickWithNoDayToGoToWaitsForTheLineToBeChangedBack(t *testing.T) {
+	t.Parallel()
+	s, _, alex, _, _ := planners(t)
+	s.SetClock(func() time.Time { return time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC) })
+	line := model.PlanLine{Name: "Cleaner", Amount: 500, Currency: "EUR", Every: model.EveryWeek, Weekday: 1}
+	line.ID = addLine(t, s, alex, line)
+	yes := true
+	mondays := []string{"2026-03-02", "2026-03-09", "2026-03-16", "2026-03-23", "2026-03-30"}
+	for _, due := range mondays {
+		must(t, s.TickPlanLine(t.Context(), alex, line.ID, model.Date(due), &yes, nil, "", ""))
+	}
+	ticked := func(changed model.PlanLine) []string {
+		must(t, s.ChangePlanLine(t.Context(), alex, changed))
+		var out []string
+		for _, tick := range planOf(t, s, alex, alex.ID).Ticks {
+			out = append(out, string(tick.Due))
+		}
+		return out
+	}
+	// Five Mondays, four Fridays: one tick stays on its Monday.
+	fridays := line
+	fridays.Weekday = 5
+	equal(t, ticked(fridays), []string{"2026-03-06", "2026-03-13", "2026-03-20", "2026-03-27", "2026-03-30"})
+	equal(t, ticked(line), mondays)
+	// A year's line due in another month has no day in this one.
+	yearly := line
+	yearly.Every, yearly.Weekday, yearly.Start = model.EveryYear, 0, "2027-01-01"
+	equal(t, ticked(yearly), mondays)
+	equal(t, ticked(line), mondays)
 }

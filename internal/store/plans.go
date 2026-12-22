@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -135,8 +136,9 @@ func (s *Store) ChangePlanLine(ctx context.Context, person model.Person, l model
 	})
 }
 
-// moveTicks takes the ticks of this month and the one before to the days the line now falls due: one for one in
-// order where a month has as many times as before, else as many as there is room for, the earliest first.
+// moveTicks takes the ticks of this month and the one before to the days the line now falls due: each to that of
+// its own week, else to the nearest free one of its month. One with no day to go to stays where it is, counting for
+// nothing until its day is due again.
 func moveTicks(ctx context.Context, tx *sql.Tx, old, l model.PlanLine, today model.Date) error {
 	dues := func(l model.PlanLine, month model.Date) []model.Date {
 		return planner.Line{Every: l.Every, Weekday: l.Weekday, Monthday: l.Monthday, Start: l.Start}.DueIn(month)
@@ -156,27 +158,61 @@ func moveTicks(ctx context.Context, tx *sql.Tx, old, l model.PlanLine, today mod
 		if err != nil {
 			return err
 		}
-		ticked = slices.DeleteFunc(ticked, func(due model.Date) bool { return !slices.Contains(was, due) })
+		moves := movedDues(ticked, was, now)
 		// Set aside first, so that none lands on one that has yet to move.
-		for _, due := range ticked {
+		for due := range moves {
 			if _, err := tx.ExecContext(ctx, `UPDATE plan_ticks SET due = '~' || due WHERE line = ? AND due = ?`, l.ID, due); err != nil {
 				return err
 			}
 		}
-		for i, due := range ticked {
-			if len(was) == len(now) {
-				i = slices.Index(was, due)
-			}
-			query, args := `DELETE FROM plan_ticks WHERE line = ? AND due = '~' || ?`, []any{l.ID, due}
-			if i < len(now) {
-				query, args = `UPDATE OR REPLACE plan_ticks SET due = ? WHERE line = ? AND due = '~' || ?`, []any{now[i], l.ID, due}
-			}
-			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		for due, to := range moves {
+			if _, err := tx.ExecContext(ctx, `UPDATE plan_ticks SET due = ? WHERE line = ? AND due = '~' || ?`, to, l.ID, due); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// movedDues says which of a month's ticked days go to which other day, no two to the same one.
+func movedDues(ticked, was, now []model.Date) map[model.Date]model.Date {
+	var moving []model.Date
+	taken := map[model.Date]bool{}
+	for _, due := range ticked {
+		if slices.Contains(was, due) {
+			moving = append(moving, due)
+		} else {
+			taken[due] = true
+		}
+	}
+	monday := func(d model.Date) model.Date { return d.AddDays(-(int(d.Weekday()) + 6) % 7) }
+	to := map[model.Date]model.Date{}
+	// All take the day of their own week before any takes another's.
+	for _, due := range moving {
+		for _, d := range now {
+			if !taken[d] && monday(d) == monday(due) {
+				to[due], taken[d] = d, true
+				break
+			}
+		}
+	}
+	for _, due := range moving {
+		if _, placed := to[due]; placed {
+			continue
+		}
+		var nearest model.Date
+		for _, d := range now {
+			apart := func(d model.Date) int { return max(due.DaysTo(d), d.DaysTo(due)) }
+			if !taken[d] && (nearest == "" || apart(d) < apart(nearest)) {
+				nearest = d
+			}
+		}
+		if nearest != "" {
+			to[due], taken[nearest] = nearest, true
+		}
+	}
+	maps.DeleteFunc(to, func(due, d model.Date) bool { return due == d })
+	return to
 }
 
 // checkPlanLine gives l as it is to be stored. A line being changed already names held, in heldCurrency, and
