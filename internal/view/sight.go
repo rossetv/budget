@@ -345,9 +345,27 @@ func (s *sight) figures(sum model.PeriodSum) *model.PeriodFigures {
 		if s.state() == model.StateDisconnected {
 			now.Pace = nil
 		}
+		now.GoalsWaiting = s.goalsWaiting()
 		out.Now = &now
 	}
 	return out
+}
+
+// leftover is what this person is offered of the last period's leftover: nothing when that period is further
+// back than they may look.
+func (s *sight) leftover() *model.GoalLeftover {
+	if offer := s.goalRules.Leftover(); offer != nil && offer.Last >= s.money.since {
+		return offer
+	}
+	return nil
+}
+
+// goalsWaiting says that a leftover waits, or that Extra could pay for a goal.
+func (s *sight) goalsWaiting() bool {
+	return s.leftover() != nil || slices.ContainsFunc(s.goalLedger.Goals, func(g model.Goal) bool {
+		row, err := s.goalRules.Goal(g.ID) // ErrNotFound for a removed one
+		return err == nil && row.Ready
+	})
 }
 
 // owner is worked out anew each time, so that a way of paying that changes hands takes its earlier purchases along.
