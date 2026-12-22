@@ -471,9 +471,13 @@ var promises = map[string]func(shown){
 	},
 	"setup-budget-none": func(s shown) {
 		b := s.rules.Budget()
-		s.is("the one account counts by itself, and nothing comes regularly", s.account(devbank.Everyday).InFigures() &&
+		s.is("the one account counts, and nothing comes regularly", s.account(devbank.Everyday).InFigures() &&
 			!s.Installation.SetUp && len(b.Transfers) == 0 && b.Looked)
 	},
+	"several-accounts": showsSeveralPlanned,
+	"several-no-key":   showsSeveralNoKey,
+	"several-no-plan":  showsSeveralNoPlan,
+	"several-stale":    showsSeveralStale,
 }
 
 func TestEveryStateRemembersACategoryForTheCardMerchants(t *testing.T) {
@@ -520,20 +524,29 @@ func TestEveryStateRemembersACategoryForTheCardMerchants(t *testing.T) {
 
 func TestEachStateShowsWhatItsNameSays(t *testing.T) {
 	t.Parallel()
-	for _, start := range []time.Time{
+	for i, start := range []time.Time{
 		// Before the hour of the packed day, in winter time.
 		time.Date(2027, time.February, 10, 9, 0, 0, 0, devbank.Zone),
 		// Just after midnight in summer time, when it is still the day before in UTC.
 		time.Date(2027, time.July, 6, 0, 20, 0, 0, devbank.Zone),
 	} {
 		for _, s := range states {
+			// A several- state stands on its own day, whatever the start.
+			ownDay := strings.HasPrefix(s.name, "several-")
+			if ownDay && i > 0 {
+				continue
+			}
 			t.Run(start.Format("Jan/")+s.name, func(t *testing.T) {
 				t.Parallel()
 				promise := promises[s.name]
 				if promise == nil {
 					t.Fatal("no test says what this state must show")
 				}
-				h := open(t, start)
+				at := start
+				if ownDay {
+					at = severalStart
+				}
+				h := open(t, at)
 				if err := s.seed(t.Context(), h); err != nil {
 					t.Fatal(err)
 				}

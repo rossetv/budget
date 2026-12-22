@@ -112,7 +112,14 @@ func (b *Bank) at(bank string, do func(*teller)) {
 }
 
 // Serve replaces what the ledger's bank knows.
-func (b *Bank) Serve(l Ledger) { b.at(l.bank, func(t *teller) { t.book = l }) }
+func (b *Bank) Serve(l Ledger) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.tellers[l.bank] == nil {
+		b.tellers[l.bank] = &teller{}
+	}
+	b.tellers[l.bank].book = l
+}
 
 // Refuse turns down every read of the bank's accounts for having asked too often. With a time it says
 // when to come back and relents then; with 0 it says nothing and lasts until Recover.
@@ -183,7 +190,17 @@ func (b *Bank) checkSignature(r *http.Request) error {
 }
 
 func (b *Bank) banks(w http.ResponseWriter, _ *http.Request) {
-	answer(w, http.StatusOK, unpack[map[string]any]("aspsps.json"))
+	list := unpack[map[string]any]("aspsps.json")
+	b.mu.Lock()
+	served := b.tellers[SampleBank] != nil
+	b.mu.Unlock()
+	if served {
+		all := list["aspsps"].([]any)
+		one := maps.Clone(all[0].(map[string]any))
+		one["name"] = SampleBank
+		list["aspsps"] = append(all, one)
+	}
+	answer(w, http.StatusOK, list)
 }
 
 func (b *Bank) startApproval(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +243,10 @@ func (b *Bank) startApproval(w http.ResponseWriter, r *http.Request) {
 }
 
 func longestAccess(bank model.BankID) (time.Duration, bool) {
+	// Sample Bank gives access for as long as the first of the list.
+	if bank.Name == SampleBank {
+		bank.Name = Sample
+	}
 	list := unpack[struct {
 		Banks []struct {
 			model.BankID
@@ -411,7 +432,7 @@ var balanceNames = map[string]string{"ITAV": "Interim available", "CLBD": "Closi
 func (b *Bank) balances(w http.ResponseWriter, _ *http.Request, read reading) {
 	answer(w, http.StatusOK, map[string]any{"balances": []any{map[string]any{
 		"name":           balanceNames[read.balance],
-		"balance_amount": money(read.book.accounts[read.place].balance, read.book.currency()),
+		"balance_amount": money(read.book.accounts[read.place].balance, read.book.accounts[read.place].about["currency"].(string)),
 		"balance_type":   read.balance, "last_change_date_time": nil, "reference_date": nil,
 		"last_committed_transaction": nil,
 	}}})
