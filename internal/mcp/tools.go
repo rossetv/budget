@@ -90,7 +90,7 @@ var readNames = slices.Concat([]string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
-	"spending_overview", "spending_breakdown",
+	"spending_overview", "spending_breakdown", "preview_budget_change", "read_settings",
 }, accountTools().reads, assetTools().reads, planTools().reads)
 
 var writeNames = slices.Concat([]string{
@@ -123,6 +123,8 @@ func (t *tools) register(s *sdk.Server) {
 	t.limitReads(s)
 	t.trendReads(s)
 	t.insightReads(s)
+	t.previewReads(s)
+	t.settingsReads(s)
 	t.ruleReads(s)
 	t.categoryWrites(s)
 	t.excludeWrites(s)
@@ -226,6 +228,9 @@ func (e badInput) Error() string { return e.message }
 // errNotOwner is what a change to something shared only to be looked at gets.
 var errNotOwner = errors.New("only its owner can change this")
 
+// errNoSettings is what read_settings gives a member, who has no Settings page.
+var errNoSettings = errors.New("only the admin has a Settings page")
+
 // errAdminOnly is what a write tool gives a member who asked for what only the admin may change.
 var errAdminOnly = errors.New("only the admin can change this")
 
@@ -247,6 +252,8 @@ func problemOf(err error) problem {
 	switch {
 	case errors.Is(err, errNotOwner):
 		return problem{Code: model.ProblemForbidden, Message: "Only its owner can change it."}
+	case errors.Is(err, errNoSettings):
+		return problem{Code: ProblemAdminOnly, Message: "Only the admin has a Settings page."}
 	case errors.Is(err, errAdminOnly):
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
 	case errors.Is(err, model.ErrNameTaken):
@@ -790,15 +797,24 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 		}
 		for _, b := range st.Banks {
 			for _, a := range b.Accounts {
-				i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == a.ID })
-				if i < 0 {
+				one, ok := seenAs(seen, a.ID)
+				if !ok {
 					continue
 				}
-				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, seen[i].Currency, string(seen[i].State), a.Counts, accountText{shortened(a.Name)}})
+				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, one.Currency, string(one.State), a.Counts, accountText{shortened(a.Name)}})
 			}
 		}
 	}
 	return out, countedSaid(page), nil
+}
+
+// seenAs gives the account with that id among those the person may see.
+func seenAs(seen []model.SeenAccount, id string) (model.SeenAccount, bool) {
+	i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == id })
+	if i < 0 {
+		return model.SeenAccount{}, false
+	}
+	return seen[i], true
 }
 
 func countedSaid(page model.PeriodPage) string {

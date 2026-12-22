@@ -20,10 +20,10 @@ func (t *tools) houseWrites(s *sdk.Server) {
 		"with a first day, the budget follows that day's weekday or day of the month and day is ignored. "+
 		"On change, anything left out (amount, every, day, matched, pick) keeps the budget's current value; a change that alters nothing is not made. "+
 		"matched follows a regular transfer instead of an amount; pick names the transfer, or leave it out to let the app choose. "+
-		"The figures of periods already made change with it. The answer lists the budgets before and after, and how many past periods the change touches.", true, t.changeBudget)
+		"The figures of periods already made change with it, so call preview_budget_change first and tell the person what it gives. The answer lists the budgets before and after, and how many past periods the change touches.", true, t.changeBudget)
 	write(s, "set_tracking_start", "Admin only. Choose the day tracking starts: purchases before it are hidden from everyone's figures, nothing is deleted, "+
 		"and they come back if the start moves earlier. from is a day, YYYY-MM-DD, never after today, or an empty string to track everything. "+
-		"The answer says the start before and after, and how many purchases are hidden before and after; the same start changes nothing.", true, t.setTracking)
+		"Call preview_budget_change first and tell the person what it gives. The answer says the start before and after, and how many purchases are hidden before and after; the same start changes nothing.", true, t.setTracking)
 	write(s, "set_counted_accounts", "Admin only. Choose which accounts count in everyone's figures: accounts is every account that counts from now on, by the ids that "+
 		"what_is_not_counted lists, with every account's id. At least one, all in one currency, all open. An account can be newly counted only if everyone "+
 		"already sees it (otherwise its owner shares it first, in the app: Accounts, open it, \"Who sees\"), and one no longer counted stays seen by everyone, which its owner changes in the same place. This asks no bank anything: "+
@@ -117,23 +117,33 @@ type budgetChanged struct {
 	Hidden  int `json:"hidden"`
 }
 
-func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, error) {
+var noBudgetThatDay = badInput{"first", "No budget begins on that day."}
+
+// budgetWould is a change to the budgets, checked and not made: what making it and previewing it share.
+type budgetWould struct {
+	edit    model.BudgetEdit
+	before  []budgetRow
+	same    bool // the budget already has those values, so there is no outlook
+	outlook model.BudgetOutlook
+}
+
+func (t *tools) budgetWould(ctx context.Context, in budgetIn) (budgetWould, error) {
+	var w budgetWould
 	if err := t.adminOnly(); err != nil {
-		return nil, "", err
+		return w, err
 	}
 	entries, cur, err := t.budgetEntries(ctx)
 	if err != nil {
-		return nil, "", err
+		return w, err
 	}
-	before := []budgetRow{}
+	w.before = []budgetRow{}
 	for _, e := range entries {
-		before = append(before, budgetRowOf(e))
+		w.before = append(w.before, budgetRowOf(e))
 	}
 	decimals := cur.Decimals
 	if cur.Code == "" {
 		decimals = 2
 	}
-	gone := badInput{"first", "No budget begins on that day."}
 	var was *model.BudgetEntry
 	if in.Op == "change" {
 		for i := range entries {
@@ -142,22 +152,30 @@ func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, err
 			}
 		}
 		if was == nil && in.First != "" {
-			return nil, "", gone
+			return w, noBudgetThatDay
 		}
 	}
-	e, err := budgetEditOf(in, decimals, was)
+	if w.edit, err = budgetEditOf(in, decimals, was); err != nil {
+		return w, err
+	}
+	if w.same = was != nil && sameBudget(*was, w.edit.Input); w.same {
+		return w, nil
+	}
+	w.outlook, err = t.view.PreviewBudgets(ctx, w.edit)
+	return w, refused(err, noBudgetThatDay)
+}
+
+func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, error) {
+	w, err := t.budgetWould(ctx, in)
 	if err != nil {
 		return nil, "", err
 	}
-	if was != nil && sameBudget(*was, e.Input) {
+	before, outlook := w.before, w.outlook
+	if w.same {
 		return budgetChanged{Before: before, After: before}, "Nothing changed: that budget already has those values.", nil
 	}
-	outlook, err := t.view.PreviewBudgets(ctx, e)
-	if err != nil {
-		return nil, "", refused(err, gone)
-	}
-	if err := t.reader.ChangeBudgets(ctx, e); err != nil {
-		return nil, "", refused(err, gone)
+	if err := t.reader.ChangeBudgets(ctx, w.edit); err != nil {
+		return nil, "", refused(err, noBudgetThatDay)
 	}
 	after, _, err := t.budgetRows(ctx)
 	if err != nil {
@@ -173,7 +191,7 @@ func (t *tools) changeBudget(ctx context.Context, in budgetIn) (any, string, err
 		said += fmt.Sprintf(", %d of them before the tracking start", outlook.Hidden)
 	}
 	said += "."
-	if in.Day != 0 && e.Input.First != "" && in.Op != "remove" {
+	if in.Day != 0 && w.edit.Input.First != "" && in.Op != "remove" {
 		said += " The day follows the first day, not day."
 	}
 	return budgetChanged{Changed: true, Before: before, After: after, Changes: outlook.Changes, Hidden: outlook.Hidden}, said, nil
@@ -303,42 +321,51 @@ type trackingChanged struct {
 	After   trackingState `json:"after"`
 }
 
-func (t *tools) setTracking(ctx context.Context, in trackingIn) (any, string, error) {
+// trackingWould is a change to the tracking start, checked and not made.
+func (t *tools) trackingWould(ctx context.Context, start *string) (trackingChanged, error) {
+	var out trackingChanged
 	if err := t.adminOnly(); err != nil {
-		return nil, "", err
+		return out, err
 	}
 	var from *model.Date
-	if in.From != nil {
-		d := model.Date(*in.From)
+	if start != nil {
+		d := model.Date(*start)
 		from = &d
 	}
 	c, err := model.CheckTracking(from)
 	if err != nil {
-		return nil, "", err
+		return out, err
 	}
 	s, err := t.view.Settings(ctx)
 	if err != nil {
-		return nil, "", err
+		return out, err
 	}
 	was, err := t.view.PreviewTracking(ctx, model.TrackingChange{From: s.TrackFrom})
 	if err != nil {
-		return nil, "", refused(err, badInput{})
+		return out, refused(err, badInput{})
 	}
 	now, err := t.view.PreviewTracking(ctx, c)
 	if err != nil {
-		return nil, "", refused(err, badInput{})
+		return out, refused(err, badInput{})
 	}
-	out := trackingChanged{Changed: c.From != s.TrackFrom, Before: trackingState{s.TrackFrom, was.Hidden}, After: trackingState{c.From, now.Hidden}}
+	return trackingChanged{Changed: c.From != s.TrackFrom, Before: trackingState{s.TrackFrom, was.Hidden}, After: trackingState{c.From, now.Hidden}}, nil
+}
+
+func (t *tools) setTracking(ctx context.Context, in trackingIn) (any, string, error) {
+	out, err := t.trackingWould(ctx, in.From)
+	if err != nil {
+		return nil, "", err
+	}
 	if !out.Changed {
 		return out, "Nothing changed: tracking already starts that way.", nil
 	}
-	if err := t.reader.SetTracking(ctx, c.From); err != nil {
+	if err := t.reader.SetTracking(ctx, out.After.From); err != nil {
 		return nil, "", refused(err, badInput{})
 	}
 	said := "Tracking now covers everything; nothing is hidden."
-	if c.From != "" {
+	if out.After.From != "" {
 		said = fmt.Sprintf("Tracking now starts on %s: %s hidden (was %d). Nothing is deleted; moving the start earlier brings them back.",
-			c.From, plural(now.Hidden, "purchase"), was.Hidden)
+			out.After.From, plural(out.After.Hidden, "purchase"), out.Before.Hidden)
 	}
 	return out, said, nil
 }
@@ -375,8 +402,8 @@ func (t *tools) counted(ctx context.Context) ([]countedAccount, error) {
 		for _, a := range b.Accounts {
 			if a.Counts {
 				currency := a.Currency
-				if i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == a.ID }); i >= 0 {
-					currency = seen[i].Currency
+				if one, ok := seenAs(seen, a.ID); ok {
+					currency = one.Currency
 				}
 				out = append(out, countedAccount{a.ID, a.Ending, currency, accountText{shortened(a.Name)}})
 			}

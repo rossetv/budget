@@ -211,6 +211,8 @@ var toolAnswers = map[string]toolAnswer{
 	"spending_trends":                  {args: "by category_id", reads: []string{`{"by":"week"}`, `{"by":"month"}`}, none: "the household's categories"},
 	"spending_overview":                {args: "date range", reads: []string{`{"range":"week"}`, `{"range":"month"}`, `{"range":"week","date":"2027-02-10"}`}, none: "takes a day"},
 	"spending_breakdown":               {args: "by range", reads: []string{`{"range":"week","by":"category"}`, `{"range":"week","by":"place"}`, `{"range":"month","by":"category"}`, `{"range":"month","by":"place"}`}, none: "counted accounts only"},
+	"preview_budget_change":            {reads: []string{`{"op":"change","first":"beginning","amount":"300.00","every":"weekly"}`, `{"op":"tracking","from":"2027-01-01"}`}, args: "amount day every first from matched new_first op pick", probes: []probe{{kind: "entry", body: `{"op":"add","first":"2027-03-01","matched":true,"every":"weekly","day":1,"pick":"{}"}`, unknown: true}}},
+	"read_settings":                    {reads: []string{`{}`}, none: "takes nothing"},
 	"list_category_rules":              {reads: []string{`{}`}, none: "takes nothing"},
 	"list_accounts":                    {reads: []string{`{}`}, none: "takes nothing"},
 	"list_account_transactions":        {args: "account before text", reads: []string{`{"account":"{account}"}`}, probes: []probe{toolProbe("account", `{"account":"{}"}`), toolProbe("account", `{"account":"{}","before":"2027-01-20"}`), {kind: "account", body: `{"account":"{}","before":"nonsense"}`, bad: true}}},
