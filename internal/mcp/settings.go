@@ -1,7 +1,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"regexp"
 	"slices"
 	"time"
 
@@ -117,7 +120,42 @@ func (t *tools) settings(ctx context.Context, _ struct{}) (any, string, error) {
 	for _, w := range st.OlderWays {
 		out.OlderCards = append(out.OlderCards, wayRow(model.Way{Kind: model.WayCard, Last4: w.Last4}, w.Network, people[w.Person]))
 	}
-	return out, settingsSaid, nil
+	answer, err := masked(out)
+	return answer, settingsSaid, err
+}
+
+// address is anything shaped like an email address, also one that shortening has cut.
+var address = regexp.MustCompile(`[^\s\p{Z}@<>()\[\],;:"]+@[^\s\p{Z}<>()\[\],;:"]*`)
+
+// masked goes over the answer as it is encoded, so that no field, one added later included, gives an address.
+func masked(v any) (any, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	var tree any
+	if err := d.Decode(&tree); err != nil {
+		return nil, err
+	}
+	return maskedTree(tree), nil
+}
+
+func maskedTree(v any) any {
+	switch v := v.(type) {
+	case string:
+		return address.ReplaceAllLiteralString(v, "[email address]")
+	case []any:
+		for i := range v {
+			v[i] = maskedTree(v[i])
+		}
+	case map[string]any:
+		for k := range v {
+			v[k] = maskedTree(v[k])
+		}
+	}
+	return v
 }
 
 func wayRow(w model.Way, network, person string) settingsWay {
@@ -128,7 +166,8 @@ func wayRow(w model.Way, network, person string) settingsWay {
 	return row
 }
 
-// settingsBank keeps of a bank what the person may see; a bank with only accounts they may not see is not one for them.
+// settingsBank keeps of a bank what the person may see; a bank with no account they may see is not one for them,
+// as an emptied one may have held only another's.
 func (t *tools) settingsBank(ctx context.Context, b model.BankStatus, seen []model.SeenAccount, people map[int64]string) (settingsBank, bool) {
 	out := settingsBank{Country: b.Country, Connected: b.Connected, AccessEnds: b.AccessEnds, Accounts: []settingsAccount{},
 		Untrusted: bankText{shortened(b.Name)}}
@@ -153,7 +192,5 @@ func (t *tools) settingsBank(ctx context.Context, b model.BankStatus, seen []mod
 			out.Accounts = append(out.Accounts, settingsAccount{Owner: people[a.Owner], State: string(a.State), Untrusted: accountText{shortened(a.Name)}})
 		}
 	}
-	listed := len(b.Accounts) + len(b.Gone)
-	mine := slices.ContainsFunc(seen, func(a model.SeenAccount) bool { return a.Connection == b.ID })
-	return out, mine || listed == 0
+	return out, slices.ContainsFunc(seen, func(a model.SeenAccount) bool { return a.Connection == b.ID })
 }

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -111,5 +112,82 @@ func TestTheSettingsAnswerHoldsNoSecretOrAddress(t *testing.T) {
 	h.must(json.Unmarshal([]byte(answer), &keys))
 	if _, ok := keys.Banks[0]["id"]; ok || len(keys.Banks) == 0 {
 		t.Errorf("a bank comes with the id that disconnects it: %s", answer)
+	}
+}
+
+func TestABankLeftWithOnlyAnotherPersonsMovedAccountIsNotListed(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	ctx := t.Context()
+	theirs := model.Account{Hash: "theirs", UID: "uid-theirs", Name: "Quillon pot", Kind: model.AccountSavings, Currency: "EUR", State: model.AccountOpen}
+	bank := model.BankID{Country: "IE", Name: "Moved Bank"}
+	approve := func(session string) {
+		t.Helper()
+		_, err := h.store.SaveApproval(ctx, 0, bank, model.Session{ID: session, ValidUntil: noon.AddDate(0, 0, 30), Accounts: []model.Account{theirs}})
+		h.must(err)
+	}
+	approve("s-3")
+	h.must(h.store.GiveAccount(ctx, h.alex, "theirs", h.sam.ID))
+	approve("s-4")
+	all, err := h.view.Settings(ctx)
+	h.must(err)
+	if len(all.Banks) != 3 {
+		t.Fatalf("Settings keeps no emptied bank to leave out: %+v", all.Banks)
+	}
+	if _, answer, out := h.readSettings("alex@example.com"); len(out.Banks) != 1 {
+		t.Errorf("a bank with nothing for the admin is listed: %s", answer)
+	}
+}
+
+func TestTheSettingsAnswerMasksAnAddressSomeoneTypedAsAName(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, shop(bought("2027-05-05", "2222", 777), "PAYPAL jane.doe@mail.test"))
+	name := "sam@example.com"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Name: &name}))
+	_, answer, out := h.readSettings("alex@example.com")
+	if strings.Contains(answer, "@") || out.People[1].Name != "[email address]" ||
+		!slices.ContainsFunc(out.Ways, func(w settingsWay) bool { return w.Untrusted.LastShop == "PAYPAL [email address]" }) {
+		t.Errorf("an address shows: %s", answer)
+	}
+}
+
+// fill puts an address in every text field a value has, with one element in every list. An amount holds another,
+// so it stops at a depth no answer has.
+func fill(v reflect.Value, depth int) {
+	if depth > 12 {
+		return
+	}
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString("a <o'neil+x@mail.test>, sam@localhost")
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(v.Elem(), depth+1)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fill(v.Index(0), depth+1)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Field(i).CanSet() {
+				fill(v.Field(i), depth+1)
+			}
+		}
+	}
+}
+
+func TestNoTextFieldOfTheSettingsAnswerKeepsAnAddress(t *testing.T) {
+	t.Parallel()
+	var out settingsOut
+	fill(reflect.ValueOf(&out).Elem(), 0)
+	got, err := masked(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "[email address]"); n == 0 || strings.Contains(string(data), "@") {
+		t.Errorf("%d masked: %s", n, data)
 	}
 }
