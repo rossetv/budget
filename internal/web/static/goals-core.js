@@ -11,7 +11,7 @@
 //   act(method, path, body)    one save, path as after /api/goals: '', '/3', '/3/moves'. It ends within 6 seconds, with
 //                              the answer or with a failure carrying words to show (message) and, for a bad field,
 //                              field. A POST is given a token, the same one for the same body until it succeeds.
-//   money(amount, whole, currency)   date(day, long)   unit()   pct(share)
+//   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining) -> { periods, date }          amountFor(date, remaining) -> amount
 //   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
 {
@@ -99,6 +99,8 @@
   const date = (of, long = false) =>
     day(of, Math.abs(daysBetween(data.today, of)) < 330 ? { day: 'numeric', month: long ? 'long' : 'short' } : { month: 'short', year: 'numeric' });
   const unit = () => ({ day: 'day', week: 'wk', month: 'mo' })[data.every];
+  // So many periods: days are the one unit whose short word has a plural.
+  const count = (periods) => `${periods} ${data.every === 'day' && periods !== 1 ? 'days' : unit()}`;
   const pct = (share) => `${Math.round(share * 100)}%`;
 
   // The server's sums, so that no figure jumps after a save: what completes in which period, and that period's first day.
@@ -190,12 +192,12 @@
     const ready = goal.ready ? [tag('gl-ready', 'Ready')] : [];
     // Two years and more of weeks read as years.
     const long = data.every === 'week' && goal.off >= 104;
-    const off = `${long ? Math.round(goal.off / 52) : goal.off} ${long ? 'yr' : unit()}`;
+    const off = long ? `${Math.round(goal.off / 52)} yr` : count(goal.off);
     const state = {
       'on-track': () => tag('gl-on', 'On track'),
       early: () => tag('gl-good', `${off} early`),
       late: () => tag('gl-late', `${off} late`),
-      'over-date': () => tag('gl-late', `${off} over`),
+      'over-date': () => tag('gl-late.gl-strong', `${off} over`),
       paused: () => tag('gl-quiet', pause(), 'Paused'),
       'no-plan': () => (ready.length || goal.dormant ? null : tag('gl-quiet', 'No plan')),
     }[goal.state];
@@ -210,6 +212,7 @@
     money,
     date,
     unit,
+    count,
     pct,
     finishFor,
     amountFor,
