@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -106,4 +107,60 @@ func TestAMemberIsRefusedAPreview(t *testing.T) {
 			t.Errorf("%v: failed %v, problem %+v", args, failed, out.Error)
 		}
 	}
+}
+
+func TestAPreviewRefusesAFieldThatItsOpDoesNotRead(t *testing.T) {
+	t.Parallel()
+	h, _ := houseWith(t)
+	alex := h.claude("alex@example.com")
+	for field, args := range map[string]map[string]any{
+		"from":    {"op": "change", "first": "beginning", "amount": "400", "from": "2027-05-10"},
+		"amount":  {"op": "tracking", "from": "2027-05-04", "amount": "400"},
+		"matched": {"op": "tracking", "from": "2027-05-04", "matched": true},
+		"first":   {"op": "tracking", "from": "2027-05-04", "first": "beginning"},
+	} {
+		var out refusal
+		if _, failed := call(t, alex, "preview_budget_change", args, &out); !failed || out.Error.Field != field {
+			t.Errorf("%v: failed %v, problem %+v", args, failed, out.Error)
+		}
+	}
+}
+
+func TestAnUnknownRhythmIsRefusedByTheChangeAndItsPreview(t *testing.T) {
+	t.Parallel()
+	h, _ := houseWith(t)
+	before := h.stored()
+	for _, tool := range []string{"preview_budget_change", "change_budget"} {
+		var out refusal
+		args := map[string]any{"op": "change", "first": "beginning", "amount": "400", "every": "fortnightly"}
+		if _, failed := call(t, h.claude("alex@example.com"), tool, args, &out); !failed || out.Error.Field != "every" {
+			t.Errorf("%s: failed %v, problem %+v", tool, failed, out.Error)
+		}
+	}
+	if after := h.stored(); after != before {
+		t.Errorf("a refused change was stored: %s", after)
+	}
+}
+
+func TestThePreviewsOpNamesTracking(t *testing.T) {
+	t.Parallel()
+	h, _ := houseWith(t)
+	listed, err := h.claude("alex@example.com").ListTools(t.Context(), nil)
+	h.must(err)
+	for _, tool := range listed.Tools {
+		if tool.Name != "preview_budget_change" {
+			continue
+		}
+		data, err := json.Marshal(tool.InputSchema)
+		h.must(err)
+		var schema struct {
+			Properties map[string]struct{ Description string }
+		}
+		h.must(json.Unmarshal(data, &schema))
+		if op := schema.Properties["op"].Description; !strings.Contains(op, "tracking") {
+			t.Errorf("op is described as %q", op)
+		}
+		return
+	}
+	t.Fatal("no preview_budget_change listed")
 }

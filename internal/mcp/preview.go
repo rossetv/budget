@@ -21,6 +21,7 @@ func (t *tools) previewReads(s *sdk.Server) {
 
 type previewIn struct {
 	budgetIn
+	Op   string  `json:"op" jsonschema:"add, change or remove, as change_budget takes it, or tracking for the day tracking starts"`
 	From *string `json:"from,omitempty" jsonschema:"op tracking only: the first day tracked, YYYY-MM-DD and not after today; an empty string tracks everything"`
 }
 
@@ -54,11 +55,25 @@ func (t *tools) preview(ctx context.Context, in previewIn) (any, string, error) 
 		return nil, "", err
 	}
 	if in.Op == "tracking" {
+		b := in.budgetIn
+		for _, f := range []struct {
+			name  string
+			given bool
+		}{{"first", b.First != ""}, {"new_first", b.NewFirst != ""}, {"amount", b.Amount != nil}, {"every", b.Every != ""},
+			{"day", b.Day != 0}, {"matched", b.Matched}, {"pick", b.Pick != ""}} {
+			if f.given {
+				return nil, "", badInput{f.name, f.name + " is for op add, change or remove; op tracking takes only from."}
+			}
+		}
 		return t.previewTracking(ctx, in.From)
 	}
 	if !slices.Contains([]string{"add", "change", "remove"}, in.Op) {
 		return nil, "", badInput{"op", "op is add, change, remove or tracking."}
 	}
+	if in.From != nil {
+		return nil, "", badInput{"from", "from is for op tracking only; give a budget's day as first, or as new_first to move it."}
+	}
+	in.budgetIn.Op = in.Op
 	w, err := t.budgetWould(ctx, in.budgetIn)
 	if err != nil {
 		return nil, "", err

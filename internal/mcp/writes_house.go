@@ -221,6 +221,15 @@ func budgetEditOf(in budgetIn, decimals int, was *model.BudgetEntry) (model.Budg
 	default:
 		return e, badInput{"op", "op is add, change or remove."}
 	}
+	var every model.Length
+	for length, name := range everyNames {
+		if name == in.Every {
+			every = length
+		}
+	}
+	if in.Every != "" && everyNames[every] != in.Every {
+		return e, badInput{"every", "every is daily, weekly or monthly."}
+	}
 	first := model.Date(in.First)
 	if e.Op != model.BudgetOpAdd {
 		if first == "" {
@@ -243,12 +252,7 @@ func budgetEditOf(in budgetIn, decimals int, was *model.BudgetEntry) (model.Budg
 			first = ""
 		}
 	}
-	in2 := model.BudgetInput{First: first, Matched: in.Matched, Pick: in.Pick, Rhythm: model.Rhythm{Day: in.Day}}
-	for length, name := range everyNames {
-		if name == in.Every {
-			in2.Every = length
-		}
-	}
+	in2 := model.BudgetInput{First: first, Matched: in.Matched, Pick: in.Pick, Rhythm: model.Rhythm{Every: every, Day: in.Day}}
 	if was != nil {
 		keepBudget(&in2, in, *was)
 	}
