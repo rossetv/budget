@@ -52,9 +52,10 @@
   // A message under a field, put in when it is left wrong. The app's own listener takes it out at the first key.
   function need(box, wrong, message, now) {
     const note = h('small.wrong', { role: 'alert' }, message);
-    const say = () => wrong() && box.append(note);
+    const say = () => wrong() && !note.isConnected && box.append(note);
     box.querySelector('input').addEventListener('blur', say);
     if (now) say();
+    return say;
   }
 
   // The line's form. plan is the person's own month, accounts those they see; line is absent for a new one.
@@ -129,12 +130,8 @@
         ...(asWas && line.account_gone && { keep_account: true }),
       };
     };
-    const valid = () =>
-      !!d.name.trim() &&
-      !!currency() &&
-      cents() > 0 &&
-      (!counted(d.every) || !!d.start) &&
-      (d.incoming || !d.adding || !!d.fresh.trim());
+    const filled = () => !!d.name.trim() && !!currency() && cents() > 0 && (!counted(d.every) || !!d.start);
+    const valid = () => filled() && (d.incoming || !d.adding || !!d.fresh.trim());
 
     const act = h(
       'button.btn.main.wide',
@@ -150,8 +147,11 @@
     });
     const fields = h('div');
     let was = '';
+    let sayUnnamed; // says that the new section or group has no name yet
     p.changed = () => {
       act.disabled = !valid();
+      // With no section to pick, its box is there without having been chosen or left.
+      if (act.disabled && filled()) sayUnnamed?.();
       form.toggleAttribute('data-changed', JSON.stringify([body(), d.amount]) !== was);
     };
 
@@ -236,7 +236,7 @@
         box.append(h('datalist', { id: list }, names(items)));
         if (hint) box.append(h('span.hint', hint));
         // Chosen just now, it says at once why the button is off.
-        need(box, () => !d.fresh.trim(), `${label}.`, d.picked);
+        sayUnnamed = need(box, () => !d.fresh.trim(), `${label}.`, d.picked);
         return box;
       };
       return [

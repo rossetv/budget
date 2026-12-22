@@ -21,6 +21,21 @@ export default async function planline(helpers) {
   const lineNamed = async (page, name) => (await asJson(page, '/api/plan')).lines.find((l) => l.name === name);
   const gone = (page) => page.until(`!top_() || !top_().querySelector('#pl-form')`, 'the page to close');
 
+  await withState('several-accounts', 'jamie', async (dev) => {
+    await check('planline the first line of money out says why it cannot be added', async () => {
+      const page = await openLine(dev);
+      expect(!(await labels(page)).includes('Goes under'), 'the plan already has sections');
+      const said = () => page.run(`[...top_().querySelectorAll('form .wrong')].map((e) => e.textContent).join()`);
+      await type(page, control('name'), 'Gym');
+      expect(!(await said()), `it says ${quoted(await said())} before there is an amount`);
+      await type(page, control('amount'), '25');
+      expect((await said()) === 'Name the section.' && (await page.run(`${save}.disabled`)), `it says ${quoted(await said())}`);
+      await type(page, control('fresh'), 'Free time');
+      expect(!(await said()) && !(await page.run(`${save}.disabled`)), `it still says ${quoted(await said())}`);
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('planline a new line is kept as typed, under an existing section however it is spelt', async () => {
       const page = await openLine(dev);
