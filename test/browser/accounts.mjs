@@ -209,6 +209,8 @@ export default async function accounts({
   await withState('several-accounts', '', (dev) =>
     check('accounts the card ages its figure, flags an old rate and counts past three names', async () => {
       const page = await open(dev.address, phone);
+      // The home page's figures set the clock the age is counted on, so they are in before it is moved.
+      await page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup')`, 'the home page');
       await page.run(`(() => {
         const send = window.fetch;
         window.fetch = async (url, options) => {
@@ -220,15 +222,24 @@ export default async function accounts({
           data.left_out.push({ id: 'old', name: 'Old savings', why: 'gone' });
           return new Response(JSON.stringify(data), { status: answer.status, headers: answer.headers });
         };
-        // Five hours go by with the page left open.
+        // Five hours go by before the page is opened.
+        window.hours = 5;
         const now = Date.now;
-        Date.now = () => now() + 5 * 3600 * 1000;
+        Date.now = () => now() + window.hours * 3600 * 1000;
       })()`);
       await openAccounts(page);
       const shown = await text(page);
       for (const words of ['Updated 5 hours ago', 'Not in the total: One, Two and 2 more.', 'No longer given by the bank: Old savings.', 'Old rate']) {
         expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
       }
+      // Three more go by with it left open: the words move on and nothing else is drawn again.
+      await page.run(`(() => {
+        window.kept = top_().querySelector('.acc-list button.reg');
+        window.kept.focus();
+        window.hours = 8;
+      })()`);
+      await page.until(`top_().innerText.includes('Updated 8 hours ago')`, 'the age to move on');
+      expect(await page.run(`document.activeElement === window.kept`), 'the row lost its focus');
       await finished(page);
     }),
   );

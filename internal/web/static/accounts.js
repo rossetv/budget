@@ -248,6 +248,14 @@
     return `Updated on ${dateWords(kit.localDay(oldest))}`;
   }
 
+  // Only the words change, and as often as the home page's, so that focus and scroll stay.
+  setInterval(() => {
+    for (const age of document.querySelectorAll('[data-since]')) {
+      const now = updated(age.dataset.since);
+      if (age.textContent !== now) age.textContent = now;
+    }
+  }, 5000);
+
   // Who else sees an account: the people it is shared with, or the one who shares it with me.
   function sharedWith(a) {
     const others = people().filter((one) => one.id !== budget.me().id);
@@ -323,7 +331,7 @@
     const summed = !!currency.code;
     const figure = amount(data.total);
     const card = [
-      h('.deck-head', h('b', 'Everything here'), h('small', updated(data.oldest))),
+      h('.deck-head', h('b', 'Everything here'), h('small', { 'data-since': data.oldest }, updated(data.oldest))),
       summed
         ? h(
             '.deck-fig',
