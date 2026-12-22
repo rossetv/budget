@@ -366,8 +366,8 @@ func TestRoomIsWhatTheOtherGoalsLeaveOfTheWholeBudget(t *testing.T) {
 	}
 	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 800)}
 	r = s.on("2026-03-11 12:00")
-	if r.Room(0) != 0 || r.Presets(5000) != nil {
-		t.Errorf("with the budget below what goals save, room %d and presets %v", r.Room(0), r.Presets(5000))
+	if r.Room(0) != 0 || presets(r, 5000) != nil {
+		t.Errorf("with the budget below what goals save, room %d and presets %v", r.Room(0), presets(r, 5000))
 	}
 	// The goal added first is served first, so the second is left nothing and has no date.
 	row, _ := r.Goal(2)
@@ -384,7 +384,7 @@ func TestWithoutABudgetNothingIsSavedOrOffered(t *testing.T) {
 	sameTakes(t, r)
 	_, next := r.Next()
 	row, _ := r.Goal(id)
-	if next != nil || r.Room(0) != 0 || r.Presets(9000) != nil || row.Finish != "" || r.CheckPutIn(id, 9000) != nil {
+	if next != nil || r.Room(0) != 0 || presets(r, 9000) != nil || row.Finish != "" || r.CheckPutIn(id, 9000) != nil {
 		t.Errorf("next %v, room %d, row %+v", next, r.Room(0), row)
 	}
 }
@@ -466,6 +466,36 @@ func TestADateAndAnAmountAnswerEachOther(t *testing.T) {
 	}
 }
 
+// presets are those of a new goal, in the account's own currency.
+func presets(r *Rules, remaining model.Cents) []model.GoalPreset {
+	return r.Presets(0, remaining, r.Currency(), func(c model.Cents) model.Cents { return c })
+}
+
+func TestAGoalsPresetsUseItsOwnRoom(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(90000, "2026-03-16", 14700)
+	r := s.on("2026-03-11 12:00")
+	if got := r.Presets(id, 90000, r.Currency(), func(c model.Cents) model.Cents { return c }); len(got) != 3 || got[2].Amount != 11000 {
+		t.Errorf("the goal that holds the room is offered %v", got)
+	}
+	if got := presets(r, 90000); len(got) != 3 || got[2].Amount != 300 {
+		t.Errorf("a new goal is offered %v", got)
+	}
+}
+
+func TestPresetsAreRoundInTheCurrencyShown(t *testing.T) {
+	s := newSaver(t)
+	r := s.on("2026-03-11 12:00")
+	// Without decimals and 500 to the euro, a cent is 5 of them.
+	got := r.Presets(0, 90000, model.Currency{Code: "KZT"}, func(c model.Cents) model.Cents { return c * 5 })
+	want := []model.Cents{18000, 37000, 55000}
+	for i, p := range got {
+		if p.Amount != want[i] {
+			t.Errorf("offered %v, want %v", got, want)
+		}
+	}
+}
+
 func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 	amounts := func(p []model.GoalPreset) []model.Cents {
 		var out []model.Cents
@@ -486,7 +516,7 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 		{300, []model.Cents{100, 200, 300}},
 		{299, nil},
 	} {
-		if got := amounts(s.on("2026-03-11 12:00").Presets(c.remaining)); !slices.Equal(got, c.want) {
+		if got := amounts(presets(s.on("2026-03-11 12:00"), c.remaining)); !slices.Equal(got, c.want) {
 			t.Errorf("for %d: %v, want %v", c.remaining, got, c.want)
 		}
 	}
@@ -496,7 +526,7 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 	s.buy("2026-02-24 12:00", 7100)
 	s.buy("2026-03-03 12:00", 9000)
 	s.Entries = s.Entries[1:]
-	if got := amounts(s.on("2026-03-11 12:00").Presets(90000)); !slices.Equal(got, []model.Cents{1900, 3900, 5500}) {
+	if got := amounts(presets(s.on("2026-03-11 12:00"), 90000)); !slices.Equal(got, []model.Cents{1900, 3900, 5500}) {
 		t.Errorf("from what is usually left: %v", got)
 	}
 	// So little left still gives three amounts apart.
@@ -505,13 +535,13 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 	s.buy("2026-02-24 12:00", 14700)
 	s.buy("2026-03-03 12:00", 14700)
 	s.Entries = s.Entries[1:]
-	if got := amounts(s.on("2026-03-11 12:00").Presets(90000)); !slices.Equal(got, []model.Cents{100, 200, 300}) {
+	if got := amounts(presets(s.on("2026-03-11 12:00"), 90000)); !slices.Equal(got, []model.Cents{100, 200, 300}) {
 		t.Errorf("from very little left: %v", got)
 	}
 	// Usually nothing left goes back to shares of the budget.
 	s.buy("2026-02-18 12:00", 20000)
 	s.buy("2026-02-25 12:00", 20000)
-	if got := amounts(s.on("2026-03-11 12:00").Presets(90000)); !slices.Equal(got, []model.Cents{700, 1500, 2200}) {
+	if got := amounts(presets(s.on("2026-03-11 12:00"), 90000)); !slices.Equal(got, []model.Cents{700, 1500, 2200}) {
 		t.Errorf("when nothing is usually left: %v", got)
 	}
 }

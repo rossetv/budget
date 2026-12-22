@@ -1,0 +1,841 @@
+package view
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
+)
+
+var _ model.GoalView = (*View)(nil)
+
+const (
+	maxGoalName = 40
+	// farYears is how far off a finish is before an amount that brings it nearer is offered.
+	farYears = 5
+)
+
+// goalWords are the words in a goal's name that say its category by themselves, for the built-in ones.
+var goalWords = map[int64][]string{
+	model.CategoryTravel:    {"holiday", "trip", "flight", "flights", "vacation"},
+	model.CategoryHome:      {"washing machine", "dishwasher", "fridge", "sofa", "furniture", "kitchen", "garden"},
+	model.CategoryTransport: {"car", "bike", "bicycle", "scooter", "tyres"},
+	model.CategoryHealth:    {"glasses", "dentist"},
+}
+
+// goalSight is one person's sight with the currencies their goal amounts go between.
+type goalSight struct {
+	*sight
+	own  model.Currency // the budget's
+	conv conv           // into the person's, at today's rate
+}
+
+func (v *View) goalSight(ctx context.Context, p model.Person) (goalSight, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return goalSight{}, err
+	}
+	c, err := s.conversion(ctx, s.money.rules.Today())
+	return goalSight{sight: s, own: s.money.rules.Currency(), conv: c}, err
+}
+
+// typed is an amount given in the person's currency, in the budget's.
+func (s goalSight) typed(ctx context.Context, field string, amount model.Cents) (model.Cents, error) {
+	if amount < 0 || amount > model.MaxFigure {
+		return 0, &model.FieldError{Field: field, Message: "is not an amount"}
+	}
+	if !s.conv.active() {
+		return amount, nil
+	}
+	own, _, err := s.worthIn(ctx, amount, s.conv.line.To, s.own, s.money.rules.Today())
+	switch {
+	case errors.Is(err, errTooLarge):
+		return 0, &model.FieldError{Field: field, Message: "is too large"}
+	case errors.Is(err, model.ErrNoRate):
+		return 0, &model.FieldError{Field: field, Message: "has no exchange rate"}
+	}
+	return own, err
+}
+
+// meant is own, unless what was typed is one of the limits as shown: then it is that limit, whatever rounding
+// made of it on the way there and back.
+func (s goalSight) meant(typed, own model.Cents, limits ...model.Cents) model.Cents {
+	found := false
+	for _, limit := range limits {
+		if typed == s.conv.cents(limit) && (!found || limit < own) {
+			own, found = limit, true
+		}
+	}
+	return own
+}
+
+// actorName is the name a move keeps of the person who made it.
+func actorName(p model.Person) string {
+	switch {
+	case strings.TrimSpace(p.Name) != "":
+		return p.Name
+	case p.Admin:
+		return "the admin"
+	}
+	return "Someone"
+}
+
+func goalsZone(g model.GoalLedger) *time.Location {
+	return cmp.Or(model.ParseTimeZone(g.Zone), time.UTC)
+}
+
+// liveGoal is the goal with this id, unless it is removed.
+func liveGoal(g model.GoalLedger, id int64) (model.Goal, error) {
+	i := slices.IndexFunc(g.Goals, func(one model.Goal) bool { return one.ID == id && one.Removed == "" })
+	if i < 0 {
+		return model.Goal{}, model.ErrNotFound
+	}
+	return g.Goals[i], nil
+}
+
+// usableGoal is a live goal in the budget's currency: one in another may only be removed.
+func usableGoal(r model.GoalRules, g model.GoalLedger, id int64) (model.Goal, error) {
+	goal, err := liveGoal(g, id)
+	if err == nil && goal.Currency != r.Currency().Code {
+		err = model.ErrOtherCurrency
+	}
+	return goal, err
+}
+
+func latestRate(g model.GoalLedger, id int64) (rate model.GoalRate) {
+	for _, one := range g.Rates {
+		if one.Goal == id {
+			rate = one
+		}
+	}
+	return rate
+}
+
+// stopped is the rate that ends a goal's saving from the next period.
+func stopped(r model.GoalRules, id int64, resume model.Cents, every model.Length) model.GoalRate {
+	first, _ := r.Next()
+	return model.GoalRate{Goal: id, From: first, Resume: resume, Every: cmp.Or(every, r.Period(0).NextEvery, model.Weekly)}
+}
+
+// ceilShown rounds an amount up to whole units of the person's currency, without passing room.
+func (s goalSight) ceilShown(own, room model.Cents) model.Cents {
+	unit := model.Cents(1)
+	for range s.conv.currency(s.own).Decimals {
+		unit *= 10
+	}
+	return min((s.conv.cents(own)+unit-1)/unit*unit, s.conv.cents(room))
+}
+
+// option is where saving an amount shown in the person's currency leads, nil for one that is nothing.
+func (s goalSight) option(ctx context.Context, kind model.GoalPresetKind, shown, remaining, room model.Cents) (*model.GoalOption, error) {
+	own, err := s.typed(ctx, "amount", shown)
+	if err != nil {
+		return nil, err
+	}
+	own = min(s.meant(shown, own, room), room)
+	if own <= 0 || remaining <= 0 {
+		return nil, nil
+	}
+	out := &model.GoalOption{Kind: kind, Amount: s.conv.cents(own)}
+	out.Periods, out.Finish = s.goalRules.Finish(remaining, own)
+	return out, nil
+}
+
+// suggest is what to offer a goal with no saving: what meets its date, else the middle preset.
+func (s goalSight) suggest(ctx context.Context, goal model.Goal, remaining, room model.Cents) (*model.GoalOption, error) {
+	r := s.goalRules
+	if goal.Target > r.Today() {
+		need := r.AmountBy(goal.ID, remaining, goal.Target)
+		return s.option(ctx, "", s.ceilShown(need, room), remaining, room)
+	}
+	for _, p := range r.Presets(goal.ID, remaining, s.conv.currency(s.own), s.conv.cents) {
+		if p.Kind == model.PresetBalanced {
+			return s.option(ctx, p.Kind, p.Amount, remaining, room)
+		}
+	}
+	return nil, nil
+}
+
+// nearer is the amount, as shown, that brings a finish more than farYears off back within them, or 0.
+func (s goalSight) nearer(ctx context.Context, id int64, finish model.Date, remaining, room model.Cents) (model.Cents, error) {
+	today, err := time.Parse(time.DateOnly, string(s.goalRules.Today()))
+	if err != nil {
+		return 0, err
+	}
+	by := model.DateOf(today.AddDate(farYears, 0, 0))
+	if finish <= by {
+		return 0, nil
+	}
+	shown := s.ceilShown(s.goalRules.AmountBy(id, remaining, by), room)
+	o, err := s.option(ctx, "", shown, remaining, room)
+	if err != nil || o == nil || o.Finish > by {
+		return 0, err
+	}
+	return o.Amount, nil
+}
+
+// row is a goal as the person sees it, nil when there is no such goal.
+func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
+	r := s.goalRules
+	row, err := r.Goal(id)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	goal, err := liveGoal(s.goalLedger, id)
+	if err != nil {
+		return nil, err
+	}
+	row.Owners = append([]int64{}, row.Owners...)
+	row.History = []model.GoalEntry{}
+	for _, m := range slices.Backward(s.goalLedger.Moves) {
+		if m.Goal == id && m.Day >= s.money.since {
+			row.History = append(row.History, model.GoalEntry{Day: m.Day, Kind: m.Kind, Amount: m.Amount, Person: m.Person, Name: m.Name})
+		}
+	}
+	if row.Purchase != "" && !slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return b.ID() == row.Purchase }) {
+		row.Purchase = ""
+	}
+	if row.Dormant {
+		return &row, nil
+	}
+	remaining := max(0, goal.Price-row.Saved)
+	if row.State != model.GoalBought && row.State != model.GoalDone {
+		finish := row.Finish
+		if row.Saving == 0 && row.Resume == 0 {
+			if row.Suggested, err = s.suggest(ctx, goal, remaining, row.Room); err != nil {
+				return nil, err
+			}
+			if row.Suggested != nil {
+				finish = row.Suggested.Finish
+			}
+		}
+		if row.Nearer, err = s.nearer(ctx, id, finish, remaining, row.Room); err != nil {
+			return nil, err
+		}
+	}
+	c := s.conv
+	row.Currency = c.currency(row.Currency)
+	row.Price, row.Saved, row.Saving, row.Resume, row.Room = c.cents(row.Price), c.cents(row.Saved), c.cents(row.Saving), c.cents(row.Resume), c.cents(row.Room)
+	for i := range row.History {
+		row.History[i].Amount = c.cents(row.History[i].Amount)
+	}
+	return &row, nil
+}
+
+func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalsPage{}, err
+	}
+	r, c := s.goalRules, s.conv
+	now := r.Now()
+	first, budget := r.Next()
+	page := model.GoalsPage{
+		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
+		Today: r.Today(), Every: r.Period(0).NextEvery, First: first, Budget: c.maybe(budget), NextBudget: c.maybe(now.NextBudget),
+		Extra: c.cents(now.Extra), Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
+		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
+	}
+	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, page.Currency, c.cents)...)
+	var saving model.Cents
+	for _, goal := range s.goalLedger.Goals {
+		row, err := s.row(ctx, goal.ID)
+		if err != nil {
+			return model.GoalsPage{}, err
+		}
+		if row == nil {
+			continue
+		}
+		page.Goals = append(page.Goals, *row)
+		if !row.Dormant && row.State != model.GoalBought {
+			own, err := r.Goal(goal.ID)
+			if err != nil {
+				return model.GoalsPage{}, err
+			}
+			saving += max(0, min(own.Saving, goal.Price-own.Saved))
+		}
+	}
+	if budget != nil {
+		page.Saving = c.cents(min(saving, *budget))
+	}
+	if left := s.leftover(); left != nil {
+		left.Amount = c.cents(left.Amount)
+		page.Leftover = left
+	}
+	page.Waiting = s.goalsWaiting()
+	return page, nil
+}
+
+// category is the one a goal's name clearly says, else 0.
+func (s goalSight) category(rules []model.CategoryRule, name string, price model.Cents) int64 {
+	spending := func(id int64) bool {
+		c, ok := s.categories[id]
+		return ok && !c.Income
+	}
+	// The household's own rules come first, the first that matches winning as it does for a purchase.
+	for _, rule := range rules {
+		if spending(rule.Category) && rule.Matches(name, price) {
+			return rule.Category
+		}
+	}
+	words := func(text string) string {
+		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") + " "
+	}
+	said := words(name)
+	says := func(text string) bool {
+		w := words(text)
+		return w != "  " && strings.Contains(said, w)
+	}
+	found := map[int64]bool{}
+	for _, m := range s.ledger.Merchants {
+		if spending(m.CategoryID) && says(m.Merchant) {
+			found[m.CategoryID] = true
+		}
+	}
+	for _, c := range s.categories {
+		if spending(c.ID) && c.ID != model.CategoryOther && (says(c.Name) || slices.ContainsFunc(goalWords[c.ID], says)) {
+			found[c.ID] = true
+		}
+	}
+	if len(found) == 1 {
+		for id := range found {
+			return id
+		}
+	}
+	return 0
+}
+
+func checkGoalName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if n := utf8.RuneCountInString(name); !utf8.ValidString(name) || n < 1 || n > maxGoalName || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", &model.FieldError{Field: "name", Message: "must be 1 to 40 characters"}
+	}
+	return name, nil
+}
+
+func checkTarget(day model.Date) error {
+	if day != "" && !model.ValidDay(day) {
+		return &model.FieldError{Field: "target", Message: "is not a day"}
+	}
+	return nil
+}
+
+// price checks a typed price and gives it in the budget's currency.
+func (s goalSight) price(ctx context.Context, typed model.Cents) (model.Cents, error) {
+	if s.own.Code == "" {
+		return 0, &model.FieldError{Field: "price", Message: "has no currency until an account counts"}
+	}
+	own, err := s.typed(ctx, "price", typed)
+	if err == nil && (own <= 0 || own > model.MaxBudget) {
+		err = &model.FieldError{Field: "price", Message: "must be above 0 and no more than the app can hold"}
+	}
+	return own, err
+}
+
+// details checks what a person says of a goal, all but its price.
+func (s goalSight) details(d model.GoalDetails) (model.GoalDetails, error) {
+	var err error
+	if d.Name, err = checkGoalName(d.Name); err != nil {
+		return d, err
+	}
+	if d.Note, err = model.CheckNote(&d.Note); err != nil {
+		return d, err
+	}
+	if err := checkTarget(d.Target); err != nil {
+		return d, err
+	}
+	if c, ok := s.categories[d.Category]; d.Category != 0 && (!ok || c.Income) {
+		return d, &model.FieldError{Field: "category", Message: "is not a spending category"}
+	}
+	d.Owners = slices.Compact(slices.Sorted(slices.Values(d.Owners)))
+	for _, owner := range d.Owners {
+		if !slices.ContainsFunc(s.people, func(p model.Person) bool { return p.ID == owner }) {
+			return d, &model.FieldError{Field: "owners", Message: "must be people of the household"}
+		}
+	}
+	return d, nil
+}
+
+func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.GoalPlanAsk) (model.GoalSuggestion, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalSuggestion{}, err
+	}
+	name, err := checkGoalName(ask.Name)
+	if err != nil {
+		return model.GoalSuggestion{}, err
+	}
+	price, err := s.price(ctx, ask.Price)
+	if err != nil {
+		return model.GoalSuggestion{}, err
+	}
+	if err := checkTarget(ask.Target); err != nil {
+		return model.GoalSuggestion{}, err
+	}
+	categoryRules, err := v.store.Rules(ctx)
+	if err != nil {
+		return model.GoalSuggestion{}, err
+	}
+	r, c := s.goalRules, s.conv
+	first, budget := r.Next()
+	extra, room := r.Now().Extra, min(r.Room(0), price)
+	out := model.GoalSuggestion{
+		Currency: c.currency(s.own), Category: s.category(categoryRules, name, price), Every: r.Period(0).NextEvery, First: first,
+		Budget: c.maybe(budget), Room: c.cents(room), Extra: c.cents(extra),
+		BuyNow: s.meant(ask.Price, price, extra) <= extra, Options: []model.GoalOption{},
+	}
+	add := func(kind model.GoalPresetKind, shown model.Cents) error {
+		o, err := s.option(ctx, kind, shown, price, room)
+		if o != nil {
+			out.Options = append(out.Options, *o)
+		}
+		return err
+	}
+	switch {
+	case ask.Amount != 0:
+		err = add("", ask.Amount)
+	case ask.Target != "":
+		err = add("", c.cents(r.AmountBy(0, price, ask.Target)))
+	}
+	if err != nil {
+		return model.GoalSuggestion{}, err
+	}
+	for _, preset := range r.Presets(0, price, out.Currency, c.cents) {
+		if err := add(preset.Kind, preset.Amount); err != nil {
+			return model.GoalSuggestion{}, err
+		}
+	}
+	return out, nil
+}
+
+// changeGoals makes what write gives of the ledgers as they stand, and gives the goal before and after. id is
+// 0 for a goal to be added, which write then names through it when a retry finds it there.
+func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id *int64,
+	write func(model.GoalRules, model.Ledger, model.GoalLedger) (model.GoalWrites, error),
+) (model.GoalChange, error) {
+	adding := *id == 0
+	var ledger model.Ledger
+	var goals model.GoalLedger
+	added, err := v.goals.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+		ledger, goals = l, g
+		r := rules.NewWithGoals(adminsNames(l, s.people), v.now().In(goalsZone(g)), nil, g)
+		// The amounts typed were translated into the currency the budget had then.
+		if r.Currency() != s.own {
+			return model.GoalWrites{}, model.ErrChanged
+		}
+		return write(r, l, g)
+	})
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	var out model.GoalChange
+	if adding {
+		*id = cmp.Or(added, *id)
+	} else {
+		then := *s.sight
+		r := rules.NewWithGoals(adminsNames(ledger, s.people), s.at, nil, goals)
+		then.ledger, then.goalLedger, then.goalRules = ledger, goals, r
+		then.money = within(s.me.LookBack, r, ledger.Installation.TrackFrom)
+		if out.Before, err = (goalSight{sight: &then, own: s.own, conv: s.conv}).row(ctx, *id); err != nil {
+			return model.GoalChange{}, err
+		}
+	}
+	after, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	out.After, err = after.row(ctx, *id)
+	return out, err
+}
+
+func checkToken(token string) error {
+	if len(token) > model.MaxPick {
+		return &model.FieldError{Field: "token", Message: "is too long"}
+	}
+	return nil
+}
+
+func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (model.GoalChange, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	if len(in.Owners) == 0 {
+		in.Owners = []int64{s.me.ID}
+	}
+	details, err := s.details(in.GoalDetails)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	if err := checkToken(in.Token); err != nil {
+		return model.GoalChange{}, err
+	}
+	if details.Price, err = s.price(ctx, in.Price); err != nil {
+		return model.GoalChange{}, err
+	}
+	saving, err := s.typed(ctx, "saving", in.Saving)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	putIn, err := s.typed(ctx, "first", in.First)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	if details.Category == 0 {
+		categoryRules, err := v.store.Rules(ctx)
+		if err != nil {
+			return model.GoalChange{}, err
+		}
+		details.Category = s.category(categoryRules, details.Name, details.Price)
+	}
+	var id, there int64
+	out, err := v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+		if i := slices.IndexFunc(g.Goals, func(one model.Goal) bool { return in.Token != "" && one.Token == in.Token }); i >= 0 {
+			there = g.Goals[i].ID
+			return model.GoalWrites{}, nil
+		}
+		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: v.now(), Token: in.Token}}
+		remaining := details.Price
+		if in.First > 0 {
+			extra := r.Now().Extra
+			amount := s.meant(in.First, putIn, extra, details.Price)
+			if amount <= 0 || amount > extra || amount > details.Price {
+				return w, model.ErrNotEnough
+			}
+			remaining -= amount
+			w.Moves = []model.GoalMove{{Day: r.Today(), Kind: model.MovePutIn, Amount: amount, Person: s.me.ID, Name: actorName(s.me)}}
+		}
+		if in.Saving > 0 && remaining > 0 {
+			room := r.Room(0)
+			if room == 0 {
+				return w, model.ErrNoRoom
+			}
+			amount := min(s.meant(in.Saving, saving, room, remaining), room, remaining)
+			if amount <= 0 {
+				return w, &model.FieldError{Field: "saving", Message: "is too small"}
+			}
+			first, _ := r.Next()
+			w.Rates = []model.GoalRate{{From: first, Amount: amount, Every: r.Period(0).NextEvery}}
+		}
+		return w, nil
+	})
+	if err != nil || there == 0 {
+		return out, err
+	}
+	after, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	out.After, err = after.row(ctx, there)
+	return out, err
+}
+
+// shownDetails are a goal's details as the person was given them.
+func (s goalSight) shownDetails(goal model.Goal) model.GoalDetails {
+	d := goal.GoalDetails
+	d.Price = s.conv.cents(d.Price)
+	return d
+}
+
+func sameDetails(a, b model.GoalDetails) bool {
+	sorted := func(ids []int64) []int64 { return slices.Sorted(slices.Values(ids)) }
+	return a.Name == b.Name && a.Price == b.Price && a.Target == b.Target && a.Category == b.Category && a.Note == b.Note &&
+		slices.Equal(sorted(a.Owners), sorted(b.Owners))
+}
+
+func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model.GoalEdit) (model.GoalChange, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	details, err := s.details(e.GoalDetails)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	if len(details.Owners) == 0 {
+		return model.GoalChange{}, &model.FieldError{Field: "owners", Message: "must name at least one person"}
+	}
+	price, err := s.price(ctx, e.Price)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+		goal, err := usableGoal(r, g, id)
+		if err != nil {
+			return model.GoalWrites{}, err
+		}
+		if !sameDetails(s.shownDetails(goal), e.Was) {
+			return model.GoalWrites{}, model.ErrChanged
+		}
+		// A price left as shown stays as stored, so that no rate creeps into it.
+		kept := goal.Price
+		goal.GoalDetails = details
+		goal.Price = price
+		if e.Price == e.Was.Price {
+			goal.Price = kept
+		}
+		return model.GoalWrites{Change: []model.Goal{goal}}, nil
+	})
+}
+
+func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in model.GoalSavingInput) (model.GoalChange, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	var typed model.Cents
+	if in.Amount != nil {
+		if typed, err = s.typed(ctx, "amount", *in.Amount); err != nil {
+			return model.GoalChange{}, err
+		}
+	}
+	if in.Target != nil {
+		if err := checkTarget(*in.Target); err != nil {
+			return model.GoalChange{}, err
+		}
+	}
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+		goal, err := usableGoal(r, g, id)
+		if err != nil {
+			return w, err
+		}
+		if goal.Bought != "" {
+			return w, model.ErrBought
+		}
+		row, err := r.Goal(id)
+		if err != nil {
+			return w, err
+		}
+		if in.Target != nil {
+			goal.Target = *in.Target
+			w.Change = []model.Goal{goal}
+		}
+		byDate := in.Amount == nil && in.Target != nil && *in.Target != ""
+		given := in.Amount != nil || byDate
+		if !given && in.Paused == nil {
+			return w, nil
+		}
+
+		rate := latestRate(g, id)
+		paused := rate.Amount == 0 && rate.Resume > 0
+		set, every := cmp.Or(rate.Amount, rate.Resume), rate.Every
+		next := r.Period(0).NextEvery
+		room := r.Room(id)
+		switch {
+		case in.Amount != nil:
+			set, every = s.meant(*in.Amount, typed, room), next
+			if *in.Amount > 0 && set <= 0 {
+				return w, &model.FieldError{Field: "amount", Message: "is too small"}
+			}
+		case byDate:
+			set, every = r.AmountBy(id, goal.Price-row.Saved, *in.Target), next
+			if set == 0 {
+				return w, model.ErrNoRoom
+			}
+		}
+		pause := paused && !given
+		if in.Paused != nil {
+			pause = *in.Paused
+		}
+
+		first, _ := r.Next()
+		switch {
+		case set == 0:
+			if in.Amount != nil {
+				w.Rates = []model.GoalRate{stopped(r, id, 0, every)}
+			}
+		case pause:
+			w.Rates = []model.GoalRate{stopped(r, id, set, every)}
+		case given || paused:
+			if room == 0 {
+				return w, model.ErrNoRoom
+			}
+			if r.Convert(set, every, next) > room {
+				set, every = room, next
+			}
+			w.Rates = []model.GoalRate{{Goal: id, From: first, Amount: set, Every: every}}
+		}
+		return w, nil
+	})
+}
+
+func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in model.GoalMoneyInput) (model.GoalChange, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	switch in.Kind {
+	case model.AskPutIn, model.AskLeftover, model.AskTakeOut:
+	default:
+		return model.GoalChange{}, &model.FieldError{Field: "kind", Message: "must be put-in, leftover or take-out"}
+	}
+	if in.Amount <= 0 {
+		return model.GoalChange{}, &model.FieldError{Field: "amount", Message: "must be above 0"}
+	}
+	if err := checkToken(in.Token); err != nil {
+		return model.GoalChange{}, err
+	}
+	typed, err := s.typed(ctx, "amount", in.Amount)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, l model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+		// Looked for before any check: what the first try took is no longer there to take.
+		if in.Token != "" && slices.ContainsFunc(g.Moves, func(m model.GoalMove) bool { return m.Token == in.Token }) {
+			return w, nil
+		}
+		goal, err := liveGoal(g, id)
+		if err != nil {
+			return w, err
+		}
+		row, err := r.Goal(id)
+		if err != nil {
+			return w, err
+		}
+		remaining := goal.Price - row.Saved
+		move := model.GoalMove{Goal: id, Day: r.Today(), Person: s.me.ID, Name: actorName(s.me), Token: in.Token}
+		switch in.Kind {
+		case model.AskPutIn:
+			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, r.Now().Extra, remaining)
+			// The price and what is saved, each rounded as shown, can differ from what remains by a digit.
+			if in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved) {
+				move.Amount = remaining
+			}
+			err = r.CheckPutIn(id, move.Amount)
+		case model.AskLeftover:
+			offer := r.Leftover()
+			if offer == nil || offer.Last < within(s.me.LookBack, r, l.Installation.TrackFrom).since {
+				return w, model.ErrNoLeftover
+			}
+			move.Kind, move.First, move.Last = model.MoveLeftover, offer.First, offer.Last
+			// The offer is for any goal, so taking it whole gives one that needs less what it needs.
+			if in.Amount == s.conv.cents(offer.Amount) {
+				move.Amount = min(offer.Amount, remaining)
+			} else if move.Amount = s.meant(in.Amount, typed, remaining); move.Amount > offer.Amount {
+				return w, model.ErrNotEnough
+			}
+			err = r.CheckPutIn(id, move.Amount)
+		case model.AskTakeOut:
+			amount := s.meant(in.Amount, typed, row.Saved)
+			move.Kind, move.Amount = model.MoveTakenOut, -amount
+			err = r.CheckTakeOut(id, amount)
+		}
+		w.Moves = []model.GoalMove{move}
+		return w, err
+	})
+}
+
+// pickable are the purchases the goal can be marked bought as: what counts towards the budget, that the person
+// may see and no other goal has, and the one it has already.
+func pickable(m money, g model.GoalLedger, goal model.Goal) (free []model.Spending, taken map[string]bool) {
+	taken = map[string]bool{}
+	for _, one := range g.Goals {
+		if one.ID != goal.ID && one.Purchase != "" {
+			taken[one.Purchase] = true
+		}
+	}
+	for _, b := range m.spending() {
+		if !taken[b.ID()] && (b.Spent() > 0 || b.ID() == goal.Purchase) {
+			free = append(free, b)
+		}
+	}
+	return free, taken
+}
+
+func (v *View) GoalPurchases(ctx context.Context, p model.Person, id int64) (model.PurchaseList, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.PurchaseList{}, err
+	}
+	goal, err := usableGoal(s.goalRules, s.goalLedger, id)
+	if err != nil {
+		return model.PurchaseList{}, err
+	}
+	list := model.PurchaseList{
+		Freshness: s.freshness(), Currency: s.own, Since: s.money.from(),
+		TrackFrom: s.ledger.Installation.TrackFrom, Purchases: []model.Purchase{},
+	}
+	found, _ := pickable(s.money, s.goalLedger, goal)
+	for _, b := range found {
+		list.Purchases = append(list.Purchases, s.purchase(b))
+	}
+	return list, s.translate(ctx, &list)
+}
+
+func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, purchase string) (model.GoalChange, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, l model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+		goal, err := usableGoal(r, g, id)
+		if err != nil {
+			return w, err
+		}
+		m := within(s.me.LookBack, r, l.Installation.TrackFrom)
+		if purchase != "" {
+			free, taken := pickable(m, g, goal)
+			is := func(b model.Spending) bool { return b.ID() == purchase }
+			switch {
+			case slices.ContainsFunc(free, is):
+				w.Link = &model.GoalLink{Goal: id, Purchase: purchase}
+			// Only one the person may see is said to be taken.
+			case taken[purchase] && slices.ContainsFunc(m.spending(), is):
+				return w, model.ErrPurchaseTaken
+			default:
+				return w, model.ErrNotFound
+			}
+		} else if slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase }) {
+			// A purchase the person cannot see is not theirs to untie by naming none.
+			w.Link = &model.GoalLink{Goal: id}
+		}
+		if goal.Bought != "" {
+			return w, nil
+		}
+		row, err := r.Goal(id)
+		if err != nil {
+			return w, err
+		}
+		goal.Bought = r.Today()
+		w.Change = []model.Goal{goal}
+		w.Rates = []model.GoalRate{stopped(r, id, 0, "")}
+		if row.Saved > 0 {
+			w.Moves = []model.GoalMove{{Goal: id, Day: r.Today(), Kind: model.MoveReleased, Amount: -row.Saved, Person: s.me.ID, Name: actorName(s.me)}}
+		}
+		return w, nil
+	})
+}
+
+func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64) (model.GoalChange, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	return v.changeGoals(ctx, p, s, &id, func(r model.GoalRules, _ model.Ledger, g model.GoalLedger) (w model.GoalWrites, err error) {
+		goal, err := liveGoal(g, id)
+		if err != nil {
+			return w, err
+		}
+		row, err := r.Goal(id)
+		if err != nil {
+			return w, err
+		}
+		goal.Removed = r.Today()
+		w.Change = []model.Goal{goal}
+		w.Rates = []model.GoalRate{stopped(r, id, 0, "")}
+		if row.Saved > 0 {
+			w.Moves = []model.GoalMove{{Goal: id, Day: r.Today(), Kind: model.MoveReturned, Amount: -row.Saved, Person: s.me.ID, Name: actorName(s.me)}}
+		}
+		return w, nil
+	})
+}

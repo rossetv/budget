@@ -1,0 +1,568 @@
+package view
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
+)
+
+// goalHome is savingHome with the saving of each period that has begun recorded: €830 is Extra, today is
+// Tuesday 4 May 2027 and next week starts on the 10th.
+func goalHome(t *testing.T, earlier ...model.Entry) *home {
+	t.Helper()
+	h := savingHome(t, append(earlier, bought("2027-05-03", "1111", 3000))...)
+	h.store.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, h.now, nil, g).Due()
+	})
+	return h
+}
+
+func thing(name string, price model.Cents) model.NewGoal {
+	return model.NewGoal{GoalDetails: model.GoalDetails{Name: name, Price: price}}
+}
+
+func (h *home) add(p model.Person, g model.NewGoal) model.GoalRow {
+	h.t.Helper()
+	c, err := h.AddGoal(h.t.Context(), p, g)
+	h.must(err)
+	return *c.After
+}
+
+func (h *home) goals(p model.Person) model.GoalsPage {
+	h.t.Helper()
+	page, err := h.Goals(h.t.Context(), p)
+	h.must(err)
+	return page
+}
+
+func (h *home) move(p model.Person, id int64, kind model.GoalMoneyKind, amount model.Cents) model.GoalChange {
+	h.t.Helper()
+	c, err := h.MoveGoalMoney(h.t.Context(), p, id, model.GoalMoneyInput{Kind: kind, Amount: amount})
+	h.must(err)
+	return c
+}
+
+func (h *home) saving(p model.Person, id int64, in model.GoalSavingInput) model.GoalRow {
+	h.t.Helper()
+	c, err := h.SetGoalSaving(h.t.Context(), p, id, in)
+	h.must(err)
+	return *c.After
+}
+
+func refusedField(t *testing.T, err error, field string) {
+	t.Helper()
+	var bad *model.FieldError
+	if !errors.As(err, &bad) || bad.Field != field {
+		t.Errorf("got %v, want %s refused", err, field)
+	}
+}
+
+func TestGoalsAGoalForAMemberWhoIsNotTheAdmin(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	ctx := t.Context()
+	added := h.add(h.alex, thing("Canoe", 52000))
+	id := added.ID
+
+	edit := model.GoalEdit{Was: added.GoalDetails, GoalDetails: added.GoalDetails}
+	edit.Name, edit.Owners = "Red canoe", []int64{h.sam.ID, h.alex.ID}
+	changed, err := h.ChangeGoal(ctx, h.sam, id, edit)
+	h.must(err)
+	if changed.Before.Name != "Canoe" || changed.After.Name != "Red canoe" || len(changed.After.Owners) != 2 {
+		t.Errorf("before %+v, after %+v", changed.Before.GoalDetails, changed.After.GoalDetails)
+	}
+	amount, yes, no := model.Cents(2000), true, false
+	if row := h.saving(h.sam, id, model.GoalSavingInput{Amount: &amount}); row.Saving != 2000 || row.Saved != 0 {
+		t.Errorf("saving %+v", row)
+	}
+	if row := h.saving(h.sam, id, model.GoalSavingInput{Paused: &yes}); row.Saving != 0 || row.Resume != 2000 || row.State != model.GoalPaused {
+		t.Errorf("paused %+v", row)
+	}
+	if row := h.saving(h.sam, id, model.GoalSavingInput{Paused: &no}); row.Saving != 2000 || row.Resume != 0 {
+		t.Errorf("resumed %+v", row)
+	}
+	put := h.move(h.sam, id, model.AskPutIn, 10000)
+	out := h.move(h.sam, id, model.AskTakeOut, 4000)
+	if put.Before.Saved != 0 || put.After.Saved != 10000 || out.After.Saved != 6000 {
+		t.Errorf("saved %d, %d, %d", put.Before.Saved, put.After.Saved, out.After.Saved)
+	}
+	if first := out.After.History[0]; first.Kind != model.MoveTakenOut || first.Amount != -4000 || first.Person != h.sam.ID || first.Name != "Sam" {
+		t.Errorf("history %+v", first)
+	}
+	bought, err := h.MarkGoalBought(ctx, h.sam, id, "")
+	h.must(err)
+	if bought.After.State != model.GoalBought || bought.After.Saved != 0 || bought.After.History[0].Kind != model.MoveReleased {
+		t.Errorf("bought %+v", bought.After)
+	}
+	_, err = h.GoalPurchases(ctx, h.sam, id)
+	h.must(err)
+	gone, err := h.RemoveGoal(ctx, h.sam, id)
+	h.must(err)
+	if gone.Before == nil || gone.After != nil || len(h.goals(h.sam).Goals) != 0 {
+		t.Errorf("removed %+v", gone)
+	}
+
+	stranger := model.Person{ID: 99}
+	if _, err := h.Goals(ctx, stranger); !errors.Is(err, ErrNobody) {
+		t.Errorf("a stranger's page: %v", err)
+	}
+	if _, err := h.AddGoal(ctx, stranger, thing("Canoe", 100)); !errors.Is(err, ErrNobody) {
+		t.Errorf("a stranger's goal: %v", err)
+	}
+}
+
+func TestGoalsANewGoalIsItsMakersAndItsCategoryIsGuessedOnlyWhenClear(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	_, err := h.store.CreateRule(t.Context(), model.CategoryRule{Contains: "kayak", Key: "kayak", Band: model.BandAny, Category: model.CategoryEntertainment})
+	h.must(err)
+	row := h.add(h.sam, thing("Washing machine", 52000))
+	if !slices.Equal(row.Owners, []int64{h.sam.ID}) || row.Category != model.CategoryHome {
+		t.Errorf("owners %v, category %d", row.Owners, row.Category)
+	}
+	for name, want := range map[string]int64{
+		"Sea kayak":            model.CategoryEntertainment,
+		"Car for the holiday":  0,
+		"Carpet":               0,
+		"Travel to the north":  model.CategoryTravel,
+		"Something altogether": 0,
+	} {
+		if got := h.add(h.alex, thing(name, 100)).Category; got != want {
+			t.Errorf("%s: category %d, want %d", name, got, want)
+		}
+	}
+}
+
+func TestGoalsWhatAGoalMayBeSaidToBe(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	ctx := t.Context()
+	long := "An astonishingly long name for one canoe" // 40
+	row := h.add(h.alex, thing(long, model.MaxBudget))
+	for field, g := range map[string]model.NewGoal{
+		"name":     thing(long+"!", 100),
+		"price":    thing("Canoe", model.MaxBudget+1),
+		"note":     {GoalDetails: model.GoalDetails{Name: "Canoe", Price: 100, Note: string(make([]rune, 201))}},
+		"category": {GoalDetails: model.GoalDetails{Name: "Canoe", Price: 100, Category: 9999}},
+		"owners":   {GoalDetails: model.GoalDetails{Name: "Canoe", Price: 100, Owners: []int64{99}}},
+		"target":   {GoalDetails: model.GoalDetails{Name: "Canoe", Price: 100, Target: "2027-02-30"}},
+	} {
+		_, err := h.AddGoal(ctx, h.alex, g)
+		refusedField(t, err, field)
+	}
+	_, err := h.AddGoal(ctx, h.alex, thing(" ", 100))
+	refusedField(t, err, "name")
+	_, err = h.AddGoal(ctx, h.alex, thing("Canoe", 0))
+	refusedField(t, err, "price")
+
+	edit := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
+	edit.Owners = nil
+	_, err = h.ChangeGoal(ctx, h.alex, row.ID, edit)
+	refusedField(t, err, "owners")
+}
+
+func TestGoalsASecondChangeOfTheSameDetailsIsToldTheyHaveChanged(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	row := h.add(h.alex, thing("Canoe", 52000))
+	first := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
+	first.Price = 60000
+	second := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
+	second.Name = "Kayak"
+	_, err := h.ChangeGoal(t.Context(), h.alex, row.ID, first)
+	h.must(err)
+	if _, err := h.ChangeGoal(t.Context(), h.sam, row.ID, second); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("the second change gave %v", err)
+	}
+	if got := h.goals(h.alex).Goals[0]; got.Name != "Canoe" || got.Price != 60000 {
+		t.Errorf("%+v", got.GoalDetails)
+	}
+}
+
+func TestGoalsARetrySucceedsAndCountsOnce(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 100000)
+	g.Token, g.First = "add-1", 1000
+	first := h.add(h.alex, g)
+	again := h.add(h.alex, g)
+	if again.ID != first.ID || again.Saved != 1000 || len(h.goals(h.alex).Goals) != 1 {
+		t.Errorf("a retried add gave %+v", again)
+	}
+	// All of Extra: the second try finds none left.
+	all := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 82000, Token: "move-1"}
+	for range 2 {
+		c, err := h.MoveGoalMoney(t.Context(), h.alex, first.ID, all)
+		h.must(err)
+		if c.After.Saved != 83000 {
+			t.Errorf("saved %d", c.After.Saved)
+		}
+	}
+	if extra := h.goals(h.alex).Extra; extra != 0 {
+		t.Errorf("extra %d", extra)
+	}
+}
+
+func TestGoalsTwoPeopleCannotPutInMoreThanThereIs(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	one, two := h.add(h.alex, thing("Canoe", 90000)), h.add(h.alex, thing("Tent", 90000))
+	h.move(h.alex, one.ID, model.AskPutIn, 50000)
+	in := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 50000}
+	if _, err := h.MoveGoalMoney(t.Context(), h.sam, two.ID, in); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("more than Extra gave %v", err)
+	}
+	in.Amount = 40001
+	if _, err := h.MoveGoalMoney(t.Context(), h.sam, one.ID, in); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("more than is needed gave %v", err)
+	}
+	g := thing("Boat", 90000)
+	g.First = 33001
+	if _, err := h.AddGoal(t.Context(), h.sam, g); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("buying now more than Extra gave %v", err)
+	}
+}
+
+func TestGoalsAllOfWhatIsShownCanBeGivenInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	// €1,000 less this leaves an Extra that comes back a cent high from pounds.
+	h.goal(5, 0, "2027-05-03", 5)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	page := h.goals(h.sam)
+	if page.Extra != 69163 {
+		t.Fatalf("extra %d", page.Extra)
+	}
+	row := h.add(h.sam, thing("Canoe", 90000))
+	if c := h.move(h.sam, row.ID, model.AskPutIn, page.Extra); c.After.Saved != page.Extra || h.goals(h.alex).Extra != 0 {
+		t.Errorf("saved %d", c.After.Saved)
+	}
+	if c := h.move(h.sam, row.ID, model.AskTakeOut, page.Extra); c.After.Saved != 0 {
+		t.Errorf("left in it %d", c.After.Saved)
+	}
+	// A price in pounds, then the whole of it as shown.
+	tent := h.add(h.sam, thing("Tent", 10001))
+	if c := h.move(h.sam, tent.ID, model.AskPutIn, tent.Price); c.After.State != model.GoalDone {
+		t.Errorf("%+v", c.After)
+	}
+}
+
+func TestGoalsAmountsOfferedAreRoundInTheCurrencyShownAndWithinTheRoom(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	got, err := h.SuggestGoalPlan(t.Context(), h.sam, model.GoalPlanAsk{Name: "Canoe", Price: 500000})
+	h.must(err)
+	if got.Currency.Code != "GBP" || len(got.Options) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	for _, o := range got.Options {
+		if o.Amount%100 != 0 || o.Amount > got.Room || o.Finish == "" {
+			t.Errorf("offered %+v within %d", o, got.Room)
+		}
+	}
+	row := h.add(h.sam, thing("Tent", 500000))
+	if s := row.Suggested; s == nil || s.Amount%100 != 0 || s.Amount != got.Options[1].Amount || row.Saving != 0 || row.Finish != "" {
+		t.Errorf("suggested %+v for %+v", row.Suggested, row)
+	}
+	dated := thing("Boat", 50000)
+	dated.Target = "2027-09-01"
+	if s := h.add(h.sam, dated).Suggested; s == nil || s.Amount%100 != 0 || s.Finish > dated.Target {
+		t.Errorf("towards a date, suggested %+v", s)
+	}
+}
+
+func TestGoalsSavingStartsNextWeekAndTakesAtMostTheWholeBudget(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Washing machine", 52000)
+	g.Saving = 2000
+	row := h.add(h.alex, g)
+	page := h.goals(h.alex)
+	if row.Saving != 2000 || row.Finish != "2027-11-01" || row.Periods != 26 || page.First != "2027-05-10" ||
+		page.NextBudget == nil || *page.NextBudget != 18000 || page.Saved != 0 || page.Saving != 2000 || *page.Budget != 20000 {
+		t.Errorf("%+v, %+v", row, page)
+	}
+	if now := h.period(h.alex, 0).Period; *now.Budget != 20000 {
+		t.Errorf("this week's budget %d", *now.Budget)
+	}
+
+	// The rest of the budget, however much is asked for, by amount or by date.
+	other := h.add(h.alex, thing("Canoe", 500000))
+	amount, soon := model.Cents(99999), model.Date("2027-05-11")
+	if got := h.saving(h.alex, other.ID, model.GoalSavingInput{Amount: &amount}); got.Saving != 18000 {
+		t.Errorf("asked for more than there is, saves %d", got.Saving)
+	}
+	if got := h.saving(h.alex, other.ID, model.GoalSavingInput{Target: &soon}); got.Saving != 18000 || got.Target != soon {
+		t.Errorf("by a date too soon, saves %d towards %s", got.Saving, got.Target)
+	}
+	later := model.Date("2027-05-31")
+	if got := h.saving(h.alex, row.ID, model.GoalSavingInput{Target: &later}); got.Saving != 2000 || got.Finish > "2027-11-01" {
+		t.Errorf("by a date, with no room to grow: %+v", got)
+	}
+
+	yes, no := true, false
+	h.saving(h.alex, row.ID, model.GoalSavingInput{Paused: &yes})
+	all := model.Cents(20000)
+	h.saving(h.alex, other.ID, model.GoalSavingInput{Amount: &all})
+	if _, err := h.SetGoalSaving(t.Context(), h.sam, row.ID, model.GoalSavingInput{Paused: &no}); !errors.Is(err, model.ErrNoRoom) {
+		t.Errorf("resuming without room gave %v", err)
+	}
+	third := thing("Tent", 100)
+	third.Saving = 100
+	if _, err := h.AddGoal(t.Context(), h.alex, third); !errors.Is(err, model.ErrNoRoom) {
+		t.Errorf("adding with saving and no room gave %v", err)
+	}
+}
+
+func TestGoalsTakingOutOfAReachedGoalStartsItsSavingAgain(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 30000)
+	g.Saving, g.First = 1000, 29000
+	row := h.add(h.alex, g)
+	h.move(h.alex, row.ID, model.AskPutIn, 1000)
+	if got := h.goals(h.alex); got.Goals[0].State != model.GoalDone || got.Saving != 0 {
+		t.Errorf("reached: %+v", got)
+	}
+	out := h.move(h.alex, row.ID, model.AskTakeOut, 5000)
+	if out.After.State != model.GoalSaving || out.After.Saving != 1000 || h.goals(h.alex).Saving != 1000 {
+		t.Errorf("after taking out: %+v", out.After)
+	}
+}
+
+func TestGoalsAPriceLoweredBelowWhatIsSavedLeavesTheMoneyInTheGoal(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 30000)
+	g.First = 20000
+	row := h.add(h.alex, g)
+	edit := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
+	edit.Price = 15000
+	c, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
+	h.must(err)
+	if c.After.State != model.GoalDone || c.After.Saved != 20000 || h.goals(h.alex).Extra != 63000 {
+		t.Errorf("%+v", c.After)
+	}
+}
+
+func TestGoalsAGoalFarOffIsOfferedAnAmountThatBringsItWithinFiveYears(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 90000)
+	g.Saving = 200
+	row := h.add(h.alex, g)
+	if row.Finish <= "2032-05-04" || row.Nearer != 400 {
+		t.Fatalf("finish %s, nearer %d", row.Finish, row.Nearer)
+	}
+	if got := h.saving(h.alex, row.ID, model.GoalSavingInput{Amount: &row.Nearer}); got.Finish > "2032-05-04" || got.Nearer != 0 {
+		t.Errorf("finish %s, nearer %d", got.Finish, got.Nearer)
+	}
+	if beyond := h.add(h.alex, thing("Island", 100000000)); beyond.Nearer != 0 {
+		t.Errorf("nothing within room brings it back, yet %d", beyond.Nearer)
+	}
+}
+
+// limited is a goal home where Sam sees the current week only, with a canoe that had money in it in April.
+func limited(t *testing.T) (*home, int64) {
+	t.Helper()
+	// Last week has €170 left over.
+	h := goalHome(t, bought("2027-04-27", "1111", 3000))
+	h.goal(90000, 0, "2027-04-20", 5000)
+	h.limit(h.sam, model.LookBackPeriod)
+	return h, h.goals(h.alex).Goals[0].ID
+}
+
+func TestGoalsALookBackShortensTheHistoryAndNotWhatIsSaved(t *testing.T) {
+	t.Parallel()
+	h, id := limited(t)
+	h.move(h.alex, id, model.AskPutIn, 100)
+	all, some := h.goals(h.alex).Goals[0], h.goals(h.sam).Goals[0]
+	if len(all.History) != 2 || len(some.History) != 1 || some.Saved != 5100 || some.History[0].Day != "2027-05-04" {
+		t.Errorf("Alex %+v, Sam %+v", all.History, some)
+	}
+}
+
+func TestGoalsTheLeftoverIsOfferedOnceAndNotPastALookBack(t *testing.T) {
+	t.Parallel()
+	h, id := limited(t)
+	offer := h.goals(h.alex).Leftover
+	if offer == nil || offer.Amount != 17000 || !h.goals(h.alex).Waiting {
+		t.Fatalf("offered %+v", offer)
+	}
+	if got := h.goals(h.sam).Leftover; got != nil {
+		t.Errorf("Sam is offered %+v", got)
+	}
+	take := model.GoalMoneyInput{Kind: model.AskLeftover, Amount: offer.Amount}
+	if _, err := h.MoveGoalMoney(t.Context(), h.sam, id, take); !errors.Is(err, model.ErrNoLeftover) {
+		t.Errorf("Sam taking it gave %v", err)
+	}
+	// A goal that needs less than the offer takes what it needs, and that was the offer.
+	small := h.add(h.alex, thing("Tent", 700))
+	c := h.move(h.alex, small.ID, model.AskLeftover, offer.Amount)
+	if c.After.Saved != 700 || c.After.History[0].Kind != model.MoveLeftover || h.goals(h.alex).Leftover != nil {
+		t.Errorf("%+v", c.After)
+	}
+	if _, err := h.MoveGoalMoney(t.Context(), h.alex, id, take); !errors.Is(err, model.ErrNoLeftover) {
+		t.Errorf("taking it again gave %v", err)
+	}
+}
+
+// purchaseOf is the id of the one purchase of this amount that Alex sees.
+func (h *home) purchaseOf(amount model.Cents) string {
+	h.t.Helper()
+	list, err := h.Purchases(h.t.Context(), h.alex, "2027-01-01", "")
+	h.must(err)
+	for _, p := range list.Purchases {
+		if p.Amount == amount {
+			return p.ID
+		}
+	}
+	h.t.Fatalf("no purchase of %d", amount)
+	return ""
+}
+
+// shopping is a goal home with a purchase from April and one from this week, and Sam seeing this week only.
+func shopping(t *testing.T) (h *home, old, recent string, first, second int64) {
+	t.Helper()
+	h = goalHome(t)
+	h.now = h.now.Add(time.Hour)
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	h.read(l.Connections[0].ID, counted("main", 100000, bought("2027-04-20", "1111", 700), bought("2027-05-03", "1111", 3000)))
+	old, recent = h.purchaseOf(700), h.purchaseOf(3000)
+	h.limit(h.sam, model.LookBackPeriod)
+	return h, old, recent, h.add(h.alex, thing("Canoe", 3000)).ID, h.add(h.alex, thing("Tent", 700)).ID
+}
+
+func listed(t *testing.T, h *home, p model.Person, id int64) []string {
+	t.Helper()
+	list, err := h.GoalPurchases(t.Context(), p, id)
+	h.must(err)
+	var out []string
+	for _, one := range list.Purchases {
+		out = append(out, one.ID)
+	}
+	return out
+}
+
+func TestGoalsAPurchaseThePersonMayNotSeeIsNeitherListedNorPickedNorToldOf(t *testing.T) {
+	t.Parallel()
+	h, old, recent, canoe, tent := shopping(t)
+	ctx := t.Context()
+	if got := listed(t, h, h.sam, canoe); !slices.Equal(got, []string{recent}) {
+		t.Errorf("Sam may pick %v", got)
+	}
+	_, hidden := h.MarkGoalBought(ctx, h.sam, canoe, old)
+	_, unknown := h.MarkGoalBought(ctx, h.sam, canoe, "no such purchase")
+	if !errors.Is(hidden, model.ErrNotFound) || !errors.Is(unknown, model.ErrNotFound) {
+		t.Errorf("hidden %v, unknown %v", hidden, unknown)
+	}
+	_, err := h.MarkGoalBought(ctx, h.alex, tent, old)
+	h.must(err)
+	// Tied to another goal, and still no more than not found to who cannot see it.
+	if _, err := h.MarkGoalBought(ctx, h.sam, canoe, old); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a hidden taken one gave %v", err)
+	}
+	if got := h.goals(h.sam).Goals[1]; got.Purchase != "" {
+		t.Errorf("Sam is told of %s", got.Purchase)
+	}
+	// Nor does naming none take it off.
+	_, err = h.MarkGoalBought(ctx, h.sam, tent, "")
+	h.must(err)
+	if got := h.goals(h.alex).Goals[1].Purchase; got != old {
+		t.Errorf("the tent's purchase is %q", got)
+	}
+}
+
+func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
+	t.Parallel()
+	h, old, recent, canoe, tent := shopping(t)
+	ctx := t.Context()
+	h.move(h.alex, canoe, model.AskPutIn, 3000)
+	c, err := h.MarkGoalBought(ctx, h.alex, canoe, "")
+	h.must(err)
+	if c.After.Purchase != "" || c.After.Saved != 0 || c.After.Bought != "2027-05-04" {
+		t.Errorf("bought %+v", c.After)
+	}
+	c, err = h.MarkGoalBought(ctx, h.alex, canoe, recent)
+	h.must(err)
+	if c.After.Purchase != recent || len(c.After.History) != 2 {
+		t.Errorf("picked later %+v", c.After)
+	}
+	if spent := h.period(h.alex, 0).Period.Spent; spent != 0 {
+		t.Errorf("this week's spending %d still has the canoe", spent)
+	}
+	// It stays among those to pick for its own goal only.
+	if got := listed(t, h, h.alex, canoe); !slices.Equal(got, []string{recent, old}) {
+		t.Errorf("the canoe may be %v", got)
+	}
+	if got := listed(t, h, h.alex, tent); !slices.Equal(got, []string{old}) {
+		t.Errorf("the tent may be %v", got)
+	}
+	if _, err := h.MarkGoalBought(ctx, h.alex, tent, recent); !errors.Is(err, model.ErrPurchaseTaken) {
+		t.Errorf("taking the canoe's gave %v", err)
+	}
+	if _, err := h.MoveGoalMoney(ctx, h.alex, canoe, model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 1}); !errors.Is(err, model.ErrBought) {
+		t.Errorf("putting into a bought goal gave %v", err)
+	}
+	c, err = h.MarkGoalBought(ctx, h.alex, canoe, "")
+	h.must(err)
+	if c.After.Purchase != "" || h.period(h.alex, 0).Period.Spent != 0 {
+		t.Errorf("untied: %+v", c.After)
+	}
+	// Once left out and untied, it no longer counts, so it is not offered again.
+	if got := listed(t, h, h.alex, tent); !slices.Equal(got, []string{old}) {
+		t.Errorf("after untying the tent may be %v", got)
+	}
+}
+
+func TestGoalsRemovingAGoalReturnsItsMoney(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 30000)
+	g.First, g.Saving = 20000, 1000
+	row := h.add(h.alex, g)
+	c, err := h.RemoveGoal(t.Context(), h.sam, row.ID)
+	h.must(err)
+	page := h.goals(h.alex)
+	if c.Before.Saved != 20000 || c.After != nil || len(page.Goals) != 0 || page.Extra != 83000 || page.Saved != 0 || page.Saving != 0 || page.NextBudget != nil {
+		t.Errorf("%+v, %+v", c, page)
+	}
+	if _, err := h.RemoveGoal(t.Context(), h.sam, row.ID); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("removing it again gave %v", err)
+	}
+}
+
+func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	_, err := h.store.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{
+			Add:   &model.Goal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: 9000, Owners: []int64{h.alex.ID}}, Currency: "USD", Added: h.now},
+			Moves: []model.GoalMove{{Day: "2027-05-03", Kind: model.MovePutIn, Amount: 500}},
+		}, nil
+	})
+	h.must(err)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.alex, "GBP")
+	page := h.goals(h.alex)
+	row := page.Goals[0]
+	if !row.Dormant || row.Currency.Code != "USD" || row.Price != 9000 || row.Saved != 500 || page.Saved != 0 {
+		t.Errorf("%+v, saved %d", row, page.Saved)
+	}
+	if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, model.GoalMoneyInput{Kind: model.AskTakeOut, Amount: 100}); !errors.Is(err, model.ErrOtherCurrency) {
+		t.Errorf("taking out gave %v", err)
+	}
+	if _, err := h.MarkGoalBought(t.Context(), h.alex, row.ID, ""); !errors.Is(err, model.ErrOtherCurrency) {
+		t.Errorf("buying gave %v", err)
+	}
+	_, err = h.RemoveGoal(t.Context(), h.alex, row.ID)
+	h.must(err)
+}

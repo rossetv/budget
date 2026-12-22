@@ -337,23 +337,24 @@ func roundDown(amount, unit model.Cents) model.Cents {
 	}
 }
 
-func (r *Rules) Presets(remaining model.Cents) []model.GoalPreset {
+func (r *Rules) Presets(id int64, remaining model.Cents, in model.Currency, show func(model.Cents) model.Cents) []model.GoalPreset {
 	_, budget := r.Next()
 	if budget == nil || remaining <= 0 {
 		return nil
 	}
 	unit := model.Cents(1)
-	for range r.currency.Decimals {
+	for range in.Decimals {
 		unit *= 10
 	}
-	most := min(r.Room(0), remaining) / unit * unit
+	most := show(min(r.Room(id), remaining)) / unit * unit
 	if most < 3*unit {
 		return nil
 	}
-	left := r.goals.at.usuallyLeft()
+	left := show(r.goals.at.usuallyLeft())
 	from := [3]model.Cents{left / 4, left / 2, left / 4 * 3}
 	if left == 0 {
-		from = [3]model.Cents{*budget / 20, *budget / 10, *budget * 3 / 20}
+		whole := show(*budget)
+		from = [3]model.Cents{whole / 20, whole / 10, whole * 3 / 20}
 	}
 	out := []model.GoalPreset{{Kind: model.PresetEasy}, {Kind: model.PresetBalanced}, {Kind: model.PresetFast}}
 	var last model.Cents

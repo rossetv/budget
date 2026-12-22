@@ -487,8 +487,9 @@ type GoalRules interface {
 	Room(id int64) Cents
 	// Convert gives an amount each period of one length as one of another.
 	Convert(amount Cents, from, to Length) Cents
-	// Presets are the amounts to start from for a price still to save; none without a budget or room.
-	Presets(remaining Cents) []GoalPreset
+	// Presets are the amounts to start from for a goal's price still to save, an id of 0 being a new goal; none
+	// without a budget or room. They are round amounts of the currency in, which show translates into.
+	Presets(id int64, remaining Cents, in Currency, show func(Cents) Cents) []GoalPreset
 	// Finish says how many periods an amount takes, and the first day of the last one. amount is above 0.
 	Finish(remaining, amount Cents) (periods int, last Date)
 	// AmountBy is the amount each period that saves remaining by a day, or the most a goal can take.

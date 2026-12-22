@@ -32,7 +32,12 @@ type GoalRow struct {
 	Off      int       `json:"off"`
 	Ready    bool      `json:"ready"` // Extra could pay for the rest
 	Bought   Date      `json:"bought"`
-	Purchase string    `json:"purchase"` // Purchase.ID, empty for none
+	Purchase string    `json:"purchase"` // Purchase.ID, empty for none and for one the person may not see
+	// Suggested is a way to save for a goal with no saving yet, nil when there is none.
+	Suggested *GoalOption `json:"suggested"`
+	// Nearer is the amount each period that brings a finish more than five years off, Finish or Suggested's,
+	// within five years; 0 when it is not so far off or no amount within Room does.
+	Nearer Cents `json:"nearer"`
 	// History is newest first, and only as far back as the person may see.
 	History []GoalEntry `json:"history"`
 }
