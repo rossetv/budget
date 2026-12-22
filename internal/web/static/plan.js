@@ -224,8 +224,8 @@
       lead: (ticked) =>
         ticked.length ? `${names(ticked)} can look at your plan, and not change it.` : 'Only you see your plan.',
       note: (one, on) => (one.id === month.owner ? 'It’s your plan' : on ? 'Can look at it' : 'Can’t see it'),
-      below: (ticked) =>
-        ticked.length > 0 && h('p.hint', 'It doesn’t name an account to anyone who may not see it.'),
+      below: () =>
+        h('p.hint', 'Anyone you tick sees what was paid and when, but never the name of an account they may not see.'),
       save: async (people, was) => {
         await write('PUT', '/api/plan/viewers', { people, was }, () => saved(people));
         budget.reread();

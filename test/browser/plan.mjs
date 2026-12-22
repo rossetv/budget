@@ -87,6 +87,7 @@ export default async function plan(helpers) {
       await openPlan(page);
       await tap(page, 'button.row', 'Who sees your plan');
       await page.until(`heading_() === 'Who sees your plan'`, 'who sees the plan');
+      await page.until(`!!byText_('.hint', 'Anyone you tick sees what was paid and when', top_())`, 'what a viewer sees, said before any tick');
       await page.run(`byText_('label.way', 'Sam', top_()).querySelector('input').click()`);
       await page.until(`!!byText_('.hint', 'Sam can look at your plan', top_())`, 'the tick to be saved');
       await page.run(`top_().querySelector('button.backto').click()`);
