@@ -916,9 +916,6 @@ li.topup .buy {
   touch-action: pan-y;
   padding: 4px 24px 34px;
 }
-.over.ins {
-  padding: 0;
-}
 .veil {
   position: absolute;
   inset: 0;
@@ -1418,14 +1415,14 @@ button.row:hover > svg {
   animation: none;
 }
 .sync {
-  max-width: calc(100% - 155px);
+  max-width: calc(100% - 100px);
 }
 .cap h1 > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .cap h1 {
-  max-width: calc(100% - 155px);
+  max-width: calc(100% - 100px);
 }
 .split > div {
   height: auto;
