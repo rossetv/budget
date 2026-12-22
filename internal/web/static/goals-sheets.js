@@ -1,0 +1,1220 @@
+'use strict';
+// The sheets opened from the goals page: a new goal, one goal and all that can be done with it, and the card at its
+// full price.
+//
+// budget.goalSheets
+//   add()  open(id)  putIn(id)  takeOut(id)  celebrate(id, 'half' | 'done')
+{
+  const { $, $$, h, vars, icons, catIcon, drawing, wait, toast, shake, face, cash, parseAmount, writeNumber, currencySymbol } = kit;
+  const { day, daysBetween, field, choices, didNotLoad } = kit;
+  const G = budget.goals;
+
+  const ico = (shapes, width = 2) =>
+    drawing(
+      `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`,
+    );
+  const marks = {
+    out: ico('<path d="M5.5 14.5 14.5 5.5M7.5 5.5h7v7"></path>'),
+    pause: ico('<path d="M7.5 5v10M12.5 5v10"></path>', 2.2),
+    resume: ico('<path d="M7 5.2v9.6l8-4.8z"></path>', 1.9),
+    pen: ico('<path d="M4 15.5h3.2L16 6.7a2.3 2.3 0 0 0-3.2-3.2L4 12.3z"></path><path d="m11.6 4.7 3.2 3.2"></path>', 1.7),
+    flag: ico('<path d="M5.5 17V3.5M5.5 4h9l-2.2 3 2.2 3h-9"></path>', 1.8),
+  };
+
+  const data = () => G.data();
+  const { money } = G;
+
+  // ---- figures as they are typed
+
+  const decimals = () => data().currency.decimals;
+  const unitAmount = () => 10 ** decimals();
+  const symbol = () => currencySymbol(data().currency.code);
+  // A figure as a field shows it. full keeps the decimals of a whole one.
+  const written = (amount, full) => {
+    const digits = decimals();
+    return writeNumber(amount / 10 ** digits, digits, { least: full || amount % 10 ** digits ? digits : 0, grouped: true });
+  };
+  const read = (input) => parseAmount(input.value, decimals());
+
+  // Takes only what can be read as a figure, and parts its thousands as it is typed, unless the person puts their
+  // own marks in.
+  function figure(input, onTyped) {
+    let was = input.value;
+    let own = false;
+    input.addEventListener('beforeinput', () => (was = input.value));
+    input.addEventListener('input', (e) => {
+      if (!input.value) own = false;
+      if (e.data?.includes(',') || /Paste|Drop|Replacement/.test(e.inputType)) own = true;
+      const grouping = !own && writeNumber(1.5, 1).includes('.');
+      const typed = grouping ? input.value.replaceAll(',', '') : input.value;
+      if (typed.trim() && !/^[.,]$/.test(typed) && parseAmount(typed, decimals()) === null) {
+        input.value = was;
+        return;
+      }
+      if (grouping && /^\d*(\.\d*)?$/.test(typed)) group(input, typed);
+      onTyped(read(input) || 0);
+    });
+  }
+  // Writes the thousands apart, leaving the caret after the same digit.
+  function group(input, plain) {
+    const [whole, ...rest] = plain.split('.');
+    const out =
+      whole.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (rest.length ? `.${rest.join('.')}` : '');
+    if (out === input.value) return;
+    const before = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/[^\d.]/g, '').length;
+    input.value = out;
+    let seen = 0;
+    let at = 0;
+    while (at < out.length && seen < before) if (/[\d.]/.test(out[at++])) seen++;
+    input.setSelectionRange(at, at);
+  }
+  const figureInput = (attributes) => h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attributes });
+
+  // A day field that shows its day as the app says it.
+  function dayField(attributes) {
+    const input = h('input', { type: 'date', ...attributes });
+    const shown = h('span.shown');
+    const paint = () => {
+      shown.textContent = input.value ? G.date(input.value) : '–';
+    };
+    input.addEventListener('input', paint);
+    input.addEventListener('click', () => picker(input));
+    paint();
+    return { input, el: h('span.date', shown, icons.calendar(), input), paint };
+  }
+  function picker(input) {
+    try {
+      input.showPicker();
+    } catch {} // the browser opens its own
+  }
+
+  // ---- saving
+
+  // A save that did not hold keeps what was typed, marked, with a way to try again. Without retry, the mark's button
+  // submits the form it is in.
+  function notSaved(failure, before, retry) {
+    const mark = h(
+      'p.gl-failed',
+      { role: 'alert' },
+      h('span', { 'aria-hidden': 'true' }, '!'),
+      h('span', 'Not saved'),
+      h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
+    );
+    before.before(mark);
+    toast(failure.message);
+  }
+  const unmark = (root) => $('.gl-failed', root)?.remove();
+
+  // Sends a form's save: one at a time, and only the sheet still there is closed or marked. held runs once it holds.
+  function sends(form, button, make, held, refused) {
+    let busy = false;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const request = make();
+      if (!request) return;
+      busy = true;
+      unmark(form);
+      button.disabled = true;
+      form.setAttribute('aria-busy', 'true');
+      let answer;
+      try {
+        answer = await G.act(...request);
+      } catch (failure) {
+        busy = false;
+        button.disabled = false;
+        form.removeAttribute('aria-busy');
+        if (!form.isConnected) return toast(`Not saved. ${failure.message}`);
+        notSaved(failure, button);
+        const wrong = failure.field && form.elements.namedItem(failure.field);
+        if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
+        return refused?.(failure);
+      }
+      button.classList.add('done');
+      await held(answer, G.load(), form);
+    });
+  }
+  // Closes the sheet the form is in, once its tick has shown.
+  async function done(form) {
+    await wait(420);
+    if (form.isConnected) budget.shut();
+  }
+
+  // Runs once no sheet covers the page.
+  function afterSheet(run) {
+    const sheet = budget.sheet;
+    if (sheet.hidden) return run();
+    const watch = new MutationObserver(() => {
+      if (!sheet.hidden) return;
+      watch.disconnect();
+      run();
+    });
+    watch.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  // A sheet raised over another has nothing on the page to give the focus back to, so what opened the first is kept.
+  function raise(title, body) {
+    const opener = budget.sheet.hidden && document.activeElement?.dataset.key;
+    budget.raise([title, body], { cls: 'gl-sheet' });
+    if (!opener) return;
+    afterSheet(() => {
+      if (document.activeElement === document.body) {
+        $(`[data-key="${opener}"]`, budget.stack.at(-1)?.el)?.focus({ preventScroll: true });
+      }
+    });
+  }
+  const heading = (text) => h('h2', { id: 'sheet-title' }, text);
+  // A title with the goal it is about under it.
+  const titleFor = (text, goal) =>
+    h('.titlebox', heading(text), h('small.bankname.gl-for', G.catTile(goal), h('span', goal.name)));
+
+  // ---- the planner: an amount each period and a finish date, two ways into one plan. The slider and the amounts to
+  // start from only fill the first.
+
+  // The slider runs from half a unit to the most, finer at the low end, where most amounts are.
+  const STEPS = [
+    [20, 0.5],
+    [100, 1],
+    [500, 5],
+    [2000, 10],
+    [10000, 50],
+    [100000, 500],
+    [Infinity, 5000],
+  ];
+  const TOP = 1000;
+  const stepAt = (amount) =>
+    Math.max(1, Math.round(STEPS.find(([to]) => amount / unitAmount() < to)[1] * unitAmount()));
+  const tidy = (amount) => Math.max(stepAt(amount), Math.round(amount / stepAt(amount)) * stepAt(amount));
+  const yearsOff = (of) => daysBetween(data().today, of) / 365.25;
+  const planDate = (of) => (yearsOff(of) > 99 ? '99 yr+' : yearsOff(of) > 5 ? `${Math.round(yearsOff(of))} yr` : G.date(of));
+  const share = (part) => (part < 0.01 ? '<1%' : G.pct(part));
+  const upTo = (amount) => `Up to ${money(amount)}`;
+  const KINDS = { easy: 'Easy', balanced: 'Balanced', fast: 'Fast' };
+
+  // room is the most the goal can take each period. A null amount starts at the balanced one.
+  function planner({ room, saved = 0, amount: chosen = null, target = '', onPick }) {
+    const { every, first, budget: whole, presets } = data();
+    const box = h('.gl-planner');
+    let remaining = 0; // nothing until there is a price
+    // The amount follows the date until one is chosen.
+    let byDate = chosen === null && !!target;
+    const most = () => (remaining ? Math.min(room, remaining) : room);
+    const used = () => Math.min(most(), chosen ?? presets.find((p) => p.kind === 'balanced')?.amount ?? most());
+    const low = () => Math.min(Math.max(1, Math.round(unitAmount() / 2)), most());
+    const toPlace = (a) =>
+      !remaining || a <= low() ? 0 : a >= most() ? TOP : (Math.log(a / low()) / Math.log(most() / low())) * TOP;
+    const toAmount = (v) => (v >= TOP ? most() : Math.min(most(), tidy(low() * (most() / low()) ** (v / TOP))));
+
+    const input = figureInput({ name: 'saving', placeholder: '0', 'aria-label': `Each ${every}` });
+    const part = h('small', { 'aria-live': 'polite' });
+    const date = h('input', { type: 'date', name: 'target', min: first, 'aria-label': 'Finish' });
+    const shown = h('span.shown');
+    const count = h('small');
+    const due = h('small.gl-due');
+    const range = h('input.gl-range', { type: 'range', min: 0, max: TOP, step: 1, 'aria-label': `Each ${every}` });
+    const chips = h('.gl-presets', { role: 'group', 'aria-label': 'Start from' });
+    box.append(
+      h(
+        '.gl-pair',
+        h('.gl-side', h('span.gl-lab', `Each ${every}`), h('label.gl-box.gl-each', h('span.unit', symbol()), input), part),
+        h('.gl-side', h('span.gl-lab', 'Finish'), h('label.gl-box.gl-by', shown, icons.calendar(), date), count, due),
+      ),
+      range,
+      chips,
+    );
+
+    // Each is cut to what the goal can take, and two cut to the same amount show once. The buttons stay while their
+    // amounts do, so that a press is not lost to a redraw.
+    let offering = '';
+    function paintChips(amount) {
+      const offered = new Map();
+      for (const preset of presets) {
+        const cut = Math.min(preset.amount, most());
+        if (cut > 0 && !offered.has(cut)) offered.set(cut, preset.kind);
+      }
+      const key = [...offered].join();
+      if (key !== offering) {
+        offering = key;
+        chips.replaceChildren(
+          ...[...offered].map(([cut, kind]) =>
+            h(
+              'button',
+              { type: 'button', value: cut, onclick: () => pick(cut) },
+              h('span', KINDS[kind]),
+              h('b', money(cut)),
+            ),
+          ),
+        );
+        chips.hidden = !offered.size;
+      }
+      for (const chip of chips.children) chip.setAttribute('aria-pressed', String(Number(chip.value) === amount));
+    }
+
+    // from: the control being used, which is left as the person has it
+    function paint(from) {
+      const amount = used();
+      const plan = remaining > 0 && amount > 0 ? G.finishFor(amount, remaining) : null;
+      if (from !== input) input.value = amount ? written(amount) : '';
+      input.parentNode.classList.toggle('long', input.value.length > 7);
+      if (from !== range) range.value = toPlace(amount);
+      range.disabled = !remaining;
+      vars(range, { '--v': `${(range.value / TOP) * 100}%` });
+      range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
+      shown.textContent = plan ? planDate(plan.date) : '–';
+      shown.classList.toggle('blank', !plan);
+      count.textContent = plan ? G.count(plan.periods) : '';
+      part.textContent = amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
+      due.replaceChildren(...(target && !(plan && plan.date === target) ? [marks.flag(), G.date(target)] : []));
+      if (from !== date) date.value = target;
+      paintChips(amount);
+      onPick(plan && { amount, target, date: plan.date });
+    }
+    function pick(amount, from) {
+      chosen = amount;
+      byDate = false;
+      paint(from);
+    }
+    figure(input, (typed) => {
+      if (typed <= most()) return pick(typed, input);
+      pick(most());
+      part.textContent = upTo(most()); // until the next change, or the field is left
+    });
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('blur', () => paint());
+    range.addEventListener('input', () => pick(toAmount(+range.value), range));
+    range.addEventListener('keydown', (e) => {
+      const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (!way) return;
+      e.preventDefault();
+      pick(Math.max(low(), Math.min(most(), used() + way * stepAt(used()))));
+    });
+    date.addEventListener('input', () => {
+      target = date.value && date.value < first ? first : date.value;
+      if (target && remaining) chosen = G.amountFor(target, remaining);
+      byDate = !!target;
+      paint(date);
+    });
+    date.addEventListener('click', () => picker(date));
+
+    box.update = (price) => {
+      remaining = Math.max(0, (price || 0) - saved);
+      if (byDate && remaining) chosen = G.amountFor(target, remaining);
+      paint();
+    };
+    return box;
+  }
+
+  // No budget to save from, or the other goals take all of it: money can still go in from Extra, now.
+  function fromExtra({ onPut }) {
+    const extra = Math.max(0, data().extra);
+    const input = figureInput({ name: 'first', placeholder: '0', 'aria-label': 'Put in' });
+    const label = h('span.gl-lab', { 'aria-live': 'polite' }, 'Put in');
+    const after = h('b');
+    const box = h(
+      '.gl-planner.gl-fromextra',
+      h('.gl-side', label, h('label.gl-box.gl-each', h('span.unit', symbol()), input)),
+      h('.gl-side', h('span.gl-lab', 'Extra'), h('.gl-rest', after)),
+    );
+    let price = 0;
+    let amount = 0;
+    const most = () => Math.min(extra, price || extra);
+    const paint = () => {
+      after.replaceChildren(money(data().extra), ...(amount ? [h('span.approx', ' → '), money(extra - amount)] : []));
+      input.parentNode.classList.toggle('long', input.value.length > 7);
+      onPut(amount);
+    };
+    const cut = () => {
+      if (amount > most()) input.value = written((amount = most()));
+    };
+    input.disabled = !extra;
+    input.addEventListener('focus', () => input.select());
+    figure(input, (typed) => {
+      amount = typed;
+      const over = amount > most();
+      cut();
+      label.textContent = over ? upTo(amount) : 'Put in';
+      paint();
+    });
+    box.update = (to) => {
+      price = to || 0;
+      cut();
+      paint();
+    };
+    return box;
+  }
+
+  // ---- a new goal
+
+  const spendingCategories = () => data().categories.filter((c) => !c.income);
+  function categoryGrid(chosen) {
+    return h(
+      '.icongrid',
+      { role: 'radiogroup', 'aria-label': 'Category' },
+      spendingCategories().map((c) =>
+        h(
+          'label.ico',
+          { title: c.name },
+          h('input', { type: 'radio', name: 'category', value: c.id, checked: c.id === chosen, 'aria-label': c.name }),
+          catIcon(c.icon),
+        ),
+      ),
+    );
+  }
+
+  function add() {
+    if (!data()) return;
+    const d = data();
+    const planned = d.budget != null && d.room > 0;
+    const state = { pick: null, first: 0, price: 0, way: 'now', owners: [d.me] };
+
+    const name = h('input.gl-name', {
+      type: 'text',
+      name: 'name',
+      maxlength: 40,
+      autocomplete: 'off',
+      placeholder: 'Washing machine',
+      'aria-label': 'Name',
+    });
+    const price = figureInput({ name: 'price', placeholder: '0', 'aria-label': 'Price' });
+    price.classList.add('gl-price');
+
+    const cats = categoryGrid(0);
+    cats.classList.add('gl-cats');
+    cats.hidden = true;
+    const chosen = () => Number($('input:checked', cats)?.value || 0);
+    const tile = h('button.gl-cat', { type: 'button', 'aria-expanded': 'false', onclick: () => openCats(cats.hidden) });
+    function paintTile() {
+      const of = G.category(chosen());
+      tile.replaceChildren(of ? catIcon(of.icon) : icons.uncat());
+      tile.classList.toggle('unset', !of);
+      tile.setAttribute('aria-label', of ? `Category: ${of.name}` : 'Category');
+    }
+    function openCats(open) {
+      cats.hidden = !open;
+      tile.setAttribute('aria-expanded', String(open));
+    }
+    cats.addEventListener('change', paintTile);
+    // A click or a tap picks and closes; arrow keys only move through them.
+    cats.addEventListener('click', (e) => e.detail > 0 && openCats(false));
+    cats.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      openCats(false);
+      tile.focus();
+    });
+
+    const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Optional' });
+    const wanted = !planned && dayField({ name: 'target', min: d.today, 'aria-label': 'Date' });
+
+    const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
+    function paintPeople() {
+      const focused = [...who.children].indexOf(document.activeElement);
+      who.replaceChildren(
+        ...d.people.map((p) => {
+          const on = state.owners.includes(p.id);
+          return h(
+            'button.gl-person',
+            {
+              type: 'button',
+              'aria-pressed': String(on),
+              'aria-label': p.name,
+              onclick: () => {
+                if (on && state.owners.length === 1) return toast('At least one owner');
+                state.owners = on ? state.owners.filter((id) => id !== p.id) : [...state.owners, p.id];
+                paintPeople();
+              },
+            },
+            h('span.gl-pface', face(p, 'sm'), h('i', icons.tick())),
+          );
+        }),
+      );
+      who.children[focused]?.focus({ preventScroll: true });
+    }
+
+    const go = h('button.btn.main.wide', { type: 'submit' }, h('span', 'Add'), icons.tick());
+    const plan = planned
+      ? planner({
+          room: d.room,
+          onPick: (pick) => {
+            state.pick = pick;
+            paintGo();
+          },
+        })
+      : fromExtra({
+          onPut: (amount) => {
+            state.first = amount;
+            paintGo();
+          },
+        });
+    // When Extra covers the price there are two ways, one on show at a time.
+    const ways = budget.segments(
+      'way',
+      [
+        ['now', 'Buy now'],
+        ['save', 'Save up'],
+      ],
+      'now',
+      (way) => {
+        state.way = way;
+        paintWay();
+      },
+      'How',
+      true,
+    );
+    ways.classList.add('gl-ways');
+    const rest = h('.gl-extra.gl-extrarow');
+    const canBuy = () => planned && state.price > 0 && d.extra > 0 && state.price <= d.extra;
+    const buying = () => state.way === 'now' && canBuy();
+    function paintWay() {
+      ways.hidden = !canBuy();
+      plan.hidden = buying();
+      rest.hidden = !buying();
+      if (buying()) {
+        rest.replaceChildren(
+          h('span', 'Extra'),
+          h('b', money(d.extra), h('span.approx', ' → '), money(d.extra - state.price)),
+        );
+      }
+      paintGo();
+    }
+    function paintGo() {
+      go.firstChild.textContent = buying()
+        ? `Buy now · ${money(state.price)}`
+        : state.pick
+          ? `Start ${G.date(d.first)} · ${money(state.pick.amount)} /${G.unit()}`
+          : state.first
+            ? `Put in ${money(state.first)}`
+            : 'Add';
+    }
+
+    const form = h(
+      'form.gl-add',
+      { novalidate: true },
+      h('.gl-namerow', tile, name),
+      cats,
+      h('label.gl-pricerow', h('span.unit', symbol()), price),
+      ways,
+      rest,
+      plan,
+      h('label.gl-line', h('span', 'Note'), note),
+      wanted && h('.gl-line', h('span', 'Date'), wanted.el),
+      d.people.length > 1 && h('.gl-line.gl-for2', h('span', 'Owners'), who),
+      go,
+    );
+
+    // A price waits for a short rest: 5 and 52 on the way to 520 would flash plans nobody asked for.
+    let timer = 0;
+    function paintPrice() {
+      clearTimeout(timer);
+      state.price = read(price) || 0;
+      plan.update(state.price);
+      paintWay();
+    }
+    figure(price, () => {
+      clearTimeout(timer);
+      timer = setTimeout(paintPrice, 140);
+    });
+
+    sends(
+      form,
+      go,
+      () => {
+        if (state.price !== (read(price) || 0)) paintPrice(); // Enter can come before the rest is over
+        if (!name.value.trim()) return void shake(name);
+        if (!state.price) return void shake(price);
+        const buy = buying();
+        const pick = buy ? null : state.pick;
+        return [
+          'POST',
+          '',
+          {
+            name: name.value.trim(),
+            price: state.price,
+            target: pick?.target || wanted?.input?.value || '',
+            category: chosen(),
+            note: note.value.trim(),
+            owners: state.owners,
+            saving: pick?.amount || 0,
+            first: buy ? state.price : state.first,
+          },
+        ];
+      },
+      async (answer, _, sent) => {
+        const goal = answer.after;
+        if (goal && !buying()) {
+          const said = state.pick
+            ? `${money(state.pick.amount)} a ${d.every} from ${G.date(d.first)}`
+            : state.first
+              ? `${money(state.first)} · ${goal.name}`
+              : goal.name;
+          toast(said, true);
+        }
+        await done(sent);
+      },
+    );
+
+    paintTile();
+    paintPeople();
+    paintPrice();
+    raise(heading('New goal'), form);
+    setTimeout(() => form.isConnected && name.focus({ preventScroll: true }), 480);
+  }
+
+  // ---- one goal
+
+  const detailsOf = (goal) => ({
+    name: goal.name,
+    price: goal.price,
+    target: goal.target,
+    category: goal.category,
+    note: goal.note,
+    owners: goal.owners,
+  });
+  // Money in the goal's own currency, which is the person's unless the goal is dormant.
+  const own = (goal, amount) => money(amount, false, goal.currency);
+  // The figure that leads, its decimals smaller.
+  function big(amount, currency) {
+    const text = cash(amount, currency);
+    const at = currency.decimals ? text.lastIndexOf('.') : -1;
+    return at < 0 ? text : [text.slice(0, at), h('small', text.slice(at))];
+  }
+
+  const MOVES = {
+    saved: [() => `Each ${data().every}`, icons.calendar],
+    'put-in': [() => 'Put in', icons.plus],
+    leftover: [() => 'Leftover', icons.in],
+    'taken-out': [() => 'Taken out', marks.out],
+    released: [() => 'Released', icons.tick],
+    returned: [() => 'Returned', marks.out],
+  };
+  function history(goal) {
+    if (!goal.history.length) return h('p.hint', '–');
+    return h(
+      'ul.gl-hist',
+      goal.history.map((entry) => {
+        const [label, glyph] = MOVES[entry.kind];
+        const who = entry.person && G.person(entry.person);
+        const name = who?.name || entry.name;
+        const out = entry.amount < 0;
+        return h(
+          'li.gl-hrow',
+          h('span.gl-hico', glyph()),
+          h('span.t', h('b', label()), h('small', [G.date(entry.day), name].filter(Boolean).join(' · '))),
+          who ? face(who, 'xs') : null,
+          h(`em${out ? '' : '.back'}`, out ? '−' : '+', own(goal, Math.abs(entry.amount))),
+        );
+      }),
+    );
+  }
+
+  const section = (title, ...body) => h('section.gl-dsec', h('h3', title), ...body);
+
+  function open(id, stale) {
+    const found = stale || G.goal(id);
+    if (!found) return;
+    const body = h('.gl-detail');
+    let busy = false;
+
+    // One save at a time. after is where the mark of a failed one goes, redo what tries it again.
+    async function save(after, request, said) {
+      if (busy) return;
+      busy = true;
+      unmark(body);
+      body.setAttribute('aria-busy', 'true');
+      let answer;
+      try {
+        answer = await G.act(...request());
+      } catch (failure) {
+        // What this was drawn from may no longer be so.
+        const moved = ['conflict', 'changed', 'not-found'].includes(failure.code);
+        if (moved) await G.load();
+        busy = false;
+        body.removeAttribute('aria-busy');
+        if (!body.isConnected) return toast(`Not saved. ${failure.message}`);
+        if (moved && !G.goal(id)) {
+          toast(failure.message);
+          return budget.shut();
+        }
+        if (moved) fill(G.goal(id));
+        const at = (moved && $(`[data-after="${after.dataset.after}"]`, body)) || after;
+        return notSaved(failure, at, () => save(at, request, said));
+      }
+      if (said) toast(said, true);
+      const read = await G.load();
+      busy = false;
+      body.removeAttribute('aria-busy');
+      if (!body.isConnected) return;
+      const goal = read ? G.goal(id) : answer.after;
+      if (goal) fill(goal);
+      else budget.shut();
+    }
+
+    function ownerPicker(goal) {
+      return h(
+        '.gl-people',
+        { role: 'group', 'aria-label': 'Owners', 'data-after': 'owners' },
+        data().people.map((p) => {
+          const on = goal.owners.includes(p.id);
+          return h(
+            'button.gl-person',
+            {
+              type: 'button',
+              'aria-pressed': String(on),
+              'data-k': `owner ${p.id}`,
+              onclick: (e) => {
+                if (on && goal.owners.length === 1) return toast('At least one owner');
+                // Made from the goal as it stands when sent, so that a second try goes by what it says by then.
+                save(e.currentTarget.parentNode, () => {
+                  const now = G.goal(id) || goal;
+                  const owners = now.owners.filter((o) => o !== p.id);
+                  if (!on) owners.push(p.id);
+                  return ['PUT', `/${id}`, { ...detailsOf(now), owners, was: detailsOf(now) }];
+                });
+              },
+            },
+            h('span.gl-pface', face(p), h('i', icons.tick())),
+            h('span', p.name),
+          );
+        }),
+      );
+    }
+
+    // The goal's saving, on the same planner as a new one, with a button once it differs from what is kept.
+    function pace(goal) {
+      const d = data();
+      if (goal.room <= 0) {
+        return h(
+          '.gl-extra.gl-only',
+          h('span', 'Extra'),
+          h('b', money(d.extra)),
+          h('button.btn', { type: 'button', disabled: d.extra <= 0, onclick: () => putIn(id) }, h('span', 'Put in')),
+        );
+      }
+      const kept = goal.saving || goal.resume;
+      const remaining = Math.max(0, goal.price - goal.saved);
+      let pick = null;
+      const keep = h('button.btn.main.wide.gl-keep', { type: 'button', hidden: true, 'data-after': 'pace' }, h('span'));
+      keep.addEventListener('click', () => {
+        const to = { amount: pick.amount, ...(pick.target !== goal.target && { target: pick.target }) };
+        save(keep, () => ['PUT', `/${id}/saving`, to], `${money(to.amount)} a ${d.every} from ${G.date(d.first)}`);
+      });
+      const plan = planner({
+        room: goal.room,
+        saved: goal.saved,
+        amount: kept || goal.suggested?.amount || null,
+        target: goal.target,
+        onPick: (x) => {
+          pick = x;
+          keep.hidden = !x || (x.amount === Math.min(kept, remaining) && x.target === goal.target);
+          if (x) keep.firstChild.textContent = `${goal.saving ? 'Change' : 'Start'} ${G.date(d.first)} · ${money(x.amount)} /${G.unit()}`;
+        },
+      });
+      plan.update(goal.price);
+      return h('.gl-bpace', plan, keep);
+    }
+
+    function head(goal) {
+      const bought = goal.state === 'bought';
+      const part = bought ? 1 : Math.min(1, goal.saved / goal.price);
+      return h(
+        '.gl-dhead',
+        h(
+          '.gl-dfig',
+          h('p.paid', big(bought ? goal.price : goal.saved, goal.currency)),
+          h('p.orig', bought ? goal.bought && G.date(goal.bought) : `of ${own(goal, goal.price)}`),
+        ),
+        h('span.gl-dring', G.ring(`sheet-${id}`, part, { size: 64, width: 5 }), G.catTile(goal)),
+      );
+    }
+
+    function actions(goal) {
+      const d = data();
+      const act = (key, label, glyph, onclick, off) =>
+        h(
+          'button.gl-act',
+          { type: 'button', 'data-k': key, onclick, disabled: off },
+          h('span.gl-actdot', glyph),
+          h('span', label),
+        );
+      const full = goal.state === 'done';
+      // A pause is asked for by its own name, so that the same press can be tried again.
+      const pause = (paused, e) =>
+        save(e.currentTarget.parentNode, () => ['PUT', `/${id}/saving`, { paused }]);
+      return h(
+        '.gl-acts',
+        { 'data-after': 'acts' },
+        act('put', goal.ready ? 'Buy now' : 'Put in', goal.ready ? icons.tick() : icons.plus(), () => putIn(id), full || d.extra <= 0),
+        act('out', 'Take out', marks.out(), () => takeOut(id), !goal.saved),
+        goal.resume
+          ? act('pause', 'Resume', marks.resume(), (e) => pause(false, e), full || goal.room <= 0)
+          : act('pause', 'Pause', marks.pause(), (e) => pause(true, e), full || !goal.saving),
+        act('edit', 'Edit', marks.pen(), () => edit(id), false),
+        act('bought', 'Bought', icons.tick(), () => bought(id), false),
+      );
+    }
+
+    // What a bought goal was bought as, and the way to pick or change it.
+    function purchase(goal) {
+      const box = h('.gl-bought');
+      const pick = (label) =>
+        h('button.btn', { type: 'button', 'data-k': 'purchase', onclick: () => bought(id) }, h('span', label));
+      const none = () => box.replaceChildren(h('span.t', h('b', 'No purchase')), pick('Pick'));
+      async function load() {
+        box.replaceChildren(h('span.t', h('small', { role: 'status' }, 'Looking…')));
+        try {
+          const list = await G.act('GET', `/${id}/purchases`);
+          const found = list.purchases.find((p) => p.id === goal.purchase);
+          if (!found) return none();
+          box.replaceChildren(
+            G.catTile({ category: found.categoryId }),
+            h('span.t', h('b', found.name), h('small', `${budget.amounts(found, list.currency).big} · ${G.date(found.date)}`)),
+            pick('Change'),
+          );
+        } catch (failure) {
+          box.replaceChildren(didNotLoad(failure, load));
+        }
+      }
+      if (goal.purchase) load();
+      else none();
+      return box;
+    }
+
+    function remove(goal) {
+      const back = !goal.dormant && goal.saved;
+      budget.ask({
+        heading: `Remove ${goal.name}?`,
+        body: back ? `${money(back)} back to extra` : '',
+        yes: 'Remove',
+        no: 'Keep',
+        act: async () => {
+          const button = $('.btn.danger', budget.sheet);
+          unmark(budget.sheet);
+          try {
+            await G.act('DELETE', `/${id}`);
+          } catch (failure) {
+            // Removed already, by someone else or by a first try that did get through.
+            if (failure.code !== 'not-found') {
+              if (button?.isConnected) notSaved(failure, button, () => button.click());
+              throw failure;
+            }
+          }
+          G.load();
+        },
+      });
+    }
+
+    function fill(goal) {
+      const at = body.contains(document.activeElement) && document.activeElement.dataset.k;
+      const d = data();
+      const live = goal.state !== 'bought' && !goal.dormant;
+      const several = d.people.length > 1;
+      const leave = h(
+        'button.quiet.leave',
+        { type: 'button', 'data-k': 'remove', onclick: () => remove(goal) },
+        'Remove goal',
+      );
+      const fact = (label, value, cls = '') => h(`div${cls}`, h('dt', label), h('dd', value));
+      const late = goal.state === 'late' || goal.state === 'over-date';
+      body.replaceChildren(
+        ...[
+          head(goal),
+          goal.state !== 'bought' && h('.gl-meter', vars(h('i'), { '--v': Math.min(1, goal.saved / goal.price) })),
+          h('.gl-dstatus', h('span', G.pill(goal)), several && G.owners(goal, 'sm')),
+          live &&
+            h(
+              'dl.gl-facts',
+              fact('Finish', goal.finish ? planDate(goal.finish) : '–'),
+              fact('Target', goal.target ? G.date(goal.target) : '–', late ? '.late' : ''),
+              fact(`Per ${G.unit()}`, goal.saving ? money(goal.saving) : goal.resume ? 'Paused' : '–'),
+            ),
+          live && actions(goal),
+          goal.state === 'bought' && !goal.dormant && purchase(goal),
+          live && goal.state !== 'done' && d.budget != null && section('Pace', pace(goal)),
+          live && several && section('Owners', ownerPicker(goal)),
+          section('History', history(goal)),
+          leave,
+        ].filter(Boolean),
+      );
+      if (at) ($(`[data-k="${at}"]:enabled`, body) || body.closest('.panel'))?.focus({ preventScroll: true });
+    }
+
+    fill(found);
+    raise(h('.titlebox', heading(found.name), found.note && h('small.bankname', found.note)), body);
+  }
+
+  // ---- money in and out
+
+  // cap gives the most as things stand now, which a refused save can have changed.
+  function amountSheet({ goal, title, cap, verb, kind, source, preview }) {
+    const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(cap(), true) });
+    input.classList.add('gl-amt');
+    const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
+    const chips = h('.gl-chips');
+    const prev = h('.gl-prev');
+    const from = h('.gl-src');
+    const paint = () => {
+      const v = read(input);
+      button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
+      prev.replaceChildren(...[preview?.(v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
+      from.replaceChildren(...source());
+    };
+    function offer() {
+      const max = cap();
+      const offered = [
+        [0.25, '¼'],
+        [0.5, '½'],
+        [1, 'All'],
+      ].map(([f, label]) => [label, f === 1 ? max : Math.floor((max * f) / unitAmount()) * unitAmount()]);
+      chips.replaceChildren(
+        ...offered
+          .filter(([, v], i) => v > 0 && offered.findIndex(([, w]) => w === v) === i)
+          .map(([label, v]) =>
+            h(
+              'button.gl-chip',
+              {
+                type: 'button',
+                onclick: () => {
+                  input.value = written(v, true);
+                  $('.wrong', form)?.remove();
+                  paint();
+                },
+              },
+              h('b', label),
+              ' ',
+              money(v),
+            ),
+          ),
+      );
+    }
+    figure(input, paint);
+    const form = h(
+      'form.gl-amtform',
+      { novalidate: true },
+      h('label.gl-amtbox', h('span.unit', symbol()), input),
+      chips,
+      prev,
+      from,
+      button,
+    );
+    sends(
+      form,
+      button,
+      () => {
+        const v = read(input);
+        $('.wrong', form)?.remove();
+        if (v > 0 && v <= cap()) return ['POST', `/${goal.id}/moves`, { kind, amount: v }];
+        $('.gl-amtbox', form).after(h('small.wrong', { role: 'alert' }, `Up to ${money(cap())}`));
+        shake(input);
+      },
+      (_, __, sent) => done(sent),
+      async () => {
+        await G.load();
+        offer();
+        paint();
+      },
+    );
+    offer();
+    paint();
+    raise(titleFor(title, goal), form);
+    setTimeout(() => form.isConnected && input.select(), 450);
+  }
+
+  function putIn(id) {
+    const goal = G.goal(id);
+    if (!goal || goal.state === 'bought' || goal.dormant) return;
+    const cap = () => {
+      const now = G.goal(id);
+      return now ? Math.max(0, Math.min(data().extra, now.price - now.saved)) : 0;
+    };
+    if (!cap()) return open(id);
+    amountSheet({
+      goal,
+      title: goal.ready ? 'Buy now' : 'Put in',
+      cap,
+      verb: 'Put in',
+      kind: 'put-in',
+      source: () => [h('span.gl-srcico', catIcon('cash')), h('span.t', 'Extra'), h('b', money(data().extra))],
+      preview: (v) => {
+        const now = G.goal(id);
+        if (!now) return [];
+        const before = now.saved / now.price;
+        const after = Math.min(1, (now.saved + v) / now.price);
+        const meter = h(
+          '.gl-meter.two',
+          vars(h('i'), { '--v': before }),
+          vars(h('i.add'), { '--l': `${before * 100}%`, '--v': after - before }),
+        );
+        return [meter, h('.gl-prevline', finishAfter(now, v, after))];
+      },
+    });
+  }
+
+  // The date the finish moves to, when the planner's sum agrees with the server's of where it stands now.
+  function finishAfter(goal, add, after) {
+    if (after >= 1) return h('span.gl-pill.gl-good', icons.tick(), 'Done');
+    const left = goal.price - goal.saved;
+    const was = goal.saving && G.finishFor(goal.saving, left);
+    if (!add || !was || was.date !== goal.finish) return h('b', G.pct(after));
+    const then = G.finishFor(goal.saving, left - add);
+    const sooner = was.periods - then.periods;
+    if (!sooner) return h('b', planDate(then.date));
+    return [
+      h('s', planDate(was.date)),
+      ' → ',
+      h('b', planDate(then.date)),
+      h('span.gl-pill.gl-good', `${G.count(sooner)} sooner`),
+    ];
+  }
+
+  function takeOut(id) {
+    const goal = G.goal(id);
+    if (!goal?.saved || goal.state === 'bought' || goal.dormant) return;
+    amountSheet({
+      goal,
+      title: 'Take out',
+      cap: () => G.goal(id)?.saved || 0,
+      verb: 'Take out',
+      kind: 'take-out',
+      source: () => [h('span.gl-srcico', marks.out()), h('span.t', 'To extra'), h('b', money(data().extra))],
+    });
+  }
+
+  // ---- changing a goal
+
+  function edit(id) {
+    let goal = G.goal(id);
+    if (!goal) return;
+    let was = detailsOf(goal);
+    const name = h('input', { type: 'text', name: 'name', maxlength: 40, autocomplete: 'off', value: was.name });
+    const price = figureInput({ name: 'price', value: written(was.price) });
+    figure(price, () => {});
+    const target = dayField({ name: 'target', min: data().today, value: was.target || false, 'aria-label': 'Date' });
+    const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', value: was.note });
+    const grid = categoryGrid(was.category);
+    const chosen = () => Number($('input:checked', grid)?.value || 0);
+    const go = h('button.btn.main.wide', { type: 'submit' }, h('span', 'Save'), icons.tick());
+    const priceBox = field('Price', vars(h('span.money', h('span.unit', symbol()), price), { '--unit': symbol().length }));
+    const fields = {
+      name: field('Name', name),
+      price: priceBox,
+      target: field('Date', target.el),
+      note: field('Note', note),
+      category: h('.field', h('b', 'Category'), grid),
+    };
+    const form = h(
+      'form.gl-edit',
+      { novalidate: true },
+      fields.name,
+      h('.two', fields.price, fields.target),
+      fields.note,
+      fields.category,
+      go,
+    );
+
+    // Each field as its input holds it, and as a goal's details would fill it.
+    const controls = {
+      name: [() => name.value, (d) => d.name, (v) => (name.value = v), (d) => d.name],
+      price: [() => price.value, (d) => written(d.price), (v) => (price.value = v), (d) => money(d.price)],
+      target: [
+        () => target.input.value,
+        (d) => d.target,
+        (v) => {
+          target.input.value = v;
+          target.paint();
+        },
+        (d) => (d.target ? G.date(d.target) : '–'),
+      ],
+      note: [() => note.value, (d) => d.note, (v) => (note.value = v), (d) => d.note || '–'],
+      category: [
+        chosen,
+        (d) => d.category,
+        (v) => $$('input', grid).forEach((input) => (input.checked = Number(input.value) === v)),
+        (d) => G.category(d.category)?.name || '–',
+      ],
+    };
+
+    // Someone else changed the goal: what was not typed over takes its new value, and the rest says what it is now.
+    async function changed() {
+      await G.load();
+      if (!form.isConnected) return;
+      const now = G.goal(id);
+      if (!now) return budget.shut();
+      const next = detailsOf(now);
+      $$('.gl-changed', form).forEach((el) => el.remove());
+      for (const [key, [typed, filled, set, said]] of Object.entries(controls)) {
+        if (typed() === filled(was)) set(filled(next));
+        else if (filled(next) !== filled(was) && typed() !== filled(next)) {
+          fields[key].append(h('p.gl-changed', `Now: ${said(next)}`));
+        }
+      }
+      goal = now;
+      was = next;
+    }
+
+    sends(
+      form,
+      go,
+      () => {
+        if (!name.value.trim()) return void shake(name);
+        // A price left as shown goes back as it came.
+        const to = price.value === written(was.price) ? was.price : read(price);
+        if (!(to > 0)) return void shake(price);
+        $('.wrong', priceBox)?.remove();
+        if (to < goal.saved) {
+          priceBox.append(h('small.wrong', { role: 'alert' }, `At least ${money(goal.saved)}`));
+          return void shake(price);
+        }
+        return [
+          'PUT',
+          `/${id}`,
+          {
+            name: name.value.trim(),
+            price: to,
+            target: target.input.value,
+            category: chosen(),
+            note: note.value.trim(),
+            owners: was.owners,
+            was,
+          },
+        ];
+      },
+      async (answer, loaded, sent) => {
+        const read = await loaded;
+        await wait(420);
+        if (sent.isConnected) open(id, read ? undefined : answer.after);
+      },
+      (failure) => failure.code === 'changed' && changed(),
+    );
+    raise(heading(goal.name), form);
+  }
+
+  // ---- bought
+
+  const PAGE = 40;
+
+  function bought(id) {
+    const goal = G.goal(id);
+    if (!goal || goal.dormant) return;
+    const already = goal.state === 'bought';
+    let chosen = goal.purchase;
+    let list = null;
+    let shown = PAGE;
+    const box = h('.gl-pick');
+    const go = h('button.btn.main.wide', { type: 'submit' }, h('span', already ? 'Save' : 'Bought'), icons.tick());
+    const back =
+      !already &&
+      goal.saved > 0 &&
+      h('.gl-src', h('span.gl-srcico', marks.out()), h('span.t', 'Back to extra'), h('b', money(goal.saved)));
+    const form = h('form.gl-buy', { novalidate: true }, back, box, go);
+    form.addEventListener('change', (e) => (chosen = e.target.value));
+
+    function draw() {
+      // The one it has comes first, then the newest.
+      const all = [...list.purchases].sort(
+        (a, b) => (b.id === goal.purchase) - (a.id === goal.purchase) || `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`),
+      );
+      const items = all.slice(0, shown).map((p) => ({
+        value: p.id,
+        title: p.name,
+        hint: `${budget.amounts(p, list.currency).big} · ${G.date(p.date)}`,
+        lead: G.catTile({ category: p.categoryId }),
+      }));
+      items.unshift({ value: '', title: 'No purchase', lead: h('span.caticon.unset', icons.uncat()) });
+      const picks = choices('purchase', items, chosen);
+      picks.setAttribute('aria-label', 'Purchase');
+      const more =
+        all.length > shown &&
+        h(
+          'button.btn.wide',
+          {
+            type: 'button',
+            onclick: () => {
+              const at = shown + 1;
+              shown += PAGE;
+              draw();
+              $$('input', box)[at]?.focus();
+            },
+          },
+          h('span', 'More'),
+        );
+      box.replaceChildren(...[picks, more].filter(Boolean));
+    }
+    async function load() {
+      box.replaceChildren(h('p.hint', { role: 'status' }, 'Looking…'));
+      try {
+        list = await G.act('GET', `/${id}/purchases`);
+        draw();
+      } catch (failure) {
+        box.replaceChildren(didNotLoad(failure, load));
+      }
+    }
+
+    sends(
+      form,
+      go,
+      () => {
+        // Nothing is said of a purchase before the list is here to say it from.
+        if (already && (!list || chosen === goal.purchase)) return void open(id);
+        return ['PUT', `/${id}/bought`, { purchase: chosen || null }];
+      },
+      async (answer, loaded, sent) => {
+        if (!already) {
+          toast('Bought', true);
+          return done(sent);
+        }
+        const read = await loaded;
+        await wait(420);
+        if (sent.isConnected) open(id, read ? undefined : answer.after);
+      },
+      // The purchase may have gone, or be another goal's by now.
+      (failure) => ['conflict', 'not-found'].includes(failure.code) && load(),
+    );
+    raise(titleFor(already ? 'Purchase' : 'Bought', goal), form);
+    load();
+  }
+
+  // ---- half and the full price
+
+  // The periods from the first money in to today, at least one.
+  function savedIn(goal) {
+    const first = goal.history.at(-1)?.day || data().today;
+    const days = { day: 1, week: 7, month: 30.44 }[data().every];
+    return Math.max(1, Math.round(daysBetween(first, data().today) / days));
+  }
+
+  function fullPrice(goal) {
+    const price = own(goal, goal.price);
+    const total = (label, value) => h('div', h('dt', label), h('dd', value));
+    const body = h(
+      '.gl-win',
+      h('.gl-sun', icons.sun()),
+      vars(h('p.gl-wbig', price), { '--size': `${Math.min(84, Math.floor(560 / price.length))}px` }),
+      h('p.gl-wname', goal.name),
+      h(
+        'dl.gl-totals',
+        total('Saved in', G.count(savedIn(goal))),
+        data().people.length > 1 && total('Owners', G.owners(goal, 'sm')),
+      ),
+      h('button.btn.white.wide', { type: 'button', onclick: () => bought(goal.id) }, h('span', 'Bought')),
+      h('button.btn.clear.wide', { type: 'button', onclick: () => budget.shut() }, h('span', 'Later')),
+    );
+    raise(h('div', heading('Done'), h('p', day(data().today, { day: 'numeric', month: 'long' }))), body);
+    $('.panel', budget.sheet).classList.add('gl-done');
+  }
+
+  function celebrate(id, kind) {
+    afterSheet(() => {
+      const goal = G.goal(id);
+      if (!goal) return;
+      if (kind !== 'half') return fullPrice(goal);
+      toast(`Halfway · ${goal.name}`, true);
+      for (const el of $$(`[data-goal="${id}"]`)) {
+        el.classList.remove('gl-shine');
+        el.offsetWidth;
+        el.classList.add('gl-shine');
+      }
+    });
+  }
+
+  budget.goalSheets = { add, open, putIn, takeOut, celebrate };
+}

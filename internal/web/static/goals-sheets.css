@@ -1,0 +1,1097 @@
+/* The sheets of the Goals page: a new goal, one goal, its money, and the card at its full price. */
+.gl-sheet .titlebox {
+  max-width: calc(100% - 52px);
+}
+.gl-sheet .titlebox .bankname {
+  overflow-wrap: anywhere;
+}
+.gl-sheet h2 {
+  overflow-wrap: anywhere;
+}
+.gl-sheet .av.sm {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+.gl-sheet .av.xs {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+}
+/* What a save has under way: it takes no second tap and no change. */
+.gl-sheet [aria-busy='true'] {
+  pointer-events: none;
+}
+
+/* ---- adding */
+.gl-add {
+  display: grid;
+}
+.gl-sheet .gl-namerow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.gl-sheet .gl-cat {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--tint);
+  color: var(--blue);
+}
+.gl-sheet .gl-cat.unset {
+  background: var(--well);
+  color: var(--mute);
+}
+.gl-sheet .gl-cats {
+  margin-top: 12px;
+}
+.gl-sheet input.gl-name,
+.gl-sheet input.gl-name:focus,
+.gl-sheet input.gl-price,
+.gl-sheet input.gl-price:focus {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  outline: 0;
+}
+.gl-sheet input.gl-name {
+  flex: 1;
+  width: auto;
+  height: 48px;
+  font: 600 22px var(--text);
+}
+.gl-pricerow {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  margin-top: 6px;
+  padding-bottom: 6px;
+  font: 600 44px/1.15 var(--head);
+  letter-spacing: -1px;
+  border-bottom: 2px solid var(--line);
+  transition: border-color 0.2s;
+}
+.gl-pricerow:focus-within {
+  border-color: var(--blue);
+}
+.gl-pricerow .unit {
+  color: var(--mute);
+}
+.gl-sheet input.gl-price {
+  width: 100%;
+  height: auto;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.gl-sheet .gl-ways {
+  margin: 16px 0 0;
+}
+.gl-extra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  margin-top: 16px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--well);
+}
+.gl-extra > span::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 10px;
+  border-radius: 4px;
+  background: var(--extra);
+}
+.gl-extra b {
+  font: 600 17px var(--head);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.gl-sheet :is(.gl-ways, .gl-extra, .gl-planner, .gl-cats, .gl-extrarow)[hidden] {
+  display: none;
+}
+.gl-sheet .gl-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-top: 12px;
+}
+.gl-sheet .gl-line > input,
+.gl-sheet .gl-line > input:focus {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+.gl-sheet .gl-line > input:focus-visible {
+  outline: 0;
+}
+.gl-line:has(input:focus-visible) {
+  box-shadow: 0 2px 0 var(--blue);
+}
+/* A day on a line of its own is a plain figure at the line's end, not the app's boxed field. */
+.gl-line .date {
+  flex: 1;
+  justify-content: flex-end;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  color: var(--mute);
+}
+.gl-line .date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.gl-line .date:has(input:focus-visible),
+.gl-box:has(input[type='date']:focus-visible) {
+  outline: 3px solid var(--blue);
+  border-radius: 14px;
+}
+.gl-for2 .gl-people {
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-inline: 0 -6px;
+  padding: 0;
+}
+.gl-for2 .gl-person {
+  width: 44px;
+  min-height: 44px;
+  place-items: center;
+  align-content: center;
+}
+.gl-add .btn.wide {
+  margin-top: 16px;
+}
+.gl-sheet .btn > span {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the planner: two figures side by side, each a way in, and the slider under them */
+.gl-planner {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--well);
+}
+.gl-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.gl-side {
+  display: grid;
+  align-content: start;
+  min-height: 118px;
+}
+.gl-side small {
+  padding-left: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+.gl-lab {
+  margin: 0 0 6px 2px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--mute);
+}
+.gl-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 52px;
+  margin-bottom: 6px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--paper);
+  font: 600 24px var(--head);
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+  transition: box-shadow 0.2s;
+}
+.gl-box:has(input:focus) {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+.gl-each .unit {
+  color: var(--mute);
+}
+.gl-sheet .gl-each input,
+.gl-sheet .gl-each input:focus {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  outline: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.gl-each.long {
+  font-size: 17px;
+}
+.gl-by {
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gl-by .shown {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gl-by .blank {
+  color: var(--mute);
+}
+.gl-by svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--mute);
+}
+.gl-sheet .gl-by input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.gl-by input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.gl-due svg {
+  width: 14px;
+  height: 14px;
+  margin: 0 3px 0 -2px;
+  vertical-align: -2px;
+}
+.gl-sheet input.gl-range {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.gl-sheet input.gl-range:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+input.gl-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--blue) var(--v, 0%), var(--edge) var(--v, 0%));
+}
+input.gl-range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--blue) var(--v, 0%), var(--edge) var(--v, 0%));
+}
+input.gl-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(10 14 40/0.35);
+}
+input.gl-range::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(10 14 40/0.35);
+}
+.gl-sheet input.gl-range:focus-visible {
+  outline: 0;
+}
+input.gl-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--blue);
+}
+.gl-presets {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+.gl-presets button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-width: 0;
+  min-height: 50px;
+  padding: 4px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition:
+    background 0.2s,
+    scale 0.35s var(--pop);
+}
+.gl-presets span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+.gl-presets b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 15px/20px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.gl-presets [aria-pressed='true'] {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.gl-presets [aria-pressed='true'] b {
+  color: var(--blue);
+}
+.gl-presets button:active:enabled {
+  scale: 0.97;
+}
+.gl-presets button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (hover: hover) {
+  .gl-presets button:enabled:hover {
+    background: var(--paper);
+  }
+}
+
+/* no room to save each period: money from extra, in the planner's own place */
+.gl-planner.gl-fromextra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.gl-fromextra .gl-side {
+  min-height: 0;
+}
+.gl-fromextra .gl-box {
+  margin-bottom: 0;
+}
+.gl-rest {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 52px;
+  padding-left: 2px;
+}
+.gl-rest b {
+  font: 600 16px/22px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.gl-only {
+  margin-top: 6px;
+  padding-right: 8px;
+}
+.gl-only b {
+  margin-left: auto;
+}
+.gl-only .btn {
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+/* ---- one goal */
+.gl-dhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gl-dfig {
+  min-width: 0;
+}
+.gl-sheet .gl-dfig .paid {
+  margin-bottom: 0;
+}
+.gl-sheet .gl-dfig .paid small {
+  font-size: 0.5em;
+}
+.gl-sheet .gl-dfig .orig {
+  margin-top: -2px;
+}
+.gl-dring {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.gl-dring > * {
+  grid-area: 1/1;
+}
+.gl-dring .caticon {
+  background: none;
+  color: var(--ink);
+}
+.gl-meter {
+  position: relative;
+  height: 10px;
+  margin: 14px 0 12px;
+  border-radius: 5px;
+  background: var(--well);
+  overflow: hidden;
+}
+.gl-meter i {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 100%;
+  border-radius: 5px;
+  background: var(--blue);
+  transform-origin: 0 50%;
+  transform: translateX(var(--l, 0%)) scaleX(var(--v, 0));
+  transition: transform 1s var(--soft);
+}
+.gl-meter.two i:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.gl-meter i.add {
+  border-radius: 0 5px 5px 0;
+  background: color-mix(in srgb, var(--blue) 45%, var(--paper));
+}
+.gl-dstatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+}
+.gl-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 0;
+}
+.gl-facts > div {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--well);
+}
+.gl-facts dt {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mute);
+}
+.gl-facts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font: 600 17px/1.2 var(--head);
+}
+.gl-facts .late dd {
+  color: var(--gl-late);
+}
+.gl-acts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 16px 0 4px;
+}
+.gl-act {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.gl-actdot {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--blue);
+  transition: scale 0.35s var(--pop);
+}
+.gl-act:active:enabled .gl-actdot {
+  scale: 0.9;
+}
+.gl-act:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.gl-dsec {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.gl-sheet .gl-dsec h3 {
+  margin: 0 0 4px;
+  font: 600 15px var(--head);
+  color: var(--mute);
+}
+.gl-dsec .gl-planner {
+  margin-top: 6px;
+}
+.gl-bpace {
+  display: grid;
+}
+.gl-sheet .btn.wide.gl-keep {
+  margin-top: 10px;
+}
+.gl-sheet .btn.gl-keep[hidden] {
+  display: none;
+}
+.gl-sheet .quiet.leave {
+  min-height: 44px;
+}
+
+/* owners: faces to tick, every person the same width whatever the name, so that the gaps are equal */
+.gl-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 4px;
+  margin-inline: -6px;
+  padding: 6px 0 2px;
+}
+.gl-person {
+  display: grid;
+  flex: none;
+  width: 66px;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mute);
+}
+.gl-person[aria-pressed='true'] {
+  color: var(--ink);
+}
+.gl-person > span:not(.gl-pface) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gl-pface {
+  position: relative;
+  display: grid;
+  border-radius: 50%;
+  transition: scale 0.35s var(--pop);
+}
+.gl-person:active .gl-pface {
+  scale: 0.92;
+}
+.gl-pface .av {
+  opacity: 0.5;
+  filter: grayscale(0.6);
+  transition: opacity 0.2s;
+}
+.gl-person[aria-pressed='true'] .av {
+  opacity: 1;
+  filter: none;
+  box-shadow:
+    0 0 0 2.5px var(--paper),
+    0 0 0 4.5px var(--blue);
+}
+.gl-pface i {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1d3fd1;
+  color: #fff;
+  box-shadow: 0 0 0 2px light-dark(#fff, #171a22);
+  scale: 0;
+  transition: scale 0.35s var(--pop);
+}
+.gl-pface i svg {
+  width: 12px;
+  height: 12px;
+}
+.gl-person[aria-pressed='true'] .gl-pface i {
+  scale: 1;
+}
+
+/* history */
+.gl-hist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-hrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+.gl-hrow + .gl-hrow::before {
+  content: '';
+  position: absolute;
+  left: 48px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--line);
+}
+.gl-hico {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--mute);
+}
+.gl-hico svg {
+  width: 18px;
+  height: 18px;
+}
+.gl-hrow .t {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.gl-hrow b {
+  font-weight: 500;
+}
+.gl-hrow small {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--mute);
+}
+.gl-hrow em {
+  font: 500 16px var(--head);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gl-hrow em.back {
+  color: var(--good);
+}
+
+/* ---- putting in and taking out */
+.gl-for {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.gl-for .caticon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+}
+.gl-for .caticon svg {
+  width: 15px;
+  height: 15px;
+}
+.gl-for > span:last-child {
+  min-width: 0;
+}
+.gl-amtform {
+  display: grid;
+}
+.gl-amtbox {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  margin-top: 6px;
+  font: 600 50px/1.15 var(--head);
+  letter-spacing: -1px;
+}
+.gl-amtbox .unit {
+  color: var(--mute);
+}
+.gl-sheet input.gl-amt,
+.gl-sheet input.gl-amt:focus {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  outline: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.gl-amtbox::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  transition: background 0.2s;
+}
+.gl-amtbox:focus-within::after {
+  background: var(--blue);
+}
+.gl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.gl-chip {
+  position: relative;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--well);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  transition: scale 0.3s var(--pop);
+}
+.gl-chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.gl-chip:active {
+  scale: 0.94;
+}
+.gl-chip b {
+  font-weight: 600;
+  color: var(--blue);
+}
+.gl-prev .gl-meter {
+  margin: 14px 0 8px;
+}
+.gl-prevline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font: 500 16px var(--head);
+  min-height: 26px;
+}
+.gl-prevline s {
+  color: var(--mute);
+}
+.gl-prevline .gl-pill {
+  margin-left: auto;
+}
+.gl-src {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 16px;
+  background: var(--well);
+}
+.gl-srcico {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  color: var(--mute);
+}
+.gl-src .t {
+  flex: 1;
+  font-weight: 500;
+}
+.gl-src b {
+  font: 600 17px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- bought: which payment it was */
+.gl-buy {
+  display: grid;
+}
+.gl-pick {
+  min-width: 0;
+  margin-top: 8px;
+}
+/* As far out as the sheet's own edge room, no further, or the list scrolls sideways. */
+.gl-pick .way {
+  margin-inline: -6px;
+}
+.gl-pick .way b {
+  overflow-wrap: anywhere;
+}
+/* In reach at the end of a long list. */
+.gl-sheet .gl-buy > .btn.main {
+  position: sticky;
+  bottom: 0;
+}
+.gl-bought {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--well);
+}
+.gl-bought .t {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.gl-bought small {
+  color: var(--mute);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the edit form */
+.gl-edit .icongrid,
+.gl-cats.icongrid {
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+}
+.gl-edit .field.tall input,
+.gl-edit .two .money input {
+  width: 100%;
+}
+.gl-changed {
+  margin: 12px 0 0;
+  color: var(--gl-late);
+  font-weight: 600;
+}
+
+/* ---- a save that did not hold */
+.gl-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 0;
+  color: var(--gl-late);
+  font-weight: 600;
+}
+.gl-failed > span:first-child {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--gl-late);
+  color: var(--paper);
+  font-size: 14px;
+}
+.gl-failed button {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font-weight: 600;
+}
+.gl-sheet .gl-failed + .btn.wide {
+  margin-top: 10px;
+}
+
+/* ---- the full price: the whole screen, in the blue of the hero */
+.panel.gl-done {
+  inset: 0;
+  left: 0;
+  top: 0;
+  width: auto;
+  translate: none;
+  max-height: none;
+  padding: 18px 24px 0;
+  color: #fff;
+}
+.gl-done .slab {
+  inset: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: linear-gradient(168deg, #1d3fd1 25%, #132c9e);
+}
+@media (min-width: 800px) and (min-height: 600px) {
+  .gl-done .slab {
+    border-radius: 26px;
+  }
+}
+.gl-done .grip {
+  display: none;
+}
+.gl-done .sheet-head {
+  align-self: center;
+  width: min(400px, 100%);
+}
+.gl-done .sheet-head h2 {
+  font: 500 17px/24px var(--text);
+}
+.gl-done .sheet-head p {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.84;
+}
+.panel.gl-done > .shut {
+  top: 14px;
+  color: #fff;
+}
+.gl-done .shut::before {
+  background: rgb(255 255 255/0.14);
+}
+.gl-done :focus-visible {
+  outline-color: #fff;
+}
+.gl-done .sheet-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  width: min(412px, calc(100% + 12px));
+  padding-bottom: 44px;
+}
+.gl-win {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.gl-sun {
+  display: grid;
+  place-items: center;
+  margin: auto 0 6px;
+}
+.gl-sun .sun {
+  animation: gl-rise 0.9s 0.15s var(--soft) both;
+}
+.gl-sun .rays {
+  transform-origin: 110px 96px;
+  animation: gl-pop 0.7s 0.55s var(--pop) both;
+}
+.gl-sun .ground {
+  stroke: rgb(255 255 255/0.35);
+}
+.gl-wbig {
+  margin: 0;
+  font: 600 var(--size, 84px) / 1.05 var(--head);
+  letter-spacing: -2px;
+  white-space: nowrap;
+  animation: gl-pop 0.65s 0.5s var(--pop) both;
+}
+.gl-wname {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+  font: 600 30px/1.15 var(--head);
+}
+.gl-totals {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding-top: 26px;
+}
+.gl-totals > div {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+.gl-totals dt {
+  flex: 1;
+}
+.gl-totals dd {
+  margin: 0;
+  font: 600 17px/1.1 var(--head);
+}
+.gl-sheet .gl-win .btn.white {
+  margin-top: 26px;
+}
+.gl-sheet .gl-win .btn.clear {
+  margin-top: 10px;
+}
+@keyframes gl-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes gl-rise {
+  from {
+    transform: translateY(46px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-sun .sun,
+  .gl-sun .rays,
+  .gl-wbig {
+    animation: none;
+  }
+  .gl-meter i,
+  .gl-pface,
+  .gl-pface i,
+  .gl-actdot,
+  .gl-chip,
+  .gl-presets button {
+    transition: none;
+  }
+}
