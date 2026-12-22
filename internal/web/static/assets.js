@@ -100,6 +100,10 @@
     holder.append(h('small.wrong', { role: 'alert' }, said));
     input.classList.add('bad');
   }
+  function right(input) {
+    input.closest('.field').querySelector('.wrong')?.remove();
+    input.classList.remove('bad');
+  }
   const FIELDS = {
     name: 'Enter a name of up to 60 characters.',
     units: 'Enter how many you have, more than zero.',
@@ -108,13 +112,14 @@
     currency: 'There’s no exchange rate for that currency yet. Choose another.',
   };
   // Says a refusal under the field at fault, else under the one that was being saved, else at the bottom.
-  function refused(failure, within, at) {
+  function refused(failure, within, at, again) {
     const said = (failure.code === 'bad-request' && FIELDS[failure.field]) || kit.words(failure);
     const named = failure.field && within.querySelector(`[name="${failure.field}"]`);
     const input = named || at;
     if (!input) return kit.toast(`Not saved. ${said}`);
     wrong(input, named ? said : `Not saved. ${said}`);
-    kit.shake(input);
+    // Pulled back each time it is left, a field could not be left at all while the connection is down.
+    if (!again) kit.shake(input);
   }
 
   const keyHint = () =>
@@ -483,25 +488,36 @@
           throw new kit.Failure('changed');
         await kit.api('PUT', `/api/assets/${p.id}`, { ...input(now), ...instead, [key]: value });
       }
-      field.input.addEventListener('change', () => {
+      let failed = false;
+      function save() {
         const value = field.value();
         if (value === null) return wrong(field.input, `Enter a number, such as ${writeNumber(1234.5, 2)}.`);
         if (value < least) return wrong(field.input, FIELDS[key]);
+        const again = failed;
+        // Cleared before the send, so the blur that follows a change does not send it twice.
+        failed = false;
         saving = saving.then(async () => {
-          if (!instead && value === asset?.[key]) return;
+          if (!instead && value === asset?.[key]) return right(field.input);
           try {
             await send(value);
           } catch (failure) {
-            if (failure.code !== 'changed') return refused(failure, body, field.input);
+            if (failure.code !== 'changed') {
+              failed = true;
+              return refused(failure, body, field.input, again);
+            }
             // The page is drawn again, so nothing under the field would stay.
             kit.toast(`Not saved. ${kit.words(failure)}`);
             return budget.reread();
           }
           if (asset) asset[key] = value;
+          right(field.input);
           kit.toast('Saved', true);
           await budget.reread().catch(() => {});
         });
-      });
+      }
+      field.input.addEventListener('change', save);
+      // A field typed back to what it held fires no change, so leaving it tries a failed save again.
+      field.input.addEventListener('blur', () => failed && save());
       // A newer figure is put in only where nobody is typing.
       field.refresh = () => {
         if (document.activeElement !== field.input && !field.input.classList.contains('bad'))

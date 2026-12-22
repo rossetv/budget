@@ -285,6 +285,60 @@ export default async function assets({ withState, check, open, phone, finished, 
     });
   });
 
+  await withState('several-no-key', '', async (dev) => {
+    await check('assets a number that failed to save is saved on leaving its field again', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!budget.view.page`, 'the app');
+      const id = await idOf(page, 'Example Bond Fund');
+      const units = async () => (await owned(page)).find((a) => a.id === id).units;
+      await on(page, 'asset', id);
+      await shows(page, '42 units at €138.20');
+      await page.run(`{ const real = fetch; window.puts = 0; window.fetch = (url, options) => {
+        if (options?.method !== 'PUT') return real(url, options);
+        window.puts++;
+        return window.offline ? Promise.reject(new TypeError('gone')) : real(url, options);
+      }; }`);
+      const field = `top_().querySelector('input[name=units]')`;
+      const marked = () => page.run(`${field}.classList.contains('bad') && !!${field}.closest('.field').querySelector('.wrong')`);
+      // A browser fires no change for a field left as it was last committed, so none is sent unless asked for.
+      const leave = (value, changes) =>
+        page.run(`{ const input = ${field}; input.focus();
+          if (${JSON.stringify(value)} !== null) { input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (${!!changes}) input.dispatchEvent(new Event('change', { bubbles: true }));
+          input.blur(); }`);
+      const fail = async (value) => {
+        await page.run('window.offline = true');
+        await type(page, 'input[name=units]', value);
+        await page.until(`!!top_().querySelector('input[name=units].bad')`, 'the field to be marked');
+      };
+
+      await fail('7');
+      await page.run('window.offline = false');
+      await leave('7');
+      await shows(page, '7 units at');
+      expect((await units()) === 700000000 && !(await marked()), 'the same number typed again was not saved');
+
+      await fail('8');
+      await page.run('window.puts = 0');
+      await leave(null);
+      await page.until('window.puts === 1', 'another try');
+      await page.run('new Promise((done) => setTimeout(done, 50))');
+      expect(await marked(), 'the mark went without a save');
+      expect(await page.run(`document.activeElement !== ${field}`), 'the field that was left took the focus back');
+      await page.run('window.offline = false');
+      await leave(null);
+      await shows(page, '8 units at');
+      expect((await units()) === 800000000 && !(await marked()), 'leaving with nothing typed did not save');
+
+      await fail('9');
+      await page.run('window.offline = false; window.puts = 0');
+      await leave('6', true);
+      await shows(page, '6 units at');
+      expect((await page.run('window.puts')) === 1, 'one leaving saved twice');
+      await finished(page);
+    });
+  });
+
   await withState('several-stale', '', async (dev) => {
     await check('assets a holding whose price does not come is given a typed one', async () => {
       const page = await open(dev.address, phone);
