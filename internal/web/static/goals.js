@@ -172,6 +172,8 @@
   // ---- last week's leftover: one goal chosen for it, its lane showing what it gains
 
   let chosen = null;
+  // The token of the last put-in tried, kept so that its own Retry counts once.
+  let tried = {};
   function offer() {
     const d = G.data();
     const o = d.leftover;
@@ -194,10 +196,11 @@
     }
     const days = daysBetween(o.first, o.last) + 1;
     const said = days <= 1 ? 'Yesterday left ' : days <= 7 ? 'Last week left ' : 'Last month left ';
-    return { g, open, amount, after, gain, said, left: o.amount };
+    return { g, open, amount, after, gain, said, left: o.amount, first: o.first };
   }
 
-  // What a button saves. A failure says so and leaves the same button, to try again with.
+  // What a button saves. A failure says so and leaves the same button, to try again with, and reads again: the save
+  // may have held with its answer lost.
   async function save(button, label, work, done) {
     button.disabled = true;
     try {
@@ -206,6 +209,7 @@
       button.disabled = false;
       label.textContent = 'Retry';
       toast(`Not saved. ${failure.message}`);
+      await G.load();
       return;
     }
     done();
@@ -215,7 +219,12 @@
 
   function offerCard(of) {
     if (!of) return null;
-    const { g, open, amount, gain, said, left } = of;
+    const { g, open, amount, gain, said, left, first } = of;
+    const pour = () => {
+      const what = `${g.id} ${amount} ${first}`;
+      if (tried.what !== what) tried = { what, token: G.token() };
+      return G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount, token: tried.token });
+    };
     // Which goal gets it: the browser's own list, laid over the goal's name.
     const pick = h(
       'select',
@@ -237,9 +246,10 @@
         'data-key': 'pour',
         'aria-label': `Put ${money(amount)} in ${g.name}`,
         onclick: () =>
-          save(button, label, () => G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount }), () =>
-            toast(gain > 0 ? `${G.count(gain)} sooner · ${g.name}` : `${money(amount)} · ${g.name}`, true),
-          ),
+          save(button, label, pour, () => {
+            tried = {};
+            toast(gain > 0 ? `${G.count(gain)} sooner · ${g.name}` : `${money(amount)} · ${g.name}`, true);
+          }),
       },
       label,
       icons.tick(),
@@ -534,6 +544,7 @@
     page = { p, title, sub, figures: hero, panel };
     p.again = G.read;
     chosen = null;
+    tried = {};
     toCelebrate = [];
     forget();
     new ResizeObserver(() => page.figures === hero && fit()).observe(root);

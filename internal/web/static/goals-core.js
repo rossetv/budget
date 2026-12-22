@@ -10,7 +10,10 @@
 //                              put-in takes a goal past half or to its price, so a sheet never calls it.
 //   act(method, path, body)    one save, path as after /api/goals: '', '/3', '/3/moves'. It ends within 6 seconds, with
 //                              the answer or with a failure carrying words to show (message) and, for a bad field,
-//                              field. A POST is given a token, the same one for the same body until it succeeds.
+//                              field. A POST carries body.token, or a new one when the caller gives none. After a
+//                              failure the caller calls load(): the save may have held with its answer lost.
+//   token()                    a new token. A retry counts once only with the token of the first try, so whoever
+//                              offers Retry keeps it, and only as long as what was typed stands.
 //   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining) -> { periods, date }          amountFor(date, remaining) -> amount
 //   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
@@ -69,21 +72,12 @@
     target: 'Choose a day.',
     note: 'Enter a shorter note.',
   };
-  const tokens = new Map();
+  const token = () => crypto.randomUUID();
 
   async function act(method, path, body) {
-    const url = `/api/goals${path}`;
-    let sent = body;
-    let key;
-    if (method === 'POST' && body) {
-      key = `${url} ${JSON.stringify(body)}`;
-      if (!tokens.has(key)) tokens.set(key, crypto.randomUUID());
-      sent = { ...body, token: tokens.get(key) };
-    }
+    const sent = method === 'POST' && body ? { ...body, token: body.token || token() } : body;
     try {
-      const answer = await timed(api(method, url, sent), SAVE_LIMIT);
-      tokens.delete(key);
-      return answer;
+      return await timed(api(method, `/api/goals${path}`, sent), SAVE_LIMIT);
     } catch (failure) {
       failure.message = failure.message_ = (failure.code === 'bad-request' && FIELDS[failure.field]) || words(failure);
       throw failure;
@@ -209,6 +203,7 @@
     goal: (id) => data?.goals.find((one) => one.id === id),
     load,
     act,
+    token,
     money,
     date,
     unit,
