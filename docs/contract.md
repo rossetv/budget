@@ -331,6 +331,10 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
 - A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
   be removed.
 - A `token` sent with a new goal or a move makes a retry save nothing twice.
+- In another currency than the budget's, a typed amount is divided by the day's `rate` and a shown one multiplied
+  by it, each rounded half away from zero. An amount equal to a figure as shown, such as the room, what a goal
+  still needs or the leftover, means that figure. `GoalsPage` and its rows then carry `own`, the figures in the
+  budget's currency, from which the page works out finishes and offered amounts as the server does.
 
 On the site, Goals is in the account menu, after Accounts and Plan. A dot there and on the picture
 (`goalsWaiting`) shows that a leftover waits or that Extra could pay for a goal. The Goals page lists the goals

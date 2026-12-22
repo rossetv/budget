@@ -15,8 +15,9 @@
 //   token()                    a new token. A retry counts once only with the token of the first try, so whoever
 //                              offers Retry keeps it, and only as long as what was typed stands.
 //   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
-//   finishFor(amount, remaining) -> { periods, date }          amountFor(date, remaining) -> amount
-//   finishWith(goal, add) -> { periods, date } with that much more saved, null where the page cannot tell
+//   finishFor(amount, remaining, goal) -> { periods, date }    amountFor(date, remaining, goal) -> amount
+//     remaining is what a goal still needs, or with no goal the price typed for a new one
+//   finishWith(goal, add) -> { periods, date } with that much more saved, null where no saving dates it
 //   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
 {
   const { h, vars, icons, catIcon, face, api, words, cash, day, addDays, daysBetween, Failure } = kit;
@@ -91,14 +92,44 @@
   const money = (amount, whole = false, currency = data.currency) =>
     cash(amount, currency, whole || amount % 10 ** currency.decimals === 0);
   // Near days by the day; one most of a year or more away by its month.
-  const date = (of, long = false) =>
-    day(of, Math.abs(daysBetween(data.today, of)) < 330 ? { day: 'numeric', month: long ? 'long' : 'short' } : { month: 'short', year: 'numeric' });
+  const date = (of, long = false) => {
+    if (!of) return '–';
+    const near = Math.abs(daysBetween(data.today, of)) < 330;
+    return day(of, near ? { day: 'numeric', month: long ? 'long' : 'short' } : { month: 'short', year: 'numeric' });
+  };
   const unit = () => ({ day: 'day', week: 'wk', month: 'mo' })[data.every];
   // So many periods: days are the one unit whose short word has a plural.
   const count = (periods) => `${periods} ${data.every === 'day' && periods !== 1 ? 'days' : unit()}`;
   const pct = (share) => `${Math.round(share * 100)}%`;
 
-  // The server's sums, so that no figure jumps after a save: what completes in which period, and that period's first day.
+  // ---- the server's sums
+
+  // It works in the budget's currency. In another, the answer gives its figures there too (own), and the rate that
+  // shows them: taken here as it takes it, to the last digit, so that no finish shown differs from the one it gives.
+  function ratio() {
+    const [digits, exponent = 0] = String(data.rate.rate).split('e');
+    const [whole, part = ''] = digits.split('.');
+    const tens = Number(exponent) - part.length + data.currency.decimals - data.rate.from.decimals;
+    return [BigInt(whole + part) * 10n ** BigInt(Math.max(0, tens)), 10n ** BigInt(Math.max(0, -tens))];
+  }
+  const rounded = (amount, num, den) => Number((2n * BigInt(amount) * num + den) / (2n * den));
+  function shown(own) {
+    if (!data.own) return own;
+    const [num, den] = ratio();
+    return rounded(own, num, den);
+  }
+  function typed(amount) {
+    if (!data.own) return amount;
+    const [num, den] = ratio();
+    return rounded(amount, den, num);
+  }
+  // What the server takes an amount to mean: a limit it is shown as, else its worth.
+  const meant = (amount, ...limits) => {
+    const said = limits.filter((limit) => shown(limit) === amount);
+    return said.length ? Math.min(...said) : typed(amount);
+  };
+  const pageSums = () => data.own || { ...data, leftover: data.leftover?.amount };
+
   const parts = (of) => of.split('-').map(Number);
   const monthDay = (year, month, dom) => {
     const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -127,29 +158,69 @@
     return 1 + (toYear - year) * 12 + toMonth - month - early;
   }
 
-  function finishFor(amount, remaining) {
-    if (!(amount > 0) || !(remaining > 0)) return { periods: 0, date: '' };
-    const periods = Math.ceil(remaining / amount);
+  const NEVER = { periods: 0, date: '' };
+  function reaching(left, each) {
+    if (!(left > 0) || !(each > 0)) return NEVER;
+    const periods = Math.ceil(left / each);
     return { periods, date: periodsOn(periods - 1) };
   }
-  // A budget lowered since can leave a goal less than it is set to save, the goals before it taking theirs first:
-  // the server then dates it by an amount the page is not given.
-  function finishWith(goal, add) {
-    let free = data.budget;
-    for (const one of data.goals) {
-      free -= Math.min(one.saving, Math.max(0, one.price - one.saved));
-      if (one.id === goal.id) break;
+  // What a goal, or a new one of a typed price, still needs, and what would be kept of a saving typed for it.
+  function planned(remaining, goal) {
+    if (!goal) {
+      const left = typed(remaining);
+      const { room } = pageSums();
+      return { left, saves: (amount) => Math.min(meant(amount, room, left), room, left) };
     }
-    const left = goal.price - goal.saved;
-    if (!goal.finish || free < 0 || finishFor(goal.saving, left).date !== goal.finish) return null;
-    return finishFor(goal.saving, left - add);
+    const of = goal.own || goal;
+    const left = of.price - of.saved;
+    const saves = (amount) => {
+      if (of.room === left && amount === goal.price - goal.saved) return left;
+      return Math.min(meant(amount, of.room, of.saving || of.resume), of.room);
+    };
+    return { left, saves };
   }
-  // The amount each period that has it all by a day, in whole units; not cut to any room.
-  function amountFor(by, remaining) {
+
+  function finishFor(amount, remaining, goal) {
+    if (!(amount > 0) || !(remaining > 0)) return NEVER;
+    const { left, saves } = planned(remaining, goal);
+    return reaching(left, saves(amount));
+  }
+  // What a put-in of an amount, or the leftover taken as offered, adds to a goal.
+  function added(goal, add) {
+    const of = goal.own || goal;
+    const left = of.price - of.saved;
+    const { extra, leftover } = pageSums();
+    if (add === data.leftover?.amount) return leftover;
+    if (add === goal.price - goal.saved && add <= data.extra) return Math.min(left, extra);
+    return meant(add, extra, left);
+  }
+  // Goals added earlier take from the budget first, which a budget lowered since can leave too small for all.
+  function finishWith(goal, add) {
+    if (!goal.finish) return null;
+    let free = pageSums().budget;
+    for (const one of data.goals) {
+      if (one.id === goal.id) break;
+      const of = one.own || one;
+      free -= Math.min(of.saving, Math.max(0, of.price - of.saved), free);
+    }
+    const of = goal.own || goal;
+    const left = of.price - of.saved - (add ? added(goal, add) : 0);
+    if (left <= 0) return { periods: 0, date: data.today };
+    const each = Math.min(of.saving, left, free);
+    return each > 0 ? reaching(left, each) : null;
+  }
+  // The amount each period that has it all by a day, in whole units; a day needing more than the room gets all of it.
+  function amountFor(by, remaining, goal) {
     if (!(remaining > 0)) return 0;
     if (by < data.first) return remaining;
     const whole = 10 ** data.currency.decimals;
-    return Math.min(remaining, Math.ceil(Math.ceil(remaining / (periodOf(by) + 1)) / whole) * whole);
+    const { left, saves } = planned(remaining, goal);
+    const { room } = goal ? goal.own || goal : pageSums();
+    const need = Math.min(Math.ceil(left / (periodOf(by) + 1)), room);
+    let amount = Math.ceil(shown(need) / whole) * whole;
+    // Typed back, a rounded amount can come to less.
+    while (amount < remaining && saves(amount) < need) amount += whole;
+    return Math.min(remaining, amount);
   }
 
   // ---- people, categories and drawings

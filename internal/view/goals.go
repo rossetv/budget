@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -46,22 +47,20 @@ func (v *View) goalSight(ctx context.Context, p model.Person) (goalSight, error)
 	return goalSight{sight: s, own: s.money.rules.Currency(), conv: c}, err
 }
 
-// typed is an amount given in the person's currency, in the budget's.
-func (s goalSight) typed(ctx context.Context, field string, amount model.Cents) (model.Cents, error) {
+// typed is an amount given in the person's currency, in the budget's. It is divided by the rate the page is
+// given, so that the page does the same sum.
+func (s goalSight) typed(field string, amount model.Cents) (model.Cents, error) {
 	if amount < 0 || amount > model.MaxFigure {
 		return 0, &model.FieldError{Field: field, Message: "is not an amount"}
 	}
 	if !s.conv.active() {
 		return amount, nil
 	}
-	own, _, err := s.worthIn(ctx, amount, s.conv.line.To, s.own, s.money.rules.Today())
-	switch {
-	case errors.Is(err, errTooLarge):
+	back := conv{mul: new(big.Rat).Inv(s.conv.mul)}
+	if new(big.Rat).Mul(big.NewRat(int64(amount), 1), back.mul).Cmp(big.NewRat(model.MaxFigure, 1)) > 0 {
 		return 0, &model.FieldError{Field: field, Message: "is too large"}
-	case errors.Is(err, model.ErrNoRate):
-		return 0, &model.FieldError{Field: field, Message: "has no exchange rate"}
 	}
-	return own, err
+	return back.cents(amount), nil
 }
 
 // meant is own, unless what was typed is one of the limits as shown: then it is that limit, whatever rounding
@@ -128,18 +127,26 @@ func stopped(r model.GoalRules, id int64, resume model.Cents, every model.Length
 	return model.GoalRate{Goal: id, From: first, Resume: resume, Every: cmp.Or(every, r.Period(0).NextEvery, model.Weekly)}
 }
 
+// enough is shown, a step more where typed back it would come to less than own.
+func (s goalSight) enough(shown, step, own model.Cents) model.Cents {
+	if back, err := s.typed("amount", shown); err == nil && back < own {
+		shown += step
+	}
+	return shown
+}
+
 // ceilShown rounds an amount up to whole units of the person's currency, without passing room.
 func (s goalSight) ceilShown(own, room model.Cents) model.Cents {
 	unit := model.Cents(1)
 	for range s.conv.currency(s.own).Decimals {
 		unit *= 10
 	}
-	return min((s.conv.cents(own)+unit-1)/unit*unit, s.conv.cents(room))
+	return min(s.enough((s.conv.cents(own)+unit-1)/unit*unit, unit, own), s.conv.cents(room))
 }
 
 // option is where saving an amount shown in the person's currency leads, nil for one that is nothing.
-func (s goalSight) option(ctx context.Context, kind model.GoalPresetKind, shown, remaining, room model.Cents) (*model.GoalOption, error) {
-	own, err := s.typed(ctx, "amount", shown)
+func (s goalSight) option(kind model.GoalPresetKind, shown, remaining, room model.Cents) (*model.GoalOption, error) {
+	own, err := s.typed("amount", shown)
 	if err != nil {
 		return nil, err
 	}
@@ -153,22 +160,22 @@ func (s goalSight) option(ctx context.Context, kind model.GoalPresetKind, shown,
 }
 
 // suggest is what to offer a goal with no saving: what meets its date, else the middle preset.
-func (s goalSight) suggest(ctx context.Context, goal model.Goal, remaining, room model.Cents) (*model.GoalOption, error) {
+func (s goalSight) suggest(goal model.Goal, remaining, room model.Cents) (*model.GoalOption, error) {
 	r := s.goalRules.GoalsDay()
 	if goal.Target > r.Today() {
 		need := r.AmountBy(goal.ID, remaining, goal.Target)
-		return s.option(ctx, "", s.ceilShown(need, room), remaining, room)
+		return s.option("", s.ceilShown(need, room), remaining, room)
 	}
 	for _, p := range r.Presets(goal.ID, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents) {
 		if p.Kind == model.PresetBalanced {
-			return s.option(ctx, p.Kind, p.Amount, remaining, room)
+			return s.option(p.Kind, p.Amount, remaining, room)
 		}
 	}
 	return nil, nil
 }
 
 // nearer is the amount, as shown, that brings a finish more than farYears off back within them, or 0.
-func (s goalSight) nearer(ctx context.Context, id int64, finish model.Date, remaining, room model.Cents) (model.Cents, error) {
+func (s goalSight) nearer(id int64, finish model.Date, remaining, room model.Cents) (model.Cents, error) {
 	today, err := time.Parse(time.DateOnly, string(s.goalRules.GoalsDay().Today()))
 	if err != nil {
 		return 0, err
@@ -178,7 +185,7 @@ func (s goalSight) nearer(ctx context.Context, id int64, finish model.Date, rema
 		return 0, nil
 	}
 	shown := s.ceilShown(s.goalRules.AmountBy(id, remaining, by), room)
-	o, err := s.option(ctx, "", shown, remaining, room)
+	o, err := s.option("", shown, remaining, room)
 	if err != nil || o == nil || o.Finish > by {
 		return 0, err
 	}
@@ -221,18 +228,21 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	if row.State != model.GoalBought && row.State != model.GoalDone {
 		finish := row.Finish
 		if row.Saving == 0 && row.Resume == 0 {
-			if row.Suggested, err = s.suggest(ctx, goal, remaining, row.Room); err != nil {
+			if row.Suggested, err = s.suggest(goal, remaining, row.Room); err != nil {
 				return nil, err
 			}
 			if row.Suggested != nil {
 				finish = row.Suggested.Finish
 			}
 		}
-		if row.Nearer, err = s.nearer(ctx, id, finish, remaining, row.Room); err != nil {
+		if row.Nearer, err = s.nearer(id, finish, remaining, row.Room); err != nil {
 			return nil, err
 		}
 	}
 	c := s.conv
+	if c.active() {
+		row.Own = &model.GoalSums{Price: row.Price, Saved: row.Saved, Saving: row.Saving, Resume: row.Resume, Room: row.Room}
+	}
 	row.Currency = c.currency(row.Currency)
 	row.Price, row.Saved, row.Saving, row.Resume, row.Room = c.cents(row.Price), c.cents(row.Saved), c.cents(row.Saving), c.cents(row.Resume), c.cents(row.Room)
 	for i := range row.History {
@@ -286,7 +296,16 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	if budget != nil {
 		page.Saving = c.cents(min(saving, *budget))
 	}
+	if c.active() {
+		page.Own = &model.GoalPageSums{Room: r.Room(0), Extra: now.Extra}
+		if budget != nil {
+			page.Own.Budget = *budget
+		}
+	}
 	if left := s.leftover(); left != nil {
+		if page.Own != nil {
+			page.Own.Leftover = left.Amount
+		}
 		left.Amount = c.cents(left.Amount)
 		page.Leftover = left
 	}
@@ -361,11 +380,11 @@ func checkTarget(day model.Date) error {
 }
 
 // price checks a typed price and gives it in the budget's currency.
-func (s goalSight) price(ctx context.Context, typed model.Cents) (model.Cents, error) {
+func (s goalSight) price(typed model.Cents) (model.Cents, error) {
 	if s.own.Code == "" {
 		return 0, &model.FieldError{Field: "price", Message: "has no currency until an account counts"}
 	}
-	own, err := s.typed(ctx, "price", typed)
+	own, err := s.typed("price", typed)
 	if err == nil && (own <= 0 || own > model.MaxBudget) {
 		err = &model.FieldError{Field: "price", Message: "must be above 0 and no more than the app can hold"}
 	}
@@ -405,7 +424,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
-	price, err := s.price(ctx, ask.Price)
+	price, err := s.price(ask.Price)
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
@@ -426,7 +445,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 		BuyNow: s.meant(ask.Price, price, extra) <= extra, Options: []model.GoalOption{},
 	}
 	add := func(kind model.GoalPresetKind, shown model.Cents) error {
-		o, err := s.option(ctx, kind, shown, price, room)
+		o, err := s.option(kind, shown, price, room)
 		if o != nil {
 			out.Options = append(out.Options, *o)
 		}
@@ -436,7 +455,8 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	case ask.Amount != 0:
 		err = add("", ask.Amount)
 	case ask.Target != "":
-		err = add("", c.cents(r.AmountBy(0, price, ask.Target)))
+		need := r.AmountBy(0, price, ask.Target)
+		err = add("", s.enough(c.cents(need), 1, need))
 	}
 	if err != nil {
 		return model.GoalSuggestion{}, err
@@ -512,14 +532,14 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 	if err := checkToken(in.Token); err != nil {
 		return model.GoalChange{}, err
 	}
-	if details.Price, err = s.price(ctx, in.Price); err != nil {
+	if details.Price, err = s.price(in.Price); err != nil {
 		return model.GoalChange{}, err
 	}
-	saving, err := s.typed(ctx, "saving", in.Saving)
+	saving, err := s.typed("saving", in.Saving)
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	putIn, err := s.typed(ctx, "first", in.First)
+	putIn, err := s.typed("first", in.First)
 	if err != nil {
 		return model.GoalChange{}, err
 	}
@@ -588,7 +608,7 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 	if len(details.Owners) == 0 {
 		return model.GoalChange{}, &model.FieldError{Field: "owners", Message: "must name at least one person"}
 	}
-	price, err := s.price(ctx, e.Price)
+	price, err := s.price(e.Price)
 	if err != nil {
 		return model.GoalChange{}, err
 	}
@@ -618,7 +638,7 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 	}
 	var typed model.Cents
 	if in.Amount != nil {
-		if typed, err = s.typed(ctx, "amount", *in.Amount); err != nil {
+		if typed, err = s.typed("amount", *in.Amount); err != nil {
 			return model.GoalChange{}, err
 		}
 	}
@@ -657,7 +677,17 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 		room := r.Room(id)
 		switch {
 		case in.Amount != nil:
-			set, every = s.meant(*in.Amount, typed, room), next
+			// An amount left as shown stays as stored, as a price does.
+			limits := []model.Cents{room}
+			if *in.Amount > 0 {
+				limits = append(limits, r.Convert(set, every, next))
+			}
+			set, every = s.meant(*in.Amount, typed, limits...), next
+			// All that is shown as remaining is all that remains.
+			left := goal.Price - row.Saved
+			if *in.Amount > 0 && *in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved) && room == left {
+				set = left
+			}
 			if *in.Amount > 0 && set <= 0 {
 				return w, &model.FieldError{Field: "amount", Message: "is too small"}
 			}
@@ -713,7 +743,7 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 	if err := checkToken(in.Token); err != nil {
 		return model.GoalChange{}, err
 	}
-	typed, err := s.typed(ctx, "amount", in.Amount)
+	typed, err := s.typed("amount", in.Amount)
 	if err != nil {
 		return model.GoalChange{}, err
 	}
@@ -737,7 +767,12 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 		switch in.Kind {
 		case model.AskPutIn:
 			extra := r.Now().Extra
-			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, extra, remaining)
+			limits := []model.Cents{extra, remaining}
+			// The leftover's figure means here what it means on its offer.
+			if offer := offered(r, seen); offer != nil {
+				limits = append(limits, offer.Amount)
+			}
+			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, limits...)
 			if asNeeded {
 				move.Amount = remaining
 				// What remains can be a few cents more than an Extra that shows as enough for it.

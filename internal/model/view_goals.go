@@ -15,6 +15,24 @@ const (
 	GoalBought   GoalState = "bought"
 )
 
+// GoalSums are a goal's figures in the budget's currency. With the page's rate the page does the server's own
+// sums from them, which amounts already translated and rounded would not give.
+type GoalSums struct {
+	Price  Cents `json:"price"`
+	Saved  Cents `json:"saved"`
+	Saving Cents `json:"saving"`
+	Resume Cents `json:"resume"`
+	Room   Cents `json:"room"`
+}
+
+// GoalPageSums are the page's own figures in the budget's currency, Leftover being the offer's, 0 for none.
+type GoalPageSums struct {
+	Budget   Cents `json:"budget"` // 0 without one
+	Room     Cents `json:"room"`
+	Extra    Cents `json:"extra"`
+	Leftover Cents `json:"leftover"`
+}
+
 // GoalRow is a goal and its figures. Its amounts are in the person's currency, except those of a Dormant
 // goal, which are in its own.
 type GoalRow struct {
@@ -41,6 +59,8 @@ type GoalRow struct {
 	Nearer Cents `json:"nearer"`
 	// History is newest first, and only as far back as the person may see.
 	History []GoalEntry `json:"history"`
+	// Own is there while this row's amounts are translated.
+	Own *GoalSums `json:"own,omitempty"`
 }
 
 // GoalEntry is a GoalMove as shown.
@@ -97,6 +117,8 @@ type GoalsPage struct {
 	Leftover   *GoalLeftover `json:"leftover"`
 	Waiting    bool          `json:"waiting"` // a leftover waits, or Extra could pay for a goal
 	Goals      []GoalRow     `json:"goals"`
+	// Own is there while the amounts are translated, at Rate: a typed amount is divided by it.
+	Own *GoalPageSums `json:"own,omitempty"`
 }
 
 // GoalPlanAsk asks how a thing could be saved for. Target and Amount are optional.

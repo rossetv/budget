@@ -899,3 +899,95 @@ func TestGoalsWithNoBudgetNothingIsSaidOfTheNextOne(t *testing.T) {
 		t.Errorf("budget %v, to spend %v", page.Budget, page.NextBudget)
 	}
 }
+
+// seenInPounds is goalHome seen by Sam in pounds, five of which are six euros: coarser than the euro's cents, so
+// that not every euro amount comes back from them as it was.
+func seenInPounds(t *testing.T, earlier ...model.Entry) *home {
+	t.Helper()
+	h := goalHome(t, earlier...)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	h.sam.Currency = "GBP"
+	return h
+}
+
+func TestGoalsAPageInAnotherCurrencyIsGivenTheBudgetsOwnFigures(t *testing.T) {
+	t.Parallel()
+	h := seenInPounds(t)
+	h.goal(90000, 1500, "2027-05-10", 6000)
+	page := h.goals(h.sam)
+	if own := page.Own; own == nil || own.Budget != 20000 || own.Room != 18500 || own.Extra != 77000 {
+		t.Errorf("the page's %+v", own)
+	}
+	if own := page.Goals[0].Own; own == nil || *own != (model.GoalSums{Price: 90000, Saved: 6000, Saving: 1500, Room: 20000}) {
+		t.Errorf("the goal's %+v", own)
+	}
+	if page := h.goals(h.alex); page.Own != nil || page.Goals[0].Own != nil {
+		t.Errorf("given %+v and %+v beside figures that are the budget's", page.Own, page.Goals[0].Own)
+	}
+}
+
+func TestGoalsAnAmountLeftAsShownStaysAsStored(t *testing.T) {
+	t.Parallel()
+	h := seenInPounds(t)
+	h.goal(90000, 1005, "2027-05-10", 0)
+	row := h.goals(h.sam).Goals[0]
+	if got := h.saving(h.sam, row.ID, model.GoalSavingInput{Amount: &row.Saving}); got.Own.Saving != 1005 {
+		t.Errorf("shown %d, set again it is %d", row.Saving, got.Own.Saving)
+	}
+}
+
+func TestGoalsSavingWhatIsShownAsRemainingFinishesAtOnce(t *testing.T) {
+	t.Parallel()
+	h := seenInPounds(t)
+	h.goal(1000, 0, "2027-05-10", 3)
+	row := h.goals(h.sam).Goals[0]
+	left := row.Price - row.Saved
+	if got := h.saving(h.sam, row.ID, model.GoalSavingInput{Amount: &left}); got.Periods != 1 {
+		t.Errorf("saving the %d shown as remaining of %+v takes %d periods", left, *got.Own, got.Periods)
+	}
+}
+
+// Last week left €10.05 of its €200, which shows as £8.38, itself €10.06.
+func TestGoalsPuttingInTheLeftoversFigurePutsInTheLeftover(t *testing.T) {
+	t.Parallel()
+	h := seenInPounds(t, bought("2027-04-28", "1111", 18995))
+	h.goal(90000, 0, "2027-05-10", 0)
+	page := h.goals(h.sam)
+	if page.Leftover == nil || page.Own.Leftover != 1005 {
+		t.Fatalf("leftover %+v of %+v", page.Leftover, page.Own)
+	}
+	if got := h.move(h.sam, page.Goals[0].ID, model.AskPutIn, page.Leftover.Amount); got.After.Own.Saved != 1005 {
+		t.Errorf("put in %d", got.After.Own.Saved)
+	}
+}
+
+// poundsAEuro is a rate between euros and pounds, the way it is asked.
+type poundsAEuro float64
+
+func (poundsAEuro) Wake() {}
+
+func (r poundsAEuro) Rate(_ context.Context, from, _ string, day model.Date) (model.Rate, error) {
+	if from == "EUR" {
+		return model.Rate{Value: float64(r), Day: day}, nil
+	}
+	return model.Rate{Value: 1 / float64(r), Day: day}, nil
+}
+
+// A pound worth two and a half euros: €2.51 a week shows as £1.00, which is €2.50.
+func TestGoalsAnAmountOfferedForADayReachesItInACoarserCurrency(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	h.with(poundsAEuro(0.4))
+	h.currency(h.sam, "GBP")
+	boat := thing("Boat", 1701)
+	boat.Target = "2027-09-01"
+	got, err := h.SuggestGoalPlan(t.Context(), h.sam, model.GoalPlanAsk{Name: boat.Name, Price: boat.Price, Target: boat.Target})
+	h.must(err)
+	if o := got.Options[0]; o.Finish > boat.Target {
+		t.Errorf("planned %+v", o)
+	}
+	if s := h.add(h.sam, boat).Suggested; s == nil || s.Finish > boat.Target {
+		t.Errorf("suggested %+v", s)
+	}
+}
