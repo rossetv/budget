@@ -168,8 +168,21 @@ func TestRepeatsALineCoversOnePaymentTheBestMatchFirst(t *testing.T) {
 
 func TestRepeatsPaidAtEveryMonthsEndAreOfferedForTheLastDay(t *testing.T) {
 	t.Parallel()
-	h := twoAccounts(t, repeating("main", "Sample Choir", 2200, false, "2026-09-30", "2026-10-31", "2026-11-30"), nil)
-	if got := h.repeats(h.alex); len(got) != 1 || got[0].Monthday != 31 {
-		t.Errorf("got %+v", got)
+	ends := []model.Date{"2026-09-30", "2026-10-31", "2026-11-30"}
+	// Pay that comes twice a month: the payment in the middle is no part of the one at the end, of its own sum or of
+	// the same one.
+	middles := []model.Date{"2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"}
+	entries := repeating("main", "Sample Choir", 2200, false, ends...)
+	entries = append(entries, repeating("main", "Example Employer", 60000, true, middles...)...)
+	entries = append(entries, repeating("main", "Example Employer", 150000, true, ends...)...)
+	entries = append(entries, repeating("main", "Sample Agency", 40000, true, append(middles, ends...)...)...)
+	h := twoAccounts(t, entries, nil)
+	var got []string
+	for _, r := range h.repeats(h.alex) {
+		got = append(got, fmt.Sprintf("%s %d", r.Name, r.Monthday))
+	}
+	slices.Sort(got)
+	if want := []string{"Example Employer 15", "Example Employer 31", "Sample Agency 15", "Sample Agency 31", "Sample Choir 31"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

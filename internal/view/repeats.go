@@ -43,7 +43,6 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	}
 	found := map[string]model.Repeat{} // what the payments of one key share
 	var payments []rules.Purchase
-	midMonth := map[string]bool{} // the keys with a payment on another day than a month's last
 	for _, e := range entries {
 		merchant := model.MerchantOf(e.Entry, known)
 		words := model.MerchantKey(merchant)
@@ -59,9 +58,6 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		found[key] = model.Repeat{Incoming: e.Credit, Currency: e.Currency, Words: words,
 			Account: model.RepeatAccount{ID: e.Account, Name: names[e.Account]}}
-		if e.Day().AddDays(1)[8:] != "01" {
-			midMonth[key] = true
-		}
 		payments = append(payments, rules.Purchase{Key: key, Name: merchant, Day: e.Day(), Amount: e.Amount})
 	}
 
@@ -80,7 +76,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		} else {
 			r.Every, r.Monthday = model.EveryMonth, g.Rhythm.Day
 			// Month-ends of 30 days would otherwise name the 30th.
-			if !midMonth[g.Key] {
+			if !slices.ContainsFunc(payments, func(p rules.Purchase) bool { return paidAs(g, p) && p.Day.AddDays(1)[8:] != "01" }) {
 				r.Monthday = 31
 			}
 		}
@@ -97,6 +93,16 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Account.ID, b.Account.ID))
 	})
 	return out, nil
+}
+
+// paidAs says the payment is one of the monthly ones: of its payee and amount, on its day or near enough for a
+// weekend or a holiday. A payee may pay twice a month.
+func paidAs(g rules.Regular, p rules.Purchase) bool {
+	if p.Key != g.Key || p.Amount != g.Amount && (g.Previous == nil || p.Amount != *g.Previous) {
+		return false
+	}
+	day := planner.Line{Every: model.EveryMonth, Monthday: g.Rhythm.Day}
+	return len(day.Due(p.Day.AddDays(-4), p.Day.AddDays(4))) > 0
 }
 
 // uncovered leaves out the repeats that a line of the plan covers: each line covers one at most, the best match
