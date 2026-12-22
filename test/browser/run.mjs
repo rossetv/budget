@@ -3652,6 +3652,23 @@ try {
     });
   });
 
+  // Lets a check change what the page is told: window.answer(path, answer) may alter it, or give false to fail it.
+  const telling = (answer) => (page) =>
+    page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.answer = ${answer};
+        const ask = window.fetch;
+        window.fetch = async (...args) => {
+          const path = String(args[0]?.url || args[0]);
+          const real = await ask(...args);
+          if (!/\\/api\\/(insights|trends)\\?/.test(path)) return real;
+          const found = await real.json();
+          if (window.answer(path, found) === false) throw new TypeError('Failed to fetch');
+          return new Response(JSON.stringify(found), { status: real.status, headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`,
+    });
+
   await withState('trends', 'alex', async (dev) => {
     await check('trends call a bar and its average a week only when the periods are weeks', async () => {
       const page = await open(dev.address, phone);
@@ -3681,25 +3698,25 @@ try {
         await page.until(`top_().querySelector('.tr-compare p').textContent.includes('average ${noun} (')`, `Groceries against the average ${noun}`);
       }
       await finished(page);
+
+      // A month is named for itself only when the bar reaches its last day; the one still running does.
+      const months = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        found.bars = [['2027-02-01', '2027-02-28', '1 Feb'], ['2027-03-01', '2027-03-28', '1 Mar'], ['2027-04-01', '2027-04-30', '1 Apr']]
+          .map(([first, last, label], i) => ({ ...found.bars[0], first, last, label, soFar: i === 2 }));
+      }`);
+      const cut = await open(dev.address, phone, false, months);
+      await fromMenu(cut, 'Trends', 'Trends');
+      await cut.until(`top_().querySelectorAll('.tr-bar').length === 3 && !!top_().querySelector('.tr-head')`, 'the three months');
+      const named = await cut.run(`({
+        spoken: [...top_().querySelectorAll('.tr-bar')].map((b) => b.getAttribute('aria-label').split(': ')[0]),
+        axis: [...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent),
+        head: top_().querySelector('.tr-head').textContent.split(' · ')[0],
+      })`);
+      expect(named.spoken.join() === 'Feb,1 Mar to 28 Mar,Apr' && named.axis.join() === 'Feb,1 Mar,Apr' && named.head === '1 Mar to 28 Mar', `a month cut short reads ${JSON.stringify(named)}`);
+      await finished(cut);
     });
   });
-
-  // Lets a check change what the page is told: window.answer(path, answer) may alter it, or give false to fail it.
-  const telling = (answer) => (page) =>
-    page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `(() => {
-        window.answer = ${answer};
-        const ask = window.fetch;
-        window.fetch = async (...args) => {
-          const path = String(args[0]?.url || args[0]);
-          const real = await ask(...args);
-          if (!/\\/api\\/(insights|trends)\\?/.test(path)) return real;
-          const found = await real.json();
-          if (window.answer(path, found) === false) throw new TypeError('Failed to fetch');
-          return new Response(JSON.stringify(found), { status: real.status, headers: { 'Content-Type': 'application/json' } });
-        };
-      })()`,
-    });
 
   await withState('trends', 'alex', async (dev) => {
     await check('trends name the place that has no merchant', async () => {

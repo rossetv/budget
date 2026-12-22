@@ -35,7 +35,7 @@
       const every = (least, most) => data.bars.every((bar) => days(bar) >= least && days(bar) <= most);
       return every(7, 7) ? 'week' : every(28, 31) ? 'month' : 'period';
     };
-    const calendarMonth = (bar) => bar.first.endsWith('-01') && bar.first.slice(0, 7) === bar.last.slice(0, 7) && days(bar) >= 28;
+    const calendarMonth = (bar) => bar.first.endsWith('-01') && bar.first.slice(0, 7) === bar.last.slice(0, 7) && kit.addDays(bar.last, 1).endsWith('-01');
     const money = (cents) => cash(Math.abs(cents), data.currency, true);
     // As the server writes a bar's label, which en-GB does not for September.
     const date = (iso) => `${Number(iso.slice(8))} ${new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}`;
