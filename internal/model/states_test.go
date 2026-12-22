@@ -150,8 +150,8 @@ func checkSums(t *testing.T, p PeriodPage) {
 	if spent != f.Spent {
 		t.Errorf("the days add up to %d, not %d", spent, f.Spent)
 	}
-	if f.Now != nil && f.Now.BudgetLeft+f.Now.Extra != f.Now.Balance {
-		t.Errorf("budget and extra do not add up to the balance")
+	if f.Now != nil && f.Now.BudgetLeft+f.Now.Extra+f.Now.Saved != f.Now.Balance {
+		t.Errorf("budget, extra and saved do not add up to the balance")
 	}
 	if f.LeftOver != nil && (f.Budget == nil || *f.LeftOver != *f.Budget-f.Spent) {
 		t.Errorf("left over is not the budget less what was spent")

@@ -83,6 +83,10 @@ func newHousehold(ctx context.Context, dir, site string, start time.Time, key *r
 		return nil, errors.Join(err, listener.Close())
 	}
 	h.store.SetClock(h.clock.now)
+	// It runs inside the store's transaction, so it must not ask the store for anything.
+	h.store.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, h.clock.now().In(devbank.Zone), nil, g).Due()
+	})
 	h.bankAddress = "http://" + listener.Addr().String()
 	h.bankServer = &http.Server{Handler: h.bankHandler(), ReadHeaderTimeout: time.Minute}
 	go func() { _ = h.bankServer.Serve(listener) }()
