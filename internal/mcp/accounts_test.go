@@ -165,6 +165,37 @@ func TestTheBudgetsListsPointElsewhereAndAStatementIsSearchedToItsStart(t *testi
 	}
 }
 
+func TestASearchOfAStatementGathersMatchesPageByPage(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var older []model.Entry
+	for i := range 649 {
+		day := model.DateOf(time.Date(2027, 5, 2, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -i))
+		shopName := "Corner Grocer"
+		if i%2 == 0 {
+			shopName = "Harbour Bakery"
+		}
+		e := shop(bought(day, "2222", model.Cents(100+i)), shopName)
+		e.Account = "rainy"
+		older = append(older, e)
+	}
+	h.samsOwnRead(noon.Add(-time.Minute), noon.AddDate(0, 0, 30), older...)
+	sam := h.claude("sam@example.com")
+
+	// Half of each page of 200 matches, so it takes two of the three and more to fill one answer.
+	args := map[string]any{"account": "rainy", "text": "bakery"}
+	var first, rest entriesAnswer
+	call(t, sam, "list_account_transactions", args, &first)
+	if len(first.Transactions) != 200 || !first.More {
+		t.Fatalf("the first answer: %d, more %v", len(first.Transactions), first.More)
+	}
+	args["before"] = first.Transactions[199].Date
+	call(t, sam, "list_account_transactions", args, &rest)
+	if len(rest.Transactions) != 125 || rest.More || rest.Transactions[0].Date >= first.Transactions[199].Date {
+		t.Errorf("the rest: %d from %v, more %v", len(rest.Transactions), rest.Transactions[0].Date, rest.More)
+	}
+}
+
 func TestAStatementAndTheAccountsSayHowOldTheyAreAndWhatIsWrong(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

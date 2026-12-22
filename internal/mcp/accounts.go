@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -155,38 +153,26 @@ func (t *tools) accountEntries(ctx context.Context, in accountIn) (any, string, 
 		return nil, "", err
 	}
 	who := names(now.People)
-	out := entriesAnswer{Transactions: []entry{}, Read: account.Read, Trouble: account.Trouble}
-	text := strings.ToLower(in.Text)
-	for {
-		got, err := t.view.AccountEntries(ctx, t.me, in.Account, before)
-		if err != nil {
-			return nil, "", err
+	got, err := t.view.AccountSearch(ctx, t.me, in.Account, before, in.Text)
+	if err != nil {
+		return nil, "", err
+	}
+	out := entriesAnswer{Currency: got.Currency.Code, Transactions: []entry{}, More: got.More, Read: account.Read, Trouble: account.Trouble}
+	for _, e := range got.Entries {
+		cur := got.Currency
+		if e.Currency != nil {
+			cur = *e.Currency
 		}
-		out.Currency, out.More = got.Currency.Code, got.More
-		for _, e := range got.Entries {
-			if !holds(e.Purchase, text) {
-				continue
-			}
-			cur := got.Currency
-			if e.Currency != nil {
-				cur = *e.Currency
-			}
-			out.Transactions = append(out.Transactions, entry{seenOf(e.Purchase, got.Currency, who, t.me.ID), amount(e.Signed, cur)})
-		}
-		// Without words one page of whole days is the answer; with them, older pages are read until there is a page of matches.
-		if text == "" || !got.More || len(out.Transactions) >= searchPage {
-			break
-		}
-		before = got.Entries[len(got.Entries)-1].Date
+		out.Transactions = append(out.Transactions, entry{seenOf(e.Purchase, got.Currency, who, t.me.ID), amount(e.Signed, cur)})
 	}
 	said := plural(len(out.Transactions), "transaction")
-	if text != "" {
+	if in.Text != "" {
 		said += " with that text"
 	}
 	said += ", newest first."
 	if out.More {
 		said += " There are older ones: ask again with before " + string(out.Transactions[len(out.Transactions)-1].Date)
-		if text != "" {
+		if in.Text != "" {
 			said += " and the same text"
 		}
 		said += "."
@@ -200,16 +186,6 @@ func (t *tools) accountEntries(ctx context.Context, in accountIn) (any, string, 
 		said += " The bank's access has ended, so anything newer is missing."
 	}
 	return out, said, nil
-}
-
-// searchPage is how many matches end a search of a statement, give or take the rest of the last page read.
-const searchPage = 200
-
-// holds looks for text, in lower case, where the app's search does.
-func holds(p model.Purchase, text string) bool {
-	return slices.ContainsFunc([]string{p.Name, p.Merchant, p.BankText, p.Note, p.Category}, func(field string) bool {
-		return strings.Contains(strings.ToLower(field), text)
-	})
 }
 
 type accountsAnswer struct {

@@ -255,7 +255,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 				var skip []string
 				if p.Admin {
 					// Profile lists every way of paying, as Settings does; both accounts are the admin's, whose own are whole.
-					skip = []string{"Profile", "AccountEntries", "Search"}
+					skip = []string{"Profile", "AccountEntries", "AccountSearch", "Search"}
 				} else {
 					// An older row on the account shared with Sam, in one household only.
 					old := bought(c.since.AddDays(-1), "3333", 12321)

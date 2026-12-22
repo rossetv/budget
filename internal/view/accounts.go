@@ -203,6 +203,12 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 }
 
 func (v *View) AccountEntries(ctx context.Context, p model.Person, id string, before model.Date) (model.AccountEntries, error) {
+	return v.AccountSearch(ctx, p, id, before, "")
+}
+
+// AccountSearch is AccountEntries with only the rows that hold text, gathered from as many of its pages as it
+// takes to have entryPage of them. The statement is read once, however many pages that is.
+func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, before model.Date, text string) (model.AccountEntries, error) {
 	s, err := v.look(ctx, p)
 	if err != nil {
 		return model.AccountEntries{}, err
@@ -241,16 +247,25 @@ func (v *View) AccountEntries(ctx context.Context, p model.Person, id string, be
 	slices.SortStableFunc(rows, func(a, b model.Purchase) int {
 		return cmp.Or(cmp.Compare(b.Date, a.Date), cmp.Compare(booked(a), booked(b)), cmp.Compare(b.Time, a.Time))
 	})
-	n := min(entryPage, len(rows))
-	for n < len(rows) && rows[n].Date == rows[n-1].Date {
-		n++
+	n, kept, lower := 0, []model.Purchase{}, strings.ToLower(text)
+	for n < len(rows) && len(kept) < entryPage {
+		end := min(n+entryPage, len(rows))
+		for end < len(rows) && rows[end].Date == rows[end-1].Date {
+			end++
+		}
+		for _, row := range rows[n:end] {
+			if holds(row, lower) {
+				kept = append(kept, row)
+			}
+		}
+		n = end
 	}
 	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
-	lines, err := v.ticked(ctx, s, account, rows[:n])
+	lines, err := v.ticked(ctx, s, account, kept)
 	if err != nil {
 		return model.AccountEntries{}, err
 	}
-	for _, row := range rows[:n] {
+	for _, row := range kept {
 		row.Account = shortName(account.Account)
 		row.Theirs = s.theirs(row, id)
 		out.Entries = append(out.Entries, model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]})
@@ -298,6 +313,13 @@ func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows [
 		}
 	}
 	return names, nil
+}
+
+// holds looks for text, in lower case, where the app's search does.
+func holds(p model.Purchase, text string) bool {
+	return slices.ContainsFunc([]string{p.Name, p.Merchant, p.BankText, p.Note, p.Category}, func(field string) bool {
+		return strings.Contains(strings.ToLower(field), text)
+	})
 }
 
 func booked(p model.Purchase) int {
