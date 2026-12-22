@@ -271,6 +271,95 @@ export default async function insights({ everyLook, open, finished, fits, expect
     }
   });
 
+  // Holds back the page's requests that match, until release_() is run in the page.
+  const holdFetch = (page, pattern) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      const held = [];
+      window.release_ = () => {
+        window.fetch = send;
+        held.splice(0).forEach((go) => go());
+      };
+      window.fetch = (url, options) =>
+        ${pattern}.test(url) ? new Promise((done) => held.push(() => done(send(url, options)))) : send(url, options);
+    })()`);
+  const BOTH = '/^\\/api\\/(insights|trends)/';
+  const release = (page) => page.run('window.release_()');
+  // Everything of the figures there is to read or tap, and what says that they are on their way.
+  const onShow = (page) =>
+    page.run(`({
+      drawn: top_().querySelectorAll('.ip-ring, .ip-bar, .ip-row, .tr-bar').length,
+      said: ['.ip-sub', '.ip-lines', '.ip-each .ip-hd span', '.ip-where .ip-hd span', '.tr-compare'].map((s) => top_().querySelector(s).textContent).join(''),
+      card: top_().querySelector('.ip-card h2').textContent,
+      each: top_().querySelector('.ip-each h3').textContent,
+      chart: top_().querySelector('.tr-chart').textContent,
+      recap: top_().querySelectorAll('.ip-card [role="button"]').length,
+    })`);
+  const loading = (seen, each) => {
+    expect(seen.drawn === 0 && seen.said === '' && seen.recap === 0, `while loading it shows ${quoted(seen)}`);
+    expect(seen.card === 'Loading…' && seen.chart === 'Loading…' && seen.each === each, `while loading it reads ${quoted(seen)}`);
+  };
+  const tops = (page) => page.run(`['.ip-each', '.ip-where', '.tr-over'].map((s) => Math.round(top_().querySelector(s).getBoundingClientRect().top))`);
+
+  await everyLook('insights says it is loading at first, and nothing moves when the figures arrive', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');
+    await page.settled();
+    await holdFetch(page, BOTH);
+    await fromMenu(page, 'Trends', 'Trends');
+    await pause(900);
+    loading(await onShow(page), 'Each day');
+    const before = await tops(page);
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the figures');
+    await page.settled();
+    await pause(900);
+    const after = await tops(page);
+    expect(after.join() === before.join(), `the sections stood at ${before.join()} and stand at ${after.join()}`);
+    await finished(page);
+  });
+
+  await everyLook('insights shows none of the week’s figures while the month loads, and keeps their room', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    const before = await tops(page);
+    await holdFetch(page, BOTH);
+    await tap(page, '.segment button', 'Month');
+    await pause(300);
+    loading(await onShow(page), 'Each week');
+    const during = await tops(page);
+    expect(during.join() === before.join(), `the sections stood at ${before.join()} and stand at ${during.join()}`);
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the month');
+    await finished(page);
+  });
+
+  await everyLook('insights shows neither the week’s figures nor the failure while the month is tried again', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = () => {
+        window.fetch = (url, options) => {
+          window.fetch = send;
+          return Promise.reject(new TypeError('offline'));
+        };
+        return Promise.reject(new TypeError('offline'));
+      };
+    })()`);
+    await tap(page, '.segment button', 'Month');
+    await page.until(`top_().textContent.split('This didn’t load').length > 2`, 'both parts to fail');
+    await holdFetch(page, BOTH);
+    await tap(page, '.ip-card button', 'Try again');
+    await tap(page, '.tr-chart button', 'Try again');
+    await pause(300);
+    expect(!(await textOf(page, '.tr-chart')).includes('This didn’t load'), 'the failure still stands over the chart');
+    loading(await onShow(page), 'Each week');
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the month');
+    await finished(page);
+  });
+
   await everyLook('insights fits a long figure in tenge in its card', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await reshape(page, (path, range, answer) => {

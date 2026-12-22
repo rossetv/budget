@@ -61,8 +61,21 @@
       load();
     }
 
+    function waiting() {
+      data = null;
+      chart.removeAttribute('role');
+      chart.removeAttribute('aria-label');
+      chart.classList.remove('crowded');
+      chart.replaceChildren(h('.tr-plot.waiting', h('p', 'Loading…')));
+      note.hidden = true;
+      compare.removeAttribute('aria-live');
+      compare.replaceChildren();
+    }
+
     async function load() {
       const mine = ++asked;
+      // Bars of the other range, or a failure being tried again, do not stay up.
+      if (data?.by !== by) redraw(waiting);
       chart.setAttribute('aria-busy', 'true');
       try {
         const answer = await api('GET', `/api/trends?by=${by}${category ? `&category=${category}` : ''}`);
@@ -214,7 +227,6 @@
       drawCompare();
     }
 
-    chart.append(h('.tr-plot.waiting', { 'aria-hidden': 'true' }));
     // The two parts load apart, so that one that fails leaves the other working.
     const read = () => {
       top.load(by);

@@ -256,6 +256,7 @@
     function drawWhere(d) {
       const { currency, range } = d;
       total.replaceChildren(...figure(cents(d.total, d.exact), currency));
+      for (const list of [catList, placeList]) vars(list, { '--keep': '' });
       const quiet = () => h('.ip-empty', 'Nothing spent');
       const amount = (value) => h('span.ip-amt', figure(cents(value, d.exact), currency));
       const row = (go, arg, tile, name, ...sum) =>
@@ -312,7 +313,9 @@
       barsSection.standIn = where.standIn = failed.lastElementChild;
     }
 
-    function waiting() {
+    // Takes every figure of another range off the page before this one's arrive.
+    function waiting(range) {
+      shown = null;
       failed.hidden = true;
       failed.replaceChildren();
       figures.hidden = barsSection.hidden = where.hidden = false;
@@ -323,6 +326,16 @@
       big.textContent = '…';
       rings.replaceChildren();
       lines.replaceChildren();
+      recap = null;
+      arm();
+      eachName.textContent = range === 'week' ? 'Each day' : 'Each week';
+      budgetLine.hidden = true;
+      for (const part of [eachNote, columns, labels, total]) part.replaceChildren();
+      // The lists keep the room they had, so that nothing below them moves.
+      for (const list of [catList, placeList]) {
+        vars(list, { '--keep': list.offsetHeight ? list.offsetHeight + 'px' : '' });
+        list.replaceChildren();
+      }
     }
 
     const redraw = (work) =>
@@ -332,7 +345,8 @@
     let asked = 0;
     async function load(range) {
       const mine = ++asked;
-      if (!shown) redraw(waiting);
+      // A reload of the range on show keeps its figures up.
+      if (range !== shown) redraw(() => waiting(range));
       card.setAttribute('aria-busy', 'true');
       try {
         const answer = await api('GET', `/api/insights?range=${range}`);

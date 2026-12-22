@@ -83,7 +83,10 @@
   height: calc(var(--area) + var(--lab));
 }
 .tr-plot.waiting {
+  align-items: center;
+  justify-content: center;
   border-bottom: 2px solid var(--line);
+  color: var(--mute);
 }
 .tr-bar {
   position: relative;

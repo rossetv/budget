@@ -182,6 +182,7 @@
   min-height: 16px;
   margin-top: 8px;
   font-size: 12px;
+  line-height: 16px;
   color: var(--mute);
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -199,7 +200,7 @@
   color: var(--mute);
 }
 .ip-list {
-  min-height: 232px;
+  min-height: var(--keep, 232px);
 }
 .ip-empty {
   padding: 18px 0;
