@@ -1,0 +1,104 @@
+package view
+
+import (
+	"slices"
+	"time"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// While the budget runs by the week, a week is the budget period that holds the day, as the week page has it.
+// Otherwise, and for the days from before the budget last ran by another rhythm, it is Monday to Sunday.
+
+// portion is what one day counts against: a period's budget spread over a number of days.
+type portion struct {
+	of     model.Date // the first day of the period
+	budget *model.Cents
+	days   int
+}
+
+// budgetWeeks gives the first day of the unbroken run of weekly periods that ends with the current one, empty
+// when the budget does not run by the week now.
+func (g *glance) budgetWeeks() model.Date {
+	first := model.Date("")
+	for ago := 0; ago <= g.s.money.rules.Oldest() && g.period(ago).Every == model.Weekly; ago++ {
+		first = g.period(ago).First
+	}
+	return first
+}
+
+// weekOf gives the week that holds a day, and what the day counts against.
+func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
+	monday := d.AddDays(-((int(d.Weekday()) + 6) % 7))
+	week := model.InsightsSpan{First: monday, Last: monday.AddDays(6)}
+	// The budget of another rhythm is spread over its whole length, whatever cut the period short.
+	byRhythm := func() portion {
+		ago := g.periodOf(d)
+		p := g.period(ago)
+		return portion{of: p.First, budget: p.Budget, days: g.s.money.rules.Length(ago)}
+	}
+	if g.weekly == "" {
+		return week, byRhythm()
+	}
+	byPeriod := func(p model.PeriodSum) portion {
+		return portion{of: p.First, budget: p.Budget, days: p.First.DaysTo(p.Last) + 1}
+	}
+	switch {
+	case d > g.period(0).Last:
+		p := g.coming(d)
+		if p.Every == model.Weekly {
+			return model.InsightsSpan{First: p.First, Last: p.Last}, byPeriod(p)
+		}
+		other := slices.IndexFunc(g.ahead, func(p model.PeriodSum) bool { return p.Every != model.Weekly })
+		week.First = max(week.First, g.ahead[other].First)
+		return week, byPeriod(p)
+	case d >= g.weekly:
+		p := g.period(g.s.money.rules.Ago(d))
+		return model.InsightsSpan{First: p.First, Last: p.Last}, byPeriod(p)
+	case g.weekly == g.oldest:
+		// Before anything stored the weeks go on in step with the oldest one.
+		start := g.period(g.s.money.rules.Oldest()).Last.AddDays(-6)
+		start = start.AddDays(-7 * ((d.DaysTo(start) + 6) / 7))
+		return model.InsightsSpan{First: start, Last: min(start.AddDays(6), g.oldest.AddDays(-1))}, portion{}
+	}
+	week.Last = min(week.Last, g.weekly.AddDays(-1))
+	return week, byRhythm()
+}
+
+func (g *glance) week(d model.Date) model.InsightsSpan {
+	w, _ := g.weekOf(d)
+	return w
+}
+
+// coming is the planned period that holds a day after the current one.
+func (g *glance) coming(d model.Date) model.PeriodSum {
+	if len(g.ahead) == 0 || g.ahead[len(g.ahead)-1].Last < d {
+		g.ahead = g.s.money.rules.Ahead(d)
+	}
+	return g.ahead[slices.IndexFunc(g.ahead, func(p model.PeriodSum) bool { return p.Last >= d })]
+}
+
+// weeksIn cuts a stretch into its weeks, those at its ends with only their days inside it.
+func (g *glance) weeksIn(sp model.InsightsSpan) []model.InsightsSpan {
+	var out []model.InsightsSpan
+	for d := sp.First; d <= sp.Last; {
+		w := g.week(d)
+		out = append(out, model.InsightsSpan{First: d, Last: min(w.Last, sp.Last)})
+		d = w.Last.AddDays(1)
+	}
+	return out
+}
+
+func monthOf(d model.Date) model.InsightsSpan {
+	t, _ := time.Parse(time.DateOnly, string(d))
+	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return model.InsightsSpan{First: model.DateOf(first), Last: model.DateOf(first.AddDate(0, 1, -1))}
+}
+
+// span is the stretch a range looks at.
+func (g *glance) span(r model.InsightsRange) model.InsightsSpan {
+	if r == model.InsightsMonth {
+		return monthOf(g.today)
+	}
+	return g.week(g.today)
+}

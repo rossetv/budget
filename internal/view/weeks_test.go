@@ -1,0 +1,145 @@
+package view
+
+import (
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func rhythmFrom(first model.Date, amount model.Cents, every model.Length, day int) model.BudgetItem {
+	return model.BudgetItem{First: first, Budget: model.Budget{Amount: amount, Currency: "EUR", Rhythm: model.Rhythm{Every: every, Day: day}}}
+}
+
+// wantBuckets checks which buckets there are, and the budget of each.
+func wantBuckets(t *testing.T, got []model.InsightsBucket, want []model.InsightsBucket) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%d buckets, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.InsightsSpan != w.InsightsSpan || (w.Budget == nil) != (g.Budget == nil) || w.Budget != nil && *g.Budget != *w.Budget {
+			t.Errorf("bucket %d is %+v budget %v, want %+v %v", i, g.InsightsSpan, g.Budget, w.InsightsSpan, w.Budget)
+		}
+	}
+}
+
+func bucketOf(first, last model.Date, budget model.InsightsAmount) model.InsightsBucket {
+	return model.InsightsBucket{InsightsSpan: model.InsightsSpan{First: first, Last: last}, Budget: &budget}
+}
+
+func TestInsightsWeekHasTheFiguresOfTheWeekPage(t *testing.T) {
+	t.Parallel()
+	// Today is Tuesday 4 May, in a week that began on Friday 30 April.
+	for _, tc := range []struct {
+		name         string
+		balance      model.Cents
+		spent        []model.Entry
+		currency     string
+		left, overBy model.Cents
+		overspent    bool
+	}{
+		{name: "under", balance: 100000, spent: []model.Entry{bought("2027-04-30", "1111", 20657)}, left: 15843},
+		{name: "overspent", balance: 100000, spent: []model.Entry{bought("2027-05-01", "1111", 40000)}, overBy: 3500, overspent: true},
+		{name: "a balance below what was unspent", balance: 1200, spent: []model.Entry{bought("2027-05-01", "1111", 500)}, left: 1200},
+		{name: "a purchase dated later in the week", balance: 100000,
+			spent: []model.Entry{bought("2027-05-01", "1111", 500), bought("2027-05-06", "1111", 900)}, left: 35100},
+		{name: "translated", balance: 100000, spent: []model.Entry{bought("2027-05-01", "1111", 101), bought("2027-05-03", "1111", 303)}, currency: "KZT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := oneAccount(t, tuesday, tc.balance, tc.spent...)
+			h.budgets(rhythmFrom("", 36500, model.Weekly, 5))
+			if tc.currency != "" {
+				h.currency(h.sam, tc.currency)
+				h.with(fakeRates{"2027-05-04": 1.5}) // today's alone
+			}
+			who := h.sam
+			got, page := h.overview(who, model.InsightsWeek), h.period(who, 0)
+			sum := page.Period
+			if got.Period != (model.InsightsSpan{First: "2027-04-30", Last: "2027-05-06"}) || len(got.Buckets) != 7 {
+				t.Fatalf("period %+v, %d buckets", got.Period, len(got.Buckets))
+			}
+			want := func(a model.Cents) model.InsightsAmount {
+				return model.InsightsAmount{Amount: a, Exact: tc.currency == ""}
+			}
+			hero := got.Hero
+			if hero.Spent != want(sum.Spent) || got.Total != sum.Spent || !is(hero.Budget, want(*sum.Budget)) || !is(hero.LeftOver, want(sum.Now.BudgetLeft)) {
+				t.Errorf("hero %+v %v %v, total %d; the week page has %d of %d, %d left", hero.Spent, hero.Budget, hero.LeftOver, got.Total, sum.Spent, *sum.Budget, sum.Now.BudgetLeft)
+			}
+			if tc.currency == "" && sum.Now.BudgetLeft != tc.left {
+				t.Errorf("the week page has %d left, want %d", sum.Now.BudgetLeft, tc.left)
+			}
+			if got.Currency != page.Currency {
+				t.Errorf("in %s, the week page in %s", got.Currency.Code, page.Currency.Code)
+			}
+			if tc.overspent != (hero.Over != nil) || tc.overspent && *hero.Over != exact(tc.overBy) {
+				t.Errorf("over %+v", hero.Over)
+			}
+		})
+	}
+}
+
+func TestInsightsWeekOfAWeeklyBudgetWithNoAmountIsTheWeekPages(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-01", "1111", 700))
+	h.budgets(model.BudgetItem{Budget: model.Budget{Matched: true, Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}})
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Period.First != "2027-04-30" || got.Hero.Spent != exact(700) || got.Hero.Budget != nil || got.Hero.LeftOver != nil || got.Line != nil || got.Streak != nil {
+		t.Errorf("period %+v, hero %+v, line %v, streak %v", got.Period, got.Hero, got.Line, got.Streak)
+	}
+}
+
+func TestInsightsMonthIsBudgetWeeksClippedAtBothEndsAtTheirPlannedBudgets(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-30", "1111", 900))
+	h.budgets(rhythmFrom("", 36500, model.Weekly, 5), rhythmFrom("2027-05-14", 70000, model.Weekly, 5))
+	got := h.overview(h.alex, model.InsightsMonth)
+	wantBuckets(t, got.Buckets, []model.InsightsBucket{
+		bucketOf("2027-05-01", "2027-05-06", rounded(31286)),
+		bucketOf("2027-05-07", "2027-05-13", exact(36500)),
+		bucketOf("2027-05-14", "2027-05-20", exact(70000)),
+		bucketOf("2027-05-21", "2027-05-27", exact(70000)),
+		bucketOf("2027-05-28", "2027-05-31", rounded(40000)), // whole cents, but a share
+	})
+	if !is(got.Line, exact(36500)) || !is(got.Hero.Budget, rounded(247786)) {
+		t.Errorf("line %v, budget %v", got.Line, got.Hero.Budget)
+	}
+}
+
+func TestInsightsDaysFromBeforeAChangeToAWeeklyBudgetGoByMondayWeeks(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-05", "1111", 100))
+	h.budgets(rhythmFrom("", 3100, model.Monthly, 1), rhythmFrom("2027-05-04", 36500, model.Weekly, 2))
+	got := h.overview(h.alex, model.InsightsMonth)
+	wantBuckets(t, got.Buckets[:3], []model.InsightsBucket{
+		bucketOf("2027-05-01", "2027-05-02", rounded(200)),
+		bucketOf("2027-05-03", "2027-05-03", rounded(100)),
+		bucketOf("2027-05-04", "2027-05-10", exact(36500)),
+	})
+}
+
+func TestInsightsStreakCountsBudgetWeeksAndACutOneAgainstItsWholeBudget(t *testing.T) {
+	t.Parallel()
+	// Two days of the week of 19 April spend nearly a whole budget.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-12", "1111", 100), bought("2027-04-19", "1111", 2900),
+		bought("2027-04-21", "1111", 100), bought("2027-04-26", "1111", 100))
+	h.budgets(weeklyFrom("", 3000), weeklyFrom("2027-04-21", 3000))
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Streak == nil || got.Streak.Weeks != 4 {
+		t.Errorf("streak %+v, want 4 budget weeks", got.Streak)
+	}
+	if r := got.Recap; r == nil || r.First != "2027-04-26" || !is(r.Budget, exact(3000)) {
+		t.Errorf("recap %+v", r)
+	}
+}
+
+func TestInsightsStreakEndsWhereTheBudgetDidNotRunByTheWeek(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-03-01", "1111", 100), bought("2027-04-20", "1111", 100))
+	h.budgets(rhythmFrom("", 30000, model.Monthly, 1), weeklyFrom("2027-04-19", 3000))
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Streak == nil || got.Streak.Weeks != 2 {
+		t.Errorf("streak %+v, want the two budget weeks", got.Streak)
+	}
+}

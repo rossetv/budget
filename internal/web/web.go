@@ -92,7 +92,6 @@ func (s *server) routes() *http.ServeMux {
 
 	mux.Handle("GET /api/period", s.person(s.period))
 	mux.Handle("GET /api/insights", s.person(s.insights))
-	mux.Handle("GET /api/insights/top", s.person(s.insightsTop))
 	mux.Handle("GET /api/insights/categories", s.person(s.insightsCategories))
 	mux.Handle("GET /api/insights/places", s.person(s.insightsPlaces))
 	mux.Handle("GET /api/insights/purchases", s.person(s.insightsPurchases))

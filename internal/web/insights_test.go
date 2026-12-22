@@ -25,7 +25,7 @@ func insightsSite(t *testing.T) *site {
 }
 
 var insightsPaths = []string{
-	"/api/insights", "/api/insights/top", "/api/insights/categories", "/api/insights/places",
+	"/api/insights", "/api/insights/categories", "/api/insights/places",
 	"/api/insights/purchases?place=" + url.QueryEscape("example grocer"), "/api/insights/day?date=2027-03-03",
 }
 
@@ -77,8 +77,8 @@ func TestInsightsRangeIsAWeekUnlessAMonthIsAsked(t *testing.T) {
 	t.Parallel()
 	s := insightsSite(t)
 	for query, want := range map[string]model.InsightsRange{"": model.InsightsWeek, "?range=week": model.InsightsWeek, "?range=month": model.InsightsMonth} {
-		var got model.InsightsTop
-		w := s.do(t, "GET", "/api/insights/top"+query, sam, "")
+		var got model.Insights
+		w := s.do(t, "GET", "/api/insights"+query, sam, "")
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Range != want {
 			t.Errorf("%q: got %q (%v), want %q", query, got.Range, err, want)
 		}
@@ -89,7 +89,7 @@ func TestInsightsRefuseWhatTheyCannotRead(t *testing.T) {
 	t.Parallel()
 	s := insightsSite(t)
 	for _, path := range []string{
-		"/api/insights?range=year", "/api/insights/top?range=day", "/api/insights/categories?range=x", "/api/insights/places?range=Week",
+		"/api/insights?range=year", "/api/insights?range=day", "/api/insights/categories?range=x", "/api/insights/places?range=Week",
 		"/api/insights/purchases?range=year&place=example+grocer",
 		"/api/insights/purchases",
 		"/api/insights/purchases?category=1&place=example+grocer",

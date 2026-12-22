@@ -447,7 +447,6 @@ type View interface {
 	// The Insights methods give ErrInsightsRange for a range that is not InsightsWeek or InsightsMonth, and
 	// ErrNotFound for a category or place that has no purchases in it.
 	Insights(ctx context.Context, p Person, r InsightsRange) (Insights, error)
-	InsightsTop(ctx context.Context, p Person, r InsightsRange) (InsightsTop, error)
 	InsightsCategories(ctx context.Context, p Person, r InsightsRange) (InsightsCategories, error)
 	InsightsPlaces(ctx context.Context, p Person, r InsightsRange) (InsightsPlaces, error)
 	InsightsCategoryPurchases(ctx context.Context, p Person, r InsightsRange, id int64) (InsightsPurchases, error)

@@ -84,16 +84,20 @@ func TestInsightsOverviewMonthIsTheWeeksTouchingItWithOnlyItsOwnDays(t *testing.
 	}
 }
 
-func TestInsightsOverviewDaysCountAtTheBudgetOfTheirOwnPeriodWhenItChangesMidWeek(t *testing.T) {
+func TestInsightsOverviewAWeekCutByAChangeOfBudgetKeepsItsWholeBudgetOverItsOwnDays(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 2000))
 	h.budgets(weeklyFrom("", 40000), weeklyFrom("2027-05-04", 70000))
 	got := h.overview(h.alex, model.InsightsWeek)
-	if !is(got.Buckets[0].Budget, rounded(5714)) || !is(got.Buckets[1].Budget, exact(10000)) || !is(got.Line, exact(10000)) {
-		t.Errorf("Monday %v, Tuesday %v, line %v", got.Buckets[0].Budget, got.Buckets[1].Budget, got.Line)
+	if got.Period != (model.InsightsSpan{First: "2027-05-04", Last: "2027-05-09"}) || len(got.Buckets) != 6 {
+		t.Fatalf("period %+v, %d buckets", got.Period, len(got.Buckets))
 	}
-	if !is(got.Hero.Budget, rounded(65714)) || !is(got.Hero.LeftOver, rounded(63714)) {
-		t.Errorf("budget %v left over %v", got.Hero.Budget, got.Hero.LeftOver)
+	if !is(got.Buckets[0].Budget, rounded(11667)) || !is(got.Line, rounded(11667)) || !is(got.Hero.Budget, exact(70000)) {
+		t.Errorf("a day %v, line %v, week %v", got.Buckets[0].Budget, got.Line, got.Hero.Budget)
+	}
+	// Monday is all of the week before, which was cut too.
+	if r := got.Recap; r == nil || r.InsightsSpan != (model.InsightsSpan{First: "2027-05-03", Last: "2027-05-03"}) || !is(r.Budget, exact(40000)) {
+		t.Errorf("recap %+v", r)
 	}
 }
 
@@ -205,12 +209,19 @@ func TestInsightsOverviewTranslatesAtEachPeriodsRateOrNotAtAll(t *testing.T) {
 			t.Errorf("%s is exact", b.First)
 		}
 	}
-	for name, rates := range map[string]fakeRates{"no rate": {}, "none for last week": {"2027-05-04": 503}} {
-		h.with(rates)
-		got := h.overview(h.sam, model.InsightsWeek)
-		if got.Currency.Code != "EUR" || got.Rate == nil || got.Rate.Why != model.RateNone || got.Hero.Spent != exact(30840) || got.Recap.Spent != exact(99) {
-			t.Errorf("%s: currency %s rate %+v hero %+v", name, got.Currency.Code, got.Rate, got.Hero.Spent)
-		}
+	h.with(fakeRates{})
+	got = h.overview(h.sam, model.InsightsWeek)
+	if got.Currency.Code != "EUR" || got.Rate == nil || got.Rate.Why != model.RateNone || got.Hero.Spent != exact(30840) || got.Recap.Spent != exact(99) {
+		t.Errorf("no rate: currency %s rate %+v hero %+v", got.Currency.Code, got.Rate, got.Hero.Spent)
+	}
+	// The week needs today's rate only; the recap has its own currency, and the month falls back.
+	h.with(fakeRates{"2027-05-04": 503})
+	got = h.overview(h.sam, model.InsightsWeek)
+	if got.Currency.Code != "KZT" || got.Recap.Currency.Code != "EUR" || got.Recap.Spent != exact(99) || len(got.Recap.Days) != 7 {
+		t.Errorf("none for last week: currency %s, recap %s %+v", got.Currency.Code, got.Recap.Currency.Code, got.Recap.Spent)
+	}
+	if month := h.overview(h.sam, model.InsightsMonth); month.Currency.Code != "EUR" || month.Hero.Spent != exact(30840) {
+		t.Errorf("the month is %s, %+v", month.Currency.Code, month.Hero.Spent)
 	}
 }
 
@@ -283,7 +294,8 @@ func (h *home) shares(ago int) (total *big.Rat, p model.Period) {
 	p = g.period(ago).Period
 	total = new(big.Rat)
 	for d := p.First; d <= p.Last; d = d.AddDays(1) {
-		total.Add(total, g.share(d))
+		_, day := g.weekOf(d)
+		total.Add(total, day.share())
 	}
 	return total, p
 }
@@ -327,7 +339,7 @@ func TestInsightsOverviewSpentSoFarIsTheSumTheListsTotalShows(t *testing.T) {
 	h.with(fakeRates{"2027-04-01": 1.5})
 	for _, rng := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
 		hero := h.overview(h.sam, rng).Hero.Spent
-		top, err := h.InsightsTop(t.Context(), h.sam, rng)
+		top, err := h.Insights(t.Context(), h.sam, rng)
 		h.must(err)
 		cats, err := h.InsightsCategories(t.Context(), h.sam, rng)
 		h.must(err)
@@ -412,7 +424,7 @@ func TestInsightsOverviewGivesAPersonOfTheCurrentPeriodNoRecapOrStreakWhateverTh
 		}
 		cats, err := h.InsightsCategories(t.Context(), h.sam, rng)
 		h.must(err)
-		top, err := h.InsightsTop(t.Context(), h.sam, rng)
+		top, err := h.Insights(t.Context(), h.sam, rng)
 		h.must(err)
 		if len(cats.Categories) == 0 {
 			t.Fatalf("%s: no categories", rng)
