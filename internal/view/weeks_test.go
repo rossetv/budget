@@ -143,3 +143,15 @@ func TestInsightsStreakEndsWhereTheBudgetDidNotRunByTheWeek(t *testing.T) {
 		t.Errorf("streak %+v, want the two budget weeks", got.Streak)
 	}
 }
+
+func TestInsightsMonthKeepsTheWholeBudgetOfACutWeekOnceAnotherRhythmRuns(t *testing.T) {
+	t.Parallel()
+	// 700 a week, then 3,100 a month from Friday 14 May: 10 to 13 May keep the whole 700 on both days.
+	for _, now := range []string{"2027-05-13T11:30:00Z", "2027-05-14T11:30:00Z"} {
+		h, _ := oneAccount(t, now, 100000, bought("2027-04-26", "1111", 100))
+		h.budgets(weeklyFrom("", 70000), monthlyFrom("2027-05-14", 310000))
+		if got := h.overview(h.alex, model.InsightsMonth).Hero.Budget; got == nil || got.Amount != 340000 {
+			t.Errorf("%s: May's budget is %v", now, got)
+		}
+	}
+}

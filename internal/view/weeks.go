@@ -41,14 +41,18 @@ func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
 	}
 	monday := d.AddDays(-((int(d.Weekday()) + 6) % 7))
 	week := model.InsightsSpan{First: monday, Last: monday.AddDays(6)}
-	// The budget of another rhythm is spread over its whole length, whatever cut the period short.
+	byPeriod := func(p model.PeriodSum) portion {
+		return portion{of: p.First, budget: p.Budget, days: p.First.DaysTo(p.Last) + 1}
+	}
+	// A weekly budget is for the days its period has; that of another rhythm is spread over its whole length,
+	// whatever cut the period short.
 	byRhythm := func() portion {
 		ago := g.periodOf(d)
 		p := g.period(ago)
+		if p.Every == model.Weekly {
+			return byPeriod(p)
+		}
 		return portion{of: p.First, budget: p.Budget, days: g.s.money.rules.Length(ago)}
-	}
-	byPeriod := func(p model.PeriodSum) portion {
-		return portion{of: p.First, budget: p.Budget, days: p.First.DaysTo(p.Last) + 1}
 	}
 	switch {
 	case d > g.period(0).Last:
