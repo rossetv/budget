@@ -32,6 +32,9 @@
   function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
     const swap = !sheet.hidden && !closing && !row;
+    // The fields about to leave the page may fire no blur, so what they hold is saved now.
+    pending?.();
+    pending = null;
     shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
@@ -273,8 +276,9 @@
   }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
+  // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
   function details(p, row, currency) {
-    if (!sheet.hidden) return;
+    if (!sheet.hidden && (row || closing)) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
@@ -615,10 +619,6 @@
       }
     }
     note.addEventListener('blur', saveNote);
-    pending = () => {
-      saveName();
-      saveNote();
-    };
     const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
     requestAnimationFrame(fit);
 
@@ -747,6 +747,27 @@
       { row },
     );
     shown = p;
+    pending = () => {
+      saveName();
+      saveNote();
+    };
+  }
+
+  let opening = false;
+  // For a list that knows only the purchase's id.
+  async function openPurchase(id) {
+    if (opening) return;
+    opening = true;
+    const from = $('.panel', sheet);
+    try {
+      const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
+      // The sheet that was tapped may have been closed or replaced while this was on its way.
+      if (!closing && $('.panel', sheet) === from) details(purchases[0], null, currency);
+    } catch (failure) {
+      refused(failure, 'Not opened.');
+    } finally {
+      opening = false;
+    }
   }
 
   const goneCodes = ['not-found', 'out-of-reach'];
@@ -818,5 +839,5 @@
     });
   }
 
-  Object.assign(budget, { sheet, raise, details, ask, shut, drag, drop });
+  Object.assign(budget, { sheet, raise, details, openPurchase, ask, shut, drag, drop });
 }
