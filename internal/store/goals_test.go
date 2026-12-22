@@ -78,6 +78,20 @@ func TestAGoalIsReadBackAsItWasSaved(t *testing.T) {
 	wantErr(t, refused(s, model.GoalWrites{Change: []model.Goal{want}}), model.ErrNotFound)
 }
 
+func TestRemovingACategoryLeavesItsGoalsWithoutOne(t *testing.T) {
+	t.Parallel()
+	s, alex, _ := household(t)
+	g := aGoal("Bike", alex.ID)
+	g.Category = model.CategoryTransport
+	id := writeGoals(t, s, model.GoalWrites{Add: g, Moves: []model.GoalMove{putIn(0, 30, "")}})
+
+	must(t, s.RemoveCategory(t.Context(), model.CategoryTransport))
+
+	got := goals(t, s)
+	equal(t, []int64{got.Goals[0].ID, got.Goals[0].Category}, []int64{id, 0})
+	equal(t, len(got.Moves), 1)
+}
+
 func TestTwoPeoplePuttingIntoAGoalAtOnceNeverPutInMoreThanThereIs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
