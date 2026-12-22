@@ -187,8 +187,7 @@
   transition: none !important;
 }
 
-.me,
-.chart .go {
+.me {
   display: block;
   border: 0;
   border-radius: 50%;
@@ -201,8 +200,7 @@
     scale 0.35s var(--pop),
     background 0.2s;
 }
-.me:active,
-.chart .go:active {
+.me:active {
   scale: 0.9;
 }
 .acct {
@@ -210,17 +208,6 @@
   right: 22px;
   top: 22px;
   transform: translateY(calc(var(--y) + var(--p) * -7px));
-}
-.acct.chart {
-  right: 77px;
-}
-.chart .go {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  padding: 0;
-  color: var(--h1);
 }
 .menu {
   position: absolute;
@@ -1347,9 +1334,6 @@ button.row:hover > svg {
   .acct {
     right: 24px;
     top: 24px;
-  }
-  .acct.chart {
-    right: 79px;
   }
   .big {
     left: 26px;

@@ -3061,14 +3061,14 @@ try {
     expect(!found.hit, `the budget figure lies over a ${found.hit}`);
     return found;
   }
-  // the card of each bar tapped in turn, with nothing printed as a missing value
+  // the comparison of each bar tapped in turn, with nothing printed as a missing value
   async function everyBarCompares(page) {
     const count = await page.run(`top_().querySelectorAll('.tr-bar').length`);
     for (let i = 0; i < count; i++) {
       await page.run(`top_().querySelectorAll('.tr-bar')[${i}].click()`);
       const text = await page.run(`top_().innerText`);
       const missing = text.match(new RegExp(`.{0,40}${printsMissing.source}.{0,20}`, 's'));
-      expect(!missing, `the card of bar ${i} prints a missing value: ${missing?.[0]}`);
+      expect(!missing, `the comparison of bar ${i} prints a missing value: ${missing?.[0]}`);
     }
   }
 
@@ -3497,7 +3497,7 @@ try {
     await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
     await page.settled();
     const text = await page.run(`top_().innerText`);
-    for (const word of ['Weeks', 'Months', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only', 'Tap a bar to compare it.']) {
+    for (const word of ['Week', 'Month', 'Over time', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only', 'Tap a bar to compare it.']) {
       expect(text.includes(word), `Trends lacks “${word}”: ${text.slice(0, 200)}`);
     }
     const weeks = await page.run(`top_().querySelectorAll('.tr-bar').length`);
@@ -3515,11 +3515,11 @@ try {
     const tiny = await small(page);
     expect(!tiny.length, `targets under 44px: ${tiny}`);
     await snap(page, 'trends');
-    const head = () => page.run(`top_().querySelector('.tr-card .deck-head b').textContent`);
+    const head = () => page.run(`top_().querySelector('.tr-head').textContent`);
     const first = await head();
     await page.run(`top_().querySelectorAll('.tr-bar')[1].click()`);
     expect((await head()) !== first && (await page.run(`top_().querySelectorAll('.tr-bar')[1].getAttribute('aria-pressed')`)) === 'true', 'a tapped bar is not compared');
-    await tap(page, '.segment button', 'Months');
+    await tap(page, '.segment button', 'Month');
     await page.until(`top_().querySelectorAll('.tr-bar').length !== ${weeks} && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the months');
     await page.until(`/Budget €/.test(top_().innerText) && /Against the average month/.test(top_().innerText)`, 'the months against their budget');
     await ticksAlign(page, 'month');
@@ -3528,7 +3528,7 @@ try {
     await page.run(`top_().querySelectorAll('.tr-bar')[top_().querySelectorAll('.tr-bar').length - 1].click()`);
     expect(await page.run(`top_().querySelector('.tr-cap')?.textContent`) === 'So far, against the average month', 'the month so far is not headed so');
     await tap(page, 'button.chip', 'Groceries');
-    await page.until(`/Groceries/.test(top_().querySelector('.tr-card .deck-head small').textContent) && top_().querySelector('.tr-card').innerText.includes('than the average month')`, 'Groceries against its average');
+    await page.until(`/Groceries/.test(top_().querySelector('.tr-head').textContent) && top_().querySelector('.tr-compare').innerText.includes('than the average month')`, 'Groceries against its average');
     await everyBarCompares(page);
     await fits(page);
     await finished(page);
@@ -3564,7 +3564,7 @@ try {
         await fits(page);
         await ticksAlign(page, 'week');
         await keyClear(page);
-        await tap(page, '.segment button', 'Months');
+        await tap(page, '.segment button', 'Month');
         await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
         await barsFit(page);
         await fits(page);
@@ -3602,7 +3602,7 @@ try {
       expect((await ask(page, 'PUT', '/api/tracking', { from: began.toISOString().slice(0, 10) }))[0] === 204, 'the tracking start was not saved');
       await reload(page);
       await fromMenu(page, 'Trends', 'Trends');
-      await tap(page, '.segment button', 'Months');
+      await tap(page, '.segment button', 'Month');
       await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
       await page.settled();
       const labels = await page.run(`[...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent)`);

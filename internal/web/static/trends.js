@@ -1,9 +1,10 @@
 'use strict';
-// Trends: counted spending by week or month, for everything or one category, and how a period compares.
+// Trends: the week or the month against the budget and where the money went (insights.js), then counted
+// spending over time, for everything or one category, and how a period compares.
 {
   const { h, vars, api, words, cash } = kit;
 
-  budget.register('trends', () => {
+  budget.register('trends', (p) => {
     let by = 'week';
     let category = 0;
     let picked = -1;
@@ -11,16 +12,17 @@
     let asked = 0;
     const names = new Map();
 
-    const card = h('.tr-card');
+    const top = budget.insights();
+    const compare = h('.tr-compare', { 'aria-live': 'polite' });
     const chart = h('.tr-chart');
     const note = h('p.tr-note');
     const chips = h('.chips', { role: 'group', 'aria-label': 'Category' });
     const segment = h(
       '.segment',
-      { role: 'group', 'aria-label': 'Period' },
+      { role: 'group', 'aria-label': 'Range' },
       [
-        ['week', 'Weeks'],
-        ['month', 'Months'],
+        ['week', 'Week'],
+        ['month', 'Month'],
       ].map(([value, label]) =>
         h('button', { type: 'button', 'aria-pressed': String(value === by), onclick: () => change({ by: value }) }, label),
       ),
@@ -38,6 +40,7 @@
       if (next.by && next.by !== by) {
         by = next.by;
         picked = -1;
+        top.load(by);
       }
       if ('category' in next) category = next.category;
       [...segment.children].forEach((button, i) => button.setAttribute('aria-pressed', String((i === 1) === (by === 'month'))));
@@ -59,7 +62,7 @@
       } catch (failure) {
         if (mine !== asked) return;
         data = null;
-        card.replaceChildren(h('.deck-head', h('b', 'Trends')));
+        compare.replaceChildren();
         chart.replaceChildren(
           h('.none', h('h3', 'This didn’t load'), words(failure), h('button.btn', { onclick: load }, h('span', 'Try again'))),
         );
@@ -134,64 +137,72 @@
     function pick(i) {
       picked = i;
       [...chart.querySelectorAll('.tr-bar')].forEach((button, at) => button.setAttribute('aria-pressed', String(at === i)));
-      drawCard();
+      drawCompare();
     }
 
-    function drawCard() {
+    function drawCompare() {
       const bar = data.bars[picked];
       if (!bar) {
-        card.replaceChildren(h('.deck-head', h('b', 'Trends'), h('small', what())), h('.deck-fig', h('p', 'No spending to show yet.')));
+        compare.replaceChildren(h('p', 'No spending to show yet.'));
         return;
       }
-      const { compare } = bar;
+      const { compare: found } = bar;
       const sub = unit();
       let sentence;
-      if (compare.against == null) sentence = bar.soFar ? 'So far. Nothing to compare it with yet.' : 'Nothing to compare it with yet.';
+      if (found.against == null) sentence = bar.soFar ? 'So far. Nothing to compare it with yet.' : 'Nothing to compare it with yet.';
       else if (data.line === 'budget') {
-        const budgetLine = money(compare.against);
-        if (compare.same) sentence = `About the same as the ${budgetLine} budget.`;
-        else if (bar.soFar && compare.diff < 0) sentence = `So far, with ${money(compare.diff)} of the ${budgetLine} budget left.`;
-        else sentence = `${money(compare.diff)} ${compare.diff > 0 ? 'over' : 'under'} the ${budgetLine} budget.`;
-      } else if (compare.same) sentence = `${bar.soFar ? 'So far. ' : ''}About the same as the average ${sub} (${money(compare.against)}).`;
-      else sentence = `${bar.soFar ? 'So far. ' : ''}${money(compare.diff)} ${compare.diff > 0 ? 'more' : 'less'} than the average ${sub} (${money(compare.against)}).`;
-      const top = compare.top || [];
-      const foot =
-        top.length > 0 &&
-        h(
-          '.deck-foot',
-          h('b.tr-cap', `${bar.soFar ? 'So far, against' : 'Against'} the average ${sub}`),
-          h(
-            'ul.tr-top',
-            top.map((one) =>
+        const budgetLine = money(found.against);
+        if (found.same) sentence = `About the same as the ${budgetLine} budget.`;
+        else if (bar.soFar && found.diff < 0) sentence = `So far, with ${money(found.diff)} of the ${budgetLine} budget left.`;
+        else sentence = `${money(found.diff)} ${found.diff > 0 ? 'over' : 'under'} the ${budgetLine} budget.`;
+      } else if (found.same) sentence = `${bar.soFar ? 'So far. ' : ''}About the same as the average ${sub} (${money(found.against)}).`;
+      else sentence = `${bar.soFar ? 'So far. ' : ''}${money(found.diff)} ${found.diff > 0 ? 'more' : 'less'} than the average ${sub} (${money(found.against)}).`;
+      const largest = found.top || [];
+      const name = [`${when(bar)}${bar.soFar ? ', so far' : ''}`, data.category && what(), cash(found.total, data.currency, true)];
+      compare.replaceChildren(
+        h('b.tr-head', name.filter(Boolean).join(' · ')),
+        h('p', sentence),
+        ...(largest.length
+          ? [
+              h('b.tr-cap', `${bar.soFar ? 'So far, against' : 'Against'} the average ${sub}`),
               h(
-                'li',
-                h('span', one.name),
-                one.same
-                  ? h('em', 'about the same')
-                  : h('b', { class: one.diff > 0 ? 'up' : 'down' }, `${one.diff > 0 ? '+' : '−'}${money(one.diff)}`),
+                'ul.tr-top',
+                largest.map((one) =>
+                  h(
+                    'li',
+                    h('span', one.name),
+                    one.same
+                      ? h('em', 'about the same')
+                      : h('b', { class: one.diff > 0 ? 'up' : 'down' }, `${one.diff > 0 ? '+' : '−'}${money(one.diff)}`),
+                  ),
+                ),
               ),
-            ),
-          ),
-        );
-      card.replaceChildren(
-        h('.deck-head', h('b', `${when(bar)}${bar.soFar ? ', so far' : ''}`), h('small', what())),
-        h('.deck-fig', h('span.fig', cash(compare.total, data.currency, true)), h('p', sentence)),
-        ...(foot ? [foot] : []),
+            ]
+          : []),
       );
     }
 
     function draw() {
       drawChips();
       drawChart();
-      drawCard();
+      drawCompare();
     }
 
-    card.replaceChildren(h('.deck-head', h('b', 'Trends'), h('small', 'Spending, period by period')), h('.deck-fig', h('span.fig', '…')));
     chart.append(h('.tr-plot.waiting', { 'aria-hidden': 'true' }));
-    load();
+    // The two parts load apart, so that one that fails leaves the other working.
+    const read = () => {
+      top.load(by);
+      load();
+    };
+    // A purchase changed while the screen is open changes its figures.
+    p.again = read;
+    read();
 
-    const el = budget.screen({ title: 'Trends', card, body: [segment, chips, chart, note] });
+    const over = h('section.tr-over', h('h3', 'Over time'), chips, chart, note, compare);
+    const el = budget.screen({ title: 'Trends', card: top.card, body: [...top.sections, over] });
     el.classList.add('trends');
+    // The switch stands above the card, as it governs the card too.
+    el.querySelector('.lead').after(segment);
     return el;
   });
 }
