@@ -31,8 +31,9 @@ type GoalRow struct {
 	State    GoalState `json:"state"`
 	Off      int       `json:"off"`
 	Ready    bool      `json:"ready"` // Extra could pay for the rest
-	Bought   Date      `json:"bought"`
-	Purchase string    `json:"purchase"` // Purchase.ID, empty for none and for one the person may not see
+	// Bought is empty also when the day is before what the person may see: State says whether it is bought.
+	Bought   Date   `json:"bought"`
+	Purchase string `json:"purchase"` // Purchase.ID, empty for none and for one the person may not see
 	// Suggested is a way to save for a goal with no saving yet, nil when there is none.
 	Suggested *GoalOption `json:"suggested"`
 	// Nearer is the amount each period that brings a finish more than five years off, Finish or Suggested's,

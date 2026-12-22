@@ -754,3 +754,71 @@ func TestGoalsSavingChangedOnTheFirstDayOfAPeriodChangesFromTheNext(t *testing.T
 		t.Errorf("paused on the first day, it is left with %d", row.Saved)
 	}
 }
+
+func TestGoalsTheDayAGoalWasBoughtIsNotToldPastALookBack(t *testing.T) {
+	t.Parallel()
+	h, id := limited(t)
+	_, err := h.MarkGoalBought(t.Context(), h.alex, id, "")
+	h.must(err)
+	if got := h.goals(h.sam).Goals[0]; got.Bought != "2027-05-04" {
+		t.Errorf("bought this week, Sam is told %q", got.Bought)
+	}
+	h.now = h.now.AddDate(0, 0, 7)
+	all, some := h.goals(h.alex).Goals[0], h.goals(h.sam).Goals[0]
+	if all.Bought != "2027-05-04" || some.Bought != "" || some.State != model.GoalBought {
+		t.Errorf("Alex is told %q, Sam %q and %s", all.Bought, some.Bought, some.State)
+	}
+}
+
+// pence is a rate of 0.23 pounds to the euro, at which one penny shown is several cents.
+type pence struct{ dayRates }
+
+func (pence) Rate(_ context.Context, from, _ string, day model.Date) (model.Rate, error) {
+	if from == "GBP" {
+		return model.Rate{Value: 1 / 0.23, Day: day}, nil
+	}
+	return model.Rate{Value: 0.23, Day: day}, nil
+}
+
+func TestGoalsWhatIsShownAsStillNeededGoesInThoughACentMoreThanExtraRemains(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	// Extra is 200.11, and the second goal needs 200.12.
+	h.goal(90000, 0, "2027-05-03", 61986)
+	h.goal(21015, 0, "2027-05-03", 1003)
+	h.with(pence{})
+	h.currency(h.sam, "GBP")
+	page := h.goals(h.sam)
+	row := page.Goals[1]
+	if page.Extra != 4603 || row.Price != 4833 || row.Saved != 231 {
+		t.Fatalf("extra %d, price %d, saved %d", page.Extra, row.Price, row.Saved)
+	}
+	h.move(h.sam, row.ID, model.AskPutIn, row.Price-row.Saved)
+	if got := h.goals(h.alex); got.Extra != 0 || got.Goals[1].Saved != 21014 {
+		t.Errorf("extra %d, saved %d", got.Extra, got.Goals[1].Saved)
+	}
+}
+
+func TestGoalsAMemberWestOfTheAdminPutsInWhatTheNewGoalIsToldOf(t *testing.T) {
+	t.Parallel()
+	// Monday for the admin, still Sunday for Sam, whose own week would leave more as Extra.
+	h, _ := zoned(t, time.Date(2027, 5, 10, 1, 0, 0, 0, time.UTC), "Europe/Dublin", "America/New_York")
+	// €800 less this leaves an Extra that comes back a cent high from pounds.
+	h.goal(5, 0, "2027-05-03", 5)
+	h.with(dayRates{day: "2027-05-09"})
+	h.currency(h.sam, "GBP")
+	extra := h.goals(h.sam).Extra
+	if extra != 66663 {
+		t.Fatalf("extra %d", extra)
+	}
+	g := thing("Tent", 90000)
+	g.First = extra + 1
+	if _, err := h.AddGoal(t.Context(), h.sam, g); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("a penny more than Extra gave %v", err)
+	}
+	g.First = extra
+	h.add(h.sam, g)
+	if left := h.goals(h.alex).Extra; left != 0 {
+		t.Errorf("all of Extra put in leaves %d", left)
+	}
+}

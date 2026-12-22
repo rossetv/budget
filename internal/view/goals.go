@@ -210,6 +210,10 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	if row.Purchase != "" && !slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return b.ID() == row.Purchase }) {
 		row.Purchase = ""
 	}
+	// State still says that it is bought.
+	if row.Bought < s.money.since {
+		row.Bought = ""
+	}
 	if row.Dormant {
 		return &row, nil
 	}
@@ -718,7 +722,8 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 			move.Kind, move.Amount = model.MovePutIn, s.meant(in.Amount, typed, extra, remaining)
 			if asNeeded {
 				move.Amount = remaining
-				if in.Amount == s.conv.cents(extra) {
+				// What remains can be a few cents more than an Extra that shows as enough for it.
+				if in.Amount <= s.conv.cents(extra) {
 					move.Amount = min(extra, remaining)
 				}
 			}
