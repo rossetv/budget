@@ -220,6 +220,64 @@ export default async function prices(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
+    await check('prices the bank page behind the disconnect question shows what was just read', async () => {
+      const page = await open(dev.address, phone);
+      const { accounts } = await asJson(page, '/api/accounts');
+      const path = `/api/accounts/${encodeURIComponent(accounts.find((a) => a.name === 'Budget').id)}`;
+      const { people } = await asJson(page, path);
+      const sam = people.find((one) => one.name === 'Sam').id;
+      const box = (name) => `byText_('label.way', ${quoted(name)}, top_()).querySelector('input')`;
+      const asks = (bank) => page.until(
+        `document.querySelector('.ask')?.innerText.includes(${quoted(`If your plan has lines paid through ${bank}, they are then ticked off by hand.`)})`,
+        'what the plan loses',
+      );
+      const keep = async (bank) => {
+        await tap(page, 'button.quiet', `Disconnect ${bank}`);
+        await asks(bank);
+        await tap(page, 'button', 'Keep it', 'document');
+        await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+        await page.until(`document.activeElement?.textContent === ${quoted(`Disconnect ${bank}`)}`, 'the focus back');
+      };
+
+      await bankPage(page, 'Example Bank');
+      await tick(page, 'Main account');
+      const other = await open(dev.address, phone);
+      const [status, said] = await ask(other, 'PUT', `${path}/owner`, { person: sam });
+      expect(status < 300, `giving it away answered ${status}: ${said}`);
+      await finished(other);
+      await keep('Example Bank');
+      await until(page, 'whose it is now', '/Sam’s account\\./');
+      expect(!(await page.run(`${box('Main account')}.checked`)), 'what was unticked and not saved is lost');
+      expect(!(await page.run(`top_().querySelector('button.save').disabled`)), 'the change cannot be saved');
+
+      // Another’s that everyone sees can be ticked, which is known only once the accounts are read.
+      const asSam = async (url, method = 'GET', body) => {
+        const answer = await fetch(dev.site + url, {
+          method,
+          headers: { Cookie: 'dev-as=sam@example.com', 'Content-Type': 'application/json' },
+          body: body && JSON.stringify(body),
+        });
+        const got = await answer.text();
+        expect(answer.ok, `${method} ${url} answered ${answer.status}: ${got}`);
+        return got && JSON.parse(got);
+      };
+      const pocket = (await asSam('/api/accounts')).accounts.find((a) => a.name === 'Pocket money').id;
+      const everyone = people.map((one) => one.id).filter((id) => id !== sam);
+      await asSam(`/api/accounts/${encodeURIComponent(pocket)}/viewers`, 'PUT', { people: everyone, was: [], counted: false, counts: false });
+      const theirs = await open(dev.address, phone);
+      await bankPage(theirs, 'Sample Bank');
+      await theirs.until(`!${box('Pocket money')}.disabled`, 'the box of another’s');
+      await tick(theirs, 'Pocket money');
+      await tap(theirs, 'button.quiet', 'Disconnect Sample Bank');
+      await theirs.until(`!!document.querySelector('.ask')`, 'the question');
+      await tap(theirs, 'button', 'Keep it', 'document');
+      await theirs.until(`!${box('Pocket money')}.disabled && ${box('Pocket money')}.checked`, 'the tick still there');
+      await finished(page);
+      await finished(theirs);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
     await check('prices removing a person takes what was theirs alone and gives their accounts back', async () => {
       const sam = async (path, method = 'GET', body) => {
         const answer = await fetch(dev.site + path, {

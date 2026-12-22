@@ -1688,6 +1688,16 @@
       return row;
     });
     form.append(h('.ways', rows));
+    // What was ticked and not saved when the page was drawn again, put back where it can still be ticked.
+    const { kept } = p;
+    delete p.kept;
+    function retick(id) {
+      const input = inputs.get(id)?.input;
+      if (!input || input.disabled || !kept?.has(id)) return;
+      input.checked = kept.get(id);
+      p.changed();
+    }
+    kept?.forEach((on, id) => retick(id));
 
     api('GET', '/api/accounts').then(
       ({ accounts }) => {
@@ -1698,6 +1708,7 @@
           const { input, row } = inputs.get(account.id);
           input.disabled = false;
           row.classList.remove('off');
+          retick(account.id);
         }
       },
       // Without it, nothing of another's can be ticked and each of the admin's own is asked about.
@@ -1784,10 +1795,20 @@
     }
     if (top() !== p) return;
     if (!bank) return fill(p);
+    // The page behind the question shows what was just read.
+    p.kept = new Map(
+      $$('input[name=account]', p.el)
+        .filter((input) => input.checked !== input.defaultChecked)
+        .map((input) => [input.value, input.checked]),
+    );
+    const { scrollTop } = p.el;
+    fill(p);
+    p.el.scrollTop = scrollTop;
+    $('.leave', p.el).focus({ preventScroll: true });
     const periods = periodOf(view.page.period?.every).units;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts.${othersAt(bank)} Their purchases leave earlier ${periods} too, so what those show as spent falls. What was recognised as your own transfers or top-ups stays so. ${bank.name} may not give older entries again, and the copies on the server keep them for about two weeks.`,
+      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts.${othersAt(bank)} Their purchases leave earlier ${periods} too, so what those show as spent falls. What was recognised as your own transfers or top-ups stays so. ${bank.name} may not give older entries again, and the copies on the server keep them for about two weeks. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
