@@ -120,7 +120,7 @@ func uncovered(repeats []model.Repeat, lines []model.PlanLine) []model.Repeat {
 			words, fits := line.Fit(r.Account.ID, payment)
 			// The payee the line was taught stays its own, however it is now ticked off and however often.
 			kept := line.Learned(r.Words) && (l.ByHand || l.Account == "" || l.Account == r.Account.ID)
-			if !kept && !(fits && l.Every == r.Every) {
+			if !kept && (!fits || l.Every != r.Every) {
 				continue
 			}
 			if kept {
