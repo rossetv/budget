@@ -94,6 +94,7 @@ export default async function accounts({
     await fits(page);
     await snap(page, 'member-accounts');
     await openAccount(page, 'Main account');
+    expect(await page.run(`(() => { const middle = (e) => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2; }; return Math.abs(middle(top_().querySelector('h1')) - middle(top_().querySelector('.lead'))) < 2; })()`), 'the title is off the middle');
     const main = await text(page);
     expect(main.includes('everyone sees it') && !main.includes('Who sees this account') && !main.includes('Whose account'), `Sam's page of Alex's account reads ${main.slice(0, 300)}`);
     await finished(page);
