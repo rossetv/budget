@@ -1795,6 +1795,46 @@ try {
     });
   });
 
+  // A tiny valid PDF the page builds and picks as a file.
+  const pickPdfFile = (page, type = 'application/pdf', name = 'till.pdf') =>
+    page.run(`(async () => {
+      const text = '%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n';
+      const files = new DataTransfer();
+      files.items.add(new File([text], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+      const input = document.querySelector('#sheet input[type=file]');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+
+  await everyLook('a pdf receipt shows as a PDF tile, downloads from its address and can be removed', 'details', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    await openNewestPurchaseSheet(page, 'Quickdish.example');
+    await pickPdfFile(page);
+    await page.until(`!!document.querySelector('#sheet a.receiptview .pdftile')`, 'the PDF tile');
+    await snap(page, 'pdf-tile');
+    expect(!(await page.run(`!!document.querySelector('#sheet .receiptview img')`)), 'a photo thumbnail beside a PDF');
+    expect((await page.run(`document.querySelector('#sheet a.receiptview').textContent`)).includes('PDF · tap to open it'), 'the PDF line is missing');
+    const [newest] = await purchasesOf(page, 'Quickdish.example');
+    expect(newest.receiptKind === 'pdf', `the server says ${newest.receiptKind}`);
+    const served = await page.run(`(async () => {
+      const r = await fetch(document.querySelector('#sheet a.receiptview').getAttribute('href'));
+      return [r.headers.get('content-type'), r.headers.get('content-disposition')];
+    })()`);
+    expect(served[0] === 'application/pdf' && /^attachment/.test(served[1] || ''), `the receipt is served as ${served}`);
+    await fits(page);
+    await page.run(`document.querySelector('#sheet .receiptoff').click()`);
+    await page.until(`!!byText_('#sheet button', 'Add a receipt')`, '“Add a receipt” after removing the PDF');
+    // Some phones give a PDF no type at all.
+    await pickPdfFile(page, '', 'TILL.PDF');
+    await page.until(`!!document.querySelector('#sheet a.receiptview .pdftile')`, 'the PDF tile for a PDF picked with an empty type');
+    const [typeless] = await purchasesOf(page, 'Quickdish.example');
+    expect(typeless.receiptKind === 'pdf', `a typeless PDF is ${typeless.receiptKind}`);
+    await page.run(`document.querySelector('#sheet .receiptoff').click()`);
+    await page.until(`!!byText_('#sheet button', 'Add a receipt')`, '“Add a receipt” after removing the typeless PDF');
+    await finished(page);
+  });
+
   await withState('details', '', async (dev) => {
     await check('a receipt opens full screen on a tap, and Escape closes only the view', async () => {
       const page = await open(dev.address, phone);
@@ -3585,7 +3625,7 @@ try {
     await page.until(`/^Matches \\d+ past purchases; \\d+ would change/.test(top_().querySelector('.rl-sum').textContent)`, 'the preview');
     await hasRows(page, /Entertainment → Eating out/);
     expect(!printsMissing.test(await page.run(`top_().querySelector('.rl-preview').innerText`)), 'the preview prints a missing value');
-    await hasRows(page, /Groceries, picked by hand: kept/);
+    await hasRows(page, /Groceries, picked for this purchase: kept/);
     await hasRows(page, /Eating out, set by an earlier rule: kept/);
     await fits(page);
     await page.run(`top_().querySelector('.rl-sum').scrollIntoView({ block: 'center' })`);
@@ -3604,7 +3644,7 @@ try {
     expect((await ask(page, 'PUT', `/api/purchases/${deli.id}/category`, { categoryId: 1 }))[0] === 200, 'the pick was not saved');
     await fill(page, 'harbour deli', 'Groceries');
     await hasRows(page, /already Groceries/);
-    await hasRows(page, /Groceries, picked by hand: kept/);
+    await hasRows(page, /Groceries, picked for this purchase: kept/);
     await page.run(`top_().querySelector('.rl-preview').scrollIntoView()`);
     await snap(page, 'rules-same');
     await tap(page, 'button.rl-pill', 'Transport');

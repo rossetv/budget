@@ -91,8 +91,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "refund",
             "excluded": false
           },
@@ -122,8 +124,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -150,8 +154,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           }
@@ -188,8 +194,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -216,8 +224,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           }
@@ -250,8 +260,10 @@
             "iban": "DE89370400440532013000",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -278,8 +290,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           },
@@ -306,8 +320,10 @@
             "iban": "",
             "category": "",
             "categoryId": 0,
+            "categorySet": "none",
             "note": "",
             "receipt": "",
+            "receiptKind": "",
             "as": "spending",
             "excluded": false
           }

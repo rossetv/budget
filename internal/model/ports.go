@@ -130,6 +130,12 @@ type Store interface {
 	// unknown id, ErrNoCategory for a missing category, ErrWrongList for one from the other list than the
 	// purchase's: money in takes an income category, the rest a spending one.
 	SetPurchaseCategory(ctx context.Context, id string, category int64) error
+	// SetPurchaseCategoryOnly sets one purchase's category as Claude's pick, 0 for none, and leaves the
+	// merchant's category and every other purchase as they are. The errors are SetPurchaseCategory's.
+	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error
+	// ClearPurchaseCategory removes a purchase's own category, so that it follows its merchant's again.
+	// ErrNotFound for an unknown id; a purchase with none of its own is not an error.
+	ClearPurchaseCategory(ctx context.Context, id string) error
 	// SetExcluded leaves a purchase out of the figures, or counts it, by Purchase.ID. ErrNotFound for an unknown id.
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
@@ -191,6 +197,8 @@ type Store interface {
 type Attachment struct {
 	Note    string
 	Receipt string
+	// ReceiptKind is "photo", "pdf", or "" when there is no receipt or its bytes are not known.
+	ReceiptKind string
 }
 
 // DayRates holds the rates of one day.

@@ -447,7 +447,9 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 		`INSERT OR IGNORE INTO exclusions (account, key, excluded) SELECT account, ?2, excluded FROM parked
 			WHERE id = ?1 AND excluded IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
-		`INSERT OR IGNORE INTO receipts (account, key, image, version) SELECT account, ?2, image, version FROM parked WHERE id = ?1 AND image IS NOT NULL`,
+		`INSERT OR IGNORE INTO receipts (account, key, image, version, kind) SELECT account, ?2, image, version, CASE
+			WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END
+			FROM parked WHERE id = ?1 AND image IS NOT NULL`,
 		`DELETE FROM parked WHERE id = ?1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id, key, merchant, remembered); err != nil {

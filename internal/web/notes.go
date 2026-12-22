@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/receipt"
 	"github.com/rossetv/budget/internal/view"
 )
 
@@ -51,7 +52,7 @@ func (s *server) showReceipt(w http.ResponseWriter, r *http.Request, me model.Pe
 	if err != nil {
 		return err
 	}
-	jpeg, version, err := s.store.Receipt(r.Context(), id)
+	stored, version, err := s.store.Receipt(r.Context(), id)
 	if err != nil {
 		return err
 	}
@@ -63,8 +64,16 @@ func (s *server) showReceipt(w http.ResponseWriter, r *http.Request, me model.Pe
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	h.Set("Content-Type", "image/jpeg")
-	_, _ = w.Write(jpeg)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if receipt.Kind(stored) == receipt.KindPDF {
+		// A PDF can carry script, so it is only ever downloaded, and sandboxed should it be opened.
+		h.Set("Content-Type", "application/pdf")
+		h.Set("Content-Disposition", `attachment; filename="receipt.pdf"`)
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	} else {
+		h.Set("Content-Type", "image/jpeg")
+	}
+	_, _ = w.Write(stored)
 	return nil
 }
 
@@ -74,10 +83,11 @@ func (s *server) saveReceipt(w http.ResponseWriter, r *http.Request, me model.Pe
 		return err
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || !strings.HasPrefix(kind, "image/") {
+	isPDF := kind == "application/pdf"
+	if err != nil || (!isPDF && !strings.HasPrefix(kind, "image/")) {
 		return errNotPicture
 	}
-	sent, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxReceiptBytes))
+	sent, err := io.ReadAll(http.MaxBytesReader(w, r.Body, receipt.MaxReceiptBytes))
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
@@ -85,11 +95,16 @@ func (s *server) saveReceipt(w http.ResponseWriter, r *http.Request, me model.Pe
 	case err != nil:
 		return badField("")
 	}
-	jpeg, err := redrawReceipt(sent)
-	if err != nil {
-		return err
+	stored := sent
+	if isPDF {
+		err = receipt.CheckPDF(sent)
+	} else {
+		stored, err = receipt.Redraw(sent)
 	}
-	version, err := s.store.SetReceipt(r.Context(), id, jpeg)
+	if err != nil {
+		return receiptProblem(err)
+	}
+	version, err := s.store.SetReceipt(r.Context(), id, stored)
 	if err != nil {
 		return err
 	}
@@ -105,4 +120,15 @@ func (s *server) removeReceipt(w http.ResponseWriter, r *http.Request, me model.
 		return err
 	}
 	return noContent(w)
+}
+
+// receiptProblem turns the receipt package's refusals into the answers the API gives; any other error stays.
+func receiptProblem(err error) error {
+	switch {
+	case errors.Is(err, receipt.ErrTooLarge):
+		return errTooLarge
+	case errors.Is(err, receipt.ErrNotPicture), errors.Is(err, receipt.ErrBadPDF):
+		return errNotPicture
+	}
+	return err
 }

@@ -579,26 +579,34 @@
     requestAnimationFrame(fit);
 
     let receipt = p.receipt || '';
-    const file = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    let receiptKind = p.receiptKind || '';
+    const file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
     const receiptBox = h('.receiptbox');
     function paintReceipt() {
       receiptBox.replaceChildren(
         receipt
           ? h(
               '.receiptrow',
-              h(
-                'button.receiptview',
-                { type: 'button', 'aria-label': 'Show the receipt', onclick: () => showReceipt() },
-                h('img', { src: receipt, alt: '' }),
-                h('span.t', h('b', 'Receipt'), h('small', 'Tap to see it')),
-              ),
+              receiptKind === 'pdf'
+                ? h(
+                    'a.receiptview',
+                    { href: receipt, 'aria-label': 'Open the PDF receipt' },
+                    h('span.pdftile', 'PDF'),
+                    h('span.t', h('b', 'Receipt'), h('small', 'PDF · tap to open it')),
+                  )
+                : h(
+                    'button.receiptview',
+                    { type: 'button', 'aria-label': 'Show the receipt', onclick: () => showReceipt() },
+                    h('img', { src: receipt, alt: '' }),
+                    h('span.t', h('b', 'Receipt'), h('small', 'Tap to see it')),
+                  ),
               h('button.receiptoff', { type: 'button', 'aria-label': 'Remove the receipt', onclick: () => dropReceipt() }, icons.cross()),
             )
           : h(
               'button.catbtn',
               { type: 'button', onclick: () => file.click() },
               h('span.caticon', icons.camera()),
-              h('span.t', h('b', 'Add a receipt'), h('small', 'Take a photo or choose one')),
+              h('span.t', h('b', 'Add a receipt'), h('small', 'Take a photo, or choose a photo or PDF')),
             ),
         file,
       );
@@ -612,10 +620,13 @@
       receiptBusy = true;
       receiptBox.inert = true;
       try {
-        // The server refuses what a phone photo is straight from the camera, so it is shrunk first.
-        const small = await kit.shrink(picked, 'long');
-        const answer = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/receipt`, small);
+        // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
+        // Some devices give a PDF an empty or generic type, so its name decides then.
+        const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
+        const body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
+        const answer = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/receipt`, body);
         receipt = answer.receipt;
+        receiptKind = isPDF ? 'pdf' : 'photo';
         paintReceipt();
         budget.reread();
       } catch (failure) {
@@ -632,6 +643,7 @@
       try {
         await kit.api('DELETE', `/api/purchases/${encodeURIComponent(p.id)}/receipt`);
         receipt = '';
+        receiptKind = '';
         paintReceipt();
         budget.reread();
       } catch (failure) {

@@ -366,6 +366,24 @@ CREATE TABLE stream_secret (
 	id     INTEGER PRIMARY KEY CHECK (id = 1),
 	secret BLOB NOT NULL CHECK (length(secret) = 32)
 ) STRICT;
+`, `
+-- A category Claude picked is told from a person's: source takes 'claude'. A CHECK cannot be widened in place,
+-- so the column is swapped for a wider one.
+ALTER TABLE entry_categories ADD COLUMN source_new TEXT NOT NULL DEFAULT 'hand' CHECK (source_new IN ('hand', 'pin', 'rule', 'claude'));
+UPDATE entry_categories SET source_new = source;
+ALTER TABLE entry_categories DROP COLUMN source;
+ALTER TABLE entry_categories RENAME COLUMN source_new TO source;
+ALTER TABLE parked ADD COLUMN source_new TEXT NOT NULL DEFAULT 'hand' CHECK (source_new IN ('hand', 'pin', 'rule', 'claude'));
+UPDATE parked SET source_new = source;
+ALTER TABLE parked DROP COLUMN source;
+ALTER TABLE parked RENAME COLUMN source_new TO source;
+`, `
+-- A receipt's kind is told once, as it is saved, so reading the attachments never loads the images.
+ALTER TABLE receipts ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'photo', 'pdf'));
+UPDATE receipts SET kind = CASE
+	WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo'
+	WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf'
+	ELSE '' END;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

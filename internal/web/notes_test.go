@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/receipt"
 )
 
 func noteOnPage(t *testing.T, s *site, who, id string) model.Purchase {
@@ -124,7 +126,7 @@ func TestAReceiptIsKeptAsAJPEGAndServedWithItsVersion(t *testing.T) {
 
 	wantProblem(t, send(sam, "text/plain", []byte("hello")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
 	wantProblem(t, send(sam, "image/png", []byte("not a picture")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
-	wantProblem(t, send(sam, "image/jpeg", bytes.Repeat([]byte{0xff}, MaxReceiptBytes+1)), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
+	wantProblem(t, send(sam, "image/jpeg", bytes.Repeat([]byte{0xff}, receipt.MaxReceiptBytes+1)), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
 
 	if w := s.do(t, "DELETE", path, sam, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d", w.Code)
@@ -198,3 +200,56 @@ func readCloser(b []byte) *nopCloser { return &nopCloser{bytes.NewReader(b)} }
 type nopCloser struct{ *bytes.Reader }
 
 func (nopCloser) Close() error { return nil }
+
+func pngOf(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestAPDFReceiptIsKeptAsSentAndServedOnlyAsADownload(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one")
+	path := "/api/purchases/" + ids[0] + "/receipt"
+	send := func(kind string, body []byte) *httptest.ResponseRecorder {
+		r := request(t, "PUT", path, sam, "")
+		r.Body = readCloser(body)
+		r.ContentLength = int64(len(body))
+		r.Header.Set("Content-Type", kind)
+		return s.serve(r)
+	}
+	pdf := []byte("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
+
+	wantProblem(t, send("application/pdf", []byte("PK\x03\x04word/document.xml")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
+	wantProblem(t, send("application/pdf", []byte("%PDF-1.4\nno end marker")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
+	wantProblem(t, send("application/pdf", append(append([]byte{}, pdf...), make([]byte, receipt.MaxReceiptBytes)...)), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
+	wantProblem(t, s.do(t, "GET", path, sam, ""), http.StatusNotFound, model.ProblemNotFound)
+
+	if w := send("application/pdf", pdf); w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	got := s.do(t, "GET", path, sam, "")
+	if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), pdf) {
+		t.Fatalf("get: %d with %d bytes, want the PDF as sent", got.Code, got.Body.Len())
+	}
+	for name, want := range map[string]string{
+		"Content-Type":            "application/pdf",
+		"Content-Disposition":     `attachment; filename="receipt.pdf"`,
+		"X-Content-Type-Options":  "nosniff",
+		"Content-Security-Policy": "sandbox; default-src 'none'",
+		"Cache-Control":           "private, no-cache",
+	} {
+		if got.Header().Get(name) != want {
+			t.Errorf("%s is %q, want %q", name, got.Header().Get(name), want)
+		}
+	}
+	if got.Header().Get("ETag") == "" {
+		t.Error("no ETag")
+	}
+	if n := noteOnPage(t, s, sam, ids[0]); !strings.HasPrefix(n.Receipt, path+"?v=") {
+		t.Errorf("the page has %q", n.Receipt)
+	}
+}

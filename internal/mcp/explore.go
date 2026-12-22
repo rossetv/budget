@@ -190,6 +190,7 @@ type findIn struct {
 	Max        *string  `json:"max,omitempty" jsonschema:"only transactions of at most this amount, as a decimal string in major units of the currency the amounts are shown in, such as \"12.50\"; refunds and income are negative"`
 	Persons    []string `json:"persons,omitempty" jsonschema:"only transactions paid by any of these people, by the names the answers give"`
 	Categories []int64  `json:"categories,omitempty" jsonschema:"only transactions in any of these categories, by their ids from list_categories"`
+	Mine       bool     `json:"mine,omitempty" jsonschema:"true for only the transactions the signed-in person paid; with persons, only if that person is in it"`
 	Minimum    bool     `json:"minimum,omitempty" jsonschema:"only transactions of 20 or more in the currency shown (10000 for tenge)"`
 	Next       string   `json:"next,omitempty" jsonschema:"the next from the last answer, to get the following 100 of the same filters"`
 }
@@ -235,7 +236,8 @@ type found struct {
 	ExcludedBy     string     `json:"excludedBy"`
 	TopUp          bool       `json:"topUp"`
 	CategoryID     int64      `json:"categoryId"`
-	CategorySource string     `json:"categorySource"` // own or none
+	ReceiptKind    string     `json:"receiptKind"`    // photo or pdf; empty when there is none or it is not known
+	CategorySource string     `json:"categorySource"` // person, claude, rule, frozen, shop or none
 	Untrusted      foundNames `json:"untrusted"`
 }
 
@@ -307,6 +309,14 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		}
 		f.Persons = append(f.Persons, id)
 	}
+	nobody := false
+	if in.Mine {
+		if len(f.Persons) == 0 || slices.Contains(f.Persons, t.me.ID) {
+			f.Persons = []int64{t.me.ID}
+		} else {
+			nobody = true // persons and mine together match nothing; id 0 would match what nobody paid
+		}
+	}
 	if f.Kind, f.As, err = in.parse(); err != nil {
 		return nil, "", err
 	}
@@ -337,6 +347,9 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if nobody {
+		page.Purchases = nil
+	}
 	all := page.Purchases
 	from := min(offset, len(all))
 	to := min(from+model.PageSize, len(all))
@@ -365,7 +378,7 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 		}
 		out.Purchases = append(out.Purchases, found{
 			ID: b.ID, Date: b.Date, Amount: m, Kind: string(b.Kind), As: string(b.As), Excluded: b.Excluded,
-			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source),
+			ExcludedBy: string(b.ExcludedBy), TopUp: b.TopUp, CategoryID: b.CategoryID, CategorySource: string(b.Source), ReceiptKind: b.ReceiptKind,
 			Untrusted: foundNames{Name: shortened(b.Name), Merchant: shortened(b.Merchant), CustomName: shortened(customName(b.Purchase)),
 				Category: shortened(b.Category), Note: shortened(b.Note)},
 		})

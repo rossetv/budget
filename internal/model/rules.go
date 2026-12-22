@@ -38,10 +38,11 @@ type CategoryRule struct {
 
 // Where a purchase's category came from.
 const (
-	SourceNone = ""     // no row
-	SourceHand = "hand" // picked by a person
-	SourcePin  = "pin"  // remembered for the merchant
-	SourceRule = "rule" // put by a category rule
+	SourceNone   = ""       // no row
+	SourceHand   = "hand"   // picked by a person
+	SourcePin    = "pin"    // remembered for the merchant
+	SourceRule   = "rule"   // put by a category rule
+	SourceClaude = "claude" // picked by Claude for one purchase
 )
 
 // RuleOutcome says what a rule does to one purchase it matches.
@@ -87,10 +88,10 @@ func FirstRule(rules []CategoryRule, name string, amount Cents) (CategoryRule, b
 }
 
 // Classify says what rule does to a purchase now in category current (0 for none, or the merchant's remembered one when it has no row) with the given source and,
-// for a rule source, the id of the rule that put it. A hand pick is always kept.
+// for a rule source, the id of the rule that put it. A hand pick, or Claude's, is always kept.
 func Classify(rule CategoryRule, rules []CategoryRule, current int64, source string, currentRule int64) RuleOutcome {
 	switch source {
-	case SourceHand:
+	case SourceHand, SourceClaude:
 		return OutcomeKeptHand
 	case SourceNone:
 		if current == rule.Category {
