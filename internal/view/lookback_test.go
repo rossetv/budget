@@ -122,7 +122,7 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				for _, id := range ids {
 					values = append(values, id)
 				}
-				values = append(values, "main", "savings") // the accounts of the walked households
+				values = append(values, "main", "savings", "corner") // the walked households' accounts, and words their payments match
 			case reflect.TypeFor[Filter]():
 				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
 			case reflect.TypeFor[int64]():
@@ -143,6 +143,16 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				values = []any{model.RuleDraft{}, model.RuleDraft{Contains: "grocer", Band: model.BandAny, Category: 1, Past: true}}
 			case reflect.TypeFor[[]model.EntryKey]():
 				values = []any{[]model.EntryKey{{Account: "main", Key: "unknown"}}}
+			case reflect.TypeFor[model.PlanLine]():
+				// Each of the person's own lines as a change that renames it, which asks what the bank says of it.
+				month, err := v.Plan(t.Context(), p, p.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				values = []any{model.PlanLine{}}
+				for _, l := range month.Lines {
+					values = append(values, model.PlanLine{ID: l.ID, Name: "Fitness", Amount: 3150})
+				}
 			case reflect.TypeFor[model.AssetInput]():
 				values = []any{model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR"}}
 			case reflect.TypeFor[func(model.Entry) bool]():
@@ -151,9 +161,13 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				t.Fatalf("%s takes a %s: give it one here, so that this test covers it", name, want)
 			}
 			for _, value := range values {
-				next := name
+				next, shown := name, value
+				if l, isLine := value.(model.PlanLine); isLine {
+					l.ID = ""
+					shown = l
+				}
 				if _, isContext := value.(context.Context); !isContext {
-					next = fmt.Sprintf("%s %v", name, value)
+					next = fmt.Sprintf("%s %v", name, shown)
 				}
 				call(next, method, append(slices.Clone(args), reflect.ValueOf(value)))
 			}
@@ -191,6 +205,8 @@ var (
 	// network is left out of who_am_i's ways when they are compared: a person's own card keeps its network from
 	// before the look-back, by design.
 	network = regexp.MustCompile(`"network":"[a-z]*"`)
+	// lineID is a plan line's, made up anew in each household.
+	lineID = regexp.MustCompile(`[A-Z2-7]{26}`)
 )
 
 // Two households differ only in what is older than the limit. Whoever has the limit must get the same from
@@ -238,6 +254,8 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 				h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{
 					Pays: []model.WayOwner{{Way: model.Way{Kind: model.WayCard, Last4: "4444"}, Person: h.sam.ID}},
 				}))
+				// The bank rows pay a gym on both sides of each limit.
+				h.planLines(h.sam, monthlyLine("Gym", "main", 5, 3150))
 				return h, conn
 			}
 			whole, conn := household(c.entries)
@@ -273,6 +291,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 						}
 						continue
 					}
+					got, want[asked] = lineID.ReplaceAllString(got, "ID"), lineID.ReplaceAllString(want[asked], "ID")
 					got, want[asked] = stillToCome.ReplaceAllString(got, ""), stillToCome.ReplaceAllString(want[asked], "")
 					if strings.HasPrefix(asked, "Me ") {
 						got, want[asked] = network.ReplaceAllString(got, ""), network.ReplaceAllString(want[asked], "")
