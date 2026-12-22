@@ -66,8 +66,18 @@ func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
 		if p.Every == model.Weekly {
 			return model.InsightsSpan{First: p.First, Last: p.Last}, planned
 		}
-		other := slices.IndexFunc(g.ahead, func(p model.PlannedPeriod) bool { return p.Every != model.Weekly })
-		week.First = max(week.First, g.ahead[other].First)
+		// The week is Monday to Sunday only as far as no weekly period, this one or a planned one, takes its days.
+		g.coming(week.Last)
+		week.First = max(week.First, g.ahead[0].First)
+		for _, q := range g.ahead {
+			switch {
+			case q.Every != model.Weekly:
+			case q.Last < d:
+				week.First = max(week.First, q.Last.AddDays(1))
+			case q.First > d:
+				week.Last = min(week.Last, q.First.AddDays(-1))
+			}
+		}
 		return week, planned
 	case g.weekly == "":
 		return week, byRhythm()

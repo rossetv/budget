@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -221,5 +222,30 @@ func TestInsightsRecapOfALimitedPersonDoesNotDependOnWhatLiesBeforeTheirReach(t 
 		if got := h.overview(h.sam, model.InsightsWeek).Recap; got != nil {
 			t.Errorf("%s: recap %+v", name, got)
 		}
+	}
+}
+
+func TestInsightsAPlannedPeriodsWeekStopsWhereAWeeklyBudgetStartsAgain(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 100))
+	h.budgets(rhythmFrom("", 36500, model.Weekly, 5), rhythmFrom("2027-05-10", 310000, model.Monthly, 1),
+		rhythmFrom("2027-05-19", 36500, model.Weekly, 3), rhythmFrom("2027-05-27", 310000, model.Monthly, 1))
+	var got []model.InsightsSpan
+	for _, b := range h.overview(h.alex, model.InsightsMonth).Buckets {
+		got = append(got, b.InsightsSpan)
+	}
+	want := []model.InsightsSpan{
+		{First: "2027-05-01", Last: "2027-05-06"}, {First: "2027-05-07", Last: "2027-05-09"}, {First: "2027-05-10", Last: "2027-05-16"},
+		{First: "2027-05-17", Last: "2027-05-18"}, {First: "2027-05-19", Last: "2027-05-25"}, {First: "2027-05-26", Last: "2027-05-26"},
+		{First: "2027-05-27", Last: "2027-05-30"}, {First: "2027-05-31", Last: "2027-05-31"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("May's weeks are %+v", got)
+	}
+	// Nor does the week of a day after that last weekly period reach back into it.
+	s, err := h.look(t.Context(), h.alex)
+	h.must(err)
+	if w := s.glance().week("2027-05-28"); w != (model.InsightsSpan{First: "2027-05-27", Last: "2027-05-30"}) {
+		t.Errorf("the week of 28 May is %+v", w)
 	}
 }
