@@ -1,0 +1,133 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+// goalSite is a household with a weekly budget of 20.00, a balance of 100.00 and one purchase of 5.00.
+func goalSite(t *testing.T) (s *site, purchase string) {
+	t.Helper()
+	s, ids := withEntries(t, []model.Entry{entry("kettle", "EUR", false)})
+	must(t, s.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 2000, Currency: "EUR", Rhythm: model.DefaultRhythm}}}}, nil
+	}))
+	return s, ids[0]
+}
+
+// goalAnswer is the body of a 200 answer.
+func goalAnswer[T any](t *testing.T, s *site, method, path, email, body string) (out T) {
+	t.Helper()
+	w := s.do(t, method, path, email, body)
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("%s %s: got %d %q", method, path, w.Code, w.Body.String())
+	}
+	return out
+}
+
+// addKettle adds a goal of 30.00 as Sam and gives its path.
+func addKettle(t *testing.T, s *site) (path string, goal model.GoalRow) {
+	t.Helper()
+	added := goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, `{"name":"Kettle","price":3000,"token":"a"}`)
+	if added.Before != nil || added.After == nil {
+		t.Fatalf("added %+v", added)
+	}
+	return fmt.Sprintf("/api/goals/%d", added.After.ID), *added.After
+}
+
+func TestAMemberDoesEveryGoalAction(t *testing.T) {
+	t.Parallel()
+	s, purchase := goalSite(t)
+	path, goal := addKettle(t, s)
+	if len(goal.Owners) != 1 || goal.Owners[0] != s.sam.ID {
+		t.Errorf("owners %v", goal.Owners)
+	}
+
+	was, err := json.Marshal(goal.GoalDetails)
+	must(t, err)
+	edit := fmt.Sprintf(`{"name":"Teapot","price":4000,"target":"","category":%d,"note":"","owners":[%d],"was":%s}`, goal.Category, s.sam.ID, was)
+	if got := goalAnswer[model.GoalChange](t, s, "PUT", path, sam, edit); got.After.Name != "Teapot" {
+		t.Errorf("changed to %+v", got.After)
+	}
+	if got := goalAnswer[model.GoalChange](t, s, "PUT", path+"/saving", sam, `{"amount":300}`); got.After.Saving != 300 {
+		t.Errorf("saving %+v", got.After)
+	}
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	got := goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"take-out","amount":400,"token":"c"}`)
+	if got.After.Saved != 600 || got.After.History[0].Person != s.sam.ID {
+		t.Errorf("after the moves %+v", got.After)
+	}
+	list := goalAnswer[model.PurchaseList](t, s, "GET", path+"/purchases", sam, "")
+	if len(list.Purchases) != 1 || list.Purchases[0].ID != purchase {
+		t.Errorf("may pick %+v", list.Purchases)
+	}
+	got = goalAnswer[model.GoalChange](t, s, "PUT", path+"/bought", sam, fmt.Sprintf(`{"purchase":%q}`, purchase))
+	if got.After.State != model.GoalBought || got.After.Purchase != purchase {
+		t.Errorf("bought %+v", got.After)
+	}
+	if got = goalAnswer[model.GoalChange](t, s, "PUT", path+"/bought", sam, `{"purchase":null}`); got.After.Purchase != "" {
+		t.Errorf("untied %+v", got.After)
+	}
+	if got = goalAnswer[model.GoalChange](t, s, "DELETE", path, sam, ""); got.After != nil {
+		t.Errorf("removed %+v", got.After)
+	}
+	if page := goalAnswer[model.GoalsPage](t, s, "GET", "/api/goals", sam, ""); len(page.Goals) != 0 || page.Me != s.sam.ID {
+		t.Errorf("the page %+v", page)
+	}
+}
+
+func TestGoalsAreRefusedToTheSignedOut(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	for _, route := range []string{
+		"GET /api/goals", "POST /api/goals", "PUT /api/goals/1", "PUT /api/goals/1/saving", "POST /api/goals/1/moves",
+		"GET /api/goals/1/purchases", "PUT /api/goals/1/bought", "DELETE /api/goals/1",
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		if w := s.do(t, method, path, "", ""); w.Code != http.StatusForbidden {
+			t.Errorf("%s: got %d", route, w.Code)
+		}
+	}
+}
+
+func TestARetriedGoalRequestSavesNothingTwice(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	path, first := addKettle(t, s)
+	if _, again := addKettle(t, s); again.ID != first.ID {
+		t.Errorf("the retry made goal %d beside %d", again.ID, first.ID)
+	}
+	for range 2 {
+		goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	}
+	page := goalAnswer[model.GoalsPage](t, s, "GET", "/api/goals", sam, "")
+	if len(page.Goals) != 1 || page.Saved != 1000 {
+		t.Errorf("the page %+v", page)
+	}
+}
+
+func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	path, _ := addKettle(t, s)
+
+	stale := `{"name":"Teapot","price":3000,"owners":[1],"was":{"name":"Urn","price":3000}}`
+	wantProblem(t, s.do(t, "PUT", path, sam, stale), http.StatusConflict, model.ProblemChanged)
+
+	w := s.do(t, "POST", "/api/goals", sam, `{"name":" ","price":3000}`)
+	wantProblem(t, w, http.StatusBadRequest, model.ProblemBadRequest)
+	if field := problemIn(t, w).Field; field != "name" {
+		t.Errorf("the field is %q", field)
+	}
+	wantProblem(t, s.do(t, "DELETE", "/api/goals/999", sam, ""), http.StatusNotFound, model.ProblemNotFound)
+
+	w = s.do(t, "POST", path+"/moves", sam, `{"kind":"take-out","amount":1,"token":"d"}`)
+	if w.Code != http.StatusConflict || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("taking out of nothing: got %d %q", w.Code, w.Body.String())
+	}
+}
