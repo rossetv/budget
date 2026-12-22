@@ -256,6 +256,24 @@
   outline-color: var(--blue);
   outline-offset: -3px;
 }
+/* something to do in Goals: on the picture and on the menu's line */
+.acct.waiting .me::after,
+.acct.waiting .goals::after {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--extra);
+}
+.acct.waiting .me::after {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  box-shadow: 0 0 0 2px var(--h1);
+}
+.acct.waiting .goals::after {
+  margin-left: auto;
+}
 
 .hero {
   position: sticky;
