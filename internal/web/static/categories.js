@@ -1,7 +1,7 @@
 'use strict';
-// The form that adds, changes or removes one category, drawn inside the category list of a purchase.
+// The forms inside the category list of a purchase: one adds a category, one changes a picture or removes.
 {
-  const { $, $$, h, icons, api, fold, shake } = kit;
+  const { $, $$, h, api, fold, shake } = kit;
 
   const NAME_ROOM = 30;
 
@@ -21,20 +21,10 @@
     return `${payments} Its ${gone.join(' and ')} ${are} deleted too.`;
   }
 
-  // Without a category it adds one. saved is given what was stored; refused is told of a failure.
-  function categoryForm({ category, typed = '', income = false, saved, removed, cancelled, refused }) {
-    let icon = category?.icon || 'tag';
-    let busy = false;
-    const preview = h('span.caticon', kit.catIcon(icon));
-    const name = h('input.catname', {
-      type: 'text',
-      maxlength: NAME_ROOM,
-      autocomplete: 'off',
-      enterkeyhint: 'done',
-      value: category?.name || typed.slice(0, NAME_ROOM),
-      'aria-label': 'Name',
-      oninput: () => name.classList.remove('bad'),
-    });
+  // The pictures to choose from. picked is told of each one, and whether it was chosen or only passed by an
+  // arrow key.
+  function pictures(icon, picked) {
+    let arrowed = false;
     const grid = h(
       '.icongrid',
       { role: 'radiogroup', 'aria-label': 'Picture' },
@@ -47,118 +37,153 @@
             value: each,
             checked: each === icon,
             'aria-label': kit.catLabel(each),
-            onchange: () => {
-              icon = each;
-              preview.replaceChildren(kit.catIcon(icon));
+            onclick: () => {
+              picked(each, !arrowed);
+              arrowed = false;
             },
           }),
           kit.catIcon(each),
         ),
       ),
     );
+    grid.addEventListener('keydown', (e) => {
+      arrowed = e.key.startsWith('Arrow');
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      picked(e.target.value, true);
+    });
+    return grid;
+  }
 
-    // One request at a time: a second press waits for the answer to the first.
-    async function send(work) {
+  // One request at a time: a second press waits for the answer to the first.
+  function oneAtATime(form, refused) {
+    let busy = false;
+    const hold = (on) => {
+      busy = on;
+      $$('button, input', form()).forEach((control) => (control.disabled = on));
+    };
+    return async (work) => {
       if (busy) return;
-      busy = true;
-      $$('button', form).forEach((button) => (button.disabled = true));
+      hold(true);
       try {
         await work();
       } catch (failure) {
         refused(failure);
-        if (failure.code === 'name-taken') shake(name);
       } finally {
-        busy = false;
-        $$('button', form).forEach((button) => (button.disabled = false));
+        hold(false);
       }
-    }
+    };
+  }
 
+  function addForm({ typed, income, saved, cancelled, refused }) {
+    let icon = 'tag';
+    const preview = h('span.caticon', kit.catIcon(icon));
+    const name = h('input.catname', {
+      type: 'text',
+      maxlength: NAME_ROOM,
+      autocomplete: 'off',
+      enterkeyhint: 'done',
+      value: typed.slice(0, NAME_ROOM),
+      'aria-label': 'Name',
+      oninput: () => name.classList.remove('bad'),
+      onkeydown: (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        save();
+      },
+    });
+    const form = h(
+      '.cateditor',
+      { role: 'group', tabindex: '-1', 'aria-label': 'New category' },
+      h('.cathead', preview, name),
+      pictures(icon, (each) => {
+        icon = each;
+        preview.replaceChildren(kit.catIcon(icon));
+      }),
+      h(
+        '.catacts',
+        h('button.quiet.catcancel', { type: 'button', onclick: () => cancelled() }, 'Cancel'),
+        h('button.btn.catsave', { type: 'button', onclick: () => save() }, h('span', 'Add')),
+      ),
+    );
+    const send = oneAtATime(() => form, refused);
     const save = () => {
       const body = { name: name.value.trim(), icon };
       if (!body.name) return shake(name);
       return send(async () => {
-        if (category) await api('PATCH', `/api/categories/${category.id}`, body);
-        else await api('POST', '/api/categories', income ? { ...body, income: true } : body);
+        await api('POST', '/api/categories', income ? { ...body, income: true } : body);
         await saved(body);
       });
     };
+    return {
+      form,
+      // A phone's keyboard would cover the pictures, so there the form takes the focus and not its field.
+      focus: () => (matchMedia('(hover: hover)').matches ? name : form).focus({ preventScroll: true }),
+      back: cancelled,
+    };
+  }
 
-    const removing = h('button.quiet.catdel', { type: 'button', onclick: () => ask() }, 'Delete');
-    const fields = h(
-      '.catfields',
-      grid,
-      h(
-        '.catacts',
-        category && removing,
-        h('button.quiet.catcancel', { type: 'button', onclick: () => cancelled() }, 'Cancel'),
-        h('button.btn.catsave', { type: 'button', onclick: save }, h('span', category ? 'Save' : 'Add')),
-      ),
-    );
+  // A picture chosen is saved at once. passed is told of one an arrow key only moved over.
+  function pictureForm({ category, passed, saved, removed, cancelled, refused }) {
+    const grid = pictures(category.icon, (icon, chosen) => {
+      if (!chosen) return passed(icon);
+      if (icon === category.icon) return cancelled();
+      return send(async () => {
+        await api('PATCH', `/api/categories/${category.id}`, { name: category.name, icon });
+        await saved({ icon });
+      });
+    });
+    const removing = h('button.quiet.catdel', { type: 'button', onclick: () => ask() }, `Delete ${category.name}`);
+    const fields = h('.catfields', grid, h('.catacts', removing));
     const losses = h('p');
     const keep = h('button.quiet.catkeep', { type: 'button', onclick: () => unask() }, 'Keep');
+    const gone = h(
+      'button.btn.danger.catgone',
+      {
+        type: 'button',
+        onclick: () =>
+          send(async () => {
+            await api('DELETE', `/api/categories/${category.id}`);
+            await removed();
+          }),
+      },
+      h('span', 'Delete'),
+    );
+    const heading = `Delete ${category.name}?`;
     const question = h(
       '.catsure',
-      { hidden: true, role: 'alertdialog', 'aria-label': `Delete ${category?.name}?` },
-      h('b', `Delete ${category?.name}?`),
+      { hidden: true, role: 'alertdialog', 'aria-label': heading },
+      h('b', heading),
       losses,
-      h(
-        '.catacts',
-        keep,
-        h(
-          'button.btn.danger.catgone',
-          {
-            type: 'button',
-            onclick: () =>
-              send(async () => {
-                await api('DELETE', `/api/categories/${category.id}`);
-                await removed();
-              }),
-          },
-          h('span', 'Delete'),
-        ),
-      ),
+      h('.catacts', keep, gone),
     );
+    const form = h('.cateditor', { role: 'group', 'aria-label': `Picture of ${category.name}` }, fields, question);
+    const send = oneAtATime(() => form, refused);
+    let asking = false;
 
-    const ask = () =>
-      send(async () => {
+    async function ask() {
+      await send(async () => {
         losses.textContent = lossWords(await api('GET', `/api/categories/${category.id}/uses`));
+        asking = true;
         fold(fields, false);
         fold(question, true);
-        keep.disabled = false;
-        keep.focus({ preventScroll: true });
       });
+      if (asking) keep.focus({ preventScroll: true });
+    }
     function unask() {
+      asking = false;
       fold(question, false);
       fold(fields, true);
       removing.focus({ preventScroll: true });
     }
 
-    const form = h(
-      '.cateditor',
-      { role: 'group', tabindex: '-1', 'aria-label': category ? `Edit ${category.name}` : 'New category' },
-      h('.cathead', preview, name),
-      fields,
-      category && question,
-    );
-    form.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target === name) {
-        e.preventDefault();
-        save();
-      }
-    });
-
     return {
       form,
-      // A phone's keyboard would cover the pictures, so there the form takes the focus and not its field.
-      focus: () => (matchMedia('(hover: hover)').matches ? name : form).focus({ preventScroll: true }),
+      focus: () => $(':checked', grid).focus({ preventScroll: true }),
       // Escape leaves the question first, and then the form.
-      back: () => {
-        if (busy) return;
-        if (question.isConnected && !question.hidden && !question.inert) unask();
-        else cancelled();
-      },
+      back: () => (asking ? unask() : cancelled()),
     };
   }
 
-  budget.categoryForm = categoryForm;
+  Object.assign(budget, { addForm, pictureForm });
 }

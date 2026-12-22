@@ -532,8 +532,9 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   of categories comes with the page). The list row shows the category under the name when it has one.
 - Categories are added, renamed, given a picture and removed in that list and nowhere else. A name that is not
   in it can be added, and is then the purchase's. What is added from money in is an income category, from any
-  other purchase a spending one. Each row's pencil shows under a mouse or with the keyboard, and on a touch
-  screen after `Edit`. Removing asks first and says what `uses` answers.
+  other purchase a spending one. In a row the picture opens the pictures and `Delete`, the letters of the name
+  turn into a field, and anywhere else picks the category. A picture is saved when chosen, a name on Enter or on
+  leaving the field. Removing asks first and says what `uses` answers.
 - The `/connect` pages lead back with `connect=` in the address: `done`, `added` (another bank, whose accounts
   are to be ticked), `cancelled`, `failed` or `no-account`. They lead to `/setup` while setup is unfinished,
   otherwise to `/`.

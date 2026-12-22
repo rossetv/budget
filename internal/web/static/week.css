@@ -1745,20 +1745,6 @@ button.row.add > svg {
 .catlist:has(.catform:not([hidden], [inert])) {
   max-height: max(42vh, 404px);
 }
-.cattop {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.cattop .searchbox {
-  flex: 1;
-}
-.catedit,
-.catedit:hover {
-  min-width: 58px;
-  margin: 0 -6px 0 0;
-  color: var(--blue);
-}
 .catrow + .catrow {
   border-top: 1px solid var(--line);
 }
@@ -1769,53 +1755,69 @@ button.row.add > svg {
   margin: 0 -10px;
   padding: 0 10px;
 }
-.catline .way .t {
-  padding-right: 44px;
+/* Over the row's own field, which takes a tap anywhere else. */
+.catedits,
+.catlist .way .catrename {
+  position: relative;
+  z-index: 1;
 }
-.catpen {
-  position: absolute;
-  right: 48px;
-  top: 50%;
-  translate: 0 -50%;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
+.catedits {
+  padding: 0;
   border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--mute);
-  opacity: 0;
-  scale: 0.8;
-  pointer-events: none;
+  color: inherit;
+  text-align: left;
+}
+.catlist .way .catpic {
+  background: var(--well);
   transition:
-    opacity 0.2s,
-    scale 0.3s var(--ease),
     background 0.2s,
-    color 0.2s;
+    color 0.2s,
+    scale 0.3s var(--ease);
 }
-.catpen svg {
-  width: 18px;
-  height: 18px;
+/* A finger needs more room than the picture takes. */
+.catpic:before {
+  content: '';
+  position: absolute;
+  inset: -9px -6px -9px -10px;
 }
-.catpen:focus-visible,
-.editing .catpen {
+.catpic:active {
+  scale: 0.92;
+}
+.catlist .way .catpic[aria-expanded='true'] {
+  background: #1d3fd1;
+  color: #fff;
+}
+.catword {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 44px;
+  background: none;
+  cursor: text;
+}
+.catlist .way .catrename {
+  inset: auto;
+  width: calc(100% + 12px);
+  height: 40px;
+  margin: 0 -12px;
+  padding: 0 11px;
   opacity: 1;
+  font-weight: 500;
+  cursor: text;
+}
+.catlist .way:has(.catedits:focus-visible, .catrename:focus-visible) {
+  outline: 0;
+}
+.catlist .way:has(.catedits:active) {
   scale: 1;
-  pointer-events: auto;
 }
 @media (hover: hover) {
-  .catedit {
-    display: none;
+  .catlist .way .catpic:not([aria-expanded='true']):hover {
+    background: var(--lift);
   }
-  .catrow:hover .catpen {
-    opacity: 1;
-    scale: 1;
-    pointer-events: auto;
-  }
-  .catpen:hover {
-    background: var(--well);
-    color: var(--ink);
+  .catword:hover b {
+    text-decoration: underline;
+    text-decoration-color: var(--edge);
+    text-underline-offset: 4px;
   }
 }
 .catadd {
@@ -1885,6 +1887,8 @@ button.row.add > svg {
 }
 .catacts .catdel {
   margin: 0 auto 0 -14px;
+  overflow-wrap: anywhere;
+  text-align: left;
   color: light-dark(#b3260b, #ff9c85);
 }
 .catacts .btn {

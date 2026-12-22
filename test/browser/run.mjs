@@ -1362,21 +1362,19 @@ try {
         expect(!(await focused(page)).body, 'Tab from the page body left focus on it');
         await page.run(`document.querySelector('#sheet .shut').focus()`);
 
-        // list open: Tab from the search field, past Edit where it shows, goes into the list; the row in use adds
-        // its pencil and no other row does
+        // list open: Tab from the search field goes into the list; the row in use adds its picture and its name,
+        // and no other row does
         await openList(page);
         await page.run(`document.querySelector('#sheet input.search').focus()`);
         await pressKey(page, 'Tab');
-        let into = await focused(page);
-        if (into.cls.includes('catedit')) {
-          await pressKey(page, 'Tab');
-          into = await focused(page);
-        }
+        const into = await focused(page);
         expect(into.inSheet && into.inPick && into.tag === 'INPUT' && !into.body, `Tab from the search field reached ${stamp(into)}`);
+        for (const part of ['catpic', 'catword']) {
+          await pressKey(page, 'Tab');
+          expect((await focused(page)).cls.includes(part), `Tab did not reach the ${part} of the row in use`);
+        }
         await pressKey(page, 'Tab');
-        expect((await focused(page)).cls.includes('catpen'), 'Tab from the option did not reach its pencil');
-        await pressKey(page, 'Tab');
-        expect(!(await focused(page)).inPick, 'Tab from the pencil went to another row');
+        expect(!(await focused(page)).inPick, 'Tab from the name went to another row');
         await finished(page);
       });
     });
@@ -1443,8 +1441,8 @@ try {
             await openList(page);
             await page.run(`document.querySelector('#sheet .shut').focus()`);
             const stops = [];
-            // The title, the category row, the search field, the Edit switch, two stops for the list (the option and
-            // its pencil), the exclude switch, the note
+            // The title, the category row, the search field, three stops for the list (the option, its picture and its
+            // name), the exclude switch, the note
             for (let i = 0; i < 8; i++) {
               await pressKey(page, 'Tab');
               await settleSheet(page);
@@ -1736,19 +1734,39 @@ try {
 
   // ---- adding, changing and removing a category in that list
 
-  const pencilOf = (name) => `document.querySelector('#sheet .catpen[aria-label="Edit ${name}"]')`;
-  const editorOpen = (page) => page.run(`!!document.querySelector('#sheet .catform:not([inert]) .cateditor')`);
-  const openEditor = async (page, name) => {
-    await page.run(`${pencilOf(name)}.click()`);
-    await settleSheet(page);
-    expect(await editorOpen(page), `the pencil of ${name} opened nothing`);
+  const pictureOf = (name) => `document.querySelector('#sheet .catpic[aria-label="Change the picture of ${name}"]')`;
+  const wordOf = (name) => `document.querySelector('#sheet .catword[aria-label="Rename ${name}"]')`;
+  // A real press in the middle of an element, so that what lies over what counts.
+  const pressOn = async (page, element) => {
+    const [x, y] = await page.run(`(() => {
+      const el = ${element};
+      el.scrollIntoView({ block: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    })()`);
+    await clickAt(page, x, y);
   };
-  const namesOnServer = async (page) => (await asJson(page, '/api/period?ago=0')).categories.map((c) => c.name);
+  const editorOpen = (page) => page.run(`!!document.querySelector('#sheet .catform:not([inert]) .cateditor')`);
+  const openPictures = async (page, name) => {
+    await pressOn(page, pictureOf(name));
+    await settleSheet(page);
+    expect(await editorOpen(page), `the picture of ${name} opened nothing`);
+  };
+  const askToDelete = async (page) => {
+    await page.run(`document.querySelector('#sheet .catdel').click()`);
+    await page.until(`!document.querySelector('#sheet .catsure').hidden`, 'the question');
+    await settleSheet(page);
+    return page.run(`document.querySelector('#sheet .catsure p').textContent`);
+  };
+  const serverCategory = async (page, name) => (await asJson(page, '/api/period?ago=0')).categories.find((c) => c.name === name);
+  const listShut = `document.querySelector('#sheet .catpick').hidden`;
+  const categoryShown = `document.querySelector('#sheet .catbtn small').textContent`;
 
-  await everyLook('the category list adds, renames and removes a category', 'details', '', async (dev, size, dark) => {
+  await everyLook('the category list adds, renames, repictures and removes a category', 'details', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
     await openPurchaseSheet(page, 'Quickdish.example');
+    await watchCategorySaves(page);
     await openList(page);
     await page.run(`document.querySelector('#sheet input.search').focus()`);
     await page.send('Input.insertText', { text: 'Pets' });
@@ -1759,47 +1777,51 @@ try {
     await snap(page, 'category-add');
     await page.run(`document.querySelector('#sheet .cateditor input[value=paw]').click()`);
     await page.run(`document.querySelector('#sheet .catsave').click()`);
-    await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold after adding');
-    await page.until(`document.querySelector('#sheet .catbtn small').textContent === 'Pets'`, 'Pets to be picked');
-    const pets = (await asJson(page, '/api/period?ago=0')).categories.find((c) => c.name === 'Pets');
+    await page.until(listShut, 'the list to fold after adding');
+    await page.until(`${categoryShown} === 'Pets'`, 'Pets to be picked');
+    const pets = await serverCategory(page, 'Pets');
     expect(pets?.icon === 'paw' && !pets.income, `the server has ${JSON.stringify(pets)}`);
+    const saves = (await savesSoFar(page)).length;
 
     await openList(page);
-    await openEditor(page, 'Pets');
+    await snap(page, 'category-list');
+    await pressOn(page, wordOf('Pets'));
+    expect(await page.run(`document.activeElement.matches('#sheet .catrename')`), 'the letters of the name are not a field');
+    await settleSheet(page);
+    await snap(page, 'category-rename');
+    await page.send('Input.insertText', { text: 'Animals' });
+    await pressKey(page, 'Enter');
+    await page.until(`!!${wordOf('Animals')}`, 'the new name in the list');
+    expect((await page.run(categoryShown)) === 'Animals', 'the purchase keeps the old name');
+    expect((await serverCategory(page, 'Animals'))?.icon === 'paw', 'the rename lost the picture');
+
+    await openPictures(page, 'Animals');
     const cut = await page.run(`(() => {
       const list = document.querySelector('#sheet .catlist').getBoundingClientRect();
-      const save = document.querySelector('#sheet .catsave').getBoundingClientRect();
-      return save.bottom - Math.min(list.bottom, innerHeight);
+      return document.querySelector('#sheet .catdel').getBoundingClientRect().bottom - Math.min(list.bottom, innerHeight);
     })()`);
-    expect(cut <= 0, `Save is cut off by ${cut}px`);
+    expect(cut <= 0, `Delete is cut off by ${cut}px`);
     await fits(page);
-    await snap(page, 'category-edit');
-    await setField(page, '#sheet .catname', 'Animals');
-    await page.run(`document.querySelector('#sheet .catsave').click()`);
-    await page.until(`!!${pencilOf('Animals')}`, 'the new name in the list');
-    expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)) === 'Animals', 'the purchase keeps the old name');
+    await snap(page, 'category-picture');
+    await pressOn(page, `document.querySelector('#sheet .cateditor input[value=star]')`);
+    await page.until(`!document.querySelector('#sheet .cateditor')`, 'the pictures to fold after a choice');
+    expect((await serverCategory(page, 'Animals'))?.icon === 'star', 'the picture was not saved');
 
-    await settleSheet(page);
-    await openEditor(page, 'Animals');
-    await page.run(`document.querySelector('#sheet .catdel').click()`);
-    await page.until(`!document.querySelector('#sheet .catsure').hidden`, 'the question');
-    await settleSheet(page);
-    const asked = await page.run(`document.querySelector('#sheet .catsure p').textContent`);
+    await openPictures(page, 'Animals');
+    const asked = await askToDelete(page);
     // This state is seen by someone with a look-back, who is not told that what they see is all there is.
     expect(asked === '1 payment you can see becomes uncategorised.', `the question says ${asked}`);
-    expect((await namesOnServer(page)).includes('Animals'), 'Delete removed it before the answer');
     await fits(page);
     await snap(page, 'category-delete');
     await page.run(`document.querySelector('#sheet .catkeep').click()`);
     await settleSheet(page);
-    expect((await namesOnServer(page)).includes('Animals'), 'Keep removed it');
-    await page.run(`document.querySelector('#sheet .catdel').click()`);
-    await page.until(`!document.querySelector('#sheet .catsure').hidden`, 'the question again');
-    await settleSheet(page);
+    expect(await serverCategory(page, 'Animals'), 'Keep removed it');
+    expect(!(await page.run(listShut)) && (await savesSoFar(page)).length === saves, 'changing a category also picked one');
+    await askToDelete(page);
     await page.run(`document.querySelector('#sheet .catgone').click()`);
-    await page.until(`!${pencilOf('Animals')}`, 'Animals to leave the list');
-    expect(!(await namesOnServer(page)).includes('Animals'), 'the server still has it');
-    expect((await page.run(`document.querySelector('#sheet .catbtn small').textContent`)) === 'Uncategorised', 'the purchase still names it');
+    await page.until(`!${pictureOf('Animals')}`, 'Animals to leave the list');
+    expect(!(await serverCategory(page, 'Animals')), 'the server still has it');
+    expect((await page.run(categoryShown)) === 'Uncategorised', 'the purchase still names it');
     await finished(page);
   });
 
@@ -1810,66 +1832,78 @@ try {
       await page.run(`document.querySelector('.list button.buy').click()`);
       await settleSheet(page);
       await openList(page);
-      await openEditor(page, 'Eating out');
-      await page.run(`document.querySelector('#sheet .catdel').click()`);
-      await page.until(`!document.querySelector('#sheet .catsure').hidden`, 'the question');
-      const asked = await page.run(`document.querySelector('#sheet .catsure p').textContent`);
+      await openPictures(page, 'Eating out');
+      const asked = await askToDelete(page);
       expect(/^\d+ payments become uncategorised\. Its 2 rules are deleted too\.$/.test(asked), `the question says ${asked}`);
       await finished(page);
     });
   });
 
   await withState('details', '', async (dev) => {
-    await check('pencils stay away on a touch screen until Edit is on', async () => {
+    await check('a name is saved on leaving its field, and Escape, an empty name or a taken one changes nothing', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
       await openPurchaseSheet(page, 'Quickdish.example');
       await openList(page);
-      if (await page.run(`matchMedia('(hover: hover)').matches`)) return finished(page);
-      const shown = () => page.run(`[...document.querySelectorAll('#sheet .catpen')].filter((b) => getComputedStyle(b).pointerEvents !== 'none').length`);
-      expect((await shown()) === 0, 'pencils show before Edit');
-      await page.run(`document.querySelector('#sheet .catedit').click()`);
-      expect((await shown()) === (await page.run(`document.querySelectorAll('#sheet .catpen').length`)), 'Edit does not show every pencil');
-      await page.run(`document.querySelector('#sheet .catedit').click()`);
-      expect((await shown()) === 0, 'Done leaves pencils');
-      await finished(page);
+      const rename = async (from, to) => {
+        await pressOn(page, wordOf(from));
+        await setField(page, '#sheet .catrename', to);
+      };
+      await rename('Transport', 'Buses');
+      await page.run(`document.querySelector('#sheet input.search').focus()`);
+      await page.until(`!!${wordOf('Buses')}`, 'the name saved on leaving');
+      expect(await serverCategory(page, 'Buses'), 'the server does not have the name');
+
+      await rename('Buses', 'Trams');
+      await pressKey(page, 'Escape');
+      expect(await page.run(`!!${wordOf('Buses')} && document.activeElement === ${wordOf('Buses')}`), 'Escape did not put the name back');
+      expect(!(await page.run(listShut)), 'Escape in the name also folded the list');
+      await rename('Buses', '  ');
+      await pressKey(page, 'Enter');
+      await page.until(`!!${wordOf('Buses')}`, 'the name back after an empty one');
+      await rename('Buses', 'Groceries');
+      await pressKey(page, 'Enter');
+      await page.until(`document.querySelector('#sheet .catrename')?.classList.contains('bad')`, 'the taken name refused');
+      expect((await serverCategory(page, 'Buses')) && !(await serverCategory(page, 'Trams')), 'a refused or dropped name was saved');
+      await finished(page, ['409']);
     });
 
-    await check('Escape leaves the delete question, then the form, then the list', async () => {
+    await check('Escape leaves the delete question, then the pictures, then the list', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
       await openPurchaseSheet(page, 'Quickdish.example');
       await openList(page);
-      await openEditor(page, 'Groceries');
-      await page.run(`document.querySelector('#sheet .catdel').click()`);
-      await page.until(`!document.querySelector('#sheet .catsure').hidden`, 'the question');
-      await settleSheet(page);
+      await openPictures(page, 'Groceries');
+      await askToDelete(page);
       await pressKey(page, 'Escape');
       await page.until(`document.querySelector('#sheet .catsure').hidden`, 'the question to go');
-      expect(await editorOpen(page), 'Escape on the question also closed the form');
+      expect(await editorOpen(page), 'Escape on the question also closed the pictures');
       await pressKey(page, 'Escape');
-      await page.until(`!document.querySelector('#sheet .cateditor')`, 'the form to go');
-      expect(await page.run(`!document.querySelector('#sheet .catpick').hidden`), 'Escape on the form also folded the list');
-      expect(await page.run(`document.activeElement === ${pencilOf('Groceries')}`), 'focus is not back on the pencil');
+      await page.until(`!document.querySelector('#sheet .cateditor')`, 'the pictures to go');
+      expect(!(await page.run(listShut)), 'Escape on the pictures also folded the list');
+      expect(await page.run(`document.activeElement === ${pictureOf('Groceries')}`), 'focus is not back on the picture');
       await pressKey(page, 'Escape');
-      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+      await page.until(listShut, 'the list to fold');
       expect(await sheetOpen(page), 'Escape on the list closed the sheet');
       await finished(page);
     });
 
-    await check('a category picked right after arrowing through the pictures is saved', async () => {
+    await check('arrow keys pass over the pictures without saving, and a category picked next is saved', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
       await openPurchaseSheet(page, 'Quickdish.example');
       await watchCategorySaves(page);
       await openList(page);
-      await openEditor(page, 'Eating out');
+      const was = await serverCategory(page, 'Eating out');
+      await openPictures(page, 'Eating out');
       await page.run(`document.querySelector('#sheet .cateditor .ico :checked').focus()`);
       await pressKey(page, 'ArrowDown');
-      await page.run(`document.querySelector('#sheet .catcancel').click()`);
-      await page.until(`!document.querySelector('#sheet .cateditor')`, 'the form to go');
+      expect(await editorOpen(page), 'an arrow key closed the pictures');
+      await pressOn(page, pictureOf('Eating out'));
+      await page.until(`!document.querySelector('#sheet .cateditor')`, 'the pictures to go');
+      expect((await serverCategory(page, 'Eating out')).icon === was.icon, 'an arrow key saved a picture');
       await pickRow(page, 'Groceries');
-      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
+      await page.until(listShut, 'the list to fold');
       expect((await savesSoFar(page)).length === 1, 'the pick was not saved');
       await finished(page);
     });
