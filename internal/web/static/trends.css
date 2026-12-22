@@ -1,0 +1,223 @@
+/* The Trends screen. */
+.tr-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.tr-cap {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.tr-top {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tr-top li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid rgb(255 255 255/0.18);
+  font-size: 15px;
+}
+.tr-top span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tr-top em {
+  flex: none;
+  font-style: normal;
+  color: #dbe3ff;
+}
+.tr-top b {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tr-top .up {
+  color: var(--extra);
+}
+.tr-top .down {
+  color: #fff;
+}
+
+.tr-chart {
+  --area: 200px;
+  --lab: 36px;
+  position: relative;
+  margin-top: 56px;
+}
+.tr-plot {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(4px, 1.8cqw, 14px);
+  height: calc(var(--area) + var(--lab));
+}
+.tr-plot.waiting {
+  border-bottom: 2px solid var(--line);
+}
+.tr-bar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font: inherit;
+}
+.tr-amt {
+  display: block;
+  padding-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+.tr-bar[aria-pressed='true'] .tr-amt {
+  color: var(--ink);
+}
+.tr-fill {
+  position: relative;
+  display: block;
+  height: calc(var(--area) * var(--v));
+  min-height: 2px;
+  border-radius: 8px 8px 3px 3px;
+  background: var(--h2);
+  transition: height 0.35s var(--ease);
+}
+.tr-fill.sofar {
+  background: repeating-linear-gradient(135deg, var(--h2) 0 6px, var(--h1) 6px 12px);
+}
+.tr-fill.above {
+  background: var(--extra);
+}
+.tr-fill.above.sofar {
+  background: repeating-linear-gradient(135deg, var(--extra) 0 6px, var(--warn) 6px 12px);
+}
+.tr-fill.above::after {
+  content: '▲';
+  position: absolute;
+  inset: -35px 0 auto;
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  color: var(--warn);
+}
+.tr-bar[aria-pressed='true'] .tr-fill {
+  background-color: var(--blue);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.tr-bar[aria-pressed='true'] .tr-lab {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tr-lab {
+  display: block;
+  height: var(--lab);
+  padding-top: 8px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+}
+.tr-line {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--lab) + var(--area) * var(--at));
+  border-top: 2px dashed var(--mute);
+  pointer-events: none;
+  transition: bottom 0.35s var(--ease);
+}
+.tr-tick {
+  position: absolute;
+  inset-inline: -3px;
+  bottom: calc(var(--lab) + var(--area) * var(--at));
+  border-top: 2px dashed var(--mute);
+  pointer-events: none;
+  transition: bottom 0.35s var(--ease);
+}
+.tr-line span {
+  position: absolute;
+  right: 0;
+  bottom: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.tr-key {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 28px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.tr-key::before {
+  content: '';
+  width: 16px;
+  border-top: 2px dashed var(--mute);
+}
+.tr-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mute);
+  text-wrap: pretty;
+}
+
+@container app (max-width: 480px) {
+  .tr-chart.crowded .tr-amt {
+    display: none;
+  }
+  .tr-chart.crowded .tr-fill.above::after {
+    inset-block-start: -17px;
+  }
+}
+
+/* a phone shows the chart first and the comparison beneath it */
+@container app (max-width: 759px) {
+  .in.deck.trends {
+    display: flex;
+    flex-direction: column;
+  }
+  .trends > .lead {
+    order: 0;
+  }
+  .trends > .deck-body {
+    order: 1;
+  }
+  .trends > .deck-card {
+    order: 2;
+    margin: 20px 0 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-fill,
+  .tr-line,
+  .tr-tick {
+    transition: none;
+  }
+}
+
+/* on a computer the category chips wrap instead of scrolling, so none is cut off */
+@container app (min-width:760px) and (min-height:560px) {
+  .trends .chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}

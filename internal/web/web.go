@@ -12,6 +12,7 @@ import (
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/push"
 )
 
 // Parts is what the handler is built from.
@@ -26,6 +27,8 @@ type Parts struct {
 	// the log; an empty one claims nothing.
 	Code string
 	Log  *slog.Logger
+	// PushKey signs the alerts; its public half goes to the page. Without one the page is given none.
+	PushKey *push.Key
 }
 
 type server struct {
@@ -36,6 +39,8 @@ type server struct {
 	access *access.Checker
 	claim  *claim
 	log    *slog.Logger
+	// pushKey is the public half of the alert key, as the browser subscribes with it.
+	pushKey string
 }
 
 // New gives the handler for every path but /mcp and /health.
@@ -43,6 +48,9 @@ func New(p Parts) (http.Handler, error) {
 	s := &server{
 		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, access: p.Access,
 		claim: &claim{code: plainCode(p.Code)}, log: p.Log,
+	}
+	if p.PushKey != nil {
+		s.pushKey = p.PushKey.PublicKey()
 	}
 	guard := http.NewCrossOriginProtection()
 	if err := guard.AddTrustedOrigin(p.Site); err != nil {
@@ -71,12 +79,14 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /setup", s.setupPage)
 	mux.HandleFunc("GET /static/", s.static)
+	mux.HandleFunc("GET /sw.js", s.serviceWorker)
+	mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
 	mux.HandleFunc("GET /connect/start", s.connectStart)
 	mux.HandleFunc("GET /connect/callback", s.connectReturn)
 
 	mux.Handle("GET /api/period", s.person(s.period))
 	mux.Handle("POST /api/refresh", s.person(s.refresh))
-	mux.Handle("GET /api/profile", s.person(s.profile))
+	mux.Handle("GET /api/profile", s.person(s.profileWithKey))
 	mux.Handle("PATCH /api/people/{id}", s.person(s.changePerson))
 	mux.Handle("GET /api/people/{id}/picture", s.person(s.picture))
 	mux.Handle("PUT /api/people/{id}/picture", s.person(s.savePicture))
@@ -92,6 +102,22 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("DELETE /api/budgets/{first}", s.admin(s.removeBudget))
 	mux.Handle("POST /api/budgets/preview", s.admin(s.previewAddBudget))
 	mux.Handle("POST /api/budgets/{first}/preview", s.admin(s.previewChangeBudget))
+	mux.Handle("GET /api/regular", s.person(s.regular))
+	mux.Handle("PUT /api/regular/{stream}/out", s.person(s.leaveOut))
+	mux.Handle("DELETE /api/regular/{stream}/out", s.person(s.countIn))
+	mux.Handle("GET /api/limits", s.person(s.limits))
+	mux.Handle("PUT /api/limits/{category}", s.person(s.setLimit))
+	mux.Handle("DELETE /api/limits/{category}", s.person(s.removeLimit))
+	mux.Handle("GET /api/trends", s.person(s.trends))
+	mux.Handle("GET /api/search", s.person(s.search))
+	mux.Handle("GET /api/rules", s.person(s.rules))
+	mux.Handle("POST /api/rules", s.person(s.addRule))
+	mux.Handle("POST /api/rules/preview", s.person(s.previewRule))
+	mux.Handle("PUT /api/rules/order", s.person(s.orderRules))
+	mux.Handle("DELETE /api/rules/{id}", s.person(s.removeRule))
+	mux.Handle("PUT /api/push", s.person(s.savePush))
+	mux.Handle("DELETE /api/push", s.person(s.removePush))
+	mux.Handle("POST /api/push/check", s.person(s.checkPush))
 	mux.Handle("POST /api/categories", s.person(s.addCategory))
 	mux.Handle("PATCH /api/categories/{id}", s.person(s.changeCategory))
 	mux.Handle("DELETE /api/categories/{id}", s.person(s.removeCategory))
@@ -132,7 +158,7 @@ func NewServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 
 // pageRules allows only the site's own files, and the page's own picture drafts.
 const pageRules = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
-	"img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	"img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 // secured puts the headers every answer carries. Handlers change them where they need to.
 func secured(next http.Handler) http.Handler {

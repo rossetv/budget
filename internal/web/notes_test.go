@@ -147,11 +147,11 @@ func TestAMemberPastTheLookBackReachesNoNoteReceiptOrExclusion(t *testing.T) {
 			ticks = a.Ticks
 		}
 	}
-	must(t, s.store.SaveRead(ctx, model.Read{Connection: l.Connections[0].ID, At: noon, Accounts: []model.AccountRead{{
+	must(t, noKeys(s.store.SaveRead(ctx, model.Read{Connection: l.Connections[0].ID, At: noon, Accounts: []model.AccountRead{{
 		Account: "main", Ticks: ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 10000},
 		Entries: []model.Entry{{Account: "main", Reference: "old", Status: model.StatusBooked, Amount: 700, Currency: "EUR",
 			Kind: model.EntryCard, BookingDate: "2026-06-01", Creditor: model.Party{Name: "Kestrel Market"}}},
-	}}}))
+	}}})))
 	l, err = s.store.Ledger(ctx)
 	must(t, err)
 	var old string

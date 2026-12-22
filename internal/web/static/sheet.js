@@ -235,14 +235,14 @@
   }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
-  function details(p, row) {
+  function details(p, row, currency) {
     if (!sheet.hidden) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
     const income = p.as === 'income';
     const back = income || isRefund(p);
-    let { big, small } = budget.amounts(p);
+    let { big, small } = budget.amounts(p, currency);
     // A row in another currency has no figure of its own in the account's, only its original.
     if (p.kind === 'foreign' && p.amount === 0 && small) [big, small] = [small, null];
     // What the sheet shows of the merchant name and the category, changed as the server takes each change.

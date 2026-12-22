@@ -199,7 +199,7 @@ func pinMerchant(ctx context.Context, tx *sql.Tx, key string, flow model.Flow) e
 		if (e.Flow() == model.FlowIncome) != (flow == model.FlowIncome) || model.MerchantKey(model.MerchantOf(e, accounts)) != key {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source) VALUES (?, ?, ?, 'pin')
 			ON CONFLICT (account, key) DO NOTHING`, e.Account, e.Key, shown); err != nil {
 			return err
 		}
@@ -246,8 +246,8 @@ func (s *Store) SetPurchaseCategory(ctx context.Context, id string, category int
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category) VALUES (?, ?, ?)
-			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category`, e.Account, e.Key, optionalID(&category)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, 'hand', NULL)
+			ON CONFLICT (account, key) DO UPDATE SET category = excluded.category, source = 'hand', rule_id = NULL`, e.Account, e.Key, optionalID(&category)); err != nil {
 			return err
 		}
 		if key == "" {

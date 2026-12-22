@@ -367,10 +367,10 @@ func TestAPersonWhoChoosesAnotherCurrencyGetsTheirPageTranslatedAtTheSourcesRate
 		if err != nil {
 			return err
 		}
-		if err := s.SaveRead(ctx, model.Read{Connection: id, At: time.Now(), Accounts: []model.AccountRead{{
+		if err := noKeys(s.SaveRead(ctx, model.Read{Connection: id, At: time.Now(), Accounts: []model.AccountRead{{
 			Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 5000},
 			Entries: []model.Entry{},
-		}}}); err != nil {
+		}}})); err != nil {
 			return err
 		}
 		zone := "Europe/Dublin"
@@ -413,3 +413,6 @@ func TestAPersonWhoChoosesAnotherCurrencyGetsTheirPageTranslatedAtTheSourcesRate
 		t.Error("the source was never asked")
 	}
 }
+
+// noKeys drops the new entries SaveRead names, for a test that needs only its error.
+func noKeys(_ []model.EntryKey, err error) error { return err }

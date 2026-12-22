@@ -334,7 +334,7 @@ func TestWhatCountsMustBeOpenAndInOneCurrency(t *testing.T) {
 func TestAnAccountThatCountsMayGoOnCountingOnceItCannotBeRead(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
-	must(t, s.SaveRead(t.Context(), model.Read{Connection: id, At: noon, Accounts: []model.AccountRead{{Account: main, Ticks: 1, State: model.AccountBlocked}}}))
+	must(t, noKeys(s.SaveRead(t.Context(), model.Read{Connection: id, At: noon, Accounts: []model.AccountRead{{Account: main, Ticks: 1, State: model.AccountBlocked}}})))
 	equal(t, find(t, s, main).State, model.AccountBlocked)
 	must(t, s.Count(t.Context(), []string{main, savings}, nothingKept))
 }
@@ -424,7 +424,7 @@ func TestDisconnectingDeletesTheBanksDataAndSessionOnly(t *testing.T) {
 	read(t, s, first, entry("mine", "BOOK", 100), traced(savings, "pocket", 200))
 	jointEntry := entry("theirs", "BOOK", 300)
 	jointEntry.Account = joint
-	must(t, s.SaveRead(t.Context(), model.Read{Connection: second, At: noon, Accounts: []model.AccountRead{{Account: joint, Ticks: 1, State: model.AccountOpen, Entries: []model.Entry{jointEntry}}}}))
+	must(t, noKeys(s.SaveRead(t.Context(), model.Read{Connection: second, At: noon, Accounts: []model.AccountRead{{Account: joint, Ticks: 1, State: model.AccountOpen, Entries: []model.Entry{jointEntry}}}})))
 	must(t, s.Count(t.Context(), []string{joint}, func(model.Ledger) model.Kept {
 		return model.Kept{Moves: []model.Move{{Account: joint, Key: "theirs", Other: main}, {Account: main, Key: "mine"}}}
 	}))
@@ -447,3 +447,6 @@ func TestDisconnectingDeletesTheBanksDataAndSessionOnly(t *testing.T) {
 		t.Errorf("the sessions left are %s", data)
 	}
 }
+
+// noKeys drops the new entries SaveRead names, for a test that needs only its error.
+func noKeys(_ []model.EntryKey, err error) error { return err }

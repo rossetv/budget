@@ -56,6 +56,10 @@ type Entry struct {
 	// Category is the category a person chose for this entry alone. Nil follows the merchant's default and
 	// then the bank's code; a pointer to 0 says uncategorised whatever the merchant or the bank say.
 	Category *int64
+	// CategorySource says where Category came from: SourceHand, SourcePin or SourceRule, empty with no own row.
+	// CategoryRule is the rule's id for SourceRule.
+	CategorySource string `json:"-"`
+	CategoryRule   int64  `json:"-"`
 }
 
 // Day is the day an entry counts on.

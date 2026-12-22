@@ -25,6 +25,7 @@ import (
 	"github.com/rossetv/budget/internal/devaccess"
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/push"
 	"github.com/rossetv/budget/internal/web"
 )
 
@@ -148,9 +149,13 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	pushKey, err := push.LoadOrCreateKey(dir)
+	if err != nil {
+		return err
+	}
 	app, err := newApp(parts{
 		store: h.store, reader: h.reader, view: h.view, rates: h.rates, access: access.New(team, audiences),
-		site: site, code: code, log: log,
+		site: site, code: code, log: log, pushKey: pushKey,
 	})
 	if err != nil {
 		return err

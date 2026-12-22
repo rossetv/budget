@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math/big"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,11 +77,16 @@ type Filter struct {
 	Excluded      *bool        // only rows left out of the figures (true) or counted in them (false)
 	Uncategorised bool         // no category of its own, from the merchant or from the bank's code
 	Merchant      string       // the bank's name for it, or the household's custom one; matched as MerchantKey does
-	Text          string       // in the name, the merchant or the bank's text, whatever the case
+	Text          string       // in the name, merchant, bank's text, note or category, whatever the case; or an amount, as shown or as charged
+	Persons       []int64      // only rows paid by any of these; empty for anyone
+	Categories    []int64      // only rows in any of these categories; empty for any
 	Min, Max      *model.Cents // on the amount as shown
 	// Bounds, when set, gives Min and Max once the currency the list is shown in is known, which is the
 	// account's when any period of the range has no rate. Its error is Find's.
 	Bounds func(shown model.Currency) (min, max *model.Cents, err error)
+
+	// shownDecimals and ownDecimals are set by find: the digits after the point of the amounts as shown and as charged.
+	shownDecimals, ownDecimals int
 }
 
 type PurchasePage struct {
@@ -254,6 +261,8 @@ func (f Filter) matches(p model.Purchase) bool {
 		f.Excluded != nil && p.Excluded != *f.Excluded,
 		f.CategoryID != 0 && p.CategoryID != f.CategoryID,
 		f.Uncategorised && p.CategoryID != 0,
+		len(f.Persons) > 0 && !slices.Contains(f.Persons, p.By),
+		len(f.Categories) > 0 && !slices.Contains(f.Categories, p.CategoryID),
 		f.Merchant != "" && model.MerchantKey(p.Merchant) != model.MerchantKey(f.Merchant),
 		f.Min != nil && p.Amount < *f.Min,
 		f.Max != nil && p.Amount > *f.Max:
@@ -262,12 +271,80 @@ func (f Filter) matches(p model.Purchase) bool {
 	if text == "" {
 		return true
 	}
-	for _, field := range []string{p.Name, p.Merchant, p.BankText} {
+	for _, field := range []string{p.Name, p.Merchant, p.BankText, p.Note, p.Category} {
 		if strings.Contains(strings.ToLower(field), text) {
 			return true
 		}
 	}
-	return false
+	return f.amountIs(p)
+}
+
+// typedAmount reads what a person typed as a number, ignoring a currency sign and either decimal mark.
+func typedAmount(text string) (*big.Rat, bool) {
+	return readAmount(text, false)
+}
+
+// readAmount is typedAmount, except that with decimal a single mark is always the decimal one, as in a currency
+// of three decimals, where "12.345" may be twelve and a third of a unit.
+func readAmount(text string, decimal bool) (*big.Rat, bool) {
+	text = strings.Map(func(r rune) rune {
+		if strings.ContainsRune("€$£₸ \u00a0", r) {
+			return -1
+		}
+		return r
+	}, text)
+	text = strings.TrimPrefix(text, "-")
+	if decimal && strings.Count(text, ".")+strings.Count(text, ",") == 1 {
+		text = strings.Replace(text, ",", ".", 1)
+	} else {
+		text = withoutThousands(text)
+	}
+	if !amountText.MatchString(text) {
+		return nil, false
+	}
+	return new(big.Rat).SetString(text)
+}
+
+// withoutThousands turns typed text into one with a dot for the decimal mark. With both marks, the last is the
+// decimal one; a mark that repeats, or that has exactly three digits after it and no leading zero, groups thousands.
+func withoutThousands(text string) string {
+	last := strings.LastIndexAny(text, ".,")
+	if last < 0 {
+		return text
+	}
+	mark := text[last : last+1]
+	other := map[string]string{".": ",", ",": "."}[mark]
+	if strings.Contains(text, other) {
+		return strings.ReplaceAll(strings.ReplaceAll(text, other, ""), mark, ".")
+	}
+	groups := strings.Count(text, mark) > 1 ||
+		len(text)-last-1 == 3 && !strings.HasPrefix(text, "0")
+	if groups {
+		return strings.ReplaceAll(text, mark, "")
+	}
+	return strings.Replace(text, mark, ".", 1)
+}
+
+var amountText = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+// amountIs says whether the typed text is the purchase's amount as shown or as the account was charged.
+func (f Filter) amountIs(p model.Purchase) bool {
+	is := func(a model.Cents, decimals int) bool {
+		if a < 0 {
+			a = -a
+		}
+		have := new(big.Rat).SetFrac(big.NewInt(int64(a)), pow10(decimals))
+		for _, decimal := range []bool{false, decimals == 3} {
+			if want, ok := readAmount(f.Text, decimal); ok && have.Cmp(want) == 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if is(p.Amount, f.shownDecimals) {
+		return true
+	}
+	return p.Paid != nil && is(*p.Paid, f.ownDecimals)
 }
 
 // Find gives the purchases that match the filter, newest first, PageSize of them from offset on.
@@ -290,6 +367,7 @@ func (v *View) find(ctx context.Context, p model.Person, f Filter, offset, limit
 		return PurchasePage{}, err
 	}
 	out := PurchasePage{Basis: basis, Purchases: []Found{}}
+	f.shownDecimals, f.ownDecimals = list.Currency.Decimals, s.money.rules.Currency().Decimals
 	if f.Merchant != "" {
 		key, seen, err := s.merchantKey(f.Merchant)
 		if err != nil {

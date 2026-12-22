@@ -517,3 +517,14 @@ func TestACountOfOneAgreesInTheFindAndPurchaseSentences(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonNamedRefusesAShared(t *testing.T) {
+	t.Parallel()
+	who := map[int64]string{1: "Sam", 2: " sam ", 3: "Robin"}
+	if _, ok, amb := personNamed(who, "SAM"); ok || !amb {
+		t.Errorf("shared name: ok=%v ambiguous=%v", ok, amb)
+	}
+	if id, ok, amb := personNamed(who, "robin"); id != 3 || !ok || amb {
+		t.Errorf("unique name: %d %v %v", id, ok, amb)
+	}
+}

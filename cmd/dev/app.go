@@ -7,6 +7,7 @@ import (
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/push"
 	"github.com/rossetv/budget/internal/reader"
 	"github.com/rossetv/budget/internal/view"
 	"github.com/rossetv/budget/internal/web"
@@ -22,6 +23,8 @@ type parts struct {
 	site   string
 	code   string // the setup code, empty once setup is done
 	log    *slog.Logger
+
+	pushKey *push.Key
 }
 
 // pages holds the page's files. Its states folder, of made-up answers, is served from disk here and never
@@ -31,7 +34,7 @@ const pages = "internal/web/static"
 // newApp is the app as cmd/budget puts it together, with the made-up answers beside it.
 func newApp(p parts) (http.Handler, error) {
 	page, err := web.New(web.Parts{
-		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Access: p.access, Site: p.site, Code: p.code, Log: p.log,
+		Store: p.store, Reader: p.reader, View: p.view, Rates: p.rates, Access: p.access, Site: p.site, Code: p.code, Log: p.log, PushKey: p.pushKey,
 	})
 	if err != nil {
 		return nil, err

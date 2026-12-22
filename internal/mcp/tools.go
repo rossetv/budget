@@ -41,6 +41,11 @@ type Store interface {
 	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
+	SetLimit(ctx context.Context, l model.CategoryLimit) error
+	RemoveLimit(ctx context.Context, category int64) error
+	ReorderRules(ctx context.Context, ids []int64) error
+	DeleteRule(ctx context.Context, id int64) error
+	SetLeftOut(ctx context.Context, stream string, out bool) error
 }
 
 // Reader is what the write tools call on the reader. Only Refresh asks the bank for entries or balances.
@@ -64,12 +69,14 @@ type Changes struct {
 var readNames = []string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
+	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules",
 }
 
 var writeNames = []string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
-	"refresh_from_bank", "set_exclusions",
+	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
+	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
 }
 
 var toolNames = slices.Concat(readNames, writeNames)
@@ -89,8 +96,15 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (own: it has one; none: uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt photo, the answer carries the image too.", t.purchase)
 	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
 	t.explore(s)
+	t.regularReads(s)
+	t.limitReads(s)
+	t.trendReads(s)
+	t.ruleReads(s)
 	t.categoryWrites(s)
 	t.excludeWrites(s)
+	t.limitWrites(s)
+	t.ruleWrites(s)
+	t.regularWrites(s)
 	t.houseWrites(s)
 	t.refreshes(s)
 }

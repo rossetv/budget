@@ -108,7 +108,7 @@ func TestWhatWasParkedMoreThanTwoWeeksAgoIsGone(t *testing.T) {
 	read(t, s, id)
 	late := readOf(t, s, id, meal("final", "BOOK", 2300, "2026-03-03", "Dinner incl. service"))
 	late.At = noon.Add(15 * 24 * time.Hour)
-	must(t, s.SaveRead(t.Context(), late))
+	must(t, noKeys(s.SaveRead(t.Context(), late)))
 	e := byAmount(t, s, 2300)
 	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}]
 	if att != (model.Attachment{}) || e.Category != nil {
