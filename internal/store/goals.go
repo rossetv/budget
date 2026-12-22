@@ -94,7 +94,7 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
 }
 
 // settleAt closes the periods due at now, with what goals take from them. Without save, only those beginning
-// that day by the goals' zone keep theirs.
+// that day by the goals' zone take anything.
 func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bool) error {
 	if s.due == nil {
 		return nil
@@ -110,7 +110,16 @@ func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bo
 	w := s.due(now, l, g)
 	if !save {
 		today := model.DateOf(now.In(cmp.Or(model.ParseTimeZone(g.Zone), time.UTC)))
-		w.Moves = slices.DeleteFunc(w.Moves, func(m model.GoalMove) bool { return m.First != today })
+		// The earlier periods close first: today's share depends on what was really saved before it.
+		w.Moves = nil
+		w.Settled = slices.DeleteFunc(w.Settled, func(p model.SettledPeriod) bool { return p.First == today })
+		if _, err := saveGoals(ctx, tx, w); err != nil {
+			return err
+		}
+		if g, err = goalLedger(ctx, tx); err != nil {
+			return err
+		}
+		w = s.due(now, l, g)
 	}
 	_, err = saveGoals(ctx, tx, w)
 	return err

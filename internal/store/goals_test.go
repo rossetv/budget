@@ -355,9 +355,12 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 				if path.seen != nil {
 					saw = append(saw, path.seen(l))
 				}
-				// Each time it is asked, another week is due.
-				first := model.Date("2026-02-02").AddDays(7 * (calls - 1))
+				// A week is due before the change, and another after it.
+				first := model.Date("2026-02-02").AddDays(7 * min(calls-1, 1))
 				last := first.AddDays(6)
+				if slices.ContainsFunc(g.Settled, func(p model.SettledPeriod) bool { return p.First == first }) {
+					return model.GoalWrites{}
+				}
 				return model.GoalWrites{
 					Moves:   []model.GoalMove{{Goal: g.Goals[0].ID, Day: first, Kind: model.MoveSaved, Amount: 10, First: first, Last: last}},
 					Settled: []model.SettledPeriod{{First: first, Last: last}},
@@ -370,13 +373,18 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 
 			must(t, path.do(s, id))
 
-			equal(t, calls, 2)
+			// A person's change asks once more, when the weeks from before today are closed.
+			asked := 2
+			if path.closes {
+				asked = 3
+			}
+			equal(t, calls, asked)
 			if path.seen != nil {
 				after := path.seen(ledger(t, s))
 				if before == after {
 					t.Fatal("the change is not seen")
 				}
-				equal(t, saw, []int{before, after})
+				equal(t, saw[:2], []int{before, after})
 			}
 			got := goals(t, s)
 			equal(t, len(got.Settled), 2)
@@ -536,6 +544,48 @@ func TestABudgetTypedTheDayItsWeekBeginsSavesThatWeek(t *testing.T) {
 	}
 }
 
+func TestTodaysWeekSavesAsIfTheWeeksClosedBeforeItHadSavedNothing(t *testing.T) {
+	t.Parallel()
+	type goal struct{ price, weekly model.Cents }
+	for name, c := range map[string]struct {
+		goals []goal
+		want  []model.Cents // what each goal saves in the week of 6 April
+	}{
+		"a price the closed weeks would have reached": {[]goal{{3000, 1000}}, []model.Cents{1000}},
+		"a price they would have all but reached":     {[]goal{{3500, 1000}}, []model.Cents{1000}},
+		"a budget too small for both goals":           {[]goal{{10000, 10000}, {100000, 10000}}, []model.Cents{10000, 5000}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			old := entry("old", model.StatusBooked, 100)
+			old.BookingDate = "2026-02-02"
+			read(t, s, id, old)
+			must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
+			now := onItsDays(s)
+			editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpChange, Input: byHand("", 15000, model.Weekly)})
+			for _, g := range c.goals {
+				bike := aGoal("Bike")
+				bike.Price = g.price
+				writeGoals(t, s, model.GoalWrites{Add: bike, Rates: []model.GoalRate{{From: "2026-03-16", Amount: g.weekly, Every: model.Weekly}}})
+			}
+			*now = march(11)
+			waiting := model.BudgetInput{First: "2026-03-16", Matched: true, Rhythm: model.DefaultRhythm}
+			editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpAdd, Input: waiting})
+			*now = march(37) // 6 April, and no transfer came
+
+			editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpChange, Was: "2026-03-16", Input: byHand("2026-03-16", 15000, model.Weekly)})
+
+			var got []model.Cents
+			for _, m := range goals(t, s).Moves {
+				equal(t, m.First, model.Date("2026-04-06"))
+				got = append(got, m.Amount)
+			}
+			equal(t, got, c.want)
+		})
+	}
+}
+
 func TestABankConnectedAnewSavesTheWeekThatBeginsThatDay(t *testing.T) {
 	t.Parallel()
 	s, now := typedWeekly(t)
@@ -566,8 +616,8 @@ func TestGoalsAreSettledAsOfOneMomentAroundAChange(t *testing.T) {
 
 	must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
 
-	equal(t, len(seen), 2)
-	equal(t, seen[1], seen[0])
+	equal(t, len(seen), 3)
+	equal(t, seen, []time.Time{seen[0], seen[0], seen[0]})
 }
 
 func TestADeviceZoneSettlesOnlyWhenGoalsGoByIt(t *testing.T) {
