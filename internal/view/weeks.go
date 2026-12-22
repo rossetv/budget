@@ -22,7 +22,7 @@ type portion struct {
 // back as the person may see, empty when the budget does not run by the week now.
 func (g *glance) budgetWeeks() model.Date {
 	first := model.Date("")
-	for ago := 0; ago <= min(g.s.money.reach(), g.s.money.rules.Oldest()) && g.period(ago).Every == model.Weekly; ago++ {
+	for ago := 0; ago <= g.s.money.last && g.period(ago).Every == model.Weekly; ago++ {
 		first = g.period(ago).First
 	}
 	return first
@@ -72,11 +72,11 @@ func (g *glance) weekOf(d model.Date) (model.InsightsSpan, portion) {
 	case g.weekly == "":
 		return week, byRhythm()
 	case d >= g.weekly:
-		p := g.period(g.s.money.rules.Ago(d))
+		p := g.period(g.s.money.ago(d))
 		return model.InsightsSpan{First: p.First, Last: p.Last}, byPeriod(p)
 	case g.weekly == g.oldest:
 		// Before anything stored the weeks go on in step with the oldest one.
-		start := g.period(g.s.money.rules.Oldest()).Last.AddDays(-6)
+		start := g.period(g.s.money.oldest()).Last.AddDays(-6)
 		start = start.AddDays(-7 * ((d.DaysTo(start) + 6) / 7))
 		return model.InsightsSpan{First: start, Last: min(start.AddDays(6), g.oldest.AddDays(-1))}, portion{}
 	}

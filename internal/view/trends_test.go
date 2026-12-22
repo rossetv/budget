@@ -190,16 +190,17 @@ func TestTrendMemberSeesOnlyPeriodsWhollyInsideTheLookBack(t *testing.T) {
 	h := shopped(t)
 	h.weekly(40000)
 	h.limit(h.sam, model.LookBackMonth)
+	// A month back is 4 April, whose week holds no purchase: what Sam sees starts that day, not on its Monday.
 	weeks := h.trends(h.sam, model.TrendWeek, model.CategoryEatingOut)
-	if len(weeks.Bars) != 6 || weeks.Bars[0].First != "2027-03-29" {
+	if len(weeks.Bars) != 5 || weeks.Bars[0].First != "2027-04-05" {
 		t.Fatalf("weeks %+v", weeks.Bars)
 	}
-	// 1900 over the 5 finished weeks shown, not the 6 the household has.
-	if l := weeks.Bars[0].Line; l == nil || *l != 380 {
+	// 1900 over the 4 finished weeks shown, not all that the household has.
+	if l := weeks.Bars[0].Line; l == nil || *l != 475 {
 		t.Errorf("average %v", l)
 	}
 	months := h.trends(h.sam, model.TrendMonth, 0)
-	if len(months.Bars) != 2 || months.Bars[0].First != "2027-04-01" {
+	if len(months.Bars) != 1 || months.Bars[0].First != "2027-05-01" {
 		t.Errorf("months %+v", months.Bars)
 	}
 }

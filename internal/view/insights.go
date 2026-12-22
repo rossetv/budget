@@ -135,7 +135,7 @@ func (s *sight) glance() *glance {
 	r := s.money.rules
 	g := &glance{s: s, today: r.Today(), from: s.money.from(), spent: map[model.Date]model.Cents{},
 		periods: map[int]model.PeriodSum{}, rates: map[model.Date]conv{}}
-	g.oldest = g.period(r.Oldest()).First
+	g.oldest = g.period(s.money.oldest()).First
 	g.weekly = g.budgetWeeks()
 	for _, b := range s.money.spending() {
 		g.spent[b.Day()] += b.Spent()
@@ -156,7 +156,7 @@ func (g *glance) period(ago int) model.PeriodSum {
 
 // periodOf gives the ago of the period whose budget a day counts at: the current one for a day after it, and
 // one past the oldest, whose period is empty, for a day before it.
-func (g *glance) periodOf(d model.Date) int { return max(g.s.money.rules.Ago(d), 0) }
+func (g *glance) periodOf(d model.Date) int { return max(g.s.money.ago(d), 0) }
 
 // share is one day's part of the budget, in the account's cents; nil when there is none.
 func (p portion) share() *big.Rat {

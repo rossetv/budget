@@ -306,7 +306,7 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 	}
 	var out []span
 	if by == model.TrendWeek {
-		periods := build(min(trendWeeks, r.Oldest()+1))
+		periods := build(min(trendWeeks, s.money.oldest()+1))
 		for ago := len(periods) - 1; ago >= 0; ago-- {
 			p := periods[ago]
 			if p.First >= since {
@@ -319,13 +319,13 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 	this, _ := time.Parse(time.DateOnly, string(r.Today()))
 	this = time.Date(this.Year(), this.Month(), 1, 0, 0, 0, 0, time.UTC)
 	need := 0
-	begun := r.Period(r.Oldest()).First
+	begun := r.Frame(s.money.oldest()).First
 	for back := trendMonths - 1; back >= 0; back-- {
 		start := this.AddDate(0, -back, 0)
 		first, last := model.DateOf(start), model.DateOf(start.AddDate(0, 1, -1))
 		if first >= since && (first >= begun || last >= r.Today()) {
 			out = append(out, span{first: first, last: last, key: start.Format("2006-01"), label: start.Format("Jan")})
-			need = max(need, min(r.Ago(first), r.Oldest()))
+			need = max(need, min(r.Ago(first), s.money.oldest()))
 		}
 	}
 	return out, build(need + 1)

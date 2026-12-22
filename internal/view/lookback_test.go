@@ -117,7 +117,7 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 					values = append(values, ago)
 				}
 			case reflect.TypeFor[model.Date]():
-				values = []any{model.Date(""), model.Date("2027-02-20"), model.Date("2027-04-20")}
+				values = []any{model.Date(""), model.Date("2027-02-20"), model.Date("2027-04-08"), model.Date("2027-04-20")}
 			case reflect.TypeFor[string]():
 				for _, id := range append(slices.Clone(ids), "corner grocer") {
 					values = append(values, id)
@@ -233,19 +233,28 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 		since   model.Date
 		entries []model.Entry
 		budgets []model.BudgetItem // without any, the budget is the one found in the entries
+		quiet   model.Date         // neither household has an entry from since up to this day
 	}{
-		{"a month with a top-up", model.LookBackMonth, "2027-04-02", all, nil},
-		{"a week with a top-up", model.LookBackPeriod, "2027-04-30", all, nil},
+		{"a month with a top-up", model.LookBackMonth, "2027-04-02", all, nil, ""},
+		{"a week with a top-up", model.LookBackPeriod, "2027-04-30", all, nil, ""},
 		// Here the second household has nothing at all from before the limit.
-		{"a month without a top-up", model.LookBackMonth, "2027-03-29", unmoved, nil},
-		{"a week without a top-up", model.LookBackPeriod, "2027-05-03", unmoved, nil},
+		{"a month without a top-up", model.LookBackMonth, "2027-03-29", unmoved, nil, ""},
+		{"a week without a top-up", model.LookBackPeriod, "2027-05-03", unmoved, nil, ""},
 		{"a week after the budget changed to the week", model.LookBackPeriod, "2027-04-30", unmoved,
-			[]model.BudgetItem{monthlyFrom("", 310000), {First: "2027-04-30", Budget: model.Budget{Amount: 40000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}}}},
+			[]model.BudgetItem{monthlyFrom("", 310000), {First: "2027-04-30", Budget: model.Budget{Amount: 40000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}}}, ""},
+		{"a month of weeks that holds nothing at first", model.LookBackMonth, "2027-03-29", unmoved,
+			[]model.BudgetItem{weeklyFrom("", 40000)}, "2027-04-19"},
+		{"a month of months that holds nothing in the earlier one", model.LookBackMonth, "2027-04-01", unmoved,
+			[]model.BudgetItem{monthlyFrom("", 310000)}, "2027-05-01"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			var kept []model.Entry
+			var held, kept []model.Entry
 			for _, e := range c.entries {
+				if e.BookingDate >= c.since && e.BookingDate < c.quiet && !moves[e.Reference] {
+					continue
+				}
+				held = append(held, e)
 				// The moves between the accounts stay in both, because the top-up is learnt from them.
 				if e.BookingDate >= c.since || moves[e.Reference] {
 					kept = append(kept, e)
@@ -266,7 +275,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 				h.planLines(h.sam, monthlyLine("Gym", "main", 5, 3150))
 				return h, conn
 			}
-			whole, conn := household(c.entries)
+			whole, conn := household(held)
 			cut, _ := household(kept)
 			// The purchases on each side of the limit, and a sample of the older ones.
 			ids := []string{"", "no such purchase"}
