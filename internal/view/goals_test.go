@@ -328,6 +328,54 @@ func TestGoalsSavingStartsNextWeekAndTakesAtMostTheWholeBudget(t *testing.T) {
 	}
 }
 
+func TestGoalsSavingStartsAfterTheDaysAlreadySavedFor(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	h.goal(90000, 2500, "2027-05-03", 0)
+	// The week to the 9th is saved for, so days that begin in it save nothing more.
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{
+			{Budget: model.Budget{Amount: 20000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}},
+			{First: "2027-05-05", Budget: model.Budget{Amount: 3000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}},
+		}}, nil
+	}))
+	page := h.goals(h.alex)
+	if page.First != "2027-05-10" || page.Then != [2]model.Date{"2027-05-11", "2027-05-12"} {
+		t.Errorf("saving starts %s, then %v", page.First, page.Then)
+	}
+	plan, err := h.SuggestGoalPlan(t.Context(), h.alex, model.GoalPlanAsk{Name: "Kite", Price: 9000})
+	h.must(err)
+	if plan.First != "2027-05-10" {
+		t.Errorf("a new goal would start %s", plan.First)
+	}
+}
+
+func TestGoalsTheComingPeriodsOfAMonthlyBudgetToStart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		from  model.Date
+		later [2]model.Date
+	}{
+		{"on the last day of a shorter month", "2027-04-30", [2]model.Date{"2027-05-31", "2027-06-30"}},
+		{"part way through a month", "2027-04-28", [2]model.Date{"2027-04-30", "2027-05-31"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := oneAccount(t, "2027-04-27T20:00:00Z", 100000)
+			h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+				return model.BudgetPlan{Budgets: []model.BudgetItem{
+					{Budget: model.Budget{Amount: 20000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}},
+					{First: c.from, Budget: model.Budget{Amount: 80000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 31}}},
+				}}, nil
+			}))
+			if page := h.goals(h.alex); page.First != c.from || page.Then != c.later {
+				t.Errorf("saving starts %s, then %v", page.First, page.Then)
+			}
+		})
+	}
+}
+
 func TestGoalsTakingOutOfAReachedGoalStartsItsSavingAgain(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

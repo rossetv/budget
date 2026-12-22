@@ -257,9 +257,10 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 		}
 		spendable = &rest
 	}
+	start, then := coming(r)
 	page := model.GoalsPage{
 		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
-		Today: s.goalRules.Today(), Every: r.Period(0).NextEvery, First: first, Budget: c.maybe(budget), NextBudget: c.maybe(spendable),
+		Today: s.goalRules.Today(), Every: r.Period(0).NextEvery, First: start, Then: then, Budget: c.maybe(budget), NextBudget: c.maybe(spendable),
 		Extra: c.cents(now.Extra), Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
@@ -291,6 +292,14 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	}
 	page.Waiting = s.goalsWaiting()
 	return page, nil
+}
+
+// coming is where saving can start and where the two periods after that begin, as Finish dates them.
+func coming(r model.GoalRules) (first model.Date, then [2]model.Date) {
+	_, first = r.Finish(1, 1)
+	_, then[0] = r.Finish(2, 1)
+	_, then[1] = r.Finish(3, 1)
+	return first, then
 }
 
 // category is the one a goal's name clearly says, else 0.
@@ -408,10 +417,11 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 		return model.GoalSuggestion{}, err
 	}
 	r, c := s.goalRules.GoalsDay(), s.conv
-	first, budget := r.Next()
+	start, _ := coming(r)
+	_, budget := r.Next()
 	extra, room := r.Now().Extra, min(r.Room(0), price)
 	out := model.GoalSuggestion{
-		Currency: c.currency(s.own), Category: s.category(categoryRules, name, price), Every: r.Period(0).NextEvery, First: first,
+		Currency: c.currency(s.own), Category: s.category(categoryRules, name, price), Every: r.Period(0).NextEvery, First: start,
 		Budget: c.maybe(budget), Room: c.cents(room), Extra: c.cents(extra),
 		BuyNow: s.meant(ask.Price, price, extra) <= extra, Options: []model.GoalOption{},
 	}

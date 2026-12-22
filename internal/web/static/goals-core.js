@@ -103,26 +103,27 @@
     const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
     return new Date(Date.UTC(year, month - 1, Math.min(dom, last))).toISOString().slice(0, 10);
   };
-  // The day a monthly budget begins on. A short month cuts it, and of two months in a row one is long enough.
-  function monthStart() {
-    const own = parts(data.first)[2];
-    const now = budget.view.page?.period;
-    return now?.every === 'month' && now.next === data.first ? Math.max(own, parts(now.first)[2]) : own;
-  }
+  // The first period can be a cut one, so the others are counted from the second. A short month cuts the day a monthly
+  // budget begins on, but of two months in a row one is long enough to show it.
+  const startDay = () => Math.max(...data.then.map((of) => parts(of)[2]));
   function periodsOn(count) {
+    if (!count) return data.first;
+    const [second] = data.then;
     if (data.every === 'month') {
-      const [year, month] = parts(data.first);
-      return monthDay(year, month + Math.min(count, 200 * 12), monthStart());
+      const [year, month] = parts(second);
+      return monthDay(year, month + Math.min(count, 200 * 12) - 1, startDay());
     }
-    return data.every === 'week' ? addDays(data.first, 7 * Math.min(count, 200 * 52)) : addDays(data.first, Math.min(count, 200 * 365));
+    return addDays(second, data.every === 'week' ? 7 * (Math.min(count, 200 * 52) - 1) : Math.min(count, 200 * 365) - 1);
   }
   // How many periods after the first one the period holding a day comes.
   function periodOf(of) {
-    if (data.every !== 'month') return Math.floor(daysBetween(data.first, of) / (data.every === 'week' ? 7 : 1));
-    const [year, month] = parts(data.first);
+    const [second] = data.then;
+    if (of < second) return 0;
+    if (data.every !== 'month') return 1 + Math.floor(daysBetween(second, of) / (data.every === 'week' ? 7 : 1));
+    const [year, month] = parts(second);
     const [toYear, toMonth] = parts(of);
-    const early = of < monthDay(toYear, toMonth, monthStart()) ? 1 : 0;
-    return (toYear - year) * 12 + toMonth - month - early;
+    const early = of < monthDay(toYear, toMonth, startDay()) ? 1 : 0;
+    return 1 + (toYear - year) * 12 + toMonth - month - early;
   }
 
   function finishFor(amount, remaining) {

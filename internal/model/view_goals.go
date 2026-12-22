@@ -83,8 +83,10 @@ type GoalsPage struct {
 	Categories []Category `json:"categories"`
 	Today      Date       `json:"today"`
 	Every      Length     `json:"every"`
-	First      Date       `json:"first"`  // the first day of the next period
-	Budget     *Cents     `json:"budget"` // the next period's whole, of which saving may take all; null without one
+	First      Date       `json:"first"` // the first day saving can start
+	// Then is where each of the two periods after First begins, from which the page dates a finish.
+	Then   [2]Date `json:"then"`
+	Budget *Cents  `json:"budget"` // the next period's whole, of which saving may take all; null without one
 	// NextBudget is what of Budget can be spent once goals have taken from it; null without a budget.
 	NextBudget *Cents        `json:"nextBudget,omitempty"`
 	Extra      Cents         `json:"extra"` // negative while the balance is below what is saved
