@@ -151,6 +151,27 @@ func TestTheSettingsAnswerMasksAnAddressSomeoneTypedAsAName(t *testing.T) {
 	}
 }
 
+func TestAnAddressIsMaskedWholeWhateverEndsItsName(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		`PAYPAL "sam"@example.com`:   "PAYPAL [email address]",
+		`"jane doe"@mail.test`:       "[email address]",
+		`jane(home)@mail.test`:       "[email address]",
+		`jane[1]@mail.test`:          "[email address]",
+		`<jane>@mail.test`:           "[email address]",
+		`jane"@mail.test`:            "[email address]",
+		"jane\uff20mail.test":        "[email address]",
+		"jane.doe\ufe6bmail.test":    "[email address]",
+		`CAFFE @ 5TH`:                `CAFFE @ 5TH`,
+		`THE "OLD" CAFFE (2) @ 5TH`:  `THE "OLD" CAFFE (2) @ 5TH`,
+		`to <sam@example.com> "now"`: `to <[email address]> "now"`,
+	} {
+		if got, err := masked(text); err != nil || got != want {
+			t.Errorf("%q: %q, %v", text, got, err)
+		}
+	}
+}
+
 // fill puts an address in every text field a value has, with one element in every list. An amount holds another,
 // so it stops at a depth no answer has.
 func fill(v reflect.Value, depth int) {

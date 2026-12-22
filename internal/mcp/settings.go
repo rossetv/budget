@@ -124,8 +124,10 @@ func (t *tools) settings(ctx context.Context, _ struct{}) (any, string, error) {
 	return answer, settingsSaid, err
 }
 
-// address is anything shaped like an email address, also one that shortening has cut.
-var address = regexp.MustCompile(`[^\s\p{Z}@<>()\[\],;:"]+@[^\s\p{Z}<>()\[\],;:"]*`)
+// address is anything shaped like an email address, also one that shortening has cut. Its name may hold quoted and
+// bracketed parts, and its @ may be a look-alike one.
+var address = regexp.MustCompile(`(?:"(?:[^"\\]|\\.)*"|\([^()]*\)|\[[^\[\]]*\]|<[^<>@]*>|[^\s\p{Z}@＠﹫<>()\[\],;:"])+` +
+	`[")\]>]*[@＠﹫][^\s\p{Z}<>()\[\],;:"]*`)
 
 // masked goes over the answer as it is encoded, so that no field, one added later included, gives an address.
 func masked(v any) (any, error) {
