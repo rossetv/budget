@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -280,11 +281,12 @@ func (t *tools) find(ctx context.Context, in findIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if len(in.Text) > maxSearch {
+	if utf8.RuneCountInString(in.Text) > maxSearch {
 		return nil, "", badInput{"text", "text is at most 100 characters."}
 	}
-	if len(in.Merchant) > maxSearch {
-		return nil, "", badInput{"merchant", "merchant is at most 100 characters."}
+	// A place's merchant is as long as a row gives it.
+	if utf8.RuneCountInString(in.Merchant) > maxText {
+		return nil, "", badInput{"merchant", "merchant is at most 300 characters."}
 	}
 	if in.CategoryID < 0 {
 		return nil, "", badInput{"category_id", "category_id is a category's id from list_categories."}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -137,7 +138,7 @@ func (t *tools) accountEntries(ctx context.Context, in accountIn) (any, string, 
 	if in.Account == "" || len(in.Account) > 200 {
 		return nil, "", badInput{"account", "account is an account's id from list_accounts."}
 	}
-	if len(in.Text) > maxSearch {
+	if utf8.RuneCountInString(in.Text) > maxSearch {
 		return nil, "", badInput{"text", "text is at most 100 characters."}
 	}
 	before, err := optionalDate("before", in.Before)

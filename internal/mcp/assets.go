@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -308,7 +309,7 @@ type tickerIn struct {
 
 func (t *tools) findTicker(ctx context.Context, in tickerIn) (any, string, error) {
 	text := strings.TrimSpace(in.Text)
-	if text == "" || len(text) > maxTicker {
+	if text == "" || utf8.RuneCountInString(text) > maxTicker {
 		return nil, "", badInput{"text", "text is a ticker or part of a name."}
 	}
 	found, err := t.prices.Search(model.Asking(ctx, t.me), text)
