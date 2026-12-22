@@ -71,7 +71,7 @@
     if (line.not_read_since && !unexplained(line, month) && (month.mine || line.account)) {
       return `Its account hasn’t been read since ${shortDay(line.not_read_since)}`;
     }
-    if (line.account_gone) return month.mine ? 'Its account is gone, so tick it by hand' : null;
+    if (line.account_gone) return month.mine ? 'You can’t see its account, so tick it by hand' : null;
     return line.status === 'unknown' && month.mine ? 'The app can’t see that far back' : null;
   }
 

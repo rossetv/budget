@@ -107,7 +107,7 @@ export default async function plan(helpers) {
         const controls = await theirs.run(`[...top_().querySelectorAll('button')].map((b) => b.textContent)`);
         expect(controls.length === 1 && controls[0] === 'Plan', `the shared plan offers ${quoted(controls)}`);
         const found = await text(theirs);
-        expect(!/account hasn|account is gone/i.test(found), `the shared plan speaks of an account: ${found}`);
+        expect(!/account hasn|see its account/i.test(found), `the shared plan speaks of an account: ${found}`);
         await snap(theirs, 'plan-shared');
         await finished(theirs);
       } finally {
@@ -152,7 +152,7 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
-    await check('plan names what is left out of the sums and an account that is gone', async () => {
+    await check('plan names what is left out of the sums and an account that cannot be seen', async () => {
       const page = await open(dev.address, { width: 360, height: 780 }, false, answering((body) => {
         const pocket = body.lines.find((l) => l.name === 'Main account');
         Object.assign(pocket, { status: 'late' });
@@ -167,7 +167,7 @@ export default async function plan(helpers) {
         rent.amount = 123456789012;
       }));
       await openPlan(page);
-      await says(page, 'Short in February', 'Not counted, with no exchange rate: Boat club', 'Its account is gone, so tick it by hand', 'Tick off');
+      await says(page, 'Short in February', 'Not counted, with no exchange rate: Boat club', 'You can’t see its account, so tick it by hand', 'Tick off');
       const old = await page.run(`[...top_().querySelectorAll('.flag')].filter((f) => f.textContent === 'Old rate').length`);
       expect(old === 2, `"Old rate" stands ${old} times, not on the card and the one line`);
       // Which is late is said in words, not by the colour alone.
