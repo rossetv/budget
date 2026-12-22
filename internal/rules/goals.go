@@ -346,8 +346,8 @@ func (r *Rules) Presets(remaining model.Cents) []model.GoalPreset {
 	for range r.currency.Decimals {
 		unit *= 10
 	}
-	most := min(r.Room(0)/unit*unit, (remaining+unit-1)/unit*unit)
-	if most < unit {
+	most := min(r.Room(0), remaining) / unit * unit
+	if most < 3*unit {
 		return nil
 	}
 	left := r.goals.at.usuallyLeft()
@@ -358,8 +358,12 @@ func (r *Rules) Presets(remaining model.Cents) []model.GoalPreset {
 	out := []model.GoalPreset{{Kind: model.PresetEasy}, {Kind: model.PresetBalanced}, {Kind: model.PresetFast}}
 	var last model.Cents
 	for i := range out {
-		last = min(max(roundDown(from[i], unit), last+unit), most)
+		last = max(roundDown(from[i], unit), last+unit)
 		out[i].Amount = last
+	}
+	// From the top down, so that the three stay apart where there is little to take.
+	for i := range out {
+		out[2-i].Amount = min(out[2-i].Amount, most-model.Cents(i)*unit)
 	}
 	return out
 }

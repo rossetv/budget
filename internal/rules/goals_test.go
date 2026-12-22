@@ -180,6 +180,12 @@ func TestABudgetRecutFromMonthsToWeeksSavesNoDayTwice(t *testing.T) {
 	if got := s.on("2026-03-17 12:00"); got.Split("2026-03-23", 15000) != nil || got.Now().NextBudget != nil {
 		t.Errorf("a week inside the settled month would save %+v", got.Split("2026-03-23", 15000))
 	}
+	// Cut into weeks from the start, the week that holds 1 March shows no more taken than its budget.
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 8000)}
+	r = s.on("2026-03-04 12:00")
+	if p := r.Period(1); p.First != "2026-02-23" || p.Saving != 8000 || netOf(p) != 0 {
+		t.Errorf("the week of the whole month's saving %+v", p)
+	}
 }
 
 func TestABudgetStartingMidWeekSavesNoDayTwice(t *testing.T) {
@@ -197,8 +203,10 @@ func TestABudgetStartingMidWeekSavesNoDayTwice(t *testing.T) {
 func TestMovingTheTrackingStartToTodayKeepsTheSavingOfThePeriod(t *testing.T) {
 	s := newSaver(t)
 	s.goal(90000, "2026-03-09", 1000)
-	s.pin("2026-03-09 12:00")
 	s.Installation.TrackFrom = "2026-03-12"
+	// What is due is worked out on the whole period.
+	sameTakes(t, s.on("2026-03-12 12:00"), took(1, "2026-03-09", 1000))
+	s.pin("2026-03-12 12:00")
 	r := s.on("2026-03-12 12:00")
 	if p := r.Period(0); p.First != "2026-03-12" || p.Saving != 1000 || netOf(p) != 14000 {
 		t.Errorf("this week %+v", p)
@@ -221,6 +229,19 @@ func TestAMatchedPeriodSavesOnceItsTransferShows(t *testing.T) {
 	sameTakes(t, r, took(1, "2026-04-01", 2000))
 	if p := r.Period(0); netOf(p) != 43000 || p.Saving != 2000 {
 		t.Errorf("this week %+v", p)
+	}
+	// What is kept of a period, and what a change of budget keeps, is the whole budget.
+	const later = "2026-04-10 12:00"
+	s.pin(later)
+	r, without := s.on(later), s.asOf(later)
+	if !reflect.DeepEqual(r.Keep(), without.Keep()) || netOf(r.Period(1)) != 43000 {
+		t.Errorf("kept %+v, without goals %+v", r.Keep().Periods, without.Keep().Periods)
+	}
+	change := adding(byHand("2026-04-15", 170000, model.Monthly))
+	got, err := r.Plan(change)
+	want, _ := without.Plan(change)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("a change of budget keeps %+v %v, without goals %+v", got.Periods, err, want.Periods)
 	}
 }
 
@@ -299,6 +320,14 @@ func TestAnAmountIsAlwaysConvertedFromHowItWasSet(t *testing.T) {
 	if month != 10000 || week != 2300 || saving() != 10000 {
 		t.Errorf("a month %d, a week %d, a month again %d", month, week, saving())
 	}
+	// Set by the week, it reads by the month and comes back to the week as it was.
+	s.g.Rates = nil
+	s.rate(id, "2026-03-01", 2300, model.Weekly)
+	month = saving()
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 15000)}
+	if week = saving(); month != 10001 || week != 2300 {
+		t.Errorf("set by the week: a month %d, a week %d", month, week)
+	}
 	r := s.on("2026-03-11 12:00")
 	for _, c := range []struct {
 		amount   model.Cents
@@ -341,7 +370,6 @@ func TestRoomIsWhatTheOtherGoalsLeaveOfTheWholeBudget(t *testing.T) {
 		t.Errorf("with the budget below what goals save, room %d and presets %v", r.Room(0), r.Presets(5000))
 	}
 	// The goal added first is served first, so the second is left nothing and has no date.
-	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 800)}
 	row, _ := r.Goal(2)
 	if row.Saving != 500 || row.Finish != "" || row.State != model.GoalNoPlan {
 		t.Errorf("the goal left without %+v", row)
@@ -454,7 +482,9 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 		want      []model.Cents
 	}{
 		{90000, []model.Cents{700, 1500, 2200}},
-		{1050, []model.Cents{700, 1100, 1100}},
+		{1050, []model.Cents{700, 900, 1000}},
+		{300, []model.Cents{100, 200, 300}},
+		{299, nil},
 	} {
 		if got := amounts(s.on("2026-03-11 12:00").Presets(c.remaining)); !slices.Equal(got, c.want) {
 			t.Errorf("for %d: %v, want %v", c.remaining, got, c.want)
