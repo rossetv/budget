@@ -6,8 +6,10 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	figures "github.com/rossetv/budget/internal/rules"
 )
 
 func aGoal(name string, owners ...int64) *model.Goal {
@@ -288,16 +290,17 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 		})
 	}
 	for name, path := range map[string]struct {
-		do   func(s *Store, connection int64) error
-		seen func(model.Ledger) int // what the path changes
+		do     func(s *Store, connection int64) error
+		seen   func(model.Ledger) int // what the path changes
+		closes bool                   // a person changes what budgets are, so what that makes due saves nothing
 	}{
-		"a budget": {budget, func(l model.Ledger) int { return len(l.Kept.Periods) }},
+		"a budget": {budget, func(l model.Ledger) int { return len(l.Kept.Periods) }, true},
 		"a bank read": {func(s *Store, id int64) error {
 			_, err := s.SaveRead(ctx, model.Read{Connection: id, At: noon, Accounts: []model.AccountRead{{
 				Account: main, Ticks: 1, State: model.AccountOpen, Entries: []model.Entry{entry("shop", model.StatusBooked, 100)},
 			}}})
 			return err
-		}, func(l model.Ledger) int { return len(l.Entries) }},
+		}, func(l model.Ledger) int { return len(l.Entries) }, false},
 		"the accounts that count": {func(s *Store, _ int64) error {
 			return s.Count(ctx, model.CountChoice{Accounts: []string{main, savings}}, same)
 		}, func(l model.Ledger) int {
@@ -308,16 +311,16 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 				}
 			}
 			return n
-		}},
+		}, true},
 		"an approval": {func(s *Store, id int64) error {
 			_, err := s.SaveApproval(ctx, id, exampleBank, approval("again", account(main, "Main", "EUR"), account(joint, "Joint", "EUR")))
 			return err
-		}, func(l model.Ledger) int { return len(l.Accounts) }},
+		}, func(l model.Ledger) int { return len(l.Accounts) }, false},
 		"a bank disconnected": {func(s *Store, id int64) error { return s.Disconnect(ctx, id, same) },
-			func(l model.Ledger) int { return len(l.Connections) }},
+			func(l model.Ledger) int { return len(l.Connections) }, true},
 		"the tracking start": {func(s *Store, _ int64) error {
 			return s.UpdateInstallation(ctx, func(i *model.Installation) { i.TrackFrom = "2026-01-01" })
-		}, func(l model.Ledger) int { return len(l.Installation.TrackFrom) }},
+		}, func(l model.Ledger) int { return len(l.Installation.TrackFrom) }, true},
 		"the admin's time zone": {func(s *Store, _ int64) error {
 			zone := "Europe/Dublin"
 			var admin int64
@@ -325,7 +328,7 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 				return err
 			}
 			return s.ChangePerson(ctx, admin, model.PersonChange{TimeZone: &zone})
-		}, nil},
+		}, nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -339,7 +342,13 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 				if path.seen != nil {
 					saw = append(saw, path.seen(l))
 				}
-				return saveOnce(l, g)
+				// Each time it is asked, another week is due.
+				first := model.Date("2026-02-02").AddDays(7 * (calls - 1))
+				last := first.AddDays(6)
+				return model.GoalWrites{
+					Moves:   []model.GoalMove{{Goal: g.Goals[0].ID, Day: first, Kind: model.MoveSaved, Amount: 10, First: first, Last: last}},
+					Settled: []model.SettledPeriod{{First: first, Last: last}},
+				}
 			})
 			var before int
 			if path.seen != nil {
@@ -356,9 +365,138 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 				}
 				equal(t, saw, []int{before, after})
 			}
-			equal(t, len(goals(t, s).Moves), 1)
+			got := goals(t, s)
+			equal(t, len(got.Settled), 2)
+			want := 2
+			if path.closes {
+				want = 1
+			}
+			equal(t, len(got.Moves), want)
 		})
 	}
+}
+
+func march(day int) time.Time { return time.Date(2026, 3, day, 12, 0, 0, 0, time.UTC) }
+
+// onItsDays works goals out as the app does, on a day the test moves on.
+func onItsDays(s *Store) *time.Time {
+	now := new(time.Time)
+	*now = march(9)
+	s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return figures.NewWithGoals(l, *now, nil, g).Due()
+	})
+	return now
+}
+
+func editBudget(t *testing.T, s *Store, now time.Time, e model.BudgetEdit) {
+	t.Helper()
+	must(t, s.ChangeBudgets(t.Context(), func(l model.Ledger) (model.BudgetPlan, error) { return figures.New(l, now).Plan(e) }))
+}
+
+func byHand(first model.Date, amount model.Cents, every model.Length) model.BudgetInput {
+	return model.BudgetInput{First: first, Amount: amount, Rhythm: model.Rhythm{Every: every, Day: 1}}
+}
+
+// savingWeekly adds a goal of 10 a week from Monday 9 March and records what is due by now.
+func savingWeekly(t *testing.T, s *Store) {
+	t.Helper()
+	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{{From: "2026-03-09", Amount: 10, Every: model.Weekly}}})
+	writeGoals(t, s, model.GoalWrites{})
+}
+
+func savedFor(t *testing.T, s *Store) []model.Date {
+	t.Helper()
+	var out []model.Date
+	for _, m := range goals(t, s).Moves {
+		out = append(out, m.First)
+	}
+	return out
+}
+
+// typedWeekly has €150 a week typed in, and an entry from before the goals.
+func typedWeekly(t *testing.T) (*Store, *time.Time) {
+	t.Helper()
+	s, id := connected(t)
+	old := entry("old", model.StatusBooked, 100)
+	old.BookingDate = "2026-02-02"
+	read(t, s, id, old)
+	must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
+	now := onItsDays(s)
+	editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpChange, Input: byHand("", 15000, model.Weekly)})
+	savingWeekly(t, s)
+	return s, now
+}
+
+func TestABudgetPutInAndTakenOutSavesNoneOfTheWeeksItRecut(t *testing.T) {
+	t.Parallel()
+	s, now := typedWeekly(t)
+	*now = march(11)
+	editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpAdd, Input: byHand("2026-03-10", 60000, model.Monthly)})
+	*now = march(32) // 1 April
+	editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpRemove, Was: "2026-03-10"})
+	writeGoals(t, s, model.GoalWrites{})
+	equal(t, savedFor(t, s), []model.Date{"2026-03-09"})
+}
+
+func TestABudgetTypedForWeeksThatHaveEndedSavesNoneOfThem(t *testing.T) {
+	t.Parallel()
+	s, now := typedWeekly(t)
+	*now = march(11)
+	waiting := model.BudgetInput{First: "2026-03-16", Matched: true, Rhythm: model.DefaultRhythm}
+	editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpAdd, Input: waiting})
+	*now = march(46) // 15 April, and no transfer came
+	writeGoals(t, s, model.GoalWrites{})
+	editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpChange, Was: "2026-03-16", Input: byHand("2026-03-16", 15000, model.Weekly)})
+	writeGoals(t, s, model.GoalWrites{})
+	equal(t, savedFor(t, s), []model.Date{"2026-03-09"})
+}
+
+func TestAWeekIsSavedForWhenItsTransferComesLate(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	transfer := func(day model.Date) []model.Entry {
+		in := traced(main, "in-"+string(day), 45000)
+		out := traced(savings, "out-"+string(day), 45000)
+		out.Credit = false
+		in.BookingDate, out.BookingDate = day, day
+		return []model.Entry{in, out}
+	}
+	for _, day := range []model.Date{"2026-02-09", "2026-02-16", "2026-02-23", "2026-03-02"} {
+		read(t, s, id, transfer(day)...)
+	}
+	now := onItsDays(s)
+	savingWeekly(t, s)
+	*now = march(11)
+	writeGoals(t, s, model.GoalWrites{})
+	equal(t, savedFor(t, s), []model.Date(nil))
+
+	read(t, s, id, transfer("2026-03-09")...)
+
+	equal(t, savedFor(t, s), []model.Date{"2026-03-09"})
+}
+
+func TestADeviceZoneSettlesOnlyWhenGoalsGoByIt(t *testing.T) {
+	t.Parallel()
+	s, alex, sam := household(t)
+	var seen []string
+	s.SettleGoalsWith(func(_ model.Ledger, g model.GoalLedger) model.GoalWrites {
+		seen = append(seen, g.Zone)
+		return model.GoalWrites{}
+	})
+	dublin, tokyo := "Europe/Dublin", "Asia/Tokyo"
+
+	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))
+	equal(t, seen, []string{"", tokyo})
+
+	seen = nil
+	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))
+	must(t, s.SetLastZone(t.Context(), sam.ID, dublin))
+	equal(t, seen, []string(nil))
+
+	must(t, s.ChangePerson(t.Context(), alex.ID, model.PersonChange{TimeZone: &dublin}))
+	seen = nil
+	must(t, s.SetLastZone(t.Context(), alex.ID, "Europe/Lisbon"))
+	equal(t, seen, []string(nil))
 }
 
 func TestAChangeToAGoalSeesWhatIsDueAsSaved(t *testing.T) {

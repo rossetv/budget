@@ -460,10 +460,13 @@ type GoalStore interface {
 	// ChangeGoals runs in one immediate transaction: it saves what is due, reads both ledgers, and saves
 	// what change gives from them. added is the id of GoalWrites.Add, else 0. An error of change saves
 	// none of its writes. A purchase that is not listed is ErrNotFound, one of another goal ErrPurchaseTaken.
-	// An owner who is not a person is ErrNotFound.
+	// An owner who is not a person is ErrNotFound. change runs before the store looks for the writes' token,
+	// so each change must look for its own first and not refuse a retry of what was saved.
 	ChangeGoals(ctx context.Context, change func(Ledger, GoalLedger) (GoalWrites, error)) (added int64, err error)
 	// SettleGoalsWith sets how what is due is worked out, which the store does before and after whatever
-	// changes a budget or reads a bank, in the same transaction.
+	// changes a budget, reads a bank or moves the zone goals go by, in the same transaction. After a change a
+	// person makes to what budgets are, the periods it makes due are closed with no moves: they have ended or
+	// are already running. A period whose budget is not known stays open for its transfer to come late.
 	SettleGoalsWith(due func(Ledger, GoalLedger) GoalWrites)
 }
 

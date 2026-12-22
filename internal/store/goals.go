@@ -23,7 +23,7 @@ func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedg
 
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		if err := s.settle(ctx, tx); err != nil {
+		if err := s.settle(ctx, tx, true); err != nil {
 			return err
 		}
 		l, err := s.ledger(ctx, tx)
@@ -53,26 +53,38 @@ func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model
 	return added, nil
 }
 
-// SettleGoalsWith is for the start of the app, before the store is in use.
+// SettleGoalsWith is for the start of the app, before the store is in use. A change a person makes to what
+// budgets are cuts periods anew, and those it makes due are closed with nothing saved: they have ended or are
+// already running. A bank read, an approval and a zone change save what they make due.
 func (s *Store) SettleGoalsWith(due func(model.Ledger, model.GoalLedger) model.GoalWrites) {
 	s.due = due
 }
 
-// settled does a change of what the figures are worked out from, saving what goals are due as things stood
+// settled does what can bring a late transfer or begin a period, saving what goals are due as things stood
 // before it and again as they stand after.
 func (s *Store) settled(ctx context.Context, do func(*sql.Tx) error) error {
+	return s.around(ctx, do, true)
+}
+
+// recut does a change a person makes to what budgets are, saving what goals are due only as things stood before.
+func (s *Store) recut(ctx context.Context, do func(*sql.Tx) error) error {
+	return s.around(ctx, do, false)
+}
+
+func (s *Store) around(ctx context.Context, do func(*sql.Tx) error, saveAfter bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := s.settle(ctx, tx); err != nil {
+		if err := s.settle(ctx, tx, true); err != nil {
 			return err
 		}
 		if err := do(tx); err != nil {
 			return err
 		}
-		return s.settle(ctx, tx)
+		return s.settle(ctx, tx, saveAfter)
 	})
 }
 
-func (s *Store) settle(ctx context.Context, tx *sql.Tx) error {
+// settle closes the periods that are due, with what goals take from them when save is set.
+func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
 	if s.due == nil {
 		return nil
 	}
@@ -84,7 +96,11 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	_, err = saveGoals(ctx, tx, s.due(l, g))
+	w := s.due(l, g)
+	if !save {
+		w.Moves = nil
+	}
+	_, err = saveGoals(ctx, tx, w)
 	return err
 }
 

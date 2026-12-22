@@ -179,7 +179,7 @@ func saveTry(ctx context.Context, tx *sql.Tx, connection int64, t model.Try) err
 
 func (s *Store) Count(ctx context.Context, choice model.CountChoice, keep func(model.Ledger) model.Kept) error {
 	ticked := choice.Accounts
-	return s.settled(ctx, func(tx *sql.Tx) error {
+	return s.recut(ctx, func(tx *sql.Tx) error {
 		l, err := s.ledger(ctx, tx)
 		if err != nil {
 			return err
@@ -293,7 +293,7 @@ func canCount(all []model.Account, people []int64, admin int64, choice model.Cou
 }
 
 func (s *Store) Disconnect(ctx context.Context, connection int64, keep func(model.Ledger) model.Kept) error {
-	return s.settled(ctx, func(tx *sql.Tx) error {
+	return s.recut(ctx, func(tx *sql.Tx) error {
 		l, err := s.ledger(ctx, tx)
 		if err != nil {
 			return err

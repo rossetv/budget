@@ -146,7 +146,7 @@ func (s *Store) Installation(ctx context.Context) (model.Installation, error) {
 }
 
 func (s *Store) UpdateInstallation(ctx context.Context, change func(*model.Installation)) error {
-	return s.settled(ctx, func(tx *sql.Tx) error {
+	return s.recut(ctx, func(tx *sql.Tx) error {
 		i, err := installation(ctx, tx)
 		if err != nil {
 			return err
