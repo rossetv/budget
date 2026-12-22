@@ -85,7 +85,7 @@ type GoalsPage struct {
 	Every      Length     `json:"every"`
 	First      Date       `json:"first"`  // the first day of the next period
 	Budget     *Cents     `json:"budget"` // the next period's whole, of which saving may take all; null without one
-	// NextBudget is what of Budget can be spent, only while that differs from the current period's.
+	// NextBudget is what of Budget can be spent once goals have taken from it; null without a budget.
 	NextBudget *Cents        `json:"nextBudget,omitempty"`
 	Extra      Cents         `json:"extra"` // negative while the balance is below what is saved
 	Saved      Cents         `json:"saved"`

@@ -539,7 +539,7 @@ func TestGoalsRemovingAGoalReturnsItsMoney(t *testing.T) {
 	c, err := h.RemoveGoal(t.Context(), h.sam, row.ID)
 	h.must(err)
 	page := h.goals(h.alex)
-	if c.Before.Saved != 20000 || c.After != nil || len(page.Goals) != 0 || page.Extra != 83000 || page.Saved != 0 || page.Saving != 0 || page.NextBudget != nil {
+	if c.Before.Saved != 20000 || c.After != nil || len(page.Goals) != 0 || page.Extra != 83000 || page.Saved != 0 || page.Saving != 0 || *page.NextBudget != *page.Budget {
 		t.Errorf("%+v, %+v", c, page)
 	}
 	if _, err := h.RemoveGoal(t.Context(), h.sam, row.ID); !errors.Is(err, model.ErrNotFound) {
@@ -820,5 +820,34 @@ func TestGoalsAMemberWestOfTheAdminPutsInWhatTheNewGoalIsToldOf(t *testing.T) {
 	h.add(h.sam, g)
 	if left := h.goals(h.alex).Extra; left != 0 {
 		t.Errorf("all of Extra put in leaves %d", left)
+	}
+}
+
+func TestGoalsWhatCanBeSpentOfTheNextBudgetIsGivenThoughGoalsTakeAsMuchNow(t *testing.T) {
+	t.Parallel()
+	h := savingHome(t)
+	h.goal(90000, 2000, "2027-05-03", 0)
+	h.now = time.Date(2027, 5, 10, 12, 0, 0, 0, time.UTC)
+	spendable := func(want model.Cents, when string) {
+		t.Helper()
+		if got := h.goals(h.alex).NextBudget; got == nil || *got != want {
+			t.Errorf("%s: %v, want %d", when, got, want)
+		}
+	}
+	spendable(18000, "this week and next give up the same")
+
+	// As a budget cut anew can leave it: the next week has nothing more to save.
+	_, err := h.store.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{Settled: []model.SettledPeriod{{First: "2027-05-17", Last: "2027-05-23"}}}, nil
+	})
+	h.must(err)
+	spendable(20000, "the next week already settled")
+}
+
+func TestGoalsWithNoBudgetNothingIsSaidOfTheNextOne(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-05-04T20:00:00Z")
+	if page := h.goals(h.alex); page.Budget != nil || page.NextBudget != nil {
+		t.Errorf("budget %v, to spend %v", page.Budget, page.NextBudget)
 	}
 }

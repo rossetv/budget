@@ -140,7 +140,7 @@ type goalsAnswer struct {
 	Every      model.Length `json:"every"`
 	Next       model.Date   `json:"next"`           // the first day of the next period
 	Budget     *money       `json:"budget"`         // the next period's whole, of which saving may take all; null without one
-	NextBudget *money       `json:"nextBudget"`     // what of it can be spent, while goals make it differ from this period's
+	NextBudget *money       `json:"nextBudget"`     // what of it can be spent once goals have taken from it
 	Extra      money        `json:"extra"`          // below 0 while the balance is short of what is saved
 	Saved      money        `json:"saved"`          // marked for goals
 	Saving     money        `json:"saving"`         // each period from the next one

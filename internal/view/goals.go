@@ -249,9 +249,17 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	r, c := s.goalRules.GoalsDay(), s.conv
 	now := r.Now()
 	first, budget := r.Next()
+	var spendable *model.Cents
+	if budget != nil {
+		rest := *budget
+		for _, m := range r.Split(first, *budget) {
+			rest -= m.Amount
+		}
+		spendable = &rest
+	}
 	page := model.GoalsPage{
 		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
-		Today: s.goalRules.Today(), Every: r.Period(0).NextEvery, First: first, Budget: c.maybe(budget), NextBudget: c.maybe(now.NextBudget),
+		Today: s.goalRules.Today(), Every: r.Period(0).NextEvery, First: first, Budget: c.maybe(budget), NextBudget: c.maybe(spendable),
 		Extra: c.cents(now.Extra), Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}

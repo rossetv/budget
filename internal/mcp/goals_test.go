@@ -299,3 +299,21 @@ func TestAGoalBoughtBeforeThePersonCanSeeIsStillSaidToBeBought(t *testing.T) {
 		t.Errorf("%q %+v", said, out.After)
 	}
 }
+
+func TestTheListSaysWhatCanBeSpentOfTheNextBudgetThoughGoalsTakeAsMuchNow(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	sam := h.claude("sam@example.com")
+	g := addGoal(t, h, "sam@example.com", "Trip")
+	_, err := h.store.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{Moves: []model.GoalMove{{Goal: g.ID, Day: "2027-05-03", Kind: model.MoveSaved, Amount: 2000, First: "2027-05-03", Last: "2027-05-09"}}}, nil
+	})
+	h.must(err)
+	call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00"}, &goalChanged{})
+
+	var list goalsAnswer
+	call(t, sam, "list_goals", nil, &list)
+	if list.Budget == nil || list.Budget.Amount != "300.00" || list.NextBudget == nil || list.NextBudget.Amount != "280.00" {
+		t.Errorf("budget %v, to spend %v", list.Budget, list.NextBudget)
+	}
+}
