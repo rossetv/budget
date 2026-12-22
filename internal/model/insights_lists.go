@@ -56,6 +56,8 @@ type InsightsPlace struct {
 type InsightsPlaceRow struct {
 	InsightsPlace
 	Share float64 `json:"share"` // of the total, from 0 to 1
+	// Trend is as a category's. The page does not list it, so it is not sent there.
+	Trend []*Cents `json:"-"`
 }
 
 // InsightsCategories is every category of the range, the largest first.
@@ -71,6 +73,8 @@ type InsightsCategories struct {
 	// Hidden and LookBackHides are as in InsightsHero.
 	Hidden        bool `json:"-"`
 	LookBackHides bool `json:"-"`
+	// ChangeByLookBack says the look-back begins after the previous period does, whatever is stored.
+	ChangeByLookBack bool `json:"-"`
 }
 
 // InsightsPlaces is every place of the range, the largest first.
@@ -82,6 +86,7 @@ type InsightsPlaces struct {
 	Exact    bool               `json:"exact"`
 	Rate     *RateLine          `json:"rate"`
 	Places   []InsightsPlaceRow `json:"places"`
+	Weeks    []InsightsSpan     `json:"-"` // what each Trend value stands for
 	// Hidden and LookBackHides are as in InsightsHero.
 	Hidden        bool `json:"-"`
 	LookBackHides bool `json:"-"`

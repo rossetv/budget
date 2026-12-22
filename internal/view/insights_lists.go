@@ -300,7 +300,10 @@ func (v *View) InsightsCategories(ctx context.Context, p model.Person, r model.I
 	}
 	total := in.total()
 	out := model.InsightsCategories{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides}
+		Weeks: in.f.weeks, Categories: []model.InsightsCategoryRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides,
+		// The look-back's own first day, as for the streak; a tracking start inside the previous period cuts it anyway.
+		ChangeByLookBack: p.LookBack != model.LookBackEverything && firstDay(p.LookBack, in.f.today) > in.f.prev.First &&
+			in.money.track <= in.f.prev.First}
 	for _, t := range in.tallies(byCategory) {
 		out.Categories = append(out.Categories, model.InsightsCategoryRow{
 			InsightsCategory: in.category(t), Share: share(t.cur, total), Trend: in.trend(t.weekly)})
@@ -331,9 +334,9 @@ func (v *View) InsightsPlaces(ctx context.Context, p model.Person, r model.Insig
 	}
 	total := in.total()
 	out := model.InsightsPlaces{Range: r, Period: in.f.period, Total: total, Currency: in.currency, Exact: in.exact, Rate: in.rate,
-		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides}
+		Places: []model.InsightsPlaceRow{}, Hidden: in.hidden, LookBackHides: in.lookBackHides, Weeks: in.f.weeks}
 	for _, t := range in.tallies(byPlace) {
-		out.Places = append(out.Places, model.InsightsPlaceRow{InsightsPlace: in.place(t), Share: share(t.cur, total)})
+		out.Places = append(out.Places, model.InsightsPlaceRow{InsightsPlace: in.place(t), Share: share(t.cur, total), Trend: in.trend(t.weekly)})
 	}
 	return out, nil
 }

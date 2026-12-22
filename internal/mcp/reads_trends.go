@@ -96,18 +96,29 @@ func (t *tools) trends(ctx context.Context, in trendsIn) (any, string, error) {
 		}
 		out.Bars = append(out.Bars, bar)
 	}
-	return out, barsSaid(by, page.Bars), nil
+	said := barsSaid(by, page.Bars)
+	// Said whatever is stored: a shorter history must not be what gives a limit away.
+	switch words, currentOnly := lookBackWords(t.me.LookBack); {
+	case currentOnly:
+		said += " This person can look back at " + words + "."
+	case words != "":
+		said += " This person can look back " + words + "."
+	}
+	return out, said, nil
 }
 
 // barsSaid counts the bars by what they are: a week bar is a budget period, whatever its rhythm.
 func barsSaid(by model.TrendBy, bars []model.TrendBar) string {
 	if by == model.TrendMonth {
+		if len(bars) == 0 {
+			return "No whole calendar month of spending to show."
+		}
 		return plural(len(bars), "calendar month") + " of spending."
 	}
-	said := plural(len(bars), "budget period") + " of spending"
 	if len(bars) == 0 {
-		return said + "."
+		return "No budget period of spending to show."
 	}
+	said := plural(len(bars), "budget period") + " of spending"
 	if slices.ContainsFunc(bars, func(b model.TrendBar) bool { return b.Every != bars[0].Every }) {
 		return said + ", not all of one length."
 	}

@@ -215,6 +215,10 @@ func TestAPersonOfTheCurrentPeriodIsToldWhyThereIsNoStreakRecapOrChange(t *testi
 		}) {
 			t.Errorf("%s: %q %+v", rng, said, rows.Categories)
 		}
+		said, _ = call(t, sam, "spending_breakdown", map[string]any{"range": rng, "by": "place"}, &rows)
+		if !strings.Contains(said, "no weekly trend") {
+			t.Errorf("%s by place: %q", rng, said)
+		}
 	}
 }
 
@@ -402,5 +406,74 @@ func TestTheBreakdownSaysToLeaveIncomeOutOfARowsPurchases(t *testing.T) {
 	i := slices.IndexFunc(list.Tools, func(tool *sdk.Tool) bool { return tool.Name == "spending_breakdown" })
 	if !strings.Contains(list.Tools[i].Description, "leave out the rows whose as is income") {
 		t.Errorf("the description lets income be listed with a row: %s", list.Tools[i].Description)
+	}
+}
+
+func TestAPlaceHasTheViewsOwnWeeklyTrend(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	cs := h.claude("alex@example.com")
+	for _, rng := range []model.InsightsRange{model.InsightsWeek, model.InsightsMonth} {
+		page, err := h.view.InsightsPlaces(t.Context(), h.alex, rng)
+		h.must(err)
+		var got breakdown
+		call(t, cs, "spending_breakdown", map[string]any{"range": string(rng), "by": "place"}, &got)
+		if len(got.Weeks) == 0 || len(got.Weeks) != len(page.Weeks) || len(got.Places) != len(page.Places) {
+			t.Fatalf("%s: weeks %+v, places %+v", rng, got.Weeks, got.Places)
+		}
+		for i, p := range page.Places {
+			trend := got.Places[i].Trend
+			if len(trend) != len(got.Weeks) {
+				t.Fatalf("%s %s: trend %v", rng, p.Name, trend)
+			}
+			for w, v := range p.Trend {
+				if (v == nil) != (trend[w] == nil) || v != nil && *trend[w] != figureOf(*v, page.Currency, page.Exact) {
+					t.Errorf("%s %s week %d: %v, the view has %v", rng, p.Name, w, trend[w], v)
+				}
+			}
+		}
+	}
+}
+
+// With a monthly budget the oldest period in reach starts on the 1st, before the look-back's own first day, when
+// something older is stored.
+func TestAMissingChangeIsNamedTheSameWhateverIsStored(t *testing.T) {
+	t.Parallel()
+	for name, monthly := range map[string]bool{"a period that starts before the look-back": true, "a period that does not": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			if monthly {
+				h.budget(300000, model.Monthly, 1)
+			}
+			var rows breakdown
+			said, _ := call(t, h.claude("sam@example.com"), "spending_breakdown", map[string]any{"range": "month", "by": "category"}, &rows)
+			if !strings.Contains(said, "look back one month") {
+				t.Errorf("said %q", said)
+			}
+		})
+	}
+}
+
+func TestTheTrendsSayThatALookBackLimitsTheHistory(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var out trendList
+	said := func(email, by string) string {
+		s, _ := call(t, h.claude(email), "spending_trends", map[string]any{"by": by}, &out)
+		return s
+	}
+	for _, by := range []string{"week", "month"} {
+		if s := said("sam@example.com", by); !strings.Contains(s, "can look back one month") {
+			t.Errorf("by %s: %q", by, s)
+		}
+		if s := said("alex@example.com", by); strings.Contains(s, "look back") {
+			t.Errorf("no limit, by %s: %q", by, s)
+		}
+	}
+	h.lookBack(h.sam, model.LookBackPeriod)
+	s := said("sam@example.com", "month")
+	if len(out.Bars) != 0 || !strings.Contains(s, "No whole calendar month") || !strings.Contains(s, "the current period only") {
+		t.Errorf("%d bars: %q", len(out.Bars), s)
 	}
 }

@@ -15,7 +15,7 @@ const noMerchantKey = "NO-MERCHANT"
 
 func (t *tools) insightReads(s *sdk.Server) {
 	read(s, "spending_overview", "How the current week or calendar month is going, exactly as the app's Trends page shows it: use it, rather than get_budget, for \"how is my week going?\" or \"how is this month?\" (get_budget gives the balance and the budget's own period). range week is the budget's own week when the budget runs by the week, else Monday to Sunday. It gives spent, the budget of the whole range, leftOver (the budget less what was spent; a weekly budget's week never goes below zero, so when more was spent, over says by how much), the average per day (week) or per week (month), each day or week in buckets with its state (under, over, current, future, hidden or done), what was spent, its share of the budget and how far over it is, the streak of weeks under budget (atLeast: it may be longer than weeks), and a recap of the last finished week, which has its own currency. With date it adds that day: its total, its share of the budget, what is left of that share (below zero when over) and its purchases.", t.overview)
-	read(s, "spending_breakdown", "Where the money of the current week or calendar month went, ranked, exactly as the app's Trends page lists it: use it, rather than spending_totals (which is for any days you choose), for the week or month as the page has it. by category gives each category's amount, share of the total, change (whole percent against as many days at the start of the previous week or month; absent when there is nothing to compare with) and trend (its amount in each of weeks, null where this person may not see it or it has not come). by place gives each place's amount, share and visits (purchases that cost money). hidden says only part of the range is counted. For the purchases behind a row, call find_purchases with from and to set to first and last, excluded false, and the row's id as category_id (uncategorised true for id 0), its merchant as merchant, or no_merchant true for the place without a name; then leave out the rows whose as is income, which are money coming in and no part of the row.", t.breakdown)
+	read(s, "spending_breakdown", "Where the money of the current week or calendar month went, ranked, exactly as the app's Trends page lists it: use it, rather than spending_totals (which is for any days you choose), for the week or month as the page has it. by category gives each category's amount, share of the total, change (whole percent against as many days at the start of the previous week or month; absent when there is nothing to compare with) and trend (its amount in each of weeks, null where this person may not see it or it has not come). by place gives each place's amount, share, visits (purchases that cost money) and trend. hidden says only part of the range is counted. For the purchases behind a row, call find_purchases with from and to set to first and last, excluded false, and the row's id as category_id (uncategorised true for id 0), its merchant as merchant, or no_merchant true for the place without a name; then leave out the rows whose as is income, which are money coming in and no part of the row.", t.breakdown)
 }
 
 // figureOf marks an amount of the page that is translated or holds only a share of a budget.
@@ -273,6 +273,7 @@ type rankedPlace struct {
 	Share      float64   `json:"share"`
 	Visits     int       `json:"visits"`
 	NoMerchant bool      `json:"noMerchant,omitempty"` // the purchases that name no merchant
+	Trend      []*money  `json:"trend"`
 	Untrusted  placeText `json:"untrusted"`
 }
 
@@ -338,51 +339,50 @@ func (t *tools) byCategory(ctx context.Context, rng model.InsightsRange) (any, s
 	}
 	out := breakdownOf(rng, "category", page.Period, page.Total, cur, page.Exact, page.Rate)
 	out.All, out.Hidden = len(page.Categories), page.Hidden
-	for _, w := range page.Weeks {
-		out.Weeks = append(out.Weeks, span{w.First, w.Last})
-	}
+	out.Weeks = spansOf(page.Weeks)
 	for _, c := range page.Categories[:min(out.All, maxRows)] {
 		row := rankedCategory{ID: c.ID, Icon: c.Icon, Amount: figureOf(c.Amount, cur, page.Exact), Share: c.Share, Change: c.Change,
-			Trend: make([]*money, len(c.Trend)), Untrusted: categoryName{shortened(c.Name)}}
-		for i, v := range c.Trend {
-			if v != nil {
-				m := figureOf(*v, cur, page.Exact)
-				row.Trend[i] = &m
-			}
-		}
+			Trend: trendOf(c.Trend, cur, page.Exact), Untrusted: categoryName{shortened(c.Name)}}
 		out.Categories = append(out.Categories, row)
-	}
-	note, err := t.noChange(ctx, rng, page)
-	if err != nil {
-		return nil, "", err
 	}
 	said := out.said(len(out.Categories), "category")
 	if page.Hidden {
 		said += t.partly(rng, page.LookBackHides) + "."
 	}
-	return out, said + note, nil
+	return out, said + t.noChange(page), nil
+}
+
+func spansOf(weeks []model.InsightsSpan) []span {
+	var out []span
+	for _, w := range weeks {
+		out = append(out, span{w.First, w.Last})
+	}
+	return out
+}
+
+func trendOf(weekly []*model.Cents, cur model.Currency, exact bool) []*money {
+	out := make([]*money, len(weekly))
+	for i, v := range weekly {
+		if v != nil {
+			m := figureOf(*v, cur, exact)
+			out[i] = &m
+		}
+	}
+	return out
 }
 
 // noChange names the look-back when it is why no category has a change against the previous period.
-func (t *tools) noChange(ctx context.Context, rng model.InsightsRange, page model.InsightsCategories) (string, error) {
+func (t *tools) noChange(page model.InsightsCategories) string {
 	words, currentOnly := lookBackWords(t.me.LookBack)
-	if currentOnly {
-		return " There is no change or weekly trend: this person can look back at " + words + ".", nil
+	switch {
+	case currentOnly:
+		return " There is no change or weekly trend: this person can look back at " + words + "."
+	case !page.ChangeByLookBack || len(page.Categories) == 0 ||
+		slices.ContainsFunc(page.Categories, func(c model.InsightsCategoryRow) bool { return c.Change != nil }):
+		return ""
 	}
-	// A week's previous week is within any longer limit; a month's previous month may not be.
-	if words == "" || rng != model.InsightsMonth || len(page.Categories) == 0 ||
-		slices.ContainsFunc(page.Categories, func(c model.InsightsCategoryRow) bool { return c.Change != nil }) {
-		return "", nil
-	}
-	sum, err := t.view.CategorySummary(ctx, t.me, "", "")
-	if err != nil {
-		return "", err
-	}
-	previous := model.Date(string(page.Period.First.AddDays(-1))[:8] + "01")
-	if sum.Since == sum.TrackFrom || previous >= sum.Since {
-		return "", nil
-	}
-	return " There is no change against last month: this person can look back " + words + ".", nil
+	// Only a month's previous one can begin before a longer limit does.
+	return " There is no change against last month: this person can look back " + words + "."
 }
 
 func (t *tools) byPlace(ctx context.Context, rng model.InsightsRange) (any, string, error) {
@@ -395,10 +395,10 @@ func (t *tools) byPlace(ctx context.Context, rng model.InsightsRange) (any, stri
 		return noFigures("places")
 	}
 	out := breakdownOf(rng, "place", page.Period, page.Total, cur, page.Exact, page.Rate)
-	out.All, out.Hidden = len(page.Places), page.Hidden
+	out.All, out.Hidden, out.Weeks = len(page.Places), page.Hidden, spansOf(page.Weeks)
 	for _, p := range page.Places[:min(out.All, maxRows)] {
 		row := rankedPlace{Amount: figureOf(p.Amount, cur, page.Exact), Share: p.Share, Visits: p.Visits,
-			Untrusted: placeText{Name: shortened(p.Name), Merchant: shortened(p.Key)}}
+			Trend: trendOf(p.Trend, cur, page.Exact), Untrusted: placeText{Name: shortened(p.Name), Merchant: shortened(p.Key)}}
 		if p.Key == noMerchantKey {
 			row.NoMerchant, row.Untrusted.Merchant = true, ""
 		}
@@ -407,6 +407,9 @@ func (t *tools) byPlace(ctx context.Context, rng model.InsightsRange) (any, stri
 	said := out.said(len(out.Places), "place")
 	if page.Hidden {
 		said += t.partly(rng, page.LookBackHides) + "."
+	}
+	if words, currentOnly := lookBackWords(t.me.LookBack); currentOnly {
+		said += " There is no weekly trend: this person can look back at " + words + "."
 	}
 	return out, said, nil
 }
