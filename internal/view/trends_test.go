@@ -257,3 +257,14 @@ func TestTrendWithOneBarHasNoAverageToHoldACategoryAgainst(t *testing.T) {
 		t.Errorf("against the budget, with no other period to rank categories by: %+v", c)
 	}
 }
+
+func TestTrendCurrentMonthHasTheBudgetOfTheOverviewWithAPlannedChange(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-30", "1111", 900))
+	h.budgets(weeklyFrom("", 40000), weeklyFrom("2027-05-17", 70000))
+	card := h.overview(h.alex, model.InsightsMonth).Hero.Budget
+	bars := h.trends(h.alex, model.TrendMonth, 0).Bars
+	if line := bars[len(bars)-1].Line; card == nil || line == nil || *line != card.Amount {
+		t.Errorf("the chart's month has %v, the card %v", line, card)
+	}
+}

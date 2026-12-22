@@ -155,7 +155,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 	}
 	for i := range spans {
-		if by == model.TrendMonth {
+		if by == model.TrendMonth && spans[i].last >= r.Today() {
+			// The current month is on the card above the chart too: one rule, one figure.
+			if spans[i].budget, err = s.cardBudget(ctx, translating, spans[i].first); err != nil {
+				return model.Trends{}, err
+			}
+		} else if by == model.TrendMonth {
 			spans[i].budget = rules.MonthlyBudget(periods, spans[i].first, spans[i].last)
 		} else if ago := r.Ago(spans[i].first); ago >= 0 && ago < len(periods) {
 			spans[i].budget = periods[ago].Budget
@@ -234,6 +239,23 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		out.Bars = append(out.Bars, bar)
 	}
 	return out, nil
+}
+
+// cardBudget is the budget of a month as the overview of it has it; none when the chart is translated and the
+// month cannot be.
+func (s *sight) cardBudget(ctx context.Context, translating bool, first model.Date) (*model.Cents, error) {
+	g := s.glance()
+	month := monthOf(first)
+	if translating {
+		if _, err := g.translation(ctx, month); err != nil || !g.shown {
+			return nil, err
+		}
+	}
+	_, budget := g.tally(month.First, month.Last)
+	if budget == nil {
+		return nil, nil
+	}
+	return &g.amount(budget).Amount, nil
 }
 
 // topThree is the three largest categories of bar i against their average over the other finished bars. With
