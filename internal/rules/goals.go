@@ -58,7 +58,12 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 	for _, p := range goals.Settled {
 		b.settled = max(b.settled, p.Last)
 	}
-	for _, p := range at.whole {
+	periods := at.whole
+	if b.since != "" {
+		// The list begins at the oldest entry, which may come after the first rate or not be there at all.
+		periods = append(at.fill(nil, "", periods[0].First.AddDays(-1), b.since), periods...)
+	}
+	for _, p := range periods {
 		if p.budget == nil || p.First <= b.settled || b.since == "" || p.First < b.since {
 			continue
 		}
@@ -297,15 +302,20 @@ func (r *Rules) AmountBy(id int64, remaining model.Cents, by model.Date) model.C
 	room := r.Room(id)
 	start, rh := r.savingStart()
 	if by < start {
-		return room
+		return min(remaining, room)
 	}
 	periods := model.Cents(periodsBetween(rh, start, by) + 1)
 	return min((remaining+periods-1)/periods, room)
 }
 
+// clamped says whether the tracking start cuts the oldest period shown, whose leftover then says nothing.
+func (r *Rules) clamped() bool {
+	return len(r.periods) > 0 && r.periods[0].First != r.whole[len(r.whole)-len(r.periods)].First
+}
+
 // usuallyLeft is the middle of what the last closed periods had left, 0 when there is too little to go by.
 func (r *Rules) usuallyLeft() model.Cents {
-	clamped := len(r.periods) > 0 && r.periods[0].First != r.whole[len(r.whole)-len(r.periods)].First
+	clamped := r.clamped()
 	var left []model.Cents
 	for ago := 1; ago <= min(leftoverHistory, r.Oldest()); ago++ {
 		if clamped && ago == r.Oldest() {
@@ -465,7 +475,7 @@ func (r *Rules) CheckTakeOut(id int64, amount model.Cents) error {
 
 func (r *Rules) Leftover() *model.GoalLeftover {
 	at := r.goals.at
-	if at.Oldest() < 1 {
+	if at.Oldest() < 1 || at.Oldest() == 1 && at.clamped() {
 		return nil
 	}
 	left := at.Period(1).LeftOver

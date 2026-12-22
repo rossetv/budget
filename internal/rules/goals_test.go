@@ -180,6 +180,11 @@ func TestABudgetRecutFromMonthsToWeeksSavesNoDayTwice(t *testing.T) {
 	if got := s.on("2026-03-17 12:00"); got.Split("2026-03-23", 15000) != nil || got.Now().NextBudget != nil {
 		t.Errorf("a week inside the settled month would save %+v", got.Split("2026-03-23", 15000))
 	}
+	// The goal saves again from 6 April, the first week that begins after March.
+	row, err := s.on("2026-03-17 12:00").Goal(1)
+	if err != nil || row.Periods == 0 || row.Finish != model.Date("2026-04-06").AddDays(7*(row.Periods-1)) {
+		t.Errorf("finishes %s after %d weeks: %v", row.Finish, row.Periods, err)
+	}
 	// Cut into weeks from the start, the week that holds 1 March shows no more taken than its budget.
 	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 8000)}
 	r = s.on("2026-03-04 12:00")
@@ -438,11 +443,14 @@ func TestADateAndAnAmountAnswerEachOther(t *testing.T) {
 		{"2026-04-12", 2500},
 		{"2026-04-07", 2500},
 		{"2026-04-13", 2000},
-		{"2026-03-12", 15000}, // too soon: the most there is
+		{"2026-03-12", 10000}, // too soon: all of it at once
 	} {
 		if got := r.AmountBy(0, 10000, c.by); got != c.want {
 			t.Errorf("by %s: %d, want %d", c.by, got, c.want)
 		}
+	}
+	if got := r.AmountBy(0, 20000, "2026-03-12"); got != 15000 {
+		t.Errorf("too soon for more than there is room for: %d", got)
 	}
 	if got := r.AmountBy(0, 10001, "2026-04-06"); got != 2501 {
 		t.Errorf("a cent more over four weeks: %d", got)
@@ -567,6 +575,22 @@ func TestLeftoverIsOfferedOnceAndNeverCountsWhatWasSaved(t *testing.T) {
 	if o := s.on("2026-03-18 12:00").Leftover(); o != nil {
 		t.Errorf("offered again %+v", o)
 	}
+}
+
+func TestNoLeftoverIsOfferedOfAWeekTheTrackingStartCuts(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "", 0)
+	s.Installation.TrackFrom = "2026-03-12"
+	if o := s.on("2026-03-18 12:00").Leftover(); o != nil {
+		t.Errorf("offered %+v", o)
+	}
+}
+
+func TestPeriodsAreSavedForThoughTheAccountHasNoEntry(t *testing.T) {
+	s := newSaver(t)
+	s.Entries = nil
+	s.goal(90000, "2026-03-16", 1000)
+	sameTakes(t, s.on("2026-04-01 12:00"), took(1, "2026-03-16", 1000), took(1, "2026-03-23", 1000), took(1, "2026-03-30", 1000))
 }
 
 func TestSavingGoesByTheAdminsZoneWhoeverIsLooking(t *testing.T) {
