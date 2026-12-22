@@ -120,6 +120,7 @@ func (s *sight) settings() model.Settings {
 func (s *sight) bank(c model.Connection) model.BankStatus {
 	out := model.BankStatus{
 		ID: c.ID, BankID: c.Bank, Connected: c.Connected(s.at), AccessEnds: s.accessEnds(c), Accounts: []model.AccountChoice{},
+		Gone: []model.GoneAccount{},
 	}
 	var reads, counted []time.Time
 	for _, a := range s.ledger.Accounts {

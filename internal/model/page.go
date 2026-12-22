@@ -338,7 +338,7 @@ type BankStatus struct {
 	Updated    *time.Time      `json:"updated"`  // of its accounts that count the one read longest ago, or of all when none counts
 	Accounts   []AccountChoice `json:"accounts"` // those read through it, so that each account is in one place only
 	// Gone are others' accounts that do not count and a renewal left out: not listed, though disconnecting deletes them.
-	Gone []GoneAccount `json:"gone,omitempty"`
+	Gone []GoneAccount `json:"gone"`
 }
 
 type GoneAccount struct {

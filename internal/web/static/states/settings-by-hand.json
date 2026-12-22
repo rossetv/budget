@@ -72,7 +72,8 @@
           "state": "open",
           "counts": false
         }
-      ]
+      ],
+      "gone": []
     },
     {
       "id": 2,
@@ -100,7 +101,8 @@
           "state": "open",
           "counts": false
         }
-      ]
+      ],
+      "gone": []
     }
   ],
   "people": [

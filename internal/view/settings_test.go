@@ -54,6 +54,9 @@ func TestSettingsNameAnothersAccountARenewalLeftOutForDisconnectingAlone(t *test
 	h := twoHeld(t)
 	before, err := h.Settings(t.Context())
 	h.must(err)
+	if gone := before.Banks[1].Gone; gone == nil || len(gone) != 0 {
+		t.Errorf("with every account listed, gone is %#v, not an empty list", gone)
+	}
 	h.approve(before.Banks[1].ID, "Sample Bank", h.now.AddDate(0, 0, 90), account("other", "Other", ""))
 	s, err := h.Settings(t.Context())
 	h.must(err)
