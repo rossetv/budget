@@ -232,8 +232,8 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 				}
 			}
 			key := rated{currency: k.currency, ago: max(s.money.rules.Ago(p.Date), 0)}
-			// Older than the person's oldest period there is none to take a day from, and today's would move the past.
-			if key.ago > s.money.oldest() {
+			// Older than the budget's first period there is none to take a day from, and today's would move the past.
+			if key.ago > s.money.rules.Oldest() {
 				key.day = p.Date
 			}
 			c, ok := rates[key]

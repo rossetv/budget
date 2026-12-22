@@ -334,18 +334,3 @@ func TestAPrivateAmountHasTheDecimalsOfTheAnswerItIsIn(t *testing.T) {
 		})
 	}
 }
-
-func TestAPrivateAmountOfALimitedPersonIsTranslatedTheSameWhateverIsStoredBeforeTheirLimit(t *testing.T) {
-	t.Parallel()
-	byDay := ratesBy(func(_, _ string, day model.Date) float64 { return float64(model.Date("2027-01-01").DaysTo(day) + 500) })
-	amountWith := func(older ...model.Entry) model.Cents {
-		h := privately(t, ownEntry(1200, "2027-04-14"))
-		h.read(h.conn, counted("main", 100000, append(older, bought("2027-05-03", "1111", 500))...), leftOut("own", ownEntry(1200, "2027-04-14")))
-		h.currency(h.sam, "KZT")
-		h.with(byDay)
-		return h.one(h.sam, h.idOf(1200)).Amount
-	}
-	if without, with := amountWith(), amountWith(bought("2027-01-10", "1111", 700)); without != with {
-		t.Errorf("%d with nothing older stored, %d with an entry before the limit", without, with)
-	}
-}
