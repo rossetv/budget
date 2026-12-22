@@ -29,6 +29,7 @@ import (
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/prices"
+	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
 )
 
@@ -567,5 +568,40 @@ func TestTheWeeksGoalsSavedWhileTheAppWasOffAreRecordedAtStartAndOnlyOnce(t *tes
 	run()
 	if again := recorded(); len(again.Settled) != len(first.Settled) || len(again.Moves) != len(first.Moves) {
 		t.Errorf("a second start leaves %d weeks and %d moves", len(again.Settled), len(again.Moves))
+	}
+}
+
+func TestSavingIsRecordedWhileTheAppRunsWithNobodyLooking(t *testing.T) {
+	t.Parallel()
+	s, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := savingHousehold(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	// Only now, so that nothing is recorded yet: what was due is left for the loop.
+	s.SettleGoalsWith(func(l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, time.Now(), nil, g).Due()
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		keepGoalsPinned(ctx, s, time.Millisecond, slog.New(slog.DiscardHandler))
+	}()
+	defer func() { cancel(); <-ended }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		_, g, err := s.ReadGoals(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Settled) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no period was recorded")
+		}
 	}
 }

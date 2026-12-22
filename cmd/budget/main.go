@@ -154,7 +154,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	go func() { rates.Run(background); running <- struct{}{} }()
 	go func() { quotes.Run(background); running <- struct{}{} }()
 	go func() { backUp(background, s, log); running <- struct{}{} }()
-	go func() { keepGoalsPinned(background, s, log); running <- struct{}{} }()
+	go func() { keepGoalsPinned(background, s, pinEvery, log); running <- struct{}{} }()
 	served := make(chan error, 2)
 	go func() { served <- server.Serve(site) }()
 	go func() { served <- healthServer.Serve(well) }()
@@ -213,8 +213,8 @@ func backUp(ctx context.Context, s *store.Store, log *slog.Logger) {
 }
 
 // keepGoalsPinned records what goals save soon after each period begins, until ctx is done.
-func keepGoalsPinned(ctx context.Context, s *store.Store, log *slog.Logger) {
-	tick := time.NewTicker(pinEvery)
+func keepGoalsPinned(ctx context.Context, s *store.Store, every time.Duration, log *slog.Logger) {
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		select {
