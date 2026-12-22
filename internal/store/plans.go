@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -59,13 +58,16 @@ func (s *Store) Plan(ctx context.Context, person model.Person, of int64, since .
 
 // planColumns are those scanPlanLine reads.
 const planColumns = `id, incoming, name, amount, currency, varies, every, COALESCE(weekday, 0), COALESCE(monthday, 0),
-	COALESCE(start, ''), section, grp, account, by_hand, words, created`
+	COALESCE(start, ''), section, grp, account, by_hand, words, created, COALESCE(changed, 0)`
 
 func scanPlanLine(scan func(...any) error) (l model.PlanLine, err error) {
-	var created int64
+	var created, changed int64
 	err = scan(&l.ID, &l.Incoming, &l.Name, &l.Amount, &l.Currency, &l.Varies, &l.Every, &l.Weekday, &l.Monthday,
-		&l.Start, &l.Section, &l.Group, &l.Account, &l.ByHand, &l.Words, &created)
+		&l.Start, &l.Section, &l.Group, &l.Account, &l.ByHand, &l.Words, &created, &changed)
 	l.Created = fromMicros(created)
+	if changed != 0 {
+		l.Changed = fromMicros(changed)
+	}
 	return l, err
 }
 
@@ -103,8 +105,8 @@ func (s *Store) AddPlanLines(ctx context.Context, person model.Person, lines []m
 	return ids, nil
 }
 
-// ChangePlanLine puts l in place of the maker's line with its ID.
-func (s *Store) ChangePlanLine(ctx context.Context, person model.Person, l model.PlanLine) error {
+// ChangePlanLine puts l in place of the maker's line with its ID, and keeps on it what the bank found before.
+func (s *Store) ChangePlanLine(ctx context.Context, person model.Person, l model.PlanLine, found ...model.PlanTick) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		held, err := scanPlanLine(tx.QueryRowContext(ctx, `SELECT `+planColumns+` FROM plan_lines WHERE id = ? AND person = ?`, l.ID, person.ID).Scan)
 		if err != nil {
@@ -117,18 +119,28 @@ func (s *Store) ChangePlanLine(ctx context.Context, person model.Person, l model
 		if err != nil {
 			return err
 		}
-		// No time due before this day is alerted, so it moves only with what is expected and when.
-		since := held.Created
-		if l.Incoming != held.Incoming || l.Amount != held.Amount || l.Currency != held.Currency || l.Every != held.Every || l.Weekday != held.Weekday ||
-			l.Monthday != held.Monthday || l.Start != held.Start || l.Account != held.Account || l.ByHand != held.ByHand {
-			since = s.now()
+		elsewhere := l.Incoming != held.Incoming || l.Account != held.Account
+		// No time due before this is late, so what is right about the line but its days and place must not move it.
+		var changed any
+		if elsewhere || l.Every != held.Every || l.Weekday != held.Weekday || l.Monthday != held.Monthday || l.Start != held.Start || l.ByHand != held.ByHand {
+			changed = toMicros(s.now())
+		}
+		// Moving it to another section changes nothing of what it finds.
+		if !elsewhere && (changed != nil || l.Name != held.Name || l.Amount != held.Amount || l.Currency != held.Currency || l.Varies != held.Varies ||
+			l.Words != "" && l.Words != held.Words) {
+			for _, t := range found {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO plan_ticks (line, due, paid, amount, currency, account, day) VALUES (?, ?, 1, ?, ?, ?, ?)
+					ON CONFLICT (line, due) DO NOTHING`, l.ID, t.Due, t.Amount, t.Currency, t.Account, t.Day); err != nil {
+					return err
+				}
+			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE plan_lines SET incoming = ?, name = ?, amount = ?, currency = ?, varies = ?, every = ?,
 			weekday = NULLIF(?, 0), monthday = NULLIF(?, 0), start = NULLIF(?, ''), section = ?, grp = ?, account = ?, by_hand = ?,
-			words = COALESCE(NULLIF(?, ''), words), created = ? WHERE id = ?`,
+			words = COALESCE(NULLIF(?, ''), words), changed = COALESCE(?, changed) WHERE id = ?`,
 			l.Incoming, l.Name, l.Amount, l.Currency, l.Varies, l.Every,
 			l.Weekday, l.Monthday, l.Start, l.Section, l.Group, l.Account, l.ByHand,
-			l.Words, toMicros(since), l.ID)
+			l.Words, changed, l.ID)
 		if err != nil {
 			return err
 		}
@@ -136,9 +148,7 @@ func (s *Store) ChangePlanLine(ctx context.Context, person model.Person, l model
 	})
 }
 
-// moveTicks takes the ticks of this month and the one before to the days the line now falls due: each to that of
-// its own week, else to the nearest free one of its month. One with no day to go to stays where it is, counting for
-// nothing until its day is due again.
+// moveTicks takes the ticks from last month on to the days the line now falls due, as movedDues says.
 func moveTicks(ctx context.Context, tx *sql.Tx, old, l model.PlanLine, today model.Date) error {
 	dues := func(l model.PlanLine, month model.Date) []model.Date {
 		return planner.Line{Every: l.Every, Weekday: l.Weekday, Monthday: l.Monthday, Start: l.Start}.DueIn(month)
@@ -147,26 +157,32 @@ func moveTicks(ctx context.Context, tx *sql.Tx, old, l model.PlanLine, today mod
 	if err != nil {
 		return err
 	}
-	for _, month := range []model.Date{model.DateOf(first.AddDate(0, -1, 0)), today} {
-		was, now := dues(old, month), dues(l, month)
-		if slices.Equal(was, now) {
+	// A time of next month may have been paid early.
+	for _, ahead := range []int{-1, 0, 1} {
+		month := model.DateOf(first.AddDate(0, ahead, 0))
+		now := dues(l, month)
+		if slices.Equal(dues(old, month), now) {
 			continue
 		}
-		ticked, err := list(ctx, tx, func(scan func(...any) error) (due model.Date, err error) {
-			return due, scan(&due)
-		}, `SELECT due FROM plan_ticks WHERE line = ? AND substr(due, 1, 7) = ? ORDER BY due`, l.ID, month[:7])
+		type tick struct{ due, said model.Date }
+		ticks, err := list(ctx, tx, func(scan func(...any) error) (t tick, err error) {
+			return t, scan(&t.due, &t.said)
+		}, `SELECT due, COALESCE(said, due) FROM plan_ticks WHERE line = ? AND substr(due, 1, 7) = ? ORDER BY 2`, l.ID, month[:7])
 		if err != nil {
 			return err
 		}
-		moves := movedDues(ticked, was, now)
-		// Set aside first, so that none lands on one that has yet to move.
-		for due := range moves {
-			if _, err := tx.ExecContext(ctx, `UPDATE plan_ticks SET due = '~' || due WHERE line = ? AND due = ?`, l.ID, due); err != nil {
-				return err
-			}
+		said := make([]model.Date, len(ticks))
+		for i, t := range ticks {
+			said[i] = t.said
 		}
-		for due, to := range moves {
-			if _, err := tx.ExecContext(ctx, `UPDATE plan_ticks SET due = ? WHERE line = ? AND due = '~' || ?`, to, l.ID, due); err != nil {
+		// Set aside first, so that none lands on one that has yet to move.
+		if _, err := tx.ExecContext(ctx, `UPDATE plan_ticks SET due = '~' || due WHERE line = ? AND substr(due, 1, 7) = ?`, l.ID, month[:7]); err != nil {
+			return err
+		}
+		to := movedDues(said, now)
+		for _, t := range ticks {
+			if _, err := tx.ExecContext(ctx, `UPDATE plan_ticks SET due = @to, said = NULLIF(@said, @to) WHERE line = @line AND due = '~' || @due`,
+				sql.Named("to", to[t.said]), sql.Named("said", t.said), sql.Named("line", l.ID), sql.Named("due", t.due)); err != nil {
 				return err
 			}
 		}
@@ -174,44 +190,38 @@ func moveTicks(ctx context.Context, tx *sql.Tx, old, l model.PlanLine, today mod
 	return nil
 }
 
-// movedDues says which of a month's ticked days go to which other day, no two to the same one.
-func movedDues(ticked, was, now []model.Date) map[model.Date]model.Date {
-	var moving []model.Date
-	taken := map[model.Date]bool{}
-	for _, due := range ticked {
-		if slices.Contains(was, due) {
-			moving = append(moving, due)
-		} else {
-			taken[due] = true
-		}
-	}
+// movedDues gives each of a month's ticks, by the day it was said of, its day among those now due, no two the same:
+// that very day, else the one of its week, else the nearest free one. One with none left waits on the day it was said of.
+func movedDues(said, now []model.Date) map[model.Date]model.Date {
 	monday := func(d model.Date) model.Date { return d.AddDays(-(int(d.Weekday()) + 6) % 7) }
-	to := map[model.Date]model.Date{}
-	// All take the day of their own week before any takes another's.
-	for _, due := range moving {
-		for _, d := range now {
-			if !taken[d] && monday(d) == monday(due) {
-				to[due], taken[d] = d, true
-				break
+	apart := func(a, b model.Date) int { return max(a.DaysTo(b), b.DaysTo(a)) }
+	to, taken := map[model.Date]model.Date{}, map[model.Date]bool{}
+	// All take their own day or week before any takes another's.
+	for _, near := range []func(due, d model.Date) bool{
+		func(due, d model.Date) bool { return due == d },
+		func(due, d model.Date) bool { return monday(due) == monday(d) },
+		func(model.Date, model.Date) bool { return true },
+	} {
+		for _, due := range said {
+			if to[due] != "" {
+				continue
+			}
+			var nearest model.Date
+			for _, d := range now {
+				if !taken[d] && near(due, d) && (nearest == "" || apart(due, d) < apart(due, nearest)) {
+					nearest = d
+				}
+			}
+			if nearest != "" {
+				to[due], taken[nearest] = nearest, true
 			}
 		}
 	}
-	for _, due := range moving {
-		if _, placed := to[due]; placed {
-			continue
-		}
-		var nearest model.Date
-		for _, d := range now {
-			apart := func(d model.Date) int { return max(due.DaysTo(d), d.DaysTo(due)) }
-			if !taken[d] && (nearest == "" || apart(d) < apart(nearest)) {
-				nearest = d
-			}
-		}
-		if nearest != "" {
-			to[due], taken[nearest] = nearest, true
+	for _, due := range said {
+		if to[due] == "" {
+			to[due] = due
 		}
 	}
-	maps.DeleteFunc(to, func(due, d model.Date) bool { return due == d })
 	return to
 }
 
@@ -310,7 +320,7 @@ func (s *Store) TickPlanLine(ctx context.Context, person model.Person, line stri
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO plan_ticks (line, due, paid, amount, currency, account, day) VALUES (?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (line, due) DO UPDATE SET paid = excluded.paid, amount = excluded.amount, currency = excluded.currency, account = excluded.account, day = excluded.day, was = NULL, taught = NULL`, line, due, *paid, amount, currency, account, day)
+			ON CONFLICT (line, due) DO UPDATE SET paid = excluded.paid, amount = excluded.amount, currency = excluded.currency, account = excluded.account, day = excluded.day, was = NULL, taught = NULL, said = NULL`, line, due, *paid, amount, currency, account, day)
 		return err
 	})
 }

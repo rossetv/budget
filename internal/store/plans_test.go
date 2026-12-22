@@ -275,7 +275,7 @@ func TestAPlanLineThatHasGrownOldCanStillBeChanged(t *testing.T) {
 	wantErr(t, s.ChangePlanLine(t.Context(), alex, l), model.ErrBadLine)
 }
 
-func TestAPlanLinesDayMovesOnlyWithWhatItExpectsAndWhen(t *testing.T) {
+func TestAPlanLineIsChangedOnlyWithWhenItFallsDueAndWhereItIsLookedFor(t *testing.T) {
 	t.Parallel()
 	s, _, alex, _, _ := planners(t)
 	made := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -292,18 +292,20 @@ func TestAPlanLinesDayMovesOnlyWithWhatItExpectsAndWhen(t *testing.T) {
 		moves  bool
 	}{
 		{"name, section and group", func(l *model.PlanLine) { l.Name, l.Section, l.Group = "Flat", "Elsewhere", "" }, false},
-		{"amount", func(l *model.PlanLine) { l.Amount++ }, true},
+		{"amount and currency", func(l *model.PlanLine) { l.Amount, l.Currency = l.Amount+1, "JPY" }, false},
+		{"by hand", func(l *model.PlanLine) { l.ByHand = true }, true},
 		{"day", func(l *model.PlanLine) { l.Monthday = 15 }, true},
 		{"rhythm", func(l *model.PlanLine) { l.Every, l.Monthday, l.Start = model.EveryOnce, 0, "2026-05-01" }, true},
 		{"start", func(l *model.PlanLine) { l.Start = "2026-06-01" }, true},
 		{"account", func(l *model.PlanLine) { l.Account = "hash-main" }, true},
 	} {
-		before := planOf(t, s, alex, alex.ID).Lines[0].Created
+		before := planOf(t, s, alex, alex.ID).Lines[0].Changed
 		now = now.Add(24 * time.Hour)
 		c.change(&line)
 		must(t, s.ChangePlanLine(t.Context(), alex, line))
-		if after := planOf(t, s, alex, alex.ID).Lines[0].Created; after.Equal(now) != c.moves || !c.moves && !after.Equal(before) {
-			t.Errorf("%s: the day went from %v to %v", c.name, before, after)
+		after := planOf(t, s, alex, alex.ID).Lines[0]
+		if after.Changed.Equal(now) != c.moves || !c.moves && !after.Changed.Equal(before) || !after.Created.Equal(made) {
+			t.Errorf("%s: changed went from %v to %v, made %v", c.name, before, after.Changed, after.Created)
 		}
 	}
 }
@@ -408,4 +410,70 @@ func TestATickWithNoDayToGoToWaitsForTheLineToBeChangedBack(t *testing.T) {
 	yearly.Every, yearly.Weekday, yearly.Start = model.EveryYear, 0, "2027-01-01"
 	equal(t, ticked(yearly), mondays)
 	equal(t, ticked(line), mondays)
+}
+
+func TestAChangedLineKeepsWhatTheBankFoundWhereItStillLooks(t *testing.T) {
+	t.Parallel()
+	s, _, alex, _, _ := planners(t)
+	s.SetClock(func() time.Time { return time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC) })
+	amount := model.Cents(3800)
+	for _, c := range []struct {
+		name   string
+		change func(*model.PlanLine)
+		want   []model.Date
+	}{
+		{"section", func(l *model.PlanLine) { l.Section, l.Group = "Elsewhere", "" }, nil},
+		{"name", func(l *model.PlanLine) { l.Name = "Flat" }, []model.Date{"2026-02-05", "2026-03-05", "2026-04-05"}},
+		{"amount", func(l *model.PlanLine) { l.Amount++ }, []model.Date{"2026-02-05", "2026-03-05", "2026-04-05"}},
+		{"varies", func(l *model.PlanLine) { l.Varies = true }, []model.Date{"2026-02-05", "2026-03-05", "2026-04-05"}},
+		{"day", func(l *model.PlanLine) { l.Monthday = 15 }, []model.Date{"2026-02-15", "2026-03-15", "2026-04-15"}},
+		{"direction", func(l *model.PlanLine) { l.Incoming, l.Section, l.Group = true, "", "" }, nil},
+		{"account", func(l *model.PlanLine) { l.Account = savings }, nil},
+		{"nothing kept of a refused one", func(l *model.PlanLine) { l.Monthday = 0 }, nil},
+	} {
+		l := rent()
+		l.Account = main
+		l.ID = addLine(t, s, alex, l)
+		var found []model.PlanTick
+		for _, due := range []model.Date{"2026-02-05", "2026-03-05", "2026-04-05"} {
+			found = append(found, model.PlanTick{Due: due, Amount: &amount, Currency: "EUR", Account: main, Day: due})
+		}
+		c.change(&l)
+		if err := s.ChangePlanLine(t.Context(), alex, l, found...); (err != nil) != (l.Monthday == 0) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		var got []model.Date
+		for _, tick := range planOf(t, s, alex, alex.ID).Ticks {
+			if !tick.Paid || *tick.Amount != amount || tick.Account != main {
+				t.Errorf("%s: kept %+v", c.name, tick)
+			}
+			got = append(got, tick.Due)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: kept %v", c.name, got)
+		}
+		must(t, s.RemovePlanLine(t.Context(), alex, l.ID))
+	}
+}
+
+func TestATickMovedToAnotherWeekGoesBackToItsOwn(t *testing.T) {
+	t.Parallel()
+	s, _, alex, _, _ := planners(t)
+	s.SetClock(func() time.Time { return time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC) })
+	line := model.PlanLine{Name: "Cleaner", Amount: 500, Currency: "EUR", Every: model.EveryWeek, Weekday: 1}
+	line.ID = addLine(t, s, alex, line)
+	yes := true
+	must(t, s.TickPlanLine(t.Context(), alex, line.ID, "2026-03-30", &yes, nil, "", ""))
+	on := func(weekday int) model.Date {
+		l := line
+		l.Weekday = weekday
+		must(t, s.ChangePlanLine(t.Context(), alex, l))
+		return planOf(t, s, alex, alex.ID).Ticks[0].Due
+	}
+	// The Friday of its week is in April.
+	equal(t, []model.Date{on(5), on(2), on(5), on(1)}, []model.Date{"2026-03-27", "2026-03-31", "2026-03-27", "2026-03-30"})
+	// Said again of the Friday, it is that Friday's.
+	on(5)
+	must(t, s.TickPlanLine(t.Context(), alex, line.ID, "2026-03-27", &yes, nil, "", ""))
+	equal(t, on(1), "2026-03-23")
 }

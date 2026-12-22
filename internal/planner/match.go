@@ -115,6 +115,9 @@ func (l Line) takes(account string, p Payment) bool {
 // Learned says that a payment of these words is one the line was taught.
 func (l Line) Learned(words string) bool { return l.wording(words) == learnedWords }
 
+// Named says that a payment of these words is found by the line's name, not by words it was taught.
+func (l Line) Named(words string) bool { return l.wording(words) == nameWords }
+
 // bankWords are written on any payment, so they tell none apart.
 var bankWords = []string{"bank", "card", "credit", "debit", "direct", "order", "payment", "purchase", "reference", "sepa", "standing", "transfer"}
 
@@ -269,7 +272,9 @@ func (p Plan) share(slots []*slot, used map[paymentKey]bool, fit func(*slot, str
 		}
 		for i := range account.Payments {
 			pay := &account.Payments[i]
-			if pay.Day < from || pay.Day > to || used[paymentKey{l.Account, pay.ID}] {
+			picked := s.tick != nil && s.tick.Day == pay.Day
+			// A line's day may have changed since its payment was picked.
+			if !picked && (pay.Day < from || pay.Day > to) || used[paymentKey{l.Account, pay.ID}] {
 				continue
 			}
 			words, ok := fit(s, l.Account, *pay)
@@ -279,7 +284,7 @@ func (p Plan) share(slots []*slot, used map[paymentKey]bool, fit func(*slot, str
 			pairs = append(pairs, pair{
 				slot: s, payment: pay, words: words,
 				off:  float64(abs(abs(pay.Amount)-l.Amount)) / float64(l.Amount),
-				days: abs(s.due.DaysTo(pay.Day)), picked: s.tick != nil && s.tick.Day == pay.Day,
+				days: abs(s.due.DaysTo(pay.Day)), picked: picked,
 			})
 		}
 	}
@@ -352,6 +357,10 @@ func (p Plan) time(s *slot) Time {
 	t := Time{Due: s.due}
 	if s.payment == nil && (s.tick == nil || !s.tick.Paid) {
 		t.State = p.unpaid(l, s)
+		// Nobody could have paid by a day that was past when the line got it.
+		if t.State == StateLate && t.Due < l.Changed {
+			t.State = StateDue
+		}
 		return t
 	}
 	t.State, t.By = StatePaid, ByBank
@@ -386,7 +395,7 @@ func (p Plan) unpaid(l Line, s *slot) State {
 		return StateDue
 	}
 	byHand := l.ByHand || l.Account == ""
-	// Nobody could have ticked a time that was past when the line came to expect it.
+	// Nobody could have ticked a time that was past when the line was made.
 	if byHand && s.tick == nil && s.due < l.Created {
 		return StateDue
 	}

@@ -40,6 +40,31 @@ func TestTheLateOnesToAlert(t *testing.T) {
 	}
 }
 
+func TestADayThatWasPastWhenTheLineGotItIsNeverLate(t *testing.T) {
+	t.Parallel()
+	notPaid := []Tick{{Line: "rent", Due: "2027-03-05"}}
+	for name, c := range map[string]struct {
+		changed model.Date
+		byHand  bool
+		ticks   []Tick
+		want    State
+	}{
+		"at the bank":            {"2027-03-06", false, nil, StateDue},
+		"ticked by hand":         {"2027-03-06", true, nil, StateDue},
+		"said not to be paid":    {"2027-03-06", false, notPaid, StateDue},
+		"changed on the due day": {"2027-03-05", false, nil, StateLate},
+		"never changed":          {"", false, nil, StateLate},
+	} {
+		line := monthly5("rent", "Rent", 100)
+		line.Changed, line.ByHand = c.changed, c.byHand
+		p := Plan{Lines: []Line{line}, Accounts: map[string]Account{"a": {Read: "2027-03-10"}}, Ticks: c.ticks, Today: "2027-03-10"}
+		state, alerted := p.Match("2027-03-01", "2027-03-31")[0][0].State, len(p.Late()) != 0
+		if state != c.want || alerted != (c.want == StateLate) {
+			t.Errorf("%s: %s, alerted %v", name, state, alerted)
+		}
+	}
+}
+
 func TestWorkingDaysAreCountedOnlyAsFarAsTheAccountWasRead(t *testing.T) {
 	t.Parallel()
 	// Due on Friday 5 March 2027, today Wednesday 10.

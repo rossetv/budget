@@ -5,6 +5,8 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -505,5 +507,190 @@ func TestPlanAPaymentThatTicksOffAnotherLineSaysSoAndIsListedLast(t *testing.T) 
 	h.must(err)
 	if len(got) != 2 || got[0].Day != "2027-04-09" || got[0].TicksOff != "" || got[1].TicksOff != "Water" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// change puts to in place of Alex's line with that id, as the page does.
+func (h *home) change(id string, to model.PlanLine) {
+	h.t.Helper()
+	to.ID = id
+	words, found, err := h.PlanFound(h.t.Context(), h.alex, to)
+	h.must(err)
+	to.Words = words
+	h.must(h.store.ChangePlanLine(h.t.Context(), h.alex, to, found...))
+}
+
+// toldOf is each of a line's times this month: due, state, the payment's day and the amount.
+func (h *home) toldOf(line int) (out []string) {
+	h.t.Helper()
+	for _, x := range h.planOf(h.alex, h.alex).Lines[line].Times {
+		one := string(x.Due[5:]) + " " + x.State
+		if x.Day != nil {
+			one += " " + string((*x.Day)[5:])
+		}
+		if x.Amount != nil {
+			one += " " + strconv.Itoa(int(*x.Amount))
+		}
+		out = append(out, one)
+	}
+	return out
+}
+
+func TestPlanAChangeTeachesOnlyThePaymentFoundByTheLinesName(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		payee string
+		to    model.PlanLine
+		words string
+	}{
+		"found by its amount alone":            {"Harbour Cafe", monthlyLine("Fitness", "main", 5, 2390), ""},
+		"named so only from now on":            {"Harbour Cafe", monthlyLine("Harbour", "main", 5, 2390), ""},
+		"found by its name, and renamed":       {"Corner Gym", monthlyLine("Fitness", "main", 5, 2390), "corner gym"},
+		"found by its name, at another amount": {"Corner Gym", monthlyLine("Gym", "main", 5, 2600), "corner gym"},
+		"found by its name, on another day":    {"Corner Gym", monthlyLine("Gym", "main", 9, 2390), ""},
+	} {
+		h := planHome(t, paidOut("main", "1", "2027-04-04", 2390, model.Party{Name: c.payee}))
+		id := h.planLines(h.alex, monthlyLine("Gym", "main", 5, 2390))[0]
+		h.change(id, c.to)
+		stored, err := h.store.Plan(t.Context(), h.alex, h.alex.ID)
+		h.must(err)
+		if got := stored.Lines[0].Words; got != c.words {
+			t.Errorf("%s: learned %q", name, got)
+		}
+		if got := h.planOf(h.alex, h.alex).Lines[0]; got.Status != "paid" || *got.Times[0].Day != "2027-04-04" {
+			t.Errorf("%s: %+v", name, got.Times)
+		}
+		// Asked again once the payment is kept by a tick, the answer is no other.
+		again := c.to
+		again.ID, again.Name = id, "Something else"
+		if words, _, err := h.PlanFound(t.Context(), h.alex, again); err != nil || c.payee == "Harbour Cafe" && c.to.Name == "Fitness" && words != "" {
+			t.Errorf("%s: then %q, %v", name, words, err)
+		}
+	}
+}
+
+func TestPlanARaisedAmountKeepsThisMonthsPaymentAndLooksForTheNewOneNext(t *testing.T) {
+	t.Parallel()
+	payee := model.Party{Name: "Sample Utility"}
+	h := planHome(t, paidOut("main", "1", "2027-03-15", 3800, payee), paidOut("main", "2", "2027-04-15", 3800, payee))
+	h.store.SetClock(func() time.Time { return h.now })
+	h.now = moment(t, "2027-01-01T12:00:00Z")
+	id := h.planLines(h.alex, monthlyLine("Phone", "main", 15, 3800))[0]
+	h.now = moment(t, "2027-04-20T12:00:00Z")
+	h.change(id, monthlyLine("Phone", "main", 15, 4000))
+	if got := h.planOf(h.alex, h.alex); got.Paid != 3800 || got.Out != 3800 || got.Lines[0].Status != "paid" || len(got.Lines[0].LateBefore) != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if late, err := h.LatePlanLines(t.Context(), h.alex); err != nil || len(late) != 0 {
+		t.Errorf("alerted of %+v, %v", late, err)
+	}
+	h.now = moment(t, "2027-05-20T12:00:00Z")
+	h.read(1, counted("main", 100000, paidOut("main", "3", "2027-05-14", 3800, payee), paidOut("main", "4", "2027-05-15", 4000, payee)))
+	if got := h.toldOf(0); !slices.Equal(got, []string{"05-15 paid 05-15 4000"}) {
+		t.Errorf("the next month is %q", got)
+	}
+}
+
+func TestPlanACorrectedAmountLeavesWhatIsLateLate(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.now = moment(t, "2027-01-01T12:00:00Z")
+	ids := h.planLines(h.alex, monthlyLine("Rent", "", 1, 90000), monthlyLine("Phone", "main", 1, 3800), monthlyLine("Water", "", 28, 900))
+	h.now = moment(t, "2027-04-10T12:00:00Z")
+	h.read(1, counted("main", 100000))
+	h.change(ids[0], monthlyLine("Rent", "", 1, 95000))
+	h.change(ids[1], monthlyLine("Phone", "main", 1, 4000))
+	h.change(ids[2], monthlyLine("Water", "", 28, 950))
+	got := h.planOf(h.alex, h.alex).Lines
+	if got[0].Status != "late" || got[1].Status != "late" || len(got[2].LateBefore) != 1 || got[2].LateBefore[0].Due != "2027-03-28" {
+		t.Errorf("got %+v", got)
+	}
+	if late, err := h.LatePlanLines(t.Context(), h.alex); err != nil || len(late) != 3 {
+		t.Errorf("alerted of %+v, %v", late, err)
+	}
+}
+
+func TestPlanAPendingPaymentIsNotOffered(t *testing.T) {
+	t.Parallel()
+	pending := paidOut("main", "1", "2027-04-18", 10000, model.Party{Name: "Corner Gym"})
+	pending.Status = model.StatusPending
+	h := planHome(t, pending, paidOut("main", "2", "2027-04-17", 8740, model.Party{Name: "Corner Shop"}))
+	id := h.planLines(h.alex, monthlyLine("Choir", "main", 18, 5000))[0]
+	got, err := h.PlanPayments(t.Context(), h.alex, id, "2027-04-18")
+	h.must(err)
+	if len(got) != 1 || got[0].Amount != 8740 {
+		t.Errorf("offered %+v", got)
+	}
+}
+
+func TestPlanAChangedDayTakesWhatWasPaidWithItAndIsNeverLateForThePast(t *testing.T) {
+	t.Parallel()
+	payee := model.Party{Name: "Example Lettings"}
+	h := planHome(t, paidOut("main", "1", "2027-04-01", 90000, payee),
+		paidOut("main", "2", "2027-04-02", 700, payee), paidOut("main", "3", "2027-04-09", 700, payee))
+	h.store.SetClock(func() time.Time { return h.now })
+	h.now = moment(t, "2027-01-01T12:00:00Z")
+	weekly := model.PlanLine{Name: "Cleaner", Account: "main", Amount: 700, Currency: "EUR", Every: model.EveryWeek, Weekday: 5}
+	ids := h.planLines(h.alex, monthlyLine("Home", "main", 1, 90000), weekly)
+	// A Tuesday: the Friday before went unpaid.
+	h.now = moment(t, "2027-04-20T12:00:00Z")
+	was, late := h.toldOf(0), h.toldOf(1)
+	if !slices.Equal(was, []string{"04-01 paid 04-01 90000"}) || late[2] != "04-16 late" {
+		t.Fatalf("before: %q, %q", was, late)
+	}
+	for day, want := range map[int]string{15: "04-15 paid 04-01 90000", 28: "04-28 paid 04-01 90000"} {
+		h.change(ids[0], monthlyLine("Home", "main", day, 90000))
+		if got := h.toldOf(0); !slices.Equal(got, []string{want}) || h.planOf(h.alex, h.alex).Paid != 90000+1400 {
+			t.Errorf("on the %d: %q", day, got)
+		}
+	}
+	h.change(ids[0], monthlyLine("Home", "main", 1, 90000))
+	if got := h.toldOf(0); !slices.Equal(got, was) {
+		t.Errorf("back on the 1st: %q", got)
+	}
+
+	weekly.Weekday = 1
+	h.change(ids[1], weekly)
+	got := h.toldOf(1)
+	paid := 0
+	for _, x := range got {
+		if strings.Contains(x, " late") {
+			t.Errorf("late on its new day: %q", got)
+		}
+		if strings.Contains(x, " paid") {
+			paid++
+		}
+	}
+	if paid != 2 {
+		t.Errorf("of two payments: %q", got)
+	}
+	if alerts, err := h.LatePlanLines(t.Context(), h.alex); err != nil || len(alerts) != 0 {
+		t.Errorf("alerted of %+v, %v", alerts, err)
+	}
+}
+
+func TestPlanAKeptPaymentTellsAViewerNoMoreThanTheBanksMatch(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	jamie := h.jamiesAccount(paidOut("theirs", "1", "2027-04-02", 712, model.Party{Name: "Corner Gym"}))
+	h.must(h.store.SetViewers(t.Context(), jamie, "theirs", []int64{h.alex.ID}))
+	id := h.planLines(h.alex, monthlyLine("Gym", "theirs", 1, 700))[0]
+	h.sharePlan()
+	before := h.planOf(h.sam, h.alex)
+	h.change(id, monthlyLine("Gym", "theirs", 1, 900))
+	if got := h.toldOf(0); !slices.Equal(got, []string{"04-01 paid 04-02 712"}) {
+		t.Fatalf("the maker sees %q", got)
+	}
+	after := h.planOf(h.sam, h.alex)
+	if !reflect.DeepEqual(after.Lines[0].Times, before.Lines[0].Times) || after.Paid != 0 || after.Lines[0].Status != "unknown" {
+		t.Errorf("Sam sees %+v", after)
+	}
+	// Off that account and on a day already past, it is not said to be still to pay either.
+	h.change(id, monthlyLine("Gym", "", 3, 900))
+	after = h.planOf(h.sam, h.alex)
+	if x := after.Lines[0].Times[0]; x.State != "unknown" || x.Day != nil || x.Amount != nil || after.Paid != 0 {
+		t.Errorf("then Sam sees %+v", after)
 	}
 }

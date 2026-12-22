@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -186,32 +187,73 @@ func TestPlanRefusalsSayWhatToDo(t *testing.T) {
 	s.must204(t, "PUT", "/api/plan/lines/"+id+"/tick", fmt.Sprintf(`{"due":%q,"paid":null}`, month.AddDays(1)))
 }
 
+func (s *site) learned(t *testing.T) string {
+	t.Helper()
+	plan, err := s.store.Plan(t.Context(), s.alex, s.alex.ID)
+	must(t, err)
+	return plan.Lines[0].Words
+}
+
 func TestPlanAChangedLineKeepsItsPaymentUntilSaidNotToBeIt(t *testing.T) {
 	t.Parallel()
 	s, month := planSite(t)
-	// Ticked off by its amount alone, so it has no words yet.
-	path := "/api/plan/lines/" + s.addLine(t, line("Heating", 1234))
+	// Found by its name.
+	path := "/api/plan/lines/" + s.addLine(t, line("Power", 1234))
 	s.must204(t, "PUT", path, line("Heating", 1500))
-	is := func(status string) {
+	is := func(status, by, words string) {
 		t.Helper()
-		if got := s.planMonth(t, alex).Lines[0]; got.Status != status {
-			t.Errorf("want %s, got %+v", status, got.Times)
+		got := s.planMonth(t, alex).Lines[0]
+		if got.Status != status || got.Times[0].By == nil || *got.Times[0].By != by || s.learned(t) != words {
+			t.Errorf("want %s by %s and %q, got %+v and %q", status, by, words, got.Times, s.learned(t))
 		}
 	}
-	// The new amount is too far off for anything but the words learned from the payment.
-	is("paid")
-	s.must204(t, "PUT", path+"/tick", fmt.Sprintf(`{"due":%q,"paid":false}`, month))
-	words := func() string {
-		plan, err := s.store.Plan(t.Context(), s.alex, s.alex.ID)
-		must(t, err)
-		return plan.Lines[0].Words
+	tick := func(paid string) {
+		t.Helper()
+		s.must204(t, "PUT", path+"/tick", fmt.Sprintf(`{"due":%q,"paid":%s}`, month, paid))
 	}
-	if got := words(); got != "" {
-		t.Errorf("still knows it by %q", got)
+	is("paid", "hand", "corner power")
+	tick("null")
+	is("paid", "bank", "corner power")
+	tick("false")
+	is("late", "hand", "")
+	tick("null")
+	is("paid", "bank", "corner power")
+}
+
+func TestPlanAPaymentFoundByItsAmountStaysThroughEveryChangeAndTeachesNothing(t *testing.T) {
+	t.Parallel()
+	s, month := planSite(t)
+	s.store.SetClock(func() time.Time { return noon })
+	path := "/api/plan/lines/" + s.addLine(t, line("Gym", 1234))
+	onThe := func(day int) string {
+		return strings.Replace(line("Fitness", 1500), `"monthday":1`, fmt.Sprintf(`"monthday":%d`, day), 1)
+	}
+	for _, body := range []string{line("Gym", 1500), line("Fitness", 1500), onThe(20), onThe(1)} {
+		s.must204(t, "PUT", path, body)
+		got := s.planMonth(t, alex)
+		if x := got.Lines[0].Times[0]; got.Paid != 1234 || x.State != "paid" || x.Day == nil || *x.Day != month.AddDays(1) || s.learned(t) != "" {
+			t.Errorf("after %s: %+v, learned %q", body, got.Lines[0], s.learned(t))
+		}
 	}
 	s.must204(t, "PUT", path+"/tick", fmt.Sprintf(`{"due":%q,"paid":null}`, month))
-	if got := words(); got != "corner power" {
-		t.Errorf("taking it back gave %q", got)
+	if got := s.planMonth(t, alex); got.Paid != 0 || got.Lines[0].Times[0].Day != nil {
+		t.Errorf("taken back: %+v", got.Lines[0])
 	}
-	is("paid")
+}
+
+func TestPlanAPaymentPickedForAnotherLineLeavesTheOneThatKeptIt(t *testing.T) {
+	t.Parallel()
+	s, month := planSite(t)
+	first := "/api/plan/lines/" + s.addLine(t, line("Gym", 1234))
+	s.must204(t, "PUT", first, line("Gym", 1500))
+	second := "/api/plan/lines/" + s.addLine(t, line("Heating", 2200))
+	var payments []model.PlanPayment
+	w := s.do(t, "GET", second+"/payments?due="+string(month), alex, "")
+	if json.Unmarshal(w.Body.Bytes(), &payments) != nil || len(payments) != 1 || payments[0].TicksOff != "Gym" {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	s.must204(t, "PUT", second+"/tick", fmt.Sprintf(`{"due":%q,"paid":true,"payment":%q}`, month, payments[0].ID))
+	if got := s.planMonth(t, alex); got.Paid != 1234 || got.Lines[0].Status == "paid" || got.Lines[1].Status != "paid" {
+		t.Errorf("got %+v", got.Lines)
+	}
 }

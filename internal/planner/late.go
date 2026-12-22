@@ -19,7 +19,7 @@ type Overdue struct {
 	InMonth    bool // the line is due in a month, not on a day
 }
 
-// Late gives the late times to alert of today. A time due before its line was made or changed is none of them.
+// Late gives the late times to alert of today. A time due before its line was made is none of them.
 func (p Plan) Late() []Overdue {
 	from := p.Today.AddDays(-alertUntil)
 	var out []Overdue

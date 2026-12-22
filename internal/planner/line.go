@@ -19,6 +19,7 @@ type Line struct {
 
 	Account string // the account's stable id
 	ByHand  bool
-	Words   string     // the bank's own words for it
-	Created model.Date // made, or last changed in what it expects and when
+	Words   string // the bank's own words for it
+	Created model.Date
+	Changed model.Date // last changed in when it falls due or where it is looked for; empty if never
 }

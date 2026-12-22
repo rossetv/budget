@@ -148,6 +148,39 @@ func TestASharedPlanIsOnlyLookedAtAndTellsNothingOfAnAccountNotSeen(t *testing.T
 	}
 }
 
+func TestAChangedLineKeepsThePaymentFoundByItsAmountAndLearnsNothing(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
+		monthly("Choir", "850.00", 2, map[string]any{"account": "main"}), monthly("Club", "500.00", 2, map[string]any{"account": "main"})}}, &added)
+	var changed planChanged
+	call(t, alex, "change_plan_line", map[string]any{"id": added.Lines[0].ID, "amount": "900.00"}, &changed)
+	if a := changed.After; a == nil || a.Status != "paid" || a.Times[0].Amount.Amount != "850.00" {
+		t.Errorf("after: %+v", a)
+	}
+	stored, err := h.store.Plan(t.Context(), h.alex, h.alex.ID)
+	h.must(err)
+	if stored.Lines[0].Words != "" {
+		t.Errorf("learned %q", stored.Lines[0].Words)
+	}
+
+	// Picked for the other line, it leaves this one.
+	var picks planPayments
+	call(t, alex, "list_plan_line_payments", map[string]any{"id": added.Lines[1].ID, "due": "2027-05-02"}, &picks)
+	i := slices.IndexFunc(picks.Payments, func(p planPayment) bool { return p.Untrusted.TicksOff == "Choir" })
+	if i < 0 {
+		t.Fatalf("payments %+v", picks)
+	}
+	call(t, alex, "tick_plan_line", map[string]any{"id": added.Lines[1].ID, "due": "2027-05-02", "mark": "paid", "payment": picks.Payments[i].ID}, &changed)
+	var plan planAnswer
+	call(t, alex, "get_plan", nil, &plan)
+	if lineNamed(t, plan, "Choir").Status == "paid" || lineNamed(t, plan, "Club").Status != "paid" {
+		t.Errorf("lines %+v", plan.Lines)
+	}
+}
+
 func TestAnotherCurrencyNeverMultipliesALinesAmount(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

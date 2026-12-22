@@ -71,14 +71,15 @@ func (s *server) changePlanLine(w http.ResponseWriter, r *http.Request, me model
 		return err
 	}
 	line.ID = r.PathValue("id")
-	// Asked before the change, while the payment still fits the line.
-	if line.Words == "" {
-		var err error
-		if line.Words, err = s.view.PlanWords(r.Context(), me, line.ID); err != nil {
-			return err
-		}
+	// Asked before the change, while the payments still fit the line.
+	words, found, err := s.view.PlanFound(r.Context(), me, line)
+	if err != nil {
+		return err
 	}
-	if err := s.store.ChangePlanLine(r.Context(), me, line); err != nil {
+	if line.Words == "" {
+		line.Words = words
+	}
+	if err := s.store.ChangePlanLine(r.Context(), me, line, found...); err != nil {
 		return planRefused(w, err)
 	}
 	return noContent(w)
@@ -131,6 +132,7 @@ func (s *server) tickPlanLine(w http.ResponseWriter, r *http.Request, me model.P
 	}
 	var words, from string
 	var day model.Date
+	var holder *model.PlanTick
 	// What was said of a day the line no longer falls due on can still be taken back.
 	if in.Paid != nil {
 		payments, err := s.picks(r, me, in.Due)
@@ -143,7 +145,7 @@ func (s *server) tickPlanLine(w http.ResponseWriter, r *http.Request, me model.P
 				return model.ErrNotFound
 			}
 			in.Amount, words, from = &payments[i].Amount, payments[i].Words, payments[i].Account
-			day = payments[i].Day
+			day, holder = payments[i].Day, payments[i].Holder
 		}
 	}
 	line := r.PathValue("id")
@@ -152,6 +154,12 @@ func (s *server) tickPlanLine(w http.ResponseWriter, r *http.Request, me model.P
 	if in.Paid != nil && !*in.Paid {
 		var err error
 		if wrong, err = s.view.PlanFoundByWords(r.Context(), me, line, in.Due); err != nil {
+			return err
+		}
+	}
+	// A payment ticks off one time only.
+	if holder != nil {
+		if err := s.store.TickPlanLine(r.Context(), me, holder.Line, holder.Due, nil, nil, "", ""); err != nil {
 			return err
 		}
 	}

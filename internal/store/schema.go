@@ -487,6 +487,8 @@ CREATE TABLE plan_lines (
 	by_hand  INTEGER NOT NULL DEFAULT 0 CHECK (by_hand IN (0, 1)),
 	words    TEXT NOT NULL DEFAULT '',
 	created  INTEGER NOT NULL,
+	-- When it last changed in when it falls due or where its payments are looked for, or NULL: no day before is late.
+	changed  INTEGER,
 	place    INTEGER NOT NULL,
 	CHECK (CASE every
 		WHEN 'week' THEN weekday IS NOT NULL AND monthday IS NULL AND start IS NULL
@@ -512,6 +514,8 @@ CREATE TABLE plan_ticks (
 	-- The line's words before this tick taught it others, and those: both NULL for one that taught none.
 	was    TEXT,
 	taught TEXT,
+	-- The due day it was first for, or NULL while that is due: it goes back there when the line's days do.
+	said   TEXT,
 	PRIMARY KEY (line, due)
 ) STRICT;
 `}

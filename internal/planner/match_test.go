@@ -484,6 +484,19 @@ func TestThePaymentOfThePickedDayIsTheOneTaken(t *testing.T) {
 	}
 }
 
+func TestATickKeepsItsPaymentFromOutsideTheWindowOfItsDay(t *testing.T) {
+	t.Parallel()
+	line := monthly5("rent", "Rent", 3000)
+	line.Monthday = 20
+	other := monthly5("club", "Club", 3000)
+	p := Plan{Lines: []Line{line, other}, Accounts: readAccount(out("p", "2027-03-01", 3000, "")), Today: "2027-03-25",
+		Ticks: []Tick{{Line: "rent", Due: "2027-03-20", Paid: true, Amount: cents(3000), Day: "2027-03-01"}}}
+	want := []string{"03-20 paid p 3000 hand", "03-05 late"}
+	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestATickOnADayTheLineIsNotDueSaysNothing(t *testing.T) {
 	t.Parallel()
 	line := monthly5("rent", "Rent", 115000)

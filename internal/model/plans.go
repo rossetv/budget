@@ -47,6 +47,8 @@ type PlanLine struct {
 	ByHand  bool      `json:"by_hand"`
 	Words   string    `json:"words"` // the bank's own words for it; never shown
 	Created time.Time `json:"-"`
+	// Changed is when it last changed in when it falls due or where it is looked for; zero if it never did.
+	Changed time.Time `json:"-"`
 	// KeepAccount, in a change, leaves the line on the account it names, which the page may not know.
 	KeepAccount bool `json:"keep_account"`
 }
@@ -84,7 +86,9 @@ type PlanStore interface {
 	AddPlanLines(ctx context.Context, person Person, lines []PlanLine) (ids []string, err error)
 	// ChangePlanLine puts l in place of the line with its ID, as AddPlanLines would take it, but empty words
 	// keep the learned ones, and the account the line already names stays though it may no longer be seen.
-	ChangePlanLine(ctx context.Context, person Person, l PlanLine) error
+	// found are the times the bank ticked off before the change: they stay ticked off, on the line's new days,
+	// unless it now looks in another account or for money the other way.
+	ChangePlanLine(ctx context.Context, person Person, l PlanLine, found ...PlanTick) error
 	RemovePlanLine(ctx context.Context, person Person, id string) error
 	// TickPlanLine says paid or not of one due time; a nil paid takes back what was said.
 	// account and day are those of the payment the amount was picked from, or empty.

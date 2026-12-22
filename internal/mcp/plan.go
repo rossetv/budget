@@ -448,13 +448,15 @@ func (t *tools) changeLine(ctx context.Context, in changeLineIn) (any, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	// Asked before the change, while the payment still fits the line.
-	if l.Words == "" {
-		if l.Words, err = t.view.PlanWords(ctx, t.me, l.ID); err != nil {
-			return nil, "", err
-		}
+	// Asked before the change, while the payments still fit the line.
+	words, found, err := t.view.PlanFound(ctx, t.me, l)
+	if err != nil {
+		return nil, "", err
 	}
-	if err := t.store.ChangePlanLine(ctx, t.me, l); err != nil {
+	if l.Words == "" {
+		l.Words = words
+	}
+	if err := t.store.ChangePlanLine(ctx, t.me, l, found...); err != nil {
 		return nil, "", planRefused(err)
 	}
 	after, err := t.ownLine(ctx, in.ID)
@@ -563,6 +565,7 @@ func (t *tools) tickLine(ctx context.Context, in tickIn) (any, string, error) {
 	}
 	var words, from string
 	var day model.Date
+	var holder *model.PlanTick
 	// What was said of a day the line no longer falls due on can still be taken back.
 	if paid != nil {
 		payments, err := t.picks(ctx, in.ID, in.Due)
@@ -574,7 +577,8 @@ func (t *tools) tickLine(ctx context.Context, in tickIn) (any, string, error) {
 			if i < 0 {
 				return nil, "", model.ErrNotFound
 			}
-			paidAmount, words, from, day = &payments[i].Amount, payments[i].Words, payments[i].Account, payments[i].Day
+			paidAmount, words, from = &payments[i].Amount, payments[i].Words, payments[i].Account
+			day, holder = payments[i].Day, payments[i].Holder
 		}
 	}
 	before, err := t.ownLine(ctx, in.ID)
@@ -585,6 +589,12 @@ func (t *tools) tickLine(ctx context.Context, in tickIn) (any, string, error) {
 	var wrong bool
 	if paid != nil && !*paid {
 		if wrong, err = t.view.PlanFoundByWords(ctx, t.me, in.ID, model.Date(in.Due)); err != nil {
+			return nil, "", err
+		}
+	}
+	// A payment ticks off one time only.
+	if holder != nil {
+		if err := t.store.TickPlanLine(ctx, t.me, holder.Line, holder.Due, nil, nil, "", ""); err != nil {
 			return nil, "", err
 		}
 	}

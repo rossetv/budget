@@ -12,9 +12,10 @@ type PlanView interface {
 	PlanPayments(ctx context.Context, p Person, line string, due Date) ([]PlanPayment, error)
 	// LatePlanLines gives the late times of the person's own plan that are worth telling them of today.
 	LatePlanLines(ctx context.Context, p Person) ([]LatePlanLine, error)
-	// PlanWords gives the bank's words for the payment that last ticked off the person's own line, for the line
-	// to learn when it is changed; empty for one that has words, or no such payment.
-	PlanWords(ctx context.Context, p Person, line string) (string, error)
+	// PlanFound gives what the bank says of the person's own line that is about to be changed to l. words are for
+	// it to learn, those of the last payment found by its name: empty when it has words or keeps its name and
+	// amount. ticks are the times from last month on that the bank ticked off, each with its payment.
+	PlanFound(ctx context.Context, p Person, l PlanLine) (words string, ticks []PlanTick, err error)
 	// PlanFoundByWords says that the bank's payment ticking off that due time was found by the line's words.
 	PlanFoundByWords(ctx context.Context, p Person, line string, due Date) (bool, error)
 }
@@ -93,6 +94,8 @@ type PlanPayment struct {
 	TicksOff string `json:"ticks_off,omitempty"`
 	Words    string `json:"-"` // what the line learns when this one is picked
 	Account  string `json:"-"` // Account.Hash of the account it is in
+	// Holder is the time kept with this payment by a tick, which gives way when the payment is picked for another.
+	Holder *PlanTick `json:"-"`
 }
 
 // LatePlanLine is one late due time.
