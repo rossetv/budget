@@ -16,6 +16,14 @@ type Category struct {
 	Allowance bool `json:"allowance,omitempty"`
 }
 
+// CategoryUses is what removing a category takes with it.
+type CategoryUses struct {
+	Purchases int  `json:"purchases"` // the ones the person may see
+	Limited   bool `json:"limited"`   // the person's look-back may hide more of them
+	Limit     bool `json:"limit"`
+	Rules     int  `json:"rules"`
+}
+
 // The ids of the built-in categories, as the first schema version that had them seeded them.
 const (
 	CategoryGroceries     int64 = 1

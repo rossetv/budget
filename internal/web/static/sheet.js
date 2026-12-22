@@ -1,7 +1,7 @@
 'use strict';
 // The sheet that comes up from below: one purchase, opened from its row, or a question.
 {
-  const { $, $$, h, icons, move, spring, EASE, day, capital, face, cardMark } = kit;
+  const { $, $$, h, icons, move, fold, spring, EASE, day, capital, face, cardMark } = kit;
   const { view, app, home, pill, wide, buyer } = budget;
 
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
@@ -232,6 +232,9 @@
   const SEARCH = kit.drawing(
     '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"></circle><path d="m13.2 13.2 3.8 3.8"></path></svg>',
   );
+  const PENCIL = kit.drawing(
+    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5h3.2L16 6.7a2.3 2.3 0 0 0-3.2-3.2L4 12.3z"></path><path d="m11.6 4.7 3.2 3.2"></path></svg>',
+  );
   // The text with the part that the search found marked.
   function marked(text, wanted) {
     const at = wanted ? text.toLowerCase().indexOf(wanted) : -1;
@@ -365,7 +368,7 @@
         type: 'button',
         'aria-expanded': 'false',
         'aria-controls': 'category-picker',
-        onclick: () => togglePicker(),
+        onclick: () => showPicker(!open),
       },
       catIconBox,
       h('span.t', h('b', 'Category'), catName),
@@ -375,73 +378,211 @@
 
     const search = h('input.search', {
       type: 'text',
-      placeholder: 'Search categories',
+      placeholder: 'Search or add',
       autocomplete: 'off',
       spellcheck: 'false',
-      enterkeyhint: 'search',
+      enterkeyhint: 'done',
       'aria-label': 'Search categories',
       oninput: () => draw(),
-      onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
+      onkeydown: (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (!editor) $('.catadd', list)?.click();
+      },
     });
-    const searchBox = h('.searchbox', search, SEARCH());
+    // A mouse shows a row's pencil by pointing at it; a finger cannot, so a touch screen has this switch.
+    const editSwitch = h(
+      'button.quiet.catedit',
+      { type: 'button', 'aria-pressed': 'false', onclick: () => showPencils(!picker.classList.contains('editing')) },
+      'Edit',
+    );
     const list = h('.ways.catlist', {
       role: 'radiogroup',
       'aria-label': 'Category',
       'aria-describedby': p.private && 'category-only',
     });
+    let open = false;
     let busy = false;
     let settle = 0;
     let arrowed = false;
+    let editor = null; // the open form, and the row it is in
     list.addEventListener('keydown', (e) => {
-      arrowed = e.key.startsWith('Arrow');
+      arrowed = e.target.name === 'cat' && e.key.startsWith('Arrow');
+    });
+    // The pencils add one stop to the Tab order and not one for each row: the pencil of the row in use.
+    list.addEventListener('focusin', (e) => {
+      const row = e.target.closest('.catrow');
+      $$('.catpen', list).forEach((pen) => (pen.tabIndex = row?.contains(pen) ? 0 : -1));
+    });
+    picker.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !editor) return;
+      e.preventDefault();
+      e.stopPropagation();
+      editor.back();
     });
 
+    function showPencils(on) {
+      picker.classList.toggle('editing', on);
+      editSwitch.setAttribute('aria-pressed', String(on));
+      editSwitch.textContent = on ? 'Done' : 'Edit';
+      if (!on) editor?.close();
+    }
+
     // A pick is a click or tap, or Enter or Space; arrow keys only move through the list.
-    function option(value, picture, name, hint, chosen, wanted) {
+    function option(value, picture, name, chosen, wanted) {
       const input = h('input', { type: 'radio', name: 'cat', checked: chosen, disabled: busy });
-      const pick = () => (choose(value));
       input.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
-        pick();
+        choose(value);
       });
-      const label = h(
-        'label.way.plain',
-        input,
-        h('span.caticon', picture),
-        h('span.t', h('b', marked(name, wanted)), hint && h('span.hint', hint)),
-        h('span.tickbox', icons.tick()),
-      );
       // Every activation, a tap on the label included, ends as one click on the input. An arrow key
       // makes that click too, so it is the only one left out.
       input.addEventListener('click', () => {
         if (arrowed) arrowed = false;
-        else pick();
+        else choose(value);
       });
-      return label;
+      return h(
+        'label.way.plain',
+        input,
+        h('span.caticon', picture),
+        h('span.t', h('b', marked(name, wanted))),
+        h('span.tickbox', icons.tick()),
+      );
+    }
+
+    function categoryRow(c, wanted) {
+      const line = h('.catline');
+      const row = h('.catrow', line);
+      const fill = (now, found) =>
+        line.replaceChildren(
+          option(now.id, kit.catIcon(now.icon), now.name, state.categoryId === now.id, found),
+          h(
+            'button.catpen',
+            { type: 'button', tabindex: '-1', 'aria-label': `Edit ${now.name}`, onclick: () => edit(row, line, now, fill) },
+            PENCIL(),
+          ),
+        );
+      fill(c, wanted);
+      return row;
+    }
+
+    function addRow(typed) {
+      const line = h('.catline');
+      const row = h('.catrow', line);
+      line.append(
+        h(
+          'button.catadd',
+          { type: 'button', onclick: () => edit(row, line, null) },
+          h('span.caticon', icons.plus()),
+          h('b', `Add “${typed}”`),
+        ),
+      );
+      return row;
+    }
+
+    // Opens the form in the place of a row's line; the row folds back when it is done.
+    function edit(row, line, category, fill) {
+      if (busy) return;
+      editor?.close();
+      const holder = h('.catform', { hidden: true });
+      const close = () => {
+        editor = null;
+        fold(line, true);
+        fold(holder, false).then((done) => done && holder.remove());
+      };
+      const form = budget.categoryForm({
+        category,
+        typed: search.value.trim(),
+        income,
+        refused,
+        cancelled: () => {
+          close();
+          (category ? $('.catpen', line) : search).focus({ preventScroll: true });
+        },
+        saved: async (now) => {
+          const known = new Set(categoriesOf().map((c) => c.id));
+          await readCategories();
+          if (!category) {
+            const added = categoriesOf().find((c) => !known.has(c.id) && c.name === now.name);
+            if (!added) return draw();
+            showPicker(false);
+            catBtn.focus();
+            return choose(added.id);
+          }
+          if (state.categoryId === category.id) state.category = now.name;
+          paintButton();
+          fill({ ...category, ...now });
+          close();
+          $('.catpen', line).focus({ preventScroll: true });
+        },
+        removed: async () => {
+          await readCategories();
+          if (state.categoryId === category.id) Object.assign(state, { category: '', categoryId: 0 });
+          paintButton();
+          editor = null;
+          catBtn.focus({ preventScroll: true });
+          await fold(row, false);
+          if (!editor) draw();
+        },
+      });
+      editor = { close, back: form.back };
+      holder.append(form.form);
+      row.append(holder);
+      fold(line, false);
+      fold(holder, true);
+      follow(holder);
+      form.focus();
+    }
+
+    // Keeps a form in view while it grows and the list makes room for it.
+    function follow(holder) {
+      const end = performance.now() + 420;
+      const step = () => {
+        if (!holder.isConnected || holder.inert) return;
+        holder.scrollIntoView({ block: 'nearest' });
+        if (performance.now() < end) requestAnimationFrame(step);
+      };
+      step();
+    }
+
+    // The page under the sheet takes no news until the sheet closes, so the list takes its own.
+    async function readCategories() {
+      const { categories } = await kit.api('GET', '/api/period?ago=0');
+      view.page.categories = categories;
+      budget.reread();
     }
 
     function draw() {
-      const wanted = search.value.trim().toLowerCase();
-      const current = state.categoryId;
-      const rows = [];
-      const add = (value, ...rest) => rows.push(option(value, ...rest, current === value, wanted));
-      for (const c of categoriesOf()) {
-        if (!!c.income === income && (!wanted || c.name.toLowerCase().includes(wanted))) add(c.id, kit.catIcon(c.icon), c.name, '');
+      editor = null;
+      const typed = search.value.trim();
+      const wanted = typed.toLowerCase();
+      const mine = categoriesOf().filter((c) => !!c.income === income);
+      const rows = mine.filter((c) => c.name.toLowerCase().includes(wanted)).map((c) => categoryRow(c, wanted));
+      if ('uncategorised'.includes(wanted)) {
+        rows.push(h('.catrow', option(0, icons.uncat(), 'Uncategorised', !state.categoryId, wanted)));
       }
-      if (!wanted || 'uncategorised'.includes(wanted)) add(0, icons.uncat(), 'Uncategorised', '');
-      list.replaceChildren(...(rows.length ? rows : [h('p.catempty', `No category called “${search.value.trim()}”.`)]));
+      const same = categoriesOf().find((c) => c.name.toLowerCase() === wanted);
+      if (same && !!same.income !== income) {
+        rows.push(h('p.catempty', `“${same.name}” is ${income ? 'a spending' : 'an income'} category.`));
+      } else if (wanted && !same && wanted !== 'uncategorised') rows.push(addRow(typed));
+      list.replaceChildren(...rows);
     }
 
-    if (p.private) picker.append(h('p.onlyone', { id: 'category-only' }, 'This changes only this transaction.'));
-    picker.append(searchBox, list);
+    picker.append(
+      h(
+        '.catbody',
+        p.private && h('p.onlyone', { id: 'category-only' }, 'This changes only this transaction.'),
+        h('.cattop', h('.searchbox', search, SEARCH()), editSwitch),
+        list,
+      ),
+    );
 
-    function paint() {
+    function paintButton() {
       const chosen = categoryOf(state.categoryId);
       catIconBox.replaceChildren(state.categoryId && chosen ? kit.catIcon(chosen.icon) : icons.uncat());
       catIconBox.classList.toggle('unset', !state.categoryId);
       catName.textContent = state.categoryId ? state.category || chosen?.name || '' : 'Uncategorised';
-      if (!picker.hidden) draw();
     }
 
     async function choose(categoryId) {
@@ -458,25 +599,30 @@
         budget.reread();
         // The tick shows for a moment before the list folds away.
         clearTimeout(settle);
-        settle = setTimeout(() => !picker.hidden && togglePicker(), 380);
+        settle = setTimeout(() => showPicker(false), 380);
       } catch (failure) {
         refused(failure);
       } finally {
         busy = false;
         list.removeAttribute('aria-busy');
-        paint();
+        paintButton();
+        if (open) draw();
         if (inList) catBtn.focus();
       }
     }
 
-    function togglePicker() {
-      picker.hidden = !picker.hidden;
-      catBtn.setAttribute('aria-expanded', String(!picker.hidden));
-      paint();
-      if (picker.hidden) return;
-      search.value = '';
-      draw();
-      reveal();
+    function showPicker(show) {
+      clearTimeout(settle);
+      if (show === open) return;
+      open = show;
+      catBtn.setAttribute('aria-expanded', String(open));
+      if (open) {
+        search.value = '';
+        showPencils(false);
+        draw();
+      }
+      fold(picker, open);
+      if (open) reveal();
     }
 
     // Shows the chosen option in the list alone: scrollIntoView would also move the outer sheet body.
@@ -489,7 +635,7 @@
       if (row.bottom > box.bottom) list.scrollTop = row.top - box.top - box.height / 2 + row.height / 2;
     }
 
-    paint();
+    paintButton();
 
     // ---- whether it counts in the totals
 
@@ -539,9 +685,6 @@
 
     // ---- a note of its own, and a picture of the receipt
 
-    const NOTE = kit.drawing(
-      '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5h3.2L16 6.7a2.3 2.3 0 0 0-3.2-3.2L4 12.3z"></path><path d="m11.6 4.7 3.2 3.2"></path></svg>',
-    );
     let savedNote = p.note || '';
     const note = h('textarea.notefield', {
       rows: 1,
@@ -586,7 +729,7 @@
       saveName();
       saveNote();
     };
-    const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
+    const noteRow = h('label.noterow', h('span.caticon', PENCIL()), note);
     requestAnimationFrame(fit);
 
     let receipt = p.receipt || '';

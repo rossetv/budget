@@ -67,7 +67,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/purchases/{id}/excluded` | site | person | `{"excluded": bool}` | 204; 400 with field `excluded` when missing; 409 when the row is locked; 403 and 404 as above |
 | `POST /api/categories` | site | person | `CategoryInput`, with `income` for a category of money in | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
-| `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised |
+| `GET /api/categories/{id}/uses` | site | person | | `CategoryUses`: the purchases in it that the person may see (`limited` when their look-back may hide more), whether it has a limit, and its number of rules; 404 |
+| `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised; its limit and its rules go |
 | `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
 | `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
 | `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
@@ -359,7 +360,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 ## Categories and merchants
 
 - A category is a name of 1 to 30 characters and one of `CategoryIcons`, on the spending list or, with `income`, the income list (`DefaultCategories` holds only spending categories; the income ones, Budget allowance, Salary, Interest, Gifts and Other income, are added by a store migration, under a suffixed name such as `Salary (income)` where the plain one was taken). Names are unique across both lists. The category a matched top-up takes has `allowance`. A payer remembers an income category as a shop remembers a spending one. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Any person changes the list; it is the household's.
-- A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`.
+- A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`. Its limit and its rules are deleted with it. Nothing comes back when a category of the same name is added.
 - A purchase's category is its own pick (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), else the category remembered for its merchant (`Merchants`), else uncategorised. `Purchase.Category` and `CategoryID` are the result.
 - A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none). `receiptKind` is `photo`, `pdf` or empty. `categorySet` says who set the category shown: `person`, `claude`, `rule`, `frozen` (pinned for the merchant), `shop` (the shop's or payer's default shows) or `none`. A purchase with its own category row reads that row's setter, even when its category does not fit the flow and none shows; with no own row it reads `shop` or `none`, and a top-up reads `none` even while the allowance category shows. It has no `ownCategory` or `merchantCategoryId`.
@@ -528,8 +529,11 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - Details come with each purchase, so opening one asks the server for nothing. With several `accounts`, it
   names the account. The sheet shows the merchant's custom name in its heading and the bank's own name under
   `Merchant:` once renamed, and lets a person rename the merchant, choose the purchase's category (the list
-  of categories comes with the page) or make that category the merchant's default. The list row shows the
-  category under the name when it has one.
+  of categories comes with the page). The list row shows the category under the name when it has one.
+- Categories are added, renamed, given a picture and removed in that list and nowhere else. A name that is not
+  in it can be added, and is then the purchase's. What is added from money in is an income category, from any
+  other purchase a spending one. Each row's pencil shows under a mouse or with the keyboard, and on a touch
+  screen after `Edit`. Removing asks first and says what `uses` answers.
 - The `/connect` pages lead back with `connect=` in the address: `done`, `added` (another bank, whose accounts
   are to be ticked), `cancelled`, `failed` or `no-account`. They lead to `/setup` while setup is unfinished,
   otherwise to `/`.
