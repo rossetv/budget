@@ -125,6 +125,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("DELETE /api/push", s.person(s.removePush))
 	mux.Handle("POST /api/push/check", s.person(s.checkPush))
 	mux.Handle("POST /api/categories", s.person(s.addCategory))
+	mux.Handle("GET /api/categories/{id}/uses", s.person(s.categoryUses))
 	mux.Handle("PATCH /api/categories/{id}", s.person(s.changeCategory))
 	mux.Handle("DELETE /api/categories/{id}", s.person(s.removeCategory))
 	mux.Handle("PATCH /api/merchants", s.person(s.renameMerchant))
