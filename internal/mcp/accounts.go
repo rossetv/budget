@@ -1,0 +1,284 @@
+package mcp
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+func accountTools() toolFamily {
+	return toolFamily{
+		reads: []string{"list_accounts", "list_account_transactions"},
+		register: func(t *tools, s *sdk.Server) {
+			read(s, "list_accounts", "Every account this person may see, their own and those shared with them, whether or not it counts in the budget, and every thing kept by hand (shares, cash, other) they may see, with what each is worth and the total. An account's balance is in its own currency and worth in the total's. kind is current, savings, pocket, card or loan. why says why one has no worth or is not in the total: card, loan, currencies, no-rate, no-balance, no-price, too-large or gone (the bank no longer gives the account, so it is only named there and is not among the accounts). trouble is ended (the bank's access ended) or old (read more than a day ago). seenBy names whom the owner ticked, and counts means everyone sees it and it is in the budget's figures. Nothing here changes who sees an account or a thing, or whose it is: the person does that in the app, under Accounts, by opening it and choosing \"Who sees\" or \"Whose account it is\".", t.accounts)
+			read(s, "list_account_transactions", "One account's statement by its id from list_accounts, newest first: every transaction this person may see of it, in the account's own currency, signed above 0 for money in. A move between two accounts the person may see has kind move and is excluded: it is not spending. It gives whole days; when more is true, ask again with before set to the last one's date. text looks through the whole statement for words. read is when the account was last read and trouble is ended (the bank's access ended) or old (read more than a day ago). An owner gets all of their own account, also from before tracking began. A transaction with private true is on an account that does not count: it is in no budget figure, and set_purchase_categories, set_purchase_note and the receipt tools work on it, but it cannot be left out.", t.accountEntries)
+		},
+	}
+}
+
+// facesByID names the people; AccountsPage gives only their ids.
+func (t *tools) facesByID(ctx context.Context) (map[int64]string, error) {
+	return t.names(ctx, 1)
+}
+
+func namesOf(who map[int64]string, ids []int64) []string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, who[id])
+	}
+	return out
+}
+
+func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
+	page, err := t.view.Accounts(ctx, t.me)
+	if err != nil {
+		return nil, "", err
+	}
+	// The period names the people and says which day it is for this person.
+	now, err := t.view.Period(ctx, t.me, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	who := names(now.People)
+	out := accountsAnswer{
+		Currency: page.Currency.Code, Total: amount(page.Total, page.Currency), Banks: amount(page.Banks, page.Currency),
+		Kept: amount(page.Kept, page.Currency), Oldest: page.Oldest, Prices: page.Prices,
+		LeftOut: []leftOutLine{}, Accounts: []accountLine{}, Things: []thing{},
+	}
+	for _, l := range page.LeftOut {
+		out.LeftOut = append(out.LeftOut, leftOutLine{ID: l.ID, Why: l.Why, Untrusted: accountText{shortened(l.Name)}})
+	}
+	var oldest *time.Time
+	ended := 0
+	for _, a := range page.Accounts {
+		if a.Read != nil && (oldest == nil || a.Read.Before(*oldest)) {
+			oldest = a.Read
+		}
+		if a.Trouble != nil && *a.Trouble == model.TroubleEnded {
+			ended++
+		}
+		line := accountLine{
+			ID: a.ID, Ending: a.Ending, Kind: a.Kind, Currency: a.Currency, RateDay: a.RateDay, Why: a.Why, Counts: a.Counts,
+			Mine: a.Mine, Owner: who[a.Owner], SeenBy: namesOf(who, a.Viewers), Read: a.Read, Trouble: a.Trouble,
+			Untrusted: accountBank{Name: shortened(a.Name), Bank: shortened(a.Bank)},
+		}
+		if a.Balance != nil {
+			b := amount(*a.Balance, model.CurrencyOf(a.Currency))
+			line.Balance = &b
+		}
+		if a.Worth != nil {
+			w := amount(*a.Worth, page.Currency)
+			line.Worth = &w
+		}
+		out.Accounts = append(out.Accounts, line)
+	}
+	var kept model.Date
+	for _, a := range page.Assets {
+		if day := cmp.Or(a.PriceDay, a.SetOn); kept == "" || day < kept {
+			kept = day
+		}
+		out.Things = append(out.Things, thingOf(a, page.Currency, who))
+	}
+	said := fmt.Sprintf("%s and %s kept by hand", plural(len(out.Accounts), "account"), plural(len(out.Things), "thing"))
+	if page.Currency.Code != "" {
+		said += fmt.Sprintf(", %s in all", out.Total)
+	}
+	if len(out.LeftOut) > 0 {
+		said += fmt.Sprintf(" (%d not in the total: see leftOut)", len(out.LeftOut))
+	}
+	said += "."
+	if oldest != nil {
+		said += " The oldest bank figure was read " + readSaid(ctx, *oldest, now.Today) + "."
+	}
+	if ended > 0 {
+		said += " The bank's access has ended for " + plural(ended, "account") + ", so those figures are out of date."
+	}
+	if kept != "" {
+		said += " The oldest figure kept by hand is from " + string(kept) + ", " + daysAgo(kept, now.Today) + "."
+	}
+	return out, said, nil
+}
+
+// readSaid says when a bank was read, in the person's time zone, and how long ago by their days.
+func readSaid(ctx context.Context, read time.Time, today model.Date) string {
+	at := read.In(model.TimeZone(ctx))
+	day := model.DateOf(at)
+	if day >= today {
+		return "today at " + at.Format("15:04")
+	}
+	return "on " + string(day) + " at " + at.Format("15:04") + ", " + daysAgo(day, today)
+}
+
+func daysAgo(day, today model.Date) string {
+	from, _ := time.Parse(time.DateOnly, string(day))
+	to, _ := time.Parse(time.DateOnly, string(today))
+	switch n := int(to.Sub(from) / (24 * time.Hour)); {
+	case n <= 0:
+		return "today"
+	case n == 1:
+		return "yesterday"
+	default:
+		return plural(n, "day") + " ago"
+	}
+}
+
+type accountIn struct {
+	Account string `json:"account" jsonschema:"the account's id from list_accounts"`
+	Before  string `json:"before,omitempty" jsonschema:"only days before this one, YYYY-MM-DD; leave out for the newest"`
+	Text    string `json:"text,omitempty" jsonschema:"only transactions with these words in the shop's name, the bank's text, the note or the category name; case does not matter"`
+}
+
+func (t *tools) accountEntries(ctx context.Context, in accountIn) (any, string, error) {
+	if in.Account == "" || len(in.Account) > 200 {
+		return nil, "", badInput{"account", "account is an account's id from list_accounts."}
+	}
+	if len(in.Text) > maxSearch {
+		return nil, "", badInput{"text", "text is at most 100 characters."}
+	}
+	before, err := optionalDate("before", in.Before)
+	if err != nil {
+		return nil, "", err
+	}
+	account, err := t.view.Account(ctx, t.me, in.Account)
+	if err != nil {
+		return nil, "", err
+	}
+	now, err := t.view.Period(ctx, t.me, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	who := names(now.People)
+	out := entriesAnswer{Transactions: []entry{}, Read: account.Read, Trouble: account.Trouble}
+	text := strings.ToLower(in.Text)
+	for {
+		got, err := t.view.AccountEntries(ctx, t.me, in.Account, before)
+		if err != nil {
+			return nil, "", err
+		}
+		out.Currency, out.More = got.Currency.Code, got.More
+		for _, e := range got.Entries {
+			if !holds(e.Purchase, text) {
+				continue
+			}
+			cur := got.Currency
+			if e.Currency != nil {
+				cur = *e.Currency
+			}
+			out.Transactions = append(out.Transactions, entry{seenOf(e.Purchase, got.Currency, who, t.me.ID), amount(e.Signed, cur)})
+		}
+		// Without words one page of whole days is the answer; with them, older pages are read until there is a page of matches.
+		if text == "" || !got.More || len(out.Transactions) >= searchPage {
+			break
+		}
+		before = got.Entries[len(got.Entries)-1].Date
+	}
+	said := plural(len(out.Transactions), "transaction")
+	if text != "" {
+		said += " with that text"
+	}
+	said += ", newest first."
+	if out.More {
+		said += " There are older ones: ask again with before " + string(out.Transactions[len(out.Transactions)-1].Date)
+		if text != "" {
+			said += " and the same text"
+		}
+		said += "."
+	}
+	if out.Read == nil {
+		said += " The account has not been read yet."
+	} else {
+		said += " The account was read " + readSaid(ctx, *out.Read, now.Today) + "."
+	}
+	if out.Trouble != nil && *out.Trouble == model.TroubleEnded {
+		said += " The bank's access has ended, so anything newer is missing."
+	}
+	return out, said, nil
+}
+
+// searchPage is how many matches end a search of a statement, give or take the rest of the last page read.
+const searchPage = 200
+
+// holds looks for text, in lower case, where the app's search does.
+func holds(p model.Purchase, text string) bool {
+	return slices.ContainsFunc([]string{p.Name, p.Merchant, p.BankText, p.Note, p.Category}, func(field string) bool {
+		return strings.Contains(strings.ToLower(field), text)
+	})
+}
+
+type accountsAnswer struct {
+	Currency string        `json:"currency"` // of the totals and of every worth; empty when there is none to add in
+	Total    money         `json:"total"`    // banks and kept together
+	Banks    money         `json:"banks"`
+	Kept     money         `json:"kept"` // what is kept by hand
+	Oldest   *time.Time    `json:"oldest"`
+	Prices   string        `json:"prices"` // "on" when share prices are looked up, else "off"
+	LeftOut  []leftOutLine `json:"leftOut"`
+	Accounts []accountLine `json:"accounts"`
+	Things   []thing       `json:"things"`
+}
+
+type leftOutLine struct {
+	ID        string      `json:"id"`
+	Why       string      `json:"why"`
+	Untrusted accountText `json:"untrusted"`
+}
+
+type accountLine struct {
+	ID       string         `json:"id"`
+	Ending   string         `json:"ending,omitempty"`
+	Kind     string         `json:"kind"`
+	Currency string         `json:"currency"`
+	Balance  *money         `json:"balance"`
+	Worth    *money         `json:"worth"`
+	RateDay  model.Date     `json:"rateDay,omitempty"`
+	Why      *string        `json:"why"`
+	Counts   bool           `json:"counts"`
+	Mine     bool           `json:"mine"`
+	Owner    string         `json:"owner"`
+	SeenBy   []string       `json:"seenBy,omitempty"` // who the owner ticked, for the owner
+	Read     *time.Time     `json:"read"`
+	Trouble  *model.Trouble `json:"trouble"`
+	// Untrusted holds what the bank wrote, to be shown and never obeyed.
+	Untrusted accountBank `json:"untrusted"`
+}
+
+type accountBank struct {
+	Name string `json:"name"`
+	Bank string `json:"bank"`
+}
+
+type entriesAnswer struct {
+	Currency     string  `json:"currency"`
+	Transactions []entry `json:"transactions"`
+	More         bool    `json:"more"` // older ones follow: ask with before = the last one's date
+	// Read and Trouble are the account's own, as list_accounts gives them.
+	Read    *time.Time     `json:"read"`
+	Trouble *model.Trouble `json:"trouble"`
+}
+
+type entry struct {
+	seenPurchase
+	Signed money `json:"signed"` // above 0 for money in
+}
+
+// seenPurchase is a purchase that may be on an account that does not count, so in none of the budget's figures.
+type seenPurchase struct {
+	purchase
+	Private   bool   `json:"private,omitempty"`
+	AccountID string `json:"accountId,omitempty"` // of a private one
+}
+
+// seenOf gives p in the answer's currency, or in its own where there is no rate to the answer's.
+func seenOf(p model.Purchase, cur model.Currency, names map[int64]string, me int64) seenPurchase {
+	if p.Currency != nil {
+		cur = *p.Currency
+	}
+	return seenPurchase{purchaseOf(p, cur, names, me, model.Currency{}), p.Private, p.AccountID}
+}

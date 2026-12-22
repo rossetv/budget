@@ -122,9 +122,23 @@ func TestClaudeIsNeverGivenWhatTrackingLeavesOut(t *testing.T) {
 			t.Errorf("%s: %+v", tool, r)
 		}
 	}
+	// Its account is Alex's, so the account page shows it to Alex, and so does Claude. It stays out of the
+	// budget's lists, and nothing about it can be changed.
+	var own onePurchase
+	if _, failed := call(t, alex, "get_purchase", map[string]any{"id": old}, &own); failed || own.Purchase.ID != old || own.Purchase.Private {
+		t.Errorf("the owner of the account gets %+v", own.Purchase)
+	}
+	var noted refusal
+	if _, failed := call(t, alex, "set_purchase_note", map[string]any{"purchase_id": old, "note": "mine"}, &noted); !failed || noted.Error.Code != model.ProblemNotFound {
+		t.Errorf("a note on a purchase the budget leaves out: %+v", noted)
+	}
+
+	everything := model.LookBackEverything
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{LookBack: &everything}))
+	sam := h.claude("sam@example.com")
 	var hidden, never refusal
-	call(t, alex, "get_purchase", map[string]any{"id": old}, &hidden)
-	call(t, alex, "get_purchase", map[string]any{"id": "no-such-purchase"}, &never)
+	call(t, sam, "get_purchase", map[string]any{"id": old}, &hidden)
+	call(t, sam, "get_purchase", map[string]any{"id": "no-such-purchase"}, &never)
 	if hidden != never || hidden.Error.Code != model.ProblemOutOfReach {
 		t.Errorf("a hidden purchase %+v can be told from none %+v", hidden, never)
 	}

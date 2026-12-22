@@ -19,6 +19,11 @@ const maxChanges = 50
 
 const shared = " This is a real change, shared by the whole household, not a draft."
 
+// followsAtOnce completes "no purchase already there changed", which is true of the budget's purchases only.
+const followsAtOnce = " This person's private purchases with no category of their own follow it at once."
+
+const privateToo = " A purchase with private true (on an account that does not count) is changed the same way, and seen only by those who see that account."
+
 func (t *tools) categoryWrites(s *sdk.Server) {
 	writeSchema(s, "create_category", categorySchema(map[string]any{
 		"name":   map[string]any{"type": "string", "description": "1 to 30 characters"},
@@ -28,10 +33,10 @@ func (t *tools) categoryWrites(s *sdk.Server) {
 		"id":   map[string]any{"type": "integer", "description": "the category's id from list_categories"},
 		"name": map[string]any{"type": "string", "description": "the new name, 1 to 30 characters"},
 	}, "id"), "Rename a category on either list, change its icon, or both, by its id from list_categories."+shared+" Its purchases stay in it. The answer says what it was and what it is now; if nothing differs it says nothing changed.", false, t.changeCategory)
-	write(s, "delete_category", "Delete a category of either list by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists the purchases this person can see that showed it (chosen for themselves or taken from their shop's default) and the shops they can see that had it as default. After create_category, put purchases back with set_purchase_categories, which changes only those purchases and never a shop's default, then use set_merchant_category to set each shop's default as you want it.", true, t.deleteCategory)
-	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised, or \"shop\" to take the purchase's own category away so that it follows its shop's default again. Spending and refunds take a category of the spending list, money in one of the income list (income true in list_categories); a purchase given one of the other list fails on its own with that said. Only the purchase itself changes: no shop's default ever moves and no other purchase of the shop is touched; set_merchant_category is how to change a shop's default. Each purchase shows who set its category as categorySource, and in before and after as source (person, claude, rule, frozen, shop or none), so a person's or a rule's pick can be seen before it is replaced.", maxChanges)+shared+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now (category and source), the ones that already had it as their own, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back; putting back restores the category, recorded as Claude's pick.", false, t.setPurchaseCategories)
-	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of this person's purchases show it.", false, t.renameMerchant)
-	write(s, "set_merchant_category", "Set what a shop's later purchases start with, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove it. With a spending category it is what the shop's spending starts with; with an income category it is what money in from that payer starts with, and it is refused for a shop this person sees no money in from. \"none\" removes the spending default, and the payer default too when one is stored. No purchase already there changes."+shared+" The answer says the category before and after.", false, t.setMerchantCategory)
+	write(s, "delete_category", "Delete a category of either list by its id from list_categories."+shared+" Every purchase that had it chosen for itself, and every shop that had it as its default, loses it, including ones this person cannot see. The answer lists the purchases this person can see that showed it (chosen for themselves or taken from their shop's default), of the budget and of accounts that do not count, and the shops they can see that had it as default. After create_category, put purchases back with set_purchase_categories, which changes only those purchases and never a shop's default, then use set_merchant_category to set each shop's default as you want it.", true, t.deleteCategory)
+	write(s, "set_purchase_categories", fmt.Sprintf("Put a category on purchases, up to %d in one call, each by its id from a list of purchases. For each, category is a category id from list_categories as a string, \"none\" to make it uncategorised, or \"shop\" to take the purchase's own category away so that it follows its shop's default again. Spending and refunds take a category of the spending list, money in one of the income list (income true in list_categories); a purchase given one of the other list fails on its own with that said. Only the purchase itself changes: no shop's default ever moves and no other purchase of the shop is touched; set_merchant_category is how to change a shop's default. Each purchase shows who set its category as categorySource, and in before and after as source (person, claude, rule, frozen, shop or none), so a person's or a rule's pick can be seen before it is replaced.", maxChanges)+shared+privateToo+" Every category id is checked first and a wrong one refuses the whole call, as does naming one purchase twice. Then each purchase goes through on its own: the answer lists the ones changed with what each was and is now (category and source), the ones that already had it as their own, and the ones that failed with why (a purchase this person cannot see is reported as not found). Each before value's put is what to send as category to put that purchase back; putting back restores the category, recorded as Claude's pick.", false, t.setPurchaseCategories)
+	write(s, "rename_merchant", "Set the name shown for a shop, for every purchase from it. merchant is the bank's own name for the shop as purchases show it; an empty name goes back to the bank's own."+shared+" The answer says the custom name before and after and how many of the budget's purchases that this person can see show it.", false, t.renameMerchant)
+	write(s, "set_merchant_category", "Set what a shop's later purchases start with, by the bank's own name for it as purchases show it. category is a category id as a string, or \"none\" to remove it. With a spending category it is what the shop's spending starts with; with an income category it is what money in from that payer starts with, and it is refused for a shop this person sees no money in from. \"none\" removes the spending default, and the payer default too when one is stored. No purchase of the budget already there changes."+followsAtOnce+shared+" The answer says the category before and after.", false, t.setMerchantCategory)
 }
 
 type categoryRef struct {
@@ -215,21 +220,34 @@ func (t *tools) deleteCategory(ctx context.Context, in categoryID) (any, string,
 	if err != nil {
 		return nil, "", err
 	}
+	// Only this person's own view of the accounts that do not count: nothing may tell of anyone else's.
+	private, currency, err := t.view.Private(ctx, t.me, func(model.Entry) bool { return true })
+	if err != nil {
+		return nil, "", err
+	}
 	sum, err := t.view.MerchantSummary(ctx, t.me, "", "")
 	if err != nil {
 		return nil, "", err
 	}
 	out := categoryDeleted{Deleted: refOf(c), Purchases: []lostPurchase{}, PurchaseIDs: []string{}, Merchants: []lostMerchant{}}
-	shown, basis := all.Purchases, all.Basis
-	for _, f := range shown {
+	lost := func(f model.Purchase, cur model.Currency) {
 		if f.CategoryID != c.ID {
-			continue
+			return
+		}
+		if f.Currency != nil {
+			cur = *f.Currency
 		}
 		out.PurchasesTotal++
 		out.PurchaseIDs = append(out.PurchaseIDs, f.ID)
 		if len(out.Purchases) < maxRows {
-			out.Purchases = append(out.Purchases, lostPurchase{ID: f.ID, Date: f.Date, Amount: amount(f.Amount, basis.Currency), Untrusted: lostNames{shortened(f.Name)}})
+			out.Purchases = append(out.Purchases, lostPurchase{ID: f.ID, Date: f.Date, Amount: amount(f.Amount, cur), Untrusted: lostNames{shortened(f.Name)}})
 		}
+	}
+	for _, f := range all.Purchases {
+		lost(f.Purchase, all.Currency)
+	}
+	for _, f := range private {
+		lost(f, currency)
 	}
 	for _, m := range sum.Merchants {
 		if m.CategoryID == in.ID {
@@ -371,7 +389,7 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 		}
 		seen[id] = true
 	}
-	found, err := t.view.PurchasesByID(ctx, t.me, ids)
+	found, err := t.lookup(ctx, ids)
 	if err != nil {
 		return nil, "", err
 	}
@@ -391,7 +409,7 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 		case c.Category == toShop:
 			err = t.store.ClearPurchaseCategory(ctx, c.PurchaseID)
 		default:
-			err = t.store.SetPurchaseCategoryOnly(ctx, c.PurchaseID, pick)
+			err = t.store.SetPurchaseCategoryOnly(ctx, c.PurchaseID, pick, model.SourceClaude)
 		}
 		if err != nil {
 			out.Failed = append(out.Failed, failedPurchase{c.PurchaseID, t.whyFailed(ctx, err)})
@@ -404,7 +422,7 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 		for i, c := range out.Changed {
 			changedIDs[i] = c.PurchaseID
 		}
-		if now, err := t.view.PurchasesByID(ctx, t.me, changedIDs); err == nil {
+		if now, err := t.lookup(ctx, changedIDs); err == nil {
 			for i := range out.Changed {
 				if now[i].Found != nil {
 					st := stateOf(now[i].Found.Purchase)
@@ -418,6 +436,36 @@ func (t *tools) setPurchaseCategories(ctx context.Context, in purchaseChanges) (
 		said = "Nothing changed: every purchase already had it."
 	}
 	return out, said, nil
+}
+
+// lookup is View.PurchasesByID with the purchases of accounts that do not count, which this person may change
+// too. A row of a counted account that the budget leaves out stays unfound: a change to it would be shared.
+func (t *tools) lookup(ctx context.Context, ids []string) ([]view.Lookup, error) {
+	found, err := t.view.PurchasesByID(ctx, t.me, ids)
+	if err != nil {
+		return nil, err
+	}
+	missing := map[string]bool{}
+	for _, l := range found {
+		if l.Found == nil {
+			missing[l.ID] = true
+		}
+	}
+	if len(missing) == 0 {
+		return found, nil
+	}
+	private, _, err := t.view.Private(ctx, t.me, func(e model.Entry) bool { return missing[e.ID()] })
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range private {
+		for i := range found {
+			if found[i].ID == p.ID {
+				found[i].Found = &view.Found{Purchase: p, Source: view.SourceOf(p)}
+			}
+		}
+	}
+	return found, nil
 }
 
 // whyFailed says why one purchase failed. A purchase this person cannot see and one that does not exist are
@@ -553,7 +601,7 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 					return nil, "", err
 				}
 				out := merchantDefault{Untrusted: merchantName{shortened(in.Merchant)}, Before: payerRef(list, d.Payer), Changed: true}
-				return out, "Money in from this payer now starts uncategorised; none already there changed.", nil
+				return out, "Money in from this payer now starts uncategorised; none of the budget's already there changed." + followsAtOnce, nil
 			}
 			payer = d.Payer
 		}
@@ -580,16 +628,16 @@ func (t *tools) setMerchantCategory(ctx context.Context, in merchantCategory) (a
 	}
 	out.Changed = true
 	if after == nil {
-		said := "The shop's later purchases start uncategorised; none already there changed."
+		said := "The shop's later purchases start uncategorised; none of the budget's already there changed." + followsAtOnce
 		if payer != nil {
 			if err := t.store.SetPayerCategory(ctx, row.Key, nil); err != nil {
 				return nil, "", err
 			}
-			said = "The shop's later purchases and the money in from it both start uncategorised; none already there changed."
+			said = "The shop's later purchases and the money in from it both start uncategorised; none of the budget's already there changed." + followsAtOnce
 		}
 		return out, said, nil
 	}
-	return out, fmt.Sprintf("The shop's later purchases start with the category with id %d; none already there changed.", after.ID), nil
+	return out, fmt.Sprintf("The shop's later purchases start with the category with id %d; none of the budget's already there changed.", after.ID) + followsAtOnce, nil
 }
 
 // setPayerCategory sets the income category that money in from a payer starts with. A shop the person sees
@@ -613,7 +661,7 @@ func (t *tools) setPayerCategory(ctx context.Context, merchant string, want int6
 		return nil, "", err
 	}
 	out.Changed = true
-	return out, fmt.Sprintf("Money in from this payer later starts with the income category with id %d; none already there changed.", want), nil
+	return out, fmt.Sprintf("Money in from this payer later starts with the income category with id %d; none of the budget's already there changed.", want) + followsAtOnce, nil
 }
 
 func payerRef(list []model.Category, id *int64) *categoryRef {

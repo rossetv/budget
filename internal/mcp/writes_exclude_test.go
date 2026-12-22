@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -92,5 +93,25 @@ func TestExcludingATransactionBeyondTheLookBackIsNotFoundAndStaysAsItWas(t *test
 	h.must(err)
 	if l.Purchases[0].Excluded {
 		t.Error("the transaction beyond the look-back was excluded")
+	}
+}
+
+func TestLeavingOutAPrivatePurchaseSaysWhyOnlyToWhoSeesIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.samsOwn()
+	why := func(email, id string) string {
+		var out exclusionsChanged
+		call(t, h.claude(email), "set_exclusions", map[string]any{"changes": []map[string]any{{"id": id, "excluded": true}}}, &out)
+		if len(out.Changed) != 0 || len(out.Unchanged) != 0 || len(out.Failed) != 1 {
+			t.Fatalf("%s: %+v", email, out)
+		}
+		return out.Failed[0].Why
+	}
+	if got := why("sam@example.com", id); !strings.Contains(got, "does not count in the shared budget") {
+		t.Errorf("the owner is told %q", got)
+	}
+	if hidden, never := why("alex@example.com", id), why("alex@example.com", "no-such-purchase"); hidden != never {
+		t.Errorf("a hidden purchase %q can be told from none %q", hidden, never)
 	}
 }

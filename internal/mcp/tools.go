@@ -27,10 +27,15 @@ type tools struct {
 	store  Store
 	reader Reader
 	rates  Waker
+	prices model.Prices
 }
 
 // Store is what the write tools call on the store; a person's rights are checked before it is.
 type Store interface {
+	model.SightStore
+	model.AssetStore
+	model.PlanStore
+
 	AddCategory(ctx context.Context, name, icon string) error
 	RenameCategory(ctx context.Context, id int64, name, icon string) error
 	RemoveCategory(ctx context.Context, id int64) error
@@ -38,7 +43,7 @@ type Store interface {
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
 	AddIncomeCategory(ctx context.Context, name, icon string) error
 	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
-	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64) error
+	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64, source string) error
 	ClearPurchaseCategory(ctx context.Context, id string) error
 	SetNote(ctx context.Context, id, text string) error
 	SetReceipt(ctx context.Context, id string, data []byte) (string, error)
@@ -70,21 +75,30 @@ type Changes struct {
 	Store  Store
 	Reader Reader
 	Rates  Waker
+	Prices model.Prices
 }
 
-var readNames = []string{
+// toolFamily is the tools of one part of the app: the names it offers and what registers them.
+type toolFamily struct {
+	reads, writes []string
+	register      func(*tools, *sdk.Server) // nil for a family with no tools
+}
+
+var families = []toolFamily{accountTools(), assetTools(), planTools()}
+
+var readNames = slices.Concat([]string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
-}
+}, accountTools().reads, assetTools().reads, planTools().reads)
 
-var writeNames = []string{
+var writeNames = slices.Concat([]string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
 	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
 	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
 	"set_purchase_note", "attach_receipt", "remove_receipt",
-}
+}, accountTools().writes, assetTools().writes, planTools().writes)
 
 var toolNames = slices.Concat(readNames, writeNames)
 
@@ -98,10 +112,10 @@ func knownTool(name string) string {
 
 func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
-	read(s, "get_period", "One period's figures and every transaction in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
-	read(s, "list_purchases", "Every transaction between two days, newest first: purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. When the purchase has a receipt, hasReceipt says so and receiptKind says photo or pdf: a photo comes with the answer as an image, and a PDF is embedded when small enough, else the text says it is too large to show here.", t.purchase)
-	read(s, "what_is_not_counted", "What the figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists every account with its id, name, currency and state, and whether it counts.", t.notCounted)
+	read(s, "get_period", "One period's figures and every transaction of the shared budget in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
+	read(s, "list_purchases", "Every transaction of the shared budget between two days, newest first (the person's other accounts are not in it: list_account_transactions gives those): purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
+	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. When the purchase has a receipt, hasReceipt says so and receiptKind says photo or pdf: a photo comes with the answer as an image, and a PDF is embedded when small enough, else the text says it is too large to show here.", t.purchase)
+	read(s, "what_is_not_counted", "What the shared budget's figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists the accounts they may see, with id, name, currency and state, and whether each counts.", t.notCounted)
 	t.explore(s)
 	t.meRead(s)
 	t.regularReads(s)
@@ -116,6 +130,11 @@ func (t *tools) register(s *sdk.Server) {
 	t.houseWrites(s)
 	t.noteWrites(s)
 	t.refreshes(s)
+	for _, f := range families {
+		if f.register != nil {
+			f.register(t, s)
+		}
+	}
 }
 
 var no = false
@@ -202,6 +221,9 @@ type badInput struct{ field, message string }
 
 func (e badInput) Error() string { return e.message }
 
+// errNotOwner is what a change to something shared only to be looked at gets.
+var errNotOwner = errors.New("only its owner can change this")
+
 // errAdminOnly is what a write tool gives a member who asked for what only the admin may change.
 var errAdminOnly = errors.New("only the admin can change this")
 
@@ -217,7 +239,12 @@ func problemOf(err error) problem {
 	var bad badInput
 	var field *model.FieldError
 	var many tooMany
+	if p, ok := priceProblemOf(err); ok {
+		return p
+	}
 	switch {
+	case errors.Is(err, errNotOwner):
+		return problem{Code: model.ProblemForbidden, Message: "Only its owner can change it."}
 	case errors.Is(err, errAdminOnly):
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
 	case errors.Is(err, model.ErrNameTaken):
@@ -234,6 +261,8 @@ func problemOf(err error) problem {
 		return problem{Code: model.ProblemCurrencies, Field: "accounts", Message: "The accounts that count must all be in one currency."}
 	case errors.Is(err, model.ErrUnusable):
 		return problem{Code: model.ProblemUnusable, Field: "accounts", Message: "An account that is not open, or holds several currencies, cannot be made to count."}
+	case errors.Is(err, model.ErrNotShared):
+		return problem{Code: model.ProblemNotShared, Field: "accounts", Message: "Only an account that everyone sees can be made to count here. Its owner shares it in the app: Accounts, open it, \"Who sees\"."}
 	case errors.Is(err, model.ErrNoCategory):
 		return problem{Code: model.ProblemNotFound, Message: "There is no such category."}
 	case errors.As(err, &many):
@@ -242,7 +271,7 @@ func problemOf(err error) problem {
 		return problem{Code: model.ProblemBadRequest, Field: field.Field, Message: field.Message}
 	case errors.As(err, &untracked):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: untracked.From,
-			Message: "Tracking began on " + string(untracked.From) + ", so nothing older is shown or can be given; it comes back if the start moves earlier."}
+			Message: "Tracking began on " + string(untracked.From) + ", so the shared budget shows nothing older; it comes back if the start moves earlier."}
 	case errors.As(err, &beyond):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: beyond.Since,
 			Message: "This person can see back to " + string(beyond.Since) + " only, so nothing older can be given."}
@@ -551,7 +580,7 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	}
 	out := purchases{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), From: from, To: to, Purchases: []purchase{}}
 	if list.Currency.Code == "" { // no account counts, so there is no currency to state a total in
-		return out, noAccount + " " + out.Freshness.Said, nil
+		return out, noAccount + " " + out.Freshness.Said + sharedOnly, nil
 	}
 	who, err := t.names(ctx, len(list.Purchases))
 	if err != nil {
@@ -578,14 +607,17 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	}
 	var said string
 	if out.Truncated {
-		said = fmt.Sprintf("The first %d purchases, newest first; ask for fewer days for the rest.", maxPurchases)
+		said = fmt.Sprintf("The first %d purchases of the shared budget, newest first; ask for fewer days for the rest.", maxPurchases)
 	} else {
 		sum := amount(total, list.Currency)
 		if translated {
 			sum = both(total, list.Currency, &account, list.Purchases[0].Rate.From)
 		}
 		out.Total = &sum
-		said = fmt.Sprintf("%s, %s in all.", plural(len(out.Purchases), "purchase"), sum)
+		said = fmt.Sprintf("%s in the shared budget, %s in all.", plural(len(out.Purchases), "purchase"), sum)
+		if len(out.Purchases) == 0 {
+			said += sharedOnly
+		}
 	}
 	if len(list.Purchases) > 0 && list.Purchases[0].Rate != nil {
 		if list.Purchases[0].Rate.Why != "" {
@@ -605,6 +637,9 @@ func (t *tools) purchases(ctx context.Context, in rangeIn) (any, string, error) 
 	return out, said + " " + out.Freshness.Said, nil
 }
 
+// sharedOnly follows a list of the shared budget that came out empty.
+const sharedOnly = " Only the shared budget is listed here: list_account_transactions, with text to look for words, gives the person's other accounts and those shared with them."
+
 func optionalDate(field, s string) (model.Date, error) {
 	if s == "" {
 		return "", nil
@@ -621,8 +656,8 @@ type idIn struct {
 }
 
 type onePurchase struct {
-	Freshness freshness `json:"freshness"`
-	Purchase  purchase  `json:"purchase"`
+	Freshness freshness    `json:"freshness"`
+	Purchase  seenPurchase `json:"purchase"`
 }
 
 func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
@@ -637,8 +672,9 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	p := purchaseOf(list.Purchases[0], list.Currency, who, t.me.ID, model.Currency{})
-	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: p}
+	found := seenOf(list.Purchases[0], list.Currency, who, t.me.ID)
+	p := found.purchase
+	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: found}
 	said := purchaseSaid(p)
 	if p.As == string(model.FlowRefund) || p.As == string(model.FlowIncome) {
 		back := p.Amount
@@ -703,7 +739,7 @@ func (t *tools) names(ctx context.Context, purchases int) (map[int64]string, err
 type notCounted struct {
 	Freshness     freshness `json:"freshness"`
 	NeverSpending []string  `json:"neverSpending"`
-	Accounts      []account `json:"accounts,omitempty"` // only for the admin: every account, to choose with set_counted_accounts
+	Accounts      []account `json:"accounts,omitempty"` // only for the admin: the accounts they may see, to choose with set_counted_accounts
 	// Untrusted holds the names of the accounts that count but are not in the figures yet, as the bank wrote them.
 	Untrusted notCountedText `json:"untrusted"`
 }
@@ -727,11 +763,11 @@ type accountText struct {
 }
 
 var neverSpending = []string{
-	"Anything dated before the day tracking began, when the admin chose one: it is not shown, and comes back if the start moves earlier.",
+	"Anything dated before the day tracking began, when the admin chose one: the shared budget does not show it, and it comes back if the start moves earlier. An account's owner still gets it from list_account_transactions.",
 	"Excluded transactions count in no total. A person can exclude one; the app always excludes moves between the household's own accounts and pockets (an account at another bank included), currency exchanges, card checks of nothing, declined, cancelled and scheduled payments, and anything in another currency than its account's. Each is still listed, with its kind, excluded and excludedBy.",
 	"A matched budget top-up cannot be excluded: it always counts.",
 	"Income, such as salary or money from someone else, counts only in income_totals: never in spending totals or what is left of the budget. A refund from a shop is listed as negative spending.",
-	"Accounts the admin has not chosen to count: they are never shown.",
+	"Accounts that do not count are in none of the budget's figures; list_accounts shows the ones this person may see.",
 }
 
 func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error) {
@@ -745,9 +781,18 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 		if err != nil {
 			return nil, "", err
 		}
+		// Settings names every account of a bank, also one the admin may not see, and of another's gives no more.
+		seen, err := t.store.SeenAccounts(ctx, t.me)
+		if err != nil {
+			return nil, "", err
+		}
 		for _, b := range st.Banks {
 			for _, a := range b.Accounts {
-				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, a.Currency, string(a.State), a.Counts, accountText{shortened(a.Name)}})
+				i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == a.ID })
+				if i < 0 {
+					continue
+				}
+				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, seen[i].Currency, string(seen[i].State), a.Counts, accountText{shortened(a.Name)}})
 			}
 		}
 	}
