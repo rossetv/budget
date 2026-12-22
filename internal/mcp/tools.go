@@ -84,13 +84,13 @@ type toolFamily struct {
 	register      func(*tools, *sdk.Server) // nil for a family with no tools
 }
 
-var families = []toolFamily{accountTools(), assetTools(), planTools()}
+var families = []toolFamily{accountTools(), assetTools(), planTools(), goalTools()}
 
 var readNames = slices.Concat([]string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
-}, accountTools().reads, assetTools().reads, planTools().reads)
+}, accountTools().reads, assetTools().reads, planTools().reads, goalTools().reads)
 
 var writeNames = slices.Concat([]string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
@@ -98,7 +98,7 @@ var writeNames = slices.Concat([]string{
 	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
 	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
 	"set_purchase_note", "attach_receipt", "remove_receipt",
-}, accountTools().writes, assetTools().writes, planTools().writes)
+}, accountTools().writes, assetTools().writes, planTools().writes, goalTools().writes)
 
 var toolNames = slices.Concat(readNames, writeNames)
 
@@ -111,7 +111,7 @@ func knownTool(name string) string {
 }
 
 func (t *tools) register(s *sdk.Server) {
-	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
+	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra (the balance beyond what is left of the budget and what is saved in goals), and the pace. With goals, also what is saved in them (saved), what they took from this period's budget (saving) and what can be spent of the next one (nextBudget). For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
 	read(s, "get_period", "One period's figures and every transaction of the shared budget in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "Every transaction of the shared budget between two days, newest first (the person's other accounts are not in it: list_account_transactions gives those): purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
 	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. When the purchase has a receipt, hasReceipt says so and receiptKind says photo or pdf: a photo comes with the answer as an image, and a PDF is embedded when small enough, else the text says it is too large to show here.", t.purchase)
@@ -217,6 +217,14 @@ const (
 	ProblemTooMany   model.ProblemCode = "too-many"   // more in one call than a call may hold
 )
 
+// plainRefusal is a refusal with its own code and words.
+type plainRefusal struct {
+	code    model.ProblemCode
+	message string
+}
+
+func (e plainRefusal) Error() string { return e.message }
+
 type badInput struct{ field, message string }
 
 func (e badInput) Error() string { return e.message }
@@ -239,6 +247,7 @@ func problemOf(err error) problem {
 	var bad badInput
 	var field *model.FieldError
 	var many tooMany
+	var no plainRefusal
 	if p, ok := priceProblemOf(err); ok {
 		return p
 	}
@@ -265,6 +274,8 @@ func problemOf(err error) problem {
 		return problem{Code: model.ProblemNotShared, Field: "accounts", Message: "Only an account that everyone sees can be made to count here. Its owner shares it in the app: Accounts, open it, \"Who sees\"."}
 	case errors.Is(err, model.ErrNoCategory):
 		return problem{Code: model.ProblemNotFound, Message: "There is no such category."}
+	case errors.As(err, &no):
+		return problem{Code: no.code, Message: no.message}
 	case errors.As(err, &many):
 		return problem{Code: ProblemTooMany, Message: many.what}
 	case errors.As(err, &field):
@@ -304,6 +315,9 @@ type figures struct {
 	Balance    *balance        `json:"balance,omitempty"`
 	BudgetLeft *money          `json:"budgetLeft,omitempty"`
 	Extra      *money          `json:"extra,omitempty"`
+	Saved      *money          `json:"saved,omitempty"`      // marked for goals: in the balance, not to spend
+	Saving     *money          `json:"saving,omitempty"`     // what goals took from this period's budget
+	NextBudget *money          `json:"nextBudget,omitempty"` // what of the next period's budget can be spent, when goals make it differ
 	Pace       *pace           `json:"pace,omitempty"`
 	Access     []bankAccess    `json:"access"`
 	Budgets    []budgetRow     `json:"budgets,omitempty"` // only for the admin, in get_budget: every budget, newest first, as change_budget takes them
@@ -436,6 +450,10 @@ func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays boo
 	per := periodOf(p.Period)
 	spent := pair(p.Spent, func(a model.PeriodFigures) *model.Cents { return &a.Spent })
 	f.Period, f.Spent = &per, &spent
+	if p.Saving != 0 {
+		s := pair(p.Saving, func(a model.PeriodFigures) *model.Cents { return &a.Saving })
+		f.Saving = &s
+	}
 	if p.Budget != nil {
 		b := pair(*p.Budget, func(a model.PeriodFigures) *model.Cents { return a.Budget })
 		f.Budget = &b
@@ -456,12 +474,28 @@ func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays boo
 		left := pair(n.BudgetLeft, func(model.PeriodFigures) *model.Cents { return &accNow.BudgetLeft })
 		extra := pair(n.Extra, func(model.PeriodFigures) *model.Cents { return &accNow.Extra })
 		f.Balance = &balance{money: pair(n.Balance, func(model.PeriodFigures) *model.Cents { return &accNow.Balance }), Kind: kind}
-		f.BudgetLeft, f.Extra, f.Pace = &left, &extra, paceOf(n.Pace, p.Period, cur, accNow.Pace, from)
+		f.BudgetLeft, f.Extra, f.Pace = &left, &extra, paceOf(n.Pace, p.Period, cur, accNow.Pace, from, n.Saved > 0)
+		if n.Saved != 0 {
+			s := pair(n.Saved, func(model.PeriodFigures) *model.Cents { return &accNow.Saved })
+			f.Saved = &s
+		}
+		if n.NextBudget != nil {
+			s := pair(*n.NextBudget, func(model.PeriodFigures) *model.Cents { return accNow.NextBudget })
+			f.NextBudget = &s
+		}
 		said += fmt.Sprintf("Balance %s (%s). %s ", f.Balance.money, kind, f.Freshness.Said)
 		if f.Budget != nil {
 			said += fmt.Sprintf("%s budget: %s left of %s; extra %s.", whose(p.Every), left, f.Budget, extra)
+		} else if f.Saved != nil {
+			said += fmt.Sprintf("No budget in this period, so all of it but what is saved in goals is extra: %s.", extra)
 		} else {
 			said += fmt.Sprintf("No budget in this period, so all of it is extra: %s.", extra)
+		}
+		if f.Saved != nil {
+			said += fmt.Sprintf(" %s of the balance is saved in goals and not to spend.", f.Saved)
+		}
+		if f.NextBudget != nil {
+			said += fmt.Sprintf(" Because of goals, %s of the next period's budget can be spent.", f.NextBudget)
 		}
 		if f.Pace != nil {
 			said += " " + f.Pace.Said
@@ -478,6 +512,9 @@ func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays boo
 			said += fmt.Sprintf(", %s left over of its budget of %s.", f.LeftOver, f.Budget)
 		}
 		said += " " + f.Freshness.Said
+	}
+	if f.Saving != nil {
+		said += fmt.Sprintf(" Goals took %s from this period's budget, which is given without it.", f.Saving)
 	}
 	if f.Rate != nil {
 		said += " " + f.Rate.Said

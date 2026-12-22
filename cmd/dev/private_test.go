@@ -153,6 +153,14 @@ var routeAnswers = map[string]routeAnswer{
 	"PUT /api/accounts/{id}/viewers":     {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":false}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":true}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{}`, bad: true}}},
 	"PUT /api/accounts/{id}/owner":       {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/owner", body: `{"person":1}`}, {kind: "account", path: "/api/accounts/{}/owner", body: `{}`, bad: true}}},
 	"GET /api/currencies":                {reads: []string{"/api/currencies"}, none: "takes no id"},
+	"GET /api/goals":                     {reads: []string{"/api/goals"}, none: "the household's goals"},
+	"POST /api/goals":                    {none: "adds a goal of the household"},
+	"PUT /api/goals/{id}":                {none: "the household's goals and people"},
+	"PUT /api/goals/{id}/saving":         {none: "the household's goals"},
+	"POST /api/goals/{id}/moves":         {none: "the household's goals"},
+	"GET /api/goals/{id}/purchases":      {reads: []string{"/api/goals/1/purchases"}, none: "the household's goals"},
+	"PUT /api/goals/{id}/bought":         {probes: []probe{{kind: "entry", path: "/api/goals/1/bought", body: `{"purchase":"{}"}`}}},
+	"DELETE /api/goals/{id}":             {none: "the household's goals"},
 	"POST /api/assets":                   {uncalled: ownAnswer, none: "adds one's own"},
 	"PUT /api/assets/{id}":               {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}", body: `{"kind":"cash","name":"Probe","currency":"EUR","amount":100}`}, {kind: "asset", path: "/api/assets/{}", body: `{}`, bad: true}}},
 	"DELETE /api/assets/{id}":            {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
@@ -234,6 +242,14 @@ var toolAnswers = map[string]toolAnswer{
 	"attach_receipt":               {uncalled: named, args: "content kind purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2Fsaw==","kind":"pdf"}`)}},
 	"remove_receipt":               {uncalled: named, args: "purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}"}`)}},
 	"refresh_from_bank":            {none: "takes nothing"},
+	"list_goals":                   {reads: []string{`{}`}, none: "takes nothing"},
+	"suggest_goal_plan":            {args: "amount name price target", reads: []string{`{"name":"Walk","price":"100.00"}`}, none: "a name and figures"},
+	"add_goal":                     {args: "category name note owners price put_in saving target token", none: "the household's categories and people"},
+	"change_goal":                  {args: "category id name note owners price target was", none: "the household's goals"},
+	"set_goal_saving":              {args: "amount id paused target", none: "the household's goals"},
+	"move_goal_money":              {args: "amount id kind token", none: "the household's goals"},
+	"mark_goal_bought":             {args: "id no_purchase purchase", probes: []probe{toolProbe("entry", `{"id":1,"purchase":"{}"}`)}},
+	"remove_goal":                  {args: "id", none: "the household's goals"},
 	"add_asset":                    {uncalled: ownAnswer, args: "amount currency exchange kind name price symbol units", none: "adds one's own"},
 	"change_asset":                 {uncalled: named, args: "amount currency exchange id name price symbol units", probes: []probe{toolProbe("asset", `{"id":"{}","name":"Probe"}`)}},
 	"remove_asset":                 {uncalled: named, args: "id", probes: []probe{toolProbe("asset", `{"id":"{}"}`)}},
@@ -556,6 +572,12 @@ func (w *walk) addPrivateThings() {
 		check(err)
 		paid := true
 		check(h.store.TickPlanLine(ctx, p.who, ids[0], "2027-02-08", &paid, &p.paid, "", ""))
+	}
+	// The goal the walk names by its id.
+	goal, err := h.view.AddGoal(ctx, member, model.NewGoal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: 90000}})
+	check(err)
+	if goal.After == nil || goal.After.ID != 1 {
+		t.Fatalf("the walk's goal is %+v, not goal 1", goal.After)
 	}
 	check(h.store.SavePicture(ctx, member.ID, []byte("a picture")))
 	// One plan is shared, with the person who sees the least.
@@ -1171,9 +1193,50 @@ func (w *walk) writes(walker string, s *sdk.ClientSession, others hidden) {
 	route("PUT /api/rules/order", "/api/rules/order", inOrder())
 	route("DELETE /api/rules/{id}", fmt.Sprintf("/api/rules/%d", lastRule(added)), "")
 
+	w.goalWrites(walker, tool, route)
 	tool("refresh_from_bank", `{}`)
 	route("POST /api/refresh", "/api/refresh", "")
 	tool("delete_category", `{"id":%d}`, category)
+}
+
+// goalWrites takes a goal of the walker's own through every write there is, as Claude and as the page.
+func (w *walk) goalWrites(walker string, tool func(string, string, ...any) answer, route func(string, string, string) answer) {
+	t := w.t
+	t.Helper()
+	var made struct {
+		StructuredContent struct{ After struct{ ID int64 } }
+	}
+	added := tool("add_goal", `{"name":"Kayak %s","price":"100.00","token":"tool-%[1]s"}`, walker)
+	if err := json.Unmarshal([]byte(added.all), &made); err != nil || made.StructuredContent.After.ID == 0 {
+		t.Fatalf("%s added no goal: %s", walker, added.all)
+	}
+	id := made.StructuredContent.After.ID
+	tool("change_goal", `{"id":%d,"name":"Paddle %s","was":{"name":"Kayak %[2]s"}}`, id, walker)
+	tool("set_goal_saving", `{"id":%d,"amount":"1.00"}`, id)
+	tool("move_goal_money", `{"id":%d,"kind":"put-in","amount":"2.00","token":"move-%s"}`, id, walker)
+	tool("mark_goal_bought", `{"id":%d}`, id)
+	tool("mark_goal_bought", `{"id":%d,"no_purchase":true}`, id)
+	tool("remove_goal", `{"id":%d}`, id)
+
+	var change model.GoalChange
+	posted := route("POST /api/goals", "/api/goals", fmt.Sprintf(`{"name":"Tent %s","price":10000,"token":"page-%[1]s"}`, walker))
+	_, body, _ := strings.Cut(posted.all, "{")
+	if err := json.Unmarshal([]byte("{"+body), &change); err != nil || change.After == nil {
+		t.Fatalf("%s added no goal: %d %s", walker, posted.status, posted.all)
+	}
+	path := fmt.Sprintf("/api/goals/%d", change.After.ID)
+	details := change.After.GoalDetails
+	edit := model.GoalEdit{GoalDetails: details, Was: details}
+	edit.Name = "Awning " + walker
+	edited, err := json.Marshal(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route("PUT /api/goals/{id}", path, string(edited))
+	route("PUT /api/goals/{id}/saving", path+"/saving", `{"amount":100}`)
+	route("POST /api/goals/{id}/moves", path+"/moves", fmt.Sprintf(`{"kind":"put-in","amount":200,"token":"page-move-%s"}`, walker))
+	route("PUT /api/goals/{id}/bought", path+"/bought", `{"purchase":null}`)
+	route("DELETE /api/goals/{id}", path, "")
 }
 
 func (w *walk) everyWriteWasSearched(routes []string, tools []*sdk.Tool) {
