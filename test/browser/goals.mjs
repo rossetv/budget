@@ -1222,7 +1222,8 @@ export default async function goals(helpers) {
       }
       const low = async (amount) => {
         const money = await leading(page, amount);
-        expect((await words(page, '.gl-big')) === money, `the top shows ${await words(page, '.gl-big')}, not ${money}`);
+        // What was last read is drawn first, under the same heading, so the figure is waited for.
+        await page.until(`document.querySelector('.gl-big')?.textContent.trim() === ${quoted(money)}`, `the top to show ${money}`);
         expect((await page.run(`document.querySelector('.gl-hero').offsetHeight`)) < full * 0.75, 'the top stands as high as with figures');
       };
       const { extra } = await server(dev);
