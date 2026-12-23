@@ -1455,6 +1455,41 @@ func TestASecondSeriesThatIsTooSoonAfterAFailedOneIsNotTriedAgain(t *testing.T) 
 	}
 }
 
+func TestAHoldingWhoseCallFailedGivesUpItsTurnEvenWithNoCallLeft(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{"empty": `{"Weekly Time Series":{}}`, "unknown": unknown} {
+		r := newRig(t).keyed()
+		ctx := context.Background()
+		r.hold("EXA.DEX", "EXB.DEX")
+		r.known("EXA.DEX")
+		r.known("EXB.DEX")
+		ok := replies(days3, weeks, months)
+		r.reply = func(q url.Values) string {
+			if q.Get("function") == "TIME_SERIES_WEEKLY" && q.Get("symbol") == "EXA.DEX" {
+				return body
+			}
+			return ok(q)
+		}
+		for day := range 2 {
+			r.now = noon.Add(time.Duration(day) * 24 * time.Hour)
+			// The round's two calls and one for history are all that is left.
+			for range 12 {
+				if _, err := r.db.TakeLookup(ctx, model.DateOf(r.now), true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.pass(ctx)
+		}
+		want := []string{"TIME_SERIES_WEEKLY EXA.DEX", "TIME_SERIES_WEEKLY EXB.DEX"}
+		if got := r.history(); !slices.Equal(got, want) {
+			t.Errorf("%s: asked %v", name, got)
+		}
+		if !strings.Contains(r.log.String(), "price history was not looked up") {
+			t.Errorf("%s: the failure is not logged", name)
+		}
+	}
+}
+
 func TestHistoryThatIsTooSoonOnceComesOnALaterLook(t *testing.T) {
 	t.Parallel()
 	r := newRig(t).keyed()

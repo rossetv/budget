@@ -517,60 +517,80 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 		return err
 	}
 	for _, h := range due {
-		missed := false
-		var failure error
-		for _, part := range []struct {
-			lacking bool
-			of      func(context.Context, string, string, string, time.Time) ([]Close, error)
-			save    func(context.Context, model.HistoryLook, []model.Close, time.Time) error
-		}{{h.Weekly, s.src.Weekly, s.store.SaveWeekly}, {h.Monthly, s.src.Monthly, s.store.SaveMonthly}} {
-			if !part.lacking {
-				continue
-			}
-			// Calls counted on the day of the next round are all the round's until it has had them.
-			if _, waiting := s.beforeRound(since); waiting {
-				return failed
-			}
-			closes, err := s.series(ctx, byLoop, part.of, h.Listing, now)
-			if noMore(ctx, err) {
-				return failed
-			}
-			if errors.Is(err, model.ErrKeyRefused) {
-				s.setRefused(key)
-				return errors.Join(failed, err)
-			}
-			if retry := h.Asset + " history"; failure == nil && errors.Is(err, model.ErrTooSoon) && !s.retried[retry].Equal(since) {
-				s.retried[retry] = since
-				return errors.Join(failed, err)
-			}
-			if errors.Is(err, model.ErrUnknownSymbol) {
-				failed, missed = err, true
-				continue
-			}
-			if err != nil {
-				failure = errors.Join(failure, err)
-				// It may be this one series that cannot be had, so the holding's other one is still tried.
-				if errors.Is(err, model.ErrPriceSource) {
-					continue
-				}
-				break
-			}
-			if err := part.save(ctx, h, closes, now); err != nil {
-				return err
-			}
-		}
-		// A source that fails would take every call of the day, one holding after another.
-		if failure != nil {
-			s.historyFailed = since
-			return errors.Join(failed, failure, s.store.MarkHistoryTried(ctx, h, now))
-		}
-		if missed {
+		tried, more, err := s.history(ctx, key, h, now)
+		failed = errors.Join(failed, err)
+		if tried {
 			if err := s.store.MarkHistoryTried(ctx, h, now); err != nil {
-				return err
+				return errors.Join(failed, err)
 			}
+		}
+		if !more {
+			break
 		}
 	}
 	return failed
+}
+
+// history fetches what one holding lacks. tried says that a call was made for it which waits for the next round
+// to be made again, and more that the next holding may have its turn.
+func (s *Service) history(ctx context.Context, key string, h model.HistoryLook, now time.Time) (tried, more bool, failed error) {
+	since := roundStart(now)
+	more = true
+	sourceFailed := false
+	for _, part := range []struct {
+		lacking bool
+		of      func(context.Context, string, string, string, time.Time) ([]Close, error)
+		save    func(context.Context, model.HistoryLook, []model.Close, time.Time) error
+	}{{h.Weekly, s.src.Weekly, s.store.SaveWeekly}, {h.Monthly, s.src.Monthly, s.store.SaveMonthly}} {
+		if !part.lacking {
+			continue
+		}
+		// Calls counted on the day of the next round are all the round's until it has had them.
+		if _, waiting := s.beforeRound(since); waiting {
+			more = false
+			break
+		}
+		closes, err := s.series(ctx, byLoop, func(ctx context.Context, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+			tried = true
+			return part.of(ctx, key, symbol, listedIn, now)
+		}, h.Listing, now)
+		if noMore(ctx, err) {
+			more = false
+			break
+		}
+		if err == nil {
+			if err = part.save(ctx, h, closes, now); err == nil {
+				continue
+			}
+		}
+		failed = errors.Join(failed, err)
+		if errors.Is(err, model.ErrUnknownSymbol) {
+			continue
+		}
+		// It may be this one series that cannot be had, so the holding's other one is still tried.
+		if errors.Is(err, model.ErrPriceSource) {
+			sourceFailed = true
+			continue
+		}
+		more = false
+		if errors.Is(err, model.ErrKeyRefused) {
+			s.setRefused(key)
+		}
+		if errors.Is(err, model.ErrTooSoon) {
+			// One more try on a later look, unless the source has already failed this holding.
+			if retry := h.Asset + " history"; !sourceFailed && !s.retried[retry].Equal(since) {
+				s.retried[retry], tried = since, false
+			} else {
+				sourceFailed = true
+			}
+		}
+		break
+	}
+	// A source that fails would take every call of the day, one holding after another.
+	if sourceFailed {
+		s.historyFailed, more = since, false
+	}
+	return tried, more, failed
 }
 
 // A look at a holding's price takes two calls at most, the search and the price.
