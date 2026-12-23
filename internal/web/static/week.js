@@ -763,7 +763,6 @@
       h(
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
-        h('button', { role: 'menuitem', onclick: go('accounts') }, icons.check(), 'Accounts'),
         h('button', { role: 'menuitem', onclick: go('plan') }, icons.calendar(), 'Plan'),
         h('hr', { role: 'separator' }),
         !bare && [

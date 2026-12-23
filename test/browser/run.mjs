@@ -2767,9 +2767,11 @@ try {
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await tap(page, 'label', 'KZT');
       await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
+      await page.until(`/^₸/.test(top_().querySelector('.holds-sum').textContent)`, 'the total in tenge');
+      expect(await page.run(`top_().querySelector('button.save').disabled`), 'a currency already saved is left to be saved');
       await fits(page);
       await snap(page, 'profile-currency');
-      await page.run(`top_().querySelector('button.save').click()`);
+      await page.run(`top_().querySelector('button.backto').click()`);
       // The rate is fetched as soon as it is chosen, and the page does not wait: it shows tenge once it is kept.
       for (let tries = 0; !/^₸/.test(await balance()); tries++) {
         expect(tries < 40, `Sam still sees ${await balance()} after choosing tenge`);
@@ -2874,6 +2876,8 @@ try {
     await page.settled();
     await page.run(`document.querySelector('button[aria-label="Earlier week"]').click()`);
     await page.until(`/^€/.test(document.querySelector('.big')?.getAttribute('aria-label') || '') && !!document.querySelector('.list button.buy')`, 'the week before, in euros');
+    // Until it has slid in, the list it replaces is there too, in tenge.
+    await page.until(`document.querySelectorAll('.list').length === 1`, 'the week before to slide in');
     await page.settled();
     await page.run(`document.querySelector('.list button.buy').click()`);
     await page.until(`!document.getElementById('sheet').hidden`, 'the details');
@@ -4398,7 +4402,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Accounts|Plan|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
+      expect(items === 'Plan|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');

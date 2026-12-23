@@ -1,7 +1,7 @@
 // The Accounts page, one account and who sees it.
 export default async function accounts({
-  withState, everyLook, check, open, finished, expect, tap, snap, fits, fromMenu, asJson, failRequests, toastText,
-  quoted, backWord, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type,
+  withState, everyLook, check, open, finished, expect, tap, snap, fits, asJson, failRequests, toastText,
+  quoted, backWord, inProfile, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type,
 }) {
   const groups = (page) =>
     page.run(`[...top_().querySelectorAll('.acc-list .reg-head h2')].map((h) => h.textContent)`);
@@ -9,8 +9,17 @@ export default async function accounts({
     page.run(`[...top_().querySelectorAll('.acc-list button.reg')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
   const text = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
   const list = (page) => page.until(`!!top_().querySelector('.acc-list button.reg')`, 'the accounts');
+  const way = (to) => `top_().querySelector('.holds [data-go^="${to}"]')`;
+  const total = (page) => page.run(`top_().querySelector('.holds-sum').textContent`);
+  async function openProfile(page) {
+    await inProfile(page);
+    await page.until(`heading_() === 'Your profile' && !!${way('accounts/')}`, 'the way to Accounts');
+    await page.settled();
+  }
   async function openAccounts(page) {
-    await fromMenu(page, 'Accounts', 'Accounts');
+    await openProfile(page);
+    await page.run(`${way('accounts/')}.click()`);
+    await page.until(`heading_() === 'Accounts'`, 'Accounts');
     await list(page);
     await page.settled();
   }
@@ -48,9 +57,10 @@ export default async function accounts({
     expect(all.some((r) => /Main account.*€342\.80.*Shared budget/.test(r)), `the Main account reads ${all[0]}`);
     expect(!all.some((r) => /Budget Example Bank, pocket.*Shared budget/.test(r)), 'a private account is tagged as counting');
     const shown = await text(page);
-    for (const words of ['Everything here', 'Only you see this total.', 'In euros.', 'At your banks', 'Kept by hand', 'Add something you own', 'Not in the total: Credit card', 'It’s a card, so it isn’t in the total']) {
+    for (const words of ['Everything here', 'At your banks', 'Kept by hand', 'Add something you own', 'It’s a card, so it isn’t in the total']) {
       expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
     }
+    expect(!/Only you see this total|Not in the total/.test(shown), 'the card explains its total');
     expect(!printsMissing.test(shown), 'the page prints a missing value');
     await fits(page);
     await snap(page, 'accounts-usual');
@@ -236,8 +246,7 @@ export default async function accounts({
           if (!String(url).endsWith('/api/accounts')) return answer;
           const data = await answer.json();
           data.accounts[0].rate_day = '2027-01-04';
-          data.left_out = ['One', 'Two', 'Three', 'Four'].map((name) => ({ id: name, name, why: 'card' }));
-          data.left_out.push({ id: 'old', name: 'Old savings', why: 'gone' });
+          data.left_out = ['One', 'Two', 'Three', 'Four'].map((name) => ({ id: name, name, why: 'gone' }));
           return new Response(JSON.stringify(data), { status: answer.status, headers: answer.headers });
         };
         // Five hours go by before the page is opened.
@@ -247,7 +256,7 @@ export default async function accounts({
       })()`);
       await openAccounts(page);
       const shown = await text(page);
-      for (const words of ['Updated 5 hours ago', 'Not in the total: One, Two and 2 more.', 'No longer given by the bank: Old savings.', 'Old rate']) {
+      for (const words of ['Updated 5 hours ago', 'No longer given by the bank: One, Two and 2 more.', 'Old rate']) {
         expect(shown.includes(words), `the page lacks “${words}”: ${shown.slice(0, 500)}`);
       }
       // Three more go by with it left open: the words move on and nothing else is drawn again.
@@ -265,15 +274,154 @@ export default async function accounts({
   await withState('several-accounts', '', (dev) =>
     check('accounts say that the page did not load and try again', async () => {
       const page = await open(dev.address, phone);
+      await openProfile(page);
       await page.run(`(() => {
         const send = window.fetch;
         let failed = false;
         window.fetch = (url, options) =>
           !failed && String(url).endsWith('/api/accounts') ? ((failed = true), Promise.reject(new TypeError('gone'))) : send(url, options);
       })()`);
-      await fromMenu(page, 'Accounts', 'Accounts');
+      await page.run(`${way('accounts/')}.click()`);
       await tap(page, '.none button', 'Try again');
       await list(page);
+      await finished(page);
+    }),
+  );
+
+  // ---- the way in, on one's own profile
+
+  await everyLook('accounts are on the profile with the cards, and follow the currency picked there', 'several-accounts', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await openProfile(page);
+    expect((await total(page)) === '€15,476.13', `the total reads ${await total(page)}`);
+    await fits(page);
+    await snap(page, 'profile-accounts');
+    for (const [code, sign] of [['KZT', /^₸[\d,]+$/], ['USD', /^\$[\d,]+\.\d\d$/], ['EUR', /^€15,476\.13$/]]) {
+      await tap(page, 'label.coin', code);
+      await page.until(`${sign}.test(top_().querySelector('.holds-sum').textContent)`, `the total in ${code}`);
+      await page.settled();
+      expect((await asJson(page, '/api/accounts')).currency.code === code, `${code} was not saved`);
+      const said = await total(page);
+      await fits(page);
+      if (code === 'KZT') await snap(page, 'profile-accounts-tenge');
+      await page.run(`${way('accounts/')}.click()`);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await list(page);
+      await page.settled();
+      expect((await backWord(page)) === 'Your profile', `Accounts leads back to ${await backWord(page)}`);
+      const card = await page.run(`top_().querySelector('.deck-card').innerText`);
+      expect(card.includes(said), `Accounts says ${card} where the profile says ${said}`);
+      expect(code === 'EUR' || !card.includes('€'), `the card still has euros: ${card}`);
+      await fits(page);
+      const credit = (await rows(page)).find((r) => r.startsWith('Credit card'));
+      expect(credit.includes({ KZT: '₸0', USD: '$0.00', EUR: '€0.00' }[code]), `in ${code} the credit card reads ${credit}`);
+      if (code === 'KZT') await snap(page, 'accounts-tenge');
+      await openAccount(page, 'Credit card');
+      const worth = (await text(page)).match(/Worth \S+ in [a-z ]+/i)?.[0];
+      expect({ KZT: /^Worth ₸0 in/, USD: /^Worth \$0\.00 in/, EUR: /^undefined$/ }[code].test(worth), `in ${code} the card's page says ${worth}`);
+      await back(page);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await back(page);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      await page.settled();
+    }
+    await finished(page);
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('accounts total ends in the last of a few quick picks, and the home page with it', async () => {
+      const page = await open(dev.address, phone);
+      await openProfile(page);
+      await page.run(`['KZT', 'GBP', 'USD'].forEach((code) => top_().querySelector('input[value=' + code + ']').click())`);
+      await page.until(`top_().querySelector('.holds-sum').textContent.startsWith('$')`, 'the total in dollars');
+      await page.settled();
+      expect((await total(page)).startsWith('$'), `the total settled on ${await total(page)}`);
+      expect(await page.run(`top_().querySelector('input[value=USD]').checked`), 'another currency is ticked');
+      await back(page);
+      await page.until(`/^(US)?\\$/.test(document.querySelector('.big').getAttribute('aria-label'))`, 'the balance in dollars');
+      await finished(page);
+    });
+
+    await check('accounts keep the currency there was when a pick is not saved', async () => {
+      const page = await open(dev.address, phone);
+      await openProfile(page);
+      const before = await total(page);
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = (url, options) =>
+          options?.method === 'PATCH' ? Promise.reject(new TypeError('gone')) : send(url, options);
+      })()`);
+      const was = await page.run(`top_().querySelector('.coin :checked').value`);
+      await tap(page, 'label.coin', 'KZT');
+      await page.until(`top_().querySelector('.coin :checked').value === ${quoted(was)}`, 'the pick to be put back');
+      await page.until(`!top_().querySelector('.holds-sum.dim')`, 'the total');
+      expect((await total(page)) === before, `the total reads ${await total(page)}, not ${before}`);
+      await finished(page);
+    });
+
+    await check('accounts keep a name being typed when the currency changes', async () => {
+      const page = await open(dev.address, phone);
+      await openProfile(page);
+      await type(page, 'input[name=name]', 'Alexandra');
+      await tap(page, 'label.coin', 'GBP');
+      await page.until(`top_().querySelector('.holds-sum').textContent.startsWith('£')`, 'the total in pounds');
+      await page.settled();
+      expect((await page.run(`top_().querySelector('input[name=name]').value`)) === 'Alexandra', 'the name typed is gone');
+      expect(!(await page.run(`top_().querySelector('button.save').disabled`)), 'the name can’t be saved');
+      await finished(page);
+    });
+
+    await check('accounts keep a card ticked while the pages are read again after a pick', async () => {
+      const page = await open(dev.address, phone);
+      await openProfile(page);
+      // The figures the pick asks for are kept back until the cards are open.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.held = new Promise((go) => (window.letGo = go));
+        window.fetch = async (url, options) => {
+          if (!String(url).endsWith('/api/settings')) return send(url, options);
+          await window.held;
+          const answer = await send(url, options);
+          setTimeout(() => (window.read = true), 300);
+          return answer;
+        };
+      })()`);
+      await tap(page, 'label.coin', 'USD');
+      await page.until(`top_().querySelector('.holds-sum').textContent.startsWith('$')`, 'the total in dollars');
+      await page.run(`${way('cards/')}.click()`);
+      await page.until(`heading_() === 'Your cards'`, 'the cards');
+      await page.run(`window.letGo()`);
+      await page.until(`window.read`, 'Settings read again');
+      await page.run(`top_().querySelector('label.way input:not(:checked)').click()`);
+      await back(page);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      expect(/2222/.test(await page.run(`${way('cards/')}.innerText`)), 'the card ticked is not on the profile');
+      expect(!(await page.run(`top_().querySelector('button.save').disabled`)), 'the card ticked can’t be saved');
+      await finished(page);
+    });
+
+    await check('accounts and the cards lead back to the profile, whose cards follow what is ticked', async () => {
+      const page = await open(dev.address, phone);
+      await openProfile(page);
+      const cards = () => page.run(`${way('cards/')}.innerText.replace(/\\s+/g, ' ')`);
+      const before = await cards();
+      await page.run(`${way('cards/')}.click()`);
+      await page.until(`heading_() === 'Your cards'`, 'the cards');
+      expect((await backWord(page)) === 'Your profile', `the cards lead back to ${await backWord(page)}`);
+      await page.run(`top_().querySelector('label.way input:not(:checked)').click()`);
+      await back(page);
+      await page.until(`heading_() === 'Your profile'`, 'the profile');
+      expect((await cards()) !== before, `the row still reads ${before}`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', 'sam', (dev) =>
+    check('accounts of a member are beside cards that do not open', async () => {
+      const page = await open(dev.address, phone);
+      await openProfile(page);
+      expect(/Cards\s+Ending 2222/.test(await text(page)), `the profile reads ${await text(page)}`);
+      expect(!(await page.run(`!!${way('cards/')}`)), 'a member is offered the choice of cards');
       await finished(page);
     }),
   );

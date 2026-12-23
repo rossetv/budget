@@ -147,6 +147,7 @@
     if (under?.name === 'budgets') return 'Budgets';
     if (under?.name === 'accounts') return 'Accounts';
     if (under?.name === 'plan') return 'Plan';
+    if (under?.name === 'profile') return 'Your profile';
     // The person's page and one account's page keep what they show in p.who.
     return under?.name === 'person' || under?.name === 'account' ? under.who?.name || 'Back' : 'Back';
   }
@@ -213,16 +214,20 @@
     }
   }
 
-  // A newer answer is drawn where nobody is typing or choosing.
+  // A newer answer is drawn where nobody is typing or choosing. The page that chooses cards ticks them in the
+  // draft of the one under it, which stays as it is till then.
   function freshen() {
-    for (const p of stack) {
+    for (const [i, p] of stack.entries()) {
       if (p.waits) {
         fill(p);
         arrive(p);
       } else if (
         p.name === 'settings' ||
         p.name === 'budgets' ||
-        ((p.name === 'person' || p.name === 'profile') && !$('form[data-changed]', p.el))
+        ((p.name === 'person' || p.name === 'profile') &&
+          !p.picking &&
+          stack[i + 1]?.name !== 'cards' &&
+          !$('form[data-changed]', p.el))
       ) {
         const { scrollTop } = p.el;
         const focused = p.el.contains(document.activeElement) && document.activeElement.dataset.go;
@@ -261,18 +266,17 @@
   }
 
   // A small drawing of the card, in its owner's colour.
-  function mini(way, person, isLarge) {
+  function mini(way, person) {
     const mark = () => {
       if (way.kind === 'debit') return icons.calendar();
       if (way.kind === 'transfer') return icons.between();
       if (way.kind === 'other') return icons.more();
-      return isLarge ? icons.chip() : cardMark(way.network);
+      return cardMark(way.network);
     };
     return h(
-      `span.mini.${colour(person)}${isLarge ? '.large' : ''}`,
+      `span.mini.${colour(person)}`,
       { 'aria-hidden': 'true' },
       mark(),
-      isLarge && h('b', way.last4),
     );
   }
 
@@ -543,32 +547,31 @@
         h('.foot', done),
       ],
       null,
-      who.name,
+      parent.name === 'profile' ? 'Your profile' : who.name,
     );
   }
 
-  // What a member sees of their own.
-  function ownWays(who) {
-    const ways = ownedBy(who.id);
-    const cards = ways.filter(isCard);
-    return [
-      h(
-        '.row',
-        h(
-          'span.t',
-          h('b', cards.length > 1 ? 'Cards' : 'Card'),
-          h('span.hint', cards.length ? `Ending ${both(cards.map((way) => way.last4))}` : 'No cards yet'),
-        ),
-        cards.length > 0 &&
-          h(
-            `span.hand${cards.length > 1 ? '.many' : ''}`,
-            cards.map((way) => mini(way, who, true)),
-          ),
-      ),
-      ways
-        .filter((way) => !isCard(way))
-        .map((way) => h('.row', h('span.t', h('b', nameOf(way))), mini(way, who))),
-    ];
+  // The cards of the person signed in, under their accounts. Only the admin can choose them.
+  function cardsRow(p, who) {
+    const hint = h('span.hint');
+    const drawn = h('span.cards-tile');
+    p.drawWays = () => {
+      const mine = (p.rules ? p.rules.ways().filter(p.rules.ticked) : ownedBy(who.id)).sort(recent);
+      const cards = mine.filter(isCard);
+      const others = p.rules ? [] : mine.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase());
+      const ending = cards.length > 2 ? `${cards.length} cards` : cards.length && `Ending ${both(cards.map((way) => way.last4))}`;
+      hint.textContent = capital([ending, ...others].filter(Boolean).join(', ')) || 'No cards yet';
+      drawn.replaceChildren(...(cards.length ? cards.slice(0, 2) : [{ kind: 'card' }]).map((way) => mini(way, who)));
+    };
+    p.drawWays();
+    const parts = [drawn, h('span.t', h('b', 'Cards'), hint)];
+    if (!p.rules) return h('.row', parts);
+    return h(
+      'button.row',
+      { type: 'button', 'data-go': `cards/${who.id}`, onclick: () => push('cards', who.id) },
+      parts,
+      icons.arrow(),
+    );
   }
 
   // ---- one person
@@ -688,7 +691,8 @@
   const OWN = ['EUR', 'USD', 'GBP', 'KZT'];
 
   // What a person sees amounts in. The account's own currency is first, and always there to go back to.
-  function currencyField(who, self) {
+  function currencyField(who, onpick) {
+    const self = !!onpick;
     const account = accountCode();
     const codes = [...new Set([account, ...OWN])].filter(Boolean);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'currency' });
@@ -705,6 +709,7 @@
             name: 'currency',
             value: code,
             checked: code === chosen,
+            'data-go': `currency/${code}`,
             'aria-label': code === account ? `${title}, as the bank has it` : title,
           }),
           h('span.sigil', { 'aria-hidden': 'true' }, currencySymbol(code)),
@@ -733,9 +738,38 @@
         }).format(n);
       note.textContent = `Translated from ${plural(account)} at the day’s rate. ${self ? 'Only you see' : `Only ${who.name} sees`} it this way.${rate ? ` ${one(account, 1).replace(/\.00$/, '')} is ${one(chosen, rate)} today.` : ''}`;
     };
-    list.addEventListener('change', paint);
+    const show = (code) => {
+      for (const input of list.querySelectorAll('input')) input.checked = input.value === code;
+      paint();
+    };
+    list.addEventListener('change', (e) => {
+      paint();
+      onpick?.(e.target.value, show);
+    });
     paint();
     return h('.field', h('b', 'Show amounts in'), list, note);
+  }
+
+  // A currency picked on one's own profile is saved at once, so that every page is in it. Quick picks are
+  // saved in turn, and the pages read again after the last.
+  function pickCurrency(p, who, code, show) {
+    p.picking = (p.picking || 0) + 1;
+    p.dimTotal();
+    p.picked = (p.picked || Promise.resolve()).then(async () => {
+      try {
+        const currency = code === accountCode() ? '' : code;
+        await api('PATCH', `/api/people/${who.id}`, { currency });
+        who.currency = currency;
+        house.rate = null;
+        forgetHouse();
+      } catch (failure) {
+        toast(`Not saved. ${words(failure)}`);
+      }
+      if (--p.picking) return;
+      show(who.currency || accountCode());
+      p.again();
+      budget.reread();
+    });
   }
 
   // self: the profile of the person signed in. Otherwise the admin's page about someone, from Settings.
@@ -769,7 +803,7 @@
       if (canMove && email.value.trim().toLowerCase() !== who.email) all.email = email.value.trim();
       const lookBack = form.elements.lookBack?.value;
       if (lookBack && lookBack !== who.lookBack) all.lookBack = lookBack;
-      const money = form.elements.currency?.value;
+      const money = !self && form.elements.currency?.value;
       if (money && money !== (who.currency || accountCode())) all.currency = money === accountCode() ? '' : money;
       const pays = (isAdmin ? [...house.ways, ...p.draft.added] : [])
         .filter((way) => p.draft.owners.has(keyOf(way)) && p.draft.owners.get(keyOf(way)) !== way.person)
@@ -809,9 +843,9 @@
         canMove &&
           kit.field('Email address', email, 'A new address must be allowed in Cloudflare Access too'),
         !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
-        self && currencyField(who, self),
+        self && currencyField(who, (code, show) => pickCurrency(p, who, code, show)),
         goRow('zone', who.id, null, 'Time zone', [zoneHint(who)]),
-        isAdmin ? waysField(p, who) : ownWays(who),
+        !self && waysField(p, who),
         !self &&
           h(
             '.field',
@@ -819,7 +853,7 @@
             h('span.hint', periodOf(length()).hidden),
             segments('lookBack', lookBacks(length()), who.lookBack, p.changed, 'Can look back'),
           ),
-        !self && currencyField(who, self),
+        !self && currencyField(who),
       ]
         .flat(2)
         .filter(Boolean),
@@ -828,6 +862,7 @@
       self ? 'Your profile' : who.name,
       [
         h('.pic', faceParts(p, who)),
+        self && h('.holds', budget.accountsRow(p), cardsRow(p, who)),
         form,
         self && budget.alerts?.(),
         canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
