@@ -3,18 +3,19 @@
 //
 // kit.dateField({ name, id, label, value, cls, say, empty, about }) -> a button
 //   value              the day it holds. A pick or a Clear changes it, and then an input event comes from it.
-//   set(value, text)   changes it with no event. text is what shows, say(value) where it is not given, and empty for
-//                      no day.
+//   set(value, text)   changes it with no event. text is what shows. Where it is not given that is empty for no day,
+//                      and else say(value), or a shorter way of writing the day where the field has no room for that.
 //   about()            asked each time the calendar opens:
 //     today            the person's day
 //     min, max         the first and the last day that can be picked
 //     clear            whether to offer an empty field, as is done for one that holds a day
 {
-  const { $, $$, h, vars, icons, move, shake, day, addDays, daysBetween, EASE } = kit;
+  const { $, $$, h, vars, icons, move, spring, shake, day, addDays, daysBetween, EASE } = kit;
   const app = $('#app');
   const wide = () => app.clientWidth >= 760 && app.clientHeight >= 560;
 
   const FULL = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
+  const SHORT = { day: 'numeric', month: 'short', year: 'numeric' };
   const MONDAY = '1970-01-05';
   // How many days after the Monday before it a day comes.
   const inWeek = (of) => ((daysBetween(MONDAY, of) % 7) + 7) % 7;
@@ -30,29 +31,28 @@
       .join('-');
 
   const MONTHS = Array.from({ length: 12 }, (_, i) => day(dayIn(i + 24000, 1), { month: 'long' }).toLowerCase());
-  // The day typed as 24, 24/3, 24 mar, 24/3/27, 24032027 or 2027-03-24, or '' while it is none. What is left out is
-  // taken from near, or without a year is the next such day from today on that can be picked, else the last.
-  function typedDay(text, near, today, can) {
+  // The day typed as 24, 24/3, 24 mar, mar 24, 24/3/27, 24032027, 20270324 or 2027-03-24, or '' while it is none. With
+  // its month or year left out it is the next such day from today on that can be picked, else the last one before.
+  function typedDay(text, today, can) {
     let parts = text.toLowerCase().match(/\d+|[a-z]+/g) || [];
-    if (parts.length === 1) parts = parts[0].match(/^(\d\d)(\d\d)(\d\d|\d{4})$/)?.slice(1) || parts;
-    if (parts[0]?.length === 4) parts.reverse();
+    // A year of these centuries and then a month is never a day and then a month.
+    const run = /^((?:19|20)\d\d)(0[1-9]|1[0-2])(\d\d)$|^(\d\d)(\d\d)(\d\d|\d{4})$/;
+    if (parts.length === 1) parts = parts[0].match(run)?.slice(1).filter(Boolean) || parts;
+    if (parts[0]?.length === 4 && /^\d/.test(parts[0])) parts.reverse();
+    if (/^[a-z]/.test(parts[0])) [parts[0], parts[1]] = [parts[1], parts[0]];
     const [dom, named, year] = parts;
-    if (!/^\d\d?$/.test(dom) || parts.length > 3) return '';
-    const month = !named
-      ? monthOf(near) % 12
-      : /^\d/.test(named)
-        ? named - 1
-        : named.length > 2
-          ? MONTHS.findIndex((name) => name.startsWith(named))
-          : -1;
-    if (!(month >= 0 && month < 12) || (year && !/^(\d\d|\d{4})$/.test(year))) return '';
-    const on = (y) => (dom > 0 && dom <= lengthOf(y * 12 + month) ? dayIn(y * 12 + month, Number(dom)) : '');
-    if (year) return on(Number(year.length === 2 ? `20${year}` : year));
-    if (!named) return on(yearOf(near));
-    const from = yearOf(today);
-    const found = [on(from), on(from + 1), on(from - 1)].filter(Boolean);
+    if (!/^\d\d?$/.test(dom) || parts.length > 3 || (year && !/^(\d\d|\d{4})$/.test(year))) return '';
+    const month = !named || /^\d/.test(named) ? named - 1 : named.length > 2 ? MONTHS.findIndex((name) => name.startsWith(named)) : -1;
+    if (named && !(month >= 0 && month < 12)) return '';
+    const on = (of) => (dom > 0 && dom <= lengthOf(of) ? dayIn(of, Number(dom)) : '');
+    if (year) return on(Number(year.length === 2 ? `20${year}` : year) * 12 + month);
+    const [from, apart] = named ? [yearOf(today) * 12 + month, 12] : [monthOf(today), 1];
+    // Eight years can part one 29 February from the next.
+    const found = [0, 1, 2, 3, 4, 5, 6, 7, 8, -1, -2, -3, -4, -5, -6, -7, -8].map((n) => on(from + n * apart)).filter(Boolean);
     return found.find((of) => of >= today && can(of)) || found.find(can) || found[0] || '';
   }
+
+  const TYPED = /^[\da-z]$/i; // what a day typed can begin with
 
   let shut = null; // closes the calendar that is open
   let leaving = null; // the one still on its way out
@@ -65,16 +65,25 @@
       shown,
       icons.calendar(),
     );
-    field.set = (to, text = to ? say(to) : empty) => {
+    let forms = []; // the ways to write what it holds, the best first
+    function fit() {
+      for (const text of forms) {
+        shown.textContent = text;
+        if (forms.length === 1 || shown.scrollWidth <= shown.clientWidth) return;
+      }
+    }
+    field.set = (to, text) => {
       field.value = to;
-      shown.textContent = text;
+      forms = text || !to ? [text || empty] : [say(to), day(to, { weekday: 'short', ...SHORT }), day(to, SHORT)];
+      fit();
       shown.classList.toggle('blank', !to);
       field.setAttribute('aria-label', `${label}, ${to ? day(to, FULL) : empty}`);
     };
     field.set(value);
+    new ResizeObserver(fit).observe(field);
     // Typing a day on the field itself opens the calendar with it.
     field.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === 'ArrowDown' || /^\d$/.test(e.key))) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === 'ArrowDown' || TYPED.test(e.key))) return;
       e.preventDefault();
       open(e.key === 'ArrowDown' ? '' : e.key);
     });
@@ -111,10 +120,22 @@
     const back = h('button.cal-turn', { type: 'button', onclick: () => turn(-1) }, icons.arrow());
     const on = h('button.cal-turn.cal-on', { type: 'button', onclick: () => turn(1) }, icons.arrow());
     const told = h('span.sr', { 'aria-live': 'polite' });
-    const grid = h('.cal-grid', { role: 'grid' });
+    const names = h(
+      '.cal-names',
+      { role: 'row' },
+      Array.from({ length: 7 }, (_, i) => addDays(MONDAY, i)).map((of) =>
+        h('span', { role: 'columnheader', 'aria-label': day(of, { weekday: 'long' }) }, day(of, { weekday: 'narrow' })),
+      ),
+    );
+    const pages = h('.cal-pages', { role: 'presentation' });
+    const grid = h('.cal-grid', { role: 'grid' }, names, pages);
+    const wrong = h('small.wrong', { role: 'alert' });
     const card = h(
       '.cal-card',
       { role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: '-1' },
+      h('.cal-grip'),
+      h('h2', label),
+      h('button.cal-shut', { type: 'button', 'aria-label': 'Close', onclick: () => close() }, icons.cross()),
       h(
         '.cal-head',
         heading,
@@ -123,6 +144,7 @@
         clear && h('button.cal-clear', { type: 'button', onclick: () => pick('') }, 'Clear'),
         back,
         on,
+        wrong,
       ),
       grid,
     );
@@ -138,9 +160,10 @@
     // ---- moving about
 
     const byDays = (n) => (at = addDays(at, clamp(n, daysBetween(at, low), daysBetween(at, high))));
-    const byMonths = (n) => (at = dayIn(clamp(monthOf(at) + n, monthOf(low), monthOf(high)), Number(at.slice(8))));
+    const monthsOn = (n) => dayIn(clamp(monthOf(at) + n, monthOf(low), monthOf(high)), Number(at.slice(8)));
+    const byMonths = (n) => (at = monthsOn(n));
     // Twelve years at a time, from the first there is.
-    const pageStart = () => yearOf(at) - ((yearOf(at) - yearOf(low)) % 12);
+    const pageStart = (of = at) => yearOf(of) - ((yearOf(of) - yearOf(low)) % 12);
     const ends = () =>
       ({
         days: [at.slice(0, 7) <= low.slice(0, 7), at.slice(0, 7) >= high.slice(0, 7)],
@@ -185,36 +208,27 @@
       Array.from({ length: Math.ceil(cells.length / VIEWS[view].row) }, (_, i) =>
         h('.cal-row', { role: 'row' }, cells.slice(i * VIEWS[view].row, (i + 1) * VIEWS[view].row)),
       );
+    // The page with the day, month or year of here, which the keys start from.
     const drawn = {
-      days() {
-        const first = dayIn(monthOf(at), 1);
-        const names = Array.from({ length: 7 }, (_, i) => addDays(MONDAY, i));
-        const days = Array.from({ length: lengthOf(monthOf(at)) }, (_, i) => dayIn(monthOf(at), i + 1));
-        return [
-          h(
-            '.cal-row.cal-names',
-            { role: 'row' },
-            names.map((of) =>
-              h('span', { role: 'columnheader', 'aria-label': day(of, { weekday: 'long' }) }, day(of, { weekday: 'narrow' })),
-            ),
+      days(here) {
+        const month = monthOf(here);
+        const days = Array.from({ length: lengthOf(month) }, (_, i) => dayIn(month, i + 1));
+        return rows([
+          ...Array.from({ length: inWeek(days[0]) }, () => h('span', { role: 'gridcell' })),
+          ...days.map((of) =>
+            cell(Number(of.slice(8)), {
+              said: day(of, FULL),
+              off: !can(of),
+              now: of === today,
+              chosen: of === holds,
+              here: of === here,
+              go: () => pick(of),
+            }),
           ),
-          ...rows([
-            ...Array.from({ length: inWeek(first) }, () => h('span', { role: 'gridcell' })),
-            ...days.map((of) =>
-              cell(Number(of.slice(8)), {
-                said: day(of, FULL),
-                off: !can(of),
-                now: of === today,
-                chosen: of === holds,
-                here: of === at,
-                go: () => pick(of),
-              }),
-            ),
-          ]),
-        ];
+        ]);
       },
-      months() {
-        const first = yearOf(at) * 12;
+      months(here) {
+        const first = yearOf(here) * 12;
         return rows(
           MONTHS.map((_, i) => {
             const of = dayIn(first + i, 1);
@@ -223,21 +237,21 @@
               off: first + i < monthOf(low) || first + i > monthOf(high),
               now: monthOf(today) === first + i,
               chosen: !!holds && monthOf(holds) === first + i,
-              here: monthOf(at) === first + i,
+              here: monthOf(here) === first + i,
               go: () => into('days', first + i - monthOf(at)),
             });
           }),
         );
       },
-      years() {
+      years(here) {
         return rows(
           Array.from({ length: 12 }, (_, i) => {
-            const year = pageStart() + i;
+            const year = pageStart(here) + i;
             return cell(year, {
               off: year < yearOf(low) || year > yearOf(high),
               now: yearOf(today) === year,
               chosen: !!holds && yearOf(holds) === year,
-              here: yearOf(at) === year,
+              here: yearOf(here) === year,
               go: () => into('months', (year - yearOf(at)) * 12),
             });
           }),
@@ -248,8 +262,20 @@
       byMonths(months);
       zoom(to);
     }
+    const pageOn = (here) => h(`.cal-${view}`, { role: 'rowgroup' }, drawn[view](here));
+    let page = null; // the one shown
     function draw(frames) {
       const focused = grid.contains(document.activeElement);
+      rest();
+      tidy();
+      page = pageOn(at);
+      pages.replaceChildren(page);
+      names.hidden = view !== 'days';
+      if (frames) move(page, frames, { duration: 260 });
+      caption();
+      if (focused) focusDay();
+    }
+    function caption() {
       const said = {
         days: () => day(at, { month: 'long', year: 'numeric' }),
         months: () => String(yearOf(at)),
@@ -263,25 +289,142 @@
       back.setAttribute('aria-label', `Previous ${of}`);
       on.setAttribute('aria-label', `Next ${of}`);
       [back, on].forEach((button, i) => button.setAttribute('aria-disabled', String(ends()[i])));
-      const page = h(`.cal-${view}`, { role: 'rowgroup' }, drawn[view]());
-      grid.replaceChildren(page);
-      if (frames) move(page, frames, { duration: 260 });
-      if (focused) focusDay();
     }
-    const focusDay = () => $('[tabindex="0"]', grid).focus({ preventScroll: true });
+    const focusDay = () => $('[tabindex="0"]', page).focus({ preventScroll: true });
+
+    // ---- held by a finger: sideways turns the page, which follows it, and on a phone down closes
+
+    let hold = null; // the press, and what it has become
+    let dragged = false; // the click that ends a drag picks nothing
+    let sides = {}; // the pages before (-1) and after (1) the one shown, while they are needed
+    let slid = 0; // how far the pages stand from their place
+    let rest = () => {}; // stops what a finger let go of
+    const GAP = 48; // between two pages, as the sheet's own edges
+    const SIDE = { [-1]: 'cal-before', 1: 'cal-after' };
+
+    function put(x) {
+      slid = x;
+      pages.style.transform = x ? `translate3d(${x}px,0,0)` : '';
+    }
+    function slide(x) {
+      const way = x < 0 ? 1 : -1;
+      if (ends()[way < 0 ? 0 : 1]) return put(-way * 46 * (1 - Math.exp(-Math.abs(x) / 120)));
+      if (!sides[way]) {
+        const to = monthsOn(way * VIEWS[view].page);
+        sides[way] = { to, page: pageOn(to) };
+        sides[way].page.classList.add(SIDE[way]);
+        sides[way].page.inert = true;
+        pages.append(sides[way].page);
+      }
+      put(x);
+    }
+    function tidy() {
+      for (const side of Object.values(sides)) side.page.remove();
+      sides = {};
+      put(0);
+    }
+    // The page beside becomes the one shown, and that one leaves on its other side.
+    function pass(way) {
+      const focused = page.contains(document.activeElement);
+      sides[-way]?.page.remove();
+      const left = { to: at, page };
+      ({ to: at, page } = sides[way]);
+      sides = { [-way]: left };
+      page.classList.remove(SIDE[way]);
+      page.inert = false;
+      left.page.classList.add(SIDE[-way]);
+      if (focused) focusDay();
+      left.page.inert = true;
+      put(slid + way * (pages.clientWidth + GAP));
+      caption();
+    }
+    const pull = (y) => (card.style.transform = y ? `translateY(${y}px)` : '');
+
+    card.addEventListener('pointerdown', (e) => {
+      dragged = false;
+      hold = null;
+      if (e.button || !e.isPrimary || e.target === entry) return;
+      hold = { id: e.pointerId, x: e.clientX, y: e.clientY, seen: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }] };
+    });
+    card.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== hold?.id) return;
+      const [dx, dy] = [e.clientX - hold.x, e.clientY - hold.y];
+      hold.seen = [...hold.seen.slice(-11), { x: e.clientX, y: e.clientY, t: e.timeStamp }];
+      if (!hold.as) {
+        if (Math.hypot(dx, dy) < 7) return;
+        const isSideways = Math.abs(dx) > Math.abs(dy) * 1.2;
+        if (!isSideways && wide()) return (hold = null);
+        dragged = true;
+        rest();
+        // What the last drag left on its way in the other direction is put in its place.
+        if (isSideways) {
+          pull(0);
+          Object.assign(hold, { as: 'turn', from: slid - dx });
+        } else {
+          tidy();
+          // It can be caught while it still comes up.
+          const { m42 } = new DOMMatrix(getComputedStyle(card).transform);
+          coming.cancel();
+          Object.assign(hold, { as: 'pull', from: m42 - dy });
+        }
+        try {
+          card.setPointerCapture(e.pointerId);
+        } catch {
+          // The finger has already gone.
+        }
+      }
+      if (hold.as === 'turn') return slide(hold.from + dx);
+      const y = hold.from + dy;
+      pull(y > 0 ? y : -18 * (1 - Math.exp(y / 60)));
+    });
+    function letGo(e) {
+      if (e.pointerId !== hold?.id) return;
+      const { as, from, y, seen } = hold;
+      hold = null;
+      if (!as || !shut) return;
+      const last = seen.at(-1);
+      const first = seen.find((s) => last.t - s.t < 90) || last;
+      const speed = (axis) => ((last[axis] - first[axis]) / Math.max(8, last.t - first.t)) * 1000;
+      const isOff = e.type === 'pointercancel';
+      if (as === 'pull') {
+        const down = from + e.clientY - y;
+        if (!isOff && (down > 110 || (speed('y') > 550 && down > 12))) return close();
+        rest = spring(new DOMMatrix(getComputedStyle(card).transform).m42, 0, 0, pull);
+        return;
+      }
+      const way = slid < 0 ? 1 : -1;
+      const far = Math.abs(slid) > pages.clientWidth * 0.32 || speed('x') * -way > 420;
+      if (!isOff && far && !ends()[way < 0 ? 0 : 1]) pass(way);
+      rest = spring(slid, 0, speed('x'), put, tidy);
+    }
+    card.addEventListener('pointerup', letGo);
+    card.addEventListener('pointercancel', letGo);
+    card.addEventListener(
+      'click',
+      (e) => {
+        // One made by a key has no detail.
+        if (!dragged || !e.detail) return;
+        dragged = false;
+        e.stopPropagation();
+        e.preventDefault();
+      },
+      true,
+    );
 
     // ---- a day typed
 
-    let near = at;
     function startTyping(text) {
-      near = at;
+      if (view !== 'days') {
+        view = 'days';
+        draw();
+      }
       heading.hidden = true;
       entry.hidden = false;
       entry.value = text;
       entry.focus({ preventScroll: true });
       follow();
     }
-    const read = () => typedDay(entry.value, near, today, can);
+    const read = () => typedDay(entry.value, today, can);
     function follow() {
       const to = read();
       if (to < low || to > high || to === at) return;
@@ -289,8 +432,17 @@
       at = to;
       draw();
     }
-    entry.addEventListener('input', follow);
+    // Why a day typed is not taken, or '' once it is changed.
+    function refuse(why) {
+      wrong.textContent = why;
+      entry.setAttribute('aria-invalid', String(!!why));
+    }
+    entry.addEventListener('input', () => {
+      refuse('');
+      follow();
+    });
     entry.addEventListener('blur', () => {
+      refuse('');
       entry.hidden = true;
       heading.hidden = false;
     });
@@ -305,7 +457,7 @@
         e.stopPropagation();
       };
       if (e.key === 'Tab') {
-        const stops = $$('button, input', card).filter((el) => el.tabIndex === 0 && !el.hidden);
+        const stops = $$('button, input', card).filter((el) => el.tabIndex === 0 && !el.closest('[inert]') && el.getClientRects().length);
         done();
         return stops.at((stops.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1)) % stops.length).focus();
       }
@@ -316,12 +468,13 @@
         } else if (e.key === 'Enter') {
           done();
           const to = read();
-          if (to && can(to)) pick(to);
-          else shake(entry);
+          if (to && can(to)) return pick(to);
+          refuse(!to ? 'Not a date' : to < min ? 'Already past' : 'Still to come');
+          shake(entry);
         }
         return;
       }
-      if (/^\d$/.test(e.key)) {
+      if (TYPED.test(e.key)) {
         done();
         return startTyping(e.key);
       }
@@ -359,21 +512,38 @@
     // ---- opening and closing
 
     const beneath = field.closest('.panel, .screen');
+    let raised = null; // holds what lies beneath up while the calendar would else cover its field
+    function raise(by) {
+      const [x, y = '0px'] = getComputedStyle(beneath).translate.replace('none', '0px').split(' ');
+      const to = { translate: `${x} calc(${y} - ${by}px)` };
+      raised = move(beneath, [{ translate: `${x} ${y}` }, to], { duration: 420, easing: EASE, fill: 'both' });
+    }
     // At the field on a computer, over or under it as there is room; along the bottom on a phone.
     function place() {
+      raised?.cancel();
+      raised = null;
       const isWide = wide();
       layer.classList.toggle('cal-at', isWide);
-      if (!isWide) return;
-      const [room, of] = [app, field].map((el) => el.getBoundingClientRect());
-      const [width, height, gap, edge] = [card.offsetWidth, card.offsetHeight, 8, 12];
+      const [room, of, sheet] = [app, field, field.closest('.panel') || app].map((el) => el.getBoundingClientRect());
+      const [width, height, edge, gap] = [card.offsetWidth, card.offsetHeight, 12, isWide ? 8 : 12];
+      const bottom = room.height - (isWide ? edge : 0);
       const under = of.bottom - room.top + gap;
       const over = of.top - room.top - gap - height;
-      const fits = under + height <= room.height - edge;
-      const isOver = !fits && over >= edge;
+      const isOver = isWide && under + height > bottom && over >= edge;
+      // How far the field has to rise to stand clear of the calendar, as far as it can.
+      let rise = isOver ? 0 : clamp(under + height - bottom, 0, Math.max(0, of.top - room.top - edge));
+      if (rise && isWide && beneath.matches('.screen')) {
+        // Raised, a whole page would show what is behind it, which on a computer the calendar does not cover.
+        const was = beneath.scrollTop;
+        beneath.scrollTop += rise;
+        rise = beneath.scrollTop - was;
+      } else if (rise) raise(rise);
+      if (!isWide) return;
+      const isLeft = of.left + width <= sheet.right - edge;
       vars(card, {
-        '--x': `${clamp(of.left - room.left, edge, room.width - edge - width)}px`,
-        '--y': `${isOver ? over : Math.min(under, room.height - edge - height)}px`,
-        '--from': isOver ? '100%' : '0%',
+        '--x': `${clamp((isLeft ? of.left : of.right - width) - room.left, edge, room.width - edge - width)}px`,
+        '--y': `${isOver ? over : Math.min(under - rise, bottom - height)}px`,
+        '--from': `${isLeft ? '0%' : '100%'} ${isOver ? '100%' : '0%'}`,
       });
     }
     // The field can leave the page beneath an open calendar, with the sheet it is in.
@@ -390,17 +560,23 @@
       if (beneath) beneath.inert = false;
       field.setAttribute('aria-expanded', 'false');
       field.focus({ preventScroll: true });
+      rest();
+      if (raised) {
+        const { translate } = getComputedStyle(beneath);
+        raised.cancel();
+        move(beneath, [{ translate }, {}], { duration: 340, easing: EASE });
+      }
       // It takes the presses until it has gone, or a second one would land on what lies beneath.
       leaving = layer;
       const { opacity, transform } = getComputedStyle(card);
       const out = { duration: 200, easing: 'ease-out', fill: 'both' };
       const gone = [
-        move(card, [{ opacity, transform }, { opacity, ...away() }], { ...out, ...(!wide() && { easing: EASE }) }),
+        move(card, [{ opacity, transform }, { opacity, ...away() }], { ...out, ...(!wide() && { duration: 340, easing: EASE }) }),
         move(cover, [{ opacity: getComputedStyle(cover).opacity }, { opacity: 0 }], out),
       ];
       const end = () => layer.remove();
       Promise.allSettled(gone.map((motion) => motion.finished)).then(end);
-      setTimeout(end, 500);
+      setTimeout(end, 700);
     }
 
     leaving?.remove();
@@ -417,6 +593,6 @@
     else focusDay();
     if (beneath) beneath.inert = true;
     move(cover, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
-    move(card, [away(), {}], wide() ? { duration: 220 } : { duration: 420, easing: EASE });
+    const coming = move(card, [away(), {}], wide() ? { duration: 220 } : { duration: 420, easing: EASE });
   }
 }

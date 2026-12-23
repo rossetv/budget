@@ -538,6 +538,11 @@ input::placeholder {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+/* One under the other where half of the width would not hold a day with its year. */
+:is(.two, .plan-line-two):has(.date) {
+  grid-template-columns: repeat(auto-fit, minmax(min(163px, 100%), 1fr));
+  row-gap: 0;
+}
 .two .field {
   border: 0;
 }
@@ -1087,6 +1092,12 @@ input.switch:checked::after {
 .date svg {
   flex: none;
   color: var(--mute);
+}
+.date .shown {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .date .shown.blank {
   color: var(--mute);

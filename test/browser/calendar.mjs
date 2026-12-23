@@ -1,11 +1,12 @@
-// The calendar every date field opens, on the page of the day tracking starts, which takes no day to come. Today is
-// Wednesday 23 December 2026.
+// The calendar every date field opens: on the page of the day tracking starts, which takes no day to come, on a goal,
+// which takes none that has passed, and on a budget and a line of the plan. Today is Wednesday 23 December 2026.
 export default async function calendar(helpers) {
-  const { withState, check, open, finished, phone, computer, expect, tap, inSettings, pressKey, typeDay, clickAt, quoted } = helpers;
+  const { withState, check, open, finished, phone, computer, expect, tap, type, inSettings, pressKey, typeDay, pickDay, clickAt, pause, quoted, fits } = helpers;
 
   const FIELD = `top_().querySelector('button[name=from]')`;
   const held = (page) => page.run(`${FIELD}.value`);
   const isOpen = (page) => page.run(`${FIELD}.getAttribute('aria-expanded') === 'true'`);
+  const isOpenAt = (page) => page.run(`!!document.querySelector('.cal-card')`);
   const gone = (page) => page.until(`!document.querySelector('.cal')`, 'the calendar to go');
   const onDay = (page) => page.run(`document.activeElement.getAttribute('aria-label')`);
   const back = (page) => page.run(`document.activeElement === ${FIELD}`);
@@ -24,6 +25,12 @@ export default async function calendar(helpers) {
     await clickAt(page, x, y);
   }
   const cell = (label) => `document.querySelector('.cal [aria-label=${quoted(label)}]')`;
+  // Why a day typed is not taken, as it is seen and as a screen reader is told.
+  const refusal = (page) =>
+    page.run(`(() => {
+      const alert = document.querySelector('.cal [role=alert]');
+      return alert && alert.getClientRects().length && document.querySelector('.cal input').ariaInvalid === 'true' ? alert.textContent : '';
+    })()`);
   const start = async (page) => {
     await gone(page);
     await click(page, FIELD);
@@ -76,7 +83,7 @@ export default async function calendar(helpers) {
 
     await check('calendar a day is typed in the ways people write one', async () => {
       const page = await tracking(dev, computer);
-      for (const [typed, day] of [['7', '2026-12-07'], ['3 mar 26', '2026-03-03'], ['25 dec', '2025-12-25'], ['03042025', '2025-04-03'], ['2024-02-29', '2024-02-29']]) {
+      for (const [typed, day] of [['7', '2026-12-07'], ['3 mar 26', '2026-03-03'], ['25 dec', '2025-12-25'], ['03042025', '2025-04-03'], ['29 feb', '2024-02-29'], ['2024-02-29', '2024-02-29']]) {
         await gone(page);
         await page.run(`${FIELD}.focus()`);
         await pressKey(page, 'ArrowDown');
@@ -85,11 +92,12 @@ export default async function calendar(helpers) {
         expect((await held(page)) === day, `${typed} is taken as ${await held(page)}`);
       }
       // Neither a day there is not nor one to come.
-      for (const typed of ['30/2/2026', '24/12/2026']) {
+      for (const [typed, why] of [['30/2/2026', 'Not a date'], ['24/12/2026', 'Still to come']]) {
         await page.run(`${FIELD}.focus()`);
         await pressKey(page, 'ArrowDown');
         await typeDay(page, typed);
         expect((await isOpen(page)) && (await held(page)) === '2024-02-29', `${typed} is taken as ${await held(page)}`);
+        expect((await refusal(page)) === why, `${typed} is said to be ${quoted(await refusal(page))}`);
         await pressKey(page, 'Escape');
         await pressKey(page, 'Escape');
         await gone(page);
@@ -115,6 +123,200 @@ export default async function calendar(helpers) {
       await click(page, `document.querySelector('.cal-clear')`);
       await gone(page);
       expect((await held(page)) === '' && (await page.run(`${FIELD}.textContent`)) === 'Choose a day', 'the field is not empty');
+      await finished(page);
+    });
+  }, '2026-12-23');
+
+  // ---- on the other pages, and in the windows people have
+
+  const small = { width: 320, height: 640 };
+  const low = { width: 390, height: 600 };
+  const visible = `[...document.querySelectorAll('button.date, button.gl-by')].filter((e) => e.getClientRects().length).at(-1)`;
+  const still = (page) =>
+    page.until(`document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity)`, 'the movement to end');
+  async function at(dev, size, show, moving = false) {
+    const page = await open(dev.address, size);
+    if (!moving) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.settled();
+    await show(page);
+    await page.until(`!!${visible}`, 'a date field');
+    await still(page);
+    return page;
+  }
+  async function goals(page) {
+    await page.run(`budget.push('goals')`);
+    await page.until(`!!budget.goals.data() && !!document.querySelector('.gl-card')`, 'the goals');
+    await still(page);
+  }
+  const PLACES = {
+    async 'New goal'(page) {
+      await goals(page);
+      await page.run(`budget.goalSheets.add()`);
+      for (const [name, value] of [['name', 'New sofa'], ['price', '1400']]) {
+        await page.run(`(() => { const input = document.querySelector('#sheet input[name=${name}]'); input.value = '${value}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      }
+      await page.until(`!document.querySelector('#sheet .gl-by')?.disabled && /\\d/.test(document.querySelector('#sheet .gl-by')?.textContent)`, 'the plan');
+    },
+    async Edit(page) {
+      await goals(page);
+      await page.run(`budget.goalSheets.open(budget.goals.data().goals.find((g) => g.name === 'Washing machine').id)`);
+      await page.until(`!!document.querySelector('#sheet [data-k=edit]')`, 'the goal');
+      await page.run(`document.querySelector('#sheet [data-k=edit]').click()`);
+      await page.until(`!!document.querySelector('#sheet form.gl-edit')`, 'its form');
+    },
+    'New budget': (page) => page.run(`budget.push('budget', 'new')`),
+    async Plan(page) {
+      await page.run(`budget.push('plan-line', null)`);
+      await page.until(`!!top_().querySelector('form [name=every]')`, 'the form');
+      await type(page, 'form [name=every]', '2weeks');
+    },
+  };
+  const opened = async (page) => {
+    await gone(page);
+    await click(page, visible);
+    await page.until(`!!document.querySelector('.cal')`, 'the calendar');
+    await still(page);
+  };
+  const box = (page, find) =>
+    page.run(`(({ left, top, right, bottom, height }) => ({ left, top, right, bottom, height }))(${find}.getBoundingClientRect())`);
+  // Touches at each of these points in turn, and lets go unless told to hold.
+  async function drag(page, points, hold = false) {
+    for (const [i, [x, y]] of points.entries()) {
+      await page.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+      await pause(20);
+    }
+    if (!hold) await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  const along = (x, y, dx, dy) => Array.from({ length: 9 }, (_, i) => [x + (dx * i) / 8, y + (dy * i) / 8]);
+  const title = (page) => page.run(`document.querySelector('.cal-title').textContent`);
+
+  await withState('goals-usual', '', async (dev) => {
+    for (const size of [phone, computer]) {
+      await check(`calendar each month is as high, and each week of it, at ${size.width} wide`, async () => {
+        const page = await at(dev, size, PLACES['New budget']);
+        const heights = [];
+        // Four weeks, five and six.
+        for (const first of ['2027-02-01', '2027-04-01', '2027-08-01']) {
+          await pickDay(page, 'button[name=first]', first);
+          await opened(page);
+          heights.push(await page.run(`[document.querySelector('.cal-card'), ...document.querySelectorAll('.cal-cell')].map((e) => Math.round(e.getBoundingClientRect().height)).filter((n, i, all) => all.indexOf(n) === i).join()`));
+          await pressKey(page, 'Escape');
+        }
+        expect(new Set(heights).size === 1 && heights[0].split(',').length === 2, `the calendar and its days are ${heights.join(' then ')} high`);
+        await finished(page);
+      });
+    }
+
+    for (const [place, size] of [['New goal', phone], ['New goal', low], ['Edit', low], ['New budget', low], ['Plan', low], ['Edit', { width: 1280, height: 600 }]]) {
+      await check(`calendar its field stays in sight on ${place} at ${size.width}x${size.height}`, async () => {
+        const page = await at(dev, size, PLACES[place]);
+        const was = await box(page, visible);
+        await opened(page);
+        const [field, card] = [await box(page, visible), await box(page, `document.querySelector('.cal-card')`)];
+        const apart = field.bottom <= card.top || field.top >= card.bottom || field.right <= card.left || field.left >= card.right;
+        expect(apart && field.top >= 0 && field.bottom <= size.height && card.bottom <= size.height, `the field is at ${quoted(field)} and the calendar at ${quoted(card)}`);
+        await pressKey(page, 'Escape');
+        await gone(page);
+        await still(page);
+        if (size.width < 600) expect((await box(page, visible)).top === was.top, 'what lies beneath did not go back');
+        await finished(page);
+      });
+    }
+
+    for (const place of ['New goal', 'Edit']) {
+      await check(`calendar it stays inside the sheet’s sides on ${place} on a computer`, async () => {
+        const page = await at(dev, computer, PLACES[place]);
+        await opened(page);
+        const [sheet, card] = [await box(page, `document.querySelector('#sheet .panel')`), await box(page, `document.querySelector('.cal-card')`)];
+        expect(card.left >= sheet.left && card.right <= sheet.right, `the sheet goes from ${sheet.left} to ${sheet.right}, the calendar from ${card.left} to ${card.right}`);
+        await finished(page);
+      });
+    }
+
+    for (const size of [small, phone]) {
+      for (const [place, day] of [['New goal', '2028-09-27'], ['Edit', '2028-09-27'], ['New budget', '2026-09-30'], ['Plan', '2027-09-29']]) {
+        await check(`calendar a day is whole on one line on ${place} at ${size.width} wide`, async () => {
+          const page = await at(dev, size, PLACES[place]);
+          const name = await page.run(`${visible}.name`);
+          await pickDay(page, `button[name=${name}]`, day);
+          await still(page);
+          const shown = await page.run(`(() => {
+            const text = ${visible}.querySelector('.shown');
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const icon = ${visible}.querySelector('svg').getBoundingClientRect().width;
+            return { says: text.textContent, lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, cut: text.scrollWidth > text.clientWidth, icon };
+          })()`);
+          const [year, , dom] = day.split('-');
+          expect(shown.lines === 1 && !shown.cut && shown.icon > 0 && shown.says.includes(year) && shown.says.includes(String(Number(dom))), `the field shows ${quoted(shown)}`);
+          await fits(page);
+          await finished(page);
+        });
+      }
+    }
+
+    await check('calendar a finger turns the month sideways, and pulls the calendar down to close it', async () => {
+      const page = await at(dev, phone, PLACES['New budget'], true);
+      const first = `${visible}.value`;
+      const was = await page.run(first);
+      await opened(page);
+      const card = await box(page, `document.querySelector('.cal-card')`);
+      const y = card.bottom - 150;
+      const left = () => page.run(`document.querySelector('.cal [aria-label="Tuesday 15 December 2026"]').getBoundingClientRect().left`);
+      const from = await left();
+      await drag(page, along(300, y, -150, 0), true);
+      const moved = (await left()) - from;
+      expect(moved < -130 && moved > -160, `under a finger 150 to the left the days stand ${moved} off`);
+      expect(await page.run(`!!document.querySelector('.cal [aria-label="Friday 15 January 2027"]')`), 'January does not come with it');
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.until(`document.querySelector('.cal-title').textContent === 'January 2027' && document.querySelectorAll('.cal-days').length === 1`, 'January alone');
+      await drag(page, along(80, y, 220, 0));
+      await page.until(`document.querySelector('.cal-title').textContent === 'December 2026' && document.querySelectorAll('.cal-days').length === 1`, 'December again');
+      // A little way and back at rest is no turn, nor a pick.
+      await drag(page, [...along(300, y, -60, 0), ...Array(8).fill([240, y])]);
+      await page.until(`document.querySelectorAll('.cal-days').length === 1`, 'the month to come back');
+      expect((await title(page)) === 'December 2026', `a small move led to ${await title(page)}`);
+      await drag(page, [...along(200, y, 0, 60), ...Array(8).fill([200, y + 60])]);
+      await page.until(`document.querySelector('.cal-card').getBoundingClientRect().top === ${card.top}`, 'the calendar to come back');
+      await drag(page, along(200, card.top + 12, 0, 160));
+      await gone(page);
+      expect((await page.run(first)) === was && (await page.run('heading_()')) === 'New budget', 'the pull did more than close it');
+      await finished(page);
+    });
+
+    await check('calendar a day typed without its month or year is the next there is, and one refused says why', async () => {
+      const page = await at(dev, computer, PLACES.Edit);
+      const target = 'button[name=target]';
+      const value = () => page.run(`document.querySelector('${target}').value`);
+      const typeIn = async (typed) => {
+        await gone(page);
+        await page.run(`document.querySelector('${target}').focus()`);
+        await typeDay(page, typed);
+      };
+      for (const [typed, day] of [
+        ['5', '2027-01-05'],
+        ['23', '2026-12-23'],
+        ['31', '2026-12-31'],
+        ['29 feb', '2028-02-29'],
+        ['Jan 5', '2027-01-05'],
+        ['march 9 2028', '2028-03-09'],
+        ['20270106', '2027-01-06'],
+        ['07012027', '2027-01-07'],
+        ['01/02/2027', '2027-02-01'],
+        ['2027-01-08', '2027-01-08'],
+      ]) {
+        await typeIn(typed);
+        await page.until(`!document.querySelector('.cal') || document.querySelector('.cal .bad')`, `an answer to ${typed}`);
+        expect((await value()) === day, `${typed} is taken as ${await value()}`);
+      }
+      for (const [typed, why] of [['soon', 'Not a date'], ['29/2/2027', 'Not a date'], ['22/12/2026', 'Already past']]) {
+        await typeIn(typed);
+        expect((await isOpenAt(page)) && (await refusal(page)) === why && (await value()) === '2027-01-08', `${typed} is said to be ${quoted(await refusal(page))}`);
+        await page.send('Input.insertText', { text: '1' });
+        expect(!(await refusal(page)), 'it is still refused once it is changed');
+        await pressKey(page, 'Escape');
+        await pressKey(page, 'Escape');
+      }
       await finished(page);
     });
   }, '2026-12-23');
