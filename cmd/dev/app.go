@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/drop"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/push"
@@ -41,8 +42,10 @@ func newApp(p parts) (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
+	links := drop.New(p.site, mcp.Reach(p.view, p.store.People), p.store, p.log)
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates, Prices: p.prices}, p.access, p.log))
+	mux.Handle(drop.Path, links)
+	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates, Prices: p.prices, Links: links}, p.access, p.log))
 	mux.Handle("GET /static/states/", http.StripPrefix("/static/", http.FileServer(http.Dir(pages))))
 	return mux, nil
 }

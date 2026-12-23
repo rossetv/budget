@@ -285,3 +285,27 @@ func TestAReceiptJustUnderTheCapGetsThroughWhenItsBase64IsWrappedAndOneOverIsRef
 		t.Errorf("wrapped, over the cap: %v %+v", failed, r)
 	}
 }
+
+func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	sam := h.claude(h.sam.Email)
+	refused := func(id string, code model.ProblemCode) string {
+		t.Helper()
+		var r refusal
+		if _, failed := call(t, sam, "create_receipt_link", map[string]any{"purchase_id": id}, &r); !failed || r.Error.Code != code || !strings.Contains(r.Error.Message, "skip this receipt and report it") {
+			t.Errorf("%s: %v %+v", id, failed, r)
+		}
+		return r.Error.Message
+	}
+	if old, made := refused(h.idOf("Winter Market"), model.ProblemNotFound), refused("no-such-purchase", model.ProblemNotFound); old != made {
+		t.Errorf("a purchase out of reach %q and none at all %q can be told apart", old, made)
+	}
+	id := h.idOf("Corner Grocer")
+	for range 50 {
+		if _, failed := call(t, sam, "create_receipt_link", map[string]any{"purchase_id": id}, &map[string]any{}); failed {
+			t.Fatal("a run of a few dozen links was refused")
+		}
+	}
+	refused(id, ProblemTooMany)
+}

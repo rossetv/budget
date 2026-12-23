@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/budget/internal/drop"
 	"github.com/rossetv/budget/internal/growth"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
@@ -30,6 +31,7 @@ type tools struct {
 	reader Reader
 	rates  Waker
 	prices model.Prices
+	links  *drop.Links
 }
 
 // Store is what the write tools call on the store; a person's rights are checked before it is.
@@ -81,6 +83,7 @@ type Changes struct {
 	Reader Reader
 	Rates  Waker
 	Prices model.Prices
+	Links  *drop.Links
 }
 
 // toolFamily is the tools of one part of the app: the names it offers and what registers them.
@@ -103,7 +106,7 @@ var writeNames = slices.Concat([]string{
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
 	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
 	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
-	"set_purchase_note", "attach_receipt", "remove_receipt",
+	"set_purchase_note", "create_receipt_link", "attach_receipt", "remove_receipt",
 }, accountTools().writes, assetTools().writes, moveTools().writes, planTools().writes)
 
 var toolNames = slices.Concat(readNames, writeNames)
@@ -223,7 +226,7 @@ type problem struct {
 // The codes the write tools add to the app's own.
 const (
 	ProblemAdminOnly model.ProblemCode = "admin-only" // a member asked for what only the admin may change
-	ProblemTooMany   model.ProblemCode = "too-many"   // more in one call than a call may hold
+	ProblemTooMany   model.ProblemCode = "too-many"   // more in one call than a call may hold, or in all than may wait
 )
 
 type badInput struct{ field, message string }
@@ -244,6 +247,15 @@ type tooMany struct{ what string }
 
 func (e tooMany) Error() string { return e.what }
 
+// withNext adds to a refusal what to do next, for a caller with nobody to ask.
+type withNext struct {
+	err  error
+	next string
+}
+
+func (e withNext) Error() string { return e.err.Error() }
+func (e withNext) Unwrap() error { return e.err }
+
 // problemOf says nothing an error may carry from the store or the bank.
 func problemOf(err error) problem {
 	var beyond *view.OutOfReachError
@@ -252,6 +264,12 @@ func problemOf(err error) problem {
 	var field *model.FieldError
 	var many tooMany
 	var short *growth.ShortSaleError
+	var advised withNext
+	if errors.As(err, &advised) {
+		p := problemOf(advised.err)
+		p.Message += " " + advised.next
+		return p
+	}
 	if p, ok := priceProblemOf(err); ok {
 		return p
 	}
