@@ -332,6 +332,11 @@ func TestAMoveIsChangedAndRemoved(t *testing.T) {
 		if got := changeIn(t, s.do(t, c.method, one, alex, c.body)); got.Held != c.held {
 			t.Errorf("%s %s: held %d, want %d", c.method, c.body, got.Held, c.held)
 		}
+		if strings.Contains(c.body, `"dry":true`) {
+			if page, _ := holdingAs(t, s, path, alex); len(page.Own.Moves) != 1 || page.Own.Moves[0].Units != 1_000_000_000 {
+				t.Errorf("%s %s was saved: %+v", c.method, c.body, page.Own.Moves)
+			}
+		}
 	}
 	if page, _ := holdingAs(t, s, path, alex); len(page.Own.Moves) != 0 {
 		t.Errorf("still kept: %+v", page.Own.Moves)
@@ -345,6 +350,12 @@ func TestTheCountOfAHoldingIsSetAndCleared(t *testing.T) {
 	set := changeIn(t, s.do(t, "PUT", path+"/count", alex, `{"units":2000000000,"day":"2027-03-03"}`))
 	if set.Held != 2_000_000_000 {
 		t.Errorf("set: %+v", set)
+	}
+	for _, body := range []string{`{"units":3000000000,"day":"2027-03-03","dry":true}`, `{"clear":true,"dry":true}`} {
+		changeIn(t, s.do(t, "PUT", path+"/count", alex, body))
+		if page, _ := holdingAs(t, s, path, alex); page.Own.Count == nil || page.Own.Count.Units != 2_000_000_000 {
+			t.Errorf("%s was saved: %+v", body, page.Own.Count)
+		}
 	}
 	for field, body := range map[string]string{
 		"units": `{"clear":true,"units":1,"day":"2027-03-03"}`,
