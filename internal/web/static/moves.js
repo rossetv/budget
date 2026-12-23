@@ -10,6 +10,8 @@
   const today = () => budget.view.page.today;
   const dayWords = (date) => day(date, { day: 'numeric', month: 'short', year: 'numeric' });
   const purchases = (n) => `${n} ${n === 1 ? 'purchase' : 'purchases'}`;
+  // A number of units, as unitsOf writes it, without the word.
+  const bare = (units) => (units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 });
   const percent = (g) => `${g < 0 ? '−' : '+'}${(Math.abs(g) / 100).toFixed(1)}%`;
   const tone = (n) => (n < 0 ? 'mv-down' : 'mv-up');
 
@@ -228,13 +230,20 @@
 
   // ---- one purchase or sale, new or changed
 
-  function oneForm(kind, holding, move) {
+  // What the dating form says above its fields.
+  function undatedLine({ undated, count }) {
+    const one = undated === 1e8;
+    return `${bare(undated)} of your units ${one ? 'has' : 'have'} no date. A day up to ${dayWords(count.day)} gives ${one ? 'it' : 'them'} one; a later day adds new units.`;
+  }
+
+  // dating is the purchase form opened to give units with no date a day: theirs to choose, so none is filled in.
+  function oneForm(kind, holding, move, dating) {
     const buy = kind === 'buy';
-    const key = `${kind}:${holding.asset.id}`;
+    const key = `${dating ? 'date' : kind}:${holding.asset.id}`;
     const url = `/api/assets/${holding.asset.id}/moves`;
     const { decimals, name } = sums(holding);
-    const date = h('input.mv-day', { type: 'date', name: 'day', value: move?.day || today(), max: today() });
-    const units = numberInput('units', move ? writeUnits(move.units) : '');
+    const date = h('input.mv-day', { type: 'date', name: 'day', value: move?.day || (dating ? '' : today()), max: today() });
+    const units = numberInput('units', move ? writeUnits(move.units) : dating ? writeUnits(holding.own.undated) : '');
     const fee = numberInput('fee', move?.fee ? writeNumber(move.fee / 10 ** decimals, decimals, { least: decimals }) : '', {
       placeholder: 'Optional',
     });
@@ -249,7 +258,7 @@
     const fill = () => {
       const known = date.value ? knownPrice(holding, date.value) : null;
       if (!own) price.value = known ? writePrice(known[1]) : '';
-      hint.textContent = priceHint(holding, kind, date.value, known);
+      hint.textContent = date.value ? priceHint(holding, kind, date.value, known) : '';
     };
 
     // What is typed as a move, or the first field that will not do.
@@ -308,7 +317,7 @@
         return {
           idle: [
             h('b', buy ? 'What you paid shows here' : 'What you got shows here'),
-            h('span', 'Units times price, and the fee.'),
+            h('span', date.value ? 'Units times price, and the fee.' : 'Choose the day first.'),
           ],
         };
       }
@@ -316,11 +325,13 @@
     });
 
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span', move ? 'Save' : 'Add it'), icons.tick());
-    const again = startAgain(key, () => add(kind, holding));
+    const again = startAgain(key, () => (dating ? dateUndated(holding) : add(kind, holding)));
+    const line = dating && h('p.ask');
     const form = h(
       'form.mv-form',
       { novalidate: true },
       again,
+      line,
       kit.field('Day', date),
       h('.two', kit.field('How many', units), kit.field(`Fee, in ${name}`, fee)),
       priceField,
@@ -359,6 +370,7 @@
     const show = (next) => {
       holding = next;
       date.max = today();
+      if (line) line.textContent = undatedLine(holding.own);
       fill();
       summed.again();
     };
@@ -369,6 +381,9 @@
     resume(`${kind}:${holding.asset.id}`, kind === 'buy' ? 'What you bought' : 'What you sold', holding, () =>
       oneForm(kind, holding),
     );
+
+  const dateUndated = (holding) =>
+    resume(`date:${holding.asset.id}`, 'When you bought them', holding, () => oneForm('buy', holding, null, true));
 
   // ---- several purchases
 
@@ -802,7 +817,7 @@
     const figure = (name, cents, say) => fact(name, unknown(cents, say));
     const facts = [
       fact(buy ? 'You paid' : 'You got', money.money(money.inAll(move))),
-      fact('Units', (move.units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })),
+      fact('Units', bare(move.units)),
       fact('Price of one', money.price(move.price)),
       move.fee > 0 && fact('Fee', money.money(move.fee)),
     ];
@@ -943,5 +958,5 @@
     summed.touch();
   }
 
-  budget.moves = { add, several, open, count, inAll };
+  budget.moves = { add, date: dateUndated, several, open, count, inAll };
 }
