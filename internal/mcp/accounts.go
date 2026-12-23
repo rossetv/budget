@@ -56,12 +56,8 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 	for _, l := range page.LeftOut {
 		out.LeftOut = append(out.LeftOut, leftOutLine{ID: l.ID, Why: l.Why, Untrusted: accountText{shortened(l.Name)}})
 	}
-	var oldest *time.Time
 	ended := 0
 	for _, a := range page.Accounts {
-		if a.Read != nil && (oldest == nil || a.Read.Before(*oldest)) {
-			oldest = a.Read
-		}
 		if a.Trouble != nil && *a.Trouble == model.TroubleEnded {
 			ended++
 		}
@@ -95,8 +91,8 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 		said += fmt.Sprintf(" (%d not in the total: see leftOut)", len(out.LeftOut))
 	}
 	said += "."
-	if oldest != nil {
-		said += " The oldest bank figure was read " + readSaid(ctx, *oldest, now.Today) + "."
+	if page.Oldest != nil {
+		said += " The oldest bank figure was read " + readSaid(ctx, *page.Oldest, now.Today) + "."
 	}
 	if ended > 0 {
 		said += " The bank's access has ended for " + plural(ended, "account") + ", so those figures are out of date."
