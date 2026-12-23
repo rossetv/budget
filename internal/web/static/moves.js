@@ -173,6 +173,11 @@
       ),
     );
 
+  // A button loses the focus while it is disabled: it goes back, unless the person has gone elsewhere.
+  function refocus(button) {
+    if (document.activeElement === document.body) button.focus();
+  }
+
   // Sends a form once at a time. A refusal stays on the form, with all that was typed: refused() gives the
   // field at fault and what to say of it, or words for the form, or nothing for the usual ones.
   function submits(form, button, { send, done, refused }) {
@@ -205,6 +210,7 @@
         const at = refused(failure);
         if (Array.isArray(at)) wrong(...at);
         else say(at || `Not saved. ${words(failure)}`);
+        refocus(button);
         return;
       }
       form.removeAttribute('data-changed');
@@ -831,6 +837,7 @@
       button.disabled = false;
       refusal.textContent = words(failure);
       refusal.hidden = false;
+      refocus(button);
       return;
     }
     button.disabled = false;
