@@ -110,6 +110,10 @@ func (r *Reader) ask(ctx context.Context, p plan) (got model.Read, held, err err
 		ar, err := r.askAccount(ctx, p, a)
 		shut := errors.Is(err, model.ErrRefused) || errors.Is(err, model.ErrAccessEnded)
 		ended := shut || ctx.Err() != nil
+		// The entries are kept, or every question would be put again after the wait.
+		if shut && ar.NoBalance {
+			got.Accounts = append(got.Accounts, ar)
+		}
 		switch {
 		case err == nil:
 			got.Accounts = append(got.Accounts, ar)
@@ -160,7 +164,8 @@ func (r *Reader) ask(ctx context.Context, p plan) (got model.Read, held, err err
 }
 
 // askAccount reads the entries and the balance of an account. A balance the bank cannot give leaves a read
-// marked NoBalance, and entries it cannot give beside a balance one marked NoEntries; both come with the error.
+// marked NoBalance, as does one refused after the entries, and entries it cannot give beside a balance one
+// marked NoEntries; all come with the error.
 func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.AccountRead, error) {
 	ar := model.AccountRead{Account: a.Hash, Ticks: a.Ticks, State: model.AccountOpen}
 	entries, failed := r.entries(ctx, p, a, &ar)
@@ -181,6 +186,7 @@ func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.Accou
 	err = known(err)
 	switch {
 	case errors.Is(err, model.ErrRefused) || errors.Is(err, model.ErrAccessEnded):
+		ar.NoBalance = failed == nil
 		return ar, err
 	case failed != nil:
 		return ar, failed

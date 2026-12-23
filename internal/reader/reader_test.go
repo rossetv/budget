@@ -934,3 +934,68 @@ func TestAFailedRetryKeepsThePurchasesAndTheNewOnesJoinThem(t *testing.T) {
 		equal(t, len(a.categorised[4]), 0)
 	})
 }
+
+func TestEntriesReadBeforeTheBalanceIsRefusedAreKept(t *testing.T) {
+	refusal := &model.RefusedError{}
+	for name, c := range map[string]struct {
+		of  model.Account
+		err error
+	}{
+		"asked too often, counting": {household, refusal},
+		"access ended, counting":    {household, model.ErrAccessEnded},
+		"asked too often, private":  {pocket, refusal},
+		"access ended, private":     {pocket, model.ErrAccessEnded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household, pocket, savings)
+				a.tick(household)
+				a.bank.entries[c.of.UID] = []model.Entry{purchase(c.of, "bread", today())}
+				a.bank.ask = func(ctx context.Context, asked call) error {
+					if asked.account != c.of.UID {
+						return nil
+					}
+					if asked.what == "balance" {
+						return c.err
+					}
+					return refusesHistory(ctx, asked)
+				}
+				a.refresh()
+
+				equal(t, a.account(c.of).LastRead, time.Now().UTC())
+				equal(t, a.account(c.of).FullRefused, true)
+				equal(t, a.account(c.of).ShownRead, time.Time{})
+				counting, ended := c.of.UID == household.UID, errors.Is(c.err, model.ErrAccessEnded)
+				asked := 3 // the history, the recent days and the balance
+				if !counting {
+					asked += 2 // the account that counts comes first
+				}
+				equal(t, len(a.bank.questions()), asked)
+				equal(t, a.connection(id).Ended, counting && ended)
+				if counting && !ended {
+					equal(t, time.Until(a.connection(id).NextTry), refusalWait)
+				} else {
+					equal(t, a.connection(id).NextTry, time.Time{})
+				}
+				if counting && ended {
+					return // nothing more is asked until the bank is approved anew
+				}
+
+				// The bank has nothing more to give, so what shows with the balance was kept from before.
+				a.bank.entries[c.of.UID] = nil
+				a.bank.fail(nil)
+				time.Sleep(refusalWait - time.Second)
+				a.refresh()
+				equal(t, len(a.bank.reads(c.of)), 0)
+				a.bank.questions()
+				time.Sleep(pullGap)
+				a.refresh()
+				equal(t, a.bank.reads(c.of)[0].since, today().AddDays(-overlapDays))
+				// The entries of an account that does not count are in no figure.
+				if counting {
+					equal(t, a.stored(c.of), []string{"bread"})
+				}
+			})
+		})
+	}
+}
