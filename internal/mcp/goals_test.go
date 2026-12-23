@@ -162,7 +162,9 @@ func TestAGoalRefusalSaysWhatIsPossibleAndChangesNothing(t *testing.T) {
 
 	var clipped goalChanged
 	said, _ := call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "400.00"}, &clipped)
-	if clipped.After.Saving.Amount != "300.00" || !strings.Contains(said, "most possible") {
+	// Said of the amount, not of what follows it.
+	if clipped.After.Saving.Amount != "300.00" || !strings.Contains(said, "EUR 400.00 was asked") ||
+		!strings.Contains(said, "most possible") || strings.Index(said, "most possible") > strings.Index(said, "Next period") {
 		t.Errorf("above the budget: %q %+v", said, clipped.After.Saving)
 	}
 }
@@ -479,8 +481,12 @@ func TestAGoalDateTooSoonIsSaidToBeSoWithTheEarliestFinishAndTheNextBudget(t *te
 	said, _ = call(t, sam, "suggest_goal_plan", map[string]any{"name": "Trip", "price": "520.00", "target": "2027-05-12"}, &got)
 	says(t, said, "cannot be reached by 2027-05-12", "earliest finish is 2027-05-17")
 
-	said, _ = ask(t, sam, "add_goal", map[string]any{"name": "Sofa", "price": "520.00", "target": "2027-05-12", "saving": "5.00", "token": "s"})
-	says(t, said, "cannot be reached by 2027-05-12", "of the budget of EUR 300.00")
+	// Extra could pay for this one today, so the date is only out of reach of saving.
+	said, ready := ask(t, sam, "add_goal", map[string]any{"name": "Sofa", "price": "400.00", "target": "2027-05-12", "saving": "5.00", "token": "s"})
+	says(t, said, "cannot be reached by 2027-05-12 by saving alone", "of the budget of EUR 300.00")
+	if !ready.After.Ready {
+		t.Errorf("not ready: %+v", ready.After)
+	}
 }
 
 func TestAGoalDateThatHasPassedIsRefusedAndNothingChanges(t *testing.T) {
@@ -562,7 +568,19 @@ func TestAGoalAnswerInAnotherCurrencyPromisesNoInAccount(t *testing.T) {
 	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &code}))
 	h.served(view.WithFX(bothWays{}))
 	sam := h.claude("sam@example.com")
-	ask(t, sam, "add_goal", map[string]any{"name": "Trip", "price": "260000", "token": "k"})
+	type rated struct {
+		Rate *struct {
+			Said string `json:"said"`
+		} `json:"rate"`
+	}
+	var added, suggested rated
+	call(t, sam, "add_goal", map[string]any{"name": "Trip", "price": "260000", "token": "k"}, &added)
+	call(t, sam, "suggest_goal_plan", map[string]any{"name": "Trip", "price": "260000"}, &suggested)
+	for tool, got := range map[string]rated{"add_goal": added, "suggest_goal_plan": suggested} {
+		if got.Rate == nil || !strings.Contains(got.Rate.Said, "no inAccount") {
+			t.Errorf("%s: rate %+v", tool, got.Rate)
+		}
+	}
 	var list goalsAnswer
 	said, _ := call(t, sam, "list_goals", nil, &list)
 	says(t, said, "translated", "no inAccount")

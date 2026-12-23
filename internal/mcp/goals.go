@@ -121,6 +121,15 @@ func goalOf(row model.GoalRow, page model.GoalsPage) goalAnswer {
 	return out
 }
 
+// goalRate is rateOf for goals, whose amounts have none of the account's own beside them.
+func goalRate(line *model.RateLine) *rate {
+	out := rateOf(line)
+	if out != nil && out.fact != "" {
+		out.Said = out.fact + " Goal amounts carry no inAccount."
+	}
+	return out
+}
+
 // goalPage is the page as this person has it, with the goal of this id, which is model.ErrNotFound if there is none.
 func (t *tools) goalPage(ctx context.Context, id int64) (model.GoalsPage, model.GoalRow, error) {
 	page, err := t.view.Goals(ctx, t.me)
@@ -166,11 +175,7 @@ func (t *tools) listGoals(ctx context.Context, _ struct{}) (any, string, error) 
 	cur := page.Currency
 	out := goalsAnswer{Today: page.Today, Every: page.Every, Next: page.First, Budget: moneyOf(page.Budget, cur), NextBudget: moneyOf(page.NextBudget, cur),
 		Extra: amount(page.Extra, cur), Saved: amount(page.Saved, cur), Saving: amount(page.Saving, cur), Room: amount(page.Room, cur),
-		Rate: rateOf(page.Rate), People: []planPerson{}, Goals: []goalAnswer{}}
-	// Goal amounts have no amount of the account's own beside them.
-	if out.Rate != nil && out.Rate.fact != "" {
-		out.Rate.Said = out.Rate.fact + " Goal amounts carry no inAccount."
-	}
+		Rate: goalRate(page.Rate), People: []planPerson{}, Goals: []goalAnswer{}}
 	who := names(page.People)
 	for _, f := range page.People {
 		out.People = append(out.People, planPerson{f.ID, who[f.ID]})
@@ -243,6 +248,7 @@ type suggestion struct {
 	Extra    money        `json:"extra"`
 	BuyNow   bool         `json:"buyNow"`
 	Options  []goalOption `json:"options"`
+	Rate     *rate        `json:"rate,omitempty"` // how the amounts were translated
 }
 
 func (t *tools) suggestGoal(ctx context.Context, in suggestIn) (any, string, error) {
@@ -263,7 +269,7 @@ func (t *tools) suggestGoal(ctx context.Context, in suggestIn) (any, string, err
 		return nil, "", err
 	}
 	cur = got.Currency
-	out := suggestion{Category: got.Category, Every: got.Every, First: got.First, Budget: moneyOf(got.Budget, cur), Room: amount(got.Room, cur),
+	out := suggestion{Rate: goalRate(page.Rate), Category: got.Category, Every: got.Every, First: got.First, Budget: moneyOf(got.Budget, cur), Room: amount(got.Room, cur),
 		Extra: amount(got.Extra, cur), BuyNow: got.BuyNow, Options: []goalOption{}}
 	for _, o := range got.Options {
 		out.Options = append(out.Options, optionOf(o, cur))
@@ -272,8 +278,9 @@ func (t *tools) suggestGoal(ctx context.Context, in suggestIn) (any, string, err
 	if len(out.Options) == 0 {
 		said = "There is no room to save each period; money can still be put in from extra."
 	}
-	if in.Target != "" && in.Amount == "" && len(out.Options) > 0 && string(out.Options[0].Finish) > in.Target {
-		said += fmt.Sprintf(" It cannot be reached by %s: the earliest finish is %s, saving %s each period.", in.Target, out.Options[0].Finish, out.Options[0].Amount)
+	// The option without a kind is the one worked out from the date.
+	if in.Target != "" && in.Amount == "" && len(out.Options) > 0 && out.Options[0].Kind == "" && string(out.Options[0].Finish) > in.Target {
+		said += fmt.Sprintf(" It cannot be reached by %s by saving alone: the earliest finish is %s, saving %s each period.", in.Target, out.Options[0].Finish, out.Options[0].Amount)
 	}
 	if out.BuyNow {
 		said += fmt.Sprintf(" Extra (%s) covers the price now.", out.Extra)
@@ -289,6 +296,7 @@ type goalChanged struct {
 	// Budget is the next period's whole and NextBudget what of it can be spent; both null without one.
 	Budget     *money `json:"budget"`
 	NextBudget *money `json:"nextBudget"`
+	Rate       *rate  `json:"rate,omitempty"` // how the amounts were translated
 }
 
 // changed gives a goal before and after, as the page stands now.
@@ -298,7 +306,7 @@ func (t *tools) changed(ctx context.Context, c model.GoalChange) (goalChanged, e
 		return goalChanged{}, err
 	}
 	cur := page.Currency
-	out := goalChanged{Extra: amount(page.Extra, cur), Next: page.First, Budget: moneyOf(page.Budget, cur), NextBudget: moneyOf(page.NextBudget, cur)}
+	out := goalChanged{Rate: goalRate(page.Rate), Extra: amount(page.Extra, cur), Next: page.First, Budget: moneyOf(page.Budget, cur), NextBudget: moneyOf(page.NextBudget, cur)}
 	if c.Before != nil {
 		g := goalOf(*c.Before, page)
 		out.Before = &g
@@ -319,7 +327,8 @@ func nextSaid(out goalChanged) string {
 }
 
 // savingSaid says what a goal saves as it now stands, when it finishes and what is left of the next budget.
-func (t *tools) savingSaid(ctx context.Context, c model.GoalChange, out goalChanged) (string, error) {
+// asked is the amount each period that was asked for, 0 for none.
+func (t *tools) savingSaid(ctx context.Context, c model.GoalChange, out goalChanged, asked model.Cents) (string, error) {
 	now := c.After
 	var said string
 	switch {
@@ -337,13 +346,16 @@ func (t *tools) savingSaid(ctx context.Context, c model.GoalChange, out goalChan
 	default:
 		said = fmt.Sprintf(" Saving is now %s each period, from %s, finishing %s.", out.After.Saving, out.Next, now.Finish)
 	}
+	if set := cmp.Or(now.Resume, now.Saving); now.State != model.GoalDone && set < asked && set >= now.Room {
+		said += fmt.Sprintf(" %s was asked, cut to the most possible.", amount(asked, now.Currency))
+	}
 	if now.Target != "" && now.State != model.GoalDone {
 		earliest, err := t.view.GoalEarliest(ctx, t.me, now.ID)
 		if err != nil {
 			return "", err
 		}
 		if earliest > now.Target {
-			said += fmt.Sprintf(" It cannot be reached by %s: the earliest finish is %s.", now.Target, earliest)
+			said += fmt.Sprintf(" It cannot be reached by %s by saving alone: the earliest finish is %s.", now.Target, earliest)
 		}
 	}
 	return said + nextSaid(out), nil
@@ -449,14 +461,15 @@ func (t *tools) addGoal(ctx context.Context, in addGoalIn) (any, string, error) 
 		said = fmt.Sprintf("This token has already added a goal, so nothing was added now: after shows it, priced %s with %s saved. Give a new token for another one.", out.After.Price, out.After.Saved)
 	}
 	if retried || g.Saving > 0 {
-		saving, err := t.savingSaid(ctx, c, out)
+		asked := g.Saving
+		if retried {
+			asked = 0
+		}
+		saving, err := t.savingSaid(ctx, c, out, asked)
 		if err != nil {
 			return nil, "", err
 		}
 		said += saving
-	}
-	if !retried && c.After.State != model.GoalDone && c.After.Saving < g.Saving && c.After.Saving >= c.After.Room {
-		said += " That is the most possible."
 	}
 	return out, said, nil
 }
@@ -545,7 +558,7 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 	}
 	said := "The goal is changed: see before and after."
 	if c.Before.Price != c.After.Price || c.Before.Target != c.After.Target {
-		saving, err := t.savingSaid(ctx, c, out)
+		saving, err := t.savingSaid(ctx, c, out, 0)
 		if err != nil {
 			return nil, "", err
 		}
@@ -625,7 +638,11 @@ func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error)
 	if err != nil || out.After == nil {
 		return out, "Saving is set.", err
 	}
-	said, err := t.savingSaid(ctx, c, out)
+	var asked model.Cents
+	if set.Amount != nil {
+		asked = *set.Amount
+	}
+	said, err := t.savingSaid(ctx, c, out, asked)
 	if err != nil {
 		return nil, "", err
 	}
@@ -638,9 +655,6 @@ func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error)
 		if in.Target != nil && *in.Target != "" {
 			said += " To move a date without resuming, use change_goal."
 		}
-	}
-	if now := cmp.Or(c.After.Resume, c.After.Saving); set.Amount != nil && now < *set.Amount && now >= c.After.Room {
-		said += " That is the most possible."
 	}
 	return out, said, nil
 }
@@ -677,7 +691,7 @@ func (t *tools) moveGoalMoney(ctx context.Context, in moveIn) (any, string, erro
 	}
 	said := fmt.Sprintf("The goal held %s and holds %s; extra is %s.", out.Before.Saved, out.After.Saved, out.Extra)
 	if c.Before.Saving > 0 {
-		saving, err := t.savingSaid(ctx, c, out)
+		saving, err := t.savingSaid(ctx, c, out, 0)
 		if err != nil {
 			return nil, "", err
 		}
