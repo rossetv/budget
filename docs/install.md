@@ -1,6 +1,6 @@
 # Install
 
-![You and Claude reach budget through Cloudflare Access and your proxy; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it sends alerts through push services and keeps everything in /data](how-it-fits.svg)
+![You and Claude reach budget through Cloudflare Access and your proxy, a receipt over a one-time link with no sign-in; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it sends alerts through push services and keeps everything in /data](how-it-fits.svg)
 
 You need a server with Docker, a domain on Cloudflare and an [Enable Banking](https://enablebanking.com) account.
 
@@ -13,6 +13,9 @@ In Cloudflare Access, make three applications on the same host. Each has its own
 | `/` | the household |
 | `/connect` | the admin only, as this is where a bank is linked |
 | `/mcp` | whoever uses Claude |
+
+To let Claude send receipts, add one more for `/drop/`, with the action Bypass for everyone. The app checks each
+one-time link itself. Let nothing else past, set a rate limit on that path, and keep it out of your proxy's log.
 
 In Enable Banking, register `https://budget.example.test/connect/callback` as the return address, with your own
 host, and link every account you want budget to read.
