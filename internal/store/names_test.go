@@ -110,6 +110,25 @@ func TestRenewingAfterARefusedHistoryAsksForEverythingOnceMore(t *testing.T) {
 	equal(t, rows(t, s.db, `SELECT reference FROM entries ORDER BY reference`), "a\nold\n")
 }
 
+func TestRenewingAnAccountNotReadSinceItWasUntickedTracesEverything(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	r := readOf(t, s, id)
+	for i := range r.Accounts {
+		r.Accounts[i].FullRefused = true
+	}
+	must(t, noKeys(s.SaveRead(t.Context(), r)))
+	both := []string{main, savings}
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: both, Confirmed: both}, nothingKept))
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
+	get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank,
+		approval("renewed", account(main, "Main", "EUR"), account(savings, "Savings", "EUR"))))
+
+	read(t, s, id, saved(savings, "long ago", model.StatusBooked, "2026-01-01"))
+	equal(t, stored(t, s, "traces", savings), "long ago\n")
+	equal(t, find(t, s, savings).TracedFrom, model.Date(""))
+}
+
 func TestOnlyTheOwnerNamesAnAccountOrChoosesItsIcon(t *testing.T) {
 	t.Parallel()
 	h := accountsHome(t)
