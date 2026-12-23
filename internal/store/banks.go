@@ -74,14 +74,15 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 		return nil, err
 	}
 	found, err := list(ctx, tx, func(scan func(...any) error) (a model.Account, err error) {
-		var read, balanceRead int64
-		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Owner, &a.CatchUp, &a.TracedFrom, &a.Waiting, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked)
+		var read, balanceRead, shownRead int64
+		err = scan(&a.Hash, &a.Holder, &a.Name, &a.Kind, &a.IBAN, &a.OtherID, &a.Currency, &a.Counts, &a.Owner, &a.CatchUp, &a.TracedFrom, &a.Waiting, &a.Ticks, &read, &balanceRead, &a.Amount, &a.Booked,
+			&a.Given, &a.Icon, &a.FullRefused, &shownRead, &a.Shown.Amount, &a.Shown.Booked)
 		for _, v := range viewers {
 			if v.account == a.Hash {
 				a.Viewers = append(a.Viewers, v.person)
 			}
 		}
-		a.LastRead, a.BalanceRead = fromMicros(read), fromMicros(balanceRead)
+		a.LastRead, a.BalanceRead, a.ShownRead = fromMicros(read), fromMicros(balanceRead), fromMicros(shownRead)
 		if i := slices.IndexFunc(ways, func(w reach) bool { return w.account == a.Hash }); i >= 0 {
 			a.Connection, a.State = ways[i].connection.ID, ways[i].state
 			if !ways[i].connection.Ended {
@@ -93,7 +94,8 @@ func accounts(ctx context.Context, tx *sql.Tx, all []model.Connection, sessions 
 		COALESCE(owner, (SELECT id FROM people WHERE admin = 1), 0), catch_up,
 		COALESCE(traced_from, ''),
 		COALESCE((SELECT MIN(booking_date) FROM entries WHERE account = accounts.hash AND status <> ?), ''),
-		ticks, last_read, balance_read, balance, booked FROM accounts ORDER BY rowid`, model.StatusBooked)
+		ticks, last_read, balance_read, balance, booked,
+		given_name, icon, full_refused, shown_read, shown_balance, shown_booked FROM accounts ORDER BY rowid`, model.StatusBooked)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +138,7 @@ func (s *Store) SaveApproval(ctx context.Context, connection int64, bank model.B
 func saveAccount(ctx context.Context, tx *sql.Tx, connection int64, a model.Account) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts (hash, holder, name, kind, iban, other_id, currency) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (hash) DO UPDATE SET holder = excluded.holder, name = excluded.name, kind = excluded.kind,
-			iban = excluded.iban, other_id = excluded.other_id, currency = excluded.currency`,
+			iban = excluded.iban, other_id = excluded.other_id, currency = excluded.currency, full_refused = 0`,
 		a.Hash, a.Holder, a.Name, a.Kind, a.IBAN, a.OtherID, a.Currency); err != nil {
 		return err
 	}
@@ -215,6 +217,7 @@ func (s *Store) Count(ctx context.Context, choice model.CountChoice, keep func(m
 			// The balance is as old as the last read that looked at it, and the history may have a gap. One stopped
 			// before any read since it was counted gave its rows no turn, so what it noted before stays.
 			if err := changeOne(ctx, tx, `UPDATE accounts SET counts = ?1, ticks = ticks + 1, last_read = 0, balance_read = 0, balance = 0, booked = 0,
+				shown_read = 0, shown_balance = 0, shown_booked = 0,
 				stopped = CASE WHEN NOT ?1 AND last_read <> 0
 					THEN (SELECT COALESCE(MAX(id), 0) FROM entries WHERE account = accounts.hash AND status = ?2) ELSE stopped END
 				WHERE hash = ?3`, counts, model.StatusBooked, a.Hash); err != nil {

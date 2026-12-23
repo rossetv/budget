@@ -147,6 +147,8 @@ type Account struct {
 	UID        string // what Bank asks with, empty once the bank has ended access or its session is gone
 	Holder     string // the owner's name, which recognises their accounts at other banks
 	Name       string // never empty: Bank makes one up from the kind and the number
+	Given      string // the owner's own name for it, "" for none
+	Icon       string // one of AccountIcons, "" for the card
 	Kind       AccountKind
 	IBAN       string
 	OtherID    string // the account's number where there is no IBAN
@@ -162,7 +164,10 @@ type Account struct {
 	Ticks       int64     // goes up each time it is ticked or unticked, so that a read can tell it began before
 	LastRead    time.Time // of the entries; zero until they were read in full since it was last ticked or unticked
 	BalanceRead time.Time // of Balance, which a read can leave as it was; zero while the balance is unknown
-	Balance
+	Balance               // the one that came with entries, which is all the budget uses
+	Shown       Balance   // the newest the bank gave, with entries or without, for the Accounts pages
+	ShownRead   time.Time // of Shown; zero while it is unknown
+	FullRefused bool      // the bank refused this account's full history, under the approval it has now
 }
 
 // Number is what other accounts' entries name this one by.
@@ -230,8 +235,8 @@ type Read struct {
 }
 
 // AccountRead holds the entries of every account in full: Store.SaveRead makes the traces.
-// It must hold whole booking days, and reach back to the account's oldest stored entry that is not
-// booked, because saving it drops those it does not hold.
+// It must hold whole booking days. Saving it drops the stored entries not booked that it does not hold,
+// so it must reach back to the oldest of them, save those booked before From, which are kept.
 type AccountRead struct {
 	Account   string // Account.Hash
 	Ticks     int64  // Account.Ticks when the read began
@@ -239,4 +244,8 @@ type AccountRead struct {
 	NoBalance bool    // the entries were read and the balance was not: the stored one stays
 	Balance           // unless NoBalance
 	Entries   []Entry // none unless State is open
+	// NoEntries says the entries could not be read: only State and Account.Shown are saved.
+	NoEntries   bool
+	FullRefused bool // the bank refused the full history, so these entries are only the recent ones
+	From        Date // the first day Entries cover, "" for everything
 }

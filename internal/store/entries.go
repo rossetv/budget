@@ -154,12 +154,22 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 			if read.State != model.AccountOpen {
 				continue
 			}
+			if !read.NoBalance {
+				if _, err := tx.ExecContext(ctx, `UPDATE accounts SET shown_read = ?1, shown_balance = ?2, shown_booked = ?3 WHERE hash = ?4`,
+					toMicros(r.At), read.Amount, read.Booked, a.Hash); err != nil {
+					return err
+				}
+			}
+			if read.NoEntries {
+				continue
+			}
 			keys, err := saveAccountRead(ctx, tx, a, read, accounts, r.At)
 			if err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
 			fresh = append(fresh, keys...)
-			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1, catch_up = 0 WHERE hash = ?2`, toMicros(r.At), a.Hash); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1, catch_up = 0, full_refused = full_refused OR ?2 WHERE hash = ?3`,
+				toMicros(r.At), read.FullRefused, a.Hash); err != nil {
 				return err
 			}
 			if read.NoBalance {
@@ -213,10 +223,11 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
-		(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
+		(SELECT key FROM entries WHERE account = ? AND status <> ? AND booking_date >= ?)`, a.Hash, a.Hash, model.StatusBooked, read.From); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ? AND booking_date >= ?`,
+		a.Hash, model.StatusBooked, read.From); err != nil {
 		return nil, err
 	}
 	// A first whole read also keeps the traces of what was there before it, on an account that counts too, as
@@ -251,10 +262,12 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	for _, key := range renamed {
 		delete(isNew, key)
 	}
+	from := ordinaryFrom(a, before.entries, at)
+	// A hold booked before what was read is still stored, so it must not be taken for one that left.
+	before.entries = slices.DeleteFunc(before.entries, func(h model.Entry) bool { return h.BookingDate < read.From })
 	if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
 		return nil, err
 	}
-	from := ordinaryFrom(a, before.entries, at)
 	if a.CatchUp {
 		// This read is of everything, and no later one may trace further back than it does.
 		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET traced_from = ? WHERE hash = ?`, from, a.Hash); err != nil {
