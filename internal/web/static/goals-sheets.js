@@ -526,6 +526,18 @@
     box.offer = (list) => (presets = list);
     box.draft = () => (touched ? { chosen, target, byDate, dated, moved } : null);
     box.keptAs = keptAs;
+    // Text put back after a redraw is no choice of the person's: a figure cut since then stays cut, and still says so.
+    box.retype = (text) => {
+      const shown = input.value;
+      input.value = text;
+      const typed = read(input);
+      if (typed === null) return void input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (typed === used()) return;
+      input.value = shown;
+      if (byDate) return;
+      input.dataset.cut = shown;
+      part.textContent = upTo(most());
+    };
     // Pressed to be saved, what is shown counts as chosen.
     box.press = () => {
       chosen = used();
@@ -1461,8 +1473,7 @@
       // Someone in the middle of an amount types on as if nothing had been drawn.
       const input = typing && $('.gl-bpace .gl-each input', body);
       if (!input) return regain();
-      input.value = typing.value;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      plan.retype(typing.value);
       input.focus({ preventScroll: true });
       input.setSelectionRange(...caret);
     }
