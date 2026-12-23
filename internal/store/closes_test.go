@@ -120,3 +120,26 @@ func TestAHoldingChangedOrRemovedWhileItsHistoryWasAskedGetsNothing(t *testing.T
 	must(t, s.RemoveAsset(t.Context(), model.Person{ID: 1}, "a"))
 	must(t, s.SaveWeekly(t.Context(), h, series, noon))
 }
+
+func TestHistoryAskedBeforeATickerOrCurrencyWentAndCameBackIsNotKept(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(*model.AssetInput){
+		"ticker":   func(a *model.AssetInput) { a.Symbol = "EXBD.LON" },
+		"currency": func(a *model.AssetInput) { a.Currency = "USD" },
+	} {
+		s := open(t, t.TempDir())
+		holdPriced(t, s, "a", "EXWE.DEX", noon)
+		listedAs(t, s, "EXWE.DEX")
+		alex := model.Person{ID: 1}
+		h := get[[]model.HistoryLook](t)(s.HistoryDue(t.Context(), noon.Add(time.Hour)))[0]
+		held := model.AssetInput{Kind: "shares", Name: "Example World ETF", Symbol: "EXWE.DEX", Currency: "EUR"}
+		other := held
+		edit(&other)
+		must(t, s.ChangeAsset(t.Context(), alex, "a", other))
+		must(t, s.ChangeAsset(t.Context(), alex, "a", held))
+		must(t, s.SaveWeekly(t.Context(), h, []model.Close{{Day: "2026-02-27", Price: 6}}, noon))
+		if got := closesOf(t, s, 1, "a"); len(got) != 0 {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
