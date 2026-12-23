@@ -242,14 +242,14 @@ func TestAWasThatLeavesOutWhatIsListedIsToldAllThatItMustGive(t *testing.T) {
 	if p.Code != model.ProblemChanged {
 		t.Errorf("the code is %q", p.Code)
 	}
-	says(t, p.Message, "saving", "resume", "target", "list_goals")
+	says(t, p.Message, "saving", "resume", "target", "list_goals", "someone has changed it", "ask")
 
 	var picks goalPicks
 	said, _ := call(t, sam, "mark_goal_bought", map[string]any{"id": g.ID}, &picks)
 	says(t, said, "in was", "state", "purchase")
 	ask(t, sam, "mark_goal_bought", map[string]any{"id": g.ID, "purchase": picks.Purchases[0].ID, "was": map[string]any{"state": "early"}})
 	p = denied(t, sam, "mark_goal_bought", map[string]any{"id": g.ID, "no_purchase": true, "was": map[string]any{"state": "bought"}})
-	says(t, p.Message, "state", "purchase", "list_goals")
+	says(t, p.Message, "state", "purchase", "list_goals", "someone has changed it", "ask")
 }
 
 func TestClaudeIsToldOfAPurchaseThePersonMayNotSeeAndCannotReplaceIt(t *testing.T) {

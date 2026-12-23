@@ -529,7 +529,7 @@ func unlisted(what string) error {
 
 // notAsListed refuses a change whose was differs from the goal, which it also does when it leaves something out.
 func notAsListed(what string) error {
-	return plainRefusal{model.ProblemChanged, "The goal is not as was says, so nothing was done: list_goals again, and give in was its " + what + ", each one that it shows."}
+	return plainRefusal{model.ProblemChanged, "The goal is not as was says, so nothing was done: list_goals again, and give in was its " + what + ", each one that it shows. If it shows something other than what the person chose by, someone has changed it: say what is there now and ask before calling again."}
 }
 
 type changeGoalIn struct {
