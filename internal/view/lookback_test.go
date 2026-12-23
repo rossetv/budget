@@ -178,6 +178,13 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 			case reflect.TypeFor[model.GoalSavingInput]():
 				amount, target, yes := model.Cents(1000), model.Date("2027-09-01"), true
 				values = []any{model.GoalSavingInput{Amount: &amount}, model.GoalSavingInput{Target: &target}, model.GoalSavingInput{Paused: &yes}}
+			case reflect.TypeFor[model.GoalBoughtInput]():
+				values = []any{model.GoalBoughtInput{}}
+				for _, id := range ids {
+					values = append(values, model.GoalBoughtInput{Purchase: id})
+				}
+			case reflect.TypeFor[*model.GoalRemovedWas]():
+				values = []any{(*model.GoalRemovedWas)(nil), &model.GoalRemovedWas{Saved: 1000}, &model.GoalRemovedWas{Saved: 1}}
 			case reflect.TypeFor[model.GoalMoneyInput]():
 				// The large leftover goes first: an offer takes it only if it covers it, which tells two offers apart.
 				values = []any{model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100}, model.GoalMoneyInput{Kind: model.AskLeftover, Amount: 20000},

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"math/big"
 	"slices"
 	"sort"
@@ -299,9 +300,12 @@ func (s goalSight) history(goal model.Goal, most int) (out []model.GoalEntry, mo
 	if goal.Currency != s.own.Code {
 		shown = func(own model.Cents) model.Cents { return own }
 	}
-	for _, m := range slices.Backward(s.goalLedger.Moves) {
+	// What is due counts as saved, so it is told as it will be once it is recorded.
+	moves := slices.DeleteFunc(slices.Concat(s.goalLedger.Moves, s.goalRules.Due().Moves), func(m model.GoalMove) bool { return m.Goal != goal.ID })
+	slices.SortStableFunc(moves, func(a, b model.GoalMove) int { return cmp.Compare(a.Day, b.Day) })
+	for _, m := range slices.Backward(moves) {
 		// A leftover's amount is what its own period had left, so it goes by that period too.
-		if m.Goal != goal.ID || m.Day < s.money.since || m.Last != "" && m.Last < s.money.since {
+		if m.Day < s.money.since || m.Last != "" && m.Last < s.money.since {
 			continue
 		}
 		if len(out) == most {
@@ -325,7 +329,7 @@ func (v *View) GoalMoves(ctx context.Context, p model.Person, id int64) (model.G
 	if goal.Currency != s.own.Code {
 		out.Currency = model.CurrencyOf(goal.Currency)
 	}
-	out.History, _ = s.history(goal, len(s.goalLedger.Moves))
+	out.History, _ = s.history(goal, math.MaxInt)
 	return out, nil
 }
 

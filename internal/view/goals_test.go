@@ -479,6 +479,25 @@ func TestGoalsAGoalFarOffIsOfferedAnAmountThatBringsItWithinFiveYears(t *testing
 	}
 }
 
+func TestGoalsWhatAWeekJustBegunSavesIsInTheHistoryBeforeItIsRecorded(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 90000)
+	g.Saving, g.First = 2000, 5000
+	id := h.add(h.alex, g).ID
+	h.now = time.Date(2027, 5, 11, 12, 0, 0, 0, time.UTC)
+	before := h.goals(h.alex).Goals[0]
+	if len(before.History) != 2 || before.History[0] != (model.GoalEntry{Day: "2027-05-10", Kind: model.MoveSaved, Amount: 2000}) || before.Saved != 7000 {
+		t.Errorf("saved %d, history %+v", before.Saved, before.History)
+	}
+	h.move(h.alex, id, model.AskPutIn, 100) // which records it
+	all, err := h.GoalMoves(t.Context(), h.alex, id)
+	h.must(err)
+	if len(all.History) != 3 || !slices.Equal(all.History[1:], before.History) {
+		t.Errorf("once recorded %+v, before %+v", all.History, before.History)
+	}
+}
+
 // limited is a goal home where Sam sees the current week only, with a canoe that had money in it in April.
 func limited(t *testing.T) (*home, int64) {
 	t.Helper()
@@ -847,6 +866,9 @@ func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) 
 type recounted struct{ model.GoalStore }
 
 func (s recounted) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (int64, error) {
+	if change == nil {
+		return s.GoalStore.ChangeGoals(ctx, nil)
+	}
 	return s.GoalStore.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		l.Accounts = slices.Clone(l.Accounts)
 		for i := range l.Accounts {
