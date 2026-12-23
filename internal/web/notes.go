@@ -12,28 +12,37 @@ import (
 	"github.com/rossetv/budget/internal/view"
 )
 
-// reach refuses a purchase the person may not see, or that does not exist, as the category change does.
-func (s *server) reach(r *http.Request, me model.Person) (string, error) {
+// seen is the purchase the request names, refused when the person may not see it or it does not exist, as the
+// category change does.
+func (s *server) seen(r *http.Request, me model.Person) (model.PurchaseList, error) {
 	id := r.PathValue("id")
 	if id == "" {
-		return "", model.ErrNotFound
+		return model.PurchaseList{}, model.ErrNotFound
 	}
-	seen, err := s.view.Purchase(r.Context(), me, id)
+	list, err := s.view.Purchase(r.Context(), me, id)
 	if err != nil {
-		return "", err
+		return model.PurchaseList{}, err
 	}
-	if len(seen.Purchases) == 0 {
-		return "", model.ErrNotFound
+	if len(list.Purchases) == 0 {
+		return model.PurchaseList{}, model.ErrNotFound
 	}
-	return id, nil
+	return list, nil
 }
 
-// seePurchase says only that the purchase is still within the person's reach, for a page left open to ask.
+// reach is seen for a change that needs only the purchase's id.
+func (s *server) reach(r *http.Request, me model.Person) (string, error) {
+	if _, err := s.seen(r, me); err != nil {
+		return "", err
+	}
+	return r.PathValue("id"), nil
+}
+
 func (s *server) seePurchase(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	if _, err := s.reach(r, me); err != nil {
+	list, err := s.seen(r, me)
+	if err != nil {
 		return err
 	}
-	return noContent(w)
+	return writeJSON(w, list)
 }
 
 func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Person) error {

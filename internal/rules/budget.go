@@ -194,7 +194,7 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 		return model.PeriodSum{}
 	}
 	p := r.periods[len(r.periods)-1-ago]
-	sum := model.PeriodSum{Period: p.Period, Budget: p.budget}
+	sum := r.Frame(ago)
 	if p.budget != nil {
 		// The whole period's days, since the tracking start cuts the first one shown. What was saved stands, also
 		// where the budget has since been made less than it.

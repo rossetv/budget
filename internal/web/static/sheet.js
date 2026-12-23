@@ -7,15 +7,21 @@
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
   let from = null; // the row the sheet grew out of
+  let grown = false; // whether the sheet shown did, and not one it took the place of
+  let around = []; // what held that row, nearest first
   let motions = [];
   let watchers = [];
+  let frame = 0;
   let closing = null; // ends the close that is under way
+  let closes = 0; // how many there have been
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
+  let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
     watchers = [];
+    cancelAnimationFrame(frame);
   }
 
   const under = () => budget.stack.at(-1)?.el || home;
@@ -25,14 +31,19 @@
   }
 
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
-  // grows out of it, and its picture, name and amount fly to their new places. cls is a class for the panel.
-  function raise(parts, { row = null, role = 'dialog', cls } = {}) {
+  // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
+  function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
     // A sheet still leaving is finished off first, so that nothing of it is left on the page.
     closing?.();
+    // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
+    const swap = !sheet.hidden && !row;
+    // The fields about to leave the page may fire no blur, so what they hold is saved now.
+    pending?.();
+    pending = null;
     shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
-    const dim = h('.dim', { onclick: () => shut() });
+    const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut() });
     const slab = h('.slab');
     // The title stays above the scrolling body, so it and Close are always in reach.
     const [heading, ...rest] = parts;
@@ -46,20 +57,44 @@
       h('.sheet-head', heading),
       body,
     );
-    if (cls) panel.classList.add(cls);
+    if (cls) panel.classList.add(...cls.split(' '));
     const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row)?.getBoundingClientRect());
     const start = row?.getBoundingClientRect();
-    from = row || document.activeElement;
-    sheet.replaceChildren(dim, panel);
+    if (swap) {
+      $('.panel', sheet).replaceWith(panel);
+      motions.filter((motion) => !shared.has(motion)).forEach((motion) => motion.cancel());
+      motions = motions.filter((motion) => shared.has(motion));
+    } else {
+      from = row || document.activeElement;
+      around = [];
+      for (let el = from?.parentElement; el; el = el.parentElement) around.push(el);
+      sheet.replaceChildren(dim, panel);
+      motions.forEach((motion) => motion.cancel());
+      motions = [];
+      shared = new Set();
+    }
+    grown = !!row;
     sheet.hidden = false;
     hold(true);
     unwatch();
-    motions.forEach((motion) => motion.cancel());
     const syncBody = () => body.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 1);
     syncBody();
+    // The body's own box stays put when its content grows, so each child is watched too. Bars that grow by
+    // a transform change no box at all: the body is measured again once the animations in it end.
     const resizing = new ResizeObserver(syncBody);
-    resizing.observe(panel);
-    const changing = new MutationObserver(syncBody);
+    const sizes = () => {
+      for (const motion of panel.getAnimations({ subtree: true })) motion.finished.then(syncBody, () => {});
+      resizing.disconnect();
+      resizing.observe(panel);
+      resizing.observe(body);
+      for (const child of body.children) resizing.observe(child);
+    };
+    sizes();
+    frame = requestAnimationFrame(sizes);
+    const changing = new MutationObserver(() => {
+      sizes();
+      syncBody();
+    });
     changing.observe(panel, {
       subtree: true,
       childList: true,
@@ -69,12 +104,18 @@
     });
     watchers = [resizing, changing];
     document.fonts?.ready.then(syncBody);
+    body.addEventListener('load', syncBody, true);
 
     const isWide = wide();
     const base = { fill: 'both', easing: EASE, duration: 520 };
     const end = panel.getBoundingClientRect();
-    motions = [
-      move(dim, [{ opacity: 0 }, { opacity: 1 }], { ...base, easing: 'ease-out', duration: 380 }),
+    const open = (motion) => {
+      motions.push(motion);
+      return motion;
+    };
+    const once = (motion) => shared.add(open(motion));
+    if (!swap) once(move(dim, [{ opacity: 0 }, { opacity: 1 }], { ...base, easing: 'ease-out', duration: 380 }));
+    open(
       move(
         slab,
         start
@@ -89,14 +130,14 @@
           : [{ transform: 'translateY(100%)' }, { transform: 'none' }],
         { ...base, duration: isWide ? 460 : 500 },
       ),
-    ];
-    if (!isWide) {
+    );
+    if (!isWide && !swap) {
       // Round from the start: a radius that animates repaints the whole page on every frame.
       under().classList.add('sunk');
-      motions.push(move(under(), [{ transform: 'none' }, { transform: 'scale(.945) translateY(10px)' }], base));
+      once(move(under(), [{ transform: 'none' }, { transform: 'scale(.945) translateY(10px)' }], base));
       // What lies under a page must not show beside it once it is smaller.
       const veil = budget.stack.at(-1)?.veil;
-      if (veil) motions.push(move(veil, [{ opacity: 0.34 }, { opacity: 1 }], { ...base, duration: 200 }));
+      if (veil) once(move(veil, [{ opacity: 0.34 }, { opacity: 1 }], { ...base, duration: 200 }));
     }
     if (row) {
       row.classList.add('lifted');
@@ -162,7 +203,6 @@
   function leave(panel) {
     const base = { fill: 'both', easing: EASE, duration: 340 };
     // A sheet that grew out of a row goes back into it; any other slides away in one piece.
-    const grown = from?.classList.contains('lifted');
     const y = new DOMMatrix(getComputedStyle(panel).transform).m42;
     const away = grown ? 0 : y + app.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + 60;
     const returning = [];
@@ -190,6 +230,7 @@
 
   function shut() {
     if (sheet.hidden || closing) return;
+    closes++;
     shown = null;
     // A field removed from the page may fire no blur, so what it holds is saved now.
     pending?.();
@@ -216,14 +257,27 @@
           move(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }),
         );
       }
-      // The row may have been drawn again while the sheet was open.
-      const go = !back?.isConnected && back?.dataset.go;
-      (go ? under().querySelector(`[data-go="${go}"]`) : back)?.focus({ preventScroll: true });
+      // The row may have been drawn again while the sheet was open, hidden or removed: then a button near where
+      // it was.
+      const go = back?.dataset.go;
+      const again = back?.isConnected ? back : go && under().querySelector(`[data-go="${go}"]`);
+      (shows(again) ? again : nearby())?.focus({ preventScroll: true });
       budget.stillAgain();
     };
     closing = end;
     Promise.allSettled(leaving.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
+  }
+
+  // What is hidden takes no focus.
+  const shows = (el) => !!el?.getClientRects().length;
+  function nearby() {
+    for (const el of around) {
+      // A part that did not load names what stands in for it.
+      if (shows(el.standIn)) return el.standIn;
+      const button = el.isConnected && [...el.querySelectorAll('button')].find(shows);
+      if (button) return button;
+    }
   }
 
   // ---- one purchase
@@ -260,8 +314,9 @@
   }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
+  // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
   function details(p, row, currency) {
-    if (!sheet.hidden) return;
+    if (!sheet.hidden && (row || closing)) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
@@ -844,11 +899,6 @@
       }
     }
     note.addEventListener('blur', saveNote);
-    pending = () => {
-      if (editor?.field) editor.close();
-      saveName();
-      saveNote();
-    };
     const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
     requestAnimationFrame(fit);
 
@@ -977,6 +1027,34 @@
       { row },
     );
     shown = p;
+    pending = () => {
+      if (editor?.field) editor.close();
+      saveName();
+      saveNote();
+    };
+  }
+
+  let asked = 0; // the latest tap wins, and an earlier request that stalls holds no other up
+  // Asked as something is tapped; says, once its data is here, whether it may still open: nothing was tapped
+  // since, and the sheet and the screen under it are those it was tapped on.
+  function latestTap() {
+    const turn = ++asked;
+    const [panel, screen, shuts] = [$('.panel', sheet), budget.stack.at(-1), closes];
+    return () => turn === asked && closes === shuts && $('.panel', sheet) === panel && budget.stack.at(-1) === screen;
+  }
+
+  // For a list that knows only the purchase's id.
+  async function openPurchase(id) {
+    const still = latestTap();
+    try {
+      const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
+      if (still()) details(purchases[0], null, currency);
+    } catch (failure) {
+      if (!still()) return;
+      refused(failure, 'Not opened.');
+      // The list still shows a purchase that is no longer there.
+      if (goneCodes.includes(failure.code)) shut();
+    }
   }
 
   const goneCodes = ['not-found', 'out-of-reach'];
@@ -1051,5 +1129,5 @@
     });
   }
 
-  Object.assign(budget, { sheet, details, raise, ask, shut, drag, drop });
+  Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
 }

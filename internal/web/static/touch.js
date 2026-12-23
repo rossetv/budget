@@ -27,19 +27,19 @@
     const on = (selector) => e.target.closest(selector);
     let kind = null;
     let canDrag = false;
+    let scroller = null;
     if (on('.panel')) {
-      // A touch inside a scrollable part of the body pans the content; the head still drags the sheet.
-      let scrolls = false;
+      // A touch inside a scrollable part of the body pans the content, and drags the sheet only from its top.
       if (!isMouse) {
         for (let at = e.target; at && at !== sheet; at = at.parentElement) {
           const style = getComputedStyle(at);
           if (/(auto|scroll)/.test(style.overflowY) && at.scrollHeight > at.clientHeight + 1) {
-            scrolls = true;
+            scroller = at;
             break;
           }
         }
       }
-      if (!wide() && !(isMouse && on('.id')) && !scrolls) kind = 'sheet';
+      if (!wide() && !(isMouse && on('.id'))) kind = 'sheet';
     } else if (top()) {
       if (e.clientX - app.getBoundingClientRect().left < 34 && !wide()) kind = 'back';
     } else if (on('.week') && !on('.acct') && !(isMouse && wide())) {
@@ -53,6 +53,7 @@
       x: e.clientX,
       y: e.clientY,
       id: e.pointerId,
+      scroller,
       seen: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }],
     };
   });
@@ -60,7 +61,10 @@
   // Gives what the press has become, or null when it is none of ours, such as scrolling.
   function decide(dx, dy) {
     const isSideways = Math.abs(dx) > Math.abs(dy) * 1.2;
-    if (press.kind === 'sheet') return 'sheet';
+    if (press.kind === 'sheet') {
+      const down = dy > 0 && !isSideways && !press.scroller?.scrollTop;
+      return down || !press.scroller ? 'sheet' : null;
+    }
     if (press.kind === 'back') {
       if (!isSideways || dx < 0) return null;
       top().stop?.();
@@ -153,6 +157,16 @@
       e.preventDefault();
     },
     true,
+  );
+
+  // A finger pulling a sheet down from the top of its scrolling part must not scroll it as well.
+  sheet.addEventListener(
+    'touchmove',
+    (e) => {
+      if (press?.kind !== 'sheet' || !press.scroller || press.scroller.scrollTop || !e.cancelable) return;
+      if (e.touches[0].clientY - press.y > 0) e.preventDefault();
+    },
+    { passive: false },
   );
 
   // ---- a finger pulling down from the top has to stop the page's own scrolling, which only touch events can

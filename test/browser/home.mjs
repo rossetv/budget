@@ -15,16 +15,16 @@ export default async function home(helpers) {
     await page.until(`!!document.querySelector('button.me')`, 'the page');
     // A click with no pointer behind it is the keyboard's, which puts the focus on the first line.
     await page.run(`document.querySelector('button.me').click()`);
-    await page.until(`!!byText_('[role=menuitem]', 'Accounts') || !!byText_('[role=menuitem]', 'Trends')`, 'the menu');
+    await page.until(`!!byText_('[role=menuitem]', 'Plan')`, 'the menu');
   };
   const inMenu = `[...document.querySelector('.menu:not([hidden])').children].map((e) => e.tagName === 'HR' ? '-' : e.textContent)`;
 
-  await everyLook('home the menu starts with Accounts and Plan, apart from the rest', 'several-accounts', 'sam', async (dev, size, dark) => {
+  await everyLook('home the menu starts with Plan, apart from the rest, and leaves Accounts to the profile', 'several-accounts', 'sam', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await page.settled();
     await openMenu(page);
     const lines = await page.run(inMenu);
-    const wanted = ['Accounts', 'Plan', 'Goals', '-', 'Trends', 'Regular payments', 'Limits', 'Category rules', '-', 'Your profile'];
+    const wanted = ['Plan', 'Goals', '-', 'Trends', 'Regular payments', 'Limits', 'Category rules', '-', 'Your profile'];
     expect(quoted(lines) === quoted(wanted), `the menu holds ${quoted(lines)}`);
     await snap(page, 'menu');
     await fits(page);
@@ -40,11 +40,11 @@ export default async function home(helpers) {
         page.run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${quoted(key)}, bubbles: true }))`);
       const focused = () => page.run(`document.activeElement.textContent`);
       const walked = [await focused()];
-      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
+      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) {
         await press(key);
         walked.push(await focused());
       }
-      const wanted = ['Accounts', 'Plan', 'Goals', 'Trends', 'Goals', 'Plan', 'Accounts', 'Your profile'];
+      const wanted = ['Plan', 'Goals', 'Trends', 'Goals', 'Plan', 'Your profile'];
       expect(quoted(walked) === quoted(wanted), `the focus went ${quoted(walked)}`);
       await finished(page);
     });
@@ -52,10 +52,10 @@ export default async function home(helpers) {
 
   // ---- the menu while no account counts towards the budget
 
-  const HEADINGS = { Accounts: 'Accounts', Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
+  const HEADINGS = { Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
   for (const [state, heading, lines] of [
-    ['new-admin', 'to start', ['Accounts', 'Plan', 'Goals', '-', 'Your profile', 'Settings']],
-    ['new-member', 'Nearly ready', ['Accounts', 'Plan', 'Goals', '-', 'Your profile']],
+    ['new-admin', 'to start', ['Plan', 'Goals', '-', 'Your profile', 'Settings']],
+    ['new-member', 'Nearly ready', ['Plan', 'Goals', '-', 'Your profile']],
   ]) {
     await withState(state, '', async (dev) => {
       for (const size of [phone, computer]) {

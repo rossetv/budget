@@ -1097,45 +1097,6 @@ button.row:hover > svg {
   font: 700 italic 14px/1 var(--text);
   letter-spacing: 0.3px;
 }
-.mini.large {
-  width: 108px;
-  height: 68px;
-  border-radius: 12px;
-  padding: 9px 11px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-end;
-}
-.mini.large svg {
-  width: 26px;
-  height: 16px;
-}
-.mini.large b {
-  font: 600 15px/1 var(--head);
-  letter-spacing: 0.5px;
-}
-.hand {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-  flex: none;
-  max-width: 164px;
-}
-.many .mini.large {
-  width: 78px;
-  height: 50px;
-  padding: 7px 9px;
-  border-radius: 10px;
-}
-.many .mini.large svg {
-  height: 12px;
-  width: 18px;
-}
-.many .mini.large b {
-  font-size: 14px;
-}
 .pickme {
   position: relative;
   width: 30px;

@@ -1,0 +1,280 @@
+/* The top of Trends: the week or the month against the budget, and where the money went. */
+.trends {
+  --fast: light-dark(#b5360b, #ff9c85);
+  --now: light-dark(#d6defc, #2a3350);
+}
+.ip-card h2 {
+  margin: 0;
+  font: 500 17px/24px var(--text);
+}
+.ip-sub {
+  min-height: 22px;
+  font-size: 14px;
+  line-height: 22px;
+  color: #dbe3ff;
+}
+.ip-big {
+  display: flex;
+  align-items: baseline;
+  width: max-content;
+  margin-top: 16px;
+  white-space: nowrap;
+  font: 600 var(--fs, 64px) / 1.1 var(--head);
+}
+.ip-big small {
+  font-size: 0.5em;
+}
+.ip-about {
+  color: var(--mute);
+  margin-right: 0.1em;
+}
+.ip-card .ip-about {
+  color: rgb(255 255 255/0.62);
+}
+.ip-rings {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 7), minmax(0, 36px));
+  gap: 8px;
+  min-height: 36px;
+  margin-top: 14px;
+}
+.ip-ring {
+  width: 100%;
+  aspect-ratio: 1;
+  display: block;
+  fill: none;
+  stroke-width: 3;
+}
+.ip-ring circle {
+  stroke: #fff;
+}
+.ip-ring path {
+  stroke: #1d3fd1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: none;
+}
+.ip-ring.ip-under circle {
+  fill: #fff;
+}
+.ip-ring.ip-under path {
+  display: inline;
+}
+.ip-ring.ip-over circle {
+  stroke: var(--extra);
+}
+.ip-ring.ip-current circle {
+  stroke: rgb(255 255 255/0.55);
+  stroke-dasharray: 4 4;
+}
+.ip-ring.ip-future circle,
+.ip-ring.ip-hidden circle {
+  stroke: rgb(255 255 255/0.28);
+  stroke-dasharray: 4 4;
+}
+.ip-lines {
+  display: grid;
+  gap: 9px;
+  min-height: 57px;
+  margin: 16px 0 0;
+}
+.ip-lines > div {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+.ip-lines dt {
+  flex: 1;
+}
+.ip-lines dd {
+  margin: 0;
+  font: 600 17px/1.1 var(--head);
+}
+.ip-of {
+  font-weight: 500;
+  opacity: 0.8;
+}
+.ip-rings.open,
+.ip-lines.open {
+  cursor: pointer;
+}
+.ip-failed p {
+  margin: 10px 0 18px;
+  color: #e6ebff;
+}
+
+.ip-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 8px 0 6px;
+}
+.ip-hd h3,
+.tr-over h3 {
+  margin: 0;
+  font: 600 17px var(--head);
+}
+.ip-hd span {
+  color: var(--mute);
+  font: 500 15px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.ip-bars {
+  position: relative;
+  height: 132px;
+  margin-top: 12px;
+}
+.ip-budget {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 96px;
+  border-top: 1.5px dashed var(--edge);
+}
+.ip-cols,
+.ip-labels {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr));
+  gap: 9px;
+}
+.ip-cols {
+  position: absolute;
+  inset: 0;
+}
+/* A bar takes the whole column and half the gap on either side, so that a small one is still easy to tap. */
+.ip-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin: 0 -4.5px;
+  padding: 0 4.5px;
+  border: 0;
+  background: none;
+  transform-origin: bottom;
+}
+.ip-bar.open {
+  cursor: pointer;
+}
+.ip-bar i {
+  display: block;
+}
+.ip-bar .top {
+  height: var(--o);
+  background: var(--extra);
+  border-radius: 5px 5px 0 0;
+}
+.ip-bar .base {
+  height: var(--b);
+  background: var(--blue);
+  border-radius: 5px 5px 3px 3px;
+}
+.ip-bar.capped .base {
+  border-radius: 0 0 3px 3px;
+}
+.ip-bar.ip-current .base {
+  background: var(--now);
+}
+.ip-bar.ip-future .base,
+.ip-bar.ip-hidden .base {
+  background: var(--well);
+}
+.ip-labels {
+  min-height: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ip-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.ip-sort {
+  padding: 4px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.ip-list {
+  min-height: var(--keep, 232px);
+}
+.ip-empty {
+  padding: 18px 0;
+  font-size: 15px;
+  color: var(--mute);
+}
+.ip-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+}
+.ip-row:first-child {
+  border-top-color: transparent;
+}
+.ip-tile {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--well);
+  display: grid;
+  place-items: center;
+}
+.ip-tile.initial {
+  font: 600 15px var(--head);
+  color: var(--blue);
+}
+.ip-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ip-name {
+  font-weight: 500;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ip-cats .ip-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ip-sum {
+  font-size: 13px;
+  color: var(--mute);
+  white-space: nowrap;
+}
+.ip-amt {
+  font: 500 14px/1.35 var(--head);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ip-sum b {
+  font-weight: 600;
+}
+.ip-sum b.hot {
+  color: var(--fast);
+}
+.ip-all {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 14px;
+}

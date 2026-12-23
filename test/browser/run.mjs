@@ -11,6 +11,8 @@ import assets from './assets.mjs';
 import { findChrome, launchChrome, removeFolder, startDev, tempFolder } from './cdp.mjs';
 import goals from './goals.mjs';
 import home from './home.mjs';
+import insights from './insights.mjs';
+import insightsSheets from './insights-sheets.mjs';
 import plan from './plan.mjs';
 import planline from './planline.mjs';
 import prices from './prices.mjs';
@@ -22,7 +24,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, accounts, assets, prices, plan, planline, goals };
+const parts = { home, accounts, assets, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -626,8 +628,7 @@ try {
         type,
         key,
         code,
-        windowsVirtualKeyCode: vk,
-        nativeVirtualKeyCode: vk,
+        windowsVirtualKeyCode: vk, // no native code: each system numbers its keys its own way
         modifiers: shift ? 8 : 0,
       });
     }
@@ -2901,9 +2902,11 @@ try {
       await page.until(`heading_() === 'Your profile'`, 'the profile');
       await tap(page, 'label', 'KZT');
       await page.until(`/Translated from euros/.test(top_().innerText)`, 'the line about translating');
+      await page.until(`/^₸/.test(top_().querySelector('.holds-sum').textContent)`, 'the total in tenge');
+      expect(await page.run(`top_().querySelector('button.save').disabled`), 'a currency already saved is left to be saved');
       await fits(page);
       await snap(page, 'profile-currency');
-      await page.run(`top_().querySelector('button.save').click()`);
+      await page.run(`top_().querySelector('button.backto').click()`);
       // The rate is fetched as soon as it is chosen, and the page does not wait: it shows tenge once it is kept.
       for (let tries = 0; !/^₸/.test(await balance()); tries++) {
         expect(tries < 40, `Sam still sees ${await balance()} after choosing tenge`);
@@ -3008,6 +3011,8 @@ try {
     await page.settled();
     await page.run(`document.querySelector('button[aria-label="Earlier week"]').click()`);
     await page.until(`/^€/.test(document.querySelector('.big')?.getAttribute('aria-label') || '') && !!document.querySelector('.list button.buy')`, 'the week before, in euros');
+    // Until it has slid in, the list it replaces is there too, in tenge.
+    await page.until(`document.querySelectorAll('.list').length === 1`, 'the week before to slide in');
     await page.settled();
     await page.run(`document.querySelector('.list button.buy').click()`);
     await page.until(`!document.getElementById('sheet').hidden`, 'the details');
@@ -3361,14 +3366,14 @@ try {
     expect(!found.hit, `the budget figure lies over a ${found.hit}`);
     return found;
   }
-  // the card of each bar tapped in turn, with nothing printed as a missing value
+  // the comparison of each bar tapped in turn, with nothing printed as a missing value
   async function everyBarCompares(page) {
     const count = await page.run(`top_().querySelectorAll('.tr-bar').length`);
     for (let i = 0; i < count; i++) {
       await page.run(`top_().querySelectorAll('.tr-bar')[${i}].click()`);
       const text = await page.run(`top_().innerText`);
       const missing = text.match(new RegExp(`.{0,40}${printsMissing.source}.{0,20}`, 's'));
-      expect(!missing, `the card of bar ${i} prints a missing value: ${missing?.[0]}`);
+      expect(!missing, `the comparison of bar ${i} prints a missing value: ${missing?.[0]}`);
     }
   }
 
@@ -3797,7 +3802,7 @@ try {
     await page.until(`top_().querySelectorAll('.tr-bar').length > 3`, 'the bars');
     await page.settled();
     const text = await page.run(`top_().innerText`);
-    for (const word of ['Weeks', 'Months', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only', 'Tap a bar to compare it.']) {
+    for (const word of ['Week', 'Month', 'Over time', 'All', 'Groceries', 'Budget €', 'Against the average week', 'Counted spending only', 'Tap a bar to compare it.']) {
       expect(text.includes(word), `Trends lacks “${word}”: ${text.slice(0, 200)}`);
     }
     const weeks = await page.run(`top_().querySelectorAll('.tr-bar').length`);
@@ -3815,11 +3820,11 @@ try {
     const tiny = await small(page);
     expect(!tiny.length, `targets under 44px: ${tiny}`);
     await snap(page, 'trends');
-    const head = () => page.run(`top_().querySelector('.tr-card .deck-head b').textContent`);
+    const head = () => page.run(`top_().querySelector('.tr-head').textContent`);
     const first = await head();
     await page.run(`top_().querySelectorAll('.tr-bar')[1].click()`);
     expect((await head()) !== first && (await page.run(`top_().querySelectorAll('.tr-bar')[1].getAttribute('aria-pressed')`)) === 'true', 'a tapped bar is not compared');
-    await tap(page, '.segment button', 'Months');
+    await tap(page, '.segment button', 'Month');
     await page.until(`top_().querySelectorAll('.tr-bar').length !== ${weeks} && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the months');
     await page.until(`/Budget €/.test(top_().innerText) && /Against the average month/.test(top_().innerText)`, 'the months against their budget');
     await ticksAlign(page, 'month');
@@ -3828,7 +3833,7 @@ try {
     await page.run(`top_().querySelectorAll('.tr-bar')[top_().querySelectorAll('.tr-bar').length - 1].click()`);
     expect(await page.run(`top_().querySelector('.tr-cap')?.textContent`) === 'So far, against the average month', 'the month so far is not headed so');
     await tap(page, 'button.chip', 'Groceries');
-    await page.until(`/Groceries/.test(top_().querySelector('.tr-card .deck-head small').textContent) && top_().querySelector('.tr-card').innerText.includes('than the average month')`, 'Groceries against its average');
+    await page.until(`/Groceries/.test(top_().querySelector('.tr-head').textContent) && top_().querySelector('.tr-compare').innerText.includes('than the average month')`, 'Groceries against its average');
     await everyBarCompares(page);
     await fits(page);
     await finished(page);
@@ -3864,7 +3869,7 @@ try {
         await fits(page);
         await ticksAlign(page, 'week');
         await keyClear(page);
-        await tap(page, '.segment button', 'Months');
+        await tap(page, '.segment button', 'Month');
         await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
         await barsFit(page);
         await fits(page);
@@ -3902,7 +3907,7 @@ try {
       expect((await ask(page, 'PUT', '/api/tracking', { from: began.toISOString().slice(0, 10) }))[0] === 204, 'the tracking start was not saved');
       await reload(page);
       await fromMenu(page, 'Trends', 'Trends');
-      await tap(page, '.segment button', 'Months');
+      await tap(page, '.segment button', 'Month');
       await page.until(`top_().querySelectorAll('.tr-bar').length <= 6`, 'the months');
       await page.settled();
       const labels = await page.run(`[...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent)`);
@@ -3949,6 +3954,150 @@ try {
         await snap(page, 'trends-crowded');
         await finished(page);
       }
+    });
+  });
+
+  // Lets a check change what the page is told: window.answer(path, answer) may alter it, or give false to fail it.
+  const telling = (answer) => (page) =>
+    page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        window.answer = ${answer};
+        const ask = window.fetch;
+        window.fetch = async (...args) => {
+          const path = String(args[0]?.url || args[0]);
+          const real = await ask(...args);
+          if (!/\\/api\\/(insights|trends)\\?/.test(path)) return real;
+          const found = await real.json();
+          if (window.answer(path, found) === false) throw new TypeError('Failed to fetch');
+          return new Response(JSON.stringify(found), { status: real.status, headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`,
+    });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends call a bar and its average a week only when the periods are weeks', async () => {
+      const page = await open(dev.address, phone);
+      for (const [every, day, label, lab, noun] of [
+        ['month', 1, /^[A-Z][a-z]{2}$/, /^[A-Z][a-z]{2}$/, 'month'],
+        ['month', 25, /^25 [A-Z][a-z]{2} to 24 [A-Z][a-z]{2}$/, /^25 [A-Z][a-z]{2}$/, 'month'],
+        ['day', 0, /^\d{1,2} [A-Z][a-z]{2}$/, /^\d{1,2}( [A-Z][a-z]{2})?$/, 'period'],
+      ]) {
+        const budget = { first: '', matched: false, pick: '', amount: every === 'day' ? 4000 : 120000, every, day };
+        const [status] = await ask(page, 'PUT', '/api/budgets/beginning', budget);
+        expect(status === 204, `saving a budget by the ${every} answered ${status}`);
+        await reload(page);
+        await fromMenu(page, 'Trends', 'Trends');
+        await page.until(`top_().querySelectorAll('.tr-bar').length > 1 && !!top_().querySelector('.tr-cap')`, `the bars of a budget by the ${every}`);
+        const seen = await page.run(`({
+          spoken: [...top_().querySelectorAll('.tr-bar')].map((b) => b.getAttribute('aria-label').split(': ')[0]),
+          axis: [...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent),
+          head: top_().querySelector('.tr-head').textContent.split(' · ')[0],
+          cap: top_().querySelector('.tr-cap').textContent,
+          chart: top_().querySelector('.tr-chart').getAttribute('aria-label'),
+        })`);
+        const what = `by the ${every} from the ${day}: ${JSON.stringify(seen)}`;
+        expect(seen.spoken.every((said) => label.test(said)) && label.test(seen.head), `the bars are misnamed ${what}`);
+        expect(seen.axis.every((said) => lab.test(said)), `the axis is mislabelled ${what}`);
+        expect(seen.cap === `Against the average ${noun}` && seen.chart === `Spending by ${noun}`, `the comparison is misnamed ${what}`);
+        await tap(page, 'button.chip', 'Groceries');
+        await page.until(`top_().querySelector('.tr-compare p').textContent.includes('average ${noun} (')`, `Groceries against the average ${noun}`);
+      }
+      await finished(page);
+
+      // A month is named for itself only when the bar reaches its last day; the one still running does.
+      const months = telling(`(path, found) => {
+        if (!path.includes('/trends')) return;
+        found.bars = [['2027-02-01', '2027-02-28', '1 Feb'], ['2027-03-01', '2027-03-28', '1 Mar'], ['2027-04-01', '2027-04-30', '1 Apr']]
+          .map(([first, last, label], i) => ({ ...found.bars[0], first, last, label, soFar: i === 2 }));
+      }`);
+      const cut = await open(dev.address, phone, false, months);
+      await fromMenu(cut, 'Trends', 'Trends');
+      await cut.until(`top_().querySelectorAll('.tr-bar').length === 3 && !!top_().querySelector('.tr-head')`, 'the three months');
+      const named = await cut.run(`({
+        spoken: [...top_().querySelectorAll('.tr-bar')].map((b) => b.getAttribute('aria-label').split(': ')[0]),
+        axis: [...top_().querySelectorAll('.tr-lab')].map((l) => l.textContent),
+        head: top_().querySelector('.tr-head').textContent.split(' · ')[0],
+      })`);
+      expect(named.spoken.join() === 'Feb,1 Mar to 28 Mar,Apr' && named.axis.join() === 'Feb,1 Mar,Apr' && named.head === '1 Mar to 28 Mar', `a month cut short reads ${JSON.stringify(named)}`);
+      await finished(cut);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends name the place that has no merchant', async () => {
+      const page = await open(dev.address, phone, false, telling(`(path, found) => { if (found.places) Object.assign(found.places[0], { name: '', initial: '?' }); }`));
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-two > div:last-child .ip-row')`, 'the places');
+      const name = await page.run(`top_().querySelector('.ip-two > div:last-child .ip-name').textContent`);
+      expect(name === 'Other', `the place reads “${name}”`);
+      await finished(page);
+    });
+  });
+
+  const holding = (page) =>
+    page.run(`(() => { const e = document.activeElement; return e === document.body ? 'the body' : (e.dataset.go || e.className) + (e.offsetParent ? '' : ', hidden'); })()`);
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends keep the keyboard focus after Try again in either part', async () => {
+      const down = telling(`(path) => !(window.down ??= { insights: true, trends: true })[path.includes('/insights') ? 'insights' : 'trends']`);
+      const page = await open(dev.address, phone, false, down);
+      await fromMenu(page, 'Trends', 'Trends');
+      for (const [part, holder, path] of [['.ip-card', 'ip-card', 'insights'], ['.tr-chart', 'tr-chart', 'trends']]) {
+        const retry = `top_().querySelector('${part} button.btn')`;
+        await page.until(`!!${retry}`, `Try again in ${part}`);
+        // once while it still fails, then once it answers
+        await page.run(`(() => { const b = ${retry}; window.old = b; b.focus(); b.click(); })()`);
+        await page.until(`!!${retry} && ${retry} !== window.old`, `${part} to fail again`);
+        const still = await holding(page);
+        expect(still !== 'the body', `after a second failure in ${part} the focus is on ${still}`);
+        await page.run(`(() => { window.down.${path} = false; const b = ${retry}; b.focus(); b.click(); })()`);
+        await page.until(`!${retry} && !!top_().querySelector('${part === '.ip-card' ? '.ip-bar' : '.tr-bar'}')`, `${part} on a try that works`);
+        const after = await holding(page);
+        expect(after.startsWith(holder), `after Try again in ${part} the focus is on ${after}`);
+      }
+      await finished(page);
+    });
+  });
+
+  await withState('trends', 'alex', async (dev) => {
+    await check('trends keep the keyboard focus when a purchase edited from a sheet redraws the page', async () => {
+      const page = await open(dev.address, phone);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-row') && !!top_().querySelector('.tr-bar')`, 'the figures');
+      await page.settled();
+      const [found] = (await asJson(page, '/api/insights?range=week')).places;
+      const { days } = await asJson(page, `/api/insights/purchases?range=week&place=${encodeURIComponent(found.key)}`);
+      const { id } = days[0].purchases[0];
+      // What says each thing is the same one after a redraw.
+      for (const [what, from, said] of [
+        ['a category row', `top_().querySelector('.ip-row')`, `e.querySelector('.ip-name')?.textContent`],
+        ['a place row', `top_().querySelector('.ip-two > div:last-child .ip-row')`, `e.querySelector('.ip-name')?.textContent`],
+        ['a day bar', `[...top_().querySelectorAll('.ip-bar.open')].at(-1)`, `e.getAttribute?.('aria-label')?.split(',')[0]`],
+        ['a bar over time', `[...top_().querySelectorAll('.tr-bar')].at(-2)`, `e.getAttribute?.('aria-label')?.split(':')[0]`],
+      ]) {
+        const name = () => page.run(`(() => { const e = document.activeElement; return e.tagName + ' ' + ${said}; })()`);
+        await page.run(`(() => { const e = ${from}; window.old = e; e.focus(); })()`);
+        const before = await name();
+        // a row opens its own sheet; the purchase then takes that one's place
+        if (what !== 'a bar over time') {
+          await page.run(`window.old.click()`);
+          await page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, `the sheet of ${what}`);
+        }
+        await page.run(`budget.openPurchase(${quoted(id)})`);
+        await page.until(`!!document.querySelector('#sheet #exclude-switch')`, 'the purchase');
+        await page.run(`document.querySelector('#sheet #exclude-switch').click()`);
+        await page.until(`!window.old.isConnected`, `${what} to be drawn again`);
+        await page.settled();
+        await page.run(`document.querySelector('#sheet button.shut').click()`);
+        await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+        const after = await name();
+        expect(after === before && (await page.run(`document.activeElement.isConnected`)), `the focus was on ${before} of ${what} and is on ${after}`);
+      }
+      await page.run(`(() => { const chip = byText_('button.chip', 'Groceries'); window.old = chip; chip.focus(); chip.click(); })()`);
+      await page.until(`!window.old.isConnected`, 'the chips to be drawn again');
+      const chip = await page.run(`document.activeElement.textContent`);
+      expect(chip === 'Groceries', `after a chip is pressed the focus is on “${chip.slice(0, 40)}”`);
+      await finished(page);
     });
   });
 
@@ -4388,7 +4537,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Accounts|Plan|Goals|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
+      expect(items === 'Plan|Goals|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
@@ -4519,12 +4668,12 @@ try {
     // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
     withState, everyLook, check, open, finished, browser, phone, computer,
     // on a page
-    fits, expect, tap, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
+    fits, expect, tap, pressKey, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
-    // a real keyboard and mouse
-    pressKey, clickAt, focused,
+    // a real mouse, and what has the focus
+    clickAt, focused,
     // how a sheet leaves
     dismissal, dismissals, startsAtOnce,
     // what text must not hold

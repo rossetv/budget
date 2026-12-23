@@ -1,0 +1,408 @@
+// The top of Trends: the card, the bars, where the money went and the sheets they open, and how they share
+// the page with the chart over time. run.mjs calls this with what it shares between its checks.
+export default async function insights({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, fromMenu, phone }) {
+  const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, what);
+  const sheetShut = async (page) => {
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+  };
+  const sheetTitle = (page) => page.run(`document.querySelector('#sheet .panel h2')?.textContent || ''`);
+  const textOf = (page, selector) => page.run(`top_().querySelector(${quoted(selector)})?.textContent ?? ''`);
+  const styled = (page) =>
+    // The page sets custom properties through the style object, which the content policy allows; any other inline style it would block.
+    page.run(`[...top_().querySelectorAll('[style]')]
+      .filter((e) => [...e.style].some((name) => !name.startsWith('--')))
+      .map((e) => e.tagName + '.' + e.className)`);
+
+  // reshape answers the page's requests for its figures with the real answer after change has had its way
+  // with it: change(path, range, answer) gives the answer to send, or null to fail the request.
+  async function reshape(page, change) {
+    await page.send('Fetch.enable', {
+      patterns: ['*/api/insights*', '*/api/trends*'].map((urlPattern) => ({ urlPattern, requestStage: 'Response' })),
+    });
+    page.browser.listeners.add(async (m) => {
+      if (m.sessionId !== page.sessionId || m.method !== 'Fetch.requestPaused') return;
+      const { requestId, request } = m.params;
+      const url = new URL(request.url);
+      const { body } = await page.send('Fetch.getResponseBody', { requestId });
+      const range = url.searchParams.get('range') ?? url.searchParams.get('by');
+      const answer = change(url.pathname, range, JSON.parse(Buffer.from(body, 'base64').toString()));
+      if (answer === null) return page.send('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+      await page.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+        body: Buffer.from(JSON.stringify(answer)).toString('base64'),
+      });
+    });
+  }
+
+  // intoTrends opens Trends from the account menu and waits until both its parts are drawn and still.
+  async function intoTrends(page) {
+    await fromMenu(page, 'Trends', 'Trends');
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the figures');
+    await page.settled();
+    await pause(700);
+  }
+  async function month(page) {
+    await tap(page, '.segment button', 'Month');
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each week' && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the month');
+    await page.settled();
+    await pause(500);
+  }
+
+  // The sheet that opened is a list of purchases that has rows, none naming a person.
+  async function purchasesSheet(page, what) {
+    await sheetOpen(page, what);
+    await page.until(`!!document.querySelector('#sheet .sx-buy')`, `the purchases of ${what}`);
+    const text = await page.run(`[...document.querySelectorAll('#sheet .sx-buy')].map((r) => r.textContent).join('\\n')`);
+    expect(!/Alex|Sam/.test(text), `a purchase in ${what} names a person: ${text}`);
+    await sheetShut(page);
+  }
+
+  await everyLook('insights are part of Trends, which opens from the account menu', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');
+    await page.settled();
+    expect(await page.run(`!document.querySelector('[aria-label="Insights"], .cap .chart')`), 'the home page has an Insights button');
+    await intoTrends(page);
+    const boxes = await page.run(`['.segment', '.deck-card', '.ip-each', '.ip-where', '.tr-over'].map((s) => {
+      const r = top_().querySelector(s).getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top };
+    })`);
+    const [segment, card, ...rest] = boxes;
+    const column = size === phone ? [segment, card, ...rest] : [segment, ...rest];
+    expect(column.every((box, i) => i === 0 || box.top > column[i - 1].top), `the parts run from ${boxes.map((b) => Math.round(b.top))}`);
+    if (size !== phone) expect(card.right < segment.left, 'the card does not stand on the left');
+    const headings = await page.run(`[...top_().querySelectorAll('h3')].map((h) => h.textContent)`);
+    expect(headings.join() === 'Each day,Where it went,Over time', `the sections are ${headings.join()}`);
+    for (const look of ['the week', 'the month']) {
+      if (look === 'the month') await month(page);
+      const inline = await styled(page);
+      expect(inline.length === 0, `${look}: elements with an inline style: ${inline.slice(0, 5).join(', ')}`);
+      await fits(page);
+    }
+    await finished(page);
+
+    if (size !== phone) return;
+    const narrow = await open(dev.address, { width: 360, height: 640 }, dark);
+    await intoTrends(narrow);
+    await fits(narrow);
+    const spill = await narrow.run(`(() => {
+      const card = top_().querySelector('.deck-card').getBoundingClientRect();
+      return Math.max(...[...top_().querySelectorAll('.ip-ring, .ip-big, .ip-lines dd')].map((e) => e.getBoundingClientRect().right - card.right));
+    })()`);
+    expect(spill <= 0, `the card's content runs ${spill} pixels past it at 360`);
+    await finished(narrow);
+  });
+
+  await everyLook('insights and the chart over time follow the one switch', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    expect((await textOf(page, '.ip-sub')) === 'This week', 'the card does not start on the week');
+    await month(page);
+    const pressed = await page.run(`[...top_().querySelectorAll('.segment button')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed'))`);
+    expect(pressed.join() === 'Week:false,Month:true', `the switch reads ${pressed.join()}`);
+    // An exact amount is written as the week writes it, with its cents.
+    const [name, spent] = await page.run(`kit.api('GET', '/api/insights?range=month').then((d) => [kit.day(d.period.first, { month: 'long' }), kit.wholeCash(d.hero.spent.amount, d.currency)])`);
+    expect((await textOf(page, '.ip-sub')) === name, `the card says ${await textOf(page, '.ip-sub')} for ${name}`);
+    const said = await textOf(page, '.ip-lines dd');
+    expect(said === spent, `the month's spending shows as ${said} where the week would show ${spent}`);
+    await tap(page, '.segment button', 'Week');
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each day' && top_().querySelector('.ip-sub').textContent === 'This week'`, 'the week again');
+    await finished(page);
+  });
+
+  await everyLook('insights bars and lists open purchases sheets', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    const [barSpent, barSaid] = await page.run(`kit.api('GET', '/api/insights?range=week').then((d) => [
+      kit.wholeCash(d.buckets.filter((b) => b.state === 'current')[0].spent.amount, d.currency),
+      top_().querySelector('.ip-bar.ip-current').getAttribute('aria-label'),
+    ])`);
+    expect(barSaid.includes(`, ${barSpent}`), `the day bar is named ${barSaid}, and the week writes its amount as ${barSpent}`);
+    // The last bar that opens is the day the week stands on or the latest one.
+    await page.run(`[...top_().querySelectorAll('.ip-bar.open')].at(-1).click()`);
+    await sheetOpen(page, 'the day sheet');
+    expect(await sheetTitle(page), 'the day sheet has no title');
+    await sheetShut(page);
+
+    // A day with nothing spent says so; the state has a few within its last 56 days.
+    const quiet = await page.run(`(async () => {
+      for (let ago = 1; ago <= 56; ago++) {
+        const d = new Date();
+        d.setDate(d.getDate() - ago);
+        const date = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('-');
+        const day = await kit.api('GET', '/api/insights/day?date=' + date);
+        if (!day.purchases?.length) return date;
+      }
+      return null;
+    })()`);
+    expect(quiet, 'no day of the last 56 has nothing spent');
+    await page.run(`budget.insightsSheets.purchases({ day: ${quoted(quiet)} })`);
+    await sheetOpen(page, 'a day with nothing spent');
+    expect(await page.run(`document.querySelector('#sheet .panel').textContent.includes('Nothing spent')`), 'a day with nothing spent does not say so');
+    await sheetShut(page);
+
+    for (const [button, list] of [
+      ['All categories', 'categories'],
+      ['All places', 'places'],
+    ]) {
+      await tap(page, 'button.ip-all', button);
+      await sheetOpen(page, `the ${list}`);
+      await page.until(`document.querySelectorAll('#sheet .sx-row').length > 0`, `rows in ${list}`);
+      await page.run(`document.querySelector('#sheet .sx-row').click()`);
+      await purchasesSheet(page, `a row of ${list}`);
+    }
+
+    // The rows on the page itself open the same sheet.
+    for (const [list, name] of [['categories', 0], ['places', 1]]) {
+      await page.run(`top_().querySelectorAll('.ip-two > div')[${name}].querySelector('button.ip-row').click()`);
+      await purchasesSheet(page, `the first of the ${list} on the page`);
+    }
+    await finished(page);
+  });
+
+  await everyLook('insights recap opens from the rings and the lines, by a tap or the keyboard', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    for (const [part, how] of [['.ip-rings', 'click'], ['.ip-lines', 'key']]) {
+      if (how === 'click') await page.run(`top_().querySelector('${part}').click()`);
+      else {
+        await page.run(`top_().querySelector('${part}').focus()`);
+        await pressKey(page, 'Enter');
+      }
+      await page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.recap')`, `the recap from ${part}`);
+      expect(await page.run(`document.querySelector('#sheet .recap .sx-rings')?.children.length > 0`), 'the recap has no rings');
+      await sheetShut(page);
+    }
+    await finished(page);
+  });
+
+  await everyLook('insights measures a short week against its own budget, above the line when over and below when under', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    // The month opens on a week of three days that overspent its share, then has one a cent inside its own.
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights' || range !== 'month') return answer;
+      const line = answer.line.amount;
+      const short = Math.round((line * 3) / 7);
+      const [over, under] = answer.buckets;
+      const exact = (amount) => ({ amount, exact: true });
+      Object.assign(over, { state: 'over', spent: exact(short + 1000), budget: exact(short), over: exact(1000) });
+      Object.assign(under, { state: 'under', spent: exact(line - 1), budget: exact(line), over: null });
+      return answer;
+    });
+    await intoTrends(page);
+    await month(page);
+    await page.until(`top_().querySelector('.ip-cols').getAnimations({ subtree: true }).length === 0`, 'the bars to rise');
+    const seen = await page.run(`(() => {
+      const box = top_().querySelector('.ip-bars').getBoundingClientRect();
+      const line = top_().querySelector('.ip-budget').getBoundingClientRect().top;
+      const bars = [...top_().querySelectorAll('.ip-bar')];
+      const topOf = (bar) => Math.min(...[...bar.children].filter((i) => i.getBoundingClientRect().height > 0).map((i) => i.getBoundingClientRect().top));
+      const circle = top_().querySelector('.ip-ring circle');
+      return {
+        over: line - topOf(bars[0]),
+        under: line - topOf(bars[1]),
+        loose: bars.filter((b) => b.getBoundingClientRect().top < box.top - 0.5 || b.getBoundingClientRect().bottom > box.bottom + 0.5).length,
+        rings: [...top_().querySelectorAll('.ip-ring')].slice(0, 2).map((r) => r.getAttribute('class')),
+        stroke: getComputedStyle(circle).stroke,
+        drawn: circle.getBoundingClientRect().width,
+      };
+    })()`);
+    expect(seen.over > 2, `the bar over its budget stands ${seen.over} pixels above the line`);
+    expect(seen.under < -1, `the bar under its budget stands ${seen.under} pixels above the line`);
+    expect(seen.loose === 0, `${seen.loose} bars are out of their box`);
+    expect(seen.rings.join() === 'ip-ring ip-over,ip-ring ip-under', `the rings are ${seen.rings.join()}`);
+    expect(seen.stroke !== 'none' && seen.drawn >= 20, `the over-budget ring draws ${seen.drawn} pixels in ${seen.stroke}`);
+    await finished(page);
+  });
+
+  await everyLook('insights a day to come with spending dated in it has its bar, which opens its purchases', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    let dated;
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights' || range !== 'week') return answer;
+      // Today's figures, on the last day of the week.
+      const last = answer.buckets.at(-1);
+      dated = last.first;
+      Object.assign(last, { state: 'future', spent: { amount: 100000, exact: true }, over: { amount: 1000, exact: true } });
+      return answer;
+    });
+    await intoTrends(page);
+    const [tag, name, tall, others] = await page.run(`(() => {
+      const bars = [...top_().querySelectorAll('.ip-bar')];
+      const last = bars.at(-1);
+      return [last.tagName, last.getAttribute('aria-label'), last.querySelector('.base').getBoundingClientRect().height,
+        bars.filter((b) => b !== last && b.classList.contains('ip-future') && b.tagName === 'BUTTON').length];
+    })()`);
+    expect(tag === 'BUTTON' && tall > 50 && /1,000, over budget$|1,000\.00, over budget$/.test(name), `the bar of ${dated} is a ${tag}, ${tall} pixels, named ${name}`);
+    expect(others === 0, `${others} bars of days with nothing dated in them open`);
+    await finished(page);
+  });
+
+  await everyLook('insights card says Over budget and by how much', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await reshape(page, (path, range, answer) => {
+      if (path === '/api/insights') answer.hero.over = { amount: 1234, exact: true };
+      return answer;
+    });
+    await intoTrends(page);
+    const [title, big] = [await textOf(page, '.ip-card h2'), await textOf(page, '.ip-big')];
+    expect(title === 'Over budget' && /12\.34$/.test(big), `the card reads ${title}, ${big}`);
+    await finished(page);
+  });
+
+  await everyLook('insights and the chart over time each fail and try again without the other', 'insights', '', async (dev, size, dark) => {
+    for (const [broken, part, working] of [
+      ['/api/insights', '.ip-card', `top_().querySelectorAll('.tr-bar').length > 3`],
+      ['/api/trends', '.tr-chart', `top_().querySelectorAll('.ip-bar').length > 3 && /\\d/.test(top_().querySelector('.ip-big').textContent)`],
+    ]) {
+      let down = true;
+      const page = await open(dev.address, size, dark);
+      await reshape(page, (path, range, answer) => (down && path === broken ? null : answer));
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelector('${part}').textContent.includes('This didn’t load')`, `the failure of ${broken}`);
+      await page.until(working, `the other part, without ${broken}`);
+      down = false;
+      await tap(page, `${part} button`, 'Try again');
+      await page.until(`!top_().textContent.includes('This didn’t load') && !!top_().querySelector('.tr-bar') && !!top_().querySelector('.ip-bar')?.offsetParent`, `${broken} on a second try`);
+      await finished(page, ['ERR_FAILED']);
+    }
+  });
+
+  // Holds back the page's requests that match, until release_() is run in the page.
+  const holdFetch = (page, pattern) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      const held = [];
+      window.release_ = () => {
+        window.fetch = send;
+        held.splice(0).forEach((go) => go());
+      };
+      window.fetch = (url, options) =>
+        ${pattern}.test(url) ? new Promise((done) => held.push(() => done(send(url, options)))) : send(url, options);
+    })()`);
+  const BOTH = '/^\\/api\\/(insights|trends)/';
+  const release = (page) => page.run('window.release_()');
+  // Everything of the figures there is to read or tap, and what says that they are on their way.
+  const onShow = (page) =>
+    page.run(`({
+      drawn: top_().querySelectorAll('.ip-ring, .ip-bar, .ip-row, .tr-bar').length,
+      said: ['.ip-sub', '.ip-lines', '.ip-each .ip-hd span', '.ip-where .ip-hd span', '.tr-compare'].map((s) => top_().querySelector(s).textContent).join(''),
+      card: top_().querySelector('.ip-card h2').textContent,
+      each: top_().querySelector('.ip-each h3').textContent,
+      chart: top_().querySelector('.tr-chart').textContent,
+      recap: top_().querySelectorAll('.ip-card [role="button"]').length,
+    })`);
+  const loading = (seen, each) => {
+    expect(seen.drawn === 0 && seen.said === '' && seen.recap === 0, `while loading it shows ${quoted(seen)}`);
+    expect(seen.card === 'Loading…' && seen.chart === 'Loading…' && seen.each === each, `while loading it reads ${quoted(seen)}`);
+  };
+  const tops = (page) => page.run(`['.ip-each', '.ip-where', '.tr-over'].map((s) => Math.round(top_().querySelector(s).getBoundingClientRect().top))`);
+
+  await everyLook('insights says it is loading at first, and nothing moves when the figures arrive', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');
+    await page.settled();
+    await holdFetch(page, BOTH);
+    await fromMenu(page, 'Trends', 'Trends');
+    await pause(900);
+    loading(await onShow(page), 'Each day');
+    const before = await tops(page);
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the figures');
+    await page.settled();
+    await pause(900);
+    const after = await tops(page);
+    expect(after.join() === before.join(), `the sections stood at ${before.join()} and stand at ${after.join()}`);
+    await finished(page);
+  });
+
+  await everyLook('insights shows none of the week’s figures while the month loads, and keeps their room', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    const before = await tops(page);
+    await holdFetch(page, BOTH);
+    await tap(page, '.segment button', 'Month');
+    await pause(300);
+    loading(await onShow(page), 'Each week');
+    const during = await tops(page);
+    expect(during.join() === before.join(), `the sections stood at ${before.join()} and stand at ${during.join()}`);
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the month');
+    await finished(page);
+  });
+
+  await everyLook('insights shows neither the week’s figures nor the failure while the month is tried again', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = () => {
+        window.fetch = (url, options) => {
+          window.fetch = send;
+          return Promise.reject(new TypeError('offline'));
+        };
+        return Promise.reject(new TypeError('offline'));
+      };
+    })()`);
+    await tap(page, '.segment button', 'Month');
+    await page.until(`top_().textContent.split('This didn’t load').length > 2`, 'both parts to fail');
+    await holdFetch(page, BOTH);
+    await tap(page, '.ip-card button', 'Try again');
+    await tap(page, '.tr-chart button', 'Try again');
+    await pause(300);
+    expect(!(await textOf(page, '.tr-chart')).includes('This didn’t load'), 'the failure still stands over the chart');
+    loading(await onShow(page), 'Each week');
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the month');
+    await finished(page);
+  });
+
+  await everyLook('insights fits a long figure in tenge in its card', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights') return answer;
+      answer.currency = { code: 'KZT', decimals: 2 };
+      answer.hero.leftOver = { amount: 144591230000, exact: false };
+      return answer;
+    });
+    await intoTrends(page);
+    const shown = await textOf(page, '.ip-big');
+    expect(shown === '~₸1,445,912,300', `the figure reads ${shown}`);
+    const spill = await page.run(`top_().querySelector('.ip-big').getBoundingClientRect().right - top_().querySelector('.ip-card').getBoundingClientRect().right`);
+    expect(spill <= 0.5, `the figure runs ${spill} pixels past its room`);
+    await finished(page);
+  });
+
+  await everyLook('insights shows spending with no budget line to a household with no budget amount', 'no-budget', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    expect((await textOf(page, '.ip-card h2')) === 'Spent', `the card is headed ${await textOf(page, '.ip-card h2')}`);
+    expect(await page.run(`!top_().querySelector('.ip-budget').offsetParent`), 'a budget line is drawn with no budget');
+    await finished(page);
+  });
+
+  await everyLook('insights and the chart over time show a purchase left out without being opened again', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    const figures = () =>
+      page.run(`[top_().querySelector('.ip-big').textContent, top_().querySelector('.ip-where .ip-hd span').textContent, [...top_().querySelectorAll('.tr-bar')].at(-1).getAttribute('aria-label')]`);
+    const before = await figures();
+    const id = await page.run(`(async () => {
+      const [place] = (await kit.api('GET', '/api/insights?range=week')).places;
+      const found = await kit.api('GET', '/api/insights/purchases?range=week&place=' + encodeURIComponent(place.key));
+      return found.days[0].purchases[0].id;
+    })()`);
+    await page.run(`budget.openPurchase(${quoted(id)})`);
+    await page.until(`!!document.querySelector('#sheet #exclude-switch')`, 'the purchase');
+    await page.run(`document.querySelector('#sheet #exclude-switch').click()`);
+    await page.until(`top_().querySelector('.ip-where .ip-hd span').textContent !== ${quoted(before[1])}`, 'the total to change');
+    await page.settled();
+    const after = await figures();
+    expect(after.every((said, i) => said !== before[i]), `the page read ${before.join(' | ')} and reads ${after.join(' | ')}`);
+    await sheetShut(page);
+    await finished(page);
+  });
+}

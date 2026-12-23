@@ -293,6 +293,13 @@ type Reader interface {
 	ChangeBudgets(ctx context.Context, e BudgetEdit) error
 }
 
+// PlannedPeriod is a period to come. Share says that its budget is a part of a budget's amount, or one carried
+// into another rhythm, and so is not exact even in whole cents.
+type PlannedPeriod struct {
+	PeriodSum
+	Share bool
+}
+
 // Rules is what internal/rules works out of a Ledger as of one moment: rules.New(l, now) gives one, with
 // days and times in the time zone of now. It knows nothing of who is looking.
 type Rules interface {
@@ -300,6 +307,14 @@ type Rules interface {
 	Currency() Currency
 	// Period gives the current period for 0 and earlier ones for more. Past Oldest it is empty.
 	Period(ago int) PeriodSum
+	// Frame is Period without its spending: the period and its budget.
+	Frame(ago int) PeriodSum
+	// Length is how many days the whole of a period lasts by its rhythm, even when it was cut short.
+	Length(ago int) int
+	// Ahead gives the periods after the current one, oldest first, up to the one that holds until, from the
+	// planned budgets. Each budget is for the days its period holds; one that is not known is the current
+	// one's, at the same amount a day where the rhythm differs.
+	Ahead(until Date) []PlannedPeriod
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
 	// PeriodOn gives the period that holds a day, without its figures, which take adding up; empty for a day in none.
@@ -439,6 +454,14 @@ type View interface {
 	PreviewTracking(ctx context.Context, c TrackingChange) (TrackingPreview, error)
 	// PeriodBoth is Period with PeriodPage.InAccount set when the amounts are translated.
 	PeriodBoth(ctx context.Context, p Person, ago int) (PeriodPage, error)
+	// The Insights methods give ErrInsightsRange for a range that is not InsightsWeek or InsightsMonth, and
+	// ErrNotFound for a category or place that has no purchases in it.
+	Insights(ctx context.Context, p Person, r InsightsRange) (Insights, error)
+	InsightsCategories(ctx context.Context, p Person, r InsightsRange) (InsightsCategories, error)
+	InsightsPlaces(ctx context.Context, p Person, r InsightsRange) (InsightsPlaces, error)
+	InsightsCategoryPurchases(ctx context.Context, p Person, r InsightsRange, id int64) (InsightsPurchases, error)
+	InsightsPlacePurchases(ctx context.Context, p Person, r InsightsRange, key string) (InsightsPurchases, error)
+	InsightsDay(ctx context.Context, p Person, day Date) (InsightsDay, error)
 
 	// The rest, up to Rules, is as the person: their look-back is kept, amounts are in their currency.
 	Regular(ctx context.Context, p Person) (RegularPage, error)

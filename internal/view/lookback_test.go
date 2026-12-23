@@ -121,10 +121,12 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 			case reflect.TypeFor[model.Date]():
 				values = []any{model.Date(""), model.Date("2027-02-20"), model.Date("2027-04-20")}
 			case reflect.TypeFor[string]():
-				for _, id := range ids {
+				for _, id := range append(slices.Clone(ids), "corner grocer") {
 					values = append(values, id)
 				}
 				values = append(values, "main", "savings", "corner") // the walked households' accounts, and words their payments match
+			case reflect.TypeFor[model.InsightsRange]():
+				values = []any{model.InsightsWeek, model.InsightsMonth}
 			case reflect.TypeFor[Filter]():
 				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
 			case reflect.TypeFor[int64]():
@@ -291,12 +293,15 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 		limit   model.LookBack
 		since   model.Date
 		entries []model.Entry
+		budgets []model.BudgetItem // without any, the budget is the one found in the entries
 	}{
-		{"a month with a top-up", model.LookBackMonth, "2027-04-02", all},
-		{"a week with a top-up", model.LookBackPeriod, "2027-04-30", all},
+		{"a month with a top-up", model.LookBackMonth, "2027-04-02", all, nil},
+		{"a week with a top-up", model.LookBackPeriod, "2027-04-30", all, nil},
 		// Here the second household has nothing at all from before the limit.
-		{"a month without a top-up", model.LookBackMonth, "2027-03-29", unmoved},
-		{"a week without a top-up", model.LookBackPeriod, "2027-05-03", unmoved},
+		{"a month without a top-up", model.LookBackMonth, "2027-03-29", unmoved, nil},
+		{"a week without a top-up", model.LookBackPeriod, "2027-05-03", unmoved, nil},
+		{"a week after the budget changed to the week", model.LookBackPeriod, "2027-04-30", unmoved,
+			[]model.BudgetItem{monthlyFrom("", 310000), {First: "2027-04-30", Budget: model.Budget{Amount: 40000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 5}}}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -309,6 +314,9 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 			}
 			household := func(entries []model.Entry) (*home, int64) {
 				h, conn := bankRowsAs(t, entries)
+				if c.budgets != nil {
+					h.budgets(c.budgets...)
+				}
 				h.must(h.store.SetViewers(t.Context(), h.alex, "savings", []int64{h.sam.ID}))
 				h.limit(h.alex, c.limit)
 				h.limit(h.sam, c.limit)
