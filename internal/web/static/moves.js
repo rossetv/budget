@@ -924,7 +924,12 @@
       clear.addEventListener('click', () =>
         askAfterTrying(clear, refusal, {
           send: (dry) => api('PUT', url, { clear: true, dry }),
-          ask: (change) => ({ heading: 'Clear the count?', body: become(change).join(' '), yes: 'Clear it', done: 'Count cleared' }),
+          ask: (change) => ({
+            heading: 'Clear the count?',
+            body: [...become(change), 'You can set a count again later.'].join(' '),
+            yes: 'Clear it',
+            done: 'Count cleared',
+          }),
         }),
       );
     }
