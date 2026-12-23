@@ -989,10 +989,11 @@
       const kept = goal.saving || goal.resume;
       const remaining = Math.max(0, goal.price - goal.saved);
       let pick = null;
-      const keep = h('button.btn.main.wide.gl-keep', { type: 'button', hidden: true, 'data-after': 'pace' }, h('span'));
+      // The form's submit button, so that Enter in a field presses it.
+      const keep = h('button.btn.main.wide.gl-keep', { type: 'submit', hidden: true, 'data-after': 'pace' }, h('span'));
       // Sends what the planner shows as it is pressed, for a second try too.
       keep.addEventListener('click', () => {
-        if (!pick) return void shake($('input[name=saving]', box));
+        if (keep.hidden) return; // Enter presses it all the same
         plan.press();
         const to = { amount: pick.amount, ...(pick.target !== goal.target && { target: pick.target }), currency: code };
         const request = () => ['PUT', `/${id}/saving`, { ...to, was: savingWas(drawn) }];
@@ -1006,7 +1007,7 @@
           said: (now) => G.savingSaid(now, to.amount),
           // By the button now drawn. Where none is, the server says why not.
           again: (at) => {
-            const button = $('.gl-keep', body);
+            const button = $('.gl-keep:not([hidden])', body);
             if (button) button.click();
             else save(at, request, stands);
           },
@@ -1035,7 +1036,7 @@
           box.toggleAttribute('data-changed', !keep.hidden && !!plan.draft());
         },
       });
-      // A form, though its button submits nothing, so that the sign-in reload sees a change in it.
+      // A form, so that the sign-in reload sees a change in it. The button saves, and the form is never sent.
       const box = h('form.gl-bpace', { novalidate: true, onsubmit: (e) => e.preventDefault() }, plan, keep);
       plan.update(goal.price);
       return box;
@@ -1209,6 +1210,14 @@
     const typedAmount = () => (isWrong(input) ? 0 : read(input));
     input.classList.add('gl-amt');
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
+    const most = h('small.gl-upto', { 'aria-live': 'polite' });
+    // More than there is becomes the most there is, and says so.
+    const cut = () => {
+      const max = cap();
+      const over = max > 0 && typedAmount() > max;
+      if (over) input.value = written(max, true);
+      most.textContent = over ? upTo(max) : '';
+    };
     const chips = h('.gl-chips');
     const prev = h('.gl-prev');
     const from = h('.gl-src');
@@ -1238,6 +1247,7 @@
                 onclick: () => {
                   input.value = written(v, true);
                   right(input);
+                  cut();
                   paint();
                 },
               },
@@ -1248,11 +1258,15 @@
           ),
       );
     }
-    figure(input, paint);
+    figure(input, () => {
+      cut();
+      paint();
+    });
     const form = h(
       'form.gl-amtform',
       { novalidate: true, 'data-goal': goal.id },
       h('label.gl-amtbox', h('span.unit', symbol()), input),
+      most,
       chips,
       prev,
       from,
@@ -1266,7 +1280,12 @@
         if (!G.goal(goal.id)) return void gone();
         const v = read(input);
         if (v > 0 && v <= cap()) return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: G.token() }];
-        wrong(input, `Up to ${money(cap())}`);
+        // There is less by now than the button says: it says what it would do before doing it.
+        if (v > cap() && cap() > 0) {
+          cut();
+          return void paint();
+        }
+        wrong(input, upTo(cap()));
         shake(input);
       },
       (_, __, sent) => done(sent),
@@ -1277,6 +1296,8 @@
           return again();
         }
         offer();
+        // Not after a save that may have held: what was typed goes again as it was, to count once.
+        if (refusal(failure)) cut();
         paint(!refusal(failure));
       },
       () => read(input),
@@ -1297,7 +1318,7 @@
     if (!cap()) return open(id);
     amountSheet({
       goal,
-      title: goal.ready ? 'Buy now' : 'Put in',
+      title: 'Put in',
       cap,
       verb: 'Put in',
       kind: 'put-in',
