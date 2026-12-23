@@ -1010,12 +1010,18 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
-    await check('goals a sign-in that ran out while something was typed keeps it instead of loading the page again', async () => {
+    await check('goals a sign-in that ran out while something was typed says so, keeps it and offers no Retry', async () => {
       const page = await goalsPage(dev);
       const loads = page.loads;
-      const kept = async (what, selector, words) => {
+      const said = async (what) => {
         await marked(page);
-        expect(page.loads === loads && (await value(page, selector)) === words, `${what} lost what was typed`);
+        await shows(page, '#sheet .gl-failed', 'Your sign-in has run out');
+        expect(!(await count(page, RETRY)), `${what} offers to try again`);
+        expect(page.loads === loads, `${what} loaded the page again`);
+      };
+      const kept = async (what, selector, words) => {
+        await said(what);
+        expect((await value(page, selector)) === words, `${what} lost what was typed`);
       };
       const close = async () => {
         await press(page, '#sheet .shut');
@@ -1058,8 +1064,19 @@ export default async function goals(helpers) {
       await press(page, `${PURCHASES}:nth-of-type(2)`);
       await stub(page, 'PUT', '/bought', 'expired');
       await press(page, SUBMIT, 'Bought');
-      await marked(page);
-      expect(page.loads === loads && (await page.run(`document.querySelectorAll('#sheet .gl-pick input')[1].checked`)), 'the purchase picked is gone');
+      await said('marking it bought');
+      expect(await page.run(`document.querySelectorAll('#sheet .gl-pick input')[1].checked`), 'the purchase picked is gone');
+      await close();
+
+      await openGoal(page, desk);
+      // With nothing typed the app signs in again by loading the page, once. After that it says so here too.
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await stub(page, 'DELETE', `/${desk.id}`, 'expired');
+      await page.run(`sessionStorage.setItem('signing-in', '1')`);
+      await press(page, '#sheet .btn.danger');
+      await said('removing');
+      expect(!!(await named(dev, 'Standing desk')), 'it was removed');
       await finished(page);
     });
   });
@@ -1224,6 +1241,70 @@ export default async function goals(helpers) {
       await finished(page);
     });
   });
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals in another currency a saving or a price whose answer was lost shows as saved', async () => {
+      const page = await goalsPage(dev);
+      const headphones = await named(dev, 'Headphones');
+      await openGoal(page, headphones);
+      await typeInto(page, EACH, '72');
+      await stub(page, 'PUT', '/saving', 'lost');
+      await press(page, KEEP);
+      // Read back through the rate it can differ by a digit, which does not make it another amount.
+      await page.until(`!!document.querySelector('#sheet .gl-failed') || document.getElementById('toast').textContent.includes('a week')`, 'the save to end');
+      expect(!(await count(page, '.gl-failed')) && (await named(dev, 'Headphones')).saving > 0, 'a saved saving is said to have failed');
+      await press(page, action('edit'));
+      await sheetWith(page, 'form.gl-edit');
+      await typeInto(page, field('price'), '4023');
+      await stub(page, 'PUT', `/${headphones.id}`, 'lost');
+      await press(page, SUBMIT, 'Save');
+      await page.until(`!!document.querySelector('#sheet .gl-failed') || !!document.querySelector('#sheet .gl-detail')`, 'the save to end');
+      expect(!(await count(page, '.gl-failed')), 'a saved price is said to have failed');
+      expect((await writes(page)).length === 2, 'it was written more than once');
+      await finished(page);
+    });
+  });
+
+  // The person turns to the budget's own currency while a sheet drawn in another is up.
+  const toEuros = (page) => elsewhere(page, 'PATCH', '/api/people/1', { currency: '' });
+  const notSavedToast = `document.getElementById('toast').textContent.startsWith('Not saved')`;
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals a new goal typed in a currency no longer shown is not added, and is asked for again', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Lamp');
+      await typeInto(page, '#sheet input[name=price]', '5000');
+      await shows(page, SUBMIT, 'Buy now');
+      await toEuros(page);
+      await press(page, SUBMIT);
+      await page.until(notSavedToast, 'it to be refused');
+      await shows(page, '#sheet .gl-pricerow', '€');
+      expect((await value(page, '#sheet input[name=name]')) === 'Lamp' && (await value(page, '#sheet input[name=price]')) === '', 'the name is gone or the price stayed');
+      expect(!(await named(dev, 'Lamp')), 'it was added all the same');
+      await finished(page, ['409']);
+    });
+  });
+
+  for (const [how, expected] of [['is refused', ['409']], ['does not get there', []]]) {
+    await household('goals-kzt', async (dev) => {
+      await check(`goals a saving typed in a currency no longer shown ${how}, and is not kept to be sent again`, async () => {
+        const page = await goalsPage(dev);
+        const before = await named(dev, 'Weekend in Almaty');
+        await openGoal(page, before);
+        await typeInto(page, EACH, '3000');
+        if (!expected.length) await stub(page, 'PUT', '/saving', 'fail');
+        await toEuros(page);
+        await press(page, KEEP);
+        await page.until(notSavedToast, 'it not to be saved');
+        await page.until(`!!document.querySelector('#sheet .gl-dhead')?.textContent.includes('€')`, 'the sheet in euros');
+        expect((await value(page, EACH)) !== '3000' && !(await count(page, RETRY)), 'what was typed is still there to send');
+        const after = (await named(dev, 'Weekend in Almaty')).saving;
+        expect(after === 1500, `the server saves ${after} each week`);
+        await finished(page, expected);
+      });
+    });
+  }
 
   // ---- budgets that changed
 
