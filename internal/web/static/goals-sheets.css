@@ -467,6 +467,10 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-fromextra .gl-box {
   margin-bottom: 0;
 }
+.gl-fromextra .gl-upto {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .gl-rest {
   display: flex;
   align-items: center;

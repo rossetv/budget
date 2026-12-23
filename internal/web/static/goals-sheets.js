@@ -512,8 +512,9 @@
     return box;
   }
 
-  // No budget to save from, or the other goals take all of it: money can still go in from Extra, now.
-  function fromExtra({ onPut }) {
+  // No budget to save from, or the other goals take all of it: money can still go in from Extra, now. first is an
+  // amount to start from, and unsaved says that a saving was asked for, which there is no room for any more.
+  function fromExtra({ first = 0, unsaved, onPut }) {
     const extra = () => Math.max(0, data().extra);
     const input = figureInput({ name: 'first', placeholder: '0', 'aria-label': 'Put in' });
     const label = h('span.gl-lab', { 'aria-live': 'polite' }, 'Put in');
@@ -522,8 +523,10 @@
       '.gl-planner.gl-fromextra',
       h('.gl-side', label, h('label.gl-box.gl-each', h('span.unit', symbol()), input)),
       h('.gl-side', h('span.gl-lab', 'Extra'), h('.gl-rest', after)),
+      unsaved && h('small.gl-upto', `Each ${data().every} · ${upTo(0)}`),
     );
     let price = 0;
+    let asked = first; // as typed, which the cut to the most leaves alone
     let amount = 0;
     const most = () => Math.min(extra(), price || extra());
     const paint = () => {
@@ -532,14 +535,20 @@
       input.parentNode.classList.toggle('long', input.value.length > 7);
       onPut(amount);
     };
-    // The label says so while what was typed stands cut to the most.
+    // What was typed stands cut to the most, which the label says, and comes back once there is as much again.
     const cut = () => {
-      if (amount > most()) input.value = input.dataset.cut = written((amount = most()));
-      label.textContent = input.dataset.cut && amount === most() ? upTo(amount) : 'Put in';
+      amount = Math.min(asked, most());
+      if (amount < asked) input.value = input.dataset.cut = written(amount);
+      else if (input.dataset.cut !== undefined) {
+        input.value = written(asked);
+        delete input.dataset.cut;
+      }
+      label.textContent = amount < asked ? upTo(amount) : 'Put in';
     };
+    if (first) input.value = written(first);
     input.addEventListener('focus', () => input.select());
     figure(input, (typed) => {
-      amount = typed;
+      asked = typed;
       cut();
       paint();
     });
@@ -549,6 +558,7 @@
       cut();
       paint();
     };
+    box.typed = () => asked;
     box.refresh = () => box.update(price);
     return box;
   }
@@ -584,7 +594,8 @@
     if (intent.sheet?.code === data().currency.code) return intent.sheet.show();
     const words = intent.sheet?.words() || {};
     const d = data();
-    const planned = d.budget != null && d.room > 0;
+    const canPlan = () => data().budget != null && data().room > 0;
+    let planned = canPlan();
     const state = { pick: null, first: 0, price: 0, way: 'now', owners: [d.me] };
 
     const name = h('input.gl-name', {
@@ -633,8 +644,14 @@
 
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Optional' });
     note.value = words.note || '';
-    const wanted = !planned && dayField({ name: 'target', min: d.today, max: LAST_DAY, 'aria-label': 'Date' });
-    if (wanted) wanted.input.addEventListener('input', () => checkDay(wanted.input));
+    // The planner has its own date, so the day it is wanted by has a line only without one.
+    let wanted = null;
+    function dateLine(value) {
+      wanted = dayField({ name: 'target', min: d.today, max: LAST_DAY, value: value || false, 'aria-label': 'Date' });
+      wanted.input.addEventListener('input', () => checkDay(wanted.input));
+      wanted.line = h('.gl-line', h('span', 'Date'), wanted.el);
+      return wanted.line;
+    }
 
     const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
     function paintPeople() {
@@ -694,20 +711,49 @@
     name.addEventListener('input', guess);
 
     const go = h('button.btn.main.wide', { type: 'submit' }, h('span', 'Add'), icons.tick());
-    const plan = planned
-      ? planner({
-          room: d.room,
-          onPick: (pick) => {
-            state.pick = pick;
-            paintGo();
-          },
-        })
-      : fromExtra({
-          onPut: (amount) => {
-            state.first = amount;
-            paintGo();
-          },
-        });
+    const paces =
+      planned &&
+      planner({
+        room: d.room,
+        onPick: (pick) => {
+          state.pick = pick;
+          paintGo();
+        },
+      });
+    const putting = (from) =>
+      fromExtra({
+        ...from,
+        onPut: (amount) => {
+          state.first = amount;
+          paintGo();
+        },
+      });
+    let plan = paces || putting();
+    // The room can go to other goals before this one is saved, and come back. It is then shown as a new one would be,
+    // unless that would drop what was typed since.
+    let carried = null; // what the planner's place was given
+    function follow() {
+      const to = !!paces && (canPlan() || buyTried);
+      if (to === planned) return;
+      if (to && (plan.typed() !== carried.first || wanted.input.value !== carried.target)) return;
+      const was = plan;
+      if (to) {
+        wanted.line.remove();
+        wanted = null;
+        state.first = 0;
+        plan = paces;
+        plan.refresh(data().room);
+      } else {
+        const draft = paces.draft();
+        carried = { first: buying() ? state.price : 0, target: draft?.dated ? draft.target : '' };
+        plan = putting({ first: carried.first, unsaved: !buying() && (draft?.chosen > 0 || sent?.saving > 0) });
+        state.pick = null;
+        note.closest('label').after(dateLine(carried.target));
+      }
+      planned = to;
+      was.replaceWith(plan);
+      plan.update(state.price);
+    }
     // When Extra covers the price there are two ways, one on show at a time.
     const ways = budget.segments(
       'way',
@@ -725,12 +771,14 @@
     );
     ways.classList.add('gl-ways');
     const rest = h('.gl-extra.gl-extrarow');
+    let sent; // whether the last try bought at once, and what to say when it holds
     // A buy that may have held keeps its way on show, though Extra no longer covers it.
     let buyTried = false;
     const covered = () => data().extra > 0 && state.price <= data().extra;
     const canBuy = () => planned && state.price > 0 && (buyTried || covered());
     const buying = () => state.way === 'now' && canBuy();
     function paintWay() {
+      follow();
       ways.hidden = !canBuy();
       plan.hidden = buying();
       rest.hidden = !buying();
@@ -762,7 +810,7 @@
       rest,
       plan,
       h('label.gl-line', h('span', 'Note'), note),
-      wanted && h('.gl-line', h('span', 'Date'), wanted.el),
+      !planned && dateLine(),
       d.people.length > 1 && h('.gl-line.gl-for2', h('span', 'Owners'), who),
       go,
     );
@@ -789,7 +837,7 @@
       const offers = planned && price ? await offersFor(price) : null;
       if (mine !== asked) return;
       state.price = price;
-      if (offers) plan.offer(offers);
+      if (offers) paces.offer(offers);
       plan.update(price);
       paintWay();
     }
@@ -837,7 +885,6 @@
 
     if (intent.sheet) intent.sheet = mine;
 
-    let sent; // whether the last try bought at once, and what to say when it holds
     drawn = sends(
       form,
       go,
@@ -1377,16 +1424,22 @@
     const intent = intentOf(`${kind} ${goal.id}`);
     if (intent.unsure && intent.sheet?.code === code) return intent.sheet.show();
     const top = titleFor(title(cap()), goal);
-    const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(cap(), true) });
+    let asked = cap(); // as typed or picked, which the cut to the most leaves alone
+    const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(asked, true) });
     const typedAmount = () => (isWrong(input) ? 0 : read(input));
     input.classList.add('gl-amt');
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
     const most = h('small.gl-upto', { 'aria-live': 'polite' });
-    // More than there is becomes the most there is, and says so.
+    // More than there is becomes the most there is, and says so, and comes back once there is as much again. With
+    // nothing left, one that may be in already stays, to be settled.
     const cut = () => {
       const max = cap();
-      const over = max > 0 && typedAmount() > max;
+      const over = asked > max && (max > 0 || !intent.unsure);
       if (over) input.value = input.dataset.cut = written(max, true);
+      else if (input.dataset.cut !== undefined) {
+        input.value = written(asked, true);
+        delete input.dataset.cut;
+      }
       most.textContent = over ? upTo(max) : '';
     };
     const chips = h('.gl-chips');
@@ -1420,7 +1473,8 @@
               {
                 type: 'button',
                 onclick: () => {
-                  input.value = written(v, true);
+                  input.value = written((asked = v), true);
+                  delete input.dataset.cut;
                   right(input);
                   cut();
                   paint();
@@ -1433,7 +1487,8 @@
           ),
       );
     }
-    figure(input, () => {
+    figure(input, (typed) => {
+      asked = typed;
       cut();
       paint();
     });
@@ -1455,17 +1510,17 @@
         if (!G.goal(goal.id)) return void gone();
         const v = read(input);
         // One that may be in already is the server's to settle, whatever is left here.
-        if (v > 0 && (intent.unsure || v <= cap())) {
+        if (v > 0 && (intent.unsure || v === Math.min(asked, cap()))) {
           tried.push(v);
           intent.sheet = mine;
           return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: intent.token }];
         }
-        // There is less by now than the button says: it says what it would do before doing it.
-        if (v > cap() && cap() > 0) {
+        // There is less by now than the button says, or as much again: it says what it would do before doing it.
+        if (asked > 0) {
           cut();
-          return void paint();
-        }
-        wrong(input, upTo(cap()));
+          paint();
+          if (cap() > 0) return;
+        } else wrong(input, upTo(cap()));
         shake(input);
       },
       ({ after }, _, form, unsure) => {

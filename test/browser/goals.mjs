@@ -1629,6 +1629,94 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals a new goal shown again once the room has gone takes money from Extra, and saves from the budget again once it is back', async () => {
+      const page = await goalsPage(dev);
+      const show = async () => {
+        await page.run('budget.goals.load()');
+        await press(page, '[data-key=new]');
+        await sheetWith(page, 'form.gl-add');
+      };
+      await unsent(page, 'Tent', '3000', '100');
+      const { room } = await server(dev);
+      await addGoal(page, 'Piano', 5000000, room);
+      await show();
+      await shows(page, '#sheet .gl-fromextra', 'Each week · Up to €0');
+      expect((await count(page, '#sheet input[name=saving]')) === 0 && (await count(page, '#sheet input[name=target]')) === 1, 'it still plans a saving, or has no date');
+      await shows(page, '#sheet .gl-add > .btn.main', 'Add');
+      await noRetry(page);
+
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await elsewhere(page, 'PUT', `/api/goals/${(await named(dev, 'Piano')).id}/saving`, { amount: 0 });
+      await show();
+      await shows(page, '#sheet .gl-add > .btn.main', '€100 /wk');
+      expect((await count(page, '#sheet .gl-fromextra')) === 0 && (await count(page, RETRY)) === 1, 'the saving asked for is not back as it was');
+
+      // Gone again while the sheet is up: the refusal says so, and money can still go in.
+      await elsewhere(page, 'PUT', `/api/goals/${(await named(dev, 'Piano')).id}/saving`, { amount: room });
+      await press(page, SUBMIT);
+      await shows(page, '#sheet .gl-fromextra', 'Each week · Up to €0');
+      await noRetry(page);
+      await typeInto(page, '#sheet input[name=first]', '20');
+      await shows(page, '#sheet .gl-add > .btn.main', 'Put in €20');
+      await press(page, '#sheet .gl-add > .btn.main');
+      await sheetGone(page);
+      const tent = await named(dev, 'Tent');
+      expect(tent.saved === 2000 && tent.saving === 0, `the server has ${quoted([tent.saved, tent.saving])}`);
+      await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-full', async (dev) => {
+    await check('goals an amount typed to put in comes back once Extra has it again', async () => {
+      const page = await goalsPage(dev);
+      const FIRST = '#sheet input[name=first]';
+      const desk = await putFromExtra(dev, page);
+      await stub(page, 'POST', '/api/goals', 'fail');
+      await stub(page, 'POST', '/api/goals', 'fail');
+      await press(page, SUBMIT);
+      await marked(page);
+      const again = async () => {
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+        await page.run('budget.goals.load()');
+        await newGoal(page);
+      };
+      const { extra } = await server(dev);
+      await putElsewhere(page, desk, extra);
+      await again();
+      await shows(page, '#sheet .gl-fromextra', 'Up to €0');
+      expect((await value(page, FIRST)) === '0', `the field holds ${await value(page, FIRST)}`);
+      await noRetry(page);
+      await elsewhere(page, 'POST', `/api/goals/${desk.id}/moves`, { kind: 'take-out', amount: extra, token: 'back' });
+      await again();
+      await shows(page, '#sheet .gl-add > .btn.main', 'Put in €100');
+      expect((await value(page, FIRST)) === '100' && !(await text(page, '#sheet .gl-fromextra .gl-lab')).startsWith('Up to'), `the field holds ${await value(page, FIRST)}`);
+      await press(page, RETRY);
+      await sheetGone(page);
+      expect((await named(dev, 'Tent')).saved === 10000, 'it did not go in');
+
+      // The same on a goal's own sheet.
+      await openAmount(page, desk, 'put');
+      await typeInto(page, AMOUNT, '10');
+      const left = (await server(dev)).extra;
+      await putElsewhere(page, desk, left);
+      await press(page, SUBMIT);
+      await shows(page, '#sheet .gl-upto', 'Up to €0');
+      await noRetry(page);
+      await elsewhere(page, 'POST', `/api/goals/${desk.id}/moves`, { kind: 'take-out', amount: left, token: 'back too' });
+      await page.run('budget.goals.load()');
+      await press(page, '#sheet .gl-amtform > .btn.main');
+      await shows(page, '#sheet .gl-amtform > .btn.main', 'Put in €10');
+      expect((await value(page, AMOUNT)) === '10.00' && (await server(dev)).extra === left, 'it was sent before it was shown, or is gone');
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      expect((await server(dev)).extra === left - 1000, 'it did not go in');
+      await finished(page, ['409']);
+    });
+  });
+
   // ---- a new goal that has not been saved yet
 
   await household('goals-usual', async (dev) => {
