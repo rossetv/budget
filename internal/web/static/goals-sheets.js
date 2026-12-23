@@ -157,8 +157,8 @@
     mark.remove();
   }
   // Says that the goal a sheet is about is here no more, and closes it.
-  function gone(failure = new kit.Failure('not-found')) {
-    toast(kit.words(failure));
+  function gone() {
+    G.say(kit.words(new kit.Failure('not-found')));
     budget.shut();
   }
   // A save refused because the page now shows another currency than the sheet was drawn in. What was typed there
@@ -239,7 +239,7 @@
     }
     async function fail({ state, why, loaded }) {
       const about = Number(form.dataset.goal);
-      if (about && why?.code === 'not-found' && (await loaded) && !G.goal(about) && form.isConnected) return gone(why);
+      if (about && why?.code === 'not-found' && (await loaded) && !G.goal(about) && form.isConnected) return gone();
       if (away(form)) G.say(G.unsaid(why, kind, state));
       busy(false);
       clear();
@@ -1037,7 +1037,7 @@
 
   function open(id, stale) {
     const found = stale || G.goal(id);
-    if (!found) return;
+    if (!found) return gone();
     const body = h('.gl-detail');
     let last = null; // the save last asked for, and where it is marked
     let turns = 0; // how often one has been told of
@@ -1107,7 +1107,7 @@
       // What was typed meanwhile, or not what is stored, is still to be saved.
       const left = pacing() && data().currency.code === code && !(as === 'saved' && same(pacing(), last.paced));
       if (goal) fill(goal, left ? plan.draft() : null);
-      else budget.shut();
+      else gone();
     }
 
     async function unsaved({ state, kind, why, loaded }) {
@@ -1133,7 +1133,10 @@
         sheet.free();
         return fill(now);
       }
-      if (!now) return gone(why);
+      if (!now) {
+        if (why?.code !== 'not-found') G.say(G.unsaid(why, kind, state));
+        return gone();
+      }
       if (JSON.stringify([now, data().extra]) === seen) return;
       const marked = $('.gl-failed', body);
       const before = drawn;
@@ -1606,7 +1609,8 @@
 
   function putIn(id) {
     const goal = G.goal(id);
-    if (!goal || goal.state === 'bought' || goal.dormant) return;
+    if (!goal) return gone();
+    if (goal.state === 'bought' || goal.dormant) return;
     const cap = () => {
       const now = G.goal(id);
       return now ? Math.max(0, Math.min(data().extra, now.price - now.saved)) : 0;
@@ -1655,7 +1659,8 @@
 
   function takeOut(id) {
     const goal = G.goal(id);
-    if (!goal?.saved || goal.state === 'bought' || goal.dormant) return;
+    if (!goal) return gone();
+    if (!goal.saved || goal.state === 'bought' || goal.dormant) return;
     amountSheet({
       goal,
       title: () => 'Take out',
@@ -1671,7 +1676,7 @@
 
   function edit(id) {
     const goal = G.goal(id);
-    if (!goal) return;
+    if (!goal) return gone();
     const code = data().currency.code;
     let was = detailsOf(goal);
     const name = h('input', { type: 'text', name: 'name', maxlength: 40, autocomplete: 'off', value: was.name });
@@ -1733,7 +1738,7 @@
       await loaded;
       if (away(form)) return;
       const now = G.goal(id);
-      if (!now) return gone(failure);
+      if (!now) return gone();
       if (recast(failure, code)) {
         toast(G.unsaid(failure, 'edit'));
         return edit(id);
@@ -1801,7 +1806,8 @@
 
   function bought(id) {
     let goal = G.goal(id);
-    if (!goal || goal.dormant || goal.purchaseHidden) return;
+    if (!goal) return gone();
+    if (goal.dormant || goal.purchaseHidden) return;
     let already = goal.state === 'bought';
     let chosen = goal.purchase;
     let list = null;
@@ -1853,7 +1859,7 @@
         list = await G.get(`/${id}/purchases`);
         draw();
       } catch (failure) {
-        if (failure.code === 'not-found' && (await G.load()) && !G.goal(id) && box.isConnected) return gone(failure);
+        if (failure.code === 'not-found' && (await G.load()) && !G.goal(id) && box.isConnected) return gone();
         box.replaceChildren(didNotLoad(failure, load));
       }
     }

@@ -6,7 +6,8 @@ const DAY = '2026-12-23';
 
 // Stands in front of fetch: notes what is written, and treats the requests a check names its own way. `lost` sends a
 // request and loses its answer, `fail` never sends it, `expired` answers as a sign-in that has run out does, `hold` keeps
-// it from being sent until it is released, and a function changes what the server answered.
+// it from being sent until it is released, `late` sends it and holds its answer so, and a function changes what the server
+// answered.
 const STUBS = `
   window.sent_ = [];
   window.held_ = [];
@@ -32,6 +33,10 @@ const STUBS = `
       return new Response(JSON.stringify(body), answer);
     }
     if (how === 'hold') return new Promise((go, stop) => held_.push({ go: () => go(fetch_(url, options)), stop: () => stop(new TypeError('network')) }));
+    if (how === 'late') {
+      const answer = await fetch_(url, options);
+      return new Promise((go) => held_.push({ go: () => go(answer) }));
+    }
     if (how === 'expired') return new Response('', { status: 403 });
     if (how === 'lost') await (await fetch_(url, options)).text();
     throw new TypeError('network');
@@ -72,6 +77,13 @@ export default async function goals(helpers) {
   const toastSays = (words) => `document.getElementById('toast').textContent.startsWith(${quoted(words)})`;
   const notSavedToast = toastSays('Not saved');
   const hush = (page) => page.run(`document.getElementById('toast').textContent = ''`);
+  // Every toast from now on, in said_, as a later one takes the place of the one before.
+  const noteToasts = (page) =>
+    page.run(`(() => {
+      window.said_ = [];
+      const box = document.getElementById('toast');
+      new MutationObserver(() => box.textContent && said_.push(box.textContent)).observe(box, { childList: true });
+    })()`);
 
   // ---- getting about
 
@@ -2474,8 +2486,74 @@ export default async function goals(helpers) {
         await hush(page);
         await press(page, SUBMIT);
         await page.until(`document.getElementById('sheet').hidden || !!document.querySelector('#sheet .gl-failed')`, `${key} to end`);
-        expect(!(await count(page, '.gl-failed')) && (await toast(page)) === said, `${key} is left open, or says ${await toast(page)}`);
+        expect(!(await count(page, '.gl-failed')), `${key} is left open`);
+        await toastIs(page, said);
         await page.until(`!document.querySelector('.gl-card[data-goal="${goal.id}"]')`, 'the card to go');
+      }
+      await finished(page, ['404']);
+    });
+
+    await check('goals a goal removed elsewhere before the answer to its save closes the sheet, saying so', async () => {
+      const page = await mainPage(dev);
+      for (const name of ['Edited', 'Sold', 'Paused', 'Cut', 'edit', 'put', 'bought']) await addGoal(page, name, 10000, 100);
+      const sold = await named(dev, 'Sold');
+      await elsewhere(page, 'PUT', `/api/goals/${sold.id}/bought`, { purchase: null, was: { state: sold.state, purchase: '' } });
+      await toGoals(page);
+      await noteToasts(page);
+      const gone = await page.run(`kit.words(new kit.Failure('not-found'))`);
+      const ends = async (what, goal, words) => {
+        await page.run('said_.length = 0');
+        await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+        await page.run('held_.pop().go()');
+        await page.until(`document.getElementById('sheet').hidden`, `the sheet to go after ${what}`);
+        await page.until(`said_.length === ${words.length}`, `what is said after ${what}`);
+        expect(quoted(await page.run('said_')) === quoted(words), `after ${what} it says ${quoted(await page.run('said_'))}`);
+      };
+      const out = (what) => page.until('held_.length === 1', `${what} to be out`);
+
+      const edited = await named(dev, 'Edited');
+      await openEdit(page, edited);
+      await typeInto(page, field('note'), 'mine');
+      await stub(page, 'PUT', `/${edited.id}`, 'late');
+      await press(page, SUBMIT, 'Save');
+      await out('the edit');
+      await ends('the edit', edited, [gone]);
+
+      await openGoal(page, sold);
+      await press(page, action('purchase'));
+      await sheetWith(page, '.gl-pick input');
+      await press(page, `${PURCHASES}:nth-of-type(2)`);
+      await stub(page, 'PUT', '/bought', 'late');
+      await press(page, SUBMIT, 'Save');
+      await out('the purchase');
+      await ends('the purchase', sold, [gone]);
+
+      const paused = await named(dev, 'Paused');
+      await openGoal(page, paused);
+      await stub(page, 'PUT', '/saving', 'late');
+      await press(page, action('pause'), 'Pause');
+      await out('the pause');
+      await ends('the pause', paused, [gone]);
+
+      // One that never got there is told of as well.
+      const cut = await named(dev, 'Cut');
+      await openGoal(page, cut);
+      await stub(page, 'PUT', '/saving', 'fail');
+      await stub(page, 'POST', '/settle', 'late');
+      await press(page, action('pause'), 'Pause');
+      await out('the question of the pause');
+      await ends('the pause that was cut', cut, ['Not saved · Pause', gone]);
+
+      // The page has read that the goal is gone while its sheet is up.
+      for (const key of ['edit', 'put', 'bought']) {
+        const goal = await named(dev, key);
+        await openGoal(page, goal);
+        await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+        await page.run('budget.goals.load()');
+        await hush(page);
+        await press(page, action(key));
+        await page.until(`document.getElementById('sheet').hidden`, `the sheet to go after ${key}`);
+        await toastIs(page, gone);
       }
       await finished(page, ['404']);
     });
