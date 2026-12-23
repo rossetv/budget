@@ -459,7 +459,7 @@ export default async function calendar(helpers) {
     for (const place of ['Edit', 'New budget', 'Plan']) {
       await check(`calendar it stands clear of its field in low windows on ${place}, with nothing showing through`, async () => {
         const page = await at(dev, phone, PLACES[place]);
-        for (const size of [{ width: 844, height: 390 }, { width: 568, height: 320 }, { width: 600, height: 500 }, { width: 600, height: 960 }, { width: 1024, height: 690 }, { width: 780, height: 570 }]) {
+        for (const size of [{ width: 844, height: 390 }, { width: 568, height: 320 }, { width: 600, height: 500 }, { width: 600, height: 960 }, { width: 1280, height: 480 }, { width: 1024, height: 690 }, { width: 780, height: 570 }]) {
           await turn(page, size);
           await page.run(`${visible}.scrollIntoView({ block: 'end' })`);
           await opened(page);
@@ -513,6 +513,9 @@ export default async function calendar(helpers) {
       await pressKey(page, 'End');
       await pressKey(page, 'ArrowUp');
       expect(await shows('Sunday 20 December 2026'), 'the day the keys went to is not in sight');
+      await typeDay(page, '30 feb');
+      const under = await page.run(`(() => { const { left, top, height } = document.querySelector('.cal .wrong').getBoundingClientRect(); return document.elementsFromPoint(left + 200, top + height / 2).findIndex((e) => e.matches('.cal-names')) === 0; })()`);
+      expect((await refusal(page)) === 'Not a date' && under, 'days show beside why it is not taken');
       await finished(page);
     });
   }, '2026-12-23');

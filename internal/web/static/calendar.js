@@ -34,9 +34,8 @@
   const MONTHS = Array.from({ length: 12 }, (_, i) => day(dayIn(i + 24000, 1), { month: 'long' }).toLowerCase());
   const WEEKDAYS = Array.from({ length: 7 }, (_, i) => day(addDays(MONDAY, i), { weekday: 'long' }).toLowerCase());
   const isWeekday = (word) => word.length > 2 && WEEKDAYS.some((name) => name.startsWith(word));
-  // The day typed as 24, 24/3, 24 mar, mar 24, 24/3/27, 24032027, 20270324 or 2027-03-24, or '' while it is none. A
-  // weekday, and the ending of 24th, are passed over. With its month or year left out it is the next such day from today
-  // on that can be picked, else the last one before.
+  // The day typed as 24, 24/3, 24 mar, mar 24, 24/3/27, 24032027, 20270324 or 2027-03-24, or '' while it is none. With
+  // its month or year left out it is the next such day from today on that can be picked, else the last one before.
   function typedDay(text, today, can) {
     const words = text.toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1');
     let parts = (words.match(/\d+|[a-z]+/g) || []).filter((part) => !isWeekday(part));
@@ -286,7 +285,7 @@
       reveal();
       if (focused) focusDay();
     }
-    // Where the weeks scroll, the one the keys are on is brought into sight, with a part of the next to say there is more.
+    // A part of the next week shows as well, or nothing would say that the weeks scroll.
     function reveal() {
       const { offsetTop: top, offsetHeight: height } = $('[tabindex="0"]', page).parentNode;
       grid.scrollTop = clamp(grid.scrollTop, top + height + 18 + names.offsetHeight - grid.clientHeight, top - 18);
@@ -450,7 +449,7 @@
       at = to;
       draw();
     }
-    // To the days, from the first again where what was typed is none of them.
+    // Left where the last day read put them, the keys would seem to have taken it.
     function stopTyping() {
       if (entry.classList.contains('cal-none')) {
         at = start;
@@ -554,7 +553,7 @@
       ];
       raised = move(beneath, frames, { duration: turned ? 0 : 420, easing: EASE, fill: 'both' });
     }
-    // At the field on a computer. Along the bottom on a phone, and where a finger would find the days there too small.
+    // A finger cannot hit days smaller than 44, so where they have no room at the field it is given the sheet of a phone.
     function place(turned) {
       raised?.cancel();
       raised = null;
@@ -571,7 +570,6 @@
       if (!isAt) alongBottom(!!turned);
       reveal();
     }
-    // Over or under the field as there is room, or false where there is not enough for a finger.
     function atField() {
       const [room, of] = [app, field].map(box);
       const [edge, gap] = [12, 8];
@@ -604,8 +602,6 @@
       });
       return true;
     }
-    // Under the field, which rises for it. In a window too low for both it stands beside it, and in one too narrow for
-    // that as well its weeks scroll.
     function alongBottom(turned) {
       const [gap, side, least] = [12, 340, 320];
       const room = box(app);

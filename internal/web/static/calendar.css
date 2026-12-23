@@ -187,10 +187,11 @@
   position: absolute;
   top: 100%;
   left: 0;
+  z-index: 2;
   margin: 0;
   line-height: 28px;
 }
-.cal-head:has(.wrong:not(:empty)) + .cal-grid .cal-names {
+.cal-head:has(.wrong:not(:empty)) + .cal-grid .cal-names > span {
   visibility: hidden;
 }
 /* As high whatever the month, with room for the six weeks one can touch. */
@@ -363,6 +364,10 @@
   .cal-low .cal-head {
     padding-right: 44px;
   }
+}
+/* September and its year beside Clear. */
+.cal-side.cal-low .cal-head .cal-title {
+  font-size: 16px;
 }
 /* The weeks scroll under their names. */
 .cal-rolls .cal-card {
