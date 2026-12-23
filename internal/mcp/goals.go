@@ -343,8 +343,10 @@ func (t *tools) savingSaid(ctx context.Context, c model.GoalChange, out goalChan
 		said = fmt.Sprintf(" It saves nothing each period, from %s.", out.Next)
 	case now.Finish == "":
 		said = fmt.Sprintf(" Saving is now %s each period, from %s, but the next period takes nothing for it, so it has no finish date.", out.After.Saving, out.Next)
+	case now.Finish < now.From:
+		said = fmt.Sprintf(" Saving is now %s each period, from %s, but the one from %s still saves what was set before once its transfer comes, finishing %s.", out.After.Saving, now.From, now.Finish, now.Finish)
 	default:
-		said = fmt.Sprintf(" Saving is now %s each period, from %s, finishing %s.", out.After.Saving, out.Next, now.Finish)
+		said = fmt.Sprintf(" Saving is now %s each period, from %s, finishing %s.", out.After.Saving, now.From, now.Finish)
 	}
 	if set := cmp.Or(now.Resume, now.Saving); now.State != model.GoalDone && set < asked && set >= now.Room {
 		said += fmt.Sprintf(" %s was asked, cut to the most possible.", amount(asked, now.Currency))

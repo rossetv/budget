@@ -536,6 +536,74 @@ func TestAGoalDateTooSoonIsSaidToBeSoWithTheEarliestFinishAndTheNextBudget(t *te
 	}
 }
 
+// awaiting is a household on the Wednesday that its transfer of 300.00 is due and not read yet, with a goal of this
+// price that already saves 250.00 a week.
+func awaiting(t *testing.T, price model.Cents) *home {
+	t.Helper()
+	var in, out []model.Entry
+	for _, day := range []model.Date{"2027-04-07", "2027-04-14", "2027-04-21", "2027-04-28"} {
+		e := bought(day, "", 30000)
+		e.Kind, e.Card, e.Creditor, e.Credit, e.Text = model.EntryTransfer, model.Card{}, model.Party{}, true, []string{"To EUR"}
+		in = append(in, e)
+		e.Account, e.Reference, e.Credit, e.Text, e.TransactionDate = "savings", e.Reference+"-p", false, nil, day
+		out = append(out, e)
+	}
+	h := newHome(t, in...)
+	h.store.SetClock(func() time.Time { return h.now })
+	ctx, bank := t.Context(), model.BankID{Country: "IE", Name: "Sample Bank"}
+	conn, err := h.store.SaveApproval(ctx, 0, bank, model.Session{ID: "s-2", ValidUntil: noon.AddDate(0, 0, 3), Accounts: []model.Account{
+		{Hash: "savings", UID: "uid-savings", Name: "Savings", Kind: model.AccountCurrent, IBAN: "GB33BUKB20201555555556", Currency: "EUR", State: model.AccountOpen}}})
+	h.must(err)
+	h.must(noKeys(h.store.SaveRead(ctx, model.Read{Connection: conn, At: noon, Accounts: []model.AccountRead{{Account: "savings", State: model.AccountOpen, Entries: out}}})))
+	h.must(h.store.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true}}}}, nil
+	}))
+	h.store.SettleGoalsWith(func(now time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, now, nil, g).Due()
+	})
+	_, err = h.store.ChangeGoals(ctx, func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{
+			Add:   &model.Goal{GoalDetails: model.GoalDetails{Name: "Trip", Price: price, Owners: []int64{h.alex.ID}}, Currency: "EUR", Added: noon},
+			Rates: []model.GoalRate{{From: "2027-05-05", Amount: 25000, Every: model.Weekly}},
+		}, nil
+	})
+	h.must(err)
+	return h
+}
+
+func TestWhileATransferIsAwaitedAGoalsAnswerCountsItsPeriodThroughout(t *testing.T) {
+	t.Parallel()
+	const tooSoon = "cannot be reached"
+	for name, c := range map[string]struct {
+		price model.Cents
+		ask   map[string]any
+		says  []string
+		not   string
+	}{
+		"the awaited week is enough": {25000, map[string]any{"target": "2027-05-07"},
+			[]string{"EUR 250.00 each period, from 2027-05-05, finishing 2027-05-05."}, tooSoon},
+		"it is enough before the new amount": {25000, map[string]any{"amount": "100.00", "target": "2027-05-07"},
+			[]string{"EUR 100.00 each period, from 2027-05-12", "the one from 2027-05-05", "finishing 2027-05-05"}, tooSoon},
+		"it takes one more": {50000, map[string]any{"amount": "250.00", "target": "2027-05-07"},
+			[]string{"EUR 250.00 each period, from 2027-05-05, finishing 2027-05-12.", "cannot be reached by 2027-05-07", "earliest finish is 2027-05-12"}, ""},
+		"paused after it": {25000, map[string]any{"paused": true, "target": "2027-05-07"}, []string{"paused from 2027-05-12"}, tooSoon},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := awaiting(t, c.price)
+			alex := h.claude("alex@example.com")
+			var list goalsAnswer
+			call(t, alex, "list_goals", nil, &list)
+			c.ask["id"], c.ask["was"] = list.Goals[0].ID, map[string]any{"saving": "250.00"}
+			said, _ := ask(t, alex, "set_goal_saving", c.ask)
+			says(t, said, c.says...)
+			if c.not != "" && strings.Contains(said, c.not) {
+				t.Errorf("%q", said)
+			}
+		})
+	}
+}
+
 func TestAGoalDateThatHasPassedIsRefusedAndNothingChanges(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

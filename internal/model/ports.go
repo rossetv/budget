@@ -571,6 +571,10 @@ type GoalRules interface {
 	Presets(id int64, remaining Cents, since Date, in Currency, show func(Cents) Cents) []GoalPreset
 	// Finish says how many periods an amount takes, and the first day of the last one. amount is above 0.
 	Finish(remaining, amount Cents) (periods int, last Date)
+	// Earliest is the first day of the period that can complete a goal at the soonest: at the most it can save from the
+	// next period on, after what it takes from the current one while its transfer can still come. It is empty when it can
+	// save nothing.
+	Earliest(id int64) Date
 	// AmountBy is the amount each period that saves remaining by a day, or the most a goal can take.
 	AmountBy(id int64, remaining Cents, by Date) Cents
 	// CheckPutIn gives ErrNotEnough past what Extra holds on that day or the goal still needs, ErrPriceSaved for a

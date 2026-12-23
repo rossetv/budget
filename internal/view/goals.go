@@ -415,24 +415,13 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	return page, nil
 }
 
-// GoalEarliest is the soonest a goal can be finished: saving the most it can from the next period. It is empty
-// when it can save nothing.
+// GoalEarliest is the soonest a goal can be finished, empty when it can save nothing.
 func (v *View) GoalEarliest(ctx context.Context, p model.Person, id int64) (model.Date, error) {
-	s, err := v.goalSight(ctx, p)
+	s, err := v.look(ctx, p)
 	if err != nil {
 		return "", err
 	}
-	r := s.goalRules.GoalsDay()
-	row, err := r.Goal(id)
-	if err != nil {
-		return "", err
-	}
-	most := rules.Most(r, id)
-	if most <= 0 {
-		return "", nil
-	}
-	_, finish := r.Finish(row.Price-row.Saved, most)
-	return finish, nil
+	return s.goalRules.Earliest(id), nil
 }
 
 // GoalsVisibleFrom is the first day of goals' history this person may see, empty without a limit.

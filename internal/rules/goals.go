@@ -498,6 +498,40 @@ func finishFrom(p period, remaining, amount model.Cents) (int, model.Date) {
 	return periods, start.AddDays(min(periods-1, 200*365))
 }
 
+// awaited is the period that waits for its transfer and what a goal takes from it once that comes, by the amount set
+// before: 0 where none waits.
+func (r *Rules) awaited(id int64) (period, model.Cents) {
+	p, ok := r.waiting()
+	if !ok {
+		return p, 0
+	}
+	for _, m := range r.split(p, *p.budget, r.rateOn(p.First)) {
+		if m.Goal == id {
+			return p, m.Amount
+		}
+	}
+	return p, 0
+}
+
+func (r *Rules) Earliest(id int64) model.Date {
+	at := r.goals.at
+	g, ok := at.goal(id)
+	if !ok {
+		return ""
+	}
+	p, taken := at.awaited(id)
+	remaining := at.toSave(g, at.goals.saved[id]) - taken
+	if taken > 0 && remaining == 0 {
+		return p.First
+	}
+	most := Most(at, id)
+	if most <= 0 {
+		return ""
+	}
+	_, finish := at.Finish(remaining, most)
+	return finish
+}
+
 func (r *Rules) AmountBy(id int64, remaining model.Cents, by model.Date) model.Cents {
 	if remaining <= 0 {
 		return 0
@@ -628,6 +662,12 @@ func (r *Rules) Goal(id int64) (model.GoalRow, error) {
 	}
 	if row.Saving > 0 {
 		row.Periods, row.Finish = at.finishOf(id, remaining)
+		row.From = next.First
+		if p, taken := at.awaited(id); taken > 0 {
+			if before := at.rateOn(p.First)(id); r.Convert(before.Amount, before.Every, next.Every) == row.Saving {
+				row.From = p.First
+			}
+		}
 	}
 	rh := next.rhythm
 	switch {

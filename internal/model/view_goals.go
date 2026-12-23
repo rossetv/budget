@@ -43,6 +43,7 @@ type GoalRow struct {
 	Dormant  bool      `json:"dormant"`  // in another currency than the budget: in no figure, and only to be removed
 	Saved    Cents     `json:"saved"`    // the whole, whatever History shows
 	Saving   Cents     `json:"saving"`   // each period from the next one, 0 for none
+	From     Date      `json:"-"`        // the first day of the first period to save Saving, which may still wait for its transfer
 	Resume   Cents     `json:"resume"`   // while paused, what it would save again
 	Room     Cents     `json:"room"`     // the most it can be set to save each period
 	Finish   Date      `json:"finish"`   // the first day of the period that completes it; empty without Saving
