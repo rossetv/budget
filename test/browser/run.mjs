@@ -2,14 +2,13 @@
 // a phone's size and a computer's, light and dark. Run it from anywhere: node test/browser/run.mjs
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
 // MODULE=home runs the checks of home.mjs alone, and ONLY=a pattern those whose names match it.
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import assets from './assets.mjs';
-import { findChrome, launchChrome, startDev } from './cdp.mjs';
+import { findChrome, launchChrome, removeFolder, startDev, tempFolder } from './cdp.mjs';
 import home from './home.mjs';
 import plan from './plan.mjs';
 import planline from './planline.mjs';
@@ -37,11 +36,11 @@ if (!chromePath) {
   process.exit(0);
 }
 
-const scratch = mkdtempSync(join(tmpdir(), 'budget-browser-'));
+const scratch = tempFolder('budget-browser-');
 const binary = join(scratch, 'dev');
 const built = spawnSync('go', ['build', '-o', binary, './cmd/dev'], { cwd: root, stdio: 'inherit' });
 if (built.status !== 0) {
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
   process.exit(1);
 }
 
@@ -83,6 +82,7 @@ async function check(name, work) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   checks++;
   try {
+    await startProgram();
     await work();
     console.log(`ok    ${name}`);
   } catch (err) {
@@ -100,35 +100,25 @@ const printsMissing = /\b(?:null|undefined|NaN|false)\b/;
 // A figure of nothing: 0.00 on its own (not the end of 10.00 or 1,000.00), or a bare currency zero such as €0.
 const zeroMoney = /(?<![\d.,])0\.00|[€£$₸]0(?![\d.,])/;
 
-// withState runs the program in a state for the checks given, and stops it after. A day of the year it is not
-// can be given, for what depends on the day, such as the regular payments still to come.
+// Starts the program of the state whose checks are running, if it is not running yet.
+let startProgram = async () => {};
+
+// withState runs the program in a state for the checks given, and stops it after. The program starts with the
+// first of them to run, so a narrowed run starts no more than it needs; only a check may use what `checks` is
+// given. A day of the year it is not can be given, for what depends on the day, such as the regular payments
+// still to come.
 async function withState(state, as, checks, day) {
   if (skipping) return;
-  if (!day) {
-    const dev = await startDev(binary, root, state, as);
-    try {
-      await checks(dev);
-    } finally {
-      await dev.stop();
-    }
-    return;
-  }
-  const args = ['-state', state, '-port', '0', '-day', day, ...(as ? ['-as', as] : [])];
-  const dev = spawn(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
-  const address = await new Promise((resolve, reject) => {
-    let said = '';
-    dev.stdout.on('data', (d) => {
-      said += d;
-      const found = said.match(/(http:\/\/127\.0\.0\.1:\d+\S*)/);
-      if (found) resolve(found[1]);
-    });
-    dev.once('exit', () => reject(new Error(`${state} stopped before it gave an address`)));
-  });
+  const dev = {};
+  let program;
+  const outer = startProgram;
+  startProgram = () => (program ??= startDev(binary, root, state, as, day).then((started) => Object.assign(dev, started)));
   try {
-    await checks({ address, site: new URL(address).origin });
+    await checks(dev);
   } finally {
-    dev.kill('SIGINT');
-    await new Promise((done) => (dev.exitCode === null ? dev.once('exit', done) : done()));
+    startProgram = outer;
+    // A program that would not start has already failed its checks.
+    await (await program?.catch(() => {}))?.stop();
   }
 }
 
@@ -4395,7 +4385,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Accounts|Plan|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
+      expect(items === 'Accounts|Plan|Goals|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
@@ -4537,7 +4527,7 @@ try {
   for (const part of only ? [parts[only]] : Object.values(parts)) await part(helpers);
 } finally {
   await browser?.close();
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
 }
 console.log(failures.length ? `\n${failures.length} of ${checks} checks failed` : `\nall ${checks} checks passed`);
 process.exit(failures.length ? 1 : 0);

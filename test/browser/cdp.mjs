@@ -8,6 +8,56 @@ import { createInterface } from 'node:readline';
 
 const WAIT = 15000;
 
+// What was started and made here, so that none of it outlives the run, however the run ends.
+const children = new Map(); // each with the signal it is sent if the run dies before ending it
+const folders = new Set();
+
+// tempFolder makes a folder that is removed with removeFolder, or else as the run ends.
+export function tempFolder(prefix) {
+  const folder = mkdtempSync(join(tmpdir(), prefix));
+  folders.add(folder);
+  return folder;
+}
+
+// A process that is only just ending can still write into its folder, so the removal is tried again; a folder
+// left behind is better than a run that dies here with its programs still running.
+export function removeFolder(folder) {
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    folders.delete(folder);
+  } catch (err) {
+    console.log(`could not remove ${folder}: ${err.message}`);
+  }
+}
+
+function start(command, args, options, last) {
+  const child = spawn(command, args, options);
+  children.set(child, last);
+  child.once('exit', () => children.delete(child));
+  return child;
+}
+
+// end asks a process to stop, kills it if it will not, and is over once it has gone.
+function end(child, signal) {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill(signal);
+  });
+}
+
+process.on('exit', () => {
+  for (const [child, last] of children) child.kill(last);
+  for (const folder of folders) removeFolder(folder);
+});
+for (const [signal, number] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) {
+  process.once(signal, () => process.exit(128 + number));
+}
+
 export function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;
   for (const path of [
@@ -40,8 +90,8 @@ function lineMatching(stream, pattern, what) {
 }
 
 export async function launchChrome(path) {
-  const profile = mkdtempSync(join(tmpdir(), 'budget-chrome-'));
-  const chrome = spawn(
+  const profile = tempFolder('budget-chrome-');
+  const chrome = start(
     path,
     [
       '--headless=new',
@@ -55,18 +105,14 @@ export async function launchChrome(path) {
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
+    'SIGKILL',
   );
   const [, address] = await lineMatching(chrome.stderr, /DevTools listening on (ws:\/\/\S+)/, 'DevTools address');
   const browser = await Browser.connect(address);
-  browser.close = () => {
+  browser.close = async () => {
     browser.socket.close();
-    chrome.kill();
-    return new Promise((resolve) => {
-      chrome.once('exit', () => {
-        rmSync(profile, { recursive: true, force: true });
-        resolve();
-      });
-    });
+    await end(chrome, 'SIGTERM');
+    removeFolder(profile);
   };
   return browser;
 }
@@ -202,18 +248,19 @@ class Page {
   }
 }
 
-// startDev runs the development program in a state, and gives the address it opens and the setup code
-// it logs, if any.
-export async function startDev(binary, root, state, as) {
+// startDev runs the development program in a state, on a day of the year if one is given, and gives the
+// address it opens and the setup code it logs, if any.
+export async function startDev(binary, root, state, as, day) {
   const args = ['-state', state, '-port', '0'];
   if (as) args.push('-as', as);
-  const dev = spawn(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (day) args.push('-day', day);
+  // Asked rather than killed, so that it removes its own folder.
+  const dev = start(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
   let log = '';
   dev.stderr.on('data', (d) => (log += d));
-  const ended = new Promise((resolve) => dev.once('exit', resolve));
   const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`).catch(
-    (err) => {
-      dev.kill('SIGKILL');
+    async (err) => {
+      await end(dev, 'SIGKILL');
       throw new Error(`${err.message}\n${log}`);
     },
   );
@@ -221,9 +268,6 @@ export async function startDev(binary, root, state, as) {
     address,
     site: new URL(address).origin,
     code: () => log.match(/code=([A-Z2-9]{8})/)?.[1],
-    stop: () => {
-      dev.kill('SIGINT');
-      return ended;
-    },
+    stop: () => end(dev, 'SIGINT'),
   };
 }
