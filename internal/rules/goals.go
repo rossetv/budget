@@ -270,6 +270,21 @@ func (r *Rules) Room(id int64) model.Cents {
 	return max(0, free)
 }
 
+// Most is the most a goal can be set to save each period: its room or, while it saves, what the next period takes
+// for it, if that is more, as after the budget is lowered under what the goals save.
+func Most(r model.GoalRules, id int64) model.Cents {
+	room := r.Room(id)
+	if _, budget := r.Next(); budget != nil {
+		_, start := r.Finish(1, 1)
+		for _, m := range r.Split(start, *budget) {
+			if m.Goal == id {
+				return max(room, m.Amount)
+			}
+		}
+	}
+	return room
+}
+
 // savingStart is the next period that can save, and the rhythm from there.
 func (r *Rules) savingStart() (model.Date, model.Rhythm) {
 	at := r.goals.at
@@ -332,9 +347,10 @@ func (r *Rules) clamped() bool {
 	return len(r.periods) > 0 && r.periods[0].First != r.whole[len(r.whole)-len(r.periods)].First
 }
 
-// usuallyLeft is the middle of what the last closed periods from since on had left, 0 when there is too
-// little to go by.
+// usuallyLeft is the middle of what the last closed periods from since on had left, each as of the length of
+// the period to come, 0 when there is too little to go by.
 func (r *Rules) usuallyLeft(since model.Date) model.Cents {
+	every := r.following().Every
 	clamped := r.clamped()
 	var left []model.Cents
 	for ago := 1; ago <= min(leftoverHistory, r.Oldest()); ago++ {
@@ -342,7 +358,7 @@ func (r *Rules) usuallyLeft(since model.Date) model.Cents {
 			break
 		}
 		if p := r.Period(ago); p.LeftOver != nil && p.First >= since {
-			left = append(left, *p.LeftOver)
+			left = append(left, r.Convert(*p.LeftOver, p.Every, every))
 		}
 	}
 	if len(left) < enoughHistory {
@@ -376,25 +392,40 @@ func (r *Rules) Presets(id int64, remaining model.Cents, since model.Date, in mo
 	for range in.Decimals {
 		unit *= 10
 	}
-	most := show(min(r.Room(id), remaining)) / unit * unit
-	if most < 3*unit {
+	most := show(min(Most(r, id), remaining)) / unit * unit
+	switch {
+	case most < unit:
 		return nil
+	case most == unit:
+		return []model.GoalPreset{{Kind: model.PresetBalanced, Amount: most}}
 	}
 	left := show(r.goals.at.usuallyLeft(since))
-	from := [3]model.Cents{left / 4, left / 2, left / 4 * 3}
 	if left == 0 {
-		whole := show(*budget)
-		from = [3]model.Cents{whole / 20, whole / 10, whole * 3 / 20}
+		left = show(*budget) / 5
 	}
+	set := r.latest(id)
+	now := show(r.Convert(set.Amount, set.Every, r.goals.at.following().Every))
+	// What a goal saves already is there for it, beside what is left.
+	all := now + left
+	from := [3]model.Cents{all / 4, all / 2, all / 4 * 3}
 	out := []model.GoalPreset{{Kind: model.PresetEasy}, {Kind: model.PresetBalanced}, {Kind: model.PresetFast}}
 	var last model.Cents
 	for i := range out {
 		last = max(roundDown(from[i], unit), last+unit)
 		out[i].Amount = last
 	}
-	// From the top down, so that the three stay apart where there is little to take.
+	// Fast is faster than what it saves now.
+	out[2].Amount = max(out[2].Amount, now/unit*unit+unit)
+	// From the top down, so that the amounts stay apart where there is little to take. Balanced and Easy also
+	// take at least two and three periods, so that something cheap is not offered three ways to pay it at once.
+	price, below := show(remaining), most
 	for i := range out {
-		out[2-i].Amount = min(out[2-i].Amount, most-model.Cents(i)*unit)
+		parts := model.Cents(i+1) * unit
+		out[2-i].Amount = min(out[2-i].Amount, below, (price+parts-1)/parts*unit)
+		below = out[2-i].Amount - unit
+	}
+	if out[0].Amount <= 0 {
+		return out[1:]
 	}
 	return out
 }

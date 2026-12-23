@@ -167,7 +167,8 @@ func (s goalSight) option(kind model.GoalPresetKind, shown, remaining, room mode
 	if own <= 0 || remaining <= 0 {
 		return nil, nil
 	}
-	out := &model.GoalOption{Kind: kind, Amount: s.conv.cents(own)}
+	// Not own translated back, which need not give the round amount that was offered.
+	out := &model.GoalOption{Kind: kind, Amount: min(shown, s.conv.cents(room))}
 	out.Periods, out.Finish = s.goalRules.Finish(remaining, own)
 	return out, nil
 }
@@ -226,21 +227,6 @@ func (s goalSight) nearer(goal model.Goal, finish model.Date, remaining, room mo
 	return 0, nil
 }
 
-// most is the most a goal can be set to save each period: its room or, while it saves, what the next period takes
-// for it, if that is more, as after the budget is lowered under what the goals save.
-func most(r model.GoalRules, id int64) model.Cents {
-	room := r.Room(id)
-	if _, budget := r.Next(); budget != nil {
-		_, start := r.Finish(1, 1)
-		for _, m := range r.Split(start, *budget) {
-			if m.Goal == id {
-				return max(room, m.Amount)
-			}
-		}
-	}
-	return room
-}
-
 // row is a goal as the person sees it, nil when there is no such goal.
 func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	r := s.goalRules
@@ -255,8 +241,9 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	row.Room = most(r, id)
+	row.Room = rules.Most(r, id)
 	row.Owners = append([]int64{}, row.Owners...)
+	row.Presets = []model.GoalPreset{}
 	row.History, row.MoreHistory = s.history(goal, maxGoalHistory)
 	if row.PurchaseHidden = hides(s.money, goal); row.PurchaseHidden {
 		row.Purchase = ""
@@ -270,6 +257,7 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	}
 	remaining := max(0, goal.Price-row.Saved)
 	if row.State != model.GoalBought && row.State != model.GoalDone {
+		row.Presets = append(row.Presets, r.Presets(id, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents)...)
 		finish := row.Finish
 		if row.Saving == 0 && row.Resume == 0 {
 			if row.Suggested, err = s.suggest(goal, remaining, row.Room); err != nil {
@@ -793,7 +781,7 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 	paused := rate.Amount == 0 && rate.Resume > 0
 	set, every := cmp.Or(rate.Amount, rate.Resume), rate.Every
 	next := r.Period(0).NextEvery
-	room := most(r, id)
+	room := rules.Most(r, id)
 	// One the next period takes nothing for, and with no room, can still be lowered: it takes no more for that.
 	if kept := r.Convert(rate.Amount, rate.Every, next); room == 0 && in.Amount != nil && *in.Amount < s.conv.cents(kept) {
 		room = kept

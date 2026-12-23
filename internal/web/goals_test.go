@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,22 @@ func TestAMemberIsToldTheCategoryOfAGoalsName(t *testing.T) {
 	got := goalAnswer[model.GoalSuggestion](t, s, "POST", "/api/goals/plan", sam, `{"name":"Summer trip","price":3000}`)
 	if got.Category != model.CategoryTravel {
 		t.Errorf("guessed %d", got.Category)
+	}
+}
+
+func TestEveryGoalComesWithTheAmountsToStartFromForIt(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	addKettle(t, s)
+	page := goalAnswer[struct {
+		Goals []struct {
+			Presets []map[string]any `json:"presets"`
+		} `json:"goals"`
+	}](t, s, "GET", "/api/goals", sam, "")
+	// €1, €2 and €3 of the €20 budget, with nothing usually left to go by.
+	want := []map[string]any{{"kind": "easy", "amount": 100.0}, {"kind": "balanced", "amount": 200.0}, {"kind": "fast", "amount": 300.0}}
+	if len(page.Goals) != 1 || !reflect.DeepEqual(page.Goals[0].Presets, want) {
+		t.Errorf("the goals %+v", page.Goals)
 	}
 }
 

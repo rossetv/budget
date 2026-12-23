@@ -55,6 +55,9 @@ type GoalRow struct {
 	Purchase string `json:"purchase"` // Purchase.ID, empty for none and for one the person may not see
 	// PurchaseHidden says that it has one the person may not see, who can then neither replace it nor take it off.
 	PurchaseHidden bool `json:"purchaseHidden"`
+	// Presets are the amounts to start from for this goal, by its room and what remains of its price; empty where
+	// none can be offered.
+	Presets []GoalPreset `json:"presets"`
 	// Suggested is a way to save for a goal with no saving yet, nil when there is none.
 	Suggested *GoalOption `json:"suggested"`
 	// Nearer is an amount each period that brings a finish more than five years off, Finish or Suggested's,

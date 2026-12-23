@@ -451,11 +451,11 @@ func TestGoalsAGoalFarOffIsOfferedAnAmountThatBringsItWithinFiveYears(t *testing
 		target model.Date
 		want   model.Cents
 	}{
-		"with no date, the balanced amount":                      {90000, "", 2000},
+		"with no date, the balanced amount":                      {90000, "", 2100},
 		"with a date, what meets it":                             {90000, "2028-05-04", 1800},
-		"with a date already gone, the balanced amount":          {90000, "2027-04-01", 2000},
-		"with a date too soon, the balanced amount":              {90000, "2027-05-20", 2000},
-		"with a date over five years off, the balanced amount":   {90000, "2035-05-04", 2000},
+		"with a date already gone, the balanced amount":          {90000, "2027-04-01", 2100},
+		"with a date too soon, the balanced amount":              {90000, "2027-05-20", 2100},
+		"with a date over five years off, the balanced amount":   {90000, "2035-05-04", 2100},
 		"where the balanced amount is too little, the least":     {900000, "", 3500},
 		"where neither the date nor balanced will do, the least": {900000, "2027-12-01", 3500},
 	} {
@@ -846,7 +846,7 @@ func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) 
 	h.currency(h.alex, "GBP")
 	page := h.goals(h.alex)
 	row := page.Goals[0]
-	if !row.Dormant || row.Currency.Code != "USD" || row.Price != 9000 || row.Saved != 500 || page.Saved != 0 {
+	if !row.Dormant || row.Currency.Code != "USD" || row.Price != 9000 || row.Saved != 500 || page.Saved != 0 || row.Presets == nil || len(row.Presets) != 0 {
 		t.Errorf("%+v, saved %d", row, page.Saved)
 	}
 	if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, model.GoalMoneyInput{Kind: model.AskTakeOut, Amount: 100}); !errors.Is(err, model.ErrOtherCurrency) {
@@ -1241,6 +1241,96 @@ func TestGoalsAnAmountOfferedForADayReachesItInACoarserCurrency(t *testing.T) {
 	}
 	if s := h.add(h.sam, boat).Suggested; s == nil || s.Finish > boat.Target {
 		t.Errorf("suggested %+v", s)
+	}
+}
+
+// offeredBy are the amounts to start from that a plan's options hold.
+func offeredBy(options []model.GoalOption) []model.GoalPreset {
+	var out []model.GoalPreset
+	for _, o := range options {
+		if o.Kind != "" {
+			out = append(out, model.GoalPreset{Kind: o.Kind, Amount: o.Amount})
+		}
+	}
+	return out
+}
+
+func TestGoalsAGoalsRowOffersWhatAPlanOffersForItsPrice(t *testing.T) {
+	t.Parallel()
+	for name, rates := range map[string]model.Rates{
+		"a pound worth more than a euro": dayRates{day: "2027-05-04"},
+		// Here an amount does not come back from the budget's cents as it was shown.
+		"a pound worth less than a euro": eurosAndPounds{1.17, 1 / 1.17},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := goalHome(t)
+			h.with(rates)
+			h.currency(h.sam, "GBP")
+			for _, p := range []model.Person{h.alex, h.sam} {
+				for _, price := range []model.Cents{200, 1000, 500000} {
+					plan, err := h.SuggestGoalPlan(t.Context(), p, model.GoalPlanAsk{Name: "Canoe", Price: price})
+					h.must(err)
+					row := h.add(p, thing("Canoe", price))
+					if want := offeredBy(plan.Options); len(want) < 2 || !slices.Equal(row.Presets, want) {
+						t.Errorf("%s, price %d: the row offers %v, the plan %v", row.Currency.Code, price, row.Presets, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestGoalsAGoalThatSavesIsOfferedByItsOwnRoom(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 900000)
+	g.Saving = 19000 // of the €200, which leaves a new goal €10
+	row := h.add(h.alex, g)
+	if len(row.Presets) != 3 || row.Presets[2].Amount != 19100 {
+		t.Errorf("offered %v", row.Presets)
+	}
+}
+
+func TestGoalsNoPresetsAreOfferedWhereNothingCanBeSavedEachPeriod(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	done := h.add(h.alex, thing("Tent", 900))
+	h.move(h.alex, done.ID, model.AskPutIn, 900)
+	got := h.add(h.alex, thing("Bike", 90000))
+	_, err := h.MarkGoalBought(t.Context(), h.alex, got.ID, model.GoalBoughtInput{})
+	h.must(err)
+	all := thing("Canoe", 900000)
+	all.Saving = 20000
+	h.add(h.alex, all)
+	h.add(h.alex, thing("Boat", 50000)) // no room is left for it
+	for _, row := range h.goals(h.alex).Goals {
+		if row.Presets == nil || (row.Name != "Canoe") != (len(row.Presets) == 0) {
+			t.Errorf("%s (%s) is offered %#v", row.Name, row.State, row.Presets)
+		}
+	}
+}
+
+func TestGoalsPresetsTellAMemberNothingPastTheirLookBack(t *testing.T) {
+	t.Parallel()
+	// Three closed weeks that each left €20 of the €200.
+	h := goalHome(t, bought("2027-04-13", "1111", 18000), bought("2027-04-20", "1111", 18000), bought("2027-04-27", "1111", 18000))
+	h.add(h.alex, thing("Canoe", 900000))
+	h.limit(h.sam, model.LookBackPeriod)
+	for _, c := range []struct {
+		person   model.Person
+		balanced model.Cents
+	}{
+		{h.alex, 1000},
+		{h.sam, 2000}, // as with no history: a tenth of the budget
+	} {
+		plan, err := h.SuggestGoalPlan(t.Context(), c.person, model.GoalPlanAsk{Name: "Canoe", Price: 900000})
+		h.must(err)
+		for _, offer := range [][]model.GoalPreset{h.goals(c.person).Goals[0].Presets, offeredBy(plan.Options)} {
+			if len(offer) != 3 || offer[1].Amount != c.balanced {
+				t.Errorf("%s is offered %v, want %d in the middle", c.person.Name, offer, c.balanced)
+			}
+		}
 	}
 }
 

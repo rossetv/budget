@@ -548,14 +548,26 @@ func TestADateAndAnAmountAnswerEachOther(t *testing.T) {
 
 // presets are those of a new goal, in the account's own currency.
 func presets(r *Rules, remaining model.Cents) []model.GoalPreset {
-	return r.Presets(0, remaining, "", r.Currency(), func(c model.Cents) model.Cents { return c })
+	return presetsOf(r, 0, remaining)
+}
+
+func presetsOf(r *Rules, id int64, remaining model.Cents) []model.GoalPreset {
+	return r.Presets(id, remaining, "", r.Currency(), func(c model.Cents) model.Cents { return c })
+}
+
+func amounts(p []model.GoalPreset) []model.Cents {
+	var out []model.Cents
+	for _, x := range p {
+		out = append(out, x.Amount)
+	}
+	return out
 }
 
 func TestAGoalsPresetsUseItsOwnRoom(t *testing.T) {
 	s := newSaver(t)
 	id := s.goal(90000, "2026-03-16", 14700)
 	r := s.on("2026-03-11 12:00")
-	if got := r.Presets(id, 90000, "", r.Currency(), func(c model.Cents) model.Cents { return c }); len(got) != 3 || got[2].Amount != 11000 {
+	if got := presetsOf(r, id, 90000); len(got) != 3 || got[2].Amount != 15000 {
 		t.Errorf("the goal that holds the room is offered %v", got)
 	}
 	if got := presets(r, 90000); len(got) != 3 || got[2].Amount != 300 {
@@ -577,13 +589,6 @@ func TestPresetsAreRoundInTheCurrencyShown(t *testing.T) {
 }
 
 func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
-	amounts := func(p []model.GoalPreset) []model.Cents {
-		var out []model.Cents
-		for _, x := range p {
-			out = append(out, x.Amount)
-		}
-		return out
-	}
 	s := newSaver(t)
 	// Without history they are 5, 10 and 15 in a hundred of €150.
 	s.Entries = nil
@@ -592,9 +597,12 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 		want      []model.Cents
 	}{
 		{90000, []model.Cents{700, 1500, 2200}},
-		{1050, []model.Cents{700, 900, 1000}},
+		// Something cheap is split over three periods, two and one, as far as whole units go.
+		{1050, []model.Cents{400, 600, 1000}},
+		{1000, []model.Cents{400, 500, 1000}},
 		{300, []model.Cents{100, 200, 300}},
-		{299, nil},
+		{299, []model.Cents{100, 200}},
+		{99, nil},
 	} {
 		if got := amounts(presets(s.on("2026-03-11 12:00"), c.remaining)); !slices.Equal(got, c.want) {
 			t.Errorf("for %d: %v, want %v", c.remaining, got, c.want)
@@ -623,6 +631,76 @@ func TestPresetsAreWholeRisingAmountsWithinTheRoom(t *testing.T) {
 	s.buy("2026-02-25 12:00", 20000)
 	if got := amounts(presets(s.on("2026-03-11 12:00"), 90000)); !slices.Equal(got, []model.Cents{700, 1500, 2200}) {
 		t.Errorf("when nothing is usually left: %v", got)
+	}
+}
+
+func TestPresetsKeepTheBalancedOneWhereOnlyOneOrTwoMakeSense(t *testing.T) {
+	r := newSaver(t).on("2026-03-11 12:00")
+	balanced := model.GoalPreset{Kind: model.PresetBalanced, Amount: 100}
+	if got := presets(r, 200); !slices.Equal(got, []model.GoalPreset{balanced, {Kind: model.PresetFast, Amount: 200}}) {
+		t.Errorf("for two units: %v", got)
+	}
+	if got := presets(r, 100); !slices.Equal(got, []model.GoalPreset{balanced}) {
+		t.Errorf("for one unit: %v", got)
+	}
+}
+
+// threeWeeks is a saver whose last three closed weeks each spent this much of their €150.
+func threeWeeks(t *testing.T, spent model.Cents) *saver {
+	s := newSaver(t)
+	for _, day := range []string{"2026-02-17 12:00", "2026-02-24 12:00", "2026-03-03 12:00"} {
+		s.buy(day, spent)
+	}
+	s.Entries = s.Entries[1:]
+	return s
+}
+
+func TestAGoalThatSavesIsOfferedAmountsFromWhatItSavesAndWhatIsUsuallyLeft(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		spent model.Cents // of each €150
+		want  []model.Cents
+	}{
+		// Three quarters of €40 and €10 is less than it saves, so the fast one is the next amount up.
+		{"little left beside it", 14000, []model.Cents{1200, 2500, 4100}},
+		{"nothing left beside it", 15000, []model.Cents{1700, 3500, 5000}},
+	} {
+		s := threeWeeks(t, c.spent)
+		id := s.goal(90000, "2026-03-16", 4000)
+		if got := amounts(presetsOf(s.on("2026-03-11 12:00"), id, 90000)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAGoalIsNotOfferedOnlyLessThanItSavesBecauseOthersWouldOutgrowTheBudget(t *testing.T) {
+	s := newSaver(t)
+	id := s.goal(90000, "2026-03-16", 4000)
+	s.goal(90000, "2026-03-16", 4000)
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 5000)}
+	// The goal added first still takes its €40 of the €50, whatever the other is set to.
+	if got := presetsOf(s.on("2026-03-11 12:00"), id, 90000); len(got) != 3 || got[2].Amount != 4000 {
+		t.Errorf("offered %v", got)
+	}
+}
+
+func TestPresetsTakeWhatAWeekLeftByTheDayOnceTheBudgetIsDaily(t *testing.T) {
+	s := threeWeeks(t, 7200) // €78 left of each
+	daily := model.Budget{Amount: 2000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}
+	s.Budgets = append(s.Budgets, model.BudgetItem{First: "2026-03-12", Budget: daily})
+	// €11.14 a day: a quarter, half and three quarters of it, in whole euros.
+	if got := amounts(presets(s.on("2026-03-11 12:00"), 90000)); !slices.Equal(got, []model.Cents{200, 500, 800}) {
+		t.Errorf("offered %v", got)
+	}
+}
+
+func TestPresetsCompareLeftoversOfDaysAndWeeksByTheLengthToCome(t *testing.T) {
+	s := newSaver(t)
+	daily := model.Budget{Amount: 2000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}
+	s.Budgets = []model.BudgetItem{{Budget: daily}, weeklyFrom("2026-03-02", 1, 15000)}
+	// Eleven days left €20 each, which is €140 a week, and one week left €150.
+	if got := presets(s.on("2026-03-11 12:00"), 90000); len(got) != 3 || got[1].Amount != 7000 {
+		t.Errorf("offered %v", got)
 	}
 }
 
