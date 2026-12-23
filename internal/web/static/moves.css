@@ -21,7 +21,7 @@ input.mv-day,
   border-radius: 14px;
   background: var(--paper);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 input.mv-day {
   padding: 0 14px;
@@ -36,7 +36,7 @@ input.mv-day.bad,
 }
 .mv-row {
   display: grid;
-  grid-template-columns: 1.15fr 1.1fr 1.1fr 24px;
+  grid-template-columns: 1.12fr 1fr 0.88fr 24px;
   gap: 6px;
   align-items: center;
 }
@@ -47,9 +47,9 @@ input.mv-day.bad,
   white-space: nowrap;
 }
 .mv-row input {
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: 12px;
-  font-size: 14px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
 .mv-row input[type='date'] {
@@ -203,6 +203,12 @@ input.mv-day.bad,
 }
 .mv-remove {
   margin-top: 10px;
+}
+/* Just too wide for two lines a row, and just too narrow for a count in the thousands at the usual size. */
+@media (min-width: 381px) and (max-width: 389px) {
+  .mv-row input {
+    font-size: 14px;
+  }
 }
 /* A narrow phone gives the day a line of its own, so that the figures under it are read whole. */
 @media (max-width: 380px) {
