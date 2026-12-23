@@ -119,7 +119,9 @@
     const p = top();
     if (!p) return;
     const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
-    const ask = () =>
+    const ask = () => {
+      // A message still up would lie over the question's answers.
+      $('#toast').classList.remove('on');
       budget.ask({
         heading: 'Discard your changes?',
         body: 'What you changed on this page isn’t saved.',
@@ -131,6 +133,7 @@
           pop();
         },
       });
+    };
     // A name still in its field is saved first. One that cannot be keeps the page open, and if it had
     // failed before, it can be left behind: with no connection it would hold the page for ever.
     if ($('.titleedit', p.el)) {

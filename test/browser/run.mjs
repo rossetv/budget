@@ -3000,6 +3000,7 @@ try {
       }
       await done();
       await page.until(`document.getElementById('sheet-title')?.textContent === 'Discard your changes?'`, 'the question');
+      expect(await page.run(`!document.getElementById('toast').classList.contains('on')`), 'the message lies over the question');
       await page.run(`byText_('#sheet button', 'Discard changes', document).click()`);
       await page.until(`heading_() === 'Sam'`, 'Sam’s page');
       expect((await cardName(page, digits)) === '', 'the name was saved after all');
