@@ -113,6 +113,8 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - Saved money is only a mark. Move it to an account that does not count and the balance falls while the goal still marks it, so it is taken off twice until you take it out of the goal.
 - Until a goal is marked bought with its purchase, the purchase counts as spending like any other.
 - A pending purchase picked for a bought goal may have to be picked again if the bank books it looking quite different.
+- The purchase of a bought goal can be changed only by someone who sees it in the budget: not by a member whose look-back ends after it, nor by anyone while its account does not count.
+- Goals' amounts can add up to more than the budget when a goal that had little left to save needs more again, as after money is taken out. No period takes more than its budget: goals added later get less.
 - A finish date assumes saving goes on at the same amount.
 - A price is at most 10,000,000,000.00, and no goal can be added while no account counts.
 - In a currency other than the budget's, each figure is rounded on its own, so sums can differ by the last digit, and a price typed in it can come back a digit off as the rate moves.

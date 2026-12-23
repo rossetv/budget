@@ -118,11 +118,12 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409 |
 | `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
 | `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was` |
-| `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409 |
+| `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409, also `changed` when the target or the saving is no longer as `was` |
+| `GET /api/goals/{id}/moves` | site | person | | `GoalHistory`, all the person may see of it; 404 |
 | `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409 |
 | `GET /api/goals/{id}/purchases` | site | person | | `PurchaseList` of what the goal can be marked bought as; 404; 409 |
-| `PUT /api/goals/{id}/bought` | site | person | `{"purchase": id or null}` | `GoalChange`; 404, also for a purchase that cannot be picked; 409 |
-| `DELETE /api/goals/{id}` | site | person | | `GoalChange`; 404 |
+| `PUT /api/goals/{id}/bought` | site | person | `GoalBoughtInput`, its `purchase` an id or null | `GoalChange`; 404, also for a purchase that cannot be picked; 409, also `changed` when it was bought or has another purchase since `was` |
+| `DELETE /api/goals/{id}` | site | person | `{"was": GoalRemovedWas}`, or no body | `GoalChange`; 404; 409 `changed` when it no longer holds what `was` says |
 | `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..6]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
 | `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
 | `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
@@ -140,8 +141,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
 - A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, no
-  room to save each period, no leftover waiting, already bought, a purchase that is another goal's, a goal in
-  another currency than the budget.
+  room to save each period, no leftover waiting, already bought, a purchase that is another goal's or that
+  the person may not see, a goal in another currency than the budget.
 - The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:
   a category or note changes that entry only, and `excluded` answers 404.
 - What a person may not see answers as something that does not exist, on every path that takes an id.
@@ -214,6 +215,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 
 - Goals are the household's: every member sees each one and may do everything to it. The look-back limits a
   goal's history, the day it was bought, its purchase (also which can be picked) and the offer of a leftover.
+  Of a purchase they may not see they are told only that there is one (`purchaseHidden`), and can neither
+  replace it nor take it off.
   What it holds is always whole.
 - Every account and thing kept by hand has one owner. An account is the admin's when its bank is linked. The
   admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), which unticks
@@ -321,18 +324,31 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   needs. A budget lowered since never stops a saving being lowered: a goal that is saving can also be set to what
   the next period takes for it, and one it takes nothing for can still be set lower. When the budget's period
   changes, say from weeks to months, amounts are converted to the same pace.
-- The store records what is due before and after a bank read, an approval or a change of the zone goals go by,
-  and before a change to goals; the app also does at its start and every 10 minutes. A change of budgets records
+- A goal that has its price, however it came by it, is paused from the next period with its amount remembered, so
+  that saving starts again only when somebody resumes it.
+- A goal set to save that the next period has nothing left for, as when the budget is lowered, or that has no
+  budget to save from, is `no-room`, with no finish.
+- The store records what is due before and after a bank read, an approval, a change of the zone goals go by or a
+  change to goals; the app also does at its start and every 10 minutes. A change of budgets records
   what was due under the old ones first, and afterwards saves only for a period that begins that day.
 - Periods begin for goals by the admin's chosen time zone, else that of the admin's last device, else UTC.
 - Money is put in only from Extra and only up to the price, and taken out up to what the goal holds; both count
   at once. The last period's leftover is offered once, to any one goal.
 - Marking a goal bought releases what it holds and stops its saving. The purchase picked for it, at once or
-  later, is left out of the budget, can be counted again like any other, and belongs to one goal at most.
+  later, is left out of the budget, can be counted again like any other, and belongs to one goal at most. When
+  another or none is picked in its place it counts again, unless a person had left it out themselves.
   Removing a goal returns what it holds to Extra and leaves its purchase out.
 - A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
   be removed.
 - A `token` sent with a new goal or a move makes a retry save nothing twice.
+- `GoalEdit` says in `was` what the person was shown, its price as shown. A change of saving, a marking as bought
+  and a removal may too, their amounts in the budget's currency (the row's `own`, or the row's figures without
+  one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is
+  written: read the goals again. A request for what is there already, as a retry is, succeeds all the same; a goal
+  already removed is 404.
+- A row's `history` is its 40 latest entries, and `moreHistory` says that there are older ones.
+- A goal that finishes more than five years off is offered an amount in `nearer`: what meets its target, else the
+  balanced preset, else the least that finishes within five years.
 - In another currency than the budget's, a typed amount is divided by the day's `rate` and a shown one multiplied
   by it, each rounded half away from zero. An amount equal to a figure as shown, such as the room, what a goal
   still needs or the leftover, means that figure. `GoalsPage` and its rows then carry `own`, the figures in the
@@ -454,7 +470,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   them has no `amount`, whichever transfer is known now.
 - `Now.BudgetLeft`, `Now.Extra` and `Now.Saved` add up to `Balance`. What is left is never more than the balance
   less what is saved, so Extra is below zero only when the balance is short of it. A period's `Budget` is given
-  less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole.
+  less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole. A budget
+  lowered below what a period saved leaves `Saving` as it was, and `Budget` at zero.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
