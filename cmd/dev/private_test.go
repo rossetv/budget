@@ -924,6 +924,8 @@ func (w *walk) hiddenFrom(walker string) hidden {
 					t.Fatalf("%s: a growth of %d hundredths of a percent is too common to search for; change the sample's price", what, *own.Growth)
 				}
 				amount(what+", its growth", *own.Growth)
+				// Signed, as Claude writes it: the bare tenth turns up in the icons' coordinates.
+				text(what+", its growth to a tenth", fmt.Sprintf("%+.1f", float64(*own.Growth)/100))
 			}
 			for _, p := range slices.Concat(page.Years, page.Months) {
 				money(what+", money of "+p.Key, p.Money)
