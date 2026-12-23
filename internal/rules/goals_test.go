@@ -238,6 +238,29 @@ func TestALoweredBudgetLeavesWhatAPeriodSavedAsItWas(t *testing.T) {
 	}
 }
 
+func TestARefundNeverGivesBackWhatAPeriodSavedAsLeft(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "2026-03-16", 5000)
+	s.pin("2026-03-16 12:00")
+	s.add(s.clock("2026-03-17 12:00"), model.Entry{Kind: model.EntryCard, Credit: true, Amount: 3000, Creditor: model.Party{Name: "Corner Grocer"}, Card: model.Card{Last4: "1111"}})
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 1000)}
+	r := s.on("2026-03-18 12:00")
+	if p, now := r.Period(0), r.Now(); p.Spent != -3000 || p.Saving != 5000 || now.BudgetLeft != 0 || now.Extra != 95000 {
+		t.Errorf("this week %+v, now %+v", p, now)
+	}
+	s.pin("2026-03-23 12:00")
+	r = s.on("2026-03-23 12:00")
+	if left, offer := r.Period(1).LeftOver, r.Leftover(); left == nil || *left != 0 || offer != nil {
+		t.Errorf("last week left %v, offered %+v", left, offer)
+	}
+
+	// Refunds past what was saved are left over.
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 2500)}
+	if left := s.on("2026-03-23 12:00").Period(1).LeftOver; left == nil || *left != 500 {
+		t.Errorf("last week left %v, want 500", left)
+	}
+}
+
 func TestABudgetStartingMidWeekSavesNoDayTwice(t *testing.T) {
 	s := newSaver(t)
 	s.goal(90000, "2026-03-09", 1000)

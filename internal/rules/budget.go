@@ -202,6 +202,9 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 	}
 	if ago > 0 && sum.Budget != nil {
 		over := *sum.Budget - sum.Spent
+		if over > 0 {
+			over = max(0, *p.budget-sum.Saving-sum.Spent)
+		}
 		sum.LeftOver = &over
 	}
 	return sum
@@ -214,7 +217,7 @@ func (r *Rules) Now() model.Now {
 	// What can be spent of the balance, which the pace goes by too.
 	free := now
 	free.Balance -= now.Saved
-	free.BudgetLeft = budgetLeft(sum.Budget, sum.Spent, free.Balance)
+	free.BudgetLeft = budgetLeft(r.periods[len(r.periods)-1].budget, sum.Saving+sum.Spent, free.Balance)
 	now.BudgetLeft = free.BudgetLeft
 	now.Extra = free.Balance - free.BudgetLeft
 	now.Pace = r.pace(sum, free)
@@ -224,11 +227,11 @@ func (r *Rules) Now() model.Now {
 }
 
 // budgetLeft is never more than the balance, since money moved out can leave less than was unspent.
-func budgetLeft(budget *model.Cents, spent, balance model.Cents) model.Cents {
+func budgetLeft(budget *model.Cents, used, balance model.Cents) model.Cents {
 	if budget == nil {
 		return 0
 	}
-	return max(0, min(*budget-spent, balance))
+	return max(0, min(*budget-used, balance))
 }
 
 func (r *Rules) Budget() model.BudgetStatus {

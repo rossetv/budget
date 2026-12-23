@@ -582,7 +582,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - `Now.BudgetLeft`, `Now.Extra` and `Now.Saved` add up to `Balance`. What is left is never more than the balance
   less what is saved, so Extra is below zero only when the balance is short of it. A period's `Budget` is given
   less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole. A budget
-  lowered below what a period saved leaves `Saving` as it was, and `Budget` at zero.
+  lowered below what a period saved leaves `Saving` as it was, and `Budget` at zero. What is left goes by the
+  whole budget less `Saving`, so that a refund gives back nothing that was saved.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what
