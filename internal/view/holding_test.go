@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -371,8 +372,62 @@ func TestAHoldingTooLargeToSumStillOpensAndCanBeRepaired(t *testing.T) {
 	if page = h.page(h.alex, id); page.Own.Worth == nil || page.Asset.Worth == nil {
 		t.Errorf("after: %s", h.json(page))
 	}
-	if _, err := h.SetCount(t.Context(), h.alex, id, model.MaxFigure, "2027-04-20", false); !errors.Is(err, growth.ErrTooLarge) {
-		t.Errorf("back to too large: %v", err)
+	repaired := h.json(page)
+	for _, dry := range []bool{true, false} {
+		if _, err := h.SetCount(t.Context(), h.alex, id, model.MaxFigure, "2027-04-20", dry); !errors.Is(err, growth.ErrTooLarge) {
+			t.Errorf("back to too large, dry %t: %v", dry, err)
+		}
+		if got := h.json(h.page(h.alex, id)); got != repaired {
+			t.Errorf("a refused count, dry %t, left %s", dry, got)
+		}
+	}
+}
+
+func TestAHoldingTooLargeToSumStillSaysWhichUnitsEachSaleTook(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	in := model.AssetInput{Kind: model.AssetShares, Name: "Huge", Currency: "EUR", Counted: 45e14, Price: 10_000_000, SetOn: "2027-04-10"}
+	id, err := h.store.AddAsset(t.Context(), h.alex, in)
+	h.must(err)
+	const lot = model.Units(1e14)
+	moves := []model.ShareMove{
+		buy("2027-03-01", 5*lot, 5_000_000), sell("2027-03-02", 4*lot, 30_000_000), sell("2027-03-02", 4*lot, 25_000_000),
+		buy("2027-04-01", 10*lot, 20_000_000), buy("2027-04-01", 20*lot, 10_000_000), sell("2027-04-02", 10*lot, 15_000_000),
+	}
+	for i := range moves {
+		moves[i].Fee = model.Cents(i + 1)
+	}
+	h.add(id, moves...)
+	in.Price, in.HasMoves = model.MaxFigure, true
+	h.must(h.store.ChangeAsset(t.Context(), h.alex, id, in))
+
+	own := h.page(h.alex, id).Own
+	if own.Paid != nil || own.Made != nil {
+		t.Fatalf("not too large to sum: %s", h.json(own))
+	}
+	// Newest first; of one day the cheaper is taken first.
+	want := []struct {
+		move         int
+		left, madeOn model.Units
+	}{{5, 0, 10 * lot}, {3, 10 * lot, 0}, {4, 10 * lot, 0}, {1, 0, lot}, {2, 0, 4 * lot}, {0, 0, 0}}
+	for i, w := range want {
+		got, sent := own.Moves[i], moves[w.move]
+		sent.ID = got.ID
+		if got.ShareMove != sent || got.Left != w.left || got.MadeOn != w.madeOn || got.Paid != nil || got.Made != nil {
+			t.Errorf("move %d is %s", i, h.json(got))
+		}
+	}
+}
+
+func TestTheMovesOfAHoldingTooLargeToSumAreGivenWhateverTheFeesComeTo(t *testing.T) {
+	t.Parallel()
+	var l model.ShareLedger
+	for i := range 1100 {
+		l.Moves = append(l.Moves, model.ShareMove{ID: strconv.Itoa(i), Kind: model.MoveBuy, Day: "2027-04-01", Units: 1, Fee: model.MaxFigure})
+	}
+	own, err := holdingSight{figured: growth.Input{Today: "2027-04-20"}}.unsummed(l, nil)
+	if err != nil || len(own.Moves) != 1100 || own.Moves[0].Fee != model.MaxFigure {
+		t.Errorf("%d moves, %v", len(own.Moves), err)
 	}
 }
 

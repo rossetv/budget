@@ -159,14 +159,21 @@ func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares
 
 // unsummed is own for a ledger whose money does not fit: the units and the moves, and no sum.
 func (h holdingSight) unsummed(l model.ShareLedger, jumps []model.Date) (model.OwnShares, error) {
-	bare := l
-	bare.Moves = slices.Clone(l.Moves)
-	as := map[string]model.ShareMove{}
+	// The replay orders the moves by price and fee. With no currency it keeps no decimals, so no sum of prices can
+	// overflow; the fees can, so each goes in as its rank, which orders the moves the same.
+	fees := make([]model.Cents, len(l.Moves))
+	fee := map[string]model.Cents{}
 	for i, m := range l.Moves {
-		as[m.ID] = m
-		bare.Moves[i].Price, bare.Moves[i].Fee = 0, 0
+		fees[i], fee[m.ID] = m.Fee, m.Fee
 	}
-	f, err := growth.Work(growth.Input{Ledger: bare, Currency: h.figured.Currency, Today: h.figured.Today})
+	slices.Sort(fees)
+	ranked := l
+	ranked.Moves = slices.Clone(l.Moves)
+	for i := range ranked.Moves {
+		rank, _ := slices.BinarySearch(fees, ranked.Moves[i].Fee)
+		ranked.Moves[i].Fee = model.Cents(rank)
+	}
+	f, err := growth.Work(growth.Input{Ledger: ranked, Today: h.figured.Today})
 	if err != nil {
 		return model.OwnShares{}, err
 	}
@@ -174,7 +181,7 @@ func (h holdingSight) unsummed(l model.ShareLedger, jumps []model.Date) (model.O
 	own.Paid, own.Made = nil, nil
 	for i := range own.Moves {
 		m := &own.Moves[i]
-		m.ShareMove, m.Paid, m.Made = as[m.ID], nil, nil
+		m.Fee, m.Paid, m.Made = fee[m.ID], nil, nil
 	}
 	if h.history != model.HistoryNone {
 		own.Jumps = append(own.Jumps, jumps...)
