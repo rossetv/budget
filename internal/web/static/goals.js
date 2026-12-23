@@ -101,6 +101,14 @@
     return was;
   }
 
+  // The ring of a near finish is drawn later than its day, so the flag keeps to its own side of the ring, not to its day.
+  function besideRing(target, { date, kind }, scale) {
+    const { today } = G.data();
+    const ring = `max(${scale.x(date)}cqi, ${SHORTEST}px)`;
+    if (target < date) return `min(${ring} * ${daysBetween(today, target) / daysBetween(today, date)}, ${ring} - 11px)`;
+    return `max(${scale.x(target)}cqi, ${ring} + ${kind === 'ready' ? 13 : 11}px)`;
+  }
+
   // A goal's lane: a bar from today to its finish, filled as far as it is saved; past its target only a thin
   // line in the late colour.
   function lane(g, scale, { preview, first, laneWidth }) {
@@ -108,15 +116,16 @@
     const { today } = G.data();
     const fx = scale.x(f.date);
     const late = f.kind === 'run' && (g.state === 'late' || g.state === 'over-date');
-    const cut = late ? Math.max(0, daysBetween(today, g.target) / Math.max(1, daysBetween(today, f.date))) * 100 : 100;
+    const flagAt = flagged(g, scale) && besideRing(g.target, f, scale);
+    const cut = late ? flagAt || '0px' : '100%';
     const share = shareOf(g);
     const barOf = (cls, fill, styles) => vars(h(`.gl-bar${cls}`, fill), styles);
     const kind = f.kind === 'run' ? '' : `.gl-${f.kind}`;
     const fill = vars(h('i.gl-fill'), { '--p': share });
-    const bar = barOf(kind, fill, { '--w': `${fx}%`, '--t': `${cut}%` });
+    const bar = barOf(kind, fill, { '--w': `${fx}%`, '--t': cut });
     const end = vars(h(`span.gl-end${kind}`, f.kind === 'ready' && icons.tick()), { '--x': `${fx}%` });
     const gain = preview && f.kind === 'run' && vars(h('span.gl-end.gl-next'), { '--x': `${scale.x(preview)}%` });
-    const flag = flagged(g, scale) && vars(h('span.gl-flag', flagPole()), { '--x': `${scale.x(g.target)}%` });
+    const flag = flagAt && vars(h('span.gl-flag', flagPole()), { '--x': flagAt });
     const el = h('.gl-lane', grid(scale), bar, gain, end, flag);
 
     const was = shown.lanes.get(g.id);
@@ -147,7 +156,7 @@
     // it the other, so that its ends stay round and only transforms move.
     const wide = Math.max(from, to);
     const saves = h('i.gl-fill');
-    const inner = barOf(kind, saves, { '--w': '100%', '--t': late ? `${(cut / 100) * to}px` : '100%' });
+    const inner = barOf(kind, saves, { '--w': '100%', '--t': cut });
     const cutter = vars(h('.gl-play', inner), { '--w': `${wide}px` });
     const step1 = filled ? 650 : 0;
     const step2 = 700;

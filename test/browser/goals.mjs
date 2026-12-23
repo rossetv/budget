@@ -68,8 +68,8 @@ export default async function goals(helpers) {
   }
   // The weekly budget from next week on, as the admin would set it.
   const budgetOf = (page, amount) => elsewhere(page, 'POST', '/api/budgets', { first: '2026-12-28', amount, every: 'week', day: 1 });
-  const addGoal = (page, name, price, saving = 0) =>
-    elsewhere(page, 'POST', '/api/goals', { name, price, target: '', category: 0, note: '', owners: [1], saving, first: 0, token: crypto.randomUUID() });
+  const addGoal = (page, name, price, saving = 0, target = '') =>
+    elsewhere(page, 'POST', '/api/goals', { name, price, target, category: 0, note: '', owners: [1], saving, first: 0, token: crypto.randomUUID() });
   const putElsewhere = (page, goal, amount) =>
     elsewhere(page, 'POST', `/api/goals/${goal.id}/moves`, { kind: 'put-in', amount, token: crypto.randomUUID() });
   // The person turns to the budget's own currency while a sheet drawn in another is up.
@@ -323,6 +323,44 @@ export default async function goals(helpers) {
       expect(/^€[\d.]+ \/wk$/.test(Runway.Sofa?.pills), `a goal with no plan reads ${quoted(Runway.Sofa)}`);
       await openGoal(page, await named(dev, 'Garden shed'));
       await shows(page, '#sheet .gl-hist', 'Max');
+      await finished(page);
+    });
+  });
+
+  // The marks of each lane on show, by its goal: the middle of its rings and of its flag's pole, and half of each one's width.
+  const marks = (page) =>
+    page.run(`Object.fromEntries([...document.querySelectorAll('.gl-lane')].map((lane) => {
+      const ring = (selector) => {
+        const box = lane.querySelector(selector)?.getBoundingClientRect();
+        return box && { at: box.left + box.width / 2, half: box.width / 2 };
+      };
+      const flag = lane.querySelector('.gl-flag')?.getBoundingClientRect();
+      return [lane.closest('.gl-card')?.querySelector('b').textContent || '', {
+        finish: ring('.gl-end:not(.gl-next)'),
+        next: ring('.gl-next'),
+        flag: flag && { at: flag.left + 4.5, half: 0.9 },
+      }];
+    }))`);
+  // A pixel and a half of the page shows between two marks.
+  const apart = (one, other) => Math.abs(one.at - other.at) - one.half - other.half >= 1.5;
+
+  await household('goals-many', async (dev) => {
+    await check('goals a flag stands before the finish where the goal is late, and after it where it is not', async () => {
+      const page = await mainPage(dev);
+      await addGoal(page, 'Lamp', 3000, 3000, '2027-01-06');
+      await addGoal(page, 'Rug', 3000, 3000, '2027-01-20');
+      await toGoals(page);
+      const { goals, today } = await server(dev);
+      for (const width of [320, 390, 1280]) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
+        const flagged = Object.entries(await marks(page)).filter(([, { flag }]) => flag);
+        expect(['Lamp', 'Rug', 'Winter tyres', 'Hiking boots'].every((name) => flagged.some(([one]) => one === name)), `the flags are of ${flagged.map(([name]) => name)}`);
+        for (const [name, { finish, flag }] of flagged) {
+          const goal = goals.find((g) => g.name === name);
+          const late = goal.target < (goal.finish || (goal.ready ? today : goal.suggested.finish));
+          expect(flag.at < finish.at === late && apart(flag, finish), `at ${width} the flag of ${name} is at ${flag.at} and its finish at ${finish.at}`);
+        }
+      }
       await finished(page);
     });
   });
