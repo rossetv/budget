@@ -1064,9 +1064,9 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 	})
 }
 
-// hides says that the goal has a purchase the person may not see.
+// hides says that a limited person may not see the goal's purchase; hidden from the others too, it would be locked for good.
 func hides(m money, goal model.Goal) bool {
-	return goal.Purchase != "" && !slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase })
+	return m.since != "" && goal.Purchase != "" && !slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase })
 }
 
 // pickable are the purchases the goal can be marked bought as: what counts towards the budget, that the person
@@ -1139,6 +1139,7 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in 
 			switch {
 			case slices.ContainsFunc(free, is):
 				w.Link = &model.GoalLink{Goal: id, Purchase: purchase}
+			case asIs:
 			// Only one the person may see is said to be taken.
 			case taken[purchase] && slices.ContainsFunc(seen.spending(), is):
 				return w, model.ErrPurchaseTaken

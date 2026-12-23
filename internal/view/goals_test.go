@@ -992,6 +992,36 @@ func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
 	}
 }
 
+func TestGoalsAPurchaseFromBeforeTheTrackingStartIsLockedOnlyForWhoIsLimited(t *testing.T) {
+	t.Parallel()
+	h, old, recent, _, tent := shopping(t)
+	ctx := t.Context()
+	pick := func(p model.Person, purchase, was string) error {
+		_, err := h.MarkGoalBought(ctx, p, tent, model.GoalBoughtInput{Purchase: purchase, Was: &model.GoalBoughtWas{State: model.GoalBought, Purchase: was}})
+		return err
+	}
+	for _, next := range []string{recent, ""} {
+		h.trackFrom("")
+		_, err := h.MarkGoalBought(ctx, h.alex, tent, model.GoalBoughtInput{Purchase: old})
+		h.must(err)
+		h.trackFrom("2027-05-01")
+		if got := h.goals(h.alex).Goals[1]; got.PurchaseHidden || got.Purchase != old {
+			t.Errorf("the admin is told of %q, hidden %v", got.Purchase, got.PurchaseHidden)
+		}
+		if got := listed(t, h, h.alex, tent); !slices.Equal(got, []string{recent}) {
+			t.Errorf("the admin may pick %v", got)
+		}
+		if err := pick(h.sam, next, ""); !errors.Is(err, model.ErrPurchaseHidden) || !h.goals(h.sam).Goals[1].PurchaseHidden {
+			t.Errorf("Sam picking %q gave %v", next, err)
+		}
+		h.must(pick(h.alex, old, old))
+		h.must(pick(h.alex, next, old))
+		if got := h.goals(h.alex).Goals[1].Purchase; got != next {
+			t.Errorf("the purchase is %q, want %q", got, next)
+		}
+	}
+}
+
 func TestGoalsRemovingAGoalReturnsItsMoney(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
