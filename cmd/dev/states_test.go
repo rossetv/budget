@@ -514,6 +514,10 @@ var promises = map[string]func(shown){
 	"several-no-key":   showsSeveralNoKey,
 	"several-no-plan":  showsSeveralNoPlan,
 	"several-stale":    showsSeveralStale,
+
+	"shares-history":    showsSharesHistory,
+	"shares-first-time": showsSharesFirstTime,
+	"shares-coming":     showsSharesComing,
 }
 
 func TestEveryStateRemembersACategoryForTheCardMerchants(t *testing.T) {

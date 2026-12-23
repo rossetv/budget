@@ -21,6 +21,7 @@ var listed = []struct {
 	close string
 	last  model.Date // the last day it traded, when not the last working day
 }{
+	{model.Listing{Symbol: "EXWE.DEX", Name: "Example World ETF", Exchange: "Frankfurt", Currency: "EUR"}, "138.2000", ""},
 	{model.Listing{Symbol: "EXBF.AMS", Name: "Example Bond Fund", Exchange: "Amsterdam", Currency: "EUR"}, "138.2000", ""},
 	{model.Listing{Symbol: "EXBD.LON", Name: "Example Bond Fund (Dist)", Exchange: "London", Currency: "EUR"}, "96.4000", ""},
 	{model.Listing{Symbol: "EXBI", Name: "Example Bond Index Inc", Exchange: "New York", Currency: "USD"}, "48.7000", ""},

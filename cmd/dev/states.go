@@ -111,6 +111,10 @@ var states = []state{
 	{"several-no-plan", alex, "/", "the same accounts with no plan, and ten payments that repeat", severalNoPlan},
 	{"several-stale", alex, "/", "a week on: share prices not fetched, one bank to connect again and one that does not answer", severalStale},
 
+	{"shares-history", alex, "/", "open Accounts, then Example World ETF: three years of buying and selling; -as sam shows what somebody it is shared with sees", sharesHistory},
+	{"shares-first-time", alex, "/", "open Accounts, then Example World ETF: 42 units, none with a date", sharesFirstTime},
+	{"shares-coming", alex, "/", "open Accounts, then Example World ETF: its price history is on its way", sharesComing},
+
 	{"setup", alex, "/setup", "nothing is set up or connected; the code is in the log", fresh},
 	{"setup-claim", alex, "/setup", "the code is in the log", fresh},
 	{"setup-admin", alex, "/setup", "", claimed},
