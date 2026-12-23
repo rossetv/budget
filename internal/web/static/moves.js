@@ -294,7 +294,10 @@
         head = `You paid ${money.money(all)}`;
         if (!after.left) texts.push('These units are all sold since.');
         else {
-          if (after.left < after.units) texts.push(`${unitsOf(after.left)} of them are still yours.`);
+          if (after.left < after.units) {
+            const paid = after.paid === null ? '' : ` You paid ${money.money(after.paid)} for those.`;
+            texts.push(`${unitsOf(after.left)} of them are still yours.${paid}`);
+          }
           texts.push(
             after.worth === null
               ? 'What it is worth now is not known.'
@@ -831,6 +834,8 @@
     else {
       facts.push(
         move.left < move.units && fact('Still yours', unitsOf(move.left)),
+        // "You paid" is for all of them, and the growth below for these only.
+        move.left < move.units && figure('Paid for those', move.paid, money.money),
         figure('Worth now', move.worth, money.money),
         move.grown === null
           ? fact('Grown', 'Not known')
