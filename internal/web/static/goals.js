@@ -385,16 +385,17 @@
   function topFigures(active, near) {
     const d = G.data();
     const list = active.filter((g) => !g.dormant);
-    // No goals yet: what could go into one today.
-    if (!d.goals.length) return { title: 'Extra', sub: '0 goals', parts: [h('.gl-big.gl-sum', bigMoney(d.extra))] };
+    const price = d.goals.filter((g) => !g.dormant && g.state !== 'bought').reduce((sum, g) => sum + g.price, 0);
+    const goals = `${active.length} ${active.length === 1 ? 'goal' : 'goals'}`;
+    // With no goal that counts there is nothing to date or to total: what could go into one today. With goals listed
+    // below, the top stands low.
+    if (!price) {
+      const cls = `${d.goals.length ? '.gl-alone' : ''}${d.goals.length && d.extra < 0 ? '.gl-neg' : ''}`;
+      return { title: 'Extra', sub: goals, parts: [h(`.gl-big.gl-sum${cls}`, bigMoney(d.extra))] };
+    }
     const inside = near.filter((g) => finishOf(g).kind !== 'ghost');
     const latest = inside.map((g) => finishOf(g).date).sort().at(-1);
-    const price = d.goals.filter((g) => !g.dormant && g.state !== 'bought').reduce((sum, g) => sum + g.price, 0);
     const line = (label, value, cls = '') => h(`div${cls}`, h('dt', label), h('dd', value));
-    const goals = `${active.length} ${active.length === 1 ? 'goal' : 'goals'}`;
-    const short = d.extra < 0 && line('Extra', money(d.extra), '.gl-neg');
-    // With no goal that counts there is nothing to date or to total.
-    if (!price) return { title: 'Goals', sub: goals, parts: short ? [h('dl.gl-lines', short)] : [] };
     const part = Math.min(1, d.saved / price);
     const total = vars(h('i'), { '--v': part });
     if (shown.part != null && part && Math.abs(shown.part - part) > 1e-3 && !calm()) {
@@ -409,7 +410,7 @@
       line('Saved', [money(d.saved), h('span.gl-of', `of ${money(price)}`)]),
       line('Saving', d.budget == null ? '–' : [money(d.saving), h('span.gl-of', `/${G.unit()}`)]),
     ];
-    if (short) lines.push(short);
+    if (d.extra < 0) lines.push(line('Extra', money(d.extra), '.gl-neg'));
     return {
       title: latest ? 'All by' : 'Goals',
       sub: latest && inside.length < active.length ? `${inside.length} of ${goals}` : goals,

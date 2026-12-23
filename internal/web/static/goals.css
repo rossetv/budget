@@ -140,8 +140,16 @@
   font-weight: 500;
   opacity: 0.8;
 }
-.gl-neg dd {
+.gl-neg dd,
+.gl-big.gl-neg {
   color: #ffd2c4;
+}
+/* one figure and no more: no taller than it needs, where the goals are below */
+.gl-hero:has(.gl-alone) {
+  height: 200px;
+}
+.gl-hero:has(.gl-alone) + .gl-panel {
+  min-height: calc(100cqh - 172px);
 }
 /* three lines, extra below zero: the bar and the lines move up to keep clear of the paper */
 .gl-hero:has(.gl-neg) .gl-total {
@@ -175,7 +183,8 @@
     height: 100cqh;
     min-height: 0;
   }
-  .gl-hero {
+  .gl-hero,
+  .gl-hero:has(.gl-alone) {
     height: calc(100cqh - 28px);
     margin: 14px 0 14px 14px;
     border-radius: 26px;
@@ -211,7 +220,8 @@
     right: 28px;
     top: calc(50cqh + 44px);
   }
-  .gl-panel {
+  .gl-panel,
+  .gl-hero:has(.gl-alone) + .gl-panel {
     justify-self: center;
     align-self: start;
     width: 100%;
