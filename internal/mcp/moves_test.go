@@ -50,7 +50,7 @@ func TestPurchasesAreAddedOnceAndAPreviewSavesNothing(t *testing.T) {
 	}
 	// Both are before the day the ten were typed, so they are among the ten.
 	if saved.UnitsBefore != "10" || saved.UnitsAfter != "10" || len(saved.CoveredByCount) != 1 || saved.Holding.UnitsWithoutDate != "5" ||
-		saved.Holding.GrowthPercent != "+15.40" || saved.Holding.Paid.Amount != "52.00" {
+		saved.Holding.GrowthPercent != "+15.4" || saved.Holding.Paid.Amount != "52.00" {
 		t.Errorf("figures: %+v %+v", saved, saved.Holding)
 	}
 }
@@ -143,7 +143,7 @@ func TestAViewerOfSharesIsToldNothingOfTheOwnersMoves(t *testing.T) {
 	}
 	var list accountsAnswer
 	call(t, sam, "list_accounts", nil, &list)
-	if len(list.Things) != 1 || list.Things[0].Growth != "+20.00" {
+	if len(list.Things) != 1 || list.Things[0].Growth != "+20.0" {
 		t.Errorf("the owner's list: %+v", list.Things)
 	}
 
