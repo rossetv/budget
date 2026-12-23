@@ -423,7 +423,7 @@
               holder,
               value: nameOf(way),
               own: bankNameOf(way),
-              label: 'Card name',
+              label: `Card name for ${bankNameOf(way)}`,
               save: async (typed) => {
                 // The server takes this for no name too.
                 const name = typed === `Card ${way.last4}` ? '' : typed;
@@ -447,7 +447,9 @@
       const other = rules.instead(way);
       const key = keyOf(way);
       const isOn = draft.owners.get(key) === who.id;
-      const input = h('input', { type: 'checkbox', checked: isOn, disabled: !other });
+      // The row holds the pencil too, so the box says which part of it names it.
+      const about = `way-${key}`;
+      const input = h('input', { type: 'checkbox', checked: isOn, disabled: !other, 'aria-labelledby': about });
       const card = h('span.holder', mini(way, isOn ? who : other));
       input.addEventListener('change', () => {
         const owner = input.checked ? who : other;
@@ -483,6 +485,7 @@
       }
       const text = h(
         'span.t',
+        { id: about },
         name,
         h(
           'span.hint',
