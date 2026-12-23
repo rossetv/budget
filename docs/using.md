@@ -23,8 +23,10 @@ Open a holding in Accounts for its price over time and, if it is yours, how much
 | add a purchase | **I bought**: day, units, price of one and, if you like, a fee |
 | add several | **Add several at once**: a row each, or paste day, units and price from a spreadsheet. Check the days before saving |
 | add a sale | **I sold**; the oldest units are sold first |
+| see its worth against what you paid | switch the chart to **Worth**; units with no date are left out |
 | date units you typed earlier | **Add the date**, for all of them or a part |
 | change or remove one | open it in the list |
+| correct, set or drop your typed count | **Correct it** or **Set a count**, under the list; dropping it is **Clear the count** |
 | do it by talking | tell Claude, "I bought 2 EXWE.DEX on 3 March at 101.50" |
 
 A purchase or sale dated up to the day you typed your count is taken to be in it already, so it usually leaves
