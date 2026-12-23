@@ -20,6 +20,8 @@
 //   finishFor(amount, remaining, goal) -> { periods, date }    amountFor(date, remaining, goal) -> amount
 //     remaining is what a goal still needs, or with no goal the price typed for a new one
 //   finishWith(goal, add) -> { periods, date } with that much more saved, null where no saving dates it
+//   savingSaid(goal, asked)    what to say of a goal's saving once asked for, by what it now holds
+//   priceOver(price)           the most a price may be, where this one is more, else 0
 //   typed(amount)  keeps(goal, amount)   a typed price, and a typed saving, as the server holds them, in the budget's
 //     currency: compared with a row's own figures, as those read back in another can differ by a digit
 //   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
@@ -104,7 +106,8 @@
   const unit = () => ({ day: 'day', week: 'wk', month: 'mo' })[data.every];
   // So many periods: days are the one unit whose short word has a plural.
   const count = (periods) => `${periods} ${data.every === 'day' && periods !== 1 ? 'days' : unit()}`;
-  const pct = (share) => `${Math.round(share * 100)}%`;
+  // Never 100% short of the whole.
+  const pct = (share) => `${share < 1 ? Math.min(99, Math.round(share * 100)) : Math.round(share * 100)}%`;
 
   // ---- the server's sums
 
@@ -126,6 +129,15 @@
     if (!data.own) return amount;
     const [num, den] = ratio();
     return rounded(amount, den, num);
+  }
+  const MOST_PRICE = 1e12; // the most the server takes, in the budget's currency
+  const priceOver = (price) => (typed(price) > MOST_PRICE ? shown(MOST_PRICE) : 0);
+  function savingSaid(goal, asked) {
+    const when = date(data.first);
+    if (!goal.saving) return asked ? 'No room' : `Stops ${when}`;
+    // A unit apart is only the rate's rounding.
+    const less = typed(asked) - (goal.own || goal).saving > 1;
+    return `${less ? 'Up to ' : ''}${money(goal.saving)} a ${data.every} from ${when}`;
   }
   // What the server takes an amount to mean: a limit it is shown as, else its worth.
   const meant = (amount, ...limits) => {
@@ -288,6 +300,7 @@
       late: () => tag('gl-late', `${off} late`),
       'over-date': () => tag('gl-late.gl-strong', `${off} over`),
       paused: () => tag('gl-quiet', pause(), 'Paused'),
+      'no-room': () => tag('gl-quiet', 'No room'),
       'no-plan': () => (ready.length || goal.dormant ? null : tag('gl-quiet', 'No plan')),
     }[goal.state];
     return [state?.(), ...ready].filter(Boolean);
@@ -309,6 +322,8 @@
     amountFor,
     typed,
     keeps,
+    savingSaid,
+    priceOver,
     person,
     category,
     catTile,
