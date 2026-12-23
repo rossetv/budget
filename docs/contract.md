@@ -140,9 +140,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
-- A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, no
-  room to save each period, no leftover waiting, already bought, a purchase that is another goal's or that
-  the person may not see, a goal in another currency than the budget.
+- A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, a
+  price that is already saved, no room to save each period, no leftover waiting, already bought, a purchase that
+  is another goal's or that the person may not see, a goal in another currency than the budget.
 - The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:
   a category or note changes that entry only, and `excluded` answers 404.
 - What a person may not see answers as something that does not exist, on every path that takes an id.

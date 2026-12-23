@@ -7,6 +7,7 @@ import (
 
 var (
 	ErrNotEnough     = errors.New("that is more than there is")
+	ErrPriceSaved    = errors.New("the price is already saved")
 	ErrNoRoom        = errors.New("there is no room to save each period")
 	ErrNoLeftover    = errors.New("no leftover waits to be put in")
 	ErrBought        = errors.New("that goal is already bought")

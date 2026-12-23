@@ -902,7 +902,7 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 				return w, nil
 			}
 			if reached {
-				return w, model.ErrNotEnough
+				return w, model.ErrPriceSaved
 			}
 			return w, model.ErrNoRoom
 		}
@@ -982,7 +982,7 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 				move.Amount = min(offer.Amount, remaining)
 			} else if asNeeded && remaining <= offer.Amount {
 				move.Amount = remaining
-			} else if move.Amount = s.meant(in.Amount, typed, remaining); move.Amount > offer.Amount {
+			} else if move.Amount = s.meant(in.Amount, typed, remaining); remaining > 0 && move.Amount > offer.Amount {
 				return w, model.ErrNotEnough
 			}
 			err = r.CheckPutIn(id, move.Amount)

@@ -25,7 +25,7 @@ func (s *server) goalRoutes(mux *http.ServeMux) {
 // goalRefusals are what a goal cannot do as things stand.
 var goalRefusals = []error{
 	model.ErrNotEnough, model.ErrNoRoom, model.ErrNoLeftover, model.ErrBought, model.ErrPurchaseTaken, model.ErrPurchaseHidden,
-	model.ErrOtherCurrency,
+	model.ErrOtherCurrency, model.ErrPriceSaved,
 }
 
 // answerGoal writes v, or answers a refusal with a sentence, which the page shows as it is written.

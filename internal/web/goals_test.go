@@ -158,6 +158,12 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	if w.Code != http.StatusConflict || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
 		t.Errorf("taking out of nothing: got %d %q", w.Code, w.Body.String())
 	}
+
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":3000,"token":"e"}`)
+	w = s.do(t, "PUT", path+"/saving", sam, `{"amount":300}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "price is already saved") {
+		t.Errorf("saving for a price that is saved: got %d %q", w.Code, w.Body.String())
+	}
 }
 
 func TestAGoalRequestMadeFromWhatIsNoLongerShownIsRefusedAsChanged(t *testing.T) {

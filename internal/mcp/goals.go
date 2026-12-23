@@ -370,14 +370,8 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 	case errors.Is(err, model.ErrNotEnough):
 		extra := max(0, page.Extra)
 		need := max(0, row.Price-row.Saved)
-		switch kind {
-		case "":
-			return say("reached", "All of its price is saved, so it saves nothing and there is no saving to start or resume.")
-		case model.AskTakeOut:
+		if kind == model.AskTakeOut {
 			return say("not-enough", fmt.Sprintf("That is more than the goal holds: at most %s can be taken out.", amount(row.Saved, cur)))
-		}
-		if row.State == model.GoalDone {
-			return say("reached", "All of its price is saved, so nothing more can be put in.")
 		}
 		if page.Extra < 0 {
 			return say("not-enough", fmt.Sprintf("Extra is %s: the balance is short of what is saved, so nothing can be put in until it no longer is.", amount(page.Extra, cur)))
@@ -391,6 +385,11 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 		}
 		return say("not-enough", fmt.Sprintf("That is more than can be put in: at most %s (extra holds %s, the goal still needs %s).",
 			amount(min(extra, need), cur), amount(extra, cur), amount(need, cur)))
+	case errors.Is(err, model.ErrPriceSaved):
+		if kind == "" {
+			return say("reached", "All of its price is saved, so it saves nothing and there is no saving to start or resume.")
+		}
+		return say("reached", "All of its price is saved, so nothing more can be put in.")
 	case errors.Is(err, model.ErrNoRoom):
 		return say("no-room", fmt.Sprintf("There is no room to save each period: the other goals take all of the budget, or there is none, so %s each period is possible. Money can still be put in from extra.", amount(0, cur)))
 	case errors.Is(err, model.ErrNoLeftover):

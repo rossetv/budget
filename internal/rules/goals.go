@@ -507,10 +507,17 @@ func (r *Rules) takes(id int64) (model.Goal, error) {
 
 func (r *Rules) CheckPutIn(id int64, amount model.Cents) error {
 	g, err := r.takes(id)
-	if err == nil && (amount <= 0 || amount > g.Price-r.goals.saved[id] || amount > r.goals.at.Now().Extra) {
-		err = model.ErrNotEnough
+	if err != nil {
+		return err
 	}
-	return err
+	needed := g.Price - r.goals.saved[id]
+	switch {
+	case needed <= 0:
+		return model.ErrPriceSaved
+	case amount <= 0 || amount > needed || amount > r.goals.at.Now().Extra:
+		return model.ErrNotEnough
+	}
+	return nil
 }
 
 func (r *Rules) CheckTakeOut(id int64, amount model.Cents) error {

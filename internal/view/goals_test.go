@@ -428,14 +428,20 @@ func TestGoalsReachingThePricePausesTheSavingHoweverItIsReached(t *testing.T) {
 	}
 }
 
-func TestGoalsNoSavingStartsForAReachedGoalAsItNeedsNothingMore(t *testing.T) {
+func TestGoalsAReachedGoalTakesNothingMoreAsItsPriceIsSaved(t *testing.T) {
 	t.Parallel()
-	h := goalHome(t)
+	h := goalHome(t, bought("2027-04-27", "1111", 18000)) // €20 were left
+	h.add(h.alex, thing("Tent", 90000))
 	g := thing("Canoe", 3000)
 	g.First = 3000
 	row := h.add(h.alex, g)
-	if _, err := h.SetGoalSaving(t.Context(), h.alex, row.ID, model.GoalSavingInput{Amount: new(model.Cents(500))}); !errors.Is(err, model.ErrNotEnough) {
-		t.Errorf("got %v", err)
+	if _, err := h.SetGoalSaving(t.Context(), h.alex, row.ID, model.GoalSavingInput{Amount: new(model.Cents(500))}); !errors.Is(err, model.ErrPriceSaved) {
+		t.Errorf("a saving gave %v", err)
+	}
+	for _, in := range []model.GoalMoneyInput{{Kind: model.AskPutIn, Amount: 500}, {Kind: model.AskLeftover, Amount: 2000}, {Kind: model.AskLeftover, Amount: 2500}} {
+		if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, in); !errors.Is(err, model.ErrPriceSaved) {
+			t.Errorf("%s of %d gave %v", in.Kind, in.Amount, err)
+		}
 	}
 }
 
