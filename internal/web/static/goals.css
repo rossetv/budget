@@ -235,10 +235,24 @@
     min-height: 0;
     max-height: 100cqh;
     margin: 0;
-    padding: 28px 40px;
+    padding: 0 40px 28px;
     border-radius: 0;
     overflow-y: auto;
     scrollbar-width: none;
+  }
+  /* A heading sticks under its scroller's padding, where the rows would show over it, so the room above the first
+     is made in the flow and each heading brings its own. */
+  .gl-panel::before {
+    content: '';
+    display: block;
+    height: 28px;
+  }
+  .gl-panel .gl-rhead {
+    margin-top: -22px;
+    padding-top: 32px;
+  }
+  .gl-panel .gl-card {
+    scroll-margin-top: 88px;
   }
 }
 
