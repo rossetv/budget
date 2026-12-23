@@ -1490,6 +1490,44 @@ func TestAHoldingWhoseCallFailedGivesUpItsTurnEvenWithNoCallLeft(t *testing.T) {
 	}
 }
 
+func TestTheLogDoesNotTellHowManyHoldingsFail(t *testing.T) {
+	t.Parallel()
+	logged := func(symbols ...string) string {
+		r := newRig(t).keyed()
+		r.hold(symbols...)
+		for _, symbol := range symbols {
+			r.known(symbol)
+		}
+		r.reply = historyAnswers(unknown)
+		r.pass(context.Background())
+		_, said, _ := strings.Cut(r.log.String(), " level=") // the time left off
+		return said
+	}
+	if one, three := logged("EXA.DEX"), logged("EXA.DEX", "EXB.DEX", "EXC.DEX"); one == "" || one != three {
+		t.Fatalf("one failing holding logs %q, three %q", one, three)
+	}
+}
+
+func TestAHistoryCallCutOffByTheAppStoppingIsNoFailure(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.hold("EXA.DEX")
+	r.known("EXA.DEX")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ok := replies(days3, weeks, months)
+	r.reply = func(q url.Values) string {
+		if q.Get("function") == "TIME_SERIES_WEEKLY" {
+			cancel()
+		}
+		return ok(q)
+	}
+	r.pass(ctx)
+	if got := r.log.String(); got != "" {
+		t.Fatalf("logged %s", got)
+	}
+}
+
 func TestHistoryThatIsTooSoonOnceComesOnALaterLook(t *testing.T) {
 	t.Parallel()
 	r := newRig(t).keyed()

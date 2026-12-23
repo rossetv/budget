@@ -518,7 +518,14 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 	}
 	for _, h := range due {
 		tried, more, err := s.history(ctx, key, h, now)
-		failed = errors.Join(failed, err)
+		// The app is stopping: a call it cut off is no failure, and nothing more can be kept.
+		if ctx.Err() != nil {
+			return nil
+		}
+		// One failure stands for all, as a line for each would tell how many holdings there are.
+		if err != nil {
+			failed = err
+		}
 		if tried {
 			if err := s.store.MarkHistoryTried(ctx, h, now); err != nil {
 				return errors.Join(failed, err)
@@ -563,7 +570,7 @@ func (s *Service) history(ctx context.Context, key string, h model.HistoryLook, 
 				continue
 			}
 		}
-		failed = errors.Join(failed, err)
+		failed = err
 		if errors.Is(err, model.ErrUnknownSymbol) {
 			continue
 		}
