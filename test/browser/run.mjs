@@ -2956,25 +2956,30 @@ try {
       await finished(page);
     });
 
-    await check('a card’s name that was not saved stays through a search and Done, with its page', async () => {
+    await check('a card’s name that cannot be saved keeps its page the first time, and can then be left behind', async () => {
       const page = await open(dev.address, phone);
       await toCards(page);
       const [, , digits] = await firstCards(page);
       await failRequests(page, 'PATCH', `/api/cards/${digits}`);
       await startRename(page, digits);
       await typeKeys(page, 'Not kept');
-      await pressKey(page, 'Enter');
-      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+      const done = async () => {
+        await page.run(`document.getElementById('toast').textContent = ''`);
+        await pressOn(page, `top_().querySelector('.foot button')`);
+        await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'why it was not saved');
+      };
+      await done();
+      await page.settled();
+      expect((await page.run(`heading_()`)) === 'Sam’s cards' && !(await sheetOpen(page)), 'Done did not simply stay on the page');
       for (const wanted of ['zzzz', '']) {
         await type(page, 'input.search', wanted);
         expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', `searching “${wanted}” dropped what was typed`);
       }
-      await page.run(`document.getElementById('toast').textContent = ''`);
-      await pressOn(page, `top_().querySelector('.foot button')`);
-      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'why it was not saved');
-      await page.settled();
-      expect((await page.run(`heading_()`)) === 'Sam’s cards', 'Done left the page');
-      expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', 'Done dropped what was typed');
+      await done();
+      await page.until(`document.getElementById('sheet-title')?.textContent === 'Discard your changes?'`, 'the question');
+      await page.run(`byText_('#sheet button', 'Discard changes', document).click()`);
+      await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+      expect((await cardName(page, digits)) === '', 'the name was saved after all');
       await finished(page, ['500']);
     });
 

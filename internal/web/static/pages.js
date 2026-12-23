@@ -119,20 +119,32 @@
     const p = top();
     if (!p) return;
     const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
-    // A name still in its field is saved first, and one that cannot be keeps the page open.
+    const ask = () =>
+      budget.ask({
+        heading: 'Discard your changes?',
+        body: 'What you changed on this page isn’t saved.',
+        yes: 'Discard changes',
+        no: 'Keep editing',
+        act: () => {
+          if (top() !== p) return;
+          kit.dropNames(p.el);
+          pop();
+        },
+      });
+    // A name still in its field is saved first. One that cannot be keeps the page open, and if it had
+    // failed before, it can be left behind: with no connection it would hold the page for ever.
     if ($('.titleedit', p.el)) {
       stay();
-      return kit.saveNames(p.el).then((saved) => saved && top() === p && leave(v));
+      const failed = $('.titleedit[data-unsaved]', p.el);
+      return kit.saveNames(p.el).then((saved) => {
+        if (top() !== p) return;
+        if (saved) leave(v);
+        else if (failed) ask();
+      });
     }
     if (!$('form[data-changed]', p.el)) return pop(v);
     stay();
-    budget.ask({
-      heading: 'Discard your changes?',
-      body: 'What you changed on this page isn’t saved.',
-      yes: 'Discard changes',
-      no: 'Keep editing',
-      act: () => top() === p && pop(),
-    });
+    ask();
   }
 
   // ---- what a page holds

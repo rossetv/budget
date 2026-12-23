@@ -915,6 +915,7 @@
         await save(name);
       } catch (failure) {
         input.readOnly = false;
+        input.dataset.unsaved = '';
         toast(`Not saved. ${words(failure)}`);
         if (stayed()) input.focus();
         return false;
@@ -937,6 +938,7 @@
       return (saving = send(name).finally(() => (saving = null)));
     }
     input.commit = commit;
+    input.drop = close;
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
       // The page has its own Escape, which this one must not reach.
@@ -956,6 +958,8 @@
   // Saves every name still in its field under el: false when one of them could not be saved.
   const saveNames = (el) =>
     Promise.all($$('input.titleedit', el).map((input) => input.commit())).then((all) => all.every(Boolean));
+  // Closes them unsaved.
+  const dropNames = (el) => $$('input.titleedit', el).forEach((input) => input.drop());
 
   // ---- a short message at the bottom of #app
 
@@ -991,6 +995,7 @@
     editInPlace,
     released,
     saveNames,
+    dropNames,
     calm,
     wait,
     move,
