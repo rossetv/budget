@@ -1935,6 +1935,10 @@ h1 input[type='text'].titleedit {
     color: var(--ink);
   }
 }
+/* A page waiting for a name to be saved before it closes. */
+.backto:disabled {
+  opacity: 0.4;
+}
 .way:has(.titleedit:focus, .pencil:focus-visible) {
   outline: 0;
 }

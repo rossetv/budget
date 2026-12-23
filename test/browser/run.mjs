@@ -2956,6 +2956,28 @@ try {
       await finished(page);
     });
 
+    await check('the cards page takes nothing while Done waits for a name to be saved', async () => {
+      const page = await open(dev.address, phone);
+      await toCards(page);
+      // Cards no check before this one has named.
+      const [first, second] = await page.run(
+        `[...top_().querySelectorAll('[data-way^="card/"]')].slice(3, 5).map((row) => row.dataset.way.slice(5))`,
+      );
+      await holdSaves(page);
+      await startRename(page, first);
+      await typeKeys(page, 'Waited for');
+      await pressOn(page, `top_().querySelector('.foot button')`);
+      await saveHeld(page);
+      await pressOn(page, `${cardRow(second)}.querySelector('button.pencil')`);
+      await typeKeys(page, 'Half ty');
+      expect(await page.run(`!${nameField(second)} && top_().querySelector('.foot button').disabled`), 'the page can still be used');
+      await page.run('window.held_.shift()()');
+      await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+      expect((await cardName(page, first)) === 'Waited for', 'the name was not saved');
+      expect((await cardName(page, second)) === '', 'half a name was saved');
+      await finished(page);
+    });
+
     await check('a card’s name that cannot be saved keeps its page the first time, and can then be left behind', async () => {
       const page = await open(dev.address, phone);
       await toCards(page);
@@ -2971,6 +2993,7 @@ try {
       await done();
       await page.settled();
       expect((await page.run(`heading_()`)) === 'Sam’s cards' && !(await sheetOpen(page)), 'Done did not simply stay on the page');
+      expect(await page.run(`!top_().querySelector('.in[inert], .foot button:disabled')`), 'the page stayed busy');
       for (const wanted of ['zzzz', '']) {
         await type(page, 'input.search', wanted);
         expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', `searching “${wanted}” dropped what was typed`);

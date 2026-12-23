@@ -136,10 +136,20 @@
     if ($('.titleedit', p.el)) {
       stay();
       const failed = $('.titleedit[data-unsaved]', p.el);
+      const focused = document.activeElement;
+      // Nothing more is typed or tapped on a page that is waiting to close.
+      const busy = (on) => {
+        p.el.firstElementChild.inert = on;
+        for (const button of $$('.backto, .foot .btn', p.el)) button.disabled = on;
+      };
+      busy(true);
       return kit.saveNames(p.el).then((saved) => {
+        busy(false);
         if (top() !== p) return;
-        if (saved) leave(v);
-        else if (failed) ask();
+        if (saved) return leave(v);
+        // A field given the focus back would save again as the question takes it.
+        if (!failed || !focused.matches('.titleedit')) focused.focus({ preventScroll: true });
+        if (failed) ask();
       });
     }
     if (!$('form[data-changed]', p.el)) return pop(v);
