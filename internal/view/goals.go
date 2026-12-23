@@ -169,14 +169,14 @@ func (s goalSight) option(kind model.GoalPresetKind, shown, remaining, room mode
 	return out, nil
 }
 
-// suggest is what to offer a goal with no saving: what meets its date, else the middle preset.
-func (s goalSight) suggest(goal model.Goal, remaining, room model.Cents) (*model.GoalOption, error) {
-	r := s.goalRules.GoalsDay()
-	if goal.Target > r.Today() {
-		need := r.AmountBy(goal.ID, remaining, goal.Target)
-		return s.option("", s.ceilShown(need, room), remaining, room)
-	}
-	for _, p := range r.Presets(goal.ID, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents) {
+// byDay saves it all by a day, or as much each period as there is room for.
+func (s goalSight) byDay(id int64, day model.Date, remaining, room model.Cents) (*model.GoalOption, error) {
+	return s.option("", s.ceilShown(s.goalRules.AmountBy(id, remaining, day), room), remaining, room)
+}
+
+// balanced is the middle preset, nil when none is offered.
+func (s goalSight) balanced(id int64, remaining, room model.Cents) (*model.GoalOption, error) {
+	for _, p := range s.goalRules.Presets(id, remaining, s.money.from(), s.conv.currency(s.own), s.conv.cents) {
 		if p.Kind == model.PresetBalanced {
 			return s.option(p.Kind, p.Amount, remaining, room)
 		}
@@ -184,8 +184,17 @@ func (s goalSight) suggest(goal model.Goal, remaining, room model.Cents) (*model
 	return nil, nil
 }
 
-// nearer is the amount, as shown, that brings a finish more than farYears off back within them, or 0.
-func (s goalSight) nearer(id int64, finish model.Date, remaining, room model.Cents) (model.Cents, error) {
+// suggest is what to offer a goal with no saving: what meets its date, else the balanced amount.
+func (s goalSight) suggest(goal model.Goal, remaining, room model.Cents) (*model.GoalOption, error) {
+	if goal.Target > s.goalRules.GoalsDay().Today() {
+		return s.byDay(goal.ID, goal.Target, remaining, room)
+	}
+	return s.balanced(goal.ID, remaining, room)
+}
+
+// nearer is the amount, as shown, that brings a finish more than farYears off back within them, or 0: what meets
+// the goal's date, else the balanced amount, else the least that does.
+func (s goalSight) nearer(goal model.Goal, finish model.Date, remaining, room model.Cents) (model.Cents, error) {
 	today, err := time.Parse(time.DateOnly, string(s.goalRules.GoalsDay().Today()))
 	if err != nil {
 		return 0, err
@@ -194,12 +203,24 @@ func (s goalSight) nearer(id int64, finish model.Date, remaining, room model.Cen
 	if finish <= by {
 		return 0, nil
 	}
-	shown := s.ceilShown(s.goalRules.AmountBy(id, remaining, by), room)
-	o, err := s.option("", shown, remaining, room)
-	if err != nil || o == nil || o.Finish > by {
-		return 0, err
+	for _, offer := range []struct {
+		option func() (*model.GoalOption, error)
+		by     model.Date
+	}{
+		// Nothing finishes by a target that is gone, or by none.
+		{func() (*model.GoalOption, error) { return s.byDay(goal.ID, goal.Target, remaining, room) }, min(goal.Target, by)},
+		{func() (*model.GoalOption, error) { return s.balanced(goal.ID, remaining, room) }, by},
+		{func() (*model.GoalOption, error) { return s.byDay(goal.ID, by, remaining, room) }, by},
+	} {
+		o, err := offer.option()
+		if err != nil {
+			return 0, err
+		}
+		if o != nil && o.Finish <= offer.by {
+			return o.Amount, nil
+		}
 	}
-	return o.Amount, nil
+	return 0, nil
 }
 
 // most is the most a goal can be set to save each period: its room or, while it saves, what the next period takes
@@ -261,7 +282,7 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 				finish = row.Suggested.Finish
 			}
 		}
-		if row.Nearer, err = s.nearer(id, finish, remaining, row.Room); err != nil {
+		if row.Nearer, err = s.nearer(goal, finish, remaining, row.Room); err != nil {
 			return nil, err
 		}
 	}

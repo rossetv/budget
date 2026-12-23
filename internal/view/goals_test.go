@@ -440,18 +440,37 @@ func TestGoalsAPriceLoweredBelowWhatIsSavedLeavesTheMoneyInTheGoal(t *testing.T)
 	}
 }
 
+// Today is 4 May 2027. A budget of 200 a week makes 20 the balanced amount.
 func TestGoalsAGoalFarOffIsOfferedAnAmountThatBringsItWithinFiveYears(t *testing.T) {
 	t.Parallel()
+	for name, c := range map[string]struct {
+		price  model.Cents
+		target model.Date
+		want   model.Cents
+	}{
+		"with no date, the balanced amount":                      {90000, "", 2000},
+		"with a date, what meets it":                             {90000, "2028-05-04", 1800},
+		"with a date already gone, the balanced amount":          {90000, "2027-04-01", 2000},
+		"with a date too soon, the balanced amount":              {90000, "2027-05-20", 2000},
+		"with a date over five years off, the balanced amount":   {90000, "2035-05-04", 2000},
+		"where the balanced amount is too little, the least":     {900000, "", 3500},
+		"where neither the date nor balanced will do, the least": {900000, "2027-12-01", 3500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := goalHome(t)
+			g := thing("Canoe", c.price)
+			g.Saving, g.Target = 200, c.target
+			row := h.add(h.alex, g)
+			if row.Finish <= "2032-05-04" || row.Nearer != c.want {
+				t.Fatalf("finish %s, nearer %d, want %d", row.Finish, row.Nearer, c.want)
+			}
+			if got := h.saving(h.alex, row.ID, model.GoalSavingInput{Amount: &row.Nearer}); got.Finish > "2032-05-04" || got.Nearer != 0 {
+				t.Errorf("finish %s, nearer %d", got.Finish, got.Nearer)
+			}
+		})
+	}
 	h := goalHome(t)
-	g := thing("Canoe", 90000)
-	g.Saving = 200
-	row := h.add(h.alex, g)
-	if row.Finish <= "2032-05-04" || row.Nearer != 400 {
-		t.Fatalf("finish %s, nearer %d", row.Finish, row.Nearer)
-	}
-	if got := h.saving(h.alex, row.ID, model.GoalSavingInput{Amount: &row.Nearer}); got.Finish > "2032-05-04" || got.Nearer != 0 {
-		t.Errorf("finish %s, nearer %d", got.Finish, got.Nearer)
-	}
 	if beyond := h.add(h.alex, thing("Island", 100000000)); beyond.Nearer != 0 {
 		t.Errorf("nothing within room brings it back, yet %d", beyond.Nearer)
 	}
