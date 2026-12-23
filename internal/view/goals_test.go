@@ -215,6 +215,99 @@ func TestGoalsARetrySucceedsAndCountsOnce(t *testing.T) {
 	}
 }
 
+// An answer that was lost is asked for again after the person has typed something else, which may no longer do.
+func TestGoalsATokenAlreadyUsedAnswersWithWhatItStored(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	ctx := t.Context()
+	h.with(dayRates{day: "2027-05-04"})
+	first := thing("Lamp", 3000)
+	first.Token, first.First, first.Currency = "add-1", 3000, "EUR"
+	lamp := h.add(h.alex, first)
+	tent := h.add(h.alex, thing("Tent", 90000))
+	put := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 3300, Currency: "EUR", Token: "in-1"}
+	_, err := h.MoveGoalMoney(ctx, h.alex, tent.ID, put)
+	h.must(err)
+	before := h.goals(h.alex)
+
+	for what, change := range map[string]func(*model.NewGoal){
+		"a note":              func(g *model.NewGoal) { g.Note = "red" },
+		"no name":             func(g *model.NewGoal) { g.Name = " " },
+		"another price":       func(g *model.NewGoal) { g.Price, g.First = 4000, 4000 },
+		"no price":            func(g *model.NewGoal) { g.Price = 0 },
+		"more than Extra has": func(g *model.NewGoal) { g.Price, g.First = 900000, 900000 },
+		"a saving":            func(g *model.NewGoal) { g.First, g.Saving = 0, 500 },
+		"a removed category":  func(g *model.NewGoal) { g.Category = 9999 },
+		"a day that passed":   func(g *model.NewGoal) { g.Target = "2027-01-01" },
+		"another currency":    func(g *model.NewGoal) { g.Currency = "GBP" },
+	} {
+		g := first
+		change(&g)
+		got, err := h.AddGoal(ctx, h.alex, g)
+		if err != nil || got.After == nil || !reflect.DeepEqual(got.After.GoalDetails, lamp.GoalDetails) || got.After.Saved != 3000 || got.After.Saving != 0 {
+			t.Errorf("added again with %s: %+v, %v", what, got.After, err)
+		}
+	}
+	for what, change := range map[string]func(*model.GoalMoneyInput){
+		"another amount":      func(in *model.GoalMoneyInput) { in.Amount = 4000 },
+		"no amount":           func(in *model.GoalMoneyInput) { in.Amount = 0 },
+		"more than Extra has": func(in *model.GoalMoneyInput) { in.Amount = 9000000 },
+		"another currency":    func(in *model.GoalMoneyInput) { in.Currency = "GBP" },
+	} {
+		in := put
+		change(&in)
+		got, err := h.MoveGoalMoney(ctx, h.alex, tent.ID, in)
+		if err != nil || got.After == nil || got.After.ID != tent.ID || got.Before.Saved != 3300 || got.After.Saved != 3300 {
+			t.Errorf("put in again with %s: %+v, %v", what, got, err)
+		}
+	}
+	// The goal that has the money, whichever is asked for now.
+	if got, err := h.MoveGoalMoney(ctx, h.alex, lamp.ID, put); err != nil || got.After == nil || got.After.ID != tent.ID {
+		t.Errorf("put in again elsewhere: %+v, %v", got.After, err)
+	}
+	if after := h.goals(h.alex); !reflect.DeepEqual(after, before) {
+		t.Errorf("changed all the same: %+v, was %+v", after, before)
+	}
+
+	// Another sheet's token is another wish, however alike.
+	first.Token, put.Token = "add-2", "in-2"
+	h.add(h.sam, first)
+	_, err = h.MoveGoalMoney(ctx, h.sam, tent.ID, put)
+	h.must(err)
+	if after := h.goals(h.alex); len(after.Goals) != 3 || after.Extra != before.Extra-6300 {
+		t.Errorf("two sheets made %d goals and left %d of %d", len(after.Goals), after.Extra, before.Extra)
+	}
+}
+
+func TestGoalsALeftoverOrABoughtGoalAskedForAgainOtherwiseCountsOnce(t *testing.T) {
+	t.Parallel()
+	h, _ := limited(t)
+	ctx := t.Context()
+	one, two := h.add(h.alex, thing("Canoe", 90000)), h.add(h.alex, thing("Tent", 90000))
+	before := h.goals(h.alex)
+	offer := before.Leftover
+	if offer == nil {
+		t.Fatal("no leftover is offered")
+	}
+	take := model.GoalMoneyInput{Kind: model.AskLeftover, Amount: offer.Amount, Token: "left-1"}
+	_, err := h.MoveGoalMoney(ctx, h.alex, one.ID, take)
+	h.must(err)
+	if got, err := h.MoveGoalMoney(ctx, h.alex, two.ID, take); err != nil || got.After == nil || got.After.ID != one.ID || got.After.Saved != offer.Amount {
+		t.Errorf("asked again for another goal: %+v, %v", got.After, err)
+	}
+	was := &model.GoalBoughtWas{State: one.State}
+	for range 2 {
+		got, err := h.MarkGoalBought(ctx, h.alex, one.ID, model.GoalBoughtInput{Was: was})
+		h.must(err)
+		if released := got.After.History; len(released) != 2 || released[0].Kind != model.MoveReleased {
+			t.Errorf("bought: %+v", released)
+		}
+	}
+	if after := h.goals(h.alex); after.Saved != before.Saved || after.Extra != before.Extra {
+		t.Errorf("saved %d and Extra %d, were %d and %d", after.Saved, after.Extra, before.Saved, before.Extra)
+	}
+}
+
 func TestGoalsTwoPeopleCannotPutInMoreThanThereIs(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

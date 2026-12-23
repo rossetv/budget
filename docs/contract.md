@@ -353,7 +353,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   Removing a goal returns what it holds to Extra and leaves its purchase out.
 - A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
   be removed.
-- A `token` sent with a new goal or a move makes a retry save nothing twice.
+- A `token` sent with a new goal or a move counts once. Sent again it changes nothing, whatever else the request now
+  says, even what would be refused: the answer has the goal the token added or moved money of, as it stands.
 - `GoalEdit` says in `was` what the person was shown, its price as shown. A change of saving, a marking as bought
   and a removal may too, their amounts in the budget's currency (the row's `own`, or the row's figures without
   one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is

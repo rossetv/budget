@@ -139,6 +139,30 @@ func TestARetriedGoalRequestSavesNothingTwice(t *testing.T) {
 	}
 }
 
+func TestAGoalRequestSentAgainWithOtherDetailsAnswersWithWhatWasStored(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	path, first := addKettle(t, s)
+	added := goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, `{"name":" ","price":0,"category":999,"first":900000,"token":"a"}`)
+	if added.After == nil || added.After.ID != first.ID || added.After.Name != "Kettle" || added.After.Saved != 0 {
+		t.Errorf("added again %+v", added.After)
+	}
+	for _, c := range []struct {
+		first, again, token string
+		saved               model.Cents
+	}{
+		{`"put-in","amount":1000`, `"put-in","amount":900000`, "b", 1000},
+		{`"take-out","amount":400`, `"take-out","amount":900000`, "c", 600},
+	} {
+		for _, body := range []string{c.first, c.again, c.first} {
+			got := goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, fmt.Sprintf(`{"kind":%s,"token":%q}`, body, c.token))
+			if got.After == nil || got.After.Saved != c.saved {
+				t.Errorf("%s left %+v", body, got.After)
+			}
+		}
+	}
+}
+
 func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	t.Parallel()
 	s, _ := goalSite(t)
