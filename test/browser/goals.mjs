@@ -1,0 +1,1502 @@
+// The goals page, the sheets opened from it and the way in. The made-up household's day is pinned to a Wednesday,
+// so that figures and dates are the same on every run and saving starts on Monday 28 December 2026.
+
+export const DAY = '2026-12-23';
+
+// Stands in front of fetch: notes what is written, and treats the requests a check names its own way. `lost` sends a
+// request and loses its answer, `fail` never sends it, `expired` answers as a sign-in that has run out does, `hold`
+// keeps the answer until it is released, and a function changes what the server answered.
+const STUBS = `
+  window.sent_ = [];
+  window.held_ = [];
+  window.stubs_ = [];
+  const real = window.fetch;
+  window.fetch = async (url, options = {}) => {
+    const method = options.method || 'GET';
+    const path = String(url);
+    if (method !== 'GET') sent_.push([method, path, options.body ? JSON.parse(options.body) : null]);
+    const at = stubs_.findIndex((s) => s.method === method && path.endsWith(s.end));
+    if (at < 0) return real(url, options);
+    const { how, keep } = stubs_[at];
+    if (!keep) stubs_.splice(at, 1);
+    if (typeof how === 'function') {
+      const answer = await real(url, options);
+      const body = await answer.json();
+      how(body);
+      return new Response(JSON.stringify(body), answer);
+    }
+    if (how === 'hold') return new Promise((go, stop) => held_.push({ go: () => go(real(url, options)), stop: () => stop(new TypeError('network')) }));
+    if (how === 'expired') return new Response('', { status: 403 });
+    if (how === 'lost') await (await real(url, options)).text();
+    throw new TypeError('network');
+  };
+`;
+
+export default async function goals(helpers) {
+  const { withState, check, open, finished, phone, computer, fits, expect, pause, quoted, ask, pressKey, clickAt, focused } = helpers;
+
+  const household = (state, checks) => withState(state, '', checks, DAY);
+
+  // ---- the server, as another device would see and change it
+
+  async function server(dev, path = '/api/goals') {
+    const answer = await fetch(dev.site + path);
+    expect(answer.ok, `${path} answered ${answer.status}`);
+    return answer.json();
+  }
+  const named = async (dev, name) => (await server(dev)).goals.find((g) => g.name === name);
+  const week = async (dev) => (await server(dev, '/api/period?ago=0'));
+  async function elsewhere(page, method, path, body) {
+    const [status, said] = await ask(page, method, path, body);
+    expect(status < 300, `${method} ${path} answered ${status}: ${said}`);
+  }
+  // The weekly budget from next week on, as the admin would set it.
+  const budgetOf = (page, amount) => elsewhere(page, 'POST', '/api/budgets', { first: '2026-12-28', amount, every: 'week', day: 1 });
+  const addGoal = (page, name, price, saving = 0) =>
+    elsewhere(page, 'POST', '/api/goals', { name, price, target: '', category: 0, note: '', owners: [1], saving, first: 0, token: name });
+
+  // ---- getting about
+
+  // Nothing is on its way: no movement that ends is still running.
+  const still = (page) =>
+    page.until(
+      `document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().endTime === Infinity)`,
+      'the movement to end',
+    );
+  const home = (page) => page.until(`!!document.querySelector('.week:not(.blank, .wait) .lookup')`, 'the main page');
+  async function drawn(page) {
+    await page.until(`!!document.querySelector('.gl-panel:not([aria-busy]) > *') && /^(translate3d\\(0px|$)/.test(top_().style.transform)`, 'the goals page');
+    await still(page);
+  }
+  // Where movement is not what a check is about, less of it is asked for, so that nothing is waited for. moving
+  // keeps it, for the checks of what happens while things move.
+  async function mainPage(dev, size = phone, { dark = false, moving = false } = {}) {
+    const page = await open(dev.address, size, dark);
+    page.touch = size.width < 600;
+    if (!moving) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await home(page);
+    await page.run(STUBS);
+    return page;
+  }
+  async function toGoals(page) {
+    await page.run(`budget.push('goals')`);
+    await drawn(page);
+  }
+  async function goalsPage(dev, size, how) {
+    const page = await mainPage(dev, size, how);
+    await toGoals(page);
+    return page;
+  }
+
+  // ---- what a person does
+
+  // The middle of the last shown match of a selector with the words in it, once a press there would reach it, so that
+  // nothing lies over it.
+  async function aim(page, selector, words = '') {
+    await still(page);
+    const at = `(() => {
+      const found = byText_(${quoted(selector)}, ${quoted(words)});
+      if (!found || found.disabled) return null;
+      found.scrollIntoView({ block: 'center' });
+      const r = found.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      return found.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`;
+    await page.until(at, `a press to reach ${selector} ${words}`);
+    return page.run(at);
+  }
+  async function tapAt(page, { x, y }) {
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  async function press(page, selector, words) {
+    const at = await aim(page, selector, words);
+    if (!page.touch) return clickAt(page, at.x, at.y);
+    // A second tap close on the first, in place and time, is a double tap, which the page passes over.
+    const last = page.tapped;
+    if (last && Math.hypot(at.x - last.x, at.y - last.y) < 60) await pause(Math.max(0, 600 - (Date.now() - last.time)));
+    await tapAt(page, at);
+    page.tapped = { ...at, time: Date.now() };
+  }
+  // Types over what a field holds, as a keyboard would.
+  async function typeInto(page, selector, words) {
+    await page.until(`!!document.querySelector(${quoted(selector)})`, selector);
+    await page.run(`(() => { const field = document.querySelector(${quoted(selector)}); field.focus(); field.select?.(); })()`);
+    await page.send('Input.insertText', { text: String(words) });
+  }
+  // A day or a choice from the browser's own picker, which no key press can drive.
+  const choose = (page, selector, value) =>
+    page.run(`(() => {
+      const field = document.querySelector(${quoted(selector)});
+      field.value = ${quoted(value)};
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+
+  // ---- what a person sees
+
+  const text = (page, selector) =>
+    page.run(`(document.querySelector(${quoted(selector)})?.innerText || '').replace(/\\s+/g, ' ').trim()`);
+  // As written, where the figures' parts are set apart only by their looks.
+  const words = (page, selector) => page.run(`document.querySelector(${quoted(selector)}).textContent.trim()`);
+  const value = (page, selector) => page.run(`document.querySelector(${quoted(selector)}).value`);
+  const count = (page, selector) => page.run(`document.querySelectorAll(${quoted(selector)}).length`);
+  const toast = (page) => page.run(`document.getElementById('toast').textContent`);
+  // The figure at the top of the page keeps its cents, whole or not.
+  const leading = (page, amount) => page.run(`kit.cash(${amount}, budget.goals.data().currency)`);
+  const day = (page, iso) => page.run(`budget.goals.date(${quoted(iso)})`);
+  const shows = (page, selector, words) =>
+    // Whatever the capitals: some labels are set in them by their looks.
+    page.until(`(document.querySelector(${quoted(selector)})?.innerText || '').replace(/\\s+/g, ' ').toLowerCase().includes(${quoted(words.toLowerCase())})`, `${words} in ${selector}`);
+  async function sheetWith(page, selector) {
+    await page.until(`!!document.querySelector('#sheet:not([hidden]) ${selector}')`, `a sheet with ${selector}`);
+    await still(page);
+  }
+  const sheetGone = (page) => page.until(`document.getElementById('sheet').hidden`, 'the sheet to go');
+  // A goal that money just put in has reached its price gets a card of its own.
+  async function later(page) {
+    await sheetWith(page, '.gl-win');
+    await press(page, '#sheet .gl-win button', 'Later');
+    await sheetGone(page);
+  }
+  const title = (page) => text(page, '#sheet-title');
+  const focusedKey = (page) => page.run(`document.activeElement?.dataset.key || document.activeElement?.tagName`);
+
+  const card = (goal) => `.gl-card[data-goal="${goal.id}"] .gl-head`;
+  async function openGoal(page, goal) {
+    await press(page, card(goal));
+    await sheetWith(page, '.gl-detail');
+  }
+  const action = (name) => `#sheet [data-k="${name}"]`;
+  const EACH = '#sheet input[name=saving]';
+  const KEEP = '#sheet .gl-keep';
+  const SUBMIT = '#sheet form button[type=submit]';
+  async function newGoal(page) {
+    await press(page, '[data-key=new]');
+    await sheetWith(page, 'form.gl-add');
+  }
+  const writes = (page) => page.run(`sent_.filter(([, path]) => !path.endsWith('/plan'))`);
+  const stub = (page, method, end, how, keep = false) =>
+    page.run(`stubs_.push({ method: ${quoted(method)}, end: ${quoted(end)}, how: ${typeof how === 'function' ? how : quoted(how)}, keep: ${keep} })`);
+
+  // ---- the way in, and the main page
+
+  await household('goals-usual', async (dev) => {
+    await check('goals the menu leads there after Accounts and Plan, with a dot while something waits, and back returns', async () => {
+      const page = await mainPage(dev, phone, { moving: true });
+      expect((await server(dev)).waiting, 'nothing waits in this state');
+      const dot = (selector) => page.run(`getComputedStyle(document.querySelector('.acct.waiting ${selector}') || document.body, '::after').content !== 'none'`);
+      await page.until(`!!document.querySelector('.acct.waiting')`, 'the dot on the picture');
+      expect(await dot('.me'), 'the picture has no dot');
+      const others = await page.run(`[...document.querySelectorAll('.week button, .week a')]
+        .filter((e) => e.offsetParent && !e.closest('.acct') && /goal/i.test(e.getAttribute('aria-label') + e.textContent)).length`);
+      expect(others === 0, 'the main page has a way to Goals outside the menu');
+      expect(!(await page.run(`!!byText_('.due.next', 'budget')`)), 'next week has a line though it is as this week');
+
+      await press(page, '.acct .me');
+      await page.until(`!!byText_('.acct .menu .goals', 'Goals')`, 'the menu');
+      const items = await page.run(`[...byText_('.acct .menu', '').querySelectorAll('[role=menuitem]')].slice(0, 3).map((i) => i.textContent.trim()).join('|')`);
+      expect(items === 'Accounts|Plan|Goals', `the menu begins ${items}`);
+      expect(await page.run(`!!byText_('.acct .menu .goals', 'Goals').querySelector('svg')`), 'Goals has no icon');
+      expect(await dot('.goals'), 'the item has no dot');
+      await press(page, '.acct .menu .goals');
+      await drawn(page);
+      await press(page, '.gl-back');
+      await page.until(`!document.querySelector('.gl-frame') && !!document.activeElement?.matches('.acct .me')`, 'the main page, with focus on the picture');
+      await finished(page);
+    });
+  });
+
+  await household('goals-main-next', async (dev) => {
+    await check('goals the main page says next week’s budget while saving will lower it', async () => {
+      const page = await mainPage(dev);
+      const { nextBudget } = await server(dev);
+      await shows(page, '.due.next', 'Next week’s budget');
+      const after = await page.run(`document.querySelector('.due.next').textContent`);
+      expect(nextBudget === 10285 && after.includes('€102.85'), `the line reads ${after} with ${nextBudget} next week`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-empty', async (dev) => {
+    await check('goals with none yet shows Extra and one way to add one, with no dot and no line for next week', async () => {
+      const page = await mainPage(dev);
+      expect(!(await count(page, '.acct.waiting')), 'a dot shows with nothing waiting');
+      expect(!(await page.run(`!!byText_('.due.next', 'budget')`)), 'next week’s budget has a line with nothing to take from it');
+      await toGoals(page);
+      const { extra } = await server(dev);
+      const money = await leading(page, extra);
+      expect((await text(page, '.gl-title h1')) === 'Extra' && (await words(page, '.gl-big')) === money, `the top reads ${await text(page, '.gl-hero')}`);
+      expect((await text(page, '.gl-panel')) === 'No goals yet New goal', `the page reads ${await text(page, '.gl-panel')}`);
+      await newGoal(page);
+      await finished(page);
+    });
+  });
+
+  // ---- the page
+
+  const groups = (page) =>
+    page.run(`Object.fromEntries([...document.querySelectorAll('.gl-panel section:not(.gl-offer)')].map((s) => [
+      s.querySelector('h3').textContent,
+      Object.fromEntries([...s.querySelectorAll('.gl-card')].map((c) => [c.querySelector('b').textContent, {
+        pills: [...c.querySelectorAll('.gl-pill')].map((p) => p.textContent.trim()).join(', '),
+        lane: !!c.querySelector('.gl-lane'),
+        far: c.querySelector('.gl-far')?.textContent || '',
+      }])),
+    ]))`);
+
+  await household('goals-many', async (dev) => {
+    await check('goals each goal stands under Runway, Later or Done with its state in a word or two', async () => {
+      const page = await goalsPage(dev);
+      const { Runway = {}, Later = {}, Done = {}, ...rest } = await groups(page);
+      expect(Object.keys(rest).length === 0, `there are other groups: ${Object.keys(rest)}`);
+      const all = [Runway, Later, Done].flatMap(Object.keys);
+      expect(all.length === 12 && new Set(all).size === 12, `the cards are ${all}`);
+      expect(Object.keys(Done).join() === 'Camera lens' && Done['Camera lens'].pills === 'Done', `Done holds ${quoted(Done)}`);
+      expect(Later['Piano lessons']?.pills === 'Paused' && !Later['Piano lessons'].lane, `the paused goal is ${quoted(Later['Piano lessons'])}`);
+      for (const [name, pills] of [
+        ['Washing machine', '3 wk late'],
+        ['Winter tyres', '1 wk late, Ready'],
+        ['Hiking boots', '10 wk early, Ready'],
+        ['Standing desk', ''],
+      ]) {
+        expect(Runway[name]?.pills === pills && Runway[name].lane, `${name} is ${quoted(Runway[name])}`);
+      }
+      expect(Runway['New glasses']?.pills.startsWith('2 wk over, €'), `New glasses is ${quoted(Runway['New glasses'])}`);
+      expect(/^€[\d.]+ \/wk$/.test(Runway.Sofa?.pills), `a goal with no plan reads ${quoted(Runway.Sofa)}`);
+      await openGoal(page, await named(dev, 'Garden shed'));
+      await shows(page, '#sheet .gl-hist', 'Max');
+      await finished(page);
+    });
+  });
+
+  await household('goals-twelve', async (dev) => {
+    await check('goals further off than a year stand under Later with a date and no lane', async () => {
+      const page = await goalsPage(dev);
+      // Past five years a goal is said to be too far off instead.
+      const far = (await server(dev)).goals.filter((g) => {
+        const finish = g.finish || g.suggested?.finish;
+        return finish > '2027-12-23' && finish <= '2031-12-23';
+      });
+      expect(far.length > 0, 'no goal of this state is further off than a year');
+      const { Later = {} } = await groups(page);
+      for (const g of far) {
+        const shown = Later[g.name];
+        expect(shown && !shown.lane && shown.far === (await day(page, g.finish || g.suggested.finish)), `${g.name} is ${quoted(shown)}`);
+      }
+      await finished(page);
+    });
+  });
+
+  await household('goals-never', async (dev) => {
+    await check('goals one too far off says so, and one press saves the amount that brings it back', async () => {
+      const page = await goalsPage(dev);
+      const { id, nearer } = await named(dev, 'Piano');
+      expect((await groups(page)).Later?.Piano?.pills === 'Not at this pace', 'the goal is not said to be too far off');
+      // The answer is lost on the way, which the page tells from what it reads back.
+      await stub(page, 'PUT', `/${id}/saving`, 'lost');
+      await press(page, '.gl-fix');
+      await page.until(`document.getElementById('toast').textContent.includes('a week')`, 'the amount to be said');
+      await page.until(`!document.querySelector('.gl-fix')`, 'the goal to be near enough');
+      expect((await named(dev, 'Piano')).saving === nearer && (await writes(page)).length === 1, 'the amount offered was not saved once');
+      await finished(page);
+    });
+  });
+
+  await household('goals-short', async (dev) => {
+    await check('goals with less money than is saved shows a negative Extra and lets nothing be put in', async () => {
+      const page = await goalsPage(dev);
+      const { extra } = await server(dev);
+      expect(extra < 0, 'the state is not short of money');
+      await shows(page, '.gl-lines .gl-neg', `Extra ${await page.run(`budget.goals.money(${extra})`)}`);
+      await openGoal(page, await named(dev, 'Washing machine'));
+      expect(await page.run(`document.querySelector('${action('put')}').disabled`), 'money can be put in');
+      expect(!(await page.run(`document.querySelector('${action('out')}').disabled`)), 'money cannot be taken out');
+      await finished(page);
+    });
+  });
+
+  await household('goals-nobudget', async (dev) => {
+    await check('goals with no budget offers money from Extra and no amount each period', async () => {
+      const page = await goalsPage(dev);
+      expect((await text(page, '.gl-lines')).endsWith('Saving –'), `the top reads ${await text(page, '.gl-lines')}`);
+      await openGoal(page, await named(dev, 'New bike'));
+      expect(!(await count(page, '#sheet .gl-planner')), 'a saving is offered');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await newGoal(page);
+      expect(!(await count(page, `${EACH}, #sheet .gl-presets`)) && (await count(page, '#sheet input[name=first]')) === 1, 'the new goal offers a saving');
+      await finished(page);
+    });
+  });
+
+  // ---- a new goal
+
+  const planner = async (page) => ({
+    each: await value(page, EACH),
+    finish: await text(page, '#sheet .gl-by .shown'),
+    count: await text(page, '#sheet .gl-by + small'),
+    share: await text(page, '#sheet .gl-each + small'),
+    go: await text(page, SUBMIT),
+  });
+  async function suggested(page, price, extra) {
+    const [status, said] = await ask(page, 'POST', '/api/goals/plan', { name: 'Paddle board', price, ...extra });
+    expect(status === 200, `the plan answered ${status}`);
+    return JSON.parse(said).options.find((o) => o.kind === '');
+  }
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a new goal plans itself from a name and a price, takes any amount or date, and saves from Monday', async () => {
+      const page = await goalsPage(dev);
+      const before = await week(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Paddle board');
+      await typeInto(page, '#sheet input[name=price]', '520');
+      await shows(page, SUBMIT, 'Start 28 Dec · €19 /wk');
+      const presets = await page.run(`[...document.querySelectorAll('#sheet .gl-presets button')].map((b) => b.innerText.replace(/\\s+/g, ' ')).join()`);
+      expect(presets === 'Easy €9,Balanced €19,Fast €28', `the amounts to start from are ${presets}`);
+      let plan = await planner(page);
+      const balanced = await suggested(page, 52000, { amount: 1900 });
+      expect(plan.each === '19' && plan.finish === (await day(page, balanced.finish)) && plan.count === '28 wk' && plan.share === '13% of budget', quoted(plan));
+
+      await press(page, '#sheet .gl-presets button', 'Fast');
+      await page.until(`document.querySelector('${EACH}').value === '28'`, 'the fast amount');
+      expect((await planner(page)).count === '19 wk', `a faster amount shows ${quoted(await planner(page))}`);
+      await typeInto(page, EACH, '20');
+      expect((await planner(page)).count === '26 wk', `a typed amount shows ${quoted(await planner(page))}`);
+      await page.run(`document.querySelector('#sheet .gl-range').focus()`);
+      await pressKey(page, 'ArrowRight');
+      expect((await value(page, EACH)) === '21', 'the slider’s key did not move the amount up');
+      await pressKey(page, 'ArrowLeft');
+      expect((await value(page, EACH)) === '20', 'the slider’s key did not move the amount back');
+
+      await choose(page, '#sheet input[type=date][name=target]', '2027-03-29');
+      const dated = await suggested(page, 52000, { target: '2027-03-29' });
+      plan = await planner(page);
+      // The page offers whole euros, rounded up.
+      expect(plan.each === String(Math.ceil(dated.amount / 100)) && plan.finish === (await day(page, dated.finish)), `by a date: ${quoted(plan)}, not ${quoted(dated)}`);
+      // Too soon for the whole budget: the earliest there is, with the day asked for beside it.
+      await choose(page, '#sheet input[type=date][name=target]', '2026-12-28');
+      const soonest = await suggested(page, 52000, { amount: 13500 });
+      plan = await planner(page);
+      expect(plan.each === '135' && plan.finish === (await day(page, soonest.finish)), `too soon: ${quoted(plan)}`);
+      expect((await text(page, '#sheet .gl-due')) === '28 Dec', 'the day asked for is not shown');
+
+      await typeInto(page, EACH, '999');
+      expect((await value(page, EACH)) === '135' && (await planner(page)).share === 'Up to €135', quoted(await planner(page)));
+      await typeInto(page, EACH, '20');
+      const said = (await planner(page)).finish;
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      expect((await toast(page)) === '€20 a week from 28 Dec', `it says ${await toast(page)}`);
+      const added = await named(dev, 'Paddle board');
+      expect(added.saving === 2000 && added.saved === 0, `the server has ${quoted([added.saving, added.saved])}`);
+      await shows(page, `.gl-card[data-goal="${added.id}"]`, said);
+      const after = await week(dev);
+      expect(quoted([after.period.budget, after.period.now.budgetLeft]) === quoted([before.period.budget, before.period.now.budgetLeft]), 'this week’s budget changed');
+      await press(page, '.gl-back');
+      await shows(page, '.due.next', '€115');
+      await finished(page);
+    });
+  });
+
+  await household('goals-add-buynow', async (dev) => {
+    await check('goals a thing Extra covers can be saved up for or bought at once', async () => {
+      const page = await goalsPage(dev);
+      const { extra } = await server(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Headphones');
+      await typeInto(page, '#sheet input[name=price]', '95');
+      await shows(page, SUBMIT, 'Buy now · €95');
+      expect(!(await page.run(`!!byText_('#sheet .gl-planner', '')`)), 'both ways show at once');
+      await press(page, '#sheet .gl-ways label', 'Save up');
+      await shows(page, SUBMIT, 'Start 28 Dec');
+      await press(page, '#sheet .gl-ways label', 'Buy now');
+      await press(page, SUBMIT, 'Buy now · €95');
+      await sheetGone(page);
+      const now = await server(dev);
+      const goal = now.goals.find((g) => g.name === 'Headphones');
+      expect(goal.saved === 9500 && goal.saving === 0 && now.extra === extra - 9500, `the server has ${quoted([goal.saved, goal.saving, now.extra])}`);
+      await later(page);
+      await finished(page);
+    });
+  });
+
+  await household('goals-full', async (dev) => {
+    await check('goals with no room left a new goal takes money from Extra, and no more than the price', async () => {
+      const page = await goalsPage(dev);
+      expect((await server(dev)).room === 0, 'the state has room');
+      await newGoal(page);
+      expect(!(await count(page, `${EACH}, #sheet .gl-presets`)), 'a saving is offered with no room');
+      await typeInto(page, '#sheet input[name=name]', 'Tent');
+      await typeInto(page, '#sheet input[name=price]', '60');
+      // The price is taken up after a short rest in typing, and nothing shows that it has been.
+      await pause(300);
+      await typeInto(page, '#sheet input[name=first]', '900');
+      await page.until(`document.querySelector('#sheet input[name=first]').value === '60'`, 'no more than the price to be taken');
+      await shows(page, '#sheet .gl-fromextra', 'Up to €60');
+      await press(page, SUBMIT, 'Put in €60');
+      await sheetGone(page);
+      const goal = await named(dev, 'Tent');
+      expect(goal.saved === 6000 && goal.saving === 0, `the server has ${quoted([goal.saved, goal.saving])}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a late or failed guess of the category replaces neither a newer one nor the person’s own', async () => {
+      const page = await goalsPage(dev);
+      await stub(page, 'POST', '/api/goals/plan', 'hold', true);
+      await newGoal(page);
+      const tile = () => page.run(`document.querySelector('#sheet .gl-cat').getAttribute('aria-label')`);
+      const asked = (n) => page.until(`held_.length === ${n}`, `guess ${n} to be asked for`);
+      // Released, an answer is read only some turns later.
+      const release = (i, how = 'go') => page.run(`(async () => { held_[${i}].${how}(); await new Promise((done) => setTimeout(done, 300)); })()`);
+      await typeInto(page, '#sheet input[name=name]', 'Washing machine');
+      await asked(1);
+      await typeInto(page, '#sheet input[name=name]', 'Flight to Lisbon');
+      await asked(2);
+      await release(1);
+      await page.until(`document.querySelector('#sheet .gl-cat').getAttribute('aria-label') === 'Category: Travel'`, 'the newer guess');
+      await release(0);
+      expect((await tile()) === 'Category: Travel', `an older guess took its place: ${await tile()}`);
+      await typeInto(page, '#sheet input[name=name]', 'Flight home');
+      await asked(3);
+      await release(2, 'stop');
+      expect((await tile()) === 'Category', `a failed guess shows ${await tile()}`);
+
+      await typeInto(page, '#sheet input[name=name]', 'Bike');
+      await asked(4);
+      await press(page, '#sheet .gl-cat');
+      await press(page, '#sheet .gl-cats label[title^=Health]');
+      await release(3);
+      expect((await tile()) === 'Category: Health & beauty', `the guess replaced the person’s own pick: ${await tile()}`);
+      await finished(page);
+    });
+  });
+
+  // ---- one goal
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a goal’s sheet shows its figures, owners and history, and opening it starts no saving', async () => {
+      const page = await goalsPage(dev, computer);
+      const washing = await named(dev, 'Washing machine');
+      await openGoal(page, washing);
+      expect((await title(page)) === 'Washing machine', `the sheet is called ${await title(page)}`);
+      await shows(page, '#sheet .gl-dhead', '€345.00 of €520');
+      await shows(page, '#sheet .gl-dstatus', '3 wk late');
+      await shows(page, '#sheet .gl-facts', `Finish ${await day(page, washing.finish)} Target ${await day(page, washing.target)} Per wk €10`);
+      expect((await count(page, '#sheet .gl-person[aria-pressed=true]')) === 3, 'the three owners are not marked');
+      const rows = await page.run(`[...document.querySelectorAll('#sheet .gl-hrow')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
+      expect(rows.length === washing.history.length && rows.some((r) => /^Put in .*· Sam\b.*\+€80$/.test(r)) && rows.some((r) => r.startsWith('Each week')), `the history is ${quoted(rows)}`);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await page.until(`document.activeElement?.dataset.key === 'goal${washing.id}'`, 'focus back on the card');
+
+      const trip = await named(dev, 'Summer trip');
+      await openGoal(page, trip);
+      await shows(page, KEEP, `Start 28 Dec · €${trip.suggested.amount / 100} /wk`);
+      expect((await text(page, '#sheet .gl-dsec:last-of-type')) === 'History –', 'a goal with no money has a history');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      expect((await named(dev, 'Summer trip')).saving === 0 && (await writes(page)).length === 0, 'looking at a goal started its saving');
+      await finished(page);
+    });
+
+    await check('goals a goal is opened, walked through and left with the keyboard alone', async () => {
+      const page = await goalsPage(dev, computer);
+      const desk = await named(dev, 'Standing desk');
+      await page.run(`document.querySelector(${quoted(card(desk))}).focus()`);
+      // With the character it types, without which a key press does not press a button.
+      for (const type of ['keyDown', 'keyUp']) {
+        await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) });
+      }
+      await sheetWith(page, '.gl-detail');
+      for (let i = 0; i < 24; i++) {
+        await pressKey(page, 'Tab');
+        const at = await focused(page);
+        expect(!at.body && at.inSheet, `Tab ${i + 1} left the sheet: ${quoted(at)}`);
+      }
+      await pressKey(page, 'Escape');
+      await sheetGone(page);
+      await page.until(`document.activeElement?.dataset.key === 'goal${desk.id}'`, 'focus back on the card');
+      await finished(page);
+    });
+
+    await check('goals owners are chosen on the goal’s sheet, and one always stays', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      await openGoal(page, desk);
+      await press(page, '#sheet .gl-person', 'Jamie');
+      await page.until(`document.getElementById('toast').textContent === 'At least one owner'`, 'the only owner to stay');
+      expect((await writes(page)).length === 0, 'the only owner was taken away');
+      await press(page, '#sheet .gl-person', 'Alex');
+      await page.until(`byText_('#sheet .gl-person', 'Alex').getAttribute('aria-pressed') === 'true'`, 'Alex to be an owner');
+      await press(page, '#sheet .gl-person', 'Jamie');
+      await page.until(`byText_('#sheet .gl-person', 'Jamie').getAttribute('aria-pressed') === 'false'`, 'Jamie to be taken away');
+      expect(quoted((await named(dev, 'Standing desk')).owners) === '[1]', 'the server has other owners');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals saving is paused, resumed, changed and stopped, each from Monday', async () => {
+      const page = await goalsPage(dev);
+      const of = async () => {
+        const { saving, resume } = await named(dev, 'Washing machine');
+        return quoted([saving, resume]);
+      };
+      await openGoal(page, await named(dev, 'Washing machine'));
+      await press(page, action('pause'), 'Pause');
+      await shows(page, '#sheet .gl-facts', 'Per wk Paused');
+      expect((await of()) === '[0,1000]', `paused is ${await of()}`);
+      await press(page, action('pause'), 'Resume');
+      await shows(page, '#sheet .gl-facts', 'Per wk €10');
+      expect((await of()) === '[1000,0]', `resumed is ${await of()}`);
+      expect(!(await page.run(`!!byText_('${KEEP}', '')`)), 'a button to save shows with nothing changed');
+      await typeInto(page, EACH, '20');
+      await press(page, KEEP, 'Change 28 Dec · €20 /wk');
+      await shows(page, '#sheet .gl-facts', 'Per wk €20');
+      expect((await toast(page)) === '€20 a week from 28 Dec' && (await of()) === '[2000,0]', `changed is ${await of()}`);
+      await typeInto(page, EACH, '0');
+      await press(page, KEEP, 'Stop 28 Dec');
+      await shows(page, '#sheet .gl-facts', 'Per wk –');
+      expect((await of()) === '[0,0]', `stopped is ${await of()}`);
+      await finished(page);
+    });
+  });
+
+  const openEdit = async (page, goal) => {
+    await openGoal(page, goal);
+    await press(page, action('edit'));
+    await sheetWith(page, 'form.gl-edit');
+  };
+  const field = (name) => `#sheet form.gl-edit input[name=${name}]`;
+
+  await household('goals-usual', async (dev) => {
+    await check('goals editing keeps the new name, price, date, note and category, and shows them as text', async () => {
+      const page = await goalsPage(dev);
+      const trip = await named(dev, 'Summer trip');
+      await openEdit(page, trip);
+      await typeInto(page, field('name'), '<b>Trip</b>');
+      await typeInto(page, field('price'), '1000');
+      await choose(page, field('target'), '2027-08-02');
+      await typeInto(page, field('note'), '<i>by train</i>');
+      await press(page, '#sheet .icongrid label[title^=Health]');
+      await press(page, SUBMIT, 'Save');
+      await sheetWith(page, '.gl-detail');
+      expect((await title(page)) === '<b>Trip</b>' && (await text(page, '#sheet .bankname')) === '<i>by train</i>', `the sheet reads ${await text(page, '#sheet .sheet-head')}`);
+      const now = await named(dev, '<b>Trip</b>');
+      const health = (await server(dev)).categories.find((c) => c.name.startsWith('Health')).id;
+      expect(now && now.price === 100000 && now.target === '2027-08-02' && now.note === '<i>by train</i>' && now.category === health, `the server has ${quoted(now)}`);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await shows(page, `.gl-card[data-goal="${trip.id}"]`, '<b>Trip</b>');
+      await finished(page);
+    });
+
+    await check('goals a goal someone else changed meanwhile is not overwritten, and says what it is now', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      await openEdit(page, desk);
+      await typeInto(page, field('note'), 'mine');
+      const was = { name: desk.name, price: desk.price, target: desk.target, category: desk.category, note: desk.note, owners: desk.owners };
+      await elsewhere(page, 'PUT', `/api/goals/${desk.id}`, { ...was, name: 'Desk', note: 'theirs', was });
+      await press(page, SUBMIT, 'Save');
+      await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'the conflict');
+      expect((await value(page, field('note'))) === 'mine' && (await value(page, field('name'))) === 'Desk', 'what was typed, or what was not, is wrong');
+      await shows(page, '#sheet .gl-changed', 'Now: theirs');
+      expect((await named(dev, 'Desk')).note === 'theirs', 'the other change was overwritten');
+      await press(page, '#sheet .gl-failed button');
+      await sheetWith(page, '.gl-detail');
+      const now = await named(dev, 'Desk');
+      expect(now.note === 'mine', `the server has ${quoted(now.note)}`);
+      await finished(page, ['409']);
+    });
+  });
+
+  // ---- money
+
+  async function openAmount(page, goal, which) {
+    await openGoal(page, goal);
+    await press(page, action(which));
+    await sheetWith(page, 'form.gl-amtform');
+  }
+  const AMOUNT = '#sheet input[name=amount]';
+
+  await household('goals-usual', async (dev) => {
+    await check('goals money goes in from Extra and comes out again, and never more than there is', async () => {
+      const page = await goalsPage(dev);
+      const before = await server(dev);
+      const desk = before.goals.find((g) => g.name === 'Standing desk');
+      const { balance } = (await week(dev)).period.now;
+      await openAmount(page, desk, 'put');
+      expect((await count(page, '#sheet .gl-chip')) === 3, 'the shares of what can go in are not offered');
+      await typeInto(page, AMOUNT, '200');
+      await press(page, SUBMIT);
+      await shows(page, '#sheet .wrong', `Up to ${await page.run(`budget.goals.money(${before.extra})`)}`);
+      expect((await writes(page)).length === 0, 'more than Extra holds was sent');
+      await typeInto(page, AMOUNT, '50');
+      await shows(page, '#sheet .gl-prevline', 'sooner');
+      const promised = await text(page, '#sheet .gl-prevline b');
+      await press(page, SUBMIT, 'Put in €50');
+      await sheetGone(page);
+      await page.until(`document.activeElement?.dataset.key === 'goal${desk.id}'`, 'focus back on the card');
+      await shows(page, `.gl-card[data-goal="${desk.id}"]`, '€170 / €240');
+      let now = await named(dev, 'Standing desk');
+      expect(promised === (await day(page, now.finish)), `${promised} was shown and ${now.finish} came`);
+      expect((await server(dev)).extra === before.extra - 5000, 'Extra did not fall by what went in');
+
+      await openAmount(page, desk, 'out');
+      await typeInto(page, AMOUNT, '20');
+      await press(page, SUBMIT, 'Take out €20');
+      await sheetGone(page);
+      now = await named(dev, 'Standing desk');
+      expect(now.saved === 15000 && (await server(dev)).extra === before.extra - 3000, `the server has ${now.saved}`);
+      expect(now.history[0].kind === 'taken-out', 'the history does not say it was taken out');
+      expect((await week(dev)).period.now.balance === balance, 'the balance changed');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals last week’s leftover goes into the goal chosen, in one press', async () => {
+      const page = await goalsPage(dev);
+      await shows(page, '.gl-offer', 'Last week left €48.70');
+      const desk = await named(dev, 'Standing desk');
+      expect((await text(page, '.gl-to span')) === 'Washing machine', 'the goal running late is not the one first offered');
+      await choose(page, '.gl-offer select', String(desk.id));
+      await shows(page, '.gl-to span', 'Standing desk');
+      const promised = await text(page, '.gl-pour');
+      await press(page, '.gl-pour');
+      await page.until(`!document.querySelector('.gl-offer')`, 'the offer to go');
+      const now = await named(dev, 'Standing desk');
+      expect(now.saved === desk.saved + 4870 && now.history[0].kind === 'leftover', `the server has ${now.saved}`);
+      expect(promised === `−${desk.periods - now.periods} wk`, `${promised} was promised, ${desk.periods - now.periods} came`);
+      expect((await server(dev)).leftover === null, 'the leftover is still offered');
+      await finished(page);
+    });
+  });
+
+  // A goal set to save 50 with a budget, lowered since, that gives it 45.
+  async function squeezed(dev, price) {
+    const page = await mainPage(dev);
+    await addGoal(page, 'Tent', price, 5000);
+    await budgetOf(page, 4500);
+    await toGoals(page);
+    return page;
+  }
+
+  await household('goals-empty', async (dev) => {
+    await check('goals the leftover promises as many weeks sooner as the server then gives, on a budget lowered since', async () => {
+      const page = await squeezed(dev, 9200);
+      const before = await named(dev, 'Tent');
+      const promised = await text(page, '.gl-pour');
+      await press(page, '.gl-pour');
+      await page.until(`!document.querySelector('.gl-offer')`, 'the offer to go');
+      const sooner = before.periods - (await named(dev, 'Tent')).periods;
+      expect(promised === `−${sooner} wk`, `${promised} was promised, ${sooner} came`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-empty', async (dev) => {
+    await check('goals putting money in promises no sooner finish than the server gives, on a budget lowered since', async () => {
+      const page = await squeezed(dev, 9000);
+      const before = await named(dev, 'Tent');
+      await openAmount(page, before, 'put');
+      await typeInto(page, AMOUNT, '40');
+      const promised = await text(page, '#sheet .gl-prevline');
+      await press(page, SUBMIT, 'Put in €40');
+      await sheetGone(page);
+      const now = await named(dev, 'Tent');
+      expect(now.finish === before.finish, 'the put-in of this check moves the finish');
+      expect(promised === (await day(page, now.finish)), `${promised} was shown and ${now.finish} came`);
+      await finished(page);
+    });
+  });
+
+  // ---- bought and removed
+
+  const PURCHASES = '#sheet .gl-pick label';
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a bought goal releases its money and takes its purchase out of the budget, picked then or later', async () => {
+      const page = await goalsPage(dev, { width: 320, height: 640 });
+      const spent = async () => (await week(dev)).period.spent;
+      const [before, first] = [await server(dev), await spent()];
+      const washing = before.goals.find((g) => g.name === 'Washing machine');
+      await openGoal(page, washing);
+      await press(page, action('bought'));
+      await sheetWith(page, `.gl-pick input`);
+      await shows(page, '#sheet .gl-src', 'Back to extra €345');
+      await fits(page);
+      await press(page, SUBMIT, 'Bought');
+      await sheetGone(page);
+      await page.until(`!!byText_('.gl-finished .gl-card', 'Washing machine')?.textContent.includes('Bought')`, 'the goal under Done');
+      const after = await server(dev);
+      expect(after.extra === before.extra + 34500 && after.saved === before.saved - 34500, 'the saved money was not released');
+      expect((await spent()) === first, 'bought with no purchase changed what was spent');
+
+      await openGoal(page, washing);
+      await shows(page, '#sheet .gl-bought', 'No purchase');
+      await press(page, action('purchase'), 'Pick');
+      await sheetWith(page, '.gl-pick input');
+      const pick = await page.run(`document.querySelectorAll('#sheet .gl-pick input')[1].value`);
+      await press(page, `${PURCHASES}:nth-of-type(2)`);
+      await press(page, SUBMIT, 'Save');
+      await sheetWith(page, '.gl-bought b');
+      expect((await named(dev, 'Washing machine')).purchase === pick, 'the purchase picked is not the goal’s');
+      const second = await spent();
+      expect(second < first, 'the purchase still counts as spending');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+
+      const desk = before.goals.find((g) => g.name === 'Standing desk');
+      await openGoal(page, desk);
+      await press(page, action('bought'));
+      await sheetWith(page, '.gl-pick input');
+      expect(!(await count(page, `#sheet .gl-pick input[value="${pick}"]`)), 'one purchase is offered to two goals');
+      await press(page, `${PURCHASES}:nth-of-type(2)`);
+      await press(page, SUBMIT, 'Bought');
+      await sheetGone(page);
+      expect((await spent()) < second && (await named(dev, 'Standing desk')).state === 'bought', 'the second purchase still counts');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals removing asks first, and its money goes back to Extra', async () => {
+      const page = await goalsPage(dev);
+      const before = await server(dev);
+      const washing = before.goals.find((g) => g.name === 'Washing machine');
+      await openGoal(page, washing);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      expect((await title(page)) === 'Remove Washing machine?', `it asks ${await title(page)}`);
+      await shows(page, '#sheet .sheet-body', '€345 back to extra');
+      await press(page, '#sheet button', 'Keep');
+      await sheetGone(page);
+      expect((await writes(page)).length === 0 && !!(await named(dev, 'Washing machine')), 'it was removed all the same');
+      await openGoal(page, washing);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await press(page, '#sheet .btn.danger');
+      await sheetGone(page);
+      await page.until(`!document.querySelector('.gl-card[data-goal="${washing.id}"]')`, 'the card to go');
+      const after = await server(dev);
+      expect(!after.goals.some((g) => g.id === washing.id) && after.extra === before.extra + 34500, 'the money did not come back');
+      await finished(page);
+    });
+  });
+
+  // ---- saves that fail, and answers that are lost
+
+  const marked = (page) => page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
+  const RETRY = '#sheet .gl-failed button';
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a save that fails says Not saved, keeps what was typed and goes through on Retry', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Tent');
+      await typeInto(page, '#sheet input[name=price]', '200');
+      await shows(page, SUBMIT, 'Start');
+      await typeInto(page, '#sheet input[name=note]', 'for two');
+      await stub(page, 'POST', '/api/goals', 'fail');
+      await press(page, SUBMIT);
+      await marked(page);
+      expect((await value(page, '#sheet input[name=name]')) === 'Tent' && (await value(page, '#sheet input[name=note]')) === 'for two', 'what was typed is gone');
+      expect(!(await count(page, '#sheet [aria-busy]')) && !(await page.run(`document.querySelector('${SUBMIT}').disabled`)), 'something is left loading');
+      expect(!(await named(dev, 'Tent')), 'it was saved after all');
+      await press(page, RETRY);
+      await sheetGone(page);
+      expect((await server(dev)).goals.filter((g) => g.name === 'Tent').length === 1, 'Retry did not add it once');
+
+      const desk = await named(dev, 'Standing desk');
+      await openAmount(page, desk, 'put');
+      await typeInto(page, AMOUNT, '30');
+      await stub(page, 'POST', '/moves', 'fail');
+      await press(page, SUBMIT);
+      await marked(page);
+      expect((await value(page, AMOUNT)) === '30' && (await named(dev, 'Standing desk')).saved === desk.saved, 'the failed put-in changed something');
+      await press(page, RETRY);
+      await sheetGone(page);
+      expect((await named(dev, 'Standing desk')).saved === desk.saved + 3000, 'Retry did not put it in once');
+      await finished(page);
+    });
+
+    await check('goals a save that gets no answer at all ends in Not saved', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      await openGoal(page, desk);
+      // The page gives a save some seconds; they pass at once here.
+      await page.run(`(() => { const wait = window.setTimeout; window.setTimeout = (run, ms, ...rest) => wait(run, ms >= 5000 && ms < 10000 ? 50 : ms, ...rest); })()`);
+      await stub(page, 'PUT', '/saving', 'hold');
+      await press(page, action('pause'), 'Pause');
+      await marked(page);
+      expect(!(await count(page, '#sheet [aria-busy]')), 'the sheet is left loading');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a save whose answer was lost is counted once, and ends without a failure', async () => {
+      const page = await goalsPage(dev);
+      // Adding, buying and moving money cannot be told from what is read back, so they say Not saved; Retry then
+      // ends them, counted once.
+      async function retried(what, ended) {
+        await marked(page);
+        await press(page, RETRY);
+        await held(what, ended);
+      }
+      // Ends as a save that held does; a mark would mean it was taken for failed.
+      async function held(what, ended) {
+        await page.until(`!!document.querySelector('#sheet .gl-failed') || (${ended})`, `${what} to end`);
+        expect(!(await count(page, '#sheet .gl-failed, .gl-failed')) && !(await toast(page)).includes('Not saved'), `${what} is said to have failed`);
+        await still(page);
+      }
+      const HIDDEN = `document.getElementById('sheet').hidden`;
+      const lose = (method, end) => stub(page, method, end, 'lost');
+      const goal = (name) => named(dev, name);
+      const moves = async (name, kind) => (await goal(name)).history.filter((e) => e.kind === kind).length;
+      const facts = (words) => `document.querySelector('#sheet .gl-facts')?.innerText.replace(/\\s+/g, ' ').includes(${quoted(words)})`;
+
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Tent');
+      await typeInto(page, '#sheet input[name=price]', '200');
+      await shows(page, SUBMIT, 'Start');
+      await lose('POST', '/api/goals');
+      await press(page, SUBMIT);
+      await retried('adding', HIDDEN);
+      expect((await server(dev)).goals.filter((g) => g.name === 'Tent').length === 1, 'the goal was not added once');
+
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Lamp');
+      await typeInto(page, '#sheet input[name=price]', '30');
+      await shows(page, SUBMIT, 'Buy now');
+      const { extra } = await server(dev);
+      await lose('POST', '/api/goals');
+      await press(page, SUBMIT);
+      await retried('buying at once', HIDDEN);
+      expect((await server(dev)).extra === extra - 3000, 'the money did not go in once');
+      await later(page);
+
+      const desk = await goal('Standing desk');
+      await openAmount(page, desk, 'put');
+      await typeInto(page, AMOUNT, '30');
+      await lose('POST', '/moves');
+      await press(page, SUBMIT);
+      await retried('putting in', HIDDEN);
+      expect((await moves('Standing desk', 'put-in')) === 2, 'the put-in did not count once');
+      await openAmount(page, desk, 'out');
+      await typeInto(page, AMOUNT, '10');
+      await lose('POST', '/moves');
+      await press(page, SUBMIT);
+      await retried('taking out', HIDDEN);
+      expect((await moves('Standing desk', 'taken-out')) === 1, 'the take-out did not count once');
+
+      await openGoal(page, desk);
+      await lose('PUT', '/saving');
+      await press(page, action('pause'), 'Pause');
+      await held('pausing', facts('Paused'));
+      await lose('PUT', '/saving');
+      await press(page, action('pause'), 'Resume');
+      await held('resuming', facts('Per wk €5'));
+      await typeInto(page, EACH, '7');
+      await lose('PUT', '/saving');
+      await press(page, KEEP);
+      await held('changing the saving', facts('Per wk €7'));
+      await lose('PUT', `/${desk.id}`);
+      await press(page, '#sheet .gl-person', 'Alex');
+      await held('choosing an owner', `byText_('#sheet .gl-person', 'Alex')?.getAttribute('aria-pressed') === 'true'`);
+
+      await press(page, action('edit'));
+      await sheetWith(page, 'form.gl-edit');
+      await typeInto(page, field('name'), 'Desk');
+      await lose('PUT', `/${desk.id}`);
+      await press(page, SUBMIT, 'Save');
+      await held('editing', `document.querySelector('#sheet .gl-detail')`);
+      expect((await title(page)) === 'Desk', `the sheet is called ${await title(page)}`);
+
+      await press(page, action('bought'));
+      await sheetWith(page, '.gl-pick input');
+      await lose('PUT', '/bought');
+      await press(page, SUBMIT, 'Bought');
+      await held('marking it bought', HIDDEN);
+      expect((await goal('Desk')).state === 'bought', 'it is not bought');
+
+      await openGoal(page, await goal('Tent'));
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await lose('DELETE', `/${(await goal('Tent')).id}`);
+      await press(page, '#sheet .btn.danger');
+      await held('removing', HIDDEN);
+      expect(!(await goal('Tent')), 'it is not removed');
+
+      await lose('POST', '/moves');
+      await press(page, '.gl-pour');
+      await held('the leftover', `!document.querySelector('.gl-offer')`);
+      expect((await server(dev)).leftover === null, 'the leftover is still to put in');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals an edit whose answer was lost, or could not be read back, ends saved', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      // Saved, though nothing can be read back to show it.
+      await openEdit(page, desk);
+      await typeInto(page, field('name'), 'Desk');
+      await stub(page, 'GET', '/api/goals', 'fail');
+      await press(page, SUBMIT, 'Save');
+      await sheetWith(page, '.gl-detail');
+      expect((await title(page)) === 'Desk' && !(await count(page, '.gl-failed')), `the sheet is called ${await title(page)}`);
+      // Saved, the answer lost and the read that would tell failing too: said not saved, and Retry settles it.
+      await press(page, action('edit'));
+      await sheetWith(page, 'form.gl-edit');
+      await typeInto(page, field('name'), 'Big desk');
+      await stub(page, 'PUT', `/${desk.id}`, 'lost');
+      await stub(page, 'GET', '/api/goals', 'fail');
+      await press(page, SUBMIT, 'Save');
+      await marked(page);
+      await press(page, RETRY);
+      await sheetWith(page, '.gl-detail');
+      expect((await title(page)) === 'Big desk' && !(await count(page, '.gl-failed')), 'Retry did not end it');
+      await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a saving retried after a failure sends what the planner shows', async () => {
+      const page = await goalsPage(dev);
+      const washing = await named(dev, 'Washing machine');
+      await openGoal(page, washing);
+      const fail = async (amount) => {
+        await typeInto(page, EACH, amount);
+        await stub(page, 'PUT', '/saving', 'fail');
+        await press(page, KEEP);
+        await marked(page);
+      };
+      await fail('12');
+      await typeInto(page, EACH, '20');
+      await press(page, RETRY);
+      await shows(page, '#sheet .gl-facts', 'Per wk €20');
+      expect((await named(dev, 'Washing machine')).saving === 2000, 'the amount shown was not the one sent');
+      // Money put in from elsewhere meanwhile: the sheet is drawn again, and keeps what was typed.
+      await elsewhere(page, 'POST', `/api/goals/${washing.id}/moves`, { kind: 'put-in', amount: 500, token: 'other' });
+      await fail('12');
+      await shows(page, '#sheet .gl-dhead', '€350');
+      await marked(page);
+      expect((await value(page, EACH)) === '12', 'what was typed is gone');
+      await press(page, RETRY);
+      await shows(page, '#sheet .gl-facts', 'Per wk €12');
+      expect((await named(dev, 'Washing machine')).saving === 1200, 'the amount shown was not the one sent');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a sign-in that ran out while something was typed keeps it instead of loading the page again', async () => {
+      const page = await goalsPage(dev);
+      const loads = page.loads;
+      const kept = async (what, selector, words) => {
+        await marked(page);
+        expect(page.loads === loads && (await value(page, selector)) === words, `${what} lost what was typed`);
+      };
+      const close = async () => {
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+      };
+      await stub(page, 'POST', '/api/goals/plan', 'expired', true);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Tent');
+      await page.until(`sent_.some(([, path]) => path.endsWith('/plan'))`, 'the guess to be asked for');
+      await typeInto(page, '#sheet input[name=price]', '200');
+      await shows(page, SUBMIT, 'Start');
+      await stub(page, 'POST', '/api/goals', 'expired');
+      await press(page, SUBMIT);
+      await kept('a new goal', '#sheet input[name=name]', 'Tent');
+      await close();
+
+      const desk = await named(dev, 'Standing desk');
+      await openEdit(page, desk);
+      await typeInto(page, field('name'), 'Desk');
+      await stub(page, 'PUT', `/${desk.id}`, 'expired');
+      await press(page, SUBMIT, 'Save');
+      await kept('an edit', field('name'), 'Desk');
+      await close();
+
+      await openAmount(page, desk, 'put');
+      await typeInto(page, AMOUNT, '30');
+      await stub(page, 'POST', '/moves', 'expired');
+      await press(page, SUBMIT);
+      await kept('an amount', AMOUNT, '30');
+      await close();
+
+      await openGoal(page, desk);
+      await typeInto(page, EACH, '7');
+      await stub(page, 'PUT', '/saving', 'expired');
+      await press(page, KEEP);
+      await kept('the planner', EACH, '7');
+
+      await press(page, action('bought'));
+      await sheetWith(page, '.gl-pick input');
+      await press(page, `${PURCHASES}:nth-of-type(2)`);
+      await stub(page, 'PUT', '/bought', 'expired');
+      await press(page, SUBMIT, 'Bought');
+      await marked(page);
+      expect(page.loads === loads && (await page.run(`document.querySelectorAll('#sheet .gl-pick input')[1].checked`)), 'the purchase picked is gone');
+      await finished(page);
+    });
+  });
+
+  // ---- a second press, too soon to be meant
+
+  // A press and another after it, as a double click or two quick taps.
+  async function twice(page, gap, selector, words) {
+    const at = await aim(page, selector, words);
+    for (const clickCount of [1, 2]) {
+      if (page.touch) await tapAt(page, at);
+      else {
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount });
+        }
+      }
+      if (clickCount === 1) await pause(gap);
+    }
+    await page.settled();
+    await still(page);
+  }
+
+  for (const [how, size, gap] of [['a double click', computer, 40], ['a slow double click', computer, 200], ['two taps', phone, 100]]) {
+    await household('goals-usual', async (dev) => {
+      await check(`goals ${how} writes once and leaves what the first press opened`, async () => {
+        const page = await goalsPage(dev, size, { moving: true });
+        const washing = await named(dev, 'Washing machine');
+        let sent = 0;
+        async function once(what, wrote, has, selector, words) {
+          await twice(page, gap, selector, words);
+          sent += wrote;
+          const all = await writes(page);
+          expect(all.length === sent, `${what} wrote ${all.length - sent + wrote} times`);
+          expect(await page.run(has), `${what} did not leave what it opened`);
+        }
+        const sheet = (selector) => `!!document.querySelector('#sheet:not([hidden]) ${selector}')`;
+        const gone = `document.getElementById('sheet').hidden`;
+        await once('a card', 0, sheet('.gl-detail'), card(washing));
+        await once('an owner', 1, sheet('.gl-detail'), '#sheet .gl-person', 'Sam');
+        await typeInto(page, EACH, '20');
+        await once('Change', 1, sheet('.gl-detail'), KEEP);
+        await once('Pause', 1, sheet('[data-k=pause]'), action('pause'), 'Pause');
+        await once('Edit', 0, sheet('form.gl-edit'), action('edit'));
+        await typeInto(page, field('note'), 'quiet');
+        await once('Save', 1, sheet('.gl-detail'), SUBMIT, 'Save');
+        await once('Remove goal', 0, sheet('.btn.danger'), action('remove'));
+        await press(page, '#sheet button', 'Keep');
+        await sheetGone(page);
+        await openGoal(page, washing);
+        await once('Bought', 0, sheet('.gl-buy'), action('bought'));
+        await page.until(sheet('.gl-pick input'), 'the purchases');
+        await once('marking it bought', 1, gone, SUBMIT, 'Bought');
+        const desk = await named(dev, 'Standing desk');
+        await openGoal(page, desk);
+        await press(page, action('remove'));
+        await sheetWith(page, '.btn.danger');
+        await once('removing', 1, gone, '#sheet .btn.danger');
+        await once('the leftover', 1, gone, '.gl-pour');
+        await finished(page);
+      });
+    });
+  }
+
+  // ---- reading
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a read that fails offers to try again, and a later one that fails keeps the figures', async () => {
+      const page = await mainPage(dev);
+      await stub(page, 'GET', '/api/goals', 'fail');
+      await page.run(`budget.push('goals')`);
+      await press(page, '.gl-panel button', 'Try again');
+      await drawn(page);
+      expect((await count(page, '.gl-card')) === 3, 'the goals did not load');
+      const shown = await text(page, '.gl-frame');
+      await press(page, '.gl-back');
+      await page.until(`!document.querySelector('.gl-frame')`, 'the main page');
+      await stub(page, 'GET', '/api/goals', 'fail');
+      await toGoals(page);
+      await page.until(`stubs_.length === 0`, 'the goals to be read again');
+      await still(page);
+      expect((await text(page, '.gl-frame')) === shown, `a failed read changed the page to ${await text(page, '.gl-frame')}`);
+      await finished(page);
+    });
+
+    await check('goals a category renamed, repictured or added elsewhere shows as it is now', async () => {
+      const page = await goalsPage(dev);
+      const washing = await named(dev, 'Washing machine');
+      const picture = () => page.run(`document.querySelector('.gl-card[data-goal="${washing.id}"] .caticon').innerHTML`);
+      const before = await picture();
+      await press(page, '.gl-back');
+      await page.until(`!document.querySelector('.gl-frame')`, 'the main page');
+      await elsewhere(page, 'PATCH', `/api/categories/${washing.category}`, { name: 'House', icon: 'paw' });
+      await elsewhere(page, 'POST', '/api/categories', { name: 'Hobbies', icon: 'drop' });
+      await toGoals(page);
+      await page.until(`document.querySelector('.gl-card[data-goal="${washing.id}"] .caticon').innerHTML !== ${quoted(before)}`, 'the new picture');
+      await openEdit(page, washing);
+      expect((await count(page, '#sheet .icongrid label[title=House] input:checked')) === 1, 'the category does not have its new name');
+      expect((await count(page, '#sheet .icongrid label[title=Hobbies]')) === 1, 'the new category is not offered');
+      await finished(page);
+    });
+  });
+
+  // ---- goals the top cannot count
+
+  const DORMANT = `g.dormant = true, g.currency = { code: 'GBP', decimals: 2 }`;
+  const rewrite = (change) => `(body) => { ${change} }`;
+
+  await household('goals-usual', async (dev) => {
+    await check('goals the top counts no goal of another currency, and stands low with Extra where none counts', async () => {
+      const page = await goalsPage(dev);
+      const full = await page.run(`document.querySelector('.gl-hero').offsetHeight`);
+      async function top(change, heading, sub) {
+        await press(page, '.gl-back');
+        await page.until(`!document.querySelector('.gl-frame')`, 'the main page');
+        await page.run(`stubs_.length = 0; stubs_.push({ method: 'GET', end: '/api/goals', keep: true, how: ${rewrite(change)} })`);
+        await toGoals(page);
+        await page.until(`document.querySelector('.gl-title h1').textContent === ${quoted(heading)} && document.querySelector('.gl-sub').textContent === ${quoted(sub)}`, `${heading}, ${sub}`);
+        await still(page);
+      }
+      const low = async (amount) => {
+        const money = await leading(page, amount);
+        expect((await words(page, '.gl-big')) === money, `the top shows ${await words(page, '.gl-big')}, not ${money}`);
+        expect((await page.run(`document.querySelector('.gl-hero').offsetHeight`)) < full * 0.75, 'the top stands as high as with figures');
+      };
+      const { extra } = await server(dev);
+      await top(`body.goals.forEach((g) => (${DORMANT}))`, 'Extra', '3 goals');
+      await low(extra);
+      await top(`body.goals.forEach((g) => (${DORMANT})); body.extra = -2500`, 'Extra', '3 goals');
+      await low(-2500);
+      await top(`body.goals.forEach((g) => (g.state = 'bought'))`, 'Extra', '0 goals');
+      await low(extra);
+      await top(`const g = body.goals[2]; ${DORMANT}`, 'All by', '2 of 3 goals');
+      await shows(page, '.gl-lines', 'of €760');
+      await finished(page);
+    });
+  });
+
+  // ---- another currency
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals in another currency a new goal finishes on the day the planner showed', async () => {
+      const page = await goalsPage(dev);
+      async function add(name, how) {
+        await newGoal(page);
+        await typeInto(page, '#sheet input[name=name]', name);
+        await typeInto(page, '#sheet input[name=price]', '8000');
+        await press(page, '#sheet .gl-ways label', 'Save up');
+        await shows(page, SUBMIT, 'Start');
+        await how();
+        const plan = await planner(page);
+        await press(page, SUBMIT);
+        await sheetGone(page);
+        const goal = await named(dev, name);
+        expect(plan.finish === (await day(page, goal.finish)), `${name}: ${plan.finish} was shown and ${goal.finish} came`);
+        await shows(page, `.gl-card[data-goal="${goal.id}"] .gl-when`, plan.finish);
+        return goal;
+      }
+      await add('Tent', () => typeInto(page, EACH, '2000'));
+      const dated = await add('Kayak', () => choose(page, '#sheet input[type=date][name=target]', '2027-02-15'));
+      expect(dated.finish <= '2027-02-15', `the day picked is missed: ${dated.finish}`);
+      expect(!(await text(page, '.gl-frame')).includes('.00'), 'amounts in tenge show decimals');
+      await finished(page);
+    });
+  });
+
+  // ---- budgets that changed
+
+  await household('goals-usual', async (dev) => {
+    await check('goals with the budget below what is saved each week a saving stays until it is moved', async () => {
+      const page = await mainPage(dev);
+      await budgetOf(page, 1300);
+      await toGoals(page);
+      for (const [name, kept, held] of [['Washing machine', '10', '10'], ['Standing desk', '5', '3']]) {
+        const goal = await named(dev, name);
+        await openGoal(page, goal);
+        const same = async () => {
+          const plan = await planner(page);
+          expect(plan.each === kept && plan.finish === (await day(page, goal.finish)), `${name} shows ${quoted(plan)}`);
+          expect(!(await page.run(`!!byText_('${KEEP}', '')`)), `${name} offers a change nobody made`);
+        };
+        await same();
+        await page.run(`document.querySelector('${EACH}').focus(); document.querySelector('${EACH}').blur()`);
+        await same();
+        await page.run(`document.querySelector('#sheet .gl-range').focus()`);
+        await pressKey(page, 'ArrowRight');
+        expect((await value(page, EACH)) === held, `${name} moves to ${await value(page, EACH)}, not ${held}`);
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+      }
+      await finished(page);
+    });
+  });
+
+  // 4 each week is all the goals can take: the washing machine takes it, and the desk has no room.
+  for (const [name, kept, most] of [['Washing machine', '10', '4'], ['Standing desk', '5', '5']]) {
+    await household('goals-usual', async (dev) => {
+      await check(`goals with room for less than it saves the ${name.toLowerCase()} can still be lowered, stopped or paused`, async () => {
+        const page = await mainPage(dev);
+        await budgetOf(page, 400);
+        await toGoals(page);
+        const goal = await named(dev, name);
+        await openGoal(page, goal);
+        expect((await value(page, EACH)) === kept, `it shows ${await value(page, EACH)}`);
+        expect((await text(page, '#sheet .gl-by .shown')) === (goal.finish ? await day(page, goal.finish) : '–'), 'the date is not the server’s');
+        expect(!(await page.run(`!!byText_('${KEEP}', '')`)), 'a change nobody made is offered');
+        await typeInto(page, EACH, '50');
+        expect((await value(page, EACH)) === most, `typing 50 gives ${await value(page, EACH)}`);
+        await typeInto(page, EACH, '3');
+        await press(page, KEEP, 'Change 28 Dec · €3 /wk');
+        await shows(page, '#sheet .gl-facts', 'Per wk €3');
+        expect((await named(dev, name)).saving === 300, 'it was not lowered');
+        await press(page, action('pause'), 'Pause');
+        await shows(page, '#sheet .gl-facts', 'Per wk Paused');
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+
+        const other = await named(dev, name === 'Washing machine' ? 'Standing desk' : 'Washing machine');
+        await openGoal(page, other);
+        await typeInto(page, EACH, '0');
+        await press(page, KEEP, 'Stop 28 Dec');
+        await shows(page, '#sheet .gl-facts', 'Per wk –');
+        expect((await named(dev, other.name)).saving === 0, 'it was not stopped');
+        await finished(page);
+      });
+    });
+  }
+
+  await household('goals-usual', async (dev) => {
+    await check('goals with a budget changed to months that start on the 31st, figures go by the month and dates agree', async () => {
+      const page = await mainPage(dev);
+      await elsewhere(page, 'POST', '/api/budgets', { first: '2026-11-30', amount: 60000, every: 'month', day: 31 });
+      await toGoals(page);
+      await shows(page, '.gl-lines', '/mo');
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Kayak');
+      await typeInto(page, '#sheet input[name=price]', '900');
+      await shows(page, SUBMIT, 'Start');
+      await typeInto(page, EACH, '100');
+      const plan = await planner(page);
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      const goal = await named(dev, 'Kayak');
+      expect(plan.count === '9 mo' && plan.finish === (await day(page, goal.finish)), `${quoted(plan)} was shown and ${goal.finish} came`);
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  // ---- reaching half and the full price
+
+  await household('goals-reached', async (dev) => {
+    await check('goals money that reaches the price is celebrated once, and leaves focus on the goal', async () => {
+      const page = await goalsPage(dev, phone, { moving: true });
+      const desk = await named(dev, 'Standing desk');
+      await openAmount(page, desk, 'put');
+      await press(page, SUBMIT, 'Put in €5');
+      await sheetWith(page, '.gl-win');
+      await shows(page, '#sheet .gl-win', '€240');
+      expect((await title(page)) === 'Done' && (await count(page, '#sheet .gl-win button')) === 2, 'the card is not the one expected');
+      await later(page);
+      await page.until(`document.activeElement?.dataset.key === 'goal${desk.id}'`, 'focus back on the goal');
+      await press(page, '.gl-back');
+      await page.until(`!document.querySelector('.gl-frame')`, 'the main page');
+      await page.run(`window.raised_ = 0; new MutationObserver(() => { if (document.querySelector('#sheet .gl-win')) raised_++; }).observe(document.getElementById('sheet'), { childList: true })`);
+      await toGoals(page);
+      await page.settled();
+      // Past the longest wait before a celebration.
+      await pause(1600);
+      expect((await page.run('raised_')) === 0, 'it is celebrated again');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals money that takes a goal past half says so once', async () => {
+      const page = await mainPage(dev);
+      await addGoal(page, 'Kayak', 10000);
+      await toGoals(page);
+      const goal = await named(dev, 'Kayak');
+      await openAmount(page, goal, 'put');
+      await typeInto(page, AMOUNT, '50');
+      await press(page, SUBMIT);
+      await page.until(`document.getElementById('toast').textContent === 'Halfway · Kayak'`, 'halfway to be said');
+      expect((await count(page, `.gl-card.gl-shine[data-goal="${goal.id}"]`)) === 1, 'the card does not shine');
+      await page.run(`document.getElementById('toast').textContent = ''`);
+      await openAmount(page, goal, 'put');
+      await typeInto(page, AMOUNT, '1');
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      await shows(page, `.gl-card[data-goal="${goal.id}"]`, '€51');
+      await pause(900);
+      expect((await toast(page)) === '', `it says ${await toast(page)} again`);
+      await finished(page);
+    });
+  });
+
+  // ---- words, sizes and motion
+
+  // Every line of what shows, less what people typed and the figures: a label is a few words, never a sentence.
+  const wordy = (page, within, typed) =>
+    page.run(`(() => {
+      const typed = ${quoted(typed)};
+      return document.querySelector(${quoted(within)}).innerText.split('\\n').filter((line) => {
+        let rest = line;
+        for (const words of typed) rest = rest.split(words).join(' ');
+        return /set aside/i.test(rest) || /[a-z]\\.(\\s|$)/.test(rest) || (rest.match(/\\p{L}{2,}/gu) || []).length > 4;
+      });
+    })()`);
+
+  await household('goals-many', async (dev) => {
+    await check('goals the page and its sheets hold figures and short labels, and no sentence', async () => {
+      const page = await goalsPage(dev);
+      const all = await server(dev);
+      const purchases = (await server(dev, `/api/goals/${all.goals[0].id}/purchases`)).purchases;
+      const typed = [...all.goals.flatMap((g) => [g.name, g.note]), ...all.people.map((p) => p.name), ...purchases.map((p) => p.name)].filter(Boolean);
+      const plain = async (what, within) => {
+        const lines = await wordy(page, within, typed);
+        expect(lines.length === 0, `${what} says ${quoted(lines)}`);
+      };
+      await plain('the page', '.gl-frame');
+      const washing = all.goals.find((g) => g.name === 'Washing machine');
+      for (const [what, ask, has] of [
+        ['a goal', `open(${washing.id})`, '.gl-detail'],
+        ['putting in', `putIn(${washing.id})`, '.gl-amtform'],
+        ['taking out', `takeOut(${washing.id})`, '.gl-amtform'],
+        ['a new goal', 'add()', '.gl-add'],
+      ]) {
+        await page.run(`budget.goalSheets.${ask}`);
+        await sheetWith(page, has);
+        if (has === '.gl-add') {
+          await typeInto(page, '#sheet input[name=price]', '50');
+          await shows(page, SUBMIT, 'Buy now');
+          await plain('a new goal Extra covers', '#sheet .panel');
+          await typeInto(page, '#sheet input[name=price]', '5000');
+          await shows(page, SUBMIT, 'Start');
+        }
+        await plain(what, '#sheet .panel');
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+      }
+      for (const [what, name, has] of [['editing', 'edit', 'form.gl-edit'], ['bought', 'bought', '.gl-pick input'], ['removing', 'remove', '.btn.danger']]) {
+        await openGoal(page, washing);
+        await press(page, action(name));
+        await sheetWith(page, has);
+        await plain(what, '#sheet .panel');
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+      }
+      await finished(page);
+    });
+  });
+
+  // What a finger must hit, within a sheet or the page: each control has room for one 44 pixels each way, and a name
+  // for a screen reader.
+  const controls = (page, within) =>
+    page.run(`(() => {
+      const bad = { small: [], nameless: [] };
+      for (const el of document.querySelector(${quoted(within)}).querySelectorAll('button, input, select, textarea')) {
+        // A field laid over its label, or inside it, is pressed by the label.
+        const target = el.closest('label') || el;
+        if (el.disabled || !target.offsetParent || el.closest('[inert]')) continue;
+        const name = el.getAttribute('aria-label') || el.textContent.trim() || el.labels?.[0]?.textContent.trim() || el.title || el.placeholder;
+        const what = el.tagName + '.' + el.className + ' ' + (name || el.name);
+        if (!name) bad.nameless.push(what);
+        target.scrollIntoView({ block: 'center' });
+        const r = target.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        // How far a press from the middle still lands on it, which counts what is laid over it to widen it.
+        const run = (dx, dy) => {
+          let n = 0;
+          while (n < 44 && target.contains(document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)))) n++;
+          return n;
+        };
+        const [wide, high] = [run(-1, 0) + run(1, 0), run(0, -1) + run(0, 1)];
+        // The middle pixel itself makes up the last one.
+        if (wide < 43 || high < 43) bad.small.push(what + ' ' + (wide + 1) + 'x' + (high + 1));
+      }
+      return bad;
+    })()`);
+
+  async function sound(page, what, within) {
+    await still(page);
+    await fits(page);
+    const { small, nameless } = await controls(page, within);
+    expect(nameless.length === 0, `${what}: no name for ${quoted(nameless)}`);
+    if (page.touch) expect(small.length === 0, `${what}: too small for a finger ${quoted(small)}`);
+  }
+
+  for (const [state, name] of [
+    ['goals-long', 'Family holiday to the lakes, July, all 4'],
+    ['goals-people-five', 'Washing machine'],
+    ['goals-many', 'Washing machine'],
+    ['goals-twelve', 'Piano'],
+    ['goals-kzt', 'Weekend in Almaty'],
+  ]) {
+    await household(state, async (dev) => {
+      for (const size of [phone, computer]) {
+        await check(`goals ${state.slice(6)} fits ${size.width} wide, with names and room for a finger`, async () => {
+          const page = await goalsPage(dev, size);
+          await sound(page, 'the page', '.gl-frame');
+          await openGoal(page, await named(dev, name));
+          await sound(page, 'the goal’s sheet', '#sheet .panel');
+          await finished(page);
+        });
+      }
+    });
+  }
+
+  await household('goals-usual', async (dev) => {
+    await check('goals huge and tiny amounts stay within a phone', async () => {
+      const page = await mainPage(dev);
+      await addGoal(page, 'The largest price the app can hold', 1000000000000);
+      await addGoal(page, 'Tiny', 1);
+      await toGoals(page);
+      await fits(page);
+      for (const name of ['The largest price the app can hold', 'Tiny']) {
+        await openGoal(page, await named(dev, name));
+        await fits(page);
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+      }
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Yacht');
+      await typeInto(page, '#sheet input[name=price]', '10000000000');
+      await shows(page, SUBMIT, 'Start');
+      await sound(page, 'a new goal', '#sheet .panel');
+      await finished(page);
+    });
+
+    await check('goals with less motion asked for, nothing slides or grows', async () => {
+      const page = await mainPage(dev);
+      await page.run(`(() => {
+        window.slid_ = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, timing) {
+          if (timing.duration > 1 && [].concat(frames).some((f) => 'transform' in f)) slid_.push(this.className + ' ' + timing.duration);
+          return animate.call(this, frames, timing);
+        };
+      })()`);
+      await toGoals(page);
+      await openAmount(page, await named(dev, 'Standing desk'), 'put');
+      await typeInto(page, AMOUNT, '30');
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      await shows(page, '.gl-runway', '€150 / €240');
+      const slid = await page.run('slid_');
+      expect(slid.length === 0, `these moved: ${quoted(slid)}`);
+      await finished(page);
+    });
+  });
+
+}

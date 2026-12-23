@@ -22,11 +22,16 @@ export function tempFolder(prefix) {
 // A process that is only just ending can still write into its folder, so the removal is tried again; a folder
 // left behind is better than a run that dies here with its programs still running.
 export function removeFolder(folder) {
-  try {
-    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    folders.delete(folder);
-  } catch (err) {
-    console.log(`could not remove ${folder}: ${err.message}`);
+  for (let tries = 1; ; tries++) {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      folders.delete(folder);
+      return;
+    } catch (err) {
+      if (tries === 30) return console.log(`could not remove ${folder}: ${err.message}`);
+      // Waits without giving up the turn, as nothing else runs while the program is ending.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
   }
 }
 
@@ -34,20 +39,18 @@ function start(command, args, options, last) {
   const child = spawn(command, args, options);
   children.set(child, last);
   child.once('exit', () => children.delete(child));
+  // Its pipes close only once everything it started, which holds them too, has gone.
+  child.over = new Promise((resolve) => child.once('close', resolve));
   return child;
 }
 
 // end asks a process to stop, kills it if it will not, and is over once it has gone.
-function end(child, signal) {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
-    child.once('exit', () => {
-      clearTimeout(timer);
-      resolve();
-    });
-    child.kill(signal);
-  });
+async function end(child, signal) {
+  if (child.pid === undefined) return;
+  child.kill(signal);
+  const timers = [setTimeout(() => child.kill('SIGKILL'), 5000)];
+  await Promise.race([child.over, new Promise((resolve) => timers.push(setTimeout(resolve, 10000)))]);
+  timers.forEach(clearTimeout);
 }
 
 process.on('exit', () => {

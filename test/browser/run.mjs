@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import assets from './assets.mjs';
 import { findChrome, launchChrome, removeFolder, startDev, tempFolder } from './cdp.mjs';
+import goals from './goals.mjs';
 import home from './home.mjs';
 import plan from './plan.mjs';
 import planline from './planline.mjs';
@@ -21,7 +22,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, accounts, assets, prices, plan, planline };
+const parts = { home, accounts, assets, prices, plan, planline, goals };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -616,6 +617,8 @@ try {
       Enter: { code: 'Enter', vk: 13 },
       Space: { code: 'Space', vk: 32, key: ' ' },
       ArrowDown: { code: 'ArrowDown', vk: 40 },
+      ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+      ArrowRight: { code: 'ArrowRight', vk: 39 },
     };
     const { code, vk, key = name } = keys[name];
     for (const type of ['rawKeyDown', 'keyUp']) {
@@ -4520,6 +4523,8 @@ try {
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
+    // a real keyboard and mouse
+    pressKey, clickAt, tabAround, focused,
     // what text must not hold
     printsMissing, zeroMoney,
   };
