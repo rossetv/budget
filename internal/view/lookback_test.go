@@ -165,6 +165,10 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				values = []any{model.Units(1)}
 			case reflect.TypeFor[bool]():
 				values = []any{true} // of a change, only ever tried
+			case reflect.TypeFor[func(*model.ShareMove) error]():
+				values = []any{func(m *model.ShareMove) error { m.Units = 1; return nil }}
+			case reflect.TypeFor[func(*model.TypedCount) error]():
+				values = []any{func(c *model.TypedCount) error { c.Units = 1; return nil }}
 			case reflect.TypeFor[func(model.Entry) bool]():
 				values = []any{func(model.Entry) bool { return true }}
 			default:

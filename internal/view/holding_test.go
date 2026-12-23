@@ -418,6 +418,42 @@ func TestAHoldingTooLargeToSumStillOpensAndCanBeRepaired(t *testing.T) {
 	}
 }
 
+func TestAMoveThatMakesAHoldingTooLargeToSumCanBeRemovedOrChanged(t *testing.T) {
+	t.Parallel()
+	for name, repair := range map[string]func(h *home, id, move string) (model.HoldingChange, error){
+		"removed": func(h *home, id, move string) (model.HoldingChange, error) {
+			return h.RemoveMove(h.t.Context(), h.alex, id, move, false)
+		},
+		"changed": func(h *home, id, move string) (model.HoldingChange, error) {
+			return h.ChangeMove(h.t.Context(), h.alex, id, move, buy("2027-04-12", unit, 10_000_000), false)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := heldFund(t)
+			id := h.addShares("", "EUR", 42*unit)
+			large := buy("2027-04-12", 2e15, 10_000_000)
+			large.Fee = 150
+			large.ID = h.add(id, large).Added[0]
+			h.must(h.store.ChangeAsset(t.Context(), h.alex, id, model.AssetInput{Kind: model.AssetShares, Name: "Example World ETF",
+				Currency: "EUR", Counted: 42 * unit, Price: model.MaxFigure, SetOn: "2027-04-10", HasMoves: true}))
+			if own := h.page(h.alex, id).Own; own.Worth != nil {
+				t.Fatalf("not too large to sum: %s", h.json(own))
+			}
+
+			c, err := repair(h, id, large.ID)
+			h.must(err)
+			if b := c.Before; b == nil || b.ShareMove != large || b.Paid != nil || b.Worth != nil || b.Grown != nil || b.Made != nil {
+				t.Errorf("before the repair: %s", h.json(c.Before))
+			}
+			own := h.page(h.alex, id).Own
+			if own.Worth == nil || h.json(own) != h.json(c.Own) {
+				t.Errorf("stored %s, answered %s", h.json(own), h.json(c.Own))
+			}
+		})
+	}
+}
+
 func TestAHoldingTooLargeToSumStillSaysWhichUnitsEachSaleTook(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "2027-04-20T12:00:00Z")
