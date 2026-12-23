@@ -684,6 +684,15 @@ func TestAGoalHistoryCutByTheLookBackSaysHowFarItGoes(t *testing.T) {
 	}
 }
 
+func TestANegativePutInIsRefusedByItsOwnName(t *testing.T) {
+	t.Parallel()
+	sam := goalHome(t).claude("sam@example.com")
+	p := denied(t, sam, "add_goal", map[string]any{"name": "Trip", "price": "300.00", "put_in": "-5.00", "token": "n-of-a-made-up-save"})
+	if p.Code != model.ProblemBadRequest || p.Field != "put_in" {
+		t.Errorf("refused with %+v", p)
+	}
+}
+
 func TestMoneyForAGoalWhileTheBalanceIsShortSaysHowShort(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

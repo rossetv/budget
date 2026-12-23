@@ -38,7 +38,7 @@ func (t *tools) goalRegister(s *sdk.Server) {
 	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. Moving the target changes no saving and resumes none; a new target cannot be a day that has passed. A price at or under what is saved ends the saving. "+goalAmounts, false, t.changeGoal)
 	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period out of the budget, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date (empty clears it), given without an amount works out the amount that reaches it, and a date too soon for that takes all of room. A date that has passed is refused. An amount or a target also resumes a paused goal unless paused is true: to move only the date, use change_goal. paused true stops it and false resumes it. An amount above room becomes the most possible, and reaching the price pauses a goal. The answer says what is saved each period, the finish (the earliest there is, when the target cannot be met) and nextBudget, what can be spent of the next period's budget: tell the person."+goalWas+" "+goalAmounts, false, t.setSaving)
 	write(s, "move_goal_money", "Put money into a goal from extra (put-in), return saved money to extra (take-out), or put the last period's leftover into it (leftover, offered by list_goals once). Nothing moves at the bank. Reaching the price ends the goal's saving. "+goalAmounts+goalToken, false, t.moveGoalMoney)
-	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, its saving ends, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal, and the one it had then counts again if marking the goal had left it out."+goalWas, true, t.markBought)
+	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, its saving ends, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal, and the one it had then counts again if marking the goal had left it out. The marking itself cannot be undone. was is needed: give in it the state and purchase that list_goals showed when the person chose, leaving out a purchase it did not show, so that one someone picked meanwhile is not replaced. Amounts are not compared.", true, t.markBought)
 	write(s, "remove_goal", "Remove a goal by its id from list_goals: its saving ends, what it holds goes back to extra (a dormant goal's counts in no figure, so none goes back), and a purchase it was bought as stays left out of the budget. It cannot be undone. Ask the person first, naming the amount."+goalWas, true, t.removeGoal)
 }
 
@@ -456,6 +456,7 @@ func (t *tools) addGoal(ctx context.Context, in addGoalIn) (any, string, error) 
 		return nil, "", err
 	}
 	c, err := t.view.AddGoal(ctx, t.me, g)
+	err = named(err, "first", "put_in", true)
 	retried := errors.Is(err, model.ErrTokenUsed) || err == nil && c.Replay
 	if err != nil && !retried {
 		return nil, "", goalRefused(err, page, model.GoalRow{GoalDetails: model.GoalDetails{Price: g.Price}}, model.AskPutIn)
@@ -536,7 +537,7 @@ func (f goalFields) unsaid(was goalFields) string {
 
 // unlisted refuses a change that does not say what the person was shown of what it changes.
 func unlisted(what string) error {
-	return badInput{"was", "Call list_goals first and give in was what it showed for " + what + ", so that a change made meanwhile is not lost."}
+	return badInput{"was", "Call list_goals first and give in was what it showed for " + what + ", so that a change to that made meanwhile is not lost."}
 }
 
 // notAsListed refuses a change whose was differs from the goal, which it also does when it leaves something out.
