@@ -1071,7 +1071,7 @@
     const sheet = budget.goalSheet({
       // Once a read shows what a saving in doubt asked for, the planner has nothing to send, and it is asked for still.
       content: () => [last.kind, last.what, last.paced && (pacing() ?? (sheet.state.mark === 'unsure' ? last.paced : null))],
-      press: (kind, ask) => G.press(kind, ask, tell),
+      press: (kind, ask) => G.press(kind, ask, tell, last.what),
       show: (told) => (told.as === 'failed' ? unsaved(told) : saved(told)),
     });
     const busy = (on) => (on ? body.setAttribute('aria-busy', 'true') : body.removeAttribute('aria-busy'));

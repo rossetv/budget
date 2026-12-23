@@ -37,12 +37,18 @@ function serve(world) {
 // The sheets. One that keeps shows what was typed again until it is saved or started over; an amount is shown again only
 // while its try is open, and the page cuts it to what there is. The last two say what they were made from: a change of
 // the saving, 0 pausing it, whose sheet stays open, and the question before a removal, which closing answers with Keep.
+// The buttons of one goal are a sheet too, its amounts standing for them: two owners and Pause, none of which takes the
+// place of another.
 const SHEETS = {
   goal: { amounts: [10, 30], keeps: true },
   amount: { amounts: [10, 30], cut: true },
   change: { amounts: [0, 30], guarded: true, stays: true },
   removal: { amounts: [0], guarded: true, question: true },
+  buttons: { amounts: [1, 2, 4], guarded: true, stays: true, parts: { 1: ['owner', 'one'], 2: ['owner', 'two'], 4: ['pause', ''] } },
 };
+const partOf = (sheet, amount) => SHEETS[sheet].parts?.[amount] || [sheet, ''];
+// Whether the one pressed later stands for the other too.
+const replaces = (later, one) => later.key === one.key && later.kind === one.kind && later.what === one.what;
 const LOW = 15; // what Extra holds once it went elsewhere
 const newTab = () => ({ page: { open: null, next: null, said: [], gone: false }, up: null, drafts: {} });
 const start = (tabs) => ({
@@ -58,6 +64,8 @@ const start = (tabs) => ({
   low: false,
   put: 0,
   saving: 10,
+  owners: 0,
+  paused: false,
   gone: false,
   ids: 0,
 });
@@ -68,7 +76,8 @@ const must = (is, what) => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const FINAL = ['saved', 'not saved', 'replaced', 'same', 'kept'];
-const named = ({ kind, amount }) => `a press of ${kind === 'removal' ? 'Remove' : kind === 'change' ? `a change to ${amount}` : amount}`;
+const named = ({ kind, what, amount }) =>
+  `a press of ${{ removal: 'Remove', change: `a change to ${amount}`, owner: `owner ${what}`, pause: 'Pause' }[kind] || amount}`;
 
 const cap = (w) => Math.max(0, (w.low ? LOW : 40) - w.put);
 const world = (w) => (ask) => {
@@ -82,13 +91,17 @@ const world = (w) => (ask) => {
   } else if (kind === 'change') {
     if (w.saving !== was && w.saving !== amount) return no('changed');
     w.saving = amount;
-  } else {
+  } else if (kind === 'owner') {
+    if (![was, was | amount].includes(w.owners)) return no('changed');
+    w.owners = was | amount;
+  } else if (kind === 'pause') w.paused = true;
+  else {
     if (w.put !== was) return no('changed');
     w.gone = true;
   }
   return { stored: { kind, amount } };
 };
-const figure = (w, kind) => ({ change: w.saving, removal: w.put })[kind] ?? null;
+const figure = (w, kind) => ({ change: w.saving, removal: w.put, buttons: w.owners })[kind] ?? null;
 
 function drive(rules) {
   // The presses a page still holds.
@@ -148,8 +161,9 @@ function drive(rules) {
       const one = w.press[id];
       if (!one || after.includes(id) || FINAL.includes(one.told)) continue;
       // Pressed again otherwise since, it is that press the person is told of.
-      if ([...before, ...after].some((other) => w.press[other]?.key === one.key && other !== id && Number(other.slice(1)) > Number(id.slice(1)))) one.told = 'replaced';
-      else if (stored?.key === one.key && same(stored.ask, one.ask)) one.told = 'same';
+      if ([...before, ...after].some((other) => w.press[other] && replaces(w.press[other], one) && Number(other.slice(1)) > Number(id.slice(1)))) one.told = 'replaced';
+      // The same pressed twice is one, told of with the one that stays.
+      else if ([stored, ...after.map((other) => w.press[other])].some((other) => other?.key === one.key && same(other.ask, one.ask))) one.told = 'same';
     }
   }
 
@@ -170,7 +184,7 @@ function drive(rules) {
       {
         content: () => form.typed,
         typed: () => form.asked,
-        press: (kind, ask) => page.press(key, kind, ask, !!guarded),
+        press: (kind, ask) => page.press(key, kind, ask, { guarded: !!guarded, what: partOf(form.kind, ask.amount)[1] }),
         drop: () => page.drop(key),
         show(told) {
           const last = w.press[form.last];
@@ -184,8 +198,9 @@ function drive(rules) {
             return;
           }
           know(w, told);
-          // The mark on a sheet is of what was pressed in it last.
-          if (told.as === 'failed' && !FINAL.includes(last.told)) know(w, told, last);
+          // The mark on a sheet is of what was pressed in it last, which one of another kind says nothing of.
+          const stands = told.state === 'unsure' || replaces(last, w.press[told.press || w.of[told.token]]);
+          if (told.as === 'failed' && !FINAL.includes(last.told) && stands) know(w, told, last);
           if (!form.sheet.busy) form.was = figure(w, form.kind);
           if (cut) form.typed = Math.min(form.asked, cap(w));
         },
@@ -227,15 +242,17 @@ function drive(rules) {
       at(w, t, (page, tab) => {
         const key = tab.up;
         const form = w.forms[key];
-        const { kind, typed: amount, was } = form;
+        const { typed: amount, was } = form;
+        const [kind, what] = partOf(form.kind, amount);
         const sheet = sheetOf(w, t, key, page);
-        const ask = sheet.again() || { kind, amount, ...(SHEETS[kind].guarded && { was }) };
+        const ask = sheet.again() || { kind, amount, ...(SHEETS[form.kind].guarded && { was }) };
+        const pressed = { key, kind, what, ask, amount: ask.amount, stored: 0, sent: false };
         // One the page has let go of, still in doubt, is replaced by this one.
         const last = w.press[form.last];
-        if (last?.told === 'unsure' && !held(w, tab).includes(form.last)) last.told = 'replaced';
+        if (last?.told === 'unsure' && !held(w, tab).includes(form.last) && replaces(pressed, last)) last.told = 'replaced';
         form.last = tab.pressing = `p${++w.ids}`;
         form.sent = form.asked;
-        w.press[form.last] = { key, kind, ask, amount: ask.amount, stored: 0, sent: false };
+        w.press[form.last] = pressed;
         sheet.press(kind, ask);
         delete tab.pressing;
       });
@@ -395,7 +412,7 @@ function nameOf(w) {
   };
   const token = (id) => (id ? [short(id), w.tokens[id] && (w.tokens[id].stored?.amount ?? -1), w.old[id], press(w.of[id])] : 0);
   const waiting = (one) => one && [token(one.token), form(one.key)];
-  const parts = [w.low, w.put, w.saving, w.gone, w.kept.map((one) => [token(one.token), one.known])];
+  const parts = [w.low, w.put, w.saving, w.owners, w.paused, w.gone, w.kept.map((one) => [token(one.token), one.known])];
   for (const { page, up, drafts } of w.tabs) {
     const { open, next } = page;
     parts.push(form(up), Object.keys(drafts).sort().map((kind) => form(drafts[kind])), open && [waiting(open), open.phase, open.known, open.told, waiting(open.passed)], waiting(next), page.more, page.said?.map((one) => token(one.token)));
@@ -548,6 +565,11 @@ const WRONG = [
     rules: { ...RIGHT, page: goes((page) => ({ ...page, leave: () => (page.state.said.splice(0), page.leave()) })) },
     finds: /ended as nothing said/,
   },
+  {
+    name: 'a page that says nothing of a press that one of another kind takes the place of',
+    rules: { ...RIGHT, sheets: ['buttons'], page: (ports, state) => budget.goalTries({ ...ports, tell: (key, told) => (key || told.state !== 'unsent') && ports.tell(key, told) }, state) },
+    finds: /ended as/,
+  },
 ];
 
 // The world of the table: one Extra, and goals that take no more than they need.
@@ -615,6 +637,8 @@ for (const [name, sheets, tabs, depth] of [
   ['a new goal and an amount', ['goal', 'amount'], 1, 10],
   ['an amount and a change', ['amount', 'change'], 1, 10],
   ['an amount and a removal', ['amount', 'removal'], 1, 10],
+  ['the buttons of a goal', ['buttons'], 1, 10],
+  ['the buttons of a goal and a new one', ['buttons', 'goal'], 1, 9],
   ['two tabs', ['goal'], 2, 9],
 ]) {
   const got = walk({ ...RIGHT, sheets }, { depth: deep || depth, tabs });

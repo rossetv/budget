@@ -10,10 +10,11 @@
 //                              put-in takes a goal past half or to its price, so a sheet never calls it.
 //   get(path)                  reads what hangs on a goal, path as after /api/goals: '/3/moves'. It ends within 6 seconds,
 //                              with the answer or with a failure carrying words to show (message)
-//   press(kind, [method, path, body], tell)   every save of a goal: '', '/3/moves', '/3', '/3/saving'. tell is called
-//                              with what becomes of it, as goals-tries.js says, more than once where it was in doubt, and
-//                              with loaded, the read that follows. The same tell stands for the same sheet. A body
-//                              that has was says what the save was made from
+//   press(kind, [method, path, body], tell, what)   every save of a goal: '', '/3/moves', '/3', '/3/saving'. tell is
+//                              called with what becomes of it, as goals-tries.js says, more than once where it was in
+//                              doubt, and with loaded, the read that follows. The same tell stands for the same sheet,
+//                              and what tells apart its saves of one kind. A body that has was says what the save was
+//                              made from
 //   drop(tell)                 takes back a press of that sheet's that still waits; says if there was one
 //   settle()                   asks again what became of a save in doubt    trying(tell)  whether one of that sheet's
 //                              is open or waits
@@ -193,11 +194,11 @@
     shows++;
     tries.back();
   });
-  function press(kind, what, tell) {
+  function press(kind, ask, tell, what) {
     if (navigator.onLine === false && !tries.open()) {
       return tell({ state: 'unsent', kind, why: worded(new Failure('offline')), loaded: load() });
     }
-    tries.press(tell, kind, what, !!what[2].was);
+    tries.press(tell, kind, ask, { guarded: !!ask[2].was, what });
   }
   // Another page of this person's has heard of its save, or has one that waits.
   addEventListener('storage', (e) => data && e.key === KEPT + data.me && tries.check());

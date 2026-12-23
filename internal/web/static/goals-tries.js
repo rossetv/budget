@@ -8,9 +8,10 @@
   // its way can undo. One press can wait for that.
   //
   // budget.goalTries({ send, settle, kept, newToken, young, wait, tell }, state)
-  //   press(key, kind, ask, guarded)   a save asked for: key is who asks and is told, kind what it is, ask what is sent.
-  //                            guarded is for one that says what it was made from, which the server refuses once that
-  //                            is no longer so
+  //   press(key, kind, ask, { guarded, what })   a save asked for: key is who asks and is told, kind what it is, ask what
+  //                            is sent. guarded is for one that says what it was made from, which the server refuses
+  //                            once that is no longer so. what tells apart those of a kind that all are to be stored: a
+  //                            later one of the same key, kind and what replaces the earlier, and any other does not
   //   drop(key)                takes back a press of key's that has not been sent; says if one was waiting
   //   check()                  settles the try that is open, here or left by another page, and sends the press that
   //                            waits once none is; says if one is open
@@ -24,7 +25,8 @@
   // The ports: send(token, ask) and settle(token) ask the server, and each ends in answered or silent. kept has read(),
   // add({ token, kind }), drop(token) and back(all), which puts them before the others: the presses not known of yet, in
   // their order, for every page of this person's in this browser. One put back is known: nothing of it is on its way. young(token) says whether one of another page's may still be on its way, and wait(token) calls
-  // check once it cannot be. tell(key, told) says what became of a press, key being null for one of another page's.
+  // check once it cannot be. tell(key, told) says what became of a press, key being null for one of another page's, or
+  // one whose sheet has gone on to a press that does not replace it.
   // told has its token and kind, and state:
   //   held     the server has it: told.stored is what it stored, told.ask what was sent
   //   void     it is not stored and never will be
@@ -32,6 +34,7 @@
   //   unsent   it waited for an older try and was never sent
   budget.goalTries = ({ send, settle, kept, newToken, young, wait, tell: say }, state = { open: null, next: null, said: [], gone: false }) => {
     const twin = (a, b) => a.key === b.key && same(a.ask, b.ask);
+    const replaces = (later, one) => later.key === one.key && later.kind === one.kind && later.what === one.what;
     const isKept = (token) => kept.read().some((one) => one.token === token);
     // The end of a press can still be missed, by a page that goes as it says it.
     function tell(key, told) {
@@ -69,20 +72,30 @@
       return !!state.open;
     }
 
+    // Lets go of the press left with the open try, as its sheet has gone on to a later one.
+    function overtaken(later) {
+      const { open: was } = state;
+      const { passed } = was;
+      if (!passed) return;
+      was.passed = null;
+      kept.drop(passed.token);
+      if (!twin(passed, was) && !replaces(later, passed)) unsent({ ...passed, key: null });
+    }
     // Leaves a press with the try of its own sheet that is in doubt, which may still have held.
     function pass(press) {
       const was = state.open;
-      if (was.passed) kept.drop(was.passed.token);
+      overtaken(press);
       was.passed = press;
       if (twin(press, was)) kept.drop(press.token);
     }
 
-    function press(key, kind, ask, guarded = false) {
-      const asked = { token: newToken(), key, kind, ask, guarded };
+    function press(key, kind, ask, { guarded = false, what = '' } = {}) {
+      const asked = { token: newToken(), key, kind, ask, guarded, what };
       const was = state.open;
       if (state.next && key !== was.key) return unsent(asked);
       // The same again is the open one's to tell of, should the page go.
       if (!was || !twin(asked, was)) kept.add({ token: asked.token, kind });
+      if (was?.key === key) overtaken(asked);
       if (state.next) {
         pass(asked);
         return tell(key, { state: 'unsure', token: was.token, kind });
@@ -123,8 +136,13 @@
         }
         if (!known) tell(key, { state: 'held', token, kind, ask, stored: answer.stored, answer });
         for (const left of [passed, !goes && next]) if (left && !twin(left, was)) unsent(left);
-        // What its own sheet sends next takes its place, and is told of instead.
-      } else if (!known && next?.key !== key) tell(key, { state: 'void', token, kind, why });
+      } else if (!known) {
+        // What its own sheet asked for since is told of there. One that it replaces is not told of again.
+        const later = next?.key === key ? next : passed;
+        const other = later && !replaces(later, was);
+        if (other || next?.key !== key) tell(other ? null : key, { state: 'void', token, kind, why });
+        if (other && passed) unsent(passed);
+      }
       check();
     }
 

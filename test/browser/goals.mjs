@@ -1892,6 +1892,54 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a press on a goal’s sheet that another kind takes the place of is said not to be saved', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      const now = () => named(dev, 'Standing desk');
+      const others = await page.run(`budget.goals.data().people.filter((one) => !${quoted(desk.owners)}.includes(one.id)).map((one) => one.name)`);
+      const unreachable = async (how) => {
+        await stub(page, 'PUT', `/${desk.id}`, how);
+        await stub(page, 'POST', '/settle', 'fail', true);
+        await stub(page, 'GET', '/api/goals', 'fail', true);
+      };
+      const quiet = async () => {
+        await page.until(`!document.querySelector('#sheet [aria-busy=true]') && !out_`, 'the sheet to be free');
+        await page.run('said_.length = 0');
+      };
+      await noteToasts(page);
+      await openGoal(page, desk);
+      await unreachable('lost');
+      await press(page, '#sheet .gl-person', others[0]);
+      await marked(page, DOUBT);
+      await quiet();
+      await press(page, action('pause'), 'Pause');
+      await marked(page, DOUBT);
+      await quiet();
+      await answered(page);
+      await press(page, '#sheet .gl-person', others[1]);
+      await page.until(`said_.includes('Not saved · Pause')`, 'the pause to be said');
+      await page.until(`said_.includes('Saved · Standing desk')`, 'the first owner to be said');
+      await quiet();
+      expect((await now()).owners.length > desk.owners.length && (await now()).saving === desk.saving, `the server has ${quoted(await now())}`);
+
+      // One that never got there, with a press of another kind after it.
+      await page.run('budget.goals.load()');
+      await quiet();
+      const { owners } = await now();
+      await unreachable('fail');
+      await press(page, '#sheet .gl-person', others[0]);
+      await marked(page, DOUBT);
+      await quiet();
+      await answered(page);
+      await press(page, action('pause'), 'Pause');
+      await page.until(`said_.includes('Not saved · Edit')`, 'the owner to be said');
+      await shows(page, '#sheet .gl-facts', 'Paused');
+      expect(quoted((await now()).owners) === quoted(owners), 'the owner was saved after all');
+      await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals an edit whose answer was lost, or could not be read back, ends saved', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');
