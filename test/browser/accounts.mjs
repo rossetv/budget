@@ -1022,6 +1022,8 @@ export default async function accounts({
     const page = await open(dev.address, size, dark);
     await openAccounts(page);
     await openAccount(page, 'Budget');
+    // The page slides in, and is measured where it ends up.
+    await page.until(`/\\(0px/.test(top_().style.transform) && !top_().getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect.getTiming().iterations === 1)`, 'the page to come to rest');
     const where = () => page.run(`[${tile}, ${nameButton}].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join(); }).join(' ')`);
     const before = await where();
     expect(await page.run(`(() => { const a = ${tile}.getBoundingClientRect(), b = ${nameButton}.getBoundingClientRect(); return b.left - a.right >= 0 && b.left - a.right < 16; })()`), 'the icon is not beside the name');
