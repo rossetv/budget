@@ -599,6 +599,30 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals a pull on the strip round a sheet’s handle closes it, and what is long in it still scrolls', async () => {
+      const page = await goalsPage(dev, { width: 390, height: 600 });
+      const goal = await named(dev, 'Washing machine');
+      const box = (selector) => page.run(`(({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector('#sheet ${selector}').getBoundingClientRect())`);
+      for (const [where, spot] of [
+        ['above', (panel, grip) => ({ x: 195, y: (panel.top + grip.top) / 2 })],
+        ['below', (panel, grip, head) => ({ x: 195, y: (grip.bottom + head.top) / 2 })],
+        ['beside', (panel, grip) => ({ x: 80, y: (grip.top + grip.bottom) / 2 })],
+      ]) {
+        await page.run(`budget.goalSheets.open(${goal.id})`);
+        await sheetWith(page, '.gl-detail');
+        const body = await box('.sheet-body');
+        const middle = { x: 195, y: (body.top + body.bottom) / 2 };
+        await drag(page, line(middle, { x: 195, y: middle.y - 150 }));
+        await page.until(`document.querySelector('#sheet .sheet-body').scrollTop > 50`, 'the sheet to scroll');
+        const from = spot(await box('.panel'), await box('.grip'), await box('.sheet-head'));
+        await drag(page, line(from, { x: from.x, y: from.y + 300 }));
+        await page.until(`document.getElementById('sheet').hidden`, `a pull ${where} the handle to close the sheet`);
+      }
+      await finished(page);
+    });
+  });
+
   await household('goals-add-buynow', async (dev) => {
     await check('goals a thing Extra covers can be saved up for or bought at once', async () => {
       const page = await goalsPage(dev);

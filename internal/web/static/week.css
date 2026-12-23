@@ -796,6 +796,8 @@ li.topup .buy {
   background: light-dark(#fff, #171a22);
   border-radius: 30px 30px 0 0;
   box-shadow: 0 -12px 50px rgb(5 8 25/0.25);
+  /* What a finger beside the handle lands on: the browser must leave that drag to the sheet. */
+  touch-action: none;
 }
 .panel > :not(.slab) {
   position: relative;
