@@ -139,7 +139,7 @@ func saveAccount(ctx context.Context, tx *sql.Tx, connection int64, a model.Acco
 	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts (hash, holder, name, kind, iban, other_id, currency) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (hash) DO UPDATE SET holder = excluded.holder, name = excluded.name, kind = excluded.kind,
 			iban = excluded.iban, other_id = excluded.other_id, currency = excluded.currency,
-			catch_up = catch_up OR (full_refused AND last_read <> 0), full_refused = 0`,
+			full_refused = 0`,
 		a.Hash, a.Holder, a.Name, a.Kind, a.IBAN, a.OtherID, a.Currency); err != nil {
 		return err
 	}

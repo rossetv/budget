@@ -74,59 +74,12 @@ func TestARefusedFullHistoryIsRememberedUntilTheApprovalIsRenewed(t *testing.T) 
 	r.Accounts[0].FullRefused = true
 	must(t, noKeys(s.SaveRead(t.Context(), r)))
 	read(t, s, id)
-	equal(t, find(t, s, main).FullRefused, true)
+	before := find(t, s, main)
+	equal(t, before.FullRefused, true)
 
 	get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank, approval("renewed", account(main, "Main", "EUR"))))
-	equal(t, find(t, s, main).FullRefused, false)
-}
-
-func TestRenewingAfterARefusedHistoryAsksForEverythingOnceMore(t *testing.T) {
-	t.Parallel()
-	s, id := connected(t)
-	renew := func() {
-		get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank, approval("renewed", account(main, "Main", "EUR"))))
-	}
-	recent := func() {
-		r := readOf(t, s, id, entry("a", model.StatusBooked, 100))
-		r.Accounts[0].FullRefused = true
-		must(t, noKeys(s.SaveRead(t.Context(), r)))
-	}
-	state := func() []bool {
-		a := find(t, s, main)
-		return []bool{a.FullRefused, a.CatchUp}
-	}
-	read(t, s, id, entry("old", model.StatusBooked, 100))
-	renew()
-	equal(t, state(), []bool{false, false})
-
-	recent()
-	equal(t, state(), []bool{true, false})
-	renew()
-	renew()
-	equal(t, state(), []bool{false, true})
-
-	recent()
-	equal(t, state(), []bool{true, false})
-	equal(t, rows(t, s.db, `SELECT reference FROM entries ORDER BY reference`), "a\nold\n")
-}
-
-func TestRenewingAnAccountNotReadSinceItWasUntickedTracesEverything(t *testing.T) {
-	t.Parallel()
-	s, id := connected(t)
-	r := readOf(t, s, id)
-	for i := range r.Accounts {
-		r.Accounts[i].FullRefused = true
-	}
-	must(t, noKeys(s.SaveRead(t.Context(), r)))
-	both := []string{main, savings}
-	must(t, s.Count(t.Context(), model.CountChoice{Accounts: both, Confirmed: both}, nothingKept))
-	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main}}, nothingKept))
-	get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank,
-		approval("renewed", account(main, "Main", "EUR"), account(savings, "Savings", "EUR"))))
-
-	read(t, s, id, saved(savings, "long ago", model.StatusBooked, "2026-01-01"))
-	equal(t, stored(t, s, "traces", savings), "long ago\n")
-	equal(t, find(t, s, savings).TracedFrom, model.Date(""))
+	a := find(t, s, main)
+	equal(t, []any{a.FullRefused, a.CatchUp, a.LastRead, a.TracedFrom}, []any{false, false, before.LastRead, before.TracedFrom})
 }
 
 func TestOnlyTheOwnerNamesAnAccountOrChoosesItsIcon(t *testing.T) {
