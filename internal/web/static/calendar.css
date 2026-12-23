@@ -1,0 +1,226 @@
+/* The calendar a day is picked in: along the bottom of a phone, at its field on a computer. */
+.cal {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: none;
+}
+.cal-cover {
+  position: absolute;
+  inset: 0;
+  background: rgb(7 9 18/0.56);
+}
+.cal-card {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: 100%;
+  overflow: hidden auto;
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 30px 30px 0 0;
+  background: light-dark(#fff, #171a22);
+  box-shadow: 0 -12px 50px rgb(5 8 25/0.25);
+  outline: 0;
+  scrollbar-width: none;
+}
+.cal-at .cal-cover {
+  background: none;
+}
+.cal-at .cal-card {
+  inset: 0 auto auto 0;
+  left: var(--x);
+  top: var(--y);
+  padding: 8px 12px 10px;
+  border-radius: 22px;
+  background: light-dark(#fff, #1d212b);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 18px 50px rgb(5 8 25/0.28);
+  transform-origin: 50% var(--from);
+}
+.cal-head,
+.cal-grid {
+  width: 100%;
+  max-width: 420px;
+  margin-inline: auto;
+}
+.cal-at .cal-head,
+.cal-at .cal-grid {
+  width: 308px;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+.cal-head button {
+  flex: none;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--blue);
+  font-weight: 600;
+}
+.cal-head .cal-title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+  padding: 0 0 0 12px;
+  color: var(--ink);
+  font: 600 17px var(--head);
+  white-space: nowrap;
+}
+.cal-title svg {
+  color: var(--mute);
+  transition: rotate 0.3s var(--ease);
+}
+.cal-open svg {
+  rotate: 180deg;
+}
+.cal-head .cal-clear {
+  padding: 0 3px;
+  font-size: 15px;
+}
+.cal-turn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  transition: opacity 0.2s;
+}
+.cal-on svg {
+  transform: scaleX(-1);
+}
+.cal-turn[aria-disabled='true'] {
+  opacity: 0.3;
+  cursor: default;
+}
+.cal-head input.cal-typed,
+.cal-head input.cal-typed:focus {
+  flex: 1;
+  width: 0;
+  height: 40px;
+  margin: 0 8px 0 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--well);
+  box-shadow: 0 0 0 2px var(--blue);
+  font: 600 18px var(--head);
+}
+.cal-at .cal-head input.cal-typed {
+  background: var(--paper);
+}
+.cal-head input.cal-typed.bad {
+  box-shadow: 0 0 0 2px #d0381c;
+}
+/* As high whatever the month: its weeks, four to six of them, share the room. */
+.cal-grid {
+  height: 292px;
+}
+.cal-grid > * {
+  display: grid;
+  height: 100%;
+  grid-auto-rows: 1fr;
+}
+.cal-grid > .cal-days {
+  grid-template-rows: 28px;
+}
+.cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.cal-names {
+  align-items: center;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.cal-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 16px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.cal-cell:focus-visible {
+  outline: 0;
+}
+.cal-cell span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  transition:
+    background 0.15s,
+    scale 0.35s var(--pop);
+}
+.cal-cell:focus-visible span,
+.cal:has(.cal-typed:focus) .cal-cell[tabindex='0'] span {
+  outline: 3px solid var(--blue);
+  outline-offset: -1px;
+}
+@media (hover: hover) {
+  .cal-cell:not([aria-disabled]):hover span,
+  .cal-head button:not([aria-disabled='true']):hover {
+    background: var(--tint);
+  }
+}
+.cal-cell:not([aria-disabled]):active span {
+  scale: 0.92;
+}
+.cal-cell[aria-current] {
+  color: var(--blue);
+}
+.cal-cell[aria-current]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 11px);
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cal-cell[aria-disabled] {
+  color: var(--edge);
+  cursor: default;
+}
+.cal-cell[aria-selected='true'] {
+  color: #fff;
+}
+/* Clear of the blue it stands round. */
+.cal-cell[aria-selected='true']:focus-visible span,
+.cal:has(.cal-typed:focus) .cal-cell[aria-selected='true'][tabindex='0'] span {
+  outline-width: 2px;
+  outline-offset: 2px;
+}
+.cal-cell[aria-selected='true'] span,
+.cal-cell[aria-selected='true']:hover span {
+  background: #1d3fd1;
+}
+:is(.cal-months, .cal-years) .cal-row {
+  grid-template-columns: repeat(3, 1fr);
+}
+:is(.cal-months, .cal-years) .cal-cell span {
+  width: calc(100% - 12px);
+  max-width: 104px;
+  height: 52px;
+}
+:is(.cal-months, .cal-years) .cal-cell::after {
+  top: calc(50% + 14px);
+}
+@media (max-width: 380px) {
+  .cal-card {
+    padding-inline: 6px;
+  }
+}

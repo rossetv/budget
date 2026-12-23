@@ -1056,10 +1056,11 @@ input.switch:checked::after {
     padding-bottom: 24px;
   }
 }
-/* a day to pick: the written-out day on the field's look, the phone's own picker laid over it */
+/* a day to pick, written out on the field's look */
 .date {
   position: relative;
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1069,14 +1070,19 @@ input.switch:checked::after {
   border-radius: 14px;
   background: var(--paper);
   font-weight: 600;
+  text-align: left;
   transition:
     border-color 0.2s,
     box-shadow 0.2s;
 }
+.date:focus-visible,
+.date[aria-expanded='true'],
 .date:has(input:focus) {
+  outline: 0;
   border-color: var(--blue);
   box-shadow: 0 0 0 4px light-dark(rgb(29 63 209/0.14), rgb(147 170 255/0.2));
 }
+.date.bad,
 .date:has(input.bad) {
   border-color: #d0381c;
 }

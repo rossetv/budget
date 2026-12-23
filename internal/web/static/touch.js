@@ -23,6 +23,8 @@
     if (e.button || !e.isPrimary) return;
     // A slider takes the whole of its drag, however far it drifts.
     if (e.target.closest('input[type=range]')) return;
+    // The calendar lies over the sheet it was opened from.
+    if (e.target.closest('.cal')) return;
     const isMouse = e.pointerType === 'mouse';
     const on = (selector) => e.target.closest(selector);
     let kind = null;

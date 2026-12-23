@@ -866,7 +866,13 @@
     ];
     const list = choices('tracking', items, 'month');
     list.setAttribute('aria-label', 'Track from');
-    const date = h('input', { type: 'date', name: 'from', max: today, 'aria-label': 'First day' });
+    const date = kit.dateField({
+      name: 'from',
+      label: 'First day',
+      say: (of) => day(of, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+      empty: 'Choose a day',
+      about: () => ({ today, max: today, clear: false }),
+    });
     const other = h('.field.tall.other', { hidden: true }, date);
     list.addEventListener('change', () => {
       other.hidden = $('[name=tracking]:checked', list).value !== 'day';

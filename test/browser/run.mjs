@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import assets from './assets.mjs';
+import calendar from './calendar.mjs';
 import { findChrome, launchChrome, removeFolder, startDev, tempFolder } from './cdp.mjs';
 import goals from './goals.mjs';
 import home from './home.mjs';
@@ -24,7 +25,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, accounts, assets, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets };
+const parts = { home, calendar, accounts, assets, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -182,14 +183,26 @@ try {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
 
-  // dayFrom is the day a number of days from the one a date field stops at, or from today.
-  const dayFrom = (page, selector, days) =>
-    page.run(`(() => {
-      const input = top_().querySelector(${quoted(selector)});
-      const day = new Date((input.max || input.value || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');
-      day.setUTCDate(day.getUTCDate() + ${days});
-      return day.toISOString().slice(0, 10);
-    })()`);
+  // dayFrom is the day a number of days from the household's today.
+  const dayFrom = (page, days) =>
+    page.run(`kit.addDays(window.budget?.view.page?.today || new Date().toISOString().slice(0, 10), ${days})`);
+
+  // typeDay types a day where a calendar or its field has the focus, and presses Enter.
+  async function typeDay(page, words) {
+    await pressKey(page, words[0]);
+    await page.send('Input.insertText', { text: words.slice(1) });
+    await pressKey(page, 'Enter');
+  }
+
+  // pickDay types a day on a date field, which opens its calendar with it, and takes it there with Enter.
+  async function pickDay(page, selector, iso) {
+    const [year, month, dom] = iso.split('-');
+    const field = `[...document.querySelectorAll(${quoted(selector)})].at(-1)`;
+    await page.until(`!!${field} && !document.querySelector('.cal')`, selector);
+    await page.run(`${field}.focus()`);
+    await typeDay(page, `${dom}/${month}/${year}`);
+    await page.until(`!document.querySelector('.cal')`, `the calendar to take ${iso}`);
+  }
 
   // snap saves the screen as it stands, named by what it shows and by the size and theme.
   async function snap(page, name) {
@@ -619,10 +632,15 @@ try {
       Enter: { code: 'Enter', vk: 13 },
       Space: { code: 'Space', vk: 32, key: ' ' },
       ArrowDown: { code: 'ArrowDown', vk: 40 },
+      ArrowUp: { code: 'ArrowUp', vk: 38 },
+      PageUp: { code: 'PageUp', vk: 33 },
+      PageDown: { code: 'PageDown', vk: 34 },
+      Home: { code: 'Home', vk: 36 },
+      End: { code: 'End', vk: 35 },
       ArrowLeft: { code: 'ArrowLeft', vk: 37 },
       ArrowRight: { code: 'ArrowRight', vk: 39 },
     };
-    const { code, vk, key = name } = keys[name];
+    const { code, vk, key = name } = keys[name] || { code: `Digit${name}`, vk: name.charCodeAt(0) };
     for (const type of ['rawKeyDown', 'keyUp']) {
       await page.send('Input.dispatchKeyEvent', {
         type,
@@ -2584,8 +2602,8 @@ try {
     await inSettings(page);
     await tap(page, 'button.row', 'Tracking everything');
     await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
-    const from = await dayFrom(page, 'input[name=from]', -3);
-    await type(page, 'input[name=from]', from);
+    const from = await dayFrom(page, -3);
+    await pickDay(page, 'button[name=from]', from);
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the count of purchases to hide');
     const note = await page.run(`top_().querySelector('.note').innerText`);
     expect(/stay stored/.test(note) && /balance does not change/.test(note), `the note says: ${note}`);
@@ -2641,8 +2659,8 @@ try {
     async function newBudget(daysFromToday, amount) {
       await tap(page, 'button', 'Add a budget');
       await page.until(`heading_() === 'New budget'`, 'the new budget screen');
-      const first = await dayFrom(page, 'input[name=first]', daysFromToday);
-      await type(page, 'input[name=first]', first);
+      const first = await dayFrom(page, daysFromToday);
+      await pickDay(page, 'button[name=first]', first);
       await type(page, 'input[name=amount]', amount);
       await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
       await page.until(`!!top_().querySelector('.note') && !top_().querySelector('.note').hidden`, 'what the screen says of it');
@@ -2803,12 +2821,14 @@ try {
     };
     await check('the first day of a budget that cannot start from the beginning does not say it can', async () => {
       const page = await toNew();
-      await type(page, 'input[name=first]', '');
       expect(!/From the beginning/.test(await page.run(`top_().querySelector('.shown').textContent`)), 'the empty first day offers the beginning');
+      await pickDay(page, 'button[name=first]', '2026-10-05');
+      await page.run(`top_().querySelector('button[name=first]').click()`);
+      expect(!(await page.run(`!!document.querySelector('.cal-clear')`)), 'the first day can be cleared');
     });
     await check('the preview does not say a budget without an amount ends', async () => {
       const page = await toNew();
-      await type(page, 'input[name=first]', '2026-10-05');
+      await pickDay(page, 'button[name=first]', '2026-10-05');
       await type(page, 'input[name=amount]', '200');
       await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
       await page.until(`/Changes the \\d+/.test(top_().innerText)`, 'what the change would do');
@@ -2879,7 +2899,7 @@ try {
     // a later tracking start leaves more cards out, and says so
     await tap(page, 'button.row', 'Tracking from');
     await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
-    await type(page, 'input[name=from]', await dayFrom(page, 'input[name=from]', 0));
+    await pickDay(page, 'button[name=from]', await dayFrom(page, 0));
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the note');
     await page.run(`top_().querySelector('button.save').click()`);
     await page.until(`heading_() === 'Settings'`, 'Settings after the start');
@@ -4653,9 +4673,9 @@ try {
     await fits(page);
     await snap(page, 'setup-tracking');
     await tap(page, 'label', 'Another day');
-    await page.until(`!!top_().querySelector('input[name=from]')?.offsetParent`, 'the field for the day');
-    const from = await dayFrom(page, 'input[name=from]', -2);
-    await type(page, 'input[name=from]', from);
+    await page.until(`!!top_().querySelector('button[name=from]')?.offsetParent`, 'the field for the day');
+    const from = await dayFrom(page, -2);
+    await pickDay(page, 'button[name=from]', from);
     await snap(page, 'setup-tracking-day');
     await page.run(`top_().querySelector('form').requestSubmit()`);
 
@@ -4686,7 +4706,7 @@ try {
     // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
     withState, everyLook, check, open, finished, browser, phone, computer,
     // on a page
-    fits, expect, tap, pressKey, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
+    fits, expect, tap, pressKey, type, setField, dayFrom, typeDay, pickDay, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
