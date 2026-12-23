@@ -9,7 +9,8 @@ The admin can also limit how far back each member sees.
 | sees | its name, units and worth, the price chart, and the price's own growth by year and month |
 | never sees | purchases, sales, what you paid, fees, what you made, your growth, or that some units have no date |
 
-Nobody can tell who else holds the same fund.
+Nobody can tell who else holds the same fund. How soon a new holding's history comes does depend on how many
+holdings and different funds the household has, never on which.
 
 ## What leaves the server
 
