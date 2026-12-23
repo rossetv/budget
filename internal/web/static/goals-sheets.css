@@ -947,6 +947,12 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-sheet .money.gl-bad input {
   border-color: #d0381c;
 }
+.gl-wrong {
+  display: block;
+  margin-top: 7px;
+  font-size: 14px;
+  color: light-dark(#b3260b, #ff9c85);
+}
 
 /* What a redraw took from someone else's change. */
 .gl-took {
