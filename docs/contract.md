@@ -48,6 +48,12 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /sw.js` | site | anyone until claimed, then a person | | the service worker, from `static/sw.js` |
 | `GET /manifest.webmanifest` | site | anyone until claimed, then a person | | the web app manifest, from `static/manifest.webmanifest` |
 | `GET /api/period?ago=0` | site | person | | `PeriodPage` |
+| `GET /api/insights?range=week` | site | person | | `Insights`; `range` is `week` (the default) or `month`, anything else is 400 `bad-request` with field `range` |
+| `GET /api/insights/top?range=week` | site | person | | `InsightsTop`: the biggest categories and places; `range` as above |
+| `GET /api/insights/categories?range=week` | site | person | | `InsightsCategories`; `range` as above |
+| `GET /api/insights/places?range=week` | site | person | | `InsightsPlaces`; `range` as above |
+| `GET /api/insights/purchases?range=week&category=3` | site | person | | `InsightsPurchases` of a category, 0 being uncategorised; or `place=<key>` for a place. Exactly one of the two, else 400 `bad-request` with field `category`; 404 for a category that does not exist or a place with no purchases in the range |
+| `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
 | `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
@@ -136,6 +142,10 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - A member removed (`DELETE /api/people/{id}`) takes their plan and the things they kept by hand. Their
   accounts go back to the admin: one that counts stays as it is, the others lose the notes, receipts and
   categories on their entries.
+- The insights figures are the household's, without who paid; `/api/insights/day` answers 403 `out-of-reach` for a day before the person's look-back, as `Period` does.
+- A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
+- Every insights page and the day sheet are in one currency: the person's own when every day the pages read has a rate (both ranges and the week before), else the account's. The hero's `spent` and the lists' `total` are the same figure. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it.
+- `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
 - Every other error under `/api` is a `Problem`, but for a refused plan line and `excluded` on a locked row, which are sentences as text. After a 204 the page reads again what it shows.

@@ -189,6 +189,41 @@ func earlier(s shown) {
 	s.leftOver(5, func(c model.Cents) bool { return c == 0 })
 }
 
+func insightsWeeks(s shown) {
+	s.is("a week early on spent more than its budget", s.rules.Period(4).LeftOver != nil && *s.rules.Period(4).LeftOver < 0)
+	for _, ago := range []int{1, 2, 3} {
+		s.leftOver(ago, func(c model.Cents) bool { return c > 0 })
+	}
+	days := map[model.Date]bool{}
+	merchants := map[string]int{}
+	var refund bool
+	for _, p := range s.rules.Spending() {
+		if p.Excluded {
+			continue
+		}
+		refund = refund || p.As == model.FlowRefund
+		if p.As != model.FlowSpending {
+			continue
+		}
+		days[p.Day()] = true
+		merchants[p.Other.Name]++
+	}
+	repeats, quiet := 0, 0
+	for _, n := range merchants {
+		if n > 1 {
+			repeats++
+		}
+	}
+	for ago := 0; ago < 56; ago++ {
+		if !days[s.rules.Today().AddDays(-ago)] {
+			quiet++
+		}
+	}
+	s.is("a refund is among the purchases", refund)
+	s.is("many merchants are visited more than once", repeats >= 10)
+	s.is("a few days have nothing spent", quiet >= 3)
+}
+
 func oneOfEach(s shown) {
 	s.pace(model.PaceLeft)
 	now := s.rules.Now()
@@ -416,6 +451,7 @@ var promises = map[string]func(shown){
 		s.is("no top-up is waited for", s.page().Period.Now.Expected == nil)
 		s.is("a row is the budget's top-up", slices.ContainsFunc(s.rows(), func(p model.Purchase) bool { return p.TopUp }))
 	},
+	"insights":  insightsWeeks,
 	"purchases": oneOfEach, "debit": oneOfEach, "transfer": oneOfEach, "refund": oneOfEach,
 	"earlier": earlier, "earlier-1": earlier, "earlier-2": earlier, "earlier-3": earlier, "earlier-4": earlier, "earlier-5": earlier,
 

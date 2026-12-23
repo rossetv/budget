@@ -179,7 +179,7 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 		return model.PeriodSum{}
 	}
 	p := r.periods[len(r.periods)-1-ago]
-	sum := model.PeriodSum{Period: p.Period, Budget: p.budget}
+	sum := r.Frame(ago)
 	for _, s := range r.spending {
 		if s.Day() >= p.First && s.Day() <= p.Last {
 			sum.Spent += s.Spent()

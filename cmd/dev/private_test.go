@@ -119,6 +119,12 @@ var routeAnswers = map[string]routeAnswer{
 	"GET /api/limits":                    {reads: []string{"/api/limits"}, none: "the household's categories"},
 	"PUT /api/limits/{category}":         {none: "the household's categories"},
 	"DELETE /api/limits/{category}":      {none: "the household's categories"},
+	"GET /api/insights":                  {reads: []string{"/api/insights", "/api/insights?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/top":              {reads: []string{"/api/insights/top", "/api/insights/top?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/categories":       {reads: []string{"/api/insights/categories", "/api/insights/categories?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/places":           {reads: []string{"/api/insights/places", "/api/insights/places?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/purchases":        {reads: []string{"/api/insights/purchases?category={category}", "/api/insights/purchases?range=month&category=0"}, probes: []probe{{kind: "payee", path: "/api/insights/purchases?range=month&place={}"}}},
+	"GET /api/insights/day":              {reads: []string{"/api/insights/day?date=2027-02-10"}, none: "takes a day"},
 	"GET /api/trends":                    {reads: []string{"/api/trends", "/api/trends?by=month", "/api/trends?category={category}"}, none: "the household's categories"},
 	"GET /api/search":                    {reads: []string{"/api/search", "/api/search?page=1", "/api/search?q=e", "/api/search?q=a", "/api/search?min=1", "/api/search?person={person}", "/api/search?category={category}"}, probes: []probe{{kind: "word", path: "/api/search?q={}"}, {kind: "payee", path: "/api/search?q={}"}, {kind: "amount", path: "/api/search?q={}"}}},
 	"GET /api/rules":                     {reads: []string{"/api/rules"}, none: "the household's rules"},
@@ -258,6 +264,9 @@ var excuses = []excuse{
 	{where: "GET /api/tickers", text: "EXBF.AMS", why: "the price source lists it for anyone"},
 	{where: "GET /api/tickers", text: "SMEN.DEX", why: "the price source lists it for anyone"},
 	{where: "tool find_ticker", text: "EXBF.AMS", why: "the price source lists it for anyone"},
+	{where: "GET /api/insights", text: "2027-02-07", why: "the last day of a calendar week, which is named whatever was paid in it"},
+	{where: "GET /api/insights/categories", text: "2027-02-07", why: "the last day of a calendar week, which is named whatever was paid in it"},
+	{where: "GET /api/insights/purchases", text: "2027-02-07", why: "the last day of a calendar week, which is named whatever was paid in it"},
 }
 
 // secret is one value that would tell the walker something private exists.

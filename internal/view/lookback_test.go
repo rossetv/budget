@@ -119,10 +119,12 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 			case reflect.TypeFor[model.Date]():
 				values = []any{model.Date(""), model.Date("2027-02-20"), model.Date("2027-04-20")}
 			case reflect.TypeFor[string]():
-				for _, id := range ids {
+				for _, id := range append(slices.Clone(ids), "corner grocer") {
 					values = append(values, id)
 				}
 				values = append(values, "main", "savings", "corner") // the walked households' accounts, and words their payments match
+			case reflect.TypeFor[model.InsightsRange]():
+				values = []any{model.InsightsWeek, model.InsightsMonth}
 			case reflect.TypeFor[Filter]():
 				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
 			case reflect.TypeFor[int64]():

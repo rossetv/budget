@@ -9,13 +9,16 @@
   let from = null; // the row the sheet grew out of
   let motions = [];
   let watchers = [];
+  let frame = 0;
   let closing = false;
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
+  let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
 
   function unwatch() {
     for (const watcher of watchers) watcher.disconnect();
     watchers = [];
+    cancelAnimationFrame(frame);
   }
 
   const under = () => budget.stack.at(-1)?.el || home;
@@ -26,11 +29,13 @@
 
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
   // grows out of it, and its picture, name and amount fly to their new places.
-  function raise(parts, { row = null, role = 'dialog' } = {}) {
+  function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
+    // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
+    const swap = !sheet.hidden && !closing && !row;
     shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
-    const dim = h('.dim', { onclick: () => shut() });
+    const dim = swap ? $('.dim', sheet) : h('.dim', { onclick: () => shut() });
     const slab = h('.slab');
     // The title stays above the scrolling body, so it and Close are always in reach.
     const [heading, ...rest] = parts;
@@ -44,19 +49,41 @@
       h('.sheet-head', heading),
       body,
     );
+    if (cls) panel.classList.add(...cls.split(' '));
     const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row)?.getBoundingClientRect());
     const start = row?.getBoundingClientRect();
-    from = row || document.activeElement;
-    sheet.replaceChildren(dim, panel);
+    if (swap) {
+      $('.panel', sheet).replaceWith(panel);
+      motions.filter((motion) => !shared.has(motion)).forEach((motion) => motion.cancel());
+      motions = motions.filter((motion) => shared.has(motion));
+    } else {
+      from = row || document.activeElement;
+      sheet.replaceChildren(dim, panel);
+      motions = [];
+      shared = new Set();
+    }
     sheet.hidden = false;
     hold(true);
     closing = false;
     unwatch();
     const syncBody = () => body.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 1);
     syncBody();
+    // The body's own box stays put when its content grows, so each child is watched too. Bars that grow by
+    // a transform change no box at all: the body is measured again once the animations in it end.
     const resizing = new ResizeObserver(syncBody);
-    resizing.observe(panel);
-    const changing = new MutationObserver(syncBody);
+    const sizes = () => {
+      for (const motion of panel.getAnimations({ subtree: true })) motion.finished.then(syncBody, () => {});
+      resizing.disconnect();
+      resizing.observe(panel);
+      resizing.observe(body);
+      for (const child of body.children) resizing.observe(child);
+    };
+    sizes();
+    frame = requestAnimationFrame(sizes);
+    const changing = new MutationObserver(() => {
+      sizes();
+      syncBody();
+    });
     changing.observe(panel, {
       subtree: true,
       childList: true,
@@ -66,12 +93,18 @@
     });
     watchers = [resizing, changing];
     document.fonts?.ready.then(syncBody);
+    body.addEventListener('load', syncBody, true);
 
     const isWide = wide();
     const base = { fill: 'both', easing: EASE, duration: 520 };
     const end = panel.getBoundingClientRect();
-    motions = [
-      move(dim, [{ opacity: 0 }, { opacity: 1 }], { ...base, easing: 'ease-out', duration: 380 }),
+    const open = (motion) => {
+      motions.push(motion);
+      return motion;
+    };
+    const once = (motion) => shared.add(open(motion));
+    if (!swap) once(move(dim, [{ opacity: 0 }, { opacity: 1 }], { ...base, easing: 'ease-out', duration: 380 }));
+    open(
       move(
         slab,
         start
@@ -86,9 +119,9 @@
           : [{ transform: 'translateY(100%)' }, { transform: 'none' }],
         { ...base, duration: isWide ? 460 : 500 },
       ),
-    ];
-    if (!isWide) {
-      motions.push(
+    );
+    if (!isWide && !swap) {
+      once(
         move(
           under(),
           [
@@ -100,7 +133,7 @@
       );
       // What lies under a page must not show beside it once it is smaller.
       const veil = budget.stack.at(-1)?.veil;
-      if (veil) motions.push(move(veil, [{ opacity: 0.34 }, { opacity: 1 }], { ...base, duration: 200 }));
+      if (veil) once(move(veil, [{ opacity: 0.34 }, { opacity: 1 }], { ...base, duration: 200 }));
     }
     if (row) {
       row.classList.add('lifted');
@@ -1028,5 +1061,5 @@
     });
   }
 
-  Object.assign(budget, { sheet, details, ask, shut, drag, drop });
+  Object.assign(budget, { sheet, raise, details, ask, shut, drag, drop });
 }

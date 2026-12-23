@@ -1,0 +1,418 @@
+/* The insights page: the week or the month against the budget. */
+.insights {
+  --p: 0;
+  --y: 0px;
+  --fast: light-dark(#b5360b, #ff9c85);
+  --now: light-dark(#d6defc, #2a3350);
+  position: relative;
+  color: var(--ink);
+}
+.insights .ins-hero {
+  position: relative;
+  height: var(--lead, 339px);
+  color: #fff;
+  overflow: hidden;
+}
+.insights .ins-hero > * {
+  position: absolute;
+}
+.insights .ins-hero > .sky {
+  inset: 0;
+}
+.ip-title {
+  left: 24px;
+  top: 22px;
+}
+.ip-title h1 {
+  margin: 0;
+  font: 500 17px/24px var(--text);
+}
+.ip-sub {
+  font-size: 14px;
+  line-height: 22px;
+  opacity: 0.84;
+}
+.insights .ins-back,
+.insights .ip-me {
+  top: 22px;
+}
+.insights .ins-back {
+  width: 46px;
+  height: 46px;
+}
+.ip-me {
+  right: 22px;
+}
+.ip-me .me {
+  transform: none;
+}
+.ins-back {
+  right: 77px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: rgb(255 255 255/0.9);
+  color: #1d3fd1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 3px 12px rgb(0 0 0/0.18);
+}
+.ins-back:active {
+  scale: 0.92;
+}
+.ip-big {
+  left: 23px;
+  top: 72px;
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  font: 600 var(--fs, 76px) / 1.1 var(--head);
+}
+.ip-big small {
+  font-size: 0.5em;
+}
+.ip-about {
+  color: var(--mute);
+  margin-right: 0.1em;
+}
+.insights .ins-hero .ip-about {
+  color: rgb(255 255 255/0.62);
+}
+.ip-rings {
+  left: 24px;
+  top: 178px;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 7), 36px);
+  gap: 8px;
+  height: 36px;
+}
+.ip-rings.ip-wait .ip-ring {
+  opacity: 0;
+}
+.ip-ring {
+  width: 36px;
+  height: 36px;
+  display: block;
+  fill: none;
+  stroke-width: 3;
+}
+.ip-ring circle {
+  stroke: #fff;
+}
+.ip-ring path {
+  stroke: #1d3fd1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: none;
+}
+.ip-ring.ip-under circle {
+  fill: #fff;
+}
+.ip-ring.ip-under path {
+  display: inline;
+}
+.ip-ring.ip-over circle {
+  stroke: var(--extra);
+}
+.ip-ring.ip-current circle {
+  stroke: rgb(255 255 255/0.55);
+  stroke-dasharray: 4 4;
+}
+.ip-ring.ip-future circle,
+.ip-ring.ip-hidden circle {
+  stroke: rgb(255 255 255/0.28);
+  stroke-dasharray: 4 4;
+}
+.ip-lines {
+  left: 24px;
+  right: 24px;
+  top: 232px;
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+.ip-lines > div {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+.ip-lines dt {
+  flex: 1;
+}
+.ip-lines dd {
+  margin: 0;
+  font: 600 17px/1.1 var(--head);
+}
+.ip-of {
+  font-weight: 500;
+  opacity: 0.8;
+}
+.ip-rings.open,
+.ip-lines.open {
+  cursor: pointer;
+}
+
+.insights .ins-panel {
+  position: relative;
+  z-index: 1;
+  display: block;
+  margin-top: -28px;
+  padding: 18px 24px 34px;
+  background: var(--paper);
+  border-radius: 28px 28px 0 0;
+}
+.ip-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--well);
+}
+.ip-range button {
+  height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--mute);
+  font-weight: 500;
+  font-size: 15px;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.ip-range button[aria-pressed='true'] {
+  background: var(--lift);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(10 14 40/0.14);
+}
+.insights section {
+  margin-top: 22px;
+}
+.insights .ip-where {
+  margin-top: 28px;
+}
+.ip-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 8px 0 6px;
+}
+.ip-hd h3 {
+  margin: 0;
+  font: 600 17px var(--head);
+}
+.ip-hd span {
+  color: var(--mute);
+  font: 500 15px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.ip-bars {
+  position: relative;
+  height: 132px;
+  margin-top: 12px;
+}
+.ip-budget {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 96px;
+  border-top: 1.5px dashed var(--edge);
+}
+.ip-cols,
+.ip-labels {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr));
+  gap: 9px;
+}
+.ip-cols {
+  position: absolute;
+  inset: 0;
+  align-items: end;
+}
+.ip-bar {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform-origin: bottom;
+}
+.ip-bar.open {
+  cursor: pointer;
+}
+.ip-bar i {
+  display: block;
+}
+.ip-bar .top {
+  height: var(--o);
+  background: var(--extra);
+  border-radius: 5px 5px 0 0;
+}
+.ip-bar .base {
+  height: var(--b);
+  background: var(--blue);
+  border-radius: 5px 5px 3px 3px;
+}
+.ip-bar.capped .base {
+  border-radius: 0 0 3px 3px;
+}
+.ip-bar.ip-current .base {
+  background: var(--now);
+}
+.ip-bar.ip-future .base,
+.ip-bar.ip-hidden .base {
+  background: var(--well);
+}
+.ip-labels {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--mute);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ip-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.ip-sort {
+  padding: 4px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.ip-list {
+  min-height: 232px;
+}
+.ip-empty {
+  padding: 18px 0;
+  font-size: 15px;
+  color: var(--mute);
+}
+.ip-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+}
+.ip-row:first-child {
+  border-top-color: transparent;
+}
+.ip-tile {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--well);
+  display: grid;
+  place-items: center;
+}
+.ip-tile.initial {
+  font: 600 15px var(--head);
+  color: var(--blue);
+}
+.ip-what {
+  display: flex;
+  flex-direction: column;
+}
+.ip-name {
+  font-weight: 500;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ip-sum {
+  font-size: 13px;
+  color: var(--mute);
+  white-space: nowrap;
+}
+.ip-amt {
+  font: 500 14px/1.35 var(--head);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ip-sum b {
+  font-weight: 600;
+}
+.ip-sum b.hot {
+  color: var(--fast);
+}
+.ip-all {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--blue);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* a computer's window: the hero as a card on the left, the panel beside it */
+@container app (min-width:760px) and (min-height:560px) {
+  .insights {
+    display: grid;
+    grid-template-columns: 420px minmax(0, 1fr);
+    height: 100cqh;
+  }
+  .insights .ins-hero {
+    margin: 14px 0 14px 14px;
+    height: calc(100cqh - 28px);
+    border-radius: 26px;
+  }
+  /* the card is 14px wider than the week's caption, so what hangs from its right edge sits 14px further out */
+  .ip-title {
+    left: 28px;
+    top: 26px;
+  }
+  .insights .ins-back,
+  .insights .ip-me {
+    top: 24px;
+  }
+  .ip-me {
+    right: 38px;
+  }
+  .ins-back {
+    right: 93px;
+  }
+  .ip-big {
+    left: 26px;
+    top: calc(50cqh - 150px);
+    font-size: var(--fs, 88px);
+  }
+  .ip-rings {
+    left: 28px;
+    top: calc(50cqh - 24px);
+  }
+  .ip-lines {
+    left: 28px;
+    right: 28px;
+    top: calc(50cqh + 44px);
+  }
+  .insights .ins-panel {
+    margin: 0;
+    border-radius: 0;
+    padding: 28px 40px 28px;
+    align-self: start;
+    max-height: 100cqh;
+    max-width: 760px;
+    width: 100%;
+    justify-self: center;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .insights .ins-panel::-webkit-scrollbar {
+    display: none;
+  }
+}

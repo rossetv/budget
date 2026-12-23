@@ -11,6 +11,8 @@ import accounts from './accounts.mjs';
 import assets from './assets.mjs';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
 import home from './home.mjs';
+import insights from './insights.mjs';
+import insightsSheets from './insights-sheets.mjs';
 import plan from './plan.mjs';
 import planline from './planline.mjs';
 import prices from './prices.mjs';
@@ -22,7 +24,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, accounts, assets, prices, plan, planline };
+const parts = { home, accounts, assets, prices, plan, planline, insights, 'insights-sheets': insightsSheets };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -633,8 +635,7 @@ try {
         type,
         key,
         code,
-        windowsVirtualKeyCode: vk,
-        nativeVirtualKeyCode: vk,
+        windowsVirtualKeyCode: vk, // no native code: each system numbers its keys its own way
         modifiers: shift ? 8 : 0,
       });
     }
@@ -4384,7 +4385,7 @@ try {
     // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
     withState, everyLook, check, open, finished, browser, phone, computer,
     // on a page
-    fits, expect, tap, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
+    fits, expect, tap, pressKey, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,

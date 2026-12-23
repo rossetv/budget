@@ -63,7 +63,9 @@ export async function launchChrome(path) {
     chrome.kill();
     return new Promise((resolve) => {
       chrome.once('exit', () => {
-        rmSync(profile, { recursive: true, force: true });
+        try {
+          rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        } catch {}
         resolve();
       });
     });
