@@ -389,6 +389,44 @@ func TestTheLastPurchaseOfAHoldingWithNoCountCanBeRemoved(t *testing.T) {
 	}
 }
 
+func TestAHoldingThatStandsAtNothingCanStillBeChangedAndCounted(t *testing.T) {
+	t.Parallel()
+	h, _ := heldFund(t)
+	h.with(dayRates{day: "2027-04-20"})
+	id := h.addShares("", "EUR", unit)
+	bought := h.add(id, buy("2027-04-12", unit, 1)).Added[0]
+	_, err := h.ClearCount(t.Context(), h.alex, id, false)
+	h.must(err)
+	_, err = h.RemoveMove(t.Context(), h.alex, id, bought, false)
+	h.must(err)
+	in := model.AssetInput{Kind: model.AssetShares, Name: "Renamed", Currency: "EUR", Price: 11_000_000}
+	in, err = h.CheckChange(t.Context(), h.alex, id, in)
+	h.must(err)
+	h.must(h.store.ChangeAsset(t.Context(), h.alex, id, in))
+	if got := h.page(h.alex, id).Asset; got.Name != "Renamed" || *got.Price != 11_000_000 || got.Units != 0 {
+		t.Errorf("got %s", h.json(got))
+	}
+	c, err := h.SetCount(t.Context(), h.alex, id, 3*unit, "2027-04-20", false)
+	h.must(err)
+	if c.Held != 3*unit {
+		t.Errorf("got %s", h.json(c))
+	}
+}
+
+func TestOnlySharesAtNothingAlreadyMayBeKeptAtNothing(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	cash, err := h.store.AddAsset(t.Context(), h.alex, model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR", SetOn: "2027-04-10"})
+	h.must(err)
+	for _, of := range []string{id, cash} {
+		_, err := h.CheckChange(t.Context(), h.alex, of, model.AssetInput{Kind: model.AssetShares, Name: "x", Currency: "EUR", Price: 1})
+		var f *model.FieldError
+		if !errors.As(err, &f) || f.Field != "units" {
+			t.Errorf("%s: got %v", of, err)
+		}
+	}
+}
+
 func TestAHoldingTooLargeToSumStillOpensAndCanBeRepaired(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "2027-04-20T12:00:00Z")

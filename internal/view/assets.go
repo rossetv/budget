@@ -48,7 +48,8 @@ func (v *View) CheckChange(ctx context.Context, p model.Person, id string, in mo
 		return in, err
 	}
 	// Only the owner's: a refusal over the moves would tell anybody else that there are some.
-	if !slices.ContainsFunc(stored, func(a model.Asset) bool { return a.ID == id && a.Owner == s.me.ID }) {
+	i := slices.IndexFunc(stored, func(a model.Asset) bool { return a.ID == id && a.Owner == s.me.ID })
+	if i < 0 {
 		return in, model.ErrNotFound
 	}
 	ledgers, err := v.store.Ledgers(ctx, s.me)
@@ -62,6 +63,10 @@ func (v *View) CheckChange(ctx context.Context, p model.Person, id string, in mo
 			return in, model.ErrUnitsFixed
 		}
 		in.Counted = l.Counted
+	}
+	// Shares that came down to nothing stay, so they can still be renamed and priced: CheckAsset is told as much.
+	if stored[i].Kind == model.AssetShares && l.Counted == 0 && in.Counted == 0 {
+		in.HasMoves = true
 	}
 	return v.CheckAsset(ctx, p, in)
 }

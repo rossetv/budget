@@ -374,6 +374,18 @@ func TestTheCountOfAHoldingIsSetAndCleared(t *testing.T) {
 	}
 }
 
+func TestSharesAtNothingCanBeRenamedAndRepriced(t *testing.T) {
+	t.Parallel()
+	s := assetSite(t)
+	path, move := boughtShares(t, s)
+	changeIn(t, s.do(t, "PUT", path+"/count", alex, `{"clear":true}`))
+	changeIn(t, s.do(t, "DELETE", path+"/moves/"+move, alex, `{}`))
+	w := s.do(t, "PUT", path, alex, `{"kind":"shares","name":"Fund","currency":"EUR","price":30000000,"units":0}`)
+	if w.Code != http.StatusNoContent {
+		t.Errorf("got %d %q", w.Code, w.Body.String())
+	}
+}
+
 func TestAHoldingsUnitsAndTickerStayUnderPurchases(t *testing.T) {
 	t.Parallel()
 	s := assetSite(t)
