@@ -2,8 +2,8 @@
 
 ![Who sees what: everyone sees the shared budget; Alex's savings, shared with Sam, are seen by Alex and Sam; Sam's own account is seen by Sam, and the admin sees only its name; Sam's plan, shares and cash are seen by Sam; whoever runs the server can read everything](privacy.svg)
 
-A name or icon given to an account is seen only by those who see the account. Everyone sees every goal. The admin
-can also limit how far back each member sees.
+A name or icon given to an account is seen only by those who see the account. Everyone sees every goal. The name
+of a removed person stays in the history of goals. The admin can also limit how far back each member sees.
 
 | Someone you share a holding of shares with | |
 |---|---|
