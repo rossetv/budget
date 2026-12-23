@@ -426,7 +426,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   stays there:
   - `held`: its save is stored. The same request sent again stores nothing and is answered with `replay`; another
     request with it is 409 `used`. Both carry `stored`, what the token's own save stored: its
-    `kind`, the goal, and the amount moved or the saving set.
+    `kind`, the goal, and the amount moved or the saving set, with the day it holds from: while that is to come,
+    the first the goals can save from.
   - `void`: it saved nothing and never will, as its save was refused or was settled before it came. A save sent
     with it is 409 `void`.
 

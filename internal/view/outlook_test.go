@@ -215,3 +215,22 @@ func TestGoalsASavingIsLoweredWhileNoBudgetCoversTheNextDays(t *testing.T) {
 		})
 	}
 }
+
+func TestGoalsASaveSaysTheDayThatSavingReallyStarts(t *testing.T) {
+	t.Parallel()
+	h := budgeted(t, "2026-05-13", budgetOf("", 15000, model.Weekly, 1), budgetOf("2026-06-01", 20000, model.Weekly, 1))
+	h.onDay("2026-05-20")
+	h.edit(model.BudgetEdit{Op: model.BudgetOpRemove})
+	starts := h.goals(h.alex).First
+	g := thing("Canoe", 90000)
+	g.Saving, g.Token = 2000, "a token long enough"
+	added, err := h.AddGoal(t.Context(), h.alex, g)
+	h.must(err)
+	settled, err := h.SettleGoalToken(t.Context(), h.alex, g.Token)
+	h.must(err)
+	for how, stored := range map[string]*model.GoalStored{"the save": added.Stored, "asked again": settled.Stored} {
+		if starts != "2026-06-01" || stored.From != starts {
+			t.Errorf("%s says from %s, and the page %s", how, stored.From, starts)
+		}
+	}
+}

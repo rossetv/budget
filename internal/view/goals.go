@@ -655,8 +655,12 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 	return out, used
 }
 
-// show puts what was stored in the person's currency, unless its goal is in another than the budget.
+// show puts what was stored in the person's currency, unless its goal is in another than the budget, and dates a saving
+// still to come by the first period that can save, as the page does.
 func (s goalSight) show(o *model.GoalStored) {
+	if first, _, budget := s.goalRules.GoalsDay().NextSaving(); budget != nil && o.From > s.goalRules.Today() {
+		o.From = max(o.From, first)
+	}
 	if o.Currency == s.own {
 		o.Currency, o.Amount, o.Saving = s.conv.currency(s.own), s.conv.cents(o.Amount), s.conv.cents(o.Saving)
 	}
