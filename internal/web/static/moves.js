@@ -537,15 +537,26 @@
       });
     }
 
+    // Once for all the pasted days that could be read the other way round.
+    const dayNote = h('p.hint', { role: 'status', hidden: true });
+    function daysNote() {
+      const found = rows.find((row) => row.twoWays)?.twoWays;
+      dayNote.hidden = !found;
+      if (!found) return;
+      const order = monthFirst() ? 'month/day/year' : 'day/month/year';
+      const said = day(found.day, { day: 'numeric', month: 'long', year: 'numeric' });
+      dayNote.textContent = `Days were read as ${order}, so ${found.text} is ${said}. Check them.`;
+    }
+
     function takeOut(row) {
       rows.splice(rows.indexOf(row), 1);
       row.el.remove();
+      daysNote();
     }
 
     // { date } for a row of one's own; { cells, line } for a pasted one.
     function newRow({ date, cells, line }) {
       const row = { pasted: !!cells };
-      let checkDay = '';
       let typedDay = '';
       let units = '';
       let price = '';
@@ -557,7 +568,7 @@
         date = read?.day || '';
         typedDay = read ? '' : text;
         if (!whole) [, units, price = ''] = cells;
-        if (read?.twoWays) checkDay = `Pasted as ${text}. Check it is ${dayWords(read.day)}.`;
+        if (read?.twoWays) row.twoWays = { text, day: read.day };
       }
       row.date = typedDay
         ? h('input', { type: 'text', autocomplete: 'off', value: typedDay })
@@ -567,7 +578,6 @@
       row.own = !!price;
       row.of = h('small.mv-of', { hidden: true });
       row.wrong = h('small.wrong', { role: 'alert', hidden: true });
-      row.check = h('small.mv-check', { hidden: !checkDay }, checkDay);
       row.known = h('small.mv-known', { hidden: true }, 'Already here, so it is not added again');
       row.out = h(
         'button.mv-out',
@@ -584,7 +594,7 @@
         },
         icons.cross(),
       );
-      row.el = h('.mv-row', row.date, row.units, row.price, row.out, row.of, row.wrong, row.check, row.known);
+      row.el = h('.mv-row', row.date, row.units, row.price, row.out, row.of, row.wrong, row.known);
       row.price.addEventListener('input', () => {
         row.own = true;
         // A field's description is read out even where it is hidden.
@@ -592,7 +602,8 @@
         row.of.textContent = '';
       });
       const changed = () => {
-        row.check.hidden = true;
+        row.twoWays = null;
+        daysNote();
         if (!row.price.value) row.own = false;
         fill(row);
       };
@@ -699,6 +710,7 @@
       if (used.length + copied.length > MOST) return say(tooMany(used.length + copied.length));
       for (const row of rows.filter(blank)) takeOut(row);
       for (const line of copied) newRow({ cells: cellsOf(line), line });
+      daysNote();
       label();
       say('');
       form.dataset.changed = '';
@@ -712,6 +724,7 @@
       { novalidate: true },
       again,
       h('p.ask', 'Type them, or paste rows from a spreadsheet.'),
+      dayNote,
       h('.mv-row.mv-top', { 'aria-hidden': 'true' }, h('span', 'Day'), h('span', 'How many'), h('span', 'Price')),
       list,
       another,

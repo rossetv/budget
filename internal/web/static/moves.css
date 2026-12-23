@@ -76,7 +76,6 @@ input.mv-day.bad,
   text-align: right;
 }
 .mv-of,
-.mv-check,
 .mv-known {
   color: var(--mute);
 }
