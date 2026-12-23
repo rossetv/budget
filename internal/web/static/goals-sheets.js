@@ -141,8 +141,17 @@
       !out && h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
     );
     before.before(mark);
+    if (adrift()) $('button', mark)?.focus();
   }
-  const unmark = (root) => $('.gl-failed', root)?.remove();
+  // Nothing in particular has the focus: what had it is gone or greyed out.
+  const adrift = () => document.activeElement === document.body || !!document.activeElement?.matches('#sheet .panel');
+  // A Retry that goes takes the focus with it, so it waits on the sheet meanwhile.
+  function unmark(root) {
+    const mark = $('.gl-failed', root);
+    if (!mark) return;
+    if (mark.contains(document.activeElement)) mark.closest('.panel').focus({ preventScroll: true });
+    mark.remove();
+  }
   // Says that the goal a sheet is about is here no more, and closes it.
   function gone(failure = new kit.Failure('not-found')) {
     toast(kit.words(failure));
@@ -911,14 +920,29 @@
     let drawn = found; // the row it is drawn from, which saves go by
     let seen = ''; // that row and Extra, as drawn
     let all = null; // the whole history, once asked for
+    let last = ''; // which of its controls had the focus, to give it back after a redraw
     const title = heading(found.name);
     const noted = h('small.bankname');
+
+    function note() {
+      const at = document.activeElement;
+      if (body.contains(at) && !at.closest('.gl-failed')) last = at.closest('.gl-bpace') ? 'pace' : at.dataset.k || '';
+    }
+    // Focus left on nothing by what was drawn anew goes to what stands for it now. The pace's button goes with its
+    // save, so the slider stands for it, which brings up no keyboard.
+    function regain() {
+      if (!adrift()) return;
+      const at = $(`[data-k="${last}"]:enabled`, body) || (last === 'pace' && $('.gl-range:enabled', body));
+      (at || body.closest('.panel'))?.focus({ preventScroll: true });
+      if (at && at.matches(':focus-visible')) at.scrollIntoView({ block: 'nearest' });
+    }
 
     // One save at a time. after is where the mark of a failed one goes, request what is sent, stands whether what it
     // asks is there, again what tries it again where that is not simply the same request.
     async function save(after, request, stands, { said, again } = {}) {
       if (busy) return;
       busy = true;
+      note();
       unmark(body);
       body.setAttribute('aria-busy', 'true');
       let answer;
@@ -981,9 +1005,14 @@
       if (!goal.moreHistory || all) return list;
       const more = h('button.btn.wide', { type: 'button', onclick: older }, h('span', 'More'));
       async function older() {
+        const focused = document.activeElement === more;
         more.disabled = true;
         await fetchAll();
-        if (!all) return (more.disabled = false);
+        if (!all) {
+          more.disabled = false;
+          if (focused) more.focus({ preventScroll: true });
+          return;
+        }
         if (!more.isConnected) return;
         const whole = history(goal, all);
         list.replaceWith(whole);
@@ -1222,7 +1251,7 @@
 
     function fill(goal, draft) {
       plan = null;
-      const at = body.contains(document.activeElement) && document.activeElement.dataset.k;
+      note();
       const d = data();
       code = d.currency.code;
       drawn = goal;
@@ -1263,7 +1292,7 @@
           leave,
         ].filter(Boolean),
       );
-      if (at) ($(`[data-k="${at}"]:enabled`, body) || body.closest('.panel'))?.focus({ preventScroll: true });
+      regain();
     }
 
     fill(found);
