@@ -358,6 +358,26 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await run('shares-history', 'a preview that cannot be worked out says why', async (dev) => {
+    const { page, id } = await on(dev);
+    await onPage(page, 'holding-buy/');
+    await put(page, 'input[name=units]', '90000000');
+    await put(page, 'input[name=price]', '9000000000');
+    await summed(page, 'Too large');
+    await summed(page, 'Those figures are too large to add up.');
+
+    await page.run(`window.real_ = window.fetch; window.fetch = () => Promise.reject(new TypeError('gone'))`);
+    await put(page, 'input[name=price]', '100');
+    await summed(page, 'The site can’t be reached.');
+
+    await page.run('window.fetch = window.real_');
+    const [status] = await ask(page, 'DELETE', `/api/assets/${id}`);
+    expect(status === 204, `removing answered ${status}`);
+    await put(page, 'input[name=units]', '2');
+    await summed(page, 'That is no longer here.');
+    await finished(page, ['400', '404']);
+  });
+
   // ---- several at once
 
   await run('shares-history', 'several rows run a month apart, and 31 January is followed by the end of February', async (dev) => {
@@ -371,6 +391,18 @@ export default async function holding(helpers) {
     expect(days.join() === '2027-01-31,2027-02-28,2027-03-28', `the rows are dated ${days}`);
     const prices = await rowValues(page, 'Price of one');
     expect(prices.every((price) => Number(price) > 0), `the prices are ${prices}`);
+    await put(page, '[aria-label="How many, row 1"]', '2');
+    await summed(page, '1 purchase,');
+    // The box goes stale at once where it is about to ask again.
+    const asking = await page.run(`(() => {
+      ${field('[aria-label="Price of one, row 1"]')}.dispatchEvent(new Event('change', { bubbles: true }));
+      return ${SHEET}.querySelector('.mv-sum').classList.contains('mv-stale');
+    })()`);
+    expect(!asking, 'leaving a field as it was asks for the preview again');
+    const described = () => page.run(`${SHEET}.querySelector('#' + ${field('[aria-label="Price of one, row 1"]')}.getAttribute('aria-describedby')).textContent`);
+    expect((await described()).startsWith('Price of '), `a filled price is described as ${await described()}`);
+    await put(page, '[aria-label="Price of one, row 1"]', '100');
+    expect((await described()) === '', `a typed price is still described as ${await described()}`);
     await finished(page);
   });
 
@@ -570,6 +602,7 @@ export default async function holding(helpers) {
     await close(page);
     await page.run('budget.reread().then(() => {})');
     await shows(page, 'This is no longer here');
+    expect(!(await page.run(`!!top_().querySelector('.deck-card').offsetParent`)), 'an empty card stays over it');
     await snap(page, 'holding-gone');
     const left = await text(page);
     expect(!left.includes('Bought') && !left.includes('€'), left);

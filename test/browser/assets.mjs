@@ -397,6 +397,8 @@ export default async function assets({ withState, check, open, phone, finished, 
       await page.until(`!!budget.view.page`, 'the app');
       await on(page, 'asset', await idOf(page, 'Cash, tenge'));
       await shows(page, 'Alex shares it with you');
+      const card = () => page.run(`!!top_().querySelector('.deck-card').offsetParent`);
+      expect(await card(), 'there is no card over the thing');
       await page.run(`{ const real = fetch; window.fetch = async (...a) => {
         const answer = await real(...a);
         return a[0] === '/api/accounts' ? new Response(JSON.stringify({ ...(await answer.json()), assets: [] })) : answer;
@@ -404,6 +406,8 @@ export default async function assets({ withState, check, open, phone, finished, 
       await shows(page, 'This is no longer here');
       const said = await text(page);
       expect(!said.includes('tenge') && said.includes('Kept by hand'), said);
+      expect(!(await card()), 'an empty card stays over it');
+      await snap(page, 'thing-gone');
       await finished(page);
     });
   });

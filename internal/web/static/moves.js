@@ -113,12 +113,10 @@
           if (mine !== asked) return;
           question = '';
           const head = {
-            'short-sale': failure.problem?.sale.id ? 'A sale would be left short' : 'That is more than you had',
+            'short-sale': failure.problem?.sale?.id ? 'A sale would be left short' : 'That is more than you had',
             'too-large': 'Too large',
           }[failure.code];
-          parts = head
-            ? [h('b', head), h('span', words(failure))]
-            : [h('b', 'Couldn’t work it out just now'), h('span', 'You can still save it.')];
+          parts = [h('b', head || 'Couldn’t work it out just now'), h('span', words(failure))];
         }
         put(parts);
       }, 350);
@@ -560,7 +558,9 @@
       row.el = h('.mv-row', row.date, row.units, row.price, row.out, row.of, row.wrong, row.check, row.known);
       row.price.addEventListener('input', () => {
         row.own = true;
+        // A field's description is read out even where it is hidden.
         row.of.hidden = true;
+        row.of.textContent = '';
       });
       const changed = () => {
         row.check.hidden = true;

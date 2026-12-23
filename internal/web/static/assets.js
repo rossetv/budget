@@ -675,6 +675,10 @@
         }
         if (mine !== reading) return;
       }
+      // With nothing to show a figure of, there is no card.
+      screen.querySelector('.deck-card').hidden = !found;
+      // Nor, on a computer, the column the card stands in.
+      screen.style.gridTemplateColumns = found ? '' : '0 1fr';
       if (!found) {
         // A question still open names it too.
         if (asset) budget.shut();
