@@ -1331,7 +1331,6 @@ func TestHoldingsAddedInTheEveningGetNoHistoryBeforeTheirRound(t *testing.T) {
 	}
 }
 
-// priced holds symbols that today's round has already priced.
 // The daily answer can end before the price another holder's fund already has, which a newer holding may not be given.
 func TestAHoldingAddedAfterTheDaysRoundBeganGetsNoEarlyPriceFromAFundAlreadyHeld(t *testing.T) {
 	t.Parallel()
@@ -1359,6 +1358,7 @@ func TestAHoldingAddedAfterTheDaysRoundBeganGetsNoEarlyPriceFromAFundAlreadyHeld
 	}
 }
 
+// priced holds symbols that today's round has already priced.
 func (r *rig) priced(symbols ...string) {
 	r.t.Helper()
 	ctx := context.Background()
