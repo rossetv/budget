@@ -385,3 +385,14 @@ func TestTheLineStopsAtToday(t *testing.T) {
 	})
 	check(t, "line", f.Line, []Point{{"2026-01-02", 100, 100}})
 }
+
+func TestAMonthInWhichNoDatedUnitsWereHeldHasNoMoney(t *testing.T) {
+	for name, l := range map[string]model.ShareLedger{
+		"a sale of units with no date": {Counted: 5 * one, CountedOn: "2026-01-10", Moves: []model.ShareMove{sell("2026-02-05", one, 1100, 0)}},
+		"all sold the day before it":   {Moves: []model.ShareMove{buy("2026-01-31", one, 1000, 0), sell("2026-01-31", one, 1100, 0)}},
+	} {
+		f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-03-09",
+			Closes: closes("2025-12-31", 900, "2026-01-30", 1000, "2026-02-27", 1200, "2026-03-09", 1300)})
+		check(t, name, periods(f.Months)[1], "2026-02 2026-01-30..2026-02-27 2000 -")
+	}
+}
