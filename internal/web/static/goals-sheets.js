@@ -131,8 +131,8 @@
   // Closed, or on its way out: nothing drawn in it is seen, and the person is done with it.
   const away = (el) => !el.isConnected || !!el.closest('[data-leaving]');
   // A save that did not hold keeps what was typed, marked, with a way to try again. Without retry, the mark's button
-  // submits the form it is in. A refusal says why in the server's words. A sign-in that has run out says so, with no
-  // Retry, which could not work. Nothing pops up over the sheet's buttons.
+  // submits the form it is in, and with null there is none. A refusal says why in the server's words. A sign-in that
+  // has run out says so, with no Retry, which could not work. Nothing pops up over the sheet's buttons.
   function notSaved(failure, before, retry) {
     const out = failure.code === 'signed-out';
     const mark = h(
@@ -140,13 +140,29 @@
       { role: 'alert' },
       h('span', { 'aria-hidden': 'true' }, '!'),
       h('span', 'Not saved', (out || ['conflict', 'changed'].includes(failure.code)) && h('small', failure.message)),
-      !out && h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
+      !out && retry !== null && h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
     );
     before.before(mark);
     if (adrift()) $('button', mark)?.focus();
+    return mark;
+  }
+  // Retry only ever repeats what was tried: where the sheet would now send something else, its own button says what,
+  // and Retry goes from the mark until it would not. same tells which. The focus goes with it to the sheet, where Enter
+  // sends nothing, and so does any other the person has not touched since the try: it too would send what they never
+  // asked for.
+  function repeats(mark, same) {
+    const retry = $('button', mark);
+    return (touched) => {
+      if (!retry || same() === mark.contains(retry)) return;
+      if (same()) return void mark.append(retry);
+      if (!touched || retry === document.activeElement) mark.closest('.panel')?.focus({ preventScroll: true });
+      retry.remove();
+    };
   }
   // Nothing in particular has the focus: what had it is gone or greyed out.
   const adrift = () => document.activeElement === document.body || !!document.activeElement?.matches('#sheet .panel');
+  // A sheet just opened, where the focus can still be put in the first field.
+  const untouched = (form) => adrift() && !$('.gl-failed', form);
   // A Retry that goes takes the focus with it, so it waits on the sheet meanwhile.
   function unmark(root) {
     const mark = $('.gl-failed', root);
@@ -185,9 +201,15 @@
   // or nothing when what was typed will not do. held runs once it holds, told whether an earlier try may have been the
   // one that did, so that only the answer says what was saved.
   // intent is for a save that adds something. stands is for one the page can read back: whether the request's outcome
-  // is there.
-  function sends(form, button, make, held, refused, { intent, stands } = {}) {
+  // is there. asks gives the action and the amounts it would send as things stand, which Retry goes by. It gives back
+  // what is to be called once the sheet has drawn something else to send.
+  function sends(form, button, make, held, refused, { intent, stands, asks }) {
     let busy = false;
+    let failed = null; // the check of the last try's Retry
+    let touched = false; // whether the person has done anything since
+    const drawn = () => failed?.(touched);
+    for (const type of ['input', 'click']) form.addEventListener(type, () => (touched = true), true);
+    for (const type of ['input', 'change']) form.addEventListener(type, drawn);
     // What is typed or chosen is not to be lost to the reload that renews a sign-in.
     const changed = () => (form.dataset.changed = '');
     form.addEventListener('input', changed);
@@ -200,6 +222,9 @@
       const request = make();
       if (!request) return;
       busy = true;
+      touched = false;
+      failed = null;
+      const asked = JSON.stringify(asks());
       const again = intent?.unsure;
       if (intent) intent.unsure = true;
       unmark(form);
@@ -222,11 +247,14 @@
           // The server looks for the token before anything else, so a refusal says that no try has held.
           if (intent) intent.unsure = !refusal(failure);
           if (away(form)) toast(`Not saved. ${failure.message}`);
-          notSaved(failure, button); // on a form that is away too, which may be shown again
+          const mark = notSaved(failure, button); // on a form that is away too, which may be shown again
+          failed = repeats(mark, () => JSON.stringify(asks()) === asked);
+          drawn();
           if (away(form)) return;
           const wrong = failure.field && form.elements.namedItem(failure.field);
           if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
-          return refused?.(failure, loaded);
+          await refused?.(failure, loaded);
+          return drawn();
         }
       }
       delete form.dataset.changed;
@@ -234,6 +262,7 @@
       if (intents.get(intent?.key) === intent) intents.delete(intent?.key);
       await held(answer, loaded || G.load(), form, again);
     });
+    return drawn;
   }
   // Closes the sheet the form is in, once its tick has shown.
   async function done(form) {
@@ -711,6 +740,7 @@
       }
       paintGo();
     }
+    let drawn;
     function paintGo() {
       go.firstChild.textContent = buying()
         ? `Buy now · ${money(state.price)}`
@@ -719,6 +749,7 @@
           : state.first
             ? `Put in ${money(state.first)}`
             : 'Add';
+      drawn?.();
     }
 
     const form = h(
@@ -766,7 +797,7 @@
     const repaint = () => {
       plan.refresh(data().room);
       paintWay();
-      paintPrice();
+      return paintPrice();
     };
     const typedPrice = () => (isWrong(price) ? 0 : read(price) || 0);
     figure(price, (typed) => {
@@ -807,7 +838,7 @@
     if (intent.sheet) intent.sheet = mine;
 
     let sent; // whether the last try bought at once, and what to say when it holds
-    sends(
+    drawn = sends(
       form,
       go,
       () => {
@@ -869,16 +900,19 @@
           followCategories(cats);
           paintTile();
         }
-        repaint();
+        return repaint();
       },
-      { intent },
+      {
+        intent,
+        asks: () => (buying() ? [typedPrice(), 0, typedPrice()] : [typedPrice(), state.pick?.amount || 0, state.first]),
+      },
     );
 
     paintTile();
     paintPeople();
     paintPrice();
     raise(heading('New goal'), form);
-    setTimeout(() => form.isConnected && name.focus({ preventScroll: true }), 480);
+    setTimeout(() => form.isConnected && untouched(form) && name.focus({ preventScroll: true }), 480);
   }
 
   // ---- one goal
@@ -949,6 +983,8 @@
     let code; // the currency it is drawn in
     let drawn = found; // the row it is drawn from, which saves go by
     let seen = ''; // that row and Extra, as drawn
+    let pacing = () => null; // the amount its button would save, null for no button
+    let failed = null; // the check of a failed saving's Retry
     let all = null; // the whole history, once asked for
     let last = ''; // which of its controls had the focus, to give it back after a redraw
     const title = heading(found.name);
@@ -968,12 +1004,13 @@
     }
 
     // One save at a time. after is where the mark of a failed one goes, request what is sent, stands whether what it
-    // asks is there, again what tries it again where that is not simply the same request.
-    async function save(after, request, stands, { said, again } = {}) {
+    // asks is there, same whether what is drawn by then would ask for it too.
+    async function save(after, request, stands, { said, same } = {}) {
       if (busy) return;
       busy = true;
       note();
       unmark(body);
+      failed = null;
       body.setAttribute('aria-busy', 'true');
       let answer;
       let loaded;
@@ -985,8 +1022,13 @@
           busy = false;
           body.removeAttribute('aria-busy');
           if (away(body)) return toast(`Not saved. ${failure.message}`);
-          const retry = (at) => (again ? again(at) : save(at, request, stands, { said }));
-          const mark = (at) => notSaved(failure, at, () => retry(at));
+          const mark = (at) => {
+            // While Retry stands, the planner's own button would save the same.
+            const retry = () => (same ? $('.gl-keep', body).click() : save(at, request, stands, { said }));
+            const put = notSaved(failure, at, retry);
+            failed = same && repeats(put, same);
+            failed?.();
+          };
           mark(after);
           await loaded;
           // Unless another try is under way by now, what no longer is so is drawn again.
@@ -1114,6 +1156,7 @@
       let pick = null;
       // The form's submit button, so that Enter in a field presses it.
       const keep = h('button.btn.main.wide.gl-keep', { type: 'submit', hidden: true, 'data-after': 'pace' }, h('span'));
+      pacing = () => (keep.hidden ? null : pick.amount);
       // Sends what the planner shows as it is pressed, for a second try too.
       keep.addEventListener('click', () => {
         if (keep.hidden) return; // Enter presses it all the same
@@ -1128,12 +1171,7 @@
         };
         save(keep, request, stands, {
           said: (now) => G.savingSaid(now, to.amount),
-          // By the button now drawn. Where none is, the server says why not.
-          again: (at) => {
-            const button = $('.gl-keep:not([hidden])', body);
-            if (button) button.click();
-            else save(at, request, stands);
-          },
+          same: () => pacing() === to.amount,
         });
       });
       plan = planner({
@@ -1157,6 +1195,7 @@
               : `Stop ${G.date(d.first)}`;
           }
           box.toggleAttribute('data-changed', !keep.hidden && !!plan.draft());
+          failed?.(true);
         },
       });
       // A form, so that the sign-in reload sees a change in it. The button saves, and the form is never sent.
@@ -1261,8 +1300,7 @@
             // Asked again, with what would go back by now.
             if (failure.code === 'changed' && (await loaded) && G.goal(id) && !away(button)) {
               remove(G.goal(id));
-              const again = $('.btn.danger', budget.sheet);
-              notSaved(failure, again, () => again.click());
+              notSaved(failure, $('.btn.danger', budget.sheet), null);
               return unsettled;
             }
             // Removed already, by someone else or by a first try that did get through.
@@ -1281,6 +1319,8 @@
 
     function fill(goal, draft) {
       plan = null;
+      pacing = () => null;
+      failed = null;
       note();
       const d = data();
       code = d.currency.code;
@@ -1353,6 +1393,7 @@
     const prev = h('.gl-prev');
     const from = h('.gl-src');
     const tried = []; // the amounts sent, one of which may have held
+    let drawn;
     const paint = () => {
       const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
@@ -1361,6 +1402,7 @@
       // It may be in already, and then nothing more goes in.
       prev.replaceChildren(...[preview?.(v > 0 && !intent.unsure && v <= cap() ? v : 0)].flat().filter(Boolean));
       from.replaceChildren(...source());
+      drawn?.();
     };
     function offer() {
       const max = cap();
@@ -1405,7 +1447,7 @@
       from,
       button,
     );
-    sends(
+    drawn = sends(
       form,
       button,
       () => {
@@ -1446,7 +1488,7 @@
         if (refusal(failure)) cut();
         paint();
       },
-      { intent },
+      { intent, asks: () => read(input) },
     );
     const mine = {
       code,
@@ -1460,7 +1502,7 @@
     offer();
     paint();
     raise(top, form);
-    setTimeout(() => form.isConnected && input.select(), 450);
+    setTimeout(() => form.isConnected && untouched(form) && input.select(), 450);
   }
 
   function putIn(id) {
@@ -1664,6 +1706,7 @@
           const priced = to.price === before.price ? now.price === to.price : (now.own || now).price === G.typed(to.price);
           return priced && sameDetails({ ...detailsOf(now), price: to.price }, to);
         },
+        asks: () => price.value !== written(was.price) && read(price),
       },
     );
     raise(heading(goal.name), form);
@@ -1774,7 +1817,10 @@
         if (failure.code === 'changed') return changed(loaded);
         if (['conflict', 'not-found'].includes(failure.code)) load();
       },
-      { stands: ([, , { purchase }]) => G.goal(id)?.state === 'bought' && G.goal(id).purchase === (purchase || '') },
+      {
+        stands: ([, , { purchase }]) => G.goal(id)?.state === 'bought' && G.goal(id).purchase === (purchase || ''),
+        asks: () => [already, chosen],
+      },
     );
     raise(titleFor(already ? 'Purchase' : 'Bought', goal), form);
     load();

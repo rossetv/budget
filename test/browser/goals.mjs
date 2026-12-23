@@ -198,6 +198,7 @@ export default async function goals(helpers) {
       await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) });
     }
   }
+  const atFocus = (page, selector, what) => page.until(`!!document.activeElement?.matches(${quoted(selector)})`, `focus on ${what}`);
   const focusedKey = (page) => page.run(`document.activeElement?.dataset.key || document.activeElement?.tagName`);
 
   const card = (goal) => `.gl-card[data-goal="${goal.id}"] .gl-head`;
@@ -950,6 +951,15 @@ export default async function goals(helpers) {
 
   const marked = (page) => page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
   const RETRY = '#sheet .gl-failed button';
+  // What was tried cannot be tried again as it was: Not saved stands with no Retry, and a stray Enter sends nothing.
+  async function noRetry(page) {
+    await page.until(`!!document.querySelector('#sheet .gl-failed') && !document.querySelector('${RETRY}')`, 'Retry to go');
+    await atFocus(page, '#sheet .panel', 'the sheet');
+    const before = (await writes(page)).length;
+    await enter(page);
+    await page.settled();
+    expect((await writes(page)).length === before, 'a stray Enter saved something');
+  }
 
   await household('goals-usual', async (dev) => {
     await check('goals a save that fails says Not saved, keeps what was typed and goes through on Retry', async () => {
@@ -1315,7 +1325,7 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
-    await check('goals a saving retried after a failure sends what the planner shows', async () => {
+    await check('goals a saving that failed is tried again as it was, though the goal is drawn anew', async () => {
       const page = await goalsPage(dev);
       const washing = await named(dev, 'Washing machine');
       await openGoal(page, washing);
@@ -1328,18 +1338,20 @@ export default async function goals(helpers) {
       await fail('12');
       expect((await writes(page)).length === 1, 'the saving was sent again by itself');
       await typeInto(page, EACH, '20');
+      expect(!(await count(page, RETRY)), 'Retry stands beside another amount than the one that failed');
+      await typeInto(page, EACH, '12');
+      await press(page, RETRY);
+      await shows(page, '#sheet .gl-facts', 'Per wk €12');
+      expect((await named(dev, 'Washing machine')).saving === 1200, 'Retry did not send what had failed');
+      // Money put in from elsewhere meanwhile: the sheet is drawn again, and keeps what was typed.
+      await elsewhere(page, 'POST', `/api/goals/${washing.id}/moves`, { kind: 'put-in', amount: 500, token: 'other' });
+      await fail('20');
+      await shows(page, '#sheet .gl-dhead', '€350');
+      await marked(page);
+      expect((await value(page, EACH)) === '20', 'what was typed is gone');
       await press(page, RETRY);
       await shows(page, '#sheet .gl-facts', 'Per wk €20');
       expect((await named(dev, 'Washing machine')).saving === 2000, 'the amount shown was not the one sent');
-      // Money put in from elsewhere meanwhile: the sheet is drawn again, and keeps what was typed.
-      await elsewhere(page, 'POST', `/api/goals/${washing.id}/moves`, { kind: 'put-in', amount: 500, token: 'other' });
-      await fail('12');
-      await shows(page, '#sheet .gl-dhead', '€350');
-      await marked(page);
-      expect((await value(page, EACH)) === '12', 'what was typed is gone');
-      await press(page, RETRY);
-      await shows(page, '#sheet .gl-facts', 'Per wk €12');
-      expect((await named(dev, 'Washing machine')).saving === 1200, 'the amount shown was not the one sent');
       await finished(page);
     });
   });
@@ -1504,11 +1516,56 @@ export default async function goals(helpers) {
       await press(page, SUBMIT);
       await marked(page);
       await shows(page, '#sheet .gl-fromextra .gl-lab', 'Up to €12.40');
-      await press(page, RETRY);
+      await noRetry(page);
+      await press(page, SUBMIT);
       await sheetGone(page);
       const tents = (await server(dev)).goals.filter((g) => g.name === 'Tent');
       expect(tents.length === 1 && tents[0].saved === 10000, `the server has ${quoted(tents.map((g) => g.saved))}`);
       await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals Retry goes once the sheet would send something else than what was tried', async () => {
+      const page = await goalsPage(dev, computer);
+      const desk = await named(dev, 'Standing desk');
+      const { extra } = await server(dev);
+      // Refused for money gone elsewhere, a buy has nothing left to say but a saving nobody chose.
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Lamp');
+      await typeInto(page, '#sheet input[name=price]', '100');
+      await shows(page, SUBMIT, 'Buy now');
+      await putElsewhere(page, desk, extra - 8000);
+      await enter(page);
+      await marked(page);
+      await shows(page, '#sheet .gl-add > .btn.main', 'Start');
+      await noRetry(page);
+      expect(!(await named(dev, 'Lamp')), 'it was added all the same');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+
+      // Shown on the field and the button, less than was tried is not the same again.
+      await openAmount(page, desk, 'put');
+      await typeInto(page, AMOUNT, '70');
+      await putElsewhere(page, desk, 3000);
+      await enter(page);
+      await shows(page, '#sheet .gl-amtform > .btn.main', 'Put in €50');
+      await noRetry(page);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+
+      // A saving cut to the room that others left.
+      const washing = await named(dev, 'Washing machine');
+      await openGoal(page, washing);
+      await typeInto(page, EACH, '100');
+      await addGoal(page, 'Piano', 500000, 10000);
+      await stub(page, 'PUT', '/saving', 'fail');
+      await enter(page);
+      await marked(page);
+      await shows(page, '#sheet .gl-planner', 'Up to');
+      await noRetry(page);
+      expect((await named(dev, 'Washing machine')).saving === washing.saving, 'the saving was changed');
+      await finished(page, ['409']);
     });
   });
 
@@ -1562,7 +1619,8 @@ export default async function goals(helpers) {
       await shows(page, '#sheet .gl-planner', 'Up to €35');
       expect((await value(page, EACH)) === '35', `the field holds ${await value(page, EACH)}`);
       await shows(page, '#sheet .gl-add .btn.main', '€35 /wk');
-      await press(page, RETRY);
+      await noRetry(page);
+      await press(page, SUBMIT);
       await sheetGone(page);
       const tent = await named(dev, 'Tent');
       expect(tent.saving === 3500, `the server has ${tent.saving}`);
@@ -1767,7 +1825,6 @@ export default async function goals(helpers) {
   // ---- the keyboard's place
 
   const focusOn = (page, selector) => page.run(`document.querySelector(${quoted(selector)}).focus()`);
-  const atFocus = (page, selector, what) => page.until(`!!document.activeElement?.matches(${quoted(selector)})`, `focus on ${what}`);
 
   await household('goals-usual', async (dev) => {
     await check('goals the keyboard keeps its place as what it acted on is saved, fails or goes', async () => {
