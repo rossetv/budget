@@ -251,6 +251,9 @@
 .gl-box:has(input:focus) {
   box-shadow: 0 0 0 2px var(--blue);
 }
+.gl-side small.wrong {
+  color: light-dark(#b3260b, #ff9c85);
+}
 .gl-each .unit {
   color: var(--mute);
 }

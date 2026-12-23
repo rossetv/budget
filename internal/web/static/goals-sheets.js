@@ -388,6 +388,16 @@
     input.addEventListener('focus', () => input.select());
     input.addEventListener('blur', () => paint());
     range.addEventListener('input', () => pick(toAmount(+range.value), range));
+    // The browser's own slider gives up on a finger that sets off more up and down than across, so a finger is followed
+    // here too, by the middle of the thumb, which the sheet's style draws 28px wide.
+    range.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' || !e.buttons || range.disabled) return;
+      const { left, width } = range.getBoundingClientRect();
+      const to = Math.round(Math.min(1, Math.max(0, (e.clientX - left - 14) / (width - 28))) * TOP);
+      if (to === +range.value) return;
+      range.value = to;
+      pick(toAmount(to), range);
+    });
     range.addEventListener('keydown', (e) => {
       const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
       if (!way) return;
@@ -1214,6 +1224,7 @@
   // cap gives the most as things stand now, which a refused save can have changed.
   function amountSheet({ goal, title, cap, verb, kind, source, preview, again }) {
     const code = data().currency.code;
+    const top = titleFor(title(cap()), goal);
     const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(cap(), true) });
     const typedAmount = () => (isWrong(input) ? 0 : read(input));
     input.classList.add('gl-amt');
@@ -1233,6 +1244,7 @@
     const paint = (quiet) => {
       const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
+      $('h2', top).textContent = title(v);
       input.parentNode.classList.toggle('long', input.value.length > 8);
       prev.replaceChildren(...[preview?.(quiet !== true && v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
       from.replaceChildren(...source());
@@ -1312,7 +1324,7 @@
     );
     offer();
     paint();
-    raise(titleFor(title, goal), form);
+    raise(top, form);
     setTimeout(() => form.isConnected && input.select(), 450);
   }
 
@@ -1326,7 +1338,8 @@
     if (!cap()) return open(id);
     amountSheet({
       goal,
-      title: 'Put in',
+      // Buying it now is putting in all that is left, where Extra has that much.
+      title: (v) => (G.goal(id)?.ready && v === cap() ? 'Buy now' : 'Put in'),
       cap,
       verb: 'Put in',
       kind: 'put-in',
@@ -1369,7 +1382,7 @@
     if (!goal?.saved || goal.state === 'bought' || goal.dormant) return;
     amountSheet({
       goal,
-      title: 'Take out',
+      title: () => 'Take out',
       cap: () => G.goal(id)?.saved || 0,
       verb: 'Take out',
       kind: 'take-out',
