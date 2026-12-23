@@ -668,6 +668,42 @@ export default async function holding(helpers) {
     }; }`);
   const HOLDING = String.raw`/^\/api\/assets\/[^/]+$/`;
 
+  await run('shares-history', 'the lowest price stands inside the plot, moves off the line, and goes below only when it must', async (dev) => {
+    const page = await app(dev, { width: 360, height: 640 });
+    const id = await idOf(page, FUND);
+    // Which closes of all there are get a price far under the rest, so that the line ends where the figure stands.
+    await answering(page, HOLDING, `(a) => {
+      const low = Math.min(...a.closes.map(([, price]) => price)) / 2;
+      return { ...a, closes: a.closes.map(([day, price], i) => [day, (window.lows || []).includes(i - (i ? a.closes.length : 0)) ? low : price]) };
+    }`);
+    for (const [lows, want] of [[[], 'right'], [[-1], 'left'], [[0, -1], 'under']]) {
+      await page.run(`window.lows = ${JSON.stringify(lows)}`);
+      await go(page, id);
+      await drawn(page);
+      await tap(page, 'button', 'All');
+      await page.settled();
+      const got = await page.run(`(() => {
+        const plot = top_().querySelector('.sh-plot').getBoundingClientRect();
+        const label = top_().querySelector('.sh-y.low').getBoundingClientRect();
+        const line = top_().querySelector('.sh-plot path.line');
+        const to = line.getScreenCTM();
+        const length = line.getTotalLength();
+        let covered = false;
+        for (let at = 0; at <= length; at += length / 20000) {
+          const { x, y } = line.getPointAtLength(at).matrixTransform(to);
+          covered ||= x > label.left && x < label.right && y > label.top && y < label.bottom;
+        }
+        const where = label.top >= plot.bottom ? 'under' : label.left - plot.left < 1 ? 'left' : plot.right - label.right < 1 ? 'right' : 'astray';
+        return { where, covered, height: top_().querySelector('.sh-chart').offsetHeight };
+      })()`);
+      expect(got.where === want && !got.covered, `with a low at ${lows} the figure is ${got.where}${got.covered ? ', on the line' : ''}`);
+      expect(got.height === (want === 'under' ? 228 : 210), `the chart is ${got.height} pixels tall with the figure ${want}`);
+      await page.run(`budget.leave(); budget.leave()`);
+      await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
+    }
+    await finished(page);
+  });
+
   await run('shares-history', 'a page that fails to load says so and loads on trying again', async (dev) => {
     const page = await app(dev);
     const id = await idOf(page, FUND);

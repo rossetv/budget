@@ -27,6 +27,20 @@
     return new Date(Date.UTC(year, month - 1 - months, Math.min(day, last))).toISOString().slice(0, 10);
   }
 
+  // Whether a line of points, in percent of a plot so large, passes through a rectangle of it, stroke and all.
+  function crosses(line, width, height, [left, right, top, bottom]) {
+    return line.some(([x1, y1], i) => {
+      if (!i) return false;
+      const [x0, y0] = line[i - 1];
+      const [a, b] = [(x0 * width) / 100, (x1 * width) / 100];
+      const [from, to] = [Math.max(a, left), Math.min(b, right)];
+      if (from > to) return false;
+      const at = (x) => ((y0 + (b > a ? (x - a) / (b - a) : 0) * (y1 - y0)) * height) / 100;
+      const [one, other] = b > a ? [at(from), at(to)] : [(y0 * height) / 100, (y1 * height) / 100];
+      return Math.min(one, other) <= bottom + 1 && Math.max(one, other) >= top - 1;
+    });
+  }
+
   budget.holding = (p) => {
     const { amountOf, priceOf, unitsOf } = budget.assetWords;
     const ui = { chart: 'price', range: '1y', growth: 'year', all: false };
@@ -73,6 +87,9 @@
     let points = [];
     let picked = -1;
     let xOf = () => 0;
+    let placeLow = () => {};
+    // The plot has no size until the page is on the screen, and another one when the screen turns.
+    new ResizeObserver(() => placeLow()).observe(plot);
     const worthShown = () => ui.chart === 'worth' && data.own?.line.length > 1;
     const valueOf = (value) => (worthShown() ? amountOf(value, code()) : priceOf(value, code()));
 
@@ -212,8 +229,22 @@
       }
       const [top, bottom] = [Math.max(...shown), Math.min(...shown)];
       const label = (value) => (worth ? kit.wholeCash(value, { code: code(), decimals: kit.decimalsOf(code()) }) : priceOf(value, code()));
-      // Above and below the plot, so that neither covers the line.
-      plot.append(h('span.sh-y.high', label(top)), h('span.sh-y.low', label(bottom)));
+      const lowest = vars(h('span.sh-y.low', label(bottom)), { '--y': `${yOf(bottom)}%` });
+      plot.append(h('span.sh-y.high', label(top)), lowest);
+      // The lowest figure stands at its height on the right, else on the left, wherever the line leaves room, else
+      // under the plot.
+      const lines = (worth ? ['value', 'paid'] : ['value']).map((of) => points.map((point) => [xOf(point.day), yOf(point[of])]));
+      placeLow = () => {
+        const [width, height] = [plot.clientWidth, plot.clientHeight];
+        if (!width) return;
+        const y = (yOf(bottom) / 100) * height;
+        const free = (from) => !lines.some((line) => crosses(line, width, height, [from, from + lowest.offsetWidth, y - lowest.offsetHeight / 2, y + lowest.offsetHeight / 2]));
+        const right = free(width - lowest.offsetWidth);
+        const left = !right && free(0);
+        lowest.classList.toggle('left', left);
+        box.classList.toggle('under', !right && !left);
+      };
+      placeLow();
 
       const what = !worth ? 'The price of one' : data.own.undated > 0 ? 'What the units with a date were worth' : 'What it was worth';
       box.setAttribute('aria-label', `${what} over time. The left and right arrow keys move along the line.`);
