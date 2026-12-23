@@ -1,5 +1,6 @@
 // Package growth works out what is held and how much it has grown, from the typed count, the purchases and sales
-// and the closing prices. Sums are exact and rounded half up only as they are given out.
+// and the closing prices. Sums are exact and rounded half up only as they are given out, all but what a purchase
+// cost.
 package growth
 
 import (
@@ -26,7 +27,7 @@ func (e *ShortSaleError) Error() string {
 type lot struct {
 	move model.ShareMove
 	left model.Units
-	cost *big.Rat // of the whole purchase with its fee, in cents
+	cost *big.Rat // of the whole purchase with its fee, in whole cents
 }
 
 // part is the share of total that falls on n of the units of all.
@@ -109,7 +110,8 @@ func replay(l model.ShareLedger, c model.Currency) (*history, error) {
 			settle()
 		}
 		if m.Kind == model.MoveBuy {
-			paid := worthOf(m.Units, m.Price, c)
+			// Whole cents, as money changed hands, so that every sum of purchases adds up to the same.
+			paid := new(big.Rat).SetInt(nearest(worthOf(m.Units, m.Price, c)))
 			paid.Add(paid, new(big.Rat).SetInt64(int64(m.Fee)))
 			lt := &lot{move: m, left: m.Units, cost: paid}
 			lots = append(lots, lt)

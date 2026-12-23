@@ -203,6 +203,16 @@ func TestPartSalesShareOutAFeeWithoutLosingACent(t *testing.T) {
 	check(t, "a purchase all sold", fmt.Sprint(f.Moves[0].Left, " ", show(f.Moves[0].Paid), " ", show(f.Moves[0].Worth)), "0 0 -")
 }
 
+func TestEachPurchaseCostsWholeCentsSoThatEverySumAgrees(t *testing.T) {
+	// Each comes to half a cent over 1.00, so unrounded the two would add up to a cent less than their rows.
+	a, b := buy("2026-01-05", one/2, 201, 0), buy("2026-01-06", one/2, 201, 0)
+	f := work1(t, Input{Ledger: model.ShareLedger{Counted: 3 * one, CountedOn: "2026-01-10", Moves: []model.ShareMove{a, b}},
+		Currency: eur, Latest: &Close{"2026-01-30", price(333)}, Today: "2026-01-30",
+		Closes: closes("2025-12-31", 200)})
+	check(t, "rows and card", []model.Cents{*f.Moves[0].Paid, *f.Moves[1].Paid, f.Paid}, []model.Cents{101, 101, 202})
+	check(t, "paid, grown and undated add up", f.Paid+*f.Grown+*f.UndatedWorth, *f.Worth)
+}
+
 func TestPeriodsGoFromTheCloseBeforeThem(t *testing.T) {
 	in := Input{
 		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-11-10", one, 1000, 0), sell("2025-11-20", one, 1300, 0)}},

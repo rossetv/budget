@@ -168,12 +168,18 @@ func (w *work) cents(x *big.Rat) model.Cents {
 }
 
 func round(x *big.Rat) (int64, bool) {
+	n := nearest(x)
+	return n.Int64(), n.IsInt64()
+}
+
+// nearest is the whole number nearest x, a half going away from zero.
+func nearest(x *big.Rat) *big.Int {
 	n := new(big.Int).Abs(x.Num())
 	n.Lsh(n, 1).Add(n, x.Denom()).Quo(n, new(big.Int).Lsh(x.Denom(), 1))
 	if x.Sign() < 0 {
 		n.Neg(n)
 	}
-	return n.Int64(), n.IsInt64()
+	return n
 }
 
 // ratio is how far now is over or under then, in hundredths of a percent of then; nil when then is nothing. It is
