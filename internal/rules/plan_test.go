@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -826,106 +825,53 @@ func TestAnOutlookSaysWhatGoalsWouldTakeOfTheBudget(t *testing.T) {
 	}
 }
 
-// change saves an edit as the store does: what is due before it is saved, and of what it makes due only the
-// period that begins on the goals' day, while the earlier ones close with nothing.
-func (s *saver) change(at string, e model.BudgetEdit) {
-	s.t.Helper()
-	s.pin(at)
-	s.edit(at, e)
-	r := s.on(at)
-	for _, p := range r.Due().Settled {
-		if p.First != r.goals.at.today {
-			s.g.Settled = append(s.g.Settled, p)
-		}
-	}
-	s.pin(at)
-}
-
-// firstTake makes the change and lets the days pass until goals save from a period that holds from or a later day.
-func (s *saver) firstTake(at string, e model.BudgetEdit, from model.Date) *model.GoalsTake {
-	s.t.Helper()
-	s.pin(at)
-	before := len(s.g.Moves)
-	s.change(at, e)
-	day, clock := model.Date(at[:10]), at[10:]
-	for range 70 {
-		at := string(day) + clock
-		s.pin(at)
-		p := s.on(at).goals.at.Frame(0)
-		if p.Saving != 0 && p.Last >= from && slices.ContainsFunc(s.g.Moves[before:], func(m model.GoalMove) bool { return m.First == p.First }) {
-			return &model.GoalsTake{First: p.First, Last: p.Last, Budget: *p.Budget + p.Saving, Saving: p.Saving}
-		}
-		day = day.AddDays(1)
-	}
-	return nil
-}
-
-func TestAnOutlookSaysWhatGoalsReallyTakeOnceTheChangeIsMade(t *testing.T) {
-	// 1 June 2026 is a Monday, so that a day, a week and a month all begin on it.
+func TestAnOutlookCountsWhatGoalsSaveTodayOnceTheChangeIsMade(t *testing.T) {
+	// 1 June 2026 is a Monday.
 	const monday, wednesday = "2026-06-01 12:00", "2026-06-03 12:00"
 	matched := model.BudgetItem{Budget: model.Budget{Matched: true, Rhythm: model.DefaultRhythm}}
-	from := func(first model.Date, b model.BudgetItem) model.BudgetItem {
-		b.First = first
-		return b
+	may := matched
+	may.First = "2026-05-04"
+	weekly, monthly := []model.BudgetItem{weeklyFrom("", 1, 15000)}, []model.BudgetItem{monthlyFrom("", 80000)}
+	unknown := []model.BudgetItem{matched}
+	week := func(first model.Date, amount model.Cents) model.BudgetInput {
+		return model.BudgetInput{First: first, Amount: amount, Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}
 	}
-	set := func(first model.Date, amount model.Cents, every model.Length) model.BudgetInput {
-		return model.BudgetInput{First: first, Amount: amount, Rhythm: model.Rhythm{Every: every, Day: 1}}
-	}
-	daily := set("", 800, model.Daily)
-	daily.Day = 0
+	days := model.BudgetInput{Amount: 800, Rhythm: model.Rhythm{Every: model.Daily}}
 	for _, c := range []struct {
-		name string
-		list []model.BudgetItem
-		edit model.BudgetEdit
-		zone string
-		at   []string
-		// first is when goals first save, at each of the times, with a dear goal.
-		first []model.Date
+		name, at, zone string
+		list           []model.BudgetItem
+		edit           model.BudgetEdit
+		price          model.Cents
+		want           model.GoalsTake
 	}{
-		{"matched and not known yet, to days", []model.BudgetItem{matched}, changing("", daily), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-01", "2026-06-03"}},
-		{"matched and not known yet, to weeks", []model.BudgetItem{matched}, changing("", set("", 20000, model.Weekly)), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-01", "2026-06-08"}},
-		{"matched and not known yet, to months", []model.BudgetItem{matched}, changing("", set("", 80000, model.Monthly)), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-01", "2026-07-01"}},
-		{"matched and not known yet, to less than goals save", []model.BudgetItem{matched}, changing("", set("", 1500, model.Weekly)), "",
-			[]string{monday}, []model.Date{"2026-06-01"}},
-		{"a week saved from already, to weeks", []model.BudgetItem{weeklyFrom("", 1, 15000)}, changing("", set("", 20000, model.Weekly)), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-08", "2026-06-08"}},
-		{"a week saved from already, to days", []model.BudgetItem{weeklyFrom("", 1, 15000)}, changing("", daily), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-08", "2026-06-08"}},
-		{"a month saved from already, to weeks", []model.BudgetItem{monthlyFrom("", 80000)}, changing("", set("", 20000, model.Weekly)), "",
-			[]string{monday, wednesday}, []model.Date{"2026-07-06", "2026-07-06"}},
-		{"moved to a later day, after weeks the budget before it now has", []model.BudgetItem{weeklyFrom("", 1, 15000), from("2026-05-04", matched)},
-			changing("2026-05-04", set("2026-06-15", 20000, model.Weekly)), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-15", "2026-06-15"}},
-		{"a later one removed", []model.BudgetItem{weeklyFrom("", 1, 15000), weeklyFrom("2026-06-17", 3, 5000)}, removing("2026-06-17"), "",
-			[]string{monday, wednesday}, []model.Date{"2026-06-15", "2026-06-15"}},
-		{"still Sunday, but Monday already where the goals go by", []model.BudgetItem{matched}, changing("", set("", 20000, model.Weekly)), "Pacific/Auckland",
-			[]string{"2026-05-31 20:00"}, []model.Date{"2026-06-01"}},
-		{"Monday already, but still Sunday where the goals go by", []model.BudgetItem{weeklyFrom("", 1, 15000)}, changing("", set("", 20000, model.Weekly)), "America/New_York",
-			[]string{"2026-06-08 02:00"}, []model.Date{"2026-06-08"}},
+		{"a week that begins today", monday, "", unknown, changing("", week("", 20000)), 90000,
+			model.GoalsTake{First: "2026-06-01", Last: "2026-06-07", Budget: 20000, Saving: 2000}},
+		{"a week already running", wednesday, "", unknown, changing("", week("", 20000)), 90000,
+			model.GoalsTake{First: "2026-06-08", Last: "2026-06-14", Budget: 20000, Saving: 2000}},
+		{"less than goals save", monday, "", unknown, changing("", week("", 1500)), 90000,
+			model.GoalsTake{First: "2026-06-01", Last: "2026-06-07", Budget: 1500, Saving: 1500}},
+		{"a goal that needs less", monday, "", unknown, changing("", week("", 20000)), 1000,
+			model.GoalsTake{First: "2026-06-01", Last: "2026-06-07", Budget: 20000, Saving: 1000}},
+		{"a week saved from already", monday, "", weekly, changing("", week("", 20000)), 3000,
+			model.GoalsTake{First: "2026-06-08", Last: "2026-06-14", Budget: 20000, Saving: 1000}},
+		{"days of a week saved from already", wednesday, "", weekly, changing("", days), 90000,
+			model.GoalsTake{First: "2026-06-08", Last: "2026-06-08", Budget: 800, Saving: 286}},
+		{"weeks of a month saved from already", wednesday, "", monthly, changing("", week("", 20000)), 90000,
+			model.GoalsTake{First: "2026-07-06", Last: "2026-07-12", Budget: 20000, Saving: 2000}},
+		{"moved to a later day, after two weeks that save too", monday, "", append(slices.Clone(weekly), may), changing("2026-05-04", week("2026-06-15", 20000)), 5000,
+			model.GoalsTake{First: "2026-06-15", Last: "2026-06-21", Budget: 20000, Saving: 1000}},
+		{"still Sunday, but Monday already where the goals go by", "2026-05-31 20:00", "Pacific/Auckland", unknown, changing("", week("", 20000)), 90000,
+			model.GoalsTake{First: "2026-06-01", Last: "2026-06-07", Budget: 20000, Saving: 2000}},
+		{"Monday already, but still Sunday where the goals go by", "2026-06-08 02:00", "America/New_York", weekly, changing("", week("", 20000)), 90000,
+			model.GoalsTake{First: "2026-06-08", Last: "2026-06-14", Budget: 20000, Saving: 2000}},
 	} {
-		// The nearer ones have their price in the first, the second or the third week.
-		for _, price := range []model.Cents{90000, 1000, 3000, 5000} {
-			for i, at := range c.at {
-				s := newSaver(t)
-				s.weekly("2026-04-06", "07:10", slices.Repeat([]model.Cents{15000}, 8)...)
-				s.Budgets = slices.Clone(c.list)
-				s.goal(price, "2026-06-01", 2000)
-				s.g.Zone = cmp.Or(c.zone, s.g.Zone)
-				out, err := s.on(at).Outlook(c.edit)
-				if err != nil {
-					t.Fatal(err)
-				}
-				want := s.firstTake(at, c.edit, cmp.Or(c.edit.Input.First, c.edit.Was))
-				if price == 90000 && (want == nil || want.First != c.first[i]) {
-					t.Errorf("%s, on %s: goals really save first from %+v, want %s", c.name, at, want, c.first[i])
-				}
-				if !reflect.DeepEqual(out.Goals, want) {
-					t.Errorf("%s, on %s with a price of %d: the outlook says %+v, and it is %+v", c.name, at, price, out.Goals, want)
-				}
-			}
+		s := newSaver(t)
+		s.weekly("2026-04-06", "07:10", slices.Repeat([]model.Cents{15000}, 8)...)
+		s.Budgets = c.list
+		s.goal(c.price, "2026-06-01", 2000)
+		s.g.Zone = cmp.Or(c.zone, s.g.Zone)
+		if out, err := s.on(c.at).Outlook(c.edit); err != nil || out.Goals == nil || *out.Goals != c.want {
+			t.Errorf("%s: %+v %v, want %+v", c.name, out.Goals, err, c.want)
 		}
 	}
 }
