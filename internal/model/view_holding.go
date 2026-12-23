@@ -49,12 +49,13 @@ type SharePeriod struct {
 	Money  *Cents `json:"money,omitzero"` // what it did for the dated units: only for the owner, when some were held in it
 }
 
-// OwnShares is what only the owner of a holding may know of it. A nil figure is one that cannot be known.
+// OwnShares is what only the owner of a holding may know of it. A nil figure is one that cannot be known, as none
+// of the money can where the sums are too large.
 type OwnShares struct {
 	Count        *TypedCount  `json:"count"`
 	Undated      Units        `json:"undated"`
 	Dated        Units        `json:"dated"`
-	Paid         Cents        `json:"paid"`   // for the dated units held, with their share of the fees
+	Paid         *Cents       `json:"paid"`   // for the dated units held, with their share of the fees
 	Worth        *Cents       `json:"worth"`  // of all the units held
 	Grown        *Cents       `json:"grown"`  // of the dated units held
 	Growth       *int64       `json:"growth"` // Grown in hundredths of a percent of Paid

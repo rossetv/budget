@@ -54,7 +54,7 @@ func (v *View) holding(ctx context.Context, p model.Person, id string) (holdingS
 		return holdingSight{}, err
 	}
 	other := a.Quote != nil && a.Quote.Currency != "" && prices.Currency(a.Quote.Currency) != a.Currency
-	if a.Symbol == "" || other || !pricesOn(key) {
+	if a.Symbol == "" || other || key.Key == "" {
 		return h, nil
 	}
 	ready, err := v.store.HasHistory(ctx, s.me, id)
@@ -95,6 +95,11 @@ func (v *View) Holding(ctx context.Context, p model.Person, id string) (model.Ho
 		ledger = h.ledger
 	}
 	f, err := h.figures(ledger)
+	// Sums too large for the page still leave the owner the units and the moves, to put them right.
+	tooLarge := h.row.Mine && errors.Is(err, growth.ErrTooLarge)
+	if tooLarge {
+		f, err = h.figures(model.ShareLedger{})
+	}
 	if err != nil {
 		return model.HoldingPage{}, err
 	}
@@ -110,6 +115,11 @@ func (v *View) Holding(ctx context.Context, p model.Person, id string) (model.Ho
 	}
 	if h.row.Mine {
 		own := h.own(ledger, f)
+		if tooLarge {
+			if own, err = h.unsummed(ledger, f.Jumps); err != nil {
+				return model.HoldingPage{}, err
+			}
+		}
 		page.Own = &own
 	}
 	return page, nil
@@ -125,7 +135,7 @@ func periods(of []growth.Period) []model.SharePeriod {
 
 func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares {
 	own := model.OwnShares{
-		Undated: f.Undated, Dated: f.Dated, Paid: f.Paid, Worth: f.Worth, Grown: f.Grown, Growth: f.Growth,
+		Undated: f.Undated, Dated: f.Dated, Paid: &f.Paid, Worth: f.Worth, Grown: f.Grown, Growth: f.Growth,
 		UndatedWorth: f.UndatedWorth, Made: f.Made, Provisional: f.Provisional,
 		Moves: []model.OwnMove{}, Line: []model.WorthPoint{}, Jumps: []model.Date{},
 	}
@@ -145,6 +155,31 @@ func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares
 		own.Jumps = append(own.Jumps, f.Jumps...)
 	}
 	return own
+}
+
+// unsummed is own for a ledger whose money does not fit: the units and the moves, and no sum.
+func (h holdingSight) unsummed(l model.ShareLedger, jumps []model.Date) (model.OwnShares, error) {
+	bare := l
+	bare.Moves = slices.Clone(l.Moves)
+	as := map[string]model.ShareMove{}
+	for i, m := range l.Moves {
+		as[m.ID] = m
+		bare.Moves[i].Price, bare.Moves[i].Fee = 0, 0
+	}
+	f, err := growth.Work(growth.Input{Ledger: bare, Currency: h.figured.Currency, Today: h.figured.Today})
+	if err != nil {
+		return model.OwnShares{}, err
+	}
+	own := h.own(l, f)
+	own.Paid, own.Made = nil, nil
+	for i := range own.Moves {
+		m := &own.Moves[i]
+		m.ShareMove, m.Paid, m.Made = as[m.ID], nil, nil
+	}
+	if h.history != model.HistoryNone {
+		own.Jumps = append(own.Jumps, jumps...)
+	}
+	return own, nil
 }
 
 func (v *View) AddMoves(ctx context.Context, p model.Person, id string, moves []model.ShareMove, skipKnown, dry bool) (model.HoldingChange, error) {
@@ -250,6 +285,21 @@ func notToCome(day, today model.Date) error {
 	return nil
 }
 
+// was gives the figures from before a change. Where those are too large to sum, what each sale made is not known,
+// so that a change can still put the holding right.
+func (h holdingSight) was(l model.ShareLedger) (growth.Figures, error) {
+	f, err := h.figures(l)
+	if !errors.Is(err, growth.ErrTooLarge) {
+		return f, err
+	}
+	dated, undated, err := growth.Held(l, everyMove)
+	f = growth.Figures{Held: dated + undated}
+	for _, m := range l.Moves {
+		f.Moves = append(f.Moves, growth.Move{ShareMove: m})
+	}
+	return f, err
+}
+
 // edit applies a change to the ledger of the person's own shares and says what comes of it. changed is the move
 // being changed, if one is.
 func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry bool,
@@ -263,11 +313,15 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 	if !h.row.Mine {
 		return none, model.ErrNotFound
 	}
-	var before model.ShareLedger
+	var was growth.Figures
 	var after *model.ShareLedger
 	err = v.store.EditLedger(ctx, h.me, id, dry, func(l *model.ShareLedger) error {
-		before, after = *l, l
-		before.Moves = slices.Clone(l.Moves)
+		after = l
+		// All that can fail is done before the change is saved.
+		var err error
+		if was, err = h.was(*l); err != nil {
+			return err
+		}
 		if err := apply(h.figured.Today, l); err != nil {
 			return err
 		}
@@ -280,13 +334,9 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 				}
 			}
 		}
-		_, err := h.figures(*l)
+		_, err = h.figures(*l)
 		return err
 	})
-	if err != nil {
-		return none, err
-	}
-	was, err := h.figures(before)
 	if err != nil {
 		return none, err
 	}

@@ -352,3 +352,67 @@ func TestTheLastPurchaseOfAHoldingWithNoCountCanBeRemoved(t *testing.T) {
 		t.Errorf("got %s", h.json(c))
 	}
 }
+
+func TestAHoldingTooLargeToSumStillOpensAndCanBeRepaired(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	id, err := h.store.AddAsset(t.Context(), h.alex, model.AssetInput{Kind: model.AssetShares, Name: "Huge", Currency: "EUR",
+		Counted: model.MaxFigure, Price: model.MaxFigure, SetOn: "2027-04-10"})
+	h.must(err)
+	page := h.page(h.alex, id)
+	if page.Own.Paid != nil || page.Own.Worth != nil || page.Own.Undated != model.MaxFigure || *page.Asset.Why != model.WhyTooLarge {
+		t.Errorf("before: %s", h.json(page))
+	}
+	c, err := h.SetCount(t.Context(), h.alex, id, unit, "2027-04-20", false)
+	h.must(err)
+	if c.Was != model.MaxFigure || c.Held != unit || c.Own.Worth == nil {
+		t.Errorf("the repair answers %s", h.json(c))
+	}
+	if page = h.page(h.alex, id); page.Own.Worth == nil || page.Asset.Worth == nil {
+		t.Errorf("after: %s", h.json(page))
+	}
+	if _, err := h.SetCount(t.Context(), h.alex, id, model.MaxFigure, "2027-04-20", false); !errors.Is(err, growth.ErrTooLarge) {
+		t.Errorf("back to too large: %v", err)
+	}
+}
+
+func TestAHoldingsKeptHistoryShowsWithARefusedPriceKey(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyRefused}))
+	if page := h.page(h.alex, id); page.History != model.HistoryComing || len(page.Closes) != 3 {
+		t.Errorf("got %s", h.json(page))
+	}
+}
+
+func TestAHoldingsUnitsTakeInAMoveOfADayNotYetReachedByTheReader(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.must(h.store.SetAssetViewers(t.Context(), h.alex, id, []int64{h.sam.ID}))
+	h.add(id, buy("2027-04-20", unit, 10_000_000))
+	h.now = moment(t, "2027-04-19T12:00:00Z")
+	if got := h.page(h.sam, id).Asset.Units; got != 43*unit {
+		t.Errorf("a viewer holds %d", got)
+	}
+}
+
+func TestAHoldingShowsNoCloseLaterThanItsPrice(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.must(h.store.SaveDaily(t.Context(), "EXWE.DEX", time.Now().Add(time.Hour), []model.Close{{Day: "2027-04-02", Price: 12_000_000}}))
+	page := h.page(h.alex, id)
+	if last := page.Closes[len(page.Closes)-1]; last.Day != "2027-03-31" || *page.Own.Worth != *page.Asset.Worth {
+		t.Errorf("got %s", h.json(page))
+	}
+}
+
+func TestAHoldingsChangedPurchaseSaysItIsInTheCount(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	bought := h.add(id, buy("2026-04-01", unit, 8_000_000)).Added[0]
+	c, err := h.ChangeMove(t.Context(), h.alex, id, bought, buy("2026-05-01", unit, 8_000_000), true)
+	h.must(err)
+	if !slices.Equal(c.InCount, []string{bought}) {
+		t.Errorf("got %s", h.json(c))
+	}
+}
