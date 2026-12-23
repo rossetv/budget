@@ -164,6 +164,29 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await run('shares-history', 'a long name is cut short on a narrow phone, and the way back stays whole', async (dev) => {
+    const page = await app(dev, { ...phone, width: 320 });
+    const { id, kind, currency, symbol, exchange } = (await asJson(page, '/api/accounts')).assets.find((a) => a.name === FUND);
+    const long = 'Example World ETF, accumulating shares';
+    const [status, said] = await ask(page, 'PUT', `/api/assets/${id}`, { kind, currency, symbol, exchange, name: long });
+    expect(status === 204, `renaming was answered ${status} ${said}`);
+    await page.run(`budget.reread()`);
+    await go(page, id);
+    await page.until(`heading_() === ${quoted(long)}`, 'the holding’s page');
+    await page.settled();
+    const seen = await page.run(`(() => {
+      const way = top_().querySelector('button.backto'), title = top_().querySelector('h1');
+      return {
+        way: way.scrollWidth <= way.clientWidth && way.getBoundingClientRect().right <= title.getBoundingClientRect().left,
+        inside: title.getBoundingClientRect().right <= innerWidth,
+        cut: title.scrollWidth <= title.clientWidth || (getComputedStyle(title).overflowX === 'hidden' && getComputedStyle(title).textOverflow === 'ellipsis'),
+      };
+    })()`);
+    expect(Object.values(seen).every(Boolean), `the title is ${JSON.stringify(seen)}`);
+    await fits(page);
+    await finished(page);
+  });
+
   await run('shares-history', 'the chart is read by keyboard, says the day and the price, and stays put', async (dev) => {
     const { page, id } = await on(dev, FUND, { width: 360, height: 640 });
     await drawn(page);

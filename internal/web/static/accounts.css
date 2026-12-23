@@ -107,6 +107,13 @@
   gap: 10px;
   min-width: 0;
 }
+/* A thing kept by hand has a bare name there, which is cut short. */
+.acc-page > .lead h1:not(:has(.acc-name)) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
 .acc-pic {
   position: relative;
   padding: 0;
