@@ -35,6 +35,7 @@ const STUBS = `
 
 export default async function goals(helpers) {
   const { withState, check, open, finished, phone, computer, fits, expect, pause, quoted, ask, pressKey, clickAt, focused } = helpers;
+  const { dismissal, dismissals, startsAtOnce } = helpers;
 
   const household = (state, checks) => withState(state, '', checks, DAY);
 
@@ -624,6 +625,29 @@ export default async function goals(helpers) {
       const now = await named(dev, 'Desk');
       expect(now.note === 'mine', `the server has ${quoted(now.note)}`);
       await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a goal’s sheet and the full-price card start to leave at once, and focus goes back to the goal', async () => {
+      const page = await goalsPage(dev, phone, { moving: true });
+      const desk = await named(dev, 'Standing desk');
+      const leaves = async (what, has, raise, ways) => {
+        for (const [how, dismiss] of ways) {
+          await page.run(`document.querySelector(${quoted(card(desk))}).focus()`);
+          await page.run(raise);
+          await sheetWith(page, has);
+          if (how === 'pulled down') await page.run(`budget.drag(200)`);
+          startsAtOnce(await dismissal(page, dismiss), `${what}, ${how}`);
+          await sheetGone(page);
+          await page.until(`document.activeElement?.dataset.key === 'goal${desk.id}'`, `focus back on the goal after ${how}`);
+        }
+      };
+      const ways = [...Object.entries(dismissals), ['pulled down', `budget.drop(200, 0, false)`]];
+      await leaves('a goal', '.gl-detail', `budget.goalSheets.open(${desk.id})`, ways);
+      // The card fills the screen, so there is nothing outside it to tap.
+      await leaves('the card', '.gl-win', `budget.goalSheets.celebrate(${desk.id}, 'done')`, ways.filter(([how]) => how !== 'a tap outside'));
+      await finished(page);
     });
   });
 

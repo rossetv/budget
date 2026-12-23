@@ -4524,7 +4524,9 @@ try {
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
     // a real keyboard and mouse
-    pressKey, clickAt, tabAround, focused,
+    pressKey, clickAt, focused,
+    // how a sheet leaves
+    dismissal, dismissals, startsAtOnce,
     // what text must not hold
     printsMissing, zeroMoney,
   };
