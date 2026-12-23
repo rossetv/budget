@@ -26,6 +26,7 @@ func goalTools() toolFamily {
 
 const (
 	goalAmounts = "Amounts are decimal strings in this person's currency, such as \"12.50\"."
+	goalWas     = " Give in was what list_goals showed when the person chose, leaving out what it did not show, so that a change someone made meanwhile is not lost."
 	goalToken   = " token is a fresh random string for each new request; send the same one when retrying a call whose answer never came, so that nothing is counted twice."
 )
 
@@ -34,10 +35,10 @@ func (t *tools) goalRegister(s *sdk.Server) {
 	read(s, "suggest_goal_plan", "Ways to save for a thing before adding it: its name and price, and optionally a target date or an amount each period. The answer gives the guessed category, room, extra, buyNow (extra covers the price) and the options: amount each period, number of periods and finish. "+goalAmounts, t.suggestGoal)
 	write(s, "add_goal", "Add a goal. Name and price are enough: the person owns it unless owners (ids from list_goals) say otherwise, and the category is guessed from the name. saving saves that much each period, from next in list_goals on; put_in puts that much in at once from extra. "+goalAmounts+goalToken, false, t.addGoal)
 	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. "+goalAmounts, false, t.changeGoal)
-	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date, works out the amount that reaches it (empty clears the date); paused true stops it and false resumes it. An amount above room becomes the most possible. Giving an amount resumes a paused goal. "+goalAmounts, false, t.setSaving)
+	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date, works out the amount that reaches it (empty clears the date); paused true stops it and false resumes it. An amount above room becomes the most possible. Giving an amount resumes a paused goal, and reaching the price pauses one."+goalWas+" "+goalAmounts, false, t.setSaving)
 	write(s, "move_goal_money", "Put money into a goal from extra (put-in), return saved money to extra (take-out), or put the last period's leftover into it (leftover, offered by list_goals once). Nothing moves at the bank. "+goalAmounts+goalToken, false, t.moveGoalMoney)
-	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal.", true, t.markBought)
-	write(s, "remove_goal", "Remove a goal by its id from list_goals: what it holds goes back to extra, and a purchase it was bought as stays left out of the budget. It cannot be undone. Ask the person first, naming the amount.", true, t.removeGoal)
+	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal, and the one it had then counts again if marking the goal had left it out."+goalWas, true, t.markBought)
+	write(s, "remove_goal", "Remove a goal by its id from list_goals: what it holds goes back to extra, and a purchase it was bought as stays left out of the budget. It cannot be undone. Ask the person first, naming the amount."+goalWas, true, t.removeGoal)
 }
 
 type goalAnswer struct {
@@ -55,13 +56,14 @@ type goalAnswer struct {
 	Target  model.Date      `json:"target,omitempty"`
 	Bought  model.Date      `json:"bought,omitempty"`
 	// Purchase is empty for none and for one this person may not see.
-	Purchase  string       `json:"purchase,omitempty"`
-	Dormant   bool         `json:"dormant,omitempty"` // in another currency than the budget: only to be removed
-	Category  int64        `json:"categoryId,omitempty"`
-	Owners    []planPerson `json:"owners"`
-	Suggested *goalOption  `json:"suggested,omitempty"`
-	Nearer    *money       `json:"nearer,omitempty"` // the amount each period that brings a finish over five years off within them
-	History   []goalEntry  `json:"history,omitempty"`
+	Purchase       string       `json:"purchase,omitempty"`
+	PurchaseHidden bool         `json:"purchaseHidden,omitempty"` // it has one this person may not see, so cannot change
+	Dormant        bool         `json:"dormant,omitempty"`        // in another currency than the budget: only to be removed
+	Category       int64        `json:"categoryId,omitempty"`
+	Owners         []planPerson `json:"owners"`
+	Suggested      *goalOption  `json:"suggested,omitempty"`
+	Nearer         *money       `json:"nearer,omitempty"` // the amount each period that brings a finish over five years off within them
+	History        []goalEntry  `json:"history,omitempty"`
 	// MoreHistory says older entries are left out.
 	MoreHistory bool     `json:"moreHistory,omitempty"`
 	Untrusted   goalText `json:"untrusted"`
@@ -95,7 +97,7 @@ func goalOf(row model.GoalRow, page model.GoalsPage) goalAnswer {
 	cur := row.Currency
 	out := goalAnswer{ID: row.ID, Price: amount(row.Price, cur), Saved: amount(row.Saved, cur), Saving: amount(row.Saving, cur), Room: amount(row.Room, cur),
 		State: row.State, Off: row.Off, Ready: row.Ready, Finish: row.Finish, Periods: row.Periods, Target: row.Target, Bought: row.Bought,
-		Purchase: row.Purchase, Dormant: row.Dormant, Category: row.Category, Owners: []planPerson{}, Untrusted: goalText{Name: shortened(row.Name), Note: shortened(row.Note)}}
+		Purchase: row.Purchase, PurchaseHidden: row.PurchaseHidden, Dormant: row.Dormant, Category: row.Category, Owners: []planPerson{}, Untrusted: goalText{Name: shortened(row.Name), Note: shortened(row.Note)}}
 	if row.Resume != 0 {
 		m := amount(row.Resume, cur)
 		out.Resume = &m
@@ -315,6 +317,8 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 		return say("bought", "That goal is already bought.")
 	case errors.Is(err, model.ErrPurchaseTaken):
 		return say("purchase-taken", "That purchase belongs to another goal.")
+	case errors.Is(err, model.ErrPurchaseHidden):
+		return say("purchase-hidden", "That goal has a purchase this person may not see, so they can neither replace it nor take it off.")
 	case errors.Is(err, model.ErrOtherCurrency):
 		return say("other-currency", "That goal is in another currency than the budget: it can only be removed.")
 	case errors.Is(err, model.ErrChanged):
@@ -458,11 +462,52 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 	return out, "The goal is changed: see before and after.", err
 }
 
+// listedAs gives an amount list_goals showed in the budget's currency, and -1, which nothing is, when it shows
+// another now.
+func listedAs(field, said string, now, own model.Cents, cur model.Currency) (model.Cents, error) {
+	c, err := amountIn(field, said, cur)
+	if err != nil {
+		return 0, err
+	}
+	if c != now {
+		return -1, nil
+	}
+	return own, nil
+}
+
+// ownSums are a goal's figures in the budget's currency.
+func ownSums(row model.GoalRow) model.GoalSums {
+	if row.Own != nil {
+		return *row.Own
+	}
+	return model.GoalSums{Saved: row.Saved, Saving: row.Saving, Resume: row.Resume}
+}
+
+type savingWas struct {
+	Saving string `json:"saving"`
+	Resume string `json:"resume,omitempty"`
+	Target string `json:"target,omitempty"`
+}
+
+func (w *savingWas) of(row model.GoalRow) (*model.GoalSavingWas, error) {
+	if w == nil {
+		return nil, nil
+	}
+	own := ownSums(row)
+	saving, err := listedAs("was", w.Saving, row.Saving, own.Saving, row.Currency)
+	if err != nil {
+		return nil, err
+	}
+	resume, err := listedAs("was", w.Resume, row.Resume, own.Resume, row.Currency)
+	return &model.GoalSavingWas{Target: model.Date(w.Target), Saving: saving, Resume: resume}, err
+}
+
 type savingIn struct {
-	ID     int64   `json:"id"`
-	Amount *string `json:"amount,omitempty" jsonschema:"each period; 0 turns saving off"`
-	Target *string `json:"target,omitempty" jsonschema:"YYYY-MM-DD, empty to clear it"`
-	Paused *bool   `json:"paused,omitempty"`
+	ID     int64      `json:"id"`
+	Amount *string    `json:"amount,omitempty" jsonschema:"each period; 0 turns saving off"`
+	Target *string    `json:"target,omitempty" jsonschema:"YYYY-MM-DD, empty to clear it"`
+	Paused *bool      `json:"paused,omitempty"`
+	Was    *savingWas `json:"was,omitempty"`
 }
 
 func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error) {
@@ -475,6 +520,9 @@ func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error)
 	}
 	set := model.GoalSavingInput{Target: (*model.Date)(in.Target), Paused: in.Paused}
 	if set.Amount, err = cents("amount", in.Amount, row.Currency.Decimals); err != nil {
+		return nil, "", err
+	}
+	if set.Was, err = in.Was.of(row); err != nil {
 		return nil, "", err
 	}
 	c, err := t.view.SetGoalSaving(ctx, t.me, in.ID, set)
@@ -531,10 +579,16 @@ func (t *tools) moveGoalMoney(ctx context.Context, in moveIn) (any, string, erro
 	return out, fmt.Sprintf("The goal held %s and holds %s; extra is %s.", out.Before.Saved, out.After.Saved, out.Extra), nil
 }
 
+type boughtWas struct {
+	State    string `json:"state"`
+	Purchase string `json:"purchase,omitempty"`
+}
+
 type boughtIn struct {
-	ID         int64  `json:"id"`
-	Purchase   string `json:"purchase,omitempty" jsonschema:"the id of the purchase it was bought as, from the list this tool gives when called with only id"`
-	NoPurchase bool   `json:"no_purchase,omitempty" jsonschema:"true marks it bought without a purchase, for good or to pick one later"`
+	ID         int64      `json:"id"`
+	Purchase   string     `json:"purchase,omitempty" jsonschema:"the id of the purchase it was bought as, from the list this tool gives when called with only id"`
+	NoPurchase bool       `json:"no_purchase,omitempty" jsonschema:"true marks it bought without a purchase, for good or to pick one later"`
+	Was        *boughtWas `json:"was,omitempty"`
 }
 
 type goalPicks struct {
@@ -553,7 +607,11 @@ func (t *tools) markBought(ctx context.Context, in boughtIn) (any, string, error
 	if in.Purchase == "" && !in.NoPurchase {
 		return t.goalPurchases(ctx, page, row)
 	}
-	c, err := t.view.MarkGoalBought(ctx, t.me, in.ID, model.GoalBoughtInput{Purchase: in.Purchase})
+	mark := model.GoalBoughtInput{Purchase: in.Purchase}
+	if in.Was != nil {
+		mark.Was = &model.GoalBoughtWas{State: model.GoalState(in.Was.State), Purchase: in.Was.Purchase}
+	}
+	c, err := t.view.MarkGoalBought(ctx, t.me, in.ID, mark)
 	if errors.Is(err, model.ErrNotFound) && in.Purchase != "" {
 		return nil, "", plainRefusal{model.ProblemNotFound, "That purchase cannot be picked. Call with only id to list those that can."}
 	}
@@ -603,16 +661,29 @@ func (t *tools) goalPurchases(ctx context.Context, page model.GoalsPage, row mod
 	return out, said, nil
 }
 
-type goalIDIn struct {
-	ID int64 `json:"id"`
+type removedWas struct {
+	Saved string `json:"saved"`
 }
 
-func (t *tools) removeGoal(ctx context.Context, in goalIDIn) (any, string, error) {
+type removeGoalIn struct {
+	ID  int64       `json:"id"`
+	Was *removedWas `json:"was,omitempty"`
+}
+
+func (t *tools) removeGoal(ctx context.Context, in removeGoalIn) (any, string, error) {
 	page, row, err := t.goalPage(ctx, in.ID)
 	if err != nil {
 		return nil, "", err
 	}
-	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, nil)
+	var was *model.GoalRemovedWas
+	if in.Was != nil {
+		saved, err := listedAs("was", in.Was.Saved, row.Saved, ownSums(row).Saved, row.Currency)
+		if err != nil {
+			return nil, "", err
+		}
+		was = &model.GoalRemovedWas{Saved: saved}
+	}
+	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, was)
 	if err != nil {
 		return nil, "", goalRefused(err, page, row, "")
 	}

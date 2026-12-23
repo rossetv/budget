@@ -161,6 +161,70 @@ func TestAGoalRefusalSaysWhatIsPossibleAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAGoalCallMadeFromWhatIsNoLongerListedChangesNothing(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	code := "KZT"
+	h.must(h.store.ChangePerson(t.Context(), h.sam.ID, model.PersonChange{Currency: &code}))
+	h.served(view.WithFX(bothWays{}))
+	alex, sam := h.claude("alex@example.com"), h.claude("sam@example.com")
+	g := addGoal(t, h, "alex@example.com", "Trip")
+	call(t, alex, "move_goal_money", map[string]any{"id": g.ID, "kind": "put-in", "amount": "10.00", "token": "p"}, &goalChanged{})
+	call(t, alex, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00"}, &goalChanged{})
+	var picks goalPicks
+	call(t, sam, "mark_goal_bought", map[string]any{"id": g.ID}, &picks)
+
+	// 500 tenge are a euro.
+	saving := func(amount string, was map[string]any) map[string]any {
+		return map[string]any{"amount": amount, "was": was}
+	}
+	for _, c := range []struct {
+		tool         string
+		stale, right map[string]any
+	}{
+		{"set_goal_saving", saving("15000", map[string]any{"saving": "5000"}), saving("15000", map[string]any{"saving": "10000"})},
+		{"set_goal_saving", saving("5000", map[string]any{"saving": "15000", "target": "2027-09-01"}), map[string]any{"paused": true, "was": map[string]any{"saving": "15000"}}},
+		{"set_goal_saving", map[string]any{"paused": false, "was": map[string]any{"saving": "15000"}}, map[string]any{"paused": false, "was": map[string]any{"saving": "0", "resume": "15000"}}},
+		{"mark_goal_bought", map[string]any{"no_purchase": true, "was": map[string]any{"state": "bought"}}, map[string]any{"purchase": picks.Purchases[0].ID, "was": map[string]any{"state": "saving"}}},
+		{"mark_goal_bought", map[string]any{"no_purchase": true, "was": map[string]any{"state": "bought"}}, map[string]any{"no_purchase": true, "was": map[string]any{"state": "bought", "purchase": picks.Purchases[0].ID}}},
+		{"remove_goal", map[string]any{"was": map[string]any{"saved": "5000"}}, map[string]any{"was": map[string]any{"saved": "0"}}},
+	} {
+		c.stale["id"], c.right["id"] = g.ID, g.ID
+		var r refusal
+		if said, failed := call(t, sam, c.tool, c.stale, &r); !failed || r.Error.Code != model.ProblemChanged {
+			t.Errorf("%s %v: %q %+v", c.tool, c.stale, said, r.Error)
+		}
+		if said, failed := call(t, sam, c.tool, c.right, &goalChanged{}); failed {
+			t.Errorf("%s %v: %s", c.tool, c.right, said)
+		}
+	}
+}
+
+func TestClaudeIsToldOfAPurchaseThePersonMayNotSeeAndCannotReplaceIt(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := addGoal(t, h, "alex@example.com", "Trip")
+	alex, sam := h.claude("alex@example.com"), h.claude("sam@example.com")
+	var picks goalPicks
+	call(t, alex, "mark_goal_bought", map[string]any{"id": g.ID}, &picks)
+	old := picks.Purchases[len(picks.Purchases)-1] // from December, and Sam looks back one month
+	if said, failed := call(t, alex, "mark_goal_bought", map[string]any{"id": g.ID, "purchase": old.ID}, &goalChanged{}); failed {
+		t.Fatal(said)
+	}
+	var list goalsAnswer
+	call(t, sam, "list_goals", nil, &list)
+	if got := list.Goals[0]; !got.PurchaseHidden || got.Purchase != "" {
+		t.Errorf("listed %+v", got)
+	}
+	for _, args := range []map[string]any{{}, {"no_purchase": true}, {"purchase": old.ID}} {
+		args["id"] = g.ID
+		var r refusal
+		if said, failed := call(t, sam, "mark_goal_bought", args, &r); !failed || r.Error.Code != "purchase-hidden" {
+			t.Errorf("%v: %q %+v", args, said, r.Error)
+		}
+	}
+}
+
 func TestAGoalWithAllOfItsPriceIsNotSaidToSaveNothingAsTheMostPossible(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
