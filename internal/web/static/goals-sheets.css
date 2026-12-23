@@ -758,6 +758,11 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-amtform {
   display: grid;
 }
+/* a phone's own selection leaves dark digits, unreadable in the dark */
+.gl-sheet input[inputmode='decimal']::selection {
+  background: #1d3fd1;
+  color: #fff;
+}
 .gl-amtbox {
   position: relative;
   display: flex;
@@ -993,8 +998,9 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   background: linear-gradient(168deg, #1d3fd1 25%, #132c9e);
 }
 @media (min-width: 800px) and (min-height: 600px) {
+  /* the window's own corners, so that nothing behind shows in them */
   .gl-done .slab {
-    border-radius: 26px;
+    border-radius: 16px;
   }
 }
 .gl-done .grip {
