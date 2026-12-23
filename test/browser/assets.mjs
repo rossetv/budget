@@ -245,7 +245,7 @@ export default async function assets({ withState, check, open, phone, finished, 
       await on(page, 'asset', id);
       await shows(page, '42 units at €138.20, Tuesday’s close');
       expect(!(await text(page)).includes('Type its price yourself'), 'a price that comes is offered to be typed');
-      await tap(page, 'button.reg', 'Correct it');
+      await tap(page, 'button.sh-count', 'Correct it');
       await countUnits(page, '10');
       await shows(page, '€1,382.00');
       expect((await owned(page)).find((a) => a.id === id).units === 1000000000, 'the change was not kept');
@@ -256,6 +256,7 @@ export default async function assets({ withState, check, open, phone, finished, 
       await shows(page, 'You and Sam');
       await tap(page, 'button', 'Remove it');
       await page.until(`!!byText_('button', 'Keep it', document)`, 'the question');
+      expect((await page.run('document.body.innerText')).includes('Its purchases and sales go too.'), 'the question says nothing of the purchases');
       await page.run(`byText_('button', 'Remove it', document).click()`);
       await page.until(`heading_() === 'Accounts'`, 'back on Accounts');
       expect(!(await owned(page)).some((a) => a.id === id), 'it is still there');

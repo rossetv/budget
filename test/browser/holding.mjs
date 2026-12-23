@@ -1,6 +1,6 @@
 // The page of one holding of shares, and the sheets that enter what was bought and sold.
 export default async function holding(helpers) {
-  const { withState, everyLook, check, open, finished, phone, fits, expect, tap, pressKey, snap, quoted, ask, asJson, printsMissing, zeroMoney } = helpers;
+  const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, snap, quoted, ask, asJson, printsMissing, zeroMoney } = helpers;
 
   // A fixed day, so that what is a month or a year back is the same on every run.
   const TODAY = '2027-05-04';
@@ -78,6 +78,8 @@ export default async function holding(helpers) {
     const { page } = await on(dev, FUND, size, dark);
     await drawn(page);
     const look = async (name) => {
+      // A preview still being asked for is not yet what the sheet will show.
+      await page.until(`!${SHEET}?.querySelector('.mv-sum.mv-stale')`, 'the preview to answer');
       await page.settled();
       await fits(page);
       await snap(page, name);
@@ -133,7 +135,7 @@ export default async function holding(helpers) {
 
     await tap(page, 'label', 'Worth');
     await shows(page, 'what you paid');
-    await shows(page, 'for the units with a date');
+    await shows(page, 'Units with no date are not counted here.');
     await tap(page, 'button', '6M');
     await tap(page, 'label', 'By month');
     await shows(page, 'May 2027 so far');
@@ -148,6 +150,17 @@ export default async function holding(helpers) {
     expect((await said()).includes('what you paid'), await said());
     await tap(page, 'label', 'Price');
     await shows(page, 'in six months');
+    await finished(page);
+  });
+
+  await run('shares-history', 'the owner’s row on Accounts shows how the holding has grown', async (dev) => {
+    const page = await app(dev);
+    const { growth, id } = (await asJson(page, '/api/accounts')).assets.find((a) => a.name === FUND);
+    const want = `${growth < 0 ? '−' : '+'}${(Math.abs(growth) / 100).toFixed(1)}%`;
+    await page.run(`budget.push('accounts')`);
+    await page.until(`!!top_().querySelector('[data-go="asset/${id}"]')`, 'the row');
+    const row = await page.run(`top_().querySelector('[data-go="asset/${id}"]').innerText`);
+    expect(row.includes(want), `the row says ${row}, and the holding grew ${want}`);
     await finished(page);
   });
 
@@ -269,6 +282,20 @@ export default async function holding(helpers) {
     expect(added.day === TODAY && added.units === UNIT && added.price === 100_000_000 && added.fee === 150, JSON.stringify(added));
     await shows(page, await moneyWords(page, after.own.paid));
     expect(await page.run(`window.same_ === top_().querySelector('.sh-page')`), 'the page was built anew');
+
+    // Entered after the latest close, and the chart of worth takes it all the same.
+    await tap(page, 'label', 'Worth');
+    await shows(page, 'what you paid');
+    const [figure, undated, grown, worth, over] = await page.run(`[
+      top_().querySelector('.deck-fig').firstElementChild.textContent,
+      top_().querySelector('.deck-foot .sh-nodate').parentElement.querySelector('b').textContent,
+      byText_('.deck-foot span', 'Grown since', top_()).parentElement.querySelector('b').textContent,
+      top_().querySelector('.sh-said b').textContent,
+      top_().querySelector('.sh-said span b').textContent,
+    ]`);
+    const cents = (words) => Number(words.replace(/\D/g, ''));
+    expect(cents(worth) === cents(figure) - cents(undated), `the chart says ${worth}, the card ${figure} with ${undated} of it undated`);
+    expect(grown.startsWith(over), `the chart says ${over} over what was paid, the card ${grown}`);
     await finished(page);
   });
 
@@ -464,7 +491,7 @@ export default async function holding(helpers) {
     await gone(page);
     await onPage(page, 'holding-several/');
     await paste(page, '.mv-row:not(.mv-top) input', '03.04.2026;2,25;99,10\n15.04.2026;1;98');
-    await sheetSays(page, 'Pasted as 03.04.2026. Check it is 3 Apr 2026.');
+    await sheetSays(page, 'Days were read as day/month/year, so 03.04.2026 is 3 April 2026. Check them.');
     await press(page, 'Add them');
     await gone(page);
     const { moves } = (await holdingOf(page, id)).own;
@@ -472,6 +499,29 @@ export default async function holding(helpers) {
     for (const [day, units, of] of [[TODAY, 1.5, 100.5], ['2026-04-03', 2.25, 99.1], ['2026-04-15', 1, 98]]) {
       expect(moves.some((move) => move.day === day && move.units === units * UNIT && move.price === of * 1e6), `${day} ${units} at ${of} is not kept`);
     }
+    await finished(page);
+  });
+
+  await run('shares-history', 'the button that adds several stays on a small screen and covers nothing', async (dev) => {
+    const { page } = await on(dev, FUND, { width: 360, height: 640 });
+    await onPage(page, 'holding-several/');
+    await sheetSays(page, 'Several you bought');
+    const rows = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}-02\t1\t100`);
+    await paste(page, '.mv-row:not(.mv-top) input', rows.join('\n'));
+    await summed(page, '12 purchases,');
+    await page.settled();
+    const reached = await page.run(`(() => {
+      const button = byText_('button', 'Add them', ${SHEET});
+      const at = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)) && at.bottom <= innerHeight;
+    })()`);
+    expect(reached, 'the button is off the screen, or under something');
+    const clear = await page.run(`(() => {
+      const body = ${SHEET}.querySelector('.sheet-body');
+      body.scrollTop = body.scrollHeight;
+      return ${SHEET}.querySelector('.mv-foot').getBoundingClientRect().top - ${SHEET}.querySelector('.mv-sum').getBoundingClientRect().bottom;
+    })()`);
+    expect(clear >= 0, `scrolled to the end, the button covers ${-clear} pixels of the summary`);
     await finished(page);
   });
 
@@ -520,6 +570,11 @@ export default async function holding(helpers) {
     await fits(page);
     await snap(page, 'holding-first-time');
     await onPage(page, 'holding-undated/');
+    await sheetSays(page, 'When you bought them');
+    await sheetSays(page, '42 of your units have no date.');
+    await sheetSays(page, 'Choose the day first.');
+    const [day, units] = [await value(page, 'input[name=day]'), await value(page, 'input[name=units]')];
+    expect(day === '' && units === '42', `the form opens with the day ${day} and ${units} units`);
     await put(page, 'input[name=day]', '2026-10-20');
     await put(page, 'input[name=units]', '10');
     await summed(page, 'It is already in your count, so your total stays 42 units.');
@@ -540,9 +595,28 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await run('shares-first-time', 'the count is offered to be dropped only when purchases cover it on its day', async (dev) => {
+    const { page, id } = await on(dev);
+    const enter = async (kind, date) => {
+      const move = { kind, day: date, units: 42 * UNIT, price: 100_000_000, fee: 0 };
+      const [status, said] = await ask(page, 'POST', `/api/assets/${id}/moves`, { moves: [move], skip_known: false, dry: false });
+      expect(status === 200, said);
+      await page.run('budget.reread().then(() => {})');
+    };
+    const offer = () => page.run(`top_().querySelector('[data-go="holding-count/"] .flag').textContent`);
+    // No unit is left without a date, yet without the count the sale would have nothing to take from.
+    await enter('sell', TODAY);
+    await shows(page, 'Sold 4 May 2027');
+    expect((await offer()) === 'Correct it', `after a later sale the count offers: ${await offer()}`);
+    await enter('buy', shift(TODAY, -400));
+    await shows(page, `Bought ${await dayWords(page, shift(TODAY, -400))}`);
+    expect((await offer()) === 'Drop it', `covered by a purchase, the count offers: ${await offer()}`);
+    await finished(page);
+  });
+
   await run('shares-coming', 'history on its way is said so, and a purchase can still be added', async (dev) => {
     const { page, id } = await on(dev);
-    await shows(page, 'Its price history is on its way.');
+    await shows(page, 'Its price history comes by itself, usually within a few days.');
     expect(!(await page.run(`!!top_().querySelector('.sh-chart')?.offsetParent`)), 'a chart with no history');
     await snap(page, 'holding-coming');
     const before = (await holdingOf(page, id)).own.moves.length;
@@ -582,6 +656,13 @@ export default async function holding(helpers) {
     await shows(page, 'This didn’t load');
     await shows(page, 'Worth');
     await snap(page, 'holding-load-failed');
+    // What was bought and sold is unknown here, and goes with the holding all the same.
+    await tap(page, 'button', 'Remove it');
+    await page.until(`!!byText_('button', 'Keep it', document)`, 'the question');
+    const asked = await page.run('document.body.innerText');
+    expect(asked.includes('Its purchases and sales go too.'), 'the question leaves out that purchases and sales go');
+    await page.run(`byText_('button', 'Keep it', document).click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the question to close');
     await page.run('window.down = false');
     await tap(page, 'button', 'Try again');
     await drawn(page);
@@ -590,7 +671,8 @@ export default async function holding(helpers) {
   });
 
   await run('shares-history', 'a holding removed elsewhere keeps what is typed and then says it is gone', async (dev) => {
-    const { page, id } = await on(dev);
+    // At a computer's size, where the card stands in a column of its own.
+    const { page, id } = await on(dev, FUND, computer);
     await onPage(page, 'holding-buy/');
     await put(page, 'input[name=units]', '3');
     await summed(page, 'You paid');
@@ -604,6 +686,12 @@ export default async function holding(helpers) {
     await shows(page, 'This is no longer here');
     expect(!(await page.run(`!!top_().querySelector('.deck-card').offsetParent`)), 'an empty card stays over it');
     await snap(page, 'holding-gone');
+    const room = await page.run(`(() => {
+      const screen = top_().getBoundingClientRect();
+      const body = top_().querySelector('.deck-body').getBoundingClientRect();
+      return { left: body.left - screen.left, share: body.width / screen.width };
+    })()`);
+    expect(room.left < 100 && room.share > 0.75, `an empty column is left: ${JSON.stringify(room)}`);
     const left = await text(page);
     expect(!left.includes('Bought') && !left.includes('€'), left);
     await finished(page, ['404']);
