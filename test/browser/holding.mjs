@@ -248,6 +248,9 @@ export default async function holding(helpers) {
       await sheetSays(page, `It closed at ${await priceWords(page, price)} on ${await dayWords(page, at)}.`);
       expect(Number(await value(page, 'input[name=price]')) === price / 1e6, `${date}: the price is ${await value(page, 'input[name=price]')}`);
     };
+    // Today's purchase is valued at the latest close, which is a day old at the least and still the worth now.
+    await put(page, 'input[name=units]', '1');
+    await summed(page, ' now, ');
     // A Sunday, so the day named is not the day chosen.
     await filled('2026-10-18');
     await filled('2027-04-28');

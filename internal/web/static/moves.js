@@ -9,10 +9,10 @@
 
   const today = () => budget.view.page.today;
   const dayWords = (date) => day(date, { day: 'numeric', month: 'short', year: 'numeric' });
-  // What a worth of units bought on a day is worth at: an old or typed price, or one from before them, is not today's.
-  function worthAt({ asset }, date) {
+  // What a worth is worth at: an old or typed price is not today's.
+  function worthAt({ asset }) {
     const { price_day: at, typed, old } = asset;
-    if (!at || !(typed || old || at < date)) return 'now';
+    if (!at || !(typed || old)) return 'now';
     return `at the price of ${day(at, { day: 'numeric', month: 'short', ...kit.yearOf(at, today()) })}`;
   }
   const purchases = (n) => `${n} ${n === 1 ? 'purchase' : 'purchases'}`;
@@ -316,7 +316,7 @@
           texts.push(
             after.worth === null
               ? 'What it is worth now is not known.'
-              : `Worth ${money.money(after.worth)} ${worthAt(holding, after.day)}, ${money.signed(after.grown)}${after.growth === null ? '' : ` (${percent(after.growth)})`}`,
+              : `Worth ${money.money(after.worth)} ${worthAt(holding)}, ${money.signed(after.grown)}${after.growth === null ? '' : ` (${percent(after.growth)})`}`,
           );
         }
       } else {
@@ -661,9 +661,8 @@
       else if (added.some((move) => move.left < move.units)) texts.push('Some of these units are sold since.');
       if (kept.some((move) => move.worth === null)) texts.push('What they are worth now is not known.');
       else if (kept.length) {
-        const latest = kept.map((move) => move.day).sort().at(-1);
         texts.push(
-          `Worth ${money.money(total(kept, (move) => move.worth))} ${worthAt(holding, latest)}, ${money.signed(total(kept, (move) => move.grown))}`,
+          `Worth ${money.money(total(kept, (move) => move.worth))} ${worthAt(holding)}, ${money.signed(total(kept, (move) => move.grown))}`,
         );
       }
       texts.push(
@@ -880,7 +879,7 @@
         move.left < move.units && fact('Still yours', unitsOf(move.left)),
         // "You paid" is for all of them, and the growth below for these only.
         move.left < move.units && figure('Paid for those', move.paid, money.money),
-        figure(`Worth ${worthAt(holding, move.day)}`, move.worth, money.money),
+        figure(`Worth ${worthAt(holding)}`, move.worth, money.money),
         move.grown === null
           ? fact('Grown', 'Not known')
           : fact('Grown', `${money.signed(move.grown)}${move.growth === null ? '' : `, ${percent(move.growth)}`}`, tone(move.grown)),
