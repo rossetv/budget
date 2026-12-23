@@ -71,21 +71,21 @@ func (t *tools) reached(ctx context.Context, id string) (model.Purchase, error) 
 
 // Reach judges a purchase as the tools do for the person's own calls, for a file that arrives without them.
 func Reach(v *view.View, people func(context.Context) ([]model.Person, error)) drop.Reach {
-	return func(ctx context.Context, person int64, purchase string) (model.Purchase, error) {
+	return func(ctx context.Context, person int64, purchase string) error {
 		all, err := people(ctx)
 		if err != nil {
-			return model.Purchase{}, err
+			return err
 		}
 		i := slices.IndexFunc(all, func(p model.Person) bool { return p.ID == person })
 		if i < 0 {
-			return model.Purchase{}, model.ErrNotFound
+			return model.ErrNotFound
 		}
 		ctx = model.WithTimeZone(ctx, model.EffectiveTimeZone(all[i].TimeZone, ctx))
-		p, err := (&tools{view: v, me: all[i]}).reached(ctx, purchase)
+		_, err = (&tools{view: v, me: all[i]}).reached(ctx, purchase)
 		if err != nil && problemOf(err).Code != model.ProblemInternal {
 			err = model.ErrNotFound
 		}
-		return p, err
+		return err
 	}
 }
 
@@ -133,7 +133,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, 
 		}
 		return nil, "", err
 	}
-	address, expires, err := t.links.Make(t.me.ID, in.PurchaseID)
+	address, expires, err := t.links.Make(t.me.ID, in.PurchaseID, view.ReceiptVersion(cur.Receipt))
 	if errors.Is(err, drop.ErrTooMany) {
 		return nil, "", tooMany{fmt.Sprintf("Too many receipt links are waiting for a file. Send files to the ones you have, or wait, as each ends %d minutes after it was made; then call again, or skip this receipt and report it.", int(drop.Life.Minutes()))}
 	}

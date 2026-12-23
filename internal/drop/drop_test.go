@@ -54,16 +54,16 @@ func newApp(t *testing.T) *app {
 
 func (a *app) set(change func()) { a.mu.Lock(); defer a.mu.Unlock(); change() }
 
-func (a *app) reach(context.Context, int64, string) (model.Purchase, error) {
+func (a *app) reach(context.Context, int64, string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.checks++; a.gone > 0 && a.checks >= a.gone {
-		return model.Purchase{}, model.ErrNotFound
+		return model.ErrNotFound
 	}
-	return model.Purchase{}, nil
+	return nil
 }
 
-func (a *app) SetReceipt(_ context.Context, purchase string, data []byte) (string, error) {
+func (a *app) ReplaceReceipt(_ context.Context, purchase, _ string, data []byte) (bool, error) {
 	a.mu.Lock()
 	hold, held, fail, broken := a.hold, a.held, a.fail, a.broken
 	a.mu.Unlock()
@@ -75,15 +75,15 @@ func (a *app) SetReceipt(_ context.Context, purchase string, data []byte) (strin
 		panic("secret " + purchase)
 	}
 	if fail != nil {
-		return "", fail
+		return false, fail
 	}
 	a.set(func() { a.kept[purchase] = string(data) })
-	return "", nil
+	return false, nil
 }
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	address, _, err := a.links.Make(1, purchase)
+	address, _, err := a.links.Make(1, purchase, "")
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -112,10 +112,10 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	for range maxWaiting - 2 {
 		a.link("another")
 	}
-	if _, _, err := a.links.Make(1, "one too many"); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(1, "one too many", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more than may wait gave %v", err)
 	}
-	if _, _, err := a.links.Make(2, "somebody else's"); err != nil {
+	if _, _, err := a.links.Make(2, "somebody else's", ""); err != nil {
 		t.Errorf("one person's links take another's place: %v", err)
 	}
 	a.set(func() { a.now = a.now.Add(Life - time.Second) })
@@ -132,11 +132,11 @@ func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	for i := range maxLinks {
-		if _, _, err := a.links.Make(int64(i), "p"); err != nil {
+		if _, _, err := a.links.Make(int64(i), "p", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := a.links.Make(-1, "p"); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(-1, "p", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more gave %v", err)
 	}
 }

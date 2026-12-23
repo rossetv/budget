@@ -186,6 +186,9 @@ type Store interface {
 	SetNote(ctx context.Context, id, text string) error
 	// SetReceipt keeps a purchase's receipt photo and gives its version, a short hash of the bytes.
 	SetReceipt(ctx context.Context, id string, jpeg []byte) (version string, err error)
+	// ReplaceReceipt puts a receipt where there is none or in place of the one of version was, and says which. With
+	// another there it changes nothing and gives ErrChanged.
+	ReplaceReceipt(ctx context.Context, id, was string, data []byte) (replaced bool, err error)
 	// RemoveReceipt removes a purchase's receipt photo; ErrNotFound for an unknown id.
 	RemoveReceipt(ctx context.Context, id string) error
 	// Receipt gives a purchase's receipt photo and its version; ErrNotFound when there is none.

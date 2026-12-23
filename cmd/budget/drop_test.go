@@ -311,6 +311,75 @@ func TestOfManyUploadsAtOnceOverOneLinkOneIsAttached(t *testing.T) {
 	}
 }
 
+const newerThere = "The purchase got another receipt since this link was made, so nothing was replaced. Skip this one and report it."
+
+// putReceipt adds one on the page, as this person.
+func (s *shopping) putReceipt(email, purchase, file string) {
+	s.t.Helper()
+	req, err := http.NewRequestWithContext(s.t.Context(), http.MethodPut, s.site+"/api/purchases/"+purchase+"/receipt", strings.NewReader(file))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req.Header.Set(access.Header, s.proof(email, access.Site))
+	req.Header.Set("Content-Type", "application/pdf")
+	resp, err := client.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		s.t.Fatalf("the page's receipt was answered %d", resp.StatusCode)
+	}
+}
+
+func TestALinkNeverReplacesAReceiptItsMakerWasNotToldOf(t *testing.T) {
+	s := newShopping(t)
+	pdf := func(name string) string { return "%PDF-1.4\n" + name + "\n%%EOF\n" }
+	blank, _ := s.link(sam, s.recent)
+	s.putReceipt(alex, s.recent, pdf("by hand"))
+	s.want(blank, []byte(pdf("late")), "", http.StatusConflict, newerThere)
+	if got := s.stored(s.recent); got != pdf("by hand") {
+		t.Errorf("the purchase has %q", got)
+	}
+	s.want(blank, []byte(pdf("late")), "", http.StatusNotFound, newLink)
+
+	told, made := s.link(sam, s.recent)
+	s.putReceipt(alex, s.recent, pdf("by hand, again"))
+	if s.want(told, []byte(pdf("late")), "", http.StatusConflict, newerThere); !made.HasReceipt || s.stored(s.recent) != pdf("by hand, again") {
+		t.Errorf("told of a receipt %v, the purchase has %q", made.HasReceipt, s.stored(s.recent))
+	}
+	told, _ = s.link(sam, s.recent)
+	if got := s.want(told, []byte(pdf("wanted")), "", http.StatusOK, ""); !got.Replaced {
+		t.Errorf("the one it was told of: %s", got.body)
+	}
+}
+
+func TestOfTwoLinksForOnePurchaseUsedAtOnceTheSecondReplacesNothing(t *testing.T) {
+	s := newShopping(t)
+	for round := range 20 {
+		var links [2]string
+		links[0], _ = s.link(alex, s.recent)
+		links[1], _ = s.link(sam, s.recent)
+		files := [2]string{fmt.Sprintf("%%PDF-1.4\nalex %d\n%%%%EOF\n", round), fmt.Sprintf("%%PDF-1.4\nsam %d\n%%%%EOF\n", round)}
+		var answers [2]dropped
+		var wait sync.WaitGroup
+		for i := range links {
+			wait.Go(func() { answers[i] = post(t, links[i], []byte(files[i]), "") })
+		}
+		wait.Wait()
+		won := 0
+		if answers[1].status == http.StatusOK {
+			won = 1
+		}
+		if answers[won].status != http.StatusOK || answers[won].Replaced || answers[1-won].status != http.StatusConflict || s.stored(s.recent) != files[won] {
+			t.Fatalf("round %d: %d %s and %d %s", round, answers[0].status, answers[0].body, answers[1].status, answers[1].body)
+		}
+		if status, _ := send(t, "DELETE", s.site+"/api/purchases/"+s.recent+"/receipt", s.proof(alex, access.Site), ""); status != http.StatusNoContent {
+			t.Fatalf("removing it gave %d", status)
+		}
+	}
+}
+
 func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	s := newShopping(t)
 	outOfSight, _ := s.link(sam, s.old)

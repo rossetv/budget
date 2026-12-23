@@ -327,3 +327,12 @@ func plainText(s string) string { return strings.ToLower(strings.Join(strings.Fi
 func ReceiptAddress(id, version string) string {
 	return "/api/purchases/" + url.PathEscape(id) + "/receipt?v=" + url.QueryEscape(version)
 }
+
+// ReceiptVersion is the version in a ReceiptAddress, and empty for the empty address of no receipt.
+func ReceiptVersion(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("v")
+}
