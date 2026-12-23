@@ -252,18 +252,51 @@ func (s *sight) countingNames(which func(model.Account) bool, told map[string]st
 	return names
 }
 
-// toldApart gives what each of these accounts is called, by its hash, with the ending where two are called the
-// same. It takes only accounts whose names are about to be shown, so that no ending tells of another.
+// toldApart gives what each of these accounts is called, by its hash, with something after it where two are called
+// the same: the ending of the number, or for one with no number the bank's name or a count. It takes only accounts whose names are about to be shown, so that no ending tells of another.
 func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) string) map[string]string {
 	names, count := map[string]string{}, map[string]int{}
 	for _, a := range accounts {
 		names[a.Hash], _ = s.called(a, bank(a))
 		count[names[a.Hash]]++
 	}
+	var unnumbered []model.Account
+	taken := map[string]bool{}
 	for _, a := range accounts {
-		if number := a.Number(); count[names[a.Hash]] > 1 && number != "" {
+		number := a.Number()
+		if count[names[a.Hash]] > 1 {
+			if number == "" {
+				unnumbered = append(unnumbered, a)
+				continue
+			}
 			names[a.Hash] += " ending " + number[max(0, len(number)-numberEnding):]
 		}
+		taken[names[a.Hash]] = true
+	}
+	// withBank adds the bank's name where the one shown is the owner's, which only who sees the account is given.
+	withBank := func(a model.Account) string {
+		name := names[a.Hash]
+		if !s.visible[a.Hash] || a.Given == "" {
+			return name
+		}
+		a.Name = s.name(a)
+		return name + " (" + shortName(a) + ")"
+	}
+	alike := map[string]int{}
+	for _, a := range unnumbered {
+		alike[withBank(a)]++
+	}
+	slices.SortFunc(unnumbered, func(a, b model.Account) int { return cmp.Compare(a.Hash, b.Hash) })
+	for _, a := range unnumbered {
+		name := names[a.Hash]
+		if told := withBank(a); alike[told] == 1 {
+			name = told
+		}
+		told := name
+		for n := 2; taken[told]; n++ {
+			told = fmt.Sprintf("%s (%d)", name, n)
+		}
+		names[a.Hash], taken[told] = told, true
 	}
 	return names
 }
