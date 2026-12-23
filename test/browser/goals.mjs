@@ -1247,8 +1247,7 @@ export default async function goals(helpers) {
       await enter(page);
       await page.settled();
       expect(!(await page.run(`!!byText_('${KEEP}', '')`)) && (await writes(page)).length === 0, `a saving that cannot be read is offered or written`);
-      // The guess of a category, asked with the price past the most, is refused.
-      await finished(page, ['/api/goals/plan']);
+      await finished(page);
     });
   });
 

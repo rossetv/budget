@@ -625,7 +625,7 @@
         if (name.value.trim()) {
           try {
             // Not G.act, which gives a POST a token. Any price does until one is typed: only its rules go by it.
-            const ask = { name: name.value.trim(), price: read(price) || 1000 * unitAmount() };
+            const ask = { name: name.value.trim(), price: typedPrice() || 1000 * unitAmount() };
             ({ category } = await kit.api('POST', '/api/goals/plan', ask));
           } catch {}
         }
