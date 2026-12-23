@@ -811,6 +811,33 @@ func TestWhatTheBalanceMeetsAfterTheEntriesFailed(t *testing.T) {
 	}
 }
 
+func TestABalanceRefusedAfterTheEntriesFailedLeavesWhatIsStored(t *testing.T) {
+	for name, failed := range map[string]error{"the bank fails": errBankFailed, "the bank cannot be reached": model.ErrUnavailable} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household)
+				a.tick(household)
+				held := purchase(household, "bread", today())
+				held.Status = model.StatusPending
+				a.bank.entries[household.UID] = []model.Entry{held}
+				a.refresh()
+				first := time.Now().UTC()
+				time.Sleep(time.Hour)
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "entries" {
+						return failed
+					}
+					return &model.RefusedError{}
+				}
+				a.refresh()
+				equal(t, a.stored(household), []string{"bread"})
+				equal(t, a.account(household).LastRead, first)
+				equal(t, time.Until(a.connection(id).NextTry), refusalWait)
+			})
+		})
+	}
+}
+
 func TestABankWithNoAccountThatCountsWaitsAfterItsEntriesFail(t *testing.T) {
 	several := pocket
 	several.Currency = ""
