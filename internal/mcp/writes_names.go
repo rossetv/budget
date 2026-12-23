@@ -16,7 +16,7 @@ const onlyTheName = " It never changes a figure, a tick or who sees anything. Th
 func (t *tools) nameWrites(s *sdk.Server) {
 	write(s, "rename_account", "Give an account this person owns a name of its own, an icon, or both, by its id from list_accounts; give only what changes. "+
 		"name is 1 to 30 characters; empty, or the bank's own name, goes back to the bank's name. icon is one of "+strings.Join(model.AccountIcons, ", ")+
-		"; empty goes back to "+model.AccountIcons[0]+". Only the owner may: for anyone else there is no such account. Everyone who sees the account sees its name and icon. "+
+		"; empty goes back to "+model.AccountIcons[0]+". Only the owner may. Everyone who sees the account sees its name and icon. "+
 		"Only the name or icon changes."+onlyTheName, false, t.renameAccount)
 	write(s, "rename_card", "Admin only. Give a card a name of its own, by its last four digits; empty, or the card's own label (\"Card 1111\", or its network and digits such as \"Mastercard 1111\"), goes back to none. The name is 1 to 30 characters, "+
 		"and everyone who is shown the card sees it. Only the name changes."+onlyTheName, false, t.renameCard)
@@ -52,7 +52,7 @@ func (t *tools) renameAccount(ctx context.Context, in accountRename) (any, strin
 		return nil, "", err
 	}
 	if !row.Mine {
-		return nil, "", model.ErrNotFound
+		return nil, "", errNotOwner
 	}
 	// Both are checked before either is saved.
 	bank := cmp.Or(row.BankName, row.Name)

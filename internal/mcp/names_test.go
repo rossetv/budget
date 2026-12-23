@@ -46,18 +46,25 @@ func TestTheOwnerRenamesAnAccountAndCanPutItBack(t *testing.T) {
 	}
 }
 
-func TestOnlyTheOwnerRenamesAnAccountAndOthersHearThatThereIsNone(t *testing.T) {
+func TestOnlyTheOwnerRenamesAnAccountAndOnlyOneWhoSeesItHearsThatItIsAnothers(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	h.samsOwn()
 	var none refusal
 	call(t, h.claude("alex@example.com"), "rename_account", map[string]any{"account": "no-such", "name": "Mine now"}, &none)
-	for who, account := range map[string]string{"sam@example.com": "main", "alex@example.com": "rainy"} { // a viewer, and the admin as a stranger
+	rename := func(who, account string) refusal {
 		var got refusal
-		_, failed := call(t, h.claude(who), "rename_account", map[string]any{"account": account, "name": "Mine now", "icon": "star"}, &got)
-		if !failed || got != none || got.Error.Code != model.ProblemNotFound {
-			t.Errorf("%s on %s: %+v, and for none %+v", who, account, got, none)
+		if _, failed := call(t, h.claude(who), "rename_account", map[string]any{"account": account, "name": "Mine now", "icon": "star"}, &got); !failed {
+			t.Errorf("%s was not refused on %s", who, account)
 		}
+		return got
+	}
+	if got := rename("sam@example.com", "main"); got.Error.Code != model.ProblemForbidden || got.Error.Message != "Only its owner can change it." {
+		t.Errorf("a viewer: %+v", got)
+	}
+	// The admin as a stranger to it must learn nothing from the answer.
+	if got := rename("alex@example.com", "rainy"); got != none || got.Error.Code != model.ProblemNotFound {
+		t.Errorf("a stranger: %+v, and for none %+v", got, none)
 	}
 	if a := h.listed("sam@example.com", "rainy"); a.Untrusted.Name != "Rainy day" || a.Icon != "card" {
 		t.Errorf("changed all the same: %+v", a)
