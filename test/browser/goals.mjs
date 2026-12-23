@@ -1648,6 +1648,97 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    // Neither press can still be on its way once some seconds have passed.
+    const LATER = `(() => { const now = Date.now; Date.now = () => now() + 10000; budget.goals.load(); })()`;
+    const lastSaved = async () => (await named(dev, 'Washing machine')).saved;
+
+    await check('goals a press that waits when the page is loaded again is told of too, though its request fails as the page goes', async () => {
+      const page = await goalsPage(dev);
+      const washing = await named(dev, 'Washing machine');
+      await openAmount(page, washing, 'put');
+      await typeInto(page, AMOUNT, '10');
+      await unanswered(page, '/moves');
+      await press(page, SUBMIT);
+      await marked(page, DOUBT);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await openAmount(page, await named(dev, 'Standing desk'), 'put');
+      await typeInto(page, AMOUNT, '25');
+      await answered(page);
+      await stub(page, 'POST', '/settle', 'hold');
+      await press(page, SUBMIT, 'Put in €25');
+      await page.until('held_.length === 1', 'the first to be asked about');
+      // As a browser gives up what is on its way.
+      await page.run(`addEventListener('pagehide', () => held_.pop().stop())`);
+      await reload(page);
+      await page.run(LATER);
+      await toastIs(page, 'Put in €10 · Washing machine');
+      await toastIs(page, 'Not saved · Put in');
+      expect((await lastSaved()) === washing.saved + 1000, 'something else than the 10 went in');
+      await finished(page);
+    });
+
+    await check('goals what is said just as the page is loaded again is said once more', async () => {
+      const page = await goalsPage(dev);
+      const before = await lastSaved();
+      await openAmount(page, await named(dev, 'Washing machine'), 'put');
+      await typeInto(page, AMOUNT, '10');
+      await unanswered(page, '/moves');
+      await press(page, SUBMIT);
+      await marked(page, DOUBT);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await answered(page);
+      const { loads } = page;
+      await page.run(`(() => {
+        new MutationObserver(() => location.reload()).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true });
+        budget.goals.settle();
+      })()`);
+      await page.until(() => page.loads > loads, 'the page to load again');
+      await page.until(`!!window.budget?.goals`, 'the page');
+      await page.run(LATER);
+      await toastIs(page, 'Put in €10 · Washing machine');
+      expect((await lastSaved()) === before + 1000, 'it did not go in once');
+      await finished(page);
+    });
+
+    await check('goals a page that is left and stays after all, or comes back, still ends its save', async () => {
+      const page = await goalsPage(dev);
+      const washing = await named(dev, 'Washing machine');
+      const out = async (amount) => {
+        await openAmount(page, washing, 'put');
+        await typeInto(page, AMOUNT, amount);
+        await stub(page, 'POST', '/moves', 'hold');
+        await press(page, SUBMIT);
+        await page.until('held_.length === 1', 'the amount to be out');
+      };
+      await out('10');
+      const { loads } = page;
+      await page.run(`onbeforeunload = (e) => { window.asked_ = true; e.preventDefault(); }; setTimeout(() => location.reload())`);
+      for (let tries = 0, stayed = false; !stayed; tries++) {
+        stayed = await page.send('Page.handleJavaScriptDialog', { accept: false }).then(() => true, () => false);
+        expect(tries < 50, 'nobody was asked whether to stay');
+        await pause(50);
+      }
+      expect((await page.run('window.asked_')) && page.loads === loads, 'the page went');
+      await page.run('onbeforeunload = null; held_.pop().go()');
+      await sheetGone(page);
+      expect((await lastSaved()) === washing.saved + 1000, 'the 10 did not go in once');
+
+      // Put aside with its save out, which the browser gives up, and shown again.
+      await out('20');
+      await page.run(`dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })); held_.pop().stop()`);
+      await pause(50);
+      await page.run(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
+      await marked(page);
+      await press(page, RETRY);
+      await sheetGone(page);
+      expect((await lastSaved()) === washing.saved + 3000, 'the 20 did not go in once');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals an edit whose answer was lost, or could not be read back, ends saved', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');

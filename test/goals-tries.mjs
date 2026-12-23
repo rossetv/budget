@@ -44,7 +44,7 @@ const SHEETS = {
   removal: { amounts: [0], guarded: true, question: true },
 };
 const LOW = 15; // what Extra holds once it went elsewhere
-const newTab = () => ({ page: { open: null, next: null }, up: null, drafts: {} });
+const newTab = () => ({ page: { open: null, next: null, said: [], gone: false }, up: null, drafts: {} });
 const start = (tabs) => ({
   tabs: Array.from({ length: tabs }, newTab),
   forms: {}, // every form drawn and still able to be told something
@@ -111,6 +111,7 @@ function drive(rules) {
           read: () => w.kept,
           add: (slot) => w.kept.some(({ token }) => token === slot.token) || w.kept.push(slot),
           drop: (token) => (w.kept = w.kept.filter((one) => one.token !== token)),
+          back: (all) => (w.kept = [...all, ...w.kept]),
         },
         young: (token) => !w.old[token],
         wait() {},
@@ -122,10 +123,12 @@ function drive(rules) {
           w.bag.push({ token, ask, press, t });
         },
         settle(token) {
-          must(rules.open || w.old[token], 'a page has settled a try that may still be on its way');
+          must(rules.open || w.old[token] || tab.page.open.known, 'a page has settled a try that may still be on its way');
           w.bag.push({ token, t });
         },
         tell(key, told) {
+          // Nobody reads a page that is going.
+          if (tab.going) return;
           if (told.state === 'held') stored = w.press[told.press || w.of[told.token]];
           if (!key) return know(w, told);
           const form = w.forms[key];
@@ -282,6 +285,14 @@ function drive(rules) {
     },
     reload(w, t) {
       const tab = w.tabs[t];
+      const asked = asks(tab) && tab.page.open.token;
+      // What the last step told goes with the page, and what is still asked fails there.
+      for (const { token } of tab.page.said || []) if (w.press[w.of[token]]) w.press[w.of[token]].told = '';
+      tab.going = true;
+      at(w, t, (page) => {
+        page.leave?.();
+        if (asked) page.silent(asked);
+      });
       const gone = Object.keys(w.forms).filter((key) => Object.values(tab.drafts).includes(key) || [tab.up, tab.page.open?.key, tab.page.next?.key].includes(key));
       // The same pressed again while in doubt is one with the open try, which is kept, or was told of by another page.
       const { open } = tab.page;
@@ -334,6 +345,7 @@ function drive(rules) {
 
   function step(w, [name, ...of]) {
     const next = structuredClone(w);
+    if (name !== 'reload') for (const { page } of next.tabs) page.said = [];
     actions[name](next, ...of);
     // A form that waits is waiting for something that ends.
     for (const form of Object.values(next.forms)) must(!form.sheet.busy || next.tabs.some(waits), 'a sheet waits for nothing');
@@ -383,10 +395,10 @@ function nameOf(w) {
   };
   const token = (id) => (id ? [short(id), w.tokens[id] && (w.tokens[id].stored?.amount ?? -1), w.old[id], press(w.of[id])] : 0);
   const waiting = (one) => one && [token(one.token), form(one.key)];
-  const parts = [w.low, w.put, w.saving, w.gone, w.kept.map((one) => token(one.token))];
+  const parts = [w.low, w.put, w.saving, w.gone, w.kept.map((one) => [token(one.token), one.known])];
   for (const { page, up, drafts } of w.tabs) {
     const { open, next } = page;
-    parts.push(form(up), Object.keys(drafts).sort().map((kind) => form(drafts[kind])), open && [waiting(open), open.phase, open.told, waiting(open.passed)], waiting(next), page.more);
+    parts.push(form(up), Object.keys(drafts).sort().map((kind) => form(drafts[kind])), open && [waiting(open), open.phase, open.known, open.told, waiting(open.passed)], waiting(next), page.more, page.said?.map((one) => token(one.token)));
   }
   // The order of what is under way tells nothing.
   const loose = (list, say) => list.map((one) => [say(one), one]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -402,7 +414,7 @@ function nameOf(w) {
 function forget(w) {
   const pages = w.tabs.map((tab) => tab.page);
   const tries = pages.flatMap(({ open, next }) => [open, open?.passed, next]).filter(Boolean);
-  const tokens = new Set([...w.kept, ...tries, ...w.bag, ...w.back.map((one) => one.answer)].map((one) => one.token));
+  const tokens = new Set([...w.kept, ...tries, ...pages.flatMap(({ said }) => said || []), ...w.bag, ...w.back.map((one) => one.answer)].map((one) => one.token));
   for (const { more = [] } of pages) for (const [, , token] of more) tokens.add(token);
   for (const all of [w.tokens, w.of, w.old]) for (const id of Object.keys(all)) if (!tokens.has(id)) delete all[id];
   const forms = new Set([...w.tabs.flatMap((tab) => [...Object.values(tab.drafts), tab.up]), ...tries.map((one) => one.key)]);
@@ -479,6 +491,7 @@ const keepsTokens = ({ each }) => ({ send, newToken, pressing, tell }, state) =>
   };
   return { press, answered, silent, check: () => false, drop() {}, state };
 };
+const goes = (otherwise) => (...of) => otherwise(budget.goalTries(...of));
 const lenient = (world) => ({
   save(tokens, token, ask) {
     const stored = tokens[token]?.stored || world(ask).stored;
@@ -524,6 +537,16 @@ const WRONG = [
     name: 'a server that only looks when it settles',
     rules: { ...RIGHT, server: (world) => ({ ...serve(world), settle: (tokens, token) => ({ status: 200, state: 'void', ...(tokens[token]?.stored && { state: 'held', stored: tokens[token].stored }) }) }) },
     finds: /landed after/,
+  },
+  {
+    name: 'a page that drops what waits as its request fails because it goes',
+    rules: { ...RIGHT, page: goes((page) => ({ ...page, leave() {} })) },
+    finds: /ended as nothing said/,
+  },
+  {
+    name: 'a page that takes what it says as it goes for read',
+    rules: { ...RIGHT, page: goes((page) => ({ ...page, leave: () => (page.state.said.splice(0), page.leave()) })) },
+    finds: /ended as nothing said/,
   },
 ];
 

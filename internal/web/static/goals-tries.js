@@ -17,18 +17,27 @@
   //   answered(answer, why)    an answer that names a token and its state, whenever it comes and whatever was asked
   //   silent(token, why)       the time given to what was last asked about a token is up, or it failed without an answer
   //   open()                   the try that is open
+  //   seen(token)              what was told of it has been on the page long enough to be read
+  //   leave()                  the page is going: nothing it hears from now on is told, and what it told of too late to
+  //                            be read is left to the next page
+  //   back()                   it was only put aside, and is shown again
   // The ports: send(token, ask) and settle(token) ask the server, and each ends in answered or silent. kept has read(),
-  // add({ token, kind }) and drop(token): the presses not known of yet, in their order, for every page of this person's
-  // in this browser. young(token) says whether one of another page's may still be on its way, and wait(token) calls
+  // add({ token, kind }), drop(token) and back(all), which puts them before the others: the presses not known of yet, in
+  // their order, for every page of this person's in this browser. One put back is known: nothing of it is on its way. young(token) says whether one of another page's may still be on its way, and wait(token) calls
   // check once it cannot be. tell(key, told) says what became of a press, key being null for one of another page's.
   // told has its token and kind, and state:
   //   held     the server has it: told.stored is what it stored, told.ask what was sent
   //   void     it is not stored and never will be
   //   unsure   the server cannot be asked; again when that was said before
   //   unsent   it waited for an older try and was never sent
-  budget.goalTries = ({ send, settle, kept, newToken, young, wait, tell }, state = { open: null, next: null }) => {
+  budget.goalTries = ({ send, settle, kept, newToken, young, wait, tell: say }, state = { open: null, next: null, said: [], gone: false }) => {
     const twin = (a, b) => a.key === b.key && same(a.ask, b.ask);
     const isKept = (token) => kept.read().some((one) => one.token === token);
+    // The end of a press can still be missed, by a page that goes as it says it.
+    function tell(key, told) {
+      if (told.state !== 'unsure') state.said.push({ token: told.token, kind: told.kind, known: true });
+      say(key, told);
+    }
     const unsent = ({ token, key, kind }, why) => tell(key, { state: 'unsent', token, kind, why });
 
     // Another page may be at one, or may have gone before it knew. One pressed after what waits here waits for that.
@@ -46,7 +55,7 @@
 
     function check() {
       const was = open();
-      if (was?.phase === 'theirs' && young(was.token)) wait(was.token);
+      if (was?.phase === 'theirs' && !was.known && young(was.token)) wait(was.token);
       else if (was?.phase === 'theirs' || was?.phase === 'unsure') {
         was.phase = 'settling';
         settle(was.token);
@@ -96,7 +105,7 @@
 
     function answered(answer, why) {
       const was = state.open;
-      if (!was || answer.token !== was.token) return;
+      if (state.gone || !was || answer.token !== was.token) return;
       const { next } = state;
       const { token, key, kind, ask } = was;
       const passed = next?.key !== key && was.passed;
@@ -121,7 +130,7 @@
 
     function silent(token, why) {
       const was = state.open;
-      if (!was || token !== was.token) return;
+      if (state.gone || !was || token !== was.token) return;
       if (was.phase === 'out') {
         was.phase = 'unsure';
         return void check();
@@ -138,7 +147,22 @@
       if (next && !own) unsent(next, why);
     }
 
-    return { press, drop, check, answered, silent, open, state };
+    const seen = (token) => (state.said = state.said.filter((one) => one.token !== token));
+
+    function leave() {
+      state.gone = true;
+      if (state.said.length) kept.back(state.said);
+      state.said = [];
+    }
+
+    // What was asked last may have ended unheard.
+    function back() {
+      state.gone = false;
+      if (['out', 'settling'].includes(state.open?.phase)) silent(state.open.token);
+      else check();
+    }
+
+    return { press, drop, check, answered, silent, open, seen, leave, back, state };
   };
 
   // What one sheet makes of its saves: what counts as a press, and whether what is told is of what it holds.

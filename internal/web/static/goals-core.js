@@ -109,7 +109,8 @@
 
   // ---- saving: one at a time, its token kept until the server has said of it
 
-  // The presses not known of yet, by the person whose they are: a list of { token, kind }, and nothing else.
+  // The presses not known of yet, by the person whose they are: a list of { token, kind }, with known for one
+  // that ended as the page it was made on went, and nothing else.
   const KEPT = 'goal-tries-';
   const kept = {
     read() {
@@ -132,6 +133,9 @@
     drop(token) {
       this.write(this.read().filter((one) => one.token !== token));
     },
+    back(all) {
+      this.write([...all, ...this.read().filter((one) => !all.some(({ token }) => token === one.token))]);
+    },
   };
   // A token begins with when it was made, so that another page can tell how long ago that was.
   const newToken = () => `${Date.now().toString(36)}-${crypto.randomUUID()}`;
@@ -142,10 +146,12 @@
 
   // An answer is taken whenever it comes; the limit only says that none has come yet. One that does not name the token,
   // as from a sign-in or a proxy, is no answer.
+  let shows = 0; // how often the page has been shown: what was asked before is given up as it is shown again
   function ask(token, [method, path, body], limit) {
     let over = false;
+    const at = shows;
     const silent = (failure) => {
-      if (over) return;
+      if (over || at !== shows) return;
       over = true;
       tries.silent(token, worded(failure));
     };
@@ -174,10 +180,18 @@
     tell(key, told) {
       // Not when it is only in doubt still: that would ask again without end.
       const loaded = told.again ? null : load();
-      if (key) return key({ ...told, loaded });
-      if (told.state === 'held') say(storedSaid(told.stored), true);
+      if (key) key({ ...told, loaded });
+      else if (told.state === 'held') say(storedSaid(told.stored), true);
       else if (!told.again) say(unsaid(told.why, told.kind, told.state));
+      // Read a moment after it shows, which another toast can put off.
+      queue.then(() => wait(1000)).then(() => tries.seen(told.token));
     },
+  });
+  addEventListener('pagehide', () => tries.leave());
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    shows++;
+    tries.back();
   });
   function press(kind, what, tell) {
     if (navigator.onLine === false && !tries.open()) {
