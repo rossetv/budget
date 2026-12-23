@@ -1520,6 +1520,8 @@ export default async function goals(helpers) {
       await press(page, SUBMIT);
       await marked(page, DOUBT);
       await shows(page, SUBMIT, 'Put in €5.40');
+      // A read still out would settle the first press before the second.
+      await page.settled();
       await answered(page);
       await press(page, SUBMIT, 'Put in €5.40');
       await toastIs(page, 'Put in €10 · Washing machine');
@@ -2316,6 +2318,7 @@ export default async function goals(helpers) {
       const tenge = async () => {
         await elsewhere(page, 'PATCH', '/api/people/1', { currency: 'KZT' });
         await page.run('budget.goals.load()');
+        await page.settled();
         await still(page);
       };
       // Drawn in tenge, then sent once the person has turned to euros elsewhere.
