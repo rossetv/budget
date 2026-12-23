@@ -129,3 +129,38 @@ func TestGoalsWaitForALeftoverOrForAGoalExtraCouldPay(t *testing.T) {
 		})
 	}
 }
+
+// 25 of each week's 200 has been saved since 19 April, so each day has 25 to spend. Last week 180 was spent, and the
+// week before it 100.
+func TestTrendsJudgesEveryPeriodByWhatGoalsLeftOfItsBudget(t *testing.T) {
+	t.Parallel()
+	h := savingHome(t, bought("2027-04-13", "1111", 100), bought("2027-04-20", "1111", 10000), bought("2027-04-27", "1111", 18000), bought("2027-05-03", "1111", 6000))
+	h.goal(90000, 2500, "2027-04-19", 0)
+
+	week, month := h.overview(h.alex, model.InsightsWeek), h.overview(h.alex, model.InsightsMonth)
+	if !is(week.Hero.Budget, exact(17500)) || !is(week.Hero.LeftOver, exact(11500)) {
+		t.Errorf("this week %v, left %v", week.Hero.Budget, week.Hero.LeftOver)
+	}
+	if monday := week.Buckets[0]; !is(monday.Budget, rounded(2500)) || !is(monday.Over, rounded(3500)) || !is(week.Line, rounded(2500)) {
+		t.Errorf("Monday %+v, the line %v", monday, week.Line)
+	}
+	day, err := h.InsightsDay(t.Context(), h.alex, "2027-05-03")
+	h.must(err)
+	if day.Budget == nil || *day.Budget != 2500 || *day.Left != -3500 {
+		t.Errorf("the day sheet has %v, left %v", day.Budget, day.Left)
+	}
+	if r := week.Recap; r == nil || !is(r.Budget, exact(17500)) || !is(r.LeftOver, exact(-500)) {
+		t.Errorf("last week %+v", r)
+	}
+	if week.Streak == nil || week.Streak.Weeks != 0 {
+		t.Errorf("a week over what goals left of its budget ends the run: %+v", week.Streak)
+	}
+	if !is(month.Buckets[0].Budget, rounded(5000)) || !is(month.Buckets[1].Budget, exact(17500)) || !is(month.Line, exact(17500)) {
+		t.Errorf("the month's weeks %+v, the line %v", month.Buckets[:2], month.Line)
+	}
+	trends, err := h.Trends(t.Context(), h.alex, model.TrendWeek, 0)
+	h.must(err)
+	if n := len(trends.Bars); *trends.Bars[n-2].Line != 17500 || !trends.Bars[n-2].Over || *trends.Bars[n-1].Line != 17500 {
+		t.Errorf("the last two bars %+v", trends.Bars[n-2:])
+	}
+}

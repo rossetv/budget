@@ -19,15 +19,18 @@ func TestFrameIsPeriodWithoutItsSpending(t *testing.T) {
 		h.weekly("2026-03-18", "07:10", 20000, 20000)
 		return h
 	}
-	cases := map[string]*history{"weekly": usual(t), "frozen": frozen(), "changed mid-period": changed(), "nothing stored": newHistory(t)}
+	saving := newSaver(t)
+	saving.goal(52000, "2026-03-09", 2000)
+	cases := map[string]*saver{"weekly": {history: usual(t)}, "frozen": {history: frozen()}, "changed mid-period": {history: changed()},
+		"nothing stored": {history: newHistory(t)}, "saving for a goal": saving}
 	for name, h := range cases {
 		h.buy("2026-03-24 12:00", 48100)
-		r := h.asOf("2026-03-26 12:00")
+		r := h.on("2026-03-26 12:00")
 		for ago := -1; ago <= r.Oldest()+1; ago++ {
 			want := r.Period(ago)
 			want.Spent, want.LeftOver = 0, nil
 			got := r.Frame(ago)
-			if got.Period != want.Period || (got.Budget == nil) != (want.Budget == nil) || got.Budget != nil && *got.Budget != *want.Budget || got.Spent != 0 || got.LeftOver != nil {
+			if got.Period != want.Period || got.Saving != want.Saving || (got.Budget == nil) != (want.Budget == nil) || got.Budget != nil && *got.Budget != *want.Budget || got.Spent != 0 || got.LeftOver != nil {
 				t.Errorf("%s, ago %d: got %+v, want %+v", name, ago, got, want)
 			}
 		}
