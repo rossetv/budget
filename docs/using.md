@@ -11,6 +11,8 @@ figures.
 | leave a payment out of the totals | open it and switch on **Exclude from analytics** |
 | add a note or a receipt | open the purchase |
 | see euros, dollars, pounds or tenge | Your profile, **Show amounts in** |
+| name an account or give it an icon | open it in Accounts and tap its name or icon; its owner only |
+| name a card | Your profile, **Cards**, the pencil; for the admin only |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
 | change the budget, the people or the banks | Settings, for the admin only |
 
