@@ -107,8 +107,8 @@ func history(ctx context.Context, tx *sql.Tx, accounts []model.Account) (entries
 	return entries, traces, nil
 }
 
-// untraced says that entries of an account may still have no trace though they should: none has been read
-// whole since it stopped counting. Of the entries saved by later reads, only those traced then are traces.
+// untraced says that entries of an account may still have no trace though they should: the read that traces
+// what is stored is still to come. Of the entries saved by later reads, only those traced then are traces.
 func untraced(a model.Account) bool { return a.CatchUp || a.LastRead.IsZero() }
 
 func holdersOf(accounts []model.Account) []string {
@@ -230,7 +230,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		a.Hash, model.StatusBooked, read.From); err != nil {
 		return nil, err
 	}
-	// A first whole read also keeps the traces of what was there before it, on an account that counts too, as
+	// A first read also keeps the traces of what was there before it, on an account that counts too, as
 	// stopping it later must not trace anything older.
 	if a.CatchUp || !a.Counts && a.LastRead.IsZero() {
 		if err := traceKept(ctx, tx, a, holdersOf(accounts)); err != nil {
@@ -269,7 +269,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		return nil, err
 	}
 	if a.CatchUp {
-		// This read is of everything, and no later one may trace further back than it does.
+		// This read asks for everything, and no later one may trace further back than an ordinary one would.
 		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET traced_from = ? WHERE hash = ?`, from, a.Hash); err != nil {
 			return nil, err
 		}

@@ -100,6 +100,36 @@ func TestARefusedFullHistoryIsRememberedUntilTheApprovalIsRenewed(t *testing.T) 
 	equal(t, find(t, s, main).FullRefused, false)
 }
 
+func TestRenewingAfterARefusedHistoryAsksForEverythingOnceMore(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	renew := func() {
+		get[int64](t)(s.SaveApproval(t.Context(), id, exampleBank, approval("renewed", account(main, "Main", "EUR"))))
+	}
+	recent := func() {
+		r := readOf(t, s, id, entry("a", model.StatusBooked, 100))
+		r.Accounts[0].FullRefused, r.Accounts[0].From = true, "2025-12-01"
+		must(t, noKeys(s.SaveRead(t.Context(), r)))
+	}
+	state := func() []bool {
+		a := find(t, s, main)
+		return []bool{a.FullRefused, a.CatchUp}
+	}
+	read(t, s, id, entry("old", model.StatusBooked, 100))
+	renew()
+	equal(t, state(), []bool{false, false})
+
+	recent()
+	equal(t, state(), []bool{true, false})
+	renew()
+	renew()
+	equal(t, state(), []bool{false, true})
+
+	recent()
+	equal(t, state(), []bool{true, false})
+	equal(t, rows(t, s.db, `SELECT reference FROM entries ORDER BY reference`), "a\nold\n")
+}
+
 func TestOnlyTheOwnerNamesAnAccountOrChoosesItsIcon(t *testing.T) {
 	t.Parallel()
 	h := accountsHome(t)

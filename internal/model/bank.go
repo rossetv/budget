@@ -162,7 +162,7 @@ type Account struct {
 	TracedFrom  Date      // no entry booked before it is given a trace it does not have, "" for no limit
 	Waiting     Date      // the booking date of its oldest stored entry not yet booked, "" for none
 	Ticks       int64     // goes up each time it is ticked or unticked, so that a read can tell it began before
-	LastRead    time.Time // of the entries; zero until they were read in full since it was last ticked or unticked
+	LastRead    time.Time // of the entries; zero until they were read since it was last ticked or unticked
 	BalanceRead time.Time // of Balance, which a read can leave as it was; zero while the balance is unknown
 	Balance               // the one that came with entries, which is all the budget uses
 	Shown       Balance   // the newest the bank gave, with entries or without, for the Accounts pages
