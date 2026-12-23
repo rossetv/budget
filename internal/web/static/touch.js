@@ -21,6 +21,8 @@
     swallow = false;
     press = null;
     if (e.button || !e.isPrimary) return;
+    // A slider takes the whole of its drag, however far it drifts.
+    if (e.target.closest('input[type=range]')) return;
     const isMouse = e.pointerType === 'mouse';
     const on = (selector) => e.target.closest(selector);
     let kind = null;
