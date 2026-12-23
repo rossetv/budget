@@ -328,7 +328,7 @@ type RegularTransfer struct {
 	ID     string `json:"id"` // the same each time it is worked out, and made by internal/rules alone
 	Amount Cents  `json:"amount"`
 	Rhythm
-	From   string `json:"from"`   // in the bank's words, or empty
+	From   string `json:"from"`   // the bank's words, or the owner's name for Account to who may see it; or empty
 	Own    bool   `json:"own"`    // from a left-out account of the owner's
 	Last   Date   `json:"last"`   // when it last came
 	Choice bool   `json:"choice"` // what the app would choose by itself: at most one, and always an own one
