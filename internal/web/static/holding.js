@@ -350,6 +350,8 @@
       moves.hidden = !own;
       if (!own) return;
       const sold = own.moves.some((move) => move.kind === 'sell');
+      // A sale not wholly covered by purchases leaves the total short of what it will come to.
+      const partial = own.provisional || own.moves.some((move) => move.kind === 'sell' && move.made_on < move.units);
       const shown = ui.all ? own.moves : own.moves.slice(0, LATEST);
       const rows = [];
       let year = '';
@@ -373,7 +375,7 @@
                 h('h2', 'Bought and sold'),
                 sold && own.made != null && h('span', `${signed(own.made)} made on sales`),
               ),
-              sold && own.provisional && h('p.tr-note', 'What the sales made comes from the purchases entered so far.'),
+              sold && partial && h('p.tr-note', 'What the sales made comes from the purchases entered so far.'),
               h('.sh-two', button('holding-buy/', 'I bought', () => open('add', 'buy', data)), button('holding-sell/', 'I sold', () => open('add', 'sell', data))),
               h(
                 '.sh-list',
