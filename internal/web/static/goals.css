@@ -722,6 +722,7 @@
 }
 /* where last week's leftover would bring it */
 .gl-end.gl-next {
+  left: var(--x);
   width: 12px;
   height: 12px;
   margin: -6px 0 0 -6px;
@@ -865,7 +866,7 @@
   margin: 18px auto 8px;
 }
 .gl-demo .gl-flag {
-  --x: 82%;
+  --x: calc(82% + 11px);
   color: var(--mute);
 }
 

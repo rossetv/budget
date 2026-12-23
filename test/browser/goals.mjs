@@ -365,6 +365,42 @@ export default async function goals(helpers) {
     });
   });
 
+  for (const [state, setUp] of [
+    ['goals-empty', () => {}],
+    // One done on the very day it is wanted by, and three that the leftover brings a little or no nearer.
+    ['goals-many', async (page) => {
+      await addGoal(page, 'Lamp', 3000, 3000, '2026-12-28');
+      await addGoal(page, 'Rug', 18000, 2000, '2027-02-01');
+      await addGoal(page, 'Tent', 80000, 2000, '2027-09-20');
+      await addGoal(page, 'Kettle', 9800, 4900, '2026-12-30');
+    }],
+  ]) {
+    await household(state, async (dev) => {
+      await check(`goals no two marks of a lane touch, wherever the leftover would bring the finish, in ${state.slice(6)}`, async () => {
+        const page = await mainPage(dev);
+        await setUp(page);
+        await toGoals(page);
+        const offered = await page.run(`[...document.querySelectorAll('.gl-to option')].map((one) => one.value)`);
+        let nearer = 0;
+        for (const goal of offered.length ? offered : [null]) {
+          if (goal) await choose(page, '.gl-to select', goal);
+          for (const width of [320, 390, 1280]) {
+            await page.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
+            for (const [name, lane] of Object.entries(await marks(page))) {
+              const shown = Object.values(lane).filter(Boolean);
+              expect(shown.every((one, i) => shown.slice(i + 1).every((other) => apart(one, other))), `at ${width} the lane of ${name || 'the drawing'} has ${quoted(lane)}`);
+              if (!lane.next) continue;
+              nearer++;
+              expect(lane.next.at < lane.finish.at, `at ${width} the leftover brings ${name} to ${lane.next.at}, past its finish at ${lane.finish.at}`);
+            }
+          }
+        }
+        expect(!offered.length || nearer > 0, 'the leftover brings no goal nearer');
+        await finished(page);
+      });
+    });
+  }
+
   await household('goals-usual', async (dev) => {
     await check('goals the page is read with its name and day, headings that follow, and each card’s target', async () => {
       const page = await goalsPage(dev);

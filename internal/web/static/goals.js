@@ -101,12 +101,21 @@
     return was;
   }
 
-  // The ring of a near finish is drawn later than its day, so the flag keeps to its own side of the ring, not to its day.
-  function besideRing(target, { date, kind }, scale) {
+  // The ring of a near finish is drawn later than its day, so the flag and the leftover's ring, at next, keep to their own
+  // side of what they stand beside, not to their day.
+  function besideRing(target, next, { date, kind }, scale) {
     const { today } = G.data();
-    const ring = `max(${scale.x(date)}cqi, ${SHORTEST}px)`;
-    if (target < date) return `min(${ring} * ${daysBetween(today, target) / daysBetween(today, date)}, ${ring} - 11px)`;
-    return `max(${scale.x(target)}cqi, ${ring} + ${kind === 'ready' ? 13 : 11}px)`;
+    const at = (of) => `max(${scale.x(of)}cqi, ${SHORTEST}px)`;
+    const ring = at(date);
+    const nextAt = next && `min(${at(next)}, ${ring} - 16px)`;
+    if (!target) return { nextAt };
+    if (target >= date) return { nextAt, flagAt: `max(${scale.x(target)}cqi, ${ring} + ${kind === 'ready' ? 13 : 11}px)` };
+    const onDay = `${ring} * ${daysBetween(today, target) / daysBetween(today, date)}`;
+    if (!next) return { flagAt: `min(${onDay}, ${ring} - 11px)` };
+    if (next > target) return { nextAt, flagAt: `min(${onDay}, ${nextAt} - 9px)` };
+    // Room is kept before the flag for the ring.
+    const flagAt = `max(min(${onDay}, ${ring} - 11px), 17px)`;
+    return { nextAt: `min(${at(next)}, ${flagAt} - 9px)`, flagAt };
   }
 
   // A goal's lane: a bar from today to its finish, filled as far as it is saved; past its target only a thin
@@ -116,7 +125,8 @@
     const { today } = G.data();
     const fx = scale.x(f.date);
     const late = f.kind === 'run' && (g.state === 'late' || g.state === 'over-date');
-    const flagAt = flagged(g, scale) && besideRing(g.target, f, scale);
+    const sooner = f.kind === 'run' && preview < f.date && preview;
+    const { flagAt, nextAt } = besideRing(flagged(g, scale) && g.target, sooner, f, scale);
     const cut = late ? flagAt || '0px' : '100%';
     const share = shareOf(g);
     const barOf = (cls, fill, styles) => vars(h(`.gl-bar${cls}`, fill), styles);
@@ -124,7 +134,7 @@
     const fill = vars(h('i.gl-fill'), { '--p': share });
     const bar = barOf(kind, fill, { '--w': `${fx}%`, '--t': cut });
     const end = vars(h(`span.gl-end${kind}`, f.kind === 'ready' && icons.tick()), { '--x': `${fx}%` });
-    const gain = preview && f.kind === 'run' && vars(h('span.gl-end.gl-next'), { '--x': `${scale.x(preview)}%` });
+    const gain = nextAt && vars(h('span.gl-end.gl-next'), { '--x': nextAt });
     const flag = flagAt && vars(h('span.gl-flag', flagPole()), { '--x': flagAt });
     const el = h('.gl-lane', grid(scale), bar, gain, end, flag);
 
