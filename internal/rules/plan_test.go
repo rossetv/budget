@@ -901,6 +901,8 @@ func TestAnOutlookSaysWhatGoalsReallyTakeOnceTheChangeIsMade(t *testing.T) {
 			[]string{monday, wednesday}, []model.Date{"2026-06-15", "2026-06-15"}},
 		{"a later one removed", []model.BudgetItem{weeklyFrom("", 1, 15000), weeklyFrom("2026-06-17", 3, 5000)}, removing("2026-06-17"), "",
 			[]string{monday, wednesday}, []model.Date{"2026-06-15", "2026-06-15"}},
+		{"still Sunday, but Monday already where the goals go by", []model.BudgetItem{matched}, changing("", set("", 20000, model.Weekly)), "Pacific/Auckland",
+			[]string{"2026-05-31 20:00"}, []model.Date{"2026-06-01"}},
 		{"Monday already, but still Sunday where the goals go by", []model.BudgetItem{weeklyFrom("", 1, 15000)}, changing("", set("", 20000, model.Weekly)), "America/New_York",
 			[]string{"2026-06-08 02:00"}, []model.Date{"2026-06-08"}},
 	} {
