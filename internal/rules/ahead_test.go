@@ -151,3 +151,15 @@ func TestAheadBeginsWithTheNextBudgetTheMainPageGives(t *testing.T) {
 		t.Errorf("the main page gives %v, the periods to come begin with %v", next, p.Budget)
 	}
 }
+
+func TestAheadTakesTheSavingOffABudgetCarriedIntoAnotherRhythm(t *testing.T) {
+	s := newSaver(t)
+	// By the month from April, after a transfer that has never come.
+	s.Budgets = append(s.Budgets, model.BudgetItem{First: "2026-04-01", Budget: model.Budget{Matched: true, Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}})
+	s.goal(900000, "2026-03-16", 2000)
+	ahead := s.on("2026-03-25 12:00").Ahead("2026-04-01")
+	// €150 a week is €642.86 in the 30 days of April, and €20 a week €86.96 a month.
+	if p := ahead[len(ahead)-1]; p.First != "2026-04-01" || *p.Budget != 64286-8696 || p.Saving != 8696 {
+		t.Errorf("from %s, %d less %d", p.First, *p.Budget, p.Saving)
+	}
+}
