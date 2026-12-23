@@ -47,7 +47,7 @@ const STUBS = `
 `;
 
 export default async function goals(helpers) {
-  const { withState, check, open, finished, phone, computer, fits, expect, pause, quoted, ask, pressKey, clickAt, focused } = helpers;
+  const { withState, check, open, finished, phone, computer, fits, expect, pause, quoted, ask, pressKey, clickAt, focused, pickDay } = helpers;
   const { dismissal, dismissals, startsAtOnce } = helpers;
 
   const household = (state, checks) => withState(state, '', checks, DAY);
@@ -156,7 +156,7 @@ export default async function goals(helpers) {
     await page.run(`(() => { const field = document.querySelector(${quoted(selector)}); field.focus(); field.select?.(); })()`);
     await page.send('Input.insertText', { text: String(words) });
   }
-  // A day or a choice from the browser's own picker, which no key press can drive.
+  // A choice from the browser's own list, which no key press can drive.
   const choose = (page, selector, value) =>
     page.run(`(() => {
       const field = document.querySelector(${quoted(selector)});
@@ -210,6 +210,7 @@ export default async function goals(helpers) {
   const EACH = '#sheet input[name=saving]';
   const KEEP = '#sheet .gl-keep';
   const SUBMIT = '#sheet form button[type=submit]';
+  const TARGET = '#sheet button[name=target]';
   async function newGoal(page) {
     await press(page, '[data-key=new]');
     await sheetWith(page, 'form.gl-add');
@@ -382,6 +383,14 @@ export default async function goals(helpers) {
       await sheetGone(page);
       await newGoal(page);
       expect(!(await count(page, `${EACH}, #sheet .gl-presets`)) && (await count(page, '#sheet input[name=first]')) === 1, 'the new goal offers a saving');
+      await typeInto(page, '#sheet input[name=name]', 'Tent');
+      await pickDay(page, TARGET, '2026-12-24');
+      expect((await text(page, TARGET)) === '24 Dec', `the date reads ${await text(page, TARGET)}`);
+      // Sent as soon as the price is typed, before its rest is over.
+      await typeInto(page, '#sheet input[name=price]', '300');
+      await enter(page);
+      await sheetGone(page);
+      expect((await named(dev, 'Tent')).target === '2026-12-24', 'the day picked is not the goal’s');
       await finished(page);
     });
   });
@@ -392,6 +401,8 @@ export default async function goals(helpers) {
     each: await value(page, EACH),
     finish: await text(page, '#sheet .gl-by .shown'),
     count: await text(page, '#sheet .gl-by + small'),
+    // The day of the last saving, which stands under the box where that holds the day picked.
+    ends: (await text(page, '#sheet .gl-by + small')).split(' · ')[1] || (await text(page, '#sheet .gl-by .shown')),
     share: await text(page, '#sheet .gl-each + small'),
     go: await text(page, SUBMIT),
   });
@@ -426,22 +437,25 @@ export default async function goals(helpers) {
       await pressKey(page, 'ArrowLeft');
       expect((await value(page, EACH)) === '20', 'the slider’s key did not move the amount back');
 
-      await choose(page, '#sheet input[type=date][name=target]', '2027-03-29');
-      const dated = await suggested(page, 52000, { target: '2027-03-29' });
+      // A Wednesday stands as picked, though the last saving comes the Monday before it.
+      await pickDay(page, TARGET, '2027-03-24');
+      const dated = await suggested(page, 52000, { target: '2027-03-24' });
       plan = await planner(page);
       // The page offers whole euros, rounded up.
-      expect(plan.each === String(Math.ceil(dated.amount / 100)) && plan.finish === (await day(page, dated.finish)), `by a date: ${quoted(plan)}, not ${quoted(dated)}`);
-      // Too soon for the whole budget: the earliest there is, with the day asked for beside it.
-      await choose(page, '#sheet input[type=date][name=target]', '2026-12-28');
+      expect(plan.each === String(Math.ceil(dated.amount / 100)) && plan.finish === '24 Mar' && plan.count === `13 wk · ${await day(page, dated.finish)}`, `by a date: ${quoted(plan)}, not ${quoted(dated)}`);
+      // Too soon for the whole budget: the day stays, with the earliest there is under it. The first saving is on the 28th.
       const soonest = await suggested(page, 52000, { amount: 13500 });
-      plan = await planner(page);
-      expect(plan.each === '135' && plan.finish === (await day(page, soonest.finish)), `too soon: ${quoted(plan)}`);
-      expect((await text(page, '#sheet .gl-due')) === '28 Dec', 'the day asked for is not shown');
+      for (const [target, shown, late] of [['2026-12-28', '28 Dec', 3], ['2026-12-23', '23 Dec', 4]]) {
+        await pickDay(page, TARGET, target);
+        plan = await planner(page);
+        expect(plan.each === '135' && plan.finish === shown && plan.count === `${late} wk late · ${await day(page, soonest.finish)}`, `too soon: ${quoted(plan)}`);
+      }
 
       await typeInto(page, EACH, '999');
       expect((await value(page, EACH)) === '135' && (await planner(page)).share === 'Up to €135', quoted(await planner(page)));
       await typeInto(page, EACH, '20');
       const said = (await planner(page)).finish;
+      expect((await planner(page)).count === '26 wk' && (await text(page, '#sheet .gl-due')) === '23 Dec', `with another amount: ${quoted(await planner(page))}`);
       await press(page, SUBMIT);
       await sheetGone(page);
       expect((await toast(page)) === '€20 a week from 28 Dec', `it says ${await toast(page)}`);
@@ -455,6 +469,102 @@ export default async function goals(helpers) {
       await finished(page);
     });
   });
+
+  // What a planner showed for a day picked is what the goal says once it is saved, in its card and its sheet.
+  for (const [every, change] of [
+    ['week', null],
+    ['month', { first: '2026-12-28', amount: 60000, every: 'month', day: 1 }],
+    ['day', { first: '2026-12-26', amount: 2000, every: 'day', day: 1 }],
+  ]) {
+    await household('goals-usual', async (dev) => {
+      await check(`goals a day picked stays, late or not, on a budget for the ${every}`, async () => {
+        const page = await goalsPage(dev);
+        if (change) {
+          await elsewhere(page, 'POST', '/api/budgets', change);
+          await page.run('budget.goals.load()');
+          await page.until(`budget.goals.data().every === ${quoted(every)}`, 'the new rhythm');
+        }
+        for (const [name, target] of [['Tent', '2027-09-15'], ['Kayak', '2026-12-24']]) {
+          await newGoal(page);
+          await typeInto(page, '#sheet input[name=name]', name);
+          await typeInto(page, '#sheet input[name=price]', '900');
+          await shows(page, SUBMIT, 'Start');
+          await pickDay(page, TARGET, target);
+          const shown = await planner(page);
+          expect(shown.finish === (await day(page, target)), `${name} shows ${quoted(shown)}`);
+          await press(page, SUBMIT);
+          await sheetGone(page);
+          const goal = await named(dev, name);
+          const [said] = shown.count.split(' · ');
+          expect(goal.target === target && shown.ends === (await day(page, goal.finish)), `${name}: ${quoted(shown)} was shown and ${goal.finish} came`);
+          expect(said.endsWith('late') === (goal.state === 'late'), `${name} is ${goal.state}: ${quoted(shown)}`);
+          if (goal.state === 'late') await shows(page, `.gl-card[data-goal="${goal.id}"]`, said);
+          await openGoal(page, goal);
+          const again = await planner(page);
+          expect(again.finish === shown.finish && again.count === shown.count, `${name} opens with ${quoted(again)}, not ${quoted(shown)}`);
+          await press(page, '#sheet .shut');
+          await sheetGone(page);
+        }
+        expect((await named(dev, 'Kayak')).state === 'late' && (await named(dev, 'Tent')).state !== 'late', 'the days did not come to one late and one not');
+        await finished(page);
+      });
+    });
+  }
+
+  for (const size of [phone, computer]) {
+    await household('goals-usual', async (dev) => {
+      await check(`goals the calendar closes alone and keeps what was typed at ${size.width} wide`, async () => {
+        const page = await goalsPage(dev, size);
+        const cal = `document.querySelector('.cal')`;
+        const opened = async () => {
+          await press(page, TARGET);
+          await page.until(`!!${cal}`, 'the calendar');
+          await still(page);
+        };
+        const alone = async (how) => {
+          await page.until(`!${cal}`, 'the calendar to go');
+          const left = await page.run(`[document.getElementById('sheet').hidden, document.querySelector('#sheet input[name=name]')?.value, document.activeElement.name].join()`);
+          expect(left === 'false,Paddle board,target', `after ${how} there is ${left}`);
+        };
+        await newGoal(page);
+        await typeInto(page, '#sheet input[name=name]', 'Paddle board');
+        await typeInto(page, '#sheet input[name=price]', '520');
+        await shows(page, SUBMIT, 'Start');
+        const before = await planner(page);
+        await opened();
+        await pressKey(page, 'Escape');
+        await alone('Escape');
+        await opened();
+        await clickAt(page, size.width / 2, 24);
+        await alone('a press outside');
+        expect(quoted(await planner(page)) === quoted(before), `the plan is now ${quoted(await planner(page))}`);
+
+        // Back to this month, and a day of it that has passed.
+        await opened();
+        await page.until(`(${cal}.querySelector('.cal-turn').click(), ${cal}.querySelector('.cal-turn').ariaDisabled === 'true')`, 'the first month');
+        await press(page, '.cal [aria-label="Tuesday 22 December 2026"]');
+        expect((await page.run(`!!${cal}`)) && quoted(await planner(page)) === quoted(before), 'a day that has passed is taken');
+        // As fast as a finger goes, each press turns a month.
+        const { x, y } = await aim(page, '.cal-on');
+        for (const clickCount of [1, 2, 3]) {
+          for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
+        }
+        expect((await text(page, '.cal-title')) === 'March 2027', `three presses led to ${await text(page, '.cal-title')}`);
+        await press(page, '.cal [aria-label="Wednesday 24 March 2027"]');
+        await alone('a pick');
+        expect((await planner(page)).finish === '24 Mar', `the day picked shows as ${(await planner(page)).finish}`);
+        const each = (await planner(page)).each;
+        await opened();
+        await press(page, '.cal-clear');
+        await alone('Clear');
+        await press(page, SUBMIT);
+        await sheetGone(page);
+        const added = await named(dev, 'Paddle board');
+        expect(added.target === '' && added.saving === each * 100, `the server has ${quoted([added.target, added.saving])}`);
+        await finished(page);
+      });
+    });
+  }
 
   // A finger along the points given, each a step of its drag.
   async function drag(page, [from, ...rest]) {
@@ -677,7 +787,7 @@ export default async function goals(helpers) {
       await openEdit(page, trip);
       await typeInto(page, field('name'), '<b>Trip</b>');
       await typeInto(page, field('price'), '1000');
-      await choose(page, field('target'), '2027-08-02');
+      await pickDay(page, TARGET, '2027-08-02');
       await typeInto(page, field('note'), '<i>by train</i>');
       await press(page, '#sheet .icongrid label[title^=Health]');
       await press(page, SUBMIT, 'Save');
@@ -1464,11 +1574,6 @@ export default async function goals(helpers) {
       await close();
 
       const desk = await named(dev, 'Standing desk');
-      await openEdit(page, desk);
-      await choose(page, field('target'), '2026-12-01');
-      await kept('a passed day', field('target'), '2026-12-01');
-      await close();
-
       await openAmount(page, desk, 'put');
       await typeInto(page, AMOUNT, '1.500');
       await kept('an amount with three decimals', AMOUNT, '1.500');
@@ -1645,7 +1750,7 @@ export default async function goals(helpers) {
       await addGoal(page, 'Piano', 5000000, room);
       await show();
       await shows(page, '#sheet .gl-fromextra', 'Each week · Up to €0');
-      expect((await count(page, '#sheet input[name=saving]')) === 0 && (await count(page, '#sheet input[name=target]')) === 1, 'it still plans a saving, or has no date');
+      expect((await count(page, '#sheet input[name=saving]')) === 0 && (await count(page, TARGET)) === 1, 'it still plans a saving, or has no date');
       await shows(page, '#sheet .gl-add > .btn.main', 'Add');
       await noRetry(page);
 
@@ -2277,13 +2382,13 @@ export default async function goals(helpers) {
         await press(page, SUBMIT);
         await sheetGone(page);
         const goal = await named(dev, name);
-        expect(plan.finish === (await day(page, goal.finish)), `${name}: ${plan.finish} was shown and ${goal.finish} came`);
-        await shows(page, `.gl-card[data-goal="${goal.id}"] .gl-when`, plan.finish);
+        expect(plan.ends === (await day(page, goal.finish)), `${name}: ${quoted(plan)} was shown and ${goal.finish} came`);
+        await shows(page, `.gl-card[data-goal="${goal.id}"] .gl-when`, plan.ends);
         return goal;
       }
       await add('Tent', () => typeInto(page, EACH, '2000'));
-      const dated = await add('Kayak', () => choose(page, '#sheet input[type=date][name=target]', '2027-02-15'));
-      expect(dated.finish <= '2027-02-15', `the day picked is missed: ${dated.finish}`);
+      const dated = await add('Kayak', () => pickDay(page, TARGET, '2027-02-17'));
+      expect(dated.finish <= '2027-02-17', `the day picked is missed: ${dated.finish}`);
       // A far day is said by its month and year, which the narrowest phone has to hold whole.
       await newGoal(page);
       await typeInto(page, '#sheet input[name=name]', 'Canoe');
@@ -2292,8 +2397,12 @@ export default async function goals(helpers) {
       await shows(page, SUBMIT, 'Start');
       await typeInto(page, EACH, '112');
       await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
-      const far = await page.run(`(({ textContent, scrollWidth, clientWidth }) => ({ textContent, cut: scrollWidth > clientWidth }))(document.querySelector('#sheet .gl-by .shown'))`);
+      const finish = () => page.run(`(({ textContent, scrollWidth, clientWidth }) => ({ textContent, cut: scrollWidth > clientWidth }))(document.querySelector('#sheet .gl-by .shown'))`);
+      const far = await finish();
       expect(/ \d{4}$/.test(far.textContent) && !far.cut, `the finish ${far.textContent} is ${far.cut ? 'cut off' : 'not a far one'}`);
+      await pickDay(page, TARGET, '2028-09-27');
+      const picked = await finish();
+      expect(picked.textContent === '27 Sept 2028' && !picked.cut, `the day picked reads ${picked.textContent}${picked.cut ? ', cut off' : ''}`);
       expect(!(await text(page, '.gl-frame')).includes('.00'), 'amounts in tenge show decimals');
       await finished(page);
     });
@@ -2414,7 +2523,7 @@ export default async function goals(helpers) {
         await openGoal(page, goal);
         const same = async () => {
           const plan = await planner(page);
-          expect(plan.each === kept && plan.finish === (await day(page, goal.finish)), `${name} shows ${quoted(plan)}`);
+          expect(plan.each === kept && plan.ends === (await day(page, goal.finish)), `${name} shows ${quoted(plan)}`);
           expect(!(await page.run(`!!byText_('${KEEP}', '')`)), `${name} offers a change nobody made`);
         };
         await same();
@@ -2725,5 +2834,5 @@ export default async function goals(helpers) {
     });
   });
 
-  await pictures({ ...helpers, household, mainPage, toGoals, still, press, typeInto, choose, stub, sheetWith, named });
+  await pictures({ ...helpers, household, mainPage, toGoals, still, press, typeInto, stub, sheetWith, named });
 }

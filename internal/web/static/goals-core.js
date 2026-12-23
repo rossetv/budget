@@ -18,9 +18,11 @@
 //   token()                    a new token. Whatever is sent with one counts once, and the answer to it is what was
 //                              stored first. So what is to be added keeps the token of its first try, though it is
 //                              changed since, until the server has it.
-//   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
+//   money(amount, whole, currency)   date(day, long)   fullDate(day)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining, goal) -> { periods, date }    amountFor(date, remaining, goal) -> amount
 //     remaining is what a goal still needs, or with no goal the price typed for a new one
+//   lateBy(target, finish)     how many periods a finish comes after a target, less than 0 before it, as the server
+//                              counts them    apart(periods) -> the same in words
 //   finishWith(goal, add) -> { periods, date } with that much more saved, null where no saving dates it
 //   savingSaid(goal, asked)    what to say of a goal's saving once asked for, by what it now holds
 //   priceOver(price)           the most a price may be, where this one is more, else 0
@@ -110,9 +112,14 @@
     const near = Math.abs(daysBetween(data.today, of)) < 330;
     return day(of, near ? { day: 'numeric', month: long ? 'long' : 'short' } : { month: 'short', year: 'numeric' });
   };
+  // The day itself however far off, for one a person picked.
+  const fullDate = (of) =>
+    Math.abs(daysBetween(data.today, of)) < 330 ? date(of) : day(of, { day: 'numeric', month: 'short', year: 'numeric' });
   const unit = () => ({ day: 'day', week: 'wk', month: 'mo' })[data.every];
   // So many periods: days are the one unit whose short word has a plural.
   const count = (periods) => `${periods} ${data.every === 'day' && periods !== 1 ? 'days' : unit()}`;
+  // Two years and more of weeks read as years.
+  const apart = (periods) => (data.every === 'week' && periods >= 104 ? `${Math.round(periods / 52)} yr` : count(periods));
   // Never 100% short of the whole.
   const pct = (share) => `${share < 1 ? Math.min(99, Math.round(share * 100)) : Math.round(share * 100)}%`;
 
@@ -170,16 +177,16 @@
     }
     return addDays(second, data.every === 'week' ? 7 * (Math.min(count, 200 * 52) - 1) : Math.min(count, 200 * 365) - 1);
   }
-  // How many periods after the first one the period holding a day comes.
+  // How many periods after the first one the period holding a day comes, less than 0 before it.
   function periodOf(of) {
     const [second] = data.then;
-    if (of < second) return 0;
     if (data.every !== 'month') return 1 + Math.floor(daysBetween(second, of) / (data.every === 'week' ? 7 : 1));
     const [year, month] = parts(second);
     const [toYear, toMonth] = parts(of);
     const early = of < monthDay(toYear, toMonth, startDay()) ? 1 : 0;
     return 1 + (toYear - year) * 12 + toMonth - month - early;
   }
+  const lateBy = (target, finish) => periodOf(finish) - periodOf(target);
 
   const NEVER = { periods: 0, date: '' };
   function reaching(left, each) {
@@ -298,9 +305,7 @@
     if (goal.state === 'done') return [tag('gl-good', icons.tick(), 'Done')];
     // Extra could pay for it today: said beside how it is going, never instead of it.
     const ready = goal.ready ? [tag('gl-ready', 'Ready')] : [];
-    // Two years and more of weeks read as years.
-    const long = data.every === 'week' && goal.off >= 104;
-    const off = long ? `${Math.round(goal.off / 52)} yr` : count(goal.off);
+    const off = apart(goal.off);
     const state = {
       'on-track': () => tag('gl-on', 'On track'),
       early: () => tag('gl-good', `${off} early`),
@@ -321,11 +326,14 @@
     token,
     money,
     date,
+    fullDate,
     unit,
     count,
+    apart,
     pct,
     finishFor,
     finishWith,
+    lateBy,
     amountFor,
     typed,
     keeps,

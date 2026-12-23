@@ -172,19 +172,8 @@
   font-weight: 400;
   color: var(--mute);
 }
-.gl-line .date input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.gl-line .date:has(input:focus-visible),
-.gl-box:has(input[type='date']:focus-visible) {
+.gl-line .date:focus-visible {
   outline: 3px solid var(--blue);
-  border-radius: 14px;
 }
 .gl-for2 .gl-people {
   justify-content: flex-end;
@@ -287,11 +276,25 @@
   font-size: 17px;
 }
 .gl-by {
+  width: 100%;
+  border: 0;
   justify-content: space-between;
   gap: 6px;
   font-size: 20px;
   white-space: nowrap;
   cursor: pointer;
+}
+.gl-by[aria-expanded='true'] {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+.gl-by.bad {
+  box-shadow: 0 0 0 2px #d0381c;
+}
+/* A day with its year. */
+.gl-by.long {
+  gap: 4px;
+  font-size: 15px;
+  letter-spacing: -0.3px;
 }
 .gl-by .shown {
   overflow: hidden;
@@ -306,27 +309,19 @@
   height: 18px;
   color: var(--mute);
 }
-.gl-sheet .gl-by input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.gl-by input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
+.gl-side small.gl-behind {
+  color: var(--gl-late);
 }
 .gl-due svg {
   width: 14px;
   height: 14px;
   margin: 0 3px 0 -2px;
   vertical-align: -2px;
+}
+@media (max-width: 340px) {
+  .gl-by.long svg {
+    display: none;
+  }
 }
 /* A phone too narrow to show a month with its year, or a long figure, at their full size. */
 @media (max-width: 385px) {
@@ -342,7 +337,7 @@
   .gl-each {
     font-size: 21px;
   }
-  .gl-by {
+  .gl-by:not(.long) {
     gap: 3px;
     font-size: 17px;
   }
@@ -996,8 +991,7 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-amtbox.gl-bad:focus-within::after {
   background: #d0381c;
 }
-.gl-sheet .money.gl-bad input,
-.gl-sheet .date.gl-bad {
+.gl-sheet .money.gl-bad input {
   border-color: #d0381c;
 }
 .gl-wrong {

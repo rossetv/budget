@@ -4,7 +4,7 @@
 import { join } from 'node:path';
 
 export default async function pictures(helpers) {
-  const { check, finished, household, mainPage, toGoals, still, press, typeInto, choose, stub, sheetWith, named } = helpers;
+  const { check, finished, household, mainPage, toGoals, still, press, typeInto, pickDay, stub, sheetWith, named } = helpers;
   const dir = process.env.SHOTS;
   if (!dir) return;
 
@@ -89,7 +89,7 @@ export default async function pictures(helpers) {
   await take('goal', 'goals-usual', goalSheet, { lower: [['2', 'end']] });
   await take('people-five', 'goals-people-five', goalSheet, { lower: [['2', 'end']] });
   await take('add', 'goals-usual', typed('Tent', '240'));
-  await take('add-soon', 'goals-usual', typed('New sofa', '1400', (page) => choose(page, '#sheet input[type=date][name=target]', '2027-03-01')));
+  await take('add-soon', 'goals-usual', typed('New sofa', '1400', (page) => pickDay(page, '#sheet button[name=target]', '2027-03-01')));
   await take('add-buynow', 'goals-add-buynow', typed('Headphones', '95'));
   await take('add-full', 'goals-full', typed('New sofa', '1400', null, false));
   await take('add-failed', 'goals-usual', typed('Tent', '240', async (page) => {

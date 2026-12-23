@@ -1076,14 +1076,12 @@ input.switch:checked::after {
     box-shadow 0.2s;
 }
 .date:focus-visible,
-.date[aria-expanded='true'],
-.date:has(input:focus) {
+.date[aria-expanded='true'] {
   outline: 0;
   border-color: var(--blue);
   box-shadow: 0 0 0 4px light-dark(rgb(29 63 209/0.14), rgb(147 170 255/0.2));
 }
-.date.bad,
-.date:has(input.bad) {
+.date.bad {
   border-color: #d0381c;
 }
 .date svg {
@@ -1093,21 +1091,6 @@ input.switch:checked::after {
 .date .shown.blank {
   color: var(--mute);
   font-weight: 400;
-}
-.field.tall .date input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.date input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
 }
 /* a search, with its glass at the end */
 .searchbox {

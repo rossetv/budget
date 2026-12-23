@@ -58,13 +58,6 @@
     return most ? 0 : price;
   }
 
-  // The server takes no day that has passed, unless the goal had it already (kept).
-  function checkDay(input, kept) {
-    right(input);
-    const { today } = data();
-    if (input.value && input.value < today && input.value !== kept) wrong(input, `From ${G.date(today)}`);
-  }
-
   // Takes no letters or signs, and parts the thousands of a figure as it is typed, unless the person puts their own
   // marks in. Digits and marks that make no figure stay as typed, marked: cut back, they could read as a smaller one.
   function figure(input, onTyped) {
@@ -107,24 +100,15 @@
   }
   const figureInput = (attributes) => h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attributes });
 
-  const LAST_DAY = '9999-12-31';
-  // A day field that shows its day as the app says it.
-  function dayField(attributes) {
-    const input = h('input', { type: 'date', ...attributes });
-    const shown = h('span.shown');
-    const paint = () => {
-      shown.textContent = input.value ? G.date(input.value) : '–';
-    };
-    input.addEventListener('input', paint);
-    input.addEventListener('click', () => picker(input));
-    paint();
-    return { input, el: h('span.date', shown, icons.calendar(), input), paint };
-  }
-  function picker(input) {
-    try {
-      input.showPicker();
-    } catch {} // the browser opens its own
-  }
+  // The day a goal is wanted by. The server takes none that has passed.
+  const targetField = (options) =>
+    kit.dateField({
+      name: 'target',
+      label: 'Date',
+      say: G.fullDate,
+      about: () => ({ today: data().today, min: data().today }),
+      ...options,
+    });
 
   // ---- saving
 
@@ -252,7 +236,7 @@
           drawn();
           if (away(form)) return;
           const wrong = failure.field && form.elements.namedItem(failure.field);
-          if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
+          if (wrong instanceof HTMLElement && wrong.type !== 'radio') shake(wrong);
           await refused?.(failure, loaded);
           return drawn();
         }
@@ -288,7 +272,8 @@
     'click',
     (e) => {
       const hit = e.detail > 1 && e.target.closest('button, .dim');
-      if (!hit || !(hit.closest('.gl-panel') || $('.gl-sheet, .gl-ask', budget.sheet)?.parentNode.contains(hit))) return;
+      // The arrows of a calendar are pressed as fast as a finger goes.
+      if (!hit || hit.closest('.cal') || !(hit.closest('.gl-panel') || $('.gl-sheet, .gl-ask', budget.sheet)?.parentNode.contains(hit))) return;
       e.stopPropagation();
       e.preventDefault();
     },
@@ -345,7 +330,8 @@
     let chosen = draft ? draft.chosen : amount;
     if (draft?.dated) target = draft.target;
     // The amount follows the date until one is chosen.
-    let byDate = draft ? draft.byDate : chosen === null && !!target;
+    let byDate = draft ? draft.byDate : chosen === null && target >= data().today;
+    let moved = !!draft?.moved; // whether the amount was changed since, so that the finish is what follows from it
     let touched = !!draft;
     let dated = !!draft?.dated; // whether the target is the person's own, to be carried on
     const held = () => (touched ? null : kept);
@@ -367,12 +353,13 @@
 
     const input = figureInput({ name: 'saving', placeholder: '0' });
     const part = h('small', { 'aria-live': 'polite' });
-    // Without a most, a year of five or six digits can be typed.
-    const date = h('input', { type: 'date', name: 'target', max: LAST_DAY, 'aria-label': 'Finish' });
-    const shown = h('span.shown', { id: 'gl-finish' });
-    const count = h('small');
-    // The field holds the target, so the finish shown is said with it.
-    date.setAttribute('aria-describedby', shown.id);
+    const count = h('small', { id: 'gl-finish' });
+    const date = targetField({
+      label: 'Finish',
+      cls: '.gl-box.gl-by',
+      about: () => ({ today: data().today, min: data().today, clear: !!target }),
+    });
+    date.setAttribute('aria-describedby', count.id);
     const due = h('small.gl-due');
     const range = h('input.gl-range', { type: 'range', min: 0, max: TOP, step: 1 });
     const each = h('span.gl-lab');
@@ -381,7 +368,7 @@
       h(
         '.gl-pair',
         h('.gl-side', each, h('label.gl-box.gl-each', h('span.unit', symbol()), input), part),
-        h('.gl-side', h('span.gl-lab', 'Finish'), h('label.gl-box.gl-by', shown, icons.calendar(), date), count, due),
+        h('.gl-side', h('span.gl-lab', 'Finish'), date, count, due),
       ),
       range,
       chips,
@@ -417,12 +404,37 @@
       }
     }
 
+    // What the target asks for, as far as there is room.
+    const asks = () => Math.min(most(), G.amountFor(target, remaining, goal));
+    // The box shows the day picked for as long as the amount is the one that day asks for.
+    const onTarget = (amount, plan) => {
+      if (byDate) return true;
+      if (moved || !plan || !(target >= data().today)) return false;
+      return !G.lateBy(target, plan.date) || amount === asks() || keptAs(asks());
+    };
+    const follow = () => {
+      if (byDate && remaining) chosen = asks();
+    };
+    // The periods to the finish, with its day where the box shows another; past the target, how late it is.
+    function paintFinish(amount, plan) {
+      const asked = onTarget(amount, plan);
+      const late = asked && plan ? Math.max(0, G.lateBy(target, plan.date)) : 0;
+      const text = asked ? G.fullDate(target) : plan ? planDate(plan.date) : '–';
+      date.set(asked ? target : plan?.date || '', text);
+      date.classList.toggle('long', text.length > 8);
+      const near = plan && yearsOff(plan.date) <= 99;
+      const said = late ? `${G.apart(late)} late` : near && G.count(plan.periods);
+      count.textContent = [said, asked && plan && plan.date !== target && planDate(plan.date)].filter(Boolean).join(' · ');
+      count.classList.toggle('gl-behind', late > 0);
+      const flagged = target && !asked && plan?.date !== target;
+      due.replaceChildren(...(flagged ? [marks.flag(), G.fullDate(target)] : []));
+    }
+
     // from: the control being used, which is left as the person has it
     function paint(from) {
-      const { every, first, budget: whole } = data();
+      const { every, budget: whole } = data();
       each.textContent = `Each ${every}`;
       for (const one of [input, range]) one.setAttribute('aria-label', each.textContent);
-      date.min = first;
       const amount = used();
       let plan = held() || (remaining > 0 && amount > 0 ? G.finishFor(amount, remaining, goal) : null);
       if (!plan?.periods) plan = null; // too little to count, or nothing saves it as things stand
@@ -433,14 +445,10 @@
       date.disabled = dateless;
       vars(range, { '--v': `${(range.value / TOP) * 100}%` });
       range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
-      shown.textContent = plan ? planDate(plan.date) : '–';
-      shown.classList.toggle('blank', !plan);
-      count.textContent = plan && yearsOff(plan.date) <= 99 ? G.count(plan.periods) : '';
+      paintFinish(amount, plan);
       // More was chosen than there is room for by now.
       const cut = chosen > room && amount === room;
       part.textContent = cut ? upTo(room) : amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
-      due.replaceChildren(...(target && !(plan && plan.date === target) ? [marks.flag(), G.date(target)] : []));
-      if (from !== date) date.value = target;
       paintChips(amount);
       // Without a date to show, an amount is still offered where it turns off or lowers what a goal saves.
       const offered = !held() && !isWrong(input) && (plan || (kept && (!amount || dateless)));
@@ -449,7 +457,7 @@
     function pick(amount, from) {
       // What was picked takes the place of what could not be read.
       if (from !== input) right(input);
-      touched = true;
+      touched = moved = true;
       chosen = amount;
       byDate = false;
       // A chip, or the slider by key or a steep finger, fires none of its own.
@@ -483,22 +491,21 @@
     });
     date.addEventListener('input', () => {
       right(input);
-      const { first } = data();
-      target = date.value && date.value < first ? first : date.value;
+      target = date.value;
       touched = dated = true;
-      if (target && remaining) chosen = G.amountFor(target, remaining, goal);
+      moved = false;
       byDate = !!target;
-      paint(date);
+      follow();
+      paint();
     });
-    date.addEventListener('click', () => picker(date));
 
     box.update = (price) => {
       remaining = Math.max(0, (price || 0) - saved);
-      if (byDate && remaining) chosen = G.amountFor(target, remaining, goal);
+      follow();
       paint();
     };
     box.offer = (list) => (presets = list);
-    box.draft = () => (touched ? { chosen, target, byDate, dated } : null);
+    box.draft = () => (touched ? { chosen, target, byDate, dated, moved } : null);
     box.keptAs = keptAs;
     // Pressed to be saved, what is shown counts as chosen.
     box.press = () => {
@@ -507,6 +514,7 @@
     };
     box.refresh = (to) => {
       room = to;
+      follow();
       paint();
     };
     return box;
@@ -647,10 +655,8 @@
     // The planner has its own date, so the day it is wanted by has a line only without one.
     let wanted = null;
     function dateLine(value) {
-      wanted = dayField({ name: 'target', min: d.today, max: LAST_DAY, value: value || false, 'aria-label': 'Date' });
-      wanted.input.addEventListener('input', () => checkDay(wanted.input));
-      wanted.line = h('.gl-line', h('span', 'Date'), wanted.el);
-      return wanted.line;
+      wanted = targetField({ value });
+      return h('.gl-line', h('span', 'Date'), wanted);
     }
 
     const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
@@ -735,10 +741,10 @@
     function follow() {
       const to = !!paces && (canPlan() || buyTried);
       if (to === planned) return;
-      if (to && (plan.typed() !== carried.first || wanted.input.value !== carried.target)) return;
+      if (to && (plan.typed() !== carried.first || wanted.value !== carried.target)) return;
       const was = plan;
       if (to) {
-        wanted.line.remove();
+        wanted.parentNode.remove();
         wanted = null;
         state.first = 0;
         plan = paces;
@@ -893,7 +899,8 @@
         if (state.price !== typedPrice()) {
           if (!waiting) {
             waiting = true;
-            paintPrice().then(() => {
+            // Asked for again while this one is still going, it would be passed over.
+            Promise.all([paintPrice(), wait(0)]).then(() => {
               waiting = false;
               form.requestSubmit();
             });
@@ -913,7 +920,7 @@
           {
             name: name.value.trim(),
             price: state.price,
-            target: pick?.target || wanted?.input?.value || '',
+            target: pick?.target || wanted?.value || '',
             category: picked || guessedFor === guessKey() ? chosen() : 0,
             note: note.value.trim(),
             owners: state.owners,
@@ -1635,9 +1642,7 @@
     const name = h('input', { type: 'text', name: 'name', maxlength: 40, autocomplete: 'off', value: was.name });
     const price = figureInput({ name: 'price', value: written(was.price) });
     figure(price, (typed) => checkPrice(price, typed));
-    const value = was.target || false;
-    const target = dayField({ name: 'target', min: data().today, max: LAST_DAY, value, 'aria-label': 'Date' });
-    target.input.addEventListener('input', () => checkDay(target.input, was.target));
+    const target = targetField({ value: was.target });
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', value: was.note });
     const grid = categoryGrid(was.category);
     const chosen = () => Number($('input:checked', grid)?.value || 0);
@@ -1646,7 +1651,7 @@
     const fields = {
       name: field('Name', name),
       price: priceBox,
-      target: field('Date', target.el),
+      target: field('Date', target),
       note: field('Note', note),
       category: h('.field', h('b', 'Category'), grid),
     };
@@ -1673,14 +1678,10 @@
         (d) => money(d.price),
       ],
       target: [
-        () => target.input.value,
+        () => target.value,
         (d) => d.target,
-        (v) => {
-          target.input.value = v;
-          target.paint();
-          right(target.input);
-        },
-        (d) => (d.target ? G.date(d.target) : '–'),
+        (v) => target.set(v),
+        (d) => (d.target ? G.fullDate(d.target) : '–'),
       ],
       note: [() => note.value, (d) => d.note, (v) => (note.value = v), (d) => d.note || '–'],
       category: [
@@ -1737,7 +1738,7 @@
           {
             name: name.value.trim(),
             price: to,
-            target: target.input.value,
+            target: target.value,
             category: chosen(),
             note: note.value.trim(),
             owners: was.owners,

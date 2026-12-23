@@ -772,6 +772,8 @@ li.topup .buy {
   inset: 0;
   z-index: 20;
   overflow: hidden;
+  /* Typing in it scrolls to the caret, which must not move the sheet itself. */
+  overflow: clip;
 }
 .dim {
   position: absolute;
