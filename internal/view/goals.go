@@ -311,8 +311,7 @@ func (s goalSight) history(goal model.Goal, most int) (out []model.GoalEntry, mo
 
 // savedFrom is how long the period was that a saving came from, whatever the budget's length is now.
 func (s goalSight) savedFrom(m model.GoalMove) model.Length {
-	r := s.money.rules
-	if p := r.Period(r.Ago(m.First)); p.First == m.First && p.Last == m.Last {
+	if p := s.goalRules.PeriodOn(m.First); p.First == m.First && p.Last == m.Last {
 		return p.Every // which knows one cut short for what it was
 	}
 	// The budget has been changed from before it since, so only its own days tell.

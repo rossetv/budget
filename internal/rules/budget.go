@@ -179,6 +179,15 @@ func (r *Rules) Ago(d model.Date) int {
 	return len(r.periods)
 }
 
+// PeriodOn is the period that holds a day, without its figures, which take adding up. It is empty for a day in none.
+func (r *Rules) PeriodOn(d model.Date) model.Period {
+	i, _ := slices.BinarySearchFunc(r.periods, d, func(p period, d model.Date) int { return cmp.Compare(p.Last, d) })
+	if i == len(r.periods) || d < r.periods[i].First {
+		return model.Period{}
+	}
+	return r.periods[i].Period
+}
+
 func (r *Rules) Spending() []model.Spending { return r.spending }
 
 func (r *Rules) Period(ago int) model.PeriodSum {
