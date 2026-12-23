@@ -304,15 +304,19 @@
                 h('small', move.made_on < move.units ? `made on ${unitsOf(move.made_on)}` : 'made'),
               ];
       } else if (!move.left) end = [h('small', 'All sold since')];
-      else if (move.growth == null) end = [h('small', data.asset.price === null ? 'No price yet' : 'No figure')];
-      else end = [h(`b.${tone(move.growth)}`, pct(move.growth)), move.grown != null && h('small', signed(move.grown))];
+      else if (move.grown == null) end = [h('small', data.asset.price === null ? 'No price yet' : 'No figure')];
+      // What cost nothing has money and no percentage.
+      else end = [move.growth != null && h(`b.${tone(move.growth)}`, pct(move.growth)), h('small', signed(move.grown))];
+      // The growth of a purchase part sold is that of the units still held.
+      const held = bought && move.left > 0 && move.left < move.units;
+      const units = held ? `${(move.left / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })} of ${unitsOf(move.units)}` : unitsOf(move.units);
       return h(
         'button.reg',
         { type: 'button', 'data-go': `holding-move/${move.id}`, onclick: () => open('open', move, data) },
         h(
           'span.reg-text',
           h('span.reg-name', `${bought ? 'Bought' : 'Sold'} ${long(move.day)}`),
-          h('small', `${unitsOf(move.units)} at ${priceOf(move.price, code())}`),
+          h('small', `${units} at ${priceOf(move.price, code())}`),
         ),
         h('span.reg-end', end),
       );
