@@ -164,8 +164,8 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
-  await run('shares-history', 'the chart is read by keyboard and says the day and the price', async (dev) => {
-    const { page, id } = await on(dev);
+  await run('shares-history', 'the chart is read by keyboard, says the day and the price, and stays put', async (dev) => {
+    const { page, id } = await on(dev, FUND, { width: 360, height: 640 });
     await drawn(page);
     const { closes } = await holdingOf(page, id);
     const chart = `top_().querySelector('.sh-chart')`;
@@ -187,6 +187,19 @@ export default async function holding(helpers) {
     expect(said.includes(first), `Home reads ${said}, and the line begins on ${first}`);
     const live = await page.run(`top_().querySelector('.sh-said').getAttribute('aria-live')`);
     expect(live === 'polite', 'what is read is not announced');
+    await tap(page, 'label', 'Worth');
+    for (const range of await page.run(`[...top_().querySelectorAll('.sh-range button')].map((b) => b.innerText)`)) {
+      await tap(page, 'button', range);
+      const moved = await page.run(`(() => {
+        const box = ${chart};
+        box.dispatchEvent(new PointerEvent('pointerleave'));
+        const rest = box.getBoundingClientRect().top;
+        const { left, width } = box.getBoundingClientRect();
+        box.dispatchEvent(new PointerEvent('pointermove', { clientX: left + width / 2 }));
+        return box.getBoundingClientRect().top - rest;
+      })()`);
+      expect(moved === 0, `on ${range} the chart moves ${moved} pixels under the finger`);
+    }
     await finished(page);
   });
 
