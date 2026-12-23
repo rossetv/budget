@@ -313,7 +313,7 @@ type Rules interface {
 	Length(ago int) int
 	// Ahead gives the periods after the current one, oldest first, up to the one that holds until, from the
 	// planned budgets. Each budget is for the days its period holds; one that is not known is the current
-	// one's, at the same amount a day where the rhythm differs.
+	// one's, at the same amount a day where the rhythm differs. What goals will save from it is taken off.
 	Ahead(until Date) []PlannedPeriod
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int

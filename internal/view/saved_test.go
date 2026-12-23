@@ -164,3 +164,27 @@ func TestTrendsJudgesEveryPeriodByWhatGoalsLeftOfItsBudget(t *testing.T) {
 		t.Errorf("the last two bars %+v", trends.Bars[n-2:])
 	}
 }
+
+// 25 a week is saved from next week on, so this week keeps its 200.
+func TestTrendsCountsTheWeeksToComeAtWhatGoalsWillLeave(t *testing.T) {
+	t.Parallel()
+	h := savingHome(t, bought("2027-04-13", "1111", 100))
+	h.goal(90000, 2500, "2027-05-10", 0)
+	month := h.overview(h.alex, model.InsightsMonth)
+	wantBuckets(t, month.Buckets[1:], []model.InsightsBucket{
+		bucketOf("2027-05-03", "2027-05-09", exact(20000)),
+		bucketOf("2027-05-10", "2027-05-16", exact(17500)),
+		bucketOf("2027-05-17", "2027-05-23", exact(17500)),
+		bucketOf("2027-05-24", "2027-05-30", exact(17500)),
+		bucketOf("2027-05-31", "2027-05-31", rounded(2500)),
+	})
+	if next := h.period(h.alex, 0).Period.Now.NextBudget; next == nil || *next != month.Buckets[2].Budget.Amount {
+		t.Errorf("the main page has %v for next week", next)
+	}
+	trends, err := h.Trends(t.Context(), h.alex, model.TrendMonth, 0)
+	h.must(err)
+	// 2/7 of 200, 200, three weeks of 175 and 1/7 of 175.
+	if line := trends.Bars[len(trends.Bars)-1].Line; line == nil || *line != 80714 || !is(month.Hero.Budget, rounded(80714)) {
+		t.Errorf("May has %v over time and %v on the card", line, month.Hero.Budget)
+	}
+}

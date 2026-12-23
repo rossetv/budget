@@ -206,11 +206,19 @@ func (r *Rules) following() period {
 		s = segment{Rhythm: cur.rhythm, item: noItem}
 	}
 	p := r.period(s, cur.Next)
-	if p.budget == nil && s.matched && len(s.topUps) > 0 {
-		amount := s.topUps[len(s.topUps)-1].amount
-		p.budget = &amount
+	if p.budget == nil {
+		p.budget = s.usual()
 	}
 	return p
+}
+
+// usual is what the last transfer of a matched stretch brought, nil without one.
+func (s segment) usual() *model.Cents {
+	if !s.matched || len(s.topUps) == 0 {
+		return nil
+	}
+	amount := s.topUps[len(s.topUps)-1].amount
+	return &amount
 }
 
 func (r *Rules) GoalsDay() model.GoalRules { return r.goals.at }
