@@ -548,14 +548,15 @@ func TestAReachedGoalIsRefusedForItsOwnReason(t *testing.T) {
 	for _, c := range []struct {
 		tool string
 		args map[string]any
+		says string
 	}{
-		{"set_goal_saving", map[string]any{"amount": "5.00"}},
-		{"set_goal_saving", map[string]any{"paused": false}},
-		{"move_goal_money", map[string]any{"kind": "put-in", "amount": "5.00", "token": "q"}},
+		{"set_goal_saving", map[string]any{"amount": "5.00"}, "no saving to start"},
+		{"set_goal_saving", map[string]any{"paused": false}, "no saving to start"},
+		{"move_goal_money", map[string]any{"kind": "put-in", "amount": "5.00", "token": "q"}, "nothing more can be put in"},
 	} {
 		c.args["id"] = g.ID
 		p := denied(t, sam, c.tool, c.args)
-		if !strings.Contains(p.Message, "All of its price is saved") || strings.Contains(p.Message, "budget") {
+		if !strings.Contains(p.Message, "All of its price is saved") || !strings.Contains(p.Message, c.says) {
 			t.Errorf("%s %v: %+v", c.tool, c.args, p)
 		}
 	}

@@ -901,6 +901,9 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 			if reached && in.Target != nil {
 				return w, nil
 			}
+			if reached {
+				return w, model.ErrNotEnough
+			}
 			return w, model.ErrNoRoom
 		}
 		if r.Convert(set, every, next) > room {

@@ -428,6 +428,17 @@ func TestGoalsReachingThePricePausesTheSavingHoweverItIsReached(t *testing.T) {
 	}
 }
 
+func TestGoalsNoSavingStartsForAReachedGoalAsItNeedsNothingMore(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 3000)
+	g.First = 3000
+	row := h.add(h.alex, g)
+	if _, err := h.SetGoalSaving(t.Context(), h.alex, row.ID, model.GoalSavingInput{Amount: new(model.Cents(500))}); !errors.Is(err, model.ErrNotEnough) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestGoalsAPriceLoweredBelowWhatIsSavedLeavesTheMoneyInTheGoal(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
