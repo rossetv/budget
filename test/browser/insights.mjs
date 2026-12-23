@@ -1,30 +1,32 @@
-// The Insights page, opened from the chart button of the week page: its range switch, bars, lists and sheets.
-// run.mjs calls this with what it shares between its checks.
-export default async function insights({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, phone }) {
+// The top of Trends: the card, the bars, where the money went and the sheets they open, and how they share
+// the page with the chart over time. run.mjs calls this with what it shares between its checks.
+export default async function insights({ everyLook, open, finished, fits, expect, tap, pressKey, pause, quoted, fromMenu, phone }) {
   const sheetOpen = (page, what) => page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.sx')`, what);
   const sheetShut = async (page) => {
     await page.run(`document.querySelector('#sheet button.shut').click()`);
     await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
   };
   const sheetTitle = (page) => page.run(`document.querySelector('#sheet .panel h2')?.textContent || ''`);
-  const rect = (page, selector) =>
-    page.run(`(() => {
-      const r = document.querySelector(${quoted(selector)}).getBoundingClientRect();
-      return { left: r.left, top: r.top, width: r.width, height: r.height, bottom: r.bottom };
-    })()`);
-  const near = (a, b, what, slack = 1) => expect(Math.abs(a - b) <= slack, `${what}: ${Math.round(a * 10) / 10} against ${Math.round(b * 10) / 10}`);
-  const toastText = (page) => page.run(`document.getElementById('toast').textContent`);
+  const textOf = (page, selector) => page.run(`top_().querySelector(${quoted(selector)})?.textContent ?? ''`);
+  const styled = (page) =>
+    // The page sets custom properties through the style object, which the content policy allows; any other inline style it would block.
+    page.run(`[...top_().querySelectorAll('[style]')]
+      .filter((e) => [...e.style].some((name) => !name.startsWith('--')))
+      .map((e) => e.tagName + '.' + e.className)`);
 
-  // reshape answers the page's requests for the insights figures with the real answer after change has had
-  // its way with it: change(path, range, answer) gives the answer to send, or null to fail the request.
+  // reshape answers the page's requests for its figures with the real answer after change has had its way
+  // with it: change(path, range, answer) gives the answer to send, or null to fail the request.
   async function reshape(page, change) {
-    await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/insights*', requestStage: 'Response' }] });
+    await page.send('Fetch.enable', {
+      patterns: ['*/api/insights*', '*/api/trends*'].map((urlPattern) => ({ urlPattern, requestStage: 'Response' })),
+    });
     page.browser.listeners.add(async (m) => {
       if (m.sessionId !== page.sessionId || m.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = m.params;
       const url = new URL(request.url);
       const { body } = await page.send('Fetch.getResponseBody', { requestId });
-      const answer = change(url.pathname, url.searchParams.get('range'), JSON.parse(Buffer.from(body, 'base64').toString()));
+      const range = url.searchParams.get('range') ?? url.searchParams.get('by');
+      const answer = change(url.pathname, range, JSON.parse(Buffer.from(body, 'base64').toString()));
       if (answer === null) return page.send('Fetch.failRequest', { requestId, errorReason: 'Failed' });
       await page.send('Fetch.fulfillRequest', {
         requestId,
@@ -35,108 +37,93 @@ export default async function insights({ everyLook, open, finished, fits, expect
     });
   }
 
-  // A click with a real mouse, which lands on whatever is on top at that point.
-  async function clickAt(page, x, y) {
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-  }
-
-  // The animations of the Insights page, held still, so that a check can step through them without a clock.
-  const holdAnimations = (page) =>
-    page.run(`(window.held = document.getAnimations().filter((a) => a.effect?.target?.closest?.('.ins') && a.effect.getTiming().iterations !== Infinity)).forEach((a) => a.pause())`);
-  const at = (page, ms) => page.run(`window.held.forEach((a) => (a.currentTime = ${ms}))`);
-
-  // intoInsights taps the chart button and waits until the page has its figures and has landed.
-  async function intoInsights(page) {
-    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
-    await page.settled();
-    await page.run(`document.querySelector('.chart button').click()`);
-    await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.insights.stepping, .ins.stepping')`, 'the insights page');
+  // intoTrends opens Trends from the account menu and waits until both its parts are drawn and still.
+  async function intoTrends(page) {
+    await fromMenu(page, 'Trends', 'Trends');
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the figures');
     await page.settled();
     await pause(700);
   }
+  async function month(page) {
+    await tap(page, '.segment button', 'Month');
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each week' && /^[A-Z][a-z]{2}$/.test(top_().querySelector('.tr-lab').textContent)`, 'the month');
+    await page.settled();
+    await pause(500);
+  }
 
-  // The sheet that opened is a list of purchases that has rows, none naming a person and none opening the details.
+  // The sheet that opened is a list of purchases that has rows, none naming a person.
   async function purchasesSheet(page, what) {
     await sheetOpen(page, what);
     await page.until(`!!document.querySelector('#sheet .sx-buy')`, `the purchases of ${what}`);
-    await pause(400);
     const text = await page.run(`[...document.querySelectorAll('#sheet .sx-buy')].map((r) => r.textContent).join('\\n')`);
     expect(!/Alex|Sam/.test(text), `a purchase in ${what} names a person: ${text}`);
-    const title = await sheetTitle(page);
-    await page.run(`document.querySelector('#sheet .sx-buy').click()`);
-    await pause(500);
-    expect(
-      (await sheetTitle(page)) === title && !(await page.run(`!!document.querySelector('#sheet .panel:not(.sx)')`)),
-      `tapping a purchase in ${what} opened the details`,
-    );
     await sheetShut(page);
   }
 
-  await everyLook('insights opens from the chart button and goes back', 'insights', '', async (dev, size, dark) => {
+  await everyLook('insights are part of Trends, which opens from the account menu', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');
     await page.settled();
-    expect(await page.run(`!!document.querySelector('.cap .chart + .acct button.me')`), 'no avatar on the week page');
-    const [chart, avatar] = await page.run(`(() => {
-      const box = (e) => e && { left: e.getBoundingClientRect().left, top: e.getBoundingClientRect().top, right: e.getBoundingClientRect().right };
-      return [box(document.querySelector('.cap .chart button')), box(document.querySelector('.cap .acct button.me'))];
-    })()`);
-    expect(chart && avatar, 'the chart button and the avatar are not both on the week page');
-    expect(chart.right <= avatar.left + 1 && Math.abs(chart.top - avatar.top) < 10, 'the chart button is not beside the avatar');
-    await intoInsights(page);
-    expect(await page.run(`!!top_().querySelector('.ins-hero') && !!top_().querySelector('.ins-panel')`), 'the page has no hero and panel');
-    const [back, me] = [await rect(page, '.ins-back'), await rect(page, '.ip-me .me')];
-    near(back.left, chart.left, 'the back button is not where the chart button was, from the left');
-    near(back.top, chart.top, 'the back button is not where the chart button was, from the top');
-    near(me.left + me.width, avatar.right, 'the avatar is not where the week has it, from the right', 1.5);
-    near(me.top, avatar.top, 'the avatar is not where the week has it, from the top', 1.5);
-    await fits(page);
-    await page.run(`top_().querySelector('.ins-back').click()`);
-    await page.until(`!document.querySelector('.insights') && !!document.querySelector('.chart button')`, 'the week page again');
+    expect(await page.run(`!document.querySelector('[aria-label="Insights"], .cap .chart')`), 'the home page has an Insights button');
+    await intoTrends(page);
+    const boxes = await page.run(`['.segment', '.deck-card', '.ip-each', '.ip-where', '.tr-over'].map((s) => {
+      const r = top_().querySelector(s).getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top };
+    })`);
+    const [segment, card, ...rest] = boxes;
+    const column = size === phone ? [segment, card, ...rest] : [segment, ...rest];
+    expect(column.every((box, i) => i === 0 || box.top > column[i - 1].top), `the parts run from ${boxes.map((b) => Math.round(b.top))}`);
+    if (size !== phone) expect(card.right < segment.left, 'the card does not stand on the left');
+    const headings = await page.run(`[...top_().querySelectorAll('h3')].map((h) => h.textContent)`);
+    expect(headings.join() === 'Each day,Where it went,Over time', `the sections are ${headings.join()}`);
+    for (const look of ['the week', 'the month']) {
+      if (look === 'the month') await month(page);
+      const inline = await styled(page);
+      expect(inline.length === 0, `${look}: elements with an inline style: ${inline.slice(0, 5).join(', ')}`);
+      await fits(page);
+    }
     await finished(page);
+
+    if (size !== phone) return;
+    const narrow = await open(dev.address, { width: 360, height: 640 }, dark);
+    await intoTrends(narrow);
+    await fits(narrow);
+    const spill = await narrow.run(`(() => {
+      const card = top_().querySelector('.deck-card').getBoundingClientRect();
+      return Math.max(...[...top_().querySelectorAll('.ip-ring, .ip-big, .ip-lines dd')].map((e) => e.getBoundingClientRect().right - card.right));
+    })()`);
+    expect(spill <= 0, `the card's content runs ${spill} pixels past it at 360`);
+    await finished(narrow);
   });
 
-  await everyLook('insights hero keeps its height and figure between the week and the month', 'insights', '', async (dev, size, dark) => {
+  await everyLook('insights and the chart over time follow the one switch', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await page.settled();
-    await page.until(`!!document.querySelector('.big')?.offsetParent`, 'the balance');
-    await pause(1500);
-    const balance = await rect(page, '.big');
-    await intoInsights(page);
-    const [heroWeek, bigWeek, panelWeek] = [await rect(page, '.ins-hero'), await rect(page, '.ip-big'), await rect(page, '.ins-panel')];
-    near(bigWeek.left, balance.left, 'the figure is not where the balance is, from the left');
-    near(bigWeek.top, balance.top, 'the figure is not where the balance is, from the top');
-    const lift = 28;
-    if (size === phone) near(heroWeek.bottom - panelWeek.top, lift, 'the panel overlaps the hero by', 1);
-    await tap(page, 'button', 'This month');
-    await page.until(`!!top_().querySelector('.ip-range button[aria-pressed=true]')?.textContent.includes('month') && !!top_().querySelector('.ip-lines dt')?.textContent.includes('Spent so far')`, 'the month');
-    await page.settled();
-    const [heroMonth, bigMonth, panelMonth] = [await rect(page, '.ins-hero'), await rect(page, '.ip-big'), await rect(page, '.ins-panel')];
-    near(heroMonth.height, heroWeek.height, 'the hero height changed with the range', 0.5);
-    near(bigMonth.left, bigWeek.left, 'the figure moved sideways with the range', 0.5);
-    near(bigMonth.top, bigWeek.top, 'the figure moved up or down with the range', 0.5);
-    near(panelMonth.top, panelWeek.top, 'the panel moved with the range', 0.5);
+    await intoTrends(page);
+    expect((await textOf(page, '.ip-sub')) === 'This week', 'the card does not start on the week');
+    await month(page);
+    const pressed = await page.run(`[...top_().querySelectorAll('.segment button')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed'))`);
+    expect(pressed.join() === 'Week:false,Month:true', `the switch reads ${pressed.join()}`);
     // An exact amount is written as the week writes it, with its cents.
-    const [spent, said] = await page.run(`kit.api('GET', '/api/insights?range=month').then((d) => [kit.wholeCash(d.hero.spent.amount, d.currency), top_().querySelector('.ip-lines dd').textContent])`);
-    expect(spent === said, `the month's spending shows as ${said} where the week would show ${spent}`);
+    const [name, spent] = await page.run(`kit.api('GET', '/api/insights?range=month').then((d) => [kit.day(d.period.first, { month: 'long' }), kit.wholeCash(d.hero.spent.amount, d.currency)])`);
+    expect((await textOf(page, '.ip-sub')) === name, `the card says ${await textOf(page, '.ip-sub')} for ${name}`);
+    const said = await textOf(page, '.ip-lines dd');
+    expect(said === spent, `the month's spending shows as ${said} where the week would show ${spent}`);
+    await tap(page, '.segment button', 'Week');
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each day' && top_().querySelector('.ip-sub').textContent === 'This week'`, 'the week again');
     await finished(page);
   });
 
   await everyLook('insights bars and lists open purchases sheets', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await intoInsights(page);
-    await page.until(`top_().querySelectorAll('.ip-bar.open').length > 0`, 'the day bars');
+    await intoTrends(page);
     const [barSpent, barSaid] = await page.run(`kit.api('GET', '/api/insights?range=week').then((d) => [
       kit.wholeCash(d.buckets.filter((b) => b.state === 'current')[0].spent.amount, d.currency),
       top_().querySelector('.ip-bar.ip-current').getAttribute('aria-label'),
     ])`);
-    expect(barSaid.endsWith(barSpent), `the day bar is named ${barSaid}, and the week writes its amount as ${barSpent}`);
-    const days = await page.run(`top_().querySelectorAll('.ip-bar.open').length`);
-    expect(days >= 1, 'the week has no day bar to tap');
+    expect(barSaid.includes(`, ${barSpent}`), `the day bar is named ${barSaid}, and the week writes its amount as ${barSpent}`);
     // The last bar that opens is the day the week stands on or the latest one.
     await page.run(`[...top_().querySelectorAll('.ip-bar.open')].at(-1).click()`);
     await sheetOpen(page, 'the day sheet');
-    await pause(300);
     expect(await sheetTitle(page), 'the day sheet has no title');
     await sheetShut(page);
 
@@ -157,257 +144,265 @@ export default async function insights({ everyLook, open, finished, fits, expect
     expect(await page.run(`document.querySelector('#sheet .panel').textContent.includes('Nothing spent')`), 'a day with nothing spent does not say so');
     await sheetShut(page);
 
-    for (const [button, list, opens] of [
-      ['All categories', 'categories', '.sx-row'],
-      ['All places', 'places', '.sx-row'],
+    for (const [button, list] of [
+      ['All categories', 'categories'],
+      ['All places', 'places'],
     ]) {
       await tap(page, 'button.ip-all', button);
       await sheetOpen(page, `the ${list}`);
-      await page.until(`document.querySelectorAll('#sheet ${opens}').length > 0`, `rows in ${list}`);
-      await pause(400);
-      await page.run(`document.querySelector('#sheet ${opens}').click()`);
+      await page.until(`document.querySelectorAll('#sheet .sx-row').length > 0`, `rows in ${list}`);
+      await page.run(`document.querySelector('#sheet .sx-row').click()`);
       await purchasesSheet(page, `a row of ${list}`);
     }
 
     // The rows on the page itself open the same sheet.
     for (const [list, name] of [['categories', 0], ['places', 1]]) {
-      const rows = `top_().querySelectorAll('.ip-two > div')[${name}].querySelectorAll('button.ip-row')`;
-      await page.until(`${rows}.length > 0`, `the ${list} on the page`);
-      await page.run(`${rows}[0].click()`);
+      await page.run(`top_().querySelectorAll('.ip-two > div')[${name}].querySelector('button.ip-row').click()`);
       await purchasesSheet(page, `the first of the ${list} on the page`);
     }
-    await fits(page);
     await finished(page);
   });
 
-  await everyLook('insights recap opens from the rings and the lines and closes', 'insights', '', async (dev, size, dark) => {
+  await everyLook('insights recap opens from the rings and the lines, by a tap or the keyboard', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await intoInsights(page);
-    for (const part of ['.ip-rings', '.ip-lines']) {
-      expect(await page.run(`top_().querySelector('${part}').classList.contains('open')`), `${part} is not open`);
-      await page.run(`top_().querySelector('${part}').click()`);
+    await intoTrends(page);
+    for (const [part, how] of [['.ip-rings', 'click'], ['.ip-lines', 'key']]) {
+      if (how === 'click') await page.run(`top_().querySelector('${part}').click()`);
+      else {
+        await page.run(`top_().querySelector('${part}').focus()`);
+        await pressKey(page, 'Enter');
+      }
       await page.until(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .panel.recap')`, `the recap from ${part}`);
       expect(await page.run(`document.querySelector('#sheet .recap .sx-rings')?.children.length > 0`), 'the recap has no rings');
       await sheetShut(page);
     }
-    expect(await page.run(`top_().querySelector('.ip-rings').classList.contains('open')`), 'the rings do not open the recap');
     await finished(page);
   });
 
-  await everyLook('insights page has no style attributes, no sideways overflow and no empty tail', 'insights', '', async (dev, size, dark) => {
+  await everyLook('insights measures a short week against its own budget, above the line when over and below when under', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await intoInsights(page);
-    for (const range of ['This week', 'This month']) {
-      await tap(page, 'button', range);
-      await page.settled();
-      await pause(500);
-      // The page sets custom properties through the style object, which the content policy allows; any other inline style it would block.
-      const styled = await page.run(`[...top_().querySelectorAll('[style]'), ...document.querySelectorAll('#sheet [style]')]
-        .filter((e) => [...e.style].some((name) => !name.startsWith('--')))
-        .map((e) => e.tagName + '.' + e.className)`);
-      expect(styled.length === 0, `${range}: elements with an inline style: ${styled.slice(0, 5).join(', ')}`);
-      await fits(page);
-      const tail = await page.run(`(() => {
-        const panel = top_().querySelector('.ins-panel');
-        const last = [...panel.querySelectorAll('.ip-all')].at(-1);
-        const room = parseFloat(getComputedStyle(panel).paddingBottom);
-        return panel.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - room;
-      })()`);
-      expect(tail < 60, `${range}: the panel runs ${Math.round(tail)} pixels past its last content`);
-    }
-    await finished(page);
-  });
-
-  await everyLook('insights is left with Escape', 'insights', '', async (dev, size, dark) => {
-    const page = await open(dev.address, size, dark);
-    await intoInsights(page);
-    await pressKey(page, 'Escape');
-    await page.until(`!document.querySelector('.insights') && !!document.querySelector('.chart button')`, 'the week page after Escape');
-    await finished(page);
-  });
-
-  await everyLook('insights draws an over-budget ring and keeps every bar in its box', 'insights', '', async (dev, size, dark) => {
-    const page = await open(dev.address, size, dark);
-    // The month's first weeks: one over its share of the budget, one still going and far above the line, one done.
+    // The month opens on a week of three days that overspent its share, then has one a cent inside its own.
     await reshape(page, (path, range, answer) => {
       if (path !== '/api/insights' || range !== 'month') return answer;
       const line = answer.line.amount;
-      const [over, going, done] = answer.buckets;
-      Object.assign(over, { state: 'over', spent: { amount: 11900, exact: true }, budget: { amount: 10429, exact: false } });
-      Object.assign(going, { state: 'current', spent: { amount: line * 4, exact: true } });
-      Object.assign(done, { state: 'done', spent: { amount: line * 2.5, exact: true } });
+      const short = Math.round((line * 3) / 7);
+      const [over, under] = answer.buckets;
+      const exact = (amount) => ({ amount, exact: true });
+      Object.assign(over, { state: 'over', spent: exact(short + 1000), budget: exact(short), over: exact(1000) });
+      Object.assign(under, { state: 'under', spent: exact(line - 1), budget: exact(line), over: null });
       return answer;
     });
-    await intoInsights(page);
-    await tap(page, 'button', 'This month');
-    await page.until(`!!top_().querySelector('.ip-lines dt')?.textContent.includes('Spent so far')`, 'the month');
+    await intoTrends(page);
+    await month(page);
     await page.until(`top_().querySelector('.ip-cols').getAnimations({ subtree: true }).length === 0`, 'the bars to rise');
-    const first = await page.run(`(() => {
-      const ring = top_().querySelector('.ip-ring');
-      const [r, c] = [ring.getBoundingClientRect(), ring.querySelector('circle').getBoundingClientRect()];
-      const stroke = getComputedStyle(ring.querySelector('circle')).stroke;
-      return { box: r.width, drawn: c.width, off: Math.abs(c.left + c.width / 2 - (r.left + r.width / 2)), stroke, label: ring.getAttribute('aria-label') };
-    })()`);
-    expect(first.box <= 37 && first.drawn >= 25 && first.off < 2, `the over-budget ring takes ${first.box} pixels, draws ${first.drawn} of them, ${first.off} off its middle`);
-    expect(first.stroke && first.stroke !== 'none', 'the over-budget ring has no outline');
-    expect(first.label === 'Over budget, spent €119', `the over-budget ring says ${first.label}`);
-    const loose = await page.run(`(() => {
+    const seen = await page.run(`(() => {
       const box = top_().querySelector('.ip-bars').getBoundingClientRect();
-      return [...top_().querySelectorAll('.ip-bar')]
-        .map((bar, i) => [i, bar.getBoundingClientRect()])
-        .filter(([, r]) => r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5)
-        .map(([i, r]) => i + ': ' + Math.round(box.top - r.top) + ' pixels above its top and ' + Math.round(r.bottom - box.bottom) + ' below its foot');
+      const line = top_().querySelector('.ip-budget').getBoundingClientRect().top;
+      const bars = [...top_().querySelectorAll('.ip-bar')];
+      const topOf = (bar) => Math.min(...[...bar.children].filter((i) => i.getBoundingClientRect().height > 0).map((i) => i.getBoundingClientRect().top));
+      const circle = top_().querySelector('.ip-ring circle');
+      return {
+        over: line - topOf(bars[0]),
+        under: line - topOf(bars[1]),
+        loose: bars.filter((b) => b.getBoundingClientRect().top < box.top - 0.5 || b.getBoundingClientRect().bottom > box.bottom + 0.5).length,
+        rings: [...top_().querySelectorAll('.ip-ring')].slice(0, 2).map((r) => r.getAttribute('class')),
+        stroke: getComputedStyle(circle).stroke,
+        drawn: circle.getBoundingClientRect().width,
+      };
     })()`);
-    expect(loose.length === 0, `bars out of their box: ${loose.join(', ')}`);
-    expect(
-      await page.run(`top_().querySelector('.ip-bar.ip-current .top').getBoundingClientRect().height > 0`),
-      'the part of a bar above the budget line is not drawn for the day that stands',
-    );
+    expect(seen.over > 2, `the bar over its budget stands ${seen.over} pixels above the line`);
+    expect(seen.under < -1, `the bar under its budget stands ${seen.under} pixels above the line`);
+    expect(seen.loose === 0, `${seen.loose} bars are out of their box`);
+    expect(seen.rings.join() === 'ip-ring ip-over,ip-ring ip-under', `the rings are ${seen.rings.join()}`);
+    expect(seen.stroke !== 'none' && seen.drawn >= 20, `the over-budget ring draws ${seen.drawn} pixels in ${seen.stroke}`);
     await finished(page);
   });
 
-  await everyLook('insights fits a long figure in tenge in its hero', 'insights', '', async (dev, size, dark) => {
+  await everyLook('insights a day to come with spending dated in it has its bar, which opens its purchases', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    let dated;
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights' || range !== 'week') return answer;
+      // Today's figures, on the last day of the week.
+      const last = answer.buckets.at(-1);
+      dated = last.first;
+      Object.assign(last, { state: 'future', spent: { amount: 100000, exact: true }, over: { amount: 1000, exact: true } });
+      return answer;
+    });
+    await intoTrends(page);
+    const [tag, name, tall, others] = await page.run(`(() => {
+      const bars = [...top_().querySelectorAll('.ip-bar')];
+      const last = bars.at(-1);
+      return [last.tagName, last.getAttribute('aria-label'), last.querySelector('.base').getBoundingClientRect().height,
+        bars.filter((b) => b !== last && b.classList.contains('ip-future') && b.tagName === 'BUTTON').length];
+    })()`);
+    expect(tag === 'BUTTON' && tall > 50 && /1,000, over budget$|1,000\.00, over budget$/.test(name), `the bar of ${dated} is a ${tag}, ${tall} pixels, named ${name}`);
+    expect(others === 0, `${others} bars of days with nothing dated in them open`);
+    await finished(page);
+  });
+
+  await everyLook('insights card says Over budget and by how much', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await reshape(page, (path, range, answer) => {
-      answer.currency = { code: 'KZT', decimals: 2 };
-      if (path === '/api/insights') answer.hero.leftOver = { amount: 14459123, exact: false };
+      if (path === '/api/insights') answer.hero.over = { amount: 1234, exact: true };
       return answer;
     });
-    await intoInsights(page);
-    const [shown, big, hero] = [await page.run(`top_().querySelector('.ip-big').textContent`), await rect(page, '.ip-big'), await rect(page, '.ins-hero')];
-    expect(shown === '~₸144,591', `the figure reads ${shown}`);
-    const edge = hero.left + hero.width - (big.left - hero.left);
-    expect(big.left + big.width <= edge + 0.5, `the figure runs to ${Math.round(big.left + big.width)} in a hero that gives it room up to ${Math.round(edge)}`);
+    await intoTrends(page);
+    const [title, big] = [await textOf(page, '.ip-card h2'), await textOf(page, '.ip-big')];
+    expect(title === 'Over budget' && /12\.34$/.test(big), `the card reads ${title}, ${big}`);
     await finished(page);
   });
 
-  await everyLook('insights is not undone by a second tap on its button, and gives focus back', 'insights', '', async (dev, size, dark) => {
-    const page = await open(dev.address, size, dark);
-    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
-    await page.settled();
-    const [x, y] = await page.run(`(() => {
-      const r = document.querySelector('.chart button').getBoundingClientRect();
-      return [r.left + r.width / 2, r.top + r.height / 2];
-    })()`);
-    await clickAt(page, x, y);
-    await pause(60);
-    await clickAt(page, x, y);
-    await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.ins.stepping')`, 'the insights page');
-    await pause(700);
-    expect(await page.run(`!!document.querySelector('.insights')`), 'a second tap on the chart button closed Insights');
-    await page.run(`top_().querySelector('.ins-back').click()`);
-    await page.until(`!document.querySelector('.insights')`, 'the week page again');
-    // A button a tap does not focus: it was no one's focus when the page opened.
-    await page.run(`document.activeElement.blur(); document.querySelector('.chart button').click()`);
-    await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.ins.stepping')`, 'the insights page again');
-    await pause(700);
-    await page.run(`top_().querySelector('.ins-back').click()`);
-    await page.until(`!document.querySelector('.insights')`, 'the week page after the back button');
-    expect(await page.run(`!!document.activeElement.closest('.chart')`), 'focus did not come back to the chart button');
-    await finished(page);
-  });
-
-  await everyLook('insights steps in and out with no edge under the hero', 'insights', '', async (dev, size, dark) => {
-    if (size !== phone) return;
-    const page = await open(dev.address, size, dark);
-    // While the sheets move the blue goes on below the hero, so the hero shows no foot.
-    const seam = () => page.run(`(() => {
-      const hero = top_().querySelector('.ins-hero');
-      return [getComputedStyle(hero).overflow, getComputedStyle(hero.querySelector('.sky')).bottom];
-    })()`);
-    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
-    await page.settled();
-    await page.run(`document.querySelector('.chart button').click()`);
-    await page.until(`!!document.querySelector('.ins.stepping .ins-hero')`, 'the step in');
-    expect((await seam()).join(' ') === 'visible -900px', `stepping in: the hero is ${(await seam()).join(', ')}`);
-    await page.until(`!!document.querySelector('.insights .ip-big')?.textContent && !document.querySelector('.ins.stepping')`, 'the insights page');
-    await pause(700);
-    await page.run(`top_().querySelector('.ins-back').click()`);
-    await page.until(`!!document.querySelector('.ins.stepping .ins-hero')`, 'the step out');
-    expect((await seam()).join(' ') === 'visible -900px', `stepping out: the hero is ${(await seam()).join(', ')}`);
-    await finished(page);
-  });
-
-  await everyLook('insights shows the words of one page at a time on a wide screen', 'insights', '', async (dev, size, dark) => {
-    if (size === phone) return;
-    const page = await open(dev.address, size, dark);
-    await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
-    await page.settled();
-    // The cover over the week is seen as much as it is opaque, and the page's words as much as they and it are.
-    const together = async (what) => {
-      await holdAnimations(page);
-      for (let ms = 0; ms <= 600; ms += 25) {
-        await at(page, ms);
-        const [cover, words] = await page.run(`(() => [Number(getComputedStyle(top_()).opacity), Number(getComputedStyle(top_().querySelector('.ip-title')).opacity)])()`);
-        expect(Math.min(1 - cover, cover * words) < 0.1, `${what}, ${ms} ms in: the week shows through at ${Math.round((1 - cover) * 100)}% and the page's words at ${Math.round(cover * words * 100)}%`);
-      }
-    };
-    await page.run(`document.querySelector('.chart button').click()`);
-    await together('on the way in');
-    await page.run(`window.held.forEach((a) => a.finish())`);
-    await page.until(`!!document.querySelector('.insights .ip-big')?.textContent`, 'the insights page');
-    await page.run(`top_().querySelector('.ins-back').click()`);
-    await together('on the way out');
-    await finished(page);
-  });
-
-  await everyLook('insights draws an account with no currency yet as its empty page', 'new-admin', '', async (dev, size, dark) => {
-    const page = await open(dev.address, size, dark);
-    await page.settled();
-    await page.run(`budget.push('insights')`);
-    await page.until(`!!document.querySelector('.insights .ip-big')?.textContent`, 'the insights page');
-    await page.settled();
-    await pause(500);
-    expect(!/Could not load/.test(await toastText(page)), 'the page did not load its figures');
-    expect(await page.run(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.ip-ring')`), 'the page drew no rings and bars');
-    await finished(page);
-  });
-
-  await everyLook('insights keeps what it shows when a range does not load', 'insights', '', async (dev, size, dark) => {
-    const page = await open(dev.address, size, dark);
-    await reshape(page, (path, range, answer) => (range === 'month' ? null : answer));
-    await intoInsights(page);
-    await tap(page, 'button', 'This month');
-    await page.until(`/Could not load/.test(document.getElementById('toast').textContent)`, 'the notice');
-    const pressed = await page.run(`[...top_().querySelectorAll('.ip-range button')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed'))`);
-    expect(pressed.join() === 'This week:true,This month:false', `the range switch reads ${pressed.join()}`);
-    expect(await page.run(`top_().querySelector('.ip-sub').textContent`) === 'This week', 'the page stopped showing the week');
-    await finished(page, ['ERR_FAILED']);
-
-    // With nothing in yet, the page is still a page, and the same button tries again.
-    const first = await open(dev.address, size, dark);
-    await reshape(first, (path, range, answer) => (path === '/api/insights' ? null : answer));
-    await first.run(`budget.push('insights')`);
-    await first.until(`/Could not load/.test(document.getElementById('toast').textContent)`, 'the notice for the first load');
-    expect(await first.run(`top_().querySelector('.ip-big').textContent`) !== '', 'the page has a blank hero');
-    await finished(first, ['ERR_FAILED']);
-  });
-
-  // The page puts its parts where the week puts the same ones, at the sizes between the two looks too.
-  await everyLook('insights keeps the places of the week page at other sizes', 'insights', '', async (dev, size, dark) => {
-    if (dark) return;
-    for (const other of size === phone ? [{ width: 360, height: 740 }, { width: 320, height: 640 }] : [{ width: 1280, height: 600 }, { width: 1280, height: 1000 }]) {
-      const page = await open(dev.address, other, dark);
-      const where = `at ${other.width}x${other.height}`;
-      await page.until(`!!document.querySelector('.chart button')?.offsetParent`, 'the chart button');
-      await page.settled();
-      await pause(1500);
-      const week = {
-        chart: await rect(page, '.chart button'),
-        avatar: await rect(page, '.cap .acct button.me'),
-        big: await rect(page, '.big'),
-        paper: await rect(page, '.paper'),
-      };
-      await intoInsights(page);
-      const [back, me, big, panel] = [await rect(page, '.ins-back'), await rect(page, '.ip-me .me'), await rect(page, '.ip-big'), await rect(page, '.ins-panel')];
-      near(back.left, week.chart.left, `${where}: the back button is not where the chart button was, from the left`);
-      near(back.top, week.chart.top, `${where}: the back button is not where the chart button was, from the top`);
-      near(me.left + me.width, week.avatar.left + week.avatar.width, `${where}: the avatar is not where the week has it, from the right`, 1.5);
-      near(me.top, week.avatar.top, `${where}: the avatar is not where the week has it, from the top`, 1.5);
-      near(big.left, week.big.left, `${where}: the figure is not where the balance is, from the left`);
-      near(big.top, week.big.top, `${where}: the figure is not where the balance is, from the top`);
-      if (other.width < 600) near(panel.top, week.paper.top - 28, `${where}: the panel is not 28 above the week's`, 1.5);
-      await finished(page);
+  await everyLook('insights and the chart over time each fail and try again without the other', 'insights', '', async (dev, size, dark) => {
+    for (const [broken, part, working] of [
+      ['/api/insights', '.ip-card', `top_().querySelectorAll('.tr-bar').length > 3`],
+      ['/api/trends', '.tr-chart', `top_().querySelectorAll('.ip-bar').length > 3 && /\\d/.test(top_().querySelector('.ip-big').textContent)`],
+    ]) {
+      let down = true;
+      const page = await open(dev.address, size, dark);
+      await reshape(page, (path, range, answer) => (down && path === broken ? null : answer));
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`top_().querySelector('${part}').textContent.includes('This didn’t load')`, `the failure of ${broken}`);
+      await page.until(working, `the other part, without ${broken}`);
+      down = false;
+      await tap(page, `${part} button`, 'Try again');
+      await page.until(`!top_().textContent.includes('This didn’t load') && !!top_().querySelector('.tr-bar') && !!top_().querySelector('.ip-bar')?.offsetParent`, `${broken} on a second try`);
+      await finished(page, ['ERR_FAILED']);
     }
+  });
+
+  // Holds back the page's requests that match, until release_() is run in the page.
+  const holdFetch = (page, pattern) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      const held = [];
+      window.release_ = () => {
+        window.fetch = send;
+        held.splice(0).forEach((go) => go());
+      };
+      window.fetch = (url, options) =>
+        ${pattern}.test(url) ? new Promise((done) => held.push(() => done(send(url, options)))) : send(url, options);
+    })()`);
+  const BOTH = '/^\\/api\\/(insights|trends)/';
+  const release = (page) => page.run('window.release_()');
+  // Everything of the figures there is to read or tap, and what says that they are on their way.
+  const onShow = (page) =>
+    page.run(`({
+      drawn: top_().querySelectorAll('.ip-ring, .ip-bar, .ip-row, .tr-bar').length,
+      said: ['.ip-sub', '.ip-lines', '.ip-each .ip-hd span', '.ip-where .ip-hd span', '.tr-compare'].map((s) => top_().querySelector(s).textContent).join(''),
+      card: top_().querySelector('.ip-card h2').textContent,
+      each: top_().querySelector('.ip-each h3').textContent,
+      chart: top_().querySelector('.tr-chart').textContent,
+      recap: top_().querySelectorAll('.ip-card [role="button"]').length,
+    })`);
+  const loading = (seen, each) => {
+    expect(seen.drawn === 0 && seen.said === '' && seen.recap === 0, `while loading it shows ${quoted(seen)}`);
+    expect(seen.card === 'Loading…' && seen.chart === 'Loading…' && seen.each === each, `while loading it reads ${quoted(seen)}`);
+  };
+  const tops = (page) => page.run(`['.ip-each', '.ip-where', '.tr-over'].map((s) => Math.round(top_().querySelector(s).getBoundingClientRect().top))`);
+
+  await everyLook('insights says it is loading at first, and nothing moves when the figures arrive', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await page.until(`!!document.querySelector('.cap .acct button.me')`, 'the week page');
+    await page.settled();
+    await holdFetch(page, BOTH);
+    await fromMenu(page, 'Trends', 'Trends');
+    await pause(900);
+    loading(await onShow(page), 'Each day');
+    const before = await tops(page);
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the figures');
+    await page.settled();
+    await pause(900);
+    const after = await tops(page);
+    expect(after.join() === before.join(), `the sections stood at ${before.join()} and stand at ${after.join()}`);
+    await finished(page);
+  });
+
+  await everyLook('insights shows none of the week’s figures while the month loads, and keeps their room', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    const before = await tops(page);
+    await holdFetch(page, BOTH);
+    await tap(page, '.segment button', 'Month');
+    await pause(300);
+    loading(await onShow(page), 'Each week');
+    const during = await tops(page);
+    expect(during.join() === before.join(), `the sections stood at ${before.join()} and stand at ${during.join()}`);
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the month');
+    await finished(page);
+  });
+
+  await everyLook('insights shows neither the week’s figures nor the failure while the month is tried again', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    await page.run(`(() => {
+      const send = window.fetch;
+      window.fetch = () => {
+        window.fetch = (url, options) => {
+          window.fetch = send;
+          return Promise.reject(new TypeError('offline'));
+        };
+        return Promise.reject(new TypeError('offline'));
+      };
+    })()`);
+    await tap(page, '.segment button', 'Month');
+    await page.until(`top_().textContent.split('This didn’t load').length > 2`, 'both parts to fail');
+    await holdFetch(page, BOTH);
+    await tap(page, '.ip-card button', 'Try again');
+    await tap(page, '.tr-chart button', 'Try again');
+    await pause(300);
+    expect(!(await textOf(page, '.tr-chart')).includes('This didn’t load'), 'the failure still stands over the chart');
+    loading(await onShow(page), 'Each week');
+    await release(page);
+    await page.until(`!!top_().querySelector('.ip-bar') && !!top_().querySelector('.tr-bar')`, 'the month');
+    await finished(page);
+  });
+
+  await everyLook('insights fits a long figure in tenge in its card', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await reshape(page, (path, range, answer) => {
+      if (path !== '/api/insights') return answer;
+      answer.currency = { code: 'KZT', decimals: 2 };
+      answer.hero.leftOver = { amount: 144591230000, exact: false };
+      return answer;
+    });
+    await intoTrends(page);
+    const shown = await textOf(page, '.ip-big');
+    expect(shown === '~₸1,445,912,300', `the figure reads ${shown}`);
+    const spill = await page.run(`top_().querySelector('.ip-big').getBoundingClientRect().right - top_().querySelector('.ip-card').getBoundingClientRect().right`);
+    expect(spill <= 0.5, `the figure runs ${spill} pixels past its room`);
+    await finished(page);
+  });
+
+  await everyLook('insights shows spending with no budget line to a household with no budget amount', 'no-budget', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    expect((await textOf(page, '.ip-card h2')) === 'Spent', `the card is headed ${await textOf(page, '.ip-card h2')}`);
+    expect(await page.run(`!top_().querySelector('.ip-budget').offsetParent`), 'a budget line is drawn with no budget');
+    await finished(page);
+  });
+
+  await everyLook('insights and the chart over time show a purchase left out without being opened again', 'insights', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await intoTrends(page);
+    const figures = () =>
+      page.run(`[top_().querySelector('.ip-big').textContent, top_().querySelector('.ip-where .ip-hd span').textContent, [...top_().querySelectorAll('.tr-bar')].at(-1).getAttribute('aria-label')]`);
+    const before = await figures();
+    const id = await page.run(`(async () => {
+      const [place] = (await kit.api('GET', '/api/insights?range=week')).places;
+      const found = await kit.api('GET', '/api/insights/purchases?range=week&place=' + encodeURIComponent(place.key));
+      return found.days[0].purchases[0].id;
+    })()`);
+    await page.run(`budget.openPurchase(${quoted(id)})`);
+    await page.until(`!!document.querySelector('#sheet #exclude-switch')`, 'the purchase');
+    await page.run(`document.querySelector('#sheet #exclude-switch').click()`);
+    await page.until(`top_().querySelector('.ip-where .ip-hd span').textContent !== ${quoted(before[1])}`, 'the total to change');
+    await page.settled();
+    const after = await figures();
+    expect(after.every((said, i) => said !== before[i]), `the page read ${before.join(' | ')} and reads ${after.join(' | ')}`);
+    await sheetShut(page);
+    await finished(page);
   });
 }

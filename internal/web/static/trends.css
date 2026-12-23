@@ -1,13 +1,42 @@
 /* The Trends screen. */
-.tr-card {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+.trends > .segment {
+  margin-bottom: 16px;
 }
+.trends .ip-where {
+  margin-top: 28px;
+}
+.trends .ip-each {
+  margin-top: 10px;
+}
+.tr-over {
+  border-top: 1px solid var(--line);
+  padding-top: 34px;
+}
+.trends .deck-body > .tr-over {
+  margin-top: 34px;
+}
+.tr-over h3 {
+  margin-bottom: 8px;
+}
+/* the chips' room is kept while they are on their way */
+.tr-over .chips {
+  min-height: 44px;
+}
+.tr-compare {
+  margin-top: 20px;
+}
+.tr-compare p {
+  margin: 6px 0 0;
+  color: var(--mute);
+}
+.tr-head,
 .tr-cap {
   display: block;
-  margin-bottom: 4px;
-  font-size: 14px;
+  font-weight: 600;
+}
+.tr-cap {
+  margin: 14px 0 12px;
+  font-size: 15px;
   font-weight: 500;
 }
 .tr-top {
@@ -20,18 +49,17 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-top: 1px solid rgb(255 255 255/0.18);
+  border-top: 1px solid var(--line);
   font-size: 15px;
 }
 .tr-top span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tr-top em {
   flex: none;
   font-style: normal;
-  color: #dbe3ff;
+  color: var(--mute);
 }
 .tr-top b {
   flex: none;
@@ -39,10 +67,7 @@
   font-variant-numeric: tabular-nums;
 }
 .tr-top .up {
-  color: var(--extra);
-}
-.tr-top .down {
-  color: #fff;
+  color: var(--over);
 }
 
 .tr-chart {
@@ -58,7 +83,10 @@
   height: calc(var(--area) + var(--lab));
 }
 .tr-plot.waiting {
+  align-items: center;
+  justify-content: center;
   border-bottom: 2px solid var(--line);
+  color: var(--mute);
 }
 .tr-bar {
   position: relative;
@@ -189,23 +217,6 @@
   }
 }
 
-/* a phone shows the chart first and the comparison beneath it */
-@container app (max-width: 759px) {
-  .in.deck.trends {
-    display: flex;
-    flex-direction: column;
-  }
-  .trends > .lead {
-    order: 0;
-  }
-  .trends > .deck-body {
-    order: 1;
-  }
-  .trends > .deck-card {
-    order: 2;
-    margin: 20px 0 4px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .tr-fill,
   .tr-line,
@@ -219,5 +230,25 @@
   .trends .chips {
     flex-wrap: wrap;
     overflow-x: visible;
+  }
+  /* the switch heads the column beside the card */
+  .over > .in.deck.trends {
+    grid-template-rows: auto auto 1fr;
+  }
+  .trends > .segment {
+    grid-area: 2/2;
+    justify-self: center;
+    width: calc(100% - 56px);
+    max-width: 704px;
+    margin: 8px 0 0;
+  }
+  .trends > .deck-card {
+    grid-area: 1/1/4/2;
+  }
+  .trends > .deck-body {
+    grid-area: 3/2;
+  }
+  .trends .ip-each {
+    margin-top: 22px;
   }
 }

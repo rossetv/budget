@@ -1,4 +1,4 @@
-/* The insights sheets: the full lists, the purchases of one list or day, and the weekly recap. */
+/* The sheets of Trends: the full lists, the purchases of one list or day, and the weekly recap. */
 .panel.sx {
   --rise: light-dark(#b5360b, #ff9c85);
   --spark: light-dark(#d3d8e3, #343a48);
@@ -67,6 +67,10 @@
   margin: 0;
   padding: 0;
 }
+/* A purchase is a button with room inside it for its focus ring, and its text still lines up with the headings. */
+.sx-buys {
+  margin: 0 -6px;
+}
 .sx-buys > li {
   content-visibility: auto;
   contain-intrinsic-block-size: 64px;
@@ -90,10 +94,18 @@
   background: none;
   text-align: left;
 }
+.sx-buy {
+  padding: 10px 6px;
+  border-radius: 14px;
+}
+/* Each purchase is skipped until it is on screen, which clips a focus ring drawn outside it. */
+.sx-buy:focus-visible {
+  outline-offset: -3px;
+}
 .sx-place {
-  width: calc(100% + 16px);
-  margin: 0 -8px;
-  padding: 11px 8px;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 11px 6px;
   border-radius: 16px;
 }
 .sx-tile {
@@ -124,6 +136,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* A category's name is read in full, on as many lines as it takes. */
+.sx-row:not(.sx-place) .sx-name b {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sx-name small {
   font-size: 13px;
@@ -238,8 +255,8 @@
   content: '';
   position: absolute;
   top: 0;
-  left: 55px;
-  right: 0;
+  left: 61px;
+  right: 6px;
   height: 1px;
   background: var(--line);
 }

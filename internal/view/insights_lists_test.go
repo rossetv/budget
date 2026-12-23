@@ -39,7 +39,7 @@ func listsHome(t *testing.T, extra ...model.Entry) *home {
 func TestInsightsListsTopFourCutsCategoriesAndPlacesAndComparesTheSameDays(t *testing.T) {
 	t.Parallel()
 	h := listsHome(t)
-	top, err := h.InsightsTop(t.Context(), h.alex, model.InsightsWeek)
+	top, err := h.Insights(t.Context(), h.alex, model.InsightsWeek)
 	h.must(err)
 	if top.Total != 5600+500 || !top.Exact || top.Currency.Code != "EUR" {
 		t.Fatalf("total %d exact %v %s", top.Total, top.Exact, top.Currency.Code)
@@ -69,7 +69,7 @@ func TestInsightsListsShowNoChangeWhereHistoryDoesNotReach(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, tuesday, 100000, purchaseAt("2027-05-03", "Kestrel Market", "", 1000))
 	h.weekly(40000)
-	top, err := h.InsightsTop(t.Context(), h.alex, model.InsightsWeek)
+	top, err := h.Insights(t.Context(), h.alex, model.InsightsWeek)
 	h.must(err)
 	if len(top.Categories) != 1 || top.Categories[0].Change != nil || top.Categories[0].ID != 0 || top.Categories[0].Name != "Uncategorised" {
 		t.Errorf("%+v", top.Categories)
@@ -84,7 +84,7 @@ func TestInsightsListsMonthComparisonStopsAtTheLastDayOfAShorterMonth(t *testing
 		purchaseAt("2027-03-01", "Kestrel Market", "", 1000),
 	)
 	h.weekly(40000)
-	top, err := h.InsightsTop(t.Context(), h.alex, model.InsightsMonth)
+	top, err := h.Insights(t.Context(), h.alex, model.InsightsMonth)
 	h.must(err)
 	if c := top.Categories[0]; c.Amount != 1000 || c.Change == nil || *c.Change != -50 {
 		t.Errorf("%+v", c)
@@ -96,7 +96,7 @@ func TestInsightsListsRefundsNetOffACategory(t *testing.T) {
 	back := moneyBack("2027-05-04", "1111", 400)
 	back.Debtor = model.Party{Name: "Kestrel Market"}
 	h := listsHome(t, back)
-	top, err := h.InsightsTop(t.Context(), h.alex, model.InsightsWeek)
+	top, err := h.Insights(t.Context(), h.alex, model.InsightsWeek)
 	h.must(err)
 	var got model.Cents
 	for _, c := range top.Categories {
@@ -195,8 +195,12 @@ func TestInsightsListsADayShowsItsShareOfTheBudgetAndAnEmptyDayIsEmpty(t *testin
 	if empty.Purchases == nil || len(empty.Purchases) != 0 || empty.Total != 0 || empty.Left == nil || *empty.Left != 5714 {
 		t.Errorf("%+v", empty)
 	}
-	if _, err := h.InsightsDay(t.Context(), h.alex, "2027-05-06"); !errors.Is(err, model.ErrNotFound) {
-		t.Errorf("a day to come: %v", err)
+	last, err := h.InsightsDay(t.Context(), h.alex, "2027-05-09")
+	if err != nil || len(last.Purchases) != 0 {
+		t.Errorf("the last day of the week: %v, %+v", err, last)
+	}
+	if _, err := h.InsightsDay(t.Context(), h.alex, "2027-05-10"); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a day after this week: %v", err)
 	}
 }
 
@@ -205,7 +209,7 @@ func TestInsightsListsTranslatedAmountsAreNotExactAndFallBackWithoutARate(t *tes
 	h := listsHome(t)
 	h.currency(h.sam, "KZT")
 	h.with(fakeRates{"2027-04-01": 500})
-	top, err := h.InsightsTop(t.Context(), h.sam, model.InsightsWeek)
+	top, err := h.Insights(t.Context(), h.sam, model.InsightsWeek)
 	h.must(err)
 	if top.Exact || top.Currency.Code != "KZT" || top.Categories[0].Amount != 20000 {
 		t.Errorf("%v %s %d", top.Exact, top.Currency.Code, top.Categories[0].Amount)
@@ -217,7 +221,7 @@ func TestInsightsListsTranslatedAmountsAreNotExactAndFallBackWithoutARate(t *tes
 	}
 
 	h.with(fakeRates{"2027-05-03": 500}) // none for the weeks before
-	top, err = h.InsightsTop(t.Context(), h.sam, model.InsightsWeek)
+	top, err = h.Insights(t.Context(), h.sam, model.InsightsMonth)
 	h.must(err)
 	if !top.Exact || top.Currency.Code != "EUR" || top.Categories[0].Amount != 4000 {
 		t.Errorf("%v %s %d", top.Exact, top.Currency.Code, top.Categories[0].Amount)
@@ -232,7 +236,8 @@ func TestInsightsListsADayCountsItsBudgetTheWayTheRingsDo(t *testing.T) {
 	h.must(err)
 	tuesday, err := h.InsightsDay(t.Context(), h.alex, "2027-05-04")
 	h.must(err)
-	if monday.Budget == nil || *monday.Budget != 5714 || monday.BudgetExact || tuesday.Budget == nil || *tuesday.Budget != 10000 || !tuesday.BudgetExact {
+	// Monday is a whole week cut to one day; the other six share the new budget.
+	if monday.Budget == nil || *monday.Budget != 40000 || !monday.BudgetExact || tuesday.Budget == nil || *tuesday.Budget != 11667 || tuesday.BudgetExact {
 		t.Errorf("Monday %v %v, Tuesday %v %v", monday.Budget, monday.BudgetExact, tuesday.Budget, tuesday.BudgetExact)
 	}
 
@@ -264,7 +269,7 @@ func TestInsightsListsNeedARateOnlyForTheDaysTheyShow(t *testing.T) {
 			t.Errorf("a week without a rate has a trend: %+v", c.Trend)
 		}
 	}
-	top, err := h.InsightsTop(t.Context(), h.sam, model.InsightsMonth)
+	top, err := h.Insights(t.Context(), h.sam, model.InsightsMonth)
 	h.must(err)
 	if top.Currency.Code != "KZT" || top.Rate == nil {
 		t.Fatalf("%s %+v", top.Currency.Code, top.Rate)
@@ -331,10 +336,6 @@ func TestInsightsListsADayBeforeTheOldestPeriodIsAnEmptyDay(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-04", "1111", 1500))
 	h.budgets(weeklyFrom("2027-05-04", 40000))
-	week := h.overview(h.alex, model.InsightsWeek)
-	if mon := week.Buckets[0]; mon.State != model.BucketDone {
-		t.Fatalf("Monday is %+v, the page offers it to tap", mon)
-	}
 	day, err := h.InsightsDay(t.Context(), h.alex, "2027-05-03")
 	if err != nil || len(day.Purchases) != 0 || day.Total != 0 || day.Budget != nil || day.Left != nil {
 		t.Errorf("%+v, %v", day, err)
@@ -343,7 +344,7 @@ func TestInsightsListsADayBeforeTheOldestPeriodIsAnEmptyDay(t *testing.T) {
 
 func TestInsightsListsADaySheetIsInTheCurrencyOfTheOverviewItWasTappedFrom(t *testing.T) {
 	t.Parallel()
-	// Rates from 9 May on: none for the week before last, nor for the first week of the month.
+	// Rates from 9 May on: none for the first week of the month.
 	h, _ := oneAccount(t, "2027-05-26T11:30:00Z", 100000, bought("2027-05-25", "2222", 4000), bought("2027-05-03", "2222", 1000), bought("2027-04-27", "2222", 700))
 	h.weekly(40000)
 	h.currency(h.sam, "KZT")
@@ -351,7 +352,7 @@ func TestInsightsListsADaySheetIsInTheCurrencyOfTheOverviewItWasTappedFrom(t *te
 	week, month := h.overview(h.sam, model.InsightsWeek), h.overview(h.sam, model.InsightsMonth)
 	day, err := h.InsightsDay(t.Context(), h.sam, "2027-05-25")
 	h.must(err)
-	if day.Currency != week.Currency || day.Currency != month.Currency || !day.Exact || day.Total != 4000 {
+	if day.Currency != week.Currency || week.Currency.Code != "KZT" || month.Currency.Code != "EUR" || day.Total != 20000 {
 		t.Errorf("the day is %d in %s, the week in %s, the month in %s", day.Total, day.Currency.Code, week.Currency.Code, month.Currency.Code)
 	}
 }
@@ -372,11 +373,53 @@ func TestInsightsListsChangeEarlyInAPeriodComparesTheSameNumberOfDays(t *testing
 				purchaseAt(tc.days[0], "Kestrel Market", "", 1500), purchaseAt(tc.days[1], "Kestrel Market", "", 1000),
 				purchaseAt(tc.days[2], "Kestrel Market", "", 9000))
 			h.weekly(40000)
-			top, err := h.InsightsTop(t.Context(), h.alex, tc.rng)
+			top, err := h.Insights(t.Context(), h.alex, tc.rng)
 			h.must(err)
 			if len(top.Categories) != 1 || top.Categories[0].Change == nil || *top.Categories[0].Change != 50 {
 				t.Errorf("%+v", top.Categories)
 			}
 		})
+	}
+}
+
+func TestInsightsListsAChangeLeavesOutWhatIsDatedLaterInTheWeekWhichTheAmountCounts(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000,
+		purchaseAt("2027-04-26", "Kestrel Market", "", 1000),
+		purchaseAt("2027-05-03", "Kestrel Market", "", 1500),
+		purchaseAt("2027-05-06", "Kestrel Market", "", 700),
+	)
+	h.weekly(40000)
+	got := h.overview(h.alex, model.InsightsWeek)
+	if len(got.Categories) != 1 || got.Categories[0].Amount != 2200 || got.Total != 2200 || got.Hero.Spent.Amount != 2200 ||
+		got.Categories[0].Change == nil || *got.Categories[0].Change != 50 {
+		t.Errorf("total %d, hero %+v, %+v", got.Total, got.Hero.Spent, got.Categories)
+	}
+	list, err := h.InsightsCategoryPurchases(t.Context(), h.alex, model.InsightsWeek, 0)
+	h.must(err)
+	if list.Total != 2200 || len(list.Days) != 2 || list.Days[0].Purchases[0].ID != h.purchases(h.alex).Purchases[0].ID {
+		t.Errorf("%+v", list)
+	}
+}
+
+func TestInsightsListsAWeekShowsNoChangeAgainstAShorterOne(t *testing.T) {
+	t.Parallel()
+	// Ten a day. The budget is monthly until a weekly one starts on Wednesday 12 May, which leaves the week
+	// before it two days, Monday and Tuesday.
+	var daily []model.Entry
+	for day := model.Date("2027-04-01"); day <= "2027-05-18"; day = day.AddDays(1) {
+		daily = append(daily, bought(day, "1111", 1000))
+	}
+	h, _ := oneAccount(t, "2027-05-18T11:30:00Z", 100000, daily...)
+	h.budgets(
+		model.BudgetItem{Budget: model.Budget{Amount: 310000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}},
+		model.BudgetItem{First: "2027-05-12", Budget: model.Budget{Amount: 7000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 3}}},
+	)
+	got := h.overview(h.alex, model.InsightsWeek)
+	if got.Period.First != "2027-05-12" || len(got.Categories) != 1 {
+		t.Fatalf("period %+v, categories %+v", got.Period, got.Categories)
+	}
+	if c := got.Categories[0].Change; c != nil {
+		t.Errorf("seven days against two give %d%%", *c)
 	}
 }

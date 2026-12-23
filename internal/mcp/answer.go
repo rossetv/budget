@@ -19,6 +19,8 @@ type money struct {
 	Currency string `json:"currency"`
 	// InAccount is the same amount in the account's own currency, set only when this one is translated.
 	InAccount *money `json:"inAccount,omitempty"`
+	// Approximate marks an amount that is translated or worked out as a share of a budget.
+	Approximate bool `json:"approximate,omitempty"`
 }
 
 func amount(c model.Cents, cur model.Currency) money {
@@ -48,6 +50,9 @@ func both(c model.Cents, cur model.Currency, account *model.Cents, from model.Cu
 func (m money) String() string {
 	if m.InAccount != nil {
 		return m.Currency + " " + m.Amount + " (" + m.InAccount.String() + " in the account)"
+	}
+	if m.Approximate {
+		return "about " + m.Currency + " " + m.Amount
 	}
 	return m.Currency + " " + m.Amount
 }

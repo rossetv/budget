@@ -543,3 +543,49 @@ func TestMineWithSomeoneElsesNameFindsNothingNotWhatNobodyPaid(t *testing.T) {
 		t.Errorf("mine with only Sam named found %d purchases: %+v", none.Total, none.Purchases)
 	}
 }
+
+func TestSearchInputsAreCountedInCharacters(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("Пекарня ", 30) // 240 characters, twice as many bytes
+	h := newHome(t, shop(bought("2027-05-05", "1111", 555), long))
+	alex := h.claude("alex@example.com")
+	var places breakdown
+	call(t, alex, "spending_breakdown", map[string]any{"range": "week", "by": "place"}, &places)
+	var key string
+	for _, p := range places.Places {
+		if strings.HasPrefix(p.Untrusted.Merchant, "пекарня") {
+			key = p.Untrusted.Merchant
+		}
+	}
+	var found foundList
+	if said, failed := call(t, alex, "find_purchases", map[string]any{"merchant": key}, &found); key == "" || failed || found.Total != 1 {
+		t.Errorf("the row's merchant %q: %d found (%s)", key, found.Total, said)
+	}
+	text := strings.Repeat("Пекарня ", 12) // 96 characters
+	for tool, args := range map[string]map[string]any{
+		"find_purchases":            {"text": text},
+		"list_account_transactions": {"account": "main", "text": text},
+	} {
+		if said, failed := call(t, alex, tool, args, new(any)); failed {
+			t.Errorf("%s refused 96 characters: %s", tool, said)
+		}
+	}
+	for field, args := range map[string]map[string]any{
+		"text":     {"text": strings.Repeat("я", 101)},
+		"merchant": {"merchant": strings.Repeat("я", 301)},
+	} {
+		var out refusal
+		if _, failed := call(t, alex, "find_purchases", args, &out); !failed || out.Error.Field != field {
+			t.Errorf("%s too long: failed %v, %+v", field, failed, out.Error)
+		}
+	}
+}
+
+func TestATickerSearchCountsCharacters(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.priced(source{})
+	if said, failed := call(t, h.claude("alex@example.com"), "find_ticker", map[string]any{"text": strings.Repeat("я", 40)}, new(any)); failed {
+		t.Errorf("40 characters refused: %s", said)
+	}
+}

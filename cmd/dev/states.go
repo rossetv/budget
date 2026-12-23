@@ -79,7 +79,7 @@ var states = []state{
 	{"earlier-5", alex, "/", "step back 5 weeks, to one that spent its budget exactly", now(earlierWeeks)},
 	{"earlier-month", alex, "/", "step back a month", month},
 
-	{"insights", alex, "/", "open Insights from the menu", now(insights)},
+	{"insights", alex, "/", "open Trends from the menu", now(insights)},
 
 	{"new-admin", alex, "/", "", settledIn},
 	{"new-member", sam, "/", "", settledIn},

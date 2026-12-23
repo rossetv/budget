@@ -103,7 +103,11 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - A category limit is a week (the budget period) or a calendar month, in the account's currency. Income categories have none.
 - A limit shows no forecast in its first days: the first day of a week, the first two days of a month, counted from when tracking starts or a member's look-back.
 - A category with no limit shows what was spent in it this calendar month, within a member's look-back.
-- Trends show the last 8 weeks or 6 months. The current one is not over yet, so its total is so far.
+- Trends compare the last 8 budget periods (whole months with a monthly budget) or 6 months. The current one is not over yet, so its total is so far.
+- Without a weekly budget, Trends' week is Monday to Sunday with a share of the budget, marked ~.
+- The home page shows converted amounts with cents; Trends shows them in whole units, with ~ above Over time. A month, or the weekly recap, stays in the account's currency when one of its days has no rate.
+- A week cut short by a change of budget still counts in the weeks in a row under budget, and the run ends at a period that was not a week. A category shows no change when the previous week was cut shorter than the days so far.
+- In a month where the budget changed between weekly and another rhythm, the chart's budget mark can differ once the month is over.
 - Search covers every transaction a person may see, with text of at most 200 characters; a member's look-back still applies, but not to their own accounts.
 - A category rule matches text in the purchase's name and an amount band, tried in order, first match wins. It never overrides a category a person picked.
 - Alerts need a browser that supports web push; an iPhone only from the Home Screen. A device the push service no longer knows is forgotten. Each kind is sent at most once a day for the same thing, and a lost `push.json` stops them until each person next opens the app, which subscribes the device again with its remembered kinds if notification permission is still granted.
@@ -131,6 +135,7 @@ What budget does not do, or does only in part. The ones that matter most are in 
 - English only.
 - Checked at phone sizes in a browser only, not on a real phone.
 - Claude's sign-in was proved on a test server only.
+- With no time zone chosen in Your profile, Claude counts days in UTC, so around midnight its day can differ from the page's.
 - A well-formed but wrong audience tag shows only when a sign-in is refused; the log then says so.
 
 ## Publishing

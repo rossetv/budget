@@ -1,8 +1,12 @@
 'use strict';
-// The insights page: how the week or the month stands against the budget, ring by ring and bar by bar,
-// and where the money went. The sheets that list more open from here.
+// The top of Trends: how the week or the month stands against the budget, ring by ring and bar by bar, and
+// where the money went. The sheets that list more open from here.
 {
-  const { h, vars, drawing, icons, catIcon, calm, move, cash, face, api, day, toast } = kit;
+  const { h, vars, catIcon, calm, move, cash, api, words, day } = kit;
+
+  // The height of the budget line above the foot of the bars, and the most a bar rises above it.
+  const LINE = 96;
+  const ABOVE = 36;
 
   const sheet = (name, ...args) => budget.insightsSheets?.[name]?.(...args);
   // Not a button until the page says there is something to open. A button's content is presentational, so
@@ -28,7 +32,7 @@
     a.exact ? [kit.wholeCash(a.amount, currency)] : [h('span.ip-about', '~'), whole(a.amount, currency)];
   const cents = (amount, exact) => ({ amount, exact });
 
-  // The hero's figure: dollars big and cents small, as the week's balance is.
+  // The card's figure: dollars big and cents small, as the week's balance is.
   function bigFigure(a, currency) {
     if (!a.exact || !currency.decimals || !currency.code) return figure(a, currency);
     const full = cash(a.amount, currency);
@@ -39,65 +43,68 @@
   const ringShape = kit.drawing(
     '<svg class="ip-ring" viewBox="0 0 32 32" role="img"><circle cx="16" cy="16" r="12"></circle><path d="m10.5 16.5 3.8 3.8 7.4-8"></path></svg>',
   );
+  const ringWords = {
+    under: 'Under budget, spent',
+    over: 'Over budget, spent',
+    current: 'So far, spent',
+    done: 'Spent',
+    future: 'Not yet',
+    hidden: 'Not shown',
+  };
 
-  // ---- the page
+  // Which day or week a ring or a bar stands for.
+  const whichOf = (b, unit) => {
+    if (unit !== 'week') return day(b.first, { weekday: 'long' });
+    const short = (date) => day(date, { day: 'numeric', month: 'short' });
+    return b.first === b.last ? short(b.first) : `${short(b.first)} to ${short(b.last)}`;
+  };
+  const stateOf = (b, currency) => ringWords[b.state] + (b.spent && b.state !== 'future' ? ' ' + text(b.spent, currency) : '');
 
-  function page() {
-    const caches = {};
-    let range = 'week';
-    let data = null;
-    let top = null;
-    let armed = false;
-    let dropped = false;
+  // The purchases that name no merchant are one place, and come with no name.
+  budget.placeName = (name) => name || 'Other';
 
-    const person = (() => {
-      try {
-        return budget.me();
-      } catch {
-        return null;
-      }
-    })();
+  // Runs a redraw of parts and, if it threw away the element that had the focus, gives the focus to the one
+  // with the same data-go, or else to what fallback gives.
+  budget.keepFocus = (parts, fallback, redraw) => {
+    const held = parts.some((part) => part.contains(document.activeElement)) && document.activeElement;
+    redraw();
+    if (!held || (held.isConnected && held.offsetParent)) return;
+    const { go } = held.dataset;
+    const next = go && parts.map((part) => part.querySelector(`[data-go="${go}"]`)).find((el) => el?.offsetParent);
+    (next || fallback()).focus({ preventScroll: true });
+  };
 
-    const title = h('h1');
+  // Gives the blue card's content, the two sections under it, and load(range) to fill them.
+  budget.insights = () => {
+    const title = h('h2');
     const sub = h('.ip-sub');
     const big = h('.ip-big');
     const rings = h('.ip-rings');
     const lines = h('dl.ip-lines');
-    const back = h(
-      'button.ins-back',
-      { 'aria-label': 'Back to the week' },
-      icons.arrow(),
-    );
-    const me = h(
-      '.ip-me',
-      person ? h('button.me', { 'aria-label': 'Your profile', onclick: () => budget.push('profile') }, face(person)) : null,
-    );
-    // The panel sits where the week's does, so that the page seems to step in place.
-    const paper = document.querySelector('.week .paper');
-    const lead = paper && paper.getBoundingClientRect().top - document.querySelector('.week').getBoundingClientRect().top;
-    const hero = h('header.ins-hero', kit.sky(), h('.ip-title', title, sub), back, me, big, rings, lines);
-
-    if (lead > 0) vars(hero, { '--lead': lead + 'px' });
-
-    const pick = (name) =>
-      h('button', { 'aria-pressed': String(name === range), onclick: () => choose(name) }, name === 'week' ? 'This week' : 'This month');
-    const weekButton = pick('week');
-    const monthButton = pick('month');
-    const choice = h('.ip-range', { role: 'group', 'aria-label': 'Range' }, weekButton, monthButton);
+    const figures = h('.ip-figures', title, sub, big, rings, lines);
+    const failed = h('.ip-failed', { hidden: true });
+    failed.setAttribute('role', 'alert');
+    const card = h('.ip-card', { tabindex: '-1' }, figures, failed);
 
     const eachName = h('h3');
     const eachNote = h('span');
-    const budgetLine = h('i.ip-budget');
+    const budgetLine = h('i.ip-budget', { hidden: true });
     const columns = h('.ip-cols');
     const labels = h('.ip-labels');
-    const barsBox = h('.ip-bars', budgetLine, columns);
-    const barsSection = h('section', h('.ip-hd', eachName, eachNote), barsBox, labels);
+    const barsSection = h(
+      'section.ip-each',
+      h('.ip-hd', eachName, eachNote),
+      h('.ip-bars', budgetLine, columns),
+      labels,
+    );
 
     const total = h('span');
-    const catList = h('.ip-list');
+    const catList = h('.ip-list.ip-cats');
     const placeList = h('.ip-list');
-    const allCats = h('button.ip-all', { onclick: () => sheet('categories', range) }, 'All categories');
-    const allPlaces = h('button.ip-all', { onclick: () => sheet('places', range) }, 'All places');
+    // The range of the figures on show, which is what their rows open.
+    let shown = null;
+    const allCats = h('button.ip-all', { 'data-go': 'trends-categories/', onclick: () => shown && sheet('categories', shown) }, 'All categories');
+    const allPlaces = h('button.ip-all', { 'data-go': 'trends-places/', onclick: () => shown && sheet('places', shown) }, 'All places');
     const where = h(
       'section.ip-where',
       h('.ip-hd', h('h3', 'Where it went'), total),
@@ -108,28 +115,24 @@
       ),
     );
 
-    const panel = h('main.ins-panel', choice, barsSection, where);
-    const root = h('.insights', hero, panel);
-
     function fit() {
       vars(big, { '--fs': '' });
-      const room = hero.clientWidth - 2 * parseFloat(getComputedStyle(big).left);
+      const room = card.clientWidth;
       const size = parseFloat(getComputedStyle(big).fontSize);
       if (room > 0 && big.offsetWidth > room) vars(big, { '--fs': Math.floor(((size * room) / big.offsetWidth) * 10) / 10 + 'px' });
     }
-    // The figure is measured again when the hero changes size and when its own size changes, as it does when
+    // The figure is measured again when the card changes size and when its own size changes, as it does when
     // the font arrives.
     const sizes = new ResizeObserver(fit);
-    sizes.observe(hero);
+    sizes.observe(card);
     sizes.observe(big);
-
-    // ---- drawing a range
 
     let recap = null;
     for (const el of [rings, lines]) pressable(el, () => recap && sheet('recap', recap));
+    // The rings say what the bars below say too; the lines are said nowhere else, and a button's content is not read.
     const name = (el) =>
       el === rings
-        ? ['Recap', ...[...rings.children].map((r) => r.getAttribute('aria-label'))].join('. ')
+        ? 'Weekly recap'
         : ['Recap', ...[...lines.children].map((r) => [...r.children].map((c) => c.textContent).join(' '))].join('. ');
     const arm = () => {
       for (const el of [rings, lines]) {
@@ -146,13 +149,12 @@
       }
     };
 
-    function drawHero(d) {
-      const { hero: figures, currency } = d;
-      const hidden = figures.hidden || !figures.leftOver;
-      title.textContent = hidden ? 'Spent' : 'Left over';
+    function drawCard(d) {
+      const { hero, currency } = d;
+      const hidden = hero.hidden || !hero.leftOver;
+      title.textContent = hero.over ? 'Over budget' : hidden ? 'Spent' : 'Left over';
       sub.textContent = d.range === 'week' ? 'This week' : day(d.period.first, { month: 'long' });
-      const shown = hidden ? figures.spent : figures.leftOver;
-      big.replaceChildren(...bigFigure(shown, currency));
+      big.replaceChildren(...bigFigure(hero.over || (hidden ? hero.spent : hero.leftOver), currency));
       big.setAttribute('role', 'img');
       big.setAttribute('aria-label', big.textContent);
       fit();
@@ -161,172 +163,28 @@
       const first =
         d.range === 'week' && d.streak
           ? row('In a row under budget', `${d.streak.weeks}${d.streak.edge ? '+' : ''} week${d.streak.weeks === 1 ? '' : 's'}`)
-          : row('Spent so far', figure(figures.spent, currency));
-      const average = figures.average
-        ? [
-            figure(figures.average, currency),
-            d.line ? h('span.ip-of', [' of ', figure(d.line, currency)]) : null,
-          ]
+          : row('Spent so far', figure(hero.spent, currency));
+      const average = hero.average
+        ? [figure(hero.average, currency), d.line ? h('span.ip-of', [' of ', figure(d.line, currency)]) : null]
         : '–';
       lines.replaceChildren(first, row(d.range === 'week' ? 'Average day' : 'Average week', average));
-
-      recap = d.recap ? d : null;
-      arm();
     }
 
-    const ringWords = {
-      under: 'Under budget, spent',
-      over: 'Over budget, spent',
-      current: 'So far, spent',
-      done: 'Spent',
-      future: 'Not yet',
-      hidden: 'Not shown',
-    };
     function drawRings(d) {
       rings.replaceChildren(
         ...d.buckets.map((b) => {
           const svg = ringShape();
           svg.classList.add('ip-' + b.state);
-          svg.setAttribute(
-            'aria-label',
-            ringWords[b.state] + (b.spent && b.state !== 'future' ? ' ' + text(b.spent, d.currency) : ''),
-          );
+          svg.setAttribute('aria-label', `${whichOf(b, d.unit)}: ${stateOf(b, d.currency)}`);
           return svg;
         }),
       );
       vars(rings, { '--n': d.buckets.length });
-      rings.classList.toggle('ip-wait', !armed);
+      recap = d.recap ? d : null;
       arm();
-      if (armed && !dropped) drop();
-    }
-
-    function drawBars(d) {
-      const { currency, buckets } = d;
-      eachName.textContent = d.unit === 'week' ? 'Each week' : 'Each day';
-      eachNote.replaceChildren(...(d.line ? [...figure(d.line, currency), ` a ${d.unit}`] : []));
-      const scale = d.line
-        ? d.line.amount
-        : Math.max(1, ...buckets.map((b) => b.spent?.amount ?? 0));
-      const px = (v) => Math.round((Math.max(v, 0) / scale) * 96);
-      budgetLine.hidden = !d.line;
-      vars(columns, { '--n': buckets.length });
-      vars(labels, { '--n': buckets.length });
-      columns.replaceChildren(
-        ...buckets.map((b, i) => {
-          const spent = b.spent?.amount ?? 0;
-          const empty = b.state === 'future' || b.state === 'hidden';
-          // Whatever the state, a bar stays in its box: up to the budget line, and a little above it.
-          const full = b.state === 'over' || spent > scale;
-          const over = empty ? 0 : Math.min(px(spent - scale), 36);
-          const base = empty ? 4 : Math.max(4, px(full ? scale : spent));
-          const opens = d.range === 'week' && !empty;
-          const bar = h(opens ? 'button.ip-bar' : '.ip-bar', h('i.top'), h('i.base'));
-          bar.classList.add('ip-' + b.state);
-          if (over) bar.classList.add('capped');
-          if (opens) {
-            bar.classList.add('open');
-            bar.addEventListener('click', () => sheet('purchases', { day: b.first }));
-            bar.setAttribute('aria-label', `${day(b.first, { weekday: 'long' })}, ${text(b.spent ?? cents(0, true), currency)}`);
-          }
-          vars(bar, { '--b': base + 'px', '--o': over + 'px' });
-          if (!calm()) {
-            move(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], {
-              duration: 800,
-              delay: i * 50,
-            });
-          }
-          return bar;
-        }),
-      );
-      labels.replaceChildren(
-        ...buckets.map((b) =>
-          h('span', d.range === 'week' ? day(b.first, { weekday: 'narrow' }) : String(Number(b.first.slice(8)))),
-        ),
-      );
-    }
-
-    function drawTop(t) {
-      total.replaceChildren(...figure(cents(t.total, t.exact), t.currency));
-      const quiet = () => h('.ip-empty', 'Nothing spent');
-      catList.replaceChildren(
-        ...(t.categories.length
-          ? t.categories.map((c) => {
-              const hot = c.change != null && c.change >= 10;
-              const change =
-                c.change == null ? null : h(hot ? 'b.hot' : 'b', `${c.change > 0 ? '↑' : c.change < 0 ? '↓' : ''}${Math.abs(c.change)}%`);
-              return h(
-                'button.ip-row',
-                { onclick: () => sheet('purchases', { range, category: c.id }) },
-                h('span.ip-tile', catIcon(c.icon)),
-                h(
-                  'span.ip-what',
-                  h('span.ip-name', c.name),
-                  h('span.ip-sum', h('span.ip-amt', figure(cents(c.amount, t.exact), t.currency)), ' ', change),
-                ),
-              );
-            })
-          : [quiet()]),
-      );
-      placeList.replaceChildren(
-        ...(t.places.length
-          ? t.places.map((p) =>
-              h(
-                'button.ip-row',
-                { onclick: () => sheet('purchases', { range, place: p.key }) },
-                h('span.ip-tile.initial', p.initial),
-                h(
-                  'span.ip-what',
-                  h('span.ip-name', p.name),
-                  h('span.ip-sum', h('span.ip-amt', figure(cents(p.amount, t.exact), t.currency)), ` ${p.visits}×`),
-                ),
-              ),
-            )
-          : [quiet()]),
-      );
-    }
-
-    function draw() {
-      if (!data || !top) return;
-      drawHero(data);
-      drawRings(data);
-      drawBars(data);
-      drawTop(top);
-    }
-
-    // The range on show changes once its figures are in; until then, and if they never come, the buttons
-    // still say what is on the page.
-    let want = range;
-    async function choose(name) {
-      want = name;
-      const got = (caches[name] ??= Promise.all([
-        api('GET', `/api/insights?range=${name}`),
-        api('GET', `/api/insights/top?range=${name}`),
-      ]));
-      try {
-        const [d, t] = await got;
-        if (want !== name) return;
-        [range, data, top] = [name, d, t];
-        weekButton.setAttribute('aria-pressed', String(name === 'week'));
-        monthButton.setAttribute('aria-pressed', String(name === 'month'));
-        draw();
-      } catch {
-        delete caches[name];
-        if (want !== name) return;
-        want = range;
-        if (!data) {
-          title.textContent = 'Spent';
-          sub.textContent = name === 'week' ? 'This week' : 'This month';
-          big.removeAttribute('role');
-          big.removeAttribute('aria-label');
-          big.textContent = '–';
-        }
-        toast('Could not load the figures');
-      }
     }
 
     function drop() {
-      dropped = true;
-      rings.classList.remove('ip-wait');
       [...rings.children].forEach((ring, i) =>
         move(
           ring,
@@ -340,19 +198,165 @@
         ),
       );
     }
-    root.dropIn = () => {
-      armed = true;
-      if (data && !dropped) drop();
-    };
-    choose('week');
-    // With nobody to call dropIn, the rings still come in.
-    setTimeout(root.dropIn, 1500);
-    return root;
-  }
 
-  budget.insights = {
-    page,
-    // The rings of the page on show come in one by one, once the panel has landed.
-    dropIn: () => document.querySelector('.insights')?.dropIn?.(),
+    // Each bar is measured against its own budget, and all the budgets stand at one line.
+    function heights(b, scale) {
+      if (b.state === 'hidden' || (b.state === 'future' && !b.spent)) return [4, 0];
+      const spent = b.spent?.amount ?? 0;
+      const own = b.budget?.amount;
+      const full = own > 0 ? own : scale;
+      if (b.over) return [LINE, Math.min(ABOVE, Math.max(4, Math.round((b.over.amount / full) * LINE)))];
+      // A bar that rounds up to the line still stops short of it while something is left.
+      const most = spent < own ? LINE - 3 : LINE;
+      return [Math.max(4, Math.min(most, Math.round((spent / full) * LINE))), 0];
+    }
+
+    function drawBars(d, rise) {
+      const { currency, buckets } = d;
+      eachName.textContent = d.unit === 'week' ? 'Each week' : 'Each day';
+      eachNote.replaceChildren(...(d.line ? [...figure(d.line, currency), ` a ${d.unit}`] : []));
+      // What a bar with no budget of its own is measured against.
+      const scale = d.line?.amount || Math.max(1, ...buckets.map((b) => b.spent?.amount ?? 0));
+      budgetLine.hidden = !buckets.some((b) => b.budget);
+      vars(columns, { '--n': buckets.length });
+      vars(labels, { '--n': buckets.length });
+      columns.replaceChildren(
+        ...buckets.map((b, i) => {
+          const [base, over] = heights(b, scale);
+          // A day to come has an amount only when spending is already dated in it.
+          const dated = b.state === 'future' && !!b.spent;
+          const opens = d.range === 'week' && b.state !== 'hidden' && (b.state !== 'future' || dated);
+          const bar = h(opens ? 'button.ip-bar' : '.ip-bar', h('i.top'), h('i.base'));
+          bar.classList.add('ip-' + (dated ? 'done' : b.state));
+          if (over) bar.classList.add('capped');
+          if (opens) {
+            bar.classList.add('open');
+            bar.type = 'button';
+            bar.dataset.go = `trends-day/${b.first}`;
+            bar.addEventListener('click', () => sheet('purchases', { day: b.first }));
+            const spent = text(b.spent ?? cents(0, true), currency);
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}, ${spent}${b.over ? ', over budget' : ''}`);
+          } else {
+            const said = dated ? text(b.spent, currency) : stateOf(b, currency);
+            bar.setAttribute('role', 'img');
+            bar.setAttribute('aria-label', `${whichOf(b, d.unit)}: ${said}${b.over && dated ? ', over budget' : ''}`);
+          }
+          vars(bar, { '--b': base + 'px', '--o': over + 'px' });
+          if (rise && !calm()) move(bar, [{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 800, delay: i * 50 });
+          return bar;
+        }),
+      );
+      labels.replaceChildren(
+        ...buckets.map((b) =>
+          h('span', d.range === 'week' ? day(b.first, { weekday: 'narrow' }) : String(Number(b.first.slice(8)))),
+        ),
+      );
+    }
+
+    function drawWhere(d) {
+      const { currency, range } = d;
+      total.replaceChildren(...figure(cents(d.total, d.exact), currency));
+      for (const list of [catList, placeList]) vars(list, { '--keep': '' });
+      const quiet = () => h('.ip-empty', 'Nothing spent');
+      const amount = (value) => h('span.ip-amt', figure(cents(value, d.exact), currency));
+      const row = (go, arg, tile, name, ...sum) =>
+        h(
+          'button.ip-row',
+          { type: 'button', 'data-go': go, onclick: () => sheet('purchases', { range, ...arg }) },
+          tile,
+          h('span.ip-what', h('span.ip-name', name), h('span.ip-sum', sum)),
+        );
+      catList.replaceChildren(
+        ...(d.categories.length
+          ? d.categories.map((c) => {
+              const hot = c.change != null && c.change >= 10;
+              const change =
+                c.change == null ? null : h(hot ? 'b.hot' : 'b', `${c.change > 0 ? '↑' : c.change < 0 ? '↓' : ''}${Math.abs(c.change)}%`);
+              return row(`trends-category/${c.id}`, { category: c.id }, h('span.ip-tile', catIcon(c.icon)), c.name, amount(c.amount), ' ', change);
+            })
+          : [quiet()]),
+      );
+      placeList.replaceChildren(
+        ...(d.places.length
+          ? d.places.map((p) =>
+              // A key is free text, and data-go is read back inside a quoted selector.
+              row(`trends-place/${encodeURIComponent(p.key)}`, { place: p.key }, h('span.ip-tile.initial', p.initial), budget.placeName(p.name), amount(p.amount), ` ${p.visits}×`),
+            )
+          : [quiet()]),
+      );
+    }
+
+    function draw(d) {
+      // Only a range that was not on show comes in moving; new figures for the same one just change.
+      const fresh = d.range !== shown;
+      const first = !shown;
+      shown = d.range;
+      failed.hidden = true;
+      failed.replaceChildren();
+      figures.hidden = barsSection.hidden = where.hidden = false;
+      drawCard(d);
+      drawRings(d);
+      if (first) drop();
+      drawBars(d, fresh);
+      drawWhere(d);
+    }
+
+    function fail(failure, range) {
+      shown = null;
+      figures.hidden = barsSection.hidden = where.hidden = true;
+      failed.hidden = false;
+      failed.replaceChildren(
+        h('h2', 'This didn’t load'),
+        h('p', words(failure)),
+        h('button.btn.white', { type: 'button', 'data-go': 'trends-reload/', onclick: () => load(range) }, h('span', 'Try again')),
+      );
+      barsSection.standIn = where.standIn = failed.lastElementChild;
+    }
+
+    // Takes every figure of another range off the page before this one's arrive.
+    function waiting(range) {
+      shown = null;
+      failed.hidden = true;
+      failed.replaceChildren();
+      figures.hidden = barsSection.hidden = where.hidden = false;
+      title.textContent = 'Loading…';
+      sub.textContent = '';
+      big.removeAttribute('role');
+      big.removeAttribute('aria-label');
+      big.textContent = '…';
+      rings.replaceChildren();
+      lines.replaceChildren();
+      recap = null;
+      arm();
+      eachName.textContent = range === 'week' ? 'Each day' : 'Each week';
+      budgetLine.hidden = true;
+      for (const part of [eachNote, columns, labels, total]) part.replaceChildren();
+      // The lists keep the room they had, so that nothing below them moves.
+      for (const list of [catList, placeList]) {
+        vars(list, { '--keep': list.offsetHeight ? list.offsetHeight + 'px' : '' });
+        list.replaceChildren();
+      }
+    }
+
+    const redraw = (work) =>
+      budget.keepFocus([card, barsSection, where], () => failed.querySelector('button') || card, work);
+
+    // An answer to a range that has since been left is dropped.
+    let asked = 0;
+    async function load(range) {
+      const mine = ++asked;
+      // A reload of the range on show keeps its figures up.
+      if (range !== shown) redraw(() => waiting(range));
+      card.setAttribute('aria-busy', 'true');
+      try {
+        const answer = await api('GET', `/api/insights?range=${range}`);
+        if (mine === asked) redraw(() => draw(answer));
+      } catch (failure) {
+        if (mine === asked) redraw(() => fail(failure, range));
+      }
+      if (mine === asked) card.removeAttribute('aria-busy');
+    }
+
+    return { card, sections: [barsSection, where], load };
   };
 }

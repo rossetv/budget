@@ -187,22 +187,6 @@ h2 {
   scrollbar-width: none;
   transform-origin: 50% 0;
 }
-/* Insights is stepped into, not slid in. While the sheets move, the blue carries on below the hero: the
-   gradient goes on past the hero's foot, where it would have gone had the box been taller, so that no edge
-   or step shows. --run is the gradient's length at 168 degrees, over a box as wide as the page. */
-.screen.ins.stepping {
-  background: none;
-  overflow: hidden;
-}
-.screen.ins.stepping .ins-hero {
-  overflow: visible;
-}
-.screen.ins.stepping .ins-hero > .sky,
-.week.dropped .hero .sky {
-  --run: calc(100cqw * 0.2079 + var(--sky) * 0.9781);
-  inset: 0 0 -900px;
-  background: linear-gradient(168deg, var(--h1) calc(var(--run) * 0.25), var(--h3) var(--run)), var(--h3);
-}
 .sr {
   position: absolute;
   width: 1px;

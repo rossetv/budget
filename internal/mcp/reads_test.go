@@ -256,3 +256,50 @@ func TestARuleAmountIsInTheAccountCurrencyWhateverThePersonViews(t *testing.T) {
 		t.Errorf("rules: %+v", got.Rules)
 	}
 }
+
+func TestAFinishedMonthsTrendBudgetIsApproximateOnlyWhenAPeriodCrossesItsEdge(t *testing.T) {
+	t.Parallel()
+	months := func(h *home) map[string]*money {
+		var got trendList
+		call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "month"}, &got)
+		out := map[string]*money{}
+		for _, b := range got.Bars {
+			out[b.Label] = b.Line
+		}
+		return out
+	}
+	// February 2027 is four whole weeks from Monday; April is not.
+	weekly := months(newHome(t))
+	if l := weekly["Feb"]; l == nil || *l != eur("1200.00") {
+		t.Errorf("February %+v", l)
+	}
+	if l := weekly["Apr"]; l == nil || !l.Approximate {
+		t.Errorf("April %+v", l)
+	}
+	h := newHome(t)
+	h.budget(300000, model.Monthly, 1)
+	if l := months(h)["Apr"]; l == nil || *l != eur("3000.00") {
+		t.Errorf("April of a monthly budget %+v", l)
+	}
+}
+
+func TestTheTrendsByWeekNameTheBudgetPeriodsByWhatTheyAre(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		every model.Length
+		want  string
+	}{
+		"weekly":  {model.Weekly, "budget periods of spending, each a week."},
+		"monthly": {model.Monthly, "budget periods of spending, each a month."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			h.budget(300000, c.every, 1)
+			var got trendList
+			if said, _ := call(t, h.claude("alex@example.com"), "spending_trends", map[string]any{"by": "week"}, &got); !strings.Contains(said, c.want) {
+				t.Errorf("said %q", said)
+			}
+		})
+	}
+}

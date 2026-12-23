@@ -257,3 +257,30 @@ func TestTrendWithOneBarHasNoAverageToHoldACategoryAgainst(t *testing.T) {
 		t.Errorf("against the budget, with no other period to rank categories by: %+v", c)
 	}
 }
+
+func TestTrendCurrentMonthHasTheBudgetOfTheOverviewWithAPlannedChange(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-04-30", "1111", 900))
+	h.budgets(weeklyFrom("", 40000), weeklyFrom("2027-05-17", 70000))
+	card := h.overview(h.alex, model.InsightsMonth).Hero.Budget
+	bars := h.trends(h.alex, model.TrendMonth, 0).Bars
+	if line := bars[len(bars)-1].Line; card == nil || line == nil || *line != card.Amount {
+		t.Errorf("the chart's month has %v, the card %v", line, card)
+	}
+}
+
+func TestTrendAMonthTheCardCannotTranslateHasNoLineRatherThanOneInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	// Rates from 9 May on and nothing spent before them: the bar is translated, its month's budget cannot be.
+	// The money in from April starts the history before the month without being spending.
+	in := bought("2027-04-20", "2222", 500)
+	in.Credit, in.Kind, in.Card = true, model.EntryTransfer, model.Card{}
+	h, _ := oneAccount(t, "2027-05-26T11:30:00Z", 100000, in, bought("2027-05-25", "2222", 4000))
+	h.weekly(40000)
+	h.currency(h.sam, "KZT")
+	h.with(fakeRates{"2027-05-09": 500})
+	got := h.trends(h.sam, model.TrendMonth, 0)
+	if bar := got.Bars[len(got.Bars)-1]; got.Currency.Code != "KZT" || bar.Line != nil {
+		t.Errorf("a chart in %s has the line %v", got.Currency.Code, bar.Line)
+	}
+}

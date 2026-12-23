@@ -111,9 +111,6 @@ func TestAPrivatePurchaseTakesACategoryNoteAndReceiptForItsOwnerAndViewers(t *te
 	before := noteOnPage(t, s, alex, shared)
 
 	for _, who := range []string{sam, alex} {
-		if w := s.do(t, "GET", path, who, ""); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
-			t.Errorf("%s asks after it: %d %s", who, w.Code, w.Body)
-		}
 		w := s.do(t, "PUT", path+"/category", who, `{"categoryId":2}`)
 		var got model.Purchase
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
@@ -148,6 +145,34 @@ func TestAPrivatePurchaseTakesACategoryNoteAndReceiptForItsOwnerAndViewers(t *te
 	}
 	if w := s.do(t, "PUT", "/api/purchases/"+old+"/note", alex, `{"note":"mine"}`); w.Code != http.StatusNoContent {
 		t.Errorf("the owner's old row: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestAPurchaseIsReadByItsIDOnlyWithinReach(t *testing.T) {
+	t.Parallel()
+	s, _, recent, old := privateSite(t)
+
+	for _, who := range []string{alex, sam} {
+		w := s.do(t, "GET", "/api/purchases/"+recent, who, "")
+		var got model.PurchaseList
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Purchases) != 1 {
+			t.Fatalf("%s: %d %s", who, w.Code, w.Body)
+		}
+		p := got.Purchases[0]
+		if p.ID != recent || p.Amount != 600 || p.Account != "own" || !p.Private || got.Currency.Code != "EUR" {
+			t.Errorf("%s gets %+v in %q", who, p, got.Currency.Code)
+		}
+	}
+	for _, c := range []struct{ why, who, id string }{
+		{"past a look-back", sam, old},
+		{"of a private account", jamie, recent},
+		{"unknown", alex, "no-such-purchase"},
+	} {
+		want := s.do(t, "GET", "/api/purchases/no-such-purchase", c.who, "")
+		w := s.do(t, "GET", "/api/purchases/"+c.id, c.who, "")
+		if w.Code < 400 || w.Code != want.Code || w.Body.String() != want.Body.String() || strings.Contains(w.Body.String(), "Kestrel") {
+			t.Errorf("%s: %d %s, an unknown id gets %d %s", c.why, w.Code, w.Body, want.Code, want.Body)
+		}
 	}
 }
 

@@ -20,7 +20,8 @@ Beyond the week's balance:
 - **Regular payments**: the weekly and monthly payments found in the spending, and **Free to spend**, what
   is left less what they still take this period.
 - **Limits**: a weekly or monthly limit per category, with a warning at 80%.
-- **Trends**: the last 8 weeks or 6 months, compared, for everything or one category.
+- **Trends**: how the week or month is going and where the money went, then the last 8 budget periods or 6
+  months, by category.
 - **Search** over every transaction you may see, by text, person, category and a minimum amount.
 - **Category rules**: a purchase whose name contains some text gets a category before anyone picks it.
 
@@ -122,8 +123,10 @@ Each person adds `https://budget.example.test/mcp` as a connector in Claude and 
 They see only what the page lets them see.
 
 Claude can read the budget, the periods, purchases, categories and merchants, and total spending by category,
-merchant, week, month or budget period. It also reads the regular payments, the limits and the rules, spending
-trends, and searches the shared budget's transactions (`find_purchases`). It reads their accounts and those
+merchant, week, month or budget period. Ask it how the week or month is going, where the money went or how
+spending compares; the admin can also ask what a new budget or tracking start would change, and how the banks
+are connected. It reads the regular payments, the limits and the rules, and searches the shared budget's
+transactions (`find_purchases`). It reads their accounts and those
 shared with them, looking for words in one account's statement at a time (`list_account_transactions`), what
 they keep by hand and their plan.
 

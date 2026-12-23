@@ -5,8 +5,8 @@ import "errors"
 // ErrInsightsRange is for a range that is neither InsightsWeek nor InsightsMonth.
 var ErrInsightsRange = errors.New("not a range of the insights page")
 
-// InsightsRange is the stretch the insights page looks at: the current Monday to Sunday week or the current
-// calendar month.
+// InsightsRange is the stretch the insights page looks at: the current week (the budget period when the budget
+// runs by the week, else Monday to Sunday) or the current calendar month.
 type InsightsRange string
 
 const (
@@ -27,7 +27,7 @@ type InsightsCategory struct {
 	Name   string `json:"name"`
 	Icon   string `json:"icon"`
 	Amount Cents  `json:"amount"`
-	// Change is the whole percent the amount differs by from the days so far of the previous equal period.
+	// Change is the whole percent the days so far differ by from as many days at the start of the previous period.
 	// It is absent where that period is not all in the history the person may see, where it spent nothing, and for
 	// a person who may see the current period only.
 	Change *int `json:"change,omitempty"`
@@ -56,18 +56,8 @@ type InsightsPlace struct {
 type InsightsPlaceRow struct {
 	InsightsPlace
 	Share float64 `json:"share"` // of the total, from 0 to 1
-}
-
-// InsightsTop is the "Where it went" part: the top four of each.
-type InsightsTop struct {
-	Range      InsightsRange      `json:"range"`
-	Period     InsightsSpan       `json:"period"`
-	Total      Cents              `json:"total"` // of everything spent in the range so far, refunds taken off
-	Currency   Currency           `json:"currency"`
-	Exact      bool               `json:"exact"` // false when the amounts were translated from the account's currency
-	Rate       *RateLine          `json:"rate"`  // as PeriodPage.Rate
-	Categories []InsightsCategory `json:"categories"`
-	Places     []InsightsPlace    `json:"places"`
+	// Trend is as a category's. The page does not list it, so it is not sent there.
+	Trend []*Cents `json:"-"`
 }
 
 // InsightsCategories is every category of the range, the largest first.
@@ -80,6 +70,11 @@ type InsightsCategories struct {
 	Rate       *RateLine             `json:"rate"`
 	Weeks      []InsightsSpan        `json:"weeks"` // what each Trend value stands for
 	Categories []InsightsCategoryRow `json:"categories"`
+	// Hidden and LookBackHides are as in InsightsHero.
+	Hidden        bool `json:"-"`
+	LookBackHides bool `json:"-"`
+	// ChangeByLookBack says the look-back begins after the previous period does, whatever is stored.
+	ChangeByLookBack bool `json:"-"`
 }
 
 // InsightsPlaces is every place of the range, the largest first.
@@ -91,10 +86,15 @@ type InsightsPlaces struct {
 	Exact    bool               `json:"exact"`
 	Rate     *RateLine          `json:"rate"`
 	Places   []InsightsPlaceRow `json:"places"`
+	Weeks    []InsightsSpan     `json:"-"` // what each Trend value stands for
+	// Hidden and LookBackHides are as in InsightsHero.
+	Hidden        bool `json:"-"`
+	LookBackHides bool `json:"-"`
 }
 
 // InsightsPurchase is one row of a purchases sheet. It never says who paid.
 type InsightsPurchase struct {
+	ID         string `json:"id"` // Purchase.ID
 	Initial    string `json:"initial"`
 	Name       string `json:"name"`
 	Time       string `json:"time,omitempty"` // as 15:04; empty when the bank gives none

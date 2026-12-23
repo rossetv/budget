@@ -7,10 +7,12 @@
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
   let from = null; // the row the sheet grew out of
+  let around = []; // what held that row, nearest first
   let motions = [];
   let watchers = [];
   let frame = 0;
   let closing = false;
+  let closes = 0; // what is left of an earlier close must not end a later one
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
@@ -32,6 +34,9 @@
   function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
     const swap = !sheet.hidden && !closing && !row;
+    // The fields about to leave the page may fire no blur, so what they hold is saved now.
+    pending?.();
+    pending = null;
     shown = null;
     const grip = h('.grip');
     const close = h('button.shut', { 'aria-label': 'Close', onclick: () => shut() }, icons.cross());
@@ -58,6 +63,8 @@
       motions = motions.filter((motion) => shared.has(motion));
     } else {
       from = row || document.activeElement;
+      around = [];
+      for (let el = from?.parentElement; el; el = el.parentElement) around.push(el);
       sheet.replaceChildren(dim, panel);
       motions = [];
       shared = new Set();
@@ -198,6 +205,7 @@
   function shut(dragged = 0) {
     if (sheet.hidden || closing) return;
     closing = true;
+    const mine = ++closes;
     shown = null;
     // A field removed from the page may fire no blur, so what it holds is saved now.
     pending?.();
@@ -216,7 +224,7 @@
       motion.play();
     }
     const end = () => {
-      if (!closing) return;
+      if (!closing || mine !== closes) return;
       closing = false;
       unwatch();
       sheet.hidden = true;
@@ -230,13 +238,26 @@
           move(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }),
         );
       }
-      // The row may have been drawn again while the sheet was open.
-      const go = !back?.isConnected && back?.dataset.go;
-      (go ? under().querySelector(`[data-go="${go}"]`) : back)?.focus({ preventScroll: true });
+      // The row may have been drawn again while the sheet was open, hidden or removed: then a button near where
+      // it was.
+      const go = back?.dataset.go;
+      const again = back?.isConnected ? back : go && under().querySelector(`[data-go="${go}"]`);
+      (shows(again) ? again : nearby())?.focus({ preventScroll: true });
       budget.stillAgain();
     };
     Promise.allSettled(motions.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
+  }
+
+  // What is hidden takes no focus.
+  const shows = (el) => !!el?.getClientRects().length;
+  function nearby() {
+    for (const el of around) {
+      // A part that did not load names what stands in for it.
+      if (shows(el.standIn)) return el.standIn;
+      const button = el.isConnected && [...el.querySelectorAll('button')].find(shows);
+      if (button) return button;
+    }
   }
 
   // ---- one purchase
@@ -273,8 +294,9 @@
   }
   const categoryOf = (id) => categoriesOf().find((c) => c.id === id);
 
+  // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
   function details(p, row, currency) {
-    if (!sheet.hidden) return;
+    if (!sheet.hidden && (row || closing)) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
@@ -857,11 +879,6 @@
       }
     }
     note.addEventListener('blur', saveNote);
-    pending = () => {
-      if (editor?.field) editor.close();
-      saveName();
-      saveNote();
-    };
     const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
     requestAnimationFrame(fit);
 
@@ -990,6 +1007,34 @@
       { row },
     );
     shown = p;
+    pending = () => {
+      if (editor?.field) editor.close();
+      saveName();
+      saveNote();
+    };
+  }
+
+  let asked = 0; // the latest tap wins, and an earlier request that stalls holds no other up
+  // Asked as something is tapped; says, once its data is here, whether it may still open: nothing was tapped
+  // since, and the sheet and the screen under it are those it was tapped on.
+  function latestTap() {
+    const turn = ++asked;
+    const [panel, screen, shuts] = [$('.panel', sheet), budget.stack.at(-1), closes];
+    return () => turn === asked && closes === shuts && $('.panel', sheet) === panel && budget.stack.at(-1) === screen;
+  }
+
+  // For a list that knows only the purchase's id.
+  async function openPurchase(id) {
+    const still = latestTap();
+    try {
+      const { purchases, currency } = await kit.api('GET', `/api/purchases/${encodeURIComponent(id)}`);
+      if (still()) details(purchases[0], null, currency);
+    } catch (failure) {
+      if (!still()) return;
+      refused(failure, 'Not opened.');
+      // The list still shows a purchase that is no longer there.
+      if (goneCodes.includes(failure.code)) shut();
+    }
   }
 
   const goneCodes = ['not-found', 'out-of-reach'];
@@ -1061,5 +1106,5 @@
     });
   }
 
-  Object.assign(budget, { sheet, raise, details, ask, shut, drag, drop });
+  Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
 }

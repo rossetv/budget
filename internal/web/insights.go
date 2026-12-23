@@ -7,90 +7,52 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-// insightsRange reads ?range=, a week when it is left out.
-func insightsRange(r *http.Request) (model.InsightsRange, error) {
-	switch rng := model.InsightsRange(r.URL.Query().Get("range")); rng {
+// ranged serves what get gives for the range of ?range=, a week when it is left out.
+func ranged(w http.ResponseWriter, r *http.Request, get func(model.InsightsRange) (any, error)) error {
+	rng := model.InsightsRange(r.URL.Query().Get("range"))
+	switch rng {
 	case "":
-		return model.InsightsWeek, nil
+		rng = model.InsightsWeek
 	case model.InsightsWeek, model.InsightsMonth:
-		return rng, nil
+	default:
+		return badField("range")
 	}
-	return "", badField("range")
+	page, err := get(rng)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, page)
 }
 
 func (s *server) insights(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	rng, err := insightsRange(r)
-	if err != nil {
-		return err
-	}
-	page, err := s.view.Insights(r.Context(), me, rng)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, page)
-}
-
-func (s *server) insightsTop(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	rng, err := insightsRange(r)
-	if err != nil {
-		return err
-	}
-	page, err := s.view.InsightsTop(r.Context(), me, rng)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, page)
+	return ranged(w, r, func(rng model.InsightsRange) (any, error) { return s.view.Insights(r.Context(), me, rng) })
 }
 
 func (s *server) insightsCategories(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	rng, err := insightsRange(r)
-	if err != nil {
-		return err
-	}
-	page, err := s.view.InsightsCategories(r.Context(), me, rng)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, page)
+	return ranged(w, r, func(rng model.InsightsRange) (any, error) { return s.view.InsightsCategories(r.Context(), me, rng) })
 }
 
 func (s *server) insightsPlaces(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	rng, err := insightsRange(r)
-	if err != nil {
-		return err
-	}
-	page, err := s.view.InsightsPlaces(r.Context(), me, rng)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, page)
+	return ranged(w, r, func(rng model.InsightsRange) (any, error) { return s.view.InsightsPlaces(r.Context(), me, rng) })
 }
 
 // insightsPurchases lists the purchases of one category or one place, and wants exactly one of them.
 func (s *server) insightsPurchases(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	rng, err := insightsRange(r)
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	category, place := q.Get("category"), q.Get("place")
-	var page model.InsightsPurchases
-	switch {
-	case (category == "") == (place == ""):
-		return badField("category")
-	case category != "":
-		id, perr := strconv.ParseInt(category, 10, 64)
-		if perr != nil {
-			return badField("category")
+	return ranged(w, r, func(rng model.InsightsRange) (any, error) {
+		q := r.URL.Query()
+		category, place := q.Get("category"), q.Get("place")
+		switch {
+		case (category == "") == (place == ""):
+			return nil, badField("category")
+		case category != "":
+			id, err := strconv.ParseInt(category, 10, 64)
+			if err != nil {
+				return nil, badField("category")
+			}
+			return s.view.InsightsCategoryPurchases(r.Context(), me, rng, id)
 		}
-		page, err = s.view.InsightsCategoryPurchases(r.Context(), me, rng, id)
-	default:
-		page, err = s.view.InsightsPlacePurchases(r.Context(), me, rng, place)
-	}
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, page)
+		return s.view.InsightsPlacePurchases(r.Context(), me, rng, place)
+	})
 }
 
 func (s *server) insightsDay(w http.ResponseWriter, r *http.Request, me model.Person) error {

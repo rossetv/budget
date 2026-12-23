@@ -293,6 +293,13 @@ type Reader interface {
 	ChangeBudgets(ctx context.Context, e BudgetEdit) error
 }
 
+// PlannedPeriod is a period to come. Share says that its budget is a part of a budget's amount, or one carried
+// into another rhythm, and so is not exact even in whole cents.
+type PlannedPeriod struct {
+	PeriodSum
+	Share bool
+}
+
 // Rules is what internal/rules works out of a Ledger as of one moment: rules.New(l, now) gives one, with
 // days and times in the time zone of now. It knows nothing of who is looking.
 type Rules interface {
@@ -304,6 +311,10 @@ type Rules interface {
 	Frame(ago int) PeriodSum
 	// Length is how many days the whole of a period lasts by its rhythm, even when it was cut short.
 	Length(ago int) int
+	// Ahead gives the periods after the current one, oldest first, up to the one that holds until, from the
+	// planned budgets. Each budget is for the days its period holds; one that is not known is the current
+	// one's, at the same amount a day where the rhythm differs.
+	Ahead(until Date) []PlannedPeriod
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
 	// Oldest is how many periods back the stored entries reach.
@@ -444,7 +455,6 @@ type View interface {
 	// The Insights methods give ErrInsightsRange for a range that is not InsightsWeek or InsightsMonth, and
 	// ErrNotFound for a category or place that has no purchases in it.
 	Insights(ctx context.Context, p Person, r InsightsRange) (Insights, error)
-	InsightsTop(ctx context.Context, p Person, r InsightsRange) (InsightsTop, error)
 	InsightsCategories(ctx context.Context, p Person, r InsightsRange) (InsightsCategories, error)
 	InsightsPlaces(ctx context.Context, p Person, r InsightsRange) (InsightsPlaces, error)
 	InsightsCategoryPurchases(ctx context.Context, p Person, r InsightsRange, id int64) (InsightsPurchases, error)

@@ -4,8 +4,7 @@
   const { $, $$, h, vars, icons, wait, move, spring, POP, day, both, capital, periodOf, lookBacks } = kit;
   const { colour, face, shrink, api, words, choices, shake, explain, toast, rhythm, ordinal, WEEKDAYS } = kit;
   const { yearOf, wholeCash, tile, KINDS, cardMark, addDays, currencySymbol } = kit;
-  const { view, app, home, pill, sheet, me, when, wide } = budget;
-  const { calm } = kit;
+  const { view, app, home, pill, sheet, me, when } = budget;
 
   const stack = [];
   const top = () => stack.at(-1);
@@ -56,7 +55,6 @@
   // ---- the stack
 
   function place(p, x) {
-    if (p.name === 'insights') return;
     const f = 1 - x / app.clientWidth;
     p.el.style.transform = `translate3d(${x}px,0,0)`;
     p.under.style.transform = `translate3d(${-26 * f}%,0,0)`;
@@ -66,7 +64,6 @@
 
   function push(name, id) {
     budget.menu(false);
-    if (name === 'insights') return openInsights();
     const el = h('.screen.over', { tabindex: '-1' });
     const veil = h('.veil');
     const p = { name, id, el, veil, under: top()?.el || home, back: document.activeElement };
@@ -102,7 +99,6 @@
   function pop(v = 0) {
     const p = stack.pop();
     if (!p) return;
-    if (p.name === 'insights') return closeInsights(p);
     p.stop?.();
     p.el.inert = true;
     p.under.inert = false;
@@ -131,120 +127,6 @@
       no: 'Keep editing',
       act: () => top() === p && pop(),
     });
-  }
-
-  // ---- Insights steps in and out of the week instead of sliding: the week's sheet drops away, the blue swaps
-  // in place (the colour first, then its words), and Insights' own sheet rises. On a wide screen it
-  // fades, and with reduced motion it just appears.
-
-  const DROP = 'cubic-bezier(.5,0,.9,.5)';
-  const RISE = 'cubic-bezier(.32,.72,0,1)';
-  const week = $('.week', home);
-  const weekSheet = () => $('.paper', home);
-  // The blue is the hero's own sky; the words are the rest of the hero.
-  const insights = (p) => ({
-    blue: [$('.ins-hero > .sky', p.el)].filter(Boolean),
-    words: $$('.ins-hero > :not(.sky)', p.el),
-    sheet: $('.ins-panel', p.el),
-  });
-
-  // The page still leaving, so that opening Insights again is not undone by that leave finishing.
-  let leaving = null;
-
-  function openInsights() {
-    if (leaving) {
-      leaving.anim?.cancel();
-      leaving.el.remove();
-      leaving = null;
-    }
-    const el = h('.screen.over.ins', { tabindex: '-1', 'data-tone': home.querySelector('.week').dataset.tone });
-    const p = { name: 'insights', el, under: home, x: 0, back: document.activeElement };
-    if (p.back?.closest('.menu')) p.back = $('.me', p.back.closest('.acct'));
-    sheet.before(el);
-    home.inert = true;
-    pill.inert = true;
-    stack.push(p);
-    fill(p);
-    $('.ins-back', el)?.addEventListener('click', () => leave());
-    el.focus({ preventScroll: true });
-    if (calm()) return budget.insights?.dropIn?.();
-    // Nothing on the page takes a tap before it has landed: a second tap on the button that opened it would
-    // land on the button that goes back.
-    const hero = $('.ins-hero', el);
-    if (hero) hero.inert = true;
-    const landed = () => {
-      if (hero) hero.inert = false;
-      if (!stack.includes(p)) return;
-      el.classList.remove('stepping');
-      budget.insights?.dropIn?.();
-    };
-    if (wide()) {
-      // The cover fades in over the week while the page's own words wait, and then they fade in: the two
-      // pages' words are never on show together.
-      move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
-      $$('.ins-hero > :not(.sky), .ins-panel > *', el).forEach((word, i, all) => {
-        const fade = move(word, [{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: 200, easing: 'ease' });
-        if (i === all.length - 1) fade.onfinish = landed;
-      });
-      return;
-    }
-    vars(el, { '--sky': `${$('.ins-hero > .sky', el)?.offsetHeight}px` });
-    vars(week, { '--sky': `${$('.hero .sky', home)?.offsetHeight}px` });
-    el.classList.add('stepping');
-    week.classList.add('dropped');
-    const { blue, words, sheet: panel } = insights(p);
-    const far = `0 ${app.clientHeight}px`;
-    p.drop = move(weekSheet(), [{ translate: '0 0' }, { translate: far }], {
-      duration: 280,
-      easing: DROP,
-      fill: 'forwards',
-    });
-    blue.forEach((part) => move(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: 180, easing: 'ease' }));
-    words.forEach((word) => move(word, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: 300, easing: 'ease' }));
-    if (!panel) return landed();
-    move(panel, [{ translate: far }, { translate: '0 0' }], { duration: 400, delay: 300, easing: RISE }).onfinish =
-      landed;
-  }
-
-  function closeInsights(p) {
-    const { el } = p;
-    el.inert = true;
-    home.inert = false;
-    pill.inert = false;
-    const end = () => {
-      leaving = null;
-      el.remove();
-      p.drop?.cancel();
-      week.classList.remove('dropped');
-      // A tap does not always focus the button it lands on, and then the page was opened from nothing.
-      const back = p.back?.isConnected && p.back !== document.body ? p.back : $('.chart button', home);
-      (back || home).focus({ preventScroll: true });
-    };
-    if (calm()) return end();
-    leaving = { el, p };
-    if (wide()) {
-      // The words go first, then the cover fades off the week.
-      $$('.ins-hero > :not(.sky), .ins-panel > *', el).forEach((word) =>
-        move(word, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'ease', fill: 'forwards' }),
-      );
-      leaving.anim = move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: 120, easing: 'ease-in', fill: 'forwards' });
-      leaving.anim.onfinish = end;
-      return;
-    }
-    el.classList.add('stepping');
-    const { blue, words, sheet: panel } = insights(p);
-    const far = `0 ${app.clientHeight}px`;
-    const gone = { duration: 280, easing: DROP, fill: 'forwards' };
-    if (panel) move(panel, [{ translate: '0 0' }, { translate: far }], gone);
-    words.forEach((word) =>
-      move(word, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, delay: 180, easing: 'ease', fill: 'forwards' }),
-    );
-    blue.forEach((part) =>
-      move(part, [{ opacity: 1 }, { opacity: 0 }], { duration: 150, delay: 300, easing: 'ease', fill: 'forwards' }),
-    );
-    p.drop?.cancel();
-    leaving.anim = move(weekSheet(), [{ translate: far }, { translate: '0 0' }], { duration: 400, delay: 360, easing: RISE });
-    leaving.anim.onfinish = end;
   }
 
   // ---- what a page holds
@@ -294,7 +176,7 @@
   // A screen that holds no part of Settings is drawn at once, without waiting for it to be read.
   const own = new Set();
   function fill(p) {
-    if (!house && p.name !== 'insights' && !own.has(p.name)) {
+    if (!house && !own.has(p.name)) {
       const bones = [70, 52, 64].map((width) =>
         h(
           '.bones',
@@ -2078,7 +1960,6 @@
         p,
         house.people.find((one) => one.id === p.id),
       ),
-    insights: (p) => budget.insights.page(p),
     settings,
     budgets: budgetsPage,
     budget: budgetPage,

@@ -90,6 +90,7 @@ var readNames = slices.Concat([]string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
+	"spending_overview", "spending_breakdown", "preview_budget_change", "read_settings",
 }, accountTools().reads, assetTools().reads, planTools().reads)
 
 var writeNames = slices.Concat([]string{
@@ -111,7 +112,7 @@ func knownTool(name string) string {
 }
 
 func (t *tools) register(s *sdk.Server) {
-	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source).", t.budget)
+	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source). For how the week or month is going, use spending_overview.", t.budget)
 	read(s, "get_period", "One period's figures and every transaction of the shared budget in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "Every transaction of the shared budget between two days, newest first (the person's other accounts are not in it: list_account_transactions gives those): purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
 	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. When the purchase has a receipt, hasReceipt says so and receiptKind says photo or pdf: a photo comes with the answer as an image, and a PDF is embedded when small enough, else the text says it is too large to show here.", t.purchase)
@@ -121,6 +122,9 @@ func (t *tools) register(s *sdk.Server) {
 	t.regularReads(s)
 	t.limitReads(s)
 	t.trendReads(s)
+	t.insightReads(s)
+	t.previewReads(s)
+	t.settingsReads(s)
 	t.ruleReads(s)
 	t.categoryWrites(s)
 	t.excludeWrites(s)
@@ -224,6 +228,9 @@ func (e badInput) Error() string { return e.message }
 // errNotOwner is what a change to something shared only to be looked at gets.
 var errNotOwner = errors.New("only its owner can change this")
 
+// errNoSettings is what read_settings gives a member, who has no Settings page.
+var errNoSettings = errors.New("only the admin has a Settings page")
+
 // errAdminOnly is what a write tool gives a member who asked for what only the admin may change.
 var errAdminOnly = errors.New("only the admin can change this")
 
@@ -245,6 +252,8 @@ func problemOf(err error) problem {
 	switch {
 	case errors.Is(err, errNotOwner):
 		return problem{Code: model.ProblemForbidden, Message: "Only its owner can change it."}
+	case errors.Is(err, errNoSettings):
+		return problem{Code: ProblemAdminOnly, Message: "Only the admin has a Settings page."}
 	case errors.Is(err, errAdminOnly):
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
 	case errors.Is(err, model.ErrNameTaken):
@@ -788,15 +797,24 @@ func (t *tools) notCounted(ctx context.Context, _ struct{}) (any, string, error)
 		}
 		for _, b := range st.Banks {
 			for _, a := range b.Accounts {
-				i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == a.ID })
-				if i < 0 {
+				one, ok := seenAs(seen, a.ID)
+				if !ok {
 					continue
 				}
-				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, seen[i].Currency, string(seen[i].State), a.Counts, accountText{shortened(a.Name)}})
+				out.Accounts = append(out.Accounts, account{a.ID, a.Ending, one.Currency, string(one.State), a.Counts, accountText{shortened(a.Name)}})
 			}
 		}
 	}
 	return out, countedSaid(page), nil
+}
+
+// seenAs gives the account with that id among those the person may see.
+func seenAs(seen []model.SeenAccount, id string) (model.SeenAccount, bool) {
+	i := slices.IndexFunc(seen, func(one model.SeenAccount) bool { return one.Hash == id })
+	if i < 0 {
+		return model.SeenAccount{}, false
+	}
+	return seen[i], true
 }
 
 func countedSaid(page model.PeriodPage) string {
