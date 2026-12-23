@@ -1353,13 +1353,15 @@
     const chips = h('.gl-chips');
     const prev = h('.gl-prev');
     const from = h('.gl-src');
-    // quiet leaves out what the typed amount would add: after a save that may have held, it may be in already.
-    const paint = (quiet) => {
+    let sent = 0;
+    // The amount of a save that may have held: it may be in already, so nothing says what it would add.
+    let unsure = 0;
+    const paint = () => {
       const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
       $('h2', top).textContent = title(v);
       input.parentNode.classList.toggle('long', input.value.length > 8);
-      prev.replaceChildren(...[preview?.(quiet !== true && v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
+      prev.replaceChildren(...[preview?.(v > 0 && v !== unsure && v <= cap() ? v : 0)].flat().filter(Boolean));
       from.replaceChildren(...source());
     };
     function offer() {
@@ -1412,7 +1414,10 @@
         // The page may have read that it is gone since this opened.
         if (!G.goal(goal.id)) return void gone();
         const v = read(input);
-        if (v > 0 && v <= cap()) return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: G.token() }];
+        if (v > 0 && v <= cap()) {
+          sent = v;
+          return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: G.token() }];
+        }
         // There is less by now than the button says: it says what it would do before doing it.
         if (v > cap() && cap() > 0) {
           cut();
@@ -1431,7 +1436,8 @@
         offer();
         // Not after a save that may have held: what was typed goes again as it was, to count once.
         if (refusal(failure)) cut();
-        paint(!refusal(failure));
+        unsure = refusal(failure) ? 0 : sent;
+        paint();
       },
       () => read(input),
     );
