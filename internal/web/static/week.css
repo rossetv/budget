@@ -1897,6 +1897,53 @@ input[type='text'].titleedit {
   background: var(--well);
   font: inherit;
   color: inherit;
+  text-align: inherit;
+}
+/* One ring, drawn inside the field so that nothing around it can cut the corners. */
+input[type='text'].titleedit:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+h1 input[type='text'].titleedit {
+  margin: 0;
+}
+/* In a row, where every other input lies unseen over the whole of it. */
+.way input[type='text'].titleedit {
+  position: relative;
+  z-index: 1;
+  display: block;
+  inset: auto;
+  margin: 0;
+  opacity: 1;
+  cursor: text;
+}
+.pencil {
+  position: relative;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: 0 -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--mute);
+}
+@media (hover: hover) {
+  .pencil:hover {
+    background: var(--well);
+    color: var(--ink);
+  }
+}
+.way:has(.titleedit:focus, .pencil:focus-visible) {
+  outline: 0;
+}
+.way:has(.titleedit:active, .pencil:active) {
+  scale: 1;
 }
 .bankname {
   font-size: 14px;
