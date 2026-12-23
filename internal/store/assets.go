@@ -132,7 +132,7 @@ func (s *Store) ChangeAsset(ctx context.Context, person model.Person, id string,
 				return model.ErrUnitsFixed
 			}
 		}
-		if a.Symbol != symbol {
+		if a.Symbol != symbol || a.Currency != currency {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM closes WHERE asset = ?`, id); err != nil {
 				return err
 			}

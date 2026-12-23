@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestAHoldingWithMovesKeepsItsUnitsCurrencyAndTicker(t *testing.T) {
 	} {
 		a := held
 		c.edit(&a)
-		if err := s.ChangeAsset(t.Context(), alex, id, a); err != c.want {
+		if err := s.ChangeAsset(t.Context(), alex, id, a); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}
@@ -125,7 +126,7 @@ func TestAHoldingWithMovesKeepsItsUnitsCurrencyAndTicker(t *testing.T) {
 	equal(t, rows(t, s.db, movesAndCloses), "1 0\n")
 }
 
-func TestAnotherTickerDropsTheClosesAndWhenTheyWereAsked(t *testing.T) {
+func TestAnotherTickerOrCurrencyDropsTheClosesAndWhenTheyWereAsked(t *testing.T) {
 	t.Parallel()
 	s, alex, _ := household(t)
 	held := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXWE.DEX", Currency: "EUR", Counted: 2e8, SetOn: "2027-02-01"}
@@ -139,6 +140,14 @@ func TestAnotherTickerDropsTheClosesAndWhenTheyWereAsked(t *testing.T) {
 	must(t, s.ChangeAsset(t.Context(), alex, id, held))
 	equal(t, rows(t, s.db, state), "1 1 2 3\n")
 	held.Symbol = "EXEM.DEX"
+	must(t, s.ChangeAsset(t.Context(), alex, id, held))
+	equal(t, rows(t, s.db, state), "0 0 0 0\n")
+
+	_, err = s.db.ExecContext(t.Context(), `INSERT INTO closes (asset, day, price) VALUES (?, '2027-01-04', 1)`, id)
+	must(t, err)
+	_, err = s.db.ExecContext(t.Context(), `UPDATE assets SET closes_asked = 1, weekly_at = 2, monthly_at = 3`)
+	must(t, err)
+	held.Currency = "USD"
 	must(t, s.ChangeAsset(t.Context(), alex, id, held))
 	equal(t, rows(t, s.db, state), "0 0 0 0\n")
 }
