@@ -931,6 +931,23 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   font-weight: 600;
 }
 
+/* A field with no figure that can be saved. */
+.gl-box.gl-bad,
+.gl-box.gl-bad:has(input:focus) {
+  box-shadow: 0 0 0 2px #d0381c;
+}
+.gl-pricerow.gl-bad,
+.gl-pricerow.gl-bad:focus-within {
+  border-color: #d0381c;
+}
+.gl-amtbox.gl-bad::after,
+.gl-amtbox.gl-bad:focus-within::after {
+  background: #d0381c;
+}
+.gl-sheet .money.gl-bad input {
+  border-color: #d0381c;
+}
+
 /* What a redraw took from someone else's change. */
 .gl-took {
   display: block;

@@ -36,8 +36,29 @@
   };
   const read = (input) => parseAmount(input.value, decimals());
 
-  // Takes only what can be read as a figure, and parts its thousands as it is typed, unless the person puts their
-  // own marks in.
+  // A field that holds no figure that can be saved is marked, and says why under it.
+  function right(input) {
+    input.removeAttribute('aria-invalid');
+    const box = input.parentNode;
+    box.classList.remove('gl-bad');
+    if (box.nextSibling?.classList?.contains('wrong')) box.nextSibling.remove();
+  }
+  function wrong(input, said) {
+    right(input);
+    input.setAttribute('aria-invalid', 'true');
+    input.parentNode.classList.add('gl-bad');
+    input.parentNode.after(h('small.wrong', { role: 'alert' }, said));
+  }
+  const isWrong = (input) => input.hasAttribute('aria-invalid');
+  // The same for a price of more than the app can hold.
+  function checkPrice(input, price) {
+    const most = G.priceOver(price);
+    if (most) wrong(input, `Up to ${money(most)}`);
+    return most ? 0 : price;
+  }
+
+  // Takes no letters or signs, and parts the thousands of a figure as it is typed, unless the person puts their own
+  // marks in. Digits and marks that make no figure stay as typed, marked: cut back, they could read as a smaller one.
   function figure(input, onTyped) {
     let was = input.value;
     let own = false;
@@ -48,9 +69,14 @@
       const grouping = !own && writeNumber(1.5, 1).includes('.');
       const typed = grouping ? input.value.replaceAll(',', '') : input.value;
       if (typed.trim() && !/^[.,]$/.test(typed) && parseAmount(typed, decimals()) === null) {
-        input.value = was;
+        if (!/^[\d.,\s\p{Sc}]+$/u.test(typed)) input.value = was;
+        else {
+          wrong(input, `Enter a number, such as ${writeNumber(1234.5, decimals())}.`);
+          onTyped(0);
+        }
         return;
       }
+      right(input);
       if (grouping && /^\d*(\.\d*)?$/.test(typed)) group(input, typed);
       onTyped(read(input) || 0);
     });
@@ -70,6 +96,7 @@
   }
   const figureInput = (attributes) => h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attributes });
 
+  const LAST_DAY = '9999-12-31';
   // A day field that shows its day as the app says it.
   function dayField(attributes) {
     const input = h('input', { type: 'date', ...attributes });
@@ -136,6 +163,8 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (busy) return;
+      const bad = $$('[aria-invalid]', form).find((input) => !input.closest('[hidden]'));
+      if (bad) return void shake(bad);
       const what = typed && JSON.stringify(typed());
       const request = kept && kept.what === what ? kept.request : make();
       if (!request) return;
@@ -266,7 +295,8 @@
 
     const input = figureInput({ name: 'saving', placeholder: '0', 'aria-label': `Each ${every}` });
     const part = h('small', { 'aria-live': 'polite' });
-    const date = h('input', { type: 'date', name: 'target', min: first, 'aria-label': 'Finish' });
+    // Without a most, a year of five or six digits can be typed.
+    const date = h('input', { type: 'date', name: 'target', min: first, max: LAST_DAY, 'aria-label': 'Finish' });
     const shown = h('span.shown');
     const count = h('small');
     const due = h('small.gl-due');
@@ -314,7 +344,7 @@
       const amount = used();
       let plan = held() || (remaining > 0 && amount > 0 ? G.finishFor(amount, remaining, goal) : null);
       if (!plan?.periods) plan = null; // too little to count, or nothing saves it as things stand
-      if (from !== input) input.value = amount ? written(amount) : '';
+      if (from !== input && !isWrong(input)) input.value = amount ? written(amount) : '';
       input.parentNode.classList.toggle('long', input.value.length > 7);
       if (from !== range) range.value = toPlace(amount);
       range.disabled = !remaining;
@@ -323,15 +353,18 @@
       range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
       shown.textContent = plan ? planDate(plan.date) : '–';
       shown.classList.toggle('blank', !plan);
-      count.textContent = plan ? G.count(plan.periods) : '';
+      count.textContent = plan && yearsOff(plan.date) <= 99 ? G.count(plan.periods) : '';
       part.textContent = amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
       due.replaceChildren(...(target && !(plan && plan.date === target) ? [marks.flag(), G.date(target)] : []));
       if (from !== date) date.value = target;
       paintChips(amount);
       // Without a date to show, an amount is still offered where it turns off or lowers what a goal saves.
-      onPick(!held() && (plan || (kept && (!amount || dateless))) ? { amount, target, date: plan?.date || '' } : null);
+      const offered = !held() && !isWrong(input) && (plan || (kept && (!amount || dateless)));
+      onPick(offered ? { amount, target, date: plan?.date || '' } : null);
     }
     function pick(amount, from) {
+      // What was picked takes the place of what could not be read.
+      if (from !== input) right(input);
       touched = true;
       chosen = amount;
       byDate = false;
@@ -352,6 +385,7 @@
       pick(Math.max(low(), Math.min(most(), used() + way * stepAt(used()))));
     });
     date.addEventListener('input', () => {
+      right(input);
       target = date.value && date.value < first ? first : date.value;
       touched = dated = true;
       if (target && remaining) chosen = G.amountFor(target, remaining, goal);
@@ -381,7 +415,7 @@
 
   // No budget to save from, or the other goals take all of it: money can still go in from Extra, now.
   function fromExtra({ onPut }) {
-    const extra = Math.max(0, data().extra);
+    const extra = () => Math.max(0, data().extra);
     const input = figureInput({ name: 'first', placeholder: '0', 'aria-label': 'Put in' });
     const label = h('span.gl-lab', { 'aria-live': 'polite' }, 'Put in');
     const after = h('b');
@@ -392,23 +426,24 @@
     );
     let price = 0;
     let amount = 0;
-    const most = () => Math.min(extra, price || extra);
+    const most = () => Math.min(extra(), price || extra());
     const paint = () => {
       const has = data().extra;
       after.replaceChildren(money(has), ...(amount && amount <= has ? [h('span.approx', ' → '), money(has - amount)] : []));
       input.parentNode.classList.toggle('long', input.value.length > 7);
       onPut(amount);
     };
+    // The label says so while what was typed is cut to the most.
     const cut = () => {
-      if (amount > most()) input.value = written((amount = most()));
+      const over = amount > most();
+      if (over) input.value = written((amount = most()));
+      label.textContent = over ? upTo(amount) : 'Put in';
     };
-    input.disabled = !extra;
+    input.disabled = !extra();
     input.addEventListener('focus', () => input.select());
     figure(input, (typed) => {
       amount = typed;
-      const over = amount > most();
       cut();
-      label.textContent = over ? upTo(amount) : 'Put in';
       paint();
     });
     box.update = (to) => {
@@ -417,7 +452,7 @@
       paint();
     };
     box.typed = () => amount;
-    box.refresh = paint;
+    box.refresh = () => box.update(price);
     return box;
   }
 
@@ -491,7 +526,7 @@
 
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Optional' });
     note.value = words.note || '';
-    const wanted = !planned && dayField({ name: 'target', min: d.today, 'aria-label': 'Date' });
+    const wanted = !planned && dayField({ name: 'target', min: d.today, max: LAST_DAY, 'aria-label': 'Date' });
 
     const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
     function paintPeople() {
@@ -626,11 +661,13 @@
     let timer = 0;
     function paintPrice() {
       clearTimeout(timer);
-      state.price = read(price) || 0;
+      state.price = typedPrice();
       plan.update(state.price);
       paintWay();
     }
-    figure(price, () => {
+    const typedPrice = () => (isWrong(price) ? 0 : read(price) || 0);
+    figure(price, (typed) => {
+      checkPrice(price, typed);
       price.parentNode.classList.toggle('long', price.value.length > 9);
       buyTried = false;
       clearTimeout(timer);
@@ -643,7 +680,7 @@
       form,
       go,
       () => {
-        if (state.price !== (read(price) || 0)) paintPrice(); // Enter can come before the rest is over
+        if (state.price !== typedPrice()) paintPrice(); // Enter can come before the rest is over
         if (!name.value.trim()) return void shake(name);
         if (!state.price) return void shake(price);
         dropGuess();
@@ -1108,6 +1145,7 @@
   function amountSheet({ goal, title, cap, verb, kind, source, preview, again }) {
     const code = data().currency.code;
     const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(cap(), true) });
+    const typedAmount = () => (isWrong(input) ? 0 : read(input));
     input.classList.add('gl-amt');
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
     const chips = h('.gl-chips');
@@ -1115,7 +1153,7 @@
     const from = h('.gl-src');
     // quiet leaves out what the typed amount would add: after a save that may have held, it may be in already.
     const paint = (quiet) => {
-      const v = read(input);
+      const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
       input.parentNode.classList.toggle('long', input.value.length > 8);
       prev.replaceChildren(...[preview?.(quiet !== true && v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
@@ -1138,7 +1176,7 @@
                 type: 'button',
                 onclick: () => {
                   input.value = written(v, true);
-                  $('.wrong', form)?.remove();
+                  right(input);
                   paint();
                 },
               },
@@ -1166,9 +1204,8 @@
         // The page may have read that it is gone since this opened.
         if (!G.goal(goal.id)) return void gone();
         const v = read(input);
-        $('.wrong', form)?.remove();
         if (v > 0 && v <= cap()) return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: G.token() }];
-        $('.gl-amtbox', form).after(h('small.wrong', { role: 'alert' }, `Up to ${money(cap())}`));
+        wrong(input, `Up to ${money(cap())}`);
         shake(input);
       },
       (_, __, sent) => done(sent),
@@ -1227,7 +1264,8 @@
     if (!then?.date) return h('b', G.pct(after));
     const was = G.finishWith(goal, 0);
     const sooner = was.periods - then.periods;
-    if (!sooner) return h('b', planDate(then.date));
+    // Past a lifetime there are no weeks worth counting.
+    if (!sooner || yearsOff(was.date) > 99) return h('b', planDate(then.date));
     return [
       h('s', planDate(was.date)),
       ' → ',
@@ -1259,8 +1297,9 @@
     let was = detailsOf(goal);
     const name = h('input', { type: 'text', name: 'name', maxlength: 40, autocomplete: 'off', value: was.name });
     const price = figureInput({ name: 'price', value: written(was.price) });
-    figure(price, () => {});
-    const target = dayField({ name: 'target', min: data().today, value: was.target || false, 'aria-label': 'Date' });
+    figure(price, (typed) => checkPrice(price, typed));
+    const value = was.target || false;
+    const target = dayField({ name: 'target', min: data().today, max: LAST_DAY, value, 'aria-label': 'Date' });
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', value: was.note });
     const grid = categoryGrid(was.category);
     const chosen = () => Number($('input:checked', grid)?.value || 0);
@@ -1286,7 +1325,15 @@
     // Each field as its input holds it, and as a goal's details would fill it.
     const controls = {
       name: [() => name.value, (d) => d.name, (v) => (name.value = v), (d) => d.name],
-      price: [() => price.value, (d) => written(d.price), (v) => (price.value = v), (d) => money(d.price)],
+      price: [
+        () => price.value,
+        (d) => written(d.price),
+        (v) => {
+          price.value = v;
+          right(price);
+        },
+        (d) => money(d.price),
+      ],
       target: [
         () => target.input.value,
         (d) => d.target,
@@ -1493,16 +1540,35 @@
 
   // ---- half and the full price
 
-  // The periods from the first money in to today, at least one.
-  function savedIn(goal) {
-    const first = goal.history.at(-1)?.day || data().today;
-    const days = { day: 1, week: 7, month: 30.44 }[data().every];
-    return Math.max(1, Math.round(daysBetween(first, data().today) / days));
+  // How long it took from the first money in to today, '' where there is nothing to say: all of it put in today, or
+  // part of its history not this person's to see.
+  async function savedIn(goal) {
+    let { history: entries } = goal;
+    if (goal.moreHistory) {
+      try {
+        ({ history: entries } = await G.act('GET', `/${goal.id}/moves`));
+      } catch {
+        return '';
+      }
+    }
+    // What is shown adds up to what is saved, give or take a translated digit, unless some of it is left out.
+    const sum = entries.reduce((total, entry) => total + entry.amount, 0);
+    if (!entries.length || Math.abs(sum - goal.saved) > entries.length) return '';
+    const days = daysBetween(entries.at(-1).day, data().today);
+    const each = { day: 1, week: 7, month: 30.44 }[data().every];
+    if (days >= each) return G.count(Math.round(days / each));
+    return days ? `${days} ${days === 1 ? 'day' : 'days'}` : '';
   }
 
   function fullPrice(goal) {
     const price = own(goal, goal.price);
     const total = (label, value) => h('div', h('dt', label), h('dd', value));
+    const took = h('dd');
+    const time = h('div', { hidden: true }, h('dt', 'Saved in'), took);
+    savedIn(goal).then((said) => {
+      took.textContent = said;
+      time.hidden = !said;
+    });
     const body = h(
       '.gl-win',
       h('.gl-sun', icons.sun()),
@@ -1510,7 +1576,7 @@
       h('p.gl-wname', goal.name),
       h(
         'dl.gl-totals',
-        total('Saved in', G.count(savedIn(goal))),
+        time,
         data().people.length > 1 && total('Owners', G.owners(goal, 'sm')),
       ),
       h('button.btn.white.wide', { type: 'button', onclick: () => bought(goal.id) }, h('span', 'Bought')),
