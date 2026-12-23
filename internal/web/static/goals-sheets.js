@@ -432,7 +432,7 @@
 
     const input = figureInput({ name: 'saving', placeholder: '0' });
     const part = h('small', { 'aria-live': 'polite' });
-    const count = h('small', { id: 'gl-finish' });
+    const count = h('small.gl-count', { id: 'gl-finish' });
     const date = targetField({
       label: 'Finish',
       cls: '.gl-box.gl-by',
@@ -498,12 +498,14 @@
     function paintFinish(amount, plan) {
       const asked = onTarget(amount, plan);
       const late = asked && plan ? Math.max(0, G.lateBy(target, plan.date)) : 0;
-      const text = asked ? G.fullDate(target) : plan ? planDate(plan.date) : '–';
+      const ends = plan && (yearsOff(plan.date) > 99 ? planDate(plan.date) : G.fullDate(plan.date));
+      const text = asked ? G.fullDate(target) : ends || '–';
       date.set(asked ? target : plan?.date || '', text);
       date.classList.toggle('long', text.length > 8);
       const near = plan && yearsOff(plan.date) <= 99;
       const said = late ? `${G.apart(late)} late` : near && G.count(plan.periods);
-      count.textContent = [said, asked && plan && plan.date !== target && planDate(plan.date)].filter(Boolean).join(' · ');
+      const parts = [said, asked && plan && plan.date !== target && ends].filter(Boolean);
+      count.replaceChildren(...parts.map((part, i) => h('span', i > 0 && h('i', '· '), part)));
       count.classList.toggle('gl-behind', late > 0);
       const flagged = target && !asked && plan?.date !== target;
       due.replaceChildren(...(flagged ? [marks.flag(), G.fullDate(target)] : []));

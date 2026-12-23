@@ -213,7 +213,8 @@
 }
 .gl-pair {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* A day with its year is longer than an amount. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 10px;
 }
 .gl-side {
@@ -293,7 +294,8 @@
 /* A day with its year. */
 .gl-by.long {
   gap: 4px;
-  font-size: 15px;
+  padding-inline: 10px;
+  font-size: 19px;
   letter-spacing: -0.3px;
 }
 .gl-by .shown {
@@ -309,6 +311,26 @@
   height: 18px;
   color: var(--mute);
 }
+/* The finish goes whole to a line of its own where the first has no room for it, and leaves its dot behind. */
+.gl-side .gl-count {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -12px;
+  clip-path: inset(0 0 0 12px);
+}
+.gl-count > :first-child {
+  padding-left: 12px;
+}
+.gl-count i {
+  display: inline-block;
+  width: 12px;
+  font-style: normal;
+  text-align: right;
+  white-space: pre;
+}
+.gl-count > * {
+  white-space: nowrap;
+}
 .gl-side small.gl-behind {
   color: var(--gl-late);
 }
@@ -318,12 +340,7 @@
   margin: 0 3px 0 -2px;
   vertical-align: -2px;
 }
-@media (max-width: 340px) {
-  .gl-by.long svg {
-    display: none;
-  }
-}
-/* A phone too narrow to show a month with its year, or a long figure, at their full size. */
+/* A phone too narrow to show a day with its year, or a long figure, at their full size. */
 @media (max-width: 385px) {
   .gl-planner {
     padding-inline: 10px;
@@ -337,9 +354,13 @@
   .gl-each {
     font-size: 21px;
   }
-  .gl-by:not(.long) {
+  .gl-by {
     gap: 3px;
     font-size: 17px;
+  }
+  .gl-by.long {
+    padding-inline: 6px;
+    font-size: 16px;
   }
   .gl-by svg {
     width: 14px;

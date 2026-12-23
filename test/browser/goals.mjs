@@ -2413,7 +2413,7 @@ export default async function goals(helpers) {
       await add('Tent', () => typeInto(page, EACH, '2000'));
       const dated = await add('Kayak', () => pickDay(page, TARGET, '2027-02-17'));
       expect(dated.finish <= '2027-02-17', `the day picked is missed: ${dated.finish}`);
-      // A far day is said by its month and year, which the narrowest phone has to hold whole.
+      // A far day is said whole, with its year, which the narrowest phone has to hold.
       await newGoal(page);
       await typeInto(page, '#sheet input[name=name]', 'Canoe');
       await typeInto(page, '#sheet input[name=price]', '8000');
@@ -2423,10 +2423,12 @@ export default async function goals(helpers) {
       await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
       const finish = () => page.run(`(({ textContent, scrollWidth, clientWidth }) => ({ textContent, cut: scrollWidth > clientWidth }))(document.querySelector('#sheet .gl-by .shown'))`);
       const far = await finish();
-      expect(/ \d{4}$/.test(far.textContent) && !far.cut, `the finish ${far.textContent} is ${far.cut ? 'cut off' : 'not a far one'}`);
+      expect(/^\d+ \w+ \d{4}$/.test(far.textContent) && !far.cut, `the finish ${far.textContent} is ${far.cut ? 'cut off' : 'not a far one'}`);
       await pickDay(page, TARGET, '2028-09-27');
       const picked = await finish();
       expect(picked.textContent === '27 Sept 2028' && !picked.cut, `the day picked reads ${picked.textContent}${picked.cut ? ', cut off' : ''}`);
+      const { count: last } = await planner(page);
+      expect(/^\d+ wk · \d+ \w+ \d{4}$/.test(last), `the last saving under it reads ${last}`);
       expect(!(await text(page, '.gl-frame')).includes('.00'), 'amounts in tenge show decimals');
       await finished(page);
     });
