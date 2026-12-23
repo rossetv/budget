@@ -323,6 +323,29 @@
   margin: 0 3px 0 -2px;
   vertical-align: -2px;
 }
+/* A phone too narrow to show a month with its year, or a long figure, at their full size. */
+@media (max-width: 385px) {
+  .gl-planner {
+    padding-inline: 10px;
+  }
+  .gl-pair {
+    gap: 8px;
+  }
+  .gl-box {
+    padding: 0 6px;
+  }
+  .gl-each {
+    font-size: 21px;
+  }
+  .gl-by {
+    gap: 3px;
+    font-size: 17px;
+  }
+  .gl-by svg {
+    width: 14px;
+    height: 14px;
+  }
+}
 .gl-sheet input.gl-range {
   display: block;
   width: 100%;
