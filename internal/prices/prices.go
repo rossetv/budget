@@ -518,6 +518,7 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 	}
 	for _, h := range due {
 		missed := false
+		var failure error
 		for _, part := range []struct {
 			lacking bool
 			of      func(context.Context, string, string, string, time.Time) ([]Close, error)
@@ -538,7 +539,7 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 				s.setRefused(key)
 				return errors.Join(failed, err)
 			}
-			if retry := h.Asset + " history"; errors.Is(err, model.ErrTooSoon) && !s.retried[retry].Equal(since) {
+			if retry := h.Asset + " history"; failure == nil && errors.Is(err, model.ErrTooSoon) && !s.retried[retry].Equal(since) {
 				s.retried[retry] = since
 				return errors.Join(failed, err)
 			}
@@ -546,14 +547,22 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 				failed, missed = err, true
 				continue
 			}
-			// A source that fails would take every call of the day, one holding after another.
 			if err != nil {
-				s.historyFailed = since
-				return errors.Join(failed, err, s.store.MarkHistoryTried(ctx, h, now))
+				failure = errors.Join(failure, err)
+				// It may be this one series that cannot be had, so the holding's other one is still tried.
+				if errors.Is(err, model.ErrPriceSource) {
+					continue
+				}
+				break
 			}
 			if err := part.save(ctx, h, closes, now); err != nil {
 				return err
 			}
+		}
+		// A source that fails would take every call of the day, one holding after another.
+		if failure != nil {
+			s.historyFailed = since
+			return errors.Join(failed, failure, s.store.MarkHistoryTried(ctx, h, now))
 		}
 		if missed {
 			if err := s.store.MarkHistoryTried(ctx, h, now); err != nil {
@@ -567,11 +576,11 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 // A look at a holding's price takes two calls at most, the search and the price.
 const lookCalls = 2
 
-// beforeRound gives the day a call made now is counted on, and whether the round after the one that began at
-// since is still to come on that day. The clock says it, as a pass may run past midnight.
+// beforeRound gives the day a call made now is counted on, and whether a round after the one that began at since
+// is still to come on it. The clock says it, as a pass may run past midnight, or sleep through more than a day.
 func (s *Service) beforeRound(since time.Time) (day model.Date, waiting bool) {
 	day = model.DateOf(s.now().UTC())
-	return day, day == model.DateOf(since.AddDate(0, 0, 1))
+	return day, day != model.DateOf(since)
 }
 
 // spare says whether a look leaves the next round what it needs of the same day's lookups, which start again

@@ -705,7 +705,7 @@ func TestCallsAreSpacedWhoeverMakesThem(t *testing.T) {
 	r.hold("EXA.DEX", "EXB.DEX")
 	r.known("EXA.DEX")
 	r.known("EXB.DEX")
-	r.reply = listed
+	r.reply = replies(days3, weeks, months)
 	ctx := context.Background()
 	done := make(chan struct{})
 	go func() { r.pass(ctx); close(done) }()
@@ -1276,46 +1276,57 @@ func (r *rig) priced(symbols ...string) {
 	}
 }
 
-// overMidnight answers as reply does, and moves the clock into the next day at the first call.
-func (r *rig) overMidnight(reply func(url.Values) string) {
+// Where the clock may stand once a pass begun before midnight makes its calls: just past it, or a day further on
+// for a machine that slept.
+var woken = []time.Time{
+	time.Date(2027, 2, 11, 0, 0, 10, 0, time.UTC),
+	time.Date(2027, 2, 12, 0, 1, 0, 0, time.UTC),
+}
+
+// overMidnight answers as reply does, and moves the clock from before midnight to woke at the first call.
+func (r *rig) overMidnight(woke time.Time, reply func(url.Values) string) {
 	r.now = time.Date(2027, 2, 10, 23, 59, 50, 0, time.UTC)
 	r.reply = func(q url.Values) string {
-		r.now = time.Date(2027, 2, 11, 0, 0, 10, 0, time.UTC)
+		r.now = woke
 		return reply(q)
 	}
 }
 
 func TestFirstLooksThatCrossMidnightLeaveTheNextRoundItsLookups(t *testing.T) {
 	t.Parallel()
-	r := newRig(t)
-	ctx := context.Background()
-	var old []string
-	for i := range 10 {
-		old = append(old, fmt.Sprintf("EX%02d.DEX", i))
-	}
-	r.priced(old...)
-	for i := range 8 {
-		r.holdFrom(noon.Add(time.Hour), fmt.Sprintf("EX%02d.DEX", 10+i))
-	}
-	r.overMidnight(replies(days3, weeks, months))
-	r.pass(ctx)
-	r.reply = replies([]string{"2027-02-10", "160"}, weeks, months)
-	r.now = time.Date(2027, 2, 11, 6, 0, 0, 0, time.UTC)
-	r.pass(ctx)
-	want := slices.Repeat([]string{"2027-02-10 160"}, 10)
-	if got := r.shown()[:10]; !slices.Equal(got, want) {
-		t.Fatalf("after the round, the older holdings show %q", got)
+	for _, woke := range woken {
+		r := newRig(t)
+		ctx := context.Background()
+		var old []string
+		for i := range 10 {
+			old = append(old, fmt.Sprintf("EX%02d.DEX", i))
+		}
+		r.priced(old...)
+		for i := range 8 {
+			r.holdFrom(noon.Add(time.Hour), fmt.Sprintf("EX%02d.DEX", 10+i))
+		}
+		r.overMidnight(woke, replies(days3, weeks, months))
+		r.pass(ctx)
+		r.reply = replies([]string{"2027-02-10", "160"}, weeks, months)
+		r.now = time.Date(2027, 2, woke.Day(), 6, 0, 0, 0, time.UTC)
+		r.pass(ctx)
+		want := slices.Repeat([]string{"2027-02-10 160"}, 10)
+		if got := r.shown()[:10]; !slices.Equal(got, want) {
+			t.Errorf("woken %v: the older holdings show %q", woke, got)
+		}
 	}
 }
 
 func TestHistoryStopsWhenAPassCrossesMidnight(t *testing.T) {
 	t.Parallel()
-	r := newRig(t)
-	r.priced("EXA.DEX", "EXB.DEX")
-	r.overMidnight(replies(days3, weeks, months))
-	r.pass(context.Background())
-	if got := r.made(); len(got) != 1 {
-		t.Fatalf("asked %v", got)
+	for _, woke := range woken {
+		r := newRig(t)
+		r.priced("EXA.DEX", "EXB.DEX")
+		r.overMidnight(woke, replies(days3, weeks, months))
+		r.pass(context.Background())
+		if got := r.made(); len(got) != 1 {
+			t.Errorf("woken %v: asked %v", woke, got)
+		}
 	}
 }
 
@@ -1363,8 +1374,9 @@ func (r *rig) history() []string {
 
 func TestASourceThatFailsIsAskedForNoMoreHistoryUntilTheNextRound(t *testing.T) {
 	t.Parallel()
-	// Too soon is tried once more on a later look, and only once.
-	for body, calls := range map[string]int{"down": 1, `{"Information":"` + burst + `"}`: 2} {
+	weekly, monthly := "TIME_SERIES_WEEKLY EXA.DEX", "TIME_SERIES_MONTHLY EXA.DEX"
+	// The holding's other series is still tried. Too soon is tried once more on a later look, and only once.
+	for body, want := range map[string][]string{"down": {weekly, monthly}, `{"Information":"` + burst + `"}`: {weekly, weekly}} {
 		r := newRig(t).keyed()
 		ctx := context.Background()
 		r.hold("EXA.DEX", "EXB.DEX")
@@ -1374,7 +1386,7 @@ func TestASourceThatFailsIsAskedForNoMoreHistoryUntilTheNextRound(t *testing.T) 
 		for range 4 {
 			r.pass(ctx)
 		}
-		if got := r.history(); !slices.Equal(got, slices.Repeat([]string{"TIME_SERIES_WEEKLY EXA.DEX"}, calls)) {
+		if got := r.history(); !slices.Equal(got, want) {
 			t.Errorf("%s: asked %v", body, got)
 		}
 		r.reply = replies(days3, weeks, months)
@@ -1384,9 +1396,62 @@ func TestASourceThatFailsIsAskedForNoMoreHistoryUntilTheNextRound(t *testing.T) 
 			t.Errorf("%s: in the next round, asked %v", body, r.history())
 		}
 		// The one that failed waits behind the one not tried.
-		if got := r.history()[calls]; got != "TIME_SERIES_WEEKLY EXB.DEX" {
+		if got := r.history()[len(want)]; got != "TIME_SERIES_WEEKLY EXB.DEX" {
 			t.Errorf("%s: the next round began with %s", body, got)
 		}
+	}
+}
+
+func TestAWeeklySeriesThatAlwaysFailsDoesNotKeepTheMonthlyOneAway(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.hold("EXA.DEX", "EXB.DEX")
+	r.known("EXA.DEX")
+	r.known("EXB.DEX")
+	ok := replies(days3, weeks, months)
+	r.reply = func(q url.Values) string {
+		if q.Get("function") == "TIME_SERIES_WEEKLY" {
+			return `{"Weekly Time Series":{}}`
+		}
+		return ok(q)
+	}
+	asked := 0
+	for day, want := range [][]string{
+		{"TIME_SERIES_WEEKLY EXA.DEX", "TIME_SERIES_MONTHLY EXA.DEX"},
+		{"TIME_SERIES_WEEKLY EXB.DEX", "TIME_SERIES_MONTHLY EXB.DEX"},
+		{"TIME_SERIES_WEEKLY EXA.DEX"},
+	} {
+		r.now = noon.Add(time.Duration(day) * 24 * time.Hour)
+		r.pass(ctx)
+		r.pass(ctx)
+		got := r.history()[asked:]
+		asked += len(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("day %d: asked %v", day, got)
+		}
+	}
+	if got := r.closesOf("1"); !slices.Contains(got, "2025-12-31 99") {
+		t.Errorf("the monthly closes are not kept: %v", got)
+	}
+}
+
+func TestASecondSeriesThatIsTooSoonAfterAFailedOneIsNotTriedAgain(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.hold("EXA.DEX")
+	r.known("EXA.DEX")
+	r.reply = func(q url.Values) string {
+		if q.Get("function") == "TIME_SERIES_MONTHLY" {
+			return `{"Information":"` + burst + `"}`
+		}
+		return historyAnswers("down")(q)
+	}
+	for range 3 {
+		r.pass(context.Background())
+	}
+	if got := r.history(); len(got) != 2 {
+		t.Fatalf("asked %v", got)
 	}
 }
 
