@@ -104,7 +104,7 @@
     const f = finishOf(g);
     const { today } = G.data();
     const fx = scale.x(f.date);
-    const late = f.kind === 'run' && (g.state === 'late' || g.state === 'over-date');
+    const late = f.kind === 'run' && !g.ready && (g.state === 'late' || g.state === 'over-date');
     const cut = late ? Math.max(0, daysBetween(today, g.target) / Math.max(1, daysBetween(today, f.date))) * 100 : 100;
     const share = shareOf(g);
     const barOf = (cls, fill, styles) => vars(h(`.gl-bar${cls}`, fill), styles);
@@ -197,8 +197,13 @@
       gain = g.periods - then.periods;
     }
     const days = daysBetween(o.first, o.last) + 1;
-    const said = days <= 1 ? 'Yesterday left ' : days <= 7 ? 'Last week left ' : 'Last month left ';
-    return { g, open, amount, after, gain, said, left: o.amount, first: o.first };
+    const span = days <= 1 ? 'yesterday' : days <= 7 ? 'last week' : 'last month';
+    // The offer is cut to what Extra holds and to what a goal still needs, so it is what the period left only
+    // where neither can have cut it and this goal takes all of it.
+    const sums = d.own || { extra: d.extra, leftover: o.amount };
+    const needed = Math.max(...open.map((one) => ownOf(one).price - ownOf(one).saved));
+    const all = amount === o.amount && sums.leftover < sums.extra && sums.leftover < needed;
+    return { g, open, amount, after, gain, span, all, first: o.first };
   }
 
   // What a button saves to a goal. A failure reads again, as the save may have held with its answer lost, which
@@ -224,7 +229,7 @@
 
   function offerCard(of) {
     if (!of) return null;
-    const { g, open, amount, gain, said, left, first } = of;
+    const { g, open, amount, gain, span, all, first } = of;
     const code = G.data().currency.code;
     const pour = () => {
       const what = `${g.id} ${amount} ${first}`;
@@ -284,7 +289,11 @@
     return h(
       'section.gl-offer',
       h('span.gl-lefticon', icons.in()),
-      h('span.gl-t', h('b', said, h('span.gl-num', money(left))), h('label.gl-to', h('span', g.name), icons.down(), pick)),
+      h(
+        'span.gl-t',
+        h('b', all ? `${span[0].toUpperCase()}${span.slice(1)} left ` : '', h('span.gl-num', money(amount)), all ? '' : ` from ${span}`),
+        h('label.gl-to', h('span', g.name), icons.down(), pick),
+      ),
       button,
     );
   }
@@ -317,8 +326,10 @@
   }
   const suggestion = (g) => h('span.gl-pill.gl-suggest', icons.plus(), `${money(g.suggested.amount)} /${G.unit()}`);
   const sharedBy = (g) => g.owners.length > 1 && G.owners(g);
+  // A goal Extra can pay for says Ready, and nothing of being early or late.
+  const stateOf = (g) => G.pill(g.ready && ['early', 'late', 'over-date'].includes(g.state) ? { ...g, state: 'no-plan' } : g);
   // A goal with no saving says how it could be saved for, and still that its date has gone.
-  const pills = (g, f) => h('span.gl-pills', f?.kind === 'ghost' ? [g.state === 'over-date' && G.pill(g), suggestion(g)] : G.pill(g));
+  const pills = (g, f) => h('span.gl-pills', f?.kind === 'ghost' ? [g.state === 'over-date' && G.pill(g), suggestion(g)] : stateOf(g));
 
   // A goal's card is one surface: its button is stretched over all of it, so it lights up and presses whole.
   const head = (g, ...parts) =>
@@ -326,7 +337,6 @@
 
   function nearCard(g, scale, of, how) {
     const f = finishOf(g);
-    const text = f.kind === 'ready' ? 'Today' : G.date(f.date);
     return h(
       `.gl-card${g.target >= G.data().today && g.target <= scale.end ? '' : '.gl-flat'}`,
       { 'data-goal': g.id },
@@ -334,7 +344,8 @@
         g,
         tile(g),
         h('span.gl-t', h('b', g.name), figures(g)),
-        h('span.gl-when', dateEl(g, text, f.kind === 'ghost' ? '.approx' : ''), pills(g, f), sharedBy(g)),
+        // One that only Extra could pay for has no day of its own: it says Ready.
+        h('span.gl-when', f.kind !== 'ready' && dateEl(g, G.date(f.date), f.kind === 'ghost' ? '.approx' : ''), pills(g, f), sharedBy(g)),
       ),
       h('.gl-under', { 'aria-hidden': 'true' }, lane(g, scale, { ...how, preview: of?.g.id === g.id && of.after })),
     );
@@ -351,7 +362,7 @@
         pills(g, f),
       ];
     } else if (place === 'never') {
-      right = h('span.gl-pill.gl-late', 'Not at this pace');
+      right = h('span.gl-pills', h('span.gl-pill.gl-late', 'Not at this pace'), g.ready && stateOf(g).filter((one) => one.matches('.gl-ready')));
       if (g.nearer) {
         const code = G.data().currency.code;
         const each = G.keeps(g, g.nearer);
@@ -413,7 +424,10 @@
       const cls = `${d.goals.length ? '.gl-alone' : ''}${d.goals.length && d.extra < 0 ? '.gl-neg' : ''}`;
       return { title: 'Extra', sub: goals, parts: [h(`.gl-big.gl-sum${cls}`, bigMoney(d.extra))] };
     }
-    const inside = near.filter((g) => finishOf(g).kind !== 'ghost');
+    // Each goal Ready today counts against the same Extra, so they are done today only if it holds them all.
+    const ready = near.filter((g) => finishOf(g).kind === 'ready');
+    const fit = ready.reduce((sum, g) => sum + g.price - g.saved, 0) <= d.extra;
+    const inside = near.filter((g) => finishOf(g).kind !== 'ghost' && (fit || finishOf(g).kind !== 'ready'));
     const latest = inside.map((g) => finishOf(g).date).sort().at(-1);
     const line = (label, value, cls = '') => h(`div${cls}`, h('dt', label), h('dd', value));
     const part = Math.min(1, d.saved / price);
@@ -423,7 +437,7 @@
       move(total, [filled(shown.part), filled(part)], { duration: 700 });
     }
     shown.part = part;
-    let big = [list.some((g) => placeOf(g) !== 'nodate') ? '1 yr+' : '–'];
+    let big = [list.some((g) => ['later', 'never'].includes(placeOf(g))) ? '1 yr+' : '–'];
     if (latest === d.today) big = ['Today'];
     else if (latest) big = [day(latest, { day: 'numeric', month: 'short' }), h('small', ` ${latest.slice(0, 4)}`)];
     const lines = [
