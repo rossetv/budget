@@ -251,24 +251,27 @@ func (w *work) known(day model.Date) (Close, bool) {
 	return w.closes[i-1], true
 }
 
-// period is the time after start up to end; false when there is no close before it, or nothing to say of it.
+// near is how many days a period's first or last close may be from where it begins or ends, for it to be that
+// period's figure.
+const near = 10
+
+// period is the time after start up to end; false without a close near its start, one inside it and, once it has
+// ended, one near its end.
 func (w *work) period(key string, start, end model.Date) (Period, bool) {
 	from, ok := w.known(start)
-	if !ok {
+	if !ok || from.Day.DaysTo(start.AddDays(1)) > near {
 		return Period{}, false
 	}
 	to, _ := w.known(min(end, w.Today))
+	if to.Day <= start || end != noEnd && to.Day.DaysTo(end) > near {
+		return Period{}, false
+	}
 	p := Period{Key: key, From: from.Day, To: to.Day, SoFar: end == noEnd}
 	if money, held := w.money(start, end); held {
 		c := w.cents(money)
 		p.Money = &c
 	}
-	// With no close since it began, how the price moved is not known.
-	if to.Day != from.Day {
-		p.Change = ratio(big.NewRat(int64(to.Price), 1), big.NewRat(int64(from.Price), 1))
-	} else if p.Money == nil || *p.Money == 0 {
-		return Period{}, false
-	}
+	p.Change = ratio(big.NewRat(int64(to.Price), 1), big.NewRat(int64(from.Price), 1))
 	return p, true
 }
 
@@ -290,7 +293,9 @@ func (w *work) money(start, end model.Date) (*big.Rat, bool) {
 
 func (w *work) years() []Period {
 	var out []Period
-	if from, ok := w.known(yearBefore(w.Today)); ok {
+	// These begin at a close, so how near it is to a year ago is judged here.
+	ago := yearBefore(w.Today)
+	if from, ok := w.known(ago); ok && from.Day.DaysTo(ago) <= near {
 		if p, ok := w.period("last-12", from.Day, noEnd); ok {
 			out = append(out, p)
 		}

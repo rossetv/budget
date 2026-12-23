@@ -97,7 +97,7 @@ func TestAViewerOfAHoldingIsToldNothingOfItsPurchasesAndSales(t *testing.T) {
 		return h.json(list), h.json(h.page(h.sam, id))
 	}
 	list, page := seen()
-	// As many units are held at the end as before. The April purchase would list that month, which has no close yet.
+	// As many units are held at the end as before.
 	h.add(id, buy("2026-04-01", 4*unit, 7_000_000), sell("2026-05-01", 2*unit, 9_000_000),
 		buy("2027-04-12", unit, 9_000_000), sell("2027-04-13", unit, 11_000_000))
 	if gotList, gotPage := seen(); gotList != list || gotPage != page {
@@ -108,7 +108,7 @@ func TestAViewerOfAHoldingIsToldNothingOfItsPurchasesAndSales(t *testing.T) {
 		t.Errorf("a viewer gets %s", page)
 	}
 	owner := h.page(h.alex, id)
-	if !slices.Contains(periodKeys(owner.Months), "2027-04") || owner.Own == nil || len(owner.Own.Moves) != 4 ||
+	if !slices.ContainsFunc(owner.Years, func(p model.SharePeriod) bool { return p.Money != nil }) || owner.Own == nil || len(owner.Own.Moves) != 4 ||
 		owner.Asset.Growth == nil || *owner.Asset.Growth == nil {
 		t.Errorf("the owner gets %s", h.json(owner))
 	}

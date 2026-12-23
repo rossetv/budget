@@ -100,7 +100,6 @@ func TestUnitsTypedBeforeAnyPurchaseAreUndatedAndKeepTheirWorth(t *testing.T) {
 	check(t, "growth, made", show(f.Growth)+" "+show(f.Made), "- -")
 	check(t, "provisional", f.Provisional, true)
 	check(t, "years", periods(f.Years), []string{
-		"last-12 2024-12-31..2026-01-30 3750 -",
 		"2026 2025-12-31..2026-01-30 1000 -",
 		"2025 2024-12-31..2025-12-31 2500 -",
 	})
@@ -209,26 +208,79 @@ func TestPeriodsGoFromTheCloseBeforeThem(t *testing.T) {
 		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-11-10", one, 1000, 0), sell("2025-11-20", one, 1300, 0)}},
 		Currency: eur,
 		// A year ago to the day has no close, so the last twelve months start at the one before it.
-		Closes: closes("2024-12-20", 500, "2025-10-31", 1000, "2025-11-28", 1200, "2025-12-31", 1500),
+		Closes: closes("2024-12-24", 500, "2025-09-30", 700, "2025-10-31", 1000, "2025-11-28", 1200, "2025-12-31", 1500),
 		Today:  "2025-12-31",
 	}
 	f := work1(t, in)
 	check(t, "years", periods(f.Years), []string{
-		"last-12 2024-12-20..2025-12-31 20000 300",
-		"2025 2024-12-20..2025-12-31 20000 300",
+		"last-12 2024-12-24..2025-12-31 20000 300",
+		"2025 2024-12-24..2025-12-31 20000 300",
 	})
 	check(t, "months", periods(f.Months), []string{
 		"2025-12 2025-11-28..2025-12-31 2500 -",
 		"2025-11 2025-10-31..2025-11-28 2000 300",
-		"2025-10 2024-12-20..2025-10-31 10000 -",
+		"2025-10 2025-09-30..2025-10-31 4286 -",
 	})
 }
 
-func TestAMonthWithNoCloseYetIsLeftOutUnlessSomethingWasDoneInIt(t *testing.T) {
+// weekly is a close each seventh day from one day up to another.
+func weekly(from, to model.Date) []Close {
+	var out []Close
+	for d := from; d <= to; d = d.AddDays(7) {
+		out = append(out, Close{d, price(1000)})
+	}
+	return out
+}
+
+func keys(ps []Period) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.Key)
+	}
+	return out
+}
+
+func TestAMonthWithNoCloseInItIsLeftOutThoughSomethingWasDoneInIt(t *testing.T) {
 	in := Input{Currency: eur, Closes: closes("2026-01-30", 1000, "2026-02-27", 1100), Today: "2026-03-02"}
-	check(t, "months", periods(work1(t, in).Months), []string{"2026-02 2026-01-30..2026-02-27 1000 -"})
 	in.Ledger.Moves = []model.ShareMove{buy("2026-03-02", one, 1150, 0)}
-	check(t, "months", periods(work1(t, in).Months)[:1], []string{"2026-03 2026-02-27..2026-02-27 - -50"})
+	check(t, "months", periods(work1(t, in).Months), []string{"2026-02 2026-01-30..2026-02-27 1000 -"})
+}
+
+func TestAPeriodTheSourceFellSilentInIsNotShownAsWhole(t *testing.T) {
+	f := work1(t, Input{Currency: eur, Today: "2026-12-23", Closes: weekly("2025-09-05", "2026-11-06")})
+	check(t, "months", keys(f.Months)[:2], []string{"2026-10", "2026-09"})
+	check(t, "years", keys(f.Years), []string{"last-12", "2026"})
+	check(t, "so far to", []model.Date{f.Years[0].To, f.Years[1].To}, []model.Date{"2026-11-06", "2026-11-06"})
+}
+
+func TestAPeriodNeedsACloseNearItsStartAndItsEnd(t *testing.T) {
+	// Nothing between 20 March and 17 July 2026.
+	in := Input{Currency: eur, Today: "2026-09-30",
+		Closes: append(weekly("2025-07-18", "2026-03-20"), weekly("2026-07-17", "2026-09-25")...)}
+	f := work1(t, in)
+	// March lacks its last eleven days, April to June have no close and July starts from March's.
+	check(t, "months", keys(f.Months)[:4], []string{"2026-09", "2026-08", "2026-02", "2026-01"})
+	check(t, "years", keys(f.Years), []string{"last-12", "2026"})
+
+	for first, want := range map[model.Date]int{"2025-09-20": 1, "2025-09-19": 0} {
+		in.Closes = closes(string(first), 1000, "2026-09-25", 1100)
+		n := 0
+		for _, k := range keys(work1(t, in).Years) {
+			if k == "last-12" {
+				n++
+			}
+		}
+		check(t, "last 12 months with a close "+string(first), n, want)
+	}
+}
+
+func TestAYearWithNoCloseYetIsLeftOut(t *testing.T) {
+	f := work1(t, Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2027-01-02", one, 900, 0)}},
+		Currency: eur, Today: "2027-01-02", Closes: weekly("2025-12-26", "2026-12-25"),
+	})
+	check(t, "years", keys(f.Years), []string{"last-12", "2026"})
+	check(t, "newest month", f.Months[0].Key, "2026-12")
 }
 
 func TestWithoutClosesOrAPriceTheFiguresAreAbsent(t *testing.T) {
@@ -390,11 +442,7 @@ func TestTheNewerOfTheLastCloseAndTheLatestPriceWinsAndTheLatestOnOneDay(t *test
 }
 
 func TestThirteenMonthsAreListedAndTheRunningOnesAreSoFar(t *testing.T) {
-	in := Input{Currency: eur, Today: "2026-01-15", Closes: closes("2024-11-29", 100)}
-	for d := model.Date("2024-12-15"); d <= in.Today; d = d.AddDays(31) {
-		in.Closes = append(in.Closes, Close{d, price(100)})
-	}
-	in.Closes = append(in.Closes, Close{"2026-01-10", price(100)})
+	in := Input{Currency: eur, Today: "2026-01-15", Closes: weekly("2024-11-29", "2026-01-15")}
 	f := work1(t, in)
 	var soFar []string
 	for _, p := range append(slices.Clone(f.Months), f.Years...) {
