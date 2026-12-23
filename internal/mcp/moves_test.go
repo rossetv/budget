@@ -43,6 +43,11 @@ func TestPurchasesAreAddedOnceAndAPreviewSavesNothing(t *testing.T) {
 		saved.Added[0].Row != 2 || saved.Added[0].ID == "" || !strings.Contains(said, "row 1") {
 		t.Errorf("again with one more: %s %+v", said, saved)
 	}
+	var again movesChanged
+	call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": first, "addEqual": true, "preview": true}, &again)
+	if len(again.Added) != 1 || len(again.AlreadyThere) != 0 {
+		t.Errorf("an equal one asked for: %+v", again)
+	}
 	// Both are before the day the ten were typed, so they are among the ten.
 	if saved.UnitsBefore != "10" || saved.UnitsAfter != "10" || len(saved.CoveredByCount) != 1 || saved.Holding.UnitsWithoutDate != "5" ||
 		saved.Holding.GrowthPercent != "+15.38" || saved.Holding.Paid.Amount != "52.00" {
@@ -60,6 +65,24 @@ func TestAMoveIsChangedAndRemovedAndTheCountSet(t *testing.T) {
 	call(t, sam, "change_share_move", map[string]any{"id": id, "move": move, "units": "4"}, &got)
 	if got.MoveBefore.Units != "3" || got.MoveAfter.Units != "4" || got.MoveAfter.Price.Amount != "10.00" || got.MoveAfter.Day != "2027-01-05" {
 		t.Errorf("change: %+v %+v", got.MoveBefore, got.MoveAfter)
+	}
+	stored := func() sharesAnswer {
+		var page sharesAnswer
+		call(t, sam, "get_shares", map[string]any{"id": id}, &page)
+		return page
+	}
+	for tool, args := range map[string]map[string]any{
+		"change_share_move": {"id": id, "move": move, "units": "9", "preview": true},
+		"set_share_count":   {"id": id, "units": "30", "preview": true},
+	} {
+		call(t, sam, tool, args, new(movesChanged))
+		if page := stored(); page.Moves[0].Units != "4" || page.Own.Count.Units != "10" {
+			t.Errorf("a preview of %s was saved: %+v %+v", tool, page.Moves, page.Own.Count)
+		}
+	}
+	call(t, sam, "set_share_count", map[string]any{"id": id, "clear": true, "preview": true}, new(movesChanged))
+	if count := stored().Own.Count; count == nil || count.Units != "10" {
+		t.Errorf("a preview of clearing was saved: %+v", count)
 	}
 	got = movesChanged{}
 	call(t, sam, "set_share_count", map[string]any{"id": id, "units": "20"}, &got)

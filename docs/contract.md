@@ -337,7 +337,7 @@ sent from 09:00 to 21:59 in the person's time zone.
 `get_plan`, `list_repeating_payments_for_plan`, `list_plan_line_payments`, `add_plan_lines`,
 `change_plan_line`, `remove_plan_line`, `tick_plan_line`, `get_shares`, `add_share_moves`,
 `change_share_move`, `remove_share_move` and `set_share_count` answer for the person alone, as the pages do.
-`add_share_moves` skips the rows already there, and the four writes take `preview`. `change_asset` refuses typed
+`add_share_moves` skips the rows already there unless it is given `addEqual`, and the four writes take `preview`. `change_asset` refuses typed
 units on a holding with purchases or sales.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.

@@ -282,7 +282,7 @@ func problemOf(err error) problem {
 	case errors.Is(err, model.ErrUnitsFixed):
 		return problem{Code: model.ProblemBadRequest, Field: "units", Message: "These shares have purchases or sales, so their units change only through those (add_share_moves, change_share_move, remove_share_move) or the count with its day (set_share_count)."}
 	case errors.Is(err, model.ErrTickerFixed):
-		return problem{Code: model.ProblemBadRequest, Field: "symbol", Message: "While shares have purchases or sales, their symbol and currency stay. The symbol can still be emptied, to type the price from now on."}
+		return problem{Code: model.ProblemBadRequest, Field: "symbol", Message: "While shares have purchases or sales, their symbol and currency stay. The symbol can still be emptied, to type the price from now on, but that deletes the price history and cannot be undone while they are there: ask the person first."}
 	case errors.As(err, &short):
 		return problem{Code: model.ProblemBadRequest, Message: fmt.Sprintf("Nothing was saved: the sale of %s units on %s would be left without them, as there were %s to sell on that day.",
 			unitsOf(short.Sale.Units), short.Sale.Day, unitsOf(short.Held))}

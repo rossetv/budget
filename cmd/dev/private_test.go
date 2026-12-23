@@ -273,7 +273,7 @@ var toolAnswers = map[string]toolAnswer{
 	"change_asset":                 {uncalled: named, args: "amount currency exchange id name price symbol units", probes: []probe{toolProbe("asset", `{"id":"{}","name":"Probe"}`)}},
 	"remove_asset":                 {uncalled: named, args: "id", probes: []probe{toolProbe("asset", `{"id":"{}"}`)}},
 	"get_shares":                   {args: "id", reads: []string{`{"id":"{holding}"}`}, probes: []probe{toolProbe("asset", `{"id":"{}"}`)}},
-	"add_share_moves": {args: "day fee id kind moves preview price units", probes: []probe{
+	"add_share_moves": {args: "addEqual day fee id kind moves preview price units", probes: []probe{
 		toolProbe("holding", `{"id":"{}","moves":[{"kind":"buy","day":"2027-02-01","units":"1","price":"1"}]}`),
 		toolProbe("holding", `{"id":"{}","moves":[{"kind":"buy","day":"2027-02-01","units":"1","price":"1"}],"preview":true}`),
 	}},
