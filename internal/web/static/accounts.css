@@ -92,10 +92,88 @@
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   column-gap: 10px;
 }
+/* The title keeps its place when the pictures make a second row under it. */
+.acc-page > .lead {
+  grid-template-rows: minmax(48px, auto);
+}
 .acc-page > .lead h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+.acc-pic {
+  position: relative;
+  padding: 0;
+  border: 0;
+  color: var(--blue);
+}
+button.acc-pic {
+  transition:
+    background 0.2s,
+    scale 0.3s var(--ease);
+}
+/* A finger needs more room than the tile takes. */
+button.acc-pic::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+button.acc-pic:active {
+  scale: 0.94;
+}
+@media (hover: hover) {
+  button.acc-pic:hover {
+    background: var(--tint);
+  }
+}
+.acc-name {
+  min-width: 0;
+}
+.acc-name > span,
+.acc-name > .titlebtn {
+  display: block;
+  max-width: 100%;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: center;
+  white-space: nowrap;
+}
+.acc-name .titleedit {
+  width: 190px;
+  max-width: 100%;
+}
+/* Across the whole lead, and no part of how wide its columns are, so that the title stays put. */
+.accicons {
+  grid-column: 1 / -1;
+  contain: inline-size;
+}
+/* The lead's fade would let what scrolls under it show through the pictures. */
+.acc-page > .lead:has(.accicons:not([hidden])) {
+  background: var(--paper);
+}
+.accicons .icongrid {
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 6px 0 14px;
+}
+.accicons .ico {
+  border-radius: 12px;
+}
+.accicons .ico svg {
+  width: 20px;
+  height: 20px;
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .acc-page > .lead {
+    grid-template-rows: minmax(40px, auto);
+  }
+  .accicons .ico {
+    aspect-ratio: auto;
+    height: 48px;
+  }
 }
 @container app (min-width:760px) and (min-height:560px) {
   .fig.acc-long {

@@ -1,7 +1,7 @@
 // The Accounts page, one account and who sees it.
 export default async function accounts({
   withState, everyLook, check, open, finished, expect, tap, snap, fits, asJson, failRequests, toastText,
-  quoted, backWord, inProfile, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type,
+  quoted, backWord, inProfile, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type, pressKey,
 }) {
   const groups = (page) =>
     page.run(`[...top_().querySelectorAll('.acc-list .reg-head h2')].map((h) => h.textContent)`);
@@ -104,7 +104,12 @@ export default async function accounts({
     await fits(page);
     await snap(page, 'member-accounts');
     await openAccount(page, 'Main account');
-    expect(await page.run(`(() => { const middle = (e) => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2; }; return Math.abs(middle(top_().querySelector('h1')) - middle(top_().querySelector('.lead'))) < 2; })()`), 'the title is off the middle');
+    // In the middle, unless the way back leaves no room for that beside the icon and the name.
+    expect(await page.run(`(() => {
+      const [lead, title, way] = ['.lead', '.lead h1', 'button.backto'].map((one) => top_().querySelector(one).getBoundingClientRect());
+      const room = (lead.width - title.width) / 2 > way.right - lead.left + 10;
+      return title.left >= way.right && title.right <= lead.right && (!room || Math.abs(title.left + title.right - lead.left - lead.right) < 4);
+    })()`), 'the title is off the middle');
     const main = await text(page);
     expect(main.includes('everyone sees it') && !main.includes('Who sees this account') && !main.includes('Whose account'), `Sam's page of Alex's account reads ${main.slice(0, 300)}`);
     await finished(page);
@@ -875,6 +880,202 @@ export default async function accounts({
         await back(page);
         await page.until(`heading_() === 'Accounts'`, 'Accounts');
       }
+      await finished(page);
+    }),
+  );
+
+  // ---- a name and an icon of the owner's own
+
+  const tile = `top_().querySelector('.lead h1 .acc-pic')`;
+  const nameButton = `top_().querySelector('.lead h1 .titlebtn')`;
+  const field = `top_().querySelector('.lead h1 .titleedit')`;
+  const pickers = `top_().querySelector('.lead .accicons')`;
+  const picture = (name) => `${pickers}.querySelector('input[value="${name}"]')`;
+  const drawn = (page, find, icon) => page.run(`${find}.querySelector('svg').outerHTML === kit.accIcon(${quoted(icon)}).outerHTML`);
+  const gridOpen = (page) => page.until(`!${pickers}.hidden && !${pickers}.classList.contains('folding')`, 'the pictures');
+  const gridShut = (page) => page.until(`${pickers}.hidden && ${tile}.getAttribute('aria-expanded') === 'false'`, 'the pictures folded away');
+  const headed = (page, name) => page.until(`heading_() === ${quoted(name)}`, `the title ${name}`);
+  const card = (page) => page.run(`top_().querySelector('.deck-head').innerText`);
+  // Opens the name's field, types in it and says how the typing ends.
+  async function rename(page, typed, end = 'Enter') {
+    await page.run(`${nameButton}.click()`);
+    await page.run(`${field}.value = ${quoted(typed)}`);
+    if (end === 'leave') await page.run(`${field}.blur()`);
+    else await pressKey(page, end);
+  }
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts the owner renames an account where its name stands, and the list follows', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const id = await idOf(page, 'Budget');
+      await openAccount(page, 'Budget');
+      expect((await page.run(`${nameButton}.getAttribute('aria-label')`)) === 'Rename Budget', 'the name has no spoken label');
+      expect(!(await card(page)).includes('The bank calls it'), 'an unnamed account says what the bank calls it');
+      await page.run(`${nameButton}.click()`);
+      expect(await page.run(`${field}.value === 'Budget' && ${field}.selectionEnd === 6 && ${field}.selectionStart === 0`), 'the name is not selected');
+      await pressKey(page, 'Escape');
+      expect(await page.run(`!${field} && heading_() === 'Budget'`), 'Escape did not only leave the field');
+
+      await rename(page, 'Holiday pot');
+      await page.until(`top_().querySelector('.deck-head').innerText.includes('The bank calls it Budget')`, 'the bank’s name');
+      await headed(page, 'Holiday pot');
+      expect((await server(page, id)).name === 'Holiday pot', 'the server has not the name');
+      await page.until(`document.activeElement === ${nameButton}`, 'the focus back on the name');
+
+      await rename(page, 'Rainy day', 'leave');
+      await headed(page, 'Rainy day');
+      await page.until(`fetch('/api/accounts/${encodeURIComponent(id)}').then((r) => r.json()).then((a) => a.name === 'Rainy day')`, 'saved on leaving');
+
+      // A read that answers while the name is half typed leaves the field as it is, and saves nothing.
+      await page.run(`${nameButton}.click()`);
+      await page.run(`${field}.value = 'Half ty'`);
+      await page.run(`budget.reread()`);
+      await page.settled();
+      expect(await page.run(`${field}?.value === 'Half ty' && document.activeElement === ${field}`), 'a redraw closed the field');
+      expect((await server(page, id)).name === 'Rainy day', 'a redraw saved half a name');
+      await pressKey(page, 'Escape');
+
+      await page.run('window.sent_ = window.fetch');
+      await failRequests(page, 'PATCH', encodeURIComponent(id));
+      await rename(page, 'Not kept');
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'why it was not saved');
+      expect(await page.run(`${field}?.value === 'Not kept'`), 'the typed name did not stay');
+      await pressKey(page, 'Escape');
+      await headed(page, 'Rainy day');
+      await page.run('window.fetch = window.sent_');
+
+      await back(page);
+      await page.until(`heading_() === 'Accounts' && !!${row('Rainy day')}`, 'the new name in the list');
+      await openAccount(page, 'Rainy day');
+      await rename(page, '');
+      await headed(page, 'Budget');
+      await page.until(`!top_().querySelector('.deck-head').innerText.includes('The bank calls it')`, 'the bank’s name gone from the card');
+      expect((await server(page, id)).name === 'Budget', 'clearing did not give the bank’s name back');
+      await finished(page, ['500']);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts the owner picks an icon from the pictures under the title', async () => {
+      const page = await open(dev.address, phone);
+      await openAccounts(page);
+      const id = await idOf(page, 'Budget');
+      await openAccount(page, 'Budget');
+      const icon = async () => (await server(page, id)).icon;
+      expect((await page.run(`${tile}.getAttribute('aria-label')`)) === 'Change the icon of Budget', 'the icon has no spoken label');
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      expect(await page.run(`${tile}.getAttribute('aria-expanded')`) === 'true', 'the tile does not say it is open');
+      expect(await page.run(`${pickers}.querySelectorAll('input').length`) === 21, 'not 21 pictures');
+      expect(await page.run(`document.activeElement === ${picture('card')} && ${picture('card')}.checked`), 'the current one is not marked and in focus');
+      await page.run(`${tile}.click()`);
+      await gridShut(page);
+
+      // An arrow key only passes over a picture: the tile shows it, and nothing is saved until Enter.
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      await pressKey(page, 'ArrowDown');
+      expect(await drawn(page, tile, 'bank'), 'the tile does not show the picture passed over');
+      await pressKey(page, 'Escape');
+      await gridShut(page);
+      expect(await page.run(`heading_() === 'Budget' && document.activeElement === ${tile}`), 'Escape did more than fold the pictures');
+      expect(await drawn(page, tile, 'card') && (await icon()) === 'card', 'a picture passed over was kept');
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      await pressKey(page, 'ArrowDown');
+      await pressKey(page, 'Enter');
+      await gridShut(page);
+      expect((await icon()) === 'bank', `the server has ${await icon()}`);
+
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      await page.run(`${picture('piggy')}.click()`);
+      await gridShut(page);
+      expect(await drawn(page, tile, 'piggy') && (await icon()) === 'piggy', 'the pick was not saved');
+
+      await failRequests(page, 'PATCH', encodeURIComponent(id));
+      await page.run(`${tile}.click()`);
+      await gridOpen(page);
+      await page.run(`${picture('car')}.click()`);
+      await page.until(`document.getElementById('toast').textContent.startsWith('Not saved.')`, 'why it was not saved');
+      expect(await drawn(page, tile, 'piggy') && await page.run(`${picture('piggy')}.checked`), 'the old icon did not stay');
+
+      await back(page);
+      await page.until(`heading_() === 'Accounts' && !!${row('Budget')}`, 'Accounts');
+      expect(await drawn(page, row('Budget'), 'piggy'), 'the list has not the icon');
+      // What could not be read says so.
+      await page.run(`(() => { const send = window.fetch; window.fetch = async (url, options) => {
+        const answer = await send(url, options);
+        if (!String(url).endsWith('/api/accounts')) return answer;
+        const found = await answer.json();
+        found.accounts.forEach((a) => (a.trouble = 'entries'));
+        return new Response(JSON.stringify(found), { headers: { 'Content-Type': 'application/json' } });
+      }; })()`);
+      await page.run(`budget.reread()`);
+      await page.until(`top_().innerText.includes('Its transactions could not be read, so they may be out of date')`, 'what could not be read');
+      await finished(page, ['500']);
+    }),
+  );
+
+  await everyLook('accounts the title stays put while the pictures are open', 'several-accounts', '', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await openAccounts(page);
+    await openAccount(page, 'Budget');
+    const where = () => page.run(`[${tile}, ${nameButton}].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join(); }).join(' ')`);
+    const before = await where();
+    expect(await page.run(`(() => { const a = ${tile}.getBoundingClientRect(), b = ${nameButton}.getBoundingClientRect(); return b.left - a.right >= 0 && b.left - a.right < 16; })()`), 'the icon is not beside the name');
+    await snap(page, 'account-titled');
+    await page.run(`${tile}.click()`);
+    await gridOpen(page);
+    await page.settled();
+    expect((await where()) === before, `the title moved from ${before} to ${await where()}`);
+    const tops = await page.run(`[...${pickers}.querySelectorAll('label.ico')].map((l) => Math.round(l.getBoundingClientRect().top))`);
+    expect(new Set(tops).size === 3 && tops.filter((top) => top === tops[0]).length === 7, `the pictures are not seven to a row: ${tops}`);
+    await fits(page);
+    await snap(page, 'account-icons');
+    await page.run(`${picture('gift')}.click()`);
+    await gridShut(page);
+    await page.run(`${nameButton}.click()`);
+    await fits(page);
+    await snap(page, 'account-renaming');
+    await pressKey(page, 'Escape');
+    await finished(page);
+  });
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts who does not own one sees its icon and name, and no controls', async () => {
+      const { path } = await account(dev, 'Dollar savings');
+      await did(dev, 'alex', path, 'PATCH', { name: 'Trip money', icon: 'plane' });
+      try {
+        const page = await openSam(dev);
+        await openAccounts(page);
+        await openAccount(page, 'Trip money');
+        expect(await drawn(page, tile, 'plane'), 'the owner’s icon is not shown');
+        expect(await page.run(`!top_().querySelector('.lead h1 button, .lead h1 input, .accicons input')`), 'there are controls in the title');
+        expect((await card(page)).includes('The bank calls it'), 'the bank’s name is not shown');
+        await finished(page);
+      } finally {
+        await signOut(dev);
+      }
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
+    check('accounts a long name is cut short on a narrow phone, and the way back stays whole', async () => {
+      const { path } = await account(dev, 'Budget');
+      const long = 'W'.repeat(30);
+      await did(dev, 'alex', path, 'PATCH', { name: long });
+      const page = await open(dev.address, { ...phone, width: 360 });
+      await openAccounts(page);
+      await openAccount(page, long);
+      const seen = await page.run(`(() => {
+        const way = top_().querySelector('button.backto'), name = ${nameButton}, mark = ${tile}.getBoundingClientRect();
+        return { whole: way.scrollWidth <= way.clientWidth && way.getBoundingClientRect().right <= mark.left, cut: name.scrollWidth > name.clientWidth, inside: name.getBoundingClientRect().right <= innerWidth };
+      })()`);
+      expect(seen.whole && seen.cut && seen.inside, `the title is ${JSON.stringify(seen)}`);
+      await fits(page);
+      await snap(page, 'account-long-name');
       await finished(page);
     }),
   );

@@ -27,6 +27,7 @@
       const since = a.read ? ` since ${dateWords(kit.localDay(a.read))}` : ' for more than a day';
       return `Not read${since}, so this may be out of date`;
     }
+    if (a.trouble === 'entries') return 'Its transactions could not be read, so they may be out of date';
     return '';
   };
   const rateNote = (a) => (a.rate_day ? `Converted at the rate of ${dateWords(a.rate_day)}` : '');
@@ -285,7 +286,7 @@
     return h(
       'button.reg',
       { type: 'button', 'data-go': `account/${a.id}`, onclick: () => budget.push('account', a.id) },
-      h('span.acc-tile', icons.check()),
+      h('span.acc-tile', kit.accIcon(a.icon)),
       h(
         'span.reg-text',
         h('span.reg-name', a.name),
@@ -624,9 +625,131 @@
     return a.why === 'currencies' ? 'Several' : 'No balance';
   }
 
+  // The icon and the name at the top of one account's page. Its owner changes either where it stands. The
+  // controls are built once and repainted, so that a read that answers late leaves an open field alone.
+  function accountTitle(p, screen) {
+    const path = `/api/accounts/${encodeURIComponent(p.id)}`;
+    const title = screen.querySelector('h1');
+    let now; // the account as last drawn
+    let saving = false;
+    const expanded = () => tile.getAttribute('aria-expanded') === 'true';
+    const show = (icon) => tile.replaceChildren(kit.accIcon(icon));
+    const fixed = h('span.caticon.acc-pic');
+    const tile = h('button.caticon.acc-pic', { type: 'button', 'aria-expanded': 'false', onclick: () => (expanded() ? close() : open()) });
+    const word = h('span');
+    const nameBox = h('span.acc-name');
+    const nameButton = h('button.titlebtn', { type: 'button', onclick: () => rename() }, word);
+    const grid = h('.accicons', { hidden: true });
+
+    function open() {
+      grid.replaceChildren(
+        kit.pictures({
+          names: kit.ACCOUNT_ICONS,
+          draw: kit.accIcon,
+          label: kit.accLabel,
+          radio: `accicon-${p.id}`,
+          group: 'Icon',
+          chosen: now.icon,
+          picked: pick,
+        }),
+      );
+      tile.setAttribute('aria-expanded', 'true');
+      kit.fold(grid, true);
+      grid.querySelector(':checked')?.focus({ preventScroll: true });
+    }
+
+    function close() {
+      const inside = grid.contains(document.activeElement);
+      tile.setAttribute('aria-expanded', 'false');
+      show(now.icon);
+      kit.fold(grid, false);
+      if (inside) tile.focus({ preventScroll: true });
+    }
+
+    // What was saved is drawn at once, and every page under this one reads again.
+    function changed(change) {
+      p.saved(p.id, change);
+      budget.reread();
+    }
+
+    // An arrow key only passes over a picture, which the tile shows without saving it.
+    async function pick(icon, chosen) {
+      if (saving) return;
+      if (!chosen) return show(icon);
+      if (icon === now.icon) return close();
+      saving = true;
+      try {
+        await api('PATCH', path, { icon });
+        changed({ icon });
+        close();
+      } catch (failure) {
+        notSaved(failure);
+        show(now.icon);
+        const old = grid.querySelector(`[value="${now.icon}"]`);
+        if (old) old.checked = true;
+      }
+      saving = false;
+    }
+
+    function rename() {
+      const own = now.bank_name || now.name;
+      kit.editInPlace({
+        holder: nameBox,
+        value: now.name,
+        own,
+        label: 'Account name',
+        save: async (name) => {
+          await api('PATCH', path, { name });
+          changed({ name: name || own, bank_name: name ? own : undefined });
+        },
+        back: () => nameButton,
+      });
+    }
+
+    function onKey(e) {
+      if (e.key !== 'Escape' || !expanded()) return;
+      // The app has its own Escape, which leaves the page.
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      tile.focus({ preventScroll: true });
+    }
+
+    return {
+      draw(a) {
+        now = a;
+        title.title = a.name;
+        word.textContent = a.name;
+        nameButton.setAttribute('aria-label', `Rename ${a.name}`);
+        tile.setAttribute('aria-label', `Change the icon of ${a.name}`);
+        const picture = a.mine ? tile : fixed;
+        if (!title.contains(picture)) {
+          title.replaceChildren(picture, nameBox);
+          title.after(grid);
+          p.el.addEventListener('keydown', onKey);
+        }
+        const named = a.mine ? nameButton : word;
+        // Put in again, the button would lose the focus it may have.
+        if (!(a.mine && nameBox.querySelector('.titleedit')) && nameBox.firstChild !== named) nameBox.replaceChildren(named);
+        if (!a.mine) {
+          tile.setAttribute('aria-expanded', 'false');
+          grid.hidden = true;
+        }
+        fixed.replaceChildren(kit.accIcon(a.icon));
+        if (!expanded()) show(a.icon);
+      },
+      gone() {
+        title.textContent = 'Account';
+        title.removeAttribute('title');
+        tile.setAttribute('aria-expanded', 'false');
+        grid.hidden = true;
+      },
+    };
+  }
+
   function accountPage(p, screen) {
     const id = encodeURIComponent(p.id);
-    const back = () => screen.querySelector('h1').textContent;
+    const heading = accountTitle(p, screen);
     let pages = 1; // of older transactions, read again together
     const entries = async () => {
       let all = [];
@@ -642,12 +765,10 @@
 
     function draw([a, { currency, entries: list, more }]) {
       p.who = { name: a.name, account: a };
-      const title = screen.querySelector('h1');
-      title.textContent = a.name;
-      title.title = a.name;
+      heading.draw(a);
       const others = (a.people || []).filter((one) => one.id !== a.owner);
       const card = [
-        h('.deck-head', h('b', 'Balance'), h('small', place(a))),
+        h('.deck-head', h('b', 'Balance'), h('small', place(a)), a.bank_name && h('small', `The bank calls it ${a.bank_name}`)),
         h(
           '.deck-fig',
           h(figureClass(figureOf(a)), figureOf(a)),
@@ -667,7 +788,7 @@
           {
             type: 'button',
             'data-go': 'sees/',
-            onclick: () => budget.whoSees(whoSeesAccount(a, back())),
+            onclick: () => budget.whoSees(whoSeesAccount(a, a.name)),
           },
           h('span.acc-faces', viewers.map((one) => face(one))),
           h(
@@ -735,9 +856,7 @@
       label: 'Balance',
       // Nothing of an account this person may no longer see stays, its name included.
       gone: () => {
-        const title = screen.querySelector('h1');
-        title.textContent = 'Account';
-        title.removeAttribute('title');
+        heading.gone();
         p.who = null;
       },
     });
