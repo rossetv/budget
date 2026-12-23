@@ -1,10 +1,32 @@
 export default async function home(helpers) {
-  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson } = helpers;
+  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen } = helpers;
 
   await withState('usual', '', async (dev) => {
     await check('home loads with no console error', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('home a key held down on a purchase presses once, whatever that opens or closes', async () => {
+      const page = await open(dev.address, computer);
+      await page.settled();
+      await openNewestPurchaseSheet(page, 'City Trams');
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await page.until(`!!document.querySelector('#sheet .catpick .search')?.offsetParent`, 'the categories');
+      await page.run(`document.querySelector('#sheet .catpick .search').focus()`);
+      await page.send('Input.insertText', { text: 'Held' });
+      await page.until(`!!document.querySelector('#sheet .catadd')`, 'the way to add it');
+      await holdKey(page, 'Enter', 900);
+      await page.settled();
+      expect(await page.run(`!!document.querySelector('#sheet .catsave')`), 'the form for a new category is gone');
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      expect(!categories.some((c) => c.name === 'Held'), 'a category was added that nobody confirmed');
+      await page.run(`document.querySelector('#sheet .shut').focus()`);
+      await holdKey(page, 'Enter', 1500);
+      expect(!(await sheetOpen(page)), 'the purchase closed is open again');
       await finished(page);
     });
   });

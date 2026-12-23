@@ -39,7 +39,7 @@ const STUBS = `
 `;
 
 export default async function goals(helpers) {
-  const { withState, check, open, finished, reload, phone, computer, fits, expect, pause, quoted, ask, pressKey, clickAt, focused, pickDay } = helpers;
+  const { withState, check, open, finished, reload, phone, computer, fits, expect, pause, quoted, ask, pressKey, holdKey, clickAt, focused, pickDay } = helpers;
   const { dismissal, dismissals, startsAtOnce } = helpers;
 
   const household = (state, checks) => withState(state, '', checks, DAY);
@@ -2523,6 +2523,64 @@ export default async function goals(helpers) {
       });
     });
   }
+
+  // ---- a key held down
+
+  async function hold(page, selector, words, ms, key = 'Enter') {
+    await page.run(`byText_(${quoted(selector)}, ${quoted(words)}).focus()`);
+    await holdKey(page, key, ms);
+    await page.settled();
+    await still(page);
+  }
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a key held down presses once, whatever the first press opens or draws', async () => {
+      const page = await goalsPage(dev, computer, { moving: true });
+      const [washing, desk] = [await named(dev, 'Washing machine'), await named(dev, 'Standing desk')];
+      const sent = [];
+      async function once(what, wrote, ends, ...held) {
+        const before = (await writes(page)).length;
+        await hold(page, ...held);
+        const now = await page.run(ends);
+        const more = (await writes(page)).length - before;
+        if (more !== wrote || !now) sent.push(`${what} wrote ${more} times${now ? '' : ' and led elsewhere'}`);
+        await page.run('budget.shut()');
+        await sheetGone(page);
+      }
+      const up = (selector) => `!!document.querySelector('#sheet:not([hidden]) ${selector}')`;
+      for (const [what, name, selector, ms] of [
+        ['Put in', 'put', 'form.gl-amtform', 900],
+        ['Take out', 'out', 'form.gl-amtform', 700],
+        ['Edit', 'edit', 'form.gl-edit', 900],
+        ['Bought', 'bought', 'form.gl-buy', 900],
+        ['Remove goal', 'remove', '.btn.danger', 900],
+      ]) {
+        await openGoal(page, washing);
+        await once(what, 0, up(selector), action(name), '', ms);
+      }
+      await openGoal(page, desk);
+      await once('Pause', 1, up('[data-k=pause]'), action('pause'), 'Pause', 900);
+      await openGoal(page, desk);
+      await once('an owner', 1, up('.gl-people'), '#sheet .gl-person', 'Sam', 900);
+      await openGoal(page, desk);
+      await once('Space on Edit', 0, up('form.gl-edit'), action('edit'), '', 900, 'Space');
+      await once('a card', 0, up('.gl-detail'), card(desk), '', 900);
+      await openGoal(page, desk);
+      await once('Close', 0, `document.getElementById('sheet').hidden`, '#sheet .shut', '', 1500);
+
+      await openGoal(page, desk);
+      await stub(page, 'PUT', `/${desk.id}`, 'fail', true);
+      await press(page, '#sheet .gl-person', 'Alex');
+      await marked(page);
+      await once('Retry', 1, up('.gl-failed'), RETRY, '', 900);
+      expect(!sent.length, sent.join(', '));
+
+      await newGoal(page);
+      await hold(page, '#sheet input[name=note]', '', 500, 'Space');
+      expect((await value(page, '#sheet input[name=note]')).length > 2, 'a space held in a field is typed once');
+      await finished(page);
+    });
+  });
 
   // ---- reading
 

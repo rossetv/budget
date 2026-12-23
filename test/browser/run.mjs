@@ -698,6 +698,19 @@ try {
       });
     }
   };
+  // Holds Enter or Space down on what has the focus, repeating as a keyboard does, and lets it go after so long.
+  const holdKey = async (page, name, ms) => {
+    const { vk, key, text } = { Enter: { vk: 13, key: 'Enter', text: '\r' }, Space: { vk: 32, key: ' ', text: ' ' } }[name];
+    const of = { key, code: name, windowsVirtualKeyCode: vk };
+    const until = Date.now() + ms;
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text, ...of });
+    await pause(250);
+    while (Date.now() < until) {
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text, autoRepeat: true, ...of });
+      await pause(30);
+    }
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...of });
+  };
   // Clicks at a point with a real mouse, as a person would.
   const clickAt = async (page, x, y) => {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -5064,7 +5077,7 @@ try {
     // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
     withState, everyLook, check, open, finished, reload, browser, phone, computer,
     // on a page
-    fits, expect, tap, pressKey, type, setField, dayFrom, typeDay, pickDay, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
+    fits, expect, tap, pressKey, holdKey, type, setField, dayFrom, typeDay, pickDay, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
