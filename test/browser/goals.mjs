@@ -754,6 +754,9 @@ export default async function goals(helpers) {
       const { balance } = (await week(dev)).period.now;
       await openAmount(page, desk, 'put');
       expect((await count(page, '#sheet .gl-chip')) === 3, 'the shares of what can go in are not offered');
+      await typeInto(page, AMOUNT, '50');
+      await shows(page, '#sheet .gl-prevline', 'sooner');
+      const promised = await text(page, '#sheet .gl-prevline b');
       await typeInto(page, AMOUNT, '200');
       const most = await page.run(`budget.goals.money(${before.extra})`);
       await shows(page, '#sheet .gl-upto', `Up to ${most}`);
@@ -767,8 +770,8 @@ export default async function goals(helpers) {
       const [[, , sent]] = await writes(page);
       expect(sent.amount === before.extra, `the button sends ${sent.amount}, with ${before.extra} in Extra`);
       await typeInto(page, AMOUNT, '50');
-      await shows(page, '#sheet .gl-prevline', 'sooner');
-      const promised = await text(page, '#sheet .gl-prevline b');
+      // The first may be in already, and then this adds nothing.
+      expect(!(await text(page, '#sheet .gl-prevline')).includes('sooner'), 'it promises a finish that may not come');
       await press(page, SUBMIT, 'Put in €50');
       await sheetGone(page);
       await page.until(`document.activeElement?.dataset.key === 'goal${desk.id}'`, 'focus back on the card');
