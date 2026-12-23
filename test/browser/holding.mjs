@@ -446,6 +446,13 @@ export default async function holding(helpers) {
     expect((await described()).startsWith('Price of '), `a filled price is described as ${await described()}`);
     await put(page, '[aria-label="Price of one, row 1"]', '100');
     expect((await described()) === '', `a typed price is still described as ${await described()}`);
+    // Bought before the sales, which leave half a unit of the first row and all of the second.
+    for (const [row, day, units] of [[1, '2024-01-02', 9], [2, '2024-01-03', 1]]) {
+      await put(page, `[aria-label="Day, row ${row}"]`, day);
+      await put(page, `[aria-label="How many, row ${row}"]`, units);
+      await put(page, `[aria-label="Price of one, row ${row}"]`, '100');
+    }
+    await summed(page, `1.5 units of them are still yours. You paid ${await moneyWords(page, 15000)} for those.`);
     await finished(page);
   });
 

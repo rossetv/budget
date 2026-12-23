@@ -18,6 +18,9 @@
   const purchases = (n) => `${n} ${n === 1 ? 'purchase' : 'purchases'}`;
   // A number of units, as unitsOf writes it, without the word.
   const bare = (units) => (units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 });
+  // Of purchases partly sold: what is left, and what was paid for that, where it is known.
+  const stillYours = (left, paid, money) =>
+    `${unitsOf(left)} of them are still yours.${paid === null ? '' : ` You paid ${money(paid)} for those.`}`;
   const percent = (g) => `${g < 0 ? '−' : '+'}${(Math.abs(g) / 100).toFixed(1)}%`;
   const tone = (n) => (n < 0 ? 'mv-down' : 'mv-up');
 
@@ -315,10 +318,7 @@
         head = `You paid ${money.money(all)}`;
         if (!after.left) texts.push('These units are all sold since.');
         else {
-          if (after.left < after.units) {
-            const paid = after.paid === null ? '' : ` You paid ${money.money(after.paid)} for those.`;
-            texts.push(`${unitsOf(after.left)} of them are still yours.${paid}`);
-          }
+          if (after.left < after.units) texts.push(stillYours(after.left, after.paid, money.money));
           texts.push(
             after.worth === null
               ? 'What it is worth now is not known.'
@@ -663,7 +663,10 @@
       const kept = added.filter((move) => move.left);
       const texts = [];
       if (!kept.length) texts.push('These units are all sold since.');
-      else if (added.some((move) => move.left < move.units)) texts.push('Some of these units are sold since.');
+      else if (added.some((move) => move.left < move.units)) {
+        const paid = kept.some((move) => move.paid === null) ? null : total(kept, (move) => move.paid);
+        texts.push(stillYours(total(kept, (move) => move.left), paid, money.money));
+      }
       if (kept.some((move) => move.worth === null)) texts.push('What they are worth now is not known.');
       else if (kept.length) {
         texts.push(
