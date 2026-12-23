@@ -32,6 +32,12 @@ const ProbeSymbol = "IBM"
 // Micros is a price in millionths of a unit of its currency.
 type Micros int64
 
+// Close is the price a share closed at on a day.
+type Close struct {
+	Day   Date
+	Price Micros
+}
+
 // Listing is one share on one exchange, as a search gives it.
 type Listing struct {
 	Symbol   string `json:"symbol"`
@@ -63,6 +69,15 @@ type FirstLook struct {
 	Owner  int64
 	Symbol string
 	Made   time.Time
+}
+
+// HistoryLook is a holding whose weekly or monthly closes are still to be fetched.
+type HistoryLook struct {
+	Asset   string
+	Listing Listing // its symbol and, as the source writes it, the currency
+	Made    time.Time
+	Weekly  bool // still to be fetched
+	Monthly bool
 }
 
 type KeyState string
@@ -111,9 +126,21 @@ type PriceStore interface {
 	DropUnheld(ctx context.Context) error
 	// FirstLooks gives the assets made since the round began then that were not looked up yet, oldest first.
 	FirstLooks(ctx context.Context, round time.Time) ([]FirstLook, error)
-	// SaveFirst keeps what a first look gave on that asset alone, a price or none, and ends its wait. An asset
-	// removed, made anew or given one meanwhile is left as it is.
-	SaveFirst(ctx context.Context, f FirstLook, p PriceRow) error
+	// SaveFirst keeps what a first look gave on that asset alone, a price or none and its daily closes, and ends
+	// its wait. An asset removed, made anew or given one meanwhile is left as it is.
+	SaveFirst(ctx context.Context, f FirstLook, p PriceRow, daily ...Close) error
+	// SaveDaily gives a round's closes, oldest first, to each asset of symbol made by then. One whose closes end
+	// before these begin has days missing, so its weekly and monthly closes are due again.
+	SaveDaily(ctx context.Context, symbol string, round time.Time, closes []Close) error
+	// HistoryDue gives the assets that lack weekly or monthly closes, have a known listing and were not tried
+	// since the round began then: longest untried first, then oldest.
+	HistoryDue(ctx context.Context, round time.Time) ([]HistoryLook, error)
+	// SaveWeekly and SaveMonthly add the closes to that asset alone and end its wait for that series. An asset
+	// removed or made anew meanwhile gets nothing.
+	SaveWeekly(ctx context.Context, h HistoryLook, closes []Close, at time.Time) error
+	SaveMonthly(ctx context.Context, h HistoryLook, closes []Close, at time.Time) error
+	// MarkHistoryTried keeps that the asset's history could not be had, so it waits for the next round.
+	MarkHistoryTried(ctx context.Context, h HistoryLook, at time.Time) error
 	PriceKey(ctx context.Context) (PriceKey, error)
 	SetPriceKey(ctx context.Context, k PriceKey) error
 	RemovePriceKey(ctx context.Context) error

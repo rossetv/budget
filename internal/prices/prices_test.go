@@ -116,6 +116,13 @@ func (r *rig) made() []string {
 	return slices.Clone(r.calls)
 }
 
+// looked is made without the calls for price history, which follow the looks for prices.
+func (r *rig) looked() []string {
+	return slices.DeleteFunc(r.made(), func(call string) bool {
+		return strings.HasPrefix(call, "TIME_SERIES_WEEKLY") || strings.HasPrefix(call, "TIME_SERIES_MONTHLY")
+	})
+}
+
 func (r *rig) row(symbol string) model.PriceRow {
 	r.t.Helper()
 	rows, err := r.db.HeldSymbols(context.Background(), noon.AddDate(1, 0, 0))
@@ -418,8 +425,8 @@ func TestAFirstLookThatIsTooSoonIsTriedOnceMore(t *testing.T) {
 		for range 4 {
 			r.pass(ctx)
 		}
-		if got := r.shown(); !slices.Equal(got, []string{want}) || len(r.made()) != 3 {
-			t.Errorf("too soon %d times: shows %q after %v", tooSoon, got, r.made())
+		if got := r.shown(); !slices.Equal(got, []string{want}) || len(r.looked()) != 3 {
+			t.Errorf("too soon %d times: shows %q after %v", tooSoon, got, r.looked())
 		}
 	}
 }
@@ -592,7 +599,7 @@ func TestASymbolTheSourceDroppedIsAskedOnceADay(t *testing.T) {
 		r.pass(context.Background())
 		r.now = r.now.Add(time.Hour)
 	}
-	if got := r.made(); !slices.Equal(got, []string{"TIME_SERIES_DAILY EXAGONE.DEX", "TIME_SERIES_DAILY EXBF.AMS"}) {
+	if got := r.looked(); !slices.Equal(got, []string{"TIME_SERIES_DAILY EXAGONE.DEX", "TIME_SERIES_DAILY EXBF.AMS"}) {
 		t.Fatalf("asked %v", got)
 	}
 	if r.row("EXBF.AMS").Price != 138_200_000 {
@@ -709,7 +716,7 @@ func TestCallsAreSpacedWhoeverMakesThem(t *testing.T) {
 	<-done
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.at) != 3 {
+	if len(r.at) != 3+4 { // each holding's history too
 		t.Fatalf("made %v", r.calls)
 	}
 	for i := 1; i < len(r.at); i++ {
@@ -786,8 +793,8 @@ func TestAPickWithNoLookupsLeftStillTellsTheLoopItsCurrency(t *testing.T) {
 	_, err := r.Price(alex, "EXBD.LON")
 	r.holdFrom(noon, "EXBD.LON")
 	r.pass(context.Background())
-	if !errors.Is(err, model.ErrNoLookups) || !slices.Equal(r.made()[2:], []string{"TIME_SERIES_DAILY EXBD.LON"}) || !slices.Equal(r.shown(), []string{"2027-02-09 1"}) {
-		t.Fatalf("got %v, %v, %q", err, r.made(), r.shown())
+	if !errors.Is(err, model.ErrNoLookups) || !slices.Equal(r.looked()[2:], []string{"TIME_SERIES_DAILY EXBD.LON"}) || !slices.Equal(r.shown(), []string{"2027-02-09 1"}) {
+		t.Fatalf("got %v, %v, %q", err, r.looked(), r.shown())
 	}
 }
 
@@ -888,9 +895,9 @@ func TestWhatOnePersonLooksUpSparesNobodyElseALookup(t *testing.T) {
 	}
 	// asked says how many calls the source gets from here on.
 	asked := func(do func()) int {
-		before := len(r.made())
+		before := len(r.looked())
 		do()
-		return len(r.made()) - before
+		return len(r.looked()) - before
 	}
 	price := func(who context.Context) func() {
 		return func() {
@@ -944,14 +951,14 @@ func TestAHoldingGetsThePriceItsOwnerWasShownWithNoSecondLookup(t *testing.T) {
 		t.Fatalf("shown another's price: %q", got)
 	}
 	pick(alex)
-	before := len(r.made())
+	before := len(r.looked())
 	if err := r.KeepShown(sam); err != nil || r.shown()[0] != "" {
 		t.Fatalf("another's request priced it: %q, %v", r.shown(), err)
 	}
 	add()
 	r.pass(ctx)
-	if got := r.shown(); !slices.Equal(got, []string{"2027-02-09 150", "2027-02-09 150"}) || len(r.made()) != before {
-		t.Fatalf("shows %q after %v", got, r.made()[before:])
+	if got := r.shown(); !slices.Equal(got, []string{"2027-02-09 150", "2027-02-09 150"}) || len(r.looked()) != before {
+		t.Fatalf("shows %q after %v", got, r.looked()[before:])
 	}
 	r.now = r.now.Add(shownFor)
 	add()
@@ -1032,12 +1039,12 @@ func TestAHoldingAddedAfterItsPickIsPricedAtTheNextLook(t *testing.T) {
 		r.pass(ctx) // between the pick and the adding
 		r.holdFrom(r.now, "EXBD.LON")
 		r.reply = func(url.Values) string { return c.reply }
-		before := len(r.made())
+		before := len(r.looked())
 		for range 3 {
 			r.now = r.now.Add(time.Minute)
 			r.pass(ctx)
 		}
-		if got := r.made()[before:]; !slices.Equal(got, []string{"TIME_SERIES_DAILY EXBD.LON"}) {
+		if got := r.looked()[before:]; !slices.Equal(got, []string{"TIME_SERIES_DAILY EXBD.LON"}) {
 			t.Fatalf("%s: after the adding, asked %v", name, got)
 		}
 		if got := r.shown(); !slices.Equal(got, []string{c.shown}) {
@@ -1065,4 +1072,205 @@ func TestTheLoopFindsAHoldingAddedWhileItRuns(t *testing.T) {
 	wait() // the stand-in, while nothing is held
 	r.holdFrom(noon, "EXBF.AMS")
 	wait() // what it is listed in
+}
+
+// replies answers each of the three series with its closes, given as day and price in turn.
+func replies(daily, weekly, monthly []string) func(url.Values) string {
+	return func(q url.Values) string {
+		of, field := daily, "Time Series (Daily)"
+		switch q.Get("function") {
+		case "TIME_SERIES_WEEKLY":
+			of, field = weekly, "Weekly Time Series"
+		case "TIME_SERIES_MONTHLY":
+			of, field = monthly, "Monthly Time Series"
+		case "SYMBOL_SEARCH":
+			return fmt.Sprintf(`{"bestMatches":[{"1. symbol":%q,"8. currency":"EUR"}]}`, q.Get("keywords"))
+		}
+		var rows []string
+		for i := 0; i < len(of); i += 2 {
+			rows = append(rows, fmt.Sprintf(`%q:{"4. close":%q}`, of[i], of[i+1]))
+		}
+		return fmt.Sprintf(`{%q:{%s}}`, field, strings.Join(rows, ","))
+	}
+}
+
+var (
+	days3  = []string{"2027-02-05", "136", "2027-02-08", "137", "2027-02-09", "138"}
+	weeks  = []string{"2026-01-02", "100", "2027-02-05", "136"}
+	months = []string{"2025-12-31", "99", "2027-01-29", "130"}
+)
+
+// closesOf is each close the holding has, as its day and price.
+func (r *rig) closesOf(asset string) []string {
+	r.t.Helper()
+	all, err := r.db.Closes(context.Background(), model.Person{ID: 1}, asset)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, c := range all {
+		out = append(out, fmt.Sprintf("%s %d", c.Day, c.Price/1_000_000))
+	}
+	return out
+}
+
+func (r *rig) hasHistory(asset string) bool {
+	r.t.Helper()
+	has, err := r.db.HasHistory(context.Background(), model.Person{ID: 1}, asset)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return has
+}
+
+func TestTheRoundsSeriesGoesToEachHoldingOfTheSymbol(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.hold("EXBF.AMS", "EXBF.AMS")
+	r.known("EXBF.AMS")
+	r.reply = replies(days3, nil, nil)
+	r.pass(context.Background())
+	want := []string{"2027-02-05 136", "2027-02-08 137", "2027-02-09 138"}
+	for _, asset := range []string{"1", "2"} {
+		if got := r.closesOf(asset); !slices.Equal(got, want) {
+			t.Errorf("holding %s has %v", asset, got)
+		}
+	}
+	if got := r.row("EXBF.AMS"); got.Price != 138_000_000 || got.Day != "2027-02-09" {
+		t.Errorf("the price is %+v", got)
+	}
+}
+
+func TestAHoldingAddedSinceTheRoundGetsNothingFromIt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.hold("EXBF.AMS")
+	r.known("EXBF.AMS")
+	r.reply = bursting(1)
+	r.pass(ctx) // came too soon, so the round asks for it again a minute later
+	r.holdFrom(noon.Add(time.Second), "EXBF.AMS")
+	asked := 0
+	r.reply = func(q url.Values) string {
+		if asked++; asked > 1 {
+			return "down"
+		}
+		return replies(days3, nil, nil)(q)
+	}
+	r.now = noon.Add(time.Minute)
+	r.pass(ctx)
+	if old, added := r.closesOf("1"), r.closesOf("2"); len(old) != 3 || len(added) != 0 {
+		t.Fatalf("the older has %v, the added %v", old, added)
+	}
+}
+
+func TestARoundNeverPutsAnOlderCloseInPlaceOfANewerPrice(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.hold("EXBF.AMS")
+	r.known("EXBF.AMS")
+	r.reply = replies(days3, weeks, months)
+	r.pass(ctx)
+	r.now = noon.Add(24 * time.Hour)
+	r.reply = replies(days3[:4], weeks, months)
+	r.pass(ctx)
+	if got := r.row("EXBF.AMS"); got.Price != 138_000_000 || got.Day != "2027-02-09" {
+		t.Fatalf("the price is %+v", got)
+	}
+}
+
+func TestAFirstLooksSeriesGoesToThatHoldingAlone(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.reply = replies(days3, weeks, months)
+	r.pass(ctx) // today's round
+	r.holdFrom(noon, "EXBF.AMS")
+	r.pass(ctx)
+	r.holdFrom(noon.Add(time.Minute), "EXBF.AMS")
+	r.reply = down
+	r.now = noon.Add(2 * time.Minute)
+	r.pass(ctx)
+	if first, second := r.closesOf("1"), r.closesOf("2"); len(first) != 6 || len(second) != 0 {
+		t.Fatalf("the first has %v, the second %v", first, second)
+	}
+}
+
+func TestHistoryComesAfterThePricesOneHoldingAtATimeWhileThereIsSpare(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	// Two hold the same fund: its price is asked for once, its history for each.
+	r.hold("EXA.DEX", "EXA.DEX")
+	r.known("EXA.DEX")
+	r.reply = replies(days3, weeks, months)
+	r.pass(ctx)
+	want := []string{
+		"TIME_SERIES_DAILY EXA.DEX",
+		"TIME_SERIES_WEEKLY EXA.DEX", "TIME_SERIES_MONTHLY EXA.DEX",
+		"TIME_SERIES_WEEKLY EXA.DEX", "TIME_SERIES_MONTHLY EXA.DEX",
+	}
+	if got := r.made(); !slices.Equal(got, want) || !r.hasHistory("1") || !r.hasHistory("2") {
+		t.Fatalf("asked %v", got)
+	}
+}
+
+func TestHistoryLeavesTheNextRoundItsLookups(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.reply = replies(days3, weeks, months)
+	for _, symbol := range []string{"EXA.DEX", "EXB.DEX", "EXC.DEX", "EXD.DEX", "EXE.DEX", "EXF.DEX"} {
+		r.hold(symbol)
+		r.known(symbol)
+	}
+	// Caught up after midnight, so the round at 06:00 takes six of the same day's fifteen.
+	r.now = time.Date(2027, 2, 11, 1, 0, 0, 0, time.UTC)
+	r.pass(context.Background())
+	if got := len(r.made()); got != 6+3 {
+		t.Fatalf("made %d calls: %v", got, r.made())
+	}
+}
+
+func TestASeriesThatFailedIsTheOnlyOneAskedAgainAndNotBeforeTheNextRound(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.hold("EXBF.AMS")
+	r.known("EXBF.AMS")
+	ok := replies(days3, weeks, months)
+	r.reply = func(q url.Values) string {
+		if q.Get("function") == "TIME_SERIES_MONTHLY" {
+			return unknown
+		}
+		return ok(q)
+	}
+	r.pass(ctx)
+	r.pass(ctx)
+	if got := r.made(); len(got) != 3 || r.hasHistory("1") {
+		t.Fatalf("in the first round, asked %v", got)
+	}
+	r.reply = ok
+	r.now = noon.Add(24 * time.Hour)
+	r.pass(ctx)
+	if got := r.made()[3:]; !slices.Equal(got, []string{"TIME_SERIES_DAILY EXBF.AMS", "TIME_SERIES_MONTHLY EXBF.AMS"}) || !r.hasHistory("1") {
+		t.Fatalf("in the next, asked %v", got)
+	}
+}
+
+func TestDaysMissingBeforeANewSeriesMakeTheHistoryDueAgain(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.hold("EXBF.AMS")
+	r.known("EXBF.AMS")
+	r.reply = replies(days3, weeks, months)
+	r.pass(ctx)
+	r.now = noon.Add(200 * 24 * time.Hour)
+	r.reply = replies([]string{"2027-08-26", "150", "2027-08-27", "151"}, weeks, months)
+	r.pass(ctx)
+	want := []string{"TIME_SERIES_DAILY EXBF.AMS", "TIME_SERIES_WEEKLY EXBF.AMS", "TIME_SERIES_MONTHLY EXBF.AMS"}
+	if got := r.made()[3:]; !slices.Equal(got, want) {
+		t.Fatalf("asked %v", got)
+	}
 }
