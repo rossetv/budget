@@ -305,8 +305,10 @@ func TestTheLogHoldsNoCardDigits(t *testing.T) {
 	s.do(t, "PATCH", "/api/cards/8642", alex, `{"name":"Food card"}`)
 	s.do(t, "PATCH", "/api/cards/8642", sam, `{"name":"Sam's"}`)
 	s.do(t, "PATCH", "//api/cards/8642", alex, `{}`)
+	s.do(t, "PATCH", "/api/cards/8642", "", `{}`)
 	got := s.logs.String()
-	if strings.Count(got, "path=/api/cards/{last4} ") != 3 || strings.Contains(got, "cards/8642") {
+	if !strings.Contains(got, `msg="refused a sign-in" path=/api/cards/{last4} `) ||
+		strings.Count(got, "msg=request method=PATCH path=/api/cards/{last4} ") != 4 || strings.Contains(got, "cards/8642") {
 		t.Errorf("logged:\n%s", got)
 	}
 }
