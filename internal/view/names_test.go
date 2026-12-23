@@ -230,6 +230,20 @@ func TestAnOldBalanceIsMarkedOldHoweverNewTheEntries(t *testing.T) {
 	}
 }
 
+func TestAnOldBalanceIsMarkedOldThoughItsTransactionsCouldNotBeRead(t *testing.T) {
+	t.Parallel()
+	h, conn := oneAccount(t, tuesday, 100000)
+	h.now = h.now.Add(time.Hour)
+	h.read(conn, model.AccountRead{Account: "main", State: model.AccountOpen, NoEntries: true})
+	balanceRead := h.now
+	h.now = h.now.AddDate(0, 0, 20)
+	one, err := h.Account(t.Context(), h.alex, "main")
+	h.must(err)
+	if one.Trouble == nil || *one.Trouble != model.TroubleOld || one.Read == nil || !one.Read.Equal(balanceRead) {
+		t.Errorf("trouble %v, read %v", one.Trouble, one.Read)
+	}
+}
+
 func TestACardsNameGoesWithItWhereverItIsShownAndNowhereElse(t *testing.T) {
 	t.Parallel()
 	h, _ := oneAccount(t, tuesday, 100000, bought("2027-05-03", "1111", 500), bought("2027-01-05", "3333", 700))

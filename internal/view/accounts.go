@@ -155,9 +155,9 @@ func shortName(a model.Account) string {
 func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency) (model.AccountRow, error) {
 	number := a.Number()
 	name, look := s.called(a.Account, shortName(a.Account))
-	// The balance may have been read without the entries, so its time and theirs differ.
 	read := cmp.Or(a.ShownRead, a.LastRead)
-	without := a.ShownRead.After(a.LastRead)
+	// The balance may have been read without the entries. Their time is shown until the balance is itself old.
+	without := a.ShownRead.After(a.LastRead) && s.at.Sub(a.ShownRead) <= oldBalance
 	if without {
 		read = a.LastRead
 	}

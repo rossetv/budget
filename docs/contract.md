@@ -230,7 +230,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   one.
 - `trouble` `entries`, on an account: its balance was read after its entries, which could not be. `read` is
   then when entries were last read, or null. Accounts and its total use the newest balance, the budget the one
-  that came with entries.
+  that came with entries. A balance itself over 24 hours old is `old` instead, with `read` its own time.
 
 ## Who sees what
 
