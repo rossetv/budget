@@ -2,6 +2,7 @@ package store
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -179,6 +180,40 @@ func TestAnotherSymbolOrCurrencyDropsTheFirstPriceAndIsLookedUpAnew(t *testing.T
 		must(t, s.SaveFirst(t.Context(), look, price))
 		if got := assets(t, s, alex)[0].Quote; got != nil || len(waiting()) != 1 {
 			t.Errorf("a new %s shows %+v, and %d wait", name, got, len(waiting()))
+		}
+	}
+}
+
+func TestAHoldingKeepsItsFirstPriceUntilTheSharedOneIsAsLate(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	holdPriced(t, s, "older", "EXWE.DEX", noon.Add(-time.Hour))
+	holdPriced(t, s, "added", "EXWE.DEX", noon.Add(time.Hour))
+	alex := model.Person{ID: 1}
+	listing := model.Listing{Symbol: "EXWE.DEX", Currency: "EUR"}
+	look := get[[]model.FirstLook](t)(s.FirstLooks(t.Context(), noon))[0]
+	must(t, s.SaveFirst(t.Context(), look, model.PriceRow{Listing: listing, Price: 9, Day: "2026-03-09"}))
+	shown := func() (out []model.Micros) {
+		t.Helper()
+		for _, a := range assets(t, s, alex) {
+			out = append(out, a.Quote.Price)
+		}
+		return out
+	}
+	// A round that answers after the holding was made, with a close older than its own.
+	for _, round := range []struct {
+		day   model.Date
+		price model.Micros
+		want  []model.Micros
+	}{
+		{"2026-03-08", 8, []model.Micros{8, 9}},
+		{"2026-03-09", 10, []model.Micros{10, 10}},
+	} {
+		must(t, s.SavePrice(t.Context(), model.PriceRow{
+			Listing: listing, Price: round.price, Day: round.day, AnsweredAt: noon.Add(2 * time.Hour),
+		}))
+		if got := shown(); !slices.Equal(got, round.want) {
+			t.Errorf("with the shared close of %s, shows %v", round.day, got)
 		}
 	}
 }

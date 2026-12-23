@@ -46,13 +46,15 @@ func (s *Store) Assets(ctx context.Context, person model.Person) ([]model.Asset,
 		if a.Viewers, err = ids(viewers); err != nil {
 			return nil, err
 		}
-		if symbol.Valid {
+		// Its own first price stands while its day is the later one. The shared row is left as it is, or
+		// others would learn who else holds the symbol.
+		if first.Price != 0 && (!symbol.Valid || first.Day > q.Day) {
+			first.Symbol = a.Symbol
+			a.Quote = &first
+		} else if symbol.Valid {
 			q.Listing = model.Listing{Symbol: symbol.String, Name: name.String, Exchange: exchange.String, Currency: listed.String}
 			q.AskedAt, q.AnsweredAt = fromMicros(asked.Int64), fromMicros(answered.Int64)
 			a.Quote = &q
-		} else if first.Price != 0 {
-			first.Symbol = a.Symbol
-			a.Quote = &first
 		}
 		all = append(all, a)
 	}
