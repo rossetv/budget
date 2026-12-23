@@ -2745,6 +2745,148 @@ try {
     await finished(page);
   });
 
+  // ---- naming a card
+
+  const toCards = async (page) => {
+    await page.settled();
+    await inSettings(page);
+    await tap(page, 'button.row', 'Sam');
+    await page.until(`heading_() === 'Sam'`, 'Sam’s page');
+    await tap(page, 'button', 'Choose cards');
+    await page.until(`heading_() === 'Sam’s cards'`, 'the screen to choose cards');
+    // The page slides in, and a real press has to land where it ends up.
+    await page.until(`/\\(0px/.test(top_().style.transform) && !top_().getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect.getTiming().iterations === 1)`, 'the page to come to rest');
+  };
+  const cardRow = (digits) => `top_().querySelector('[data-way="card/${digits}"]')`;
+  const ticked = (page, digits) => page.run(`${cardRow(digits)}.querySelector('input[type=checkbox]').checked`);
+  const rowSays = (page, digits) => page.run(`${cardRow(digits)}.innerText.replace(/\\s+/g, ' ').trim()`);
+  const nameField = (digits) => `${cardRow(digits)}?.querySelector('input.titleedit')`;
+  const cardName = async (page, digits) =>
+    (await asJson(page, '/api/settings')).ways.find((way) => way.kind === 'card' && way.last4 === digits).name || '';
+  // Keys a character at a time, so that a Space reaches the row as a key and not only as text.
+  const typeKeys = async (page, text) => {
+    for (const key of text) {
+      const code = key === ' ' ? { code: 'Space', windowsVirtualKeyCode: 32 } : {};
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key, ...code });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, ...code });
+    }
+  };
+  const startRename = async (page, digits) => {
+    await pressOn(page, `${cardRow(digits)}.querySelector('button.pencil')`);
+    await page.until(`document.activeElement === ${nameField(digits)}`, `the field for card ${digits}`);
+  };
+
+  await everyLook('a card is renamed in its row without being ticked, and found by its new name', 'settings-many', 'alex', async (dev, size, dark) => {
+    const page = await open(dev.address, size, dark);
+    await toCards(page);
+    const [digits, other] = await page.run(
+      `[...top_().querySelectorAll('[data-way^="card/"]')].slice(0, 2).map((row) => row.dataset.way.slice(5))`,
+    );
+    const plain = await page.run(
+      `[...top_().querySelectorAll('label.way')].every((row) => !!row.querySelector('button.pencil') === row.dataset.way.startsWith('card/'))`,
+    );
+    expect(plain, 'the pencils are not on the cards alone');
+    const was = await ticked(page, digits);
+    const old = `Mastercard ${digits}`;
+
+    await startRename(page, digits);
+    expect((await ticked(page, digits)) === was, 'the pencil changed the tick');
+    await typeKeys(page, 'Holiday pot');
+    await pressOn(page, nameField(digits));
+    expect((await ticked(page, digits)) === was, 'typing in the field changed the tick');
+    await snap(page, 'card-editing');
+    await pressKey(page, 'Enter');
+    await page.until(`!${nameField(digits)} && ${cardRow(digits)}.innerText.includes('Holiday pot')`, 'the new name');
+    expect((await cardName(page, digits)) === 'Holiday pot', 'the server did not get the name');
+    expect((await ticked(page, digits)) === was, 'saving the name changed the tick');
+    expect((await rowSays(page, digits)).startsWith(`Holiday pot ${old} `), `the renamed card reads: ${await rowSays(page, digits)}`);
+    expect(
+      await page.run(`document.activeElement === ${cardRow(digits)}.querySelector('button.pencil[aria-label="Rename Holiday pot"]')`),
+      'focus is not back on the pencil',
+    );
+    await fits(page);
+    await snap(page, 'card-renamed');
+
+    // a tick not yet saved, made by a tap elsewhere in the row, survives a rename
+    await pressOn(page, `${cardRow(other)}.querySelector('.t .hint')`);
+    const draft = await ticked(page, other);
+    await startRename(page, other);
+    await typeKeys(page, 'Spare');
+    await pressKey(page, 'Enter');
+    await page.until(`!${nameField(other)} && ${cardRow(other)}.innerText.includes('Spare')`, 'the second name');
+    expect((await ticked(page, other)) === draft, 'renaming lost a tick not yet saved');
+
+    await startRename(page, digits);
+    await typeKeys(page, 'Dropped');
+    await pressKey(page, 'Escape');
+    await page.until(`!${nameField(digits)}`, 'the field to close');
+    expect((await page.run(`heading_()`)) === 'Sam’s cards', 'Escape left the page');
+    expect((await cardName(page, digits)) === 'Holiday pot', 'Escape saved what was typed');
+
+    for (const wanted of ['holiday', digits, `mastercard ${digits}`]) {
+      await type(page, 'input.search', wanted);
+      await page.until(`top_().querySelectorAll('[data-way^="card/"]').length === 1`, `the search for ${wanted}`);
+      expect((await rowSays(page, digits)).includes('Holiday pot'), `searching ${wanted} lost the name`);
+      expect(
+        (await page.run(`${cardRow(digits)}.querySelector('mark.hit')?.textContent.toLowerCase()`)) === wanted,
+        `searching ${wanted} marks nothing`,
+      );
+      expect(/1 card matching/.test(await page.run(`top_().innerText`)), `searching ${wanted} is headed as a shop`);
+    }
+    await type(page, 'input.search', '');
+
+    await reload(page);
+    await toCards(page);
+    expect((await rowSays(page, digits)).startsWith(`Holiday pot ${old} `), 'the name was lost by a reload');
+
+    await startRename(page, digits);
+    await setField(page, 'input.titleedit', '');
+    await pressKey(page, 'Enter');
+    await page.until(`!${nameField(digits)} && !${cardRow(digits)}.innerText.includes('Holiday pot')`, 'the bank’s name again');
+    expect((await cardName(page, digits)) === '', 'the empty name was not cleared');
+    expect((await rowSays(page, digits)).startsWith(`${old} `), `the cleared card reads: ${await rowSays(page, digits)}`);
+
+    await failRequests(page, 'PATCH', `/api/cards/${digits}`);
+    await startRename(page, digits);
+    await typeKeys(page, 'Not kept');
+    await pressKey(page, 'Enter');
+    await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+    expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', 'the field lost what was typed');
+    // A search draws the list again, and the field must come through it.
+    await type(page, 'input.search', digits);
+    expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', 'a search dropped what was typed');
+    await finished(page);
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('a card’s name keeps its digits where a person’s cards are summed up, and a member cannot rename', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const sam = (await asJson(page, '/api/settings')).people.find((person) => !person.admin);
+      const mine = (await asJson(page, '/api/settings')).ways.filter((way) => way.kind === 'card' && way.person === sam.id);
+      expect(mine.length > 0 && mine.length < 3, `Sam has ${mine.length} cards`);
+      const [{ last4 }] = mine;
+      const [status] = await ask(page, 'PATCH', `/api/cards/${last4}`, { name: 'Pocket card' });
+      expect(status === 204, `naming the card answered ${status}`);
+      await inSettings(page);
+      await page.until(`!!byText_('button.row', 'Pocket card (${last4})', top_())`, 'the name in the list of people');
+
+      // Cookies are not kept apart by port, so the next program would open as the person left signed in here.
+      await page.run(`document.cookie = 'dev-as=${sam.email}; path=/'`);
+      try {
+        await page.open(dev.address);
+        await page.run(PAGE_HELPERS);
+        await page.until(`!!document.querySelector('.big .num .a')?.children.length`, 'Sam’s balance');
+        await inProfile(page);
+        await page.until(`top_().innerText.includes('Pocket card (${last4})')`, 'the name on Sam’s profile');
+        expect(await page.run(`!top_().querySelector('button.pencil, [data-go^="cards/"]')`), 'a member can reach a rename');
+      } finally {
+        await page.run(`document.cookie = 'dev-as=; path=/; max-age=0'`);
+      }
+      await finished(page);
+    });
+  });
+
   // ---- one person's own currency
 
   await everyLook('Sam sees everything in tenge, and Alex still sees euros', 'usual', '', async (dev, size, dark) => {

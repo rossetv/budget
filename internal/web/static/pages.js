@@ -247,21 +247,24 @@
     if (way.kind === 'debit') return 'Direct debits';
     if (way.kind === 'transfer') return 'Bank transfers';
     if (way.kind === 'other') return 'Everything else';
-    return `${way.network ? capital(way.network) : 'Card'} ${way.last4}`;
+    return way.name || bankNameOf(way);
+  }
+  const bankNameOf = (way) => `${way.network ? capital(way.network) : 'Card'} ${way.last4}`;
+  // Which cards they are, in a few words; a named one keeps its digits beside its name.
+  function cardsSaid(cards, ending) {
+    if (cards.length > 2) return `${cards.length} cards`;
+    if (cards.some((way) => way.name))
+      return both(cards.map((way) => (way.name ? `${way.name} (${way.last4})` : `card ${way.last4}`)));
+    return `${ending(cards.length)} ${both(cards.map((way) => way.last4))}`;
   }
 
   function waysOf(id) {
     const ways = ownedBy(id);
-    const cards = ways.filter(isCard).map((way) => way.last4);
+    const cards = ways.filter(isCard);
     const others = ways.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase());
     const list = !cards.length
       ? others
-      : [
-          cards.length > 2
-            ? `${cards.length} cards`
-            : `${cards.length > 1 ? 'Cards' : 'Card'} ending ${both(cards)}`,
-          ...others,
-        ];
+      : [cardsSaid(cards, (n) => (n > 1 ? 'Cards ending' : 'Card ending')), ...others];
     return capital(both(list)) || 'No cards yet';
   }
 
@@ -341,7 +344,12 @@
               h(
                 '.row',
                 mini(way, who),
-                h('span.t', h('b', nameOf(way)), h('span.hint', lastUsed(way))),
+                h(
+                  'span.t',
+                  h('b', nameOf(way)),
+                  way.name && h('span.hint', bankNameOf(way)),
+                  h('span.hint', lastUsed(way)),
+                ),
               ),
             )
           : [h('p.hint.empty', 'Nothing is ticked yet')]),
@@ -394,6 +402,39 @@
     });
     const list = h('div', { 'aria-live': 'polite' });
 
+    // A card's own name, and the network and digits it is called without one.
+    const labels = (way) => (isCard(way) ? [nameOf(way), bankNameOf(way)] : [nameOf(way)]);
+    const called = (way, wanted) => labels(way).some((label) => label.toLowerCase().includes(wanted));
+
+    function pencil(way, holder) {
+      return h(
+        'button.pencil',
+        {
+          type: 'button',
+          'aria-label': `Rename ${nameOf(way)}`,
+          onclick: () =>
+            kit.editInPlace({
+              holder,
+              value: nameOf(way),
+              own: bankNameOf(way),
+              label: 'Card name',
+              save: async (name) => {
+                await api('PATCH', `/api/cards/${way.last4}`, { name });
+                for (const one of [...rules.ways(), ...(house.olderWays || [])])
+                  if (isCard(one) && one.last4 === way.last4) one.name = name;
+                // Emptied first, as draw() keeps a row whose name is still being typed.
+                holder.replaceChildren();
+                draw();
+                parent.drawWays();
+                readAgain();
+              },
+              back: () => $(`[data-way="${keyOf(way)}"] button.pencil`, list),
+            }),
+        },
+        icons.pencil(),
+      );
+    }
+
     function row(way, wanted) {
       const other = rules.instead(way);
       const key = keyOf(way);
@@ -420,6 +461,7 @@
         : way.older
           ? `Used before tracking began${owner && owner.id !== who.id ? `. It is ${owner.name}’s and will move to ${who.name}` : ''}`
           : 'Not used yet';
+      const name = h('b', marked(nameOf(way), wanted));
       return h(
         `label.way.plain${other ? '' : '.off'}`,
         { 'data-way': key },
@@ -427,13 +469,15 @@
         card,
         h(
           'span.t',
-          h('b', marked(nameOf(way), /^\d+$/.test(wanted) ? wanted : '')),
+          name,
+          isCard(way) && way.name && h('span.hint', marked(bankNameOf(way), wanted)),
           h(
             'span.hint',
             way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used,
           ),
           found && found !== way.lastShop && h('span.hint', ['Also used at ', marked(found, wanted)]),
         ),
+        isCard(way) && pencil(way, name),
         h('span.tickbox.square', icons.tick()),
       );
     }
@@ -445,13 +489,16 @@
         ? all.filter(
             (way) =>
               way.last4.includes(wanted) ||
-              nameOf(way).toLowerCase().includes(wanted) ||
+              called(way, wanted) ||
               way.shops?.some((shop) => shop.toLowerCase().includes(wanted)),
           )
         : all;
+      // A row with a name half typed or not saved stays as it is.
+      const editing = $('.titleedit', list)?.closest('label.way');
       const cards = shown.filter(isCard);
+      const drawn = (way) => (editing?.dataset.way === keyOf(way) ? editing : row(way, wanted));
       const group = (title, ways) =>
-        ways.length > 0 && [title && h('h2.lab', title), h('.ways', ways.map((way) => row(way, wanted)))];
+        ways.length > 0 && [title && h('h2.lab', title), h('.ways', ways.map(drawn))];
       const on = (way) => first.has(keyOf(way));
       const n = cards.length;
       list.replaceChildren(
@@ -459,7 +506,7 @@
           wanted
             ? shown.length
               ? group(
-                  `${n} ${n === 1 ? 'card' : 'cards'} ${/^\d+$/.test(wanted) ? 'matching' : 'used at a shop like'} “${search.value.trim()}”`,
+                  `${n} ${n === 1 ? 'card' : 'cards'} ${/^\d+$/.test(wanted) || cards.some((way) => called(way, wanted)) ? 'matching' : 'used at a shop like'} “${search.value.trim()}”`,
                   [...cards.filter(on), ...cards.filter((way) => !on(way)), ...shown.filter((way) => !isCard(way))],
                 )
               : h(
@@ -496,6 +543,7 @@
           kind: 'card',
           last4: digits.value,
           network: before?.network || '',
+          name: before?.name,
           lastUsed: '',
           lastShop: '',
           shops: [],
@@ -559,7 +607,7 @@
       const mine = (p.rules ? p.rules.ways().filter(p.rules.ticked) : ownedBy(who.id)).sort(recent);
       const cards = mine.filter(isCard);
       const others = p.rules ? [] : mine.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase());
-      const ending = cards.length > 2 ? `${cards.length} cards` : cards.length && `Ending ${both(cards.map((way) => way.last4))}`;
+      const ending = cards.length && cardsSaid(cards, () => 'Ending');
       hint.textContent = capital([ending, ...others].filter(Boolean).join(', ')) || 'No cards yet';
       drawn.replaceChildren(...(cards.length ? cards.slice(0, 2) : [{ kind: 'card' }]).map((way) => mini(way, who)));
     };
@@ -1178,8 +1226,13 @@
       : `${wholeCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
   // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
   const entryKind = (entry, all = []) => {
-    const short = entry.source?.split(', ')[0];
-    const alike = all.some((one) => one !== entry && one.source?.split(', ')[0] === short);
+    // An account's own name is never cut.
+    const cut = (source) =>
+      house.banks.some((bank) => bank.accounts.some((account) => account.name === source))
+        ? source
+        : source?.split(', ')[0];
+    const short = cut(entry.source);
+    const alike = all.some((one) => one !== entry && cut(one.source) === short);
     return entry.matched ? `Matched automatically${short ? `, from ${alike ? entry.source : short}` : ''}` : 'Set by hand';
   };
   function entryDays(entry) {
