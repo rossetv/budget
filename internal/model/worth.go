@@ -74,11 +74,11 @@ func CheckAsset(in AssetInput) (AssetInput, error) {
 		if in.Amount < 0 || in.Amount > MaxFigure {
 			return in, bad("amount", "must be 0 or more")
 		}
-		in.Symbol, in.Exchange, in.Units, in.Price = "", "", 0, 0
+		in.Symbol, in.Exchange, in.Counted, in.Price = "", "", 0, 0
 		return in, nil
 	}
 	in.Amount = 0
-	if in.Units <= 0 || in.Units > MaxFigure {
+	if in.Counted < 0 || in.Counted > MaxFigure || in.Counted == 0 && !in.HasMoves {
 		return in, bad("units", "must be more than 0")
 	}
 	if in.Symbol == "" {

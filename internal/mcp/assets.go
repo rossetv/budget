@@ -121,7 +121,7 @@ func setNumbers(in *model.AssetInput, units, price, value *string) error {
 		return err
 	}
 	if u != nil {
-		in.Units = model.Units(*u)
+		in.Counted = model.Units(*u)
 	}
 	if p != nil {
 		in.Price = model.Micros(*p)
@@ -234,7 +234,7 @@ func (t *tools) changeAsset(ctx context.Context, in assetChange) (any, string, e
 		return nil, "", err
 	}
 	a := model.AssetInput{Kind: row.Kind, Name: row.Name, Currency: row.Currency, Symbol: row.Symbol, Exchange: row.Exchange,
-		Units: row.Units, Amount: row.Amount}
+		Counted: row.Units, Amount: row.Amount}
 	if row.Typed {
 		a.Price = *row.Price
 	}

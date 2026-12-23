@@ -548,7 +548,7 @@ func (w *walk) addPrivateThings() {
 	}{
 		{admin, model.AssetInput{Kind: model.AssetCash, Name: "Larkspur strongbox", Currency: "EUR", Amount: 839_117}},
 		{member, model.AssetInput{Kind: model.AssetCash, Name: "Marigold tin", Currency: "EUR", Amount: 773_119}},
-		{member, model.AssetInput{Kind: model.AssetShares, Name: "Nettle Orchard Holdings", Currency: "EUR", Units: 1_739_000_000, Price: 27_913_000}},
+		{member, model.AssetInput{Kind: model.AssetShares, Name: "Nettle Orchard Holdings", Currency: "EUR", Counted: 1_739_000_000, Price: 27_913_000}},
 		{third, model.AssetInput{Kind: model.AssetCash, Name: "Bramble jar", Currency: "EUR", Amount: 662_413}},
 	} {
 		checked, err := h.view.CheckAsset(ctx, a.who, a.in)
@@ -737,8 +737,8 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			text(what+", its name", a.Name)
 			text(what+", its symbol", a.Symbol)
 			amount(what+", its amount", int64(a.Amount))
-			if a.Units > 0 {
-				text(what+", its units", strconv.FormatInt(int64(a.Units), 10))
+			if a.Counted > 0 {
+				text(what+", its units", strconv.FormatInt(int64(a.Counted), 10))
 			}
 			if a.Symbol == "" {
 				amount(what+", its price", int64(a.Price)/10_000)

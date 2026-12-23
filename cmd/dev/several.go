@@ -120,7 +120,7 @@ func (h *household) severalRates(ctx context.Context) error {
 func (h *household) keepByHand(ctx context.Context, admin model.Person, key bool, lookedUp time.Time) error {
 	h.clock.set(lookedUp.AddDate(0, 0, -3))
 	const units = 100_000_000
-	fund := model.AssetInput{Kind: model.AssetShares, Name: "Example Bond Fund", Currency: "EUR", Units: 42 * units}
+	fund := model.AssetInput{Kind: model.AssetShares, Name: "Example Bond Fund", Currency: "EUR", Counted: 42 * units}
 	if key {
 		fund.Symbol, fund.Exchange = "EXBF.AMS", "Amsterdam"
 	} else {
@@ -131,7 +131,7 @@ func (h *household) keepByHand(ctx context.Context, admin model.Person, key bool
 		fund,
 		{Kind: model.AssetCash, Name: "Cash, US dollars", Currency: "USD", Amount: 300_00},
 		{Kind: model.AssetCash, Name: "Cash, tenge", Currency: "KZT", Amount: 150_000_00},
-		{Kind: model.AssetShares, Name: "Sample Energy Trust", Symbol: "SMEN.DEX", Exchange: "Frankfurt", Currency: "EUR", Units: 10 * units},
+		{Kind: model.AssetShares, Name: "Sample Energy Trust", Symbol: "SMEN.DEX", Exchange: "Frankfurt", Currency: "EUR", Counted: 10 * units},
 	} {
 		checked, err := h.view.CheckAsset(ctx, admin, in)
 		if err != nil {

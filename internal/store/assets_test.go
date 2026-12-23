@@ -9,7 +9,7 @@ import (
 )
 
 func typed(name string) model.AssetInput {
-	return model.AssetInput{Kind: model.AssetShares, Name: name, Currency: "EUR", Units: 2e8, Price: 10_000_000, SetOn: "2027-02-01"}
+	return model.AssetInput{Kind: model.AssetShares, Name: name, Currency: "EUR", Counted: 2e8, Price: 10_000_000, SetOn: "2027-02-01"}
 }
 
 func assets(t *testing.T, s *Store, p model.Person) []model.Asset {
@@ -61,7 +61,7 @@ func TestAnAssetsDayMovesOnlyWithWhatItIsWorth(t *testing.T) {
 		must(t, s.ChangeAsset(t.Context(), alex, id, a))
 		return assets(t, s, alex)[0].SetOn
 	}
-	if got := change(func(a *model.AssetInput) { a.Units = 5e8 }); got != "2027-02-01" {
+	if got := change(func(a *model.AssetInput) { a.Counted = 5e8 }); got != "2027-02-01" {
 		t.Errorf("changing the number of units moved the day to %s", got)
 	}
 	if got := change(func(a *model.AssetInput) { a.Name = "Renamed" }); got != "2027-02-01" {
@@ -87,7 +87,7 @@ func TestAPriceAskedBeforeTheAssetWasMadeIsNotGiven(t *testing.T) {
 		must(t, err)
 	}
 	asked("EXBF.AMS", time.Now().Add(-time.Hour))
-	a := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "GBP", Units: 1e8, SetOn: "2027-02-01"}
+	a := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "GBP", Counted: 1e8, SetOn: "2027-02-01"}
 	id := get[string](t)(s.AddAsset(t.Context(), alex, a))
 	if got := assets(t, s, alex)[0].Quote; got != nil {
 		t.Fatalf("a price from before the asset is given: %+v", got)
@@ -112,7 +112,7 @@ func TestAPriceAnsweredBeforeTheAssetWasMadeIsNotGivenAfterAFailedAsk(t *testing
 	_, err := s.db.ExecContext(t.Context(), `INSERT INTO prices (symbol, listed_in, price, day, asked_at, answered_at)
 		VALUES ('EXBF.AMS', 'EUR', 5000000, '2027-02-01', ?, ?)`, toMicros(time.Now().Add(time.Hour)), toMicros(time.Now().Add(-time.Hour)))
 	must(t, err)
-	get[string](t)(s.AddAsset(t.Context(), alex, model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "EUR", Units: 1e8}))
+	get[string](t)(s.AddAsset(t.Context(), alex, model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "EUR", Counted: 1e8}))
 	if got := assets(t, s, alex)[0].Quote; got != nil {
 		t.Errorf("a price from before the asset is given: %+v", got)
 	}
@@ -132,7 +132,7 @@ func TestAViewerOfAnAssetCanBeUnticked(t *testing.T) {
 func TestANewCurrencyOrSymbolMovesAnAssetsDay(t *testing.T) {
 	t.Parallel()
 	s, alex, _ := household(t)
-	held := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "EUR", Units: 1e8, SetOn: "2027-02-01"}
+	held := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "EUR", Counted: 1e8, SetOn: "2027-02-01"}
 	for name, edit := range map[string]func(*model.AssetInput){
 		"currency": func(a *model.AssetInput) { a.Currency = "USD" },
 		"symbol":   func(a *model.AssetInput) { a.Symbol = "EXEM.DEX" },
@@ -153,7 +153,7 @@ func TestANewCurrencyOrSymbolMovesAnAssetsDay(t *testing.T) {
 func TestAnotherSymbolOrCurrencyDropsTheFirstPriceAndIsLookedUpAnew(t *testing.T) {
 	t.Parallel()
 	s, alex, _ := household(t)
-	held := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "EUR", Units: 1e8, SetOn: "2027-02-01"}
+	held := model.AssetInput{Kind: model.AssetShares, Name: "Fund", Symbol: "EXBF.AMS", Currency: "EUR", Counted: 1e8, SetOn: "2027-02-01"}
 	id := get[string](t)(s.AddAsset(t.Context(), alex, held))
 	price := model.PriceRow{Listing: model.Listing{Currency: "EUR"}, Price: 5_000_000, Day: "2027-02-01"}
 	waiting := func() []model.FirstLook {
@@ -168,7 +168,7 @@ func TestAnotherSymbolOrCurrencyDropsTheFirstPriceAndIsLookedUpAnew(t *testing.T
 		look := waiting()[0]
 		must(t, s.SaveFirst(t.Context(), look, price))
 		more := held
-		more.Units = 2e8
+		more.Counted = 2e8
 		must(t, s.ChangeAsset(t.Context(), alex, id, more))
 		if got := assets(t, s, alex)[0].Quote; got == nil || got.Price != 5_000_000 || len(waiting()) != 0 {
 			t.Fatalf("%s: with more units the price is %+v", name, got)

@@ -97,7 +97,7 @@ func (s *sight) assetRow(ctx context.Context, a model.Asset, in model.Currency) 
 	today := s.money.rules.Today()
 	row := model.AssetRow{
 		ID: a.ID, Kind: a.Kind, Name: a.Name, Symbol: a.Symbol, Exchange: a.Exchange, Currency: a.Currency,
-		Units: a.Units, Amount: a.Amount, SetOn: a.SetOn, Mine: a.Owner == s.me.ID, Owner: a.Owner,
+		Units: a.Counted, Amount: a.Amount, SetOn: a.SetOn, Mine: a.Owner == s.me.ID, Owner: a.Owner,
 	}
 	if row.Mine {
 		row.Viewers = append([]int64{}, a.Viewers...)
@@ -120,7 +120,7 @@ func (s *sight) assetRow(ctx context.Context, a model.Asset, in model.Currency) 
 			return without(model.WhyNoPrice)
 		}
 		var fits bool
-		if value, fits = model.ValueOf(a.Units, *row.Price, model.CurrencyOf(a.Currency)); !fits {
+		if value, fits = model.ValueOf(a.Counted, *row.Price, model.CurrencyOf(a.Currency)); !fits {
 			return without(model.WhyTooLarge)
 		}
 	}

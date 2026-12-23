@@ -23,21 +23,24 @@ type AssetInput struct {
 	Symbol   string    `json:"symbol"` // shares looked up; empty for those with a typed price
 	Exchange string    `json:"exchange"`
 	Currency string    `json:"currency"`
-	Units    Units     `json:"units"`  // shares only
+	Counted  Units     `json:"units"`  // shares only: the count a person typed
 	Price    Micros    `json:"price"`  // shares only, typed, in Currency; 0 when Symbol is set
 	Amount   Cents     `json:"amount"` // cash and other only
 	// SetOn is today for the person. ChangeAsset keeps the stored day unless what a unit or the whole is worth changes.
 	SetOn Date `json:"-"`
+	// HasMoves says that there are purchases or sales, so that the typed count may be 0.
+	HasMoves bool `json:"-"`
 }
 
 // Asset is a thing kept by hand as one person may see it.
 type Asset struct {
 	AssetInput
-	ID      string
-	Owner   int64     // Person.ID
-	Created time.Time // when it was added, or last given another symbol or currency for its shares
-	Viewers []int64   // the people ticked on it, only for the owner
-	Quote   *PriceRow // the round's price of Symbol if that round began after Created, else the asset's own first one
+	CountedOn Date // the day Counted was true; empty for what is not shares
+	ID        string
+	Owner     int64     // Person.ID
+	Created   time.Time // when it was added, or last given another symbol or currency for its shares
+	Viewers   []int64   // the people ticked on it, only for the owner
+	Quote     *PriceRow // the round's price of Symbol if that round began after Created, else the asset's own first one
 }
 
 // AssetStore takes who is asking. Only the owner changes an asset. One that is missing and one that is

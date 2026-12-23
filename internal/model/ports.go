@@ -8,6 +8,8 @@ import (
 
 var (
 	ErrNotFound      = errors.New("not found")
+	ErrTickerFixed   = errors.New("the ticker and the currency stay while there are purchases or sales")
+	ErrUnitsFixed    = errors.New("the units cannot be typed while there are purchases or sales")
 	ErrClaimed       = errors.New("the site already has an admin")
 	ErrAdminFixed    = errors.New("the admin cannot be removed or given another address here")
 	ErrNotShown      = errors.New("what counts has changed since the read began")

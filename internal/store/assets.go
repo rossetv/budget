@@ -16,7 +16,7 @@ import (
 // Assets gives the person's own things kept by hand and those they are ticked on, oldest first.
 func (s *Store) Assets(ctx context.Context, person model.Person) ([]model.Asset, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.owner, a.kind, a.name, COALESCE(a.symbol, ''), COALESCE(a.exchange, ''),
-			a.currency, COALESCE(a.units, 0), COALESCE(a.price, 0), COALESCE(a.amount, 0), a.set_on, a.created,
+			a.currency, COALESCE(a.units, 0), a.counted_on, COALESCE(a.price, 0), COALESCE(a.amount, 0), a.set_on, a.created,
 			p.symbol, p.name, p.exchange, p.listed_in, COALESCE(p.price, 0), COALESCE(p.day, ''), p.asked_at, p.answered_at,
 			COALESCE(a.first_listed_in, ''), COALESCE(a.first_price, 0), COALESCE(a.first_day, ''),
 			COALESCE((SELECT group_concat(person) FROM asset_viewers WHERE asset = a.id AND a.owner = @person), '')
@@ -36,7 +36,8 @@ func (s *Store) Assets(ctx context.Context, person model.Person) ([]model.Asset,
 		var asked, answered sql.NullInt64
 		var created int64
 		var viewers string
-		if err := rows.Scan(&a.ID, &a.Owner, &a.Kind, &a.Name, &a.Symbol, &a.Exchange, &a.Currency, &a.Units, &a.Price,
+		if err := rows.Scan(&a.ID, &a.Owner, &a.Kind, &a.Name, &a.Symbol, &a.Exchange, &a.Currency, &a.Counted, &a.CountedOn,
+			&a.Price,
 			&a.Amount, &a.SetOn, &created, &symbol, &name, &exchange, &listed, &q.Price, &q.Day, &asked, &answered,
 			&first.Currency, &first.Price, &first.Day, &viewers); err != nil {
 			return nil, err
@@ -79,8 +80,9 @@ func ids(joined string) ([]int64, error) {
 func (s *Store) AddAsset(ctx context.Context, person model.Person, a model.AssetInput) (string, error) {
 	id := rand.Text()
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO assets (id, owner, kind, name, symbol, exchange, currency, units, price, amount, set_on, created)
-			VALUES (@id, @owner, @kind, @name, NULLIF(@symbol, ''), NULLIF(@exchange, ''), @currency, NULLIF(@units, 0), NULLIF(@price, 0),
+		_, err := tx.ExecContext(ctx, `INSERT INTO assets (id, owner, kind, name, symbol, exchange, currency, units, counted_on, price, amount, set_on, created)
+			VALUES (@id, @owner, @kind, @name, NULLIF(@symbol, ''), NULLIF(@exchange, ''), @currency, NULLIF(@units, 0),
+				CASE WHEN @kind = 'shares' THEN @seton ELSE '' END, NULLIF(@price, 0),
 				CASE WHEN @kind = 'shares' THEN NULL ELSE @amount END, @seton, @created)`,
 			assetArgs(person, id, a, s.now())...)
 		return err
@@ -95,7 +97,7 @@ func assetArgs(person model.Person, id string, a model.AssetInput, now time.Time
 	return []any{
 		sql.Named("id", id), sql.Named("owner", person.ID), sql.Named("kind", a.Kind), sql.Named("name", a.Name),
 		sql.Named("symbol", a.Symbol), sql.Named("exchange", a.Exchange), sql.Named("currency", a.Currency),
-		sql.Named("units", a.Units), sql.Named("price", a.Price), sql.Named("amount", a.Amount),
+		sql.Named("units", a.Counted), sql.Named("price", a.Price), sql.Named("amount", a.Amount),
 		sql.Named("seton", a.SetOn), sql.Named("created", toMicros(now)),
 	}
 }
@@ -103,14 +105,46 @@ func assetArgs(person model.Person, id string, a model.AssetInput, now time.Time
 // samePrice is whether a changed asset keeps the price that was looked up for it.
 const samePrice = `COALESCE(symbol, '') = @symbol AND (currency = @currency OR @symbol = '')`
 
-// ChangeAsset keeps the day a typed price or a value was set on unless it changes. Shares given another
-// symbol or currency count as made now, so that no price from before is shown.
+// ChangeAsset keeps the day a typed price or a value was set on unless it changes, and the count's day unless
+// the units change. Shares given another symbol or currency count as made now, so that no price from before is
+// shown. Shares with purchases or sales keep their units, their currency and, unless the price is typed from
+// now on, their symbol.
 func (s *Store) ChangeAsset(ctx context.Context, person model.Person, id string, a model.AssetInput) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		var kind model.AssetKind
+		var symbol, currency string
+		var units model.Units
+		var moved bool
+		err := tx.QueryRowContext(ctx, `SELECT kind, COALESCE(symbol, ''), currency, COALESCE(units, 0),
+				EXISTS (SELECT 1 FROM share_moves WHERE asset = assets.id)
+			FROM assets WHERE id = ? AND owner = ?`, id, person.ID).Scan(&kind, &symbol, &currency, &units, &moved)
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if moved {
+			if a.Kind != kind || a.Currency != currency || a.Symbol != symbol && a.Symbol != "" {
+				return model.ErrTickerFixed
+			}
+			if a.Counted != units {
+				return model.ErrUnitsFixed
+			}
+		}
+		if a.Symbol != symbol {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM closes WHERE asset = ?`, id); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE assets SET closes_asked = 0, weekly_at = 0, monthly_at = 0 WHERE id = ?`, id); err != nil {
+				return err
+			}
+		}
 		// The right-hand sides all read the row as it was.
 		return changeOne(ctx, tx, `UPDATE assets SET
 				set_on = CASE WHEN kind = @kind AND currency = @currency AND COALESCE(symbol, '') = @symbol
 					AND COALESCE(price, 0) = @price AND (@kind = 'shares' OR amount = @amount) THEN set_on ELSE @seton END,
+				counted_on = CASE WHEN @kind <> 'shares' THEN '' WHEN COALESCE(units, 0) = @units THEN counted_on ELSE @seton END,
 				created = CASE WHEN `+samePrice+` THEN created ELSE @created END,
 				first_asked = CASE WHEN `+samePrice+` THEN first_asked ELSE 0 END,
 				first_listed_in = CASE WHEN `+samePrice+` THEN first_listed_in END,
