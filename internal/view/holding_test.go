@@ -108,7 +108,7 @@ func TestAViewerOfAHoldingIsToldNothingOfItsPurchasesAndSales(t *testing.T) {
 		t.Errorf("a viewer gets %s", page)
 	}
 	owner := h.page(h.alex, id)
-	if !slices.ContainsFunc(owner.Years, func(p model.SharePeriod) bool { return p.Money != nil }) || owner.Own == nil || len(owner.Own.Moves) != 4 ||
+	if !slices.Equal(periodKeys(owner.Years), []string{"2027"}) || owner.Years[0].Money == nil || owner.Own == nil || len(owner.Own.Moves) != 4 ||
 		owner.Asset.Growth == nil || *owner.Asset.Growth == nil {
 		t.Errorf("the owner gets %s", h.json(owner))
 	}
