@@ -130,6 +130,20 @@ func TestRenewingAfterARefusedHistoryAsksForEverythingOnceMore(t *testing.T) {
 	equal(t, rows(t, s.db, `SELECT reference FROM entries ORDER BY reference`), "a\nold\n")
 }
 
+func TestAFullReadOfRecentDaysTracesFromTheOldestPendingEntryItKeeps(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, saved(savings, "waiting", model.StatusPending, "2025-10-01"))
+	_, err := s.db.Exec(`UPDATE accounts SET catch_up = 1 WHERE hash = ?`, savings)
+	must(t, err)
+	r := readOf(t, s, id)
+	for i := range r.Accounts {
+		r.Accounts[i].From = "2025-12-01"
+	}
+	must(t, noKeys(s.SaveRead(t.Context(), r)))
+	equal(t, find(t, s, savings).TracedFrom, model.Date("2025-09-17"))
+}
+
 func TestOnlyTheOwnerNamesAnAccountOrChoosesItsIcon(t *testing.T) {
 	t.Parallel()
 	h := accountsHome(t)
