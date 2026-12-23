@@ -36,19 +36,19 @@
   };
   const read = (input) => parseAmount(input.value, decimals());
 
-  // A field that holds no figure that can be saved is marked, and says why under it. Not as .wrong, which the app
-  // takes away at the next input, the one that marks it too.
+  // A field that holds no figure that can be saved is marked, and says why under it.
   function right(input) {
     input.removeAttribute('aria-invalid');
     const box = input.parentNode;
     box.classList.remove('gl-bad');
-    if (box.nextSibling?.classList?.contains('gl-wrong')) box.nextSibling.remove();
+    if (box.nextSibling?.matches?.('.wrong, .gl-wrong')) box.nextSibling.remove();
   }
   function wrong(input, said) {
     right(input);
     input.setAttribute('aria-invalid', 'true');
     input.parentNode.classList.add('gl-bad');
-    input.parentNode.after(h('small.gl-wrong', { role: 'alert' }, said));
+    // In a .field the app takes .wrong away at the next input, the very one that marks it.
+    input.parentNode.after(h(input.closest('.field') ? 'small.gl-wrong' : 'small.wrong', { role: 'alert' }, said));
   }
   const isWrong = (input) => input.hasAttribute('aria-invalid');
   // The same for a price of more than the app can hold.
