@@ -15,6 +15,10 @@
   background: light-dark(#e2f3e9, #16301f);
   color: var(--good);
 }
+.flag.acc-bad {
+  background: color-mix(in srgb, var(--over) 14%, transparent);
+  color: var(--over);
+}
 .flag.acc-off {
   background: none;
   padding-inline: 0;
