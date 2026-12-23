@@ -48,11 +48,23 @@ type RefusedError struct{ RetryAt time.Time }
 func (e *RefusedError) Error() string { return ErrRefused.Error() }
 func (e *RefusedError) Unwrap() error { return ErrRefused }
 
+// MoveStore keeps the purchases and sales of shares, and the typed count beside them.
+type MoveStore interface {
+	// EditLedger lets edit change the ledger of the person's own shares and saves the difference, all of it or
+	// none, and nothing when dry. A move without an ID is new and is given one, in a dry run too. An ID that is not
+	// of this holding, and a holding that is not the person's own shares, are ErrNotFound.
+	EditLedger(ctx context.Context, person Person, asset string, dry bool, edit func(*ShareLedger) error) error
+	// Ledgers gives, by asset id, the ledger of every holding of shares the person may see. That of somebody
+	// else's holding is only for working out the units held.
+	Ledgers(ctx context.Context, person Person) (map[string]ShareLedger, error)
+}
+
 // Store is the app's own copy of everything. Each method is one transaction. A function given to it runs
 // inside that transaction, so it must not call the store.
 type Store interface {
 	SightStore
 	AssetStore
+	MoveStore
 	PriceStore
 	PlanStore
 
