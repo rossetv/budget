@@ -89,6 +89,7 @@
       20,
       1.6,
     ),
+    pencil: icon('<path d="M12.6 4.2 15.8 7.4 7.2 16H4v-3.2zM10.8 6l3.2 3.2"></path>', 18, 1.7),
     more: icon(
       '<circle cx="4.5" cy="10" r=".9"></circle><circle cx="10" cy="10" r=".9"></circle><circle cx="15.5" cy="10" r=".9"></circle>',
       20,
@@ -171,6 +172,66 @@
   );
   const catIcon = (name) => (categoryDrawings[name] || categoryDrawings.tag)();
   const catLabel = (name) => categoryLabels[name] || 'Tag';
+
+  // ---- account drawings: the names the server accepts, most of them category drawings too
+
+  const ACCOUNT_ICONS = [
+    'card', 'bank', 'piggy', 'wallet', 'cash', 'house', 'car', 'plane', 'cart', 'bag', 'bolt',
+    'gift', 'heart', 'star', 'paw', 'fork', 'cup', 'bus', 'book', 'phone', 'music',
+  ];
+  const accountDrawings = {
+    ...categoryDrawings,
+    card: icons.check,
+    bank: icon('<path d="M2.8 7.8 10 3.4l7.2 4.4zM4.8 8v6M8.3 8v6M11.7 8v6M15.2 8v6M3 16.6h14"></path>', 20, 1.7),
+    piggy: icon(
+      '<path d="M3 10.4c0-2.9 2.9-4.7 6.4-4.7 1 0 1.9.1 2.7.4l2.3-1.5v2.6c.8.6 1.4 1.4 1.7 2.3h1.4v3.2h-1.7a5.6 5.6 0 0 1-1.9 1.9v2h-2.4v-1.2a10 10 0 0 1-4 0v1.2H5.1v-2.2A5 5 0 0 1 3 10.4z"></path><path d="M7.8 8.4c1-.3 2-.3 3 0M13.4 9.7v.1"></path>',
+      20,
+      1.7,
+    ),
+    wallet: icon(
+      '<path d="M15 6.2V4.7c0-.8-.7-1.4-1.5-1.2L4.2 5.2c-.9.2-1.5.7-1.5 1.6v7.6c0 1 .8 1.8 1.8 1.8h11c1 0 1.8-.8 1.8-1.8V8c0-1-.8-1.8-1.8-1.8H4.3"></path><path d="M13.8 11.2v.1"></path>',
+      20,
+      1.7,
+    ),
+  };
+  const accountLabels = { card: 'Card', bank: 'Bank', piggy: 'Piggy bank', wallet: 'Wallet' };
+  const accName = (name) => (ACCOUNT_ICONS.includes(name) ? name : 'card');
+  const accIcon = (name) => accountDrawings[accName(name)]();
+  const accLabel = (name) => accountLabels[accName(name)] || categoryLabels[accName(name)];
+
+  // A grid of pictures to choose one from. picked is told of each one, and whether it was chosen or only
+  // passed by an arrow key.
+  function pictures({ names, draw, label, radio, group, chosen, picked }) {
+    let arrowed = false;
+    const grid = h(
+      '.icongrid',
+      { role: 'radiogroup', 'aria-label': group },
+      names.map((each) =>
+        h(
+          'label.ico',
+          h('input', {
+            type: 'radio',
+            name: radio,
+            value: each,
+            checked: each === chosen,
+            'aria-label': label(each),
+            onclick: () => {
+              picked(each, !arrowed);
+              arrowed = false;
+            },
+          }),
+          draw(each),
+        ),
+      ),
+    );
+    grid.addEventListener('keydown', (e) => {
+      arrowed = e.key.startsWith('Arrow');
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      picked(e.target.value, true);
+    });
+    return grid;
+  }
 
   // ---- motion: one spring for things you hold, two curves for things that move by themselves
 
@@ -814,6 +875,109 @@
     return form;
   }
 
+  // ---- a name changed where it stands
+
+  // Nothing may move under a pointer that is down, or its click lands elsewhere or nowhere.
+  let pressed = false;
+  const waiting = [];
+  addEventListener('pointerdown', () => (pressed = true), true);
+  for (const end of ['pointerup', 'pointercancel', 'contextmenu'])
+    addEventListener(
+      end,
+      // The click follows within the same task.
+      () =>
+        setTimeout(() => {
+          pressed = false;
+          waiting.splice(0).forEach((go) => go());
+        }),
+      true,
+    );
+  // Resolves once no press is under way, and never within the task that asked.
+  const released = () => new Promise((go) => (pressed ? waiting.push(go) : setTimeout(go)));
+
+  // Puts a text field where holder's content is. Enter or leaving it saves and Escape cancels. value is the
+  // name shown and own the one it has when nobody has named it: save gets "" for that one, and returns a
+  // promise. back gives the control that opened the field, which may have been drawn again since.
+  // A good save puts what was there back, so save must show the new name in it or draw holder again.
+  // A field the page itself takes out saves nothing.
+  function editInPlace({ holder, value, own, label, save, back }) {
+    // A second field would take the first for what to put back.
+    if (holder.querySelector('.titleedit')) return;
+    const was = [...holder.childNodes];
+    const input = h('input.titleedit', {
+      type: 'text',
+      maxlength: 30,
+      autocomplete: 'off',
+      enterkeyhint: 'done',
+      'aria-label': label,
+      placeholder: own,
+    });
+    input.value = value;
+    let open = true;
+    let saving = null; // the save on its way
+    // Focus that has gone somewhere else stays there.
+    const stayed = () => {
+      const at = document.activeElement;
+      return !at || at === document.body || holder.contains(at);
+    };
+    const close = () => {
+      open = false;
+      // save may have drawn the holder again, with the new name.
+      if (input.parentNode === holder) holder.replaceChildren(...was);
+    };
+    const giveBack = () => stayed() && back?.()?.focus();
+    async function send(name) {
+      input.readOnly = true;
+      try {
+        await save(name);
+      } catch (failure) {
+        input.readOnly = false;
+        input.dataset.unsaved = '';
+        toast(`Not saved. ${words(failure)}`);
+        if (stayed()) input.focus();
+        return false;
+      }
+      // Closing may move what a press begun during the save is on.
+      await released();
+      close();
+      return true;
+    }
+    // Resolves to whether the field is done with.
+    function commit() {
+      if (!open) return Promise.resolve(true);
+      if (saving) return saving;
+      const typed = input.value.trim();
+      const name = typed === own ? '' : typed;
+      if ((name || own) === value) {
+        close();
+        return Promise.resolve(true);
+      }
+      return (saving = send(name).finally(() => (saving = null)));
+    }
+    input.commit = commit;
+    input.drop = close;
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      // The page has its own Escape, which this one must not reach.
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Enter') return commit().then((closed) => closed && giveBack());
+      if (saving) return;
+      close();
+      giveBack();
+    });
+    input.addEventListener('blur', () => released().then(() => input.isConnected && commit()));
+    holder.replaceChildren(input);
+    input.focus();
+    input.select();
+  }
+
+  // Saves every name still in its field under el: false when one of them could not be saved.
+  const saveNames = (el) =>
+    Promise.all($$('input.titleedit', el).map((input) => input.commit())).then((all) => all.every(Boolean));
+  // Closes them unsaved.
+  const dropNames = (el) => $$('input.titleedit', el).forEach((input) => input.drop());
+
   // ---- a short message at the bottom of #app
 
   // It is there from the start, as a screen reader only announces what changes in a box it knows.
@@ -841,6 +1005,14 @@
     catIcon,
     catLabel,
     CATEGORY_ICONS,
+    ACCOUNT_ICONS,
+    accIcon,
+    accLabel,
+    pictures,
+    editInPlace,
+    released,
+    saveNames,
+    dropNames,
     calm,
     wait,
     move,

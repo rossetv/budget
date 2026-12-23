@@ -483,6 +483,20 @@ func TestTroubleAtOneBankLeavesTheOtherAlone(t *testing.T) {
 	}
 }
 
+func TestABankThatRefusesItsHistoryGivesItFromADayAndItsBalance(t *testing.T) {
+	t.Parallel()
+	v := start(t)
+	main := v.connect(t, devbank.Example)[devbank.Main]
+	v.bank.RefuseHistory(devbank.Example)
+	if _, got := v.read(t, main, ""); got != (reply{http.StatusBadRequest, "", "ASPSP_ERROR"}) {
+		t.Errorf("asked for everything, it answered %+v", got)
+	}
+	if got, r := v.read(t, main, "2027-03-01"); r.status != http.StatusOK || len(got) == 0 {
+		t.Errorf("asked from a day, it gave %d entries and %+v", len(got), r)
+	}
+	v.balances(t, main)
+}
+
 func TestARefusalWithATimeRelentsThen(t *testing.T) {
 	t.Parallel()
 	v := start(t)

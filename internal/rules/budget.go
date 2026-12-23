@@ -245,7 +245,8 @@ func (r *Rules) Budget() model.BudgetStatus {
 		}
 		t := model.RegularTransfer{
 			ID: r.payments.id(s), Rhythm: s.Rhythm, From: r.payments.fromOf(s.source), Own: r.payments.own(s.source),
-			InUse: r.stream != nil && s == *r.stream,
+			InUse:   r.stream != nil && s == *r.stream,
+			Account: accountOf(s.source),
 		}
 		t.Choice = t.ID == choice
 		if i < regular {

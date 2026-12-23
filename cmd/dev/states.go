@@ -61,6 +61,7 @@ var states = []state{
 	{"two-banks-refused", sam, "/", "", twoBanksRefused},
 	{"closed", alex, "/", "", closed},
 	{"pending", alex, "/", "", noBalance},
+	{"no-history", alex, "/", "the bank refuses the whole history, so only the last 90 days are there", noHistory},
 
 	{"regular", alex, "/", "open Regular payments: a gym, StreamBox up from 11.99 to 13.99, a phone plan, a magazine that stopped and a library left out", regularPayments},
 	{"regular-member", sam, "/", "open Regular payments: Sam sees back one month, so what stopped longer ago is named, with no month and no amount", regularPayments},
@@ -548,6 +549,12 @@ func noBalance(ctx context.Context, h *household) error {
 	h.noBalances.Store(true)
 	h.bank.Serve(devbank.Plain("EUR").At(h.start))
 	return inTurn(ctx, h.moveIn, h.approveSample, h.countEveryday, h.settle)
+}
+
+// noHistory is a household at Sample Savings alone, which refuses to give all of an account's history.
+func noHistory(ctx context.Context, h *household) error {
+	h.bank.RefuseHistory(devbank.Sample)
+	return plain("EUR")(ctx, h)
 }
 
 // manyCards has 25 cards at Example Bank: 14 used lately, 6 only before tracking began 8 weeks ago, and 5

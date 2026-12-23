@@ -104,7 +104,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			return
 		}
 	}
-	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.log.Error("request failed", "method", r.Method, "path", loggedPath(r), "err", err)
 	writeProblem(w, http.StatusInternalServerError, model.ProblemInternal, "")
 }
 

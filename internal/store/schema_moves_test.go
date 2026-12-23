@@ -10,7 +10,7 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-func TestSharesFromBeforeAreCountedOnTheDayOfTheUpgrade(t *testing.T) {
+func TestTheUpgradeCountsSharesOnItsDayAndKeepsNames(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, databaseFile)
@@ -18,12 +18,15 @@ func TestSharesFromBeforeAreCountedOnTheDayOfTheUpgrade(t *testing.T) {
 	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	must(t, err)
 	// The version before the one that added counted_on, which stays where it is when more are appended.
-	must(t, (&Store{dir: dir, db: old}).migrate(t.Context(), versions[:12]))
+	must(t, (&Store{dir: dir, db: old}).migrate(t.Context(), versions[:13]))
 	for _, q := range []string{
 		`INSERT INTO people (admin, name, email, look_back, colour) VALUES (1, 'Alex', 'alex@example.test', 'all', 0)`,
 		`INSERT INTO assets (id, owner, kind, name, currency, units, price, amount, set_on, created) VALUES
 			('fund', 1, 'shares', 'Example World ETF', 'EUR', 4200000000, 10000000, NULL, '2026-02-01', 1),
 			('drawer', 1, 'cash', 'Drawer', 'EUR', NULL, NULL, 500, '2026-02-01', 2)`,
+		`INSERT INTO accounts (hash, holder, name, kind, iban, other_id, currency, counts, given_name, icon)
+			VALUES ('hash-main', 'Alex Example', 'Main', 'current', 'IE00', '', 'EUR', 1, 'Bills', 'house')`,
+		`INSERT INTO card_names (last4, name) VALUES ('1234', 'Blue card')`,
 	} {
 		_, err := old.Exec(q)
 		must(t, err)
@@ -41,6 +44,8 @@ func TestSharesFromBeforeAreCountedOnTheDayOfTheUpgrade(t *testing.T) {
 	if len(all) == 2 && (all[1].CountedOn != "" || all[1].Amount != 500) {
 		t.Errorf("the cash came through as %+v", all[1])
 	}
+	equal(t, given(t, s, main), "Bills/house")
+	equal(t, get[map[string]string](t)(s.CardNames(t.Context())), map[string]string{"1234": "Blue card"})
 }
 
 // moved gives the holding a purchase and a close.

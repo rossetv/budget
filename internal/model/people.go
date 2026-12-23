@@ -40,6 +40,8 @@ const (
 type Way struct {
 	Kind  WayKind `json:"kind"`
 	Last4 string  `json:"last4"`
+	// Name is the card's own name, set only on what is sent: a Way is also a map key, without it.
+	Name string `json:"name,omitempty"`
 }
 
 // Installation is what the admin chose for the whole site.

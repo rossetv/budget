@@ -59,6 +59,9 @@ type Store interface {
 	ReorderRules(ctx context.Context, ids []int64) error
 	DeleteRule(ctx context.Context, id int64) error
 	SetLeftOut(ctx context.Context, stream string, out bool) error
+	NameCard(ctx context.Context, last4, name string) error
+	CardNames(ctx context.Context) (map[string]string, error)
+	Ledger(ctx context.Context) (model.Ledger, error)
 }
 
 // Reader is what the write tools call on the reader. Only Refresh asks the bank for entries or balances.
@@ -340,7 +343,7 @@ type figures struct {
 	Untrusted  accountNames    `json:"untrusted"`
 }
 
-// accountNames holds account names as the bank wrote them: the accounts that count together, the ones of those
+// accountNames holds account names as the bank or their owners wrote them: the accounts that count together, the ones of those
 // not in the figures yet, and (for the admin) the ones that can no longer be read.
 type accountNames struct {
 	Accounts []string `json:"accounts"`
@@ -767,7 +770,7 @@ type notCounted struct {
 	Freshness     freshness `json:"freshness"`
 	NeverSpending []string  `json:"neverSpending"`
 	Accounts      []account `json:"accounts,omitempty"` // only for the admin: the accounts they may see, to choose with set_counted_accounts
-	// Untrusted holds the names of the accounts that count but are not in the figures yet, as the bank wrote them.
+	// Untrusted holds the names of the accounts that count but are not in the figures yet, as the bank or their owners wrote them.
 	Untrusted notCountedText `json:"untrusted"`
 }
 
