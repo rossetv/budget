@@ -604,6 +604,40 @@ func TestWhileATransferIsAwaitedAGoalsAnswerCountsItsPeriodThroughout(t *testing
 	}
 }
 
+func TestWhatWasSavedFromABudgetSinceRemovedIsNotSaidToBeLeftOutOfIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.store.SettleGoalsWith(func(now time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, now, nil, g).Due()
+	})
+	ctx := t.Context()
+	weekly := model.Budget{Amount: 30000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}
+	h.must(h.store.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: weekly}, {First: "2027-05-17", Budget: weekly}}}, nil
+	}))
+	_, err := h.store.ChangeGoals(ctx, func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{
+			Add:   &model.Goal{GoalDetails: model.GoalDetails{Name: "Trip", Price: 90000, Owners: []int64{h.alex.ID}}, Currency: "EUR", Added: noon},
+			Rates: []model.GoalRate{{From: "2027-05-10", Amount: 25000, Every: model.Weekly}},
+		}, nil
+	})
+	h.must(err)
+	h.now = noon.AddDate(0, 0, 13)
+	_, err = h.store.ChangeGoals(ctx, nil)
+	h.must(err)
+	alex := h.claude("alex@example.com")
+	var week figures
+	said, _ := call(t, alex, "get_period", map[string]any{"ago": 1}, &week)
+	says(t, said, "Goals took EUR 250.00 from this period's budget, which is given without it.")
+
+	h.must(h.store.ChangeBudgets(ctx, func(l model.Ledger) (model.BudgetPlan, error) {
+		return rules.New(l, h.now).Plan(model.BudgetEdit{Op: model.BudgetOpRemove})
+	}))
+	said, _ = call(t, alex, "get_period", map[string]any{"ago": 1}, &week)
+	says(t, said, "with no budget", "Goals took EUR 250.00 from the budget this period had")
+}
+
 func TestAGoalDateThatHasPassedIsRefusedAndNothingChanges(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

@@ -543,8 +543,11 @@ func (t *tools) figures(ctx context.Context, page model.PeriodPage, withDays boo
 		}
 		said += " " + f.Freshness.Said
 	}
-	if f.Saving != nil {
+	switch {
+	case f.Saving != nil && f.Budget != nil:
 		said += fmt.Sprintf(" Goals took %s from this period's budget, which is given without it.", f.Saving)
+	case f.Saving != nil:
+		said += fmt.Sprintf(" Goals took %s from the budget this period had, which it has no more.", f.Saving)
 	}
 	if f.Rate != nil {
 		said += " " + f.Rate.Said

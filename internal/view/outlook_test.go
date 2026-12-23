@@ -354,6 +354,38 @@ func TestAPauseAResumeAndAnAmountNotBegunHoldFromTheFirstPeriodOfAChangedBudget(
 	}
 }
 
+func TestAnEndedPeriodKeepsWhatItSavedOnceItsBudgetIsRemoved(t *testing.T) {
+	t.Parallel()
+	h := budgeted(t, "2027-05-10", budgetOf("", 40000, model.Monthly, 1), budgetOf("2027-07-01", 50000, model.Monthly, 1))
+	g := thing("Canoe", 300000)
+	g.Saving = 30000
+	h.add(h.alex, g)
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	h.read(l.Connections[0].ID, counted("main", 100000, bought("2027-05-09", "1111", 700)))
+	h.onDay("2027-07-03")
+	if june := h.period(h.alex, 1).Period; june.Saving != 30000 || *june.Budget != 10000 {
+		t.Fatalf("June saves %d and leaves %d", june.Saving, *june.Budget)
+	}
+	h.edit(model.BudgetEdit{Op: model.BudgetOpRemove})
+	var saved model.Cents
+	for ago := 1; ago <= h.period(h.alex, 0).Oldest; ago++ {
+		p := h.period(h.alex, ago).Period
+		if p.Budget != nil || p.LeftOver != nil {
+			t.Errorf("%s has a budget of %v with %v left", p.First, p.Budget, p.LeftOver)
+		}
+		if p.First >= "2027-06-01" {
+			saved += p.Saving
+		}
+	}
+	if saved != 30000 {
+		t.Errorf("June saved %d", saved)
+	}
+	if now := h.period(h.alex, 0).Period; now.Saving != 30000 || *now.Budget != 20000 {
+		t.Errorf("July saves %d and leaves %d", now.Saving, *now.Budget)
+	}
+}
+
 func TestAnAmountSetAgainAfterAChangeOfRhythmIsCutOnlyToTheBudget(t *testing.T) {
 	t.Parallel()
 	h := budgeted(t, "2027-05-27", budgetOf("", 40000, model.Weekly, 1))

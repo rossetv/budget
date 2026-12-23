@@ -8,14 +8,12 @@ func (r *Rules) Frame(ago int) model.PeriodSum {
 		return model.PeriodSum{}
 	}
 	p := r.periods[len(r.periods)-1-ago]
-	sum := model.PeriodSum{Period: p.Period, Budget: p.budget}
-	if p.budget != nil {
-		// The whole period's days, since the tracking start cuts the first one shown. What was saved stands, also
-		// where the budget has since been made less than it.
-		if taken := r.takenFrom(r.whole[len(r.whole)-1-ago]); taken != 0 {
-			net := max(0, *p.budget-taken)
-			sum.Budget, sum.Saving = &net, taken
-		}
+	// The whole period's days, since the tracking start cuts the first one shown. What was saved stands, also
+	// where the budget has since been removed or made less than it.
+	sum := model.PeriodSum{Period: p.Period, Budget: p.budget, Saving: r.takenFrom(r.whole[len(r.whole)-1-ago])}
+	if p.budget != nil && sum.Saving != 0 {
+		net := max(0, *p.budget-sum.Saving)
+		sum.Budget = &net
 	}
 	return sum
 }
