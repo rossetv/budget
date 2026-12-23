@@ -208,6 +208,9 @@ jobs:
       - name: Confirm Chrome is available
         run: command -v google-chrome
 
+      - name: Walk what can become of a goal's save
+        run: node test/goals-tries.mjs
+
       - name: Run browser tests
         run: node test/browser/run.mjs
 
