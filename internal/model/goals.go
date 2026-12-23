@@ -11,7 +11,9 @@ var (
 	ErrNoLeftover    = errors.New("no leftover waits to be put in")
 	ErrBought        = errors.New("that goal is already bought")
 	ErrPurchaseTaken = errors.New("that purchase belongs to another goal")
-	ErrOtherCurrency = errors.New("that goal is in another currency than the budget")
+	// ErrPurchaseHidden is for a goal whose purchase the person may not see, and so may not change.
+	ErrPurchaseHidden = errors.New("the purchase picked for that goal is one you may not see")
+	ErrOtherCurrency  = errors.New("that goal is in another currency than the budget")
 )
 
 // GoalDetails is what a person says of a goal, and what a change is checked against.

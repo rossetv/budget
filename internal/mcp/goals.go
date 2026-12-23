@@ -13,12 +13,8 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-const (
-	// maxHistory keeps a goal that has saved for years from filling an answer.
-	maxHistory = 40
-	// maxPicks keeps the purchases offered for a bought goal within what a model reads well.
-	maxPicks = 100
-)
+// maxPicks keeps the purchases offered for a bought goal within what a model reads well.
+const maxPicks = 100
 
 func goalTools() toolFamily {
 	return toolFamily{
@@ -172,11 +168,8 @@ func (t *tools) listGoals(ctx context.Context, _ struct{}) (any, string, error) 
 	}
 	for _, row := range page.Goals {
 		g := goalOf(row, page)
-		for i, e := range row.History {
-			if i == maxHistory {
-				g.MoreHistory = true
-				break
-			}
+		g.MoreHistory = row.MoreHistory
+		for _, e := range row.History {
 			g.History = append(g.History, goalEntry{Day: e.Day, Kind: e.Kind, Amount: amount(e.Amount, row.Currency), By: e.Name})
 		}
 		out.Goals = append(out.Goals, g)
@@ -560,7 +553,7 @@ func (t *tools) markBought(ctx context.Context, in boughtIn) (any, string, error
 	if in.Purchase == "" && !in.NoPurchase {
 		return t.goalPurchases(ctx, page, row)
 	}
-	c, err := t.view.MarkGoalBought(ctx, t.me, in.ID, in.Purchase)
+	c, err := t.view.MarkGoalBought(ctx, t.me, in.ID, model.GoalBoughtInput{Purchase: in.Purchase})
 	if errors.Is(err, model.ErrNotFound) && in.Purchase != "" {
 		return nil, "", plainRefusal{model.ProblemNotFound, "That purchase cannot be picked. Call with only id to list those that can."}
 	}
@@ -619,7 +612,7 @@ func (t *tools) removeGoal(ctx context.Context, in goalIDIn) (any, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	c, err := t.view.RemoveGoal(ctx, t.me, in.ID)
+	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, nil)
 	if err != nil {
 		return nil, "", goalRefused(err, page, row, "")
 	}

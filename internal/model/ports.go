@@ -522,9 +522,11 @@ type GoalView interface {
 	ChangeGoal(ctx context.Context, p Person, id int64, e GoalEdit) (GoalChange, error)
 	SetGoalSaving(ctx context.Context, p Person, id int64, in GoalSavingInput) (GoalChange, error)
 	MoveGoalMoney(ctx context.Context, p Person, id int64, in GoalMoneyInput) (GoalChange, error)
-	// GoalPurchases gives the purchases the goal can be marked bought as.
+	GoalMoves(ctx context.Context, p Person, id int64) (GoalHistory, error)
+	// GoalPurchases gives the purchases the goal can be marked bought as, ErrPurchaseHidden as MarkGoalBought does.
 	GoalPurchases(ctx context.Context, p Person, id int64) (PurchaseList, error)
-	// MarkGoalBought takes an empty purchase for none; a goal already bought may be given or lose one.
-	MarkGoalBought(ctx context.Context, p Person, id int64, purchase string) (GoalChange, error)
-	RemoveGoal(ctx context.Context, p Person, id int64) (GoalChange, error)
+	// MarkGoalBought gives ErrPurchaseHidden for a goal that has a purchase the person may not see.
+	MarkGoalBought(ctx context.Context, p Person, id int64, in GoalBoughtInput) (GoalChange, error)
+	// RemoveGoal takes a nil was for whatever the goal holds.
+	RemoveGoal(ctx context.Context, p Person, id int64, was *GoalRemovedWas) (GoalChange, error)
 }

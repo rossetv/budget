@@ -53,14 +53,18 @@ type GoalRow struct {
 	// Bought is empty also when the day is before what the person may see: State says whether it is bought.
 	Bought   Date   `json:"bought"`
 	Purchase string `json:"purchase"` // Purchase.ID, empty for none and for one the person may not see
+	// PurchaseHidden says that it has one the person may not see, who can then neither replace it nor take it off.
+	PurchaseHidden bool `json:"purchaseHidden"`
 	// Suggested is a way to save for a goal with no saving yet, nil when there is none.
 	Suggested *GoalOption `json:"suggested"`
 	// Nearer is an amount each period that brings a finish more than five years off, Finish or Suggested's,
 	// within five years: what meets the target, else the balanced preset, else the least that does; 0 when it is
 	// not so far off or no amount within Room does.
 	Nearer Cents `json:"nearer"`
-	// History is newest first, and only as far back as the person may see.
-	History []GoalEntry `json:"history"`
+	// History is the latest entries, newest first, and only as far back as the person may see. MoreHistory says
+	// that they may see older ones, which GoalHistory has too.
+	History     []GoalEntry `json:"history"`
+	MoreHistory bool        `json:"moreHistory"`
 	// Own is there while this row's amounts are translated.
 	Own *GoalSums `json:"own,omitempty"`
 }
@@ -72,6 +76,12 @@ type GoalEntry struct {
 	Amount Cents    `json:"amount"`
 	Person int64    `json:"person"` // 0 for the app itself or someone since removed
 	Name   string   `json:"name"`
+}
+
+// GoalHistory is the whole of a goal's history, newest first, as far back as the person may see.
+type GoalHistory struct {
+	Currency Currency    `json:"currency"` // of the amounts, as GoalRow.Currency
+	History  []GoalEntry `json:"history"`
 }
 
 // GoalPresetKind names one of the amounts offered to start from.
@@ -171,13 +181,42 @@ type GoalEdit struct {
 	Currency string      `json:"currency"`
 }
 
+// The Was of the inputs below is what the person was shown when they chose, its amounts in the budget's currency: a
+// row's Own, or the row's own figures without one. Should it be otherwise by now, it is ErrChanged and nothing
+// changes, unless the goal already stands as asked, as it does for a retry. Without one nothing is compared.
+
+// GoalSavingWas is GoalRow's Target, Saving and Resume.
+type GoalSavingWas struct {
+	Target Date  `json:"target"`
+	Saving Cents `json:"saving"`
+	Resume Cents `json:"resume"`
+}
+
 // GoalSavingInput starts, changes, pauses and resumes saving, from the next period. A nil field stays.
 type GoalSavingInput struct {
-	Amount *Cents `json:"amount"` // 0 turns it off
-	Target *Date  `json:"target"` // empty clears it
-	Paused *bool  `json:"paused"`
+	Was    *GoalSavingWas `json:"was"`
+	Amount *Cents         `json:"amount"` // 0 turns it off
+	Target *Date          `json:"target"` // empty clears it
+	Paused *bool          `json:"paused"`
 	// Currency is of Amount.
 	Currency string `json:"currency"`
+}
+
+// GoalBoughtWas is GoalRow's State, of which only whether it was bought counts, and Purchase.
+type GoalBoughtWas struct {
+	State    GoalState `json:"state"`
+	Purchase string    `json:"purchase"`
+}
+
+// GoalBoughtInput marks a goal bought, or gives one already bought another purchase or none.
+type GoalBoughtInput struct {
+	Purchase string         `json:"purchase"` // Purchase.ID, empty for none
+	Was      *GoalBoughtWas `json:"was"`
+}
+
+// GoalRemovedWas is GoalRow's Saved, what the person was told goes back to Extra.
+type GoalRemovedWas struct {
+	Saved Cents `json:"saved"`
 }
 
 // GoalMoneyKind is what a person asks to do with a goal's money.

@@ -15,6 +15,7 @@ func (s *server) goalRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/goals/plan", s.person(s.suggestGoalPlan))
 	mux.Handle("PUT /api/goals/{id}", s.person(s.changeGoal))
 	mux.Handle("PUT /api/goals/{id}/saving", s.person(s.setGoalSaving))
+	mux.Handle("GET /api/goals/{id}/moves", s.person(s.goalMoves))
 	mux.Handle("POST /api/goals/{id}/moves", s.person(s.moveGoalMoney))
 	mux.Handle("GET /api/goals/{id}/purchases", s.person(s.goalPurchases))
 	mux.Handle("PUT /api/goals/{id}/bought", s.person(s.markGoalBought))
@@ -23,7 +24,8 @@ func (s *server) goalRoutes(mux *http.ServeMux) {
 
 // goalRefusals are what a goal cannot do as things stand.
 var goalRefusals = []error{
-	model.ErrNotEnough, model.ErrNoRoom, model.ErrNoLeftover, model.ErrBought, model.ErrPurchaseTaken, model.ErrOtherCurrency,
+	model.ErrNotEnough, model.ErrNoRoom, model.ErrNoLeftover, model.ErrBought, model.ErrPurchaseTaken, model.ErrPurchaseHidden,
+	model.ErrOtherCurrency,
 }
 
 // answerGoal writes v, or answers a refusal with a sentence, which the page shows as it is written.
@@ -90,6 +92,15 @@ func (s *server) setGoalSaving(w http.ResponseWriter, r *http.Request, me model.
 	return answerGoal(w, change, err)
 }
 
+func (s *server) goalMoves(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	history, err := s.goals.GoalMoves(r.Context(), me, id)
+	return answerGoal(w, history, err)
+}
+
 func (s *server) moveGoalMoney(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id, in, err := goalBody[model.GoalMoneyInput](r)
 	if err != nil {
@@ -109,14 +120,11 @@ func (s *server) goalPurchases(w http.ResponseWriter, r *http.Request, me model.
 }
 
 func (s *server) markGoalBought(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	// null is bought with no purchase.
-	id, in, err := goalBody[struct {
-		Purchase string `json:"purchase"`
-	}](r)
+	id, in, err := goalBody[model.GoalBoughtInput](r)
 	if err != nil {
 		return err
 	}
-	change, err := s.goals.MarkGoalBought(r.Context(), me, id, in.Purchase)
+	change, err := s.goals.MarkGoalBought(r.Context(), me, id, in)
 	return answerGoal(w, change, err)
 }
 
@@ -125,6 +133,15 @@ func (s *server) removeGoal(w http.ResponseWriter, r *http.Request, me model.Per
 	if err != nil {
 		return err
 	}
-	change, err := s.goals.RemoveGoal(r.Context(), me, id)
+	var in struct {
+		Was *model.GoalRemovedWas `json:"was"`
+	}
+	// A body may be left out, as for any other DELETE.
+	if r.ContentLength != 0 {
+		if err := decode(r, &in); err != nil {
+			return err
+		}
+	}
+	change, err := s.goals.RemoveGoal(r.Context(), me, id, in.Was)
 	return answerGoal(w, change, err)
 }

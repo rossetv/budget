@@ -22,6 +22,8 @@ const (
 	maxGoalName = 40
 	// farYears is how far off a finish is before an amount that brings it nearer is offered.
 	farYears = 5
+	// maxGoalHistory keeps goals that have saved for years from filling the answer that has them all.
+	maxGoalHistory = 40
 )
 
 // goalWords are the words in a goal's name that say its category by themselves, for the built-in ones.
@@ -254,14 +256,8 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	}
 	row.Room = most(r, id)
 	row.Owners = append([]int64{}, row.Owners...)
-	row.History = []model.GoalEntry{}
-	for _, m := range slices.Backward(s.goalLedger.Moves) {
-		// A leftover's amount is what its own period had left, so it goes by that period too.
-		if m.Goal == id && m.Day >= s.money.since && (m.Last == "" || m.Last >= s.money.since) {
-			row.History = append(row.History, model.GoalEntry{Day: m.Day, Kind: m.Kind, Amount: m.Amount, Person: m.Person, Name: m.Name})
-		}
-	}
-	if row.Purchase != "" && !slices.ContainsFunc(s.money.spending(), func(b model.Spending) bool { return b.ID() == row.Purchase }) {
+	row.History, row.MoreHistory = s.history(goal, maxGoalHistory)
+	if row.PurchaseHidden = hides(s.money, goal); row.PurchaseHidden {
 		row.Purchase = ""
 	}
 	// State still says that it is bought.
@@ -292,10 +288,45 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	}
 	row.Currency = c.currency(row.Currency)
 	row.Price, row.Saved, row.Saving, row.Resume, row.Room = c.cents(row.Price), c.cents(row.Saved), c.cents(row.Saving), c.cents(row.Resume), c.cents(row.Room)
-	for i := range row.History {
-		row.History[i].Amount = c.cents(row.History[i].Amount)
-	}
 	return &row, nil
+}
+
+// history is the latest moves of a goal that the person may see, newest first and at most this many, and whether
+// there are older ones.
+func (s goalSight) history(goal model.Goal, most int) (out []model.GoalEntry, more bool) {
+	out = []model.GoalEntry{}
+	shown := s.conv.cents
+	if goal.Currency != s.own.Code {
+		shown = func(own model.Cents) model.Cents { return own }
+	}
+	for _, m := range slices.Backward(s.goalLedger.Moves) {
+		// A leftover's amount is what its own period had left, so it goes by that period too.
+		if m.Goal != goal.ID || m.Day < s.money.since || m.Last != "" && m.Last < s.money.since {
+			continue
+		}
+		if len(out) == most {
+			return out, true
+		}
+		out = append(out, model.GoalEntry{Day: m.Day, Kind: m.Kind, Amount: shown(m.Amount), Person: m.Person, Name: m.Name})
+	}
+	return out, false
+}
+
+func (v *View) GoalMoves(ctx context.Context, p model.Person, id int64) (model.GoalHistory, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalHistory{}, err
+	}
+	goal, err := liveGoal(s.goalLedger, id)
+	if err != nil {
+		return model.GoalHistory{}, err
+	}
+	out := model.GoalHistory{Currency: s.conv.currency(s.own)}
+	if goal.Currency != s.own.Code {
+		out.Currency = model.CurrencyOf(goal.Currency)
+	}
+	out.History, _ = s.history(goal, len(s.goalLedger.Moves))
+	return out, nil
 }
 
 func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, error) {
@@ -674,17 +705,18 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 		if err := s.readsAs(e.Currency); err != nil {
 			return model.GoalWrites{}, err
 		}
-		if !sameDetails(s.shownDetails(goal), e.Was) {
+		to := goal
+		to.GoalDetails = details
+		to.Price = price
+		// A price left as shown stays as stored, so that no rate creeps into it.
+		if e.Price == e.Was.Price {
+			to.Price = goal.Price
+		}
+		// One sent again finds its own change there already.
+		if !sameDetails(s.shownDetails(goal), e.Was) && !sameDetails(goal.GoalDetails, to.GoalDetails) {
 			return model.GoalWrites{}, model.ErrChanged
 		}
-		// A price left as shown stays as stored, so that no rate creeps into it.
-		kept := goal.Price
-		goal.GoalDetails = details
-		goal.Price = price
-		if e.Price == e.Was.Price {
-			goal.Price = kept
-		}
-		return model.GoalWrites{Change: []model.Goal{goal}}, nil
+		return model.GoalWrites{Change: []model.Goal{to}}, nil
 	})
 }
 
@@ -719,81 +751,103 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 		if err != nil {
 			return w, err
 		}
-		if in.Target != nil {
-			goal.Target = *in.Target
-			w.Change = []model.Goal{goal}
+		w, err = s.savingWrites(r, g, goal, row, in, typed)
+		if in.Was != nil && *in.Was != (model.GoalSavingWas{Target: goal.Target, Saving: row.Saving, Resume: row.Resume}) &&
+			(err != nil || !stands(g, goal, w)) {
+			return model.GoalWrites{}, model.ErrChanged
 		}
-		reached := row.Saved >= goal.Price
-		byDate := !reached && in.Amount == nil && in.Target != nil && *in.Target != ""
-		given := in.Amount != nil || byDate
-		if !given && in.Paused == nil {
-			return w, nil
-		}
-
-		rate := latestRate(g, id)
-		paused := rate.Amount == 0 && rate.Resume > 0
-		set, every := cmp.Or(rate.Amount, rate.Resume), rate.Every
-		next := r.Period(0).NextEvery
-		room := most(r, id)
-		// One the next period takes nothing for, and with no room, can still be lowered: it takes no more for that.
-		if kept := r.Convert(rate.Amount, rate.Every, next); room == 0 && in.Amount != nil && *in.Amount < s.conv.cents(kept) {
-			room = kept
-		}
-		switch {
-		case in.Amount != nil:
-			// An amount left as shown stays as stored, as a price does.
-			limits := []model.Cents{room}
-			if *in.Amount > 0 {
-				limits = append(limits, r.Convert(set, every, next))
-			}
-			set, every = s.meant(*in.Amount, typed, limits...), next
-			// All that is shown as remaining is all that remains.
-			left := goal.Price - row.Saved
-			if *in.Amount > 0 && *in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved) && room == left {
-				set = left
-			}
-			if *in.Amount > 0 && set <= 0 {
-				return w, &model.FieldError{Field: "amount", Message: "is too small"}
-			}
-		case byDate:
-			// The least that finishes by then, else the most there is. Not AmountBy, which stops at the room.
-			least := sort.Search(int(room), func(i int) bool {
-				_, finish := r.Finish(goal.Price-row.Saved, model.Cents(i+1))
-				return finish <= *in.Target
-			})
-			set, every = min(model.Cents(least+1), room), next
-			if set == 0 {
-				return w, model.ErrNoRoom
-			}
-		}
-		pause := paused && !given
-		if in.Paused != nil {
-			pause = *in.Paused
-		}
-
-		first, _ := r.Next()
-		switch {
-		case set == 0:
-			if in.Amount != nil {
-				w.Rates = []model.GoalRate{stopped(r, id, 0, every)}
-			}
-		case pause:
-			w.Rates = []model.GoalRate{stopped(r, id, set, every)}
-		case given || paused:
-			if room == 0 {
-				// A reached goal has no room by its nature, which is no reason to lose its new target.
-				if reached && in.Target != nil {
-					return w, nil
-				}
-				return w, model.ErrNoRoom
-			}
-			if r.Convert(set, every, next) > room {
-				set, every = room, next
-			}
-			w.Rates = []model.GoalRate{{Goal: id, From: first, Amount: set, Every: every}}
-		}
-		return w, nil
+		return w, err
 	})
+}
+
+// stands says that a goal's target and saving are already as w would have them.
+func stands(g model.GoalLedger, goal model.Goal, w model.GoalWrites) bool {
+	now := latestRate(g, goal.ID)
+	return !slices.ContainsFunc(w.Change, func(to model.Goal) bool { return to.Target != goal.Target }) &&
+		!slices.ContainsFunc(w.Rates, func(to model.GoalRate) bool {
+			return to.Amount != now.Amount || to.Resume != now.Resume || to.Every != now.Every && to.Amount+to.Resume > 0
+		})
+}
+
+// savingWrites is what a change of a goal's saving comes to, typed being its amount in the budget's currency.
+func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal model.Goal, row model.GoalRow, in model.GoalSavingInput,
+	typed model.Cents,
+) (w model.GoalWrites, err error) {
+	id := goal.ID
+	if in.Target != nil {
+		goal.Target = *in.Target
+		w.Change = []model.Goal{goal}
+	}
+	reached := row.Saved >= goal.Price
+	byDate := !reached && in.Amount == nil && in.Target != nil && *in.Target != ""
+	given := in.Amount != nil || byDate
+	if !given && in.Paused == nil {
+		return w, nil
+	}
+
+	rate := latestRate(g, id)
+	paused := rate.Amount == 0 && rate.Resume > 0
+	set, every := cmp.Or(rate.Amount, rate.Resume), rate.Every
+	next := r.Period(0).NextEvery
+	room := most(r, id)
+	// One the next period takes nothing for, and with no room, can still be lowered: it takes no more for that.
+	if kept := r.Convert(rate.Amount, rate.Every, next); room == 0 && in.Amount != nil && *in.Amount < s.conv.cents(kept) {
+		room = kept
+	}
+	switch {
+	case in.Amount != nil:
+		// An amount left as shown stays as stored, as a price does.
+		limits := []model.Cents{room}
+		if *in.Amount > 0 {
+			limits = append(limits, r.Convert(set, every, next))
+		}
+		set, every = s.meant(*in.Amount, typed, limits...), next
+		// All that is shown as remaining is all that remains.
+		left := goal.Price - row.Saved
+		if *in.Amount > 0 && *in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved) && room == left {
+			set = left
+		}
+		if *in.Amount > 0 && set <= 0 {
+			return w, &model.FieldError{Field: "amount", Message: "is too small"}
+		}
+	case byDate:
+		// The least that finishes by then, else the most there is. Not AmountBy, which stops at the room.
+		least := sort.Search(int(room), func(i int) bool {
+			_, finish := r.Finish(goal.Price-row.Saved, model.Cents(i+1))
+			return finish <= *in.Target
+		})
+		set, every = min(model.Cents(least+1), room), next
+		if set == 0 {
+			return w, model.ErrNoRoom
+		}
+	}
+	pause := paused && !given
+	if in.Paused != nil {
+		pause = *in.Paused
+	}
+
+	first, _ := r.Next()
+	switch {
+	case set == 0:
+		if in.Amount != nil {
+			w.Rates = []model.GoalRate{stopped(r, id, 0, every)}
+		}
+	case pause:
+		w.Rates = []model.GoalRate{stopped(r, id, set, every)}
+	case given || paused:
+		if room == 0 {
+			// A reached goal has no room by its nature, which is no reason to lose its new target.
+			if reached && in.Target != nil {
+				return w, nil
+			}
+			return w, model.ErrNoRoom
+		}
+		if r.Convert(set, every, next) > room {
+			set, every = room, next
+		}
+		w.Rates = []model.GoalRate{{Goal: id, From: first, Amount: set, Every: every}}
+	}
+	return w, nil
 }
 
 func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in model.GoalMoneyInput) (model.GoalChange, error) {
@@ -878,6 +932,11 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 	})
 }
 
+// hides says that the goal has a purchase the person may not see.
+func hides(m money, goal model.Goal) bool {
+	return goal.Purchase != "" && !slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase })
+}
+
 // pickable are the purchases the goal can be marked bought as: what counts towards the budget, that the person
 // may see and no other goal has, and the one it has already.
 func pickable(m money, g model.GoalLedger, goal model.Goal) (free []model.Spending, taken map[string]bool) {
@@ -904,6 +963,9 @@ func (v *View) GoalPurchases(ctx context.Context, p model.Person, id int64) (mod
 	if err != nil {
 		return model.PurchaseList{}, err
 	}
+	if hides(s.money, goal) {
+		return model.PurchaseList{}, model.ErrPurchaseHidden
+	}
 	list := model.PurchaseList{
 		Freshness: s.freshness(), Currency: s.own, Since: s.money.from(),
 		TrackFrom: s.ledger.Installation.TrackFrom, Purchases: []model.Purchase{},
@@ -915,7 +977,7 @@ func (v *View) GoalPurchases(ctx context.Context, p model.Person, id int64) (mod
 	return list, s.translate(ctx, &list)
 }
 
-func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, purchase string) (model.GoalChange, error) {
+func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in model.GoalBoughtInput) (model.GoalChange, error) {
 	s, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.GoalChange{}, err
@@ -924,6 +986,15 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, pur
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
+		}
+		// Whatever is picked, so that no pick tells which purchase it is.
+		if hides(seen, goal) {
+			return w, model.ErrPurchaseHidden
+		}
+		purchase, already := in.Purchase, goal.Bought != ""
+		if was := in.Was; was != nil && !(already && goal.Purchase == purchase) &&
+			(already != (was.State == model.GoalBought) || goal.Purchase != was.Purchase) {
+			return w, model.ErrChanged
 		}
 		if purchase != "" {
 			free, taken := pickable(seen, g, goal)
@@ -937,11 +1008,10 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, pur
 			default:
 				return w, model.ErrNotFound
 			}
-		} else if slices.ContainsFunc(seen.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase }) {
-			// A purchase the person cannot see is not theirs to untie by naming none.
+		} else if goal.Purchase != "" {
 			w.Link = &model.GoalLink{Goal: id}
 		}
-		if goal.Bought != "" {
+		if already {
 			return w, nil
 		}
 		row, err := r.Goal(id)
@@ -958,7 +1028,7 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, pur
 	})
 }
 
-func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64) (model.GoalChange, error) {
+func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64, was *model.GoalRemovedWas) (model.GoalChange, error) {
 	s, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.GoalChange{}, err
@@ -971,6 +1041,9 @@ func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64) (model.
 		row, err := r.Goal(id)
 		if err != nil {
 			return w, err
+		}
+		if was != nil && was.Saved != row.Saved {
+			return w, model.ErrChanged
 		}
 		goal.Removed = r.Today()
 		w.Change = []model.Goal{goal}

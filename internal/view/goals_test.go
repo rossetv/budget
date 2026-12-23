@@ -96,14 +96,14 @@ func TestGoalsAGoalForAMemberWhoIsNotTheAdmin(t *testing.T) {
 	if first := out.After.History[0]; first.Kind != model.MoveTakenOut || first.Amount != -4000 || first.Person != h.sam.ID || first.Name != "Sam" {
 		t.Errorf("history %+v", first)
 	}
-	bought, err := h.MarkGoalBought(ctx, h.sam, id, "")
+	bought, err := h.MarkGoalBought(ctx, h.sam, id, model.GoalBoughtInput{})
 	h.must(err)
 	if bought.After.State != model.GoalBought || bought.After.Saved != 0 || bought.After.History[0].Kind != model.MoveReleased {
 		t.Errorf("bought %+v", bought.After)
 	}
 	_, err = h.GoalPurchases(ctx, h.sam, id)
 	h.must(err)
-	gone, err := h.RemoveGoal(ctx, h.sam, id)
+	gone, err := h.RemoveGoal(ctx, h.sam, id, nil)
 	h.must(err)
 	if gone.Before == nil || gone.After != nil || len(h.goals(h.sam).Goals) != 0 {
 		t.Errorf("removed %+v", gone)
@@ -184,6 +184,9 @@ func TestGoalsASecondChangeOfTheSameDetailsIsToldTheyHaveChanged(t *testing.T) {
 	if got := h.goals(h.alex).Goals[0]; got.Name != "Canoe" || got.Price != 60000 {
 		t.Errorf("%+v", got.GoalDetails)
 	}
+	// Sent again as its answer never came, the first is not told of its own change.
+	_, err = h.ChangeGoal(t.Context(), h.alex, row.ID, first)
+	h.must(err)
 }
 
 func TestGoalsARetrySucceedsAndCountsOnce(t *testing.T) {
@@ -496,6 +499,42 @@ func TestGoalsALookBackShortensTheHistoryAndNotWhatIsSaved(t *testing.T) {
 	}
 }
 
+func TestGoalsAPageHoldsTheLatestOfALongHistoryAndTheGoalAllOfIt(t *testing.T) {
+	t.Parallel()
+	h, id := limited(t)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	if h.goals(h.alex).Goals[0].MoreHistory {
+		t.Error("a short history is said to go on")
+	}
+	// With the one of April there are 46, of which Sam may see 45.
+	_, err := h.store.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (w model.GoalWrites, err error) {
+		for i := range 45 {
+			w.Moves = append(w.Moves, model.GoalMove{Goal: id, Day: "2027-05-03", Kind: model.MovePutIn, Amount: model.Cents(600 + 60*i)})
+		}
+		return w, nil
+	})
+	h.must(err)
+	for _, c := range []struct {
+		who          model.Person
+		first, saved model.Cents // the newest move and the sum, as shown
+		all          int
+	}{{h.alex, 3240, 91400, 46}, {h.sam, 2700, 76167, 45}} {
+		row := h.goals(c.who).Goals[0]
+		if len(row.History) != 40 || !row.MoreHistory || row.History[0].Amount != c.first || row.Saved != c.saved {
+			t.Errorf("%s: %d of the history, more %v, newest %+v, saved %d", c.who.Name, len(row.History), row.MoreHistory, row.History[0], row.Saved)
+		}
+		got, err := h.GoalMoves(t.Context(), c.who, id)
+		h.must(err)
+		if len(got.History) != c.all || !slices.Equal(got.History[:40], row.History) || got.Currency != row.Currency {
+			t.Errorf("%s: %d in all in %s", c.who.Name, len(got.History), got.Currency.Code)
+		}
+	}
+	if _, err := h.GoalMoves(t.Context(), h.alex, 99); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a goal that is not there gave %v", err)
+	}
+}
+
 func TestGoalsTheLeftoverIsOfferedOnceAndNotPastALookBack(t *testing.T) {
 	t.Parallel()
 	h, id := limited(t)
@@ -566,26 +605,145 @@ func TestGoalsAPurchaseThePersonMayNotSeeIsNeitherListedNorPickedNorToldOf(t *te
 	if got := listed(t, h, h.sam, canoe); !slices.Equal(got, []string{recent}) {
 		t.Errorf("Sam may pick %v", got)
 	}
-	_, hidden := h.MarkGoalBought(ctx, h.sam, canoe, old)
-	_, unknown := h.MarkGoalBought(ctx, h.sam, canoe, "no such purchase")
+	_, hidden := h.MarkGoalBought(ctx, h.sam, canoe, model.GoalBoughtInput{Purchase: old})
+	_, unknown := h.MarkGoalBought(ctx, h.sam, canoe, model.GoalBoughtInput{Purchase: "no such purchase"})
 	if !errors.Is(hidden, model.ErrNotFound) || !errors.Is(unknown, model.ErrNotFound) {
 		t.Errorf("hidden %v, unknown %v", hidden, unknown)
 	}
-	_, err := h.MarkGoalBought(ctx, h.alex, tent, old)
+	_, err := h.MarkGoalBought(ctx, h.alex, tent, model.GoalBoughtInput{Purchase: old})
 	h.must(err)
 	// Tied to another goal, and still no more than not found to who cannot see it.
-	if _, err := h.MarkGoalBought(ctx, h.sam, canoe, old); !errors.Is(err, model.ErrNotFound) {
+	if _, err := h.MarkGoalBought(ctx, h.sam, canoe, model.GoalBoughtInput{Purchase: old}); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a hidden taken one gave %v", err)
 	}
 	if got := h.goals(h.sam).Goals[1]; got.Purchase != "" {
 		t.Errorf("Sam is told of %s", got.Purchase)
 	}
-	// Nor does naming none take it off.
-	_, err = h.MarkGoalBought(ctx, h.sam, tent, "")
-	h.must(err)
+	// Sam is told that there is one, and can neither replace it nor take it off.
+	if all, some := h.goals(h.alex).Goals, h.goals(h.sam).Goals; !some[1].PurchaseHidden || some[0].PurchaseHidden || all[1].PurchaseHidden {
+		t.Errorf("hidden from Sam %v and %v, from Alex %v", some[1].PurchaseHidden, some[0].PurchaseHidden, all[1].PurchaseHidden)
+	}
+	for _, purchase := range []string{"", recent, old, "no such purchase"} {
+		if _, err := h.MarkGoalBought(ctx, h.sam, tent, model.GoalBoughtInput{Purchase: purchase}); !errors.Is(err, model.ErrPurchaseHidden) {
+			t.Errorf("Sam picking %q gave %v", purchase, err)
+		}
+	}
+	if _, err := h.GoalPurchases(ctx, h.sam, tent); !errors.Is(err, model.ErrPurchaseHidden) {
+		t.Errorf("Sam listing what to pick gave %v", err)
+	}
 	if got := h.goals(h.alex).Goals[1].Purchase; got != old {
 		t.Errorf("the tent's purchase is %q", got)
 	}
+}
+
+// shownSaving is what a planner drawn from the row is sent back with.
+func shownSaving(row model.GoalRow) *model.GoalSavingWas {
+	was := &model.GoalSavingWas{Target: row.Target, Saving: row.Saving, Resume: row.Resume}
+	if row.Own != nil {
+		was.Saving, was.Resume = row.Own.Saving, row.Own.Resume
+	}
+	return was
+}
+
+func TestGoalsASavingChosenFromWhatIsNoLongerSoIsRefusedUnlessItAsksForWhatIs(t *testing.T) {
+	t.Parallel()
+	yes := true
+	day, other := model.Date("2027-12-01"), model.Date("2028-06-01")
+	amount := func(c model.Cents) *model.Cents { return &c }
+	for name, c := range map[string]struct {
+		theirs, mine model.GoalSavingInput
+		held         bool // mine comes to what theirs left
+	}{
+		"another amount":                  {theirs: model.GoalSavingInput{Amount: amount(2000)}, mine: model.GoalSavingInput{Amount: amount(3000)}},
+		"another date":                    {theirs: model.GoalSavingInput{Target: &day}, mine: model.GoalSavingInput{Target: &other}},
+		"a date, now with another amount": {theirs: model.GoalSavingInput{Target: &day}, mine: model.GoalSavingInput{Amount: amount(1000), Target: &day}},
+		"a pause of what is now more":     {theirs: model.GoalSavingInput{Amount: amount(2000)}, mine: model.GoalSavingInput{Paused: &yes}},
+		"an amount for one now paused":    {theirs: model.GoalSavingInput{Paused: &yes}, mine: model.GoalSavingInput{Amount: amount(3000)}},
+		"the same amount":                 {theirs: model.GoalSavingInput{Amount: amount(2000)}, mine: model.GoalSavingInput{Amount: amount(2000)}, held: true},
+		"the same, cut to what there is":  {theirs: model.GoalSavingInput{Amount: amount(99999)}, mine: model.GoalSavingInput{Amount: amount(99999)}, held: true},
+		"the same date":                   {theirs: model.GoalSavingInput{Target: &day}, mine: model.GoalSavingInput{Target: &day}, held: true},
+		"a pause of one now paused":       {theirs: model.GoalSavingInput{Paused: &yes}, mine: model.GoalSavingInput{Paused: &yes}, held: true},
+		"turned off, as it is now":        {theirs: model.GoalSavingInput{Amount: amount(0)}, mine: model.GoalSavingInput{Amount: amount(0)}, held: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := goalHome(t)
+			g := thing("Canoe", 90000)
+			g.Saving = 1000
+			row := h.add(h.alex, g)
+			c.theirs.Was, c.mine.Was = shownSaving(row), shownSaving(row)
+			theirs := h.saving(h.alex, row.ID, c.theirs)
+			_, err := h.SetGoalSaving(t.Context(), h.sam, row.ID, c.mine)
+			if c.held && err != nil || !c.held && !errors.Is(err, model.ErrChanged) {
+				t.Errorf("got %v", err)
+			}
+			if now := h.goals(h.alex).Goals[0]; !reflect.DeepEqual(now, theirs) {
+				t.Errorf("it was %+v and is %+v", theirs, now)
+			}
+		})
+	}
+}
+
+// Five pounds are six euros, so that amounts a cent apart can look the same.
+func TestGoalsASavingIsComparedInTheBudgetsCurrency(t *testing.T) {
+	t.Parallel()
+	h := seenInPounds(t)
+	h.goal(90000, 1005, "2027-05-10", 0)
+	row := h.goals(h.sam).Goals[0]
+	theirs := model.Cents(1006)
+	if now := h.saving(h.alex, row.ID, model.GoalSavingInput{Amount: &theirs}); now.Saving != 1006 || h.goals(h.sam).Goals[0].Saving != row.Saving {
+		t.Fatalf("now %+v, which does not look like %+v", now, row)
+	}
+	mine := model.Cents(1500)
+	if _, err := h.SetGoalSaving(t.Context(), h.sam, row.ID, model.GoalSavingInput{Amount: &mine, Was: shownSaving(row)}); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("got %v", err)
+	}
+	h.saving(h.sam, row.ID, model.GoalSavingInput{Amount: &mine, Was: shownSaving(h.goals(h.sam).Goals[0])})
+}
+
+func TestGoalsAPickMadeFromWhatIsNoLongerSoIsRefusedUnlessItAsksForWhatIs(t *testing.T) {
+	t.Parallel()
+	h, old, recent, canoe, _ := shopping(t)
+	mark := func(purchase string, was model.GoalBoughtWas) error {
+		_, err := h.MarkGoalBought(t.Context(), h.alex, canoe, model.GoalBoughtInput{Purchase: purchase, Was: &was})
+		return err
+	}
+	open := model.GoalBoughtWas{State: h.goals(h.alex).Goals[0].State}
+	h.must(mark(recent, open))
+	for _, purchase := range []string{"", old} {
+		if err := mark(purchase, open); !errors.Is(err, model.ErrChanged) {
+			t.Errorf("%q from a sheet drawn before it was bought gave %v", purchase, err)
+		}
+	}
+	h.must(mark(recent, open)) // sent again
+	with := model.GoalBoughtWas{State: model.GoalBought, Purchase: recent}
+	h.must(mark("", with))
+	if err := mark(old, with); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("replacing one that is gone gave %v", err)
+	}
+	h.must(mark("", with))
+	if got := h.goals(h.alex).Goals[0]; got.State != model.GoalBought || got.Purchase != "" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestGoalsAGoalIsRemovedOnlyWithTheAmountThePersonWasTold(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 30000)
+	g.First = 5000
+	id := h.add(h.alex, g).ID
+	told := &model.GoalRemovedWas{Saved: 5000}
+	h.move(h.alex, id, model.AskPutIn, 100)
+	if _, err := h.RemoveGoal(t.Context(), h.sam, id, told); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("told of less than it holds, removing gave %v", err)
+	}
+	if page := h.goals(h.alex); len(page.Goals) != 1 || page.Saved != 5100 {
+		t.Fatalf("%+v", page)
+	}
+	told.Saved = 5100
+	_, err := h.RemoveGoal(t.Context(), h.sam, id, told)
+	h.must(err)
 }
 
 func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
@@ -593,12 +751,12 @@ func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
 	h, old, recent, canoe, tent := shopping(t)
 	ctx := t.Context()
 	h.move(h.alex, canoe, model.AskPutIn, 3000)
-	c, err := h.MarkGoalBought(ctx, h.alex, canoe, "")
+	c, err := h.MarkGoalBought(ctx, h.alex, canoe, model.GoalBoughtInput{})
 	h.must(err)
 	if c.After.Purchase != "" || c.After.Saved != 0 || c.After.Bought != "2027-05-04" {
 		t.Errorf("bought %+v", c.After)
 	}
-	c, err = h.MarkGoalBought(ctx, h.alex, canoe, recent)
+	c, err = h.MarkGoalBought(ctx, h.alex, canoe, model.GoalBoughtInput{Purchase: recent})
 	h.must(err)
 	if c.After.Purchase != recent || len(c.After.History) != 2 {
 		t.Errorf("picked later %+v", c.After)
@@ -613,7 +771,7 @@ func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
 	if got := listed(t, h, h.alex, tent); !slices.Equal(got, []string{old}) {
 		t.Errorf("the tent may be %v", got)
 	}
-	if _, err := h.MarkGoalBought(ctx, h.alex, tent, recent); !errors.Is(err, model.ErrPurchaseTaken) {
+	if _, err := h.MarkGoalBought(ctx, h.alex, tent, model.GoalBoughtInput{Purchase: recent}); !errors.Is(err, model.ErrPurchaseTaken) {
 		t.Errorf("taking the canoe's gave %v", err)
 	}
 	if _, err := h.MoveGoalMoney(ctx, h.alex, canoe, model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 1}); !errors.Is(err, model.ErrBought) {
@@ -627,10 +785,10 @@ func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
 		}
 	}
 	spent("the recent one picked", 0, 700)
-	_, err = h.MarkGoalBought(ctx, h.alex, canoe, old)
+	_, err = h.MarkGoalBought(ctx, h.alex, canoe, model.GoalBoughtInput{Purchase: old})
 	h.must(err)
 	spent("the old one picked in its place", 3000, 0)
-	c, err = h.MarkGoalBought(ctx, h.alex, canoe, "")
+	c, err = h.MarkGoalBought(ctx, h.alex, canoe, model.GoalBoughtInput{})
 	h.must(err)
 	spent("none picked", 3000, 700)
 	if got := listed(t, h, h.alex, tent); c.After.Purchase != "" || !slices.Equal(got, []string{recent, old}) {
@@ -644,13 +802,13 @@ func TestGoalsRemovingAGoalReturnsItsMoney(t *testing.T) {
 	g := thing("Canoe", 30000)
 	g.First, g.Saving = 20000, 1000
 	row := h.add(h.alex, g)
-	c, err := h.RemoveGoal(t.Context(), h.sam, row.ID)
+	c, err := h.RemoveGoal(t.Context(), h.sam, row.ID, nil)
 	h.must(err)
 	page := h.goals(h.alex)
 	if c.Before.Saved != 20000 || c.After != nil || len(page.Goals) != 0 || page.Extra != 83000 || page.Saved != 0 || page.Saving != 0 || *page.NextBudget != *page.Budget {
 		t.Errorf("%+v, %+v", c, page)
 	}
-	if _, err := h.RemoveGoal(t.Context(), h.sam, row.ID); !errors.Is(err, model.ErrNotFound) {
+	if _, err := h.RemoveGoal(t.Context(), h.sam, row.ID, nil); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("removing it again gave %v", err)
 	}
 }
@@ -678,10 +836,10 @@ func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) 
 	if _, err := h.MoveGoalMoney(t.Context(), h.alex, row.ID, model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100}); !errors.Is(err, model.ErrOtherCurrency) {
 		t.Errorf("putting in gave %v", err)
 	}
-	if _, err := h.MarkGoalBought(t.Context(), h.alex, row.ID, ""); !errors.Is(err, model.ErrOtherCurrency) {
+	if _, err := h.MarkGoalBought(t.Context(), h.alex, row.ID, model.GoalBoughtInput{}); !errors.Is(err, model.ErrOtherCurrency) {
 		t.Errorf("buying gave %v", err)
 	}
-	_, err = h.RemoveGoal(t.Context(), h.alex, row.ID)
+	_, err = h.RemoveGoal(t.Context(), h.alex, row.ID, nil)
 	h.must(err)
 }
 
@@ -772,7 +930,7 @@ func TestGoalsAMemberWhereTheWeekHasNotBegunCanDoAllThatThePageShows(t *testing.
 	if len(recent) != 1 {
 		t.Fatalf("Sam may pick %v", recent)
 	}
-	_, err = h.MarkGoalBought(t.Context(), h.sam, id, recent[0])
+	_, err = h.MarkGoalBought(t.Context(), h.sam, id, model.GoalBoughtInput{Purchase: recent[0]})
 	h.must(err)
 }
 
@@ -784,7 +942,7 @@ func TestGoalsAMemberWhereTheWeekHasBegunCannotTieAPurchaseThePageHides(t *testi
 	if got := listed(t, h, h.sam, id); len(got) != 0 {
 		t.Fatalf("Sam may pick %v", got)
 	}
-	if _, err := h.MarkGoalBought(t.Context(), h.sam, id, old); !errors.Is(err, model.ErrNotFound) {
+	if _, err := h.MarkGoalBought(t.Context(), h.sam, id, model.GoalBoughtInput{Purchase: old}); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -867,7 +1025,7 @@ func TestGoalsSavingChangedOnTheFirstDayOfAPeriodChangesFromTheNext(t *testing.T
 func TestGoalsTheDayAGoalWasBoughtIsNotToldPastALookBack(t *testing.T) {
 	t.Parallel()
 	h, id := limited(t)
-	_, err := h.MarkGoalBought(t.Context(), h.alex, id, "")
+	_, err := h.MarkGoalBought(t.Context(), h.alex, id, model.GoalBoughtInput{})
 	h.must(err)
 	if got := h.goals(h.sam).Goals[0]; got.Bought != "2027-05-04" {
 		t.Errorf("bought this week, Sam is told %q", got.Bought)

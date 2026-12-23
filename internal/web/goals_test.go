@@ -97,7 +97,7 @@ func TestGoalsAreRefusedToTheSignedOut(t *testing.T) {
 	s, _ := goalSite(t)
 	for _, route := range []string{
 		"GET /api/goals", "POST /api/goals", "POST /api/goals/plan", "PUT /api/goals/1", "PUT /api/goals/1/saving", "POST /api/goals/1/moves",
-		"GET /api/goals/1/purchases", "PUT /api/goals/1/bought", "DELETE /api/goals/1",
+		"GET /api/goals/1/moves", "GET /api/goals/1/purchases", "PUT /api/goals/1/bought", "DELETE /api/goals/1",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		if w := s.do(t, method, path, "", ""); w.Code != http.StatusForbidden {
@@ -141,6 +141,35 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	if w.Code != http.StatusConflict || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
 		t.Errorf("taking out of nothing: got %d %q", w.Code, w.Body.String())
 	}
+}
+
+func TestAGoalRequestMadeFromWhatIsNoLongerShownIsRefusedAsChanged(t *testing.T) {
+	t.Parallel()
+	s, purchase := goalSite(t)
+	path, _ := addKettle(t, s)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	picked := fmt.Sprintf(`{"purchase":%q,"was":{"state":"no-plan","purchase":""}}`, purchase)
+	for _, c := range []struct{ method, path, stale, right string }{
+		{"PUT", path + "/saving", `{"amount":300,"was":{"target":"","saving":100,"resume":0}}`, `{"amount":300,"was":{"target":"","saving":0,"resume":0}}`},
+		{"PUT", path + "/bought", `{"purchase":null,"was":{"state":"bought","purchase":""}}`, picked},
+		{"DELETE", path, `{"was":{"saved":1000}}`, `{"was":{"saved":0}}`}, // released when it was bought
+	} {
+		wantProblem(t, s.do(t, c.method, c.path, sam, c.stale), http.StatusConflict, model.ProblemChanged)
+		goalAnswer[model.GoalChange](t, s, c.method, c.path, sam, c.right)
+	}
+	wantProblem(t, s.do(t, "DELETE", path, sam, `{"was":{"saved":0}}`), http.StatusNotFound, model.ProblemNotFound)
+}
+
+func TestAMemberReadsAllOfAGoalsHistory(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	path, _ := addKettle(t, s)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	got := goalAnswer[model.GoalHistory](t, s, "GET", path+"/moves", sam, "")
+	if len(got.History) != 1 || got.History[0].Amount != 1000 || got.Currency.Code != "EUR" {
+		t.Errorf("%+v", got)
+	}
+	wantProblem(t, s.do(t, "GET", "/api/goals/999/moves", sam, ""), http.StatusNotFound, model.ProblemNotFound)
 }
 
 func TestAGoalAmountTypedInAnotherCurrencyIsRefusedAsChanged(t *testing.T) {
