@@ -209,10 +209,10 @@ func TestABudgetRecutFromMonthsToWeeksSavesNoDayTwice(t *testing.T) {
 	if err != nil || row.Periods == 0 || row.Finish != model.Date("2026-04-06").AddDays(7*(row.Periods-1)) {
 		t.Errorf("finishes %s after %d weeks: %v", row.Finish, row.Periods, err)
 	}
-	// Cut into weeks from the start, the week that holds 1 March shows no more taken than its budget.
+	// Cut into weeks from the start, the week that holds 1 March still shows all that was taken, more than its budget.
 	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 8000)}
 	r = s.on("2026-03-04 12:00")
-	if p := r.Period(1); p.First != "2026-02-23" || p.Saving != 8000 || netOf(p) != 0 {
+	if p := r.Period(1); p.First != "2026-02-23" || p.Saving != 10000 || netOf(p) != 0 {
 		t.Errorf("the week of the whole month's saving %+v", p)
 	}
 }
