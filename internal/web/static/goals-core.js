@@ -295,12 +295,11 @@
     const tag = (cls, ...words_) => h(`span.gl-pill.${cls}`, ...words_);
     if (goal.state === 'bought') return [tag('gl-good', icons.tick(), 'Bought')];
     if (goal.state === 'done') return [tag('gl-good', icons.tick(), 'Done')];
-    // Extra could pay for it today: then nothing is said of being early or late.
+    // Extra could pay for it today: said beside how it is going, never instead of it.
     const ready = goal.ready ? [tag('gl-ready', 'Ready')] : [];
     // Two years and more of weeks read as years.
     const long = data.every === 'week' && goal.off >= 104;
     const off = long ? `${Math.round(goal.off / 52)} yr` : count(goal.off);
-    const paced = goal.ready && ['early', 'late', 'over-date'].includes(goal.state);
     const state = {
       'on-track': () => tag('gl-on', 'On track'),
       early: () => tag('gl-good', `${off} early`),
@@ -310,7 +309,7 @@
       'no-room': () => tag('gl-quiet', 'No room'),
       'no-plan': () => (ready.length || goal.dormant ? null : tag('gl-quiet', 'No plan')),
     }[goal.state];
-    return [!paced && state?.(), ...ready].filter(Boolean);
+    return [state?.(), ...ready].filter(Boolean);
   }
 
   budget.goals = {

@@ -288,8 +288,8 @@ export default async function goals(helpers) {
       expect(Later['Piano lessons']?.pills === 'Paused' && !Later['Piano lessons'].lane, `the paused goal is ${quoted(Later['Piano lessons'])}`);
       for (const [name, pills] of [
         ['Washing machine', '3 wk late'],
-        ['Winter tyres', 'Ready'],
-        ['Hiking boots', 'Ready'],
+        ['Winter tyres', '1 wk late, Ready'],
+        ['Hiking boots', '10 wk early, Ready'],
         ['Standing desk', ''],
       ]) {
         expect(Runway[name]?.pills === pills && Runway[name].lane, `${name} is ${quoted(Runway[name])}`);
@@ -360,6 +360,8 @@ export default async function goals(helpers) {
     await check('goals with no budget offers money from Extra and no amount each period', async () => {
       const page = await goalsPage(dev);
       expect((await text(page, '.gl-lines')).endsWith('Saving –'), `the top reads ${await text(page, '.gl-lines')}`);
+      // What only Extra can pay for has no day of its own, and could be had now.
+      expect((await text(page, '.gl-card .gl-when')) === 'Today Ready', `the card says ${await text(page, '.gl-card .gl-when')}`);
       await openGoal(page, await named(dev, 'New bike'));
       expect(!(await count(page, '#sheet .gl-planner')), 'a saving is offered');
       await press(page, '#sheet .shut');

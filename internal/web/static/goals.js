@@ -104,7 +104,7 @@
     const f = finishOf(g);
     const { today } = G.data();
     const fx = scale.x(f.date);
-    const late = f.kind === 'run' && !g.ready && (g.state === 'late' || g.state === 'over-date');
+    const late = f.kind === 'run' && (g.state === 'late' || g.state === 'over-date');
     const cut = late ? Math.max(0, daysBetween(today, g.target) / Math.max(1, daysBetween(today, f.date))) * 100 : 100;
     const share = shareOf(g);
     const barOf = (cls, fill, styles) => vars(h(`.gl-bar${cls}`, fill), styles);
@@ -364,8 +364,8 @@
         g,
         tile(g),
         h('span.gl-t', h('b', g.name), figures(g)),
-        // One that only Extra could pay for has no day of its own: it says Ready.
-        h('span.gl-when', f.kind !== 'ready' && dateEl(g, G.date(f.date), f.kind === 'ghost' ? '.approx' : ''), pills(g, f), sharedBy(g)),
+        // One that only Extra could pay for has no day of its own: it could be had today.
+        h('span.gl-when', dateEl(g, f.kind === 'ready' ? 'Today' : G.date(f.date), f.kind === 'ghost' ? '.approx' : ''), pills(g, f), sharedBy(g)),
       ),
       h('.gl-under', { 'aria-hidden': 'true' }, lane(g, scale, { ...how, preview: of?.g.id === g.id && of.after })),
     );
