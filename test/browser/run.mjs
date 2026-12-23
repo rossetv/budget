@@ -1389,6 +1389,24 @@ try {
     });
   });
 
+  await withState('details', '', async (dev) => {
+    await check('a sheet that takes the place of a purchase’s leaves the page behind it as it is, and goes at once', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const behind = `getComputedStyle(document.querySelector('.sunk')).transform + getComputedStyle(document.querySelector('#sheet .dim')).opacity`;
+      await openPurchaseSheet(page, 'Quickdish.example');
+      const before = await page.run(behind);
+      await page.run(question);
+      const after = await page.run(behind);
+      expect(before === after && !after.includes('none'), `the page behind and the shade went from ${before} to ${after}`);
+      await settleSheet(page);
+      startsAtOnce(await dismissal(page, dismissals.Escape), 'a question over a purchase');
+      await gone(page);
+      expect(!(await page.run(`!!document.querySelector('.sunk, .lifted')`)), 'the page or a row kept the look of an open sheet');
+      await finished(page);
+    });
+  });
+
   for (const [width, height] of [[360, 640], [390, 844]]) {
     await withState('details', '', async (dev) => {
       await check(`the purchase sheet collapses only the category picker on Escape at ${width}x${height}`, async () => {
