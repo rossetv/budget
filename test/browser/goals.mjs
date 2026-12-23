@@ -1264,7 +1264,11 @@ export default async function goals(helpers) {
     await stub(page, 'POST', end, 'lost');
     await stub(page, 'POST', '/settle', 'fail', true);
   }
-  const answered = (page) => page.run('stubs_.length = 0');
+  // Once nothing is on its way: a read that comes back later would ask what became of the save before the next press does.
+  async function answered(page) {
+    await page.settled();
+    await page.run('stubs_.length = 0');
+  }
   const toastIs = (page, words) => page.until(`document.getElementById('toast').textContent === ${quoted(words)}`, words);
   // The seconds the page gives an answer pass at once, for the one save that work sends.
   async function hurried(page, work) {
@@ -1314,6 +1318,7 @@ export default async function goals(helpers) {
       expect((await saved()) === 5500, `${await saved()} went in`);
 
       // Another goal typed over one that was added all the same.
+      await page.settled();
       await newGoal(page);
       await typeInto(page, '#sheet input[name=name]', 'Tent');
       await typeInto(page, '#sheet input[name=price]', '200');
@@ -1323,6 +1328,8 @@ export default async function goals(helpers) {
       await marked(page, DOUBT);
       await press(page, '#sheet .shut');
       await sheetGone(page);
+      // The goal that was added all the same moves New goal as it is drawn.
+      await page.settled();
       await newGoal(page);
       await typeInto(page, '#sheet input[name=name]', 'Kettle');
       await typeInto(page, '#sheet input[name=price]', '40');
@@ -2286,6 +2293,8 @@ export default async function goals(helpers) {
       async function refused(what, open, send) {
         await tenge();
         await open();
+        // A read still out would draw it again in euros.
+        await page.settled();
         await toEuros(page);
         await hush(page);
         await send();
@@ -2380,7 +2389,9 @@ export default async function goals(helpers) {
           sent += wrote;
           const all = await writes(page);
           expect(all.length === sent, `${what} wrote ${all.length - sent + wrote} times`);
-          expect(await page.run(has), `${what} did not leave what it opened`);
+          // A sheet closes or is drawn again a moment after its answer, on a slow machine later than the page is quiet.
+          await page.until(`!document.querySelector('#sheet [aria-busy=true]') && ${has}`, `what ${what} opens to be left`);
+          await still(page);
         }
         const sheet = (selector) => `!!document.querySelector('#sheet:not([hidden]) ${selector}')`;
         const gone = `document.getElementById('sheet').hidden`;
