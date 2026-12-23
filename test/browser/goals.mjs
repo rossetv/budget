@@ -1,7 +1,8 @@
 // The goals page, the sheets opened from it and the way in. The made-up household's day is pinned to a Wednesday,
 // so that figures and dates are the same on every run and saving starts on Monday 28 December 2026.
+import pictures from './goals-pictures.mjs';
 
-export const DAY = '2026-12-23';
+const DAY = '2026-12-23';
 
 // Stands in front of fetch: notes what is written, and treats the requests a check names its own way. `lost` sends a
 // request and loses its answer, `fail` never sends it, `expired` answers as a sign-in that has run out does, `hold`
@@ -97,10 +98,21 @@ export default async function goals(helpers) {
     const at = `(() => {
       const found = byText_(${quoted(selector)}, ${quoted(words)});
       if (!found || found.disabled) return null;
-      found.scrollIntoView({ block: 'center' });
-      const r = found.getBoundingClientRect();
-      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-      return found.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      const reached = () => {
+        const r = found.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        return found.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      };
+      // Only what a finger can scroll is scrolled, and only to reach what is out of reach.
+      if (!reached()) {
+        let box = found.parentElement;
+        while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+        if (box) {
+          const [to, from] = [box.getBoundingClientRect(), found.getBoundingClientRect()];
+          box.scrollTop += from.top + from.height / 2 - (to.top + to.height / 2);
+        }
+      }
+      return reached();
     })()`;
     await page.until(at, `a press to reach ${selector} ${words}`);
     return page.run(at);
@@ -1499,4 +1511,5 @@ export default async function goals(helpers) {
     });
   });
 
+  await pictures({ ...helpers, household, mainPage, toGoals, still, press, typeInto, choose, stub, sheetWith, named });
 }
