@@ -433,6 +433,7 @@
 }
 .gl-card:has(> .gl-head:active),
 .gl-new:active {
+  --gl-left: color-mix(in srgb, var(--blue) 22%, var(--tint));
   background: var(--tint);
   scale: 0.985;
 }
@@ -443,6 +444,7 @@
 @media (hover: hover) {
   .gl-card:has(> .gl-head:hover),
   .gl-new:hover {
+    --gl-left: color-mix(in srgb, var(--blue) 22%, var(--tint));
     background: var(--tint);
   }
   .gl-card:has(> .gl-head:hover)::before,
@@ -615,7 +617,8 @@
   fill: none;
 }
 .gl-track {
-  stroke: var(--well);
+  stroke: var(--gl-left, var(--well));
+  transition: stroke 0.2s;
 }
 .gl-arc {
   stroke: var(--blue);

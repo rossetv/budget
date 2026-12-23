@@ -3608,6 +3608,42 @@ export default async function goals(helpers) {
     });
   }
 
+  for (const dark of [false, true]) {
+    await household('goals-usual', async (dev) => {
+      await check(`goals what is left of a ring shows on a card hovered or pressed, ${dark ? 'dark' : 'light'}`, async () => {
+        const page = await goalsPage(dev, computer, { dark, moving: true });
+        // A headless Chrome may say it has no mouse to hover with.
+        await page.run(`[...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r.conditionText === '(hover: hover)').forEach((r) => (r.media.mediaText = 'all'))`);
+        const { x, y } = await page.run(`(({ left, top }) => ({ x: left + 100, y: top + 20 }))(document.querySelector('.gl-card').getBoundingClientRect())`);
+        // How far the ring's colour is from the card's, both as drawn on the page's own.
+        const contrast = () =>
+          page.run(`(() => {
+            const card = document.querySelector('.gl-card');
+            const canvas = new OffscreenCanvas(1, 1).getContext('2d');
+            const light = (...layers) => {
+              for (const layer of layers) {
+                canvas.fillStyle = layer;
+                canvas.fillRect(0, 0, 1, 1);
+              }
+              const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+            };
+            const under = [getComputedStyle(card.closest('.gl-panel')).backgroundColor, getComputedStyle(card).backgroundColor];
+            const two = [light(...under), light(...under, getComputedStyle(card.querySelector('.gl-track')).stroke)];
+            return Math.max(...two) / Math.min(...two);
+          })()`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await page.until(`getComputedStyle(document.querySelector('.gl-card')).backgroundColor !== 'rgba(0, 0, 0, 0)'`, 'the card to light up');
+        await still(page);
+        expect((await contrast()) > 1.2, `hovered, the two are ${await contrast()} apart`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+        await still(page);
+        expect((await contrast()) > 1.2, `pressed, the two are ${await contrast()} apart`);
+        await finished(page);
+      });
+    });
+  }
+
   // ---- words, sizes and motion
 
   // Every line of what shows, less what people typed and the figures: a label is a few words, never a sentence.
