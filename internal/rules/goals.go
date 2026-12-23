@@ -529,6 +529,10 @@ func (r *Rules) Earliest(id int64) model.Date {
 		return ""
 	}
 	_, finish := at.Finish(remaining, most)
+	// As it is set it can be sooner: its share grows where the period that waits ends another goal.
+	if _, set := at.finishOf(id, at.toSave(g, at.goals.saved[id])); set != "" && set < finish {
+		return set
+	}
 	return finish
 }
 
@@ -698,8 +702,9 @@ func (r *Rules) Goal(id int64) (model.GoalRow, error) {
 func (r *Rules) finishOf(id int64, remaining model.Cents) (int, model.Date) {
 	before := 0
 	for p, moves := range r.savings() {
-		if p.First >= r.latest(id).From {
-			for _, m := range r.split(p, *p.budget, r.latest) {
+		// A period that waits for its transfer shares it as set before, and what it brings can end another goal.
+		if p.First > r.today && p.First >= r.latest(id).From {
+			for _, m := range moves {
 				if m.Goal == id {
 					periods, finish := finishFrom(p, remaining, m.Amount)
 					return before + periods, finish

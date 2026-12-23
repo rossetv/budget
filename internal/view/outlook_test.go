@@ -354,6 +354,64 @@ func TestAPauseAResumeAndAnAmountNotBegunHoldFromTheFirstPeriodOfAChangedBudget(
 	}
 }
 
+func TestWhileATransferIsAwaitedAFinishCountsWhatItsPeriodLeavesOfTheOtherGoals(t *testing.T) {
+	t.Parallel()
+	rate := func(from model.Date, amount model.Cents) model.GoalRate {
+		return model.GoalRate{From: from, Amount: amount, Every: model.Weekly}
+	}
+	for name, c := range map[string]struct {
+		other, price model.Cents
+		rates        []model.GoalRate // the other goal's
+		finish       model.Date
+	}{
+		"the other saves more after it":   {900000, 49000, []model.GoalRate{rate("2027-05-03", 10000), rate("2027-05-04", 30000)}, "2027-05-31"},
+		"the other has its price with it": {10000, 99500, []model.GoalRate{rate("2027-05-03", 10000)}, "2027-05-17"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t, "2027-05-03T12:00:00Z")
+			conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main account", "IE29AIBK93115212345678"), account("savings", "Savings", "IE29AIBK93115212345679"))
+			h.count("main")
+			days := []model.Date{"2027-04-05", "2027-04-12", "2027-04-19", "2027-04-26"}
+			in, out := topUps(days...)
+			h.read(conn, counted("main", 100000, in...), leftOut("savings", out...))
+			h.setUp()
+			h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+				return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Matched: true}}}}, nil
+			}))
+			h.store.SetClock(func() time.Time { return h.now })
+			h.store.SettleGoalsWith(func(at time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+				return rules.NewWithGoals(l, at, nil, g).Due()
+			})
+			add := func(price model.Cents, rates ...model.GoalRate) int64 {
+				id, err := h.store.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+					return model.GoalWrites{Add: &model.Goal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: price}, Currency: "EUR", Added: h.now}, Rates: rates}, nil
+				})
+				h.must(err)
+				return id
+			}
+			add(c.other, c.rates...)
+			id := add(c.price, rate("2027-05-03", 36500))
+
+			if row := h.goals(h.alex).Goals[1]; row.Finish != c.finish {
+				t.Errorf("finishes %s, want %s", row.Finish, c.finish)
+			}
+			if earliest, err := h.GoalEarliest(t.Context(), h.alex, id); err != nil || earliest > c.finish {
+				t.Errorf("the earliest finish is %s, after %s: %v", earliest, c.finish, err)
+			}
+			for day := model.Date("2027-05-03"); day <= c.finish; day = day.AddDays(7) {
+				h.now = moment(t, string(day)+"T13:00:00Z")
+				days = append(days, day)
+				in, out = topUps(days...)
+				h.read(conn, counted("main", 100000, in...), leftOut("savings", out...))
+				if row := h.goals(h.alex).Goals[1]; (row.Saved == row.Price) != (day == c.finish) {
+					t.Errorf("on %s it holds %d of %d", day, row.Saved, row.Price)
+				}
+			}
+		})
+	}
+}
+
 func TestAnEndedPeriodKeepsWhatItSavedOnceItsBudgetIsRemoved(t *testing.T) {
 	t.Parallel()
 	h := budgeted(t, "2027-05-10", budgetOf("", 40000, model.Monthly, 1), budgetOf("2027-07-01", 50000, model.Monthly, 1))
