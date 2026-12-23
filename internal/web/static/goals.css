@@ -119,12 +119,13 @@
 }
 .gl-lines > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
   min-height: 24px;
 }
 .gl-lines dt {
-  flex: 1;
+  flex: 1 0 auto;
 }
 .gl-lines dd {
   display: flex;
@@ -132,7 +133,7 @@
   justify-content: flex-end;
   align-items: baseline;
   column-gap: 0.3em;
-  margin: 0;
+  margin: 0 0 0 auto;
   font: 600 17px/1.1 var(--head);
   font-variant-numeric: tabular-nums;
 }
@@ -158,6 +159,12 @@
 .gl-hero:has(.gl-neg) .gl-lines {
   top: 210px;
 }
+/* on the narrowest phones a figure on its own line must still leave all three clear of the paper */
+@container app (max-width: 359px) {
+  .gl-hero:has(.gl-neg) .gl-lines {
+    gap: 3px;
+  }
+}
 
 .gl-panel {
   position: relative;
@@ -179,7 +186,7 @@
 @container app (min-width:760px) and (min-height:560px) {
   .gl-frame {
     display: grid;
-    grid-template-columns: 420px minmax(0, 1fr);
+    grid-template-columns: clamp(340px, 44cqw, 420px) minmax(0, 1fr);
     height: 100cqh;
     min-height: 0;
   }
