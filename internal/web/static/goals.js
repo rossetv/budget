@@ -206,23 +206,39 @@
     return { g, open, amount, after, gain, span, all, first: o.first };
   }
 
+  // Puts the focus on a goal's card or what stands in its place. For the keyboard it is brought into view too; a
+  // press with a pointer or a finger never moves the page.
+  function focusOn(el) {
+    el.focus({ preventScroll: true });
+    if (!el.matches(':focus-visible')) return;
+    (el.closest('.gl-card') || el).scrollIntoView({ block: 'nearest', behavior: calm() ? 'instant' : 'smooth' });
+  }
+
   // What a button saves to a goal. A failure reads again, as the save may have held with its answer lost, which
-  // stands tells. One that did not says so and leaves the same button, to try again with. done gets the goal as it
-  // is now.
-  async function save(button, label, id, work, done, stands) {
+  // stands tells. One that did not says so and has retry word the same button, to try again with. done gets the
+  // goal as it is now.
+  async function save(button, retry, id, work, done, stands) {
+    const focused = document.activeElement === button;
+    // The button goes with its save, so the focus moves to the goal it was about.
+    const saved = (now) => {
+      const card = $(`[data-key="goal${id}"]`, page.panel);
+      if (focused && card && [button, document.body].includes(document.activeElement)) focusOn(card);
+      done(now);
+    };
     button.disabled = true;
     let answer;
     try {
       answer = await work();
     } catch (failure) {
       // A slow read is not waited for: the button must not stay dead.
-      if ((await Promise.race([G.load(), kit.wait(1500)])) && stands()) return done(G.goal(id));
+      if ((await Promise.race([G.load(), kit.wait(1500)])) && stands()) return saved(G.goal(id));
       button.disabled = false;
-      label.textContent = 'Retry';
+      if (focused && document.activeElement === document.body) button.focus({ preventScroll: true });
+      retry();
       toast(`Not saved. ${failure.message}`);
       return;
     }
-    done(answer.after);
+    saved(answer.after);
     // Saved, but not read back: the button may be tried again, and the server counts nothing twice.
     if (!(await G.load())) button.disabled = false;
   }
@@ -259,7 +275,10 @@
         onclick: () =>
           save(
             button,
-            label,
+            () => {
+              label.textContent = 'Retry';
+              button.setAttribute('aria-label', `Retry: put ${money(amount)} in ${g.name}`);
+            },
             g.id,
             pour,
             // Said by what the goal took, which can be less than was offered.
@@ -288,6 +307,7 @@
     );
     return h(
       'section.gl-offer',
+      { 'data-glide': 'offer' },
       h('span.gl-lefticon', icons.in()),
       h(
         'span.gl-t',
@@ -339,7 +359,7 @@
     const f = finishOf(g);
     return h(
       `.gl-card${g.target >= G.data().today && g.target <= scale.end ? '' : '.gl-flat'}`,
-      { 'data-goal': g.id },
+      { 'data-goal': g.id, 'data-glide': `goal${g.id}` },
       head(
         g,
         tile(g),
@@ -366,7 +386,8 @@
       if (g.nearer) {
         const code = G.data().currency.code;
         const each = G.keeps(g, g.nearer);
-        const label = h('b', `${money(g.nearer)} /${G.unit()}`);
+        const amount = `${money(g.nearer)} /${G.unit()}`;
+        const label = h('b', amount);
         fix = h(
           'button.gl-fix',
           {
@@ -375,7 +396,7 @@
             onclick: () =>
               save(
                 fix,
-                label,
+                () => (label.textContent = `Retry · ${amount}`),
                 g.id,
                 () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer, currency: code }),
                 (now) => toast(G.savingSaid(now, g.nearer), true),
@@ -395,7 +416,7 @@
     }
     return h(
       '.gl-card.gl-row',
-      { 'data-goal': g.id },
+      { 'data-goal': g.id, 'data-glide': `goal${g.id}` },
       head(g, tile(g), h('span.gl-t', h('b', g.name), h('span.gl-figs', figures(g), mini(g))), h('span.gl-when', right, sharedBy(g))),
       fix && h('.gl-fixrow', fix),
     );
@@ -474,8 +495,15 @@
     fit();
   }
 
-  const section = (title, cls, ...parts) => h(`section${cls}`, h('.gl-rhead', h('h3', title)), parts);
-  const newGoal = () => h('button.gl-new', { type: 'button', 'data-key': 'new', onclick: () => budget.goalSheets.add() }, h('span.av.plus', icons.plus()), h('b', 'New goal'));
+  const heading = (title, extra) => h('.gl-rhead', { 'data-glide': title }, h('h3', title), extra);
+  const section = (title, cls, ...parts) => h(`section${cls}`, heading(title), parts);
+  const newGoal = () =>
+    h(
+      'button.gl-new',
+      { type: 'button', 'data-key': 'new', 'data-glide': 'new', onclick: () => budget.goalSheets.add() },
+      h('span.av.plus', icons.plus()),
+      h('b', 'New goal'),
+    );
   const empty = () =>
     h(
       '.gl-empty',
@@ -484,9 +512,94 @@
       h('button.btn.main', { type: 'button', 'data-key': 'new', onclick: () => budget.goalSheets.add() }, h('span', 'New goal')),
     );
 
+  // ---- a redraw seen as movement: what stays glides from where it stood, and the leftover's offer folds away
+
+  const pieces = () => $$('[data-glide]', page.panel);
+  // Where each piece is as seen, a glide still under way included, so that the next one starts from there.
+  const places = () => new Map(pieces().map((el) => [el.dataset.glide, { el, box: el.getBoundingClientRect() }]));
+
+  function glide(was) {
+    // All are measured before any is moved.
+    const now = pieces().map((el) => ({ el, from: was.get(el.dataset.glide)?.box, to: el.getBoundingClientRect() }));
+    let furthest;
+    let most = 0;
+    for (const { el, from, to } of now) {
+      if (!from) {
+        move(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: 160 });
+        continue;
+      }
+      const [x, y] = [from.left - to.left, from.top - to.top];
+      if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) continue;
+      // Cards that cross hide one another, the one that travels furthest on top.
+      if (el.dataset.goal) {
+        el.classList.add('gl-moving');
+        if (Math.abs(y) > most) [furthest, most] = [el, Math.abs(y)];
+      }
+      move(el, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }]).onfinish = () => el.classList.remove('gl-moving', 'gl-over');
+    }
+    furthest?.classList.add('gl-over');
+    const offered = was.get('offer');
+    if (offered && !now.some(({ el }) => el.dataset.glide === 'offer')) foldAway(offered);
+  }
+
+  // A press holds what is gliding where it is until it is let go, so that it lands on what it was aimed at.
+  function holdStill() {
+    const moving = pieces().flatMap((el) => el.getAnimations());
+    if (!moving.length) return;
+    moving.forEach((one) => one.pause());
+    const ends = ['pointerup', 'pointercancel'];
+    const go = () => {
+      ends.forEach((end) => removeEventListener(end, go, true));
+      // After the click that the release brings.
+      setTimeout(() => moving.forEach((one) => one.play()));
+    };
+    ends.forEach((end) => addEventListener(end, go, true));
+  }
+
+  // The offer as it was, left where it stood while it goes, out of reach of a press or a screen reader.
+  function foldAway({ el, box }) {
+    const panel = page.panel.getBoundingClientRect();
+    delete el.dataset.glide;
+    $$('[data-key]', el).forEach((one) => delete one.dataset.key);
+    el.inert = true;
+    el.setAttribute('aria-hidden', 'true');
+    el.classList.add('gl-leaving');
+    const top = box.top - panel.top + page.panel.scrollTop;
+    page.panel.append(vars(el, { top: `${top}px`, left: `${box.left - panel.left}px`, width: `${box.width}px` }));
+    const gone = [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scaleY(0.4)' }];
+    move(el, gone, { duration: 260, easing: 'ease-out', fill: 'forwards' }).onfinish = () => el.remove();
+  }
+
+  // A goal that has just reached its price fills its lane and ring where it stands, before it goes to Done.
+  function fillUp() {
+    return G.data().goals.flatMap((g) => {
+      const card = g.state === 'done' && $(`.gl-card[data-goal="${g.id}"]`, page.panel);
+      if (!card || card.matches('.gl-finished *, [data-full]')) return [];
+      card.dataset.full = '';
+      const from = wasSaved(g);
+      const fill = $('.gl-lane > .gl-bar > .gl-fill, .gl-mini > i', card);
+      $('.gl-ring', card).replaceWith(G.ring(`r${g.id}`, 1, { size: 40, width: 3 }));
+      vars(fill, { '--p': 1 });
+      // As long as the ring takes.
+      return move(fill, [{ transform: `scaleX(${from})` }, { transform: 'none' }], { duration: 1100 });
+    });
+  }
+
+  // Where the focus goes after a redraw: to what had it, else to that goal's card, else to the card after it or
+  // before it, else to New goal.
+  function refocus(key, cards) {
+    const at = cards.indexOf(key.replace(/^fix/, 'goal'));
+    const near = at < 0 ? [] : [...cards.slice(at), ...cards.slice(0, at).reverse()];
+    return [key, ...near, 'new'].map((one) => $(`[data-key="${one}"]`, page.panel)).find(Boolean);
+  }
+
+  let drawn = 0;
+
   // first: the page is new, and its lanes grow from today.
   function draw(first = false) {
+    drawn++;
     const d = G.data();
+    const was = first || calm() ? new Map() : places();
     const active = d.goals.filter((g) => !isDone(g));
     const at = (place) => active.filter((g) => placeOf(g) === place);
     const near = byDate(at('near'));
@@ -500,21 +613,31 @@
       ...at('nodate').map((g) => laterCard(g, 'nodate')),
     ];
     const done = d.goals.filter(isDone);
-    const focus = page.panel.contains(document.activeElement) && document.activeElement.dataset.key;
+    const focused = document.activeElement;
+    const key = page.panel.contains(focused) && focused.dataset.key;
+    const stood = key && focused.getBoundingClientRect().top;
+    const cards = $$('.gl-head', page.panel).map((one) => one.dataset.key);
     page.panel.removeAttribute('aria-busy');
     page.panel.replaceChildren(
       ...(d.goals.length
         ? [
             offerCard(of),
             near.length > 0 &&
-              h('section.gl-runway', h('.gl-rhead', h('h3', 'Runway'), axis(scale)), near.map((g) => nearCard(g, scale, of, how))),
+              h('section.gl-runway', heading('Runway', axis(scale)), near.map((g) => nearCard(g, scale, of, how))),
             further.length > 0 && section('Later', '.gl-later', further),
             newGoal(),
             done.length > 0 && section('Done', '.gl-later.gl-finished', done.map((g) => laterCard(g, 'done'))),
           ].filter(Boolean)
         : [empty()]),
     );
-    if (focus) $(`[data-key="${focus}"]`, page.panel)?.focus({ preventScroll: true });
+    const next = key && refocus(key, cards);
+    if (next) {
+      // What stayed where it was is left alone: the page may have been scrolled away from it on purpose.
+      if (next.dataset.key === key && Math.abs(next.getBoundingClientRect().top - stood) < 1) next.focus({ preventScroll: true });
+      else focusOn(next);
+    }
+    // Measured before a scroll under way has moved anything.
+    if (was.size) glide(was);
   }
 
   const loading = () =>
@@ -554,9 +677,25 @@
       return;
     }
     // Lanes not yet on show grow from today.
-    draw(!shown.lanes.size && !shown.saved.size);
-    // After the lane has moved, so that it is seen.
-    for (const { id, kind } of toCelebrate.splice(0)) setTimeout(() => budget.goalSheets.celebrate(id, kind), kind === 'done' ? 1400 : 700);
+    const first = !shown.lanes.size && !shown.saved.size;
+    const filling = first || calm() ? [] : fillUp();
+    if (filling.length) {
+      const before = drawn;
+      // Another change draws at once, and this one then has nothing left to do.
+      Promise.all(filling.map((one) => one.finished)).then(
+        () => drawn === before && show(),
+        () => {},
+      );
+      return;
+    }
+    const filled = !!$('[data-full]', page.panel);
+    draw(first);
+    // After the lane has moved, so that it is seen. Not over another page, should this one be left by then.
+    const mine = page.p;
+    for (const { id, kind } of toCelebrate.splice(0)) {
+      const wait = kind === 'half' ? 700 : filled ? 600 : 1400;
+      setTimeout(() => budget.stack.at(-1) === mine && budget.goalSheets.celebrate(id, kind), wait);
+    }
   }
 
   // The goals that a put-in of this person's has just taken past half, or to their price.
@@ -583,7 +722,7 @@
     const title = h('h1', 'Goals');
     const sub = h('.gl-sub');
     const hero = h('.gl-figures');
-    const panel = h('.gl-panel');
+    const panel = h('.gl-panel', { onpointerdown: () => holdStill() });
     const root = h(
       '.gl-frame',
       h(

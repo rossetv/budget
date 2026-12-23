@@ -357,6 +357,8 @@
 .gl-card {
   container: gl-card / inline-size;
   position: relative;
+  /* brought into view, it stops below the heading that stays at the top */
+  scroll-margin-top: 66px;
   margin: 0 -8px;
   padding: 0 8px 8px;
   border-radius: 16px;
@@ -373,6 +375,21 @@
   height: 1px;
   background: var(--line);
   transition: opacity 0.2s;
+}
+/* a redrawn page: a card on its way hides what it crosses, and the offer that is gone folds up where it stood */
+.gl-card.gl-moving {
+  z-index: 1;
+  background: var(--paper);
+  transition: scale 0.35s var(--ease);
+}
+.gl-card.gl-over {
+  z-index: 2;
+}
+.gl-panel > .gl-leaving {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+  transform-origin: 50% 0;
 }
 .gl-head {
   display: flex;
