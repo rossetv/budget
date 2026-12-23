@@ -1,4 +1,7 @@
 /* The sheets of purchases, sales and the typed count. */
+.mv-form {
+  container: mv-form / inline-size;
+}
 .mv-form .field {
   margin-top: 16px;
   padding: 0;
@@ -193,14 +196,15 @@
   margin-top: 10px;
 }
 /* Just too wide for two lines a row, and just too narrow for a count in the thousands at the usual size. */
-@media (min-width: 381px) and (max-width: 389px) {
+@container mv-form (min-width: 333px) and (max-width: 341px) {
   .mv-row input,
   .mv-row .date {
     font-size: 14px;
   }
 }
-/* A narrow phone gives the day a line of its own, so that the figures under it are read whole. */
-@media (max-width: 380px) {
+/* A narrow phone, or a calendar beside the sheet, gives the day a line of its own, so that the figures under it are read
+   whole. */
+@container mv-form (max-width: 332px) {
   .mv-rows {
     gap: 16px;
   }

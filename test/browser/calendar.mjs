@@ -1,7 +1,7 @@
 // The calendar every date field opens: on the page of the day tracking starts, which takes no day to come, on a goal,
 // which takes none that has passed, and on a budget and a line of the plan. Today is Wednesday 23 December 2026.
 export default async function calendar(helpers) {
-  const { withState, check, open, finished, phone, computer, expect, tap, type, inSettings, pressKey, typeDay, pickDay, clickAt, pause, quoted, fits } = helpers;
+  const { withState, check, open, finished, phone, computer, expect, tap, type, inSettings, pressKey, typeDay, pickDay, clickAt, pause, quoted, fits, asJson } = helpers;
 
   const FIELD = `top_().querySelector('button[name=from]')`;
   const held = (page) => page.run(`${FIELD}.value`);
@@ -469,6 +469,31 @@ export default async function calendar(helpers) {
         await finished(page);
       });
     }
+
+    // The sheets of shares, where one row holds a day and two figures.
+    await withState('shares-history', '', async (shares) => {
+      for (const [name, go] of [['several purchases', 'holding-several/'], ['a purchase', 'holding-buy/'], ['a count', 'holding-count/']]) {
+        await check(`calendar it stands clear of the day of ${name} in low windows, which stays whole`, async () => {
+          const page = await at(shares, phone, async (page) => {
+            const { assets } = await asJson(page, '/api/accounts');
+            await page.run(`budget.push('accounts'); budget.push('asset', ${quoted(assets.find((a) => a.name === 'Example World ETF').id)})`);
+            await page.until(`!!top_().querySelector('[data-go="${go}"]')`, 'the page of its shares');
+            await page.run(`top_().querySelector('[data-go="${go}"]').click()`);
+            await page.until(`!!document.querySelector('#sheet button[name=day], #sheet .mv-row .date')`, 'the sheet');
+          });
+          await page.run(`${visible}.set('2026-09-30')`);
+          for (const size of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 568, height: 320 }, { width: 780, height: 570 }, phone]) {
+            await turn(page, size);
+            await opened(page);
+            await stands(page, size);
+            const shown = await page.run(`(({ textContent, scrollWidth, clientWidth }) => [textContent, scrollWidth <= clientWidth].join())(${visible}.querySelector('.shown'))`);
+            expect(/30 Sept? 2026,true$/.test(shown), `at ${size.width}x${size.height} the field shows ${shown}`);
+            await pressKey(page, 'Escape');
+          }
+          await finished(page);
+        });
+      }
+    }, '2027-05-04');
 
     await check('calendar it finds its place again as the phone is turned, and leaves the page as it was', async () => {
       const page = await at(dev, phone, PLACES.Edit);
