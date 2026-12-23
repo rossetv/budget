@@ -655,13 +655,15 @@
     'ticker-fixed': 'It has purchases and sales, so its ticker and currency can’t be changed for others.',
     'short-sale': 'That would leave a sale without the units it sold.',
   };
-  // Units are kept in hundred-millionths. The sale with no id is the one being entered.
+  // Units of shares are kept in hundred-millionths.
+  const unitsOf = (units) =>
+    `${(units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })} ${units === 1e8 ? 'unit' : 'units'}`;
+  // The sale with no id is the one being entered.
   function shortSale({ sale, held }) {
-    const units = (n) => `${(n / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })} ${n === 1e8 ? 'unit' : 'units'}`;
     const on = day(sale.day, { day: 'numeric', month: 'short', year: 'numeric' });
     return sale.id
-      ? `That would leave your sale of ${units(sale.units)} on ${on} short: there would be only ${units(held)} for it.`
-      : `You had ${units(held)} on ${on}, so a sale of ${units(sale.units)} can’t be entered.`;
+      ? `That would leave your sale of ${unitsOf(sale.units)} on ${on} short: there would be only ${unitsOf(held)} for it.`
+      : `You had ${unitsOf(held)} on ${on}, so a sale of ${unitsOf(sale.units)} can’t be entered.`;
   }
   const words = (failure) =>
     failure.message_ ||
@@ -854,6 +856,7 @@
     parseAmount,
     writeNumber,
     money,
+    unitsOf,
     addDays,
     daysBetween,
     day,

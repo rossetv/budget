@@ -71,6 +71,11 @@ input.mv-day.bad,
 .mv-row small[hidden] {
   display: none;
 }
+.mv-row .mv-of {
+  padding-right: 30px;
+  text-align: right;
+}
+.mv-of,
 .mv-check,
 .mv-known {
   color: var(--mute);
@@ -173,6 +178,10 @@ input.mv-day.bad,
   margin-top: 10px;
 }
 @media (max-width: 380px) {
+  /* A day leaves room to spare here, and a price to four places needs it. */
+  .mv-row {
+    grid-template-columns: 1.3fr 0.95fr 1.15fr 24px;
+  }
   .mv-row input {
     padding: 0 6px;
     font-size: 14px;

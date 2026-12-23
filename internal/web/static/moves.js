@@ -2,45 +2,45 @@
 // The sheets where the owner of shares enters purchases and sales, and corrects the typed count.
 {
   const { h, icons, api, words, toast, day, decimalsOf, writeNumber, parseAmount, shake } = kit;
+  const { amountOf, priceOf, unitsOf } = budget.assetWords;
 
   // The most rows the server takes at once.
   const MOST = 500;
 
   const today = () => budget.view.page.today;
   const dayWords = (date) => day(date, { day: 'numeric', month: 'short', year: 'numeric' });
-  const unitsWords = (units) =>
-    `${(units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })} ${units === 1e8 ? 'unit' : 'units'}`;
   const purchases = (n) => `${n} ${n === 1 ? 'purchase' : 'purchases'}`;
   const percent = (g) => `${g < 0 ? '−' : '+'}${(Math.abs(g) / 100).toFixed(1)}%`;
   const tone = (n) => (n < 0 ? 'mv-down' : 'mv-up');
 
+  // What changed hands: units times price, rounded half up, with the fee paid on top or taken off. Whole numbers
+  // throughout, so that no cent is lost to a float.
+  function inAll({ kind, units, price, fee }, code) {
+    const scale = 10n ** BigInt(14 - decimalsOf(code));
+    const gross = Number((BigInt(units) * BigInt(price) + scale / 2n) / scale);
+    return kind === 'buy' ? gross + fee : gross - fee;
+  }
+
   // Money of one holding, in its own currency.
   function sums(holding) {
     const code = holding.asset.currency;
-    const decimals = decimalsOf(code);
-    const money = (cents) => kit.cash(cents, { code, decimals });
-    const signed = (cents) => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`;
-    const price = (micros) => {
-      const [, fraction = ''] = String(micros / 1e6).split('.');
-      return kit.money(code, (micros / 1e6).toFixed(Math.max(Math.min(decimals, 2), fraction.length)), code);
+    const money = (cents) => amountOf(cents, code);
+    return {
+      decimals: decimalsOf(code),
+      money,
+      signed: (cents) => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`,
+      price: (micros) => priceOf(micros, code),
+      inAll: (move) => inAll(move, code),
+      name: kit.currencyName(code),
     };
-    // What changed hands: units times price, rounded half up, with the fee paid on top or taken off. Whole
-    // numbers throughout, so that no cent is lost to a float.
-    const inAll = ({ kind, units, price: of, fee }) => {
-      const scale = 10n ** BigInt(14 - decimals);
-      const gross = Number((BigInt(units) * BigInt(of) + scale / 2n) / scale);
-      return kind === 'buy' ? gross + fee : gross - fee;
-    };
-    return { code, decimals, money, signed, price, inAll, name: kit.currencyName(code) };
   }
 
-  // The last price known on or before a day. A holding with no closes has at most one price, whatever the day.
+  // The last price known on or before a day, or null: a later price would make up what was paid.
   function knownPrice(holding, date) {
     const { asset, closes } = holding;
-    const latest = asset.price === null ? null : [asset.price_day, asset.price];
-    if (!closes.length) return latest;
+    const latest = asset.price === null || asset.price_day > date ? null : [asset.price_day, asset.price];
     const close = closes.findLast(([at]) => at <= date) || null;
-    return latest && latest[0] <= date && (!close || latest[0] > close[0]) ? latest : close;
+    return latest && (!close || latest[0] > close[0]) ? latest : close;
   }
 
   function priceHint(holding, kind, date, known) {
@@ -216,15 +216,15 @@
   // The line about the total, and one for each other sale whose result changes.
   function totalLine(change, id) {
     if (change.held !== change.was) {
-      return `Your total goes from ${unitsWords(change.was)} to ${unitsWords(change.held)}.`;
+      return `Your total goes from ${unitsOf(change.was)} to ${unitsOf(change.held)}.`;
     }
     const counted = change.in_count.includes(id) ? 'It is already in your count, so your' : 'Your';
-    return `${counted} total stays ${unitsWords(change.held)}.`;
+    return `${counted} total stays ${unitsOf(change.held)}.`;
   }
   const changedLines = (change, { signed }) =>
     change.changed_sales.map((sale) => {
       const made = (cents) => (cents === null ? 'not known' : signed(cents));
-      return `What your sale of ${unitsWords(sale.units)} on ${dayWords(sale.day)} made changes from ${made(sale.was)} to ${made(sale.made)}.`;
+      return `What your sale of ${unitsOf(sale.units)} on ${dayWords(sale.day)} made changes from ${made(sale.was)} to ${made(sale.made)}.`;
     });
   const lines = (texts) => texts.map((text) => h('span', text));
 
@@ -245,6 +245,7 @@
     const hint = priceField.querySelector('.hint');
     hint.id = 'mv-price-hint';
     price.setAttribute('aria-describedby', hint.id);
+    // The price is the person's once typed or cleared; only a change of day fills an emptied one again.
     let own = !!move;
 
     const fill = () => {
@@ -285,7 +286,7 @@
         head = `You paid ${money.money(all)}`;
         if (!after.left) texts.push('These units are all sold since.');
         else {
-          if (after.left < after.units) texts.push(`${unitsWords(after.left)} of them are still yours.`);
+          if (after.left < after.units) texts.push(`${unitsOf(after.left)} of them are still yours.`);
           texts.push(
             after.worth === null
               ? 'What it is worth now is not known.'
@@ -297,7 +298,7 @@
         if (after.made !== null) head += `, and made ${money.signed(after.made)}`;
         if (after.made === null) texts.push('What it made is not known: no purchase with a date covers it.');
         else if (after.made_on < after.units) {
-          texts.push(`That is for ${unitsWords(after.made_on)} only: the rest have no date.`);
+          texts.push(`That is for ${unitsOf(after.made_on)} only: the rest have no date.`);
         } else texts.push('It takes the units you bought first.');
       }
       return [h('b', head), ...lines([...texts, totalLine(change, id), ...changedLines(change, money)])];
@@ -328,9 +329,14 @@
       summed.box,
       button,
     );
-    price.addEventListener('input', () => (own = price.value !== ''));
-    const update = () => {
-      fill();
+    price.addEventListener('input', () => (own = true));
+    const dayChanged = () => {
+      if (!price.value) own = false;
+    };
+    date.addEventListener('input', dayChanged);
+    date.addEventListener('change', dayChanged);
+    const update = (e) => {
+      if (e.target !== price) fill();
       summed.touch();
     };
     form.addEventListener('input', update);
@@ -445,14 +451,19 @@
     const list = h('.mv-rows');
     const dayOf = (row) => (row.date.type === 'date' ? row.date.value : readDay(row.date.value.trim())?.day || '');
 
+    // A price that was filled in says which day it is of.
     const fill = (row) => {
-      const date = dayOf(row);
-      if (row.own || !date) return;
-      const known = knownPrice(holding, date);
-      row.price.value = known ? writePrice(known[1]) : '';
+      let known = null;
+      if (!row.own) {
+        const date = dayOf(row);
+        known = date ? knownPrice(holding, date) : null;
+        row.price.value = known ? writePrice(known[1]) : '';
+      }
+      row.of.textContent = known ? `Price of ${dayWords(known[0])}` : '';
+      row.of.hidden = !known;
     };
     // A row nobody has put anything in is left out.
-    const blank = (row) => !row.pasted && !row.units.value.trim() && !row.own;
+    const blank = (row) => !row.pasted && !row.units.value.trim() && !(row.own && row.price.value.trim());
 
     function read(row) {
       const value = {
@@ -494,6 +505,8 @@
         row.units.setAttribute('aria-label', `How many, row ${i + 1}`);
         row.price.setAttribute('aria-label', `Price of one, row ${i + 1}`);
         row.out.setAttribute('aria-label', `Take out row ${i + 1}`);
+        row.of.id = `mv-of-${i + 1}`;
+        row.price.setAttribute('aria-describedby', row.of.id);
       });
     }
 
@@ -504,7 +517,7 @@
 
     // { date } for a row of one's own; { cells, line } for a pasted one.
     function newRow({ date, cells, line }) {
-      const row = { pasted: !!cells, own: !!cells };
+      const row = { pasted: !!cells };
       let checkDay = '';
       let typedDay = '';
       let units = '';
@@ -524,6 +537,8 @@
         : h('input', { type: 'date', value: date, max: today() });
       row.units = numberInput(false, units);
       row.price = numberInput(false, price);
+      row.own = !!price;
+      row.of = h('small.mv-of', { hidden: true });
       row.wrong = h('small.wrong', { role: 'alert', hidden: true });
       row.check = h('small.mv-check', { hidden: !checkDay }, checkDay);
       row.known = h('small.mv-known', { hidden: true }, 'Already here, so it is not added again');
@@ -542,10 +557,14 @@
         },
         icons.cross(),
       );
-      row.el = h('.mv-row', row.date, row.units, row.price, row.out, row.wrong, row.check, row.known);
-      row.price.addEventListener('input', () => (row.own = row.price.value !== ''));
+      row.el = h('.mv-row', row.date, row.units, row.price, row.out, row.of, row.wrong, row.check, row.known);
+      row.price.addEventListener('input', () => {
+        row.own = true;
+        row.of.hidden = true;
+      });
       const changed = () => {
         row.check.hidden = true;
+        if (!row.price.value) row.own = false;
         fill(row);
       };
       row.date.addEventListener('input', changed);
@@ -611,7 +630,8 @@
         return { idle: [h('b', 'Nothing to add yet'), h('span', 'Put in how many you bought each day.')] };
       }
       const moves = good.map(({ value }) => value);
-      return { ask: () => request(moves, true), show: (change) => sum(change, good) };
+      const typed = rows.filter((row) => !blank(row)).map((row) => [dayOf(row), row.units.value, row.price.value]);
+      return { key: JSON.stringify(typed), ask: () => request(moves, true), show: (change) => sum(change, good) };
     });
 
     const tooMany = (n) => `That would make ${n} rows, and ${MOST} can be added at once. Add them in parts.`;
@@ -731,7 +751,7 @@
         h('p.ask', 'Already here, so not added again:'),
         h(
           'ul.mv-there',
-          change.known.map((known) => h('li', `${dayWords(known.day)}, ${unitsWords(known.units)}`)),
+          change.known.map((known) => h('li', `${dayWords(known.day)}, ${unitsOf(known.units)}`)),
         ),
         h('button.btn.wide', { type: 'button', onclick: () => budget.shut() }, h('span', 'Done')),
       ],
@@ -789,12 +809,12 @@
     if (!buy) {
       facts.push(
         fact('Made on it', move.made === null ? 'Not known' : money.signed(move.made), move.made !== null && tone(move.made)),
-        move.made !== null && move.made_on < move.units && fact('Known for', `${unitsWords(move.made_on)} only`),
+        move.made !== null && move.made_on < move.units && fact('Known for', `${unitsOf(move.made_on)} only`),
       );
     } else if (!move.left) facts.push(fact('Still yours', 'None, all sold since'));
     else {
       facts.push(
-        move.left < move.units && fact('Still yours', unitsWords(move.left)),
+        move.left < move.units && fact('Still yours', unitsOf(move.left)),
         figure('Worth now', move.worth, money.money),
         move.grown === null
           ? fact('Grown', 'Not known')
@@ -812,7 +832,7 @@
         ask: (change) => ({
           heading: `Remove this ${buy ? 'purchase' : 'sale'}?`,
           body: [
-            `${title}, ${unitsWords(move.units)}.`,
+            `${title}, ${unitsOf(move.units)}.`,
             totalLine(change),
             ...changedLines(change, money),
           ].join(' '),
@@ -859,11 +879,11 @@
     function become(change) {
       const total =
         change.held === change.was
-          ? `Your total stays ${unitsWords(change.held)}.`
-          : `Your total goes from ${unitsWords(change.was)} to ${unitsWords(change.held)}.`;
+          ? `Your total stays ${unitsOf(change.held)}.`
+          : `Your total goes from ${unitsOf(change.was)} to ${unitsOf(change.held)}.`;
       return [
         total,
-        `${unitsWords(change.own.dated)} with a date still held, ${unitsWords(change.own.undated)} with none.`,
+        `${unitsOf(change.own.dated)} with a date still held, ${unitsOf(change.own.undated)} with none.`,
         ...changedLines(change, money),
       ];
     }
@@ -923,5 +943,5 @@
     summed.touch();
   }
 
-  budget.moves = { add, several, open, count };
+  budget.moves = { add, several, open, count, inAll };
 }

@@ -1,7 +1,7 @@
 'use strict';
 // Things kept by hand.
 {
-  const { h, icons, decimalsOf, writeNumber } = kit;
+  const { h, icons, decimalsOf, writeNumber, unitsOf } = kit;
 
   // An amount of a thing's own currency. The tenge's cents are left out where there are none.
   const amountOf = (amount, code) => {
@@ -13,10 +13,6 @@
   const priceOf = (price, code) => {
     const [, fraction = ''] = String(price / 1e6).split('.');
     return kit.money(code, (price / 1e6).toFixed(Math.max(Math.min(decimalsOf(code), 2), fraction.length)), code);
-  };
-  const unitsOf = (units) => {
-    const count = (units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 });
-    return `${count} ${units === 1e8 ? 'unit' : 'units'}`;
   };
   const shortDay = (date) => kit.day(date, { day: 'numeric', month: 'short', ...kit.yearOf(date, budget.view.page.today) });
   const nameOf = (id) => budget.view.page.people.find((person) => person.id === id)?.name || 'Someone';
