@@ -37,7 +37,7 @@
 
     const chartSwitch = h('div');
     const said = h('.sh-said', { 'aria-live': 'polite' });
-    const coming = h('p.hint', 'Its price history is on its way. It can take a day or more.');
+    const coming = h('p.hint', 'Its price history comes by itself, usually within a few days. A few shares have none.');
     const plot = h('.sh-plot');
     const at = h('i.sh-at', { hidden: true });
     const box = h('.sh-chart', { tabindex: '0', role: 'application' }, plot, at);
