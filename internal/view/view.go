@@ -295,11 +295,11 @@ func (v *View) Setup(ctx context.Context) (model.Setup, error) {
 }
 
 func (v *View) PreviewBudgets(ctx context.Context, e model.BudgetEdit) (model.BudgetOutlook, error) {
-	l, at, err := v.ledger(ctx)
+	l, goals, at, err := v.ledgers(ctx)
 	if err != nil {
 		return model.BudgetOutlook{}, err
 	}
-	return rules.New(l, at).Outlook(e)
+	return rules.NewWithGoals(l, at, nil, goals).Outlook(e)
 }
 
 func (v *View) PreviewTracking(ctx context.Context, c model.TrackingChange) (model.TrackingPreview, error) {

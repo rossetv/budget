@@ -494,6 +494,15 @@ type BudgetOutlook struct {
 	Hidden int `json:"hidden"`
 	// Length is the length of the periods that change: empty when they are of more than one.
 	Length Length `json:"length"`
+	// Goals is what goals would take of the budget, nil when they would take nothing.
+	Goals *GoalsTake `json:"-"`
+}
+
+// GoalsTake is what goals would take from the first period to come that they can save from: Saving of its Budget,
+// of which only the rest can be spent.
+type GoalsTake struct {
+	First, Last    Date
+	Budget, Saving Cents
 }
 
 // BudgetBeginning is the word that stands for an empty first day in the address of a budget.

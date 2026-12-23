@@ -303,6 +303,7 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 			}
 		}
 	}
+	out.Goals = after.goalsTake(e.Input.First)
 	shown := min(r.ledger.Installation.TrackFrom, r.today)
 	for _, p := range r.whole {
 		if slices.ContainsFunc(after.whole, func(q period) bool { return sameFigures(p, q) }) {
@@ -320,6 +321,19 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 		}
 	}
 	return out, nil
+}
+
+// goalsTake is what goals take from the first period to come, not before a day, that they can save from.
+func (r *Rules) goalsTake(from model.Date) *model.GoalsTake {
+	then, book := *r, *r.goals
+	then.goals, book.at = &book, &then // the budgets as edited, and not those the goals went by
+	start, _ := then.savingStart()
+	coming := then.coming(max(from, start))
+	p := coming[len(coming)-1]
+	if p.taken == 0 {
+		return nil
+	}
+	return &model.GoalsTake{First: p.First, Last: p.Last, Budget: *p.budget, Saving: p.taken}
 }
 
 func sameFigures(p, q period) bool {
