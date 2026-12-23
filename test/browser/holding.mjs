@@ -503,6 +503,22 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  for (const width of [360, 381, 389, 390]) {
+    await run('shares-history', `the longest day is whole in a row at ${width} wide`, async (dev) => {
+      const { page } = await on(dev, FUND, { width, height: 844 });
+      await onPage(page, 'holding-several/');
+      await sheetSays(page, 'Several you bought');
+      await pickDay(page, dayIn(1), '2026-09-28');
+      const [said, needs, has] = await page.run(`(() => {
+        const shown = ${field('.mv-row .date .shown')};
+        return [shown.textContent, shown.scrollWidth, shown.clientWidth];
+      })()`);
+      expect(said.includes('28') && said.includes('2026') && needs <= has, `${said} needs ${needs}px and has ${has}px`);
+      await fits(page);
+      await finished(page);
+    });
+  }
+
   await run('shares-history', 'pasted rows leave out and name what is there, and one bad row saves none', async (dev) => {
     const { page, id } = await on(dev);
     const before = (await holdingOf(page, id)).own.moves;
