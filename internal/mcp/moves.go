@@ -24,7 +24,7 @@ func moveTools() toolFamily {
 			write(s, "add_share_moves", "Record one or several purchases and sales of a holding of shares (its id from list_accounts), up to 500 in one call. A row of the same kind, day and units as one already there is skipped, and the answer says which were added and which were there; addEqual adds those too, and is only for when the person confirms it is another purchase or sale: it adds every row sent, so send only the rows they confirmed. All the others are saved, or none. Money is in the holding's currency, and numbers are decimal strings. With preview nothing is saved: preview first when you are not sure, such as when the rows were read from a document or the person may have typed the count already.", false, t.addMoves)
 			write(s, "change_share_move", "Change one purchase or sale, by the holding's id and the move's id from get_shares: give only what changes. It is refused if any sale would be left without the units it sold. With preview nothing is saved: preview first when you are not sure.", false, t.changeMove)
 			write(s, "remove_share_move", "Remove one purchase or sale, by the holding's id and the move's id from get_shares. It is refused if any sale would be left without the units it sold. The answer says what it was, so that add_share_moves can put it back, with addEqual if another of the same kind, day and units is still there. With preview nothing is saved: preview first when you are not sure.", true, t.removeMove)
-			write(s, "set_share_count", "Set or correct how many units of a holding there were in all at the end of a day: give units, day or both, or clear to drop the count. Purchases and sales up to that day explain the count and are not added to it; units they do not cover have no date. Later ones add to it or take from it. This and the purchases and sales are the only ways to change the units of a holding that has any. With preview nothing is saved: preview first when you are not sure.", false, t.setCount)
+			write(s, "set_share_count", "Set or correct how many units of a holding there were in all at the end of a day: give units, day or both, or clear to drop the count. A day left out keeps the day the count already has, not today, so to say how many there are now, send today as the day. Purchases and sales up to that day explain the count and are not added to it; units they do not cover have no date. Later ones add to it or take from it. This and the purchases and sales are the only ways to change the units of a holding that has any. With preview nothing is saved: preview first when you are not sure.", false, t.setCount)
 		},
 	}
 }
@@ -444,7 +444,7 @@ func (t *tools) removeMove(ctx context.Context, in removeMoveIn) (any, string, e
 type countIn struct {
 	ID      string  `json:"id" jsonschema:"the holding's id from list_accounts"`
 	Units   *string `json:"units,omitempty" jsonschema:"how many there were in all, 0 or more"`
-	Day     *string `json:"day,omitempty" jsonschema:"YYYY-MM-DD, the day that was true, not after today"`
+	Day     *string `json:"day,omitempty" jsonschema:"YYYY-MM-DD, the day that was true, not after today; left out, the count keeps its own day"`
 	Clear   bool    `json:"clear,omitempty" jsonschema:"true to drop the count, so that only the purchases and sales say what is held"`
 	Preview bool    `json:"preview,omitempty" jsonschema:"true to see what it would do and save nothing"`
 }
