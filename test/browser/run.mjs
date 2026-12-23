@@ -2904,6 +2904,99 @@ try {
     await finished(page);
   });
 
+  // Holds back every save until the check lets it go, so that what happens meanwhile is no matter of timing.
+  const holdSaves = (page) =>
+    page.run(`(() => {
+      const send = window.fetch;
+      window.held_ = [];
+      window.fetch = (url, options) =>
+        options?.method === 'PATCH' ? new Promise((go) => window.held_.push(go)).then(() => send(url, options)) : send(url, options);
+    })()`);
+  const saveHeld = (page) => page.until('window.held_.length === 1', 'the save to be on its way');
+  const firstCards = (page) =>
+    page.run(`[...top_().querySelectorAll('[data-way^="card/"]')].slice(0, 3).map((row) => row.dataset.way.slice(5))`);
+
+  await withState('settings-many', 'alex', async (dev) => {
+    await check('a card’s saved name leaves alone the one being typed on another, and a tap meanwhile lands', async () => {
+      const page = await open(dev.address, phone);
+      await toCards(page);
+      const [first, second, third] = await firstCards(page);
+      await holdSaves(page);
+      await startRename(page, first);
+      await typeKeys(page, 'First');
+      await startRename(page, second);
+      await saveHeld(page);
+      await typeKeys(page, 'Half');
+      await page.run('window.held_.shift()()');
+      await page.until(`!${nameField(first)} && ${cardRow(first)}.innerText.includes('First')`, 'the first name');
+      await page.settled();
+      expect(
+        await page.run(`${nameField(second)}?.value === 'Half' && document.activeElement === ${nameField(second)}`),
+        'the name being typed lost its field or the focus',
+      );
+      expect((await cardName(page, second)) === '', 'half a name was saved');
+
+      await pressKey(page, 'Enter');
+      await saveHeld(page);
+      const was = await ticked(page, third);
+      // Near the row's top edge, where a row above that grows would take the finger's release.
+      const [x, y] = await page.run(`(() => {
+        const row = ${cardRow(third)};
+        row.scrollIntoView({ block: 'center' });
+        const box = row.querySelector('.tickbox').getBoundingClientRect();
+        return [box.x + box.width / 2, row.getBoundingClientRect().y + 5];
+      })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await page.run('window.held_.shift()()');
+      // The finger is still down when the save has been answered.
+      await page.run('new Promise((done) => setTimeout(done, 300))');
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      await page.until(`!${nameField(second)} && ${cardRow(second)}.innerText.includes('Half')`, 'the second name');
+      expect((await ticked(page, third)) !== was, 'the tap during the save did nothing');
+      await finished(page);
+    });
+
+    await check('a card’s name that was not saved stays through a search and Done, with its page', async () => {
+      const page = await open(dev.address, phone);
+      await toCards(page);
+      const [, , digits] = await firstCards(page);
+      await failRequests(page, 'PATCH', `/api/cards/${digits}`);
+      await startRename(page, digits);
+      await typeKeys(page, 'Not kept');
+      await pressKey(page, 'Enter');
+      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'the Not saved message');
+      for (const wanted of ['zzzz', '']) {
+        await type(page, 'input.search', wanted);
+        expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', `searching “${wanted}” dropped what was typed`);
+      }
+      await page.run(`document.getElementById('toast').textContent = ''`);
+      await pressOn(page, `top_().querySelector('.foot button')`);
+      await page.until(`/Not saved/.test(document.getElementById('toast').textContent)`, 'why it was not saved');
+      await page.settled();
+      expect((await page.run(`heading_()`)) === 'Sam’s cards', 'Done left the page');
+      expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', 'Done dropped what was typed');
+      await finished(page, ['500']);
+    });
+
+    await check('a card named as it is called without a name has none, and reads so at once', async () => {
+      const page = await open(dev.address, phone);
+      await toCards(page);
+      // One with a network, which no check before this one has named.
+      const digits = await page.run(
+        `[...top_().querySelectorAll('[data-way^="card/"]')].find((row) => row.innerText.startsWith('Mastercard ')).dataset.way.slice(5)`,
+      );
+      // Clear of the Done button, which stays over the foot of the list.
+      await page.run(`${cardRow(digits)}.scrollIntoView({ block: 'center' })`);
+      await startRename(page, digits);
+      await setField(page, 'input.titleedit', `Card ${digits}`);
+      await pressKey(page, 'Enter');
+      await page.until(`!${nameField(digits)}`, 'the field to close');
+      expect((await cardName(page, digits)) === '', 'it was kept as a name');
+      expect((await rowSays(page, digits)).startsWith(`Mastercard ${digits} `), `the card reads: ${await rowSays(page, digits)}`);
+      await finished(page);
+    });
+  });
+
   await withState('usual', '', async (dev) => {
     await check('a card’s name keeps its digits where a person’s cards are summed up, and a member cannot rename', async () => {
       const page = await open(dev.address, phone);

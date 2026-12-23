@@ -118,8 +118,14 @@
   function leave(v = 0) {
     const p = top();
     if (!p) return;
+    const stay = () => (p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260));
+    // A name still in its field is saved first, and one that cannot be keeps the page open.
+    if ($('.titleedit', p.el)) {
+      stay();
+      return kit.saveNames(p.el).then((saved) => saved && top() === p && leave(v));
+    }
     if (!$('form[data-changed]', p.el)) return pop(v);
-    p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 260);
+    stay();
     budget.ask({
       heading: 'Discard your changes?',
       body: 'What you changed on this page isn’t saved.',
@@ -406,25 +412,27 @@
     const labels = (way) => (isCard(way) ? [nameOf(way), bankNameOf(way)] : [nameOf(way)]);
     const called = (way, wanted) => labels(way).some((label) => label.toLowerCase().includes(wanted));
 
-    function pencil(way, holder) {
+    // show writes the card's name wherever its row says it.
+    function pencil(way, holder, show) {
       return h(
         'button.pencil',
         {
           type: 'button',
-          'aria-label': `Rename ${nameOf(way)}`,
           onclick: () =>
             kit.editInPlace({
               holder,
               value: nameOf(way),
               own: bankNameOf(way),
               label: 'Card name',
-              save: async (name) => {
+              save: async (typed) => {
+                // The server takes this for no name too.
+                const name = typed === `Card ${way.last4}` ? '' : typed;
                 await api('PATCH', `/api/cards/${way.last4}`, { name });
-                for (const one of [...rules.ways(), ...(house.olderWays || [])])
+                for (const one of [way, ...rules.ways(), ...(house.olderWays || [])])
                   if (isCard(one) && one.last4 === way.last4) one.name = name;
-                // Emptied first, as draw() keeps a row whose name is still being typed.
-                holder.replaceChildren();
-                draw();
+                // The row may grow, and a press further down must not miss for it.
+                await kit.released();
+                show();
                 parent.drawWays();
                 readAgain();
               },
@@ -461,23 +469,35 @@
         : way.older
           ? `Used before tracking began${owner && owner.id !== who.id ? `. It is ${owner.name}’s and will move to ${who.name}` : ''}`
           : 'Not used yet';
-      const name = h('b', marked(nameOf(way), wanted));
+      const name = h('b');
+      const bankName = h('span.hint');
+      const rename = isCard(way) && pencil(way, name, show);
+      function show() {
+        const wanted = search.value.trim().toLowerCase();
+        name.replaceChildren(...[marked(nameOf(way), wanted)].flat());
+        if (!isCard(way)) return;
+        rename.setAttribute('aria-label', `Rename ${nameOf(way)}`);
+        if (!way.name) return bankName.remove();
+        bankName.replaceChildren(...[marked(bankNameOf(way), wanted)].flat());
+        name.after(bankName);
+      }
+      const text = h(
+        'span.t',
+        name,
+        h(
+          'span.hint',
+          way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used,
+        ),
+        found && found !== way.lastShop && h('span.hint', ['Also used at ', marked(found, wanted)]),
+      );
+      show();
       return h(
         `label.way.plain${other ? '' : '.off'}`,
         { 'data-way': key },
         input,
         card,
-        h(
-          'span.t',
-          name,
-          isCard(way) && way.name && h('span.hint', marked(bankNameOf(way), wanted)),
-          h(
-            'span.hint',
-            way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used,
-          ),
-          found && found !== way.lastShop && h('span.hint', ['Also used at ', marked(found, wanted)]),
-        ),
-        isCard(way) && pencil(way, name),
+        text,
+        rename,
         h('span.tickbox.square', icons.tick()),
       );
     }
@@ -493,33 +513,36 @@
               way.shops?.some((shop) => shop.toLowerCase().includes(wanted)),
           )
         : all;
-      // A row with a name half typed or not saved stays as it is.
-      const editing = $('.titleedit', list)?.closest('label.way');
+      // A row with a name half typed or not saved stays as it is, whatever is searched for.
+      const editing = new Map(
+        $$('.titleedit', list).map((field) => {
+          const held = field.closest('label.way');
+          return [held.dataset.way, held];
+        }),
+      );
+      const held = all.filter((way) => editing.has(keyOf(way)) && !shown.includes(way));
       const cards = shown.filter(isCard);
-      const drawn = (way) => (editing?.dataset.way === keyOf(way) ? editing : row(way, wanted));
+      const drawn = (way) => editing.get(keyOf(way)) || row(way, wanted);
       const group = (title, ways) =>
         ways.length > 0 && [title && h('h2.lab', title), h('.ways', ways.map(drawn))];
       const on = (way) => first.has(keyOf(way));
       const n = cards.length;
+      const matching = () =>
+        shown.length
+          ? group(
+              `${n} ${n === 1 ? 'card' : 'cards'} ${/^\d+$/.test(wanted) || cards.some((way) => called(way, wanted)) ? 'matching' : 'used at a shop like'} “${search.value.trim()}”`,
+              [...cards.filter(on), ...cards.filter((way) => !on(way)), ...shown.filter((way) => !isCard(way))],
+            )
+          : h('.none', h('h3', 'Nothing matches'), `No card ends in or was used at “${search.value.trim()}”.`);
       list.replaceChildren(
-        ...[
-          wanted
-            ? shown.length
-              ? group(
-                  `${n} ${n === 1 ? 'card' : 'cards'} ${/^\d+$/.test(wanted) || cards.some((way) => called(way, wanted)) ? 'matching' : 'used at a shop like'} “${search.value.trim()}”`,
-                  [...cards.filter(on), ...cards.filter((way) => !on(way)), ...shown.filter((way) => !isCard(way))],
-                )
-              : h(
-                  '.none',
-                  h('h3', 'Nothing matches'),
-                  `No card ends in or was used at “${search.value.trim()}”.`,
-                )
-            : [
-                group('Ticked', cards.filter(on)),
-                group('Used most recently', cards.filter((way) => !on(way))),
-                group('', shown.filter((way) => !isCard(way))),
-              ],
-        ]
+        ...(wanted
+          ? [matching(), group('', held)]
+          : [
+              group('Ticked', cards.filter(on)),
+              group('Used most recently', cards.filter((way) => !on(way))),
+              group('', shown.filter((way) => !isCard(way))),
+            ]
+        )
           .flat(2)
           .filter(Boolean),
       );

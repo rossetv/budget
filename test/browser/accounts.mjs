@@ -1044,6 +1044,43 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
+    check('accounts a click on the icon while the name is typed saves it and opens the pictures', async () => {
+      // Wide enough for the title to be centred, so that it shifts when the field closes.
+      const page = await open(dev.address, { width: 1100, height: 830 });
+      await openAccounts(page);
+      const id = await idOf(page, 'Budget');
+      await openAccount(page, 'Budget');
+      // A button held a little longer than a save takes, with the save starting before the press or after it.
+      async function clickIcon(underway) {
+        const [x, y] = await page.run(`(() => { const r = ${tile}.getBoundingClientRect(); return [r.x + 6, r.y + r.height / 2]; })()`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+        if (underway) await page.run('window.held_.shift()()');
+        await page.run('new Promise((done) => setTimeout(done, 300))');
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      }
+      const saved = (name) =>
+        page.until(`fetch('/api/accounts/${encodeURIComponent(id)}').then((r) => r.json()).then((a) => a.name === ${quoted(name)})`, `${name} to be saved`);
+      await page.run(`${nameButton}.click()`);
+      await page.run(`${field}.value = 'Pot'`);
+      await clickIcon(false);
+      await gridOpen(page);
+      await headed(page, 'Pot');
+      await saved('Pot');
+      await page.run(`${tile}.click()`);
+      await gridShut(page);
+
+      await page.run(`(() => { const send = window.fetch; window.held_ = [];
+        window.fetch = (url, options) => options?.method === 'PATCH' ? new Promise((go) => window.held_.push(go)).then(() => send(url, options)) : send(url, options); })()`);
+      await rename(page, 'Rainy day savings');
+      await page.until('window.held_.length === 1', 'the save to be on its way');
+      await clickIcon(true);
+      await gridOpen(page);
+      await saved('Rainy day savings');
+      await finished(page);
+    }),
+  );
+
+  await withState('several-accounts', '', (dev) =>
     check('accounts who does not own one sees its icon and name, and no controls', async () => {
       const { path } = await account(dev, 'Dollar savings');
       await did(dev, 'alex', path, 'PATCH', { name: 'Trip money', icon: 'plane' });

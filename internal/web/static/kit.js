@@ -860,10 +860,29 @@
 
   // ---- a name changed where it stands
 
+  // Nothing may move under a pointer that is down, or its click lands elsewhere or nowhere.
+  let pressed = false;
+  const waiting = [];
+  addEventListener('pointerdown', () => (pressed = true), true);
+  for (const end of ['pointerup', 'pointercancel', 'contextmenu'])
+    addEventListener(
+      end,
+      // The click follows within the same task.
+      () =>
+        setTimeout(() => {
+          pressed = false;
+          waiting.splice(0).forEach((go) => go());
+        }),
+      true,
+    );
+  // Resolves once no press is under way, and never within the task that asked.
+  const released = () => new Promise((go) => (pressed ? waiting.push(go) : setTimeout(go)));
+
   // Puts a text field where holder's content is. Enter or leaving it saves and Escape cancels. value is the
   // name shown and own the one it has when nobody has named it: save gets "" for that one, and returns a
   // promise. back gives the control that opened the field, which may have been drawn again since.
   // A good save puts what was there back, so save must show the new name in it or draw holder again.
+  // A field the page itself takes out saves nothing.
   function editInPlace({ holder, value, own, label, save, back }) {
     // A second field would take the first for what to put back.
     if (holder.querySelector('.titleedit')) return;
@@ -878,7 +897,7 @@
     });
     input.value = value;
     let open = true;
-    let busy = false;
+    let saving = null; // the save on its way
     // Focus that has gone somewhere else stays there.
     const stayed = () => {
       const at = document.activeElement;
@@ -890,41 +909,53 @@
       if (input.parentNode === holder) holder.replaceChildren(...was);
     };
     const giveBack = () => stayed() && back?.()?.focus();
-    async function commit() {
-      if (!open || busy) return false;
-      const typed = input.value.trim();
-      const send = typed === own ? '' : typed;
-      if ((send || own) !== value) {
-        busy = true;
-        input.readOnly = true;
-        try {
-          await save(send);
-        } catch (failure) {
-          busy = false;
-          input.readOnly = false;
-          toast(`Not saved. ${words(failure)}`);
-          if (stayed()) input.focus();
-          return false;
-        }
+    async function send(name) {
+      input.readOnly = true;
+      try {
+        await save(name);
+      } catch (failure) {
+        input.readOnly = false;
+        toast(`Not saved. ${words(failure)}`);
+        if (stayed()) input.focus();
+        return false;
       }
+      // Closing may move what a press begun during the save is on.
+      await released();
       close();
       return true;
     }
+    // Resolves to whether the field is done with.
+    function commit() {
+      if (!open) return Promise.resolve(true);
+      if (saving) return saving;
+      const typed = input.value.trim();
+      const name = typed === own ? '' : typed;
+      if ((name || own) === value) {
+        close();
+        return Promise.resolve(true);
+      }
+      return (saving = send(name).finally(() => (saving = null)));
+    }
+    input.commit = commit;
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
       // The page has its own Escape, which this one must not reach.
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Enter') return commit().then((closed) => closed && giveBack());
-      if (busy) return;
+      if (saving) return;
       close();
       giveBack();
     });
-    input.addEventListener('blur', () => commit());
+    input.addEventListener('blur', () => released().then(() => input.isConnected && commit()));
     holder.replaceChildren(input);
     input.focus();
     input.select();
   }
+
+  // Saves every name still in its field under el: false when one of them could not be saved.
+  const saveNames = (el) =>
+    Promise.all($$('input.titleedit', el).map((input) => input.commit())).then((all) => all.every(Boolean));
 
   // ---- a short message at the bottom of #app
 
@@ -958,6 +989,8 @@
     accLabel,
     pictures,
     editInPlace,
+    released,
+    saveNames,
     calm,
     wait,
     move,

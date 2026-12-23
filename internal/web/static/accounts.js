@@ -633,7 +633,12 @@
     let now; // the account as last drawn
     let saving = false;
     const expanded = () => tile.getAttribute('aria-expanded') === 'true';
-    const show = (icon) => tile.replaceChildren(kit.accIcon(icon));
+    // A button whose content is replaced under a press gets no click, so it is written on a change alone.
+    const show = (icon) => {
+      if (tile.dataset.icon === icon) return;
+      tile.dataset.icon = icon;
+      tile.replaceChildren(kit.accIcon(icon));
+    };
     const fixed = h('span.caticon.acc-pic');
     const tile = h('button.caticon.acc-pic', { type: 'button', 'aria-expanded': 'false', onclick: () => (expanded() ? close() : open()) });
     const word = h('span');
