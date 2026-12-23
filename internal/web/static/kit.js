@@ -863,7 +863,10 @@
   // Puts a text field where holder's content is. Enter or leaving it saves and Escape cancels. value is the
   // name shown and own the one it has when nobody has named it: save gets "" for that one, and returns a
   // promise. back gives the control that opened the field, which may have been drawn again since.
+  // A good save puts what was there back, so save must show the new name in it or draw holder again.
   function editInPlace({ holder, value, own, label, save, back }) {
+    // A second field would take the first for what to put back.
+    if (holder.querySelector('.titleedit')) return;
     const was = [...holder.childNodes];
     const input = h('input.titleedit', {
       type: 'text',
@@ -893,10 +896,12 @@
       const send = typed === own ? '' : typed;
       if ((send || own) !== value) {
         busy = true;
+        input.readOnly = true;
         try {
           await save(send);
         } catch (failure) {
           busy = false;
+          input.readOnly = false;
           toast(`Not saved. ${words(failure)}`);
           if (stayed()) input.focus();
           return false;
