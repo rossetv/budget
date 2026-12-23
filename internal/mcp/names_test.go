@@ -141,3 +141,41 @@ func TestAStatementSaysItsTransactionsCouldNotBeRead(t *testing.T) {
 		t.Errorf("trouble %v, said %q", out.Trouble, said)
 	}
 }
+
+func TestAGivenNameOfAnAccountARenewalDroppedReachesOnlyThoseWhoMaySeeIt(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	ctx := t.Context()
+	l, err := h.store.Ledger(ctx)
+	h.must(err)
+	conn, main := l.Accounts[0].Connection, l.Accounts[0]
+	approve := func(accounts ...model.Account) {
+		_, err := h.store.SaveApproval(ctx, conn, model.BankID{Country: "IE", Name: "Example Bank"},
+			model.Session{ID: "s-renewed", ValidUntil: noon.AddDate(0, 0, 30), Accounts: accounts})
+		h.must(err)
+	}
+	approve(main, model.Account{Hash: "jar", UID: "uid-jar", Holder: "Sam Sample", Name: "Jar", Kind: model.AccountSavings,
+		Currency: "EUR", State: model.AccountOpen})
+	h.must(h.store.GiveAccount(ctx, h.alex, "jar", h.sam.ID))
+	h.must(h.store.NameAccount(ctx, h.sam, "jar", "Secret trip"))
+	approve(main)
+
+	read := func(tool, who string) string {
+		var out map[string]any
+		call(t, h.claude(who), tool, nil, &out)
+		data, err := json.Marshal(out)
+		h.must(err)
+		return string(data)
+	}
+	if got := read("list_accounts", "sam@example.com"); !strings.Contains(got, "Secret trip") {
+		t.Errorf("the owner is not told their name for it: %s", got)
+	}
+	if got := read("read_settings", "alex@example.com"); strings.Contains(got, "Secret trip") {
+		t.Errorf("the admin, who may not see it, is told its name: %s", got)
+	}
+
+	h.must(h.store.SetViewers(ctx, h.sam, "jar", []int64{h.alex.ID}))
+	if got := read("read_settings", "alex@example.com"); !strings.Contains(got, "Secret trip") {
+		t.Errorf("the admin, now ticked, is not given the owner's name: %s", got)
+	}
+}
