@@ -356,7 +356,7 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   as its `options` with a `kind`, for the price asked. They are a quarter, a half and three quarters of what is
   usually left, or of a fifth of the budget with nothing to go by, in whole units and never more than the room.
   What is usually left is the middle of up to 12 past periods, each with what goals saved from it added back, at
-  the pace of the coming period's length. So saving one of these amounts does not change them, and a goal and a
+  the pace of the coming period's length. So taking one of these amounts does not change them, and a goal and a
   new one that need as much are offered the same where both have the room. `balanced` takes at least two periods
   and `easy` three, so something cheap can have fewer than three. A row's list is empty when the goal is bought
   or done, there is no room or budget, or it is in another currency.
