@@ -907,7 +907,6 @@ func seenInPounds(t *testing.T, earlier ...model.Entry) *home {
 	h := goalHome(t, earlier...)
 	h.with(dayRates{day: "2027-05-04"})
 	h.currency(h.sam, "GBP")
-	h.sam.Currency = "GBP"
 	return h
 }
 
@@ -962,23 +961,35 @@ func TestGoalsPuttingInTheLeftoversFigurePutsInTheLeftover(t *testing.T) {
 	}
 }
 
-// poundsAEuro is a rate between euros and pounds, the way it is asked.
-type poundsAEuro float64
+// eurosAndPounds are the rates asked each way, which need not multiply to one.
+type eurosAndPounds struct{ pounds, euros float64 }
 
-func (poundsAEuro) Wake() {}
+func (eurosAndPounds) Wake() {}
 
-func (r poundsAEuro) Rate(_ context.Context, from, _ string, day model.Date) (model.Rate, error) {
+func (r eurosAndPounds) Rate(_ context.Context, from, _ string, day model.Date) (model.Rate, error) {
 	if from == "EUR" {
-		return model.Rate{Value: float64(r), Day: day}, nil
+		return model.Rate{Value: r.pounds, Day: day}, nil
 	}
-	return model.Rate{Value: 1 / float64(r), Day: day}, nil
+	return model.Rate{Value: r.euros, Day: day}, nil
+}
+
+// The page is given one rate, and divides by it what a person types.
+func TestGoalsATypedAmountIsTakenAtTheRateAmountsAreShownAt(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	h.with(eurosAndPounds{0.4, 2.6})
+	h.currency(h.sam, "GBP")
+	h.add(h.sam, thing("Boat", 1000))
+	if got := h.goals(h.alex).Goals[0].Price; got != 2500 {
+		t.Errorf("£10.00 at 40p a euro is kept as %d", got)
+	}
 }
 
 // A pound worth two and a half euros: €2.51 a week shows as £1.00, which is €2.50.
 func TestGoalsAnAmountOfferedForADayReachesItInACoarserCurrency(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
-	h.with(poundsAEuro(0.4))
+	h.with(eurosAndPounds{0.4, 2.5})
 	h.currency(h.sam, "GBP")
 	boat := thing("Boat", 1701)
 	boat.Target = "2027-09-01"
