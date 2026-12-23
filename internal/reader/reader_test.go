@@ -657,12 +657,12 @@ func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainWithoutAWait(t *testing.
 	})
 }
 
-var bankFailed = fmt.Errorf("%w: %w", model.ErrBankFailed, model.ErrUnavailable)
+var errBankFailed = fmt.Errorf("%w: %w", model.ErrBankFailed, model.ErrUnavailable)
 
 // refusesHistory makes the bank fail every read of all the history, as one that keeps only the recent does.
 func refusesHistory(_ context.Context, c call) error {
 	if c.what == "entries" && c.since == "" {
-		return bankFailed
+		return errBankFailed
 	}
 	return nil
 }
@@ -714,8 +714,8 @@ func TestNoMoreIsAskedOfABankThatRefusesEndsAccessOrWillNotAnswer(t *testing.T) 
 		"asked too often":                     {full: &model.RefusedError{}, asked: 1},
 		"access ended":                        {full: model.ErrAccessEnded, asked: 1},
 		"not this account":                    {full: model.ErrUnreadable, asked: 1},
-		"asked too often for the recent days": {full: bankFailed, recent: &model.RefusedError{}, asked: 2},
-		"access ended for the recent days":    {full: bankFailed, recent: model.ErrAccessEnded, asked: 2},
+		"asked too often for the recent days": {full: errBankFailed, recent: &model.RefusedError{}, asked: 2},
+		"access ended for the recent days":    {full: errBankFailed, recent: model.ErrAccessEnded, asked: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home(t, func(t *testing.T, a *app) {
@@ -740,7 +740,7 @@ func TestNothingMoreIsAskedOnceAReadHasRunOutOfTime(t *testing.T) {
 		a.tick(household)
 		a.bank.ask = func(ctx context.Context, _ call) error {
 			<-ctx.Done()
-			return bankFailed
+			return errBankFailed
 		}
 		a.refresh()
 		equal(t, a.bank.questions(), []string{"entries"})
