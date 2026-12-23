@@ -798,6 +798,21 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals the leftover’s message counts what it did, though money moved elsewhere meanwhile', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      await choose(page, '.gl-offer select', String(desk.id));
+      await elsewhere(page, 'POST', `/api/goals/${desk.id}/moves`, { kind: 'take-out', amount: 10000, token: crypto.randomUUID() });
+      const before = await named(dev, 'Standing desk');
+      await press(page, '.gl-pour');
+      await page.until(`!document.querySelector('.gl-offer')`, 'the offer to go');
+      const sooner = before.periods - (await named(dev, 'Standing desk')).periods;
+      expect((await toast(page)) === `${sooner} wk sooner · Standing desk`, `${sooner} weeks came, and it says ${await toast(page)}`);
+      await finished(page);
+    });
+  });
+
   // A goal set to save 50 with a budget, lowered since, that gives it 45.
   async function squeezed(dev, price) {
     const page = await mainPage(dev);
@@ -1065,6 +1080,8 @@ export default async function goals(helpers) {
       await lose('POST', '/moves');
       await press(page, '.gl-pour');
       await held('the leftover', `!document.querySelector('.gl-offer')`);
+      // Sent again by itself, it is answered with a move already made, which changes nothing.
+      expect((await toast(page)).startsWith('€48.70 · '), `it says ${await toast(page)}`);
       expect((await server(dev)).leftover === null, 'the leftover is still to put in');
       await finished(page);
     });

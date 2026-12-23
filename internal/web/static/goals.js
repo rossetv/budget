@@ -216,14 +216,14 @@
 
   // What a button saves to a goal. A failure reads again, as the save may have held with its answer lost, which
   // stands tells. One that did not says so and has retry word the same button, to try again with. done gets the
-  // goal as it is now.
+  // goal as it is now, and as the save found it where there was an answer to say so.
   async function save(button, retry, id, work, done, stands) {
     const focused = document.activeElement === button;
     // The button goes with its save, so the focus moves to the goal it was about.
-    const saved = (now) => {
+    const saved = (now, was) => {
       const card = $(`[data-key="goal${id}"]`, page.panel);
       if (focused && card && [button, document.body].includes(document.activeElement)) focusOn(card);
-      done(now);
+      done(now, was);
     };
     button.disabled = true;
     let answer;
@@ -238,7 +238,7 @@
       toast(`Not saved. ${failure.message}`);
       return;
     }
-    saved(answer.after);
+    saved(answer.after, answer.before);
     // Saved, but not read back: the button may be tried again, and the server counts nothing twice.
     if (!(await G.load())) button.disabled = false;
   }
@@ -281,12 +281,14 @@
             },
             g.id,
             pour,
-            // Said by what the goal took, which can be less than was offered.
-            (now) => {
+            // Said by what the goal took, which can be less than was offered, and by what the save itself did: others
+            // may have moved money since the page was drawn.
+            (now, was) => {
               tried = {};
-              const took = now.saved - g.saved;
-              const sooner = g.finish && (now.finish || now.state === 'done') ? g.periods - now.periods : 0;
-              const less = G.typed(amount) - (ownOf(now).saved - ownOf(g).saved) > 1;
+              // The entry it left, not was: sent again after a lost answer, was holds the money already.
+              const took = now.history.find((e) => e.kind === 'leftover' && e.person === G.data().me).amount;
+              const sooner = was?.finish && (now.finish || now.state === 'done') ? was.periods - now.periods : 0;
+              const less = G.typed(amount) - G.typed(took) > 1;
               toast(sooner > 0 ? `${G.count(sooner)} sooner · ${g.name}` : `${less ? 'Up to ' : ''}${money(took)} · ${g.name}`, true);
             },
             // Told by what it leaves behind: no offer for that period, more saved, and this person's leftover newest.
