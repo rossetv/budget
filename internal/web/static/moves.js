@@ -729,7 +729,7 @@
       list,
       another,
       summed.box,
-      button,
+      h('.mv-foot', button),
     );
     form.addEventListener('input', summed.touch);
     form.addEventListener('change', summed.touch);

@@ -169,6 +169,23 @@ input.mv-day.bad,
 .mv-down {
   color: var(--over);
 }
+/* The button of the long form stays in reach: the foot sticks to the bottom edge, so the body keeps no room
+   under it, and scrolling to a field leaves it clear. */
+#sheet .mv .sheet-body:has(.mv-foot) {
+  padding-bottom: 0;
+  scroll-padding-bottom: 110px;
+}
+.mv-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -6px;
+  padding: 10px 6px calc(20px + env(safe-area-inset-bottom));
+  background: light-dark(#fff, #171a22);
+}
+.mv-foot .btn {
+  margin-top: 0;
+}
 .mv-there {
   margin: 0;
   padding-left: 20px;
