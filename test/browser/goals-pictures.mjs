@@ -62,14 +62,15 @@ export default async function pictures(helpers) {
     // The amount is selected, and the field focused, a moment after the sheet is up.
     if (has === '.gl-amtform') await page.until(`document.activeElement?.name === 'amount'`, 'the amount to be selected');
   };
-  const typed = (name, price, more) => async (page) => {
+  // With no room there is no plan, and the button goes on saying Add.
+  const typed = (name, price, more, planned = true) => async (page) => {
     await press(page, '[data-key=new]');
     await sheetWith(page, 'form.gl-add');
     // The name takes the focus once the sheet is up.
     await page.until(`document.activeElement?.name === 'name'`, 'the name to be focused');
     await typeInto(page, '#sheet input[name=name]', name);
     await typeInto(page, '#sheet input[name=price]', price);
-    await page.until(`!/^Add$/.test(document.querySelector('#sheet form button[type=submit]').textContent)`, 'the plan').catch(() => {});
+    if (planned) await page.until(`!/^Add$/.test(document.querySelector('#sheet form button[type=submit]').textContent)`, 'the plan');
     await more?.(page);
   };
 
@@ -90,8 +91,9 @@ export default async function pictures(helpers) {
   await take('add', 'goals-usual', typed('Tent', '240'));
   await take('add-soon', 'goals-usual', typed('New sofa', '1400', (page) => choose(page, '#sheet input[type=date][name=target]', '2027-03-01')));
   await take('add-buynow', 'goals-add-buynow', typed('Headphones', '95'));
-  await take('add-full', 'goals-full', typed('New sofa', '1400'));
+  await take('add-full', 'goals-full', typed('New sofa', '1400', null, false));
   await take('add-failed', 'goals-usual', typed('Tent', '240', async (page) => {
+    await stub(page, 'POST', '/api/goals', 'fail');
     await stub(page, 'POST', '/api/goals', 'fail');
     await press(page, '#sheet form button[type=submit]');
     await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
