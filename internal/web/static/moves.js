@@ -228,10 +228,13 @@
     const counted = change.in_count.includes(id) ? 'It is already in your count, so your' : 'Your';
     return `${counted} total stays ${unitsOf(change.held)}.`;
   }
+  // While some units have no date, dating them can still change what a sale made.
+  const SO_FAR = 'What it made comes from the purchases entered so far.';
   const changedLines = (change, { signed }) =>
-    change.changed_sales.map((sale) => {
+    change.changed_sales.flatMap((sale) => {
       const made = (cents) => (cents === null ? 'not known' : signed(cents));
-      return `What your sale of ${unitsOf(sale.units)} on ${dayWords(sale.day)} made changes from ${made(sale.was)} to ${made(sale.made)}.`;
+      const line = `What your sale of ${unitsOf(sale.units)} on ${dayWords(sale.day)} made changes from ${made(sale.was)} to ${made(sale.made)}.`;
+      return change.own.provisional && sale.made !== null ? [line, SO_FAR] : [line];
     });
   const lines = (texts) => texts.map((text) => h('span', text));
 
@@ -317,6 +320,7 @@
         else if (after.made_on < after.units) {
           texts.push(`That is for ${unitsOf(after.made_on)} only: the rest have no date.`);
         } else texts.push('It takes the units you bought first.');
+        if (after.made !== null && change.own.provisional) texts.push(SO_FAR);
       }
       return [h('b', head), ...lines([...texts, totalLine(change, id), ...changedLines(change, money)])];
     }
@@ -880,6 +884,7 @@
       [
         h('h2', { id: 'sheet-title' }, title),
         h('dl.mv-facts', facts),
+        !buy && move.made !== null && holding.own.provisional && h('p.hint', SO_FAR),
         h('button.btn.wide', { type: 'button', onclick: change }, h('span', 'Change it')),
         refusal,
         remove,
