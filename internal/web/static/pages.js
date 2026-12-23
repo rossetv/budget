@@ -521,9 +521,16 @@
         found && found !== way.lastShop && h('span.hint', ['Also used at ', marked(found, wanted)]),
       );
       show();
+      // A press that began on the pencil or in the field and ended elsewhere on the row is no tick.
+      let from = null;
       return h(
         `label.way.plain${other ? '' : '.off'}`,
-        { 'data-way': key },
+        {
+          'data-way': key,
+          onpointerdown: (e) => (from = e.target.closest('button.pencil, .titleedit')),
+          // A click with no detail came from a key.
+          onclick: (e) => from && e.detail && !from.contains(e.target) && e.preventDefault(),
+        },
         input,
         card,
         text,

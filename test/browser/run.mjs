@@ -2978,6 +2978,36 @@ try {
       await finished(page);
     });
 
+    await check('a press on a card’s pencil or name field that ends elsewhere on the row ticks nothing', async () => {
+      const page = await open(dev.address, phone);
+      await toCards(page);
+      const digits = await page.run(`[...top_().querySelectorAll('[data-way^="card/"]')].at(5).dataset.way.slice(5)`);
+      const drag = async (from) => {
+        const [x, y, toX, toY] = await page.run(`(() => {
+          const row = ${cardRow(digits)};
+          row.scrollIntoView({ block: 'center' });
+          const a = row.querySelector('${from}').getBoundingClientRect(), b = row.querySelector('.t .hint').getBoundingClientRect();
+          return [a.x + a.width / 2, a.y + a.height / 2, b.x + 4, b.y + b.height / 2];
+        })()`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY, button: 'left', buttons: 1 });
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1 });
+      };
+      const was = await ticked(page, digits);
+      await drag('button.pencil');
+      expect((await ticked(page, digits)) === was && !(await page.run(`!!${nameField(digits)}`)), 'the press from the pencil did something');
+      // The keyboard still ticks after such a press.
+      await page.run(`${cardRow(digits)}.querySelector('input[type=checkbox]').focus()`);
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+      expect((await ticked(page, digits)) !== was, 'the keyboard no longer ticks');
+      await startRename(page, digits);
+      await drag('input.titleedit');
+      expect((await ticked(page, digits)) !== was, 'the press from the field changed the tick');
+      await pressKey(page, 'Escape');
+      await finished(page);
+    });
+
     await check('a card’s name that cannot be saved keeps its page the first time, and can then be left behind', async () => {
       const page = await open(dev.address, phone);
       await toCards(page);
