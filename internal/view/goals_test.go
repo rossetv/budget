@@ -132,6 +132,8 @@ func TestGoalsANewGoalIsItsMakersAndItsCategoryIsGuessedOnlyWhenClear(t *testing
 		"Car for the holiday":  0,
 		"Carpet":               0,
 		"Travel to the north":  model.CategoryTravel,
+		"New headphones":       model.CategoryShopping,
+		"Phone for the car":    0,
 		"Something altogether": 0,
 	} {
 		if got := h.add(h.alex, thing(name, 100)).Category; got != want {

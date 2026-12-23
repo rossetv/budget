@@ -33,6 +33,7 @@ var goalWords = map[int64][]string{
 	model.CategoryHome:      {"washing machine", "dishwasher", "fridge", "sofa", "furniture", "kitchen", "garden"},
 	model.CategoryTransport: {"car", "bike", "bicycle", "scooter", "tyres"},
 	model.CategoryHealth:    {"glasses", "dentist"},
+	model.CategoryShopping:  {"headphones", "earphones", "earbuds", "phone", "smartphone", "laptop", "computer", "tablet", "camera", "monitor", "printer"},
 }
 
 // goalSight is one person's sight with the currencies their goal amounts go between.
