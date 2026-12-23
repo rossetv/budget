@@ -74,7 +74,8 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 		}
 		b.due.Settled = append(b.due.Settled, model.SettledPeriod{First: p.First, Last: p.Last})
 		b.settled = p.Last
-		b.pauseReached(p.Next)
+		// Next is not set in the periods put in front of the list.
+		b.pauseReached(p.Last.AddDays(1))
 	}
 	return r
 }

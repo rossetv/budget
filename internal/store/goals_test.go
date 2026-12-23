@@ -710,6 +710,55 @@ func TestAGoalBroughtToItsPriceIsPausedInTheSameChange(t *testing.T) {
 	equal(t, got[len(got)-1], model.GoalRate{Goal: 1, From: "2026-03-16", Resume: 10, Every: model.Weekly})
 }
 
+// The account has no entry, so the weeks that nothing ran in are older than all the app has.
+func TestAGoalThatGotItsPriceInAWeekNothingRanInStopsNoSave(t *testing.T) {
+	t.Parallel()
+	for name, do := range map[string]func(t *testing.T, s *Store, id int64, now time.Time){
+		"settling by itself": func(t *testing.T, s *Store, _ int64, _ time.Time) {
+			_, err := s.ChangeGoals(t.Context(), nil)
+			must(t, err)
+		},
+		"a budget change": func(t *testing.T, s *Store, _ int64, now time.Time) {
+			editBudget(t, s, now, model.BudgetEdit{Op: model.BudgetOpChange, Input: byHand("2026-03-30", 20000, model.Weekly)})
+		},
+		"money taken out": func(t *testing.T, s *Store, _ int64, _ time.Time) {
+			writeGoals(t, s, model.GoalWrites{Moves: []model.GoalMove{{Goal: 1, Day: "2026-03-30", Kind: model.MoveTakenOut, Amount: -500, Name: "Sam"}}})
+		},
+		"the goal removed": func(t *testing.T, s *Store, _ int64, _ time.Time) {
+			gone := goals(t, s).Goals[0]
+			gone.Removed = "2026-03-30"
+			writeGoals(t, s, model.GoalWrites{Change: []model.Goal{gone}})
+		},
+		"a bank read": func(t *testing.T, s *Store, id int64, _ time.Time) {
+			read(t, s, id, entry("shop", model.StatusBooked, 100))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
+			now := onItsDays(s)
+			editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpChange, Input: byHand("", 15000, model.Weekly)})
+			bike := aGoal("Bike")
+			bike.Price = 3000
+			writeGoals(t, s, model.GoalWrites{Add: bike, Rates: []model.GoalRate{{From: "2026-03-09", Amount: 2000, Every: model.Weekly}}})
+			*now = march(30)
+
+			do(t, s, id, *now)
+
+			got := goals(t, s)
+			var saved model.Cents
+			for _, m := range got.Moves {
+				if m.Kind == model.MoveSaved {
+					saved += m.Amount
+				}
+			}
+			equal(t, saved, model.Cents(3000))
+			equal(t, got.Rates[1:], []model.GoalRate{{Goal: 1, From: "2026-03-23", Resume: 2000, Every: model.Weekly}})
+		})
+	}
+}
+
 func TestNothingIsLoadedToSettleGoalsWhenNoneCanBeDue(t *testing.T) {
 	t.Parallel()
 	week := func(first model.Date) model.SettledPeriod {

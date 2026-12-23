@@ -767,6 +767,37 @@ func TestPeriodsAreSavedForThoughTheAccountHasNoEntry(t *testing.T) {
 	sameTakes(t, s.on("2026-04-01 12:00"), took(1, "2026-03-16", 1000), took(1, "2026-03-23", 1000), took(1, "2026-03-30", 1000))
 }
 
+func TestAGoalThatGotItsPriceBeforeAnyEntryPausesTheDayAfterThatPeriod(t *testing.T) {
+	daily := weeklyFrom("", 1, 15000)
+	daily.Rhythm = model.Rhythm{Every: model.Daily}
+	for name, c := range map[string]struct {
+		budgets []model.BudgetItem
+		every   model.Length
+		want    model.Date
+	}{
+		"by the day":              {[]model.BudgetItem{daily}, model.Daily, "2026-02-04"},
+		"by the week":             {[]model.BudgetItem{weeklyFrom("", 1, 15000)}, model.Weekly, "2026-02-16"},
+		"by the month":            {[]model.BudgetItem{monthlyFrom("", 15000)}, model.Monthly, "2026-05-01"},
+		"in a week a change cuts": {[]model.BudgetItem{weeklyFrom("", 1, 15000), monthlyFrom("2026-02-12", 15000)}, model.Weekly, "2026-02-12"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSaver(t)
+			s.Entries, s.Budgets = nil, c.budgets
+			s.goal(3000, "", 0)
+			// By the month the first to save is March, as February has begun by then.
+			s.rate(1, "2026-02-02", 2000, c.every)
+			r := s.on("2026-06-10 12:00")
+			want := []model.GoalRate{{Goal: 1, From: c.want, Resume: 2000, Every: c.every}}
+			if got := r.Due().Rates; !slices.Equal(got, want) {
+				t.Errorf("rates due %+v, want %+v", got, want)
+			}
+			if saved := r.goals.saved[1]; saved != 3000 {
+				t.Errorf("saved %d", saved)
+			}
+		})
+	}
+}
+
 func TestSavingGoesByTheAdminsZoneWhoeverIsLooking(t *testing.T) {
 	s := newSaver(t)
 	s.goal(90000, "2026-03-16", 1000)
