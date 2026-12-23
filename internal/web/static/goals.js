@@ -101,8 +101,7 @@
     return was;
   }
 
-  // The ring of a near finish is drawn later than its day, so the flag and the leftover's ring, at next, keep to their own
-  // side of what they stand beside, not to their day.
+  // The ring of a near finish is drawn later than its day, so what stands beside it keeps to its side, not to its day.
   function besideRing(target, next, { date, kind }, scale) {
     const { today } = G.data();
     const at = (of) => `max(${scale.x(of)}cqi, ${SHORTEST}px)`;
