@@ -325,7 +325,7 @@ func TestASaleCoveredOnlyInPartSaysTheTotalMadeIsFromThePurchasesEntered(t *test
 		t.Fatalf("units without a date: %+v", page.Own)
 	}
 	for _, s := range []string{read, added.Holding.Why, page.Own.Why} {
-		if !strings.Contains(s, "from the purchases entered so far") {
+		if !strings.Contains(s, "known only from those entered so far") {
 			t.Errorf("no reason in %q", s)
 		}
 	}

@@ -132,7 +132,7 @@ func ownOf(o model.OwnShares, cur model.Currency) *sharesOwn {
 	case o.Provisional:
 		out.Why = "Some units have no date, so what sales made and the money by year and month come from the purchases entered so far; dating those units can change them."
 	case partly:
-		out.Why = "The purchases cover a sale only in part, so what sales made comes from the purchases entered so far; entering earlier ones can change it."
+		out.Why = "The purchases do not cover every sale in full, so what sales made is known only from those entered so far; entering earlier ones can change it."
 	}
 	return out
 }
