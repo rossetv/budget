@@ -29,7 +29,7 @@ type sight struct {
 	at     time.Time // in the person's time zone
 	money  money
 	// goalRules are money's own rules, for the goals in goalLedger, which was read with ledger.
-	goalRules  *rules.Rules
+	goalRules  model.GoalRules
 	goalLedger model.GoalLedger
 	rates      model.Rates // nil: no rate is known
 	// earliest is the oldest day any entry read so far has; usedBefore the ways of the purchases the tracking

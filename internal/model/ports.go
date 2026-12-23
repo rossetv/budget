@@ -302,6 +302,8 @@ type Rules interface {
 	Period(ago int) PeriodSum
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
+	// PeriodOn gives the period that holds a day, without its figures, which take adding up; empty for a day in none.
+	PeriodOn(d Date) Period
 	// Oldest is how many periods back the stored entries reach.
 	Oldest() int
 	// Spending gives all of it, newest first, and within a day those without a time last.
@@ -504,10 +506,10 @@ type GoalRules interface {
 	Finish(remaining, amount Cents) (periods int, last Date)
 	// AmountBy is the amount each period that saves remaining by a day, or the most a goal can take.
 	AmountBy(id int64, remaining Cents, by Date) Cents
-	// CheckPutIn gives ErrNotEnough past what Extra holds on that day or the goal still needs, and ErrNotFound,
-	// ErrBought or ErrOtherCurrency for a goal that takes no money.
+	// CheckPutIn gives ErrNotEnough past what Extra holds on that day or the goal still needs, ErrPriceSaved for a
+	// goal that needs nothing more, and ErrNotFound, ErrBought or ErrOtherCurrency for one that takes no money.
 	CheckPutIn(id int64, amount Cents) error
-	// CheckTakeOut gives ErrNotEnough past what is saved, and the errors of CheckPutIn.
+	// CheckTakeOut gives ErrNotEnough past what is saved, and ErrNotFound, ErrBought or ErrOtherCurrency as CheckPutIn does.
 	CheckTakeOut(id int64, amount Cents) error
 	// Leftover is the last period's offer, nil when there is none.
 	Leftover() *GoalLeftover
