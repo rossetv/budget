@@ -50,7 +50,7 @@ func TestPurchasesAreAddedOnceAndAPreviewSavesNothing(t *testing.T) {
 	}
 	// Both are before the day the ten were typed, so they are among the ten.
 	if saved.UnitsBefore != "10" || saved.UnitsAfter != "10" || len(saved.CoveredByCount) != 1 || saved.Holding.UnitsWithoutDate != "5" ||
-		saved.Holding.GrowthPercent != "+15.38" || saved.Holding.Paid.Amount != "52.00" {
+		saved.Holding.GrowthPercent != "+15.40" || saved.Holding.Paid.Amount != "52.00" {
 		t.Errorf("figures: %+v %+v", saved, saved.Holding)
 	}
 }

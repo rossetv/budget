@@ -110,11 +110,11 @@ func TestPurchasesBeforeTheCountComeOutOfTheUndatedUnits(t *testing.T) {
 	held(t, f, 42*one, 20*one, 22*one)
 	// 20 units at 90.00 with 12 fees of 1.00.
 	check(t, "paid, dated worth, grown, growth", fmt.Sprint(f.Paid, " ", show(f.DatedWorth), " ", show(f.Grown), " ", show(f.Growth)),
-		"181200 220000 38800 2141")
+		"181200 220000 38800 2140")
 	check(t, "undated worth", show(f.UndatedWorth), "242000")
 	m := f.Moves[0]
 	check(t, "first purchase", fmt.Sprint(m.InCount, m.Left, " ", show(m.Paid), " ", show(m.Worth), " ", show(m.Grown), " ", show(m.Growth), " ", show(m.Yearly)),
-		"true 200000000 18100 22000 3900 2155 2004")
+		"true 200000000 18100 22000 3900 2150 2000")
 	check(t, "a later one is under a year old", show(f.Moves[1].Yearly), "-")
 	for _, m := range f.Moves {
 		if m.Growth == nil {
@@ -219,7 +219,7 @@ func TestPeriodsGoFromTheCloseBeforeThem(t *testing.T) {
 	check(t, "months", periods(f.Months), []string{
 		"2025-12 2025-11-28..2025-12-31 2500 -",
 		"2025-11 2025-10-31..2025-11-28 2000 300",
-		"2025-10 2025-09-30..2025-10-31 4286 -",
+		"2025-10 2025-09-30..2025-10-31 4290 -",
 	})
 }
 
@@ -316,6 +316,25 @@ func TestTheLinesLastPointIsWhatIsHeldNow(t *testing.T) {
 	check(t, "the one before", f.Line[len(f.Line)-2], Point{"2025-12-31", 200000, 181200})
 }
 
+func TestAPercentageIsRoundedOnceToATenth(t *testing.T) {
+	// Up 11.6487%, which rounded to hundredths and then to tenths would read 11.7.
+	in := Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-03-02", one, 1_000_000, 0)}},
+		Currency: eur,
+		Closes:   closes("2025-12-31", 1_000_000, "2026-03-02", 1_116_487),
+		Latest:   &Close{"2026-03-02", price(1_116_487)},
+		Today:    "2026-03-02",
+	}
+	f := work1(t, in)
+	m := f.Moves[0]
+	check(t, "holding, purchase, yearly, year", []string{show(f.Growth), show(m.Growth), show(m.Yearly), show(f.Years[0].Change)},
+		[]string{"1160", "1160", "1160", "1160"})
+	for cents, want := range map[int]string{1_000_500: "10", 999_500: "-10", 1_000_499: "0"} {
+		in.Latest = &Close{"2026-03-02", price(cents)}
+		check(t, fmt.Sprint("growth at ", cents), show(work1(t, in).Growth), want)
+	}
+}
+
 func TestACloseMoreThanFortyPercentFromTheOneBeforeIsAJump(t *testing.T) {
 	in := Input{Currency: eur, Today: "2026-03-01", Closes: closes(
 		"2026-01-01", 1000, "2026-01-02", 1400, "2026-01-03", 1961, "2026-01-04", 1177, "2026-01-05", 707,
@@ -371,7 +390,7 @@ func TestUnitsGotForNothingHaveMoneyFromTheirFirstMonth(t *testing.T) {
 		Today:    "2026-03-09",
 	})
 	check(t, "February", periods(f.Months)[1], "2026-02 2026-01-30..2026-02-27 2000 12000")
-	check(t, "2026", periods(f.Years)[0], "2026 2025-12-31..2026-03-09 4444 13000")
+	check(t, "2026", periods(f.Years)[0], "2026 2025-12-31..2026-03-09 4440 13000")
 }
 
 func TestOnOneDayPurchasesComeBeforeSales(t *testing.T) {

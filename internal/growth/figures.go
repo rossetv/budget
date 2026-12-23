@@ -176,17 +176,19 @@ func round(x *big.Rat) (int64, bool) {
 	return n.Int64(), n.IsInt64()
 }
 
-// ratio is how far now is over or under then, in hundredths of a percent of then; nil when then is nothing.
+// ratio is how far now is over or under then, in hundredths of a percent of then; nil when then is nothing. It is
+// rounded here to the tenth of a percent it is shown in, as rounding it again would tip some up.
 func ratio(now, then *big.Rat) *int64 {
 	if then.Sign() == 0 {
 		return nil
 	}
 	x := new(big.Rat).Sub(now, then)
-	x.Quo(x, then).Mul(x, big.NewRat(10000, 1))
+	x.Quo(x, then).Mul(x, big.NewRat(1000, 1))
 	n, ok := round(x)
-	if !ok {
+	if !ok || n > math.MaxInt64/10 || n < math.MinInt64/10 {
 		return nil
 	}
+	n *= 10
 	return &n
 }
 
@@ -225,7 +227,7 @@ func (w *work) purchase(row *Move, l *lot) {
 	}
 	// A root has no exact value, so this one figure goes through a float.
 	of, _ := new(big.Rat).Quo(now, cost).Float64()
-	yearly := math.Round((math.Pow(of, 365/float64(row.Day.DaysTo(w.latest.Day))) - 1) * 10000)
+	yearly := math.Round((math.Pow(of, 365/float64(row.Day.DaysTo(w.latest.Day)))-1)*1000) * 10
 	if math.Abs(yearly) < math.MaxInt64 {
 		n := int64(yearly)
 		row.Yearly = &n
