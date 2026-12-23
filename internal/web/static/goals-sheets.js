@@ -58,6 +58,13 @@
     return most ? 0 : price;
   }
 
+  // The server takes no day that has passed, unless the goal had it already (kept).
+  function checkDay(input, kept) {
+    right(input);
+    const { today } = data();
+    if (input.value && input.value < today && input.value !== kept) wrong(input, `From ${G.date(today)}`);
+  }
+
   // Takes no letters or signs, and parts the thousands of a figure as it is typed, unless the person puts their own
   // marks in. Digits and marks that make no figure stay as typed, marked: cut back, they could read as a smaller one.
   function figure(input, onTyped) {
@@ -531,6 +538,7 @@
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Optional' });
     note.value = words.note || '';
     const wanted = !planned && dayField({ name: 'target', min: d.today, max: LAST_DAY, 'aria-label': 'Date' });
+    if (wanted) wanted.input.addEventListener('input', () => checkDay(wanted.input));
 
     const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
     function paintPeople() {
@@ -1382,6 +1390,7 @@
     figure(price, (typed) => checkPrice(price, typed));
     const value = was.target || false;
     const target = dayField({ name: 'target', min: data().today, max: LAST_DAY, value, 'aria-label': 'Date' });
+    target.input.addEventListener('input', () => checkDay(target.input, was.target));
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', value: was.note });
     const grid = categoryGrid(was.category);
     const chosen = () => Number($('input:checked', grid)?.value || 0);
@@ -1422,6 +1431,7 @@
         (v) => {
           target.input.value = v;
           target.paint();
+          right(target.input);
         },
         (d) => (d.target ? G.date(d.target) : '–'),
       ],

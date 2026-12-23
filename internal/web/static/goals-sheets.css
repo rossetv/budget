@@ -952,7 +952,8 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-amtbox.gl-bad:focus-within::after {
   background: #d0381c;
 }
-.gl-sheet .money.gl-bad input {
+.gl-sheet .money.gl-bad input,
+.gl-sheet .date.gl-bad {
   border-color: #d0381c;
 }
 .gl-wrong {
