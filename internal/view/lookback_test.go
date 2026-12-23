@@ -190,8 +190,8 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 				for _, id := range ids {
 					values = append(values, model.GoalBoughtInput{Purchase: id})
 				}
-			case reflect.TypeFor[*model.GoalRemovedWas]():
-				values = []any{(*model.GoalRemovedWas)(nil), &model.GoalRemovedWas{Saved: 1000}, &model.GoalRemovedWas{Saved: 1}}
+			case reflect.TypeFor[model.GoalRemoval]():
+				values = []any{model.GoalRemoval{}, model.GoalRemoval{Was: &model.GoalRemovedWas{Saved: 1000}}, model.GoalRemoval{Was: &model.GoalRemovedWas{Saved: 1}}}
 			case reflect.TypeFor[model.GoalMoneyInput]():
 				// The large leftover goes first: an offer takes it only if it covers it, which tells two offers apart.
 				for _, in := range []model.GoalMoneyInput{{Kind: model.AskPutIn, Amount: 100}, {Kind: model.AskLeftover, Amount: 20000},
@@ -226,8 +226,9 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 					l.ID = ""
 					shown = l
 				}
-				if in, ok := value.(model.GoalSavingInput); ok {
-					shown = asJSON(t, in) // it prints as addresses, which differ between the households
+				switch value.(type) {
+				case model.GoalSavingInput, model.GoalRemoval:
+					shown = asJSON(t, value) // they print as addresses, which differ between the households
 				}
 				if _, isContext := value.(context.Context); !isContext {
 					next = fmt.Sprintf("%s %v", name, shown)

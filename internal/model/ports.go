@@ -520,10 +520,10 @@ type GoalStore interface {
 	// none of its writes. A purchase that is not listed is ErrNotFound, one of another goal ErrPurchaseTaken.
 	// An owner who is not a person is ErrNotFound. A nil change only saves what is due.
 	ChangeGoals(ctx context.Context, change func(Ledger, GoalLedger) (GoalWrites, error)) (added int64, err error)
-	// SaveGoalOnce is ChangeGoals for a save sent with a token, which adds a goal or moves money of one. A token
-	// that is held saves nothing more, and gives ErrTokenUsed where something else is asked with it. One that is
-	// void gives ErrTokenVoid. A refusal makes it void, and then only that is written. The try is given beside an
-	// error of change too, and is nil only where nothing was written.
+	// SaveGoalOnce is ChangeGoals for a save sent with a token, which adds a goal or changes one. A token that is held
+	// saves nothing more, and gives ErrTokenUsed where something else is asked with it. One that is void gives
+	// ErrTokenVoid. A refusal makes it void, and then only that is written. The try is given beside an error of
+	// change too, and is nil only where nothing was written.
 	SaveGoalOnce(ctx context.Context, ask GoalAsk, change func(Ledger, GoalLedger) (GoalWrites, error)) (*GoalTry, error)
 	// SettleGoalToken says what a token of this person's came to, and makes one not known yet void, so that no copy
 	// still on its way can save anything.
@@ -580,8 +580,9 @@ type GoalRules interface {
 type GoalView interface {
 	Goals(ctx context.Context, p Person) (GoalsPage, error)
 	SuggestGoalPlan(ctx context.Context, p Person, ask GoalPlanAsk) (GoalSuggestion, error)
-	// AddGoal and MoveGoalMoney count once for a token, as GoalStore.SaveGoalOnce does. GoalChange has the goal the
-	// token holds beside ErrTokenUsed, and only the try beside any other error.
+	// A save sent with a token counts once, as GoalStore.SaveGoalOnce does. AddGoal and MoveGoalMoney need one, and
+	// the others may leave it empty. GoalChange has the goal the token holds beside ErrTokenUsed, and only the try
+	// beside any other error.
 	AddGoal(ctx context.Context, p Person, g NewGoal) (GoalChange, error)
 	// ChangeGoal gives ErrChanged when the details are no longer as e.Was.
 	ChangeGoal(ctx context.Context, p Person, id int64, e GoalEdit) (GoalChange, error)
@@ -594,6 +595,5 @@ type GoalView interface {
 	GoalPurchases(ctx context.Context, p Person, id int64) (PurchaseList, error)
 	// MarkGoalBought gives ErrPurchaseHidden for a goal that has a purchase the person may not see.
 	MarkGoalBought(ctx context.Context, p Person, id int64, in GoalBoughtInput) (GoalChange, error)
-	// RemoveGoal takes a nil was for whatever the goal holds.
-	RemoveGoal(ctx context.Context, p Person, id int64, was *GoalRemovedWas) (GoalChange, error)
+	RemoveGoal(ctx context.Context, p Person, id int64, in GoalRemoval) (GoalChange, error)
 }

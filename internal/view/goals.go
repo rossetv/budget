@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -681,7 +682,15 @@ func (s goalSight) asks(token, kind string, goal int64, in any) (*model.GoalAsk,
 		return nil, err
 	}
 	asked, err := json.Marshal([]any{goal, in})
-	return &model.GoalAsk{Person: s.me.ID, Token: token, Kind: kind, Asked: string(asked)}, err
+	return &model.GoalAsk{Person: s.me.ID, Token: token, Kind: kind, Goal: goal, Asked: fmt.Sprintf("%x", sha256.Sum256(asked))}, err
+}
+
+// mayAsk is asks for a change that can come without a token, and is then nil: it says what it was made from instead.
+func (s goalSight) mayAsk(token, kind string, goal int64, in any) (*model.GoalAsk, error) {
+	if token == "" {
+		return nil, nil
+	}
+	return s.asks(token, kind, goal, in)
 }
 
 // minToken keeps a token from being one that the same person has had before.
@@ -784,18 +793,19 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	details, err := s.details(e.GoalDetails)
+	ask, err := s.mayAsk(e.Token, "edit", id, e)
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	if len(details.Owners) == 0 {
-		return model.GoalChange{}, &model.FieldError{Field: "owners", Message: "must name at least one person"}
+	details, bad := s.details(e.GoalDetails)
+	if bad == nil && len(details.Owners) == 0 {
+		bad = &model.FieldError{Field: "owners", Message: "must name at least one person"}
 	}
-	price, err := s.price(e.Price)
-	if err != nil {
-		return model.GoalChange{}, err
-	}
-	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
+	price, badPrice := s.price(e.Price)
+	return v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
+		if err := cmp.Or(bad, badPrice); err != nil {
+			return model.GoalWrites{}, err
+		}
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return model.GoalWrites{}, err
@@ -829,18 +839,26 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 	if err != nil {
 		return model.GoalChange{}, err
 	}
+	kind := "saving"
+	if in.Paused != nil {
+		kind = map[bool]string{true: "pause", false: "resume"}[*in.Paused]
+	}
+	ask, err := s.mayAsk(in.Token, kind, id, in)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
 	var typed model.Cents
+	var bad error
 	if in.Amount != nil {
-		if typed, err = s.typed("amount", *in.Amount); err != nil {
-			return model.GoalChange{}, err
-		}
+		typed, bad = s.typed("amount", *in.Amount)
 	}
-	if in.Target != nil {
-		if err := checkTarget(*in.Target); err != nil {
-			return model.GoalChange{}, err
-		}
+	if bad == nil && in.Target != nil {
+		bad = checkTarget(*in.Target)
 	}
-	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
+		if bad != nil {
+			return w, bad
+		}
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
@@ -1094,7 +1112,11 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in 
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	ask, err := s.mayAsk(in.Token, "bought", id, in)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	return v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
@@ -1141,12 +1163,16 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in 
 	})
 }
 
-func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64, was *model.GoalRemovedWas) (model.GoalChange, error) {
+func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64, in model.GoalRemoval) (model.GoalChange, error) {
 	s, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	ask, err := s.mayAsk(in.Token, "remove", id, in)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
+	return v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := liveGoal(g, id)
 		if err != nil {
 			return w, err
@@ -1155,7 +1181,7 @@ func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64, was *mo
 		if err != nil {
 			return w, err
 		}
-		if was != nil && was.Saved != row.Saved {
+		if in.Was != nil && in.Was.Saved != row.Saved {
 			return w, model.ErrChanged
 		}
 		goal.Removed = r.Today()

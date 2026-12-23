@@ -8,20 +8,22 @@
 //   load()                     reads it all again, the week too, and redraws what changed. It never rejects, and what
 //                              is drawn stays when the read fails. The page itself calls goalSheets.celebrate when a
 //                              put-in takes a goal past half or to its price, so a sheet never calls it.
-//   act(method, path, body)    one read, or one save that changes what is there, path as after /api/goals: '/3',
-//                              '/3/saving'. It ends within 6 seconds of being sent, with the answer or with a failure
-//                              carrying words to show (message) and, for a bad field, field. After a failure the caller
-//                              calls load(): the save may have held with its answer lost.
-//   press(kind, path, body, tell)   one save that adds a goal or moves its money: '', '/3/moves'. tell is called with
-//                              what becomes of it, as goals-tries.js says, more than once where it was in doubt, and
-//                              with loaded, the read that follows. The same tell stands for the same sheet.
-//   settle()                   asks again what became of a save in doubt    trying(tell)  whether that one is open
+//   get(path)                  reads what hangs on a goal, path as after /api/goals: '/3/moves'. It ends within 6 seconds,
+//                              with the answer or with a failure carrying words to show (message)
+//   press(kind, [method, path, body], tell)   every save of a goal: '', '/3/moves', '/3', '/3/saving'. tell is called
+//                              with what becomes of it, as goals-tries.js says, more than once where it was in doubt, and
+//                              with loaded, the read that follows. The same tell stands for the same sheet. A body
+//                              that has was says what the save was made from
+//   drop(tell)                 takes back a press of that sheet's that still waits; says if there was one
+//   settle()                   asks again what became of a save in doubt    trying(tell)  whether one of that sheet's
+//                              is open or waits
 //     A body with amounts carries currency, the code they were typed in, which the server refuses once it would
 //     read them in another.
-//   mark(failure, state)       'Not saved', or 'Not confirmed' where the server has not said
+//   mark(state)                'Not saved', or 'Not confirmed' where the server has not said
 //   unsaid(failure, kind, state)       that a save did not hold, or may not have, as a toast
 //   storedSaid(stored, asked, code)    what a save stored
-//   say(message, good)         a toast that waits until one of a save not held has been seen
+//   say(message, good)         a toast, which waits until one of a save not held has been seen, or is one and waits
+//                              until the one before it has
 //   money(amount, whole, currency)   date(day, long)   fullDate(day)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining, goal) -> { periods, date }    amountFor(date, remaining, goal) -> amount
 //     remaining is what a goal still needs, or with no goal the price typed for a new one
@@ -92,45 +94,55 @@
     note: 'Enter a shorter note.',
   };
   const refusal = (failure) => ['bad-request', 'conflict', 'changed', 'not-found'].includes(failure?.code);
-  const offline = () => Object.assign(new Failure('offline'), { unsent: true });
   function worded(failure) {
     failure.message = failure.message_ = (failure.code === 'bad-request' && FIELDS[failure.field]) || words(failure);
     return failure;
   }
 
-  async function act(method, path, body) {
+  async function get(path) {
     try {
-      if (method !== 'GET') await settled();
-      return await timed(api(method, `/api/goals${path}`, body), SAVE_LIMIT);
+      return await timed(api('GET', `/api/goals${path}`), SAVE_LIMIT);
     } catch (failure) {
       throw worded(failure);
     }
   }
 
-  // ---- a save that adds a goal or moves its money: one at a time, its token kept until the server has settled it
+  // ---- saving: one at a time, its token kept until the server has said of it
 
-  const KEPT = 'goal-try-';
+  // The presses not known of yet, by the person whose they are: a list of { token, kind }, and nothing else.
+  const KEPT = 'goal-tries-';
   const kept = {
     read() {
       try {
-        return JSON.parse(localStorage.getItem(KEPT + data.me));
+        return JSON.parse(localStorage.getItem(KEPT + data.me)) || [];
       } catch {
-        return null;
+        return [];
       }
     },
-    write(slot) {
+    write(all) {
       try {
-        localStorage.setItem(KEPT + data.me, JSON.stringify(slot));
+        if (all.length) localStorage.setItem(KEPT + data.me, JSON.stringify(all));
+        else localStorage.removeItem(KEPT + data.me);
       } catch {}
     },
-    clear(token) {
-      if (this.read()?.token === token) localStorage.removeItem(KEPT + data.me);
+    add(slot) {
+      const all = this.read();
+      if (!all.some(({ token }) => token === slot.token)) this.write([...all, slot]);
     },
+    drop(token) {
+      this.write(this.read().filter((one) => one.token !== token));
+    },
+  };
+  // A token begins with when it was made, so that another page can tell how long ago that was.
+  const newToken = () => `${Date.now().toString(36)}-${crypto.randomUUID()}`;
+  const leftOf = (token) => {
+    const age = Date.now() - parseInt(token, 36);
+    return age >= 0 ? SAVE_LIMIT - age : 0;
   };
 
   // An answer is taken whenever it comes; the limit only says that none has come yet. One that does not name the token,
   // as from a sign-in or a proxy, is no answer.
-  function ask(token, path, body, limit) {
+  function ask(token, [method, path, body], limit) {
     let over = false;
     const silent = (failure) => {
       if (over) return;
@@ -143,37 +155,39 @@
       over = true;
       tries.answered(answer, failure && worded(failure));
     };
-    api('POST', `/api/goals${path}`, { ...body, token })
+    api(method, `/api/goals${path}`, { ...body, token })
       .then(heard, (failure) => heard(failure.answer, failure))
       .finally(() => clearTimeout(timer));
   }
 
-  let waiters = [];
+  let waiting = 0;
   const tries = budget.goalTries({
-    newToken: () => crypto.randomUUID(),
+    newToken,
     kept,
-    send: (token, { path, body }) => ask(token, path, body, SAVE_LIMIT),
-    settle: (token) => ask(token, '/settle', {}, SETTLE_LIMIT),
+    young: (token) => leftOf(token) > 0,
+    wait(token) {
+      clearTimeout(waiting);
+      waiting = setTimeout(() => tries.check(), leftOf(token));
+    },
+    send: (token, what) => ask(token, what, SAVE_LIMIT),
+    settle: (token) => ask(token, ['POST', '/settle'], SETTLE_LIMIT),
     tell(key, told) {
       // Not when it is only in doubt still: that would ask again without end.
       const loaded = told.again ? null : load();
-      if (told.state !== 'unsent') for (const go of waiters.splice(0)) go(told.state === 'unsure' && told.why);
       if (key) return key({ ...told, loaded });
       if (told.state === 'held') say(storedSaid(told.stored), true);
       else if (!told.again) say(unsaid(told.why, told.kind, told.state));
     },
   });
-  function press(kind, path, body, tell) {
-    if (navigator.onLine === false && !tries.open()) return tell({ state: 'unsent', kind, why: worded(offline()), loaded: load() });
-    tries.press(tell, kind, { path, body });
+  function press(kind, what, tell) {
+    if (navigator.onLine === false && !tries.open()) {
+      return tell({ state: 'unsent', kind, why: worded(new Failure('offline')), loaded: load() });
+    }
+    tries.press(tell, kind, what, !!what[2].was);
   }
-  // A save that changes what is there goes by the figures shown, which one in doubt may have changed.
-  async function settled() {
-    if (navigator.onLine === false) throw offline();
-    const why = tries.check() && (await new Promise((go) => waiters.push(go)));
-    if (why) throw Object.assign(new Failure(why.code), { unsent: true });
-  }
-  // One left open when the page was last closed is settled by the first read, which nothing else may ask for.
+  // Another page of this person's has heard of its save, or has one that waits.
+  addEventListener('storage', (e) => data && e.key === KEPT + data.me && tries.check());
+  // One left when the page was last closed is settled by the first read, which nothing else may ask for.
   const left = () => Object.keys(localStorage).some((key) => key.startsWith(KEPT));
   const catchUp = () => {
     try {
@@ -185,26 +199,42 @@
 
   // ---- what is said of a save
 
-  const KINDS = { add: 'New goal', 'put-in': 'Put in', 'take-out': 'Take out', leftover: 'Leftover' };
-  const mark = (failure, state) =>
-    state === 'void' || state === 'unsent' || failure?.unsent || refusal(failure) ? 'Not saved' : 'Not confirmed';
+  const KINDS = {
+    add: 'New goal',
+    'put-in': 'Put in',
+    'take-out': 'Take out',
+    leftover: 'Leftover',
+    edit: 'Edit',
+    saving: 'Pace',
+    pause: 'Pause',
+    resume: 'Resume',
+    bought: 'Bought',
+    remove: 'Remove goal',
+  };
+  const DONE = { edit: 'Saved', saving: 'Saved', pause: 'Paused', resume: 'Resumed', bought: 'Bought', remove: 'Removed' };
+  const mark = (state) => (state === 'unsure' ? 'Not confirmed' : 'Not saved');
   const unsaid = (failure, kind, state) => {
-    const why = refusal(failure) || failure?.code === 'signed-out' || !kind;
-    return `${mark(failure, state)}${why && failure ? `. ${failure.message}` : ` · ${KINDS[kind]}`}`;
+    const why = refusal(failure) || failure?.code === 'signed-out';
+    return `${mark(state)}${why ? `. ${failure.message}` : ` · ${KINDS[kind]}`}`;
   };
   // asked is the amount or the saving that was typed, which others may have left less room for, and code its currency.
   function storedSaid({ kind, name, amount, saving, every, from, currency }, asked = 0, code = '') {
     const upTo = (got) => `${code === currency.code && typed(asked) - typed(got) > 1 ? 'Up to ' : ''}${money(got, false, currency)}`;
     if (saving) return `${name} · ${upTo(saving)} a ${every} from ${date(from)}`;
+    if (kind === 'saving' && from) return `${name} · Stops ${date(from)}`;
+    if (DONE[kind]) return `${DONE[kind]} · ${name}`;
     if (!amount) return name;
     const verb = kind === 'put-in' || kind === 'take-out' ? `${KINDS[kind]} ` : '';
     return `${verb}${upTo(amount)} · ${name}`;
   }
-  let seen = Promise.resolve();
+  // One of a save that did not hold neither covers another nor is covered before it has been seen.
+  let queue = Promise.resolve();
+  let latest = null;
   const say = (message, good) =>
-    (seen = seen.then(() => {
+    (queue = queue.then(async () => {
+      if (latest && !(latest.good && good)) await wait(Math.max(0, latest.at + 1800 - Date.now()));
       toast(message, good);
-      return good ? null : wait(1800);
+      latest = { good, at: Date.now() };
     }));
 
   // ---- figures and dates
@@ -428,10 +458,11 @@
     data: () => data,
     goal: (id) => data?.goals.find((one) => one.id === id),
     load,
-    act,
+    get,
     press,
     settle: () => tries.check(),
-    trying: (tell) => tries.open()?.key === tell,
+    drop: tries.drop,
+    trying: (tell) => [tries.open(), tries.state.next].some((one) => one?.key === tell),
     mark,
     unsaid,
     storedSaid,

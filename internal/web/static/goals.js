@@ -223,45 +223,34 @@
     relabel();
   }
 
-  // What a button saves to a goal. A failure reads again, as the save may have held with its answer lost, which
-  // stands tells. One that did not says so and has relabel word the same button, to try again with.
-  async function save(button, relabel, id, work, done, stands) {
-    const focused = document.activeElement === button;
-    button.disabled = true;
-    let now;
-    try {
-      now = (await work()).after;
-    } catch (failure) {
-      // A slow read is not waited for: the button must not stay dead.
-      if (!((await Promise.race([G.load(), kit.wait(1500)])) && stands())) {
-        tryAgain(button, focused, relabel);
-        return toast(G.unsaid(failure));
-      }
-      if (focused) past(button, id);
-      return done(G.goal(id));
+  // The saves of the page's own buttons, by what they save: the leftover's is one, whichever goal it is for, so that all
+  // of its tries are told here. Each is told by the button last pressed for it, and said gives the words of one that held.
+  const buttons = new Map();
+  function save(what, button, relabel, said, kind, ask) {
+    let one = buttons.get(what);
+    if (!one) {
+      const mine = { tell: (told) => saved(mine, told) };
+      buttons.set(what, (one = mine));
     }
-    if (focused) past(button, id);
-    done(now);
-    // Saved, but not read back: the button may be tried again, for the same amount.
-    if (!(await G.load())) button.disabled = false;
+    Object.assign(one, { button, relabel, said, focused: document.activeElement === button });
+    button.disabled = true;
+    G.press(kind, ask, one.tell);
   }
-
-  // The leftover's save: one at a time, whichever goal it is for, so that all of its tries are told here.
-  let pouring = null; // the button of the last one, and how to word it for another
-  async function poured({ state, kind, stored, answer, why, again, ask, loaded }) {
+  async function saved({ button, relabel, said, focused }, { state, kind, stored, answer, ask, why, again, loaded }) {
     if (again) return;
-    const { button, focused, relabel } = pouring;
     if (state !== 'held') {
       tryAgain(button, focused, relabel);
-      // One that waited while another went in: that one is what is said.
-      return why || state !== 'unsent' ? G.say(G.unsaid(why, kind, state)) : undefined;
+      return G.say(G.unsaid(why, kind, state));
     }
     if (focused) past(button, stored.goal);
-    // How much sooner is known only from the answer to the save itself.
-    const [was, now] = [answer?.before, answer?.after];
-    const sooner = was?.finish && now && (now.finish || now.state === 'done') ? was.periods - now.periods : 0;
-    G.say(sooner > 0 ? `${G.count(sooner)} sooner · ${stored.name}` : G.storedSaid(stored, ask.body.amount, ask.body.currency), true);
+    G.say(said(stored, answer, ask[2]), true);
+    // Saved, but not read back: the button may be tried again, for the same amount.
     if (!(await loaded)) button.disabled = false;
+  }
+  // How much sooner is known only from the answer to the save itself.
+  function pouredSaid(stored, { before: was, after: now }, { amount, currency }) {
+    const sooner = was?.finish && now && (now.finish || now.state === 'done') ? was.periods - now.periods : 0;
+    return sooner > 0 ? `${G.count(sooner)} sooner · ${stored.name}` : G.storedSaid(stored, amount, currency);
   }
 
   function offerCard(of) {
@@ -293,9 +282,7 @@
             label.textContent = 'Retry';
             button.setAttribute('aria-label', `Retry: put ${money(amount)} in ${g.name}`);
           };
-          pouring = { button, relabel, focused: document.activeElement === button };
-          button.disabled = true;
-          G.press('leftover', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code }, poured);
+          save('leftover', button, relabel, pouredSaid, 'leftover', ['POST', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code }]);
         },
       },
       label,
@@ -379,7 +366,6 @@
       right = h('span.gl-pills', h('span.gl-pill.gl-late', 'Not at this pace'), g.ready && G.pill(g).filter((one) => one.matches('.gl-ready')));
       if (g.nearer) {
         const code = G.data().currency.code;
-        const each = G.keeps(g, g.nearer);
         const amount = `${money(g.nearer)} /${G.unit()}`;
         const label = h('b', amount);
         fix = h(
@@ -389,15 +375,12 @@
             'data-key': `fix${g.id}`,
             onclick: () =>
               save(
+                `saving ${g.id}`,
                 fix,
                 () => (label.textContent = `Retry · ${amount}`),
-                g.id,
-                () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer, currency: code }),
-                (now) => toast(G.savingSaid(now, g.nearer), true),
-                () => {
-                  const now = G.goal(g.id);
-                  return !!now && ownOf(now).saving === each;
-                },
+                (stored, { after }, { amount: asked }) => (after ? G.savingSaid(after, asked) : G.storedSaid(stored, asked, code)),
+                'saving',
+                ['PUT', `/${g.id}/saving`, { amount: g.nearer, currency: code }],
               ),
           },
           icons.plus(),

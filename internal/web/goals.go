@@ -58,7 +58,7 @@ type refusedTry struct {
 	*model.GoalTry
 }
 
-// answerTry answers a save sent with a token. Only an answer that names the token says what became of it.
+// answerTry answers a save that can be sent with a token. Only an answer that names the token says what became of it.
 func answerTry(w http.ResponseWriter, c model.GoalChange, err error) error {
 	if err == nil || c.GoalTry == nil {
 		return answerGoal(w, c, err)
@@ -123,7 +123,7 @@ func (s *server) changeGoal(w http.ResponseWriter, r *http.Request, me model.Per
 		return err
 	}
 	change, err := s.goals.ChangeGoal(r.Context(), me, id, in)
-	return answerGoal(w, change, err)
+	return answerTry(w, change, err)
 }
 
 func (s *server) setGoalSaving(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -132,7 +132,7 @@ func (s *server) setGoalSaving(w http.ResponseWriter, r *http.Request, me model.
 		return err
 	}
 	change, err := s.goals.SetGoalSaving(r.Context(), me, id, in)
-	return answerGoal(w, change, err)
+	return answerTry(w, change, err)
 }
 
 func (s *server) goalMoves(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -168,7 +168,7 @@ func (s *server) markGoalBought(w http.ResponseWriter, r *http.Request, me model
 		return err
 	}
 	change, err := s.goals.MarkGoalBought(r.Context(), me, id, in)
-	return answerGoal(w, change, err)
+	return answerTry(w, change, err)
 }
 
 func (s *server) removeGoal(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -176,15 +176,13 @@ func (s *server) removeGoal(w http.ResponseWriter, r *http.Request, me model.Per
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Was *model.GoalRemovedWas `json:"was"`
-	}
+	var in model.GoalRemoval
 	// A body may be left out, as for any other DELETE.
 	if r.ContentLength != 0 {
 		if err := decode(r, &in); err != nil {
 			return err
 		}
 	}
-	change, err := s.goals.RemoveGoal(r.Context(), me, id, in.Was)
-	return answerGoal(w, change, err)
+	change, err := s.goals.RemoveGoal(r.Context(), me, id, in)
+	return answerTry(w, change, err)
 }

@@ -610,8 +610,8 @@ CREATE TABLE goal_rates (
 ) STRICT;
 
 -- What became of each save sent with a token of the person's own. It is held where goal names the goal it added or
--- moved money of, with that move and rate, and has what was asked and its kind; without a goal it is void, and saves
--- nothing any more.
+-- changed, with the move and the rate it left, and has its kind and a digest of what was asked, which tells a copy of
+-- it from another save; without a goal it is void, and saves nothing any more.
 CREATE TABLE goal_tokens (
 	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
 	token  TEXT NOT NULL CHECK (token <> ''),

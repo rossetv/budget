@@ -117,7 +117,7 @@ func TestGoalsAGoalForAMemberWhoIsNotTheAdmin(t *testing.T) {
 	}
 	_, err = h.GoalPurchases(ctx, h.sam, id)
 	h.must(err)
-	gone, err := h.RemoveGoal(ctx, h.sam, id, nil)
+	gone, err := h.RemoveGoal(ctx, h.sam, id, model.GoalRemoval{})
 	h.must(err)
 	if gone.Before == nil || gone.After != nil || len(h.goals(h.sam).Goals) != 0 {
 		t.Errorf("removed %+v", gone)
@@ -929,7 +929,7 @@ func TestGoalsAGoalIsRemovedOnlyWithTheAmountThePersonWasTold(t *testing.T) {
 	g := thing("Canoe", 30000)
 	g.First = 5000
 	id := h.add(h.alex, g).ID
-	told := &model.GoalRemovedWas{Saved: 5000}
+	told := model.GoalRemoval{Was: &model.GoalRemovedWas{Saved: 5000}}
 	h.move(h.alex, id, model.AskPutIn, 100)
 	if _, err := h.RemoveGoal(t.Context(), h.sam, id, told); !errors.Is(err, model.ErrChanged) {
 		t.Errorf("told of less than it holds, removing gave %v", err)
@@ -937,7 +937,7 @@ func TestGoalsAGoalIsRemovedOnlyWithTheAmountThePersonWasTold(t *testing.T) {
 	if page := h.goals(h.alex); len(page.Goals) != 1 || page.Saved != 5100 {
 		t.Fatalf("%+v", page)
 	}
-	told.Saved = 5100
+	told.Was.Saved = 5100
 	_, err := h.RemoveGoal(t.Context(), h.sam, id, told)
 	h.must(err)
 }
@@ -998,13 +998,13 @@ func TestGoalsRemovingAGoalReturnsItsMoney(t *testing.T) {
 	g := thing("Canoe", 30000)
 	g.First, g.Saving = 20000, 1000
 	row := h.add(h.alex, g)
-	c, err := h.RemoveGoal(t.Context(), h.sam, row.ID, nil)
+	c, err := h.RemoveGoal(t.Context(), h.sam, row.ID, model.GoalRemoval{})
 	h.must(err)
 	page := h.goals(h.alex)
 	if c.Before.Saved != 20000 || c.After != nil || len(page.Goals) != 0 || page.Extra != 83000 || page.Saved != 0 || page.Saving != 0 || *page.NextBudget != *page.Budget {
 		t.Errorf("%+v, %+v", c, page)
 	}
-	if _, err := h.RemoveGoal(t.Context(), h.sam, row.ID, nil); !errors.Is(err, model.ErrNotFound) {
+	if _, err := h.RemoveGoal(t.Context(), h.sam, row.ID, model.GoalRemoval{}); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("removing it again gave %v", err)
 	}
 }
@@ -1035,7 +1035,7 @@ func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) 
 	if _, err := h.MarkGoalBought(t.Context(), h.alex, row.ID, model.GoalBoughtInput{}); !errors.Is(err, model.ErrOtherCurrency) {
 		t.Errorf("buying gave %v", err)
 	}
-	_, err = h.RemoveGoal(t.Context(), h.alex, row.ID, nil)
+	_, err = h.RemoveGoal(t.Context(), h.alex, row.ID, model.GoalRemoval{})
 	h.must(err)
 }
 
@@ -1050,6 +1050,35 @@ func (s recounted) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change f
 		}
 		return change(l, g)
 	})
+}
+
+// asked keeps what the store was given to tell a save by.
+type asked struct {
+	model.GoalStore
+	last *string
+}
+
+func (s asked) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (*model.GoalTry, error) {
+	*s.last = ask.Asked
+	return s.GoalStore.SaveGoalOnce(ctx, ask, change)
+}
+
+func TestGoalsNothingTypedIsKeptToTellASaveBy(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	var last string
+	h.View.goals = asked{h.View.goals, &last}
+	canoe := thing("Canoe", 9000)
+	canoe.Note = "for the lake"
+	row := h.add(h.alex, canoe)
+	if last == "" || strings.Contains(last, "Canoe") || strings.Contains(last, "lake") {
+		t.Errorf("adding it kept %q", last)
+	}
+	added, paused := last, true
+	h.saving(h.alex, row.ID, model.GoalSavingInput{Paused: &paused, Token: rand.Text()})
+	if last == "" || last == added {
+		t.Errorf("a pause is told from adding by %q", last)
+	}
 }
 
 func TestGoalsMoneyTypedForAnotherBudgetCurrencyIsNotMoved(t *testing.T) {

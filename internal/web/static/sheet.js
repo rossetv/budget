@@ -1094,7 +1094,8 @@
       go.disabled = true;
       try {
         await act();
-        shut();
+        // It may have been closed meanwhile, and another sheet opened.
+        if (go.isConnected && !go.closest('[data-leaving]')) shut();
       } catch (failure) {
         go.disabled = false;
         kit.toast(kit.words(failure));

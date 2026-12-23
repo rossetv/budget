@@ -1,9 +1,11 @@
 package web
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -152,6 +154,7 @@ func TestWhatBecomesOfSavesWhateverOrderTheyComeIn(t *testing.T) {
 				Says  answer         `json:"says"`
 			} `json:"steps"`
 			Holds map[string]model.Cents `json:"holds"`
+			Saves map[string]model.Cents `json:"saves"`
 		} `json:"stories"`
 	}
 	text, err := os.ReadFile("testdata/goal-tries.json")
@@ -163,7 +166,7 @@ func TestWhatBecomesOfSavesWhateverOrderTheyComeIn(t *testing.T) {
 			s, _ := goalSite(t)
 			ids := map[string]int64{"": 999}
 			for i, step := range story.Steps {
-				ask, path, by := step.Ask, "/api/goals", sam
+				ask, method, path, by := step.Ask, "POST", "/api/goals", sam
 				if ask == nil {
 					ask = map[string]any{}
 				}
@@ -175,13 +178,19 @@ func TestWhatBecomesOfSavesWhateverOrderTheyComeIn(t *testing.T) {
 				case "put-in", "take-out":
 					ask["kind"] = step.Do
 					path += fmt.Sprintf("/%d/moves", ids[*step.Goal])
+				case "saving", "pause", "resume":
+					method = "PUT"
+					path += fmt.Sprintf("/%d/saving", ids[*step.Goal])
+				case "remove":
+					method = "DELETE"
+					path += fmt.Sprintf("/%d", ids[*step.Goal])
 				}
 				if step.By == "alex" {
 					by = alex
 				}
 				body, err := json.Marshal(ask)
 				must(t, err)
-				w := s.do(t, "POST", path, by, string(body))
+				w := s.do(t, method, path, by, string(body))
 				got := answer{Status: w.Code}
 				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 					t.Fatalf("step %d: %d %q", i+1, w.Code, w.Body.String())
@@ -195,12 +204,15 @@ func TestWhatBecomesOfSavesWhateverOrderTheyComeIn(t *testing.T) {
 					ids[g.Name] = g.ID
 				}
 			}
-			holds := map[string]model.Cents{}
+			holds, saves := map[string]model.Cents{}, map[string]model.Cents{}
 			for _, g := range goalAnswer[model.GoalsPage](t, s, "GET", "/api/goals", sam, "").Goals {
-				holds[g.Name] = g.Saved
+				holds[g.Name], saves[g.Name] = g.Saved, g.Saving
 			}
 			if !reflect.DeepEqual(holds, story.Holds) {
 				t.Errorf("in the end %v, want %v", holds, story.Holds)
+			}
+			if story.Saves != nil && !reflect.DeepEqual(saves, story.Saves) {
+				t.Errorf("in the end they take %v, want %v", saves, story.Saves)
 			}
 		})
 	}
@@ -211,10 +223,12 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	s, _ := goalSite(t)
 	path, _ := addKettle(t, s)
 
-	stale := `{"name":"Teapot","price":3000,"owners":[1],"was":{"name":"Urn","price":3000}}`
-	wantProblem(t, s.do(t, "PUT", path, sam, stale), http.StatusConflict, model.ProblemChanged)
+	stale := `{"name":"Teapot","price":3000,"owners":[1],"was":{"name":"Urn","price":3000},"token":"c-of-a-made-up-save"}`
+	w := s.do(t, "PUT", path, sam, stale)
+	wantProblem(t, w, http.StatusConflict, model.ProblemChanged)
+	wantVoid(t, w)
 
-	w := s.do(t, "POST", "/api/goals", sam, `{"name":" ","price":3000,"token":"n-of-a-made-up-save"}`)
+	w = s.do(t, "POST", "/api/goals", sam, `{"name":" ","price":3000,"token":"n-of-a-made-up-save"}`)
 	wantProblem(t, w, http.StatusBadRequest, model.ProblemBadRequest)
 	if field := problemIn(t, w).Field; field != "name" {
 		t.Errorf("the field is %q", field)
@@ -233,6 +247,14 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	}
 }
 
+// wantVoid says that a refusal told what became of the save's token, so that nothing has to ask.
+func wantVoid(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if !strings.Contains(w.Body.String(), `"state":"void"`) {
+		t.Errorf("nothing is said of its token: %q", w.Body.String())
+	}
+}
+
 func TestAGoalRequestMadeFromWhatIsNoLongerShownIsRefusedAsChanged(t *testing.T) {
 	t.Parallel()
 	s, purchase := goalSite(t)
@@ -244,7 +266,9 @@ func TestAGoalRequestMadeFromWhatIsNoLongerShownIsRefusedAsChanged(t *testing.T)
 		{"PUT", path + "/bought", `{"purchase":null,"was":{"state":"bought","purchase":""}}`, picked},
 		{"DELETE", path, `{"was":{"saved":1000}}`, `{"was":{"saved":0}}`}, // released when it was bought
 	} {
-		wantProblem(t, s.do(t, c.method, c.path, sam, c.stale), http.StatusConflict, model.ProblemChanged)
+		w := s.do(t, c.method, c.path, sam, fmt.Sprintf(`{"token":%q,`, rand.Text())+c.stale[1:])
+		wantProblem(t, w, http.StatusConflict, model.ProblemChanged)
+		wantVoid(t, w)
 		goalAnswer[model.GoalChange](t, s, c.method, c.path, sam, c.right)
 	}
 	wantProblem(t, s.do(t, "DELETE", path, sam, `{"was":{"saved":0}}`), http.StatusNotFound, model.ProblemNotFound)

@@ -1,5 +1,5 @@
 {
-  "about": "What the server answers to saves sent with a token, whatever order they come in. The Go tests hold the real server to it, test/goals-tries.mjs the server the page's rules are walked against. Each story starts with 85.00 in Extra and no goal. A step is of Sam unless by says otherwise. holds is what each goal has in the end.",
+  "about": "What the server answers to saves sent with a token, whatever order they come in. The Go tests hold the real server to it, test/goals-tries.mjs the server the page's rules are walked against. Each story starts with 85.00 in Extra and no goal. A step is of Sam unless by says otherwise. holds is what each goal has in the end, and saves what it takes each period.",
   "stories": [
     {
       "name": "a copy of a save that is held stores nothing more, and says what was stored",
@@ -87,6 +87,57 @@
         { "do": "settle", "token": "t1", "says": { "status": 200, "state": "held", "stored": { "kind": "add", "name": "Tent", "amount": 0, "saving": 0 } } }
       ],
       "holds": { "Tent": 500 }
+    },
+    {
+      "name": "a pause that is held pauses once, and a copy that comes after resuming does nothing",
+      "steps": [
+        { "do": "add", "token": "t1", "ask": { "name": "Tent", "price": 30000, "saving": 300, "first": 1000 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "add", "name": "Tent", "amount": 1000, "saving": 300 } } },
+        { "do": "pause", "goal": "Tent", "token": "t2", "ask": { "paused": true, "was": { "saving": 300, "resume": 0 } }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "pause", "name": "Tent", "amount": 0, "saving": 0 } } },
+        { "do": "resume", "goal": "Tent", "token": "t3", "ask": { "paused": false, "was": { "saving": 0, "resume": 300 } }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "resume", "name": "Tent", "amount": 0, "saving": 300 } } },
+        { "do": "pause", "goal": "Tent", "token": "t2", "ask": { "paused": true, "was": { "saving": 300, "resume": 0 } }, "says": { "status": 200, "state": "held", "replay": true, "stored": { "kind": "pause", "name": "Tent", "amount": 0, "saving": 0 } } },
+        { "do": "settle", "token": "t2", "says": { "status": 200, "state": "held", "stored": { "kind": "pause", "name": "Tent", "amount": 0, "saving": 0 } } }
+      ],
+      "holds": { "Tent": 1000 },
+      "saves": { "Tent": 300 }
+    },
+    {
+      "name": "a change settled before it comes is void, though the goal is still as it was made from",
+      "steps": [
+        { "do": "add", "token": "t1", "ask": { "name": "Tent", "price": 30000, "saving": 300, "first": 1000 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "add", "name": "Tent", "amount": 1000, "saving": 300 } } },
+        { "do": "settle", "token": "t2", "says": { "status": 200, "state": "void" } },
+        { "do": "pause", "goal": "Tent", "token": "t2", "ask": { "paused": true, "was": { "saving": 300, "resume": 0 } }, "says": { "status": 409, "code": "void", "state": "void" } },
+        { "do": "settle", "token": "t3", "says": { "status": 200, "state": "void" } },
+        { "do": "remove", "goal": "Tent", "token": "t3", "ask": { "was": { "saved": 1000 } }, "says": { "status": 409, "code": "void", "state": "void" } },
+        { "do": "saving", "goal": "Tent", "token": "t4", "ask": { "amount": 500, "was": { "saving": 300, "resume": 0 } }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "saving", "name": "Tent", "amount": 0, "saving": 500 } } }
+      ],
+      "holds": { "Tent": 1000 },
+      "saves": { "Tent": 500 }
+    },
+    {
+      "name": "a change made from what is no longer so is refused, and its token is void",
+      "steps": [
+        { "do": "add", "token": "t1", "ask": { "name": "Tent", "price": 30000, "saving": 300, "first": 1000 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "add", "name": "Tent", "amount": 1000, "saving": 300 } } },
+        { "do": "saving", "by": "alex", "goal": "Tent", "token": "a1", "ask": { "amount": 500 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "saving", "name": "Tent", "amount": 0, "saving": 500 } } },
+        { "do": "saving", "goal": "Tent", "token": "t2", "ask": { "amount": 200, "was": { "saving": 300, "resume": 0 } }, "says": { "status": 409, "code": "changed", "state": "void" } },
+        { "do": "put-in", "goal": "Tent", "token": "t3", "ask": { "amount": 500 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "put-in", "name": "Tent", "amount": 500, "saving": 0 } } },
+        { "do": "remove", "goal": "Tent", "token": "t4", "ask": { "was": { "saved": 1000 } }, "says": { "status": 409, "code": "changed", "state": "void" } },
+        { "do": "saving", "goal": "Tent", "token": "t6", "ask": { "amount": -1 }, "says": { "status": 400, "code": "bad-request", "state": "void" } },
+        { "do": "take-out", "goal": "Tent", "token": "t5", "ask": { "amount": 500 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "take-out", "name": "Tent", "amount": 500, "saving": 0 } } },
+        { "do": "remove", "goal": "Tent", "token": "t4", "ask": { "was": { "saved": 1000 } }, "says": { "status": 409, "code": "void", "state": "void" } }
+      ],
+      "holds": { "Tent": 1000 },
+      "saves": { "Tent": 500 }
+    },
+    {
+      "name": "a removal that is held is told as it was, though the goal is gone",
+      "steps": [
+        { "do": "add", "token": "t1", "ask": { "name": "Tent", "price": 30000, "saving": 300, "first": 1000 }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "add", "name": "Tent", "amount": 1000, "saving": 300 } } },
+        { "do": "remove", "goal": "Tent", "token": "t2", "ask": { "was": { "saved": 1000 } }, "says": { "status": 200, "state": "held", "replay": false, "stored": { "kind": "remove", "name": "Tent", "amount": 1000, "saving": 0 } } },
+        { "do": "remove", "goal": "Tent", "token": "t2", "ask": { "was": { "saved": 1000 } }, "says": { "status": 200, "state": "held", "replay": true, "stored": { "kind": "remove", "name": "Tent", "amount": 1000, "saving": 0 } } },
+        { "do": "settle", "token": "t2", "says": { "status": 200, "state": "held", "stored": { "kind": "remove", "name": "Tent", "amount": 1000, "saving": 0 } } },
+        { "do": "remove", "goal": "Tent", "token": "t3", "ask": { "was": { "saved": 1000 } }, "says": { "status": 404, "code": "not-found", "state": "void" } }
+      ],
+      "holds": {}
     }
   ]
 }

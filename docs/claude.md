@@ -18,7 +18,8 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
   shares whose price you type, with that price, if typed by that day. The answer says so. With no price known by
   then, Claude needs one from you.
 - It can rename your own accounts and pick their icons, and name cards for the admin.
-- Each change is answered with what was there before. The app keeps no record of who changed what.
+- Each change is answered with what was there before. Only goals keep a record of
+  who changed them.
 - Asking for fresh figures uses one of the four reads a day most banks allow. Opening the page does not.
 
 ## Cut someone off

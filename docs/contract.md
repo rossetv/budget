@@ -130,13 +130,13 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409, also `used` or `void` for its `token` |
 | `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
 | `POST /api/goals/settle` | site | person | `{"token"}` | `GoalTry`: what the token came to, made void if it was not known; 400 with field `token` |
-| `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was` |
-| `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409, also `changed` when the target or the saving is no longer as `was` |
+| `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was`; `used` or `void` for a `token` |
+| `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409, also `changed` when the target or the saving is no longer as `was`; `used` or `void` for a `token` |
 | `GET /api/goals/{id}/moves` | site | person | | `GoalHistory`, all the person may see of it; 404 |
 | `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409, also `used` or `void` for its `token` |
 | `GET /api/goals/{id}/purchases` | site | person | | `PurchaseList` of what the goal can be marked bought as; 404; 409 |
-| `PUT /api/goals/{id}/bought` | site | person | `GoalBoughtInput`, its `purchase` an id or null | `GoalChange`; 404, also for a purchase that cannot be picked; 409, also `changed` when it was bought or has another purchase since `was` |
-| `DELETE /api/goals/{id}` | site | person | `{"was": GoalRemovedWas}`, or no body | `GoalChange`; 404; 409 `changed` when it no longer holds what `was` says |
+| `PUT /api/goals/{id}/bought` | site | person | `GoalBoughtInput`, its `purchase` an id or null | `GoalChange`; 404, also for a purchase that cannot be picked; 409, also `changed` when it was bought or has another purchase since `was`; `used` or `void` for a `token` |
+| `DELETE /api/goals/{id}` | site | person | `GoalRemoval`, or no body | `GoalChange`; 404; 409 `changed` when it no longer holds what `was` says; `used` or `void` for a `token` |
 | `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..6]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
 | `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
 | `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
@@ -416,10 +416,12 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   Removing a goal returns what it holds to Extra and leaves its purchase out.
 - A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
   be removed.
-- A new goal and a move need a `token` of the caller's own, 16 to 200 characters, new for each save. It comes to one
-  of two ends, and stays there:
+- Every save of a goal takes a `token` of the caller's own, 16 to 200 characters, new for each save. A new goal and a
+  move need one; the others may leave it out, and are then guarded by `was` alone. It comes to one of two ends, and
+  stays there:
   - `held`: its save is stored. The same request sent again stores nothing and is answered with `replay`; another
-    request with it is 409 `used`. Both carry `stored`, what the token's own save stored.
+    request with it is 409 `used`. Both carry `stored`, what the token's own save stored: its
+    `kind`, the goal, and the amount moved or the saving set.
   - `void`: it saved nothing and never will, as its save was refused or was settled before it came. A save sent
     with it is 409 `void`.
 

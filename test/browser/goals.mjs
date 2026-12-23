@@ -208,7 +208,7 @@ export default async function goals(helpers) {
     await press(page, '[data-key=new]');
     await sheetWith(page, 'form.gl-add');
   }
-  const writes = (page) => page.run(`sent_.filter(([, path]) => !path.endsWith('/plan'))`);
+  const writes = (page) => page.run(`sent_.filter(([, path]) => !/\\/(plan|settle)$/.test(path))`);
   const stub = (page, method, end, how, keep = false) =>
     page.run(`stubs_.push({ method: ${quoted(method)}, end: ${quoted(end)}, how: ${typeof how === 'function' ? how : quoted(how)}, keep: ${keep} })`);
 
@@ -337,9 +337,9 @@ export default async function goals(helpers) {
       await stub(page, 'PUT', `/${id}/saving`, 'fail');
       await page.run(`document.querySelector('.gl-fix').focus()`);
       await enter(page);
-      await page.until(toastSays('Not confirmed'), 'it to fail');
+      await page.until(notSavedToast, 'it to fail');
       expect((await words(page, '.gl-fix b')) === `Retry · ${offered}`, `after a failure it reads ${await words(page, '.gl-fix b')}`);
-      // The answer is lost on the way, which the page tells from what it reads back.
+      // The answer is lost on the way, and the server is asked what became of it.
       await stub(page, 'PUT', `/${id}/saving`, 'lost');
       await enter(page);
       await page.until(`document.getElementById('toast').textContent.includes('a week')`, 'the amount to be said');
@@ -804,8 +804,8 @@ export default async function goals(helpers) {
       await elsewhere(page, 'PUT', `/api/goals/${desk.id}`, { ...was, name: 'Desk', price: 30000, note: 'theirs', was });
       await press(page, SUBMIT, 'Save');
       await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'the conflict');
-      expect((await value(page, field('note'))) === 'mine' && (await value(page, field('name'))) === 'Desk', 'what was typed, or what was not, is wrong');
       await page.until(`!!byText_('#sheet .gl-changed', 'Now: theirs')`, 'Now: theirs');
+      expect((await value(page, field('note'))) === 'mine' && (await value(page, field('name'))) === 'Desk', 'what was typed, or what was not, is wrong');
       await shows(page, '#sheet .gl-failed', 'changed');
       expect((await value(page, field('price'))) === '300' && !!(await page.run(`!!byText_('#sheet .gl-changed', 'Was: €240')`)), 'the price they changed is not marked');
       expect((await named(dev, 'Desk')).note === 'theirs', 'the other change was overwritten');
@@ -1104,8 +1104,9 @@ export default async function goals(helpers) {
       const desk = await named(dev, 'Standing desk');
       await openGoal(page, desk);
       // The page gives a save some seconds; they pass at once here.
-      await page.run(`(() => { const wait = window.setTimeout; window.setTimeout = (run, ms, ...rest) => wait(run, ms >= 5000 && ms < 10000 ? 50 : ms, ...rest); })()`);
+      await page.run(`(() => { const wait = window.setTimeout; window.setTimeout = (run, ms, ...rest) => wait(run, ms >= 4000 && ms < 10000 ? 50 : ms, ...rest); })()`);
       await stub(page, 'PUT', '/saving', 'hold');
+      await stub(page, 'POST', '/settle', 'hold');
       await press(page, action('pause'), 'Pause');
       await marked(page, DOUBT);
       expect(!(await count(page, '#sheet [aria-busy]')), 'the sheet is left loading');
@@ -1121,27 +1122,27 @@ export default async function goals(helpers) {
       // With movement, or the sheet would be gone before the failure comes.
       const page = await goalsPage(dev, phone, { moving: true });
       const desk = await named(dev, 'Standing desk');
-      async function failsOnTheWayOut(what, words, pressIt) {
+      async function failsOnTheWayOut(what, pressIt) {
         await hush(page);
         await pressIt();
         await page.until(`held_.length === 1`, `${what} to be out`);
         await page.run(`(() => { ${ESCAPE}; held_.pop().stop(); })()`);
-        await page.until(toastSays(words), `${what} to be said to have failed`);
+        await page.until(notSavedToast, `${what} to be said to have failed`);
         await sheetGone(page);
       }
       await openAmount(page, desk, 'put');
       await stub(page, 'POST', '/moves', 'hold');
-      await failsOnTheWayOut('putting in', 'Not saved', () => press(page, '#sheet form button[type=submit]'));
+      await failsOnTheWayOut('putting in', () => press(page, '#sheet form button[type=submit]'));
 
       await openGoal(page, desk);
       await stub(page, 'PUT', '/saving', 'hold');
-      await failsOnTheWayOut('pausing', DOUBT, () => press(page, action('pause'), 'Pause'));
+      await failsOnTheWayOut('pausing', () => press(page, action('pause'), 'Pause'));
 
       await openGoal(page, desk);
       await press(page, action('remove'));
       await sheetWith(page, '.btn.danger');
       await stub(page, 'DELETE', `/${desk.id}`, 'hold');
-      await failsOnTheWayOut('removing', DOUBT, () => press(page, '#sheet .btn.danger'));
+      await failsOnTheWayOut('removing', () => press(page, '#sheet .btn.danger'));
       await finished(page);
     });
 
@@ -1351,6 +1352,7 @@ export default async function goals(helpers) {
         await press(page, SUBMIT);
         await marked(page);
       });
+      await page.settled();
       await putElsewhere(page, desk, extra - 1000);
       await press(page, RETRY);
       await shows(page, '#sheet .gl-failed', 'more than there is');
@@ -1395,7 +1397,8 @@ export default async function goals(helpers) {
         await page.settled();
         expect((await writes(page)).length === before && !(await named(dev, 'Headphones')), `Enter in ${selector} saved it`);
       }
-      await press(page, '#sheet .gl-add > .btn.main', 'Start');
+      // A screen reader or a voice presses the button and leaves the focus where it was.
+      await page.run(`document.querySelector(${quoted(NOTE)}).focus(); document.querySelector('#sheet .gl-add > .btn.main').click()`);
       await sheetGone(page);
       expect((await named(dev, 'Headphones')).saving > 0, 'the button did not save it');
 
@@ -1420,20 +1423,102 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
-    await check('goals a save in doubt when the page is loaded again is said once it is known, and one never sent is not', async () => {
+    await check('goals Keep takes back a removal that still waits, and leaves what is opened since', async () => {
+      const page = await goalsPage(dev);
+      await openAmount(page, await named(dev, 'Washing machine'), 'put');
+      await typeInto(page, AMOUNT, '10');
+      await unanswered(page, '/moves');
+      await press(page, SUBMIT);
+      await marked(page, DOUBT);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await openGoal(page, await named(dev, 'Standing desk'));
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await answered(page);
+      await stub(page, 'POST', '/settle', 'hold');
+      await press(page, '#sheet .btn.danger');
+      await page.until('held_.length === 1', 'the first to be asked about');
+      expect(await page.run(`document.querySelector('#sheet .btn.danger').matches(':disabled[aria-busy]')`), 'the removal does not show as under way');
+      await press(page, '#sheet button', 'Keep');
+      await sheetGone(page);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Tent');
+      await page.run('held_.pop().go()');
+      await toastIs(page, 'Put in €10 · Washing machine');
+      await page.settled();
+      expect(!!(await named(dev, 'Standing desk')) && !(await writes(page)).some(([method]) => method === 'DELETE'), 'it was removed all the same');
+      expect((await value(page, '#sheet input[name=name]')) === 'Tent', 'the sheet opened since is gone');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+
+      // One on its way already goes through, and closes nothing but its own question.
+      const desk = await named(dev, 'Standing desk');
+      await openGoal(page, desk);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await stub(page, 'DELETE', `/${desk.id}`, 'hold');
+      await press(page, '#sheet .btn.danger');
+      await page.until('held_.length === 1', 'the removal to be out');
+      await press(page, '#sheet button', 'Keep');
+      await sheetGone(page);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Kayak');
+      await page.run('held_.pop().go()');
+      await toastIs(page, 'Removed · Standing desk');
+      await page.settled();
+      expect((await value(page, '#sheet input[name=name]')) === 'Kayak', 'the sheet opened meanwhile is gone');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals an amount the page itself has cut is another, and is told of when it does not go', async () => {
       const page = await goalsPage(dev);
       const washing = await named(dev, 'Washing machine');
-      const slots = () => page.run(`Object.keys(localStorage).filter((key) => key.startsWith('goal-try')).map((key) => localStorage.getItem(key))`);
+      await putElsewhere(page, await named(dev, 'Standing desk'), (await server(dev)).extra - 1540);
+      await page.run('budget.goals.load()');
       await openAmount(page, washing, 'put');
       await typeInto(page, AMOUNT, '10');
       await unanswered(page, '/moves');
       await press(page, SUBMIT);
       await marked(page, DOUBT);
-      const [slot] = await slots();
-      expect(Object.keys(JSON.parse(slot)).join() === 'token,kind', `the browser keeps ${slot}`);
-      await reload(page);
+      await shows(page, SUBMIT, 'Put in €5.40');
+      await answered(page);
+      await press(page, SUBMIT, 'Put in €5.40');
       await toastIs(page, 'Put in €10 · Washing machine');
-      expect((await slots()).length === 0, 'it is kept though it is settled');
+      await marked(page);
+      expect((await named(dev, 'Washing machine')).saved === washing.saved + 1000, 'something else than the 10 went in');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a save in doubt when the page is loaded again is said once it is known, and one never sent is not', async () => {
+      const page = await goalsPage(dev);
+      const washing = await named(dev, 'Washing machine');
+      const slots = () => page.run(`Object.keys(localStorage).filter((key) => key.startsWith('goal-tries')).map((key) => localStorage.getItem(key))`);
+      await openAmount(page, washing, 'put');
+      await typeInto(page, AMOUNT, '10');
+      await unanswered(page, '/moves');
+      await press(page, SUBMIT);
+      await marked(page, DOUBT);
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await openAmount(page, washing, 'put');
+      await typeInto(page, AMOUNT, '25');
+      await answered(page);
+      await stub(page, 'POST', '/settle', 'hold');
+      await press(page, SUBMIT);
+      await page.until('held_.length === 1', 'the first to be asked about');
+      const [slot] = await slots();
+      expect(JSON.parse(slot).map((one) => Object.keys(one).join()).join(' ') === 'token,kind token,kind', `the browser keeps ${slot}`);
+      await reload(page);
+      // Neither can still be on its way once some seconds have passed.
+      await page.run(`(() => { const now = Date.now; Date.now = () => now() + 10000; budget.goals.load(); })()`);
+      await toastIs(page, 'Put in €10 · Washing machine');
+      await toastIs(page, 'Not saved · Put in');
+      expect((await slots()).length === 0, 'they are kept though they are settled');
       expect((await named(dev, 'Washing machine')).saved === washing.saved + 1000, 'it did not go in once');
 
       await home(page);
@@ -1464,14 +1549,16 @@ export default async function goals(helpers) {
       await press(page, SUBMIT, 'Save');
       await sheetWith(page, '.gl-detail');
       expect((await title(page)) === 'Desk' && !(await count(page, '.gl-failed')), `the sheet is called ${await title(page)}`);
-      // Saved, the answer lost and the read that would tell failing too: in doubt, and Retry settles it.
+      // Saved, and every answer that would tell lost: in doubt, and Retry settles it.
       await press(page, action('edit'));
       await sheetWith(page, 'form.gl-edit');
       await typeInto(page, field('name'), 'Big desk');
       await stub(page, 'PUT', `/${desk.id}`, 'lost');
-      await stub(page, 'GET', '/api/goals', 'fail');
+      await stub(page, 'POST', '/settle', 'fail', true);
+      await stub(page, 'GET', '/api/goals', 'fail', true);
       await press(page, SUBMIT, 'Save');
       await marked(page, DOUBT);
+      await answered(page);
       await press(page, RETRY);
       await sheetWith(page, '.gl-detail');
       expect((await title(page)) === 'Big desk' && !(await count(page, '.gl-failed')), 'Retry did not end it');
@@ -1488,7 +1575,7 @@ export default async function goals(helpers) {
         await typeInto(page, EACH, amount);
         await stub(page, 'PUT', '/saving', 'fail');
         await press(page, KEEP);
-        await marked(page, DOUBT);
+        await marked(page);
       };
       await fail('12');
       expect((await writes(page)).length === 1, 'the saving was sent again by itself');
@@ -1502,7 +1589,7 @@ export default async function goals(helpers) {
       await elsewhere(page, 'POST', `/api/goals/${washing.id}/moves`, { kind: 'put-in', amount: 500, token: crypto.randomUUID() });
       await fail('20');
       await shows(page, '#sheet .gl-dhead', '€350');
-      await marked(page, DOUBT);
+      await marked(page);
       expect((await value(page, EACH)) === '20', 'what was typed is gone');
       await press(page, RETRY);
       await shows(page, '#sheet .gl-facts', 'Per wk €20');
@@ -1535,8 +1622,8 @@ export default async function goals(helpers) {
       await page.until(`sent_.some(([, path]) => path.endsWith('/plan'))`, 'the guess to be asked for');
       await typeInto(page, '#sheet input[name=price]', '200');
       await shows(page, SUBMIT, 'Start');
-      const expired = async (end) => {
-        await stub(page, 'POST', end, 'expired');
+      const expired = async (end, method = 'POST') => {
+        await stub(page, method, end, 'expired');
         await stub(page, 'POST', '/settle', 'expired', true);
       };
       await expired('/api/goals');
@@ -1548,10 +1635,11 @@ export default async function goals(helpers) {
       const desk = await named(dev, 'Standing desk');
       await openEdit(page, desk);
       await typeInto(page, field('name'), 'Desk');
-      await stub(page, 'PUT', `/${desk.id}`, 'expired');
+      await expired(`/${desk.id}`, 'PUT');
       await press(page, SUBMIT, 'Save');
       await kept('an edit', field('name'), 'Desk');
       await close();
+      await answered(page);
 
       await openAmount(page, desk, 'put');
       await typeInto(page, AMOUNT, '30');
@@ -1572,25 +1660,32 @@ export default async function goals(helpers) {
 
       await openGoal(page, desk);
       await typeInto(page, EACH, '7');
-      await stub(page, 'PUT', '/saving', 'expired');
+      await expired('/saving', 'PUT');
       await press(page, KEEP);
       await kept('the planner', EACH, '7');
+      await answered(page);
 
       await press(page, action('bought'));
       await sheetWith(page, '.gl-pick input');
       await press(page, `${PURCHASES}:nth-of-type(2)`);
-      await stub(page, 'PUT', '/bought', 'expired');
+      await expired('/bought', 'PUT');
       await press(page, SUBMIT, 'Bought');
       await said('marking it bought');
       expect(await page.run(`document.querySelectorAll('#sheet .gl-pick input')[1].checked`), 'the purchase picked is gone');
       await close();
+      await answered(page);
 
       await openGoal(page, desk);
       // With nothing typed the app signs in again by loading the page, once. After that it says so here too.
       await press(page, action('remove'));
       await sheetWith(page, '.btn.danger');
-      await stub(page, 'DELETE', `/${desk.id}`, 'expired');
-      await page.run(`sessionStorage.setItem('signing-in', '1')`);
+      await expired(`/${desk.id}`, 'DELETE');
+      // Nothing else is answered then either, which would have it load again.
+      await page.run(`(() => {
+        sessionStorage.setItem('signing-in', '1');
+        const remove = Storage.prototype.removeItem;
+        Storage.prototype.removeItem = function (key) { if (key !== 'signing-in') remove.call(this, key); };
+      })()`);
       await press(page, '#sheet .btn.danger');
       await said('removing');
       expect(!!(await named(dev, 'Standing desk')), 'it was removed');
@@ -1700,7 +1795,7 @@ export default async function goals(helpers) {
       await addGoal(page, 'Piano', 500000, 10000);
       await stub(page, 'PUT', '/saving', 'fail');
       await enter(page);
-      await marked(page, DOUBT);
+      await marked(page);
       await shows(page, '#sheet .gl-planner', 'Up to');
       await noRetry(page);
       expect((await named(dev, 'Washing machine')).saving === washing.saving, 'the saving was changed');
@@ -1908,7 +2003,7 @@ export default async function goals(helpers) {
       await elsewhere(page, 'DELETE', `/api/categories/${hobbies}`);
       await press(page, SUBMIT);
       await marked(page);
-      expect(!(await count(page, '#sheet .gl-cats label[title=Hobbies]')), 'the removed category is still offered');
+      await page.until(`!document.querySelector('#sheet .gl-cats label[title=Hobbies]')`, 'the removed category to be offered no more');
       await press(page, RETRY);
       await sheetGone(page);
       expect((await added('Kayak')).length === 1 && (await added('Lamp')).length === 0, 'the goals added are not the ones asked for');
@@ -2003,7 +2098,7 @@ export default async function goals(helpers) {
       await hush(page);
       await stub(page, 'DELETE', `/${desk.id}`, 'fail');
       await press(page, '#sheet .btn.danger');
-      await marked(page, DOUBT);
+      await marked(page);
       expect((await count(page, '.gl-failed')) === 1 && (await toast(page)) === '', `the failure is said twice: ${await toast(page)}`);
       await putElsewhere(page, desk, 500);
       await press(page, RETRY);
@@ -2505,7 +2600,7 @@ export default async function goals(helpers) {
         if (!expected.length) await stub(page, 'PUT', '/saving', 'fail');
         await toEuros(page);
         await press(page, KEEP);
-        await page.until(toastSays(expected.length ? 'Not saved' : DOUBT), 'it not to be saved');
+        await page.until(notSavedToast, 'it not to be saved');
         await page.until(`!!document.querySelector('#sheet .gl-dhead')?.textContent.includes('€')`, 'the sheet in euros');
         expect((await value(page, EACH)) !== '3000' && !(await count(page, RETRY)), 'what was typed is still there to send');
         const after = (await named(dev, 'Weekend in Almaty')).saving;

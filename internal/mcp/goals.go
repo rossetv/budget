@@ -834,7 +834,7 @@ func (t *tools) removeGoal(ctx context.Context, in removeGoalIn) (any, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, &model.GoalRemovedWas{Saved: saved})
+	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, model.GoalRemoval{Was: &model.GoalRemovedWas{Saved: saved}})
 	if err != nil {
 		return nil, "", goalRefused(err, page, row, "")
 	}

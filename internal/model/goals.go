@@ -111,7 +111,8 @@ type GoalAsk struct {
 	Person int64
 	Token  string
 	Kind   string // GoalStored.Kind
-	Asked  string // everything asked, the same for every copy of it
+	Goal   int64  // the one to change, 0 for one to be added
+	Asked  string // a digest of everything asked, the same for every copy of it
 }
 
 // GoalTryState is what a token came to.
@@ -132,14 +133,14 @@ type GoalTry struct {
 
 // GoalStored is what one save stored, whatever became of the goal since. Name is the goal's as it now is.
 type GoalStored struct {
-	Kind     string   `json:"kind"` // "add", or a GoalMoneyKind
+	Kind     string   `json:"kind"` // "add", "edit", "saving", "pause", "resume", "bought", "remove" or a GoalMoneyKind
 	Goal     int64    `json:"goal"`
 	Name     string   `json:"name"`
 	Currency Currency `json:"currency"`
 	Amount   Cents    `json:"amount"`          // moved, or put in at once with a new goal; never below 0
-	Saving   Cents    `json:"saving"`          // each period, of a new goal
+	Saving   Cents    `json:"saving"`          // each period, where the save set it
 	Every    Length   `json:"every,omitempty"` // the period Saving is for
-	From     Date     `json:"from,omitempty"`  // the day it began to hold
+	From     Date     `json:"from,omitempty"`  // the day it began to hold, empty where the save set none
 }
 
 // GoalLink ties a goal to the purchase it was bought as, and leaves that purchase out of the figures. One it

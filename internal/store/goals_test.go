@@ -184,7 +184,7 @@ func TestARefusedChangeToGoalsSavesNothing(t *testing.T) {
 
 // once saves w with a token of the first person's.
 func once(s *Store, token string, w model.GoalWrites) (*model.GoalTry, error) {
-	return s.SaveGoalOnce(context.Background(), model.GoalAsk{Person: 1, Token: token, Kind: "put-in", Asked: "w"},
+	return s.SaveGoalOnce(context.Background(), model.GoalAsk{Person: 1, Token: token, Kind: "put-in", Goal: 1, Asked: "w"},
 		func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) { return w, nil })
 }
 

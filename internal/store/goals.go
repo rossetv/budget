@@ -95,11 +95,11 @@ func (s *Store) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change func
 			if _, err := tx.ExecContext(ctx, `ROLLBACK TO try`); err != nil {
 				return errors.Join(refused, err)
 			}
-			rows, ask.Kind, ask.Asked = savedRows{}, "", ""
+			rows, ask.Goal, ask.Kind, ask.Asked = savedRows{}, 0, "", ""
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO goal_tokens (person, token, at, kind, asked, goal, move, rate)
 			VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), NULLIF(?, 0))`,
-			ask.Person, ask.Token, toMicros(s.now()), ask.Kind, ask.Asked, rows.goal, rows.move, rows.rate); err != nil {
+			ask.Person, ask.Token, toMicros(s.now()), ask.Kind, ask.Asked, cmp.Or(rows.added, ask.Goal), rows.move, rows.rate); err != nil {
 			return errors.Join(refused, err)
 		}
 		try, _, err = goalTry(ctx, tx, ask.Person, ask.Token)
@@ -325,9 +325,8 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 	return g, err
 }
 
-// savedRows are the ids of what a change saved, 0 for what it did not: the goal it added, the goal that is or that money
-// was moved of, and its last move and rate.
-type savedRows struct{ added, goal, move, rate int64 }
+// savedRows are the ids of what a change saved, 0 for what it did not: the goal it added, and its last move and rate.
+type savedRows struct{ added, move, rate int64 }
 
 // saveGoals takes goal 0 in w for the goal that w adds.
 func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (rows savedRows, err error) {
@@ -340,7 +339,6 @@ func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (rows savedR
 		if err := saveOwners(ctx, tx, rows.added, a.Owners); err != nil {
 			return rows, err
 		}
-		rows.goal = rows.added
 	}
 	of := func(goal int64) int64 {
 		if goal == 0 {
@@ -364,10 +362,9 @@ func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (rows savedR
 		}
 	}
 	for _, m := range w.Moves {
-		rows.goal = of(m.Goal)
 		if err := tx.QueryRowContext(ctx, `INSERT INTO goal_moves (goal, day, kind, amount, person, person_name, first_day, last_day)
 			VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?) RETURNING id`,
-			rows.goal, m.Day, m.Kind, m.Amount, m.Person, m.Name, m.First, m.Last).Scan(&rows.move); err != nil {
+			of(m.Goal), m.Day, m.Kind, m.Amount, m.Person, m.Name, m.First, m.Last).Scan(&rows.move); err != nil {
 			return rows, err
 		}
 	}

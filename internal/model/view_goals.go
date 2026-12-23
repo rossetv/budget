@@ -183,6 +183,7 @@ type GoalEdit struct {
 	GoalDetails
 	Was      GoalDetails `json:"was"`
 	Currency string      `json:"currency"`
+	Token    string      `json:"token"`
 }
 
 // The Was of the inputs below is what the person was shown when they chose, its amounts in the budget's currency: a
@@ -204,6 +205,7 @@ type GoalSavingInput struct {
 	Paused *bool          `json:"paused"`
 	// Currency is of Amount.
 	Currency string `json:"currency"`
+	Token    string `json:"token"`
 }
 
 // GoalBoughtWas is GoalRow's State, of which only whether it was bought counts, and Purchase.
@@ -216,11 +218,18 @@ type GoalBoughtWas struct {
 type GoalBoughtInput struct {
 	Purchase string         `json:"purchase"` // Purchase.ID, empty for none
 	Was      *GoalBoughtWas `json:"was"`
+	Token    string         `json:"token"`
 }
 
 // GoalRemovedWas is GoalRow's Saved, what the person was told goes back to Extra.
 type GoalRemovedWas struct {
 	Saved Cents `json:"saved"`
+}
+
+// GoalRemoval takes a goal away, whatever it holds without a Was.
+type GoalRemoval struct {
+	Was   *GoalRemovedWas `json:"was"`
+	Token string          `json:"token"`
 }
 
 // GoalMoneyKind is what a person asks to do with a goal's money.
