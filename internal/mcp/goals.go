@@ -330,6 +330,9 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 	return err
 }
 
+// allSaved is added for a goal that saves nothing as it needs nothing more.
+const allSaved = " All of its price is saved, so it saves nothing."
+
 type addGoalIn struct {
 	Name     string  `json:"name" jsonschema:"1 to 40 characters"`
 	Price    string  `json:"price"`
@@ -374,7 +377,10 @@ func (t *tools) addGoal(ctx context.Context, in addGoalIn) (any, string, error) 
 		return out, "Nothing was added: that token has already made a goal. Give a new token for another one.", nil
 	}
 	said := "The goal is added."
-	if g.Saving > 0 && c.After.Saving < g.Saving && c.After.Saving >= c.After.Room {
+	switch {
+	case g.Saving > 0 && c.After.State == model.GoalDone:
+		said += allSaved
+	case g.Saving > 0 && c.After.Saving < g.Saving && c.After.Saving >= c.After.Room:
 		said += fmt.Sprintf(" It saves %s each period, the most possible.", out.After.Saving)
 	}
 	return out, said, nil
@@ -487,7 +493,10 @@ func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error)
 		return out, "Saving is set.", err
 	}
 	said := fmt.Sprintf("Saving is now %s each period, from %s.", out.After.Saving, page.First)
-	if c.After.Resume > 0 {
+	switch {
+	case c.After.State == model.GoalDone:
+		return out, "The goal is set." + allSaved, nil
+	case c.After.Resume > 0:
 		said = fmt.Sprintf("Saving is paused from %s; resumed, it is %s each period.", page.First, out.After.Resume)
 	}
 	if now := cmp.Or(c.After.Resume, c.After.Saving); set.Amount != nil && now < *set.Amount && now >= c.After.Room {

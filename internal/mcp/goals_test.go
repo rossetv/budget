@@ -161,6 +161,21 @@ func TestAGoalRefusalSaysWhatIsPossibleAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAGoalWithAllOfItsPriceIsNotSaidToSaveNothingAsTheMostPossible(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	sam := h.claude("sam@example.com")
+	var out goalChanged
+	said, failed := call(t, sam, "add_goal", map[string]any{"name": "Trip", "price": "90.00", "put_in": "90.00", "saving": "5.00", "token": "a"}, &out)
+	if failed || out.After.State != model.GoalDone || strings.Contains(said, "most possible") {
+		t.Errorf("added: %q %+v", said, out.After)
+	}
+	said, failed = call(t, sam, "set_goal_saving", map[string]any{"id": out.After.ID, "amount": "5.00", "target": "2027-09-01"}, &out)
+	if failed || strings.Contains(said, "most possible") {
+		t.Errorf("saving set: %q", said)
+	}
+}
+
 func TestTheBudgetsFiguresTellSavedMoneyApart(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
