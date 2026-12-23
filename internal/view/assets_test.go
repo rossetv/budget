@@ -35,6 +35,11 @@ func shared(h *home) {
 	h.must(h.store.Count(h.t.Context(), choice, func(l model.Ledger) model.Kept { return rules.New(l, h.here()).Keep() }))
 }
 
+// typed is the ledger of shares that have only a count.
+func typed(a model.Asset) model.ShareLedger {
+	return model.ShareLedger{Counted: a.Counted, CountedOn: "2027-04-01"}
+}
+
 func holding(h *home, in model.AssetInput) {
 	h.t.Helper()
 	_, err := h.store.AddAsset(h.t.Context(), h.alex, in)
@@ -79,7 +84,7 @@ func TestAnAssetsPriceMustBeInItsCurrencyAndShowsItsAge(t *testing.T) {
 	quoted := func(currency, listedIn string, day model.Date) model.AssetRow {
 		a := model.Asset{AssetInput: model.AssetInput{Kind: model.AssetShares, Symbol: "EXBF.AMS", Currency: currency, Counted: 1e8},
 			Quote: &model.PriceRow{Listing: model.Listing{Currency: listedIn}, Price: 2_000_000, Day: day}}
-		row, err := s.assetRow(t.Context(), a, model.CurrencyOf(currency))
+		row, err := s.assetRow(t.Context(), a, typed(a), model.CurrencyOf(currency))
 		h.must(err)
 		return row
 	}
@@ -181,7 +186,7 @@ func TestASymbolWithNoPriceYetIsNeverWorthNothing(t *testing.T) {
 	// The row is there as soon as the symbol is asked for, price or none.
 	a := model.Asset{AssetInput: model.AssetInput{Kind: model.AssetShares, Symbol: "EXBF.AMS", Currency: "EUR", Counted: 1e8},
 		Quote: &model.PriceRow{Listing: model.Listing{Currency: "EUR"}}}
-	row, err := s.assetRow(t.Context(), a, model.CurrencyOf("EUR"))
+	row, err := s.assetRow(t.Context(), a, typed(a), model.CurrencyOf("EUR"))
 	h.must(err)
 	if row.Price != nil || row.Worth != nil || row.Why == nil || *row.Why != "no-price" {
 		t.Errorf("got %+v", row)

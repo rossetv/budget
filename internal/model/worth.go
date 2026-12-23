@@ -27,7 +27,7 @@ type AssetRow struct {
 	Symbol   string    `json:"symbol"`
 	Exchange string    `json:"exchange"`
 	Currency string    `json:"currency"`
-	Units    Units     `json:"units"`
+	Units    Units     `json:"units"` // held, by the typed count and the purchases and sales
 	Price    *Micros   `json:"price"` // of one unit, in Currency; null when there is none
 	PriceDay Date      `json:"price_day"`
 	Typed    bool      `json:"typed"`
@@ -40,6 +40,9 @@ type AssetRow struct {
 	Mine     bool      `json:"mine"`
 	Owner    int64     `json:"owner"`
 	Viewers  []int64   `json:"viewers,omitzero"` // only when Mine
+	// Growth is how much the dated units of shares have grown, in hundredths of a percent; null when that cannot be
+	// said. The outer pointer is set only when Mine, so that nobody else is told of it at all.
+	Growth **int64 `json:"growth,omitzero"`
 }
 
 // LeftOut names something that is not in a total.

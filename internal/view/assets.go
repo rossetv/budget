@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"math/big"
+	"slices"
 	"strconv"
 
+	"github.com/rossetv/budget/internal/growth"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/prices"
 )
@@ -14,6 +16,10 @@ var errTooLarge = errors.New("the worth is above what the page can show")
 
 // oldPrice is how many days a looked-up price may be behind today before it is marked as old.
 const oldPrice = 5
+
+// everyMove is a day after any move. None is entered for a day to come, and by another person's clock today may
+// still be the day before one that was.
+const everyMove = model.Date("9999-12-31")
 
 func (v *View) Assets(ctx context.Context, p model.Person) (model.AssetList, error) {
 	s, err := v.look(ctx, p)
@@ -24,7 +30,40 @@ func (v *View) Assets(ctx context.Context, p model.Person) (model.AssetList, err
 	if err != nil {
 		return model.AssetList{}, err
 	}
-	return s.assetList(ctx, stored, s.assetCurrency(stored))
+	ledgers, err := v.store.Ledgers(ctx, s.me)
+	if err != nil {
+		return model.AssetList{}, err
+	}
+	return s.assetList(ctx, stored, ledgers, s.assetCurrency(stored))
+}
+
+// CheckChange is CheckAsset for a thing already kept.
+func (v *View) CheckChange(ctx context.Context, p model.Person, id string, in model.AssetInput) (model.AssetInput, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return in, err
+	}
+	stored, err := v.store.Assets(ctx, s.me)
+	if err != nil {
+		return in, err
+	}
+	// Only the owner's: a refusal over the moves would tell anybody else that there are some.
+	if !slices.ContainsFunc(stored, func(a model.Asset) bool { return a.ID == id && a.Owner == s.me.ID }) {
+		return in, model.ErrNotFound
+	}
+	ledgers, err := v.store.Ledgers(ctx, s.me)
+	if err != nil {
+		return in, err
+	}
+	l := ledgers[id]
+	in.HasMoves = len(l.Moves) > 0
+	if in.HasMoves {
+		if in.Counted != 0 {
+			return in, model.ErrUnitsFixed
+		}
+		in.Counted = l.Counted
+	}
+	return v.CheckAsset(ctx, p, in)
 }
 
 func (v *View) CheckAsset(ctx context.Context, p model.Person, in model.AssetInput) (model.AssetInput, error) {
@@ -71,10 +110,10 @@ func (s *sight) assetCurrency(stored []model.Asset) model.Currency {
 }
 
 // assetList works out each thing's worth in the currency given.
-func (s *sight) assetList(ctx context.Context, stored []model.Asset, in model.Currency) (model.AssetList, error) {
+func (s *sight) assetList(ctx context.Context, stored []model.Asset, ledgers map[string]model.ShareLedger, in model.Currency) (model.AssetList, error) {
 	list := model.AssetList{Currency: in, LeftOut: []model.LeftOut{}, Assets: []model.AssetRow{}}
 	for _, a := range stored {
-		row, err := s.assetRow(ctx, a, in)
+		row, err := s.assetRow(ctx, a, ledgers[a.ID], in)
 		if err != nil {
 			return model.AssetList{}, err
 		}
@@ -93,11 +132,11 @@ func (s *sight) assetList(ctx context.Context, stored []model.Asset, in model.Cu
 	return list, nil
 }
 
-func (s *sight) assetRow(ctx context.Context, a model.Asset, in model.Currency) (model.AssetRow, error) {
+func (s *sight) assetRow(ctx context.Context, a model.Asset, l model.ShareLedger, in model.Currency) (model.AssetRow, error) {
 	today := s.money.rules.Today()
 	row := model.AssetRow{
 		ID: a.ID, Kind: a.Kind, Name: a.Name, Symbol: a.Symbol, Exchange: a.Exchange, Currency: a.Currency,
-		Units: a.Counted, Amount: a.Amount, SetOn: a.SetOn, Mine: a.Owner == s.me.ID, Owner: a.Owner,
+		Amount: a.Amount, SetOn: a.SetOn, Mine: a.Owner == s.me.ID, Owner: a.Owner,
 	}
 	if row.Mine {
 		row.Viewers = append([]int64{}, a.Viewers...)
@@ -108,6 +147,14 @@ func (s *sight) assetRow(ctx context.Context, a model.Asset, in model.Currency) 
 	}
 	value := a.Amount
 	if a.Kind == model.AssetShares {
+		dated, undated, err := growth.Held(l, everyMove)
+		if err != nil {
+			return model.AssetRow{}, err
+		}
+		row.Units = dated + undated
+		if row.Mine {
+			row.Growth = new(*int64)
+		}
 		switch q := a.Quote; {
 		case a.Symbol == "":
 			price := a.Price
@@ -119,8 +166,16 @@ func (s *sight) assetRow(ctx context.Context, a model.Asset, in model.Currency) 
 		if row.Price == nil {
 			return without(model.WhyNoPrice)
 		}
+		if row.Mine && row.PriceDay != "" {
+			f, err := growth.Work(growth.Input{Ledger: l, Currency: model.CurrencyOf(a.Currency),
+				Latest: &growth.Close{Day: row.PriceDay, Price: *row.Price}, Today: today})
+			if err != nil && !errors.Is(err, growth.ErrTooLarge) {
+				return model.AssetRow{}, err
+			}
+			*row.Growth = f.Growth
+		}
 		var fits bool
-		if value, fits = model.ValueOf(a.Counted, *row.Price, model.CurrencyOf(a.Currency)); !fits {
+		if value, fits = model.ValueOf(row.Units, *row.Price, model.CurrencyOf(a.Currency)); !fits {
 			return without(model.WhyTooLarge)
 		}
 	}
