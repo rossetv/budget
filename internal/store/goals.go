@@ -26,7 +26,8 @@ func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedg
 
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		if err := s.settle(ctx, tx, true); err != nil {
+		now := s.now()
+		if err := s.settleAt(ctx, tx, now, true); err != nil {
 			return err
 		}
 		l, err := s.ledger(ctx, tx)
@@ -37,6 +38,7 @@ func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model
 		if err != nil {
 			return err
 		}
+		g.At = now
 		w, err := change(l, g)
 		if err != nil {
 			return err

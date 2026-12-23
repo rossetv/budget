@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -14,6 +15,7 @@ import (
 func goalSite(t *testing.T) (s *site, purchase string) {
 	t.Helper()
 	s, ids := withEntries(t, []model.Entry{entry("kettle", "EUR", false)})
+	s.store.SetClock(func() time.Time { return noon })
 	must(t, s.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
 		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 2000, Currency: "EUR", Rhythm: model.DefaultRhythm}}}}, nil
 	}))

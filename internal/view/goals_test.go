@@ -17,6 +17,7 @@ import (
 func goalHome(t *testing.T, earlier ...model.Entry) *home {
 	t.Helper()
 	h := savingHome(t, append(earlier, bought("2027-05-03", "1111", 3000))...)
+	h.store.SetClock(func() time.Time { return h.now })
 	h.store.SettleGoalsWith(func(_ time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
 		return rules.NewWithGoals(l, h.now, nil, g).Due()
 	})
@@ -788,6 +789,7 @@ func TestGoalsANewTargetForAReachedGoalIsKeptAndStartsNoSaving(t *testing.T) {
 func TestGoalsSavingChangedOnTheFirstDayOfAPeriodChangesFromTheNext(t *testing.T) {
 	t.Parallel()
 	h := savingHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
 	h.goal(90000, 0, "2027-05-03", 0)
 	h.goal(90000, 1000, "2027-05-03", 0)
 	h.now = time.Date(2027, 5, 10, 12, 0, 0, 0, time.UTC)
@@ -1122,4 +1124,22 @@ func TestGoalsAnAmountTypedInAnotherCurrencyThanItWouldBeReadInIsRefused(t *test
 	put.Currency = "EUR"
 	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
 	h.must(err)
+}
+
+// The week from Monday the 10th begins between the store's reading of the clock and the view's.
+func TestGoalsAChangeGoesByTheMomentWhatWasDueWasSavedAt(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 90000)
+	g.Saving = 2000
+	id := h.add(h.alex, g).ID
+	h.now = time.Date(2027, 5, 9, 23, 0, 0, 0, time.UTC) // midnight in Dublin
+	h.store.SetClock(func() time.Time { return h.now.Add(-time.Second) })
+	amount := model.Cents(3000)
+	h.saving(h.alex, id, model.GoalSavingInput{Amount: &amount})
+	_, stored, err := h.store.ReadGoals(t.Context())
+	h.must(err)
+	if got := stored.Rates[len(stored.Rates)-1]; got.From != "2027-05-10" {
+		t.Errorf("saved for on Sunday, the change holds from %s", got.From)
+	}
 }

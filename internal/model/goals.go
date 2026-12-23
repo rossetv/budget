@@ -85,6 +85,8 @@ type GoalLedger struct {
 	Rates   []GoalRate      // in the order added
 	Settled []SettledPeriod // oldest first
 	Zone    string          // goals go by it: the admin's chosen time zone, else their device's last; empty for UTC
+	// At is the moment what is due was saved as of, for a change to go by; only GoalStore.ChangeGoals gives it.
+	At time.Time
 }
 
 // GoalWrites is what a change to goals comes to, saved all or none.

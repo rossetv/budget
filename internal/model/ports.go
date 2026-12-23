@@ -460,7 +460,7 @@ type GoalStore interface {
 	// ReadGoals reads the figures' ledger and the goals' of one moment.
 	ReadGoals(ctx context.Context) (Ledger, GoalLedger, error)
 	// ChangeGoals runs in one immediate transaction: it saves what is due, reads both ledgers, and saves
-	// what change gives from them. added is the id of GoalWrites.Add, else 0. An error of change saves
+	// what change gives from them, all as of GoalLedger.At. added is the id of GoalWrites.Add, else 0. An error of change saves
 	// none of its writes. A purchase that is not listed is ErrNotFound, one of another goal ErrPurchaseTaken.
 	// An owner who is not a person is ErrNotFound. change runs before the store looks for the writes' token,
 	// so each change must look for its own first and not refuse a retry of what was saved.

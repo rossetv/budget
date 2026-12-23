@@ -506,7 +506,7 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 	var goals model.GoalLedger
 	added, err := v.goals.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		ledger, goals = l, g
-		r := rules.NewWithGoals(adminsNames(l, s.people), v.now().In(s.at.Location()), nil, g)
+		r := rules.NewWithGoals(adminsNames(l, s.people), g.At.In(s.at.Location()), nil, g)
 		// The amounts typed were translated into the currency the budget had then.
 		if r.Currency() != s.own {
 			return model.GoalWrites{}, model.ErrChanged
@@ -521,7 +521,8 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 		*id = cmp.Or(added, *id)
 	} else {
 		then := *s.sight
-		r := rules.NewWithGoals(adminsNames(ledger, s.people), s.at, nil, goals)
+		then.at = goals.At.In(s.at.Location())
+		r := rules.NewWithGoals(adminsNames(ledger, s.people), then.at, nil, goals)
 		then.ledger, then.goalLedger, then.goalRules = ledger, goals, r
 		then.money = within(s.me.LookBack, r, ledger.Installation.TrackFrom)
 		if out.Before, err = (goalSight{sight: &then, own: s.own, conv: s.conv}).row(ctx, *id); err != nil {
@@ -585,7 +586,7 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 		if err := s.readsAs(in.Currency); err != nil {
 			return model.GoalWrites{}, err
 		}
-		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: v.now(), Token: in.Token}}
+		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: g.At, Token: in.Token}}
 		remaining := details.Price
 		if in.First > 0 {
 			extra := r.Now().Extra
