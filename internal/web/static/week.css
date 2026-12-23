@@ -1901,12 +1901,6 @@ input[type='text'].titleedit {
   color: inherit;
   text-align: inherit;
 }
-/* One ring, drawn inside the field so that nothing around it can cut the corners. */
-input[type='text'].titleedit:focus {
-  outline: 2px solid var(--blue);
-  outline-offset: -2px;
-  box-shadow: none;
-}
 h1 input[type='text'].titleedit {
   margin: 0;
 }
