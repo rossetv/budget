@@ -14,6 +14,8 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
 ## Good to know
 
 - Categories and shop names are shared, so a change reaches everyone.
+- A price left out of a share purchase or sale is filled with that day's close, or the last one before it, and the
+  answer says so.
 - Each change is answered with what was there before. The app keeps no record of who changed what.
 - Asking for fresh figures uses one of the four reads a day most banks allow. Opening the page does not.
 
