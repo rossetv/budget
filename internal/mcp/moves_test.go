@@ -108,6 +108,19 @@ func TestAMoveIsChangedAndRemovedAndTheCountSet(t *testing.T) {
 	}
 }
 
+func TestAChangedSaleSaysWhatItMadeBefore(t *testing.T) {
+	t.Parallel()
+	_, sam, _, id := fund(t)
+	var added, got movesChanged
+	call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": []any{buy("2027-01-05", "3", "10"),
+		map[string]any{"kind": "sell", "day": "2027-02-01", "units": "1", "price": "14"}}}, &added)
+	call(t, sam, "change_share_move", map[string]any{"id": id, "move": added.Added[1].ID, "price": "15"}, &got)
+	was, now := got.MoveBefore, got.MoveAfter
+	if was == nil || was.Made == nil || was.Made.Amount != "4.00" || was.MadeOn != "1" || now.Made.Amount != "5.00" {
+		t.Errorf("before %+v, after %+v", was, now)
+	}
+}
+
 func TestAViewerOfSharesIsToldNothingOfTheOwnersMoves(t *testing.T) {
 	t.Parallel()
 	h, sam, alex, id := fund(t)

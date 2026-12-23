@@ -98,6 +98,9 @@ type HoldingChange struct {
 	Known        []KnownMove   `json:"known"`
 	InCount      []string      `json:"in_count"`      // of the moves added or changed, those the typed count already has
 	ChangedSales []ChangedSale `json:"changed_sales"` // other than the one entered
+	// The move changed or removed, and the typed count, as they were before; nil when there was none.
+	Before      *OwnMove    `json:"-"`
+	CountBefore *TypedCount `json:"-"`
 }
 
 // KnownMove is a row of a request that was not added, as such a move was there already.

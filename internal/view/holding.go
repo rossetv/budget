@@ -248,17 +248,11 @@ func (v *View) PatchMove(ctx context.Context, p model.Person, id, move string, p
 }
 
 func (v *View) RemoveMove(ctx context.Context, p model.Person, id, move string, dry bool) (model.HoldingChange, error) {
-	return v.TakeMove(ctx, p, id, move, func(model.ShareMove) {}, dry)
-}
-
-// TakeMove is RemoveMove that gives seen the move as it is stored when it is removed.
-func (v *View) TakeMove(ctx context.Context, p model.Person, id, move string, seen func(model.ShareMove), dry bool) (model.HoldingChange, error) {
-	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
+	return v.edit(ctx, p, id, move, dry, func(_ model.Date, l *model.ShareLedger) error {
 		i := slices.IndexFunc(l.Moves, func(m model.ShareMove) bool { return m.ID == move })
 		if i < 0 {
 			return model.ErrNotFound
 		}
-		seen(l.Moves[i])
 		l.Moves = slices.Delete(l.Moves, i, i+1)
 		return nil
 	})
@@ -295,14 +289,7 @@ func (v *View) PatchCount(ctx context.Context, p model.Person, id string, patch 
 }
 
 func (v *View) ClearCount(ctx context.Context, p model.Person, id string, dry bool) (model.HoldingChange, error) {
-	return v.TakeCount(ctx, p, id, func(model.TypedCount) {}, dry)
-}
-
-// TakeCount is ClearCount that gives seen the count as it is stored when it is cleared, with an empty day when there
-// is none.
-func (v *View) TakeCount(ctx context.Context, p model.Person, id string, seen func(model.TypedCount), dry bool) (model.HoldingChange, error) {
 	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
-		seen(model.TypedCount{Units: l.Counted, Day: l.CountedOn})
 		l.Counted, l.CountedOn = 0, ""
 		return leftWithUnits(l)
 	})
@@ -347,7 +334,7 @@ func (h holdingSight) was(l model.ShareLedger) (growth.Figures, error) {
 }
 
 // edit applies a change to the ledger of the person's own shares and says what comes of it. changed is the move
-// being changed, if one is.
+// being changed or removed, if one is.
 func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry bool,
 	apply func(today model.Date, l *model.ShareLedger) error) (model.HoldingChange, error) {
 	var none model.HoldingChange
@@ -360,6 +347,7 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 		return none, model.ErrNotFound
 	}
 	var was growth.Figures
+	var before model.ShareLedger
 	var after *model.ShareLedger
 	err = v.store.EditLedger(ctx, h.me, id, dry, func(l *model.ShareLedger) error {
 		after = l
@@ -368,6 +356,8 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 		if was, err = h.was(*l); err != nil {
 			return err
 		}
+		before = *l
+		before.Moves = slices.Clone(l.Moves)
 		if err := apply(h.figured.Today, l); err != nil {
 			return err
 		}
@@ -395,6 +385,14 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 		Own: h.own(*after, now), Was: was.Held, Held: now.Held,
 		Added: []string{}, Known: []model.KnownMove{}, InCount: []string{}, ChangedSales: []model.ChangedSale{},
 	}
+	if before.CountedOn != "" {
+		out.CountBefore = &model.TypedCount{Units: before.Counted, Day: before.CountedOn}
+	}
+	if changed != "" {
+		if out.Before, err = h.moveIn(before, changed); err != nil {
+			return none, err
+		}
+	}
 	old := map[string]growth.Move{}
 	for _, m := range was.Moves {
 		old[m.ID] = m
@@ -415,6 +413,27 @@ func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry
 		}
 	}
 	return out, nil
+}
+
+// moveIn gives one move of a ledger with its figures, those in money left out where they are too large to sum.
+func (h holdingSight) moveIn(l model.ShareLedger, id string) (*model.OwnMove, error) {
+	var own model.OwnShares
+	f, err := h.figures(l)
+	switch {
+	case errors.Is(err, growth.ErrTooLarge):
+		if own, err = h.unsummed(l, nil); err != nil {
+			return nil, err
+		}
+	case err != nil:
+		return nil, err
+	default:
+		own = h.own(l, f)
+	}
+	i := slices.IndexFunc(own.Moves, func(m model.OwnMove) bool { return m.ID == id })
+	if i < 0 {
+		return nil, nil
+	}
+	return &own.Moves[i], nil
 }
 
 func sameCents(a, b *model.Cents) bool { return a == b || a != nil && b != nil && *a == *b }

@@ -21,7 +21,7 @@ func moveTools() toolFamily {
 		writes: []string{"add_share_moves", "change_share_move", "remove_share_move", "set_share_count"},
 		register: func(t *tools, s *sdk.Server) {
 			read(s, "get_shares", "One holding of shares, by its id from list_accounts: what it is worth, and how the price changed by year (\"last-12\" is the last 12 months) and by month. Its owner also gets the count they typed with its day, the units with no date, what was paid for the dated units, their growth, what sales made, every purchase and sale with the id the other tools take, what the holding's money did by year and month, and the days the price jumped. Percentages are signed, so \"-3.00\" is a fall of 3%. A figure that is not there is not known: never take it as 0. The daily prices are not given: the app draws them.", t.shares)
-			write(s, "add_share_moves", "Record one or several purchases and sales of a holding of shares (its id from list_accounts), up to 500 in one call. A row of the same kind, day and units as one already there is skipped, and the answer says which were added and which were there; addEqual adds those too, and is only for when the person confirms it is another purchase or sale. All the others are saved, or none. Money is in the holding's currency, and numbers are decimal strings. With preview nothing is saved: preview first when you are not sure, such as when the rows were read from a document or the person may have typed the count already.", false, t.addMoves)
+			write(s, "add_share_moves", "Record one or several purchases and sales of a holding of shares (its id from list_accounts), up to 500 in one call. A row of the same kind, day and units as one already there is skipped, and the answer says which were added and which were there; addEqual adds those too, and is only for when the person confirms it is another purchase or sale: it adds every row sent, so send only the rows they confirmed. All the others are saved, or none. Money is in the holding's currency, and numbers are decimal strings. With preview nothing is saved: preview first when you are not sure, such as when the rows were read from a document or the person may have typed the count already.", false, t.addMoves)
 			write(s, "change_share_move", "Change one purchase or sale, by the holding's id and the move's id from get_shares: give only what changes. It is refused if any sale would be left without the units it sold. With preview nothing is saved: preview first when you are not sure.", false, t.changeMove)
 			write(s, "remove_share_move", "Remove one purchase or sale, by the holding's id and the move's id from get_shares. It is refused if any sale would be left without the units it sold. The answer says what it was, so that add_share_moves can put it back, with addEqual if another of the same kind, day and units is still there. With preview nothing is saved: preview first when you are not sure.", true, t.removeMove)
 			write(s, "set_share_count", "Set or correct how many units of a holding there were in all at the end of a day: give units, day or both, or clear to drop the count. Purchases and sales up to that day explain the count and are not added to it; units they do not cover have no date. Later ones add to it or take from it. This and the purchases and sales are the only ways to change the units of a holding that has any. With preview nothing is saved: preview first when you are not sure.", false, t.setCount)
@@ -133,16 +133,11 @@ func ownOf(o model.OwnShares, cur model.Currency) *sharesOwn {
 	return out
 }
 
-// enteredOf is a move as it was typed, with nothing worked out.
-func enteredOf(m model.ShareMove, cur model.Currency) moveSeen {
-	return moveSeen{
+func moveOf(m model.OwnMove, cur model.Currency) moveSeen {
+	out := moveSeen{
 		ID: m.ID, Kind: m.Kind, Day: m.Day, Units: unitsOf(m.Units),
 		Price: money{Amount: fixed(int64(m.Price), 6, cur.Decimals), Currency: cur.Code}, Fee: amount(m.Fee, cur),
 	}
-}
-
-func moveOf(m model.OwnMove, cur model.Currency) moveSeen {
-	out := enteredOf(m.ShareMove, cur)
 	if m.Kind == model.MoveSell {
 		out.Made = sum(m.Made, cur)
 		// Where the sums are too large, the units are counted but what they made is not.
@@ -246,7 +241,7 @@ type addMovesIn struct {
 	Moves   []moveRow `json:"moves" jsonschema:"the purchases and sales, at most 500"`
 	Preview bool      `json:"preview,omitempty" jsonschema:"true to see what it would do and save nothing"`
 	// AddEqual is off unless asked, so that sending the same rows twice adds them once.
-	AddEqual bool `json:"addEqual,omitempty" jsonschema:"true to add rows even when one of the same kind, day and units is there already: only when the person confirms it is another purchase or sale"`
+	AddEqual bool `json:"addEqual,omitempty" jsonschema:"true to add rows even when one of the same kind, day and units is there already: only when the person confirms it is another purchase or sale, and send only the rows they confirmed, since it adds every row sent"`
 }
 
 // movesChanged is the answer to every change of a holding's purchases, sales or count.
@@ -402,9 +397,7 @@ func (t *tools) changeMove(ctx context.Context, in changeMoveIn) (any, string, e
 		return nil, "", err
 	}
 	cur := model.CurrencyOf(row.Currency)
-	var before model.ShareMove
 	c, err := t.view.PatchMove(ctx, t.me, in.ID, in.Move, func(m *model.ShareMove) error {
-		before = *m
 		if in.Kind != nil {
 			m.Kind = model.MoveKind(*in.Kind)
 		}
@@ -417,7 +410,7 @@ func (t *tools) changeMove(ctx context.Context, in changeMoveIn) (any, string, e
 		return nil, "", err
 	}
 	out, said := changed(c, in.Preview, cur)
-	was := enteredOf(before, cur)
+	was := moveOf(*c.Before, cur)
 	out.MoveBefore = &was
 	if i := slices.IndexFunc(c.Own.Moves, func(m model.OwnMove) bool { return m.ID == in.Move }); i >= 0 {
 		now := moveOf(c.Own.Moves[i], cur)
@@ -438,13 +431,12 @@ func (t *tools) removeMove(ctx context.Context, in removeMoveIn) (any, string, e
 		return nil, "", err
 	}
 	cur := model.CurrencyOf(row.Currency)
-	var before model.ShareMove
-	c, err := t.view.TakeMove(ctx, t.me, in.ID, in.Move, func(m model.ShareMove) { before = m }, in.Preview)
+	c, err := t.view.RemoveMove(ctx, t.me, in.ID, in.Move, in.Preview)
 	if err != nil {
 		return nil, "", err
 	}
 	out, said := changed(c, in.Preview, cur)
-	was := enteredOf(before, cur)
+	was := moveOf(*c.Before, cur)
 	out.Removed = &was
 	return out, said, nil
 }
@@ -468,17 +460,16 @@ func (t *tools) setCount(ctx context.Context, in countIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	var before *countSeen
 	var c model.HoldingChange
 	if in.Clear {
-		c, err = t.view.TakeCount(ctx, t.me, in.ID, func(count model.TypedCount) { before = storedCount(count) }, in.Preview)
+		c, err = t.view.ClearCount(ctx, t.me, in.ID, in.Preview)
 	} else {
 		c, err = t.view.PatchCount(ctx, t.me, in.ID, func(count *model.TypedCount) error {
-			before = storedCount(*count)
-			if before == nil && in.Units == nil {
+			// An empty day means that there is no count.
+			if count.Day == "" && in.Units == nil {
 				return badInput{"units", "there is no count yet: give units and day."}
 			}
-			if before == nil && in.Day == nil {
+			if count.Day == "" && in.Day == nil {
 				return badInput{"day", "there is no count yet: give units and day."}
 			}
 			u, err := cents("units", in.Units, 8)
@@ -498,14 +489,6 @@ func (t *tools) setCount(ctx context.Context, in countIn) (any, string, error) {
 		return nil, "", err
 	}
 	out, said := changed(c, in.Preview, model.CurrencyOf(row.Currency))
-	out.CountBefore = before
+	out.CountBefore = countOf(c.CountBefore)
 	return out, said, nil
-}
-
-// storedCount is the count as it is kept, where an empty day means that there is none.
-func storedCount(c model.TypedCount) *countSeen {
-	if c.Day == "" {
-		return nil
-	}
-	return countOf(&c)
 }

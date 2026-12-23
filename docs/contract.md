@@ -273,7 +273,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - `skip_known` leaves out a row with the kind, day and units of a move already there (not of another row), and
   names it in `known`. A holding takes 2000 moves at most, a request 500.
 - A holding with moves keeps its kind, currency and symbol, but the symbol may be left out, to type the price.
-  Its `units` are left out or 0; other units than the count has are 409 `units-fixed`.
+  Its `units` are left out or 0; any other value, even the count's own, is 409 `units-fixed`.
 - `AssetRow.growth` is only in the owner's answers, and null without dated units.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
 
