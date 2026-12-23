@@ -1593,8 +1593,6 @@ export default async function goals(helpers) {
       await press(page, SUBMIT);
       await marked(page, DOUBT);
       await shows(page, SUBMIT, 'Put in €5.40');
-      // A read still out would settle the first press before the second.
-      await page.settled();
       await answered(page);
       await press(page, SUBMIT, 'Put in €5.40');
       await toastIs(page, 'Put in €10 · Washing machine');
