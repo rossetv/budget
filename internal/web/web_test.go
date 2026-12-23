@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -309,6 +310,29 @@ func TestTheLogHoldsNoCardDigits(t *testing.T) {
 	got := s.logs.String()
 	if !strings.Contains(got, `msg="refused a sign-in" path=/api/cards/{last4} `) ||
 		strings.Count(got, "msg=request method=PATCH path=/api/cards/{last4} ") != 4 || strings.Contains(got, "cards/8642") {
+		t.Errorf("logged:\n%s", got)
+	}
+}
+
+// unnaming is a store that cannot save a card's name.
+type unnaming struct{ model.Store }
+
+func (unnaming) NameCard(context.Context, string, string) error {
+	return errors.New("the disk is full")
+}
+
+func TestAFailedCardRenameLeavesNoDigitsInTheLog(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	var err error
+	s.h, err = New(Parts{
+		Store: unnaming{s.store}, Access: access.New(team, audiences), Site: siteURL, Code: code,
+		Log: slog.New(slog.NewTextHandler(s.logs, nil)),
+	})
+	must(t, err)
+	s.do(t, "PATCH", "/api/cards/8642", alex, `{"name":""}`)
+	got := s.logs.String()
+	if !strings.Contains(got, `msg="request failed" method=PATCH path=/api/cards/{last4} `) || strings.Contains(got, "cards/8642") {
 		t.Errorf("logged:\n%s", got)
 	}
 }
