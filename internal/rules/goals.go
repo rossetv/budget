@@ -447,7 +447,9 @@ func (r *Rules) Goal(id int64) (model.GoalRow, error) {
 		row.State, row.Off = model.GoalOverDate, max(1, periodsBetween(rh, g.Target, at.today))
 	case set.Amount == 0 && set.Resume > 0:
 		row.State = model.GoalPaused
+	case set.Amount == 0:
 	case row.Finish == "":
+		row.State = model.GoalNoRoom
 	case g.Target == "":
 		row.State = model.GoalSaving
 	default:

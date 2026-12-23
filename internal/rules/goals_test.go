@@ -400,7 +400,7 @@ func TestRoomIsWhatTheOtherGoalsLeaveOfTheWholeBudget(t *testing.T) {
 	}
 	// The goal added first is served first, so the second is left nothing and has no date.
 	row, _ := r.Goal(2)
-	if row.Saving != 500 || row.Finish != "" || row.State != model.GoalNoPlan {
+	if row.Saving != 500 || row.Finish != "" || row.State != model.GoalNoRoom {
 		t.Errorf("the goal left without %+v", row)
 	}
 }
@@ -453,6 +453,33 @@ func TestAGoalSaysHowItIsGoing(t *testing.T) {
 		if c.name == "with no date" && (row.Saving != 1000 || row.Periods != 4 || row.Finish != "2026-04-06" || !row.Ready || row.Room != 4000) {
 			t.Errorf("%s: %+v", c.name, row)
 		}
+	}
+}
+
+func TestAGoalTheNextPeriodTakesNothingForHasNoRoomRatherThanNoPlan(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		target model.Date
+		want   model.GoalState
+	}{
+		{"with no date", "", model.GoalNoRoom},
+		{"with a date ahead", "2026-09-01", model.GoalNoRoom},
+		{"past its date", "2026-02-25", model.GoalOverDate},
+	} {
+		s := newSaver(t)
+		s.goal(900000, "2026-03-16", 15000) // all of the budget
+		id := s.goal(4000, "2026-03-16", 1000)
+		s.g.Goals[1].Target = c.target
+		row, err := s.on("2026-03-11 12:00").Goal(id)
+		if err != nil || row.State != c.want || row.Saving != 1000 || row.Finish != "" {
+			t.Errorf("%s: %+v", c.name, row)
+		}
+	}
+	s := newSaver(t)
+	id := s.goal(4000, "2026-03-16", 1000)
+	s.Budgets = nil
+	if row, err := s.on("2026-03-11 12:00").Goal(id); err != nil || row.State != model.GoalNoRoom {
+		t.Errorf("without a budget: %+v", row)
 	}
 }
 
