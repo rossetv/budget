@@ -21,7 +21,9 @@ func randomInput(r *rand.Rand) Input {
 		return model.Date("2025-07-01").AddDays(r.IntN([]int{4, 40, 365}[r.IntN(3)]))
 	}
 	for i := range 1 + r.IntN(7) {
-		m := buy(day(), model.Units(1+r.IntN(11))*one, 50+r.IntN(100), model.Cents(r.IntN(5)))
+		// Some are got for nothing.
+		cents := []int{0, 50 + r.IntN(100), 50 + r.IntN(100), 50 + r.IntN(100)}[r.IntN(4)]
+		m := buy(day(), model.Units(1+r.IntN(11))*one, cents, model.Cents(r.IntN(5)))
 		if r.IntN(3) == 0 {
 			m.Kind = model.MoveSell
 		}

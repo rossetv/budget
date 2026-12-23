@@ -250,14 +250,15 @@ func (w *work) period(key string, start, end model.Date) (Period, bool) {
 		return Period{}, false
 	}
 	to, _ := w.known(min(end, w.Today))
-	p := Period{Key: key, From: from.Day, To: to.Day, SoFar: end == noEnd,
-		Change: ratio(big.NewRat(int64(to.Price), 1), big.NewRat(int64(from.Price), 1))}
+	p := Period{Key: key, From: from.Day, To: to.Day, SoFar: end == noEnd}
 	if money, held := w.money(start, end); held {
 		c := w.cents(money)
 		p.Money = &c
 	}
-	// With no close since it began, a price that did not move would be made up.
-	if to.Day == from.Day && (p.Money == nil || *p.Money == 0) {
+	// With no close since it began, how the price moved is not known.
+	if to.Day != from.Day {
+		p.Change = ratio(big.NewRat(int64(to.Price), 1), big.NewRat(int64(from.Price), 1))
+	} else if p.Money == nil || *p.Money == 0 {
 		return Period{}, false
 	}
 	return p, true
@@ -273,7 +274,10 @@ func (w *work) money(start, end model.Date) (*big.Rat, bool) {
 	money.Sub(money, worthOf(a.dated, from.Price, w.Currency))
 	money.Sub(money, b.bought).Add(money, a.bought)
 	money.Add(money, b.sold).Sub(money, a.sold)
-	return money, a.dated > 0 || b.bought.Cmp(a.bought) != 0
+	// Units got for nothing add nothing to what was bought, so the purchases are looked at themselves.
+	return money, a.dated > 0 || slices.ContainsFunc(w.h.moves, func(t taken) bool {
+		return t.lot != nil && t.move.Day > start && t.move.Day <= end
+	})
 }
 
 func (w *work) years() []Period {

@@ -228,7 +228,7 @@ func TestAMonthWithNoCloseYetIsLeftOutUnlessSomethingWasDoneInIt(t *testing.T) {
 	in := Input{Currency: eur, Closes: closes("2026-01-30", 1000, "2026-02-27", 1100), Today: "2026-03-02"}
 	check(t, "months", periods(work1(t, in).Months), []string{"2026-02 2026-01-30..2026-02-27 1000 -"})
 	in.Ledger.Moves = []model.ShareMove{buy("2026-03-02", one, 1150, 0)}
-	check(t, "months", periods(work1(t, in).Months)[:1], []string{"2026-03 2026-02-27..2026-02-27 0 -50"})
+	check(t, "months", periods(work1(t, in).Months)[:1], []string{"2026-03 2026-02-27..2026-02-27 - -50"})
 }
 
 func TestWithoutClosesOrAPriceTheFiguresAreAbsent(t *testing.T) {
@@ -300,4 +300,88 @@ func TestTwinMovesAreTakenByTheirIDs(t *testing.T) {
 	if !slices.Equal(got, []model.ShareMove{a, b}) {
 		t.Errorf("order = %v", got)
 	}
+}
+
+func TestUnitsGotForNothingHaveMoneyFromTheirFirstMonth(t *testing.T) {
+	f := work1(t, Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2026-02-05", 10*one, 0, 0)}},
+		Currency: eur,
+		Closes:   closes("2025-12-31", 900, "2026-01-30", 1000, "2026-02-27", 1200, "2026-03-09", 1300),
+		Today:    "2026-03-09",
+	})
+	check(t, "February", periods(f.Months)[1], "2026-02 2026-01-30..2026-02-27 2000 12000")
+	check(t, "2026", periods(f.Years)[0], "2026 2025-12-31..2026-03-09 4444 13000")
+}
+
+func TestOnOneDayPurchasesComeBeforeSales(t *testing.T) {
+	// The sale is the cheaper of the two, so that only the kind can put the purchase first.
+	l := model.ShareLedger{Moves: []model.ShareMove{sell("2026-01-05", one, 90, 0), buy("2026-01-05", one, 100, 0)}}
+	f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-02-01"})
+	held(t, f, 0, 0, 0)
+}
+
+func TestACountOfNothingCoversNoSale(t *testing.T) {
+	l := model.ShareLedger{CountedOn: "2026-02-01", Moves: []model.ShareMove{sell("2026-01-05", one, 100, 0)}}
+	_, err := Work(Input{Ledger: l, Currency: eur, Today: "2026-03-01"})
+	var short *ShortSaleError
+	if !errors.As(err, &short) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAMoveOnTheCountDayIsInTheCount(t *testing.T) {
+	l := model.ShareLedger{Counted: one, CountedOn: "2026-02-01", Moves: []model.ShareMove{buy("2026-02-01", one, 100, 0)}}
+	f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-03-01"})
+	check(t, "in count", f.Moves[0].InCount, true)
+}
+
+func TestGrowthAYearShowsFromExactlyOneYearAfterThePurchase(t *testing.T) {
+	f := work1(t, Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-03-01", one, 100, 0), buy("2025-03-02", one, 100, 0)}},
+		Currency: eur,
+		Latest:   &Close{"2026-03-01", price(110)},
+		Today:    "2026-03-01",
+	})
+	check(t, "a year a year", []string{show(f.Moves[0].Yearly), show(f.Moves[1].Yearly)}, []string{"1000", "-"})
+}
+
+func TestTheNewerOfTheLastCloseAndTheLatestPriceWinsAndTheLatestOnOneDay(t *testing.T) {
+	in := Input{
+		Ledger:   model.ShareLedger{Counted: one, CountedOn: "2026-01-01"},
+		Currency: eur,
+		Closes:   closes("2026-01-30", 1000, "2026-02-02", 1200),
+		Today:    "2026-02-02",
+	}
+	for day, want := range map[model.Date]string{"2026-02-01": "1200", "2026-02-02": "1100"} {
+		in.Latest = &Close{day, price(1100)}
+		check(t, "worth with the latest price of "+string(day), show(work1(t, in).Worth), want)
+	}
+}
+
+func TestThirteenMonthsAreListedAndTheRunningOnesAreSoFar(t *testing.T) {
+	in := Input{Currency: eur, Today: "2026-01-15", Closes: closes("2024-11-29", 100)}
+	for d := model.Date("2024-12-15"); d <= in.Today; d = d.AddDays(31) {
+		in.Closes = append(in.Closes, Close{d, price(100)})
+	}
+	in.Closes = append(in.Closes, Close{"2026-01-10", price(100)})
+	f := work1(t, in)
+	var soFar []string
+	for _, p := range append(slices.Clone(f.Months), f.Years...) {
+		if p.SoFar {
+			soFar = append(soFar, p.Key)
+		}
+	}
+	check(t, "months", len(f.Months), 13)
+	check(t, "first and last month", []string{f.Months[0].Key, f.Months[len(f.Months)-1].Key}, []string{"2026-01", "2025-01"})
+	check(t, "so far", soFar, []string{"2026-01", "last-12", "2026"})
+}
+
+func TestTheLineStopsAtToday(t *testing.T) {
+	f := work1(t, Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2026-01-01", one, 100, 0)}},
+		Currency: eur,
+		Closes:   closes("2026-01-02", 100, "2026-01-03", 110),
+		Today:    "2026-01-02",
+	})
+	check(t, "line", f.Line, []Point{{"2026-01-02", 100, 100}})
 }
