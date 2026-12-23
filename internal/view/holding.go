@@ -1,0 +1,313 @@
+package view
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/rossetv/budget/internal/growth"
+	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/prices"
+)
+
+// maxMoves is the most purchases and sales one holding can have.
+const maxMoves = 2000
+
+// holdingSight is one holding of shares as one person may see it, with all that its figures come from but the ledger.
+type holdingSight struct {
+	me      model.Person
+	row     model.AssetRow
+	ledger  model.ShareLedger
+	history string
+	figured growth.Input
+}
+
+// holding reads the shares the person owns or is ticked on, or gives ErrNotFound.
+func (v *View) holding(ctx context.Context, p model.Person, id string) (holdingSight, error) {
+	s, _, stored, in, err := v.accountSight(ctx, p)
+	if err != nil {
+		return holdingSight{}, err
+	}
+	i := slices.IndexFunc(stored, func(a model.Asset) bool { return a.ID == id && a.Kind == model.AssetShares })
+	if i < 0 {
+		return holdingSight{}, model.ErrNotFound
+	}
+	a := stored[i]
+	ledgers, err := v.store.Ledgers(ctx, s.me)
+	if err != nil {
+		return holdingSight{}, err
+	}
+	list, err := s.assetList(ctx, []model.Asset{a}, ledgers, in)
+	if err != nil {
+		return holdingSight{}, err
+	}
+	h := holdingSight{
+		me: s.me, row: list.Assets[0], ledger: ledgers[id], history: model.HistoryNone,
+		figured: growth.Input{Currency: model.CurrencyOf(a.Currency), Today: s.money.rules.Today()},
+	}
+	if h.row.Price != nil && h.row.PriceDay != "" {
+		h.figured.Latest = &growth.Close{Day: h.row.PriceDay, Price: *h.row.Price}
+	}
+	key, err := v.store.PriceKey(ctx)
+	if err != nil {
+		return holdingSight{}, err
+	}
+	other := a.Quote != nil && a.Quote.Currency != "" && prices.Currency(a.Quote.Currency) != a.Currency
+	if a.Symbol == "" || other || !pricesOn(key) {
+		return h, nil
+	}
+	ready, err := v.store.HasHistory(ctx, s.me, id)
+	if err != nil {
+		return holdingSight{}, err
+	}
+	h.history = model.HistoryComing
+	if ready {
+		h.history = model.HistoryReady
+	}
+	closes, err := v.store.Closes(ctx, s.me, id)
+	if err != nil {
+		return holdingSight{}, err
+	}
+	// A close newer than the price shown would have the chart disagree with the worth beside it.
+	for _, c := range closes {
+		if h.figured.Latest != nil && c.Day <= h.figured.Latest.Day {
+			h.figured.Closes = append(h.figured.Closes, growth.Close(c))
+		}
+	}
+	return h, nil
+}
+
+func (h holdingSight) figures(l model.ShareLedger) (growth.Figures, error) {
+	in := h.figured
+	in.Ledger = l
+	return growth.Work(in)
+}
+
+func (v *View) Holding(ctx context.Context, p model.Person, id string) (model.HoldingPage, error) {
+	h, err := v.holding(ctx, p, id)
+	if err != nil {
+		return model.HoldingPage{}, err
+	}
+	// Anybody but the owner gets figures of an empty ledger, so that nothing of the moves can reach them.
+	var ledger model.ShareLedger
+	if h.row.Mine {
+		ledger = h.ledger
+	}
+	f, err := h.figures(ledger)
+	if err != nil {
+		return model.HoldingPage{}, err
+	}
+	page := model.HoldingPage{
+		Asset: h.row, History: h.history,
+		Closes: []model.ClosePoint{}, Years: []model.SharePeriod{}, Months: []model.SharePeriod{},
+	}
+	if h.history != model.HistoryNone {
+		for _, c := range h.figured.Closes {
+			page.Closes = append(page.Closes, model.ClosePoint(c))
+		}
+		page.Years, page.Months = periods(f.Years), periods(f.Months)
+	}
+	if h.row.Mine {
+		own := h.own(ledger, f)
+		page.Own = &own
+	}
+	return page, nil
+}
+
+func periods(of []growth.Period) []model.SharePeriod {
+	out := []model.SharePeriod{}
+	for _, p := range of {
+		out = append(out, model.SharePeriod{Key: p.Key, From: p.From, To: p.To, SoFar: p.SoFar, Change: p.Change, Money: p.Money})
+	}
+	return out
+}
+
+func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares {
+	own := model.OwnShares{
+		Undated: f.Undated, Dated: f.Dated, Paid: f.Paid, Worth: f.Worth, Grown: f.Grown, Growth: f.Growth,
+		UndatedWorth: f.UndatedWorth, Made: f.Made, Provisional: f.Provisional,
+		Moves: []model.OwnMove{}, Line: []model.WorthPoint{}, Jumps: []model.Date{},
+	}
+	if l.CountedOn != "" {
+		own.Count = &model.TypedCount{Units: l.Counted, Day: l.CountedOn}
+	}
+	for _, m := range slices.Backward(f.Moves) {
+		own.Moves = append(own.Moves, model.OwnMove{
+			ShareMove: m.ShareMove, Left: m.Left, Paid: m.Paid, Worth: m.Worth, Grown: m.Grown,
+			Growth: m.Growth, Yearly: m.Yearly, Made: m.Made, MadeOn: m.MadeOn,
+		})
+	}
+	if h.history != model.HistoryNone {
+		for _, p := range f.Line {
+			own.Line = append(own.Line, model.WorthPoint(p))
+		}
+		own.Jumps = append(own.Jumps, f.Jumps...)
+	}
+	return own
+}
+
+func (v *View) AddMoves(ctx context.Context, p model.Person, id string, moves []model.ShareMove, skipKnown, dry bool) (model.HoldingChange, error) {
+	known := []model.KnownMove{}
+	out, err := v.edit(ctx, p, id, "", dry, func(today model.Date, l *model.ShareLedger) error {
+		if len(moves) == 0 {
+			return &model.FieldError{Field: "moves", Message: "must hold a purchase or a sale"}
+		}
+		// Rows are compared with what was there before, never with each other.
+		before := l.Moves
+		known = known[:0]
+		for i, m := range moves {
+			m.ID = ""
+			m, err := checkMove(m, today)
+			var f *model.FieldError
+			if errors.As(err, &f) {
+				return &model.FieldError{Field: fmt.Sprintf("moves.%d.%s", i, f.Field), Message: f.Message}
+			}
+			if skipKnown && slices.ContainsFunc(before, func(b model.ShareMove) bool {
+				return b.Kind == m.Kind && b.Day == m.Day && b.Units == m.Units
+			}) {
+				known = append(known, model.KnownMove{Row: i, Kind: m.Kind, Day: m.Day, Units: m.Units})
+				continue
+			}
+			if len(l.Moves) >= maxMoves {
+				return &model.FieldError{Field: "moves", Message: fmt.Sprintf("can be %d at most", maxMoves)}
+			}
+			l.Moves = append(l.Moves, m)
+		}
+		return nil
+	})
+	out.Known = known
+	return out, err
+}
+
+func (v *View) ChangeMove(ctx context.Context, p model.Person, id, move string, to model.ShareMove, dry bool) (model.HoldingChange, error) {
+	return v.edit(ctx, p, id, move, dry, func(today model.Date, l *model.ShareLedger) error {
+		i := slices.IndexFunc(l.Moves, func(m model.ShareMove) bool { return m.ID == move })
+		if i < 0 {
+			return model.ErrNotFound
+		}
+		to.ID = move
+		checked, err := checkMove(to, today)
+		l.Moves[i] = checked
+		return err
+	})
+}
+
+func (v *View) RemoveMove(ctx context.Context, p model.Person, id, move string, dry bool) (model.HoldingChange, error) {
+	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
+		i := slices.IndexFunc(l.Moves, func(m model.ShareMove) bool { return m.ID == move })
+		if i < 0 {
+			return model.ErrNotFound
+		}
+		l.Moves = slices.Delete(l.Moves, i, i+1)
+		return nil
+	})
+}
+
+func (v *View) SetCount(ctx context.Context, p model.Person, id string, units model.Units, day model.Date, dry bool) (model.HoldingChange, error) {
+	return v.edit(ctx, p, id, "", dry, func(today model.Date, l *model.ShareLedger) error {
+		if units < 0 || units > model.MaxFigure {
+			return &model.FieldError{Field: "units", Message: "must be 0 or more"}
+		}
+		if _, err := model.ParseDate(string(day)); err != nil {
+			return &model.FieldError{Field: "day", Message: "must be a day"}
+		}
+		l.Counted, l.CountedOn = units, day
+		return notToCome(day, today)
+	})
+}
+
+func (v *View) ClearCount(ctx context.Context, p model.Person, id string, dry bool) (model.HoldingChange, error) {
+	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
+		l.Counted, l.CountedOn = 0, ""
+		return nil
+	})
+}
+
+func checkMove(m model.ShareMove, today model.Date) (model.ShareMove, error) {
+	m, err := model.CheckMove(m)
+	if err != nil {
+		return m, err
+	}
+	return m, notToCome(m.Day, today)
+}
+
+func notToCome(day, today model.Date) error {
+	if day > today {
+		return &model.FieldError{Field: "day", Message: "must not be after today"}
+	}
+	return nil
+}
+
+// edit applies a change to the ledger of the person's own shares and says what comes of it. changed is the move
+// being changed, if one is.
+func (v *View) edit(ctx context.Context, p model.Person, id, changed string, dry bool,
+	apply func(today model.Date, l *model.ShareLedger) error) (model.HoldingChange, error) {
+	var none model.HoldingChange
+	// All that is read is read first: the store must not be called from inside its own edit.
+	h, err := v.holding(ctx, p, id)
+	if err != nil {
+		return none, err
+	}
+	if !h.row.Mine {
+		return none, model.ErrNotFound
+	}
+	var before model.ShareLedger
+	var after *model.ShareLedger
+	err = v.store.EditLedger(ctx, h.me, id, dry, func(l *model.ShareLedger) error {
+		before, after = *l, l
+		before.Moves = slices.Clone(l.Moves)
+		if err := apply(h.figured.Today, l); err != nil {
+			return err
+		}
+		// Purchases without end would wrap the count of units.
+		all := l.Counted
+		for _, m := range l.Moves {
+			if m.Kind == model.MoveBuy {
+				if all += m.Units; all > model.MaxFigure {
+					return growth.ErrTooLarge
+				}
+			}
+		}
+		_, err := h.figures(*l)
+		return err
+	})
+	if err != nil {
+		return none, err
+	}
+	was, err := h.figures(before)
+	if err != nil {
+		return none, err
+	}
+	// Worked out again, as the new moves have their ids only now.
+	now, err := h.figures(*after)
+	if err != nil {
+		return none, err
+	}
+	out := model.HoldingChange{
+		Own: h.own(*after, now), Was: was.Held, Held: now.Held,
+		Added: []string{}, Known: []model.KnownMove{}, InCount: []string{}, ChangedSales: []model.ChangedSale{},
+	}
+	old := map[string]growth.Move{}
+	for _, m := range was.Moves {
+		old[m.ID] = m
+	}
+	for _, m := range slices.Backward(now.Moves) {
+		o, stored := old[m.ID]
+		if !stored {
+			out.Added = append(out.Added, m.ID)
+		}
+		if !stored || m.ID == changed {
+			if m.InCount {
+				out.InCount = append(out.InCount, m.ID)
+			}
+			continue
+		}
+		if m.Kind == model.MoveSell && (m.MadeOn != o.MadeOn || !sameCents(m.Made, o.Made)) {
+			out.ChangedSales = append(out.ChangedSales, model.ChangedSale{ID: m.ID, Day: m.Day, Units: m.Units, Was: o.Made, Made: m.Made})
+		}
+	}
+	return out, nil
+}
+
+func sameCents(a, b *model.Cents) bool { return a == b || a != nil && b != nil && *a == *b }

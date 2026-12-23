@@ -1,0 +1,323 @@
+package view
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rossetv/budget/internal/growth"
+	"github.com/rossetv/budget/internal/model"
+)
+
+const unit = model.Units(1e8)
+
+// heldFund is a household whose Alex keeps 42 units of a fund with a price history, counted on 10 April 2027.
+func heldFund(t *testing.T) (*home, string) {
+	t.Helper()
+	h := newHome(t, "2027-04-20T12:00:00Z")
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyWorking}))
+	id := h.addShares("EXWE.DEX", "EUR", 42*unit)
+	h.price("EXWE.DEX", "EUR", model.Close{Day: "2026-03-31", Price: 8_000_000}, model.Close{Day: "2026-12-31", Price: 9_000_000},
+		model.Close{Day: "2027-03-31", Price: 10_000_000})
+	return h, id
+}
+
+// addShares adds a holding counted on 10 April 2027, at a typed price of 10 when it has no symbol.
+func (h *home) addShares(symbol, currency string, units model.Units) string {
+	h.t.Helper()
+	in := model.AssetInput{Kind: model.AssetShares, Name: "Example World ETF", Symbol: symbol, Currency: currency, Counted: units, SetOn: "2027-04-10"}
+	if symbol == "" {
+		in.Price = 10_000_000
+	}
+	id, err := h.store.AddAsset(h.t.Context(), h.alex, in)
+	h.must(err)
+	return id
+}
+
+// price gives the symbol its price and closes as a round would, after the holdings of it were added.
+func (h *home) price(symbol, listedIn string, closes ...model.Close) {
+	h.t.Helper()
+	// The store stamps a holding by its own clock.
+	later := time.Now().Add(time.Hour)
+	last := closes[len(closes)-1]
+	h.must(h.store.SavePrice(h.t.Context(), model.PriceRow{
+		Listing: model.Listing{Symbol: symbol, Currency: listedIn}, Price: last.Price, Day: last.Day, AskedAt: later, AnsweredAt: later,
+	}))
+	h.must(h.store.SaveDaily(h.t.Context(), symbol, later, closes))
+}
+
+func buy(day model.Date, units model.Units, price model.Micros) model.ShareMove {
+	return model.ShareMove{Kind: model.MoveBuy, Day: day, Units: units, Price: price}
+}
+
+func sell(day model.Date, units model.Units, price model.Micros) model.ShareMove {
+	return model.ShareMove{Kind: model.MoveSell, Day: day, Units: units, Price: price}
+}
+
+func (h *home) add(id string, moves ...model.ShareMove) model.HoldingChange {
+	h.t.Helper()
+	c, err := h.AddMoves(h.t.Context(), h.alex, id, moves, false, false)
+	h.must(err)
+	return c
+}
+
+func (h *home) page(p model.Person, id string) model.HoldingPage {
+	h.t.Helper()
+	page, err := h.Holding(h.t.Context(), p, id)
+	h.must(err)
+	return page
+}
+
+func (h *home) json(v any) string {
+	h.t.Helper()
+	b, err := json.Marshal(v)
+	h.must(err)
+	return string(b)
+}
+
+func periodKeys(of []model.SharePeriod) (keys []string) {
+	for _, p := range of {
+		keys = append(keys, p.Key)
+	}
+	return keys
+}
+
+func TestAViewerOfAHoldingIsToldNothingOfItsPurchasesAndSales(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.must(h.store.SetAssetViewers(t.Context(), h.alex, id, []int64{h.sam.ID}))
+	seen := func() (string, string) {
+		list, err := h.Assets(t.Context(), h.sam)
+		h.must(err)
+		return h.json(list), h.json(h.page(h.sam, id))
+	}
+	list, page := seen()
+	// As many units are held at the end as before. The April purchase would list that month, which has no close yet.
+	h.add(id, buy("2026-04-01", 4*unit, 7_000_000), sell("2026-05-01", 2*unit, 9_000_000),
+		buy("2027-04-12", unit, 9_000_000), sell("2027-04-13", unit, 11_000_000))
+	if gotList, gotPage := seen(); gotList != list || gotPage != page {
+		t.Errorf("a viewer can tell:\n%s\n%s\nwas\n%s\n%s", gotList, gotPage, list, page)
+	}
+	if strings.Contains(page, `"growth"`) || strings.Contains(page, `"money"`) || !strings.Contains(page, `"own":null`) ||
+		!strings.Contains(page, `"history":"coming"`) || !strings.Contains(page, `["2027-03-31",10000000]`) {
+		t.Errorf("a viewer gets %s", page)
+	}
+	owner := h.page(h.alex, id)
+	if !slices.Contains(periodKeys(owner.Months), "2027-04") || owner.Own == nil || len(owner.Own.Moves) != 4 ||
+		owner.Asset.Growth == nil || *owner.Asset.Growth == nil {
+		t.Errorf("the owner gets %s", h.json(owner))
+	}
+}
+
+func TestAHoldingsCountIsExplainedByEarlierPurchasesAndLaterMovesChangeTheTotal(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	before := h.page(h.alex, id)
+	if before.Asset.Units != 42*unit || *before.Asset.Worth != 42000 || *before.Asset.Growth != nil {
+		t.Fatalf("before any move: %s", h.json(before.Asset))
+	}
+	check := func(c model.HoldingChange, held, dated model.Units, inCount int) {
+		t.Helper()
+		if c.Held != held || c.Own.Dated != dated || c.Own.Undated != held-dated || len(c.InCount) != inCount {
+			t.Errorf("got %s", h.json(c))
+		}
+	}
+	check(h.add(id, buy("2026-04-01", 20*unit, 8_000_000)), 42*unit, 20*unit, 1)
+	check(h.add(id, buy("2027-04-12", 180_000_000, 10_000_000)), 4380_000_000, 2180_000_000, 0)
+	check(h.add(id, sell("2027-04-15", 5*unit, 10_000_000)), 3880_000_000, 1680_000_000, 0)
+	check(h.add(id, sell("2026-05-01", 5*unit, 9_000_000)), 3880_000_000, 1180_000_000, 1)
+	page := h.page(h.alex, id)
+	if page.Asset.Units != 3880_000_000 || *page.Asset.Worth != 38800 || page.Own.Count.Units != 42*unit ||
+		page.Own.Moves[0].Day != "2027-04-15" || *page.Own.Worth != 38800 || *page.Own.UndatedWorth != 27000 {
+		t.Errorf("the page shows %s", h.json(page))
+	}
+}
+
+func TestADryRunOnAHoldingAnswersAsSavingDoesAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.add(id, buy("2026-04-01", 20*unit, 8_000_000))
+	stored := h.json(h.page(h.alex, id))
+	answer := func(dry bool) string {
+		c, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{sell("2027-04-15", 5*unit, 10_000_000)}, false, dry)
+		h.must(err)
+		return strings.ReplaceAll(h.json(c), c.Added[0], "new")
+	}
+	tried := answer(true)
+	if got := h.json(h.page(h.alex, id)); got != stored {
+		t.Errorf("a dry run changed the holding to %s", got)
+	}
+	if saved := answer(false); saved != tried {
+		t.Errorf("saving answers\n%s\nthe dry run answered\n%s", saved, tried)
+	}
+}
+
+func TestAHoldingGivenOneBadRowSavesNoneAndNamesIt(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	for field, bad := range map[string]model.ShareMove{
+		"moves.1.units": buy("2027-04-01", 0, 1),
+		"moves.1.day":   buy("2027-04-21", unit, 1),
+	} {
+		_, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{buy("2027-04-20", unit, 1), bad}, false, false)
+		var f *model.FieldError
+		if !errors.As(err, &f) || f.Field != field {
+			t.Errorf("want %s refused, got %v", field, err)
+		}
+	}
+	var f *model.FieldError
+	if _, err := h.SetCount(t.Context(), h.alex, id, unit, "2027-04-21", false); !errors.As(err, &f) || f.Field != "day" {
+		t.Errorf("a count of a day to come gives %v", err)
+	}
+	many := slices.Repeat([]model.ShareMove{buy("2027-04-01", unit, 1)}, maxMoves+1)
+	if _, err := h.AddMoves(t.Context(), h.alex, id, many, false, false); !errors.As(err, &f) || f.Field != "moves" {
+		t.Errorf("too many moves give %v", err)
+	}
+	huge := buy("2027-04-01", model.MaxFigure, 0)
+	if _, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{huge}, false, false); !errors.Is(err, growth.ErrTooLarge) {
+		t.Errorf("more units than can be counted give %v", err)
+	}
+	if own := h.page(h.alex, id).Own; len(own.Moves) != 0 || own.Count.Day != "2027-04-10" {
+		t.Errorf("a refused request saved %s", h.json(own))
+	}
+}
+
+func TestAHoldingSkipsKnownRowsOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.add(id, buy("2026-04-01", unit, 8_000_000))
+	rows := []model.ShareMove{buy("2026-05-01", unit, 8_000_000), buy("2026-05-01", unit, 8_000_000), buy("2026-04-01", unit, 7_000_000)}
+	c, err := h.AddMoves(t.Context(), h.alex, id, rows, true, false)
+	h.must(err)
+	want := []model.KnownMove{{Row: 2, Kind: model.MoveBuy, Day: "2026-04-01", Units: unit}}
+	if len(c.Added) != 2 || !slices.Equal(c.Known, want) || len(c.Own.Moves) != 3 {
+		t.Errorf("got %s", h.json(c))
+	}
+	if c = h.add(id, rows[2]); len(c.Added) != 1 || len(c.Known) != 0 {
+		t.Errorf("without asking: %s", h.json(c))
+	}
+}
+
+func TestARemovalFromAHoldingThatLeavesALaterSaleShortNamesThatSale(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	bought := h.add(id, buy("2027-04-12", 5*unit, 10_000_000)).Added[0]
+	h.add(id, sell("2027-04-15", 45*unit, 10_000_000))
+	_, err := h.RemoveMove(t.Context(), h.alex, id, bought, false)
+	var short *growth.ShortSaleError
+	if !errors.As(err, &short) || short.Sale.Day != "2027-04-15" || short.Held != 42*unit {
+		t.Errorf("got %v", err)
+	}
+	if _, err := h.ChangeMove(t.Context(), h.alex, id, bought, buy("2027-04-16", 5*unit, 10_000_000), false); !errors.As(err, &short) {
+		t.Errorf("moving the purchase past the sale gives %v", err)
+	}
+}
+
+func TestAHoldingNamesTheSaleThatAChangedCountOrPurchaseAlters(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	bought := h.add(id, buy("2026-04-01", 5*unit, 8_000_000)).Added[0]
+	sold := h.add(id, sell("2027-04-15", 5*unit, 10_000_000)).Added[0]
+	c, err := h.ChangeMove(t.Context(), h.alex, id, bought, buy("2026-04-01", 5*unit, 9_000_000), true)
+	h.must(err)
+	if len(c.ChangedSales) != 1 || c.ChangedSales[0].ID != sold || *c.ChangedSales[0].Was != 1000 || *c.ChangedSales[0].Made != 500 {
+		t.Errorf("a dearer purchase: %s", h.json(c))
+	}
+	// Counted on a day before the purchase, those units are sold ahead of it, so what the sale made is not known.
+	c, err = h.SetCount(t.Context(), h.alex, id, 10*unit, "2026-03-01", false)
+	h.must(err)
+	if len(c.ChangedSales) != 1 || c.ChangedSales[0].Made != nil || *c.ChangedSales[0].Was != 1000 || c.Held != 10*unit || c.Was != 37*unit {
+		t.Errorf("another count: %s", h.json(c))
+	}
+	var short *growth.ShortSaleError
+	h.add(id, sell("2027-04-16", 8*unit, 10_000_000))
+	if _, err := h.ClearCount(t.Context(), h.alex, id, false); !errors.As(err, &short) || short.Sale.Day != "2027-04-16" {
+		t.Errorf("clearing the count gives %v", err)
+	}
+}
+
+func TestAHoldingWithNoPriceHistoryHasNoChartButKeepsItsPurchases(t *testing.T) {
+	t.Parallel()
+	for name, setUp := range map[string]func(h *home) string{
+		"a typed price": func(h *home) string { return h.addShares("", "EUR", 42*unit) },
+		"prices in another currency": func(h *home) string {
+			id := h.addShares("EXUS.DEX", "EUR", 42*unit)
+			h.price("EXUS.DEX", "USD", model.Close{Day: "2027-03-31", Price: 10_000_000})
+			return id
+		},
+		"no price key": func(h *home) string {
+			id := h.addShares("EXNK.DEX", "EUR", 42*unit)
+			h.price("EXNK.DEX", "EUR", model.Close{Day: "2027-03-31", Price: 10_000_000})
+			h.must(h.store.RemovePriceKey(h.t.Context()))
+			return id
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := heldFund(t)
+			id := setUp(h)
+			h.add(id, buy("2026-04-01", 4*unit, 8_000_000))
+			page := h.page(h.alex, id)
+			if page.History != model.HistoryNone || len(page.Closes)+len(page.Years)+len(page.Months)+len(page.Own.Line) != 0 ||
+				len(page.Own.Moves) != 1 {
+				t.Errorf("got %s", h.json(page))
+			}
+			if name == "a typed price" && (*page.Own.Moves[0].Grown != 800 || *page.Asset.Price != 10_000_000) {
+				t.Errorf("at the typed price: %s", h.json(page))
+			}
+		})
+	}
+}
+
+func TestNobodyButTheOwnerChangesAHoldingOrLearnsOfItsMoves(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	ctx := t.Context()
+	move := h.add(id, buy("2026-04-01", unit, 1)).Added[0]
+	if _, err := h.Holding(ctx, h.sam, id); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a holding not shared: %v", err)
+	}
+	h.must(h.store.SetAssetViewers(ctx, h.alex, id, []int64{h.sam.ID}))
+	in := model.AssetInput{Kind: model.AssetShares, Name: "Mine", Currency: "EUR", Symbol: "EXWE.DEX", Counted: unit}
+	_, add := h.AddMoves(ctx, h.sam, id, []model.ShareMove{buy("2027-04-01", 0, 1)}, true, true)
+	_, change := h.ChangeMove(ctx, h.sam, id, move, buy("2027-04-01", unit, 1), true)
+	_, remove := h.RemoveMove(ctx, h.sam, id, "no such move", true)
+	_, count := h.SetCount(ctx, h.sam, id, unit, "2027-04-01", true)
+	_, clearing := h.ClearCount(ctx, h.sam, id, true)
+	_, check := h.CheckChange(ctx, h.sam, id, in)
+	for i, err := range []error{add, change, remove, count, clearing, check} {
+		if !errors.Is(err, model.ErrNotFound) {
+			t.Errorf("change %d by a viewer gives %v", i, err)
+		}
+	}
+	cash, err := h.store.AddAsset(ctx, h.alex, model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR", SetOn: "2027-04-20"})
+	h.must(err)
+	if _, err := h.Holding(ctx, h.alex, cash); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("a page for cash: %v", err)
+	}
+}
+
+func TestAHoldingWithMovesKeepsItsCountWhenItIsChanged(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	h.with(dayRates{day: "2027-04-20"})
+	in := model.AssetInput{Kind: model.AssetShares, Name: "Renamed", Currency: "EUR", Symbol: "EXWE.DEX"}
+	var f *model.FieldError
+	if _, err := h.CheckChange(t.Context(), h.alex, id, in); !errors.As(err, &f) || f.Field != "units" {
+		t.Errorf("no units and no moves: %v", err)
+	}
+	h.add(id, buy("2027-04-12", unit, 1))
+	got, err := h.CheckChange(t.Context(), h.alex, id, in)
+	h.must(err)
+	if got.Counted != 42*unit {
+		t.Errorf("the count becomes %d", got.Counted)
+	}
+	h.must(h.store.ChangeAsset(t.Context(), h.alex, id, got))
+	in.Counted = 43 * unit
+	if _, err := h.CheckChange(t.Context(), h.alex, id, in); !errors.Is(err, model.ErrUnitsFixed) {
+		t.Errorf("typed units: %v", err)
+	}
+}

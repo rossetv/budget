@@ -59,12 +59,22 @@ type MoveStore interface {
 	Ledgers(ctx context.Context, person Person) (map[string]ShareLedger, error)
 }
 
+// CloseStore reads the closing prices kept for a holding, for its owner and those it is shared with; ErrNotFound
+// for anybody else.
+type CloseStore interface {
+	// Closes gives them oldest first.
+	Closes(ctx context.Context, person Person, asset string) ([]Close, error)
+	// HasHistory says whether the weekly and the monthly closes were both saved.
+	HasHistory(ctx context.Context, person Person, asset string) (bool, error)
+}
+
 // Store is the app's own copy of everything. Each method is one transaction. A function given to it runs
 // inside that transaction, so it must not call the store.
 type Store interface {
 	SightStore
 	AssetStore
 	MoveStore
+	CloseStore
 	PriceStore
 	PlanStore
 
@@ -446,6 +456,7 @@ func (s Spending) Income() Cents {
 type View interface {
 	AccountsView
 	AssetsView
+	HoldingView
 	PlanView
 	RepeatsView
 
