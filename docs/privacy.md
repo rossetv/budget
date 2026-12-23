@@ -10,7 +10,8 @@ The admin can also limit how far back each member sees.
 | never sees | purchases, sales, what you paid, fees, what you made, your growth, or that some units have no date |
 
 Nobody can tell who else holds the same fund. How soon a new holding's history comes does depend on how many
-holdings and different funds the household has, never on which.
+holdings and different funds the household has, never on which. Only past about 14 different funds can a new
+holding of one already held get its price a day sooner.
 
 ## What leaves the server
 
