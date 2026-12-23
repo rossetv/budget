@@ -241,13 +241,12 @@ func (s *sight) state() model.PageState {
 	return model.StateLive
 }
 
-// accountNames lists what those accounts are called, as told has it for those it holds.
-func (s *sight) accountNames(which func(model.Account) bool, told map[string]string) []string {
+// countingNames lists, as told has them, the names of those accounts that count.
+func (s *sight) countingNames(which func(model.Account) bool, told map[string]string) []string {
 	names := []string{}
-	for _, a := range s.ledger.Accounts {
+	for _, a := range s.counting() {
 		if which(a) {
-			name, _ := s.called(a, s.name(a))
-			names = append(names, cmp.Or(told[a.Hash], name))
+			names = append(names, told[a.Hash])
 		}
 	}
 	return names

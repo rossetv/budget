@@ -92,16 +92,16 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 	if err != nil {
 		return model.PeriodPage{}, err
 	}
-	counts := func(a model.Account) bool { return a.Counts }
-	missing := func(a model.Account) bool { return a.Counts && !a.InFigures() }
-	unusable := func(a model.Account) bool { return s.me.Admin && a.Counts && a.State != model.AccountOpen }
-	// The pages take from one of the two lists the names the other has, so the two are told apart together.
-	told := s.toldApart(slices.DeleteFunc(s.counting(), func(a model.Account) bool { return !missing(a) && !unusable(a) }), s.name)
+	// Told apart over all that count, so that an account has one name in every list: the pages match them by it.
+	told := s.toldApart(s.counting(), s.name)
+	every := func(model.Account) bool { return true }
+	missing := func(a model.Account) bool { return !a.InFigures() }
+	unusable := func(a model.Account) bool { return s.me.Admin && a.State != model.AccountOpen }
 	page := model.PeriodPage{
 		State:      s.state(),
 		Banks:      s.banks(),
-		Accounts:   s.accountNames(counts, nil),
-		Missing:    s.accountNames(missing, told),
+		Accounts:   s.countingNames(every, told),
+		Missing:    s.countingNames(missing, told),
 		Currency:   s.money.rules.Currency(),
 		Me:         s.me.ID,
 		People:     faces(s.people),
@@ -110,7 +110,7 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 		Freshness:  s.freshness(),
 		Due:        s.due(),
 		Access:     s.access(),
-		Unusable:   s.accountNames(unusable, told),
+		Unusable:   s.countingNames(unusable, told),
 		TrackFrom:  s.ledger.Installation.TrackFrom,
 		Categories: s.categoryList(),
 	}

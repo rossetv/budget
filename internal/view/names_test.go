@@ -282,6 +282,22 @@ func TestMissingAndUnreadableAccountsOfOneNameAreToldApartByTheirEndings(t *test
 	}
 }
 
+func TestAMissingAccountIsToldApartFromAHealthyOneOfItsNameInEveryList(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, tuesday)
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90),
+		account("one", "Everyday", "IE29ZZZZ93115212341111"), account("two", "Spare", "IE29ZZZZ93115212342222"))
+	h.count("one", "two")
+	h.read(conn, counted("one", 1000))
+	h.must(h.store.NameAccount(t.Context(), h.alex, "one", "Bills"))
+	h.must(h.store.NameAccount(t.Context(), h.alex, "two", "Bills"))
+
+	page := h.period(h.sam, 0)
+	if !slices.Equal(page.Accounts, []string{"Bills ending 1111", "Bills ending 2222"}) || !slices.Equal(page.Missing, []string{"Bills ending 2222"}) {
+		t.Errorf("accounts %q, missing %q", page.Accounts, page.Missing)
+	}
+}
+
 func TestRepeatsOnTwoAccountsOfOneNameSayWhichByTheirEndings(t *testing.T) {
 	t.Parallel()
 	h := newHome(t, "2026-12-22T12:00:00Z")
