@@ -251,7 +251,7 @@ var toolAnswers = map[string]toolAnswer{
 	"change_goal":                  {args: "category id name note owners price target was", none: "the household's goals"},
 	"set_goal_saving":              {args: "amount id paused resume saving target was", none: "the household's goals"},
 	"move_goal_money":              {args: "amount id kind token", none: "the household's goals"},
-	"mark_goal_bought":             {args: "id no_purchase purchase state was", probes: []probe{toolProbe("entry", `{"id":1,"purchase":"{}"}`), toolProbe("entry", `{"id":1,"no_purchase":true,"was":{"state":"no-plan","purchase":"{}"}}`)}},
+	"mark_goal_bought":             {args: "id no_purchase purchase state was", probes: []probe{toolProbe("entry", `{"id":1,"purchase":"{}","was":{"state":"no-plan"}}`), toolProbe("entry", `{"id":1,"no_purchase":true,"was":{"state":"no-plan","purchase":"{}"}}`)}},
 	"remove_goal":                  {args: "id saved was", none: "the household's goals"},
 	"add_asset":                    {uncalled: ownAnswer, args: "amount currency exchange kind name price symbol units", none: "adds one's own"},
 	"change_asset":                 {uncalled: named, args: "amount currency exchange id name price symbol units", probes: []probe{toolProbe("asset", `{"id":"{}","name":"Probe"}`)}},
@@ -1215,11 +1215,11 @@ func (w *walk) goalWrites(walker string, tool func(string, string, ...any) answe
 	}
 	id := made.StructuredContent.After.ID
 	tool("change_goal", `{"id":%d,"name":"Paddle %s","was":{"name":"Kayak %[2]s"}}`, id, walker)
-	tool("set_goal_saving", `{"id":%d,"amount":"1.00"}`, id)
+	tool("set_goal_saving", `{"id":%d,"amount":"1.00","was":{"saving":"0.00"}}`, id)
 	tool("move_goal_money", `{"id":%d,"kind":"put-in","amount":"2.00","token":"move-%s"}`, id, walker)
 	tool("mark_goal_bought", `{"id":%d}`, id)
-	tool("mark_goal_bought", `{"id":%d,"no_purchase":true}`, id)
-	tool("remove_goal", `{"id":%d}`, id)
+	tool("mark_goal_bought", `{"id":%d,"no_purchase":true,"was":{"state":"saving"}}`, id)
+	tool("remove_goal", `{"id":%d,"was":{"saved":"0.00"}}`, id)
 
 	var change model.GoalChange
 	posted := route("POST /api/goals", "/api/goals", fmt.Sprintf(`{"name":"Tent %s","price":10000,"token":"page-%[1]s"}`, walker))

@@ -377,7 +377,9 @@ make the next one differ from this one's.
 
 Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,
 `mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
-bought or removing one. An answer to a change of saving says what is saved each period and from when, the finish
+bought or removing one. `change_goal`, `set_goal_saving`, `mark_goal_bought` and `remove_goal` refuse a call
+without `was`, what `list_goals` showed of what they change, except `mark_goal_bought` with only an id, which
+changes nothing. An answer to a change of saving says what is saved each period and from when, the finish
 (the earliest there is, when the target cannot be met) and what can be spent of the next period's budget; the
 change answers carry `next`, `budget` and `nextBudget`. `list_goals` gives `visibleFrom`, how far back a person
 with a look-back limit sees. Goal amounts carry no `inAccount`.

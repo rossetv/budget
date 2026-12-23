@@ -27,7 +27,7 @@ func goalTools() toolFamily {
 
 const (
 	goalAmounts = "Amounts are decimal strings in this person's currency, such as \"12.50\"."
-	goalWas     = " Give in was what list_goals showed when the person chose, leaving out what it did not show, so that a change someone made meanwhile is not lost."
+	goalWas     = " was is needed: give in it what list_goals showed when the person chose, leaving out what it did not show, so that a change someone made meanwhile is not lost."
 	goalToken   = " token is a fresh random string for each new request; send the same one when retrying a call whose answer never came, so that nothing is counted twice."
 )
 
@@ -523,6 +523,11 @@ func (f goalFields) unsaid(was goalFields) string {
 	return ""
 }
 
+// unlisted refuses a change that does not say what the person was shown of what it changes.
+func unlisted(what string) error {
+	return badInput{"was", "Call list_goals first and give in was what it showed for " + what + ", so that a change made meanwhile is not lost."}
+}
+
 type changeGoalIn struct {
 	ID int64 `json:"id"`
 	goalFields
@@ -535,7 +540,7 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 		return nil, "", err
 	}
 	if field := in.unsaid(in.Was); field != "" {
-		return nil, "", badInput{"was", "Give in was what list_goals showed for " + field + ", so that a change made meanwhile is not lost."}
+		return nil, "", unlisted(field)
 	}
 	cur := row.Currency
 	var edit model.GoalEdit
@@ -596,7 +601,7 @@ type savingWas struct {
 
 func (w *savingWas) of(row model.GoalRow) (*model.GoalSavingWas, error) {
 	if w == nil {
-		return nil, nil
+		return nil, unlisted("saving, resume and target")
 	}
 	own := ownSums(row)
 	saving, err := listedAs("was", w.Saving, row.Saving, own.Saving, row.Currency)
@@ -612,7 +617,7 @@ type savingIn struct {
 	Amount *string    `json:"amount,omitempty" jsonschema:"each period; 0 turns saving off"`
 	Target *string    `json:"target,omitempty" jsonschema:"YYYY-MM-DD, empty to clear it"`
 	Paused *bool      `json:"paused,omitempty"`
-	Was    *savingWas `json:"was,omitempty"`
+	Was    *savingWas `json:"was,omitempty" jsonschema:"always needed; a goal that saves nothing shows a saving of 0, and a resume or target it does not show is left out"`
 }
 
 func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error) {
@@ -709,7 +714,7 @@ type boughtIn struct {
 	ID         int64      `json:"id"`
 	Purchase   string     `json:"purchase,omitempty" jsonschema:"the id of the purchase it was bought as, from the list this tool gives when called with only id"`
 	NoPurchase bool       `json:"no_purchase,omitempty" jsonschema:"true marks it bought without a purchase, for good or to pick one later"`
-	Was        *boughtWas `json:"was,omitempty"`
+	Was        *boughtWas `json:"was,omitempty" jsonschema:"needed with purchase or no_purchase; a goal with no purchase yet shows only its state"`
 }
 
 type goalPicks struct {
@@ -728,11 +733,11 @@ func (t *tools) markBought(ctx context.Context, in boughtIn) (any, string, error
 	if in.Purchase == "" && !in.NoPurchase {
 		return t.goalPurchases(ctx, page, row)
 	}
-	mark := model.GoalBoughtInput{Purchase: in.Purchase}
-	if in.Was != nil {
-		mark.Was = &model.GoalBoughtWas{State: model.GoalState(in.Was.State), Purchase: in.Was.Purchase}
+	if in.Was == nil {
+		return nil, "", unlisted("state and purchase")
 	}
-	c, err := t.view.MarkGoalBought(ctx, t.me, in.ID, mark)
+	was := &model.GoalBoughtWas{State: model.GoalState(in.Was.State), Purchase: in.Was.Purchase}
+	c, err := t.view.MarkGoalBought(ctx, t.me, in.ID, model.GoalBoughtInput{Purchase: in.Purchase, Was: was})
 	if errors.Is(err, model.ErrNotFound) && in.Purchase != "" {
 		return nil, "", plainRefusal{model.ProblemNotFound, "That purchase cannot be picked. Call with only id to list those that can."}
 	}
@@ -791,7 +796,7 @@ type removedWas struct {
 
 type removeGoalIn struct {
 	ID  int64       `json:"id"`
-	Was *removedWas `json:"was,omitempty"`
+	Was *removedWas `json:"was,omitempty" jsonschema:"always needed; a goal that holds nothing yet shows a saved of 0"`
 }
 
 func (t *tools) removeGoal(ctx context.Context, in removeGoalIn) (any, string, error) {
@@ -799,15 +804,14 @@ func (t *tools) removeGoal(ctx context.Context, in removeGoalIn) (any, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	var was *model.GoalRemovedWas
-	if in.Was != nil {
-		saved, err := listedAs("was", in.Was.Saved, row.Saved, ownSums(row).Saved, row.Currency)
-		if err != nil {
-			return nil, "", err
-		}
-		was = &model.GoalRemovedWas{Saved: saved}
+	if in.Was == nil {
+		return nil, "", unlisted("saved")
 	}
-	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, was)
+	saved, err := listedAs("was", in.Was.Saved, row.Saved, ownSums(row).Saved, row.Currency)
+	if err != nil {
+		return nil, "", err
+	}
+	c, err := t.view.RemoveGoal(ctx, t.me, in.ID, &model.GoalRemovedWas{Saved: saved})
 	if err != nil {
 		return nil, "", goalRefused(err, page, row, "")
 	}

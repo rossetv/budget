@@ -65,8 +65,8 @@ func TestAMemberTakesAGoalThroughItsWholeLifeThroughClaude(t *testing.T) {
 	if out.Before.Saved.Amount != "100.00" || out.After.Saved.Amount != "60.00" {
 		t.Errorf("took out %+v %+v", out.Before.Saved, out.After.Saved)
 	}
-	on := step("set_goal_saving", map[string]any{"amount": "20.00"})
-	paused := step("set_goal_saving", map[string]any{"paused": true})
+	on := step("set_goal_saving", map[string]any{"amount": "20.00", "was": map[string]any{"saving": "0.00"}})
+	paused := step("set_goal_saving", map[string]any{"paused": true, "was": map[string]any{"saving": "20.00"}})
 	if on.After.Saving.Amount != "20.00" || paused.Before.Saving.Amount != "20.00" || paused.After.Saving.Amount != "0.00" || paused.After.Resume == nil {
 		t.Errorf("saving %+v, paused %+v", on.After, paused.After)
 	}
@@ -79,12 +79,12 @@ func TestAMemberTakesAGoalThroughItsWholeLifeThroughClaude(t *testing.T) {
 	if said, failed := call(t, sam, "mark_goal_bought", map[string]any{"id": g.ID}, &picks); failed || len(picks.Purchases) == 0 {
 		t.Fatalf("picks: %q %+v", said, picks)
 	}
-	bought := step("mark_goal_bought", map[string]any{"no_purchase": true})
+	bought := step("mark_goal_bought", map[string]any{"no_purchase": true, "was": map[string]any{"state": "paused"}})
 	if bought.Before.State == model.GoalBought || bought.After.State != model.GoalBought || bought.After.Saved.Amount != "0.00" || bought.After.Purchase != "" {
 		t.Errorf("bought %+v %+v", bought.Before, bought.After)
 	}
 	id := picks.Purchases[0].ID
-	later := step("mark_goal_bought", map[string]any{"purchase": id})
+	later := step("mark_goal_bought", map[string]any{"purchase": id, "was": map[string]any{"state": "bought"}})
 	var one onePurchase
 	call(t, sam, "get_purchase", map[string]any{"id": id}, &one)
 	if later.After.Purchase != id || !one.Purchase.Excluded {
@@ -97,7 +97,7 @@ func TestAMemberTakesAGoalThroughItsWholeLifeThroughClaude(t *testing.T) {
 		t.Errorf("the admin's list %+v", list)
 	}
 
-	gone := step("remove_goal", map[string]any{})
+	gone := step("remove_goal", map[string]any{"was": map[string]any{"saved": "0.00"}})
 	call(t, sam, "list_goals", nil, &list)
 	if gone.Before == nil || gone.After != nil || len(list.Goals) != 0 {
 		t.Errorf("removed %+v, left %+v", gone, list.Goals)
@@ -146,7 +146,7 @@ func TestAGoalRefusalSaysWhatIsPossibleAndChangesNothing(t *testing.T) {
 		{"move_goal_money", map[string]any{"kind": "leftover", "amount": "1.00", "token": "s"}, "no-leftover", "No leftover"},
 		{"change_goal", map[string]any{"name": "Voyage", "was": map[string]any{"name": "Holiday"}}, model.ProblemChanged, "changed"},
 		{"change_goal", map[string]any{"name": "Voyage", "was": map[string]any{}}, model.ProblemBadRequest, "name"},
-		{"mark_goal_bought", map[string]any{"purchase": "nothing"}, model.ProblemNotFound, "cannot be picked"},
+		{"mark_goal_bought", map[string]any{"purchase": "nothing", "was": map[string]any{"state": "no-plan"}}, model.ProblemNotFound, "cannot be picked"},
 	} {
 		c.args["id"] = g.ID
 		var r refusal
@@ -161,7 +161,7 @@ func TestAGoalRefusalSaysWhatIsPossibleAndChangesNothing(t *testing.T) {
 	}
 
 	var clipped goalChanged
-	said, _ := call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "400.00"}, &clipped)
+	said, _ := call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "400.00", "was": map[string]any{"saving": "0.00"}}, &clipped)
 	// Said of the amount, not of what follows it.
 	if clipped.After.Saving.Amount != "300.00" || !strings.Contains(said, "EUR 400.00 was asked") ||
 		!strings.Contains(said, "most possible") || strings.Index(said, "most possible") > strings.Index(said, "Next period") {
@@ -178,7 +178,7 @@ func TestAGoalCallMadeFromWhatIsNoLongerListedChangesNothing(t *testing.T) {
 	alex, sam := h.claude("alex@example.com"), h.claude("sam@example.com")
 	g := addGoal(t, h, "alex@example.com", "Trip")
 	call(t, alex, "move_goal_money", map[string]any{"id": g.ID, "kind": "put-in", "amount": "10.00", "token": "p"}, &goalChanged{})
-	call(t, alex, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00"}, &goalChanged{})
+	call(t, alex, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00", "was": map[string]any{"saving": "0.00"}}, &goalChanged{})
 	var picks goalPicks
 	call(t, sam, "mark_goal_bought", map[string]any{"id": g.ID}, &picks)
 
@@ -208,6 +208,30 @@ func TestAGoalCallMadeFromWhatIsNoLongerListedChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAGoalCallThatDoesNotSayWhatWasListedIsToldToListItAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	for tool, args := range map[string]map[string]any{
+		"set_goal_saving":  {"amount": "5.00"},
+		"mark_goal_bought": {"no_purchase": true},
+		"remove_goal":      {},
+	} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			h := goalHome(t)
+			sam := h.claude("sam@example.com")
+			args["id"] = addGoal(t, h, "sam@example.com", "Trip").ID
+			if p := denied(t, sam, tool, args); p.Code != model.ProblemBadRequest || p.Field != "was" || !strings.Contains(p.Message, "list_goals") {
+				t.Errorf("%+v", p)
+			}
+			var list goalsAnswer
+			call(t, sam, "list_goals", nil, &list)
+			if len(list.Goals) != 1 || list.Goals[0].State != model.GoalNoPlan {
+				t.Errorf("changed by a refusal: %+v", list.Goals)
+			}
+		})
+	}
+}
+
 func TestClaudeIsToldOfAPurchaseThePersonMayNotSeeAndCannotReplaceIt(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
@@ -216,7 +240,7 @@ func TestClaudeIsToldOfAPurchaseThePersonMayNotSeeAndCannotReplaceIt(t *testing.
 	var picks goalPicks
 	call(t, alex, "mark_goal_bought", map[string]any{"id": g.ID}, &picks)
 	old := picks.Purchases[len(picks.Purchases)-1] // from December, and Sam looks back one month
-	if said, failed := call(t, alex, "mark_goal_bought", map[string]any{"id": g.ID, "purchase": old.ID}, &goalChanged{}); failed {
+	if said, failed := call(t, alex, "mark_goal_bought", map[string]any{"id": g.ID, "purchase": old.ID, "was": map[string]any{"state": "no-plan"}}, &goalChanged{}); failed {
 		t.Fatal(said)
 	}
 	var list goalsAnswer
@@ -224,7 +248,7 @@ func TestClaudeIsToldOfAPurchaseThePersonMayNotSeeAndCannotReplaceIt(t *testing.
 	if got := list.Goals[0]; !got.PurchaseHidden || got.Purchase != "" {
 		t.Errorf("listed %+v", got)
 	}
-	for _, args := range []map[string]any{{}, {"no_purchase": true}, {"purchase": old.ID}} {
+	for _, args := range []map[string]any{{}, {"no_purchase": true, "was": map[string]any{"state": "bought"}}, {"purchase": old.ID, "was": map[string]any{"state": "bought"}}} {
 		args["id"] = g.ID
 		var r refusal
 		if said, failed := call(t, sam, "mark_goal_bought", args, &r); !failed || r.Error.Code != "purchase-hidden" {
@@ -242,7 +266,7 @@ func TestAGoalWithAllOfItsPriceIsNotSaidToSaveNothingAsTheMostPossible(t *testin
 	if failed || out.After.State != model.GoalDone || strings.Contains(said, "most possible") {
 		t.Errorf("added: %q %+v", said, out.After)
 	}
-	said, failed = call(t, sam, "set_goal_saving", map[string]any{"id": out.After.ID, "amount": "5.00", "target": "2027-09-01"}, &out)
+	said, failed = call(t, sam, "set_goal_saving", map[string]any{"id": out.After.ID, "amount": "5.00", "target": "2027-09-01", "was": map[string]any{"saving": "0.00"}}, &out)
 	if failed || strings.Contains(said, "most possible") {
 		t.Errorf("saving set: %q", said)
 	}
@@ -258,7 +282,7 @@ func TestTheBudgetsFiguresTellSavedMoneyApart(t *testing.T) {
 		return model.GoalWrites{Moves: []model.GoalMove{{Goal: g.ID, Day: "2027-05-03", Kind: model.MoveSaved, Amount: 2000, First: "2027-05-03", Last: "2027-05-09"}}}, nil
 	})
 	h.must(err)
-	call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "25.00"}, &goalChanged{})
+	call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "25.00", "was": map[string]any{"saving": "0.00"}}, &goalChanged{})
 
 	var f figures
 	said, _ := call(t, sam, "get_budget", nil, &f)
@@ -309,11 +333,11 @@ func TestAGoalsNameAndNoteAreGivenAsDataOnly(t *testing.T) {
 		{"list_goals", nil},
 		{"suggest_goal_plan", map[string]any{"name": bad[0], "price": "90.00"}},
 		{"add_goal", map[string]any{"name": bad[0], "price": "90.00", "note": bad[1], "token": "u"}},
-		{"set_goal_saving", map[string]any{"id": id, "amount": "5.00"}},
+		{"set_goal_saving", map[string]any{"id": id, "amount": "5.00", "was": map[string]any{"saving": "0.00"}}},
 		{"move_goal_money", map[string]any{"id": id, "kind": "put-in", "amount": "5.00", "token": "v"}},
 		{"mark_goal_bought", map[string]any{"id": id}},
-		{"mark_goal_bought", map[string]any{"id": id, "no_purchase": true}},
-		{"remove_goal", map[string]any{"id": id}},
+		{"mark_goal_bought", map[string]any{"id": id, "no_purchase": true, "was": map[string]any{"state": "saving"}}},
+		{"remove_goal", map[string]any{"id": id, "was": map[string]any{"saved": "0.00"}}},
 	} {
 		var out any
 		said, failed := call(t, sam, c.tool, c.args, &out)
@@ -393,7 +417,7 @@ func TestAGoalBoughtBeforeThePersonCanSeeIsStillSaidToBeBought(t *testing.T) {
 	h.must(err)
 
 	var out goalChanged
-	said, failed := call(t, h.claude("sam@example.com"), "mark_goal_bought", map[string]any{"id": g.ID, "no_purchase": true}, &out)
+	said, failed := call(t, h.claude("sam@example.com"), "mark_goal_bought", map[string]any{"id": g.ID, "no_purchase": true, "was": map[string]any{"state": "bought"}}, &out)
 	if failed || out.After == nil || out.After.Bought != "" || !strings.Contains(said, "already bought") {
 		t.Errorf("%q %+v", said, out.After)
 	}
@@ -408,7 +432,7 @@ func TestTheListSaysWhatCanBeSpentOfTheNextBudgetThoughGoalsTakeAsMuchNow(t *tes
 		return model.GoalWrites{Moves: []model.GoalMove{{Goal: g.ID, Day: "2027-05-03", Kind: model.MoveSaved, Amount: 2000, First: "2027-05-03", Last: "2027-05-09"}}}, nil
 	})
 	h.must(err)
-	call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00"}, &goalChanged{})
+	call(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00", "was": map[string]any{"saving": "0.00"}}, &goalChanged{})
 
 	var list goalsAnswer
 	call(t, sam, "list_goals", nil, &list)
@@ -460,19 +484,19 @@ func TestAGoalDateTooSoonIsSaidToBeSoWithTheEarliestFinishAndTheNextBudget(t *te
 	sam := h.claude("sam@example.com")
 	g := addGoal(t, h, "sam@example.com", "Trip")
 
-	said, out := ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00"})
+	said, out := ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00", "was": map[string]any{"saving": "0.00"}})
 	says(t, said, "EUR 20.00", "2027-05-10", "finishing 2027-11-01", "EUR 280.00 of the budget of EUR 300.00")
 	spendable(t, out, "280.00")
 
 	// 520.00 takes two periods of the whole budget.
-	said, out = ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "target": "2027-05-12"})
+	said, out = ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "target": "2027-05-12", "was": map[string]any{"saving": "20.00"}})
 	says(t, said, "cannot be reached by 2027-05-12", "earliest finish is 2027-05-17", "EUR 0.00 of the budget of EUR 300.00")
 	spendable(t, out, "0.00")
 
-	said, _ = ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "paused": true, "target": "2027-05-13"})
+	said, _ = ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "paused": true, "target": "2027-05-13", "was": map[string]any{"saving": "300.00", "target": "2027-05-12"}})
 	says(t, said, "paused", "earliest finish is 2027-05-17")
 
-	said, _ = ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "target": "2027-09-01"})
+	said, _ = ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "target": "2027-09-01", "was": map[string]any{"saving": "0.00", "resume": "300.00", "target": "2027-05-13"}})
 	if strings.Contains(said, "earliest") {
 		t.Errorf("a date that can be met: %q", said)
 	}
@@ -498,8 +522,8 @@ func TestAGoalDateThatHasPassedIsRefusedAndNothingChanges(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{"set_goal_saving", map[string]any{"id": g.ID, "target": "2027-05-04"}},
-		{"set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "target": "2026-09-01"}},
+		{"set_goal_saving", map[string]any{"id": g.ID, "target": "2027-05-04", "was": map[string]any{"saving": "0.00"}}},
+		{"set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "target": "2026-09-01", "was": map[string]any{"saving": "0.00"}}},
 		{"change_goal", map[string]any{"id": g.ID, "target": "2027-05-04", "was": map[string]any{"target": ""}}},
 		{"add_goal", map[string]any{"name": "Sofa", "price": "90.00", "target": "2027-05-04", "token": "s"}},
 		{"suggest_goal_plan", map[string]any{"name": "Sofa", "price": "90.00", "target": "2027-05-04"}},
@@ -520,8 +544,8 @@ func TestAPausedGoalThatADateOrAnAmountResumesIsSaidToBeResumed(t *testing.T) {
 	h := goalHome(t)
 	sam := h.claude("sam@example.com")
 	g := addGoal(t, h, "sam@example.com", "Trip")
-	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00"})
-	said, _ := ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "paused": true})
+	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "was": map[string]any{"saving": "0.00"}})
+	said, _ := ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "paused": true, "was": map[string]any{"saving": "10.00"}})
 	says(t, said, "paused from 2027-05-10", "EUR 10.00", "EUR 300.00 of the budget")
 
 	said, moved := ask(t, sam, "change_goal", map[string]any{"id": g.ID, "target": "2027-09-01", "was": map[string]any{"target": ""}})
@@ -530,7 +554,7 @@ func TestAPausedGoalThatADateOrAnAmountResumesIsSaidToBeResumed(t *testing.T) {
 		t.Errorf("moving the date resumed it: %+v", moved.After)
 	}
 
-	said, on := ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "target": "2027-10-01"})
+	said, on := ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "target": "2027-10-01", "was": map[string]any{"saving": "0.00", "resume": "10.00", "target": "2027-09-01"}})
 	says(t, said, "was paused", "resumed", "change_goal", "of the budget of EUR 300.00")
 	if on.After.Saving.Amount == "0.00" {
 		t.Errorf("not resumed: %+v", on.After)
@@ -542,7 +566,7 @@ func TestAReachedGoalIsRefusedForItsOwnReason(t *testing.T) {
 	h := goalHome(t)
 	sam := h.claude("sam@example.com")
 	g := addGoal(t, h, "sam@example.com", "Trip")
-	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00"})
+	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "was": map[string]any{"saving": "0.00"}})
 	ask(t, sam, "change_goal", map[string]any{"id": g.ID, "price": "90.00", "was": map[string]any{"price": "520.00"}})
 	ask(t, sam, "move_goal_money", map[string]any{"id": g.ID, "kind": "put-in", "amount": "90.00", "token": "p"})
 	for _, c := range []struct {
@@ -550,8 +574,8 @@ func TestAReachedGoalIsRefusedForItsOwnReason(t *testing.T) {
 		args map[string]any
 		says string
 	}{
-		{"set_goal_saving", map[string]any{"amount": "5.00"}, "no saving to start"},
-		{"set_goal_saving", map[string]any{"paused": false}, "no saving to start"},
+		{"set_goal_saving", map[string]any{"amount": "5.00", "was": map[string]any{"saving": "0.00"}}, "no saving to start"},
+		{"set_goal_saving", map[string]any{"paused": false, "was": map[string]any{"saving": "0.00"}}, "no saving to start"},
 		{"move_goal_money", map[string]any{"kind": "put-in", "amount": "5.00", "token": "q"}, "nothing more can be put in"},
 	} {
 		c.args["id"] = g.ID
@@ -649,7 +673,7 @@ func TestAGoalPriceLoweredUnderWhatItHoldsIsSaidPlainly(t *testing.T) {
 	h := goalHome(t)
 	sam := h.claude("sam@example.com")
 	g := addGoal(t, h, "sam@example.com", "Trip")
-	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00"})
+	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00", "was": map[string]any{"saving": "0.00"}})
 	ask(t, sam, "move_goal_money", map[string]any{"id": g.ID, "kind": "put-in", "amount": "100.00", "token": "p"})
 	said, out := ask(t, sam, "change_goal", map[string]any{"id": g.ID, "price": "50.00", "was": map[string]any{"price": "520.00"}})
 	says(t, said, "saves nothing", "holds EUR 100.00", "EUR 50.00", "EUR 300.00 of the budget")
@@ -678,7 +702,7 @@ func TestRemovingAGoalInAnotherCurrencySendsNothingBackToExtra(t *testing.T) {
 	h.must(err)
 	var list goalsAnswer
 	call(t, sam, "list_goals", nil, &list)
-	said, _ := ask(t, sam, "remove_goal", map[string]any{"id": list.Goals[0].ID})
+	said, _ := ask(t, sam, "remove_goal", map[string]any{"id": list.Goals[0].ID, "was": map[string]any{"saved": "10.00"}})
 	says(t, said, "removed", "another currency", "nothing went back to extra")
 }
 
@@ -696,10 +720,10 @@ func TestEveryAnswerThatEndsAGoalsSavingGivesTheNextBudget(t *testing.T) {
 	said, out := ask(t, sam, "move_goal_money", map[string]any{"id": full, "kind": "put-in", "amount": "90.00", "token": "p"})
 	says(t, said, "saves nothing", "EUR 240.00 of the budget")
 	spendable(t, out, "240.00")
-	said, out = ask(t, sam, "mark_goal_bought", map[string]any{"id": bought, "no_purchase": true})
+	said, out = ask(t, sam, "mark_goal_bought", map[string]any{"id": bought, "no_purchase": true, "was": map[string]any{"state": "saving"}})
 	says(t, said, "EUR 270.00 of the budget")
 	spendable(t, out, "270.00")
-	said, out = ask(t, sam, "remove_goal", map[string]any{"id": removed})
+	said, out = ask(t, sam, "remove_goal", map[string]any{"id": removed, "was": map[string]any{"saved": "0.00"}})
 	says(t, said, "EUR 300.00 of the budget")
 	spendable(t, out, "300.00")
 }
