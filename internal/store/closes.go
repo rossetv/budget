@@ -50,7 +50,20 @@ func (s *Store) SaveDaily(ctx context.Context, symbol string, round time.Time, c
 				return err
 			}
 		}
-		return nil
+		if len(closes) == 0 {
+			return nil
+		}
+		// The shared row keeps a price newer than these closes, which a holding made since it was answered
+		// cannot see. Without their last as its own, it would fare differently for others holding the symbol.
+		last := closes[len(closes)-1]
+		_, err = tx.ExecContext(ctx, `UPDATE assets SET first_listed_in = p.listed_in, first_price = @price, first_day = @day
+			FROM prices p
+			WHERE p.symbol = assets.symbol AND assets.symbol = @symbol AND p.day > @day
+				AND assets.created > p.answered_at AND assets.created <= @round
+				AND coalesce(assets.first_day, '') <= @day`,
+			sql.Named("price", last.Price), sql.Named("day", last.Day), sql.Named("symbol", symbol),
+			sql.Named("round", toMicros(round)))
+		return err
 	})
 }
 

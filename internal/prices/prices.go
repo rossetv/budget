@@ -707,7 +707,11 @@ func (s *Service) lookUp(ctx context.Context, kept model.PriceRow, now time.Time
 	last := daily[len(daily)-1]
 	// A source that has lost its latest days does not take the price back to an older one.
 	if last.Day < kept.Day {
-		return s.store.MarkAsked(ctx, l.Symbol, now)
+		if err := s.store.MarkAsked(ctx, l.Symbol, now); err != nil {
+			return err
+		}
+		// It still counts: had the symbol no kept price, the same answer would.
+		return s.notePriced(ctx, roundStart(now))
 	}
 	// Answered as of the round's start: an answer that comes late is no one's who was added since then.
 	if err := s.store.SavePrice(ctx, model.PriceRow{

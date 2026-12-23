@@ -110,6 +110,19 @@ func (r *rig) holdFrom(made time.Time, symbols ...string) {
 	}
 }
 
+// give passes an asset to another person.
+func (r *rig) give(asset string, person int64) {
+	r.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(r.dir, "budget.db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`UPDATE assets SET owner = ? WHERE id = ?`, person, asset); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 func (r *rig) made() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -193,7 +206,12 @@ func down(url.Values) string { return "down" }
 // shown is the day and the price of each holding, oldest first; empty for one with no price yet.
 func (r *rig) shown() []string {
 	r.t.Helper()
-	all, err := r.db.Assets(context.Background(), model.Person{ID: 1})
+	return r.shownTo(1)
+}
+
+func (r *rig) shownTo(person int64) []string {
+	r.t.Helper()
+	all, err := r.db.Assets(context.Background(), model.Person{ID: person})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -1177,6 +1195,61 @@ func TestARoundNeverPutsAnOlderCloseInPlaceOfANewerPrice(t *testing.T) {
 	r.pass(ctx)
 	if got := r.row("EXBF.AMS"); got.Price != 138_000_000 || got.Day != "2027-02-09" {
 		t.Fatalf("the price is %+v", got)
+	}
+}
+
+// Sam's holding of a fund must not fare differently for Alex holding the same one, or the difference says so.
+func TestASourceThatFallsBehindTellsNobodyThatAnotherHoldsTheFund(t *testing.T) {
+	t.Parallel()
+	const fund = "EXWE.DEX"
+	for name, c := range map[string]struct {
+		firstLook func(url.Values) string
+		want      string
+	}{
+		"Sam's first look failed":              {down, "2027-02-08 137"},
+		"Sam's first look gave an older close": {replies(days3[:2], nil, nil), "2027-02-08 137"},
+		"Sam's first look gave a newer one":    {replies(days3, nil, nil), "2027-02-09 138"},
+	} {
+		sees := func(alexHolds string) (sam, alex string) {
+			r := newRig(t).keyed()
+			ctx := context.Background()
+			r.hold(alexHolds)
+			r.reply = replies(days3, weeks, months)
+			r.pass(ctx)
+			r.holdFrom(noon.Add(time.Minute), fund)
+			r.give("2", 2)
+			r.reply = c.firstLook
+			r.now = noon.Add(2 * time.Minute)
+			r.pass(ctx)
+			r.reply = replies(days3[:4], weeks, months)
+			r.now = noon.Add(24 * time.Hour)
+			r.pass(ctx)
+			status, err := r.Status(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			has, err := r.db.HasHistory(ctx, model.Person{ID: 2}, "2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			closes, err := r.db.Closes(ctx, model.Person{ID: 2}, "2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sam = fmt.Sprintf("price %q, closes %v, history %t, last looked up %v", r.shownTo(2), closes, has, *status.LookedUp)
+			return sam, fmt.Sprint(r.shownTo(1))
+		}
+		apart, _ := sees("EXBF.AMS")
+		same, alex := sees(fund)
+		if same != apart {
+			t.Errorf("%s: with the same fund Sam sees %s, with another %s", name, same, apart)
+		}
+		if !strings.HasPrefix(same, fmt.Sprintf("price [%q]", c.want)) {
+			t.Errorf("%s: Sam sees %s", name, same)
+		}
+		if alex != "[2027-02-09 138]" {
+			t.Errorf("%s: Alex sees %s", name, alex)
+		}
 	}
 }
 
