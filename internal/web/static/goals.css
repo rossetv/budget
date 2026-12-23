@@ -505,6 +505,13 @@
 .gl-pills:empty {
   display: none;
 }
+/* On a narrow card two pills go one under the other, leaving the name its room. */
+@container gl-card (max-width: 299px) {
+  .gl-pills {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}
 /* Owners go under the date, or beside it where the card keeps room for the name: more of them need a wider card. */
 .gl-when > * {
   grid-column: 2;
