@@ -101,8 +101,9 @@ type GoalWrites struct {
 	Link    *GoalLink
 }
 
-// GoalLink ties a goal to the purchase it was bought as, and leaves that purchase out of the figures.
+// GoalLink ties a goal to the purchase it was bought as, and leaves that purchase out of the figures. One it
+// had before counts again, if it was the goal that left it out.
 type GoalLink struct {
 	Goal     int64
-	Purchase string // Entry.ID; empty unties, and the purchase stays left out
+	Purchase string // Entry.ID; empty for none
 }

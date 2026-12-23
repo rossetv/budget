@@ -194,7 +194,7 @@ func TestARepeatedGoalTokenSavesNothingTwice(t *testing.T) {
 	equal(t, len(got.Moves), 2)
 }
 
-func TestAPurchaseBelongsToOneGoalAndStaysLeftOutWhenUntied(t *testing.T) {
+func TestAPurchaseBelongsToOneGoalAndCountsAgainWhenItsPickIsUndone(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
 	read(t, s, id, entry("one", model.StatusBooked, 100), entry("two", model.StatusBooked, 200), traced(savings, "private", 300))
@@ -206,11 +206,12 @@ func TestAPurchaseBelongsToOneGoalAndStaysLeftOutWhenUntied(t *testing.T) {
 
 	writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: bike, Purchase: two.ID()}})
 	equal(t, goals(t, s).Goals[0].Purchase, two.ID())
+	equal(t, ledger(t, s).Exclusions, map[[2]string]bool{{main, "one"}: false, {main, "two"}: true})
 	sofa := bought(t, s, one)
 
 	writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: bike}})
 	equal(t, goals(t, s).Goals[0].Purchase, "")
-	equal(t, ledger(t, s).Exclusions[[2]string{main, "two"}], true)
+	equal(t, ledger(t, s).Exclusions[[2]string{main, "two"}], false)
 
 	gone := goals(t, s).Goals[1]
 	gone.Removed = "2026-03-02"
@@ -219,6 +220,18 @@ func TestAPurchaseBelongsToOneGoalAndStaysLeftOutWhenUntied(t *testing.T) {
 	writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: bike, Purchase: one.ID()}})
 	equal(t, goals(t, s).Goals[0].Purchase, one.ID())
 	equal(t, goals(t, s).Goals[1].ID, sofa)
+}
+
+func TestAPurchaseAPersonLeftOutStaysOutWhenItsPickIsUndone(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("one", model.StatusBooked, 100))
+	one := onlyEntry(t, s)
+	must(t, s.SetExcluded(t.Context(), one.ID(), true))
+	bike := bought(t, s, one)
+	writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: bike, Purchase: one.ID()}}) // picked again
+	writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: bike}})
+	equal(t, ledger(t, s).Exclusions, map[[2]string]bool{{main, "one"}: true})
 }
 
 func TestCarryAGoalsPurchaseFromPendingToBooked(t *testing.T) {
@@ -243,6 +256,8 @@ func TestCarryAGoalsPurchaseFromPendingToBooked(t *testing.T) {
 			for _, e := range ledger(t, s).Entries {
 				if e.Account == main && e.Status == model.StatusBooked && e.Amount != 900 {
 					tiedTo(t, s, e)
+					writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: 1}})
+					equal(t, ledger(t, s).Exclusions[[2]string{main, e.Key}], false)
 					return
 				}
 			}
@@ -261,7 +276,7 @@ func TestCarryNoLinkToAGoalUntiedWhileItsPurchaseWaitsToBeBooked(t *testing.T) {
 	read(t, s, id, meal("final", "BOOK", 2300, "2026-03-03", "Dinner incl. service"))
 	equal(t, goals(t, s).Goals[0].Purchase, "")
 	booked := byAmount(t, s, 2300)
-	equal(t, ledger(t, s).Exclusions[[2]string{main, booked.Key}], true)
+	equal(t, ledger(t, s).Exclusions[[2]string{main, booked.Key}], false)
 }
 
 func TestARemovedPersonsGoalsStayAndOneLeftWithoutAnOwnerIsTheAdmins(t *testing.T) {

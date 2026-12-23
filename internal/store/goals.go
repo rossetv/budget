@@ -288,21 +288,35 @@ func saveOwners(ctx context.Context, tx *sql.Tx, goal int64, owners []int64) err
 	return nil
 }
 
-// untie forgets a goal's purchase, also one waiting to be booked again. The purchase stays left out.
+// untie forgets a goal's purchase, also one waiting to be booked again. It stays left out.
 func untie(ctx context.Context, tx *sql.Tx, goal int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM goal_purchases WHERE goal = ?`, goal); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE parked SET goal = NULL WHERE goal = ?`, goal)
+	_, err := tx.ExecContext(ctx, `UPDATE parked SET goal = NULL, goal_left_out = 0 WHERE goal = ?`, goal)
 	return err
 }
 
-// tie puts the purchase in the place of the goal's earlier one and leaves it out; "" only unties.
+// countAgain counts a goal's purchase again where it was the goal that left it out.
+func countAgain(ctx context.Context, tx *sql.Tx, goal int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE exclusions SET excluded = 0
+		WHERE (account, key) IN (SELECT account, key FROM goal_purchases WHERE goal = ? AND left_out)`, goal); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE parked SET excluded = 0 WHERE goal = ? AND goal_left_out`, goal)
+	return err
+}
+
+// tie puts the purchase in the place of the goal's earlier one, which counts again, and leaves it out; "" only
+// takes the earlier one off.
 func tie(ctx context.Context, tx *sql.Tx, goal int64, purchase string) error {
+	if err := countAgain(ctx, tx, goal); err != nil {
+		return err
+	}
 	if err := untie(ctx, tx, goal); err != nil || purchase == "" {
 		return err
 	}
-	e, err := setExcluded(ctx, tx, purchase, true)
+	e, err := entryByID(ctx, tx, countedEntries, purchase)
 	if err != nil {
 		return err
 	}
@@ -313,6 +327,10 @@ func tie(ctx context.Context, tx *sql.Tx, goal int64, purchase string) error {
 	if taken {
 		return model.ErrPurchaseTaken
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO goal_purchases (goal, account, key) VALUES (?, ?, ?)`, goal, e.Account, e.Key)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goal_purchases (goal, account, key, left_out)
+		VALUES (?1, ?2, ?3, NOT EXISTS (SELECT 1 FROM exclusions WHERE account = ?2 AND key = ?3 AND excluded))`, goal, e.Account, e.Key); err != nil {
+		return err
+	}
+	_, err = setExcluded(ctx, tx, purchase, true)
 	return err
 }

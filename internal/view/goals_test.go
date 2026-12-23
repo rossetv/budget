@@ -619,14 +619,22 @@ func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
 	if _, err := h.MoveGoalMoney(ctx, h.alex, canoe, model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 1}); !errors.Is(err, model.ErrBought) {
 		t.Errorf("putting into a bought goal gave %v", err)
 	}
+	// Another pick, or none, counts the earlier one again, in this week and in one long over.
+	spent := func(when string, thisWeek, inApril model.Cents) {
+		t.Helper()
+		if now, then := h.period(h.alex, 0).Period.Spent, h.period(h.alex, 2).Period.Spent; now != thisWeek || then != inApril {
+			t.Errorf("%s: spent %d this week and %d in April, want %d and %d", when, now, then, thisWeek, inApril)
+		}
+	}
+	spent("the recent one picked", 0, 700)
+	_, err = h.MarkGoalBought(ctx, h.alex, canoe, old)
+	h.must(err)
+	spent("the old one picked in its place", 3000, 0)
 	c, err = h.MarkGoalBought(ctx, h.alex, canoe, "")
 	h.must(err)
-	if c.After.Purchase != "" || h.period(h.alex, 0).Period.Spent != 0 {
-		t.Errorf("untied: %+v", c.After)
-	}
-	// Once left out and untied, it no longer counts, so it is not offered again.
-	if got := listed(t, h, h.alex, tent); !slices.Equal(got, []string{old}) {
-		t.Errorf("after untying the tent may be %v", got)
+	spent("none picked", 3000, 700)
+	if got := listed(t, h, h.alex, tent); c.After.Purchase != "" || !slices.Equal(got, []string{recent, old}) {
+		t.Errorf("after undoing %+v the tent may be %v", c.After, got)
 	}
 }
 

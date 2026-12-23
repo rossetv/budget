@@ -574,14 +574,17 @@ CREATE TABLE goal_periods (
 	last_day  TEXT NOT NULL CHECK (first_day <= last_day)
 ) STRICT;
 
--- The purchase a bought goal became, keyed like its exclusion, and carried with it while parked.
+-- The purchase a bought goal became, keyed like its exclusion, and carried with it while parked. left_out says
+-- that the goal left it out, where it counted before, so that it counts again once the goal has another or none.
 CREATE TABLE goal_purchases (
-	goal    INTEGER PRIMARY KEY REFERENCES goals (id) ON DELETE CASCADE,
-	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
-	key     TEXT NOT NULL,
+	goal     INTEGER PRIMARY KEY REFERENCES goals (id) ON DELETE CASCADE,
+	account  TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key      TEXT NOT NULL,
+	left_out INTEGER NOT NULL DEFAULT 0 CHECK (left_out IN (0, 1)),
 	UNIQUE (account, key)
 ) STRICT;
 ALTER TABLE parked ADD COLUMN goal INTEGER REFERENCES goals (id) ON DELETE SET NULL;
+ALTER TABLE parked ADD COLUMN goal_left_out INTEGER NOT NULL DEFAULT 0 CHECK (goal_left_out IN (0, 1));
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")
