@@ -10,8 +10,9 @@
 //                              put-in takes a goal past half or to its price, so a sheet never calls it.
 //   act(method, path, body)    one save, path as after /api/goals: '', '/3', '/3/moves'. It ends within 6 seconds, with
 //                              the answer or with a failure carrying words to show (message) and, for a bad field,
-//                              field. A POST carries body.token, or a new one when the caller gives none. After a
-//                              failure the caller calls load(): the save may have held with its answer lost.
+//                              field. A POST carries body.token, or a new one when the caller gives none; one that
+//                              got no answer is sent once more with it, so it can take 12. After a failure the
+//                              caller calls load(): the save may have held with its answer lost.
 //     A body with amounts carries currency, the code they were typed in, which the server refuses once it would
 //     read them in another.
 //   token()                    a new token. A retry counts once only with the token of the first try, so whoever
@@ -84,8 +85,13 @@
 
   async function act(method, path, body) {
     const sent = method === 'POST' && body ? { ...body, token: body.token || token() } : body;
+    const send = () => timed(api(method, `/api/goals${path}`, sent), SAVE_LIMIT);
     try {
-      return await timed(api(method, `/api/goals${path}`, sent), SAVE_LIMIT);
+      return await send().catch((failure) => {
+        // No answer says nothing of whether it held, and with its token it counts once however often it goes.
+        if (failure.code !== 'offline' || !sent?.token) throw failure;
+        return send();
+      });
     } catch (failure) {
       failure.message = failure.message_ = (failure.code === 'bad-request' && FIELDS[failure.field]) || words(failure);
       throw failure;
