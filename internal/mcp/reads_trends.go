@@ -11,7 +11,7 @@ import (
 )
 
 func (t *tools) trendReads(s *sdk.Server) {
-	read(s, "spending_trends", "Counted spending by week (the last 8 budget periods, which are weeks only when the budget runs by the week: with a monthly budget each is a whole budget month, from its start day, and with a daily one a day) or month (the last 6 calendar months), for all of it or one category: each period's total, soFar (the current one is not over), the line (the budget for all spending, otherwise the average of the finished periods; see lineKind), over (above the budget line), and the comparison with before, with the top three categories behind the change. same means less than one whole unit apart: say \"about the same\". An amount marked approximate is translated, or is a month's budget worked out from shares of the budget's periods: say about.", t.trends)
+	read(s, "spending_trends", "Counted spending by week (the last 8 budget periods, which are weeks only when the budget runs by the week: with a monthly budget each is a whole budget month, from its start day, and with a daily one a day) or month (the last 6 calendar months), for all of it or one category: each period's total, soFar (the current one is not over), the line (the budget less what goals saved from it for all spending, otherwise the average of the finished periods; see lineKind), over (above the budget line), and the comparison with before, with the top three categories behind the change. same means less than one whole unit apart: say \"about the same\". An amount marked approximate is translated, or is a month's budget worked out from shares of the budget's periods: say about.", t.trends)
 }
 
 type trendsIn struct {
