@@ -462,11 +462,11 @@ func TestGoalsAGoalFarOffIsOfferedAnAmountThatBringsItWithinFiveYears(t *testing
 		target model.Date
 		want   model.Cents
 	}{
-		"with no date, the balanced amount":                      {90000, "", 2100},
+		"with no date, the balanced amount":                      {90000, "", 2000},
 		"with a date, what meets it":                             {90000, "2028-05-04", 1800},
-		"with a date already gone, the balanced amount":          {90000, "2027-04-01", 2100},
-		"with a date too soon, the balanced amount":              {90000, "2027-05-20", 2100},
-		"with a date over five years off, the balanced amount":   {90000, "2035-05-04", 2100},
+		"with a date already gone, the balanced amount":          {90000, "2027-04-01", 2000},
+		"with a date too soon, the balanced amount":              {90000, "2027-05-20", 2000},
+		"with a date over five years off, the balanced amount":   {90000, "2035-05-04", 2000},
 		"where the balanced amount is too little, the least":     {900000, "", 3500},
 		"where neither the date nor balanced will do, the least": {900000, "2027-12-01", 3500},
 	} {
@@ -1350,7 +1350,7 @@ func TestGoalsAGoalThatSavesIsOfferedByItsOwnRoom(t *testing.T) {
 	g := thing("Canoe", 900000)
 	g.Saving = 19000 // of the €200, which leaves a new goal €10
 	row := h.add(h.alex, g)
-	if len(row.Presets) != 3 || row.Presets[2].Amount != 19100 {
+	if len(row.Presets) != 3 || row.Presets[2].Amount != 3000 {
 		t.Errorf("offered %v", row.Presets)
 	}
 }

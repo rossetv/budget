@@ -567,7 +567,7 @@ func TestAGoalsPresetsUseItsOwnRoom(t *testing.T) {
 	s := newSaver(t)
 	id := s.goal(90000, "2026-03-16", 14700)
 	r := s.on("2026-03-11 12:00")
-	if got := presetsOf(r, id, 90000); len(got) != 3 || got[2].Amount != 15000 {
+	if got := presetsOf(r, id, 90000); len(got) != 3 || got[2].Amount != 11000 {
 		t.Errorf("the goal that holds the room is offered %v", got)
 	}
 	if got := presets(r, 90000); len(got) != 3 || got[2].Amount != 300 {
@@ -655,37 +655,60 @@ func threeWeeks(t *testing.T, spent model.Cents) *saver {
 	return s
 }
 
-func TestAGoalThatSavesIsOfferedAmountsFromWhatItSavesAndWhatIsUsuallyLeft(t *testing.T) {
-	for _, c := range []struct {
-		name  string
+func TestTakingASuggestedAmountChangesNoneOfThemThenOrAfterWeeksOfSaving(t *testing.T) {
+	for name, c := range map[string]struct {
 		spent model.Cents // of each €150
-		want  []model.Cents
+		other model.Cents // what another goal saves
 	}{
-		// Three quarters of €40 and €10 is less than it saves, so the fast one is the next amount up.
-		{"little left beside it", 14000, []model.Cents{1200, 2500, 4100}},
-		{"nothing left beside it", 15000, []model.Cents{1700, 3500, 5000}},
+		"some is usually left":           {spent: 7200},
+		"nothing is usually left":        {spent: 15000},
+		"another goal saves beside this": {spent: 7200, other: 3000},
 	} {
-		s := threeWeeks(t, c.spent)
-		id := s.goal(90000, "2026-03-16", 4000)
-		if got := amounts(presetsOf(s.on("2026-03-11 12:00"), id, 90000)); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		for i, kind := range []model.GoalPresetKind{model.PresetEasy, model.PresetBalanced, model.PresetFast} {
+			t.Run(name+", "+string(kind), func(t *testing.T) {
+				const price = 900000
+				s := newSaver(t)
+				s.Entries = nil
+				for day := model.Date("2026-02-03"); day < "2026-06-10"; day = day.AddDays(7) {
+					s.buy(string(day)+" 12:00", c.spent)
+				}
+				id := s.goal(price, "", 0)
+				s.goal(price, "2026-03-16", c.other)
+				same := func(at string, want []model.Cents) {
+					t.Helper()
+					r := s.on(at)
+					if own, added := amounts(presetsOf(r, id, price)), amounts(presets(r, price)); !slices.Equal(own, want) || !slices.Equal(added, want) {
+						t.Errorf("on %s it is offered %v and a new goal %v, want %v", at, own, added, want)
+					}
+				}
+				want := amounts(presetsOf(s.on("2026-03-11 12:00"), id, price))
+				for range 2 {
+					s.rate(id, "2026-03-16", amounts(presetsOf(s.on("2026-03-11 12:00"), id, price))[i], model.Weekly)
+					same("2026-03-11 12:00", want)
+				}
+				s.rate(id, "2026-04-20", 0, model.Weekly)
+				s.rate(id, "2026-05-04", want[i], model.Weekly)
+				same("2026-04-08 12:00", want)
+				same("2026-06-10 12:00", want)
+			})
 		}
 	}
 }
 
-func TestAGoalIsNotOfferedOnlyLessThanItSavesBecauseOthersWouldOutgrowTheBudget(t *testing.T) {
+func TestAGoalsAmountsAreCutToWhatTheNextPeriodTakesForItWhereOthersWouldOutgrowTheBudget(t *testing.T) {
 	s := newSaver(t)
 	id := s.goal(90000, "2026-03-16", 4000)
 	s.goal(90000, "2026-03-16", 4000)
 	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 5000)}
-	// The goal added first still takes its €40 of the €50, whatever the other is set to.
-	if got := presetsOf(s.on("2026-03-11 12:00"), id, 90000); len(got) != 3 || got[2].Amount != 4000 {
+	// The other leaves €10 of the €50, but the goal added first still takes its €40 of it.
+	if got := presetsOf(s.on("2026-03-11 12:00"), id, 90000); len(got) != 3 || got[2].Amount != 3700 {
 		t.Errorf("offered %v", got)
 	}
 }
 
 func TestPresetsTakeWhatAWeekLeftByTheDayOnceTheBudgetIsDaily(t *testing.T) {
-	s := threeWeeks(t, 7200) // €78 left of each
+	s := threeWeeks(t, 7200) // €78 to spare in each, €20 of it saved
+	s.goal(90000, "2026-02-16", 2000)
 	daily := model.Budget{Amount: 2000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Daily}}
 	s.Budgets = append(s.Budgets, model.BudgetItem{First: "2026-03-12", Budget: daily})
 	// €11.14 a day: a quarter, half and three quarters of it, in whole euros.

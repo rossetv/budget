@@ -348,8 +348,8 @@ func (r *Rules) clamped() bool {
 	return len(r.periods) > 0 && r.periods[0].First != r.whole[len(r.whole)-len(r.periods)].First
 }
 
-// usuallyLeft is the middle of what the last closed periods from since on had left, each as of the length of
-// the period to come, 0 when there is too little to go by.
+// usuallyLeft is the middle of what the last closed periods from since on had left before goals took of them,
+// so that saving does not change it, each as of the length of the period to come, 0 when there is too little to go by.
 func (r *Rules) usuallyLeft(since model.Date) model.Cents {
 	every := r.following().Every
 	clamped := r.clamped()
@@ -359,7 +359,7 @@ func (r *Rules) usuallyLeft(since model.Date) model.Cents {
 			break
 		}
 		if p := r.Period(ago); p.LeftOver != nil && p.First >= since {
-			left = append(left, r.Convert(*p.LeftOver, p.Every, every))
+			left = append(left, r.Convert(*p.LeftOver+p.Saving, p.Every, every))
 		}
 	}
 	if len(left) < enoughHistory {
@@ -404,19 +404,13 @@ func (r *Rules) Presets(id int64, remaining model.Cents, since model.Date, in mo
 	if left == 0 {
 		left = show(*budget) / 5
 	}
-	set := r.latest(id)
-	now := show(r.Convert(set.Amount, set.Every, r.goals.at.following().Every))
-	// What a goal saves already is there for it, beside what is left.
-	all := now + left
-	from := [3]model.Cents{all / 4, all / 2, all / 4 * 3}
+	from := [3]model.Cents{left / 4, left / 2, left / 4 * 3}
 	out := []model.GoalPreset{{Kind: model.PresetEasy}, {Kind: model.PresetBalanced}, {Kind: model.PresetFast}}
 	var last model.Cents
 	for i := range out {
 		last = max(roundDown(from[i], unit), last+unit)
 		out[i].Amount = last
 	}
-	// Fast is faster than what it saves now.
-	out[2].Amount = max(out[2].Amount, now/unit*unit+unit)
 	// From the top down, so that the amounts stay apart where there is little to take. Balanced and Easy also
 	// take at least two and three periods, so that something cheap is not offered three ways to pay it at once.
 	price, below := show(remaining), most
