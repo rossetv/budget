@@ -89,7 +89,7 @@ type Store interface {
 	SaveTry(ctx context.Context, connection int64, t Try) error
 	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked
 	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
-	// that is not booked and not booked before AccountRead.From, then adds those of the read, updating by Entry.Key.
+	// that is not booked, then adds those of the read, updating by Entry.Key.
 	// A booked entry is never removed, and only a booked one updates it. Of an account read with NoEntries it
 	// saves the state and the shown balance alone. Of a left-out account it keeps traces too. It sets LastTry
 	// and clears the rest of Try. It gives the entries new in the read that have no category row of their
