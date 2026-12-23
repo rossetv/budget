@@ -232,6 +232,26 @@ func TestAGoalCallThatDoesNotSayWhatWasListedIsToldToListItAndChangesNothing(t *
 	}
 }
 
+func TestAWasThatLeavesOutWhatIsListedIsToldAllThatItMustGive(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	sam := h.claude("sam@example.com")
+	g := addGoal(t, h, "sam@example.com", "Trip")
+	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "10.00", "target": "2028-09-01", "was": map[string]any{"saving": "0.00"}})
+	p := denied(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "5.00", "was": map[string]any{"saving": "10.00"}})
+	if p.Code != model.ProblemChanged {
+		t.Errorf("the code is %q", p.Code)
+	}
+	says(t, p.Message, "saving", "resume", "target", "list_goals")
+
+	var picks goalPicks
+	said, _ := call(t, sam, "mark_goal_bought", map[string]any{"id": g.ID}, &picks)
+	says(t, said, "in was", "state", "purchase")
+	ask(t, sam, "mark_goal_bought", map[string]any{"id": g.ID, "purchase": picks.Purchases[0].ID, "was": map[string]any{"state": "early"}})
+	p = denied(t, sam, "mark_goal_bought", map[string]any{"id": g.ID, "no_purchase": true, "was": map[string]any{"state": "bought"}})
+	says(t, p.Message, "state", "purchase", "list_goals")
+}
+
 func TestClaudeIsToldOfAPurchaseThePersonMayNotSeeAndCannotReplaceIt(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

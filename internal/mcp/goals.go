@@ -527,6 +527,11 @@ func unlisted(what string) error {
 	return badInput{"was", "Call list_goals first and give in was what it showed for " + what + ", so that a change made meanwhile is not lost."}
 }
 
+// notAsListed refuses a change whose was differs from the goal, which it also does when it leaves something out.
+func notAsListed(what string) error {
+	return plainRefusal{model.ProblemChanged, "The goal is not as was says, so nothing was done: list_goals again, and give in was its " + what + ", each one that it shows."}
+}
+
 type changeGoalIn struct {
 	ID int64 `json:"id"`
 	goalFields
@@ -635,6 +640,9 @@ func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error)
 		return nil, "", err
 	}
 	c, err := t.view.SetGoalSaving(ctx, t.me, in.ID, set)
+	if errors.Is(err, model.ErrChanged) {
+		return nil, "", notAsListed("saving, resume and target")
+	}
 	if err != nil {
 		return nil, "", goalRefused(err, page, row, "")
 	}
@@ -740,6 +748,9 @@ func (t *tools) markBought(ctx context.Context, in boughtIn) (any, string, error
 	if errors.Is(err, model.ErrNotFound) && in.Purchase != "" {
 		return nil, "", plainRefusal{model.ProblemNotFound, "That purchase cannot be picked. Call with only id to list those that can."}
 	}
+	if errors.Is(err, model.ErrChanged) {
+		return nil, "", notAsListed("state and purchase")
+	}
 	if err != nil {
 		return nil, "", goalRefused(err, page, row, "")
 	}
@@ -784,7 +795,7 @@ func (t *tools) goalPurchases(ctx context.Context, page model.GoalsPage, row mod
 		}
 		out.Purchases = append(out.Purchases, purchaseOf(p, list.Currency, who, t.me.ID, model.Currency{}))
 	}
-	said := "Nothing was changed. Ask the person which purchase it was, then call again with its id as purchase, or with no_purchase true to mark it bought without one. Purchases that can be picked: " +
+	said := "Nothing was changed. Ask the person which purchase it was, then call again with its id as purchase, or with no_purchase true to mark it bought without one, and give in was the state and purchase that list_goals shows for the goal, leaving out a purchase it does not show. Purchases that can be picked: " +
 		plural(len(out.Purchases), "purchase") + "."
 	return out, said, nil
 }
