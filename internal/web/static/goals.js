@@ -19,6 +19,8 @@
 
   const isDone = (g) => g.state === 'done' || g.state === 'bought';
   const shareOf = (g) => (isDone(g) ? 1 : Math.min(1, g.saved / g.price));
+  // A row's figures in the budget's currency, which a change of rate between two reads leaves as they were.
+  const ownOf = (g) => g.own || g;
 
   // The day a goal is done: by its saving, today where Extra could pay for it, or by the amount suggested.
   function finishOf(g) {
@@ -199,21 +201,23 @@
     return { g, open, amount, after, gain, said, left: o.amount, first: o.first };
   }
 
-  // What a button saves. A failure reads again, as the save may have held with its answer lost, which stands tells.
-  // One that did not says so and leaves the same button, to try again with.
-  async function save(button, label, work, done, stands) {
+  // What a button saves to a goal. A failure reads again, as the save may have held with its answer lost, which
+  // stands tells. One that did not says so and leaves the same button, to try again with. done gets the goal as it
+  // is now.
+  async function save(button, label, id, work, done, stands) {
     button.disabled = true;
+    let answer;
     try {
-      await work();
+      answer = await work();
     } catch (failure) {
       // A slow read is not waited for: the button must not stay dead.
-      if ((await Promise.race([G.load(), kit.wait(1500)])) && stands()) return done();
+      if ((await Promise.race([G.load(), kit.wait(1500)])) && stands()) return done(G.goal(id));
       button.disabled = false;
       label.textContent = 'Retry';
       toast(`Not saved. ${failure.message}`);
       return;
     }
-    done();
+    done(answer.after);
     // Saved, but not read back: the button may be tried again, and the server counts nothing twice.
     if (!(await G.load())) button.disabled = false;
   }
@@ -251,16 +255,26 @@
           save(
             button,
             label,
+            g.id,
             pour,
-            () => {
+            // Said by what the goal took, which can be less than was offered.
+            (now) => {
               tried = {};
-              toast(gain > 0 ? `${G.count(gain)} sooner · ${g.name}` : `${money(amount)} · ${g.name}`, true);
+              const took = now.saved - g.saved;
+              const sooner = g.finish && (now.finish || now.state === 'done') ? g.periods - now.periods : 0;
+              const less = G.typed(amount) - (ownOf(now).saved - ownOf(g).saved) > 1;
+              toast(sooner > 0 ? `${G.count(sooner)} sooner · ${g.name}` : `${less ? 'Up to ' : ''}${money(took)} · ${g.name}`, true);
             },
-            // Told by the entry it makes: figures read back in another currency need not add up to the digit.
+            // Told by what it leaves behind: no offer for that period, more saved, and this person's leftover newest.
             () => {
-              const history = G.goal(g.id)?.history || [];
-              const fresh = history.slice(0, Math.max(0, history.length - g.history.length));
-              return fresh.some((e) => e.kind === 'leftover' && e.person === G.data().me);
+              const now = G.goal(g.id);
+              const newest = now?.history[0];
+              return (
+                G.data().leftover?.first !== first &&
+                newest?.kind === 'leftover' &&
+                newest.person === G.data().me &&
+                ownOf(now).saved > ownOf(g).saved
+              );
             },
           ),
       },
@@ -351,11 +365,12 @@
               save(
                 fix,
                 label,
+                g.id,
                 () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer, currency: code }),
-                () => toast(`${money(g.nearer)} a ${G.data().every}`, true),
+                (now) => toast(G.savingSaid(now, g.nearer), true),
                 () => {
                   const now = G.goal(g.id);
-                  return !!now && (now.own || now).saving === each;
+                  return !!now && ownOf(now).saving === each;
                 },
               ),
           },
@@ -536,7 +551,8 @@
       const before = was.goals.find((one) => one.id === g.id);
       const last = g.history[0];
       if (g.state === 'bought' || last?.person !== now.me || (last.kind !== 'put-in' && last.kind !== 'leftover')) return [];
-      if (before && before.history.length >= g.history.length) return [];
+      // The newest entry alone can be an old one, and the list is cut short, so money must have come in since.
+      if (before && ownOf(g).saved <= ownOf(before).saved) return [];
       const [from, to] = [before ? before.saved / before.price : 0, g.saved / g.price];
       if (from < 1 && to >= 1) return [{ id: g.id, kind: 'done' }];
       return from < 0.5 && to >= 0.5 ? [{ id: g.id, kind: 'half' }] : [];
