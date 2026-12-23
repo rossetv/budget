@@ -1809,6 +1809,36 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a new goal pressed before its plan is here is told of though the page is loaded again, and goes though its sheet is closed', async () => {
+      const page = await goalsPage(dev);
+      const early = async (name) => {
+        await newGoal(page);
+        await typeInto(page, '#sheet input[name=name]', name);
+        await stub(page, 'POST', '/plan', 'hold', true);
+        await typeInto(page, '#sheet input[name=price]', '200');
+        await press(page, SUBMIT);
+        await pause(50);
+        expect(!(await writes(page)).length, 'it was sent before its plan was shown');
+      };
+      await early('Tent');
+      await reload(page);
+      await page.run('budget.goals.load()');
+      await toastIs(page, 'Not saved · New goal');
+      expect(!(await named(dev, 'Tent')), 'it was added all the same');
+
+      await home(page);
+      await page.run(STUBS);
+      await toGoals(page);
+      await early('Kettle');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await page.until(toastSays('Kettle'), 'the kettle to be said');
+      expect(!!(await named(dev, 'Kettle')), 'it was not added');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals a saving typed while another save of the sheet is out is kept, and said not to be saved where it was pressed', async () => {
       const page = await goalsPage(dev, computer);
       const desk = await named(dev, 'Standing desk');

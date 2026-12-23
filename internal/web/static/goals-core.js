@@ -16,6 +16,7 @@
 //                              and what tells apart its saves of one kind. A body that has was says what the save was
 //                              made from
 //   drop(tell)                 takes back a press of that sheet's that still waits; says if there was one
+//   owe(kind)                  a press that waits for something before it can be saved, as goals-tries.js says
 //   settle()                   asks again what became of a save in doubt    trying(tell)  whether one of that sheet's
 //                              is open or waits
 //     A body with amounts carries currency, the code they were typed in, which the server refuses once it would
@@ -479,6 +480,7 @@
     press,
     settle: () => tries.check(),
     drop: tries.drop,
+    owe: tries.owe,
     trying: (tell) => [tries.open(), tries.state.next].some((one) => one?.key === tell),
     mark,
     unsaid,

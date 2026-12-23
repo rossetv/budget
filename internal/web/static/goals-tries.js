@@ -19,6 +19,8 @@
   //   silent(token, why)       the time given to what was last asked about a token is up, or it failed without an answer
   //   open()                   the try that is open
   //   seen(token)              what was told of it has been on the page long enough to be read
+  //   owe(kind)                a press that cannot be asked for yet. Gives what is called once it can be, which says if it
+  //                            still is to be: a page that went meanwhile has left it to the next to tell of
   //   leave()                  the page is going: nothing it hears from now on is told, and what it told of too late to
   //                            be read is left to the next page
   //   back()                   it was only put aside, and is shown again
@@ -165,7 +167,16 @@
       if (next && !own) unsent(next, why);
     }
 
-    const seen = (token) => (state.said = state.said.filter((one) => one.token !== token));
+    function seen(token) {
+      const all = state.said;
+      state.said = all.filter((one) => one.token !== token);
+      return state.said.length < all.length;
+    }
+    function owe(kind) {
+      const token = newToken();
+      state.said.push({ token, kind, known: true });
+      return () => seen(token);
+    }
 
     function leave() {
       state.gone = true;
@@ -180,7 +191,7 @@
       else check();
     }
 
-    return { press, drop, check, answered, silent, open, seen, leave, back, state };
+    return { press, drop, check, answered, silent, open, seen, owe, leave, back, state };
   };
 
   // What one sheet makes of its saves: what counts as a press, and whether what is told is of what it holds.

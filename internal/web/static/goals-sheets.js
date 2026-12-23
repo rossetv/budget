@@ -904,20 +904,22 @@
       go,
       'add',
       () => {
+        if (!name.value.trim()) return void shake(name);
+        if (!typedPrice()) return void shake(price);
         // Enter can come before the price's plan is drawn: what is saved is what has been shown.
         if (state.price !== typedPrice()) {
           if (!waiting) {
             waiting = true;
+            const still = G.owe('add');
             // Asked for again while this one is still going, it would be passed over.
             Promise.all([paintPrice(), wait(0)]).then(() => {
               waiting = false;
-              form.requestSubmit();
+              // Not by requestSubmit, which does nothing once the sheet is closed.
+              if (still()) form.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
             });
           }
           return;
         }
-        if (!name.value.trim()) return void shake(name);
-        if (!state.price) return void shake(price);
         dropGuess();
         const buy = buying();
         const pick = buy ? null : state.pick;
