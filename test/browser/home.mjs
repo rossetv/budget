@@ -1,5 +1,5 @@
 export default async function home(helpers) {
-  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet } = helpers;
+  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson } = helpers;
 
   await withState('usual', '', async (dev) => {
     await check('home loads with no console error', async () => {
@@ -317,6 +317,65 @@ export default async function home(helpers) {
       expect(whole.includes('since') && whole.includes('/  2 transactions since'), `with nothing older it says ${whole}`);
       const older = await said(true);
       expect(!older.includes('since'), `with older private ones it says ${older}`);
+    });
+  });
+
+  // ---- the names people give their accounts and cards
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('home a row and its details show the names and the icon given to the account and the card', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const bought = (await asJson(page, '/api/search?q=Green%20Basket')).rows.find((row) => row.way.kind === 'card');
+      const account = (await asJson(page, '/api/accounts')).accounts.find((one) => one.name === bought.account);
+      // A comma and markup, to be shown as typed.
+      const [named, card] = ['Bills, <b>rent</b>', 'Weekly food and household shop'];
+      for (const [path, body] of [
+        [`/api/accounts/${account.id}`, { name: named, icon: 'house' }],
+        [`/api/cards/${bought.way.last4}`, { name: card }],
+      ]) {
+        const [status, answer] = await ask(page, 'PATCH', path, body);
+        expect(status === 204, `${path} answered ${status} ${answer}`);
+      }
+      await search(page, 'Green Basket');
+      const shown = await page.run(`(() => {
+        const from = ${rows}[0].querySelector('small.from');
+        return { name: from.textContent, icon: from.querySelector('svg').outerHTML === kit.accIcon('house').outerHTML };
+      })()`);
+      expect(shown.name === named && shown.icon, `the row names it ${quoted(shown)}`);
+      await page.run(`${rows}[0].click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the details');
+      await settleSheet(page);
+      const paid = await page.run(`document.querySelector('#sheet .who').textContent`);
+      expect(paid.includes(card) && paid.endsWith(bought.way.last4), `it was paid with ${quoted(paid)}`);
+      await snap(page, 'named-details');
+      await fits(page);
+      await finished(page);
+    });
+  });
+
+  await withState('setup-people', '', async (dev) => {
+    await check('home setup lists a named card of a person by its name and digits', async () => {
+      // Nobody has a card this early in setup, so the answer is given a person with one.
+      const page = await open(dev.address, phone, false, (page) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const ask = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await ask(...args);
+              if (!String(args[0]?.url || args[0]).includes('/api/setup')) return answer;
+              const body = await answer.json();
+              body.settings.people.push({ id: 99, name: 'Robin', email: 'robin@example.com', lookBack: 'all' });
+              body.settings.ways = [{ kind: 'card', last4: '1111', name: 'Food card', person: 99 }];
+              return new Response(JSON.stringify(body), answer);
+            };
+          })()`,
+        }),
+      );
+      await page.until(`document.body.innerText.includes('1111')`, 'the card');
+      const listed = await page.run(`document.body.innerText`);
+      expect(listed.includes('card Food card 1111'), `the people read ${quoted(listed)}`);
+      await finished(page);
     });
   });
 }

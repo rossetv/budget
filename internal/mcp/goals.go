@@ -77,10 +77,10 @@ type goalText struct {
 }
 
 type goalEntry struct {
-	Day    model.Date     `json:"day"`
-	Kind   model.MoveKind `json:"kind"`
-	Amount money          `json:"amount"`
-	By     string         `json:"by,omitempty"` // empty for the app itself
+	Day    model.Date         `json:"day"`
+	Kind   model.GoalMoveKind `json:"kind"`
+	Amount money              `json:"amount"`
+	By     string             `json:"by,omitempty"` // empty for the app itself
 }
 
 type goalOption struct {

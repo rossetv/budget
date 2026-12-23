@@ -26,7 +26,7 @@ func TestSchemaGoalsLeavesWhatWasThere(t *testing.T) {
 	must(t, private(path))
 	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	must(t, err)
-	must(t, (&Store{dir: dir, db: old}).migrate(t.Context(), versions[:12]))
+	must(t, (&Store{dir: dir, db: old}).migrate(t.Context(), versions[:14]))
 	_, err = old.Exec(goalRows)
 	must(t, err)
 	var was []string

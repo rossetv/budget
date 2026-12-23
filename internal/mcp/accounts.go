@@ -14,10 +14,12 @@ import (
 
 func accountTools() toolFamily {
 	return toolFamily{
-		reads: []string{"list_accounts", "list_account_transactions"},
+		reads:  []string{"list_accounts", "list_account_transactions"},
+		writes: []string{"rename_account", "rename_card"},
 		register: func(t *tools, s *sdk.Server) {
-			read(s, "list_accounts", "Every account this person may see, their own and those shared with them, whether or not it counts in the budget, and every thing kept by hand (shares, cash, other) they may see, with what each is worth and the total. An account's balance is in its own currency and worth in the total's. kind is current, savings, pocket, card or loan. why says why one has no worth or is not in the total: card, loan, currencies, no-rate, no-balance, no-price, too-large or gone (the bank no longer gives the account, so it is only named there and is not among the accounts). trouble is ended (the bank's access ended) or old (read more than a day ago). seenBy names whom the owner ticked, and counts means everyone sees it and it is in the budget's figures. Nothing here changes who sees an account or a thing, or whose it is: the person does that in the app, under Accounts, by opening it and choosing \"Who sees\" or \"Whose account it is\".", t.accounts)
-			read(s, "list_account_transactions", "One account's statement by its id from list_accounts, newest first: every transaction this person may see of it, in the account's own currency, signed above 0 for money in. A move between two accounts the person may see has kind move and is excluded: it is not spending. It gives whole days; when more is true, ask again with before set to the last one's date. text looks through the whole statement for words. read is when the account was last read and trouble is ended (the bank's access ended) or old (read more than a day ago). An owner gets all of their own account, also from before tracking began. A transaction with private true is on an account that does not count: it is in no budget figure, and set_purchase_categories, set_purchase_note and the receipt tools work on it, but it cannot be left out.", t.accountEntries)
+			t.nameWrites(s)
+			read(s, "list_accounts", "Every account this person may see, their own and those shared with them, whether or not it counts in the budget, and every thing kept by hand (shares, cash, other) they may see, with what each is worth and the total. growthPercent is how much shares' dated units have grown, given to their owner only. An account's balance is in its own currency and worth in the total's. kind is current, savings, pocket, card or loan. why says why one has no worth or is not in the total: card, loan, currencies, no-rate, no-balance, no-price, too-large or gone (the bank no longer gives the account, so it is only named there and is not among the accounts). trouble is ended (the bank's access ended), old (read more than a day ago) or entries (the balance is newer than the transactions, which could not be read; read is when they last were). icon is the one its owner picked, and card when none; when the owner named the account, untrusted.name is that name and untrusted.bankName the bank's. The owner changes either with rename_account. seenBy names whom the owner ticked, and counts means everyone sees it and it is in the budget's figures. Nothing here changes who sees an account or a thing, or whose it is: the person does that in the app, under Accounts, by opening it and choosing \"Who sees\" or \"Whose account it is\".", t.accounts)
+			read(s, "list_account_transactions", "One account's statement by its id from list_accounts, newest first: every transaction this person may see of it, in the account's own currency, signed above 0 for money in. A move between two accounts the person may see has kind move and is excluded: it is not spending. It gives whole days; when more is true, ask again with before set to the last one's date. text looks through the whole statement for words. read is when the account was last read and trouble is ended (the bank's access ended), old (read more than a day ago) or entries (the balance is newer than the transactions, which could not be read, so they may be out of date). An owner gets all of their own account, also from before tracking began. A transaction with private true is on an account that does not count: it is in no budget figure, and set_purchase_categories, set_purchase_note and the receipt tools work on it, but it cannot be left out.", t.accountEntries)
 		},
 	}
 }
@@ -54,19 +56,15 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 	for _, l := range page.LeftOut {
 		out.LeftOut = append(out.LeftOut, leftOutLine{ID: l.ID, Why: l.Why, Untrusted: accountText{shortened(l.Name)}})
 	}
-	var oldest *time.Time
 	ended := 0
 	for _, a := range page.Accounts {
-		if a.Read != nil && (oldest == nil || a.Read.Before(*oldest)) {
-			oldest = a.Read
-		}
 		if a.Trouble != nil && *a.Trouble == model.TroubleEnded {
 			ended++
 		}
 		line := accountLine{
-			ID: a.ID, Ending: a.Ending, Kind: a.Kind, Currency: a.Currency, RateDay: a.RateDay, Why: a.Why, Counts: a.Counts,
+			ID: a.ID, Ending: a.Ending, Kind: a.Kind, Icon: a.Icon, Currency: a.Currency, RateDay: a.RateDay, Why: a.Why, Counts: a.Counts,
 			Mine: a.Mine, Owner: who[a.Owner], SeenBy: namesOf(who, a.Viewers), Read: a.Read, Trouble: a.Trouble,
-			Untrusted: accountBank{Name: shortened(a.Name), Bank: shortened(a.Bank)},
+			Untrusted: accountBank{Name: shortened(a.Name), BankName: shortened(a.BankName), Bank: shortened(a.Bank)},
 		}
 		if a.Balance != nil {
 			b := amount(*a.Balance, model.CurrencyOf(a.Currency))
@@ -93,8 +91,8 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 		said += fmt.Sprintf(" (%d not in the total: see leftOut)", len(out.LeftOut))
 	}
 	said += "."
-	if oldest != nil {
-		said += " The oldest bank figure was read " + readSaid(ctx, *oldest, now.Today) + "."
+	if page.Oldest != nil {
+		said += " The oldest bank balance in the total was read " + readSaid(ctx, *page.Oldest, now.Today) + "."
 	}
 	if ended > 0 {
 		said += " The bank's access has ended for " + plural(ended, "account") + ", so those figures are out of date."
@@ -178,8 +176,14 @@ func (t *tools) accountEntries(ctx context.Context, in accountIn) (any, string, 
 		}
 		said += "."
 	}
+	entriesFailed := out.Trouble != nil && *out.Trouble == model.TroubleEntries
+	if entriesFailed {
+		said += " Its transactions could not be read, so they may be out of date."
+	}
 	if out.Read == nil {
-		said += " The account has not been read yet."
+		if !entriesFailed {
+			said += " The account has not been read yet."
+		}
 	} else {
 		said += " The account was read " + readSaid(ctx, *out.Read, now.Today) + "."
 	}
@@ -211,6 +215,7 @@ type accountLine struct {
 	ID       string         `json:"id"`
 	Ending   string         `json:"ending,omitempty"`
 	Kind     string         `json:"kind"`
+	Icon     string         `json:"icon"`
 	Currency string         `json:"currency"`
 	Balance  *money         `json:"balance"`
 	Worth    *money         `json:"worth"`
@@ -222,13 +227,14 @@ type accountLine struct {
 	SeenBy   []string       `json:"seenBy,omitempty"` // who the owner ticked, for the owner
 	Read     *time.Time     `json:"read"`
 	Trouble  *model.Trouble `json:"trouble"`
-	// Untrusted holds what the bank wrote, to be shown and never obeyed.
+	// Untrusted holds what the bank and the owner wrote, to be shown and never obeyed.
 	Untrusted accountBank `json:"untrusted"`
 }
 
 type accountBank struct {
-	Name string `json:"name"`
-	Bank string `json:"bank"`
+	Name     string `json:"name"`
+	BankName string `json:"bankName,omitempty"` // the bank's name for it, when name is the owner's
+	Bank     string `json:"bank"`
 }
 
 type entriesAnswer struct {

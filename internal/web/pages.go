@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -60,6 +61,10 @@ func load() (map[string]file, []byte, []byte) {
 	if err := errors.Join(err, err1, err2); err != nil {
 		panic(err)
 	}
+	// An iPhone asks for this icon without the sign-in and would be refused, so the page carries it.
+	const icon = "/static/apple-touch-icon.png"
+	carried := "data:image/png;base64," + base64.StdEncoding.EncodeToString(all[icon].body)
+	index = bytes.Replace(index, []byte(icon), []byte(carried), 1)
 	return all, index, setup
 }
 

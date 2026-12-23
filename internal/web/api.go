@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/growth"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
 )
@@ -54,6 +55,8 @@ var conflicts = []struct {
 	{model.ErrNameTaken, model.ProblemNameTaken},
 	{model.ErrTokenUsed, model.ProblemUsed},
 	{model.ErrTokenVoid, model.ProblemVoid},
+	{model.ErrUnitsFixed, model.ProblemUnitsFixed},
+	{model.ErrTickerFixed, model.ProblemTickerFixed},
 }
 
 // told is the problem that says what an error is, nil for one of the app's own.
@@ -89,7 +92,19 @@ func told(err error) *problem {
 // fail answers an error under /api. Only the app's own errors are logged, by their text, which holds no
 // amount, name or entry: those are never put in an error.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, errStranger) || errors.Is(err, view.ErrNobody) {
+	var short *growth.ShortSaleError
+	switch {
+	case errors.As(err, &short):
+		writeJSONStatus(w, http.StatusConflict, model.ShortSaleProblem{
+			Problem: model.Problem{Code: model.ProblemShortSale},
+			Sale:    model.ShortSale{ID: short.Sale.ID, Day: short.Sale.Day, Units: short.Sale.Units},
+			Held:    short.Held,
+		})
+		return
+	case errors.Is(err, growth.ErrTooLarge):
+		writeProblem(w, http.StatusBadRequest, model.ProblemTooLarge, "")
+		return
+	case errors.Is(err, errStranger), errors.Is(err, view.ErrNobody):
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -97,7 +112,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, p.status, p.Code, p.Field)
 		return
 	}
-	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.log.Error("request failed", "method", r.Method, "path", loggedPath(r), "err", err)
 	writeProblem(w, http.StatusInternalServerError, model.ProblemInternal, "")
 }
 

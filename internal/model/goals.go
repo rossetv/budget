@@ -42,23 +42,23 @@ type Goal struct {
 	Purchase string // Entry.ID of the purchase it was bought as, or empty; read only, see GoalLink
 }
 
-// MoveKind is why money went into or out of a goal.
-type MoveKind string
+// GoalMoveKind is why money went into or out of a goal.
+type GoalMoveKind string
 
 const (
-	MoveSaved    MoveKind = "saved" // taken from a period's budget
-	MovePutIn    MoveKind = "put-in"
-	MoveLeftover MoveKind = "leftover"
-	MoveTakenOut MoveKind = "taken-out"
-	MoveReleased MoveKind = "released" // the goal was bought
-	MoveReturned MoveKind = "returned" // the goal was removed
+	MoveSaved    GoalMoveKind = "saved" // taken from a period's budget
+	MovePutIn    GoalMoveKind = "put-in"
+	MoveLeftover GoalMoveKind = "leftover"
+	MoveTakenOut GoalMoveKind = "taken-out"
+	MoveReleased GoalMoveKind = "released" // the goal was bought
+	MoveReturned GoalMoveKind = "returned" // the goal was removed
 )
 
 // GoalMove is one entry in the history of a goal's money. Moves are only ever added.
 type GoalMove struct {
 	Goal   int64
 	Day    Date
-	Kind   MoveKind
+	Kind   GoalMoveKind
 	Amount Cents // positive into the goal, negative out of it, never 0: with nothing saved there is no move
 	Person int64 // 0 for the app itself, and for a person since removed, whose Name stays
 	Name   string

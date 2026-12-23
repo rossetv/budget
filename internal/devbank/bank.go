@@ -64,7 +64,9 @@ type teller struct {
 	refuses bool
 	retryAt time.Time // zero when the refusal does not say
 	down    bool
-	delay   time.Duration
+	// noHistory fails a read that names no first day.
+	noHistory bool
+	delay     time.Duration
 }
 
 type approval struct {
@@ -134,6 +136,10 @@ func (b *Bank) Refuse(bank string, after time.Duration) {
 
 // GoDown fails every read of the bank's accounts.
 func (b *Bank) GoDown(bank string) { b.at(bank, func(t *teller) { t.down = true }) }
+
+// RefuseHistory fails from now on every read of the entries of the bank's accounts that asks for all of them,
+// and gives those from a day, and the balances, as before.
+func (b *Bank) RefuseHistory(bank string) { b.at(bank, func(t *teller) { t.noHistory = true }) }
 
 // SlowDown makes each read of one of the bank's accounts take this long.
 func (b *Bank) SlowDown(bank string, by time.Duration) { b.at(bank, func(t *teller) { t.delay = by }) }
@@ -362,6 +368,8 @@ type reading struct {
 	book    Ledger
 	place   int
 	balance string // the bank's code for the kind of balance it gives
+
+	noHistory bool
 }
 
 func (b *Bank) ofAccount(next func(http.ResponseWriter, *http.Request, reading)) http.HandlerFunc {
@@ -408,7 +416,7 @@ func (b *Bank) ofAccount(next func(http.ResponseWriter, *http.Request, reading))
 		if t.book.booked {
 			kind = "CLBD"
 		}
-		next(w, r, reading{uid: uid, book: t.book, place: place, balance: kind})
+		next(w, r, reading{uid: uid, book: t.book, place: place, balance: kind, noHistory: t.noHistory})
 	}
 }
 
@@ -461,6 +469,9 @@ func (b *Bank) transactions(w http.ResponseWriter, r *http.Request, read reading
 			return
 		}
 		at.From = day
+	} else if read.noHistory {
+		fail(w, http.StatusBadRequest, "ASPSP_ERROR", "the pretend bank does not give all its history")
+		return
 	}
 
 	found := []entry{}

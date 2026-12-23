@@ -54,12 +54,18 @@ func (s *Store) FirstLooks(ctx context.Context, round time.Time) (looks []model.
 	return looks, err
 }
 
-func (s *Store) SaveFirst(ctx context.Context, f model.FirstLook, p model.PriceRow) error {
+func (s *Store) SaveFirst(ctx context.Context, f model.FirstLook, p model.PriceRow, daily ...model.Close) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE assets SET first_asked = 1, first_listed_in = nullif(?, ''),
+		result, err := tx.ExecContext(ctx, `UPDATE assets SET first_asked = 1, first_listed_in = nullif(?, ''),
 				first_price = nullif(?, 0), first_day = nullif(?, '')
 			WHERE id = ? AND symbol = ? AND created = ? AND first_asked = 0`, p.Currency, p.Price, p.Day, f.Asset, f.Symbol, toMicros(f.Made))
-		return err
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		return addDaily(ctx, tx, f.Asset, daily)
 	})
 }
 

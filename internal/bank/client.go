@@ -184,7 +184,9 @@ func (c *Client) failure(resp *http.Response, raw []byte) error {
 		return fmt.Errorf("the bank does not give this account (status %d, %s): %w", resp.StatusCode, code, model.ErrUnreadable)
 	case code == "PSU_HEADER_NOT_PROVIDED":
 		return fmt.Errorf("the bank service turned the request down (status %d): %w", resp.StatusCode, errHeaders)
-	case resp.StatusCode >= 500, code == "ASPSP_ERROR", code == "ASPSP_TIMEOUT", resp.StatusCode == http.StatusRequestTimeout:
+	case code == "ASPSP_ERROR":
+		return fmt.Errorf("the bank failed (status %d): %w: %w", resp.StatusCode, model.ErrBankFailed, model.ErrUnavailable)
+	case resp.StatusCode >= 500, code == "ASPSP_TIMEOUT", resp.StatusCode == http.StatusRequestTimeout:
 		return fmt.Errorf("the bank service or the bank failed (status %d): %w", resp.StatusCode, model.ErrUnavailable)
 	}
 	if code != "" {

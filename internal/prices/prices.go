@@ -57,6 +57,8 @@ type Service struct {
 	// Only the loop uses this: the round, by when it began, in which a symbol, or an asset at its first look, was
 	// last told it came too soon.
 	retried map[string]time.Time
+	// Only the loop uses this: the round in which the source last failed a history call.
+	historyFailed time.Time
 	// refused is a key the source turned down since the round began, which the loop leaves alone until the
 	// next. Guarded by mu.
 	refused string
@@ -181,6 +183,18 @@ func (s *Service) KeepShown(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// series makes one call for a series of l, one of the source's methods, before the day of the round now falls in.
+func (s *Service) series(ctx context.Context, who caller, of func(context.Context, string, string, string, time.Time) ([]Close, error), l model.Listing, now time.Time) (closes []model.Close, err error) {
+	err = s.ask(ctx, who, func(key string) error {
+		got, err := of(ctx, key, l.Symbol, l.Currency, now)
+		for _, c := range got {
+			closes = append(closes, model.Close{Day: c.Day, Price: model.Micros(c.Price)})
+		}
+		return err
+	})
+	return closes, err
 }
 
 // quote asks for the last close of l before the day of the round now falls in.
@@ -373,10 +387,17 @@ func (s *Service) pass(ctx context.Context) {
 	}
 	done, err := s.round(ctx, first, k.Key, now)
 	if done {
-		err = errors.Join(err, s.firstLooks(ctx, k.Key, now))
+		var looked error
+		done, looked = s.firstLooks(ctx, k.Key, now)
+		err = errors.Join(err, looked)
 	}
 	if err != nil {
 		s.log.Error("a share price was not looked up", "err", err)
+	}
+	if done {
+		if err := s.histories(ctx, k.Key, now); err != nil {
+			s.log.Error("a share's price history was not looked up", "err", err)
+		}
 	}
 }
 
@@ -395,7 +416,7 @@ func (s *Service) round(ctx context.Context, first bool, key string, now time.Ti
 				return false, errors.Join(failed, err)
 			}
 		}
-		err := s.lookUp(ctx, row.Listing, now)
+		err := s.lookUp(ctx, row, now)
 		if noMore(ctx, err) {
 			return false, failed
 		}
@@ -429,21 +450,22 @@ func noMore(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || errors.Is(err, model.ErrNoPriceKey) || errors.Is(err, model.ErrNoLookups)
 }
 
-// firstLooks asks once for each holding made since the round began. The answer, or that none came, is that
-// holding's alone: given to another of the same symbol, it would tell its owner that somebody else holds it.
-func (s *Service) firstLooks(ctx context.Context, key string, now time.Time) (failed error) {
+// firstLooks asks once for each holding made since the round began, and says whether it came to the end of
+// them. The answer, or that none came, is that holding's alone: given to another of the same symbol, it would
+// tell its owner that somebody else holds it.
+func (s *Service) firstLooks(ctx context.Context, key string, now time.Time) (done bool, failed error) {
 	since := roundStart(now)
 	looks, err := s.store.FirstLooks(ctx, since)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, f := range looks {
 		if spare, err := s.spare(ctx, now); err != nil || !spare {
-			return errors.Join(failed, err)
+			return false, errors.Join(failed, err)
 		}
-		row, err := s.firstLook(ctx, f, now)
+		row, daily, err := s.firstLook(ctx, f, now)
 		if noMore(ctx, err) {
-			return failed
+			return false, failed
 		}
 		if err != nil {
 			failed = err
@@ -451,40 +473,150 @@ func (s *Service) firstLooks(ctx context.Context, key string, now time.Time) (fa
 		// Neither is the holding's own failure, so it goes on waiting; after a second "too soon" it does not.
 		if errors.Is(err, model.ErrKeyRefused) {
 			s.setRefused(key)
-			return failed
+			return false, failed
 		}
 		if errors.Is(err, model.ErrTooSoon) && !s.retried[f.Asset].Equal(since) {
 			s.retried[f.Asset] = since
-			return failed
+			return false, failed
 		}
-		if err := s.store.SaveFirst(ctx, f, row); err != nil {
-			return err
+		if err := s.store.SaveFirst(ctx, f, row, daily...); err != nil {
+			return false, err
 		}
 	}
-	return failed
+	return true, failed
 }
 
 // firstLook gives what the source lists the symbol in even when no price comes.
-func (s *Service) firstLook(ctx context.Context, f model.FirstLook, now time.Time) (model.PriceRow, error) {
+func (s *Service) firstLook(ctx context.Context, f model.FirstLook, now time.Time) (model.PriceRow, []model.Close, error) {
 	seen, ok := s.recall(f.Owner, f.Symbol, anyLookup)
 	l := seen.Listing
 	if !ok {
 		var err error
 		if l, err = s.find(ctx, byLoop, f.Symbol); err != nil {
-			return model.PriceRow{}, err
+			return model.PriceRow{}, nil, err
 		}
 	}
-	c, err := s.quote(ctx, byLoop, l, now)
-	return model.PriceRow{Listing: l, Price: model.Micros(c.Price), Day: c.Day}, err
+	daily, err := s.series(ctx, byLoop, s.src.DailySeries, l, now)
+	row := model.PriceRow{Listing: l}
+	if err == nil {
+		last := daily[len(daily)-1]
+		row.Price, row.Day = last.Price, last.Day
+	}
+	return row, daily, err
 }
 
-// spare says whether one more look leaves the next round what it needs of the same day's lookups, which start again
+// histories fetches the weekly and monthly closes that holdings lack, one holding after another, with what the
+// day's round leaves. Each holding's are asked for it alone, as what another of the same symbol has would tell of it.
+func (s *Service) histories(ctx context.Context, key string, now time.Time) (failed error) {
+	since := roundStart(now)
+	if s.historyFailed.Equal(since) {
+		return nil
+	}
+	due, err := s.store.HistoryDue(ctx, since)
+	if err != nil {
+		return err
+	}
+	for _, h := range due {
+		tried, more, err := s.history(ctx, key, h, now)
+		// The app is stopping: a call it cut off is no failure, and nothing more can be kept.
+		if ctx.Err() != nil {
+			return nil
+		}
+		// One failure stands for all, as a line for each would tell how many holdings there are.
+		if err != nil {
+			failed = err
+		}
+		if tried {
+			if err := s.store.MarkHistoryTried(ctx, h, now); err != nil {
+				return errors.Join(failed, err)
+			}
+		}
+		if !more {
+			break
+		}
+	}
+	return failed
+}
+
+// history fetches what one holding lacks. tried says that a call was made for it which waits for the next round
+// to be made again, and more that the next holding may have its turn.
+func (s *Service) history(ctx context.Context, key string, h model.HistoryLook, now time.Time) (tried, more bool, failed error) {
+	since := roundStart(now)
+	more = true
+	sourceFailed := false
+	for _, part := range []struct {
+		lacking bool
+		of      func(context.Context, string, string, string, time.Time) ([]Close, error)
+		save    func(context.Context, model.HistoryLook, []model.Close, time.Time) error
+	}{{h.Weekly, s.src.Weekly, s.store.SaveWeekly}, {h.Monthly, s.src.Monthly, s.store.SaveMonthly}} {
+		if !part.lacking {
+			continue
+		}
+		// Calls counted on the day of the next round are all the round's until it has had them.
+		if _, waiting := s.beforeRound(since); waiting {
+			more = false
+			break
+		}
+		closes, err := s.series(ctx, byLoop, func(ctx context.Context, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+			tried = true
+			return part.of(ctx, key, symbol, listedIn, now)
+		}, h.Listing, now)
+		if noMore(ctx, err) {
+			more = false
+			break
+		}
+		if err == nil {
+			if err = part.save(ctx, h, closes, now); err == nil {
+				continue
+			}
+		}
+		failed = err
+		if errors.Is(err, model.ErrUnknownSymbol) {
+			continue
+		}
+		// It may be this one series that cannot be had, so the holding's other one is still tried.
+		if errors.Is(err, model.ErrPriceSource) {
+			sourceFailed = true
+			continue
+		}
+		more = false
+		if errors.Is(err, model.ErrKeyRefused) {
+			s.setRefused(key)
+		}
+		if errors.Is(err, model.ErrTooSoon) {
+			// One more try on a later look, unless the source has already failed this holding.
+			if retry := h.Asset + " history"; !sourceFailed && !s.retried[retry].Equal(since) {
+				s.retried[retry], tried = since, false
+			} else {
+				sourceFailed = true
+			}
+		}
+		break
+	}
+	// A source that fails would take every call of the day, one holding after another.
+	if sourceFailed {
+		s.historyFailed, more = since, false
+	}
+	return tried, more, failed
+}
+
+// A look at a holding's price takes two calls at most, the search and the price.
+const lookCalls = 2
+
+// beforeRound gives the day a call made now is counted on, and whether a round after the one that began at since
+// is still to come on it. The clock says it, as a pass may run past midnight, or sleep through more than a day.
+func (s *Service) beforeRound(since time.Time) (day model.Date, waiting bool) {
+	day = model.DateOf(s.now().UTC())
+	return day, day != model.DateOf(since)
+}
+
+// spare says whether a look leaves the next round what it needs of the same day's lookups, which start again
 // at midnight. Without it, a round caught up at night, or holdings added then, would keep the round at 06:00 from
 // asking, and prices a day behind.
 func (s *Service) spare(ctx context.Context, now time.Time) (bool, error) {
 	since := roundStart(now)
-	day, next := model.DateOf(now.UTC()), since.AddDate(0, 0, 1)
-	if model.DateOf(next) != day {
+	day, waiting := s.beforeRound(since)
+	if !waiting {
 		return true, nil
 	}
 	left, err := s.store.LoopLookupsLeft(ctx, day)
@@ -495,11 +627,11 @@ func (s *Service) spare(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	coming, err := s.store.HeldSymbols(ctx, next)
+	coming, err := s.store.HeldSymbols(ctx, since.AddDate(0, 0, 1))
 	if err != nil {
 		return false, err
 	}
-	need := 2 // the search and the price of the one look
+	need := lookCalls
 	for _, row := range coming {
 		added := row.AskedAt.IsZero() && !slices.ContainsFunc(due, func(d model.PriceRow) bool { return d.Symbol == row.Symbol })
 		if added {
@@ -551,9 +683,11 @@ func (s *Service) notePriced(ctx context.Context, since time.Time) error {
 	return s.store.SetPriceKey(ctx, k)
 }
 
-// lookUp gets one price for the round and keeps it for every holder. A symbol whose listing is not known is searched
-// for first, as only the search says whether it is listed in pence.
-func (s *Service) lookUp(ctx context.Context, l model.Listing, now time.Time) error {
+// lookUp gets one symbol's daily closes for the round: the last is the price every holder sees, and all go to
+// each holding the round is for. A symbol whose listing is not known is searched for first, as only the search
+// says whether it is listed in pence.
+func (s *Service) lookUp(ctx context.Context, kept model.PriceRow, now time.Time) error {
+	l := kept.Listing
 	if l.Currency == "" {
 		var err error
 		if l, err = s.find(ctx, byRound, l.Symbol); err != nil {
@@ -563,13 +697,25 @@ func (s *Service) lookUp(ctx context.Context, l model.Listing, now time.Time) er
 			return err
 		}
 	}
-	c, err := s.quote(ctx, byRound, l, now)
+	daily, err := s.series(ctx, byRound, s.src.DailySeries, l, now)
 	if err != nil {
 		return err
 	}
+	if err := s.store.SaveDaily(ctx, l.Symbol, roundStart(now), daily); err != nil {
+		return err
+	}
+	last := daily[len(daily)-1]
+	// A source that has lost its latest days does not take the price back to an older one.
+	if last.Day < kept.Day {
+		if err := s.store.MarkAsked(ctx, l.Symbol, now); err != nil {
+			return err
+		}
+		// It still counts: had the symbol no kept price, the same answer would.
+		return s.notePriced(ctx, roundStart(now))
+	}
 	// Answered as of the round's start: an answer that comes late is no one's who was added since then.
 	if err := s.store.SavePrice(ctx, model.PriceRow{
-		Listing: l, Price: model.Micros(c.Price), Day: c.Day, AskedAt: now, AnsweredAt: roundStart(now),
+		Listing: l, Price: last.Price, Day: last.Day, AskedAt: now, AnsweredAt: roundStart(now),
 	}); err != nil {
 		return err
 	}

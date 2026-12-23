@@ -100,11 +100,18 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/accounts/{id}` | site | person | | `AccountPage`; 404 |
 | `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); 400 with field `before`; 404 |
 | `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
+| `PATCH /api/accounts/{id}` | site | the account's owner | `{"name", "icon"}`, either or both | 204; 400 `bad-request` with field `name` or `icon`, or an empty field with neither; 404 for an account that is not the person's. See [Names and icons](#names-and-icons) |
+| `PATCH /api/cards/{last4}` | site | admin | `{"name"}` | 204; 400 with field `last4` for anything but four digits, or `name` |
 | `PUT /api/accounts/{id}/owner` | site | admin | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the admin's and the person a member |
 | `GET /api/currencies` | site | person | | the codes a thing kept by hand can be offered in: those of the newest rates kept, `KZT` and the person's own |
 | `POST /api/assets` | site | person | `AssetInput` | `{"id"}`; 400 with field `name`, `kind`, `currency` (no rate for it), `amount`, `units`, `price`, `symbol` or `exchange` |
-| `PUT /api/assets/{id}` | site | the owner | `AssetInput` | 204; 400 as for `POST`; 404 |
-| `DELETE /api/assets/{id}` | site | the owner | | 204; 404 |
+| `PUT /api/assets/{id}` | site | the owner | `AssetInput` | 204; 400 as for `POST`; 404; 409 `units-fixed` or `ticker-fixed`, see [Shares](#shares) |
+| `DELETE /api/assets/{id}` | site | the owner | | 204; 404. Its purchases and sales go with it |
+| `GET /api/assets/{id}` | site | the owner or a ticked person | | `HoldingPage` of shares; `own` is null for anybody but the owner; 404 |
+| `POST /api/assets/{id}/moves` | site | the owner | `{"moves": [{kind, day, units, price, fee}], "skip_known": bool, "dry": bool}` | `HoldingChange`; see [Shares](#shares) for this and the next three |
+| `PUT /api/assets/{id}/moves/{move}` | site | the owner | `{"move": {kind, day, units, price, fee}, "dry": bool}`, the whole move | `HoldingChange` |
+| `DELETE /api/assets/{id}/moves/{move}` | site | the owner | `{"dry": bool}`; a body is required, `{}` will do | `HoldingChange` |
+| `PUT /api/assets/{id}/count` | site | the owner | `{"units", "day", "dry": bool}` or `{"clear": true, "dry": bool}` | `HoldingChange` |
 | `PUT /api/assets/{id}/viewers` | site | the owner | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404, also for an unknown person; 409 `changed` |
 | `GET /api/tickers?q=…` | site | person | | the `Listing`s found; `q` is 1 to 64 characters, 400 with field `q`; refusals as below |
 | `GET /api/tickers/price?symbol=…` | site | person | | a `Quote`, which is not stored; 400 with field `symbol`; refusals as below |
@@ -142,7 +149,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/claim` | site | anyone until claimed | `ClaimRequest` | 204 |
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
-| `/mcp` | mcp | person | | Claude's tools: reads, writes (admin-only for the budget, tracking start and counted accounts), and `refresh_from_bank`, which is `Reader.Refresh` with no visitor, answered with `get_budget` once the read is over or, after 60 seconds, as it stands while the read goes on |
+| `/mcp` | mcp | person | | Claude's tools: reads, writes (admin-only for the budget, tracking start, counted accounts and card names), and `refresh_from_bank`, which is `Reader.Refresh` with no visitor, answered with `get_budget` once the read is over or, after 60 seconds, as it stands while the read goes on |
 
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
@@ -155,8 +162,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - What a person may not see answers as something that does not exist, on every path that takes an id.
 - A member removed (`DELETE /api/people/{id}`) takes their plan and the things they kept by hand. Their
   accounts go back to the admin: one that counts stays as it is, the others lose the notes, receipts and
-  categories on their entries. Goals and the money in them stay: one left with no owner is the admin's, and its
-  history keeps the name.
+  categories on their entries, and the names and icons their owner gave them. Goals and the money in them stay:
+  one left with no owner is the admin's, and its history keeps the name.
 - The insights figures are the household's, without who paid, and each purchase listed carries its `id`; `/api/insights/day` answers 403 `out-of-reach` for a day before the person's look-back, as `Period` does.
 - A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
 - A week in the insights is the budget period while the budget runs by the week, else Monday to Sunday.
@@ -189,12 +196,13 @@ only for `/api/banks` and `/api/connect`. For each bank:
 | The bank | What is stored | What the page shows |
 |---|---|---|
 | answers | the read, and `Try` cleared | fresh figures |
-| refuses | the accounts it answered for before, and `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none. It holds for reading accounts only: the admin can still list banks, connect and renew | the old figures, and `nextTry` if they are the oldest |
+| refuses | the accounts it answered for before, with the entries of one whose balance alone it refused in the read that found it refuses full history, and `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none. It holds for reading accounts only: the admin can still list banks, connect and renew | the old figures, and `nextTry` if they are the oldest |
 | leaves an account unread or without a usable balance, and comes back whole for no account that counts | what it gave, and `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
 | cannot be reached for some accounts, and comes back whole for one that counts | the others, and `Try` cleared | for those, the old figures and their age |
 | ends access | the accounts it answered for before, and `Ended` | `disconnected` when an account that counts is behind it, otherwise a line for the admin only |
 | answers, but not for one account | that account's `State`, `unreadable`, and the others | for an account that counts, `unusable` to the admin |
 | gives an account's entries but no usable balance | the entries (`AccountRead.NoBalance`), with `Try` as in the two rows above; the balance stays with its own time, `Account.BalanceRead` | the new purchases, and the balance with its own age |
+| gives an account's balance but its entries cannot be read | the balance alone, as `Account.Shown` (`AccountRead.NoEntries`), with `Try` as for one left unread | Accounts shows the new balance, with `trouble` `entries`; the budget keeps the last balance that came with entries |
 | is not asked: before `NextTry`, once ended, or with no account it can be asked about | nothing | the old figures |
 
 Accounts that do not count are read with the others, after those that count, entries and balance (one in
@@ -202,6 +210,10 @@ several currencies has no balance). Where a bank has both, those that do not cou
 while somebody waits, and their failure is theirs alone. Each account is read from 14 days
 before its last read, or before its oldest entry not booked if that is older, and over all the history the
 bank gives when it has not been read since it was ticked or unticked, or that day lies over 80 days back.
+
+A bank that fails when asked for all of it (`ErrBankFailed`) is asked for the last 90 days instead. If that
+answers, the account keeps `FullRefused` until its bank is approved again, and is asked for 90 days wherever
+all would be. Stored booked entries stay; one not booked that is older than the read goes.
 
 The accounts of a read that were ticked or unticked, or came to be read through another approval, while it ran
 are left out of it, and the rest is saved; the admin's change then reads that bank again. A renewal or a
@@ -220,9 +232,27 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   and its age shows. The app never ticks one by itself, not even the only one there is.
 - A ticked or unticked account is not in the figures until its next read (`Account.InFigures`), which takes
   its whole history again.
-- Disconnecting deletes the bank's session, its accounts that no other approval reaches, and their entries,
-  traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it back, and the bank then needs
-  approving again.
+- Disconnecting deletes the bank's session, its accounts that no other approval reaches, with their names and
+  icons, and their entries, traces and moves. What `Rules.Keep` gives is saved first. Only a copy brings it
+  back, and the bank then needs approving again.
+
+## Names and icons
+
+- An account's owner gives it a name (1 to 30 characters) and one of `AccountIcons` (`card`, the default,
+  `bank`, `piggy`, `wallet`, `cash`, `house`, `car`, `plane`, `cart`, `bag`, `bolt`, `gift`, `heart`, `star`,
+  `paw`, `fork`, `cup`, `bus`, `book`, `phone`, `music`). An empty name, or the bank's own, gives the bank's back.
+  The page takes no empty `icon`; `rename_account` takes it as `card`.
+- Who sees the account sees both. Anyone else, the admin included, gets the bank's name and no icon.
+- On an account row, an account page and `AccountChoice`, `name` is the one to show, `bank_name` (the bank's
+  short name) is there only while `name` is the owner's, and `icon` only for who may see the account.
+  A `Purchase` has `accountIcon`, absent for `card`. A plan line, a repeat and a gone account have the name only.
+- The admin names a card by its last four digits, so the name stays when the card changes hands, and two cards
+  with the same digits share it. It is 1 to 30 characters. An empty name removes it, as does the label the card
+  has without one. `ways[]`, `olderWays[]` and `purchase.way` carry `name` only when there is
+  one.
+- `trouble` `entries`, on an account: its balance was read after its entries, which could not be. `read` is
+  then when entries were last read, or null. Accounts and its total use the newest balance, the budget the one
+  that came with entries. A balance itself over 24 hours old is `old` instead, with `read` its own time.
 
 ## Who sees what
 
@@ -275,6 +305,37 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A refused key is left alone until the next round. A failed lookup leaves the last price with its day, and a
   price in another currency than the holding's is not used. Pence (`GBX`) are kept as pounds.
 - The source is sent the key, the searched text, symbols and nothing else of the household.
+- A holding's closes are its own, never shared by symbol. Each round keeps the source's daily series (about 100
+  trading days) on every holding of the symbol made before the round. The weekly and monthly series are fetched
+  once for each holding, one call each, from what the round and new holdings leave of the 15; and again when
+  days are missing between the closes kept and a new daily series. Another symbol or currency drops the closes.
+
+## Shares
+
+- Units are in 1e-8, prices in 1e-6, money in cents of the holding's currency, percentages in hundredths
+  (`AssetRow.worth` stays in the list's currency). Percentages are rounded to a tenth of a percent.
+  `kind` is `buy` or `sell`; an `id` sent inside a move is ignored.
+- These writes need `Content-Type: application/json`, `DELETE` included, and refuse unknown keys. `dry` saves nothing.
+- The typed count is how many units there were at the end of its day. A move on or before that day only explains
+  it, unless the dated units then pass the count and are the total;
+  a later one changes the total. Sales take the oldest units first, purchases of a day before its sales.
+- `skip_known` leaves out a row with the kind, day and units of a move already there (not of another row), and
+  names it in `known`. A holding takes 2000 moves at most, a request 500.
+- A holding with moves keeps its kind, currency and symbol, but the symbol may be left out, to type the price.
+  Its `units` are left out or 0; any other value, even the count's own, is 409 `units-fixed`.
+- `own.count.covered` says the purchases account for the count: there is a purchase, and the dated units left at the
+  end of the count day reach it, or all but under 0.001.
+- A month, a year or the last 12 months is left out when no close falls in it, when the close it starts from is over
+  10 days before it, or when it has ended and its last close is over 10 days before its end.
+- `AssetRow.growth` is only in the owner's answers, and null without dated units.
+- Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
+
+| Refusal | When |
+|---|---|
+| 404 `not-found` | no such holding or move, a stranger, or a viewer writing |
+| 400 `bad-request` | `field` is `moves.<row>.<kind, day, units, price or fee>`; `moves` alone for none or too many; the plain name when changing one move or the count. A wrong JSON type names no row |
+| 400 `too-large` | the figures would be too large to sum (413 `too-large` is a body over 64 KiB) |
+| 409 `short-sale` | a sale would be left without its units; `sale` is `{id, day, units}` (`id` empty for one being added), `held` what there was |
 
 ## The plan
 
@@ -410,8 +471,15 @@ with a look-back limit sees. Goal amounts carry no `inAccount`.
 ## Claude and accounts
 
 `list_accounts`, `list_account_transactions`, `find_ticker`, `add_asset`, `change_asset`, `remove_asset`,
-`get_plan`, `list_repeating_payments_for_plan`, `list_plan_line_payments`, `add_plan_lines`,
-`change_plan_line`, `remove_plan_line` and `tick_plan_line` answer for the person alone, as the pages do.
+`get_plan`, `list_repeating_payments_for_plan`, `list_plan_line_payments`, `add_plan_lines`, `change_plan_line`,
+`remove_plan_line`, `tick_plan_line`, `rename_account`, `get_shares`, `add_share_moves`, `change_share_move`,
+`remove_share_move` and `set_share_count` answer for the person alone, as the pages do.
+`add_share_moves` skips the rows already there unless it is given `addEqual`, and the four share writes take `preview`.
+`change_asset` refuses typed units on a holding with purchases or sales.
+`rename_account` takes a `name`, an `icon` or both, for an account the person owns; `rename_card` is the
+admin's, takes `last4` and `name`, and refuses digits that have no name and are on no card listed. Both answer
+with before and after. `list_accounts` gives each account's `icon`, `untrusted.bankName` beside an owner's name
+and `trouble` `entries`; a card's name is `untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, as `ticks_off` and `rate_day` above.
@@ -481,7 +549,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipt` (the address of its photo with a version, empty when none). `receiptKind` is `photo`, `pdf` or empty. `categorySet` says who set the category shown: `person`, `claude`, `rule`, `frozen` (pinned for the merchant), `shop` (the shop's or payer's default shows) or `none`. A purchase with its own category row reads that row's setter, even when its category does not fit the flow and none shows; with no own row it reads `shop` or `none`, and a top-up reads `none` even while the allowance category shows. It has no `ownCategory` or `merchantCategoryId`.
 - A pending purchase's category, note and receipt follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads; a hold the bank cancels loses them after that.
-- Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, and `receiptKind`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
+- Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, and `receiptKind`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `cardName`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 - `spending_overview` (`range` `week` or `month`, optional `date`) and `spending_breakdown` (`range`, `by` `category` or `place`; `hidden` says only part of the range is counted) answer as Trends does. `find_purchases` takes `no_merchant`. `spending_trends` by `week` means budget periods, and marks approximate budgets. For the admin, `preview_budget_change` says what `change_budget` or `set_tracking_start` would do and changes nothing; with goals that save, `goals` holds the first period they can save from, what they would take of its budget and what is left to spend; `read_settings` gives no key, code or email address, leaves out accounts the admin may not see and always says Settings may list more.
 - Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude writes them with `set_purchase_note`, `attach_receipt` and `remove_receipt`.
 - `set_purchase_categories` takes a category id, `none` or `shop` (follow the shop's default again) for each purchase and changes only that purchase, never a shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.

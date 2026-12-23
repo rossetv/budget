@@ -5,8 +5,11 @@ What budget cannot do, or does in a way that may surprise you.
 | About | Know that |
 |---|---|
 | Banks | Only one has been tried for real: Revolut, in euros. Others may be recognised less well. |
-| History | The first read brings about 90 days. It grows from there. |
+| History | The first read brings about 90 days. It grows from there. A bank that refuses an account's full history gives 90 days. |
 | Fresh figures | Most banks allow four reads a day when nobody is waiting. A bank that refuses is left alone for a while. |
+| Missing transactions | A balance can be newer than them. Accounts shows it with a note; the budget keeps the last one that came with them. |
+| Names | Disconnecting a bank removes its accounts' names and icons. Removing a member clears those of their private accounts. |
+| Card names | Two cards with the same last four digits share one. |
 | Currency | The accounts that count must share one. You can view amounts in euros, dollars, pounds or tenge. |
 | Cards and loans | They are in no total, if the bank marks them as such. |
 | Finding your budget | It needs the same transfer three times, so a monthly one takes about 3 months. Until then, set it by hand. |
@@ -19,7 +22,14 @@ What budget cannot do, or does in a way that may surprise you.
 | Goals | Saved money stays in the bank. If you move it to an account that does not count, take it out of the goal too. |
 | Buying a goal | The purchase counts as spending until you mark the goal bought and pick it. |
 | Goals and currency | If the budget moves to another currency, goals in the old one stop saving until it moves back. |
-| Share prices | They are the last market close, for 15 different tickers a day. |
+| Share prices | They are the last market close, for 15 different tickers a day. A holding added once the day's lookups are used up gets its first price the next morning. |
+| Price history | Older days have one close a week. About the last 100 trading days, and every day from now on, have each close. The price filled in for an old purchase is that week's or the week before's, with its day. |
+| Waiting for history | It takes two of the app's 15 daily lookups a holding, after the day's prices: a few holdings are ready in a day or two, ten different tickers in about a week, and with 15 or more it does not come. |
+| Share growth | Prices are as traded: dividends are not counted, and a unit split shows as a jump. A fund's first year is not in the list by year, nor is a month or year with no close near its start or end. The Worth chart needs two closes since your first purchase. |
+| Pasted days | One such as 03/04/2026 can be read two ways, so check the rows. |
+| Units typed earlier | Those from before purchases could be entered count as typed on the day of the update (UTC). A purchase dated up to then does not raise the total, unless the units dated by then come to more than the count, and a correction can change past figures. |
+| Purchases and sales | 2000 a holding at most, 500 in one request. |
+| Shares priced by hand | No price chart and no growth by year or month. A holding with purchases that you switch to a typed price loses its chart and cannot go back. |
 | Tracking start | It hides earlier purchases from the shared budget and deletes nothing. |
 | Time zone | Without one in your profile, Claude counts days in UTC. |
 | Language | English only. |

@@ -8,6 +8,8 @@ import (
 
 var (
 	ErrNotFound      = errors.New("not found")
+	ErrTickerFixed   = errors.New("the ticker and the currency stay while there are purchases or sales")
+	ErrUnitsFixed    = errors.New("the units cannot be typed while there are purchases or sales")
 	ErrClaimed       = errors.New("the site already has an admin")
 	ErrAdminFixed    = errors.New("the admin cannot be removed or given another address here")
 	ErrNotShown      = errors.New("what counts has changed since the read began")
@@ -16,6 +18,7 @@ var (
 	ErrRefused       = errors.New("the bank refused: too many reads")
 	ErrAccessEnded   = errors.New("the bank's access has ended")
 	ErrUnavailable   = errors.New("the bank cannot be reached")
+	ErrBankFailed    = errors.New("the bank itself failed") // always wrapped together with ErrUnavailable
 	ErrUnreadable    = errors.New("the bank does not let this account be read")
 	ErrNotApproved   = errors.New("the approval was cancelled")
 	ErrUnknownReturn = errors.New("this is not the answer to an approval just started")
@@ -46,11 +49,33 @@ type RefusedError struct{ RetryAt time.Time }
 func (e *RefusedError) Error() string { return ErrRefused.Error() }
 func (e *RefusedError) Unwrap() error { return ErrRefused }
 
+// MoveStore keeps the purchases and sales of shares, and the typed count beside them.
+type MoveStore interface {
+	// EditLedger lets edit change the ledger of the person's own shares and saves the difference, all of it or
+	// none, and nothing when dry. A move without an ID is new and is given one, in a dry run too. An ID that is not
+	// of this holding, and a holding that is not the person's own shares, are ErrNotFound.
+	EditLedger(ctx context.Context, person Person, asset string, dry bool, edit func(*ShareLedger) error) error
+	// Ledgers gives, by asset id, the ledger of every holding of shares the person may see. That of somebody
+	// else's holding is only for working out the units held.
+	Ledgers(ctx context.Context, person Person) (map[string]ShareLedger, error)
+}
+
+// CloseStore reads the closing prices kept for a holding, for its owner and those it is shared with; ErrNotFound
+// for anybody else.
+type CloseStore interface {
+	// Closes gives them oldest first.
+	Closes(ctx context.Context, person Person, asset string) ([]Close, error)
+	// HasHistory says whether the weekly and the monthly closes were both saved.
+	HasHistory(ctx context.Context, person Person, asset string) (bool, error)
+}
+
 // Store is the app's own copy of everything. Each method is one transaction. A function given to it runs
 // inside that transaction, so it must not call the store.
 type Store interface {
 	SightStore
 	AssetStore
+	MoveStore
+	CloseStore
 	PriceStore
 	PlanStore
 
@@ -74,6 +99,10 @@ type Store interface {
 	SavePicture(ctx context.Context, id int64, jpeg []byte) error
 	// Owners holds only what belongs to a member. Everything missing from it is the admin's.
 	Owners(ctx context.Context) (map[Way]int64, error)
+	// NameCard gives the card ending in these four digits a name of its own; "" removes it.
+	NameCard(ctx context.Context, last4, name string) error
+	// CardNames holds the cards that have a name, by their last four digits.
+	CardNames(ctx context.Context) (map[string]string, error)
 
 	Ledger(ctx context.Context) (Ledger, error)
 	// SaveApproval takes in a new bank when connection is 0, and renews that connection otherwise, which
@@ -84,8 +113,9 @@ type Store interface {
 	SaveTry(ctx context.Context, connection int64, t Try) error
 	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked
 	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
-	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
-	// removed, and only a booked one updates it. Of a left-out account it keeps traces too. It sets LastTry
+	// that is not booked, then adds those of the read, updating by Entry.Key.
+	// A booked entry is never removed, and only a booked one updates it. Of an account read with NoEntries it
+	// saves the state and the shown balance alone. Of a left-out account it keeps traces too. It sets LastTry
 	// and clears the rest of Try. It gives the entries new in the read that have no category row of their
 	// own once the read is saved, which leaves out a hold's entry that took the hold's row as it booked.
 	SaveRead(ctx context.Context, r Read) ([]EntryKey, error)
@@ -434,6 +464,7 @@ func (s Spending) Income() Cents {
 type View interface {
 	AccountsView
 	AssetsView
+	HoldingView
 	PlanView
 	RepeatsView
 

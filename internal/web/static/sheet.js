@@ -1018,6 +1018,8 @@
             'span',
             h('b', income ? `Into ${p.account || 'your account'}` : person.name),
             h('small', [date, p.time].filter(Boolean).join(', ')),
+            // Beside the digits a long name would crowd out the date.
+            p.way.name && h('small', p.way.name),
           ),
           h('span.how', paidWith(p)),
         ),

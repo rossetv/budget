@@ -181,9 +181,12 @@ type Purchase struct {
 	Way       Way       `json:"way"`
 	Network   string    `json:"network"` // as Card.Network
 	Account   string    `json:"account"` // the name of the account it was paid from
-	Original  *Original `json:"original"`
-	BankText  string    `json:"bankText"` // empty when it says the same as the shop's own name
-	IBAN      string    `json:"iban"`     // the other side's
+	// AccountIcon is that account's drawing, one of AccountIcons; absent for the card.
+	AccountIcon string    `json:"accountIcon,omitempty"`
+	AccountHash string    `json:"-"` // Account.Hash, for matching
+	Original    *Original `json:"original"`
+	BankText    string    `json:"bankText"` // empty when it says the same as the shop's own name
+	IBAN        string    `json:"iban"`     // the other side's
 	// Category and CategoryID are the category it shows: its own, else the one remembered for its merchant.
 	// Both empty and 0 when it has none.
 	Category   string `json:"category"`
@@ -264,8 +267,9 @@ type OwnedWay struct {
 // OlderWay is a card used only before the tracking start, so that the digits of one typed in can say whose it is.
 type OlderWay struct {
 	Last4   string `json:"last4"`
-	Network string `json:"network"` // empty when not known
-	Person  int64  `json:"person"`  // who has it: the admin when it was given to nobody
+	Name    string `json:"name,omitempty"` // as Way.Name
+	Network string `json:"network"`        // empty when not known
+	Person  int64  `json:"person"`         // who has it: the admin when it was given to nobody
 }
 
 // Settings answers GET /api/settings.
@@ -302,6 +306,7 @@ type BudgetEntry struct {
 	Pick     string      `json:"pick"`   // RegularTransfer.ID, as stored: empty for one set by hand, and for a matched one that leaves the choice to the app; "gone" for an old frozen budget whose transfer is lost
 	Amount   *Cents      `json:"amount"` // set by hand: the amount; matched: the latest transfer it follows by its last day or today, null when there is none
 	Source   string      `json:"source"` // matched: RegularTransfer.From of that transfer; otherwise empty
+	Account  string      `json:"-"`      // RegularTransfer.Account of that transfer
 	Currency Currency    `json:"currency"`
 	Rhythm
 	Periods int `json:"periods"` // how many periods it has covered so far, cut short ones included; 0 for a later one
@@ -331,11 +336,14 @@ type RegularTransfer struct {
 	ID     string `json:"id"` // the same each time it is worked out, and made by internal/rules alone
 	Amount Cents  `json:"amount"`
 	Rhythm
-	From   string `json:"from"`   // in the bank's words, or empty
+	From   string `json:"from"`   // the bank's words, or the owner's name for Account to who may see it; or empty
 	Own    bool   `json:"own"`    // from a left-out account of the owner's
 	Last   Date   `json:"last"`   // when it last came
 	Choice bool   `json:"choice"` // what the app would choose by itself: at most one, and always an own one
 	InUse  bool   `json:"inUse"`  // the budget now: at most one, and none while the budget is set by hand
+
+	// Account is the Account.Hash of the account From names, "" when it is not one of the person's own.
+	Account string `json:"-"`
 }
 
 type BankStatus struct {
@@ -355,14 +363,16 @@ type GoneAccount struct {
 }
 
 type AccountChoice struct {
-	ID       string       `json:"id"` // Account.Hash
-	Name     string       `json:"name"`
+	ID   string `json:"id"` // Account.Hash
+	Name string `json:"name"`
+	AccountLook
 	Kind     AccountKind  `json:"kind"`
 	Ending   string       `json:"ending"`   // the number's last four characters, or empty
 	Currency string       `json:"currency"` // empty for an account in several, which cannot be ticked
 	State    AccountState `json:"state"`    // only an open one can be ticked
 	Counts   bool         `json:"counts"`
-	// Owner is the Person.ID of an account that is not the admin's, of which only the id, name and Counts are given besides.
+	// Owner is the Person.ID of an account that is not the admin's, of which only the id, name and Counts are given besides,
+	// and the AccountLook where the admin may see it.
 	Owner int64 `json:"owner,omitempty"`
 }
 
@@ -538,8 +548,11 @@ const (
 	ProblemSameDay     ProblemCode = "same-day"      // 409 with Field "first": another budget begins on that day
 	ProblemOnlyBudget  ProblemCode = "only-budget"   // 409, the only budget cannot be removed
 	ProblemNameTaken   ProblemCode = "name-taken"    // 409, another category has that name
+	ProblemUnitsFixed  ProblemCode = "units-fixed"   // 409, units typed over purchases or sales
+	ProblemTickerFixed ProblemCode = "ticker-fixed"  // 409, another ticker or currency under purchases or sales
+	ProblemShortSale   ProblemCode = "short-sale"    // 409, a ShortSaleProblem
 	ProblemNotPicture  ProblemCode = "not-a-picture" // 415
-	ProblemTooLarge    ProblemCode = "too-large"     // 413
+	ProblemTooLarge    ProblemCode = "too-large"     // 413, or 400 where a holding's figures are too large to sum
 	ProblemUnavailable ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer
 	ProblemInternal    ProblemCode = "internal"      // 500
 )
@@ -549,6 +562,20 @@ const (
 type Problem struct {
 	Code  ProblemCode `json:"code"`
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty
+}
+
+// ShortSaleProblem is the Problem of a change that leaves a sale without the units it sold.
+type ShortSaleProblem struct {
+	Problem
+	Sale ShortSale `json:"sale"`
+	Held Units     `json:"held"` // what there was to sell on its day
+}
+
+// ShortSale names the sale; its ID is empty when it is one being added.
+type ShortSale struct {
+	ID    string `json:"id"`
+	Day   Date   `json:"day"`
+	Units Units  `json:"units"`
 }
 
 // PurchaseNote is the body of a change to a purchase's note; an empty note removes it.

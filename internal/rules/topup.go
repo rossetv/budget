@@ -32,6 +32,9 @@ type arrival struct {
 	account, key string
 }
 
+// accountSource begins the source of money from one of the person's own accounts.
+const accountSource = "account:"
+
 // noMinute is further from any time of day than another one can be.
 const noMinute = math.MaxInt32
 
@@ -50,7 +53,7 @@ func (s *sorter) arrivals(all []sorted, today model.Date) []arrival {
 		switch {
 		case x.other != "":
 			// An account without a name is one the reader of the figures may not see.
-			a.source, a.own, a.from = "account:"+x.other, true, cmp.Or(s.accounts[x.other].Name, party.Name, model.MerchantOf(x.Entry, nil))
+			a.source, a.own, a.from = accountSource+x.other, true, cmp.Or(s.accounts[x.other].Name, party.Name, model.MerchantOf(x.Entry, nil))
 		case party.Number() != "":
 			a.source, a.from = "number:"+strings.ToUpper(strings.Join(strings.Fields(party.Number()), "")), party.Name
 		case party.Name != "":
@@ -411,6 +414,14 @@ func (p *payments) choose() ([]reign, []topUp) {
 
 func (p *payments) own(source string) bool {
 	return slices.ContainsFunc(p.bySource[source], func(a arrival) bool { return a.own })
+}
+
+func accountOf(source string) string {
+	hash, _ := strings.CutPrefix(source, accountSource)
+	if hash == source {
+		return ""
+	}
+	return hash
 }
 
 func (p *payments) fromOf(source string) string {

@@ -71,6 +71,11 @@ type SightStore interface {
 	// count; anything else is ErrNotFound, as for an unknown account or person. When was is given and others
 	// are ticked or it counts by now, nothing changes and it is ErrChanged.
 	SetViewers(ctx context.Context, person Person, account string, people []int64, was ...[]int64) error
+	// NameAccount sets Account.Given, "" for none. Only the owner may; anything else is ErrNotFound, as for an
+	// unknown account. The caller checks the name.
+	NameAccount(ctx context.Context, person Person, account, name string) error
+	// SetAccountIcon sets Account.Icon, "" for the card, as NameAccount does the name. The caller checks the icon.
+	SetAccountIcon(ctx context.Context, person Person, account, icon string) error
 	// GiveAccount makes another person the owner and unticks everyone. Only the admin may, with an account
 	// that is theirs; anything else is ErrNotFound.
 	GiveAccount(ctx context.Context, admin Person, account string, to int64) error

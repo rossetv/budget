@@ -21,39 +21,17 @@
     return `${payments} Its ${gone.join(' and ')} ${are} deleted too.`;
   }
 
-  // The pictures to choose from. picked is told of each one, and whether it was chosen or only passed by an
-  // arrow key.
-  function pictures(icon, picked) {
-    let arrowed = false;
-    const grid = h(
-      '.icongrid',
-      { role: 'radiogroup', 'aria-label': 'Picture' },
-      kit.CATEGORY_ICONS.map((each) =>
-        h(
-          'label.ico',
-          h('input', {
-            type: 'radio',
-            name: 'caticon',
-            value: each,
-            checked: each === icon,
-            'aria-label': kit.catLabel(each),
-            onclick: () => {
-              picked(each, !arrowed);
-              arrowed = false;
-            },
-          }),
-          kit.catIcon(each),
-        ),
-      ),
-    );
-    grid.addEventListener('keydown', (e) => {
-      arrowed = e.key.startsWith('Arrow');
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      picked(e.target.value, true);
+  // The category drawings as a grid of pictures.
+  const catPictures = (chosen, picked) =>
+    kit.pictures({
+      names: kit.CATEGORY_ICONS,
+      draw: kit.catIcon,
+      label: kit.catLabel,
+      radio: 'caticon',
+      group: 'Picture',
+      chosen,
+      picked,
     });
-    return grid;
-  }
 
   // One request at a time: a second press waits for the answer to the first.
   function oneAtATime(form, refused) {
@@ -96,7 +74,7 @@
       '.cateditor',
       { role: 'group', tabindex: '-1', 'aria-label': 'New category' },
       h('.cathead', preview, name),
-      pictures(icon, (each) => {
+      catPictures(icon, (each) => {
         icon = each;
         preview.replaceChildren(kit.catIcon(icon));
       }),
@@ -125,7 +103,7 @@
 
   // A picture chosen is saved at once. passed is told of one an arrow key only moved over.
   function pictureForm({ category, passed, saved, removed, cancelled, refused }) {
-    const grid = pictures(category.icon, (icon, chosen) => {
+    const grid = catPictures(category.icon, (icon, chosen) => {
       if (!chosen) return passed(icon);
       if (icon === category.icon) return cancelled();
       return send(async () => {

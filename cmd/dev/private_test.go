@@ -1,9 +1,10 @@
 package main
 
 // Every person's accounts, things kept by hand and plan are private until shared by name. This walks the
-// running app as each person, over every route it registers and every tool it offers Claude, and fails
-// when anything tells one that something private of another's exists: by a value, by a refusal that
-// differs, or by a total or count that moves with it.
+// running app as each person, over every route it registers, every tool it offers Claude and every alert it
+// would push, and fails when anything tells one that something private of another's exists: by a value, by a
+// refusal that differs, or by a total, count or anything else that moves with it. No name anyone typed
+// reaches the log.
 
 import (
 	"cmp"
@@ -16,6 +17,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,6 +28,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode"
@@ -33,6 +36,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rossetv/budget/internal/access"
+	pushes "github.com/rossetv/budget/internal/alerts"
 	"github.com/rossetv/budget/internal/devaccess"
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
@@ -77,6 +81,8 @@ const (
 	budgetBody = `{"first":%q,"matched":false,"amount":30000,"every":"week","day":1}`
 	// countedShop is one the household's counted account buys at.
 	countedShop = "Green Basket"
+	// walkerMove is a purchase the walk tries to write.
+	walkerMove = `{"kind":"buy","day":"2027-02-01","units":100000000,"price":1000000,"fee":0}`
 
 	noAnswer  = "answers nothing"
 	ownAnswer = "answers about one's own"
@@ -158,6 +164,8 @@ var routeAnswers = map[string]routeAnswer{
 	"GET /api/accounts/{id}/entries":     {reads: []string{"/api/accounts/{account}/entries"}, probes: []probe{{kind: "account", path: "/api/accounts/{}/entries"}, {kind: "account", path: "/api/accounts/{}/entries?before=2027-01-20"}, {kind: "account", path: "/api/accounts/{}/entries?before=nonsense", bad: true}}},
 	"PUT /api/accounts/{id}/viewers":     {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":false}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":true}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{}`, bad: true}}},
 	"PUT /api/accounts/{id}/owner":       {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/owner", body: `{"person":1}`}, {kind: "account", path: "/api/accounts/{}/owner", body: `{}`, bad: true}}},
+	"PATCH /api/accounts/{id}":           {probes: []probe{{kind: "account", path: "/api/accounts/{}", body: `{"name":"Probe","icon":"bus"}`}, {kind: "account", path: "/api/accounts/{}", body: `{}`, bad: true}}},
+	"PATCH /api/cards/{last4}":           {probes: []probe{{kind: "card", path: "/api/cards/{}", body: `{"name":"Probe"}`}}},
 	"GET /api/currencies":                {reads: []string{"/api/currencies"}, none: "takes no id"},
 	"GET /api/goals":                     {reads: []string{"/api/goals"}, none: "the household's goals"},
 	"POST /api/goals":                    {none: "adds a goal of the household"},
@@ -174,20 +182,42 @@ var routeAnswers = map[string]routeAnswer{
 	"PUT /api/assets/{id}":               {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}", body: `{"kind":"cash","name":"Probe","currency":"EUR","amount":100}`}, {kind: "asset", path: "/api/assets/{}", body: `{}`, bad: true}}},
 	"DELETE /api/assets/{id}":            {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
 	"PUT /api/assets/{id}/viewers":       {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}/viewers", body: `{"people":[],"was":[]}`}, {kind: "asset", path: "/api/assets/{}/viewers", body: `{}`, bad: true}}},
-	"GET /api/tickers":                   {reads: []string{"/api/tickers?q=exa", "/api/tickers?q=sam"}, none: "asks the price source"},
-	"GET /api/tickers/price":             {reads: []string{"/api/tickers/price?symbol=EXBF.AMS"}, none: "asks the price source"},
-	"GET /api/price-key":                 {reads: []string{"/api/price-key"}, none: "takes no id"},
-	"PUT /api/price-key":                 {uncalled: "answers how the key stands", none: "takes the key"},
-	"DELETE /api/price-key":              {uncalled: "answers how the key stands", none: "takes no id"},
-	"GET /api/plan":                      {reads: []string{"/api/plan", "/api/plan?of={person}"}, probes: []probe{{kind: "planner", path: "/api/plan?of={}"}}},
-	"POST /api/plan/lines":               {uncalled: ownAnswer, probes: []probe{{kind: "account", path: "/api/plan/lines", body: "[" + fmt.Sprintf(lineBody, `,"account":"{}"`) + "]"}}},
-	"PUT /api/plan/lines/{id}":           {uncalled: noAnswer, probes: []probe{{kind: "line", path: "/api/plan/lines/{}", body: fmt.Sprintf(lineBody, "")}, {kind: "line", path: "/api/plan/lines/{}", body: `{}`, bad: true}, {kind: "account", path: "/api/plan/lines/{own.line}", body: fmt.Sprintf(lineBody, `,"account":"{}"`)}}},
-	"DELETE /api/plan/lines/{id}":        {uncalled: noAnswer, probes: []probe{{kind: "line", path: "/api/plan/lines/{}"}}},
-	"GET /api/plan/lines/{id}/payments":  {reads: []string{"/api/plan/lines/{line}/payments?due=2027-02-08"}, probes: []probe{{kind: "line", path: "/api/plan/lines/{}/payments?due=2027-02-08"}, {kind: "line", path: "/api/plan/lines/{}/payments?due=2027-02-01"}, {kind: "line", path: "/api/plan/lines/{}/payments?due=nonsense", bad: true}}},
-	"PUT /api/plan/lines/{id}/tick":      {uncalled: noAnswer, probes: []probe{{kind: "line", path: "/api/plan/lines/{}/tick", body: dueBody}, {kind: "line", path: "/api/plan/lines/{}/tick", body: `{"due":"2027-02-08","paid":null}`}, {kind: "line", path: "/api/plan/lines/{}/tick", body: `{}`, bad: true}, {kind: "entry", path: "/api/plan/lines/{own.line}/tick", body: `{"due":"2027-02-08","paid":true,"payment":"{}"}`}}},
-	"PUT /api/plan/viewers":              {uncalled: noAnswer, none: "people are known to everyone, and the plan is one's own"},
-	"GET /api/plan/repeats":              {reads: []string{"/api/plan/repeats"}, none: "takes no id"},
-	"/api/":                              {fails: true, reads: []string{"/api/nothing", "/api/accounts/{account}/nothing"}, none: "answers not found"},
+	"GET /api/assets/{id}":               {reads: []string{"/api/assets/{holding}"}, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
+	"POST /api/assets/{id}/moves": {probes: []probe{
+		{kind: "holding", path: "/api/assets/{}/moves", body: `{"moves":[` + walkerMove + `]}`},
+		{kind: "holding", path: "/api/assets/{}/moves", body: `{"moves":[` + walkerMove + `],"dry":true}`},
+		{kind: "holding", path: "/api/assets/{}/moves", body: `{}`, bad: true},
+	}},
+	"PUT /api/assets/{id}/moves/{move}": {probes: []probe{
+		{kind: "holding", path: "/api/assets/{}/moves/{its.move}", body: `{"move":` + walkerMove + `}`},
+		{kind: "holding", path: "/api/assets/{}/moves/{its.move}", body: `{"move":` + walkerMove + `,"dry":true}`},
+		{kind: "move", path: "/api/assets/{own.holding}/moves/{}", body: `{"move":` + walkerMove + `}`},
+	}},
+	"DELETE /api/assets/{id}/moves/{move}": {probes: []probe{
+		{kind: "holding", path: "/api/assets/{}/moves/{its.move}", body: `{"dry":false}`},
+		{kind: "holding", path: "/api/assets/{}/moves/{its.move}", body: `{"dry":true}`},
+		{kind: "move", path: "/api/assets/{own.holding}/moves/{}", body: `{"dry":false}`},
+	}},
+	"PUT /api/assets/{id}/count": {probes: []probe{
+		{kind: "holding", path: "/api/assets/{}/count", body: `{"units":100000000,"day":"2027-02-01"}`},
+		{kind: "holding", path: "/api/assets/{}/count", body: `{"units":100000000,"day":"2027-02-01","dry":true}`},
+		{kind: "holding", path: "/api/assets/{}/count", body: `{"clear":true}`},
+		{kind: "holding", path: "/api/assets/{}/count", body: `{}`, bad: true},
+	}},
+	"GET /api/tickers":                  {reads: []string{"/api/tickers?q=exa", "/api/tickers?q=sam"}, none: "asks the price source"},
+	"GET /api/tickers/price":            {reads: []string{"/api/tickers/price?symbol=EXBF.AMS"}, none: "asks the price source"},
+	"GET /api/price-key":                {reads: []string{"/api/price-key"}, none: "takes no id"},
+	"PUT /api/price-key":                {uncalled: "answers how the key stands", none: "takes the key"},
+	"DELETE /api/price-key":             {uncalled: "answers how the key stands", none: "takes no id"},
+	"GET /api/plan":                     {reads: []string{"/api/plan", "/api/plan?of={person}"}, probes: []probe{{kind: "planner", path: "/api/plan?of={}"}}},
+	"POST /api/plan/lines":              {uncalled: ownAnswer, probes: []probe{{kind: "account", path: "/api/plan/lines", body: "[" + fmt.Sprintf(lineBody, `,"account":"{}"`) + "]"}}},
+	"PUT /api/plan/lines/{id}":          {uncalled: noAnswer, probes: []probe{{kind: "line", path: "/api/plan/lines/{}", body: fmt.Sprintf(lineBody, "")}, {kind: "line", path: "/api/plan/lines/{}", body: `{}`, bad: true}, {kind: "account", path: "/api/plan/lines/{own.line}", body: fmt.Sprintf(lineBody, `,"account":"{}"`)}}},
+	"DELETE /api/plan/lines/{id}":       {uncalled: noAnswer, probes: []probe{{kind: "line", path: "/api/plan/lines/{}"}}},
+	"GET /api/plan/lines/{id}/payments": {reads: []string{"/api/plan/lines/{line}/payments?due=2027-02-08"}, probes: []probe{{kind: "line", path: "/api/plan/lines/{}/payments?due=2027-02-08"}, {kind: "line", path: "/api/plan/lines/{}/payments?due=2027-02-01"}, {kind: "line", path: "/api/plan/lines/{}/payments?due=nonsense", bad: true}}},
+	"PUT /api/plan/lines/{id}/tick":     {uncalled: noAnswer, probes: []probe{{kind: "line", path: "/api/plan/lines/{}/tick", body: dueBody}, {kind: "line", path: "/api/plan/lines/{}/tick", body: `{"due":"2027-02-08","paid":null}`}, {kind: "line", path: "/api/plan/lines/{}/tick", body: `{}`, bad: true}, {kind: "entry", path: "/api/plan/lines/{own.line}/tick", body: `{"due":"2027-02-08","paid":true,"payment":"{}"}`}}},
+	"PUT /api/plan/viewers":             {uncalled: noAnswer, none: "people are known to everyone, and the plan is one's own"},
+	"GET /api/plan/repeats":             {reads: []string{"/api/plan/repeats"}, none: "takes no id"},
+	"/api/":                             {fails: true, reads: []string{"/api/nothing", "/api/accounts/{account}/nothing"}, none: "answers not found"},
 }
 
 // toolAnswer is the same for one of Claude's tools. args are every name its input takes, so that a new one
@@ -251,6 +281,8 @@ var toolAnswers = map[string]toolAnswer{
 	"reorder_category_rules":       {args: "ids", none: "the household's rules"},
 	"delete_category_rule":         {args: "id", none: "the household's rules"},
 	"set_regular_payment_left_out": {uncalled: named, args: "left_out stream", probes: []probe{toolProbe("entry", `{"stream":"{}","left_out":true}`), toolProbe("payee", `{"stream":"{}","left_out":true}`)}},
+	"rename_account":               {args: "account icon name", probes: []probe{toolProbe("account", `{"account":"{}","name":"Probe","icon":"bus"}`), {kind: "account", body: `{"account":"{}","icon":"sideways"}`, bad: true}}},
+	"rename_card":                  {args: "last4 name", probes: []probe{toolProbe("card", `{"last4":"{}","name":"Probe"}`)}},
 	"set_purchase_note":            {uncalled: named, args: "note purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`)}},
 	"attach_receipt":               {uncalled: named, args: "content kind purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2Fsaw==","kind":"pdf"}`)}},
 	"remove_receipt":               {uncalled: named, args: "purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}"}`)}},
@@ -266,10 +298,30 @@ var toolAnswers = map[string]toolAnswer{
 	"add_asset":                    {uncalled: ownAnswer, args: "amount currency exchange kind name price symbol units", none: "adds one's own"},
 	"change_asset":                 {uncalled: named, args: "amount currency exchange id name price symbol units", probes: []probe{toolProbe("asset", `{"id":"{}","name":"Probe"}`)}},
 	"remove_asset":                 {uncalled: named, args: "id", probes: []probe{toolProbe("asset", `{"id":"{}"}`)}},
-	"add_plan_lines":               {uncalled: ownAnswer, args: "account amount by_hand currency every group incoming lines monthday name section start varies weekday words", probes: []probe{toolProbe("account", `{"lines":[{"name":"Probe","amount":"12.00","every":"month","monthday":3,"currency":"EUR","account":"{}"}]}`)}},
-	"change_plan_line":             {uncalled: named, args: "account amount by_hand currency every group id incoming monthday name section start varies weekday words", probes: []probe{toolProbe("line", `{"id":"{}","name":"Probe"}`), toolProbe("account", `{"id":"{own.line}","account":"{}"}`)}},
-	"remove_plan_line":             {uncalled: named, args: "id", probes: []probe{toolProbe("line", `{"id":"{}"}`)}},
-	"tick_plan_line":               {uncalled: named, args: "amount due id mark payment", probes: []probe{toolProbe("line", `{"id":"{}","due":"2027-02-08","mark":"paid"}`), {kind: "line", body: `{"id":"{}","due":"2027-02-08","mark":"sideways"}`, bad: true}, toolProbe("entry", `{"id":"{own.line}","due":"2027-02-08","mark":"paid","payment":"{}"}`)}},
+	"get_shares":                   {args: "id", reads: []string{`{"id":"{holding}"}`}, probes: []probe{toolProbe("asset", `{"id":"{}"}`)}},
+	"add_share_moves": {args: "addEqual day fee id kind moves preview price units", probes: []probe{
+		toolProbe("holding", `{"id":"{}","moves":[{"kind":"buy","day":"2027-02-01","units":"1","price":"1"}]}`),
+		toolProbe("holding", `{"id":"{}","moves":[{"kind":"buy","day":"2027-02-01","units":"1","price":"1"}],"preview":true}`),
+	}},
+	"change_share_move": {args: "day fee id kind move preview price units", probes: []probe{
+		toolProbe("holding", `{"id":"{}","move":"{its.move}","units":"2"}`),
+		toolProbe("holding", `{"id":"{}","move":"{its.move}","units":"2","preview":true}`),
+		toolProbe("move", `{"id":"{own.holding}","move":"{}","units":"2"}`),
+	}},
+	"remove_share_move": {args: "id move preview", probes: []probe{
+		toolProbe("holding", `{"id":"{}","move":"{its.move}"}`),
+		toolProbe("holding", `{"id":"{}","move":"{its.move}","preview":true}`),
+		toolProbe("move", `{"id":"{own.holding}","move":"{}"}`),
+	}},
+	"set_share_count": {args: "clear day id preview units", probes: []probe{
+		toolProbe("holding", `{"id":"{}","units":"1","day":"2027-02-01"}`),
+		toolProbe("holding", `{"id":"{}","units":"1","day":"2027-02-01","preview":true}`),
+		toolProbe("holding", `{"id":"{}","clear":true}`),
+	}},
+	"add_plan_lines":   {uncalled: ownAnswer, args: "account amount by_hand currency every group incoming lines monthday name section start varies weekday words", probes: []probe{toolProbe("account", `{"lines":[{"name":"Probe","amount":"12.00","every":"month","monthday":3,"currency":"EUR","account":"{}"}]}`)}},
+	"change_plan_line": {uncalled: named, args: "account amount by_hand currency every group id incoming monthday name section start varies weekday words", probes: []probe{toolProbe("line", `{"id":"{}","name":"Probe"}`), toolProbe("account", `{"id":"{own.line}","account":"{}"}`)}},
+	"remove_plan_line": {uncalled: named, args: "id", probes: []probe{toolProbe("line", `{"id":"{}"}`)}},
+	"tick_plan_line":   {uncalled: named, args: "amount due id mark payment", probes: []probe{toolProbe("line", `{"id":"{}","due":"2027-02-08","mark":"paid"}`), {kind: "line", body: `{"id":"{}","due":"2027-02-08","mark":"sideways"}`, bad: true}, toolProbe("entry", `{"id":"{own.line}","due":"2027-02-08","mark":"paid","payment":"{}"}`)}},
 }
 
 // excuse is a settled case where one person does learn something of another's.
@@ -290,6 +342,30 @@ var excuses = []excuse{
 	{where: "GET /api/insights", text: "2027-02-07", why: "the last day of a calendar week, which is named whatever was paid in it"},
 }
 
+// typed is what two of them call a private account of theirs and a card seen only on a private account.
+var typed = map[string]struct{ account, name, icon, card, cardName string }{
+	"alex": {devbank.Current, "Ibis sea chest", "gift", "3333", "Zibeline card"},
+	"sam":  {devbank.SamsOwn, "Wombat rainy days", "paw", "8642", "Marmot card"},
+}
+
+// lockedLog keeps the log, which the app may still be writing when it is read.
+type lockedLog struct {
+	mu  sync.Mutex
+	all strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.all.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.all.String()
+}
+
 // secret is one value that would tell the walker something private exists.
 type secret struct {
 	re    *regexp.Regexp
@@ -301,7 +377,7 @@ type secret struct {
 type hidden struct {
 	secrets []secret
 	ids     map[string][]string
-	shared  []string // the ids of a shared plan's lines, which are among ids
+	shared  []string // the ids of a shared plan's lines and of a shared holding, which are among ids
 }
 
 type walk struct {
@@ -316,6 +392,8 @@ type walk struct {
 	version int64
 	last    map[string]string
 	static  []string
+	// itsMove is, by holding, one of its purchases or sales.
+	itsMove map[string]string
 	// called are the routes and tools asked, and succeeded whether each read or write worked for anyone.
 	called, succeeded map[string]bool
 }
@@ -334,7 +412,8 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 
 	ctx := t.Context()
 	dir := t.TempDir()
-	log := slog.New(slog.DiscardHandler)
+	logged := &lockedLog{}
+	log := slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	h, err := newHousehold(ctx, dir, site, severalStart, key(), log)
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +436,7 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = watch.Close() })
-	w := &walk{t: t, h: h, client: client, db: db, watch: watch, people: map[string]model.Person{}, called: map[string]bool{}, succeeded: map[string]bool{}}
+	w := &walk{t: t, h: h, client: client, db: db, watch: watch, people: map[string]model.Person{}, called: map[string]bool{}, succeeded: map[string]bool{}, itsMove: map[string]string{}}
 	for name, email := range map[string]string{"alex": alex, "sam": sam, "jamie": jamie} {
 		if w.people[name], err = h.store.PersonByEmail(ctx, email); err != nil {
 			t.Fatal(err)
@@ -389,11 +468,18 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 		return
 	}
 
+	shown := map[string]bool{}
 	sessions, hidden, knows := map[string]*sdk.ClientSession{}, map[string]hidden{}, map[string]known{}
 	names := []string{"alex", "sam", "jamie"}
 	for _, name := range names {
 		sessions[name], hidden[name], knows[name] = w.connect(name), w.hiddenFrom(name), w.knownTo(name)
-		w.searchReads(name, sessions[name], hidden[name], knows[name], routes)
+		w.readAll(name, sessions[name], knows[name], routes, func(where, asked string, a answer) {
+			w.search(name, where, asked, a, hidden[name])
+			for _, v := range []string{typed[name].name, typed[name].cardName} {
+				shown[v] = shown[v] || strings.Contains(a.all, v)
+			}
+		})
+		w.searchPushes(name, hidden[name])
 		w.probeRoutes(name, hidden[name], knows[name], routes)
 		w.probeTools(name, sessions[name], hidden[name], knows[name])
 	}
@@ -402,9 +488,24 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 	}
 	// Last, as these change the household.
 	for _, name := range names {
-		w.writes(name, sessions[name], hidden[name])
+		w.writes(name, sessions[name], hidden[name], knows[name])
 	}
 	w.everyWriteWasSearched(routes, tools)
+	server.Close()
+	lines := logged.String()
+	if !strings.Contains(lines, "/api/cards/") {
+		t.Error("the log holds none of the renaming, so searching it proves nothing")
+	}
+	for name, own := range typed {
+		for _, v := range []string{own.name, own.cardName} {
+			if !shown[v] {
+				t.Errorf("%s is never shown %q, so keeping it from others proves nothing", name, v)
+			}
+			if strings.Contains(lines, v) {
+				t.Errorf("LEAK: the log holds %s's %q", name, v)
+			}
+		}
+	}
 	for _, what := range slices.Sorted(maps.Keys(w.succeeded)) {
 		if !w.succeeded[what] {
 			t.Errorf("%s succeeded for no one, so its answers prove nothing", what)
@@ -560,14 +661,24 @@ func (w *walk) addPrivateThings() {
 			WHERE rowid = (SELECT max(rowid) FROM entries WHERE account = ?)`, amount, `["`+text+`"]`, payee, payee, account)
 	}
 
+	// One of Sam's own purchases was paid with a card nobody else's account has seen.
+	run("UPDATE entries SET card_last4 = ?, card_network = 'MASTERCARD', kind = 'CARD_PAYMENT' WHERE rowid = (SELECT max(rowid) FROM entries WHERE account = ?)",
+		typed["sam"].card, devbank.SamsOwn)
+	for who, own := range typed {
+		check(h.store.NameAccount(ctx, w.people[who], own.account, own.name))
+		check(h.store.SetAccountIcon(ctx, w.people[who], own.account, own.icon))
+		check(h.store.NameCard(ctx, own.card, own.cardName))
+	}
+
 	admin, member, third := w.people["alex"], w.people["sam"], w.people["jamie"]
+	w.addShares()
 	for _, a := range []struct {
 		who model.Person
 		in  model.AssetInput
 	}{
 		{admin, model.AssetInput{Kind: model.AssetCash, Name: "Larkspur strongbox", Currency: "EUR", Amount: 839_117}},
 		{member, model.AssetInput{Kind: model.AssetCash, Name: "Marigold tin", Currency: "EUR", Amount: 773_119}},
-		{member, model.AssetInput{Kind: model.AssetShares, Name: "Nettle Orchard Holdings", Currency: "EUR", Units: 1_739_000_000, Price: 27_913_000}},
+		{member, model.AssetInput{Kind: model.AssetShares, Name: "Nettle Orchard Holdings", Currency: "EUR", Counted: 1_739_000_000, Price: 27_913_000}},
 		{third, model.AssetInput{Kind: model.AssetCash, Name: "Bramble jar", Currency: "EUR", Amount: 662_413}},
 	} {
 		checked, err := h.view.CheckAsset(ctx, a.who, a.in)
@@ -610,6 +721,70 @@ func (w *walk) addPrivateThings() {
 	}
 }
 
+// addShares gives each person shares with purchases, Alex's with a sale, a count and a price history as well, shared
+// with Sam alone. Their days are Saturdays long past, which no close and nothing else in the household falls on.
+func (w *walk) addShares() {
+	t, h, ctx := w.t, w.h, w.t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	buy := func(day model.Date, units model.Units, price model.Micros, fee model.Cents) model.ShareMove {
+		return model.ShareMove{Kind: model.MoveBuy, Day: day, Units: units, Price: price, Fee: fee}
+	}
+	sell := func(day model.Date, units model.Units, price model.Micros, fee model.Cents) model.ShareMove {
+		return model.ShareMove{Kind: model.MoveSell, Day: day, Units: units, Price: price, Fee: fee}
+	}
+	keep := func(who model.Person, in model.AssetInput, moves ...model.ShareMove) string {
+		checked, err := h.view.CheckAsset(ctx, who, in)
+		check(err)
+		id, err := h.store.AddAsset(ctx, who, checked)
+		check(err)
+		made, err := h.view.AddMoves(ctx, who, id, moves, false, false)
+		check(err)
+		w.itsMove[id] = made.Added[0]
+		return id
+	}
+	shares := func(name string, counted model.Units, price model.Micros) model.AssetInput {
+		return model.AssetInput{Kind: model.AssetShares, Name: name, Currency: "EUR", Counted: counted, Price: price}
+	}
+	keep(w.people["sam"], shares("Quartz Meadow Shares", 1_739_110_000, 27_913_000),
+		buy("2024-04-13", 628_170_000, 22_718_300, 12_61), sell("2025-05-17", 143_590_000, 41_334_700, 0))
+	keep(w.people["jamie"], shares("Quince Yard Shares", 1_127_430_000, 20_913_700), buy("2024-05-18", 317_290_000, 17_829_100, 0))
+
+	const symbol = "HZLG.DEX"
+	fund := shares(samsFund, 2_317_190_000, 0)
+	fund.Symbol, fund.Exchange = symbol, "Frankfurt"
+	id := keep(w.people["alex"], fund,
+		buy("2024-03-16", 731_940_000, 31_415_900, 13_79), buy("2024-07-20", 518_370_000, 34_271_800, 0),
+		sell("2025-02-15", 261_830_000, 39_114_700, 11_83), buy("2025-08-23", 444_710_000, 36_552_300, 0),
+		buy("2025-12-20", 192_830_000, 41_091_700, 0))
+	_, err := h.view.SetCount(ctx, w.people["alex"], id, fund.Counted, "2025-11-15", false)
+	check(err)
+	check(h.store.SetAssetViewers(ctx, w.people["alex"], id, []int64{w.people["sam"].ID}))
+	now := h.clock.now()
+	check(h.store.SavePrice(ctx, model.PriceRow{
+		Listing: model.Listing{Symbol: symbol, Name: "Hazel Grove Fund", Exchange: "Frankfurt", Currency: "EUR"},
+		Price:   47_291_300, Day: "2027-02-09", AskedAt: now, AnsweredAt: now,
+	}))
+	var closes []model.Close
+	month := time.Date(2023, time.December, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 38 {
+		day := workingDayBefore(model.DateOf(month.AddDate(0, i+1, 0)))
+		closes = append(closes, model.Close{Day: day, Price: model.Micros(28_000_000 + i*531_100)})
+	}
+	due, err := h.store.HistoryDue(ctx, now)
+	check(err)
+	i := slices.IndexFunc(due, func(l model.HistoryLook) bool { return l.Asset == id })
+	if i < 0 {
+		t.Fatal("no history is due for the shared fund")
+	}
+	check(h.store.SaveWeekly(ctx, due[i], closes, now))
+	check(h.store.SaveMonthly(ctx, due[i], closes, now))
+}
+
 // thirdDay is the day of a payment on a third person's account, which fits a line of the shared plan.
 const thirdDay = "2027-02-07"
 
@@ -636,11 +811,12 @@ func (w *walk) addLineOnThirdAccount() {
 }
 
 // Who may see what, written out rather than asked of the gate that is on trial: the Main account counts,
-// and Alex has ticked Sam on the dollar savings and on the tenge cash.
+// and Alex has ticked Sam on the dollar savings, on the tenge cash and on the shares of one fund.
 const (
 	sharedAccount = devbank.Main
 	samsViewing   = devbank.Dollars
 	samsCash      = "Larkspur Cash, tenge"
+	samsFund      = "Larkspur Hazel Grove Fund"
 )
 
 // sharedPlan says the owner's plan is one the walker is shown.
@@ -652,7 +828,7 @@ func (w *walk) mayNotSee(walker string, owner model.Person, account, asset strin
 	if owner.ID == w.people[walker].ID {
 		return false
 	}
-	if walker == "sam" && (account == samsViewing || asset == samsCash) {
+	if walker == "sam" && (account == samsViewing || asset == samsCash || asset == samsFund) {
 		return false
 	}
 	return true
@@ -693,6 +869,12 @@ func (w *walk) hiddenFrom(walker string) hidden {
 		text(what, value)
 	}
 
+	cards, err := h.store.CardNames(ctx)
+	check(err)
+	// Not secrets, but a member may rename no card, seen or not.
+	if walker == "sam" {
+		out.ids["card"] = append(out.ids["card"], devbank.SamCard)
+	}
 	banksKnown := map[string]bool{}
 	var banksHidden []string
 	for name, owner := range w.people {
@@ -714,6 +896,10 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			what := fmt.Sprintf("%s's account %s", name, a.Name)
 			id("account", what, a.Hash)
 			text(what+", its name", a.Name)
+			text(what+", its given name", a.Given)
+			if a.Given != "" {
+				out.ids["word"] = append(out.ids["word"], a.Given)
+			}
 			number := a.Number()
 			text(what+", its number", number)
 			if len(number) >= 4 {
@@ -727,6 +913,10 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			}
 			for _, e := range entries {
 				on := what + ", a transaction"
+				if last4 := e.Card.Last4; last4 != "" {
+					out.ids["card"] = append(out.ids["card"], last4)
+					text(on+"'s card's name", cards[last4])
+				}
 				text(on+"'s id", e.ID())
 				text(on+"'s reference", e.Reference)
 				for _, payee := range []string{e.Creditor.Name, e.Debtor.Name} {
@@ -762,8 +952,8 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			text(what+", its name", a.Name)
 			text(what+", its symbol", a.Symbol)
 			amount(what+", its amount", int64(a.Amount))
-			if a.Units > 0 {
-				text(what+", its units", strconv.FormatInt(int64(a.Units), 10))
+			if a.Counted > 0 {
+				text(what+", its units", strconv.FormatInt(int64(a.Counted), 10))
 			}
 			if a.Symbol == "" {
 				amount(what+", its price", int64(a.Price)/10_000)
@@ -774,6 +964,74 @@ func (w *walk) hiddenFrom(walker string) hidden {
 				}
 			}
 			out.ids["word"] = append(out.ids["word"], a.Name)
+		}
+
+		// Of shares, what is only the owner's is kept from those they are shared with as much as from the rest.
+		for _, a := range assets {
+			if a.Owner != owner.ID || a.Kind != model.AssetShares || owner.ID == w.people[walker].ID {
+				continue
+			}
+			page, err := w.h.view.Holding(ctx, owner, a.ID)
+			check(err)
+			if len(page.Own.Moves) == 0 {
+				continue
+			}
+			what := fmt.Sprintf("%s's %s", name, a.Name)
+			id("holding", what, a.ID)
+			// Whoever it is shared with is meant to have its id, its units and its worth.
+			if !w.mayNotSee(walker, owner, "", a.Name) {
+				out.shared = append(out.shared, a.ID)
+				out.secrets = slices.DeleteFunc(out.secrets, func(s secret) bool { return s.value == a.ID })
+			}
+			number := func(what string, n int64, shift, least int) {
+				if n == 0 {
+					return
+				}
+				text(what, strconv.FormatInt(n, 10))
+				// As a decimal, with at least that many places.
+				v := fmt.Sprintf("%d.%0*d", n/int64(math.Pow10(shift)), shift, n%int64(math.Pow10(shift)))
+				for strings.HasSuffix(v, "0") && len(v)-strings.Index(v, ".")-1 > least {
+					v = strings.TrimSuffix(v, "0")
+				}
+				text(what, strings.TrimSuffix(v, "."))
+			}
+			money := func(what string, c *model.Cents) {
+				if c != nil {
+					amount(what, int64(*c))
+				}
+			}
+			own := page.Own
+			for _, m := range own.Moves {
+				on := what + ", a " + string(m.Kind)
+				id("move", on+"'s id", m.ID)
+				text(on+"'s day", string(m.Day))
+				number(on+"'s units", int64(m.Units), 8, 0)
+				number(on+"'s price", int64(m.Price), 6, 2)
+				amount(on+"'s fee", int64(m.Fee))
+				money(on+"'s cost", m.Paid)
+				money(on+"'s growth in money", m.Grown)
+				money(on+"'s result", m.Made)
+			}
+			if own.Count != nil && a.CountedOn != model.DateOf(w.h.clock.now()) {
+				text(what+", the count's day", string(own.Count.Day))
+				number(what+", the count", int64(own.Count.Units), 8, 0)
+			}
+			number(what+", its units with no date", int64(own.Undated), 8, 0)
+			money(what+", what was paid", own.Paid)
+			money(what+", its growth in money", own.Grown)
+			money(what+", what sales made", own.Made)
+			money(what+", its undated worth", own.UndatedWorth)
+			if own.Growth != nil {
+				if *own.Growth%100 == 0 {
+					t.Fatalf("%s: a growth of %d hundredths of a percent is too common to search for; change the sample's price", what, *own.Growth)
+				}
+				amount(what+", its growth", *own.Growth)
+				// Signed, as Claude writes it: the bare tenth turns up in the icons' coordinates.
+				text(what+", its growth to a tenth", fmt.Sprintf("%+.1f", float64(*own.Growth)/100))
+			}
+			for _, p := range slices.Concat(page.Years, page.Months) {
+				money(what+", money of "+p.Key, p.Money)
+			}
 		}
 
 		plan, err := h.store.Plan(ctx, owner, owner.ID)
@@ -816,7 +1074,7 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			text("a bank known only through another's account", bank)
 		}
 	}
-	for _, kind := range []string{"account", "entry", "asset", "line", "planner", "payee", "word", "amount"} {
+	for _, kind := range []string{"account", "entry", "asset", "line", "planner", "payee", "word", "amount", "card", "holding", "move"} {
 		slices.Sort(out.ids[kind])
 		out.ids[kind] = slices.Compact(out.ids[kind])
 		if len(out.ids[kind]) == 0 {
@@ -986,17 +1244,33 @@ func (w *walk) knownTo(walker string) known {
 			k["line"] = append(k["line"], l.ID)
 		}
 	}
+	for _, a := range accounts.Assets {
+		if a.Kind != model.AssetShares {
+			continue
+		}
+		k["holding"] = append(k["holding"], a.ID)
+		if a.Mine {
+			// A page's closes are written as pairs, which its own type does not read back.
+			var page struct {
+				Own struct{ Moves []struct{ ID string } }
+			}
+			get("/api/assets/"+a.ID, &page)
+			if len(page.Own.Moves) > 0 {
+				k["own.holding"], k["own.move"] = []string{a.ID}, []string{page.Own.Moves[0].ID}
+			}
+		}
+	}
 	for _, p := range w.people {
 		k["person"] = append(k["person"], strconv.FormatInt(p.ID, 10))
 	}
 	k["category"] = []string{"1", "2"}
-	if len(k["entry"]) == 0 || len(k["account"]) == 0 || len(k["own.line"]) == 0 {
+	if len(k["entry"]) == 0 || len(k["account"]) == 0 || len(k["own.line"]) == 0 || len(k["own.holding"]) == 0 {
 		t.Fatalf("%s knows too little to walk with: %d accounts, %d entries, %d lines", walker, len(k["account"]), len(k["entry"]), len(k["line"]))
 	}
 	return k
 }
 
-var placeholder = regexp.MustCompile(`\{(account|entry|line|person|category|file)\}`)
+var placeholder = regexp.MustCompile(`\{(account|entry|line|holding|person|category|file)\}`)
 
 // expand gives a template once for each known value of its placeholder.
 func (k known) expand(template string) []string {
@@ -1056,8 +1330,18 @@ func (w *walk) search(walker, where, asked string, a answer, others hidden) {
 	}
 }
 
-func (w *walk) searchReads(walker string, s *sdk.ClientSession, others hidden, k known, routes []string) {
-	w.readAll(walker, s, k, routes, func(where, asked string, a answer) { w.search(walker, where, asked, a, others) })
+// searchPushes searches every alert the walker could be sent on the evening of the walk's day.
+func (w *walk) searchPushes(walker string, others hidden) {
+	due, _, err := pushes.Candidates(w.t.Context(), w.h.view, w.people[walker], ^0, severalStart.Add(8*time.Hour+30*time.Minute))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if len(due) == 0 {
+		w.t.Errorf("%s is sent nothing, so searching it proves nothing", walker)
+	}
+	for _, a := range due {
+		w.search(walker, "push", "a push", answer{all: a.Title + "\n" + a.Body}, others)
+	}
 }
 
 // unmoved holds every answer to the walker to be the same after what is kept from them has changed, so that
@@ -1111,6 +1395,13 @@ func (w *walk) disturb(walker string) {
 				continue
 			}
 			run("UPDATE accounts SET balance = balance + 1111 WHERE hash = ?", a.Hash)
+			// A name and an icon go where there are some, and come where there are none.
+			given, icon := "", ""
+			if a.Given == "" {
+				given, icon = "Renamed hoard", "bus"
+			}
+			check(h.store.NameAccount(ctx, owner, a.Hash, given))
+			check(h.store.SetAccountIcon(ctx, owner, a.Hash, icon))
 			// One more purchase, at a shop the household also buys at.
 			run(`INSERT INTO entries (account, key, reference, status, credit, amount, currency, kind, booking_date, transaction_date, value_date,
 					creditor_name, creditor_iban, creditor_other, debtor_name, debtor_iban, debtor_other, card_last4, card_network, text, exchange)
@@ -1123,6 +1414,12 @@ func (w *walk) disturb(walker string) {
 		for _, a := range assets {
 			if a.Owner == owner.ID && w.mayNotSee(walker, owner, "", a.Name) {
 				run("UPDATE assets SET amount = amount + 1111, units = units * 2 WHERE id = ?", a.ID)
+			}
+		}
+		// What was paid for shared shares is not the viewer's, so a change to it may move nothing they are told.
+		for _, a := range assets {
+			if a.Owner == owner.ID && a.Name == samsFund && !w.mayNotSee(walker, owner, "", a.Name) {
+				run("UPDATE share_moves SET price = price + 1110000, fee = fee + 111 WHERE id = ?", w.itsMove[a.ID])
 			}
 		}
 		thing, err := h.view.CheckAsset(ctx, owner, model.AssetInput{Kind: model.AssetCash, Name: "Another jar", Currency: "EUR", Amount: 2222})
@@ -1139,7 +1436,7 @@ func (w *walk) disturb(walker string) {
 
 // writes calls every write whose answer can hold somebody's data, after putting what another keeps private
 // where it could be listed: a category of their purchases, and a rule whose words fit them.
-func (w *walk) writes(walker string, s *sdk.ClientSession, others hidden) {
+func (w *walk) writes(walker string, s *sdk.ClientSession, others hidden, k known) {
 	t, ctx := w.t, w.t.Context()
 	check := func(err error) {
 		t.Helper()
@@ -1199,6 +1496,18 @@ func (w *walk) writes(walker string, s *sdk.ClientSession, others hidden) {
 	route("PUT /api/limits/{category}", fmt.Sprintf("/api/limits/%d", category), `{"amount":15000,"every":"week"}`)
 	route("DELETE /api/limits/{category}", fmt.Sprintf("/api/limits/%d", category), "")
 
+	// Renaming one's own puts the names in front of the log.
+	if own, ok := typed[walker]; ok {
+		tool("rename_account", `{"account":%q,"name":%q,"icon":%q}`, own.account, own.name, own.icon)
+		route("PATCH /api/accounts/{id}", "/api/accounts/"+url.PathEscape(own.account), fmt.Sprintf(`{"name":%q,"icon":%q}`, own.name, own.icon))
+	}
+	// The admin names the card of an account of their own: another's is one they are not shown.
+	if own := typed[walker]; walker == "alex" {
+		tool("rename_card", `{"last4":%q,"name":""}`, own.card)
+		tool("rename_card", `{"last4":%q,"name":%q}`, own.card, own.cardName)
+		route("PATCH /api/cards/{last4}", "/api/cards/"+own.card, fmt.Sprintf(`{"name":%q}`, own.cardName))
+	}
+
 	// The made-up household's private purchases are all from a shop with this word.
 	rule := fmt.Sprintf(`{"contains":"Larkspur","band":"any","category":%d,"past":true}`, category)
 	drafted := tool("create_category_rule", "%s", rule)
@@ -1207,6 +1516,16 @@ func (w *walk) writes(walker string, s *sdk.ClientSession, others hidden) {
 	added := route("POST /api/rules", "/api/rules", rule)
 	route("PUT /api/rules/order", "/api/rules/order", inOrder())
 	route("DELETE /api/rules/{id}", fmt.Sprintf("/api/rules/%d", lastRule(added)), "")
+
+	own, move := k["own.holding"][0], k["own.move"][0]
+	route("POST /api/assets/{id}/moves", "/api/assets/"+own+"/moves", `{"moves":[`+walkerMove+`]}`)
+	route("PUT /api/assets/{id}/moves/{move}", "/api/assets/"+own+"/moves/"+move, `{"move":`+walkerMove+`,"dry":true}`)
+	route("PUT /api/assets/{id}/count", "/api/assets/"+own+"/count", `{"units":700000000,"day":"2027-02-01"}`)
+	tool("add_share_moves", `{"id":"%s","moves":[{"kind":"buy","day":"2027-02-02","units":"2","price":"1"}]}`, own)
+	tool("change_share_move", `{"id":"%s","move":"%s","fee":"0.01","preview":true}`, own, move)
+	tool("set_share_count", `{"id":"%s","units":"6","day":"2027-02-01"}`, own)
+	tool("remove_share_move", `{"id":"%s","move":"%s","preview":true}`, own, move)
+	route("DELETE /api/assets/{id}/moves/{move}", "/api/assets/"+own+"/moves/"+move, `{}`)
 
 	w.goalWrites(walker, tool, route)
 	tool("refresh_from_bank", `{}`)
@@ -1291,8 +1610,9 @@ func (w *walk) probe(walker, where string, p probe, others hidden, k known, ask 
 	t := w.t
 	t.Helper()
 	ids := others.ids[p.kind]
-	// Members learn nothing of a connection, and the admin links the banks and sees them all.
-	if p.kind == "connection" && walker == "alex" {
+	// Members learn nothing of a connection, and the admin links the banks and sees them all. A card is the
+	// admin's to name, whatever its digits.
+	if (p.kind == "connection" || p.kind == "card") && walker == "alex" {
 		return
 	}
 	for _, real := range ids {
@@ -1300,7 +1620,9 @@ func (w *walk) probe(walker, where string, p probe, others hidden, k known, ask 
 			if strings.Contains(s, "{own.line}") {
 				s = strings.ReplaceAll(s, "{own.line}", url.PathEscape(k["own.line"][0]))
 			}
-			return s
+			s = strings.ReplaceAll(s, "{own.holding}", k["own.holding"][0])
+			// The same move for the holding and for a made-up one.
+			return strings.ReplaceAll(s, "{its.move}", w.itsMove[real])
 		}
 		send := func(value string) answer {
 			inPath, inBody := url.PathEscape(value), value
@@ -1336,11 +1658,11 @@ func (w *walk) probe(walker, where string, p probe, others hidden, k known, ask 
 		// The settled exception: the admin knows every linked account by name, so may be told that one of
 		// them is another's where a made-up one is unknown.
 		adminCounting := walker == "alex" && p.kind == "account" && (where == "PUT /api/accounts" || where == "tool set_counted_accounts")
-		shared := p.kind == "line" && slices.Contains(others.shared, real)
+		shared := (p.kind == "line" || p.kind == "holding") && slices.Contains(others.shared, real)
 		if shared && got.status >= 0 && got.status < http.StatusBadRequest {
-			t.Errorf("LEAK: %s: %s %s %s is not refused to a viewer of the shared line %s: %d %s", walker, where, p.path, p.body, real, got.status, got.all)
+			t.Errorf("LEAK: %s: %s %s %s is not refused to a viewer of the shared %s %s: %d %s", walker, where, p.path, p.body, p.kind, real, got.status, got.all)
 		}
-		// Claude is told that a shared line is its owner's to change, which its viewer knows.
+		// Claude is told that a shared line or holding is its owner's to change, which its viewer knows.
 		ownersToChange := shared && strings.HasPrefix(where, "tool ")
 		if (got.status != nothing.status || got.all != nothing.all) && !adminCounting && !ownersToChange {
 			t.Errorf("LEAK: %s: %s %s %s tells another's %s %q from a made-up one:\n  theirs: %d %s\n  made up: %d %s",

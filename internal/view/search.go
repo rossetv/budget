@@ -48,12 +48,9 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 	if err != nil {
 		return model.SearchResult{}, err
 	}
-	// A private row says which account it is of by its id, one of the budget's only by the whole label.
-	byID, byLabel := searchNames(seen)
+	byHash := s.searchNames(seen)
 	for i, pu := range rows {
-		if pu.Private {
-			rows[i].Account = byID[pu.AccountID]
-		} else if name, ok := byLabel[pu.Account]; ok {
+		if name, ok := byHash[pu.AccountHash]; ok {
 			rows[i].Account = name
 		}
 	}
@@ -111,27 +108,27 @@ func (v *View) Search(ctx context.Context, p model.Person, q model.SearchQuery) 
 	return out, nil
 }
 
-// searchNames gives what a search calls each account, by its hash and by its label: the short name, with the
-// ending where two share it, and the whole label where even that does not tell them apart.
-func searchNames(accounts []seenAccount) (byID, byLabel map[string]string) {
+// searchNames gives what a search calls each account, by its hash: the owner's name as they typed it, else the
+// short name, with the ending where two share it, and the whole label where even that does not tell them apart.
+func (s *sight) searchNames(accounts []seenAccount) map[string]string {
 	short, ended := map[string]int{}, map[string]int{}
 	names := make([]string, len(accounts))
 	for i, a := range accounts {
-		names[i] = shortName(a.Account)
+		names[i], _ = s.called(a.Account, shortName(a.Account))
 		short[names[i]]++
 	}
 	for i, a := range accounts {
-		if number := a.Number(); short[names[i]] > 1 && number != "" {
+		if number := a.Number(); a.Given == "" && short[names[i]] > 1 && number != "" {
 			names[i] += " ending " + number[max(0, len(number)-numberEnding):]
 		}
 		ended[names[i]]++
 	}
-	byID, byLabel = map[string]string{}, map[string]string{}
+	byHash := map[string]string{}
 	for i, a := range accounts {
-		if ended[names[i]] > 1 {
+		if a.Given == "" && ended[names[i]] > 1 {
 			names[i] = a.Name
 		}
-		byID[a.Hash], byLabel[a.Name] = names[i], names[i]
+		byHash[a.Hash] = names[i]
 	}
-	return byID, byLabel
+	return byHash
 }

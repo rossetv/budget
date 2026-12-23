@@ -1,0 +1,225 @@
+/* The sheets of purchases, sales and the typed count. */
+.mv-form .field {
+  margin-top: 16px;
+  padding: 0;
+  border: 0;
+}
+.mv-form .two {
+  margin-top: 16px;
+}
+.mv-form .two .field {
+  margin-top: 0;
+}
+.mv-row input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
+}
+.mv-row input.bad {
+  border-color: #d0381c;
+}
+.mv-rows {
+  display: grid;
+  gap: 8px;
+}
+.mv-row {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr 0.88fr 24px;
+  gap: 6px;
+  align-items: center;
+}
+.mv-row.mv-top {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  color: var(--mute);
+  white-space: nowrap;
+}
+.mv-row input,
+.mv-row .date {
+  padding: 0 6px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+/* The column has room for the day alone. */
+.mv-row .date svg {
+  display: none;
+}
+.mv-row .date {
+  font-weight: 500;
+}
+.mv-row small {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+.mv-row small[hidden] {
+  display: none;
+}
+.mv-row .mv-of {
+  padding-right: 30px;
+  text-align: right;
+}
+.mv-of,
+.mv-known {
+  color: var(--mute);
+}
+.mv-out {
+  width: 36px;
+  height: 48px;
+  margin: 0 -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--mute);
+  display: grid;
+  place-items: center;
+}
+.mv-days {
+  margin: 10px 0 0;
+}
+.mv-days[hidden] {
+  display: none;
+}
+.mv-another {
+  margin-top: 4px;
+}
+.mv-sum {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--tint);
+}
+.mv-sum b {
+  display: block;
+  font-weight: 600;
+}
+.mv-sum span {
+  display: block;
+  font-size: 14px;
+  color: var(--mute);
+}
+/* Figures of what was typed before are not to be read while newer ones are asked for. */
+.mv-sum.mv-stale {
+  position: relative;
+}
+.mv-sum.mv-stale > * {
+  visibility: hidden;
+}
+.mv-sum.mv-stale::after {
+  content: 'Working it out…';
+  position: absolute;
+  inset: 14px 16px auto;
+  font-size: 14px;
+  color: var(--mute);
+}
+.mv-sum.mv-stale:empty {
+  min-height: 70px;
+}
+.mv-again {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mv-again[hidden] {
+  display: none;
+}
+.mv-again .quiet {
+  margin: 0;
+}
+.mv-refused {
+  margin: 0 0 10px;
+}
+.mv-facts {
+  margin: 6px 0 4px;
+}
+.mv-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.mv-facts div:first-child {
+  border-top: 0;
+}
+.mv-facts dt {
+  color: var(--mute);
+}
+.mv-facts dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mv-up {
+  color: var(--good);
+}
+.mv-down {
+  color: var(--over);
+}
+/* The button of the long form stays in reach: the foot sticks to the bottom edge, so the body keeps no room
+   under it, and scrolling to a field leaves it clear. */
+#sheet .mv .sheet-body:has(.mv-foot) {
+  padding-bottom: 0;
+  scroll-padding-bottom: 110px;
+}
+.mv-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -6px;
+  padding: 10px 6px calc(20px + env(safe-area-inset-bottom));
+  background: light-dark(#fff, #171a22);
+}
+.mv-foot .btn {
+  margin-top: 0;
+}
+.mv-there {
+  margin: 0;
+  padding-left: 20px;
+}
+.mv-remove {
+  margin-top: 10px;
+}
+/* Just too wide for two lines a row, and just too narrow for a count in the thousands at the usual size. */
+@media (min-width: 381px) and (max-width: 389px) {
+  .mv-row input,
+  .mv-row .date {
+    font-size: 14px;
+  }
+}
+/* A narrow phone gives the day a line of its own, so that the figures under it are read whole. */
+@media (max-width: 380px) {
+  .mv-rows {
+    gap: 16px;
+  }
+  .mv-row {
+    grid-template-columns: 1fr 1fr 24px;
+  }
+  .mv-row > :first-child {
+    grid-column: 1 / 3;
+  }
+  .mv-row .date svg {
+    display: block;
+  }
+  .mv-row > :nth-child(2) {
+    grid-column: 1;
+  }
+  .mv-row.mv-top {
+    row-gap: 0;
+  }
+  .mv-row .mv-out {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}

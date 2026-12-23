@@ -188,6 +188,9 @@ func (s *Store) RemovePerson(ctx context.Context, id int64) error {
 				return err
 			}
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET given_name = '', icon = '' WHERE owner = ? AND counts = 0`, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM people WHERE id = ?`, id); err != nil {
 			return err
 		}

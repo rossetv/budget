@@ -62,7 +62,9 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		ExcludedBy:  b.ExcludedBy,
 		Locked:      b.Locked,
 		TopUp:       b.TopUp,
+		AccountHash: b.Account,
 	}
+	out.Way.Name = s.cards[b.Way.Last4]
 	if !faceless(b) {
 		out.By = s.owner(b.Way)
 	}
@@ -75,7 +77,11 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	}
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
-			out.Account = s.name(a)
+			name, look := s.called(a, s.name(a))
+			out.Account = name
+			if look.Icon != model.AccountIcons[0] {
+				out.AccountIcon = look.Icon
+			}
 		}
 	}
 	if !b.At.IsZero() {
@@ -222,7 +228,8 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 				if a.Hash != b.Account || a.Counts {
 					continue
 				}
-				p.Private, p.AccountID, p.Account = true, a.Hash, shortName(a.Account)
+				p.Private, p.AccountID = true, a.Hash
+				p.Account, _ = s.called(a.Account, shortName(a.Account))
 				// Only a card says who paid; any other way of paying here is the account owner's.
 				card, known := s.owners[b.Way]
 				known = known && b.Way.Kind == model.WayCard &&

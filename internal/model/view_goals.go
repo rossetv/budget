@@ -74,12 +74,12 @@ type GoalRow struct {
 
 // GoalEntry is a GoalMove as shown.
 type GoalEntry struct {
-	Day    Date     `json:"day"`
-	Kind   MoveKind `json:"kind"`
-	Amount Cents    `json:"amount"`
-	Person int64    `json:"person"` // 0 for the app itself or someone since removed
-	Name   string   `json:"name"`
-	Every  Length   `json:"every,omitempty"` // of the period it was saved from, for MoveSaved only
+	Day    Date         `json:"day"`
+	Kind   GoalMoveKind `json:"kind"`
+	Amount Cents        `json:"amount"`
+	Person int64        `json:"person"` // 0 for the app itself or someone since removed
+	Name   string       `json:"name"`
+	Every  Length       `json:"every,omitempty"` // of the period it was saved from, for MoveSaved only
 }
 
 // GoalHistory is the whole of a goal's history, newest first, as far back as the person may see.

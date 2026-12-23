@@ -1668,3 +1668,19 @@ func TestGoalsADateThatHasPassedStaysButCannotBeSet(t *testing.T) {
 		refusedField(t, err, "target")
 	}
 }
+
+func TestGoalsWhatMayBePickedCarriesTheNamesGivenToItsAccountAndCard(t *testing.T) {
+	t.Parallel()
+	h, _, recent, canoe, _ := shopping(t)
+	h.must(h.store.NameAccount(t.Context(), h.alex, "main", "Household pot"))
+	h.must(h.store.SetAccountIcon(t.Context(), h.alex, "main", "house"))
+	h.must(h.store.NameCard(t.Context(), "1111", "Food card"))
+	for _, p := range []model.Person{h.alex, h.sam} {
+		list, err := h.GoalPurchases(t.Context(), p, canoe)
+		h.must(err)
+		one := list.Purchases[0]
+		if one.ID != recent || one.Account != "Household pot" || one.AccountIcon != "house" || !strings.Contains(asJSON(t, one), "Food card") {
+			t.Errorf("%s may pick %s", p.Name, asJSON(t, one))
+		}
+	}
+}

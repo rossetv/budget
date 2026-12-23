@@ -411,6 +411,11 @@ var promises = map[string]func(shown){
 		s.about("Sample Savings' next try", s.connection(devbank.Sample).NextTry, s.start.Add(2*time.Hour))
 		s.is("Example Bank's new balance", s.account(devbank.Main).Amount == 568_33)
 	},
+	"no-history": func(s shown) {
+		a := s.account(devbank.Everyday)
+		s.is("the full history was refused, and the recent days read", a.FullRefused && a.InFigures() && len(s.Entries) > 0)
+		s.about("its read", a.LastRead, s.start)
+	},
 	"closed": func(s shown) {
 		s.about("the current account's read", s.account(devbank.Main).LastRead, s.start.Add(time.Minute+time.Second))
 		pocket := s.account(devbank.Pocket)
@@ -581,6 +586,9 @@ var promises = map[string]func(shown){
 		s.is("the desk is 5 short", desk.Price-desk.Saved == 5_00)
 		s.is("5 can be put in", r.CheckPutIn(desk.ID, 5_00) == nil)
 	}),
+	"shares-history":    showsSharesHistory,
+	"shares-first-time": showsSharesFirstTime,
+	"shares-coming":     showsSharesComing,
 }
 
 // goalFigures is what the goals of a state come to.

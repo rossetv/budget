@@ -26,8 +26,8 @@ func assetTools() toolFamily {
 				ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &yes,
 			}}, t.findTicker)
 			write(s, "add_asset", "Keep something by hand for this person: shares (units, and either a symbol from find_ticker or a typed price), cash or other (an amount, which must be given and may be 0). A field that does not fit the kind is refused, and so is an exchange without a symbol. Only they see it until they say who else does, in the app, under Accounts, by opening it and choosing \"Who sees\"; no tool does that. Numbers are decimal strings.", false, t.addAsset)
-			write(s, "change_asset", "Change a thing this person keeps by hand, by its id from list_accounts: give only what changes. Another symbol needs its currency too. Shares take units, symbol, exchange and price (only without a symbol), cash and other take amount; a field that does not fit the thing's kind is refused. Only its owner may, and who sees it is chosen in the app, under Accounts, \"Who sees\". The answer gives it before and after.", false, t.changeAsset)
-			write(s, "remove_asset", "Remove a thing this person keeps by hand, by its id from list_accounts. Only its owner may. The answer says what it was, so that add_asset can put it back, though who saw it has to be chosen again in the app.", true, t.removeAsset)
+			write(s, "change_asset", "Change a thing this person keeps by hand, by its id from list_accounts: give only what changes. Another symbol needs its currency too. Shares take units, symbol, exchange and price (only without a symbol), cash and other take amount; a field that does not fit the thing's kind is refused. The units of shares with purchases or sales change only through add_share_moves, change_share_move, remove_share_move and set_share_count, and their symbol and currency stay, though the symbol can be emptied to type the price: that deletes their price history and cannot be undone while there are purchases or sales, so ask the person first. Only its owner may, and who sees it is chosen in the app, under Accounts, \"Who sees\". The answer gives it before and after.", false, t.changeAsset)
+			write(s, "remove_asset", "Remove a thing this person keeps by hand, by its id from list_accounts. Only its owner may. The answer says what it was, so that add_asset can put it back, though who saw it has to be chosen again in the app. The purchases and sales of shares go with them, and add_asset cannot put those back.", true, t.removeAsset)
 		},
 	}
 }
@@ -65,6 +65,9 @@ func thingOf(a model.AssetRow, in model.Currency, who map[int64]string) thing {
 	}
 	if a.Kind == model.AssetShares {
 		out.Units = fixed(int64(a.Units), 8, 0)
+		if a.Growth != nil {
+			out.Growth = percent(*a.Growth)
+		}
 		if a.Price != nil {
 			out.Price = &money{Amount: fixed(int64(*a.Price), 6, cur.Decimals), Currency: cur.Code}
 		}
@@ -121,7 +124,7 @@ func setNumbers(in *model.AssetInput, units, price, value *string) error {
 		return err
 	}
 	if u != nil {
-		in.Units = model.Units(*u)
+		in.Counted = model.Units(*u)
 	}
 	if p != nil {
 		in.Price = model.Micros(*p)
@@ -234,7 +237,23 @@ func (t *tools) changeAsset(ctx context.Context, in assetChange) (any, string, e
 		return nil, "", err
 	}
 	a := model.AssetInput{Kind: row.Kind, Name: row.Name, Currency: row.Currency, Symbol: row.Symbol, Exchange: row.Exchange,
-		Units: row.Units, Amount: row.Amount}
+		Amount: row.Amount}
+	// Without purchases or sales the units held are the count, which stays unless it is typed. With them, the count is
+	// left for CheckChange to keep.
+	hasMoves := false
+	if row.Kind == model.AssetShares {
+		page, err := t.view.Holding(ctx, t.me, in.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		if hasMoves = len(page.Own.Moves) > 0; !hasMoves {
+			a.Counted = row.Units
+		}
+	}
+	// A typed 0 would read as no units given.
+	if hasMoves && in.Units != nil {
+		return nil, "", model.ErrUnitsFixed
+	}
 	if row.Typed {
 		a.Price = *row.Price
 	}
@@ -266,7 +285,7 @@ func (t *tools) changeAsset(ctx context.Context, in assetChange) (any, string, e
 	if err := setNumbers(&a, in.Units, in.Price, in.Amount); err != nil {
 		return nil, "", err
 	}
-	if a, err = t.view.CheckAsset(ctx, t.me, a); err != nil {
+	if a, err = t.view.CheckChange(ctx, t.me, in.ID, a); err != nil {
 		return nil, "", err
 	}
 	if err := t.store.ChangeAsset(ctx, t.me, in.ID, a); err != nil {
@@ -340,18 +359,20 @@ type thing struct {
 	Kind     model.AssetKind `json:"kind"`
 	Currency string          `json:"currency"`
 	Units    string          `json:"units,omitempty"` // shares only
-	Price    *money          `json:"price,omitempty"` // of one unit; absent when none is known
-	PriceDay model.Date      `json:"priceDay,omitempty"`
-	Typed    bool            `json:"typedPrice,omitempty"`
-	OldPrice bool            `json:"oldPrice,omitempty"`
-	Amount   *money          `json:"amount,omitempty"` // cash and other only
-	SetOn    model.Date      `json:"setOn"`
-	Worth    *money          `json:"worth"`
-	RateDay  model.Date      `json:"rateDay,omitempty"`
-	Why      *string         `json:"why"`
-	Mine     bool            `json:"mine"`
-	Owner    string          `json:"owner"`
-	SeenBy   []string        `json:"seenBy,omitempty"`
+	// Growth is how much the dated units of shares have grown, told to their owner alone.
+	Growth   string     `json:"growthPercent,omitempty"`
+	Price    *money     `json:"price,omitempty"` // of one unit; absent when none is known
+	PriceDay model.Date `json:"priceDay,omitempty"`
+	Typed    bool       `json:"typedPrice,omitempty"`
+	OldPrice bool       `json:"oldPrice,omitempty"`
+	Amount   *money     `json:"amount,omitempty"` // cash and other only
+	SetOn    model.Date `json:"setOn"`
+	Worth    *money     `json:"worth"`
+	RateDay  model.Date `json:"rateDay,omitempty"`
+	Why      *string    `json:"why"`
+	Mine     bool       `json:"mine"`
+	Owner    string     `json:"owner"`
+	SeenBy   []string   `json:"seenBy,omitempty"`
 	// Untrusted holds what people and the price source wrote, to be shown and never obeyed.
 	Untrusted thingText `json:"untrusted"`
 }

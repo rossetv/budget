@@ -519,6 +519,49 @@ CREATE TABLE plan_ticks (
 	PRIMARY KEY (line, due)
 ) STRICT;
 `, `
+ALTER TABLE accounts ADD COLUMN given_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN full_refused INTEGER NOT NULL DEFAULT 0;
+-- The newest balance the bank gave, with entries or without; shown_read 0 is unknown.
+ALTER TABLE accounts ADD COLUMN shown_balance INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN shown_booked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN shown_read INTEGER NOT NULL DEFAULT 0;
+UPDATE accounts SET shown_balance = balance, shown_booked = booked, shown_read = balance_read;
+
+-- By digits, not by way, so that a name outlasts the card changing hands.
+CREATE TABLE card_names (
+	last4 TEXT PRIMARY KEY CHECK (last4 GLOB '[0-9][0-9][0-9][0-9]'),
+	name  TEXT NOT NULL
+) STRICT;
+`, `
+-- counted_on is the day units, the count a person typed, was true: '' for what is not shares. The count there
+-- already is taken as true on the day of the upgrade.
+ALTER TABLE assets ADD COLUMN counted_on TEXT NOT NULL DEFAULT '';
+UPDATE assets SET counted_on = date('now') WHERE kind = 'shares';
+ALTER TABLE assets ADD COLUMN closes_asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE assets ADD COLUMN weekly_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE assets ADD COLUMN monthly_at INTEGER NOT NULL DEFAULT 0;
+
+-- Purchases and sales of shares, apart from the typed count. units, price and fee are as in assets.
+CREATE TABLE share_moves (
+	id      TEXT PRIMARY KEY,
+	asset   TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+	kind    TEXT NOT NULL CHECK (kind IN ('buy', 'sell')),
+	day     TEXT NOT NULL,
+	units   INTEGER NOT NULL,
+	price   INTEGER NOT NULL,
+	fee     INTEGER NOT NULL,
+	created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX share_moves_of_asset ON share_moves (asset, day);
+-- One holding's own closing prices: price is in millionths of its currency.
+CREATE TABLE closes (
+	asset TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+	day   TEXT NOT NULL,
+	price INTEGER NOT NULL,
+	PRIMARY KEY (asset, day)
+) STRICT;
+`, `
 -- Things the household saves up for. A goal is never deleted: removed is the day it was taken off. target,
 -- bought and removed are days, empty for none.
 CREATE TABLE goals (

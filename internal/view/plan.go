@@ -275,7 +275,8 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth) model.PlanMonthLin
 		AccountGone: m.AccountGone, CountsNow: m.CountsNow, Status: string(m.State), Times: []model.PlanTime{},
 	}
 	if a, ok := f.accounts[l.Account]; ok {
-		out.Account = &model.PlanAccount{ID: a.Hash, Name: shortName(a.Account)}
+		name, _ := f.s.called(a.Account, shortName(a.Account))
+		out.Account = &model.PlanAccount{ID: a.Hash, Name: name}
 	}
 	if m.NotReadSince != "" {
 		out.NotReadSince = &m.NotReadSince

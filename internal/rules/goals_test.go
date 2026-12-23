@@ -47,7 +47,7 @@ func (s *saver) rate(id int64, from model.Date, amount model.Cents, every model.
 	s.g.Rates = append(s.g.Rates, model.GoalRate{Goal: id, From: from, Amount: amount, Every: every})
 }
 
-func (s *saver) move(id int64, day model.Date, kind model.MoveKind, amount model.Cents) {
+func (s *saver) move(id int64, day model.Date, kind model.GoalMoveKind, amount model.Cents) {
 	s.g.Moves = append(s.g.Moves, model.GoalMove{Goal: id, Day: day, Kind: kind, Amount: amount})
 }
 

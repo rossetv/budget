@@ -1,13 +1,15 @@
-// Package prices gets the last market close of shares and funds from Alpha Vantage.
+// Package prices gets the market closes of shares and funds from Alpha Vantage.
 package prices
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -98,31 +100,96 @@ func roundStart(now time.Time) time.Time {
 // Daily gives the last close of symbol before the day of the round now falls in. So lookups in a round
 // answer alike, unless the source itself learns of a close late.
 func (s *Source) Daily(ctx context.Context, key, symbol, listedIn string, now time.Time) (Close, error) {
-	var a struct {
-		Series map[string]struct {
-			Close string `json:"4. close"`
-		} `json:"Time Series (Daily)"`
-	}
-	q := url.Values{"function": {"TIME_SERIES_DAILY"}, "symbol": {symbol}, "outputsize": {"compact"}, "apikey": {key}}
-	if err := s.ask(ctx, q, &a); err != nil {
+	days, err := s.days(ctx, dailySeries, key, symbol, listedIn, now)
+	if err != nil {
 		return Close{}, err
 	}
-	last, day := roundStart(now).AddDate(0, 0, -1).Format(time.DateOnly), ""
-	for d := range a.Series {
-		if _, err := time.Parse(time.DateOnly, d); err == nil && d <= last && d > day {
-			day = d
-		}
+	// An older day is not the last close, so it does not stand in.
+	last := days[len(days)-1]
+	if last.Price == 0 {
+		return Close{}, model.ErrPriceSource
+	}
+	return last, nil
+}
+
+// DailySeries gives the closes of about the last hundred trading days, oldest first, up to the one
+// Daily would give.
+func (s *Source) DailySeries(ctx context.Context, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+	return s.priced(ctx, dailySeries, key, symbol, listedIn, now)
+}
+
+// Weekly gives the close of each week, oldest first, each dated by its last trading day so far.
+func (s *Source) Weekly(ctx context.Context, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+	return s.priced(ctx, weeklySeries, key, symbol, listedIn, now)
+}
+
+// Monthly gives the close of each month, as Weekly does of each week.
+func (s *Source) Monthly(ctx context.Context, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+	return s.priced(ctx, monthlySeries, key, symbol, listedIn, now)
+}
+
+// series is one of the source's time series: the call that asks for it and where its days are answered.
+type series struct{ function, field string }
+
+var (
+	dailySeries   = series{"TIME_SERIES_DAILY", "Time Series (Daily)"}
+	weeklySeries  = series{"TIME_SERIES_WEEKLY", "Weekly Time Series"}
+	monthlySeries = series{"TIME_SERIES_MONTHLY", "Monthly Time Series"}
+)
+
+// priced is days without those that have no price; a series with none left is an error.
+func (s *Source) priced(ctx context.Context, of series, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+	days, err := s.days(ctx, of, key, symbol, listedIn, now)
+	if err != nil {
+		return nil, err
+	}
+	days = slices.DeleteFunc(days, func(c Close) bool { return c.Price == 0 })
+	if len(days) == 0 {
+		return nil, model.ErrPriceSource
+	}
+	return days, nil
+}
+
+// days asks for a series and gives its days before that of the round now falls in, at least one, oldest
+// first. A day whose price is missing, nothing or unreadable has the price 0.
+func (s *Source) days(ctx context.Context, of series, key, symbol, listedIn string, now time.Time) ([]Close, error) {
+	q := url.Values{"function": {of.function}, "symbol": {symbol}, "apikey": {key}}
+	if of == dailySeries {
+		// The full series is refused to a free key.
+		q.Set("outputsize", "compact")
+	}
+	var a map[string]json.RawMessage
+	if err := s.ask(ctx, q, &a); err != nil {
+		return nil, err
+	}
+	var rows map[string]struct {
+		Close string `json:"4. close"`
+	}
+	if json.Unmarshal(a[of.field], &rows) != nil {
+		return nil, model.ErrPriceSource
 	}
 	// A price in pence has two places fewer to move to be millionths of a pound.
 	places := 6
 	if listedIn == "GBX" {
 		places = 4
 	}
-	price, ok := scaled(a.Series[day].Close, places)
-	if day == "" || !ok {
-		return Close{}, model.ErrPriceSource
+	last := roundStart(now).AddDate(0, 0, -1).Format(time.DateOnly)
+	var out []Close
+	for day, row := range rows {
+		if _, err := time.Parse(time.DateOnly, day); err != nil || day > last {
+			continue
+		}
+		price, ok := scaled(row.Close, places)
+		if !ok {
+			price = 0
+		}
+		out = append(out, Close{Day: model.Date(day), Price: price})
 	}
-	return Close{Day: model.Date(day), Price: price}, nil
+	if len(out) == 0 {
+		return nil, model.ErrPriceSource
+	}
+	slices.SortFunc(out, func(a, b Close) int { return cmp.Compare(a.Day, b.Day) })
+	return out, nil
 }
 
 // ask makes one call and decodes the answer into out, unless the answer is a refusal.
