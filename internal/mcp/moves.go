@@ -127,8 +127,12 @@ func ownOf(o model.OwnShares, cur model.Currency) *sharesOwn {
 	if o.Undated > 0 {
 		out.WorthWithoutDate = sum(o.UndatedWorth, cur)
 	}
-	if o.Provisional {
+	partly := slices.ContainsFunc(o.Moves, func(m model.OwnMove) bool { return m.Kind == model.MoveSell && m.MadeOn < m.Units })
+	switch {
+	case o.Provisional:
 		out.Why = "Some units have no date, so what sales made and the money by year and month come from the purchases entered so far; dating those units can change them."
+	case partly:
+		out.Why = "The purchases cover a sale only in part, so what sales made comes from the purchases entered so far; entering earlier ones can change it."
 	}
 	return out
 }
@@ -189,7 +193,7 @@ func (t *tools) shares(ctx context.Context, in assetID) (any, string, error) {
 		for _, m := range o.Moves {
 			out.Moves = append(out.Moves, moveOf(m, cur))
 		}
-		if o.Provisional {
+		if out.Own.Why != "" {
 			said += " " + out.Own.Why
 		}
 		if len(o.Jumps) > 0 {

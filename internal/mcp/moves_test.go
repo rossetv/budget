@@ -312,3 +312,21 @@ func TestSharesThatStandAtNothingAreRenamedAndPriced(t *testing.T) {
 		}
 	}
 }
+
+func TestASaleCoveredOnlyInPartSaysTheTotalMadeIsFromThePurchasesEntered(t *testing.T) {
+	t.Parallel()
+	_, sam, _, id := fund(t)
+	var added movesChanged
+	call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": []any{buy("2027-01-05", "3", "10"),
+		map[string]any{"kind": "sell", "day": "2027-02-01", "units": "5", "price": "14"}, buy("2027-03-01", "10", "11")}}, &added)
+	var page sharesAnswer
+	read, _ := call(t, sam, "get_shares", map[string]any{"id": id}, &page)
+	if page.Own.UnitsWithoutDate != "0" || page.Own.Provisional {
+		t.Fatalf("units without a date: %+v", page.Own)
+	}
+	for _, s := range []string{read, added.Holding.Why, page.Own.Why} {
+		if !strings.Contains(s, "from the purchases entered so far") {
+			t.Errorf("no reason in %q", s)
+		}
+	}
+}
