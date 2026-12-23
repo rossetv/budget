@@ -1065,15 +1065,16 @@
     }
 
     // One save at a time. kind and what tell it from the sheet's others, after is where the mark of a failed one goes,
-    // make gives what is sent, and paced says that it is the planner's, whose own button is its Retry.
+    // make gives what is sent, and paced is what pacing gives for the planner's, whose own button is its Retry.
     const tell = (told) => sheet.tell(told);
     const sheet = budget.goalSheet({
-      content: () => [last.kind, last.what, last.paced && pacing()],
+      // Once a read shows what a saving in doubt asked for, the planner has nothing to send, and it is asked for still.
+      content: () => [last.kind, last.what, last.paced && (pacing() ?? (sheet.state.mark === 'unsure' ? last.paced : null))],
       press: (kind, ask) => G.press(kind, ask, tell),
       show: (told) => (told.as === 'failed' ? unsaved(told) : saved(told)),
     });
     const busy = (on) => (on ? body.setAttribute('aria-busy', 'true') : body.removeAttribute('aria-busy'));
-    function save(kind, what, after, make, { said, paced = false } = {}) {
+    function save(kind, what, after, make, { said, paced = null } = {}) {
       if (!sheet.takes()) return;
       note();
       unmark(body);
@@ -1109,7 +1110,7 @@
       const { what, after, make, said, paced } = last;
       const mark = (at) => {
         // While Retry stands, the planner's own button would save the same.
-        const retry = () => (paced ? $('.gl-keep', body).click() : save(kind, what, at, make, { said }));
+        const retry = () => (paced && pacing() ? $('.gl-keep', body).click() : save(kind, what, at, make, { said, paced }));
         failed = repeats(notSaved(why, at, retry, state), sheet.repeats);
         failed();
       };
@@ -1229,7 +1230,7 @@
       let pick = null;
       // The form's submit button, so that Enter in a field presses it.
       const keep = h('button.btn.main.wide.gl-keep', { type: 'submit', hidden: true, 'data-after': 'pace' }, h('span'));
-      pacing = () => (keep.hidden ? null : pick.amount);
+      pacing = () => (keep.hidden ? null : [pick.amount, pick.target]);
       // Sends what the planner shows as it is pressed, for a second try too.
       keep.addEventListener('click', () => {
         if (keep.hidden) return; // Enter presses it all the same
@@ -1237,7 +1238,7 @@
         const to = { amount: pick.amount, ...(pick.target !== goal.target && { target: pick.target }), currency: code };
         save('saving', 'pace', keep, () => ['PUT', `/${id}/saving`, { ...to, was: savingWas(drawn) }], {
           said: (now) => G.savingSaid(now, to.amount),
-          paced: true,
+          paced: pacing(),
         });
       });
       plan = planner({

@@ -1792,6 +1792,47 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a saving in doubt can be asked for again though the page shows it by now', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      const paces = (words) => page.until(`document.querySelector('#sheet [data-fact=each]').innerText.includes(${quoted(words)})`, `${words} on the sheet`);
+      const doubted = async (amount) => {
+        await typeInto(page, EACH, amount);
+        await stub(page, 'PUT', '/saving', 'lost');
+        await stub(page, 'POST', '/settle', 'fail', true);
+        await press(page, KEEP);
+        await marked(page, DOUBT);
+        await paces(`€${amount}`);
+        await page.settled();
+      };
+      await openGoal(page, desk);
+      await doubted('7');
+      expect(await count(page, RETRY), 'there is no Retry');
+      const before = (await writes(page)).length;
+      await press(page, RETRY);
+      await marked(page, DOUBT);
+      await page.settled();
+      expect(await count(page, RETRY), 'there is no second Retry');
+      await answered(page);
+      await press(page, RETRY);
+      await page.until(`!document.querySelector('#sheet .gl-failed')`, 'the mark to go');
+      await page.until(toastSays('Standing desk · €7 a week'), 'the saving to be said');
+      expect((await writes(page)).length === before, 'it was sent again');
+
+      // Another amount typed since is not what Retry stands for.
+      await doubted('8');
+      await typeInto(page, EACH, '9');
+      expect(!(await count(page, RETRY)), 'Retry stands beside another amount');
+      await answered(page);
+      await press(page, KEEP);
+      await paces('€9');
+      await page.settled();
+      expect((await named(dev, 'Standing desk')).saving === 900, 'the 9 is not saved');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals an edit whose answer was lost, or could not be read back, ends saved', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');
