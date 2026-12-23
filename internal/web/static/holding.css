@@ -52,9 +52,9 @@
 /* A finger still scrolls the page up and down over the chart. */
 .sh-chart {
   position: relative;
-  height: 210px;
+  height: 228px;
   margin-top: 6px;
-  padding-top: 20px;
+  padding: 20px 0 18px;
   touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
@@ -112,7 +112,7 @@
 .sh-at {
   position: absolute;
   top: 20px;
-  bottom: 0;
+  bottom: 18px;
   left: var(--x);
   border-left: 1.5px solid var(--ink);
   pointer-events: none;
@@ -120,7 +120,6 @@
 .sh-y {
   position: absolute;
   right: 0;
-  top: calc(var(--y) - 8px);
   padding: 2px 0 2px 5px;
   border-radius: 4px;
   background: var(--paper);
@@ -132,6 +131,9 @@
 }
 .sh-y.high {
   top: -18px;
+}
+.sh-y.low {
+  bottom: -18px;
 }
 .sh-axis {
   display: flex;

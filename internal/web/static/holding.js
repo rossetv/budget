@@ -210,7 +210,8 @@
       }
       const [top, bottom] = [Math.max(...shown), Math.min(...shown)];
       const label = (value) => (worth ? kit.wholeCash(value, { code: code(), decimals: kit.decimalsOf(code()) }) : priceOf(value, code()));
-      plot.append(h('span.sh-y.high', label(top)), vars(h('span.sh-y', label(bottom)), { '--y': `${yOf(bottom)}%` }));
+      // Above and below the plot, so that neither covers the line.
+      plot.append(h('span.sh-y.high', label(top)), h('span.sh-y.low', label(bottom)));
 
       const what = !worth ? 'The price of one' : data.own.undated > 0 ? 'What the units with a date were worth' : 'What it was worth';
       box.setAttribute('aria-label', `${what} over time. The left and right arrow keys move along the line.`);
