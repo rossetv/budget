@@ -255,6 +255,15 @@ func TestTheLineHasEachCloseFromTheFirstPurchase(t *testing.T) {
 	})
 }
 
+func TestTheLinesLastPointIsWhatIsHeldNow(t *testing.T) {
+	in := monthly()
+	in.Today = "2026-02-03"
+	in.Ledger.Moves = append(in.Ledger.Moves, sell("2026-02-02", 5*one, 11000, 0), buy("2026-02-03", 3*one, 11000, 200))
+	f := work1(t, in)
+	check(t, "last point", f.Line[len(f.Line)-1], Point{"2026-01-30", *f.DatedWorth, f.Paid})
+	check(t, "the one before", f.Line[len(f.Line)-2], Point{"2025-12-31", 200000, 181200})
+}
+
 func TestACloseMoreThanFortyPercentFromTheOneBeforeIsAJump(t *testing.T) {
 	in := Input{Currency: eur, Today: "2026-03-01", Closes: closes(
 		"2026-01-01", 1000, "2026-01-02", 1400, "2026-01-03", 1961, "2026-01-04", 1177, "2026-01-05", 707,

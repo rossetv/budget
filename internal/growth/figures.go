@@ -80,7 +80,7 @@ type Period struct {
 	Money    *model.Cents // what it did for the dated units, nil when none were held in it
 }
 
-// Point is the dated units' worth at a close, and what was paid for them.
+// Point is the dated units' worth at a close, and what was paid for them. The last one is of those held now.
 type Point struct {
 	Day         model.Date
 	Worth, Paid model.Cents
@@ -337,6 +337,11 @@ func (w *work) line() []Point {
 		}
 		s := w.h.at(c.Day)
 		out = append(out, Point{c.Day, w.cents(worthOf(s.dated, c.Price, w.Currency)), w.cents(s.cost)})
+	}
+	// The last point takes every move, those since its close too, so that it agrees with the worth beside the chart.
+	if n := len(out); n > 0 && w.latest != nil {
+		now := w.h.at(noEnd)
+		out[n-1].Worth, out[n-1].Paid = w.cents(worthOf(now.dated, w.latest.Price, w.Currency)), w.cents(now.cost)
 	}
 	return out
 }
