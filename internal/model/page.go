@@ -111,7 +111,7 @@ type PeriodSum struct {
 	Budget   *Cents `json:"budget"`   // the whole of it less Saving; null when there is none
 	Spent    Cents  `json:"spent"`    // refunds taken off, so it can be negative
 	LeftOver *Cents `json:"leftOver"` // earlier periods with a budget only; negative when more was spent
-	// Saving is what goals took from this period's budget.
+	// Saving is what goals took from this period's budget, more than the whole of it where that was lowered since.
 	Saving Cents `json:"saving,omitempty"`
 }
 

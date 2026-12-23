@@ -217,6 +217,27 @@ func TestABudgetRecutFromMonthsToWeeksSavesNoDayTwice(t *testing.T) {
 	}
 }
 
+func TestALoweredBudgetLeavesWhatAPeriodSavedAsItWas(t *testing.T) {
+	s := newSaver(t)
+	s.goal(90000, "2026-03-02", 4000)
+	const at = "2026-03-18 12:00"
+	s.pin(at)
+	s.Budgets = []model.BudgetItem{weeklyFrom("", 1, 1000)}
+	s.buy("2026-03-10 12:00", 700)
+	r := s.on(at)
+	for ago := range 3 {
+		if p := r.Period(ago); p.Saving != 4000 || netOf(p) != 0 {
+			t.Errorf("%d weeks ago %+v", ago, p)
+		}
+	}
+	if left := r.Period(1).LeftOver; left == nil || *left != -700 {
+		t.Errorf("last week left %v", left)
+	}
+	if now := r.Now(); now.Saved != 12000 || now.BudgetLeft != 0 || now.Extra != 88000 {
+		t.Errorf("now %+v", now)
+	}
+}
+
 func TestABudgetStartingMidWeekSavesNoDayTwice(t *testing.T) {
 	s := newSaver(t)
 	s.goal(90000, "2026-03-09", 1000)
