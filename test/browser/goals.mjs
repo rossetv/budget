@@ -36,6 +36,10 @@ const STUBS = `
     if (how === 'lost') await (await fetch_(url, options)).text();
     throw new TypeError('network');
   };
+  window.drawn_ = -Infinity;
+  new MutationObserver((all) => {
+    if (all.some(({ target }) => target.matches('.gl-panel'))) drawn_ = performance.now();
+  }).observe(document.getElementById('app'), { childList: true, subtree: true });
 `;
 
 export default async function goals(helpers) {
@@ -111,6 +115,8 @@ export default async function goals(helpers) {
     const at = `(() => {
       const found = byText_(${quoted(selector)}, ${quoted(words)});
       if (!found || found.disabled) return null;
+      // A person sees where the list has come to stand before pressing on it.
+      if (found.closest('.gl-panel') && performance.now() - window.drawn_ < 340) return null;
       const reached = () => {
         const r = found.getBoundingClientRect();
         const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
@@ -127,8 +133,7 @@ export default async function goals(helpers) {
       }
       return reached();
     })()`;
-    await page.until(at, `a press to reach ${selector} ${words}`);
-    return page.run(at);
+    return page.until(at, `a press to reach ${selector} ${words}`);
   }
   async function tapAt(page, { x, y }) {
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -2749,6 +2754,100 @@ export default async function goals(helpers) {
         await finished(page);
       });
     });
+  }
+
+  // ---- a press just as the list is drawn again
+
+  async function down(page, at) {
+    if (page.touch) return page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', buttons: 1, clickCount: 1 });
+  }
+  const up = (page, at) =>
+    page.touch
+      ? page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      : page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', buttons: 0, clickCount: 1 });
+
+  for (const [how, size] of [['a mouse', computer], ['a finger', phone]]) {
+    for (const moving of [true, false]) {
+      await household('goals-usual', async (dev) => {
+        await check(`goals a press of ${how} as the list is drawn again opens what it was aimed at or nothing, with ${moving ? '' : 'less '}movement`, async () => {
+          const page = await goalsPage(dev, size, { moving });
+          const washing = await named(dev, 'Washing machine');
+          const at = await aim(page, card(washing));
+          const bad = [];
+          // A goal that Extra covers comes first, so that it takes the washing machine's place.
+          const add = () => addGoal(page, 'Tent', 500);
+          const read = () => page.run(`budget.goals.load().then(() => void (window.read_ = performance.now()))`);
+          const listed = () => page.until(`!!byText_('.gl-card b', 'Tent')`, 'the tent to be listed');
+          await page.run(`addEventListener('pointerdown', (e) => (window.pressed_ = e.timeStamp), true)`);
+          async function opened() {
+            await pause(150);
+            if (await page.run(`document.getElementById('sheet').hidden`)) return 'nothing';
+            await sheetWith(page, '.gl-detail');
+            const name = await title(page);
+            await page.run('budget.shut()');
+            await sheetGone(page);
+            return name;
+          }
+          async function without() {
+            await listed();
+            await elsewhere(page, 'DELETE', `/api/goals/${(await named(dev, 'Tent')).id}`);
+            await read();
+            await page.until(`!byText_('.gl-card b', 'Tent')`, 'the tent to go');
+            await still(page);
+            // Two taps in one place are a double one unless they are apart.
+            await pause(600);
+          }
+
+          await add();
+          await down(page, at);
+          await read();
+          await up(page, at);
+          const during = await opened();
+          if (during !== 'Washing machine') bad.push(`drawn again during it, it opens ${during}`);
+          await without();
+
+          for (const gap of [0, 80, 160]) {
+            let late = Infinity;
+            // A slow machine can press later than meant, which then tells nothing.
+            for (let tries = 0; late > 250 && tries < 5; tries++) {
+              await add();
+              await read();
+              await pause(gap);
+              await down(page, at);
+              await up(page, at);
+              const name = await opened();
+              late = await page.run('pressed_ - read_');
+              if (late <= 250 && !['Washing machine', 'nothing'].includes(name)) bad.push(`${Math.round(late)} ms after it is drawn again, it opens ${name}`);
+              await without();
+            }
+            expect(late <= 250, `no press came within 250 ms, the last after ${late}`);
+          }
+
+          await add();
+          await read();
+          await listed();
+          await still(page);
+          await page.until('performance.now() - read_ > 340', 'a third of a second');
+          await down(page, at);
+          await up(page, at);
+          const after = await opened();
+          if (after !== 'Tent') bad.push(`a third of a second after, it opens ${after}`);
+          await without();
+
+          await add();
+          await down(page, at);
+          await read();
+          await listed();
+          await up(page, at);
+          const held = await opened();
+          if (!['Washing machine', 'nothing'].includes(held)) bad.push(`held until the list is drawn, it opens ${held}`);
+          expect(!bad.length, bad.join('; '));
+          await finished(page);
+        });
+      });
+    }
   }
 
   // ---- a key held down

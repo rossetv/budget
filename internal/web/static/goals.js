@@ -525,24 +525,75 @@
     if (offered && !now.some(({ el }) => el.dataset.glide === 'offer')) foldAway(offered);
   }
 
-  // A press holds what is gliding where it is until it is let go, so that it lands on what it was aimed at.
+  // ---- a press does what it was aimed at or nothing, though the list is drawn again around it
+
+  const UNSEEN = 300; // ms: sooner after a draw than this, a press was aimed at what stood there before it
+  const LONGEST = 1000; // ms: a press whose end never comes holds the list no longer
+  const TAP = 100; // ms: the click of a finger comes this long after it is lifted, or not at all
+  // The leftover's button is another once it is for another goal or amount.
+  const nameOf = (button) => button && `${button.dataset.key} ${button.getAttribute('aria-label') || ''}`;
+  const buttonAt = (el) => el.closest?.('.gl-panel button[data-key]');
+
+  let stood = []; // where the buttons were before each draw of the last moment
+  let aimed; // the button the last press was meant for, by name
+  let holding = 0; // the timer that ends a press under way
+  let held = []; // the glides it holds
+  let owed = false; // whether a draw waits for its end
+
+  const buttonsNow = () =>
+    $$('button[data-key]', page.panel).map((el) => ({
+      name: nameOf(el),
+      box: (el.matches('.gl-head') ? el.parentNode : el).getBoundingClientRect(),
+    }));
+  const under = (buttons, { clientX: x, clientY: y }) =>
+    buttons.findLast(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.name;
+
+  function letGo() {
+    holding = 0;
+    held.splice(0).forEach((one) => one.play());
+    if (!owed) return;
+    owed = false;
+    show();
+  }
+  const letGoIn = (ms) => {
+    clearTimeout(holding);
+    holding = setTimeout(letGo, ms);
+  };
   function holdStill() {
-    const moving = pieces().flatMap((el) => el.getAnimations());
-    if (!moving.length) return;
-    for (const one of moving) {
+    for (const one of pieces().flatMap((el) => el.getAnimations())) {
       const at = one.currentTime;
       one.pause();
       // A pause alone takes hold a frame later, and the card would have left the finger by then.
       one.currentTime = at;
+      held.push(one);
     }
-    const ends = ['pointerup', 'pointercancel'];
-    const go = () => {
-      ends.forEach((end) => removeEventListener(end, go, true));
-      // After the click that the release brings.
-      setTimeout(() => moving.forEach((one) => one.play()));
-    };
-    ends.forEach((end) => addEventListener(end, go, true));
+    letGoIn(LONGEST);
   }
+
+  addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!e.isPrimary) return;
+      const name = nameOf(buttonAt(e.target));
+      const moved = stood.some(({ time, buttons }) => e.timeStamp - time < UNSEEN && under(buttons, e) !== name);
+      aimed = moved ? undefined : name;
+      if (page?.panel.contains(e.target)) holdStill();
+    },
+    true,
+  );
+  for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => holding && letGoIn(TAP), true);
+  addEventListener(
+    'click',
+    (e) => {
+      if (holding) letGoIn(0);
+      const button = buttonAt(e.target);
+      // One of a key, a screen reader or a script has no place, and is never aimed amiss.
+      if (!button || !e.detail || nameOf(button) === aimed) return;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true,
+  );
 
   // The offer as it was, left where it stood while it goes, out of reach of a press or a screen reader.
   function foldAway({ el, box }) {
@@ -666,6 +717,10 @@
       }).observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
       return;
     }
+    if (holding) {
+      owed = true;
+      return;
+    }
     // Lanes not yet on show grow from today.
     const first = !shown.lanes.size && !shown.saved.size;
     const filling = first || calm() ? [] : fillUp();
@@ -679,7 +734,11 @@
       return;
     }
     const filled = !!$('[data-full]', page.panel);
+    const buttons = buttonsNow();
     draw(first);
+    const time = performance.now();
+    stood = stood.filter((one) => time - one.time < UNSEEN);
+    if (buttons.length) stood.push({ time, buttons });
     // After the lane has moved, so that it is seen. Not over another page, should this one be left by then.
     const mine = page.p;
     for (const { id, kind } of toCelebrate.splice(0)) {
@@ -712,7 +771,7 @@
     const title = h('h1', 'Goals');
     const sub = h('.gl-sub');
     const hero = h('.gl-figures');
-    const panel = h('.gl-panel', { onpointerdown: () => holdStill() });
+    const panel = h('.gl-panel');
     const root = h(
       '.gl-frame',
       h(
