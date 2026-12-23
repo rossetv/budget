@@ -829,7 +829,8 @@
   }
 
   const MOVES = {
-    saved: [() => `Each ${data().every}`, icons.calendar],
+    // By the period it was saved from: the budget may since have gone from weeks to months.
+    saved: [(entry) => `Each ${entry.every}`, icons.calendar],
     'put-in': [() => 'Put in', icons.plus],
     leftover: [() => 'Leftover', icons.in],
     'taken-out': [() => 'Taken out', marks.out],
@@ -849,7 +850,7 @@
         return h(
           'li.gl-hrow',
           h('span.gl-hico', glyph()),
-          h('span.t', h('b', label()), h('small', [G.date(entry.day), name].filter(Boolean).join(' · '))),
+          h('span.t', h('b', label(entry)), h('small', [G.date(entry.day), name].filter(Boolean).join(' · '))),
           who ? face(who, 'xs') : null,
           h(`em${out ? '' : '.back'}`, out ? '−' : '+', own(goal, Math.abs(entry.amount))),
         );

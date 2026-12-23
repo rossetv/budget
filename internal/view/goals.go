@@ -299,9 +299,29 @@ func (s goalSight) history(goal model.Goal, most int) (out []model.GoalEntry, mo
 		if len(out) == most {
 			return out, true
 		}
-		out = append(out, model.GoalEntry{Day: m.Day, Kind: m.Kind, Amount: shown(m.Amount), Person: m.Person, Name: m.Name})
+		entry := model.GoalEntry{Day: m.Day, Kind: m.Kind, Amount: shown(m.Amount), Person: m.Person, Name: m.Name}
+		if m.Kind == model.MoveSaved {
+			entry.Every = s.savedFrom(m)
+		}
+		out = append(out, entry)
 	}
 	return out, false
+}
+
+// savedFrom is how long the period was that a saving came from, whatever the budget's length is now.
+func (s goalSight) savedFrom(m model.GoalMove) model.Length {
+	r := s.money.rules
+	if p := r.Period(r.Ago(m.First)); p.First == m.First && p.Last == m.Last {
+		return p.Every // which knows one cut short for what it was
+	}
+	// The budget has been changed from before it since, so only its own days tell.
+	switch days := m.First.DaysTo(m.Last) + 1; {
+	case days > 7:
+		return model.Monthly
+	case days > 1:
+		return model.Weekly
+	}
+	return model.Daily
 }
 
 func (v *View) GoalMoves(ctx context.Context, p model.Person, id int64) (model.GoalHistory, error) {

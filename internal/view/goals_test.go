@@ -495,7 +495,7 @@ func TestGoalsWhatAWeekJustBegunSavesIsInTheHistoryBeforeItIsRecorded(t *testing
 	id := h.add(h.alex, g).ID
 	h.now = time.Date(2027, 5, 11, 12, 0, 0, 0, time.UTC)
 	before := h.goals(h.alex).Goals[0]
-	if len(before.History) != 2 || before.History[0] != (model.GoalEntry{Day: "2027-05-10", Kind: model.MoveSaved, Amount: 2000}) || before.Saved != 7000 {
+	if len(before.History) != 2 || before.History[0] != (model.GoalEntry{Day: "2027-05-10", Kind: model.MoveSaved, Amount: 2000, Every: model.Weekly}) || before.Saved != 7000 {
 		t.Errorf("saved %d, history %+v", before.Saved, before.History)
 	}
 	h.move(h.alex, id, model.AskPutIn, 100) // which records it
@@ -503,6 +503,50 @@ func TestGoalsWhatAWeekJustBegunSavesIsInTheHistoryBeforeItIsRecorded(t *testing
 	h.must(err)
 	if len(all.History) != 3 || !slices.Equal(all.History[1:], before.History) {
 		t.Errorf("once recorded %+v, before %+v", all.History, before.History)
+	}
+}
+
+func TestGoalsASavingIsToldByTheLengthOfThePeriodItCameFrom(t *testing.T) {
+	t.Parallel()
+	of := func(first model.Date, every model.Length, day int) model.BudgetItem {
+		return model.BudgetItem{First: first, Budget: model.Budget{Amount: 20000, Currency: "EUR", Rhythm: model.Rhythm{Every: every, Day: day}}}
+	}
+	week := of("", model.Weekly, 1)
+	for name, c := range map[string]struct {
+		first, later []model.BudgetItem // later replaces first once the saving is recorded
+		days         int                // from Tuesday 4 May to when the history is read
+		want         []model.Length     // newest first
+	}{
+		"a week, its budget since made monthly from the start": {later: []model.BudgetItem{of("", model.Monthly, 1)}, days: 7, want: []model.Length{model.Weekly}},
+		"a week cut to one day, then a month": {
+			first: []model.BudgetItem{week, of("2027-05-11", model.Monthly, 1)},
+			days:  7,
+			want:  []model.Length{model.Monthly, model.Weekly},
+		},
+		"a day": {first: []model.BudgetItem{of("", model.Daily, 0)}, days: 1, want: []model.Length{model.Daily, model.Daily}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := goalHome(t)
+			budgets := func(items []model.BudgetItem) {
+				if items != nil {
+					h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+						return model.BudgetPlan{Budgets: items}, nil
+					}))
+				}
+			}
+			budgets(c.first)
+			h.goal(90000, 2500, "2027-05-04", 0)
+			h.now = h.now.AddDate(0, 0, c.days)
+			budgets(c.later)
+			var got []model.Length
+			for _, entry := range h.goals(h.alex).Goals[0].History {
+				got = append(got, entry.Every)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("saved from periods of %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

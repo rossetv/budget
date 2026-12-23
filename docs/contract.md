@@ -348,7 +348,9 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is
   written: read the goals again. A request for what is there already, as a retry is, succeeds all the same; a goal
   already removed is 404.
-- A row's `history` is its 40 latest entries, and `moreHistory` says that there are older ones.
+- A row's `history` is its 40 latest entries, and `moreHistory` says that there are older ones. A `saved` entry
+  has in `every` the length of the period it was saved from, `day`, `week` or `month`, though the budget's may
+  have changed since.
 - Amounts to start from are `presets`, a list of `{kind, amount}` with `kind` `easy`, `balanced` or `fast`. A row
   has them for its own room and what it still needs, the page for a new goal of any price, and `GoalSuggestion`
   as its `options` with a `kind`, for the price asked. They are a quarter, a half and three quarters of what is
