@@ -318,7 +318,9 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   take in the order they were added, each no more than it still needs, and all together no more than the budget.
   A period with no known budget saves nothing, and what one saved never changes.
 - A new or changed amount is cut to what the other goals leave of the next budget and to what the goal still
-  needs. When the budget's period changes, say from weeks to months, amounts are converted to the same pace.
+  needs. A budget lowered since never stops a saving being lowered: a goal that is saving can also be set to what
+  the next period takes for it, and one it takes nothing for can still be set lower. When the budget's period
+  changes, say from weeks to months, amounts are converted to the same pace.
 - The store records what is due before and after a bank read, an approval or a change of the zone goals go by,
   and before a change to goals; the app also does at its start and every 10 minutes. A change of budgets records
   what was due under the old ones first, and afterwards saves only for a period that begins that day.

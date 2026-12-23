@@ -43,7 +43,7 @@ type GoalRow struct {
 	Saved    Cents     `json:"saved"`    // the whole, whatever History shows
 	Saving   Cents     `json:"saving"`   // each period from the next one, 0 for none
 	Resume   Cents     `json:"resume"`   // while paused, what it would save again
-	Room     Cents     `json:"room"`     // the most it can save each period
+	Room     Cents     `json:"room"`     // the most it can be set to save each period
 	Finish   Date      `json:"finish"`   // the first day of the period that completes it; empty without Saving
 	Periods  int       `json:"periods"`  // until Finish
 	State    GoalState `json:"state"`

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/big"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -192,6 +193,21 @@ func (s goalSight) nearer(id int64, finish model.Date, remaining, room model.Cen
 	return o.Amount, nil
 }
 
+// most is the most a goal can be set to save each period: its room or, while it saves, what the next period takes
+// for it, if that is more, as after the budget is lowered under what the goals save.
+func most(r model.GoalRules, id int64) model.Cents {
+	room := r.Room(id)
+	if _, budget := r.Next(); budget != nil {
+		_, start := r.Finish(1, 1)
+		for _, m := range r.Split(start, *budget) {
+			if m.Goal == id {
+				return max(room, m.Amount)
+			}
+		}
+	}
+	return room
+}
+
 // row is a goal as the person sees it, nil when there is no such goal.
 func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	r := s.goalRules
@@ -206,6 +222,7 @@ func (s goalSight) row(ctx context.Context, id int64) (*model.GoalRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	row.Room = most(r, id)
 	row.Owners = append([]int64{}, row.Owners...)
 	row.History = []model.GoalEntry{}
 	for _, m := range slices.Backward(s.goalLedger.Moves) {
@@ -674,7 +691,11 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 		paused := rate.Amount == 0 && rate.Resume > 0
 		set, every := cmp.Or(rate.Amount, rate.Resume), rate.Every
 		next := r.Period(0).NextEvery
-		room := r.Room(id)
+		room := most(r, id)
+		// One the next period takes nothing for, and with no room, can still be lowered: it takes no more for that.
+		if kept := r.Convert(rate.Amount, rate.Every, next); room == 0 && in.Amount != nil && *in.Amount < s.conv.cents(kept) {
+			room = kept
+		}
 		switch {
 		case in.Amount != nil:
 			// An amount left as shown stays as stored, as a price does.
@@ -692,7 +713,12 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 				return w, &model.FieldError{Field: "amount", Message: "is too small"}
 			}
 		case byDate:
-			set, every = r.AmountBy(id, goal.Price-row.Saved, *in.Target), next
+			// The least that finishes by then, else the most there is. Not AmountBy, which stops at the room.
+			least := sort.Search(int(room), func(i int) bool {
+				_, finish := r.Finish(goal.Price-row.Saved, model.Cents(i+1))
+				return finish <= *in.Target
+			})
+			set, every = min(model.Cents(least+1), room), next
 			if set == 0 {
 				return w, model.ErrNoRoom
 			}

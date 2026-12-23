@@ -1002,3 +1002,80 @@ func TestGoalsAnAmountOfferedForADayReachesItInACoarserCurrency(t *testing.T) {
 		t.Errorf("suggested %+v", s)
 	}
 }
+
+// overCommitted has goals saving these amounts, added in this order, of a weekly budget since lowered.
+func overCommitted(t *testing.T, budget model.Cents, saving ...model.Cents) (*home, []int64) {
+	t.Helper()
+	h := goalHome(t)
+	ids := make([]int64, len(saving))
+	for i, each := range saving {
+		g := thing("Canoe", 900000)
+		g.Saving = each
+		ids[i] = h.add(h.alex, g).ID
+	}
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: budget, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
+	}))
+	return h, ids
+}
+
+func TestGoalsASavingIsLoweredThoughTheBudgetNowLeavesItNoRoom(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		each model.Cents // of the goal saving after it, so that the first takes 5000 of 10000
+		room model.Cents // the first goal's before anything is changed
+	}{
+		"no room at all":                {15000, 5000},
+		"room below what it is set for": {8000, 5000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, ids := overCommitted(t, 10000, 5000, c.each)
+			if row := h.goals(h.alex).Goals[0]; row.Room != c.room {
+				t.Errorf("the page is told it can save %d", row.Room)
+			}
+			more, less := model.Cents(7000), model.Cents(4000)
+			if got := h.saving(h.alex, ids[0], model.GoalSavingInput{Amount: &more}); got.Saving != 5000 {
+				t.Errorf("raised to %d", got.Saving)
+			}
+			if got := h.saving(h.alex, ids[0], model.GoalSavingInput{Amount: &less}); got.Saving != less {
+				t.Errorf("lowered to %d", got.Saving)
+			}
+		})
+	}
+}
+
+func TestGoalsALaterDayLowersASavingWithNoRoom(t *testing.T) {
+	t.Parallel()
+	h, ids := overCommitted(t, 10000, 5000, 15000)
+	day := model.Date("2040-01-02")
+	if got := h.saving(h.alex, ids[0], model.GoalSavingInput{Target: &day}); got.Saving >= 5000 || got.Saving <= 0 || got.Finish > day {
+		t.Errorf("saving %d, finishing %s", got.Saving, got.Finish)
+	}
+}
+
+// The first goal takes all of the lowered budget, so the second takes nothing and has no room.
+func TestGoalsASavingThatTakesNothingIsStillLowered(t *testing.T) {
+	t.Parallel()
+	h, ids := overCommitted(t, 8000, 10000, 5000)
+	more, less := model.Cents(6000), model.Cents(3000)
+	if _, err := h.SetGoalSaving(t.Context(), h.alex, ids[1], model.GoalSavingInput{Amount: &more}); !errors.Is(err, model.ErrNoRoom) {
+		t.Errorf("raising it got %v", err)
+	}
+	if got := h.saving(h.alex, ids[1], model.GoalSavingInput{Amount: &less}); got.Saving != less {
+		t.Errorf("lowered to %d", got.Saving)
+	}
+}
+
+func TestGoalsAPausedGoalIsNotResumedIntoNoRoom(t *testing.T) {
+	t.Parallel()
+	h, ids := overCommitted(t, 20000, 5000, 15000)
+	paused, resume, less := true, false, model.Cents(1000)
+	h.saving(h.alex, ids[0], model.GoalSavingInput{Paused: &paused})
+	h.saving(h.alex, ids[1], model.GoalSavingInput{Amount: new(model.Cents(20000))})
+	for name, in := range map[string]model.GoalSavingInput{"resumed": {Paused: &resume}, "set less": {Amount: &less}} {
+		if _, err := h.SetGoalSaving(t.Context(), h.alex, ids[0], in); !errors.Is(err, model.ErrNoRoom) {
+			t.Errorf("%s got %v", name, err)
+		}
+	}
+}
