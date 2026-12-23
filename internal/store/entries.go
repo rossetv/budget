@@ -223,11 +223,10 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
-		(SELECT key FROM entries WHERE account = ? AND status <> ? AND booking_date >= ?)`, a.Hash, a.Hash, model.StatusBooked, read.From); err != nil {
+		(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ? AND booking_date >= ?`,
-		a.Hash, model.StatusBooked, read.From); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
 		return nil, err
 	}
 	// A first read also keeps the traces of what was there before it, on an account that counts too, as
@@ -262,24 +261,10 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	for _, key := range renamed {
 		delete(isNew, key)
 	}
+	if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
+		return nil, err
+	}
 	from := ordinaryFrom(a, before.entries, at)
-	// A hold booked before what was read is still stored, so it must not be taken for one that left. One close
-	// to it may have booked within what was read.
-	var edge []model.Entry
-	for _, h := range before.entries {
-		resent := slices.ContainsFunc(entries, func(e model.Entry) bool { return e.Key == h.Key })
-		if h.BookingDate < read.From && h.BookingDate.DaysTo(read.From) <= looseDays && !resent {
-			edge = append(edge, h)
-		}
-	}
-	before.entries = slices.DeleteFunc(before.entries, func(h model.Entry) bool { return h.BookingDate < read.From })
-	taken, err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at)
-	if err != nil {
-		return nil, err
-	}
-	if err := carryEdge(ctx, tx, a.Hash, edge, before, entries, isNew, taken, accounts, at); err != nil {
-		return nil, err
-	}
 	if a.CatchUp {
 		// This read asks for everything, and no later one may trace further back than an ordinary one would.
 		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET traced_from = ? WHERE hash = ?`, from, a.Hash); err != nil {

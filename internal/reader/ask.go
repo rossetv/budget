@@ -193,18 +193,18 @@ func (r *Reader) askAccount(ctx context.Context, p plan, a planned) (model.Accou
 }
 
 // entries asks for an account's entries, and for the recent ones alone where its bank refuses all of them. It
-// notes in ar that it did.
+// notes in ar a refusal it has just met.
 func (r *Reader) entries(ctx context.Context, p plan, a planned, ar *model.AccountRead) ([]model.Entry, error) {
 	recent := model.DateOf(p.at.In(p.loc)).AddDays(-recentDays)
 	since := a.since
 	if since == "" && a.FullRefused {
-		since, ar.From = recent, recent
+		since = recent
 	}
 	entries, err := r.bank.Entries(ctx, a.Account, since, p.loc, p.visitor)
 	if since == "" && errors.Is(err, model.ErrBankFailed) && ctx.Err() == nil {
 		entries, err = r.bank.Entries(ctx, a.Account, recent, p.loc, p.visitor)
 		if err == nil {
-			ar.From, ar.FullRefused = recent, true
+			ar.FullRefused = true
 			r.log.Info("a bank refuses an account's full history, so only the recent entries are read", "connection", p.connection)
 		}
 	}

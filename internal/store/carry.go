@@ -330,15 +330,14 @@ func originsOf(ctx context.Context, tx *sql.Tx, account string) (map[string]orig
 
 // carry gives what the holds had to the entries of the read they became. isNew holds the keys new in the read;
 // the pending entries and their own categories are already gone from the tables, and the read's entries saved.
-// taken holds the keys of the entries that got what a hold had.
 func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entries []model.Entry, isNew map[string]bool,
-	accounts []model.Account, at time.Time) (taken map[string]bool, err error) {
+	accounts []model.Account, at time.Time) error {
 	byKey := make(map[string]model.Entry, len(entries))
 	for _, e := range entries {
 		byKey[e.Key] = e
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ?`, toMicros(at.AddDate(0, 0, -parkedDays))); err != nil {
-		return nil, err
+		return err
 	}
 	// A hold sent again unchanged is still on the page: it keeps its own, and is no target for another's.
 	var kept []model.Entry
@@ -348,8 +347,8 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 			delete(isNew, h.Key)
 			continue
 		}
-		if _, err := park(ctx, tx, account, h, before, accounts, at); err != nil {
-			return nil, err
+		if err := park(ctx, tx, account, h, before, accounts, at); err != nil {
+			return err
 		}
 	}
 	claims, err := list(ctx, tx, func(scan func(...any) error) (c claim, err error) {
@@ -358,7 +357,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL OR excluded IS NOT NULL,
 		category IS NOT NULL FROM parked WHERE account = ? ORDER BY id`, account)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var targets []target
 	for _, e := range entries {
@@ -366,19 +365,19 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 			targets = append(targets, target{e.Key, purchaseOf(e, accounts)})
 		}
 	}
-	taken = map[string]bool{}
+	taken := map[string]bool{}
 	for _, p := range place(claims, targets) {
 		taken[p.key] = true
 		merchant := purchaseOf(byKey[p.key], accounts).merchant
 		if err := give(ctx, tx, p.claim, p.key, merchant, before.rememberedFor(byKey[p.key].Flow(), merchant) != 0); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	// A claim that only showed its merchant's category is kept no longer than its read: left parked, it would
 	// put that category on another shop's purchase of the same amount, and nothing the person set is lost.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND NOT has_category AND note IS NULL AND image IS NULL
 		AND excluded IS NULL AND category IS NOT NULL`, account); err != nil {
-		return nil, err
+		return err
 	}
 	var booked []model.Entry
 	for _, e := range entries {
@@ -390,10 +389,10 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	for _, h := range kept {
 		key := h.Key
 		if to, ok := moved[h.Key]; ok {
-			key, taken[to] = to, true
+			key = to
 			for _, table := range []string{"notes", "receipts", "exclusions"} {
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}
@@ -401,47 +400,6 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 			o := before.origin[h.Key]
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO entry_categories (account, key, category, source, rule_id) VALUES (?, ?, ?, ?, ?)`,
 				account, key, optionalID(category), o.source, o.rule); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return taken, nil
-}
-
-// carryEdge matches the holds booked just before what was read, of which the read says nothing, with the booked
-// entries new in it that no other hold took. A matched hold hands over what it had and goes, so that its
-// purchase is not stored twice; the others stay as they are.
-func carryEdge(ctx context.Context, tx *sql.Tx, account string, edge []model.Entry, before holds, entries []model.Entry,
-	isNew, taken map[string]bool, accounts []model.Account, at time.Time) error {
-	byKey := map[string]model.Entry{}
-	var targets []target
-	for _, e := range entries {
-		if isNew[e.Key] && !taken[e.Key] && e.Status == model.StatusBooked {
-			byKey[e.Key] = e
-			targets = append(targets, target{e.Key, purchaseOf(e, accounts)})
-		}
-	}
-	var claims []claim
-	for i, h := range edge {
-		_, own := before.own[h.Key]
-		_, excluded := before.excluded[h.Key]
-		// shows lets one with nothing to give be matched too.
-		claims = append(claims, claim{id: int64(i), things: own || excluded || before.attached[h.Key], shows: true, purchase: purchaseOf(h, accounts)})
-	}
-	for _, p := range place(claims, targets) {
-		h := edge[p.claim]
-		id, err := park(ctx, tx, account, h, before, accounts, at)
-		if err != nil {
-			return err
-		}
-		if id != 0 {
-			merchant := purchaseOf(byKey[p.key], accounts).merchant
-			if err := give(ctx, tx, id, p.key, merchant, before.rememberedFor(byKey[p.key].Flow(), merchant) != 0); err != nil {
-				return err
-			}
-		}
-		for _, table := range []string{"entries", "entry_categories"} {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
 				return err
 			}
 		}
@@ -451,39 +409,38 @@ func carryEdge(ctx context.Context, tx *sql.Tx, account string, edge []model.Ent
 
 // park keeps what a hold that left the bank's list had, and takes its note and receipt off its key, which
 // another entry of the read may now have. Its category is the one it showed: its own, else its merchant's.
-// The id is 0 where there was nothing to keep.
-func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) (id int64, err error) {
+func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) error {
 	own, hasOwn := before.own[h.Key]
 	p := purchaseOf(h, accounts)
 	excluded, hasExcl := before.excluded[h.Key]
 	remembered := before.rememberedFor(h.Flow(), p.merchant)
 	if !hasOwn && !hasExcl && !before.attached[h.Key] && h.Reference == "" && remembered == 0 {
-		return 0, nil
+		return nil
 	}
 	category := optionalID(own)
 	o := before.origin[h.Key]
 	if !hasOwn {
 		o = origin{source: "pin"}
 	}
-	if !hasOwn && remembered != 0 {
-		category = remembered
+	if id := remembered; !hasOwn && id != 0 {
+		category = id
 	}
-	if err := tx.QueryRowContext(ctx, `INSERT INTO parked
+	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
 		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded, source, rule_id)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
 			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
-			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15) RETURNING id`,
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15)`,
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
-		parkedExclusion(excluded, hasExcl), o.source, o.rule).Scan(&id); err != nil {
-		return 0, err
+		parkedExclusion(excluded, hasExcl), o.source, o.rule); err != nil {
+		return err
 	}
 	for _, table := range []string{"notes", "receipts", "exclusions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
-			return 0, err
+			return err
 		}
 	}
-	return id, nil
+	return nil
 }
 
 // give hands what was parked to the entry at key, which keeps what it has. A hold that followed its merchant

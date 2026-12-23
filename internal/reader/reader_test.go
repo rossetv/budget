@@ -706,23 +706,6 @@ func TestARefusedHistoryIsReadFromNinetyDaysBackAndNotAskedForAgain(t *testing.T
 	})
 }
 
-func TestAWaitingEntryOlderThanTheDaysReadInPlaceOfAllIsKept(t *testing.T) {
-	home(t, func(t *testing.T, a *app) {
-		a.connect(exampleBank, household)
-		a.tick(household)
-		a.bank.entries[household.UID] = []model.Entry{pending(household, "hold", today().AddDays(-100))}
-		a.refresh()
-		a.bank.entries[household.UID] = nil
-		a.bank.ask = refusesHistory
-		for range 2 { // the second knows beforehand that the history is refused
-			time.Sleep(pullGap)
-			a.refresh()
-			equal(t, a.stored(household), []string{"hold"})
-			equal(t, a.account(household).LastRead, time.Now().UTC())
-		}
-	})
-}
-
 func TestNoMoreIsAskedOfABankThatRefusesEndsAccessOrWillNotAnswer(t *testing.T) {
 	for name, c := range map[string]struct {
 		full, recent error // of the entries, in full and from a day
