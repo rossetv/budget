@@ -121,7 +121,7 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	a.set(func() { a.now = a.now.Add(Life - time.Second) })
 	a.want(inTime, pdf, http.StatusOK, `"kind":"pdf"`)
 	a.set(func() { a.now = a.now.Add(time.Second) })
-	a.want(late, pdf, http.StatusNotFound, "create_receipt_link")
+	a.want(late, pdf, http.StatusNotFound, "ask create_receipt_link once for a new link; if that fails too, skip this receipt and report it.")
 	a.link("after the others ended")
 	if a.kept["late"] != "" || len(a.links.links) != 1 {
 		t.Errorf("%d links are left, and %v kept", len(a.links.links), a.kept)
@@ -205,6 +205,20 @@ func TestAFailureInsideIsToldAsOneAndKeepsTheLinkAndItsPlace(t *testing.T) {
 	http.DefaultClient.CloseIdleConnections()
 	if log := a.log.String(); !strings.Contains(log, "the disk is full") || strings.Contains(log, "secret") || strings.Contains(log, strings.TrimPrefix(link, Path)) {
 		t.Errorf("the log is\n%s", log)
+	}
+}
+
+func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
+	t.Parallel()
+	spent := *errKind
+	spent.next = lastTry
+	for _, no := range []*refusal{errMethod, errDead, errNewer, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && no != errNewer {
+			t.Errorf("%d goes on for ever: %s", no.status, no.said())
+		}
+	}
+	if want := "The purchase got another receipt since this link was made, so nothing was replaced. Skip this one and report it."; errNewer.said() != want {
+		t.Errorf("a newer receipt is told as %q", errNewer.said())
 	}
 }
 

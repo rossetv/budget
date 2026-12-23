@@ -128,12 +128,19 @@ func (r *refusal) said() string {
 	return r.problem + " " + r.next
 }
 
-// tryAgain follows the seconds to wait.
-const tryAgain = "try the same link again."
+// Every way on ends, as a run with nobody there would otherwise go on for ever.
+const (
+	orSkip = "if that fails too, skip this receipt and report it."
+	// tryAgain follows the seconds to wait.
+	tryAgain = "try the same link again, three times at most; " + orSkip
+	askAnew  = "ask create_receipt_link once for a new link; " + orSkip
+	// lastTry takes the place of next once the link is spent.
+	lastTry = "That was this link's last try: " + askAnew
+)
 
 var (
-	errMethod   = &refusal{status: http.StatusMethodNotAllowed, problem: "This address takes only a POST.", next: "Send the file's bytes as the body of one POST."}
-	errDead     = &refusal{status: http.StatusNotFound, problem: "This link is unknown, used or expired.", next: "If the file may have arrived already, see with get_purchase whether the purchase has a receipt; if not, ask create_receipt_link for a new link."}
+	errMethod   = &refusal{status: http.StatusMethodNotAllowed, problem: "This address takes only a POST.", next: "Send the file's bytes as the body of one POST; " + orSkip}
+	errDead     = &refusal{status: http.StatusNotFound, problem: "This link is unknown, used or expired.", next: "If the file may have arrived already, see with get_purchase whether the purchase has a receipt. If not, " + askAnew}
 	errNewer    = &refusal{status: http.StatusConflict, problem: "The purchase got another receipt since this link was made, so nothing was replaced.", next: "Skip this one and report it."}
 	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: tryAgain, wait: 5}
 	errBusy     = &refusal{status: http.StatusServiceUnavailable, problem: "Too many files are arriving at once.", next: tryAgain, wait: 5}
@@ -141,15 +148,12 @@ var (
 		problem: fmt.Sprintf("The file is too large: at most %d MiB, and a picture at most %d pixels a side.", receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide),
 		next:    "Send a smaller copy to the same link, or skip this receipt and report it."}
 	errKind   = &refusal{status: http.StatusUnsupportedMediaType, problem: "The file is not a whole JPEG, PNG or PDF.", next: "Send the right file to the same link, or skip this receipt and report it."}
-	errForm   = &refusal{status: http.StatusUnsupportedMediaType, problem: "The file came inside a form.", next: "Send its bytes alone as the body, to the same link."}
-	errEmpty  = &refusal{status: http.StatusBadRequest, problem: "No file came.", next: "Send the file's bytes as the body, to the same link."}
+	errForm   = &refusal{status: http.StatusUnsupportedMediaType, problem: "The file came inside a form.", next: "Send its bytes alone as the body, to the same link; " + orSkip}
+	errEmpty  = &refusal{status: http.StatusBadRequest, problem: "No file came.", next: "Send the file's bytes as the body, to the same link; " + orSkip}
 	errSlow   = &refusal{status: http.StatusRequestTimeout, problem: "The file took too long to arrive.", next: tryAgain, wait: 5}
-	errBroken = &refusal{status: http.StatusBadRequest, problem: "The file did not arrive whole.", next: "Try the same link again."}
+	errBroken = &refusal{status: http.StatusBadRequest, problem: "The file did not arrive whole.", next: "Try the same link once more; " + orSkip}
 	errInside = &refusal{status: http.StatusInternalServerError, problem: "Something went wrong in the app.", next: tryAgain, wait: 30}
 )
-
-// lastTry takes the place of next once the link is spent.
-const lastTry = "That was this link's last try: ask create_receipt_link for a new link, or skip this receipt and report it."
 
 // attached is all that whoever holds a link learns of the purchase.
 type attached struct {

@@ -137,7 +137,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, 
 		case model.ProblemNotFound, model.ProblemOutOfReach:
 			err = withNext{err, "A pending purchase gets a new id once it is booked, so look for it again in a list; if it is not there, skip this receipt and report it."}
 		case model.ProblemInternal:
-			err = withNext{err, "Wait a minute and call again; if it fails again, skip this receipt and report it."}
+			err = withNext{err, "Wait a minute and call once more; if that fails too, skip this receipt and report it."}
 		}
 		return nil, "", err
 	}
