@@ -266,14 +266,20 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 ## Shares
 
 - Units are in 1e-8, prices in 1e-6, money in cents of the holding's currency, percentages in hundredths
-  (`AssetRow.worth` stays in the list's currency). `kind` is `buy` or `sell`; an `id` sent inside a move is ignored.
+  (`AssetRow.worth` stays in the list's currency). Percentages are rounded to a tenth of a percent.
+  `kind` is `buy` or `sell`; an `id` sent inside a move is ignored.
 - These writes need `Content-Type: application/json`, `DELETE` included, and refuse unknown keys. `dry` saves nothing.
 - The typed count is how many units there were at the end of its day. A move on or before that day only explains
-  it; a later one changes the total. Sales take the oldest units first, purchases of a day before its sales.
+  it, unless the dated units then pass the count and are the total;
+  a later one changes the total. Sales take the oldest units first, purchases of a day before its sales.
 - `skip_known` leaves out a row with the kind, day and units of a move already there (not of another row), and
   names it in `known`. A holding takes 2000 moves at most, a request 500.
 - A holding with moves keeps its kind, currency and symbol, but the symbol may be left out, to type the price.
   Its `units` are left out or 0; any other value, even the count's own, is 409 `units-fixed`.
+- `own.count.covered` says the purchases account for the count: there is a purchase, and the dated units left at the
+  end of the count day reach it, or all but under 0.001.
+- A month, a year or the last 12 months is left out when no close falls in it, when the close it starts from is over
+  10 days before it, or when it has ended and its last close is over 10 days before its end.
 - `AssetRow.growth` is only in the owner's answers, and null without dated units.
 - Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
 
