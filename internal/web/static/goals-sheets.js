@@ -169,8 +169,10 @@
   function sends(form, button, make, held, refused, typed, stands) {
     let busy = false;
     let kept = null;
-    // What is typed is not to be lost to the reload that renews a sign-in.
-    form.addEventListener('input', () => (form.dataset.changed = ''));
+    // What is typed or chosen is not to be lost to the reload that renews a sign-in.
+    const changed = () => (form.dataset.changed = '');
+    form.addEventListener('input', changed);
+    form.addEventListener('click', (e) => e.target.closest('.gl-chip, .gl-person') && changed());
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (busy) return;
@@ -381,6 +383,8 @@
       touched = true;
       chosen = amount;
       byDate = false;
+      // A chip, or the slider by key or a steep finger, fires none of its own.
+      box.dispatchEvent(new Event('input', { bubbles: true }));
       paint(from);
     }
     figure(input, (typed) => {
