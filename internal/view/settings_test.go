@@ -1,6 +1,7 @@
 package view
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -93,4 +94,58 @@ func TestATopUpFromAnAccountTheAdminCannotSeeIsNamedByTheStatement(t *testing.T)
 	if got := from(); got != "Statement Words" {
 		t.Errorf("from Sam's account: %q", got)
 	}
+}
+
+func TestMoneyFromAnAccountCarriesTheOwnersNameForWhoMaySeeIt(t *testing.T) {
+	t.Parallel()
+	ibans := map[string]string{"one": "IE29AIBK93115212340001", "two": "IE29AIBK93115212340002"}
+	var entries []model.Entry
+	for i, day := range []model.Date{"2027-04-14", "2027-04-21", "2027-04-28"} {
+		for hash, amount := range map[string]model.Cents{"one": 9000, "two": 5000} {
+			e := bought(day, "", amount)
+			e.Reference = fmt.Sprintf("%s-%d", hash, i)
+			e.Credit, e.Kind, e.Creditor, e.Card = true, model.EntryTransfer, model.Party{}, model.Card{}
+			e.Debtor = model.Party{Name: "Statement " + hash, IBAN: ibans[hash]}
+			entries = append(entries, e)
+		}
+	}
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000, entries...)
+	h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("one", "Pot", ibans["one"]), account("two", "Pot", ibans["two"]))
+
+	// named is where the money is said to come from, and figures is everything else said about the budget.
+	named := func() (from []string, figures string) {
+		s, err := h.Settings(t.Context())
+		h.must(err)
+		if len(s.Budget.Transfers) != 2 || s.Budgets.Current == nil || len(s.Budgets.Entries) != 1 {
+			t.Fatalf("got %d transfers and %d budgets", len(s.Budget.Transfers), len(s.Budgets.Entries))
+		}
+		for i := range s.Budget.Transfers {
+			from = append(from, s.Budget.Transfers[i].From)
+			s.Budget.Transfers[i].From = ""
+		}
+		from = append(from, s.Budgets.Current.Source, s.Budgets.Entries[0].Source)
+		s.Budgets.Current.Source, s.Budgets.Entries[0].Source = "", ""
+		return from, asJSON(t, []any{s.Budget, s.Budgets, h.period(h.alex, 0).Period})
+	}
+	want := func(when string, names ...string) {
+		t.Helper()
+		if got, _ := named(); !slices.Equal(got, names) {
+			t.Errorf("%s: the money is from %q, want %q", when, got, names)
+		}
+	}
+
+	want("before any naming", "Pot", "Pot", "Pot", "Pot")
+	_, before := named()
+	h.must(h.store.NameAccount(t.Context(), h.alex, "one", "Bills, joint"))
+	h.must(h.store.NameAccount(t.Context(), h.alex, "two", "Treats"))
+	want("the admin's own", "Bills, joint", "Treats", "Bills, joint", "Bills, joint")
+	if _, after := named(); after != before {
+		t.Errorf("a name changed a figure:\n%s\nwant\n%s", after, before)
+	}
+
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "one", h.sam.ID))
+	h.must(h.store.NameAccount(t.Context(), h.sam, "one", "Rainy day money"))
+	want("one of them Sam's", "Statement one", "Treats", "Statement one", "Statement one")
+	h.must(h.store.SetViewers(t.Context(), h.sam, "one", []int64{h.alex.ID}))
+	want("Sam lets the admin see it", "Rainy day money", "Treats", "Rainy day money", "Rainy day money")
 }

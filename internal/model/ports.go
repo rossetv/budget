@@ -16,6 +16,7 @@ var (
 	ErrRefused       = errors.New("the bank refused: too many reads")
 	ErrAccessEnded   = errors.New("the bank's access has ended")
 	ErrUnavailable   = errors.New("the bank cannot be reached")
+	ErrBankFailed    = errors.New("the bank itself failed") // always wrapped together with ErrUnavailable
 	ErrUnreadable    = errors.New("the bank does not let this account be read")
 	ErrNotApproved   = errors.New("the approval was cancelled")
 	ErrUnknownReturn = errors.New("this is not the answer to an approval just started")
@@ -74,6 +75,10 @@ type Store interface {
 	SavePicture(ctx context.Context, id int64, jpeg []byte) error
 	// Owners holds only what belongs to a member. Everything missing from it is the admin's.
 	Owners(ctx context.Context) (map[Way]int64, error)
+	// NameCard gives the card ending in these four digits a name of its own; "" removes it.
+	NameCard(ctx context.Context, last4, name string) error
+	// CardNames holds the cards that have a name, by their last four digits.
+	CardNames(ctx context.Context) (map[string]string, error)
 
 	Ledger(ctx context.Context) (Ledger, error)
 	// SaveApproval takes in a new bank when connection is 0, and renews that connection otherwise, which
@@ -84,8 +89,9 @@ type Store interface {
 	SaveTry(ctx context.Context, connection int64, t Try) error
 	// SaveRead saves nothing and gives ErrNotShown when an account of the read has been ticked or unticked
 	// since it began, as AccountRead.Ticks shows, or is no longer reached through this connection. Otherwise it removes every entry of those accounts
-	// that is not booked, then adds those of the read, updating by Entry.Key. A booked entry is never
-	// removed, and only a booked one updates it. Of a left-out account it keeps traces too. It sets LastTry
+	// that is not booked, then adds those of the read, updating by Entry.Key.
+	// A booked entry is never removed, and only a booked one updates it. Of an account read with NoEntries it
+	// saves the state and the shown balance alone. Of a left-out account it keeps traces too. It sets LastTry
 	// and clears the rest of Try. It gives the entries new in the read that have no category row of their
 	// own once the read is saved, which leaves out a hold's entry that took the hold's row as it booked.
 	SaveRead(ctx context.Context, r Read) ([]EntryKey, error)

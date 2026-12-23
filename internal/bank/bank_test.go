@@ -252,7 +252,7 @@ func TestAKeyThatRepeatsIsAnErrorWithNoEntries(t *testing.T) {
 		return true
 	}
 	got, err := f.client().Entries(t.Context(), main1, "", dublin, nil)
-	if !errors.Is(err, model.ErrUnavailable) || got != nil || len(f.calls) > 3 {
+	if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, model.ErrBankFailed) || got != nil || len(f.calls) > 3 {
 		t.Fatalf("got %v, %v after %d calls", got, err, len(f.calls))
 	}
 }
@@ -268,7 +268,7 @@ func TestAnErrorHalfWayGivesNoEntries(t *testing.T) {
 		return pages(w, r, c)
 	}
 	got, err := f.client().Entries(t.Context(), main1, "", dublin, nil)
-	if !errors.Is(err, model.ErrUnavailable) || got != nil {
+	if !errors.Is(err, model.ErrUnavailable) || !errors.Is(err, model.ErrBankFailed) || got != nil {
 		t.Fatalf("got %v, %v", got, err)
 	}
 }
@@ -586,22 +586,24 @@ func TestEachFailureHasItsKind(t *testing.T) {
 		ended   bool
 		unavail bool
 		account bool
+		failed  bool // the bank itself
 	}{
-		{"account not accessible", 422, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "", false, false, false, true},
-		{"account not accessible under a server error", 500, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "", false, false, false, true},
-		{"no such account", 404, "ACCOUNT_DOES_NOT_EXIST", "", false, false, false, true},
-		{"asked too often", 429, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false, false},
-		{"rate limit under another status", 422, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false, false},
-		{"expired", 401, "EXPIRED_SESSION", "", false, true, false, false},
-		{"closed", 403, "CLOSED_SESSION", "", false, true, false, false},
-		{"revoked", 400, "REVOKED_SESSION", "", false, true, false, false},
-		{"wrong status", 422, "WRONG_SESSION_STATUS", "", false, true, false, false},
-		{"bank error", 400, "ASPSP_ERROR", "", false, false, true, false},
-		{"bank timeout", 408, "ASPSP_TIMEOUT", "", false, false, true, false},
-		{"server error", 500, "", "", false, false, true, false},
-		{"bad gateway", 502, "", "", false, false, true, false},
-		{"anything else", 422, "PSU_HEADER_NOT_PROVIDED", "", false, false, false, false},
-		{"our own bad token is not the end of access", 401, "INVALID_TOKEN", "", false, false, false, false},
+		{"account not accessible", 422, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "", false, false, false, true, false},
+		{"account not accessible under a server error", 500, "ASPSP_ACCOUNT_NOT_ACCESSIBLE", "", false, false, false, true, false},
+		{"no such account", 404, "ACCOUNT_DOES_NOT_EXIST", "", false, false, false, true, false},
+		{"asked too often", 429, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false, false, false},
+		{"rate limit under another status", 422, "ASPSP_RATE_LIMIT_EXCEEDED", "", true, false, false, false, false},
+		{"expired", 401, "EXPIRED_SESSION", "", false, true, false, false, false},
+		{"closed", 403, "CLOSED_SESSION", "", false, true, false, false, false},
+		{"revoked", 400, "REVOKED_SESSION", "", false, true, false, false, false},
+		{"wrong status", 422, "WRONG_SESSION_STATUS", "", false, true, false, false, false},
+		{"bank error", 400, "ASPSP_ERROR", "", false, false, true, false, true},
+		{"bank error under a server error", 502, "ASPSP_ERROR", "", false, false, true, false, true},
+		{"bank timeout", 408, "ASPSP_TIMEOUT", "", false, false, true, false, false},
+		{"server error", 500, "", "", false, false, true, false, false},
+		{"bad gateway", 502, "", "", false, false, true, false, false},
+		{"anything else", 422, "PSU_HEADER_NOT_PROVIDED", "", false, false, false, false, false},
+		{"our own bad token is not the end of access", 401, "INVALID_TOKEN", "", false, false, false, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -615,7 +617,8 @@ func TestEachFailureHasItsKind(t *testing.T) {
 				errors.Is(err, model.ErrRefused) != tc.refused ||
 				errors.Is(err, model.ErrAccessEnded) != tc.ended ||
 				errors.Is(err, model.ErrUnavailable) != tc.unavail ||
-				errors.Is(err, model.ErrUnreadable) != tc.account {
+				errors.Is(err, model.ErrUnreadable) != tc.account ||
+				errors.Is(err, model.ErrBankFailed) != tc.failed {
 				t.Fatalf("got %v", err)
 			}
 			if strings.Contains(err.Error(), "uid-main") || strings.Contains(err.Error(), "Alex") {

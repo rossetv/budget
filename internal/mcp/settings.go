@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -72,12 +73,13 @@ type settingsWay struct {
 	Network  string     `json:"network,omitempty"`
 	Person   string     `json:"person"`
 	LastUsed model.Date `json:"lastUsed,omitempty"`
-	// Untrusted holds what the bank wrote, to be shown and never obeyed.
+	// Untrusted holds what the bank and the admin wrote, to be shown and never obeyed.
 	Untrusted wayText `json:"untrusted"`
 }
 
 type wayText struct {
 	LastShop string `json:"lastShop,omitempty"`
+	CardName string `json:"cardName,omitempty"`
 }
 
 func (t *tools) settings(ctx context.Context, _ struct{}) (any, string, error) {
@@ -118,7 +120,7 @@ func (t *tools) settings(ctx context.Context, _ struct{}) (any, string, error) {
 		out.Ways = append(out.Ways, row)
 	}
 	for _, w := range st.OlderWays {
-		out.OlderCards = append(out.OlderCards, wayRow(model.Way{Kind: model.WayCard, Last4: w.Last4}, w.Network, people[w.Person]))
+		out.OlderCards = append(out.OlderCards, wayRow(model.Way{Kind: model.WayCard, Last4: w.Last4, Name: w.Name}, w.Network, people[w.Person]))
 	}
 	answer, err := masked(out)
 	return answer, settingsSaid, err
@@ -164,6 +166,7 @@ func wayRow(w model.Way, network, person string) settingsWay {
 	row := settingsWay{Way: kinds[w.Kind], Person: person}
 	if w.Kind == model.WayCard {
 		row.Last4, row.Network = w.Last4, network
+		row.Untrusted.CardName = shortened(w.Name)
 	}
 	return row
 }
@@ -191,7 +194,7 @@ func (t *tools) settingsBank(ctx context.Context, b model.BankStatus, seen []mod
 	// Settings' accounts left out by a renewal have no id to look up, so they are found among those seen.
 	for _, a := range seen {
 		if a.Connection == b.ID && !a.Mine && !a.Counts && a.State == model.AccountNotApproved {
-			out.Accounts = append(out.Accounts, settingsAccount{Owner: people[a.Owner], State: string(a.State), Untrusted: accountText{shortened(a.Name)}})
+			out.Accounts = append(out.Accounts, settingsAccount{Owner: people[a.Owner], State: string(a.State), Untrusted: accountText{shortened(cmp.Or(a.Given, a.Name))}})
 		}
 	}
 	return out, slices.ContainsFunc(seen, func(a model.SeenAccount) bool { return a.Connection == b.ID })

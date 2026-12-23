@@ -940,7 +940,7 @@
             capital([dated ? stamp(p) : p.time, how, kindWord(p)].filter(Boolean).join(', ')) +
               (dated && p.category && !(p.topUp && (!cat || cat.allowance)) ? ` · ${p.category}` : ''),
           ),
-          named && p.account && h('small.from', icons.check(), h('span', p.account)),
+          named && p.account && h('small.from', kit.accIcon(p.accountIcon), h('span', p.account)),
           p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
           !dated && p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
           (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),

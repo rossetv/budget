@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/access"
@@ -205,7 +207,7 @@ func (s *server) logged(next http.Handler) http.Handler {
 					panic(v)
 				}
 				// The value can hold anything the handler had, so it is not written.
-				s.log.Error("a request failed in the app itself", "method", r.Method, "path", r.URL.Path)
+				s.log.Error("a request failed in the app itself", "method", r.Method, "path", loggedPath(r))
 				if sw.status == 0 {
 					writeProblem(sw, http.StatusInternalServerError, model.ProblemInternal, "")
 				}
@@ -213,11 +215,19 @@ func (s *server) logged(next http.Handler) http.Handler {
 			if sw.status == 0 {
 				sw.status = http.StatusOK
 			}
-			s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+			s.log.Info("request", "method", r.Method, "path", loggedPath(r), "status", sw.status,
 				"duration", time.Since(start).Round(time.Millisecond))
 		}()
 		next.ServeHTTP(sw, r)
 	})
+}
+
+// loggedPath is the request's path, without a card's last four digits: they are part of its route.
+func loggedPath(r *http.Request) string {
+	if strings.HasPrefix(path.Clean(r.URL.Path), "/api/cards/") {
+		return "/api/cards/{last4}"
+	}
+	return r.URL.Path
 }
 
 type statusWriter struct {
@@ -256,7 +266,7 @@ func (s *server) caller(r *http.Request, part access.Part) (caller, error) {
 	email, err := s.access.Email(r.Header, part)
 	if err != nil {
 		// The error names no address or proof, and says when an audience tag is wrong.
-		s.log.Info("refused a sign-in", "path", r.URL.Path, "err", err)
+		s.log.Info("refused a sign-in", "path", loggedPath(r), "err", err)
 		return caller{}, errStranger
 	}
 	p, err := s.store.PersonByEmail(r.Context(), email)

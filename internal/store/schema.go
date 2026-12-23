@@ -518,6 +518,21 @@ CREATE TABLE plan_ticks (
 	said   TEXT,
 	PRIMARY KEY (line, due)
 ) STRICT;
+`, `
+ALTER TABLE accounts ADD COLUMN given_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN full_refused INTEGER NOT NULL DEFAULT 0;
+-- The newest balance the bank gave, with entries or without; shown_read 0 is unknown.
+ALTER TABLE accounts ADD COLUMN shown_balance INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN shown_booked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN shown_read INTEGER NOT NULL DEFAULT 0;
+UPDATE accounts SET shown_balance = balance, shown_booked = booked, shown_read = balance_read;
+
+-- By digits, not by way, so that a name outlasts the card changing hands.
+CREATE TABLE card_names (
+	last4 TEXT PRIMARY KEY CHECK (last4 GLOB '[0-9][0-9][0-9][0-9]'),
+	name  TEXT NOT NULL
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

@@ -17,6 +17,8 @@ type myWay struct {
 	Way     string `json:"way"` // as a purchase's way: card, direct debit, bank transfer or other
 	Last4   string `json:"last4,omitempty"`
 	Network string `json:"network,omitempty"` // empty until the card is used
+	// Untrusted holds the card's name, when it has one.
+	Untrusted *wayText `json:"untrusted,omitempty"`
 }
 
 type me struct {
@@ -50,6 +52,9 @@ func (t *tools) whoAmI(ctx context.Context, _ struct{}) (any, string, error) {
 		row := myWay{Way: kinds[w.Kind]}
 		if w.Kind == model.WayCard {
 			row.Last4, row.Network = w.Last4, w.Network
+			if w.Name != "" {
+				row.Untrusted = &wayText{CardName: shortened(w.Name)}
+			}
 		}
 		out.Ways = append(out.Ways, row)
 	}

@@ -283,3 +283,23 @@ func TestSomeoneWhoMayOnlyLookIsToldThatTheOwnerChangesIt(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAccountsFreshBalanceIsNotSaidToBeOldBecauseItsTransactionsAre(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.samsOwnRead(noon.AddDate(0, 0, -6), noon.AddDate(0, 0, 30))
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	for _, a := range l.Accounts {
+		if a.Hash == "rainy" {
+			h.must(noKeys(h.store.SaveRead(t.Context(), model.Read{Connection: a.Connection, At: noon, Accounts: []model.AccountRead{{
+				Account: "rainy", Ticks: a.Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 40000}, NoEntries: true,
+			}}})))
+		}
+	}
+	var out accountsAnswer
+	said, _ := call(t, h.claude("sam@example.com"), "list_accounts", nil, &out)
+	if !strings.Contains(said, "oldest bank balance in the total was read") || strings.Contains(said, "days ago") {
+		t.Errorf("said %q", said)
+	}
+}

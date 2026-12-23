@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -656,6 +657,234 @@ func TestOneAccountThatCountsReadWholeIsEnoughToAskAgainWithoutAWait(t *testing.
 	})
 }
 
+var errBankFailed = fmt.Errorf("%w: %w", model.ErrBankFailed, model.ErrUnavailable)
+
+// refusesHistory makes the bank fail every read of all the history, as one that keeps only the recent does.
+func refusesHistory(_ context.Context, c call) error {
+	if c.what == "entries" && c.since == "" {
+		return errBankFailed
+	}
+	return nil
+}
+
+// questions gives the questions put to the bank since the last time, in order.
+func (b *pretendBank) questions() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var found []string
+	for _, c := range b.calls {
+		q := c.what
+		if c.since != "" {
+			q += " from " + string(c.since)
+		}
+		found = append(found, q)
+	}
+	b.calls = nil
+	return found
+}
+
+func TestARefusedHistoryIsReadFromNinetyDaysBackAndNotAskedForAgain(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.ask = refusesHistory
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.refresh()
+		equal(t, a.bank.questions(), []string{"entries", "entries from " + string(today().AddDays(-90)), "balance"})
+		equal(t, a.stored(household), []string{"bread"})
+		equal(t, a.account(household).FullRefused, true)
+		equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
+
+		time.Sleep(pullGap)
+		a.refresh()
+		equal(t, a.bank.questions(), []string{"entries from " + string(today().AddDays(-overlapDays)), "balance"})
+
+		time.Sleep(81 * 24 * time.Hour) // too long to carry on from the last read
+		a.refresh()
+		equal(t, a.bank.questions(), []string{"entries from " + string(today().AddDays(-90)), "balance"})
+		equal(t, strings.Count(a.logs.String(), "full history"), 1)
+	})
+}
+
+func TestNoMoreIsAskedOfABankThatRefusesEndsAccessOrWillNotAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		full, recent error // of the entries, in full and from a day
+		asked        int
+	}{
+		"asked too often":                     {full: &model.RefusedError{}, asked: 1},
+		"access ended":                        {full: model.ErrAccessEnded, asked: 1},
+		"not this account":                    {full: model.ErrUnreadable, asked: 1},
+		"asked too often for the recent days": {full: errBankFailed, recent: &model.RefusedError{}, asked: 2},
+		"access ended for the recent days":    {full: errBankFailed, recent: model.ErrAccessEnded, asked: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				a.connect(exampleBank, household)
+				a.tick(household)
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.since == "" {
+						return c.full
+					}
+					return c.recent
+				}
+				a.refresh()
+				equal(t, len(a.bank.questions()), c.asked)
+			})
+		})
+	}
+}
+
+func TestNothingMoreIsAskedOnceAReadHasRunOutOfTime(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.ask = func(ctx context.Context, _ call) error {
+			<-ctx.Done()
+			return errBankFailed
+		}
+		a.refresh()
+		equal(t, a.bank.questions(), []string{"entries"})
+	})
+}
+
+func TestABalanceIsReadWhenTheEntriesCannotBe(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household)
+		a.tick(household)
+		a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+		a.refresh()
+		first := time.Now().UTC()
+		time.Sleep(time.Hour)
+		a.bank.balances[household.UID] = 777
+		a.bank.ask = func(_ context.Context, c call) error {
+			if c.what == "entries" {
+				return model.ErrUnavailable
+			}
+			return nil
+		}
+		a.bank.questions()
+		for _, wait := range []time.Duration{time.Minute, time.Hour, 2 * time.Hour} {
+			a.refresh()
+			equal(t, len(a.bank.questions()), 2) // one for the entries, one for the balance
+			equal(t, a.account(household).Shown.Amount, model.Cents(777))
+			equal(t, a.account(household).ShownRead, time.Now().UTC())
+			equal(t, a.account(household).Amount, model.Cents(12345))
+			equal(t, a.account(household).LastRead, first)
+			equal(t, a.stored(household), []string{"bread"})
+			equal(t, time.Until(a.connection(id).NextTry), wait)
+			time.Sleep(wait - time.Second)
+			a.refresh()
+			equal(t, len(a.bank.questions()), 0)
+			time.Sleep(time.Second)
+		}
+	})
+}
+
+func TestWhatTheBalanceMeetsAfterTheEntriesFailed(t *testing.T) {
+	for name, c := range map[string]struct {
+		balance error
+		wait    time.Duration
+		ended   bool
+	}{
+		"a refusal wins":      {balance: &model.RefusedError{}, wait: refusalWait},
+		"an ended access too": {balance: model.ErrAccessEnded, ended: true},
+		"a failure too":       {balance: model.ErrUnavailable, wait: time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household)
+				a.tick(household)
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "entries" {
+						return model.ErrUnavailable
+					}
+					return c.balance
+				}
+				a.refresh()
+				equal(t, a.account(household).ShownRead, time.Time{})
+				equal(t, a.connection(id).Ended, c.ended)
+				if !c.ended {
+					equal(t, time.Until(a.connection(id).NextTry), c.wait)
+				}
+			})
+		})
+	}
+}
+
+func TestABalanceRefusedAfterTheEntriesFailedLeavesWhatIsStored(t *testing.T) {
+	for name, failed := range map[string]error{"the bank fails": errBankFailed, "the bank cannot be reached": model.ErrUnavailable} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household)
+				a.tick(household)
+				held := purchase(household, "bread", today())
+				held.Status = model.StatusPending
+				a.bank.entries[household.UID] = []model.Entry{held}
+				a.refresh()
+				first := time.Now().UTC()
+				time.Sleep(time.Hour)
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "entries" {
+						return failed
+					}
+					return &model.RefusedError{}
+				}
+				a.refresh()
+				equal(t, a.stored(household), []string{"bread"})
+				equal(t, a.account(household).LastRead, first)
+				equal(t, time.Until(a.connection(id).NextTry), refusalWait)
+			})
+		})
+	}
+}
+
+func TestABankWithNoAccountThatCountsWaitsAfterItsEntriesFail(t *testing.T) {
+	several := pocket
+	several.Currency = ""
+	for name, c := range map[string]struct {
+		account model.Account
+		asked   int
+		shown   model.Cents
+	}{
+		"of one currency":       {pocket, 2, 500},
+		"of several currencies": {several, 1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				a.connect(sampleBank, savings)
+				id := a.connect(exampleBank, c.account)
+				a.tick(savings)
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "entries" && asked.account == c.account.UID {
+						return model.ErrUnavailable
+					}
+					return nil
+				}
+				a.refresh()
+				equal(t, len(a.bank.questions()), 2+c.asked)
+				equal(t, a.account(c.account).Shown.Amount, c.shown)
+				equal(t, time.Until(a.connection(id).NextTry), time.Minute)
+			})
+		})
+	}
+}
+
+func TestABalanceReadAloneForAnAccountThatDoesNotCountSetsNoWait(t *testing.T) {
+	home(t, func(t *testing.T, a *app) {
+		id := a.connect(exampleBank, household, pocket)
+		a.tick(household)
+		a.bank.ask = func(_ context.Context, c call) error {
+			if c.what == "entries" && c.account == pocket.UID {
+				return model.ErrUnavailable
+			}
+			return nil
+		}
+		a.refresh()
+		equal(t, a.account(pocket).Shown.Amount, model.Cents(500))
+		equal(t, a.connection(id).Try, model.Try{LastTry: time.Now().UTC()})
+	})
+}
+
 func TestASavedReadHandsItsNewPurchasesOnAndThenSignals(t *testing.T) {
 	home(t, func(t *testing.T, a *app) {
 		a.connect(exampleBank, household)
@@ -731,4 +960,105 @@ func TestAFailedRetryKeepsThePurchasesAndTheNewOnesJoinThem(t *testing.T) {
 		a.refresh()
 		equal(t, len(a.categorised[4]), 0)
 	})
+}
+
+// Kept without their balance, new purchases would raise what looks to be left over.
+func TestEntriesOfAUsualReadAreLeftWhenItsBalanceIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		history func(context.Context, call) error
+		err     error
+	}{
+		"asked too often":                   {nil, &model.RefusedError{}},
+		"access ended":                      {nil, model.ErrAccessEnded},
+		"a bank known to refuse it in full": {refusesHistory, &model.RefusedError{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				a.connect(exampleBank, household)
+				a.tick(household)
+				a.bank.ask = c.history
+				a.refresh()
+				before := a.account(household)
+				time.Sleep(pullGap)
+				a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "balance" {
+						return c.err
+					}
+					return nil
+				}
+				a.refresh()
+
+				equal(t, a.stored(household), []string(nil))
+				equal(t, a.account(household).LastRead, before.LastRead)
+				equal(t, a.account(household).ShownRead, before.ShownRead)
+			})
+		})
+	}
+}
+
+// Left out too, they would have the refused history asked for again.
+func TestTheReadThatLearnsHistoryIsRefusedKeepsItsEntriesThoughItsBalanceIsRefused(t *testing.T) {
+	refusal := &model.RefusedError{}
+	for name, c := range map[string]struct {
+		of  model.Account
+		err error
+	}{
+		"asked too often, counting": {household, refusal},
+		"access ended, counting":    {household, model.ErrAccessEnded},
+		"asked too often, private":  {pocket, refusal},
+		"access ended, private":     {pocket, model.ErrAccessEnded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				id := a.connect(exampleBank, household, pocket, savings)
+				a.tick(household)
+				a.bank.entries[c.of.UID] = []model.Entry{purchase(c.of, "bread", today())}
+				a.bank.ask = func(ctx context.Context, asked call) error {
+					if asked.account != c.of.UID {
+						return nil
+					}
+					if asked.what == "balance" {
+						return c.err
+					}
+					return refusesHistory(ctx, asked)
+				}
+				a.refresh()
+
+				equal(t, a.account(c.of).LastRead, time.Now().UTC())
+				equal(t, a.account(c.of).FullRefused, true)
+				equal(t, a.account(c.of).ShownRead, time.Time{})
+				counting, ended := c.of.UID == household.UID, errors.Is(c.err, model.ErrAccessEnded)
+				asked := 3 // the history, the recent days and the balance
+				if !counting {
+					asked += 2 // the account that counts comes first
+				}
+				equal(t, len(a.bank.questions()), asked)
+				equal(t, a.connection(id).Ended, counting && ended)
+				if counting && !ended {
+					equal(t, time.Until(a.connection(id).NextTry), refusalWait)
+				} else {
+					equal(t, a.connection(id).NextTry, time.Time{})
+				}
+				if counting && ended {
+					return // nothing more is asked until the bank is approved anew
+				}
+
+				// The bank has nothing more to give, so what shows with the balance was kept from before.
+				a.bank.entries[c.of.UID] = nil
+				a.bank.fail(nil)
+				time.Sleep(refusalWait - time.Second)
+				a.refresh()
+				equal(t, len(a.bank.reads(c.of)), 0)
+				a.bank.questions()
+				time.Sleep(pullGap)
+				a.refresh()
+				equal(t, a.bank.reads(c.of)[0].since, today().AddDays(-overlapDays))
+				// The entries of an account that does not count are in no figure.
+				if counting {
+					equal(t, a.stored(c.of), []string{"bread"})
+				}
+			})
+		})
+	}
 }
