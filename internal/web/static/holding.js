@@ -31,7 +31,8 @@
     const ui = { chart: 'price', range: '1y', growth: 'year', all: false };
     let data = null;
     const code = () => data.asset.currency;
-    const signed = (cents) => `${sign(cents)}${amountOf(Math.abs(cents), code())}`;
+    // The word joiner keeps a line from breaking between the sign and the amount.
+    const signed = (cents) => `${sign(cents)}\u2060${amountOf(Math.abs(cents), code())}`;
 
     // ---- the chart
 
