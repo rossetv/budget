@@ -3585,6 +3585,29 @@ export default async function goals(helpers) {
     });
   });
 
+  for (const moving of [true, false]) {
+    await household('goals-many', async (dev) => {
+      await check(`goals the message at half way leaves the goal it is about in sight, with ${moving ? '' : 'less '}movement`, async () => {
+        const page = await goalsPage(dev, phone, { moving });
+        const goal = await named(dev, 'Concert tickets');
+        const at = `document.querySelector('.gl-card[data-goal="${goal.id}"]').getBoundingClientRect()`;
+        // So low that only its name shows, which is enough to press it by.
+        await page.run(`top_().scrollTop += ${at}.bottom - innerHeight - 40`);
+        await openAmount(page, goal, 'put');
+        await typeInto(page, AMOUNT, '60');
+        await press(page, SUBMIT);
+        await page.until(toastSays('Halfway'), 'halfway to be said');
+        // Where the message comes to stand, whatever its way there.
+        const seen = await page.run(`(() => {
+          const toast = document.getElementById('toast');
+          return { top: ${at}.top - document.querySelector('.gl-rhead').getBoundingClientRect().bottom, bottom: toast.offsetTop - ${at}.bottom };
+        })()`);
+        expect(seen.top >= 0 && seen.bottom >= 0, `the card stands ${seen.top} below the heading and ${seen.bottom} above the message`);
+        await finished(page);
+      });
+    });
+  }
+
   // ---- words, sizes and motion
 
   // Every line of what shows, less what people typed and the figures: a label is a few words, never a sentence.

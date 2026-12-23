@@ -1971,17 +1971,46 @@
     $('.panel', budget.sheet).classList.add('gl-done');
   }
 
+  // Scrolls a goal's card clear of where a message comes to stand, and is over once it is there.
+  async function clearOfToast(card) {
+    const boxes = ['.gl-panel', '.screen'].map((one) => card.closest(one));
+    const from = boxes.map((box) => box.scrollTop);
+    card.classList.add('gl-clear');
+    card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    card.classList.remove('gl-clear');
+    const at = boxes.findIndex((box, i) => box.scrollTop !== from[i]);
+    if (at < 0 || kit.calm()) return;
+    // Tried at once, it is known to move and how far, so that the message waits for no scroll that never comes.
+    const box = boxes[at];
+    const top = box.scrollTop;
+    box.scrollTop = from[at];
+    box.scrollTo({ top, behavior: 'smooth' });
+    // The person can stop it on its way.
+    const until = performance.now() + 800;
+    while (Math.abs(box.scrollTop - top) >= 1 && performance.now() < until) await wait(30);
+  }
+
+  function halfway(id) {
+    const goal = G.goal(id);
+    const cards = $$(`.gl-card[data-goal="${id}"]`);
+    if (!goal || !cards.length) return;
+    toast(`Halfway · ${goal.name}`, true);
+    for (const el of cards) {
+      el.classList.remove('gl-shine');
+      el.offsetWidth;
+      el.classList.add('gl-shine');
+    }
+  }
+
   function celebrate(id, kind) {
-    afterSheet(() => {
+    afterSheet(async () => {
       const goal = G.goal(id);
       if (!goal) return;
       if (kind !== 'half') return fullPrice(goal);
-      toast(`Halfway · ${goal.name}`, true);
-      for (const el of $$(`[data-goal="${id}"]`)) {
-        el.classList.remove('gl-shine');
-        el.offsetWidth;
-        el.classList.add('gl-shine');
-      }
+      const card = $(`.gl-card[data-goal="${id}"]`);
+      if (card) await clearOfToast(card);
+      // Another sheet can have been opened meanwhile.
+      afterSheet(() => halfway(id));
     });
   }
 

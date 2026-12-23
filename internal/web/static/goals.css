@@ -870,6 +870,10 @@
   color: var(--mute);
 }
 
+/* brought into view for a message, it stops above two lines of one */
+.gl-card.gl-clear {
+  scroll-margin-bottom: 96px;
+}
 /* the shine that crosses a goal at its halfway mark */
 .gl-shine {
   overflow: hidden;
