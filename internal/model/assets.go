@@ -28,7 +28,7 @@ type AssetInput struct {
 	Amount   Cents     `json:"amount"` // cash and other only
 	// SetOn is today for the person. ChangeAsset keeps the stored day unless what a unit or the whole is worth changes.
 	SetOn Date `json:"-"`
-	// HasMoves says that there are purchases or sales, so that the typed count may be 0.
+	// HasMoves says that the typed count may be 0: there are purchases or sales, or the shares already stand at 0 units.
 	HasMoves bool `json:"-"`
 }
 
