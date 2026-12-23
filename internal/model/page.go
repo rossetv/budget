@@ -521,8 +521,11 @@ const (
 	ProblemSameDay     ProblemCode = "same-day"      // 409 with Field "first": another budget begins on that day
 	ProblemOnlyBudget  ProblemCode = "only-budget"   // 409, the only budget cannot be removed
 	ProblemNameTaken   ProblemCode = "name-taken"    // 409, another category has that name
+	ProblemUnitsFixed  ProblemCode = "units-fixed"   // 409, units typed over purchases or sales
+	ProblemTickerFixed ProblemCode = "ticker-fixed"  // 409, another ticker or currency under purchases or sales
+	ProblemShortSale   ProblemCode = "short-sale"    // 409, a ShortSaleProblem
 	ProblemNotPicture  ProblemCode = "not-a-picture" // 415
-	ProblemTooLarge    ProblemCode = "too-large"     // 413
+	ProblemTooLarge    ProblemCode = "too-large"     // 413, or 400 where a holding's figures are too large to sum
 	ProblemUnavailable ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer
 	ProblemInternal    ProblemCode = "internal"      // 500
 )
@@ -532,6 +535,20 @@ const (
 type Problem struct {
 	Code  ProblemCode `json:"code"`
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty
+}
+
+// ShortSaleProblem is the Problem of a change that leaves a sale without the units it sold.
+type ShortSaleProblem struct {
+	Problem
+	Sale ShortSale `json:"sale"`
+	Held Units     `json:"held"` // what there was to sell on its day
+}
+
+// ShortSale names the sale; its ID is empty when it is one being added.
+type ShortSale struct {
+	ID    string `json:"id"`
+	Day   Date   `json:"day"`
+	Units Units  `json:"units"`
 }
 
 // PurchaseNote is the body of a change to a purchase's note; an empty note removes it.

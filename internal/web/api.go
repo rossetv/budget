@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/growth"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
 )
@@ -52,15 +53,28 @@ var conflicts = []struct {
 	{model.ErrChanged, model.ProblemChanged},
 	{model.ErrOnlyBudget, model.ProblemOnlyBudget},
 	{model.ErrNameTaken, model.ProblemNameTaken},
+	{model.ErrUnitsFixed, model.ProblemUnitsFixed},
+	{model.ErrTickerFixed, model.ProblemTickerFixed},
 }
 
 // fail answers an error under /api. Only the app's own errors are logged, by their text, which holds no
 // amount, name or entry: those are never put in an error.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var p *problem
+	var short *growth.ShortSaleError
 	switch {
 	case errors.As(err, &p):
 		writeProblem(w, p.status, p.Code, p.Field)
+		return
+	case errors.As(err, &short):
+		writeJSONStatus(w, http.StatusConflict, model.ShortSaleProblem{
+			Problem: model.Problem{Code: model.ProblemShortSale},
+			Sale:    model.ShortSale{ID: short.Sale.ID, Day: short.Sale.Day, Units: short.Sale.Units},
+			Held:    short.Held,
+		})
+		return
+	case errors.Is(err, growth.ErrTooLarge):
+		writeProblem(w, http.StatusBadRequest, model.ProblemTooLarge, "")
 		return
 	case errors.Is(err, errStranger), errors.Is(err, view.ErrNobody):
 		w.WriteHeader(http.StatusForbidden)
