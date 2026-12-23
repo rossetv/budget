@@ -1,0 +1,303 @@
+package growth
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/rossetv/budget/internal/model"
+)
+
+var eur = model.CurrencyOf("EUR")
+
+const one = model.Units(1e8)
+
+// units is n hundredths of a unit.
+func units(hundredths int) model.Units { return model.Units(hundredths) * one / 100 }
+
+// price is n cents.
+func price(cents int) model.Micros { return model.Micros(cents) * 10_000 }
+
+func buy(day model.Date, u model.Units, cents int, fee model.Cents) model.ShareMove {
+	return model.ShareMove{ID: "b" + string(day), Kind: model.MoveBuy, Day: day, Units: u, Price: price(cents), Fee: fee}
+}
+
+func sell(day model.Date, u model.Units, cents int, fee model.Cents) model.ShareMove {
+	return model.ShareMove{ID: "s" + string(day), Kind: model.MoveSell, Day: day, Units: u, Price: price(cents), Fee: fee}
+}
+
+func closes(pairs ...any) []Close {
+	var out []Close
+	for i := 0; i < len(pairs); i += 2 {
+		out = append(out, Close{model.Date(pairs[i].(string)), price(pairs[i+1].(int))})
+	}
+	return out
+}
+
+func work1(t *testing.T, in Input) Figures {
+	t.Helper()
+	f, err := Work(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// show writes a figure that may be absent.
+func show[T any](p *T) string {
+	if p == nil {
+		return "-"
+	}
+	return fmt.Sprint(*p)
+}
+
+func check(t *testing.T, what string, got, want any) {
+	t.Helper()
+	if g, w := fmt.Sprint(got), fmt.Sprint(want); g != w {
+		t.Errorf("%s = %s, want %s", what, g, w)
+	}
+}
+
+func held(t *testing.T, f Figures, total, dated, undated model.Units) {
+	t.Helper()
+	check(t, "held, dated, undated", []model.Units{f.Held, f.Dated, f.Undated}, []model.Units{total, dated, undated})
+}
+
+func periods(ps []Period) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, fmt.Sprintf("%s %s..%s %s %s", p.Key, p.From, p.To, show(p.Change), show(p.Money)))
+	}
+	return out
+}
+
+// monthly is a holding bought into every month of 2025, with 42 units typed in January 2026.
+func monthly() Input {
+	in := Input{
+		Ledger:   model.ShareLedger{Counted: 42 * one, CountedOn: "2026-01-15"},
+		Currency: eur,
+		Closes:   closes("2024-12-31", 8000, "2025-12-31", 10000, "2026-01-30", 11000),
+		Latest:   &Close{"2026-01-30", price(11000)},
+		Today:    "2026-01-31",
+	}
+	for i := range 12 {
+		u := 2 * one
+		if i >= 8 {
+			u = one
+		}
+		in.Ledger.Moves = append(in.Ledger.Moves, buy(model.Date(fmt.Sprintf("2025-%02d-05", i+1)), u, 9000, 100))
+	}
+	return in
+}
+
+func TestUnitsTypedBeforeAnyPurchaseAreUndatedAndKeepTheirWorth(t *testing.T) {
+	in := monthly()
+	in.Ledger.Moves = nil
+	f := work1(t, in)
+	held(t, f, 42*one, 0, 42*one)
+	check(t, "worth, undated worth", show(f.Worth)+" "+show(f.UndatedWorth), "462000 462000")
+	check(t, "growth, made", show(f.Growth)+" "+show(f.Made), "- -")
+	check(t, "provisional", f.Provisional, true)
+	check(t, "years", periods(f.Years), []string{
+		"last-12 2024-12-31..2026-01-30 3750 -",
+		"2026 2025-12-31..2026-01-30 1000 -",
+		"2025 2024-12-31..2025-12-31 2500 -",
+	})
+}
+
+func TestPurchasesBeforeTheCountComeOutOfTheUndatedUnits(t *testing.T) {
+	f := work1(t, monthly())
+	held(t, f, 42*one, 20*one, 22*one)
+	// 20 units at 90.00 with 12 fees of 1.00.
+	check(t, "paid, dated worth, grown, growth", fmt.Sprint(f.Paid, " ", show(f.DatedWorth), " ", show(f.Grown), " ", show(f.Growth)),
+		"181200 220000 38800 2141")
+	check(t, "undated worth", show(f.UndatedWorth), "242000")
+	m := f.Moves[0]
+	check(t, "first purchase", fmt.Sprint(m.InCount, m.Left, " ", show(m.Paid), " ", show(m.Worth), " ", show(m.Grown), " ", show(m.Growth), " ", show(m.Yearly)),
+		"true 200000000 18100 22000 3900 2155 2004")
+	check(t, "a later one is under a year old", show(f.Moves[1].Yearly), "-")
+	for _, m := range f.Moves {
+		if m.Growth == nil {
+			t.Errorf("purchase of %s has no growth", m.Day)
+		}
+	}
+}
+
+func TestAPurchaseAfterTheCountAddsToTheTotal(t *testing.T) {
+	in := monthly()
+	in.Ledger.Moves = append(in.Ledger.Moves, buy("2026-02-02", units(180), 11000, 0))
+	in.Today = "2026-02-03"
+	f := work1(t, in)
+	held(t, f, units(4380), units(2180), 22*one)
+	check(t, "in count", f.Moves[12].InCount, false)
+}
+
+func TestASaleTakesTheOldestPurchases(t *testing.T) {
+	in := monthly()
+	in.Ledger.Moves = append(in.Ledger.Moves, sell("2026-01-20", 5*one, 11000, 300))
+	f := work1(t, in)
+	held(t, f, 37*one, 15*one, 22*one)
+	var left []model.Units
+	for _, m := range f.Moves[:4] {
+		left = append(left, m.Left/one)
+	}
+	check(t, "left of the oldest four", left, []int{0, 0, 1, 2})
+	// 550.00 less 3.00, less two lots of 181.00 and half a third.
+	s := f.Moves[12]
+	check(t, "made, on", show(s.Made)+" "+fmt.Sprint(s.MadeOn/one), "9450 5")
+	check(t, "total made", show(f.Made), "9450")
+	check(t, "paid for what is held", f.Paid, model.Cents(181200-45250))
+}
+
+func TestRemovingAPurchaseALaterSaleNeedsIsRefusedNamingTheSale(t *testing.T) {
+	sale := sell("2026-03-01", 3*one, 100, 0)
+	l := model.ShareLedger{Counted: 0, CountedOn: "2026-01-01", Moves: []model.ShareMove{buy("2026-02-01", 2*one, 100, 0), sale}}
+	_, err := Work(Input{Ledger: l, Currency: eur, Today: "2026-04-01"})
+	var short *ShortSaleError
+	if !errors.As(err, &short) {
+		t.Fatalf("err = %v", err)
+	}
+	check(t, "sale and held", fmt.Sprint(short.Sale.ID, short.Held/one), fmt.Sprint(sale.ID, 2))
+	if _, _, err := Held(l, "2026-01-01"); !errors.As(err, &short) {
+		t.Errorf("Held on a day before the sale: %v", err)
+	}
+}
+
+func TestASaleBeforeTheCountLeavesTheTotal(t *testing.T) {
+	l := model.ShareLedger{Counted: 42 * one, CountedOn: "2026-02-09", Moves: []model.ShareMove{
+		buy("2025-12-01", 20*one, 100, 0), sell("2026-01-10", 5*one, 110, 0),
+	}}
+	f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-03-01"})
+	held(t, f, 42*one, 15*one, 27*one)
+	d, u, err := Held(l, "2025-12-31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, "before the count day", []model.Units{d / one, u}, []int{20, 0})
+}
+
+func TestASaleBeforeTheCountNeedsNoPurchaseButHasNoMadeForTheRest(t *testing.T) {
+	l := model.ShareLedger{Counted: 10 * one, CountedOn: "2026-02-09", Moves: []model.ShareMove{
+		buy("2025-12-01", one, 100, 0), sell("2026-01-10", 3*one, 200, 30),
+	}}
+	f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-03-01"})
+	held(t, f, 10*one, 0, 10*one)
+	// A third of 6.00 less 0.30, less the 1.00 paid.
+	check(t, "made, on", show(f.Moves[1].Made)+" "+fmt.Sprint(f.Moves[1].MadeOn/one), "90 1")
+	l.CountedOn, l.Counted = "", 0
+	if _, err := Work(Input{Ledger: l, Currency: eur, Today: "2026-03-01"}); err == nil {
+		t.Error("with no typed count the uncovered sale was taken")
+	}
+}
+
+func TestPartSalesShareOutAFeeWithoutLosingACent(t *testing.T) {
+	l := model.ShareLedger{Moves: []model.ShareMove{
+		buy("2026-01-01", 3*one, 100, 100),
+		sell("2026-01-02", one, 200, 0), sell("2026-01-03", one, 200, 0), sell("2026-01-04", one, 200, 0),
+	}}
+	f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-02-01"})
+	// Each made 66.67 cents and all of them 200.
+	check(t, "each", []string{show(f.Moves[1].Made), show(f.Moves[2].Made), show(f.Moves[3].Made)}, []int{67, 67, 67})
+	check(t, "all", show(f.Made), "200")
+	check(t, "paid", f.Paid, 0)
+	check(t, "a purchase all sold", fmt.Sprint(f.Moves[0].Left, " ", show(f.Moves[0].Paid), " ", show(f.Moves[0].Worth)), "0 0 -")
+}
+
+func TestPeriodsGoFromTheCloseBeforeThem(t *testing.T) {
+	in := Input{
+		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-11-10", one, 1000, 0), sell("2025-11-20", one, 1300, 0)}},
+		Currency: eur,
+		// A year ago to the day has no close, so the last twelve months start at the one before it.
+		Closes: closes("2024-12-20", 500, "2025-10-31", 1000, "2025-11-28", 1200, "2025-12-31", 1500),
+		Today:  "2025-12-31",
+	}
+	f := work1(t, in)
+	check(t, "years", periods(f.Years), []string{
+		"last-12 2024-12-20..2025-12-31 20000 300",
+		"2025 2024-12-20..2025-12-31 20000 300",
+	})
+	check(t, "months", periods(f.Months), []string{
+		"2025-12 2025-11-28..2025-12-31 2500 -",
+		"2025-11 2025-10-31..2025-11-28 2000 300",
+		"2025-10 2024-12-20..2025-10-31 10000 -",
+	})
+}
+
+func TestAMonthWithNoCloseYetIsLeftOutUnlessSomethingWasDoneInIt(t *testing.T) {
+	in := Input{Currency: eur, Closes: closes("2026-01-30", 1000, "2026-02-27", 1100), Today: "2026-03-02"}
+	check(t, "months", periods(work1(t, in).Months), []string{"2026-02 2026-01-30..2026-02-27 1000 -"})
+	in.Ledger.Moves = []model.ShareMove{buy("2026-03-02", one, 1150, 0)}
+	check(t, "months", periods(work1(t, in).Months)[:1], []string{"2026-03 2026-02-27..2026-02-27 0 -50"})
+}
+
+func TestWithoutClosesOrAPriceTheFiguresAreAbsent(t *testing.T) {
+	in := monthly()
+	in.Closes = nil
+	f := work1(t, in)
+	check(t, "periods, line", fmt.Sprint(len(f.Years), len(f.Months), len(f.Line)), "0 0 0")
+	check(t, "worth at the typed price", show(f.Worth), "462000")
+
+	in = monthly()
+	in.Latest = nil
+	f = work1(t, in)
+	check(t, "totals", show(f.Worth)+show(f.DatedWorth)+show(f.UndatedWorth)+show(f.Grown)+show(f.Growth), "-----")
+	check(t, "a purchase", show(f.Moves[0].Worth)+show(f.Moves[0].Growth)+show(f.Moves[0].Yearly), "---")
+	check(t, "paid", f.Paid, model.Cents(181200))
+}
+
+func TestTheLineHasEachCloseFromTheFirstPurchase(t *testing.T) {
+	in := monthly()
+	in.Latest = &Close{"2026-01-31", price(12000)}
+	f := work1(t, in)
+	check(t, "line", f.Line, []Point{
+		{"2025-12-31", 200000, 181200}, {"2026-01-30", 220000, 181200}, {"2026-01-31", 240000, 181200},
+	})
+}
+
+func TestACloseMoreThanFortyPercentFromTheOneBeforeIsAJump(t *testing.T) {
+	in := Input{Currency: eur, Today: "2026-03-01", Closes: closes(
+		"2026-01-01", 1000, "2026-01-02", 1400, "2026-01-03", 1961, "2026-01-04", 1177, "2026-01-05", 707,
+	)}
+	check(t, "jumps", work1(t, in).Jumps, []model.Date{"2026-01-03"})
+	in.Latest = &Close{"2026-01-06", price(100)}
+	check(t, "jumps with the latest price", work1(t, in).Jumps, []model.Date{"2026-01-03", "2026-01-06"})
+}
+
+func TestMoneyTooLargeToGiveIsAnError(t *testing.T) {
+	m := buy("2026-01-01", model.MaxFigure, 100, 0)
+	m.Price = model.MaxFigure
+	_, err := Work(Input{Ledger: model.ShareLedger{Moves: []model.ShareMove{m}}, Currency: eur, Today: "2026-02-01"})
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAYearBeforeTheTwentyNinthOfFebruaryIsTheTwentyEighth(t *testing.T) {
+	check(t, "days", []model.Date{yearBefore("2028-02-29"), yearBefore("2028-03-01")}, []model.Date{"2027-02-28", "2027-03-01"})
+}
+
+func TestTheOrderOfTakingIsTheSameHoweverMovesAreEntered(t *testing.T) {
+	a, b := buy("2026-01-01", one, 100, 0), buy("2026-01-01", one, 100, 5)
+	a.ID, b.ID = "2", "1"
+	got := inOrder([]model.ShareMove{b, a})
+	if !slices.Equal(got, []model.ShareMove{a, b}) {
+		t.Errorf("order = %v", got)
+	}
+}
+
+func TestPurchasesPastTheCountAreNotInIt(t *testing.T) {
+	l := model.ShareLedger{Counted: one, CountedOn: "2026-02-01", Moves: []model.ShareMove{buy("2026-01-01", 2*one, 100, 0)}}
+	f := work1(t, Input{Ledger: l, Currency: eur, Today: "2026-03-01"})
+	held(t, f, 2*one, 2*one, 0)
+	check(t, "in count", f.Moves[0].InCount, false)
+}
+
+func TestTwinMovesAreTakenByTheirIDs(t *testing.T) {
+	a, b := buy("2026-01-01", one, 100, 0), buy("2026-01-01", one, 100, 0)
+	a.ID, b.ID = "1", "2"
+	got := inOrder([]model.ShareMove{b, a})
+	if !slices.Equal(got, []model.ShareMove{a, b}) {
+		t.Errorf("order = %v", got)
+	}
+}
