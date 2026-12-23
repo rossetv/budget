@@ -8,6 +8,8 @@ import (
 
 var (
 	ErrNotFound      = errors.New("not found")
+	ErrTickerFixed   = errors.New("the ticker and the currency stay while there are purchases or sales")
+	ErrUnitsFixed    = errors.New("the units cannot be typed while there are purchases or sales")
 	ErrClaimed       = errors.New("the site already has an admin")
 	ErrAdminFixed    = errors.New("the admin cannot be removed or given another address here")
 	ErrNotShown      = errors.New("what counts has changed since the read began")
@@ -47,11 +49,33 @@ type RefusedError struct{ RetryAt time.Time }
 func (e *RefusedError) Error() string { return ErrRefused.Error() }
 func (e *RefusedError) Unwrap() error { return ErrRefused }
 
+// MoveStore keeps the purchases and sales of shares, and the typed count beside them.
+type MoveStore interface {
+	// EditLedger lets edit change the ledger of the person's own shares and saves the difference, all of it or
+	// none, and nothing when dry. A move without an ID is new and is given one, in a dry run too. An ID that is not
+	// of this holding, and a holding that is not the person's own shares, are ErrNotFound.
+	EditLedger(ctx context.Context, person Person, asset string, dry bool, edit func(*ShareLedger) error) error
+	// Ledgers gives, by asset id, the ledger of every holding of shares the person may see. That of somebody
+	// else's holding is only for working out the units held.
+	Ledgers(ctx context.Context, person Person) (map[string]ShareLedger, error)
+}
+
+// CloseStore reads the closing prices kept for a holding, for its owner and those it is shared with; ErrNotFound
+// for anybody else.
+type CloseStore interface {
+	// Closes gives them oldest first.
+	Closes(ctx context.Context, person Person, asset string) ([]Close, error)
+	// HasHistory says whether the weekly and the monthly closes were both saved.
+	HasHistory(ctx context.Context, person Person, asset string) (bool, error)
+}
+
 // Store is the app's own copy of everything. Each method is one transaction. A function given to it runs
 // inside that transaction, so it must not call the store.
 type Store interface {
 	SightStore
 	AssetStore
+	MoveStore
+	CloseStore
 	PriceStore
 	PlanStore
 
@@ -438,6 +462,7 @@ func (s Spending) Income() Cents {
 type View interface {
 	AccountsView
 	AssetsView
+	HoldingView
 	PlanView
 	RepeatsView
 

@@ -272,7 +272,7 @@ func TestWhatIsAddedInAHouseholdIsStampedByItsClock(t *testing.T) {
 	if err := h.store.SetPriceKey(ctx, model.PriceKey{Key: priceKey, State: model.KeyWorking}); err != nil {
 		t.Fatal(err)
 	}
-	share := model.AssetInput{Kind: model.AssetShares, Name: "Example Bond Fund", Symbol: "EXBF.AMS", Currency: "EUR", Units: 100_000_000, SetOn: "2020-02-10"}
+	share := model.AssetInput{Kind: model.AssetShares, Name: "Example Bond Fund", Symbol: "EXBF.AMS", Currency: "EUR", Counted: 100_000_000, SetOn: "2020-02-10"}
 	if _, err := h.store.AddAsset(ctx, admin, share); err != nil {
 		t.Fatal(err)
 	}

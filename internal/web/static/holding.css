@@ -1,0 +1,293 @@
+/* The page of one holding of shares. */
+.sh .deck-body > div > * + * {
+  margin-top: 34px;
+}
+.sh .deck-body > div > .acc-remove {
+  margin: 28px auto 0;
+}
+.sh-page > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 34px;
+}
+.sh .reg-head {
+  flex-wrap: wrap;
+}
+.sh .reg-head h2 {
+  white-space: nowrap;
+}
+.sh-up {
+  color: var(--good);
+}
+.sh-down {
+  color: var(--over);
+}
+.acc-legend i.sh-nodate {
+  opacity: 0.4;
+}
+
+.sh .seg + .sh-said {
+  margin-top: 16px;
+}
+.sh-said {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 30px;
+  margin-top: 16px;
+}
+.sh-said b {
+  font: 600 22px/1.2 var(--head);
+  font-variant-numeric: tabular-nums;
+}
+/* The words can take two lines beside the figure, which the row's height holds, so the chart stays put. */
+.sh-said span {
+  flex: 1 1 0;
+  line-height: 15px;
+  font-size: 14px;
+  color: var(--mute);
+  text-align: right;
+}
+.sh-said span b {
+  font: 600 14px/15px var(--text);
+}
+
+/* A finger still scrolls the page up and down over the chart. */
+.sh-chart {
+  position: relative;
+  height: 210px;
+  margin-top: 6px;
+  padding-top: 20px;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sh-chart:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.sh-plot {
+  position: relative;
+  height: 100%;
+}
+.sh-chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sh-chart path {
+  fill: none;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.sh-chart path.line {
+  stroke: #4f73ff;
+  stroke-width: 2;
+}
+.sh-chart path.paid {
+  stroke: var(--mute);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.sh-chart path.area {
+  fill: #4f73ff;
+  opacity: 0.1;
+}
+.sh-dot {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 9px;
+  height: 9px;
+  margin: -4.5px;
+  border: 2px solid var(--blue);
+  border-radius: 50%;
+  background: var(--paper);
+  pointer-events: none;
+}
+.sh-dot.sold,
+.sh-key i.sold {
+  background: var(--extra);
+  border-color: var(--ink);
+}
+.sh-at {
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  left: var(--x);
+  border-left: 1.5px solid var(--ink);
+  pointer-events: none;
+}
+.sh-y {
+  position: absolute;
+  right: 0;
+  top: calc(var(--y) - 8px);
+  padding: 2px 0 2px 5px;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.sh-y.high {
+  top: -18px;
+}
+.sh-y.low.left {
+  right: auto;
+  left: 0;
+  padding: 2px 5px 2px 0;
+}
+/* The line runs through both corners: the lowest figure goes below the plot, which keeps its height. */
+.sh-chart.under {
+  height: 228px;
+  padding-bottom: 18px;
+}
+.under .sh-at {
+  bottom: 18px;
+}
+.under .sh-y.low {
+  top: auto;
+  bottom: -18px;
+}
+.sh-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.sh-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.sh-key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sh-key i {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--blue);
+  border-radius: 50%;
+}
+.sh-key i.dash {
+  width: 16px;
+  height: 0;
+  border: 0;
+  border-top: 2px dashed var(--mute);
+  border-radius: 0;
+}
+.sh-range {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+}
+.sh-range button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--mute);
+  font-weight: 500;
+  font-size: 14px;
+}
+.sh-range button[aria-pressed='true'] {
+  background: var(--well);
+  color: var(--ink);
+}
+
+.sh-seg {
+  margin-top: 10px;
+}
+.sh .tr-top {
+  margin-top: 8px;
+}
+.sh .tr-top li {
+  align-items: baseline;
+}
+.sh .tr-top li:first-child {
+  border-top: 0;
+}
+.sh .tr-top span {
+  flex: 1;
+}
+.sh .tr-top b {
+  min-width: 68px;
+  text-align: right;
+}
+.sh .tr-top em {
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+.sh-list {
+  margin-top: 8px;
+}
+.sh-year {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 18px;
+  padding-bottom: 4px;
+  font-size: 14px;
+  color: var(--mute);
+}
+.sh-year h3 {
+  margin: 0;
+  font: 600 14px var(--text);
+  color: var(--ink);
+}
+.sh .reg-end small {
+  font-variant-numeric: tabular-nums;
+}
+.sh .reg-name {
+  white-space: normal;
+}
+.sh-page .acc-link + .acc-link {
+  margin-top: 0;
+}
+
+.sh-count {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  text-align: left;
+  font-size: 14px;
+}
+.sh-count small {
+  display: block;
+  font-size: 12px;
+}
+.sh-count .flag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--ink);
+  font-weight: 500;
+}

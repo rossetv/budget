@@ -533,6 +533,34 @@ CREATE TABLE card_names (
 	last4 TEXT PRIMARY KEY CHECK (last4 GLOB '[0-9][0-9][0-9][0-9]'),
 	name  TEXT NOT NULL
 ) STRICT;
+`, `
+-- counted_on is the day units, the count a person typed, was true: '' for what is not shares. The count there
+-- already is taken as true on the day of the upgrade.
+ALTER TABLE assets ADD COLUMN counted_on TEXT NOT NULL DEFAULT '';
+UPDATE assets SET counted_on = date('now') WHERE kind = 'shares';
+ALTER TABLE assets ADD COLUMN closes_asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE assets ADD COLUMN weekly_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE assets ADD COLUMN monthly_at INTEGER NOT NULL DEFAULT 0;
+
+-- Purchases and sales of shares, apart from the typed count. units, price and fee are as in assets.
+CREATE TABLE share_moves (
+	id      TEXT PRIMARY KEY,
+	asset   TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+	kind    TEXT NOT NULL CHECK (kind IN ('buy', 'sell')),
+	day     TEXT NOT NULL,
+	units   INTEGER NOT NULL,
+	price   INTEGER NOT NULL,
+	fee     INTEGER NOT NULL,
+	created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX share_moves_of_asset ON share_moves (asset, day);
+-- One holding's own closing prices: price is in millionths of its currency.
+CREATE TABLE closes (
+	asset TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+	day   TEXT NOT NULL,
+	price INTEGER NOT NULL,
+	PRIMARY KEY (asset, day)
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

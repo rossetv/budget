@@ -24,7 +24,11 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	if err != nil {
 		return model.AccountsPage{}, err
 	}
-	assets, err := s.assetList(ctx, stored, in)
+	ledgers, err := v.store.Ledgers(ctx, s.me)
+	if err != nil {
+		return model.AccountsPage{}, err
+	}
+	assets, err := s.assetList(ctx, stored, ledgers, in)
 	if err != nil {
 		return model.AccountsPage{}, err
 	}
@@ -36,7 +40,7 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 		Currency: in, Kept: assets.Total, Prices: "off",
 		LeftOut: []model.LeftOut{}, Accounts: []model.AccountRow{}, Assets: assets.Assets,
 	}
-	if key.Key != "" && key.State != model.KeyRefused {
+	if pricesOn(key) {
 		page.Prices = "on"
 	}
 	for _, a := range seen {
@@ -63,6 +67,9 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	page.Total = page.Banks + page.Kept
 	return page, nil
 }
+
+// pricesOn says that there is a key to ask for share prices with.
+func pricesOn(key model.PriceKey) bool { return key.Key != "" && key.State != model.KeyRefused }
 
 func (v *View) Account(ctx context.Context, p model.Person, id string) (model.AccountPage, error) {
 	s, seen, _, in, err := v.accountSight(ctx, p)

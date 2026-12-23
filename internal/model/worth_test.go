@@ -32,7 +32,7 @@ func TestWorthOfAHoldingIsExactAndRoundedHalfUp(t *testing.T) {
 
 func TestAssetInputsAreChecked(t *testing.T) {
 	t.Parallel()
-	shares := AssetInput{Kind: AssetShares, Name: "Example Bond Fund", Currency: "EUR", Units: 1, Price: 1}
+	shares := AssetInput{Kind: AssetShares, Name: "Example Bond Fund", Currency: "EUR", Counted: 1, Price: 1}
 	cash := AssetInput{Kind: AssetCash, Name: "Drawer", Currency: "USD"}
 	for _, c := range []struct {
 		field string
@@ -48,10 +48,10 @@ func TestAssetInputsAreChecked(t *testing.T) {
 		{"kind", cash, func(a *AssetInput) { a.Kind = "gold" }},
 		{"currency", cash, func(a *AssetInput) { a.Currency = "usd" }},
 		{"amount", cash, func(a *AssetInput) { a.Amount = -1 }},
-		{"units", shares, func(a *AssetInput) { a.Units = 0 }},
+		{"units", shares, func(a *AssetInput) { a.Counted = 0 }},
 		{"price", shares, func(a *AssetInput) { a.Price = 0 }},
 		{"amount", cash, func(a *AssetInput) { a.Amount = MaxFigure + 1 }},
-		{"units", shares, func(a *AssetInput) { a.Units = MaxFigure + 1 }},
+		{"units", shares, func(a *AssetInput) { a.Counted = MaxFigure + 1 }},
 		{"price", shares, func(a *AssetInput) { a.Price = MaxFigure + 1 }},
 		{"symbol", shares, func(a *AssetInput) { a.Symbol = strings.Repeat("X", 31) }},
 	} {
@@ -71,8 +71,20 @@ func TestAssetInputsAreChecked(t *testing.T) {
 
 func TestAnAssetWithASymbolKeepsNoTypedPrice(t *testing.T) {
 	t.Parallel()
-	got, err := CheckAsset(AssetInput{Kind: AssetShares, Name: "x", Currency: "EUR", Units: 1, Symbol: "EXBF.AMS", Price: 5, Amount: 7})
+	got, err := CheckAsset(AssetInput{Kind: AssetShares, Name: "x", Currency: "EUR", Counted: 1, Symbol: "EXBF.AMS", Price: 5, Amount: 7})
 	if err != nil || got.Price != 0 || got.Amount != 0 {
 		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestOnlyAHoldingWithMovesMayCountNoUnits(t *testing.T) {
+	t.Parallel()
+	in := AssetInput{Kind: AssetShares, Name: "x", Currency: "EUR", Price: 1, HasMoves: true}
+	if _, err := CheckAsset(in); err != nil {
+		t.Errorf("got %v", err)
+	}
+	in.Counted = -1
+	if _, err := CheckAsset(in); err == nil {
+		t.Error("a count below 0 was accepted")
 	}
 }

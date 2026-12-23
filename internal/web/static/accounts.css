@@ -15,6 +15,10 @@
   background: light-dark(#e2f3e9, #16301f);
   color: var(--good);
 }
+.flag.acc-bad {
+  background: color-mix(in srgb, var(--over) 14%, transparent);
+  color: var(--over);
+}
 .flag.acc-off {
   background: none;
   padding-inline: 0;
@@ -102,6 +106,13 @@
   justify-content: center;
   gap: 10px;
   min-width: 0;
+}
+/* A thing kept by hand has a bare name there, which is cut short. */
+.acc-page > .lead h1:not(:has(.acc-name)) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 .acc-pic {
   position: relative;

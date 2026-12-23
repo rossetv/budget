@@ -676,7 +676,8 @@
       if (!$('form[data-changed]') && signInAgain()) return new Promise(() => {});
       throw new Failure('signed-out');
     }
-    throw new Failure(problem?.code || 'internal', problem?.field);
+    const { status } = response;
+    throw Object.assign(new Failure(problem?.code || 'internal', problem?.field), { status, problem });
   }
 
   const FIELDS = {
@@ -711,9 +712,25 @@
     'too-soon': 'Too many prices were asked for at once. Try again in a minute.',
     'unknown-ticker': 'Alpha Vantage knows no share by that ticker. Check it and search again.',
     'price-source': 'Alpha Vantage can’t be reached right now. Try again in a few minutes.',
+    'units-fixed': 'It has purchases and sales, so enter a purchase or a sale, or correct the count.',
+    'ticker-fixed': 'It has purchases and sales, so its ticker and currency can’t be changed for others.',
+    'short-sale': 'That would leave a sale without the units it sold.',
   };
+  // Units of shares are kept in hundred-millionths.
+  const unitsOf = (units) =>
+    `${(units / 1e8).toLocaleString('en-IE', { maximumFractionDigits: 8 })} ${units === 1e8 ? 'unit' : 'units'}`;
+  // The sale with no id is the one being entered.
+  function shortSale({ sale, held }) {
+    const on = day(sale.day, { day: 'numeric', month: 'short', year: 'numeric' });
+    return sale.id
+      ? `That would leave your sale of ${unitsOf(sale.units)} on ${on} short: there would be only ${unitsOf(held)} for it.`
+      : `You had ${unitsOf(held)} on ${on}, so a sale of ${unitsOf(sale.units)} can’t be entered.`;
+  }
   const words = (failure) =>
     failure.message_ ||
+    (failure.code === 'short-sale' && failure.problem?.sale && shortSale(failure.problem)) ||
+    // A 413 is a picture too large to send; a 400, figures too large to add up.
+    (failure.code === 'too-large' && failure.status === 400 && 'Those figures are too large to add up. Check them.') ||
     (failure.code === 'bad-request' && FIELDS[failure.field]) ||
     WORDS[failure.code] ||
     'Something went wrong on the server. Try again in a moment.';
@@ -1011,6 +1028,7 @@
     parseAmount,
     writeNumber,
     money,
+    unitsOf,
     addDays,
     daysBetween,
     day,

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import assets from './assets.mjs';
 import { findChrome, launchChrome, startDev } from './cdp.mjs';
+import holding from './holding.mjs';
 import home from './home.mjs';
 import insights from './insights.mjs';
 import insightsSheets from './insights-sheets.mjs';
@@ -24,7 +25,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, accounts, assets, prices, plan, planline, insights, 'insights-sheets': insightsSheets };
+const parts = { home, accounts, assets, holding, prices, plan, planline, insights, 'insights-sheets': insightsSheets };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -674,6 +675,10 @@ try {
       Enter: { code: 'Enter', vk: 13 },
       Space: { code: 'Space', vk: 32, key: ' ' },
       ArrowDown: { code: 'ArrowDown', vk: 40 },
+      ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+      ArrowRight: { code: 'ArrowRight', vk: 39 },
+      Home: { code: 'Home', vk: 36 },
+      End: { code: 'End', vk: 35 },
     };
     const { code, vk, key = name } = keys[name];
     for (const type of ['rawKeyDown', 'keyUp']) {

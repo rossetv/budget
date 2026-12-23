@@ -35,6 +35,11 @@ func shared(h *home) {
 	h.must(h.store.Count(h.t.Context(), choice, func(l model.Ledger) model.Kept { return rules.New(l, h.here()).Keep() }))
 }
 
+// typed is the ledger of shares that have only a count.
+func typed(a model.Asset) model.ShareLedger {
+	return model.ShareLedger{Counted: a.Counted, CountedOn: "2027-04-01"}
+}
+
 func holding(h *home, in model.AssetInput) {
 	h.t.Helper()
 	_, err := h.store.AddAsset(h.t.Context(), h.alex, in)
@@ -46,10 +51,10 @@ func TestAssetsAreWorthTheirAmountInThePersonsCurrency(t *testing.T) {
 	h, _ := oneAccount(t, "2027-04-20T12:00:00Z", 1000)
 	shared(h)
 	h.with(dayRates{day: "2027-04-10"})
-	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Typed", Currency: "EUR", Units: 3e8, Price: 10_000_000, SetOn: "2027-04-01"})
+	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Typed", Currency: "EUR", Counted: 3e8, Price: 10_000_000, SetOn: "2027-04-01"})
 	holding(h, model.AssetInput{Kind: model.AssetCash, Name: "Dollars", Currency: "USD", Amount: 30000, SetOn: "2027-04-20"})
 	holding(h, model.AssetInput{Kind: model.AssetCash, Name: "Francs", Currency: "CHF", Amount: 100, SetOn: "2027-04-20"})
-	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Unpriced", Symbol: "EXBF.AMS", Currency: "EUR", Units: 1e8, SetOn: "2027-04-20"})
+	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Unpriced", Symbol: "EXBF.AMS", Currency: "EUR", Counted: 1e8, SetOn: "2027-04-20"})
 	got, err := h.Assets(t.Context(), h.alex)
 	h.must(err)
 	// 30.00 typed, and 300.00 dollars at 450/500.
@@ -77,9 +82,9 @@ func TestAnAssetsPriceMustBeInItsCurrencyAndShowsItsAge(t *testing.T) {
 	s, err := h.look(t.Context(), h.alex)
 	h.must(err)
 	quoted := func(currency, listedIn string, day model.Date) model.AssetRow {
-		a := model.Asset{AssetInput: model.AssetInput{Kind: model.AssetShares, Symbol: "EXBF.AMS", Currency: currency, Units: 1e8},
+		a := model.Asset{AssetInput: model.AssetInput{Kind: model.AssetShares, Symbol: "EXBF.AMS", Currency: currency, Counted: 1e8},
 			Quote: &model.PriceRow{Listing: model.Listing{Currency: listedIn}, Price: 2_000_000, Day: day}}
-		row, err := s.assetRow(t.Context(), a, model.CurrencyOf(currency))
+		row, err := s.assetRow(t.Context(), a, typed(a), model.CurrencyOf(currency))
 		h.must(err)
 		return row
 	}
@@ -158,9 +163,9 @@ func TestAWorthOrSumTooLargeForThePageIsLeftOutAndNamed(t *testing.T) {
 	cash("One more", "EUR", 1)
 	// 600 to the pound against 500 to the euro.
 	cash("Converted", "GBP", model.MaxFigure)
-	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Huge", Currency: "EUR", Units: model.MaxFigure, Price: model.MaxFigure, SetOn: "2027-04-20"})
+	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Huge", Currency: "EUR", Counted: model.MaxFigure, Price: model.MaxFigure, SetOn: "2027-04-20"})
 	// Ten million a unit: more than the page holds exactly, and less than a whole number does.
-	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Large", Currency: "EUR", Units: model.MaxFigure, Price: 1e13, SetOn: "2027-04-20"})
+	holding(h, model.AssetInput{Kind: model.AssetShares, Name: "Large", Currency: "EUR", Counted: model.MaxFigure, Price: 1e13, SetOn: "2027-04-20"})
 	got, err := h.Assets(t.Context(), h.alex)
 	h.must(err)
 	id := func(i int) string { return got.Assets[i].ID }
@@ -179,9 +184,9 @@ func TestASymbolWithNoPriceYetIsNeverWorthNothing(t *testing.T) {
 	s, err := h.look(t.Context(), h.alex)
 	h.must(err)
 	// The row is there as soon as the symbol is asked for, price or none.
-	a := model.Asset{AssetInput: model.AssetInput{Kind: model.AssetShares, Symbol: "EXBF.AMS", Currency: "EUR", Units: 1e8},
+	a := model.Asset{AssetInput: model.AssetInput{Kind: model.AssetShares, Symbol: "EXBF.AMS", Currency: "EUR", Counted: 1e8},
 		Quote: &model.PriceRow{Listing: model.Listing{Currency: "EUR"}}}
-	row, err := s.assetRow(t.Context(), a, model.CurrencyOf("EUR"))
+	row, err := s.assetRow(t.Context(), a, typed(a), model.CurrencyOf("EUR"))
 	h.must(err)
 	if row.Price != nil || row.Worth != nil || row.Why == nil || *row.Why != "no-price" {
 		t.Errorf("got %+v", row)
