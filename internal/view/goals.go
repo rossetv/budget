@@ -612,7 +612,7 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 		if r.Currency() != s.own {
 			return model.GoalWrites{}, model.ErrChanged
 		}
-		return write(r.GoalsDay(), within(s.me.LookBack, r, l.Installation.TrackFrom), g)
+		return write(r.GoalsDay(), within(s.me, r, l), g)
 	}
 	old := false // whether the token was held already, so that nothing changed
 	if ask == nil {
@@ -633,7 +633,7 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 		then.at = goals.At.In(s.at.Location())
 		r := rules.NewWithGoals(adminsNames(ledger, s.people), then.at, nil, goals)
 		then.ledger, then.goalLedger, then.goalRules = ledger, goals, r
-		then.money = within(s.me.LookBack, r, ledger.Installation.TrackFrom)
+		then.money = within(s.me, r, ledger)
 		if out.Before, err = (goalSight{sight: &then, own: s.own, conv: s.conv}).row(ctx, id); err != nil {
 			return model.GoalChange{}, err
 		}
@@ -1062,8 +1062,16 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 	})
 }
 
-// hides says that a limited person may not see the goal's purchase; hidden from the others too, it would be locked for good.
+// hides says that the person may not see the goal's purchase. Its account's owner always may, and who has no limit
+// where the account is seen or gone: hidden from everybody, it would be locked for good.
 func hides(m money, goal model.Goal) bool {
+	i := slices.IndexFunc(m.accounts, func(a model.Account) bool { return a.Hash == goal.PaidFrom && !a.Counts })
+	switch {
+	case i >= 0 && m.accounts[i].Owner == m.person:
+		return false
+	case i >= 0 && !maySee(m.accounts[i], m.person):
+		return true
+	}
 	return m.since != "" && goal.Purchase != "" && !slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase })
 }
 

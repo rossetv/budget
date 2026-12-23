@@ -992,6 +992,57 @@ func TestGoalsAPurchaseIsPickedLaterAndBelongsToOneGoal(t *testing.T) {
 	}
 }
 
+func TestGoalsAPurchaseOnAnAccountMadePrivateIsHiddenFromWhoCannotSeeTheAccount(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	ctx := t.Context()
+	pot := account("pot", "Pot", "IE29AIBK93115212341111")
+	conn := h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), pot)
+	h.count("main", "pot")
+	h.now = h.now.Add(time.Hour)
+	entry := bought("2027-04-20", "1111", 700)
+	entry.Account = "pot"
+	h.read(conn, counted("pot", 5000, entry))
+	h.limit(h.sam, model.LookBackEverything)
+	bike, mine := h.add(h.alex, thing("Bike", 700)).ID, h.purchaseOf(700)
+	_, err := h.MarkGoalBought(ctx, h.alex, bike, model.GoalBoughtInput{Purchase: mine})
+	h.must(err)
+	check := func(when string, p model.Person, hidden bool) {
+		t.Helper()
+		row := h.goals(p).Goals[0]
+		if row.PurchaseHidden != hidden || (row.Purchase == mine) == hidden {
+			t.Errorf("%s %s is told of %q, hidden %v", when, p.Name, row.Purchase, row.PurchaseHidden)
+		}
+		if _, err := h.GoalPurchases(ctx, p, bike); errors.Is(err, model.ErrPurchaseHidden) != hidden {
+			t.Errorf("%s %s listing what to pick gave %v", when, p.Name, err)
+		}
+		if !hidden {
+			return
+		}
+		for _, purchase := range []string{"", mine} {
+			if _, err := h.MarkGoalBought(ctx, p, bike, model.GoalBoughtInput{Purchase: purchase}); !errors.Is(err, model.ErrPurchaseHidden) {
+				t.Errorf("%s %s picking %q gave %v", when, p.Name, purchase, err)
+			}
+		}
+	}
+	check("while it counts,", h.sam, false)
+	h.count("main")
+	check("private,", h.sam, true)
+	check("private,", h.alex, false)
+	h.must(h.store.SetViewers(ctx, h.alex, "pot", []int64{h.sam.ID}))
+	check("shared by name,", h.sam, false)
+
+	h.must(h.store.GiveAccount(ctx, h.alex, "pot", h.sam.ID))
+	h.limit(h.sam, model.LookBackPeriod)
+	check("given away,", h.alex, true)
+	check("given away,", h.sam, false)
+	_, err = h.MarkGoalBought(ctx, h.sam, bike, model.GoalBoughtInput{})
+	h.must(err)
+	if row := h.goals(h.alex).Goals[0]; row.Purchase != "" || row.PurchaseHidden {
+		t.Errorf("taken off by its owner, it is %q, hidden %v", row.Purchase, row.PurchaseHidden)
+	}
+}
+
 func TestGoalsAPurchaseFromBeforeTheTrackingStartIsLockedOnlyForWhoIsLimited(t *testing.T) {
 	t.Parallel()
 	h, old, recent, _, tent := shopping(t)

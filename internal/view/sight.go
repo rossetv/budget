@@ -152,7 +152,7 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		return nil, err
 	}
 	s := &sight{ledger: l, cards: cards, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
-		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
+		money:      within(people[me], r, l),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{},
 		goalRules: r, goalLedger: goals,
 		names: ownNames(l.Accounts, people[me].ID), visible: map[string]bool{}}

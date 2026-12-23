@@ -331,7 +331,7 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 		return g, err
 	}
 	for _, k := range links {
-		byID[k.goal].Purchase = k.entry.ID()
+		byID[k.goal].Purchase, byID[k.goal].PaidFrom = k.entry.ID(), k.entry.Account
 	}
 	g.Moves, err = list(ctx, tx, func(scan func(...any) error) (m model.GoalMove, err error) {
 		return m, scan(&m.Goal, &m.Day, &m.Kind, &m.Amount, &m.Person, &m.Name, &m.First, &m.Last)
