@@ -408,14 +408,15 @@
     const foot = h('.deck-foot', { hidden: true });
     function drawFoot() {
       const { own, asset } = data;
-      foot.hidden = !own?.dated || own.paid == null;
+      foot.hidden = !own?.moves.length || (!own.undated && (!own.dated || own.paid == null));
       if (foot.hidden) return foot.replaceChildren();
+      const paid = own.dated > 0 && own.paid != null;
       const line = (cls, label, figure) => h('div', h(`i${cls}`), h('span', label), h('b', figure));
       foot.replaceChildren(
         h(
           '.acc-legend',
-          line('', 'You paid', amountOf(own.paid, code())),
-          own.grown != null && line('.left', 'Grown since', `${signed(own.grown)}${own.growth == null ? '' : `, ${pct(own.growth)}`}`),
+          paid && line('', 'You paid', amountOf(own.paid, code())),
+          paid && own.grown != null && line('.left', 'Grown since', `${signed(own.grown)}${own.growth == null ? '' : `, ${pct(own.growth)}`}`),
           own.undated > 0 &&
             line('.sh-nodate', `${unitsOf(own.undated)} with no date`, own.undated_worth != null ? amountOf(own.undated_worth, code()) : asset.price === null ? 'No price yet' : 'No figure'),
         ),
