@@ -1226,9 +1226,9 @@
       : `${wholeCash(entry.amount, entry.currency)} ${entry.matched ? rhythm(entry) : `a ${entry.every}`}`;
   // The transfer's name up to its first comma; the whole of it only where two budgets would read the same.
   const entryKind = (entry, all = []) => {
-    // An account's own name is never cut.
+    // A name its owner gave an account is never cut; the bank's label is.
     const cut = (source) =>
-      house.banks.some((bank) => [...bank.accounts, ...(bank.gone || [])].some((account) => account.name === source))
+      house.banks.some((bank) => bank.accounts.some((account) => account.bank_name && account.name === source))
         ? source
         : source?.split(', ')[0];
     const short = cut(entry.source);

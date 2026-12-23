@@ -616,6 +616,31 @@ try {
     });
   });
 
+  await withState('usual', '', async (dev) => {
+    await check('a budget from an account nobody named is cut at the bank’s comma', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      // Another person's account, which is listed under the bank's whole label.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/settings')) return answer;
+          const found = await answer.json();
+          found.budgets.entries.find((entry) => entry.matched).source = 'Side money, pocket';
+          found.banks[0].accounts.push({ ...found.banks[0].accounts[0], id: 'side', name: 'Side money, pocket', bank_name: undefined });
+          return new Response(JSON.stringify(found), { headers: { 'Content-Type': 'application/json' } });
+        };
+      })()`);
+      await inSettings(page);
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+      const rows = await page.run(`top_().innerText`);
+      expect(rows.includes('from Side money') && !rows.includes('pocket'), `the list of budgets reads ${rows}`);
+      await finished(page);
+    });
+  });
+
   await withState('usual', 'sam', async (dev) => {
     await check('the profile of a member does not hold the categories', async () => {
       const page = await open(dev.address, phone);
