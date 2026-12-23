@@ -378,19 +378,50 @@ func TestGoalsTheComingPeriodsOfAMonthlyBudgetToStart(t *testing.T) {
 	}
 }
 
-func TestGoalsTakingOutOfAReachedGoalStartsItsSavingAgain(t *testing.T) {
+func TestGoalsReachingThePricePausesTheSavingHoweverItIsReached(t *testing.T) {
 	t.Parallel()
-	h := goalHome(t)
-	g := thing("Canoe", 30000)
-	g.Saving, g.First = 1000, 29000
-	row := h.add(h.alex, g)
-	h.move(h.alex, row.ID, model.AskPutIn, 1000)
-	if got := h.goals(h.alex); got.Goals[0].State != model.GoalDone || got.Saving != 0 {
-		t.Errorf("reached: %+v", got)
+	// price edits the goal to cost this much.
+	price := func(h *home, row model.GoalRow, to model.Cents) {
+		edit := model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails}
+		edit.Price = to
+		_, err := h.ChangeGoal(t.Context(), h.alex, row.ID, edit)
+		h.must(err)
 	}
-	out := h.move(h.alex, row.ID, model.AskTakeOut, 5000)
-	if out.After.State != model.GoalSaving || out.After.Saving != 1000 || h.goals(h.alex).Saving != 1000 {
-		t.Errorf("after taking out: %+v", out.After)
+	for name, c := range map[string]struct {
+		first model.Cents
+		reach func(h *home, row model.GoalRow)
+	}{
+		"by its first money": {30000, func(*home, model.GoalRow) {}},
+		"by putting in":      {29000, func(h *home, row model.GoalRow) { h.move(h.alex, row.ID, model.AskPutIn, 1000) }},
+		"by the leftover":    {29000, func(h *home, row model.GoalRow) { h.move(h.alex, row.ID, model.AskLeftover, 1000) }},
+		"by a lowered price": {29000, func(h *home, row model.GoalRow) { price(h, row, 29000) }},
+		"by saving":          {29000, func(h *home, _ model.GoalRow) { h.now = h.now.AddDate(0, 0, 7) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := goalHome(t, bought("2027-04-27", "1111", 3000))
+			g := thing("Canoe", 30000)
+			g.Saving, g.First = 1000, c.first
+			row := h.add(h.alex, g)
+			c.reach(h, row)
+			page := h.goals(h.alex)
+			row = page.Goals[0]
+			if row.State != model.GoalDone || page.Saving != 0 {
+				t.Fatalf("reached: %+v, all saving %d", row, page.Saving)
+			}
+			price(h, row, row.Price+5000)
+			if row = h.goals(h.alex).Goals[0]; row.State != model.GoalPaused || row.Saving != 0 || row.Resume != 1000 {
+				t.Errorf("dearer: %+v", row)
+			}
+			price(h, row, row.Price-5000)
+			out := h.move(h.alex, row.ID, model.AskTakeOut, 5000).After
+			if out.State != model.GoalPaused || out.Resume != 1000 || h.goals(h.alex).Saving != 0 {
+				t.Errorf("after taking out: %+v", out)
+			}
+			if again := h.saving(h.alex, row.ID, model.GoalSavingInput{Paused: new(bool)}); again.Saving != 1000 {
+				t.Errorf("resumed: %+v", again)
+			}
+		})
 	}
 }
 

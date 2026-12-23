@@ -564,10 +564,11 @@ func TestTodaysWeekSavesAsIfTheWeeksClosedBeforeItHadSavedNothing(t *testing.T) 
 	for name, c := range map[string]struct {
 		goals []goal
 		want  []model.Cents // what each goal saves in the week of 6 April
+		rates int           // one for each goal, and a pause for one that then has its price
 	}{
-		"a price the closed weeks would have reached": {[]goal{{3000, 1000}}, []model.Cents{1000}},
-		"a price they would have all but reached":     {[]goal{{3500, 1000}}, []model.Cents{1000}},
-		"a budget too small for both goals":           {[]goal{{10000, 10000}, {100000, 10000}}, []model.Cents{10000, 5000}},
+		"a price the closed weeks would have reached": {[]goal{{3000, 1000}}, []model.Cents{1000}, 1},
+		"a price they would have all but reached":     {[]goal{{3500, 1000}}, []model.Cents{1000}, 1},
+		"a budget too small for both goals":           {[]goal{{10000, 10000}, {100000, 10000}}, []model.Cents{10000, 5000}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -590,6 +591,7 @@ func TestTodaysWeekSavesAsIfTheWeeksClosedBeforeItHadSavedNothing(t *testing.T) 
 
 			editBudget(t, s, *now, model.BudgetEdit{Op: model.BudgetOpChange, Was: "2026-03-16", Input: byHand("2026-03-16", 15000, model.Weekly)})
 
+			equal(t, len(goals(t, s).Rates), c.rates)
 			var got []model.Cents
 			for _, m := range goals(t, s).Moves {
 				equal(t, m.First, model.Date("2026-04-06"))
@@ -676,6 +678,14 @@ func TestAChangeToAGoalSeesWhatIsDueAsSaved(t *testing.T) {
 	})
 	must(t, err)
 	equal(t, len(goals(t, s).Moves), 1)
+}
+
+func TestAGoalBroughtToItsPriceIsPausedInTheSameChange(t *testing.T) {
+	t.Parallel()
+	s, _ := typedWeekly(t)
+	writeGoals(t, s, model.GoalWrites{Moves: []model.GoalMove{putIn(1, 890, "")}})
+	got := goals(t, s).Rates
+	equal(t, got[len(got)-1], model.GoalRate{Goal: 1, From: "2026-03-16", Resume: 10, Every: model.Weekly})
 }
 
 func TestAFailedBudgetChangeKeepsNoGoalMoneySaved(t *testing.T) {

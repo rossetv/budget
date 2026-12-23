@@ -27,11 +27,11 @@ func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedg
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		now := s.now()
-		if err := s.settleAt(ctx, tx, now, true); err != nil {
-			return err
-		}
 		l, err := s.ledger(ctx, tx)
 		if err != nil {
+			return err
+		}
+		if err := s.settleIn(ctx, tx, l, now, true); err != nil {
 			return err
 		}
 		g, err := goalLedger(ctx, tx)
@@ -49,8 +49,11 @@ func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model
 			added = id
 			return err
 		}
-		added, err = saveGoals(ctx, tx, w)
-		return err
+		if added, err = saveGoals(ctx, tx, w); err != nil {
+			return err
+		}
+		// A goal that w brings to its price is paused with it.
+		return s.settleIn(ctx, tx, l, now, true)
 	})
 	if err != nil {
 		return 0, err
@@ -95,8 +98,6 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
 	return s.settleAt(ctx, tx, s.now(), save)
 }
 
-// settleAt closes the periods due at now, with what goals take from them. Without save, only those beginning
-// that day by the goals' zone take anything.
 func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bool) error {
 	if s.due == nil {
 		return nil
@@ -104,6 +105,15 @@ func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bo
 	l, err := s.ledger(ctx, tx)
 	if err != nil {
 		return err
+	}
+	return s.settleIn(ctx, tx, l, now, save)
+}
+
+// settleIn closes the periods due at now, with what goals take from them, and pauses the goals that have their
+// price. Without save, only the periods beginning that day by the goals' zone take anything.
+func (s *Store) settleIn(ctx context.Context, tx *sql.Tx, l model.Ledger, now time.Time, save bool) error {
+	if s.due == nil {
+		return nil
 	}
 	g, err := goalLedger(ctx, tx)
 	if err != nil {
@@ -113,7 +123,7 @@ func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bo
 	if !save {
 		today := model.DateOf(now.In(cmp.Or(model.ParseTimeZone(g.Zone), time.UTC)))
 		// The earlier periods close first: today's share depends on what was really saved before it.
-		w.Moves = nil
+		w.Moves, w.Rates = nil, nil
 		w.Settled = slices.DeleteFunc(w.Settled, func(p model.SettledPeriod) bool { return p.First == today })
 		if _, err := saveGoals(ctx, tx, w); err != nil {
 			return err

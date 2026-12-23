@@ -63,6 +63,7 @@ func (s *saver) pin(at string) {
 	w := s.on(at).Due()
 	s.g.Moves = append(s.g.Moves, w.Moves...)
 	s.g.Settled = append(s.g.Settled, w.Settled...)
+	s.g.Rates = append(s.g.Rates, w.Rates...)
 }
 
 // takes lists what is due as day, goal and amount.
@@ -150,7 +151,30 @@ func TestAPeriodThatTookNothingIsNeverSavedForLater(t *testing.T) {
 	s.pin("2026-03-18 12:00")
 	s.move(id, "2026-03-18", model.MoveTakenOut, -600)
 	sameTakes(t, s.on("2026-03-18 13:00"))
+	s.rate(id, "2026-03-23", 1000, model.Weekly) // having its price had paused it
 	sameTakes(t, s.on("2026-03-23 12:00"), took(id, "2026-03-23", 600))
+}
+
+func TestAGoalThatSavesUpToItsPricePausesFromTheNextPeriod(t *testing.T) {
+	s := newSaver(t)
+	s.goal(2500, "2026-03-02", 1000)
+	s.goal(90000, "2026-03-02", 500)
+	const at = "2026-03-25 12:00"
+	r := s.on(at)
+	// The third week, from the 16th, takes the last of it.
+	want := []model.GoalRate{{Goal: 1, From: "2026-03-23", Resume: 1000, Every: model.Weekly}}
+	if got := r.Due().Rates; !slices.Equal(got, want) {
+		t.Fatalf("rates due %+v, want %+v", got, want)
+	}
+	s.pin(at)
+	if again := s.on(at).Due().Rates; len(again) != 0 {
+		t.Errorf("due again %+v", again)
+	}
+	s.move(1, "2026-03-25", model.MoveTakenOut, -500)
+	r = s.on("2026-03-31 12:00")
+	if row, err := r.Goal(1); err != nil || row.State != model.GoalPaused || row.Resume != 1000 || row.Saved != 2000 {
+		t.Errorf("with money taken out %+v", row)
+	}
 }
 
 func TestABoughtGoalSavesNoMoreAndItsPeriodKeepsWhatItTook(t *testing.T) {

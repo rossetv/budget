@@ -63,6 +63,7 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 		// The list begins at the oldest entry, which may come after the first rate or not be there at all.
 		periods = append(at.fill(nil, "", periods[0].First.AddDays(-1), b.since), periods...)
 	}
+	b.pauseReached(at.following().First)
 	for _, p := range periods {
 		if p.budget == nil || p.First <= b.settled || b.since == "" || p.First < b.since {
 			continue
@@ -73,8 +74,23 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 		}
 		b.due.Settled = append(b.due.Settled, model.SettledPeriod{First: p.First, Last: p.Last})
 		b.settled = p.Last
+		b.pauseReached(p.Next)
 	}
 	return r
+}
+
+// pauseReached ends from a day on the saving of each goal that has its price, so that it does not start again
+// by itself when money is taken out or the price is raised.
+func (b *goalBook) pauseReached(from model.Date) {
+	for _, g := range b.goals {
+		set := b.at.latest(g.ID)
+		if set.Amount == 0 || g.Bought != "" || g.Removed != "" || b.saved[g.ID] < g.Price {
+			continue
+		}
+		pause := model.GoalRate{Goal: g.ID, From: from, Resume: set.Amount, Every: set.Every}
+		b.rates[g.ID] = append(b.rates[g.ID], pause)
+		b.due.Rates = append(b.due.Rates, pause)
+	}
 }
 
 func (b *goalBook) count(m model.GoalMove) {
@@ -166,7 +182,8 @@ func (r *Rules) split(p period, budget model.Cents, rate func(int64) model.GoalR
 }
 
 func (r *Rules) Due() model.GoalWrites {
-	return model.GoalWrites{Moves: slices.Clone(r.goals.due.Moves), Settled: slices.Clone(r.goals.due.Settled)}
+	due := r.goals.due
+	return model.GoalWrites{Moves: slices.Clone(due.Moves), Rates: slices.Clone(due.Rates), Settled: slices.Clone(due.Settled)}
 }
 
 // segmentOn is the stretch of a budget that covers a day after the current period.

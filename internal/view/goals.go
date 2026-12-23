@@ -597,7 +597,10 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 			remaining -= amount
 			w.Moves = []model.GoalMove{{Day: r.Today(), Kind: model.MovePutIn, Amount: amount, Person: s.me.ID, Name: actorName(s.me)}}
 		}
-		if in.Saving > 0 && remaining > 0 {
+		switch {
+		case in.Saving > 0 && remaining == 0:
+			w.Rates = []model.GoalRate{stopped(r, 0, min(saving, details.Price), "")}
+		case in.Saving > 0:
 			room := r.Room(0)
 			if room == 0 {
 				return w, model.ErrNoRoom
