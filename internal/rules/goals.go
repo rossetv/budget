@@ -35,7 +35,9 @@ type goalBook struct {
 	leftovers []model.GoalMove
 	taken     map[model.Date]model.Cents // from the budget of the period that begins on a day, in the household currency
 	saved     map[int64]model.Cents
-	settled   model.Date // no period that begins by this day saves any more
+	done      []model.SettledPeriod
+	took      map[model.Date]bool // the first days of those that saved anything, in whatever currency
+	settled   model.Date          // no period that begins by this day saves any more
 	due       model.GoalWrites
 }
 
@@ -48,7 +50,8 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 	if zone.String() != now.Location().String() {
 		at = newRules(l, now.In(zone), days)
 	}
-	b := &goalBook{at: at, goals: goals.Goals, rates: map[int64][]model.GoalRate{}, saved: map[int64]model.Cents{}, taken: map[model.Date]model.Cents{}}
+	b := &goalBook{at: at, goals: goals.Goals, rates: map[int64][]model.GoalRate{}, saved: map[int64]model.Cents{}, taken: map[model.Date]model.Cents{},
+		done: slices.Clone(goals.Settled), took: map[model.Date]bool{}}
 	r.goals, at.goals = b, b
 	for _, rate := range goals.Rates {
 		b.rates[rate.Goal] = append(b.rates[rate.Goal], rate)
@@ -62,16 +65,62 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 	for _, p := range goals.Settled {
 		b.settled = max(b.settled, p.Last)
 	}
+	if goals.Was != nil {
+		b.reopen(newRules(*goals.Was, now.In(zone), days))
+	}
 	periods := at.whole
 	if b.since != "" {
 		// The list begins at the oldest entry, which may come after the first rate or not be there at all.
 		periods = append(at.fill(nil, "", periods[0].First.AddDays(-1), b.since), periods...)
 	}
-	b.pauseReached(at.whole[len(at.whole)-1].Next)
+	b.pauseReached(at.today.AddDays(1))
 	for _, p := range periods {
 		b.settle(p)
 	}
 	return r
+}
+
+// reopen gives goals the days that a change of the budgets cut anew, was being the figures before it: from today where
+// it set a period that begins today, else from tomorrow.
+func (b *goalBook) reopen(was *Rules) {
+	open := b.at.today.AddDays(1)
+	if b.at.setsToday(was) {
+		open = b.at.today
+	}
+	b.due.Open = open
+	b.since = min(b.since, open)
+	for id, rates := range b.rates {
+		rates = slices.Clone(rates)
+		for i := range rates {
+			rates[i].From = min(rates[i].From, open)
+		}
+		b.rates[id] = rates
+	}
+	b.settled = ""
+	var done []model.SettledPeriod
+	for _, p := range b.done {
+		if !b.took[p.First] {
+			if p.First >= open {
+				continue
+			}
+			p.Last = min(p.Last, open.AddDays(-1))
+		}
+		done = append(done, p)
+		b.settled = max(b.settled, p.Last)
+	}
+	b.done = done
+}
+
+// setsToday says whether a period begins today that did not before, or not with this budget.
+func (r *Rules) setsToday(was *Rules) bool {
+	now, old := r.whole[len(r.whole)-1], was.whole[len(was.whole)-1]
+	switch {
+	case now.First != r.today:
+		return false
+	case old.First != now.First || old.Every != now.Every || old.matched != now.matched:
+		return true
+	}
+	return now.budget != nil && (old.budget == nil || *old.budget != *now.budget)
 }
 
 // settle saves for goals from a period that has begun and is not done with.
@@ -83,10 +132,11 @@ func (b *goalBook) settle(p period) {
 		b.due.Moves = append(b.due.Moves, m)
 		b.count(m)
 	}
-	b.due.Settled = append(b.due.Settled, model.SettledPeriod{First: p.First, Last: p.Last})
+	done := model.SettledPeriod{First: p.First, Last: p.Last}
+	b.due.Settled, b.done = append(b.due.Settled, done), append(b.done, done)
 	b.settled = p.Last
-	// Next is not set in the periods put in front of the list.
-	b.pauseReached(p.Last.AddDays(1))
+	// Next is not set in the periods put in front of the list. The current period can still be cut short.
+	b.pauseReached(min(p.Last, b.at.today).AddDays(1))
 }
 
 // asEdited is a copy to try an edited list of budgets on, cut by the day goals go by.
@@ -95,8 +145,9 @@ func (b *goalBook) asEdited(l model.Ledger) *goalBook {
 	at.ledger, at.goals, book.at = l, &book, &at
 	at.items = at.budgetItems()
 	at.divide()
-	book.saved, book.rates, book.taken = maps.Clone(b.saved), maps.Clone(b.rates), maps.Clone(b.taken)
+	book.saved, book.rates, book.taken, book.took = maps.Clone(b.saved), maps.Clone(b.rates), maps.Clone(b.taken), maps.Clone(b.took)
 	book.due = model.GoalWrites{}
+	book.reopen(b.at)
 	return &book
 }
 
@@ -120,6 +171,7 @@ func (b *goalBook) count(m model.GoalMove) {
 	case model.MoveLeftover:
 		b.leftovers = append(b.leftovers, m)
 	case model.MoveSaved:
+		b.took[m.First] = true
 		i := slices.IndexFunc(b.goals, func(g model.Goal) bool { return g.ID == m.Goal })
 		if i >= 0 && b.goals[i].Currency == b.at.currency.Code {
 			b.taken[m.First] += m.Amount
@@ -206,7 +258,7 @@ func (r *Rules) split(p period, budget model.Cents, rate func(int64) model.GoalR
 
 func (r *Rules) Due() model.GoalWrites {
 	due := r.goals.due
-	return model.GoalWrites{Moves: slices.Clone(due.Moves), Rates: slices.Clone(due.Rates), Settled: slices.Clone(due.Settled)}
+	return model.GoalWrites{Moves: slices.Clone(due.Moves), Rates: slices.Clone(due.Rates), Settled: slices.Clone(due.Settled), Open: due.Open}
 }
 
 // segmentOn is the stretch of a budget, or of days without one, that covers a day.
@@ -330,6 +382,23 @@ func (r *Rules) NextSaving() (model.Date, model.Length, *model.Cents) {
 	}
 	budget := *p.budget
 	return p.First, p.Every, &budget
+}
+
+func (r *Rules) SavesFrom(set model.Date) model.Date {
+	at := r.goals.at
+	var first model.Date
+	for _, p := range at.goals.done {
+		if p.First >= set && (first == "" || p.First < first) {
+			first = p.First
+		}
+	}
+	if first != "" {
+		return first
+	}
+	if p, ok := at.waiting(); ok && p.First >= set {
+		return p.First
+	}
+	return at.following().First
 }
 
 func (r *Rules) Split(first model.Date, budget model.Cents) []model.GoalMove {

@@ -27,7 +27,7 @@ func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedg
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		if change == nil {
-			return s.settle(ctx, tx, true)
+			return s.settle(ctx, tx)
 		}
 		rows, err := s.changeGoals(ctx, tx, change)
 		added = rows.added
@@ -46,7 +46,7 @@ func (s *Store) changeGoals(ctx context.Context, tx *sql.Tx, change func(model.L
 	if err != nil {
 		return rows, err
 	}
-	if err := s.settleIn(ctx, tx, l, now, true); err != nil {
+	if err := s.settleIn(ctx, tx, l, now); err != nil {
 		return rows, err
 	}
 	g, err := goalLedger(ctx, tx)
@@ -62,7 +62,7 @@ func (s *Store) changeGoals(ctx context.Context, tx *sql.Tx, change func(model.L
 		return rows, err
 	}
 	// A goal that w brings to its price is paused with it.
-	return rows, s.settleIn(ctx, tx, l, now, true)
+	return rows, s.settleIn(ctx, tx, l, now)
 }
 
 func (s *Store) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (*model.GoalTry, error) {
@@ -133,8 +133,8 @@ func (s *Store) SettleGoalToken(ctx context.Context, person int64, token string)
 	return *try, nil
 }
 
-// goalTry is what a token came to and what was asked with it, nil for one not known. The rows it names are never
-// changed, so what it stored is told as it was, but for the goal's name.
+// goalTry is what a token came to and what was asked with it, nil for one not known. Of the rows it names only the day a
+// rate holds from can change, with the budget, so what it stored is told as it was, but for that and the goal's name.
 func goalTry(ctx context.Context, tx *sql.Tx, person int64, token string) (*model.GoalTry, string, error) {
 	var asked, currency string
 	var o model.GoalStored
@@ -157,8 +157,8 @@ func goalTry(ctx context.Context, tx *sql.Tx, person int64, token string) (*mode
 
 // SettleGoalsWith is for the start of the app, before the store is in use. A change a person makes to what
 // budgets are cuts periods anew, and those it makes due are closed with nothing saved, unless they begin that
-// day: the others have ended or are already running. A bank read, an approval and a zone change save what
-// they make due.
+// day: the others have ended or are already running. due is told of one by GoalLedger.Was. A bank read, an approval
+// and a zone change save what they make due.
 func (s *Store) SettleGoalsWith(due func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites) {
 	s.due = due
 }
@@ -166,34 +166,74 @@ func (s *Store) SettleGoalsWith(due func(time.Time, model.Ledger, model.GoalLedg
 // settled does what can bring a late transfer or begin a period, saving what goals are due as things stood
 // before it and again as they stand after.
 func (s *Store) settled(ctx context.Context, do func(*sql.Tx) error) error {
-	return s.around(ctx, do, true)
-}
-
-// recut does a change a person makes to what budgets are; after it, only a period beginning that day saves.
-func (s *Store) recut(ctx context.Context, do func(*sql.Tx) error) error {
-	return s.around(ctx, do, false)
-}
-
-func (s *Store) around(ctx context.Context, do func(*sql.Tx) error, saveAfter bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		// One moment for both, so that no period begins between them.
 		now := s.now()
-		if err := s.settleAt(ctx, tx, now, true); err != nil {
+		if err := s.settleAt(ctx, tx, now); err != nil {
 			return err
 		}
 		if err := do(tx); err != nil {
 			return err
 		}
-		return s.settleAt(ctx, tx, now, saveAfter)
+		return s.settleAt(ctx, tx, now)
 	})
 }
 
-func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
-	return s.settleAt(ctx, tx, s.now(), save)
+// recut does a change a person makes to what budgets are. After it only a period beginning that day saves, and what was
+// still to come goes by the periods as they now are.
+func (s *Store) recut(ctx context.Context, do func(*sql.Tx) error) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		now := s.now()
+		if err := s.settleAt(ctx, tx, now); err != nil {
+			return err
+		}
+		var set bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM goal_rates)`).Scan(&set); err != nil {
+			return err
+		}
+		if !set || s.due == nil {
+			return do(tx)
+		}
+		was, err := s.ledger(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := do(tx); err != nil {
+			return err
+		}
+		return s.settleRecut(ctx, tx, was, now)
+	})
+}
+
+// settleRecut closes the periods that a changed budget makes due with nothing saved, but for one that begins that day by
+// the goals' zone.
+func (s *Store) settleRecut(ctx context.Context, tx *sql.Tx, was model.Ledger, now time.Time) error {
+	l, err := s.ledger(ctx, tx)
+	if err != nil {
+		return err
+	}
+	g, err := goalLedger(ctx, tx)
+	if err != nil {
+		return err
+	}
+	g.Was = &was
+	w := s.due(now, l, g)
+	today := goalsToday(now, g.Zone)
+	// The earlier periods close first: today's share depends on what was really saved before it.
+	w.Moves, w.Rates = nil, nil
+	w.Settled = slices.DeleteFunc(w.Settled, func(p model.SettledPeriod) bool { return p.First == today })
+	if _, err := saveGoals(ctx, tx, w); err != nil {
+		return err
+	}
+	return s.settleIn(ctx, tx, l, now)
+}
+
+func (s *Store) settle(ctx context.Context, tx *sql.Tx) error {
+	return s.settleAt(ctx, tx, s.now())
 }
 
 // settleAt loads nothing where nothing can be due, as a bank read and the app's own round ask it every time.
-func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bool) error {
+func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	if s.due == nil {
 		return nil
 	}
@@ -204,7 +244,7 @@ func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bo
 	if err != nil {
 		return err
 	}
-	return s.settleIn(ctx, tx, l, now, save)
+	return s.settleIn(ctx, tx, l, now)
 }
 
 // canBeDue says whether a period not done with yet can take anything: today is past the last one done, and some
@@ -240,8 +280,8 @@ func goalsZone(ctx context.Context, tx *sql.Tx) (zone string, err error) {
 }
 
 // settleIn closes the periods due at now, with what goals take from them, and pauses the goals that have their
-// price. Without save, only the periods beginning that day by the goals' zone take anything.
-func (s *Store) settleIn(ctx context.Context, tx *sql.Tx, l model.Ledger, now time.Time, save bool) error {
+// price.
+func (s *Store) settleIn(ctx context.Context, tx *sql.Tx, l model.Ledger, now time.Time) error {
 	if s.due == nil {
 		return nil
 	}
@@ -249,21 +289,7 @@ func (s *Store) settleIn(ctx context.Context, tx *sql.Tx, l model.Ledger, now ti
 	if err != nil {
 		return err
 	}
-	w := s.due(now, l, g)
-	if !save {
-		today := goalsToday(now, g.Zone)
-		// The earlier periods close first: today's share depends on what was really saved before it.
-		w.Moves, w.Rates = nil, nil
-		w.Settled = slices.DeleteFunc(w.Settled, func(p model.SettledPeriod) bool { return p.First == today })
-		if _, err := saveGoals(ctx, tx, w); err != nil {
-			return err
-		}
-		if g, err = goalLedger(ctx, tx); err != nil {
-			return err
-		}
-		w = s.due(now, l, g)
-	}
-	_, err = saveGoals(ctx, tx, w)
+	_, err = saveGoals(ctx, tx, s.due(now, l, g))
 	return err
 }
 
@@ -330,6 +356,11 @@ type savedRows struct{ added, move, rate int64 }
 
 // saveGoals takes goal 0 in w for the goal that w adds.
 func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (rows savedRows, err error) {
+	if w.Open != "" {
+		if err := openDays(ctx, tx, w.Open); err != nil {
+			return rows, err
+		}
+	}
 	if a := w.Add; a != nil {
 		if err := tx.QueryRowContext(ctx, `INSERT INTO goals (name, price, currency, target, category, note, added, bought, removed)
 			VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?) RETURNING id`,
@@ -385,6 +416,19 @@ func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (rows savedR
 		}
 	}
 	return rows, nil
+}
+
+// openDays does GoalWrites.Open.
+func openDays(ctx context.Context, tx *sql.Tx, from model.Date) error {
+	const tookNothing = ` AND NOT EXISTS (SELECT 1 FROM goal_moves m WHERE m.kind = 'saved' AND m.first_day = goal_periods.first_day)`
+	if _, err := tx.ExecContext(ctx, `UPDATE goal_rates SET from_day = ?1 WHERE from_day > ?1`, from); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM goal_periods WHERE first_day >= ?`+tookNothing, from); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE goal_periods SET last_day = ? WHERE last_day >= ?`+tookNothing, from.AddDays(-1), from)
+	return err
 }
 
 func saveOwners(ctx context.Context, tx *sql.Tx, goal int64, owners []int64) error {

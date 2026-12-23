@@ -391,7 +391,8 @@ spending category and a note. Saved money is a mark on the balance: nothing move
 is the sum of its moves, which are only ever added; a removed goal is kept, and shown nowhere.
 
 - A goal saves nothing until somebody sets an amount each period. That amount, every change to it, a pause and a
-  resume hold from the next period. A period saves once, when it has begun and its budget is known: the goals
+  resume hold from the next period: the first to begin after the day it was set, also where a change of budget since
+  has moved that day. A period saves once, when it has begun and its budget is known: the goals
   take in the order they were added, each no more than it still needs, and all together no more than the budget.
   A period with no known budget saves nothing, and what one saved never changes.
 - The budget that amounts, rooms and finishes go by, called the next one below, is that of the first period to come
@@ -411,7 +412,10 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   budget to save from, is `no-room`, with no finish.
 - The store records what is due before and after a bank read, an approval, a change of the zone goals go by or a
   change to goals; the app also does at its start and every 10 minutes. A change of budgets records
-  what was due under the old ones first, and afterwards saves only for a period that begins that day.
+  what was due under the old ones first, and afterwards saves only for a period that begins that day. One that it
+  sets to begin that day saves at once, by what was set earlier that day too. Days to come of a period that saved
+  nothing are free for the new periods, and those of one that saved something are not: goals save again from the
+  first period that begins after them.
 - Periods begin for goals by the admin's chosen time zone, else that of the admin's last device, else UTC.
 - Money is put in only from Extra and only up to the price, and taken out up to what the goal holds; both count
   at once. The last period's leftover is offered once, to any one goal.
@@ -426,8 +430,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   stays there:
   - `held`: its save is stored. The same request sent again stores nothing and is answered with `replay`; another
     request with it is 409 `used`. Both carry `stored`, what the token's own save stored: its
-    `kind`, the goal, and the amount moved or the saving set, with the day it holds from: while that is to come,
-    the first the goals can save from.
+    `kind`, the goal, and the amount moved or the saving set, with the first day of the period
+    it starts with: while that is to come, the first the goals can save from.
   - `void`: it saved nothing and never will, as its save was refused or was settled before it came. A save sent
     with it is 409 `void`.
 

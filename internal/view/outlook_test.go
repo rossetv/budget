@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -135,10 +136,10 @@ func TestAfterABudgetChangeThePageAndThePreviewSayWhereSavingReallyStarts(t *tes
 		finish      model.Date
 		periodsLeft int
 	}{
-		"an amount that holds from a later day": {
+		"an amount set the same day": {
 			[]model.BudgetItem{budgetOf("", 80000, model.Monthly, 1)}, "2026-05-13", 8000, "2026-05-13",
 			model.BudgetEdit{Op: model.BudgetOpChange, Input: model.BudgetInput{Amount: 20000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}},
-			"2026-05-18", model.GoalsTake{First: "2026-06-01", Last: "2026-06-07", Budget: 20000, Saving: 1840}, 1840, "2027-05-03", 49,
+			"2026-05-18", model.GoalsTake{First: "2026-05-18", Last: "2026-05-24", Budget: 20000, Saving: 1840}, 1840, "2027-04-19", 49,
 		},
 		"weeks without a budget first": {
 			[]model.BudgetItem{weekly, budgetOf("2026-06-01", 20000, model.Weekly, 1)}, "2026-05-13", 2000, "2026-05-20",
@@ -232,5 +233,145 @@ func TestGoalsASaveSaysTheDayThatSavingReallyStarts(t *testing.T) {
 		if starts != "2026-06-01" || stored.From != starts {
 			t.Errorf("%s says from %s, and the page %s", how, stored.From, starts)
 		}
+	}
+}
+
+func startingOn(first model.Date, amount model.Cents, every model.Length) model.BudgetEdit {
+	day := 1
+	if every == model.Daily {
+		day = 0
+	}
+	return model.BudgetEdit{Op: model.BudgetOpAdd, Input: model.BudgetInput{First: first, Amount: amount, Rhythm: model.Rhythm{Every: every, Day: day}}}
+}
+
+// taken lists what a goal has saved from budgets, oldest first.
+func (h *home) taken(id int64) []model.GoalEntry {
+	h.t.Helper()
+	var out []model.GoalEntry
+	for _, m := range slices.Backward(h.history(id)) {
+		if m.Kind == model.MoveSaved {
+			out = append(out, model.GoalEntry{Day: m.Day, Amount: m.Amount})
+		}
+	}
+	return out
+}
+
+func TestASavingNotBegunStartsWithTheFirstPeriodAfterTheDayItWasSet(t *testing.T) {
+	t.Parallel()
+	const thursday = "2027-05-27"
+	monthly := startingOn("2027-05-29", 100000, model.Monthly)
+	remove := func(first model.Date) model.BudgetEdit {
+		return model.BudgetEdit{Op: model.BudgetOpRemove, Was: first}
+	}
+	type change struct {
+		on   model.Date
+		edit model.BudgetEdit
+	}
+	for name, c := range map[string]struct {
+		earlier bool // a goal bought long ago, so that the running week is settled with nothing taken
+		changes []change
+		first   model.Date
+		saving  model.Cents
+	}{
+		"to months":                          {false, []change{{thursday, monthly}}, "2027-05-29", 100000},
+		"to months, the week being settled":  {true, []change{{thursday, monthly}}, "2027-05-29", 100000},
+		"to months, a day later":             {false, []change{{"2027-05-28", monthly}}, "2027-05-29", 100000},
+		"to days":                            {false, []change{{thursday, startingOn("2027-05-29", 5000, model.Daily)}}, "2027-05-29", 4286},
+		"to months and back":                 {false, []change{{thursday, monthly}, {"2027-05-28", remove("2027-05-29")}}, "2027-05-31", 30000},
+		"to months, then from another day":   {false, []change{{thursday, startingOn("2027-06-02", 100000, model.Monthly)}, {"2027-05-28", monthly}}, "2027-05-29", 100000},
+		"to months from today":               {false, []change{{thursday, startingOn(thursday, 100000, model.Monthly)}}, thursday, 100000},
+		"from today, the week being settled": {true, []change{{"2027-05-28", startingOn("2027-05-28", 100000, model.Monthly)}}, "2027-05-28", 100000},
+		// The month has begun already, so it is left alone.
+		"to months from yesterday": {false, []change{{"2027-05-28", startingOn(thursday, 100000, model.Monthly)}}, "2027-06-27", 100000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := budgeted(t, "2027-05-03", budgetOf("", 40000, model.Weekly, 1))
+			if c.earlier {
+				old := thing("Tent", 5000)
+				old.Saving = 1000
+				id := h.add(h.alex, old).ID
+				h.onDay("2027-05-19")
+				_, err := h.MarkGoalBought(t.Context(), h.alex, id, model.GoalBoughtInput{})
+				h.must(err)
+			}
+			h.onDay(thursday)
+			first, second := thing("Canoe", 300000), thing("Kayak", 90000)
+			first.Saving, first.Target, second.Saving = 30000, "2027-05-31", 10000
+			id := h.add(h.alex, first).ID
+			h.add(h.alex, second)
+
+			var said *model.GoalsTake
+			for _, one := range c.changes {
+				h.onDay(one.on)
+				said = h.edit(one.edit)
+			}
+
+			if c.first > model.DateOf(h.now) {
+				if page := h.goals(h.alex); page.First != c.first {
+					t.Errorf("the page says from %s, want %s", page.First, c.first)
+				}
+			}
+			h.onDay(c.first)
+			if got := h.taken(id); len(got) != 1 || got[0].Day != c.first || got[0].Amount != c.saving {
+				t.Errorf("saved %+v, want %d on %s", got, c.saving, c.first)
+			}
+			if said == nil || said.First != c.first {
+				t.Errorf("the preview says %+v, want %s", said, c.first)
+			}
+		})
+	}
+}
+
+func TestAPauseAResumeAndAnAmountNotBegunHoldFromTheFirstPeriodOfAChangedBudget(t *testing.T) {
+	t.Parallel()
+	yes, no, less := true, false, model.Cents(3000)
+	for name, c := range map[string]struct {
+		before, then model.GoalSavingInput
+		want         []model.GoalEntry
+	}{
+		"a pause":  {then: model.GoalSavingInput{Paused: &yes}},
+		"a resume": {model.GoalSavingInput{Paused: &yes}, model.GoalSavingInput{Paused: &no}, []model.GoalEntry{{Day: "2027-05-22", Amount: 43482}}},
+		"less":     {then: model.GoalSavingInput{Amount: &less}, want: []model.GoalEntry{{Day: "2027-05-22", Amount: 13045}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := budgeted(t, "2027-05-19", budgetOf("", 40000, model.Weekly, 1))
+			g := thing("Canoe", 300000)
+			g.Saving = 10000
+			id := h.add(h.alex, g).ID
+			if c.before.Paused != nil {
+				h.saving(h.alex, id, c.before)
+			}
+			h.onDay("2027-05-20")
+			h.saving(h.alex, id, c.then)
+			h.edit(startingOn("2027-05-22", 100000, model.Monthly))
+			h.onDay("2027-05-23")
+			if got := h.taken(id); !slices.Equal(got, c.want) {
+				t.Errorf("saved %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAnAmountSetAgainAfterAChangeOfRhythmIsCutOnlyToTheBudget(t *testing.T) {
+	t.Parallel()
+	h := budgeted(t, "2027-05-27", budgetOf("", 40000, model.Weekly, 1))
+	first, second := thing("Canoe", 300000), thing("Kayak", 90000)
+	first.Saving, second.Saving = 30000, 10000
+	id := h.add(h.alex, first).ID
+	h.add(h.alex, second)
+	h.edit(startingOn("2027-05-29", 100000, model.Monthly))
+	row := h.goals(h.alex).Goals[0]
+	if row.Saving != 130446 || row.Room != 100000 {
+		t.Errorf("saving %d with room for %d", row.Saving, row.Room)
+	}
+	same := row.Saving
+	if row = h.saving(h.alex, id, model.GoalSavingInput{Amount: &same}); row.Saving != 100000 {
+		t.Errorf("set again it saves %d", row.Saving)
+	}
+	h.onDay("2027-05-29")
+	if got := h.taken(id); len(got) != 1 || got[0].Amount != 100000 {
+		t.Errorf("saved %+v", got)
 	}
 }

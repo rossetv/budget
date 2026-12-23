@@ -784,7 +784,47 @@ func TestAGoalBroughtToItsPriceIsPausedInTheSameChange(t *testing.T) {
 	s, _ := typedWeekly(t)
 	writeGoals(t, s, model.GoalWrites{Moves: []model.GoalMove{putIn(1, 890)}})
 	got := goals(t, s).Rates
-	equal(t, got[len(got)-1], model.GoalRate{Goal: 1, From: "2026-03-16", Resume: 10, Every: model.Weekly})
+	equal(t, got[len(got)-1], model.GoalRate{Goal: 1, From: "2026-03-10", Resume: 10, Every: model.Weekly})
+}
+
+func TestAChangedBudgetOpensTheDaysThatNothingWasSavedForAndLeavesTheRest(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		open  model.Date
+		took  bool
+		want  []model.SettledPeriod
+		rates []model.Date
+	}{
+		"days nothing was saved for": {"2026-03-12", false, []model.SettledPeriod{{First: "2026-03-02", Last: "2026-03-08"}, {First: "2026-03-09", Last: "2026-03-11"}}, []model.Date{"2026-03-09", "2026-03-12"}},
+		"all of a period":            {"2026-03-09", false, []model.SettledPeriod{{First: "2026-03-02", Last: "2026-03-08"}}, []model.Date{"2026-03-09", "2026-03-09"}},
+		"days saved for":             {"2026-03-12", true, []model.SettledPeriod{{First: "2026-03-02", Last: "2026-03-08"}, {First: "2026-03-09", Last: "2026-03-15"}}, []model.Date{"2026-03-09", "2026-03-12"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := open(t, t.TempDir())
+			w := model.GoalWrites{
+				Add:     aGoal("Bike"),
+				Rates:   []model.GoalRate{{From: "2026-03-09", Amount: 10, Every: model.Weekly}, {From: "2026-03-16", Amount: 20, Every: model.Weekly}},
+				Settled: []model.SettledPeriod{{First: "2026-03-02", Last: "2026-03-08"}, {First: "2026-03-09", Last: "2026-03-15"}},
+			}
+			if c.took {
+				w.Moves = []model.GoalMove{{Day: "2026-03-09", Kind: model.MoveSaved, Amount: 10, First: "2026-03-09", Last: "2026-03-15"}}
+			}
+			writeGoals(t, s, w)
+			s.SettleGoalsWith(func(_ time.Time, _ model.Ledger, g model.GoalLedger) model.GoalWrites {
+				if g.Was == nil {
+					return model.GoalWrites{}
+				}
+				return model.GoalWrites{Open: c.open}
+			})
+
+			must(t, s.UpdateInstallation(t.Context(), func(i *model.Installation) { i.SetUp = true }))
+
+			got := goals(t, s)
+			equal(t, got.Settled, c.want)
+			equal(t, []model.Date{got.Rates[0].From, got.Rates[1].From}, c.rates)
+		})
+	}
 }
 
 // The account has no entry, so the weeks that nothing ran in are older than all the app has.

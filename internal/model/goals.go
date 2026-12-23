@@ -67,8 +67,8 @@ type GoalMove struct {
 	Last  Date
 }
 
-// GoalRate is what a goal saves each period from a day on. Among rates of one goal and From, the latest
-// added wins.
+// GoalRate is what a goal saves from each period that begins on a day or later. The latest added of a goal's that hold
+// wins.
 type GoalRate struct {
 	Goal   int64
 	From   Date
@@ -92,6 +92,8 @@ type GoalLedger struct {
 	Zone    string          // goals go by it: the admin's chosen time zone, else their device's last; empty for UTC
 	// At is the moment what is due was saved as of, for a change to go by; only GoalStore.ChangeGoals gives it.
 	At time.Time
+	// Was is what a person's change of what budgets are was made to; only what is due right after one is asked with it.
+	Was *Ledger
 }
 
 // GoalWrites is what a change to goals comes to, saved all or none.
@@ -104,6 +106,9 @@ type GoalWrites struct {
 	Rates   []GoalRate
 	Settled []SettledPeriod
 	Link    *GoalLink
+	// Open is the first day that a changed budget leaves to goals, empty without one: a rate still to come holds from it
+	// at the latest, and a settled period that took nothing ends before it. It is done before the rest.
+	Open Date
 }
 
 // GoalAsk is a save sent with a token of the person's own, which holds one save at most.

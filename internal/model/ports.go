@@ -531,8 +531,9 @@ type GoalStore interface {
 	// SettleGoalsWith sets how what is due is worked out, which the store does before and after whatever
 	// changes a budget, reads a bank or moves the zone goals go by, in the same transaction. After a change a
 	// person makes to what budgets are, the periods it makes due are closed with no moves, unless they begin that
-	// day: the others have ended or are already running. A period whose budget is not known stays open for its
-	// transfer to come late only until a later one is settled; then it saves nothing, so no day saves twice.
+	// day: the others have ended or are already running. It is then asked first with GoalLedger.Was. A period whose
+	// budget is not known stays open for its transfer to come late only until a later one is settled; then it saves
+	// nothing, so no day saves twice.
 	SettleGoalsWith(due func(time.Time, Ledger, GoalLedger) GoalWrites)
 }
 
@@ -550,6 +551,9 @@ type GoalRules interface {
 	// NextSaving gives the first period after that one that goals can still save from: its first day, its length and its
 	// whole budget, nil where none to come is known.
 	NextSaving() (first Date, every Length, budget *Cents)
+	// SavesFrom gives the first day of the period that a rate holding from a day first counts in, NextSaving's while it is
+	// to come.
+	SavesFrom(day Date) Date
 	// Split shares a period's budget among the goals that save in it, in the order they were added.
 	Split(first Date, budget Cents) []GoalMove
 	// Goal gives a goal's figures, without History and in no one's currency but its own.

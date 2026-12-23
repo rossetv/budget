@@ -138,11 +138,18 @@ func latestRate(g model.GoalLedger, id int64) (rate model.GoalRate) {
 	return rate
 }
 
+// nextRate is a rate for the next period, whichever day that begins on once the budget has changed: it holds from
+// tomorrow, which leaves the running one alone.
+func nextRate(r model.GoalRules, id int64, amount model.Cents, every model.Length) model.GoalRate {
+	return model.GoalRate{Goal: id, From: r.Today().AddDays(1), Amount: amount, Every: every}
+}
+
 // stopped is the rate that ends a goal's saving from the next period.
 func stopped(r model.GoalRules, id int64, resume model.Cents, every model.Length) model.GoalRate {
-	first, _ := r.Next()
 	_, next, _ := r.NextSaving()
-	return model.GoalRate{Goal: id, From: first, Resume: resume, Every: cmp.Or(every, next)}
+	rate := nextRate(r, id, 0, cmp.Or(every, next))
+	rate.Resume = resume
+	return rate
 }
 
 // enough is shown, a step more where typed back it would come to less than own.
@@ -656,10 +663,10 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 }
 
 // show puts what was stored in the person's currency, unless its goal is in another than the budget, and dates a saving
-// still to come by the first period that can save, as the page does.
+// by the period it starts with, while that is to come as the page does.
 func (s goalSight) show(o *model.GoalStored) {
-	if first, _, budget := s.goalRules.GoalsDay().NextSaving(); budget != nil && o.From > s.goalRules.Today() {
-		o.From = max(o.From, first)
+	if o.From != "" {
+		o.From = s.goalRules.SavesFrom(o.From)
 	}
 	if o.Currency == s.own {
 		o.Currency, o.Amount, o.Saving = s.conv.currency(s.own), s.conv.cents(o.Amount), s.conv.cents(o.Saving)
@@ -773,9 +780,8 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 			if amount <= 0 {
 				return w, &model.FieldError{Field: "saving", Message: "is too small"}
 			}
-			first, _ := r.Next()
 			_, every, _ := r.NextSaving()
-			w.Rates = []model.GoalRate{{From: first, Amount: amount, Every: every}}
+			w.Rates = []model.GoalRate{nextRate(r, 0, amount, every)}
 		}
 		return w, nil
 	})
@@ -960,7 +966,6 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 		pause = *in.Paused
 	}
 
-	first, _ := r.Next()
 	switch {
 	case set == 0:
 		if in.Amount != nil {
@@ -982,7 +987,7 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 		if r.Convert(set, every, next) > room {
 			set, every = room, next
 		}
-		w.Rates = []model.GoalRate{{Goal: id, From: first, Amount: set, Every: every}}
+		w.Rates = []model.GoalRate{nextRate(r, id, set, every)}
 	}
 	return w, nil
 }

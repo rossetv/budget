@@ -111,7 +111,7 @@ func (s *Store) SetLastZone(ctx context.Context, person int64, zone string) erro
 			return err
 		}
 		if goalsGoByIt {
-			if err := s.settle(ctx, tx, true); err != nil {
+			if err := s.settle(ctx, tx); err != nil {
 				return err
 			}
 		}
@@ -119,7 +119,7 @@ func (s *Store) SetLastZone(ctx context.Context, person int64, zone string) erro
 			return err
 		}
 		if goalsGoByIt {
-			return s.settle(ctx, tx, true)
+			return s.settle(ctx, tx)
 		}
 		return nil
 	})
