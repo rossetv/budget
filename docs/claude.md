@@ -1,0 +1,26 @@
+# Claude
+
+![Three chats with Claude: it answers how the week is going, it changes a category and says what it was before, and it asks before deleting; it never moves money, shows others' private data or changes who sees what](claude.svg)
+
+Claude sees what you see in the app, and no more. What it reads goes to your own Claude account, so
+[Anthropic holds it](privacy.md), not this server.
+
+## Connect it
+
+1. The admin, once: in Cloudflare Zero Trust, open the `/mcp` application, Edit, Advanced settings, and switch on
+   **Managed OAuth**. The grant's session duration there sets how long Claude stays signed in.
+2. Each person: add `https://budget.example.test/mcp`, with your own host, as a connector in Claude and sign in.
+
+## Good to know
+
+- Categories and shop names are shared, so a change reaches everyone.
+- Each change is answered with what was there before. The app keeps no history of its own.
+- Asking for fresh figures uses one of the four reads a day most banks allow. Opening the page does not.
+
+## Cut someone off
+
+| Do this | They lose Claude |
+|---|---|
+| remove them in the app | at their next question |
+| remove them from the Cloudflare policy | in about 15 minutes |
+| revoke them in Cloudflare | at once |

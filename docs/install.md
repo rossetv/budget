@@ -1,0 +1,68 @@
+# Install
+
+![You and Claude reach budget through Cloudflare Access and your proxy; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it sends alerts through push services and keeps everything in /data](how-it-fits.svg)
+
+You need a server with Docker, a domain on Cloudflare and an [Enable Banking](https://enablebanking.com) account.
+
+## 1. Make the three doors
+
+In Cloudflare Access, make three applications on the same host. Each has its own audience tag.
+
+| Path | Let in |
+|---|---|
+| `/` | the household |
+| `/connect` | the admin only, as this is where a bank is linked |
+| `/mcp` | whoever uses Claude |
+
+In Enable Banking, register `https://budget.example.test/connect/callback` as the return address, with your own
+host, and link every account you want budget to read.
+
+## 2. Fill in the settings
+
+```
+cp deploy/.env.example deploy/.env
+```
+
+All six are required. The log names one that is missing or wrong.
+
+| Setting | Value |
+|---|---|
+| `BUDGET_SITE` | `https://budget.example.test`, lower case, no slash at the end |
+| `BUDGET_ACCESS_TEAM` | `example.cloudflareaccess.com` |
+| `BUDGET_AUDIENCE_SITE` | the audience tag for `/` |
+| `BUDGET_AUDIENCE_CONNECT` | the one for `/connect` |
+| `BUDGET_AUDIENCE_MCP` | the one for `/mcp` |
+| `BUDGET_BANK_APPLICATION` | the Enable Banking application id |
+
+## 3. Add the bank key
+
+Give the Enable Banking private key to the app's user, 65532, and nobody else:
+
+```
+cp /path/to/your/key.pem deploy/bank-key.pem
+chmod 0400 deploy/bank-key.pem
+sudo chown 65532 deploy/bank-key.pem
+```
+
+## 4. Start it
+
+In `deploy/docker-compose.example.yml`, set the image to `ghcr.io/rossetv/budget:latest`, or to one you built with
+`docker build -t example/budget .`. Then:
+
+```
+docker compose -f deploy/docker-compose.example.yml up -d
+docker compose -f deploy/docker-compose.example.yml logs budget
+```
+
+Point your proxy or tunnel at `127.0.0.1:8080`. The log has your setup code.
+
+## 5. Set it up
+
+![Setup on a phone: enter the code from the log, tick the accounts you spend from, pick the day to track from, and confirm the budget it found](setup.svg)
+
+Open the site and enter the code. Whoever does becomes the admin. Five wrong codes lock it until a restart.
+
+Everyone sees the accounts you tick. The others stay private to you.
+
+For share prices, paste a free [Alpha Vantage](https://www.alphavantage.co/support/#api-key) key in Settings. For
+Claude, see [Claude](claude.md).

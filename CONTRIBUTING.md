@@ -1,35 +1,29 @@
-# Contributing to budget
+# Contributing
 
-Pull requests are welcome. For a non-trivial change, open a draft pull request that describes the approach first, so we can agree on it before you code.
+Pull requests are welcome. For anything big, open a draft first so we can agree on the approach.
+Report security problems [privately](SECURITY.md).
 
-- Bugs: send a pull request with a fix or a failing test, and say which commit or image (`sha-<commit>`) you ran, with logs minus secrets.
-- Security: report privately as [SECURITY.md](SECURITY.md) says, never in a public pull request.
+## Where things are
 
-## Setup
+![The packages: web and mcp ask view, which uses rules and planner and reads store; reader, fx, prices and alerts work in the background; store keeps everything in SQLite](docs/code-map.svg)
 
-budget needs Go 1.27.5.
+These are folders in `internal/`. The types they share are in `internal/model`, and every path and rule between them is
+in the [contract](docs/contract.md), a reference to look things up in.
 
-```bash
-git clone https://github.com/rossetv/budget.git
-cd budget
-go run ./cmd/dev   # the whole app on http://127.0.0.1:8080, against a pretend bank
-```
+## Run and check
 
-## Checks
+| Command | Does |
+|---|---|
+| `go run ./cmd/dev` | runs the app on http://127.0.0.1:8080 with a pretend bank; `-state x` lists what else it can show |
+| `make check` | secret scan, gofmt, vet, lint and tests |
+| `make browser` | opens the app in headless Chrome, on a phone and a computer, light and dark |
+| `make hooks` | runs `make check` and the secret scan before each push |
 
-CI requires every check below; `make check` runs them all. `gitleaks`, `golangci-lint` and `govulncheck` need to be on `PATH`.
+You need Go 1.27.5, with `gitleaks` and `golangci-lint` on your `PATH`.
 
-```bash
-make check      # secret scan, gofmt, go vet, golangci-lint and tests
-make test       # go test
-make browser    # headless Chrome checks, phone and computer, light and dark
-make hooks      # install a pre-push hook that runs make check and the secret scan
-```
+## Send it
 
-Changing a dependency needs `go mod tidy`, with `go.mod` and `go.sum` committed. CI also runs CodeQL weekly and reviews dependency changes on pull requests.
-
-## Standards
-
-Follow the conventions of the file you are editing. Prefer clear names over comments; comment only a why the code cannot show. New behaviour needs tests, and a bug fix a regression test. One logical change per commit and per pull request. Use [Conventional Commits](https://www.conventionalcommits.org/): imperative, lowercase, no trailing period.
-
-Branch from `main` (`fix/…`, `feat/…`, `ci/…`), run `make check`, and keep the pull request description to what changed and why.
+- Branch from `main` as `fix/…`, `feat/…` or `ci/…`, with one logical change per pull request.
+- Write [Conventional Commits](https://www.conventionalcommits.org/): `fix(web): show category names in full`.
+- Test new behaviour, and add a regression test for a bug fix.
+- For a bug, say which image (`sha-<commit>`) you ran, and leave secrets out of the logs.

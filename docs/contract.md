@@ -356,7 +356,7 @@ cash, a direct debit or a fee, and not of nothing. The rest of it is reached thr
 currency, booking date and day, whether the other side is named as an account holder, as someone else or not
 at all, and `MarkNumber` of the other side's account number: a SHA-256 of the trace's own account and the
 number, so that marks cannot be compared across accounts. It has no key, so whoever holds the database or a
-copy of it can find the number by trying every one; that is why the copies stay on the home server.
+copy of it can find the number by trying every one; that is why the copies must stay private.
 The bank's reference is kept as it is, as both sides of a transfer can carry it; the time of day of an
 arrival comes from the entry in the account that counts. Traces are never shown as purchases.
 
