@@ -785,7 +785,8 @@
           // Unless another try is under way by now, what no longer is so is drawn again.
           if (!body.isConnected || busy) return;
           const now = G.goal(id);
-          if (now && recast(failure, code)) {
+          // Whatever the failure: kept on the planner, what was typed would go again as the new currency.
+          if (now && data().currency.code !== code) {
             toast(`Not saved. ${failure.message}`);
             return fill(now);
           }
