@@ -407,6 +407,8 @@ func TestTheInstructionsExplainGoalsWithinWhatClaudeMayRead(t *testing.T) {
 		`say "about"`,
 		"only the currency is known",
 		"in goal history, money out of the goal",
+		"For how this week or month is going use spending_overview",
+		"before changing either, use preview_budget_change",
 	} {
 		if !strings.Contains(seen, want) {
 			t.Errorf("the first 4,096 characters lack %q", want)
