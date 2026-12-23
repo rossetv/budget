@@ -383,6 +383,35 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	return page, nil
 }
 
+// GoalEarliest is the soonest a goal can be finished: saving the most it can from the next period. It is empty
+// when it can save nothing.
+func (v *View) GoalEarliest(ctx context.Context, p model.Person, id int64) (model.Date, error) {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	r := s.goalRules.GoalsDay()
+	row, err := r.Goal(id)
+	if err != nil {
+		return "", err
+	}
+	most := rules.Most(r, id)
+	if most <= 0 {
+		return "", nil
+	}
+	_, finish := r.Finish(row.Price-row.Saved, most)
+	return finish, nil
+}
+
+// GoalsVisibleFrom is the first day of goals' history this person may see, empty without a limit.
+func (v *View) GoalsVisibleFrom(ctx context.Context, p model.Person) (model.Date, error) {
+	s, err := v.look(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	return s.money.since, nil
+}
+
 // coming is where saving can start and where the two periods after that begin, as Finish dates them.
 func coming(r model.GoalRules) (first model.Date, then [2]model.Date) {
 	_, first = r.Finish(1, 1)
@@ -449,6 +478,14 @@ func checkTarget(day model.Date) error {
 	return nil
 }
 
+// notPast refuses a date that can no longer be saved towards.
+func (s goalSight) notPast(day model.Date) error {
+	if day != "" && day < s.goalRules.Today() {
+		return &model.FieldError{Field: "target", Message: "has passed: give today or a later day"}
+	}
+	return nil
+}
+
 // price checks a typed price and gives it in the budget's currency.
 func (s goalSight) price(typed model.Cents) (model.Cents, error) {
 	if s.own.Code == "" {
@@ -498,7 +535,7 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 	if err != nil {
 		return model.GoalSuggestion{}, err
 	}
-	if err := checkTarget(ask.Target); err != nil {
+	if err := cmp.Or(checkTarget(ask.Target), s.notPast(ask.Target)); err != nil {
 		return model.GoalSuggestion{}, err
 	}
 	categoryRules, err := v.store.Rules(ctx)
@@ -627,7 +664,7 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 			id = g.Goals[i].ID
 			return model.GoalWrites{}, nil
 		}
-		if err := s.readsAs(in.Currency); err != nil {
+		if err := cmp.Or(s.readsAs(in.Currency), s.notPast(details.Target)); err != nil {
 			return model.GoalWrites{}, err
 		}
 		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: g.At, Token: in.Token}}
@@ -708,6 +745,12 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 		if !sameDetails(s.shownDetails(goal), e.Was) && !sameDetails(goal.GoalDetails, to.GoalDetails) {
 			return model.GoalWrites{}, model.ErrChanged
 		}
+		// A date that has passed since it was set stays, so that the rest can still be changed.
+		if to.Target != goal.Target {
+			if err := s.notPast(to.Target); err != nil {
+				return model.GoalWrites{}, err
+			}
+		}
 		return model.GoalWrites{Change: []model.Goal{to}}, nil
 	})
 }
@@ -767,6 +810,12 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 ) (w model.GoalWrites, err error) {
 	id := goal.ID
 	if in.Target != nil {
+		// One left as it was may go with an amount, but no amount can be worked out from a date that has passed.
+		if *in.Target != goal.Target || in.Amount == nil {
+			if err := s.notPast(*in.Target); err != nil {
+				return w, err
+			}
+		}
 		goal.Target = *in.Target
 		w.Change = []model.Goal{goal}
 	}

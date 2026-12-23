@@ -463,9 +463,17 @@ func TestGoalsAGoalFarOffIsOfferedAnAmountThatBringsItWithinFiveYears(t *testing
 			t.Parallel()
 			h := goalHome(t)
 			g := thing("Canoe", c.price)
-			g.Saving, g.Target = 200, c.target
-			row := h.add(h.alex, g)
-			if row.Finish <= "2032-05-04" || row.Nearer != c.want {
+			g.Saving = 200
+			id := h.add(h.alex, g).ID
+			// Stored as it is, since a date already gone is one that has passed since it was set.
+			_, err := h.store.ChangeGoals(t.Context(), func(_ model.Ledger, l model.GoalLedger) (model.GoalWrites, error) {
+				goal := l.Goals[0]
+				goal.Target = c.target
+				return model.GoalWrites{Change: []model.Goal{goal}}, nil
+			})
+			h.must(err)
+			row := h.goals(h.alex).Goals[0]
+			if row.ID != id || row.Finish <= "2032-05-04" || row.Nearer != c.want {
 				t.Fatalf("finish %s, nearer %d, want %d", row.Finish, row.Nearer, c.want)
 			}
 			if got := h.saving(h.alex, row.ID, model.GoalSavingInput{Amount: &row.Nearer}); got.Finish > "2032-05-04" || got.Nearer != 0 {
@@ -1469,5 +1477,32 @@ func TestGoalsAChangeGoesByTheMomentWhatWasDueWasSavedAt(t *testing.T) {
 	h.must(err)
 	if got := stored.Rates[len(stored.Rates)-1]; got.From != "2027-05-10" {
 		t.Errorf("saved for on Sunday, the change holds from %s", got.From)
+	}
+}
+
+func TestGoalsADateThatHasPassedStaysButCannotBeSet(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	g := thing("Canoe", 3000)
+	g.Target = "2027-05-20"
+	row := h.add(h.alex, g)
+	h.now = h.now.AddDate(0, 1, 0)
+	passed, other := row.Target, model.Date("2027-05-21")
+
+	// The page's sheets send the date the goal has along with what they change.
+	to := row.GoalDetails
+	to.Name = "Kayak"
+	if _, err := h.ChangeGoal(t.Context(), h.alex, row.ID, model.GoalEdit{GoalDetails: to, Was: row.GoalDetails}); err != nil {
+		t.Errorf("renaming an over-date goal: %v", err)
+	}
+	h.saving(h.alex, row.ID, model.GoalSavingInput{Amount: ptr(model.Cents(100)), Target: &passed})
+
+	was := to
+	to.Target = other
+	_, err := h.ChangeGoal(t.Context(), h.alex, row.ID, model.GoalEdit{GoalDetails: to, Was: was})
+	refusedField(t, err, "target")
+	for _, in := range []model.GoalSavingInput{{Target: &passed}, {Target: &other, Amount: ptr(model.Cents(100))}} {
+		_, err = h.SetGoalSaving(t.Context(), h.alex, row.ID, in)
+		refusedField(t, err, "target")
 	}
 }
