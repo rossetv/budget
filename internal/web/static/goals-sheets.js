@@ -936,7 +936,8 @@
       const marked = [
         [took('name', 'note'), '.sheet-head .titlebox'],
         [took('price', 'saved', 'category'), '.gl-dfig'],
-        [took('saving', 'resume', 'finish'), '[data-fact="each"]'],
+        [took('finish'), '[data-fact="finish"]'],
+        [took('saving', 'resume'), '[data-fact="each"]'],
         [took('target'), '[data-fact="target"]'],
         [took('owners'), '[data-section="Owners"] h3'],
       ];
