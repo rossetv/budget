@@ -297,3 +297,18 @@ func TestAPriceTypedForSharesFillsInFromItsDayAndIsNotCalledAClose(t *testing.T)
 		t.Errorf("got %s", said)
 	}
 }
+
+func TestSharesThatStandAtNothingAreRenamedAndPriced(t *testing.T) {
+	t.Parallel()
+	_, sam, _, id := fund(t)
+	var added movesChanged
+	call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": []any{buy("2027-01-05", "3", "10")}}, &added)
+	call(t, sam, "set_share_count", map[string]any{"id": id, "clear": true}, new(movesChanged))
+	call(t, sam, "remove_share_move", map[string]any{"id": id, "move": added.Added[0].ID}, new(movesChanged))
+	for _, change := range []map[string]any{{"id": id, "name": "Example fund"}, {"id": id, "price": "13"}} {
+		var changed thingChanged
+		if said, failed := call(t, sam, "change_asset", change, &changed); failed || changed.After.Units != "0" {
+			t.Errorf("%v: %s %+v", change, said, changed.After)
+		}
+	}
+}
