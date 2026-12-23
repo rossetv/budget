@@ -701,7 +701,7 @@ export default async function goals(helpers) {
 
   await household('goals-empty', async (dev) => {
     await check('goals the leftover promises as many weeks sooner as the server then gives, on a budget lowered since', async () => {
-      const page = await squeezed(dev, 9200);
+      const page = await squeezed(dev, 9600);
       const before = await named(dev, 'Tent');
       const promised = await text(page, '.gl-pour');
       await press(page, '.gl-pour');
