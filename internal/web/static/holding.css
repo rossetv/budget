@@ -252,3 +252,31 @@
 .sh-page .acc-link + .acc-link {
   margin-top: 0;
 }
+
+.sh-count {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  text-align: left;
+  font-size: 14px;
+}
+.sh-count small {
+  display: block;
+  font-size: 12px;
+}
+.sh-count .flag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--ink);
+  font-weight: 500;
+}

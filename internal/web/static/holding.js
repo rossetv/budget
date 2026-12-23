@@ -324,17 +324,19 @@
       return h('.sh-year', h('h3', year), h('span', `${bought.length} ${bought.length === 1 ? 'purchase' : 'purchases'}, ${amountOf(cost, code())}`));
     }
 
-    function countRow(own) {
-      const { covered } = own.count;
+    // What was typed, or the offer to type it: a note under the list, as it is neither a purchase nor a sale.
+    function countNote({ count }) {
+      const said = !count
+        ? ['No count typed', 'Say how many you had on a day']
+        : [
+            `${unitsOf(count.units)} on ${long(count.day)}`,
+            count.covered ? 'Your purchases cover this count. You can drop it' : 'The count you typed, of all you had',
+          ];
       return h(
-        'button.reg',
+        'button.sh-count',
         { type: 'button', 'data-go': 'holding-count/', onclick: () => open('count', data) },
-        h(
-          'span.reg-text',
-          h('span.reg-name', `${unitsOf(own.count.units)} on ${long(own.count.day)}`),
-          h('small', covered ? 'Your purchases cover this count. You can drop it' : 'The count you typed, of all you had'),
-        ),
-        h('span.reg-end', h('span.flag', covered ? 'Drop it' : 'Correct it')),
+        h('span', h('span', said[0]), h('small', said[1])),
+        h('span.flag', !count ? 'Set a count' : count.covered ? 'Drop it' : 'Correct it'),
       );
     }
 
@@ -383,7 +385,6 @@
                     h('span.reg-end', h('span.flag', 'Add the date')),
                   ),
                 rows,
-                own.count && countRow(own),
               ),
               own.moves.length > LATEST &&
                 link('holding-all/', ui.all ? 'Show the latest only' : `Show all ${own.moves.length}`, () => {
@@ -391,6 +392,7 @@
                   drawMoves();
                 }),
               link('holding-several/', 'Add several at once', () => open('several', data)),
+              countNote(own),
             ].filter(Boolean),
           ),
       );
