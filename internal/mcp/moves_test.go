@@ -2,10 +2,15 @@ package mcp
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rossetv/budget/internal/model"
 )
 
 func buy(day, units, price string) map[string]any {
@@ -204,5 +209,91 @@ func TestARefusedMoveSaysWhichSaleOrRow(t *testing.T) {
 				t.Errorf("%s: %q lacks %q", name, r.Error.Message, want)
 			}
 		}
+	}
+}
+
+// looked gives Sam ten units of a fund whose price is looked up: two closes around a weekend, and a later price.
+func looked(t *testing.T) (sam *sdk.ClientSession, id string) {
+	t.Helper()
+	h := newHome(t)
+	h.priced(source{})
+	h.must(h.store.SetPriceKey(t.Context(), model.PriceKey{Key: "k", State: model.KeyWorking}))
+	id, err := h.store.AddAsset(t.Context(), h.sam, model.AssetInput{Kind: model.AssetShares, Name: "Example World ETF",
+		Symbol: "EXWE.DEX", Currency: "EUR", Counted: 10_0000_0000, SetOn: "2027-05-05"})
+	h.must(err)
+	// The store stamps a holding by its own clock.
+	later := time.Now().Add(time.Hour)
+	h.must(h.store.SavePrice(t.Context(), model.PriceRow{Listing: model.Listing{Symbol: "EXWE.DEX", Currency: "EUR"},
+		Price: 14_000_000, Day: "2027-05-04", AskedAt: later, AnsweredAt: later}))
+	h.must(h.store.SaveDaily(t.Context(), "EXWE.DEX", later,
+		[]model.Close{{Day: "2027-01-08", Price: 11_000_000}, {Day: "2027-01-11", Price: 13_000_000}}))
+	return h.claude("sam@example.com"), id
+}
+
+func unpricedBuy(day string) map[string]any {
+	return map[string]any{"kind": "buy", "day": day, "units": "1"}
+}
+
+func TestAPriceLeftOutIsTheLastCloseByThatDayAndSaidToBeOne(t *testing.T) {
+	t.Parallel()
+	sam, id := looked(t)
+	// A Saturday, the day of the latest price, and a row with its own.
+	rows := []any{unpricedBuy("2027-01-09"), unpricedBuy("2027-05-04"), buy("2027-01-09", "2", "10.50")}
+	var tried, saved movesChanged
+	previewed, _ := call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": rows, "preview": true}, &tried)
+	said, failed := call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": rows}, &saved)
+	if failed || len(saved.Added) != 3 {
+		t.Fatalf("adding said %s", said)
+	}
+	for _, c := range []movesChanged{tried, saved} {
+		var got []string
+		for _, a := range c.Added {
+			if a.FilledPrice != nil {
+				got = append(got, fmt.Sprintf("%d %s %s", a.Row, a.FilledPrice.Amount, a.FilledPriceDay))
+			}
+		}
+		if want := []string{"1 11.00 2027-01-08", "2 14.00 2027-05-04"}; !slices.Equal(got, want) {
+			t.Errorf("preview %t filled %q", c.Preview, got)
+		}
+	}
+	for _, s := range []string{previewed, said} {
+		for _, want := range []string{"not what was paid", "row 1, 11.00 EUR, the closing price of 2027-01-08", "row 2, 14.00 EUR, the closing price of 2027-05-04"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%q lacks %q", s, want)
+			}
+		}
+		if strings.Contains(s, "row 3") {
+			t.Errorf("a price given is called filled in: %q", s)
+		}
+	}
+	var page sharesAnswer
+	call(t, sam, "get_shares", map[string]any{"id": id}, &page)
+	if i := slices.IndexFunc(page.Moves, func(m moveSeen) bool { return m.Day == "2027-01-09" && m.Units == "1" }); i < 0 || page.Moves[i].Price.Amount != "11.00" {
+		t.Errorf("kept %+v", page.Moves)
+	}
+}
+
+func TestAPriceLeftOutWithNoCloseByThatDayIsRefused(t *testing.T) {
+	t.Parallel()
+	sam, id := looked(t)
+	var r refusal
+	_, failed := call(t, sam, "add_share_moves", map[string]any{"id": id,
+		"moves": []any{unpricedBuy("2027-01-09"), unpricedBuy("2027-01-07")}}, &r)
+	if !failed || !strings.Contains(r.Error.Message, "Row 2") || !strings.Contains(r.Error.Message, "price of one is needed") {
+		t.Errorf("got %+v", r)
+	}
+	var page sharesAnswer
+	call(t, sam, "get_shares", map[string]any{"id": id}, &page)
+	if len(page.Moves) != 0 {
+		t.Errorf("kept %+v", page.Moves)
+	}
+}
+
+func TestAPriceTypedForSharesFillsInFromItsDayAndIsNotCalledAClose(t *testing.T) {
+	t.Parallel()
+	_, sam, _, id := fund(t)
+	said, failed := call(t, sam, "add_share_moves", map[string]any{"id": id, "moves": []any{unpricedBuy("2027-05-05")}}, new(movesChanged))
+	if failed || !strings.Contains(said, "row 1, 12.00 EUR, the price typed for the holding on 2027-05-05") || strings.Contains(said, "closing price") {
+		t.Errorf("got %s", said)
 	}
 }

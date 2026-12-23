@@ -21,7 +21,7 @@ func moveTools() toolFamily {
 		writes: []string{"add_share_moves", "change_share_move", "remove_share_move", "set_share_count"},
 		register: func(t *tools, s *sdk.Server) {
 			read(s, "get_shares", "One holding of shares, by its id from list_accounts: what it is worth, and how the price changed by year (\"last-12\" is the last 12 months) and by month. Its owner also gets the count they typed with its day, the units with no date, what was paid for the dated units, their growth, what sales made, every purchase and sale with the id the other tools take, what the holding's money did by year and month, and the days the price jumped. Percentages are signed, so \"-3.0\" is a fall of 3%. A figure that is not there is not known: never take it as 0. The daily prices are not given: the app draws them.", t.shares)
-			write(s, "add_share_moves", "Record one or several purchases and sales of a holding of shares (its id from list_accounts), up to 500 in one call. A row of the same kind, day and units as one already there is skipped, and the answer says which were added and which were there; addEqual adds those too, and is only for when the person confirms it is another purchase or sale: it adds every row sent, so send only the rows they confirmed. All the others are saved, or none. Money is in the holding's currency, and numbers are decimal strings. With preview nothing is saved: preview first when you are not sure, such as when the rows were read from a document or the person may have typed the count already.", false, t.addMoves)
+			write(s, "add_share_moves", "Record one or several purchases and sales of a holding of shares (its id from list_accounts), up to 500 in one call. A row of the same kind, day and units as one already there is skipped, and the answer says which were added and which were there; addEqual adds those too, and is only for when the person confirms it is another purchase or sale: it adds every row sent, so send only the rows they confirmed. All the others are saved, or none. A price may be left out: as in the app's form, the row then has the latest closing price known on or before its day filled in (or, for shares whose price is typed, that price, if typed by then), and the answer says for each such row the price and its day. That is not what was paid or received, so tell the person, and give their own price when they have it. A row with no price known by its day is refused. Money is in the holding's currency, and numbers are decimal strings. With preview nothing is saved: preview first when you are not sure, such as when the rows were read from a document or the person may have typed the count already.", false, t.addMoves)
 			write(s, "change_share_move", "Change one purchase or sale, by the holding's id and the move's id from get_shares: give only what changes. It is refused if any sale would be left without the units it sold. With preview nothing is saved: preview first when you are not sure.", false, t.changeMove)
 			write(s, "remove_share_move", "Remove one purchase or sale, by the holding's id and the move's id from get_shares. It is refused if any sale would be left without the units it sold. The answer says what it was, so that add_share_moves can put it back, with addEqual if another of the same kind, day and units is still there. With preview nothing is saved: preview first when you are not sure.", true, t.removeMove)
 			write(s, "set_share_count", "Set or correct how many units of a holding there were in all at the end of a day: give units, day or both, or clear to drop the count. A day left out keeps the day the count already has, not today, so to say how many there are now, send today as the day. Purchases and sales up to that day explain the count and are not added to it; units they do not cover have no date. Later ones add to it or take from it. This and the purchases and sales are the only ways to change the units of a holding that has any. With preview nothing is saved: preview first when you are not sure.", false, t.setCount)
@@ -133,10 +133,14 @@ func ownOf(o model.OwnShares, cur model.Currency) *sharesOwn {
 	return out
 }
 
+func unitPrice(p model.Micros, cur model.Currency) money {
+	return money{Amount: fixed(int64(p), 6, cur.Decimals), Currency: cur.Code}
+}
+
 func moveOf(m model.OwnMove, cur model.Currency) moveSeen {
 	out := moveSeen{
 		ID: m.ID, Kind: m.Kind, Day: m.Day, Units: unitsOf(m.Units),
-		Price: money{Amount: fixed(int64(m.Price), 6, cur.Decimals), Currency: cur.Code}, Fee: amount(m.Fee, cur),
+		Price: unitPrice(m.Price, cur), Fee: amount(m.Fee, cur),
 	}
 	if m.Kind == model.MoveSell {
 		out.Made = sum(m.Made, cur)
@@ -202,7 +206,7 @@ type moveRow struct {
 	Kind  string  `json:"kind" jsonschema:"buy or sell"`
 	Day   string  `json:"day" jsonschema:"YYYY-MM-DD, not after today"`
 	Units string  `json:"units" jsonschema:"how many, such as \"12\" or \"0.5\""`
-	Price *string `json:"price,omitempty" jsonschema:"the price of one, in the holding's currency; needed"`
+	Price *string `json:"price,omitempty" jsonschema:"the price of one, in the holding's currency; left out, the latest price known by that day is filled in"`
 	Fee   *string `json:"fee,omitempty" jsonschema:"what the purchase or sale cost besides; none when left out"`
 }
 
@@ -268,6 +272,9 @@ type addedMove struct {
 	Kind  model.MoveKind `json:"kind"`
 	Day   model.Date     `json:"day"`
 	Units string         `json:"units"`
+	// Of a row sent with no price.
+	FilledPrice    *money     `json:"filledPrice,omitempty"`
+	FilledPriceDay model.Date `json:"filledPriceDay,omitempty"`
 }
 
 type knownRow struct {
@@ -289,6 +296,21 @@ type saleSeen struct {
 	Units      string     `json:"units"`
 	MadeBefore *money     `json:"madeBefore,omitempty"` // left out when not known
 	MadeAfter  *money     `json:"madeAfter,omitempty"`
+}
+
+// knownPrice is the last price known on or before a day, as the app's form fills it in: a later one would make up
+// what was paid.
+func knownPrice(page model.HoldingPage, day model.Date) (known model.ClosePoint, ok bool) {
+	for _, c := range page.Closes {
+		if c.Day <= day {
+			known, ok = c, true
+		}
+	}
+	a := page.Asset
+	if a.Price != nil && a.PriceDay != "" && a.PriceDay <= day && a.PriceDay > known.Day {
+		known, ok = model.ClosePoint{Day: a.PriceDay, Price: *a.Price}, true
+	}
+	return known, ok
 }
 
 // changed words what a change did, or would do.
@@ -326,16 +348,33 @@ func (t *tools) addMoves(ctx context.Context, in addMovesIn) (any, string, error
 		return nil, "", err
 	}
 	cur := model.CurrencyOf(row.Currency)
+	var page model.HoldingPage
+	if slices.ContainsFunc(in.Moves, func(r moveRow) bool { return r.Price == nil }) {
+		if page, err = t.view.Holding(ctx, t.me, in.ID); err != nil {
+			return nil, "", err
+		}
+	}
+	filled := map[int]model.Date{} // by row, the day of the price filled in
 	moves := make([]model.ShareMove, len(in.Moves))
 	for i, r := range in.Moves {
-		if r.Price == nil {
-			return nil, "", rowError(i, "price", "the price of one is needed; the closing price of that day is not looked up here.")
-		}
 		moves[i] = model.ShareMove{Kind: model.MoveKind(r.Kind), Day: model.Date(r.Day)}
 		var bad badInput
 		if err := setMove(&moves[i], &r.Units, r.Price, r.Fee, cur); errors.As(err, &bad) {
 			return nil, "", rowError(i, bad.field, bad.message)
 		}
+		// A day that is none is left for AddMoves to refuse as such.
+		if _, err := model.ParseDate(r.Day); r.Price != nil || err != nil {
+			continue
+		}
+		known, ok := knownPrice(page, moves[i].Day)
+		if !ok {
+			why := "the price of one is needed: none is known on or before " + r.Day + "."
+			if page.History == model.HistoryComing {
+				why += " Older prices are still being fetched."
+			}
+			return nil, "", rowError(i, "price", why)
+		}
+		moves[i].Price, filled[i] = known.Price, known.Day
 	}
 	c, err := t.view.AddMoves(ctx, t.me, in.ID, moves, !in.AddEqual, in.Preview)
 	if err != nil {
@@ -343,6 +382,7 @@ func (t *tools) addMoves(ctx context.Context, in addMovesIn) (any, string, error
 	}
 	out, said := changed(c, in.Preview, cur)
 	added := slices.Clone(c.Added)
+	var filledIn []string
 	for i, m := range moves {
 		if k := slices.IndexFunc(c.Known, func(k model.KnownMove) bool { return k.Row == i }); k >= 0 {
 			out.AlreadyThere = append(out.AlreadyThere, knownRow{i + 1, m.Kind, m.Day, unitsOf(m.Units)})
@@ -361,6 +401,15 @@ func (t *tools) addMoves(ctx context.Context, in addMovesIn) (any, string, error
 			if in.Preview {
 				one.ID = ""
 			}
+			if day, ok := filled[i]; ok {
+				price := unitPrice(m.Price, cur)
+				one.FilledPrice, one.FilledPriceDay = &price, day
+				what := "the closing price of "
+				if page.Asset.Typed {
+					what = "the price typed for the holding on "
+				}
+				filledIn = append(filledIn, fmt.Sprintf("row %d, %s %s, %s%s", i+1, price.Amount, price.Currency, what, day))
+			}
 			out.Added = append(out.Added, one)
 			break
 		}
@@ -370,6 +419,9 @@ func (t *tools) addMoves(ctx context.Context, in addMovesIn) (any, string, error
 		verb = "to add"
 	}
 	said += fmt.Sprintf(" %d %s.", len(out.Added), verb)
+	if len(filledIn) > 0 {
+		said += " No price was given for these, so one was filled in, which is not what was paid or received: " + strings.Join(filledIn, "; ") + "."
+	}
 	if len(out.AlreadyThere) > 0 {
 		var there []string
 		for _, k := range out.AlreadyThere {
