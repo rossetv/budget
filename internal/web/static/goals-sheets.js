@@ -112,6 +112,7 @@
 
   // ---- saving
 
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // Closed, or on its way out: nothing drawn in it is seen, and the person is done with it.
   const away = (el) => !el.isConnected || !!el.closest('[data-leaving]');
   // A save that did not hold, or that nobody can say of yet, keeps what was typed, marked, with a way to try again.
@@ -1075,7 +1076,11 @@
     });
     const busy = (on) => (on ? body.setAttribute('aria-busy', 'true') : body.removeAttribute('aria-busy'));
     function save(kind, what, after, make, { said, paced = null } = {}) {
-      if (!sheet.takes()) return;
+      if (!sheet.takes()) {
+        // The same again is saved already. Anything else has to be pressed again.
+        if (!same([kind, what, paced], [last.kind, last.what, last.paced])) G.say(G.unsaid(null, kind, 'unsent'));
+        return;
+      }
       note();
       unmark(body);
       failed = null;
@@ -1085,7 +1090,7 @@
       sheet.press(kind, ask);
     }
 
-    async function saved({ stored, answer, ask, plain, loaded }) {
+    async function saved({ as, stored, answer, ask, plain, loaded }) {
       const turn = ++turns;
       const words = plain && !away(body) ? last.said?.(answer.after) : G.storedSaid(stored, ask[2].amount, ask[2].currency);
       if (words) G.say(words, true);
@@ -1099,7 +1104,9 @@
       busy(false);
       if (away(body)) return;
       const goal = (!read && answer.after) || G.goal(id);
-      if (goal) fill(goal);
+      // What was typed meanwhile, or not what is stored, is still to be saved.
+      const left = pacing() && data().currency.code === code && !(as === 'saved' && same(pacing(), last.paced));
+      if (goal) fill(goal, left ? plan.draft() : null);
       else budget.shut();
     }
 
@@ -1398,6 +1405,8 @@
     }
 
     function fill(goal, draft) {
+      const typing = draft && document.activeElement?.closest('.gl-each input');
+      const caret = typing && [typing.selectionStart, typing.selectionEnd];
       plan = null;
       pacing = () => null;
       failed = null;
@@ -1442,7 +1451,13 @@
           leave,
         ].filter(Boolean),
       );
-      regain();
+      // Someone in the middle of an amount types on as if nothing had been drawn.
+      const input = typing && $('.gl-bpace .gl-each input', body);
+      if (!input) return regain();
+      input.value = typing.value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(...caret);
     }
 
     fill(found);

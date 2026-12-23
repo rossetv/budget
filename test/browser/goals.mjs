@@ -1792,6 +1792,48 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a saving typed while another save of the sheet is out is kept, and said not to be saved where it was pressed', async () => {
+      const page = await goalsPage(dev, computer);
+      const desk = await named(dev, 'Standing desk');
+      const saving = async () => (await named(dev, 'Standing desk')).saving;
+      await openGoal(page, desk);
+      await stub(page, 'PUT', `/${desk.id}`, 'hold');
+      await press(page, '#sheet .gl-person', 'Sam');
+      await page.until('held_.length === 1', 'the owner to be out');
+      await typeInto(page, EACH, '1');
+      await page.run('held_.pop().go()');
+      await page.until(`!document.querySelector('#sheet [aria-busy=true]')`, 'the owner to be saved');
+      await page.settled();
+      await page.send('Input.insertText', { text: '2' });
+      expect((await value(page, EACH)) === '12', `the field typed in holds ${await value(page, EACH)}`);
+
+      await stub(page, 'PUT', `/${desk.id}`, 'hold');
+      await press(page, '#sheet .gl-person', 'Sam');
+      await page.until('held_.length === 1', 'the owner to be out');
+      await hush(page);
+      await press(page, KEEP);
+      await toastIs(page, 'Not saved · Pace');
+      await page.run('held_.pop().go()');
+      await page.until(`!document.querySelector('#sheet [aria-busy=true]')`, 'the owner to be saved');
+      await page.settled();
+      expect((await value(page, EACH)) === '12' && (await saving()) === desk.saving, `the field holds ${await value(page, EACH)} and ${await saving()} is saved`);
+
+      // Of two in a row the first is stored, and the second still there to be pressed.
+      await stub(page, 'PUT', '/saving', 'hold');
+      await press(page, KEEP);
+      await page.until('held_.length === 1', 'the saving to be out');
+      await typeInto(page, EACH, '9');
+      await page.run('held_.pop().go()');
+      await page.until(`!document.querySelector('#sheet [aria-busy=true]')`, 'the 12 to be saved');
+      expect((await saving()) === 1200 && (await value(page, EACH)) === '9', `the field holds ${await value(page, EACH)} and ${await saving()} is saved`);
+      await press(page, KEEP);
+      await page.until(`document.querySelector('#sheet [data-fact=each]').innerText.includes('€9')`, 'the 9 to be saved');
+      expect((await saving()) === 900 && !(await page.run(`!document.querySelector('${KEEP}').hidden`)), 'the 9 is not saved');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals a saving in doubt can be asked for again though the page shows it by now', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');

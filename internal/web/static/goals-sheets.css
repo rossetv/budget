@@ -18,8 +18,8 @@
   height: 20px;
   font-size: 10px;
 }
-/* What a save has under way: it takes no second tap and no change. */
-.gl-sheet [aria-busy='true'] {
+/* What a save has under way: it takes no second tap and no change. A goal's own sheet does, and says what it did not save. */
+.gl-sheet [aria-busy='true']:not(.gl-detail) {
   pointer-events: none;
 }
 
