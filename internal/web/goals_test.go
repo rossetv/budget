@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func goalAnswer[T any](t *testing.T, s *site, method, path, email, body string) 
 // addKettle adds a goal of 30.00 as Sam and gives its path.
 func addKettle(t *testing.T, s *site) (path string, goal model.GoalRow) {
 	t.Helper()
-	added := goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, `{"name":"Kettle","price":3000,"token":"a"}`)
+	added := goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, `{"name":"Kettle","price":3000,"token":"a-of-a-made-up-save"}`)
 	if added.Before != nil || added.After == nil {
 		t.Fatalf("added %+v", added)
 	}
@@ -60,8 +61,8 @@ func TestAMemberDoesEveryGoalAction(t *testing.T) {
 	if got := goalAnswer[model.GoalChange](t, s, "PUT", path+"/saving", sam, `{"amount":300}`); got.After.Saving != 300 {
 		t.Errorf("saving %+v", got.After)
 	}
-	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
-	got := goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"take-out","amount":400,"token":"c"}`)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b-of-a-made-up-save"}`)
+	got := goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"take-out","amount":400,"token":"c-of-a-made-up-save"}`)
 	if got.After.Saved != 600 || got.After.History[0].Person != s.sam.ID {
 		t.Errorf("after the moves %+v", got.After)
 	}
@@ -113,7 +114,7 @@ func TestGoalsAreRefusedToTheSignedOut(t *testing.T) {
 	t.Parallel()
 	s, _ := goalSite(t)
 	for _, route := range []string{
-		"GET /api/goals", "POST /api/goals", "POST /api/goals/plan", "PUT /api/goals/1", "PUT /api/goals/1/saving", "POST /api/goals/1/moves",
+		"GET /api/goals", "POST /api/goals", "POST /api/goals/plan", "POST /api/goals/settle", "PUT /api/goals/1", "PUT /api/goals/1/saving", "POST /api/goals/1/moves",
 		"GET /api/goals/1/moves", "GET /api/goals/1/purchases", "PUT /api/goals/1/bought", "DELETE /api/goals/1",
 	} {
 		method, path, _ := strings.Cut(route, " ")
@@ -123,43 +124,85 @@ func TestGoalsAreRefusedToTheSignedOut(t *testing.T) {
 	}
 }
 
-func TestARetriedGoalRequestSavesNothingTwice(t *testing.T) {
+// The same table holds test/goals-tries.mjs, which walks the page's own rules, to the same answers.
+func TestWhatBecomesOfSavesWhateverOrderTheyComeIn(t *testing.T) {
 	t.Parallel()
-	s, _ := goalSite(t)
-	path, first := addKettle(t, s)
-	if _, again := addKettle(t, s); again.ID != first.ID {
-		t.Errorf("the retry made goal %d beside %d", again.ID, first.ID)
+	type answer struct {
+		Status int    `json:"status"`
+		Code   string `json:"code"`
+		State  string `json:"state"`
+		Replay bool   `json:"replay"`
+		Token  string `json:"token"`
+		Stored *struct {
+			Kind   string      `json:"kind"`
+			Name   string      `json:"name"`
+			Amount model.Cents `json:"amount"`
+			Saving model.Cents `json:"saving"`
+		} `json:"stored"`
 	}
-	for range 2 {
-		goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	var table struct {
+		Stories []struct {
+			Name  string `json:"name"`
+			Steps []struct {
+				Do    string         `json:"do"`
+				By    string         `json:"by"`
+				Goal  *string        `json:"goal"`
+				Token string         `json:"token"`
+				Ask   map[string]any `json:"ask"`
+				Says  answer         `json:"says"`
+			} `json:"steps"`
+			Holds map[string]model.Cents `json:"holds"`
+		} `json:"stories"`
 	}
-	page := goalAnswer[model.GoalsPage](t, s, "GET", "/api/goals", sam, "")
-	if len(page.Goals) != 1 || page.Saved != 1000 {
-		t.Errorf("the page %+v", page)
-	}
-}
-
-func TestAGoalRequestSentAgainWithOtherDetailsAnswersWithWhatWasStored(t *testing.T) {
-	t.Parallel()
-	s, _ := goalSite(t)
-	path, first := addKettle(t, s)
-	added := goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, `{"name":" ","price":0,"category":999,"first":900000,"token":"a"}`)
-	if added.After == nil || added.After.ID != first.ID || added.After.Name != "Kettle" || added.After.Saved != 0 {
-		t.Errorf("added again %+v", added.After)
-	}
-	for _, c := range []struct {
-		first, again, token string
-		saved               model.Cents
-	}{
-		{`"put-in","amount":1000`, `"put-in","amount":900000`, "b", 1000},
-		{`"take-out","amount":400`, `"take-out","amount":900000`, "c", 600},
-	} {
-		for _, body := range []string{c.first, c.again, c.first} {
-			got := goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, fmt.Sprintf(`{"kind":%s,"token":%q}`, body, c.token))
-			if got.After == nil || got.After.Saved != c.saved {
-				t.Errorf("%s left %+v", body, got.After)
+	text, err := os.ReadFile("testdata/goal-tries.json")
+	must(t, err)
+	must(t, json.Unmarshal(text, &table))
+	for _, story := range table.Stories {
+		t.Run(story.Name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := goalSite(t)
+			ids := map[string]int64{"": 999}
+			for i, step := range story.Steps {
+				ask, path, by := step.Ask, "/api/goals", sam
+				if ask == nil {
+					ask = map[string]any{}
+				}
+				token := step.Token + "-of-a-made-up-save"
+				ask["token"] = token
+				switch step.Do {
+				case "settle":
+					path += "/settle"
+				case "put-in", "take-out":
+					ask["kind"] = step.Do
+					path += fmt.Sprintf("/%d/moves", ids[*step.Goal])
+				}
+				if step.By == "alex" {
+					by = alex
+				}
+				body, err := json.Marshal(ask)
+				must(t, err)
+				w := s.do(t, "POST", path, by, string(body))
+				got := answer{Status: w.Code}
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+					t.Fatalf("step %d: %d %q", i+1, w.Code, w.Body.String())
+				}
+				want := step.Says
+				want.Token = token
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("step %d: got %+v %+v, want %+v %+v", i+1, got, got.Stored, want, want.Stored)
+				}
+				for _, g := range goalAnswer[model.GoalsPage](t, s, "GET", "/api/goals", sam, "").Goals {
+					ids[g.Name] = g.ID
+				}
 			}
-		}
+			holds := map[string]model.Cents{}
+			for _, g := range goalAnswer[model.GoalsPage](t, s, "GET", "/api/goals", sam, "").Goals {
+				holds[g.Name] = g.Saved
+			}
+			if !reflect.DeepEqual(holds, story.Holds) {
+				t.Errorf("in the end %v, want %v", holds, story.Holds)
+			}
+		})
 	}
 }
 
@@ -171,19 +214,19 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 	stale := `{"name":"Teapot","price":3000,"owners":[1],"was":{"name":"Urn","price":3000}}`
 	wantProblem(t, s.do(t, "PUT", path, sam, stale), http.StatusConflict, model.ProblemChanged)
 
-	w := s.do(t, "POST", "/api/goals", sam, `{"name":" ","price":3000}`)
+	w := s.do(t, "POST", "/api/goals", sam, `{"name":" ","price":3000,"token":"n-of-a-made-up-save"}`)
 	wantProblem(t, w, http.StatusBadRequest, model.ProblemBadRequest)
 	if field := problemIn(t, w).Field; field != "name" {
 		t.Errorf("the field is %q", field)
 	}
 	wantProblem(t, s.do(t, "DELETE", "/api/goals/999", sam, ""), http.StatusNotFound, model.ProblemNotFound)
 
-	w = s.do(t, "POST", path+"/moves", sam, `{"kind":"take-out","amount":1,"token":"d"}`)
-	if w.Code != http.StatusConflict || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+	w = s.do(t, "POST", path+"/moves", sam, `{"kind":"take-out","amount":1,"token":"d-of-a-made-up-save"}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"message":"That is more than there is."`) {
 		t.Errorf("taking out of nothing: got %d %q", w.Code, w.Body.String())
 	}
 
-	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":3000,"token":"e"}`)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":3000,"token":"e-of-a-made-up-save"}`)
 	w = s.do(t, "PUT", path+"/saving", sam, `{"amount":300}`)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "price is already saved") {
 		t.Errorf("saving for a price that is saved: got %d %q", w.Code, w.Body.String())
@@ -194,7 +237,7 @@ func TestAGoalRequestMadeFromWhatIsNoLongerShownIsRefusedAsChanged(t *testing.T)
 	t.Parallel()
 	s, purchase := goalSite(t)
 	path, _ := addKettle(t, s)
-	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b-of-a-made-up-save"}`)
 	picked := fmt.Sprintf(`{"purchase":%q,"was":{"state":"no-plan","purchase":""}}`, purchase)
 	for _, c := range []struct{ method, path, stale, right string }{
 		{"PUT", path + "/saving", `{"amount":300,"was":{"target":"","saving":100,"resume":0}}`, `{"amount":300,"was":{"target":"","saving":0,"resume":0}}`},
@@ -211,7 +254,7 @@ func TestAMemberReadsAllOfAGoalsHistory(t *testing.T) {
 	t.Parallel()
 	s, _ := goalSite(t)
 	path, _ := addKettle(t, s)
-	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b"}`)
+	goalAnswer[model.GoalChange](t, s, "POST", path+"/moves", sam, `{"kind":"put-in","amount":1000,"token":"b-of-a-made-up-save"}`)
 	got := goalAnswer[model.GoalHistory](t, s, "GET", path+"/moves", sam, "")
 	if len(got.History) != 1 || got.History[0].Amount != 1000 || got.Currency.Code != "EUR" {
 		t.Errorf("%+v", got)
@@ -223,7 +266,7 @@ func TestAGoalAmountTypedInAnotherCurrencyIsRefusedAsChanged(t *testing.T) {
 	t.Parallel()
 	s, _ := goalSite(t)
 	typed := func(currency string) string {
-		return fmt.Sprintf(`{"name":"Kettle","price":3000,"token":"a","currency":%q}`, currency)
+		return fmt.Sprintf(`{"name":"Kettle","price":3000,"token":"%s-of-a-made-up-save","currency":%[1]q}`, currency)
 	}
 	wantProblem(t, s.do(t, "POST", "/api/goals", sam, typed("GBP")), http.StatusConflict, model.ProblemChanged)
 	goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, typed("EUR"))

@@ -28,7 +28,7 @@ func goalTools() toolFamily {
 const (
 	goalAmounts = "Amounts are decimal strings in this person's currency, such as \"12.50\"."
 	goalWas     = " was is needed: give in it what list_goals showed when the person chose, leaving out what it did not show, so that a change someone made meanwhile is not lost."
-	goalToken   = " token is a fresh random string for each new request; send the same one when retrying a call whose answer never came, so that nothing is counted twice."
+	goalToken   = " token is a fresh random string of at least 16 characters for each new request; send the same one only when retrying a call whose answer never came, so that nothing is counted twice. A refused call spends its token: the next one needs a new one."
 )
 
 func (t *tools) goalRegister(s *sdk.Server) {
@@ -402,10 +402,23 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 		return say("purchase-hidden", "That goal has a purchase this person may not see, so they can neither replace it nor take it off.")
 	case errors.Is(err, model.ErrOtherCurrency):
 		return say("other-currency", "That goal is in another currency than the budget: it can only be removed.")
+	case errors.Is(err, model.ErrTokenVoid):
+		return say(model.ProblemVoid, "That token is spent: the call it was first sent with was refused, and nothing was done now either. Give a new token.")
 	case errors.Is(err, model.ErrChanged):
 		return say(model.ProblemChanged, "It has changed meanwhile, so nothing was done: list_goals again, and say what is there now.")
 	}
 	return err
+}
+
+// spent says what a token that is held did when it was first sent.
+func spent(o *model.GoalStored) string {
+	switch o.Kind {
+	case string(model.AskTakeOut):
+		return "has already taken " + amount(o.Amount, o.Currency).String() + " out of a goal"
+	case string(model.AskPutIn), string(model.AskLeftover):
+		return "has already put " + amount(o.Amount, o.Currency).String() + " in a goal"
+	}
+	return "has already added a goal"
 }
 
 // allSaved is added for a goal that saves nothing as it needs nothing more.
@@ -443,7 +456,8 @@ func (t *tools) addGoal(ctx context.Context, in addGoalIn) (any, string, error) 
 		return nil, "", err
 	}
 	c, err := t.view.AddGoal(ctx, t.me, g)
-	if err != nil {
+	retried := errors.Is(err, model.ErrTokenUsed) || err == nil && c.Replay
+	if err != nil && !retried {
 		return nil, "", goalRefused(err, page, model.GoalRow{GoalDetails: model.GoalDetails{Price: g.Price}}, model.AskPutIn)
 	}
 	out, err := t.changed(ctx, c)
@@ -451,13 +465,11 @@ func (t *tools) addGoal(ctx context.Context, in addGoalIn) (any, string, error) 
 		return nil, "", err
 	}
 	if c.After == nil {
-		return out, "Nothing was added: that token has already made a goal. Give a new token for another one.", nil
+		return out, "Nothing was added: that token " + spent(c.Stored) + ", which is no longer there. Give a new token for another one.", nil
 	}
-	// A token used before finds the goal it made then, which the page already had.
-	retried := slices.ContainsFunc(page.Goals, func(one model.GoalRow) bool { return one.ID == c.After.ID })
 	said := "The goal is added."
 	if retried {
-		said = fmt.Sprintf("This token has already added a goal, so nothing was added now: after shows it, priced %s with %s saved. Give a new token for another one.", out.After.Price, out.After.Saved)
+		said = fmt.Sprintf("This token %s, so nothing was added now: after shows that goal, priced %s with %s saved. Give a new token for another one.", spent(c.Stored), out.After.Price, out.After.Saved)
 	}
 	if retried || g.Saving > 0 {
 		asked := g.Saving
@@ -691,15 +703,16 @@ func (t *tools) moveGoalMoney(ctx context.Context, in moveIn) (any, string, erro
 		return nil, "", err
 	}
 	c, err := t.view.MoveGoalMoney(ctx, t.me, in.ID, move)
-	if err != nil {
+	retried := errors.Is(err, model.ErrTokenUsed) || err == nil && c.Replay
+	if err != nil && !retried {
 		return nil, "", goalRefused(err, page, row, move.Kind)
 	}
 	out, err := t.changed(ctx, c)
 	if err != nil || out.Before == nil || out.After == nil {
 		return out, "Nothing was moved.", err
 	}
-	if c.Before.Saved == c.After.Saved {
-		return out, fmt.Sprintf("Nothing was moved now: that token was already used. The goal holds %s. Give a new token for another move.", out.After.Saved), nil
+	if retried {
+		return out, fmt.Sprintf("Nothing was moved now: that token %s, which holds %s. Give a new token for another move.", spent(c.Stored), out.After.Saved), nil
 	}
 	said := fmt.Sprintf("The goal held %s and holds %s; extra is %s.", out.Before.Saved, out.After.Saved, out.Extra)
 	if c.Before.Saving > 0 {

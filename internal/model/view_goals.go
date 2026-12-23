@@ -242,6 +242,7 @@ type GoalMoneyInput struct {
 
 // GoalChange is a goal before and after an action: Before is nil for one added, After for one removed.
 type GoalChange struct {
-	Before *GoalRow `json:"before"`
-	After  *GoalRow `json:"after"`
+	*GoalTry          // of an action sent with a token, also where it is refused
+	Before   *GoalRow `json:"before"`
+	After    *GoalRow `json:"after"`
 }

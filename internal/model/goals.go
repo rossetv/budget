@@ -15,6 +15,10 @@ var (
 	// ErrPurchaseHidden is for a goal whose purchase the person may not see, and so may not change.
 	ErrPurchaseHidden = errors.New("the purchase picked for that goal is one you may not see")
 	ErrOtherCurrency  = errors.New("that goal is in another currency than the budget")
+	// ErrTokenUsed is for a token that holds another save than the one sent with it now.
+	ErrTokenUsed = errors.New("that token has saved something else")
+	// ErrTokenVoid is for a token whose save was refused, or given up on before it came.
+	ErrTokenVoid = errors.New("that token can save nothing any more")
 )
 
 // GoalDetails is what a person says of a goal, and what a change is checked against.
@@ -36,7 +40,6 @@ type Goal struct {
 	Bought   Date   // empty until bought
 	Removed  Date   // empty until removed; a removed goal is shown nowhere
 	Purchase string // Entry.ID of the purchase it was bought as, or empty; read only, see GoalLink
-	Token    string // the client's, so that a retried add makes no second goal; or empty
 }
 
 // MoveKind is why money went into or out of a goal.
@@ -62,7 +65,6 @@ type GoalMove struct {
 	// First and Last are the period saved from, or whose leftover it was; empty otherwise.
 	First Date
 	Last  Date
-	Token string // the client's, so that a retry never counts twice; or empty
 }
 
 // GoalRate is what a goal saves each period from a day on. Among rates of one goal and From, the latest
@@ -102,6 +104,42 @@ type GoalWrites struct {
 	Rates   []GoalRate
 	Settled []SettledPeriod
 	Link    *GoalLink
+}
+
+// GoalAsk is a save sent with a token of the person's own, which holds one save at most.
+type GoalAsk struct {
+	Person int64
+	Token  string
+	Kind   string // GoalStored.Kind
+	Asked  string // everything asked, the same for every copy of it
+}
+
+// GoalTryState is what a token came to.
+type GoalTryState string
+
+const (
+	TryHeld GoalTryState = "held" // its save is stored
+	TryVoid GoalTryState = "void" // it saved nothing, and never will
+)
+
+// GoalTry is what became of a save sent with a token, which does not change any more.
+type GoalTry struct {
+	Token  string       `json:"token"`
+	State  GoalTryState `json:"state"`
+	Replay bool         `json:"replay,omitempty"` // it was stored by an earlier copy, and nothing was now
+	Stored *GoalStored  `json:"stored,omitempty"` // of a held one
+}
+
+// GoalStored is what one save stored, whatever became of the goal since. Name is the goal's as it now is.
+type GoalStored struct {
+	Kind     string   `json:"kind"` // "add", or a GoalMoneyKind
+	Goal     int64    `json:"goal"`
+	Name     string   `json:"name"`
+	Currency Currency `json:"currency"`
+	Amount   Cents    `json:"amount"`          // moved, or put in at once with a new goal; never below 0
+	Saving   Cents    `json:"saving"`          // each period, of a new goal
+	Every    Length   `json:"every,omitempty"` // the period Saving is for
+	From     Date     `json:"from,omitempty"`  // the day it began to hold
 }
 
 // GoalLink ties a goal to the purchase it was bought as, and leaves that purchase out of the figures. One it

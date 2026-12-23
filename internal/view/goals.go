@@ -3,7 +3,9 @@ package view
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 	"slices"
@@ -598,34 +600,37 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 
 // changeGoals makes what write gives of the ledgers as they stand, and gives the goal before and after. write's
 // rules are of the goals' day, as the page's figures are, and seen is what the person may see on their own. id
-// is 0 for a goal to be added. A token that is there already changes nothing, whatever else is asked for now: the
-// goal is the one it added or moved money of, as it stands.
-func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id int64, token string,
+// is 0 for a goal to be added. A save sent with a token has an ask, and counts once however often it comes.
+func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id int64, ask *model.GoalAsk,
 	write func(r model.GoalRules, seen money, g model.GoalLedger) (model.GoalWrites, error),
-) (model.GoalChange, error) {
+) (out model.GoalChange, err error) {
 	adding := id == 0
 	var ledger model.Ledger
 	var goals model.GoalLedger
-	added, err := v.goals.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+	change := func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		ledger, goals = l, g
-		if used := usedFor(g, token, adding); used != 0 {
-			id = used
-			return model.GoalWrites{}, nil
-		}
 		r := rules.NewWithGoals(adminsNames(l, s.people), g.At.In(s.at.Location()), nil, g)
 		// The amounts typed were translated into the currency the budget had then.
 		if r.Currency() != s.own {
 			return model.GoalWrites{}, model.ErrChanged
 		}
 		return write(r.GoalsDay(), within(s.me.LookBack, r, l.Installation.TrackFrom), g)
-	})
-	if err != nil {
-		return model.GoalChange{}, err
 	}
-	var out model.GoalChange
-	if adding {
-		id = cmp.Or(added, id)
+	old := false // whether the token was held already, so that nothing changed
+	if ask == nil {
+		_, err = v.goals.ChangeGoals(ctx, change)
 	} else {
+		out.GoalTry, err = v.goals.SaveGoalOnce(ctx, *ask, change)
+		if out.GoalTry != nil && out.Stored != nil {
+			id, old = out.Stored.Goal, out.Replay || err != nil
+			s.show(out.Stored)
+		}
+	}
+	if err != nil && !old {
+		return out, err
+	}
+	used := err
+	if !adding && !old {
 		then := *s.sight
 		then.at = goals.At.In(s.at.Location())
 		r := rules.NewWithGoals(adminsNames(ledger, s.people), then.at, nil, goals)
@@ -639,30 +644,52 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	out.After, err = after.row(ctx, id)
-	return out, err
+	if out.After, err = after.row(ctx, id); err != nil {
+		return model.GoalChange{}, err
+	}
+	if !adding && old {
+		out.Before = out.After
+	}
+	return out, used
 }
 
-// usedFor is the goal a token added, or else moved money of, and 0 for a token not used yet.
-func usedFor(g model.GoalLedger, token string, adding bool) int64 {
-	if token == "" {
-		return 0
+// show puts what was stored in the person's currency, unless its goal is in another than the budget.
+func (s goalSight) show(o *model.GoalStored) {
+	if o.Currency == s.own {
+		o.Currency, o.Amount, o.Saving = s.conv.currency(s.own), s.conv.cents(o.Amount), s.conv.cents(o.Saving)
 	}
-	if adding {
-		if i := slices.IndexFunc(g.Goals, func(one model.Goal) bool { return one.Token == token }); i >= 0 {
-			return g.Goals[i].ID
-		}
-		return 0
-	}
-	if i := slices.IndexFunc(g.Moves, func(m model.GoalMove) bool { return m.Token == token }); i >= 0 {
-		return g.Moves[i].Goal
-	}
-	return 0
 }
+
+func (v *View) SettleGoalToken(ctx context.Context, p model.Person, token string) (model.GoalTry, error) {
+	if err := checkToken(token); err != nil {
+		return model.GoalTry{}, err
+	}
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return model.GoalTry{}, err
+	}
+	try, err := v.goals.SettleGoalToken(ctx, s.me.ID, token)
+	if try.Stored != nil {
+		s.show(try.Stored)
+	}
+	return try, err
+}
+
+// asks is a save as the store tells it from another sent with the same token.
+func (s goalSight) asks(token, kind string, goal int64, in any) (*model.GoalAsk, error) {
+	if err := checkToken(token); err != nil {
+		return nil, err
+	}
+	asked, err := json.Marshal([]any{goal, in})
+	return &model.GoalAsk{Person: s.me.ID, Token: token, Kind: kind, Asked: string(asked)}, err
+}
+
+// minToken keeps a token from being one that the same person has had before.
+const minToken = 16
 
 func checkToken(token string) error {
-	if len(token) > model.MaxPick {
-		return &model.FieldError{Field: "token", Message: "is too long"}
+	if len(token) < minToken || len(token) > model.MaxPick {
+		return &model.FieldError{Field: "token", Message: fmt.Sprintf("must be %d to %d characters", minToken, model.MaxPick)}
 	}
 	return nil
 }
@@ -674,9 +701,6 @@ func (v *View) newGoal(ctx context.Context, s goalSight, in model.NewGoal) (deta
 		in.Owners = []int64{s.me.ID}
 	}
 	if details, err = s.details(in.GoalDetails); err != nil {
-		return details, 0, 0, err
-	}
-	if err = checkToken(in.Token); err != nil {
 		return details, 0, 0, err
 	}
 	if details.Price, err = s.price(in.Price); err != nil {
@@ -703,12 +727,16 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 	if err != nil {
 		return model.GoalChange{}, err
 	}
+	ask, err := s.asks(in.Token, "add", 0, in)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
 	details, saving, putIn, bad := v.newGoal(ctx, s, in)
-	return v.changeGoals(ctx, p, s, 0, in.Token, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
+	return v.changeGoals(ctx, p, s, 0, ask, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
 		if err := cmp.Or(bad, s.readsAs(in.Currency), s.notPast(details.Target)); err != nil {
 			return model.GoalWrites{}, err
 		}
-		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: g.At, Token: in.Token}}
+		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: g.At}}
 		remaining := details.Price
 		if in.First > 0 {
 			extra := r.Now().Extra
@@ -767,7 +795,7 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, id, "", func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
+	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, _ money, g model.GoalLedger) (model.GoalWrites, error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return model.GoalWrites{}, err
@@ -812,7 +840,7 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 			return model.GoalChange{}, err
 		}
 	}
-	return v.changeGoals(ctx, p, s, id, "", func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
@@ -945,9 +973,6 @@ func (s goalSight) moved(in model.GoalMoneyInput) (model.Cents, error) {
 	if in.Amount <= 0 {
 		return 0, &model.FieldError{Field: "amount", Message: "must be above 0"}
 	}
-	if err := checkToken(in.Token); err != nil {
-		return 0, err
-	}
 	return s.typed("amount", in.Amount)
 }
 
@@ -956,8 +981,12 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 	if err != nil {
 		return model.GoalChange{}, err
 	}
+	ask, err := s.asks(in.Token, string(in.Kind), id, in)
+	if err != nil {
+		return model.GoalChange{}, err
+	}
 	typed, bad := s.moved(in)
-	return v.changeGoals(ctx, p, s, id, in.Token, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, id, ask, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		if err := cmp.Or(bad, s.readsAs(in.Currency)); err != nil {
 			return w, err
 		}
@@ -972,7 +1001,7 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 		remaining := goal.Price - row.Saved
 		// The price and what is saved, each rounded as shown, can differ from what remains by a digit.
 		asNeeded := in.Amount == s.conv.cents(goal.Price)-s.conv.cents(row.Saved)
-		move := model.GoalMove{Goal: id, Day: r.Today(), Person: s.me.ID, Name: actorName(s.me), Token: in.Token}
+		move := model.GoalMove{Goal: id, Day: r.Today(), Person: s.me.ID, Name: actorName(s.me)}
 		switch in.Kind {
 		case model.AskPutIn:
 			extra := r.Now().Extra
@@ -1065,7 +1094,7 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in 
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, id, "", func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, seen money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := usableGoal(r, g, id)
 		if err != nil {
 			return w, err
@@ -1117,7 +1146,7 @@ func (v *View) RemoveGoal(ctx context.Context, p model.Person, id int64, was *mo
 	if err != nil {
 		return model.GoalChange{}, err
 	}
-	return v.changeGoals(ctx, p, s, id, "", func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
+	return v.changeGoals(ctx, p, s, id, nil, func(r model.GoalRules, _ money, g model.GoalLedger) (w model.GoalWrites, err error) {
 		goal, err := liveGoal(g, id)
 		if err != nil {
 			return w, err

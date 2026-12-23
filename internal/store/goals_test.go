@@ -18,8 +18,8 @@ func aGoal(name string, owners ...int64) *model.Goal {
 	return &model.Goal{GoalDetails: model.GoalDetails{Name: name, Price: 900, Owners: owners}, Currency: "EUR", Added: noon}
 }
 
-func putIn(goal int64, amount model.Cents, token string) model.GoalMove {
-	return model.GoalMove{Goal: goal, Day: "2026-03-02", Kind: model.MovePutIn, Amount: amount, Name: "Sam", Token: token}
+func putIn(goal int64, amount model.Cents) model.GoalMove {
+	return model.GoalMove{Goal: goal, Day: "2026-03-02", Kind: model.MovePutIn, Amount: amount, Name: "Sam"}
 }
 
 func writeGoals(t *testing.T, s *Store, w model.GoalWrites) int64 {
@@ -62,7 +62,7 @@ func TestAGoalIsReadBackAsItWasSaved(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
 	g := aGoal("Bike", sam.ID, alex.ID)
-	g.Target, g.Category, g.Note, g.Token = "2026-09-01", model.CategoryEatingOut, "red", "add-1"
+	g.Target, g.Category, g.Note = "2026-09-01", model.CategoryEatingOut, "red"
 	move := model.GoalMove{Day: "2026-03-02", Kind: model.MoveSaved, Amount: 50, First: "2026-03-02", Last: "2026-03-08"}
 	rate := model.GoalRate{From: "2026-03-09", Resume: 20, Every: model.Weekly}
 	id := writeGoals(t, s, model.GoalWrites{Add: g, Moves: []model.GoalMove{move}, Rates: []model.GoalRate{rate}})
@@ -89,7 +89,7 @@ func TestRemovingACategoryLeavesItsGoalsWithoutOne(t *testing.T) {
 	s, alex, _ := household(t)
 	g := aGoal("Bike", alex.ID)
 	g.Category = model.CategoryTransport
-	id := writeGoals(t, s, model.GoalWrites{Add: g, Moves: []model.GoalMove{putIn(0, 30, "")}})
+	id := writeGoals(t, s, model.GoalWrites{Add: g, Moves: []model.GoalMove{putIn(0, 30)}})
 
 	must(t, s.RemoveCategory(t.Context(), model.CategoryTransport))
 
@@ -115,7 +115,7 @@ func TestTwoPeoplePuttingIntoAGoalAtOnceNeverPutInMoreThanThereIs(t *testing.T) 
 				if sum+30 > 100 {
 					return model.GoalWrites{}, model.ErrNotEnough
 				}
-				return model.GoalWrites{Moves: []model.GoalMove{putIn(id, 30, "")}}, nil
+				return model.GoalWrites{Moves: []model.GoalMove{putIn(id, 30)}}, nil
 			})
 			if err != nil && !errors.Is(err, model.ErrNotEnough) {
 				t.Error(err)
@@ -168,7 +168,7 @@ func TestARefusedChangeToGoalsSavesNothing(t *testing.T) {
 	bought(t, s, e)
 
 	added, err := s.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
-		return model.GoalWrites{Add: aGoal("Sofa"), Moves: []model.GoalMove{putIn(0, 10, "")}, Link: &model.GoalLink{Purchase: e.ID()}}, nil
+		return model.GoalWrites{Add: aGoal("Sofa"), Moves: []model.GoalMove{putIn(0, 10)}, Link: &model.GoalLink{Purchase: e.ID()}}, nil
 	})
 	wantErr(t, err, model.ErrPurchaseTaken)
 	equal(t, added, int64(0))
@@ -182,22 +182,99 @@ func TestARefusedChangeToGoalsSavesNothing(t *testing.T) {
 	equal(t, len(got.Moves), 0)
 }
 
-func TestARepeatedGoalTokenSavesNothingTwice(t *testing.T) {
+// once saves w with a token of the first person's.
+func once(s *Store, token string, w model.GoalWrites) (*model.GoalTry, error) {
+	return s.SaveGoalOnce(context.Background(), model.GoalAsk{Person: 1, Token: token, Kind: "put-in", Asked: "w"},
+		func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) { return w, nil })
+}
+
+func TestARefusedSaveLeavesOnlyItsTokenVoid(t *testing.T) {
 	t.Parallel()
-	s := open(t, t.TempDir())
-	g := aGoal("Bike")
-	g.Token = "add-1"
-	add := model.GoalWrites{Add: g, Moves: []model.GoalMove{putIn(0, 10, "first-1")}}
-	id := writeGoals(t, s, add)
-	equal(t, writeGoals(t, s, add), id)
-
-	move := model.GoalWrites{Moves: []model.GoalMove{putIn(id, 20, "move-1")}}
-	writeGoals(t, s, move)
-	equal(t, writeGoals(t, s, move), int64(0))
-
+	s, _, _ := household(t)
+	due := 0
+	s.SettleGoalsWith(func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites {
+		due++
+		return model.GoalWrites{Settled: []model.SettledPeriod{{First: "2026-02-23", Last: "2026-03-01"}}}
+	})
+	// The owner who is not there is found once the goal is written.
+	try, err := once(s, "one", model.GoalWrites{Add: aGoal("Bike", 99)})
+	wantErr(t, err, model.ErrNotFound)
+	equal(t, *try, model.GoalTry{Token: "one", State: model.TryVoid})
 	got := goals(t, s)
-	equal(t, len(got.Goals), 1)
-	equal(t, len(got.Moves), 2)
+	equal(t, []int{due, len(got.Goals), len(got.Settled)}, []int{1, 0, 0})
+
+	try, err = once(s, "one", model.GoalWrites{Add: aGoal("Bike")})
+	wantErr(t, err, model.ErrTokenVoid)
+	equal(t, *try, model.GoalTry{Token: "one", State: model.TryVoid})
+	equal(t, len(goals(t, s).Goals), 0)
+}
+
+func TestWhatATokenStoredIsToldAsItWas(t *testing.T) {
+	t.Parallel()
+	s, _, _ := household(t)
+	weekly := func(goal int64, from model.Date, amount model.Cents) model.GoalRate {
+		return model.GoalRate{Goal: goal, From: from, Amount: amount, Every: model.Weekly}
+	}
+	try, err := once(s, "one", model.GoalWrites{Add: aGoal("Bike"), Moves: []model.GoalMove{putIn(0, 10)}, Rates: []model.GoalRate{weekly(0, "2026-03-09", 20)}})
+	must(t, err)
+	bike := try.Stored.Goal
+	writeGoals(t, s, model.GoalWrites{Moves: []model.GoalMove{putIn(bike, 30)}, Rates: []model.GoalRate{weekly(bike, "2026-03-16", 40)}})
+	gone := goals(t, s).Goals[0]
+	gone.Removed = "2026-03-02"
+	writeGoals(t, s, model.GoalWrites{Change: []model.Goal{gone}})
+
+	later, err := s.SettleGoalToken(t.Context(), 1, "one")
+	must(t, err)
+	want := model.GoalStored{Kind: "put-in", Goal: bike, Name: "Bike", Currency: model.CurrencyOf("EUR"), Amount: 10, Saving: 20, Every: model.Weekly, From: "2026-03-09"}
+	equal(t, *later.Stored, want)
+	equal(t, *try.Stored, want)
+}
+
+func TestAVoidTokenIsForgottenAfterAMonthAndAHeldOneNever(t *testing.T) {
+	t.Parallel()
+	s, _, _ := household(t)
+	now := noon
+	s.SetClock(func() time.Time { return now })
+	_, err := once(s, "held", model.GoalWrites{Add: aGoal("Bike")})
+	must(t, err)
+	tokens := func() int {
+		n := 0
+		must(t, s.db.QueryRow(`SELECT count(*) FROM goal_tokens`).Scan(&n))
+		return n
+	}
+	for _, c := range []struct {
+		token string
+		days  int
+		left  int
+	}{{"old", 0, 2}, {"kept", 20, 3}, {"last", 20, 3}} {
+		now = now.AddDate(0, 0, c.days)
+		_, err := s.SettleGoalToken(t.Context(), 1, c.token)
+		must(t, err)
+		equal(t, tokens(), c.left)
+	}
+	held, err := s.SettleGoalToken(t.Context(), 1, "held")
+	must(t, err)
+	equal(t, held.State, model.TryHeld)
+}
+
+// Of two copies that come at once, one stores and the other finds it stored.
+func TestCopiesOfASaveAtTheSameTimeStoreItOnce(t *testing.T) {
+	t.Parallel()
+	s, _, _ := household(t)
+	bike := writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+	var group sync.WaitGroup
+	tries := make([]*model.GoalTry, 8)
+	for i := range tries {
+		group.Go(func() { tries[i], _ = once(s, "one", model.GoalWrites{Moves: []model.GoalMove{putIn(bike, 10)}}) })
+	}
+	group.Wait()
+	stored := 0
+	for _, try := range tries {
+		if try != nil && try.State == model.TryHeld && !try.Replay {
+			stored++
+		}
+	}
+	equal(t, []int{stored, len(goals(t, s).Moves)}, []int{1, 1})
 }
 
 func TestAPurchaseBelongsToOneGoalAndCountsAgainWhenItsPickIsUndone(t *testing.T) {
@@ -289,7 +366,7 @@ func TestARemovedPersonsGoalsStayAndOneLeftWithoutAnOwnerIsTheAdmins(t *testing.
 	t.Parallel()
 	s, alex, sam := household(t)
 	robin := add(t, s, "Robin", "")
-	move := putIn(0, 10, "")
+	move := putIn(0, 10)
 	move.Person = sam.ID
 	alone := writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike", sam.ID), Moves: []model.GoalMove{move}})
 	writeGoals(t, s, model.GoalWrites{Add: aGoal("Sofa", sam.ID, robin.ID)})
@@ -705,7 +782,7 @@ func TestAChangeToAGoalSeesWhatIsDueAsSaved(t *testing.T) {
 func TestAGoalBroughtToItsPriceIsPausedInTheSameChange(t *testing.T) {
 	t.Parallel()
 	s, _ := typedWeekly(t)
-	writeGoals(t, s, model.GoalWrites{Moves: []model.GoalMove{putIn(1, 890, "")}})
+	writeGoals(t, s, model.GoalWrites{Moves: []model.GoalMove{putIn(1, 890)}})
 	got := goals(t, s).Rates
 	equal(t, got[len(got)-1], model.GoalRate{Goal: 1, From: "2026-03-16", Resume: 10, Every: model.Weekly})
 }

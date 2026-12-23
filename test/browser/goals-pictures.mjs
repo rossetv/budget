@@ -92,12 +92,13 @@ export default async function pictures(helpers) {
   await take('add-soon', 'goals-usual', typed('New sofa', '1400', (page) => pickDay(page, '#sheet button[name=target]', '2027-03-01')));
   await take('add-buynow', 'goals-add-buynow', typed('Headphones', '95'));
   await take('add-full', 'goals-full', typed('New sofa', '1400', null, false));
-  await take('add-failed', 'goals-usual', typed('Tent', '240', async (page) => {
-    await stub(page, 'POST', '/api/goals', 'fail');
-    await stub(page, 'POST', '/api/goals', 'fail');
+  const failed = (label, ...lost) => async (page) => {
+    for (const end of lost) await stub(page, 'POST', end, 'fail', true);
     await press(page, '#sheet form button[type=submit]');
-    await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
-  }));
+    await page.until(`!!document.querySelector('#sheet .gl-failed')?.textContent.includes('${label}')`, label);
+  };
+  await take('add-failed', 'goals-usual', typed('Tent', '240', failed('Not saved', '/api/goals')));
+  await take('add-doubt', 'goals-usual', typed('Tent', '240', failed('Not confirmed', '/api/goals', '/settle')));
   await take('putin', 'goals-usual', fromSheet('put', '.gl-amtform'));
   await take('takeout', 'goals-usual', fromSheet('out', '.gl-amtform'));
   await take('edit', 'goals-usual', fromSheet('edit', 'form.gl-edit'));

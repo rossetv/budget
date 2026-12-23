@@ -120,12 +120,13 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
 | `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
 | `GET /api/goals` | site | person | | `GoalsPage` |
-| `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409 |
+| `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409, also `used` or `void` for its `token` |
 | `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
+| `POST /api/goals/settle` | site | person | `{"token"}` | `GoalTry`: what the token came to, made void if it was not known; 400 with field `token` |
 | `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was` |
 | `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409, also `changed` when the target or the saving is no longer as `was` |
 | `GET /api/goals/{id}/moves` | site | person | | `GoalHistory`, all the person may see of it; 404 |
-| `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409 |
+| `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409, also `used` or `void` for its `token` |
 | `GET /api/goals/{id}/purchases` | site | person | | `PurchaseList` of what the goal can be marked bought as; 404; 409 |
 | `PUT /api/goals/{id}/bought` | site | person | `GoalBoughtInput`, its `purchase` an id or null | `GoalChange`; 404, also for a purchase that cannot be picked; 409, also `changed` when it was bought or has another purchase since `was` |
 | `DELETE /api/goals/{id}` | site | person | `{"was": GoalRemovedWas}`, or no body | `GoalChange`; 404; 409 `changed` when it no longer holds what `was` says |
@@ -147,7 +148,8 @@ with an empty body, under `/api` too. That is the one error there that is not a 
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
 - A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, a
   price that is already saved, no room to save each period, no leftover waiting, already bought, a purchase that
-  is another goal's or that the person may not see, a goal in another currency than the budget.
+  is another goal's or that the person may not see, a goal in another currency than the budget. To a save sent
+  with a token the refusal is a `Problem` with code `conflict` and the sentence in `message`.
 - The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:
   a category or note changes that entry only, and `excluded` answers 404.
 - What a person may not see answers as something that does not exist, on every path that takes an id.
@@ -353,8 +355,16 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   Removing a goal returns what it holds to Extra and leaves its purchase out.
 - A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
   be removed.
-- A `token` sent with a new goal or a move counts once. Sent again it changes nothing, whatever else the request now
-  says, even what would be refused: the answer has the goal the token added or moved money of, as it stands.
+- A new goal and a move need a `token` of the caller's own, 16 to 200 characters, new for each save. It comes to one
+  of two ends, and stays there:
+  - `held`: its save is stored. The same request sent again stores nothing and is answered with `replay`; another
+    request with it is 409 `used`. Both carry `stored`, what the token's own save stored.
+  - `void`: it saved nothing and never will, as its save was refused or was settled before it came. A save sent
+    with it is 409 `void`.
+
+  Success, refusal and settling all name the `token` and its `state`. Any other answer, or none, says nothing of
+  the save: `POST /api/goals/settle` does, and no copy still on its way can store anything after it has said
+  `void`. A void token is forgotten after 30 days.
 - `GoalEdit` says in `was` what the person was shown, its price as shown. A change of saving, a marking as bought
   and a removal may too, their amounts in the budget's currency (the row's `own`, or the row's figures without
   one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is
@@ -390,7 +400,7 @@ make the next one differ from this one's.
 
 Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,
 `mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
-bought or removing one. `change_goal`, `set_goal_saving`, `mark_goal_bought` and `remove_goal` refuse a call
+bought or removing one, and that a refused call spends its token. `change_goal`, `set_goal_saving`, `mark_goal_bought` and `remove_goal` refuse a call
 without `was`, what `list_goals` showed of what they change, except `mark_goal_bought` with only an id, which
 changes nothing. An answer to a change of saving says what is saved each period and from when, the finish
 (the earliest there is, when the target cannot be met) and what can be spent of the next period's budget; the

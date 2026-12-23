@@ -26,42 +26,133 @@ func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedg
 
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		now := s.now()
 		if change == nil {
-			return s.settleAt(ctx, tx, now, true)
+			return s.settle(ctx, tx, true)
 		}
-		l, err := s.ledger(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if err := s.settleIn(ctx, tx, l, now, true); err != nil {
-			return err
-		}
-		g, err := goalLedger(ctx, tx)
-		if err != nil {
-			return err
-		}
-		g.At = now
-		w, err := change(l, g)
-		if err != nil {
-			return err
-		}
-		// A token that is here already is a retry of what was saved: nothing of it is saved twice.
-		id, done, err := retried(ctx, tx, w)
-		if err != nil || done {
-			added = id
-			return err
-		}
-		if added, err = saveGoals(ctx, tx, w); err != nil {
-			return err
-		}
-		// A goal that w brings to its price is paused with it.
-		return s.settleIn(ctx, tx, l, now, true)
+		rows, err := s.changeGoals(ctx, tx, change)
+		added = rows.added
+		return err
 	})
 	if err != nil {
 		return 0, err
 	}
 	return added, nil
+}
+
+// changeGoals saves what is due, what change gives from how things then stand, and what is due after it.
+func (s *Store) changeGoals(ctx context.Context, tx *sql.Tx, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (rows savedRows, err error) {
+	now := s.now()
+	l, err := s.ledger(ctx, tx)
+	if err != nil {
+		return rows, err
+	}
+	if err := s.settleIn(ctx, tx, l, now, true); err != nil {
+		return rows, err
+	}
+	g, err := goalLedger(ctx, tx)
+	if err != nil {
+		return rows, err
+	}
+	g.At = now
+	w, err := change(l, g)
+	if err != nil {
+		return rows, err
+	}
+	if rows, err = saveGoals(ctx, tx, w); err != nil {
+		return rows, err
+	}
+	// A goal that w brings to its price is paused with it.
+	return rows, s.settleIn(ctx, tx, l, now, true)
+}
+
+func (s *Store) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (*model.GoalTry, error) {
+	var try *model.GoalTry
+	var refused error
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		var asked string
+		if try, asked, err = goalTry(ctx, tx, ask.Person, ask.Token); err != nil {
+			return err
+		}
+		switch {
+		case try == nil:
+		case try.State == model.TryVoid:
+			refused = model.ErrTokenVoid
+			return nil
+		case asked != ask.Asked:
+			refused = model.ErrTokenUsed
+			return nil
+		default:
+			try.Replay = true
+			return nil
+		}
+		// The mark that a refusal leaves goes in with the taking back of what was written before it, so that no
+		// other copy of the save comes between them.
+		if _, err := tx.ExecContext(ctx, `SAVEPOINT try`); err != nil {
+			return err
+		}
+		var rows savedRows
+		if rows, refused = s.changeGoals(ctx, tx, change); refused != nil {
+			if _, err := tx.ExecContext(ctx, `ROLLBACK TO try`); err != nil {
+				return errors.Join(refused, err)
+			}
+			rows, ask.Kind, ask.Asked = savedRows{}, "", ""
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO goal_tokens (person, token, at, kind, asked, goal, move, rate)
+			VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), NULLIF(?, 0))`,
+			ask.Person, ask.Token, toMicros(s.now()), ask.Kind, ask.Asked, rows.goal, rows.move, rows.rate); err != nil {
+			return errors.Join(refused, err)
+		}
+		try, _, err = goalTry(ctx, tx, ask.Person, ask.Token)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return try, refused
+}
+
+// voidsKept is how long a void token is remembered, far longer than a request can be on its way.
+const voidsKept = 30 * 24 * time.Hour
+
+func (s *Store) SettleGoalToken(ctx context.Context, person int64, token string) (model.GoalTry, error) {
+	var try *model.GoalTry
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM goal_tokens WHERE goal IS NULL AND at < ?`, toMicros(s.now().Add(-voidsKept))); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO goal_tokens (person, token, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+			person, token, toMicros(s.now())); err != nil {
+			return err
+		}
+		try, _, err = goalTry(ctx, tx, person, token)
+		return err
+	})
+	if err != nil {
+		return model.GoalTry{}, err
+	}
+	return *try, nil
+}
+
+// goalTry is what a token came to and what was asked with it, nil for one not known. The rows it names are never
+// changed, so what it stored is told as it was, but for the goal's name.
+func goalTry(ctx context.Context, tx *sql.Tx, person int64, token string) (*model.GoalTry, string, error) {
+	var asked, currency string
+	var o model.GoalStored
+	err := tx.QueryRowContext(ctx, `SELECT t.asked, t.kind, COALESCE(t.goal, 0), COALESCE(g.name, ''), COALESCE(g.currency, ''),
+		COALESCE(abs(m.amount), 0), COALESCE(r.amount, 0), COALESCE(r.every, ''), COALESCE(r.from_day, '')
+		FROM goal_tokens t LEFT JOIN goals g ON g.id = t.goal LEFT JOIN goal_moves m ON m.id = t.move LEFT JOIN goal_rates r ON r.id = t.rate
+		WHERE t.person = ? AND t.token = ?`, person, token).
+		Scan(&asked, &o.Kind, &o.Goal, &o.Name, &currency, &o.Amount, &o.Saving, &o.Every, &o.From)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, "", nil
+	case err != nil:
+		return nil, "", err
+	case o.Goal == 0:
+		return &model.GoalTry{Token: token, State: model.TryVoid}, "", nil
+	}
+	o.Currency = model.CurrencyOf(currency)
+	return &model.GoalTry{Token: token, State: model.TryHeld, Stored: &o}, asked, nil
 }
 
 // SettleGoalsWith is for the start of the app, before the store is in use. A change a person makes to what
@@ -176,36 +267,16 @@ func (s *Store) settleIn(ctx context.Context, tx *sql.Tx, l model.Ledger, now ti
 	return err
 }
 
-// retried says whether a token of w is stored already, and gives the goal it added then.
-func retried(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (added int64, done bool, err error) {
-	if w.Add != nil && w.Add.Token != "" {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM goals WHERE token = ?`, w.Add.Token).Scan(&added)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return added, err == nil, err
-		}
-	}
-	for _, m := range w.Moves {
-		if m.Token == "" {
-			continue
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM goal_moves WHERE token = ?)`, m.Token).Scan(&done); err != nil || done {
-			return 0, done, err
-		}
-	}
-	return 0, false, nil
-}
-
 func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error) {
 	if g.Zone, err = goalsZone(ctx, tx); err != nil {
 		return g, err
 	}
 	g.Goals, err = list(ctx, tx, func(scan func(...any) error) (o model.Goal, err error) {
 		var added int64
-		err = scan(&o.ID, &o.Name, &o.Price, &o.Currency, &o.Target, &o.Category, &o.Note, &added, &o.Bought, &o.Removed, &o.Token)
+		err = scan(&o.ID, &o.Name, &o.Price, &o.Currency, &o.Target, &o.Category, &o.Note, &added, &o.Bought, &o.Removed)
 		o.Added = fromMicros(added)
 		return o, err
-	}, `SELECT id, name, price, currency, target, COALESCE(category, 0), note, added, bought, removed, COALESCE(token, '')
-		FROM goals ORDER BY id`)
+	}, `SELECT id, name, price, currency, target, COALESCE(category, 0), note, added, bought, removed FROM goals ORDER BY id`)
 	if err != nil {
 		return g, err
 	}
@@ -237,9 +308,8 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 		byID[k.goal].Purchase = k.entry.ID()
 	}
 	g.Moves, err = list(ctx, tx, func(scan func(...any) error) (m model.GoalMove, err error) {
-		return m, scan(&m.Goal, &m.Day, &m.Kind, &m.Amount, &m.Person, &m.Name, &m.First, &m.Last, &m.Token)
-	}, `SELECT goal, day, kind, amount, COALESCE(person, 0), person_name, first_day, last_day, COALESCE(token, '')
-		FROM goal_moves ORDER BY day, id`)
+		return m, scan(&m.Goal, &m.Day, &m.Kind, &m.Amount, &m.Person, &m.Name, &m.First, &m.Last)
+	}, `SELECT goal, day, kind, amount, COALESCE(person, 0), person_name, first_day, last_day FROM goal_moves ORDER BY day, id`)
 	if err != nil {
 		return g, err
 	}
@@ -255,63 +325,69 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 	return g, err
 }
 
-// saveGoals gives the id of the goal w adds, which the rest of w means by goal 0.
-func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (added int64, err error) {
+// savedRows are the ids of what a change saved, 0 for what it did not: the goal it added, the goal that is or that money
+// was moved of, and its last move and rate.
+type savedRows struct{ added, goal, move, rate int64 }
+
+// saveGoals takes goal 0 in w for the goal that w adds.
+func saveGoals(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (rows savedRows, err error) {
 	if a := w.Add; a != nil {
-		if err := tx.QueryRowContext(ctx, `INSERT INTO goals (name, price, currency, target, category, note, added, bought, removed, token)
-			VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?, NULLIF(?, '')) RETURNING id`,
-			a.Name, a.Price, a.Currency, a.Target, a.Category, a.Note, toMicros(a.Added), a.Bought, a.Removed, a.Token).Scan(&added); err != nil {
-			return 0, err
+		if err := tx.QueryRowContext(ctx, `INSERT INTO goals (name, price, currency, target, category, note, added, bought, removed)
+			VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?) RETURNING id`,
+			a.Name, a.Price, a.Currency, a.Target, a.Category, a.Note, toMicros(a.Added), a.Bought, a.Removed).Scan(&rows.added); err != nil {
+			return rows, err
 		}
-		if err := saveOwners(ctx, tx, added, a.Owners); err != nil {
-			return 0, err
+		if err := saveOwners(ctx, tx, rows.added, a.Owners); err != nil {
+			return rows, err
 		}
+		rows.goal = rows.added
 	}
 	of := func(goal int64) int64 {
 		if goal == 0 {
-			return added
+			return rows.added
 		}
 		return goal
 	}
 	for _, o := range w.Change {
 		if err := changeOne(ctx, tx, `UPDATE goals SET name = ?, price = ?, target = ?, category = NULLIF(?, 0), note = ?, bought = ?, removed = ?
 			WHERE id = ?`, o.Name, o.Price, o.Target, o.Category, o.Note, o.Bought, o.Removed, o.ID); err != nil {
-			return 0, err
+			return rows, err
 		}
 		if err := saveOwners(ctx, tx, o.ID, o.Owners); err != nil {
-			return 0, err
+			return rows, err
 		}
 		// A goal that is shown nowhere must not keep its purchase from another.
 		if o.Removed != "" {
 			if err := untie(ctx, tx, o.ID); err != nil {
-				return 0, err
+				return rows, err
 			}
 		}
 	}
 	for _, m := range w.Moves {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO goal_moves (goal, day, kind, amount, person, person_name, first_day, last_day, token)
-			VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?, NULLIF(?, ''))`,
-			of(m.Goal), m.Day, m.Kind, m.Amount, m.Person, m.Name, m.First, m.Last, m.Token); err != nil {
-			return 0, err
+		rows.goal = of(m.Goal)
+		if err := tx.QueryRowContext(ctx, `INSERT INTO goal_moves (goal, day, kind, amount, person, person_name, first_day, last_day)
+			VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?) RETURNING id`,
+			rows.goal, m.Day, m.Kind, m.Amount, m.Person, m.Name, m.First, m.Last).Scan(&rows.move); err != nil {
+			return rows, err
 		}
 	}
 	for _, r := range w.Rates {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO goal_rates (goal, from_day, amount, resume, every) VALUES (?, ?, ?, ?, ?)`,
-			of(r.Goal), r.From, r.Amount, r.Resume, r.Every); err != nil {
-			return 0, err
+		if err := tx.QueryRowContext(ctx, `INSERT INTO goal_rates (goal, from_day, amount, resume, every) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+			of(r.Goal), r.From, r.Amount, r.Resume, r.Every).Scan(&rows.rate); err != nil {
+			return rows, err
 		}
 	}
 	for _, p := range w.Settled {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO goal_periods (first_day, last_day) VALUES (?, ?)`, p.First, p.Last); err != nil {
-			return 0, err
+			return rows, err
 		}
 	}
 	if w.Link != nil {
 		if err := tie(ctx, tx, of(w.Link.Goal), w.Link.Purchase); err != nil {
-			return 0, err
+			return rows, err
 		}
 	}
-	return added, nil
+	return rows, nil
 }
 
 func saveOwners(ctx context.Context, tx *sql.Tx, goal int64, owners []int64) error {

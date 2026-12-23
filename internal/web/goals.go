@@ -13,6 +13,7 @@ func (s *server) goalRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/goals", s.person(s.addGoal))
 	// A POST, so that names stay out of addresses; it changes nothing.
 	mux.Handle("POST /api/goals/plan", s.person(s.suggestGoalPlan))
+	mux.Handle("POST /api/goals/settle", s.person(s.settleGoalToken))
 	mux.Handle("PUT /api/goals/{id}", s.person(s.changeGoal))
 	mux.Handle("PUT /api/goals/{id}/saving", s.person(s.setGoalSaving))
 	mux.Handle("GET /api/goals/{id}/moves", s.person(s.goalMoves))
@@ -28,19 +29,50 @@ var goalRefusals = []error{
 	model.ErrOtherCurrency, model.ErrPriceSaved,
 }
 
-// answerGoal writes v, or answers a refusal with a sentence, which the page shows as it is written.
+// refusalSaid is the sentence of a goal's refusal, which the page shows as it is written, or "".
+func refusalSaid(err error) string {
+	for _, refusal := range goalRefusals {
+		if errors.Is(err, refusal) {
+			say := refusal.Error()
+			return strings.ToUpper(say[:1]) + say[1:] + "."
+		}
+	}
+	return ""
+}
+
 func answerGoal(w http.ResponseWriter, v any, err error) error {
 	if err == nil {
 		return writeJSON(w, v)
 	}
-	for _, refusal := range goalRefusals {
-		if errors.Is(err, refusal) {
-			say := refusal.Error()
-			http.Error(w, strings.ToUpper(say[:1])+say[1:]+".", http.StatusConflict)
-			return nil
-		}
+	if say := refusalSaid(err); say != "" {
+		http.Error(w, say, http.StatusConflict)
+		return nil
 	}
 	return asProblem(err)
+}
+
+// refusedTry is a Problem that names the token of the save it refuses, and what that came to.
+type refusedTry struct {
+	model.Problem
+	Message string `json:"message,omitempty"`
+	*model.GoalTry
+}
+
+// answerTry answers a save sent with a token. Only an answer that names the token says what became of it.
+func answerTry(w http.ResponseWriter, c model.GoalChange, err error) error {
+	if err == nil || c.GoalTry == nil {
+		return answerGoal(w, c, err)
+	}
+	if say := refusalSaid(err); say != "" {
+		writeJSONStatus(w, http.StatusConflict, refusedTry{model.Problem{Code: model.ProblemConflict}, say, c.GoalTry})
+		return nil
+	}
+	p := told(asProblem(err))
+	if p == nil {
+		return err
+	}
+	writeJSONStatus(w, p.status, refusedTry{Problem: p.Problem, GoalTry: c.GoalTry})
+	return nil
 }
 
 // goalBody reads which goal a request is about, and its body.
@@ -62,7 +94,7 @@ func (s *server) addGoal(w http.ResponseWriter, r *http.Request, me model.Person
 		return err
 	}
 	change, err := s.goals.AddGoal(r.Context(), me, in)
-	return answerGoal(w, change, err)
+	return answerTry(w, change, err)
 }
 
 func (s *server) suggestGoalPlan(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -72,6 +104,17 @@ func (s *server) suggestGoalPlan(w http.ResponseWriter, r *http.Request, me mode
 	}
 	got, err := s.goals.SuggestGoalPlan(r.Context(), me, ask)
 	return answerGoal(w, got, err)
+}
+
+func (s *server) settleGoalToken(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	try, err := s.goals.SettleGoalToken(r.Context(), me, in.Token)
+	return answerGoal(w, try, err)
 }
 
 func (s *server) changeGoal(w http.ResponseWriter, r *http.Request, me model.Person) error {
@@ -107,7 +150,7 @@ func (s *server) moveGoalMoney(w http.ResponseWriter, r *http.Request, me model.
 		return err
 	}
 	change, err := s.goals.MoveGoalMoney(r.Context(), me, id, in)
-	return answerGoal(w, change, err)
+	return answerTry(w, change, err)
 }
 
 func (s *server) goalPurchases(w http.ResponseWriter, r *http.Request, me model.Person) error {

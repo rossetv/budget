@@ -1,10 +1,13 @@
 package view
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +29,17 @@ func goalHome(t *testing.T, earlier ...model.Entry) *home {
 
 func thing(name string, price model.Cents) model.NewGoal {
 	return model.NewGoal{GoalDetails: model.GoalDetails{Name: name, Price: price}}
+}
+
+// AddGoal and MoveGoalMoney send a token of their own where a test gives none.
+func (h *home) AddGoal(ctx context.Context, p model.Person, g model.NewGoal) (model.GoalChange, error) {
+	g.Token = cmp.Or(g.Token, rand.Text())
+	return h.View.AddGoal(ctx, p, g)
+}
+
+func (h *home) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in model.GoalMoneyInput) (model.GoalChange, error) {
+	in.Token = cmp.Or(in.Token, rand.Text())
+	return h.View.MoveGoalMoney(ctx, p, id, in)
 }
 
 func (h *home) add(p model.Person, g model.NewGoal) model.GoalRow {
@@ -191,95 +205,93 @@ func TestGoalsASecondChangeOfTheSameDetailsIsToldTheyHaveChanged(t *testing.T) {
 	h.must(err)
 }
 
-func TestGoalsARetrySucceedsAndCountsOnce(t *testing.T) {
-	t.Parallel()
-	h := goalHome(t)
-	g := thing("Canoe", 100000)
-	g.Token, g.First = "add-1", 1000
-	first := h.add(h.alex, g)
-	again := h.add(h.alex, g)
-	if again.ID != first.ID || again.Saved != 1000 || len(h.goals(h.alex).Goals) != 1 {
-		t.Errorf("a retried add gave %+v", again)
-	}
-	// All of Extra: the second try finds none left.
-	all := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 82000, Token: "move-1"}
-	for range 2 {
-		c, err := h.MoveGoalMoney(t.Context(), h.alex, first.ID, all)
-		h.must(err)
-		if c.After.Saved != 83000 {
-			t.Errorf("saved %d", c.After.Saved)
-		}
-	}
-	if extra := h.goals(h.alex).Extra; extra != 0 {
-		t.Errorf("extra %d", extra)
-	}
-}
-
-// An answer that was lost is asked for again after the person has typed something else, which may no longer do.
-func TestGoalsATokenAlreadyUsedAnswersWithWhatItStored(t *testing.T) {
+// A lost answer is asked for again after the budget's currency, Extra and the goal itself have changed.
+func TestGoalsACopyOfASaveSucceedsAndCountsOnce(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)
 	ctx := t.Context()
 	h.with(dayRates{day: "2027-05-04"})
+	g := thing("Canoe", 100000)
+	g.Token, g.First, g.Currency = rand.Text(), 1000, "EUR"
+	first := h.add(h.alex, g)
+	// All of Extra: a copy finds none left.
+	all := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 82000, Currency: "EUR", Token: rand.Text()}
+	for i := range 2 {
+		c, err := h.MoveGoalMoney(ctx, h.alex, first.ID, all)
+		h.must(err)
+		if c.After.Saved != 83000 || c.Replay != (i == 1) || c.Stored.Amount != 82000 {
+			t.Errorf("saved %d, %+v", c.After.Saved, c.GoalTry)
+		}
+	}
+	h.must(h.store.ChangePerson(ctx, h.alex.ID, model.PersonChange{Currency: new("GBP")}))
+	again, err := h.AddGoal(ctx, h.alex, g)
+	h.must(err)
+	if again.After.ID != first.ID || !again.Replay || again.Stored.Currency.Code != "GBP" || again.Stored.Amount == 1000 {
+		t.Errorf("a copy gave %+v", again.GoalTry)
+	}
+	if page := h.goals(h.alex); page.Extra != 0 || len(page.Goals) != 1 {
+		t.Errorf("extra %d of %d goals", page.Extra, len(page.Goals))
+	}
+}
+
+func TestGoalsATokenThatHoldsAnotherSaveIsRefusedWithWhatItStored(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	ctx := t.Context()
 	first := thing("Lamp", 3000)
-	first.Token, first.First, first.Currency = "add-1", 3000, "EUR"
+	first.Token, first.First, first.Currency = rand.Text(), 3000, "EUR"
 	lamp := h.add(h.alex, first)
 	tent := h.add(h.alex, thing("Tent", 90000))
-	put := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 3300, Currency: "EUR", Token: "in-1"}
+	put := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 3300, Currency: "EUR", Token: rand.Text()}
 	_, err := h.MoveGoalMoney(ctx, h.alex, tent.ID, put)
 	h.must(err)
 	before := h.goals(h.alex)
 
 	for what, change := range map[string]func(*model.NewGoal){
-		"a note":              func(g *model.NewGoal) { g.Note = "red" },
-		"no name":             func(g *model.NewGoal) { g.Name = " " },
-		"another price":       func(g *model.NewGoal) { g.Price, g.First = 4000, 4000 },
-		"no price":            func(g *model.NewGoal) { g.Price = 0 },
-		"more than Extra has": func(g *model.NewGoal) { g.Price, g.First = 900000, 900000 },
-		"a saving":            func(g *model.NewGoal) { g.First, g.Saving = 0, 500 },
-		"a removed category":  func(g *model.NewGoal) { g.Category = 9999 },
-		"a day that passed":   func(g *model.NewGoal) { g.Target = "2027-01-01" },
-		"another currency":    func(g *model.NewGoal) { g.Currency = "GBP" },
+		"a note":           func(g *model.NewGoal) { g.Note = "red" },
+		"no name":          func(g *model.NewGoal) { g.Name = " " },
+		"another currency": func(g *model.NewGoal) { g.Currency = "GBP" },
 	} {
 		g := first
 		change(&g)
 		got, err := h.AddGoal(ctx, h.alex, g)
-		if err != nil || got.After == nil || !reflect.DeepEqual(got.After.GoalDetails, lamp.GoalDetails) || got.After.Saved != 3000 || got.After.Saving != 0 {
-			t.Errorf("added again with %s: %+v, %v", what, got.After, err)
+		if !errors.Is(err, model.ErrTokenUsed) || got.Stored.Name != "Lamp" || got.Stored.Amount != 3000 || got.After.ID != lamp.ID {
+			t.Errorf("added again with %s: %+v, %v", what, got.GoalTry, err)
 		}
 	}
-	for what, change := range map[string]func(*model.GoalMoneyInput){
-		"another amount":      func(in *model.GoalMoneyInput) { in.Amount = 4000 },
-		"no amount":           func(in *model.GoalMoneyInput) { in.Amount = 0 },
-		"more than Extra has": func(in *model.GoalMoneyInput) { in.Amount = 9000000 },
-		"another currency":    func(in *model.GoalMoneyInput) { in.Currency = "GBP" },
+	elsewhere, more := lamp.ID, put
+	more.Amount = 4000
+	for what, ask := range map[string]func() (model.GoalChange, error){
+		"another amount": func() (model.GoalChange, error) { return h.MoveGoalMoney(ctx, h.alex, tent.ID, more) },
+		"another goal":   func() (model.GoalChange, error) { return h.MoveGoalMoney(ctx, h.alex, elsewhere, put) },
 	} {
-		in := put
-		change(&in)
-		got, err := h.MoveGoalMoney(ctx, h.alex, tent.ID, in)
-		if err != nil || got.After == nil || got.After.ID != tent.ID || got.Before.Saved != 3300 || got.After.Saved != 3300 {
-			t.Errorf("put in again with %s: %+v, %v", what, got, err)
+		got, err := ask()
+		if !errors.Is(err, model.ErrTokenUsed) || got.Stored.Amount != 3300 || got.After.ID != tent.ID || got.Before.Saved != 3300 {
+			t.Errorf("put in again with %s: %+v, %v", what, got.GoalTry, err)
 		}
-	}
-	// The goal that has the money, whichever is asked for now.
-	if got, err := h.MoveGoalMoney(ctx, h.alex, lamp.ID, put); err != nil || got.After == nil || got.After.ID != tent.ID {
-		t.Errorf("put in again elsewhere: %+v, %v", got.After, err)
 	}
 	if after := h.goals(h.alex); !reflect.DeepEqual(after, before) {
 		t.Errorf("changed all the same: %+v, was %+v", after, before)
 	}
+}
 
-	// Another sheet's token is another wish, however alike.
-	first.Token, put.Token = "add-2", "in-2"
-	h.add(h.sam, first)
-	_, err = h.MoveGoalMoney(ctx, h.sam, tent.ID, put)
-	h.must(err)
-	if after := h.goals(h.alex); len(after.Goals) != 3 || after.Extra != before.Extra-6300 {
-		t.Errorf("two sheets made %d goals and left %d of %d", len(after.Goals), after.Extra, before.Extra)
+func TestGoalsASaveNeedsATokenLongEnoughToBeNew(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	id := h.add(h.alex, thing("Canoe", 90000)).ID
+	for _, token := range []string{"", "short", strings.Repeat("a", model.MaxPick+1)} {
+		g := thing("Tent", 100)
+		g.Token = token
+		_, err := h.View.AddGoal(t.Context(), h.alex, g)
+		refusedField(t, err, "token")
+		_, err = h.View.MoveGoalMoney(t.Context(), h.alex, id, model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100, Token: token})
+		refusedField(t, err, "token")
+		_, err = h.SettleGoalToken(t.Context(), h.alex, token)
+		refusedField(t, err, "token")
 	}
 }
 
-func TestGoalsALeftoverOrABoughtGoalAskedForAgainOtherwiseCountsOnce(t *testing.T) {
+func TestGoalsALeftoverTakenAndABoughtGoalAskedForAgainCountOnce(t *testing.T) {
 	t.Parallel()
 	h, _ := limited(t)
 	ctx := t.Context()
@@ -289,11 +301,12 @@ func TestGoalsALeftoverOrABoughtGoalAskedForAgainOtherwiseCountsOnce(t *testing.
 	if offer == nil {
 		t.Fatal("no leftover is offered")
 	}
-	take := model.GoalMoneyInput{Kind: model.AskLeftover, Amount: offer.Amount, Token: "left-1"}
-	_, err := h.MoveGoalMoney(ctx, h.alex, one.ID, take)
-	h.must(err)
-	if got, err := h.MoveGoalMoney(ctx, h.alex, two.ID, take); err != nil || got.After == nil || got.After.ID != one.ID || got.After.Saved != offer.Amount {
-		t.Errorf("asked again for another goal: %+v, %v", got.After, err)
+	got := h.move(h.alex, one.ID, model.AskLeftover, offer.Amount)
+	if got.Stored.Kind != "leftover" || got.Stored.Amount != offer.Amount {
+		t.Errorf("stored %+v", got.Stored)
+	}
+	if _, err := h.MoveGoalMoney(ctx, h.alex, two.ID, model.GoalMoneyInput{Kind: model.AskLeftover, Amount: offer.Amount}); !errors.Is(err, model.ErrNoLeftover) {
+		t.Errorf("taken again for another goal: %v", err)
 	}
 	was := &model.GoalBoughtWas{State: one.State}
 	for range 2 {
@@ -1029,11 +1042,8 @@ func TestGoalsAGoalInAnotherCurrencyThanTheBudgetCanOnlyBeRemoved(t *testing.T) 
 // recounted changes the budget's currency between the reading of a request and its transaction.
 type recounted struct{ model.GoalStore }
 
-func (s recounted) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (int64, error) {
-	if change == nil {
-		return s.GoalStore.ChangeGoals(ctx, nil)
-	}
-	return s.GoalStore.ChangeGoals(ctx, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
+func (s recounted) SaveGoalOnce(ctx context.Context, ask model.GoalAsk, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (*model.GoalTry, error) {
+	return s.GoalStore.SaveGoalOnce(ctx, ask, func(l model.Ledger, g model.GoalLedger) (model.GoalWrites, error) {
 		l.Accounts = slices.Clone(l.Accounts)
 		for i := range l.Accounts {
 			l.Accounts[i].Currency = "USD"
@@ -1602,7 +1612,7 @@ func TestGoalsAnAmountTypedInAnotherCurrencyThanItWouldBeReadInIsRefused(t *test
 	amount := model.Cents(500)
 	_, err = h.SetGoalSaving(ctx, h.sam, row.ID, model.GoalSavingInput{Amount: &amount, Currency: "EUR"})
 	refused("a saving", err)
-	put := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100, Currency: "EUR", Token: "a"}
+	put := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100, Currency: "EUR"}
 	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
 	refused("a put-in", err)
 	if got := h.goals(h.alex).Goals; !reflect.DeepEqual(got, before) {
@@ -1610,10 +1620,6 @@ func TestGoalsAnAmountTypedInAnotherCurrencyThanItWouldBeReadInIsRefused(t *test
 	}
 
 	put.Currency = "GBP"
-	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
-	h.must(err)
-	// One that held, sent again after the currency changed, is not said to have been refused.
-	put.Currency = "EUR"
 	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
 	h.must(err)
 }

@@ -4704,7 +4704,7 @@ try {
   // Start every check's name with its file's name and a space, so that ONLY='^plan ' runs that file's alone.
   const helpers = {
     // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
-    withState, everyLook, check, open, finished, browser, phone, computer,
+    withState, everyLook, check, open, finished, reload, browser, phone, computer,
     // on a page
     fits, expect, tap, pressKey, type, setField, dayFrom, typeDay, pickDay, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,

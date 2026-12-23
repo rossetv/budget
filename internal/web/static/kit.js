@@ -615,7 +615,7 @@
       if (!$('form[data-changed]') && signInAgain()) return new Promise(() => {});
       throw new Failure('signed-out');
     }
-    throw new Failure(problem?.code || 'internal', problem?.field);
+    throw Object.assign(new Failure(problem?.code || 'internal', problem?.field, problem?.message), { answer: problem });
   }
 
   const FIELDS = {

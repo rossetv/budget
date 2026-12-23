@@ -162,6 +162,7 @@ var routeAnswers = map[string]routeAnswer{
 	"GET /api/goals":                     {reads: []string{"/api/goals"}, none: "the household's goals"},
 	"POST /api/goals":                    {none: "adds a goal of the household"},
 	"POST /api/goals/plan":               {reads: []string{"/api/goals/plan"}, body: `{"name":"Walk","price":10000}`, none: "a name and figures"},
+	"POST /api/goals/settle":             {none: "takes a token of the caller's own, and knows no one else's"},
 	"PUT /api/goals/{id}":                {none: "the household's goals and people"},
 	"PUT /api/goals/{id}/saving":         {none: "the household's goals"},
 	"GET /api/goals/{id}/moves":          {reads: []string{"/api/goals/1/moves"}, none: "the household's goals"},
@@ -588,7 +589,7 @@ func (w *walk) addPrivateThings() {
 		check(h.store.TickPlanLine(ctx, p.who, ids[0], "2027-02-08", &paid, &p.paid, "", ""))
 	}
 	// The goal the walk names by its id.
-	goal, err := h.view.AddGoal(ctx, member, model.NewGoal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: 90000}})
+	goal, err := h.view.AddGoal(ctx, member, model.NewGoal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: 90000}, Token: "goal-of-a-made-up-save"})
 	check(err)
 	if goal.After == nil || goal.After.ID != 1 {
 		t.Fatalf("the walk's goal is %+v, not goal 1", goal.After)
@@ -1220,20 +1221,20 @@ func (w *walk) goalWrites(walker string, tool func(string, string, ...any) answe
 	var made struct {
 		StructuredContent struct{ After struct{ ID int64 } }
 	}
-	added := tool("add_goal", `{"name":"Kayak %s","price":"100.00","token":"tool-%[1]s"}`, walker)
+	added := tool("add_goal", `{"name":"Kayak %s","price":"100.00","token":"tool-%[1]s-of-a-made-up-save"}`, walker)
 	if err := json.Unmarshal([]byte(added.all), &made); err != nil || made.StructuredContent.After.ID == 0 {
 		t.Fatalf("%s added no goal: %s", walker, added.all)
 	}
 	id := made.StructuredContent.After.ID
 	tool("change_goal", `{"id":%d,"name":"Paddle %s","was":{"name":"Kayak %[2]s"}}`, id, walker)
 	tool("set_goal_saving", `{"id":%d,"amount":"1.00","was":{"saving":"0.00"}}`, id)
-	tool("move_goal_money", `{"id":%d,"kind":"put-in","amount":"2.00","token":"move-%s"}`, id, walker)
+	tool("move_goal_money", `{"id":%d,"kind":"put-in","amount":"2.00","token":"move-%s-of-a-made-up-save"}`, id, walker)
 	tool("mark_goal_bought", `{"id":%d}`, id)
 	tool("mark_goal_bought", `{"id":%d,"no_purchase":true,"was":{"state":"saving"}}`, id)
 	tool("remove_goal", `{"id":%d,"was":{"saved":"0.00"}}`, id)
 
 	var change model.GoalChange
-	posted := route("POST /api/goals", "/api/goals", fmt.Sprintf(`{"name":"Tent %s","price":10000,"token":"page-%[1]s"}`, walker))
+	posted := route("POST /api/goals", "/api/goals", fmt.Sprintf(`{"name":"Tent %s","price":10000,"token":"page-%[1]s-of-a-made-up-save"}`, walker))
 	_, body, _ := strings.Cut(posted.all, "{")
 	if err := json.Unmarshal([]byte("{"+body), &change); err != nil || change.After == nil {
 		t.Fatalf("%s added no goal: %d %s", walker, posted.status, posted.all)
@@ -1248,7 +1249,8 @@ func (w *walk) goalWrites(walker string, tool func(string, string, ...any) answe
 	}
 	route("PUT /api/goals/{id}", path, string(edited))
 	route("PUT /api/goals/{id}/saving", path+"/saving", `{"amount":100}`)
-	route("POST /api/goals/{id}/moves", path+"/moves", fmt.Sprintf(`{"kind":"put-in","amount":200,"token":"page-move-%s"}`, walker))
+	route("POST /api/goals/{id}/moves", path+"/moves", fmt.Sprintf(`{"kind":"put-in","amount":200,"token":"page-move-%s-of-a-made-up-save"}`, walker))
+	route("POST /api/goals/settle", "/api/goals/settle", fmt.Sprintf(`{"token":"page-move-%s-of-a-made-up-save"}`, walker))
 	route("PUT /api/goals/{id}/bought", path+"/bought", `{"purchase":null}`)
 	route("DELETE /api/goals/{id}", path, "")
 }

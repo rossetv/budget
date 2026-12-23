@@ -53,7 +53,8 @@ func goalsDB(t *testing.T) *sql.DB {
 	_, err := db.Exec(goalRows + `
 INSERT INTO goals (name, price, currency, category, added) VALUES ('Desk', 20000, 'EUR', 1, 1), ('Tent', 9000, 'EUR', NULL, 2);
 INSERT INTO goal_owners (goal, person) VALUES (1, 2);
-INSERT INTO goal_moves (goal, day, kind, amount, person, person_name, token) VALUES (1, '2026-03-02', 'put-in', 500, 2, 'Jamie', 'once');
+INSERT INTO goal_moves (goal, day, kind, amount, person, person_name) VALUES (1, '2026-03-02', 'put-in', 500, 2, 'Jamie');
+INSERT INTO goal_tokens (person, token, at, kind, asked, goal) VALUES (1, 'once', 1, 'put-in', 'a', 1);
 INSERT INTO goal_moves (goal, day, kind, amount, first_day, last_day) VALUES
 	(1, '2026-03-02', 'saved', 100, '2026-03-02', '2026-03-08'), (1, '2026-03-09', 'saved', 100, '2026-03-09', '2026-03-15');
 INSERT INTO goal_purchases (goal, account, key) VALUES (1, 'counted', 'a');`)
@@ -84,16 +85,16 @@ func TestSchemaGoalsRefuseBadRows(t *testing.T) {
 	t.Parallel()
 	db := goalsDB(t)
 	for name, q := range map[string]string{
-		"a purchase linked twice":  `INSERT INTO goal_purchases (goal, account, key) VALUES (2, 'counted', 'a')`,
-		"a second purchase":        `INSERT INTO goal_purchases (goal, account, key) VALUES (1, 'counted', 'b')`,
-		"a move's token again":     `INSERT INTO goal_moves (goal, day, kind, amount, token) VALUES (2, '2026-03-02', 'put-in', 1, 'once')`,
-		"a new goal's token again": `UPDATE goals SET token = 'add'`,
-		"a price of nothing":       `INSERT INTO goals (name, price, currency, added) VALUES ('Kite', 0, 'EUR', 3)`,
-		"an unknown kind":          `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'found', -1)`,
-		"money taken out upwards":  `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'taken-out', 1)`,
-		"saved without a period":   `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'saved', 1)`,
-		"a backwards period":       `INSERT INTO goal_periods (first_day, last_day) VALUES ('2026-03-08', '2026-03-02')`,
-		"a rate below nothing":     `INSERT INTO goal_rates (goal, from_day, amount, every) VALUES (1, '2026-03-09', -1, 'week')`,
+		"a purchase linked twice": `INSERT INTO goal_purchases (goal, account, key) VALUES (2, 'counted', 'a')`,
+		"a second purchase":       `INSERT INTO goal_purchases (goal, account, key) VALUES (1, 'counted', 'b')`,
+		"a token again":           `INSERT INTO goal_tokens (person, token, at) VALUES (1, 'once', 1)`,
+		"a void token's goal":     `INSERT INTO goal_tokens (person, token, at, goal) VALUES (2, 'once', 1, 1)`,
+		"a price of nothing":      `INSERT INTO goals (name, price, currency, added) VALUES ('Kite', 0, 'EUR', 3)`,
+		"an unknown kind":         `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'found', -1)`,
+		"money taken out upwards": `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'taken-out', 1)`,
+		"saved without a period":  `INSERT INTO goal_moves (goal, day, kind, amount) VALUES (1, '2026-03-02', 'saved', 1)`,
+		"a backwards period":      `INSERT INTO goal_periods (first_day, last_day) VALUES ('2026-03-08', '2026-03-02')`,
+		"a rate below nothing":    `INSERT INTO goal_rates (goal, from_day, amount, every) VALUES (1, '2026-03-09', -1, 'week')`,
 	} {
 		if _, err := db.Exec(q); err == nil {
 			t.Errorf("%s was taken", name)

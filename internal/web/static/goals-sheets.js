@@ -114,16 +114,17 @@
 
   // Closed, or on its way out: nothing drawn in it is seen, and the person is done with it.
   const away = (el) => !el.isConnected || !!el.closest('[data-leaving]');
-  // A save that did not hold keeps what was typed, marked, with a way to try again. Without retry, the mark's button
-  // submits the form it is in, and with null there is none. A refusal says why in the server's words. A sign-in that
-  // has run out says so, with no Retry, which could not work. Nothing pops up over the sheet's buttons.
-  function notSaved(failure, before, retry) {
-    const out = failure.code === 'signed-out';
+  // A save that did not hold, or that nobody can say of yet, keeps what was typed, marked, with a way to try again.
+  // Without retry, the mark's button submits the form it is in, and with null there is none. A refusal says why in the
+  // server's words. A sign-in that has run out says so, with no Retry, which could not work. Nothing pops up over the
+  // sheet's buttons.
+  function notSaved(failure, before, retry, state) {
+    const out = failure?.code === 'signed-out';
     const mark = h(
       'p.gl-failed',
       { role: 'alert' },
       h('span', { 'aria-hidden': 'true' }, '!'),
-      h('span', 'Not saved', (out || ['conflict', 'changed'].includes(failure.code)) && h('small', failure.message)),
+      h('span', G.mark(failure, state), (out || ['conflict', 'changed'].includes(failure?.code)) && h('small', failure.message)),
       !out && retry !== null && h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
     );
     before.before(mark);
@@ -159,61 +160,108 @@
     toast(kit.words(failure));
     budget.shut();
   }
-  // A failure the server did not give a reason for may hide a save that held.
-  const refusal = (failure) => ['bad-request', 'conflict', 'changed', 'not-found'].includes(failure.code);
   // Whether what a failed save asked for is there all the same, its answer lost. The read that tells is given a moment,
   // so that a slow one does not hold back the mark.
   const landed = async (loaded, stands) => (await Promise.race([loaded, wait(1500)])) === true && stands();
   // A save refused because the page now shows another currency than the sheet was drawn in. What was typed there
   // would be read as something else, so the sheet is drawn afresh.
-  const recast = (failure, code) => failure.code === 'changed' && data().currency.code !== code;
+  const recast = (failure, code) => failure?.code === 'changed' && data().currency.code !== code;
   const sameDetails = (a, b) => {
     const of = (d) => JSON.stringify([d.name, d.price, d.target, d.category, d.note, [...d.owners].sort()]);
     return of(a) === of(b);
   };
 
-  // What a sheet is to add, from its opening until the server has it: one token, however often it is changed, sent,
-  // closed or drawn again, so that it counts once. unsure says that a try is out or got no answer, so that it may have
-  // held, and sheet is the one that sent it, to be shown again. It is all kept in this page's memory only.
-  const intents = new Map();
-  function intentOf(key) {
-    if (!intents.has(key)) intents.set(key, { key, token: G.token(), unsure: false, sheet: null });
-    return intents.get(key);
-  }
-
-  // Sends a form's save: one at a time, and only the sheet still there is closed or marked. make gives the request,
-  // or nothing when what was typed will not do. held runs once it holds, told whether an earlier try may have been the
-  // one that did, so that only the answer says what was saved.
-  // intent is for a save that adds something. stands is for one the page can read back: whether the request's outcome
-  // is there. asks gives the action and the amounts it would send as things stand, which Retry goes by. It gives back
-  // what is to be called once the sheet has drawn something else to send.
-  function sends(form, button, make, held, refused, { intent, stands, asks }) {
+  // A form's save: one at a time, the form taking nothing while it is out, and only the sheet still there is closed or
+  // marked. make gives the request, or nothing when what was typed will not do. asks gives the action and the amounts it
+  // would send as things stand, which Retry goes by. go sends it. It gives back what is to be called once the sheet has
+  // drawn something else to send, and what ends a try.
+  function saver(form, button, make, asks, go) {
     let busy = false;
     let failed = null; // the check of the last try's Retry
     let touched = false; // whether the person has done anything since
+    let edits = 0; // how often they have typed or chosen something
+    let pressed = false; // whether the last submit came of a button, and not of Enter in a field
+    let sent = null; // the last try's request, and what it asked for
+    let asked = '';
+    let doubted = false; // whether that is still in doubt
+    const tried = new Map(); // each request sent, by what had been typed then
+    const now = () => JSON.stringify(asks());
     const drawn = () => failed?.(touched);
+    const changed = () => {
+      edits++;
+      // What is typed or chosen is not to be lost to the reload that renews a sign-in.
+      form.dataset.changed = '';
+    };
     for (const type of ['input', 'click']) form.addEventListener(type, () => (touched = true), true);
     for (const type of ['input', 'change']) form.addEventListener(type, drawn);
-    // What is typed or chosen is not to be lost to the reload that renews a sign-in.
-    const changed = () => (form.dataset.changed = '');
     form.addEventListener('input', changed);
-    form.addEventListener('click', (e) => e.target.closest('.gl-chip, .gl-person') && changed());
+    form.addEventListener('click', (e) => {
+      if (e.target.closest('.gl-chip, .gl-person')) changed();
+      const by = e.target.closest('[type=submit]');
+      // Enter in a field clicks the button too, though nobody pressed it.
+      if (by) pressed = e.detail > 0 || by === document.activeElement;
+    });
+    const hold = (on) => {
+      busy = button.disabled = form.inert = on;
+      if (on) form.setAttribute('aria-busy', 'true');
+      else form.removeAttribute('aria-busy');
+    };
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (busy) return;
+      // After a try that failed the button may say something else, which has to be read and pressed.
+      if (sent && !pressed) return;
       const bad = $$('[aria-invalid]', form).find((input) => !input.closest('[hidden]'));
       if (bad) return void shake(bad);
-      const request = make();
+      // In doubt, the same again is that very try's to settle.
+      const request = doubted && now() === asked && tried.get(JSON.stringify(sent)) === edits ? sent : make();
       if (!request) return;
-      busy = true;
-      touched = false;
+      touched = doubted = false;
       failed = null;
-      const asked = JSON.stringify(asks());
-      const again = intent?.unsure;
-      if (intent) intent.unsure = true;
+      sent = request;
+      tried.set(JSON.stringify(request), edits);
+      asked = now();
       unmark(form);
-      button.disabled = true;
-      form.setAttribute('aria-busy', 'true');
+      // Before the fields go out of use, or the focus would go to the page.
+      if (form.contains(document.activeElement)) form.closest('.panel')?.focus({ preventScroll: true });
+      hold(true);
+      go(request);
+    });
+    return {
+      drawn,
+      busy: () => busy,
+      // Whether what is typed is what this request sent, so that the sheet is done once that is saved.
+      holds(request) {
+        const of = JSON.stringify(request);
+        return tried.get(of) === edits || (of === JSON.stringify(sent) && now() === asked);
+      },
+      free() {
+        unmark(form);
+        failed = null;
+        doubted = false;
+        hold(false);
+      },
+      fail(failure, state) {
+        hold(false);
+        doubted = state === 'unsure';
+        unmark(form);
+        failed = repeats(notSaved(failure, button, undefined, state), () => now() === asked);
+        drawn();
+        const wrong = !away(form) && failure?.field && form.elements.namedItem(failure.field);
+        if (wrong instanceof HTMLElement && wrong.type !== 'radio') shake(wrong);
+      },
+      done() {
+        hold(true);
+        delete form.dataset.changed;
+        button.classList.add('done');
+      },
+    };
+  }
+
+  // The save of a form that changes what is there. held runs once it holds. stands is whether the outcome of a request
+  // whose answer was lost is there all the same.
+  function sends(form, button, make, held, refused, { stands, asks }) {
+    const of = saver(form, button, make, asks, async (request) => {
       let answer;
       let loaded;
       try {
@@ -224,30 +272,60 @@
         if (about && failure.code === 'not-found' && (await loaded) && !G.goal(about) && form.isConnected) {
           return gone(failure);
         }
-        if (!(stands && (await landed(loaded, () => stands(request))))) {
-          busy = false;
-          button.disabled = false;
-          form.removeAttribute('aria-busy');
-          // The server looks for the token before anything else, so a refusal says that no try has held.
-          if (intent) intent.unsure = !refusal(failure);
-          if (away(form)) toast(`Not saved. ${failure.message}`);
-          const mark = notSaved(failure, button); // on a form that is away too, which may be shown again
-          failed = repeats(mark, () => JSON.stringify(asks()) === asked);
-          drawn();
+        if (!(await landed(loaded, () => stands(request)))) {
+          if (away(form)) toast(G.unsaid(failure));
+          of.fail(failure); // on a form that is away too, which may be shown again
           if (away(form)) return;
-          const wrong = failure.field && form.elements.namedItem(failure.field);
-          if (wrong instanceof HTMLElement && wrong.type !== 'radio') shake(wrong);
           await refused?.(failure, loaded);
-          return drawn();
+          return of.drawn();
         }
       }
-      delete form.dataset.changed;
-      button.classList.add('done');
-      if (intents.get(intent?.key) === intent) intents.delete(intent?.key);
-      await held(answer, loaded || G.load(), form, again);
+      of.done();
+      await held(answer, loaded || G.load(), form);
     });
-    return drawn;
   }
+
+  // The save of a form that adds a goal or moves its money, which goals-tries.js settles. said gives what was asked for,
+  // to say when less was stored, usual what to say of a save that was never in doubt, and over runs once the form is
+  // done with. It gives back the form's drawn, and tell, which stands for the form.
+  function tries(form, button, kind, make, { asks, said, usual, over, refused }) {
+    let saved = false;
+    let doubted = false;
+    async function tell({ state, stored, answer, ask, why, again, loaded }) {
+      const inDoubt = doubted;
+      doubted = state === 'unsure';
+      if (saved || (again && !of.busy())) return;
+      if (state === 'held') {
+        saved = of.holds([ask.path, ask.body]);
+        // The sheet closing says enough of an amount saved at once; one that was in doubt is named.
+        const words = G.storedSaid(stored, saved ? said?.() : 0, ask.body.currency);
+        const plain = saved && !inDoubt && answer.after && !answer.replay;
+        const toSay = plain ? usual?.(answer.after, words) : words;
+        if (toSay) G.say(toSay, true);
+        // Something else is typed by now, which was not sent: it stays, over figures that are true again.
+        if (!saved) {
+          of.free();
+          return refused(null, loaded);
+        }
+        over?.();
+        of.done();
+        return done(form);
+      }
+      const about = Number(form.dataset.goal);
+      if (about && why?.code === 'not-found' && (await loaded) && !G.goal(about) && form.isConnected) return gone(why);
+      if (away(form) && (why || state !== 'unsent')) G.say(G.unsaid(why, kind, state));
+      of.fail(why, state);
+      if (away(form)) return;
+      await refused(why, loaded);
+      of.drawn();
+    }
+    const of = saver(form, button, make, asks, ([path, body]) => G.press(kind, path, body, tell));
+    return { drawn: of.drawn, tell };
+  }
+
+  // The new goal not saved yet, and for each goal the amount whose save is in doubt, to be shown again.
+  const drafts = new Map();
+
   // Closes the sheet the form is in, once its tick has shown.
   async function done(form) {
     await wait(420);
@@ -282,6 +360,7 @@
 
   // A sheet raised over another has nothing on the page to give the focus back to, so what opened the first is kept.
   function raise(title, body) {
+    G.settle();
     const opener = budget.sheet.hidden && document.activeElement?.dataset.key;
     budget.raise([title, body], { cls: 'gl-sheet' });
     if (!opener) return;
@@ -588,19 +667,13 @@
   const followCategories = (grid) =>
     grid.replaceChildren(...categoryChoices(Number($('input:checked', grid)?.value || 0)));
 
-  // What a goal was given when it was added, as the server has it.
-  const addedSaid = (goal) => {
-    if (goal.saving) return `${goal.name} · ${G.savingSaid(goal, 0)}`;
-    return goal.saved ? `${own(goal, goal.saved)} · ${goal.name}` : goal.name;
-  };
-
   // One sent and not yet saved is shown again until it is saved or started over.
   function add() {
     if (!data()) return;
-    const intent = intentOf('new');
+    const draft = drafts.get('new');
     // What was typed in another currency would be read as something else in this one, so only the words stay.
-    if (intent.sheet?.code === data().currency.code) return intent.sheet.show();
-    const words = intent.sheet?.words() || {};
+    if (draft?.code === data().currency.code) return draft.show();
+    const words = draft?.words() || {};
     const d = data();
     const canPlan = () => data().budget != null && data().room > 0;
     let planned = canPlan();
@@ -739,7 +812,7 @@
     // unless that would drop what was typed since.
     let carried = null; // what the planner's place was given
     function follow() {
-      const to = !!paces && (canPlan() || buyTried);
+      const to = !!paces && canPlan();
       if (to === planned) return;
       if (to && (plan.typed() !== carried.first || wanted.value !== carried.target)) return;
       const was = plan;
@@ -778,10 +851,8 @@
     ways.classList.add('gl-ways');
     const rest = h('.gl-extra.gl-extrarow');
     let sent; // whether the last try bought at once, and what to say when it holds
-    // A buy that may have held keeps its way on show, though Extra no longer covers it.
-    let buyTried = false;
     const covered = () => data().extra > 0 && state.price <= data().extra;
-    const canBuy = () => planned && state.price > 0 && (buyTried || covered());
+    const canBuy = () => planned && state.price > 0 && covered();
     const buying = () => state.way === 'now' && canBuy();
     function paintWay() {
       follow();
@@ -789,8 +860,8 @@
       plan.hidden = buying();
       rest.hidden = !buying();
       if (buying()) {
-        const left = covered() ? [h('span.approx', ' → '), money(data().extra - state.price)] : [];
-        rest.replaceChildren(h('span', 'Extra'), h('b', money(data().extra), ...left));
+        const left = data().extra - state.price;
+        rest.replaceChildren(h('span', 'Extra'), h('b', money(data().extra), h('span.approx', ' → '), money(left)));
       }
       paintGo();
     }
@@ -857,7 +928,6 @@
     figure(price, (typed) => {
       checkPrice(price, typed);
       price.parentNode.classList.toggle('long', price.value.length > 9);
-      buyTried = false;
       clearTimeout(timer);
       timer = setTimeout(paintPrice, 140);
       guess();
@@ -867,9 +937,9 @@
       'button.quiet.gl-over',
       {
         type: 'button',
-        hidden: !intent.sheet,
+        hidden: !draft,
         onclick: () => {
-          intents.delete('new');
+          drafts.delete('new');
           add();
         },
       },
@@ -881,19 +951,18 @@
       words: () => ({ name: name.value, note: note.value }),
       show() {
         startOver.hidden = false;
-        // A buy whose goal is not there did not hold, so Extra has to cover it again.
-        if (!data().goals.some((g) => g.name === name.value.trim())) buyTried = false;
         repaint();
         raise(heading('New goal'), form);
         setTimeout(() => $('.gl-failed button', form)?.focus(), 480);
       },
     };
 
-    if (intent.sheet) intent.sheet = mine;
+    if (draft) drafts.set('new', mine);
 
-    drawn = sends(
+    ({ drawn } = tries(
       form,
       go,
+      'add',
       () => {
         // Enter can come before the price's plan is drawn: what is saved is what has been shown.
         if (state.price !== typedPrice()) {
@@ -913,9 +982,8 @@
         const buy = buying();
         const pick = buy ? null : state.pick;
         sent = { buy, saving: pick?.amount || 0, first: buy ? 0 : state.first };
-        intent.sheet = mine;
+        drafts.set('new', mine);
         return [
-          'POST',
           '',
           {
             name: name.value.trim(),
@@ -927,40 +995,29 @@
             saving: pick?.amount || 0,
             first: buy ? state.price : state.first,
             currency: d.currency.code,
-            token: intent.token,
           },
         ];
       },
-      // Said by what the goal now holds, which others may have left less room for than was asked.
-      async ({ after }, _, form, again) => {
-        if (!after) toast(kit.words(new kit.Failure('not-found')));
-        else if (again) toast(addedSaid(after), true);
-        else if (!sent.buy) {
-          const less = G.typed(sent.first) - (after.own || after).saved > 1;
-          const put = sent.first && `${less ? 'Up to ' : ''}${money(after.saved)} · ${after.name}`;
-          toast(sent.saving ? G.savingSaid(after, sent.saving) : put || after.name, true);
-        }
-        await done(form);
-      },
-      async (failure, loaded) => {
-        buyTried = sent.buy && !refusal(failure);
-        await loaded;
-        if (away(form)) return;
-        if (recast(failure, d.currency.code)) {
-          toast(`Not saved. ${failure.message}`);
-          return add();
-        }
-        if (failure.field === 'category') {
-          followCategories(cats);
-          paintTile();
-        }
-        return repaint();
-      },
       {
-        intent,
         asks: () => (buying() ? [typedPrice(), 0, typedPrice()] : [typedPrice(), state.pick?.amount || 0, state.first]),
+        said: () => (sent.buy ? 0 : sent.saving || sent.first),
+        usual: (goal, words) => (sent.buy ? '' : sent.saving ? G.savingSaid(goal, sent.saving) : words),
+        over: () => drafts.get('new') === mine && drafts.delete('new'),
+        async refused(failure, loaded) {
+          await loaded;
+          if (away(form)) return;
+          if (recast(failure, d.currency.code)) {
+            toast(G.unsaid(failure));
+            return add();
+          }
+          if (failure?.field === 'category') {
+            followCategories(cats);
+            paintTile();
+          }
+          return repaint();
+        },
       },
-    );
+    ));
 
     paintTile();
     paintPeople();
@@ -1075,7 +1132,7 @@
         if (!(await landed(loaded, stands))) {
           busy = false;
           body.removeAttribute('aria-busy');
-          if (away(body)) return toast(`Not saved. ${failure.message}`);
+          if (away(body)) return toast(G.unsaid(failure));
           const mark = (at) => {
             // While Retry stands, the planner's own button would save the same.
             const retry = () => (same ? $('.gl-keep', body).click() : save(at, request, stands, { said }));
@@ -1090,7 +1147,7 @@
           const now = G.goal(id);
           // Whatever the failure: kept on the planner, what was typed would go again as the new currency.
           if (now && data().currency.code !== code) {
-            toast(`Not saved. ${failure.message}`);
+            toast(G.unsaid(failure));
             return fill(now);
           }
           if (!now) return gone(failure);
@@ -1360,7 +1417,7 @@
             // Removed already, by someone else or by a first try that did get through.
             if (failure.code !== 'not-found' && !(await landed(loaded, () => !G.goal(id)))) {
               button.disabled = false;
-              if (away(button)) toast(`Not saved. ${failure.message}`);
+              if (away(button)) toast(G.unsaid(failure));
               else notSaved(failure, button, () => button.click());
               return unsettled;
             }
@@ -1426,10 +1483,11 @@
   // ---- money in and out
 
   // cap gives the most as things stand now, which a refused save can have changed.
-  function amountSheet({ goal, title, cap, verb, kind, entry, source, preview, again }) {
+  function amountSheet({ goal, title, cap, verb, kind, source, preview, again }) {
     const code = data().currency.code;
-    const intent = intentOf(`${kind} ${goal.id}`);
-    if (intent.unsure && intent.sheet?.code === code) return intent.sheet.show();
+    const place = `${kind} ${goal.id}`;
+    const draft = drafts.get(place);
+    if (draft?.code === code && G.trying(draft.tell)) return draft.show();
     const top = titleFor(title(cap()), goal);
     let asked = cap(); // as typed or picked, which the cut to the most leaves alone
     const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(asked, true) });
@@ -1437,11 +1495,10 @@
     input.classList.add('gl-amt');
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
     const most = h('small.gl-upto', { 'aria-live': 'polite' });
-    // More than there is becomes the most there is, and says so, and comes back once there is as much again. With
-    // nothing left, one that may be in already stays, to be settled.
+    // More than there is becomes the most there is, and says so, and comes back once there is as much again.
     const cut = () => {
       const max = cap();
-      const over = asked > max && (max > 0 || !intent.unsure);
+      const over = asked > max;
       if (over) input.value = input.dataset.cut = written(max, true);
       else if (input.dataset.cut !== undefined) {
         input.value = written(asked, true);
@@ -1452,15 +1509,13 @@
     const chips = h('.gl-chips');
     const prev = h('.gl-prev');
     const from = h('.gl-src');
-    const tried = []; // the amounts sent, one of which may have held
     let drawn;
     const paint = () => {
       const v = typedAmount();
       button.firstChild.textContent = v > 0 ? `${verb} ${money(v)}` : verb;
       $('h2', top).textContent = title(v);
       input.parentNode.classList.toggle('long', input.value.length > 8);
-      // It may be in already, and then nothing more goes in.
-      prev.replaceChildren(...[preview?.(v > 0 && !intent.unsure && v <= cap() ? v : 0)].flat().filter(Boolean));
+      prev.replaceChildren(...[preview?.(v > 0 && v <= cap() ? v : 0)].flat().filter(Boolean));
       from.replaceChildren(...source());
       drawn?.();
     };
@@ -1509,49 +1564,6 @@
       from,
       button,
     );
-    drawn = sends(
-      form,
-      button,
-      () => {
-        // The page may have read that it is gone since this opened.
-        if (!G.goal(goal.id)) return void gone();
-        const v = read(input);
-        // One that may be in already is the server's to settle, whatever is left here.
-        if (v > 0 && (intent.unsure || v === Math.min(asked, cap()))) {
-          tried.push(v);
-          intent.sheet = mine;
-          return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: intent.token }];
-        }
-        // There is less by now than the button says, or as much again: it says what it would do before doing it.
-        if (asked > 0) {
-          cut();
-          paint();
-          if (cap() > 0) return;
-        } else wrong(input, upTo(cap()));
-        shake(input);
-      },
-      ({ after }, _, form, unsure) => {
-        if (!after) return gone();
-        if (unsure) {
-          const moves = after.history.filter((e) => e.kind === entry && e.person === data().me);
-          const stored = moves.find((e) => tried.includes(Math.abs(e.amount))) || moves[0];
-          toast([stored && `${verb} ${own(after, Math.abs(stored.amount))}`, after.name].filter(Boolean).join(' · '), true);
-        }
-        return done(form);
-      },
-      async (failure, loaded) => {
-        await loaded;
-        if (!away(form) && recast(failure, code)) {
-          toast(`Not saved. ${failure.message}`);
-          return again();
-        }
-        offer();
-        // Not after a save that may have held: what was typed goes again as it was, to be settled.
-        if (refusal(failure)) cut();
-        paint();
-      },
-      { intent, asks: () => read(input) },
-    );
     const mine = {
       code,
       show() {
@@ -1561,6 +1573,44 @@
         setTimeout(() => $('.gl-failed button', form)?.focus(), 480);
       },
     };
+    const sending = tries(
+      form,
+      button,
+      kind,
+      () => {
+        // The page may have read that it is gone since this opened.
+        if (!G.goal(goal.id)) return void gone();
+        const v = read(input);
+        if (v > 0 && v === Math.min(asked, cap())) {
+          drafts.set(place, mine);
+          return [`/${goal.id}/moves`, { kind, amount: v, currency: code }];
+        }
+        // There is less by now than the button says, or as much again: it says what it would do before doing it.
+        if (asked > 0) {
+          cut();
+          paint();
+          if (cap() > 0) return;
+        } else wrong(input, upTo(cap()));
+        shake(input);
+      },
+      {
+        asks: () => read(input),
+        over: () => drafts.get(place) === mine && drafts.delete(place),
+        async refused(failure, loaded) {
+          await loaded;
+          if (away(form)) return;
+          if (recast(failure, code)) {
+            toast(G.unsaid(failure));
+            return again();
+          }
+          offer();
+          cut();
+          paint();
+        },
+      },
+    );
+    drawn = sending.drawn;
+    mine.tell = sending.tell;
     offer();
     paint();
     raise(top, form);
@@ -1582,7 +1632,6 @@
       cap,
       verb: 'Put in',
       kind: 'put-in',
-      entry: 'put-in',
       again: () => putIn(id),
       source: () => [h('span.gl-srcico', catIcon('cash')), h('span.t', 'Extra'), h('b', money(data().extra))],
       preview: (v) => {
@@ -1626,7 +1675,6 @@
       cap: () => G.goal(id)?.saved || 0,
       verb: 'Take out',
       kind: 'take-out',
-      entry: 'taken-out',
       again: () => takeOut(id),
       source: () => [h('span.gl-srcico', marks.out()), h('span.t', 'To extra'), h('b', money(data().extra))],
     });
@@ -1700,7 +1748,7 @@
       const now = G.goal(id);
       if (!now) return gone(failure);
       if (recast(failure, code)) {
-        toast(`Not saved. ${failure.message}`);
+        toast(G.unsaid(failure));
         return edit(id);
       }
       const next = detailsOf(now);

@@ -487,10 +487,16 @@ type GoalStore interface {
 	// ChangeGoals runs in one immediate transaction: it saves what is due, reads both ledgers, and saves
 	// what change gives from them, all as of GoalLedger.At. added is the id of GoalWrites.Add, else 0. An error of change saves
 	// none of its writes. A purchase that is not listed is ErrNotFound, one of another goal ErrPurchaseTaken.
-	// An owner who is not a person is ErrNotFound. change runs before the store looks for the writes' token,
-	// so each change must look for its own first and not refuse a retry of what was saved. A nil change only
-	// saves what is due.
+	// An owner who is not a person is ErrNotFound. A nil change only saves what is due.
 	ChangeGoals(ctx context.Context, change func(Ledger, GoalLedger) (GoalWrites, error)) (added int64, err error)
+	// SaveGoalOnce is ChangeGoals for a save sent with a token, which adds a goal or moves money of one. A token
+	// that is held saves nothing more, and gives ErrTokenUsed where something else is asked with it. One that is
+	// void gives ErrTokenVoid. A refusal makes it void, and then only that is written. The try is given beside an
+	// error of change too, and is nil only where nothing was written.
+	SaveGoalOnce(ctx context.Context, ask GoalAsk, change func(Ledger, GoalLedger) (GoalWrites, error)) (*GoalTry, error)
+	// SettleGoalToken says what a token of this person's came to, and makes one not known yet void, so that no copy
+	// still on its way can save anything.
+	SettleGoalToken(ctx context.Context, person int64, token string) (GoalTry, error)
 	// SettleGoalsWith sets how what is due is worked out, which the store does before and after whatever
 	// changes a budget, reads a bank or moves the zone goals go by, in the same transaction. After a change a
 	// person makes to what budgets are, the periods it makes due are closed with no moves, unless they begin that
@@ -543,11 +549,15 @@ type GoalRules interface {
 type GoalView interface {
 	Goals(ctx context.Context, p Person) (GoalsPage, error)
 	SuggestGoalPlan(ctx context.Context, p Person, ask GoalPlanAsk) (GoalSuggestion, error)
+	// AddGoal and MoveGoalMoney count once for a token, as GoalStore.SaveGoalOnce does. GoalChange has the goal the
+	// token holds beside ErrTokenUsed, and only the try beside any other error.
 	AddGoal(ctx context.Context, p Person, g NewGoal) (GoalChange, error)
 	// ChangeGoal gives ErrChanged when the details are no longer as e.Was.
 	ChangeGoal(ctx context.Context, p Person, id int64, e GoalEdit) (GoalChange, error)
 	SetGoalSaving(ctx context.Context, p Person, id int64, in GoalSavingInput) (GoalChange, error)
 	MoveGoalMoney(ctx context.Context, p Person, id int64, in GoalMoneyInput) (GoalChange, error)
+	// SettleGoalToken is GoalStore's, its amounts in the person's currency.
+	SettleGoalToken(ctx context.Context, p Person, token string) (GoalTry, error)
 	GoalMoves(ctx context.Context, p Person, id int64) (GoalHistory, error)
 	// GoalPurchases gives the purchases the goal can be marked bought as, ErrPurchaseHidden as MarkGoalBought does.
 	GoalPurchases(ctx context.Context, p Person, id int64) (PurchaseList, error)

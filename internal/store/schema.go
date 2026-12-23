@@ -520,7 +520,7 @@ CREATE TABLE plan_ticks (
 ) STRICT;
 `, `
 -- Things the household saves up for. A goal is never deleted: removed is the day it was taken off. target,
--- bought and removed are days, empty for none, and token keeps a retried add from making a second one.
+-- bought and removed are days, empty for none.
 CREATE TABLE goals (
 	id       INTEGER PRIMARY KEY AUTOINCREMENT,
 	name     TEXT NOT NULL CHECK (name <> ''),
@@ -531,8 +531,7 @@ CREATE TABLE goals (
 	note     TEXT NOT NULL DEFAULT '',
 	added    INTEGER NOT NULL,
 	bought   TEXT NOT NULL DEFAULT '',
-	removed  TEXT NOT NULL DEFAULT '',
-	token    TEXT UNIQUE CHECK (token <> '')
+	removed  TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE TABLE goal_owners (
 	goal   INTEGER NOT NULL REFERENCES goals (id) ON DELETE CASCADE,
@@ -552,7 +551,6 @@ CREATE TABLE goal_moves (
 	person_name TEXT NOT NULL DEFAULT '',
 	first_day   TEXT NOT NULL DEFAULT '',
 	last_day    TEXT NOT NULL DEFAULT '',
-	token       TEXT UNIQUE CHECK (token <> ''),
 	CHECK (CASE WHEN kind IN ('saved', 'put-in', 'leftover') THEN amount > 0 ELSE amount < 0 END),
 	CHECK ((kind IN ('saved', 'leftover')) = (first_day <> '') AND (first_day = '') = (last_day = '') AND first_day <= last_day)
 ) STRICT;
@@ -566,6 +564,22 @@ CREATE TABLE goal_rates (
 	amount   INTEGER NOT NULL CHECK (amount >= 0),
 	resume   INTEGER NOT NULL DEFAULT 0 CHECK (resume >= 0 AND (resume = 0 OR amount = 0)),
 	every    TEXT NOT NULL CHECK (every IN ('day', 'week', 'month'))
+) STRICT;
+
+-- What became of each save sent with a token of the person's own. It is held where goal names the goal it added or
+-- moved money of, with that move and rate, and has what was asked and its kind; without a goal it is void, and saves
+-- nothing any more.
+CREATE TABLE goal_tokens (
+	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	token  TEXT NOT NULL CHECK (token <> ''),
+	at     INTEGER NOT NULL,
+	kind   TEXT NOT NULL DEFAULT '',
+	asked  TEXT NOT NULL DEFAULT '',
+	goal   INTEGER REFERENCES goals (id),
+	move   INTEGER REFERENCES goal_moves (id),
+	rate   INTEGER REFERENCES goal_rates (id),
+	PRIMARY KEY (person, token),
+	CHECK (CASE WHEN goal IS NULL THEN kind = '' AND asked = '' AND move IS NULL AND rate IS NULL ELSE kind <> '' AND asked <> '' END)
 ) STRICT;
 
 -- The periods whose saving is done with, whether or not anything was taken.

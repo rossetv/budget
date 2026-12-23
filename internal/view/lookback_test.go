@@ -109,6 +109,8 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 	call = func(name string, method reflect.Value, args []reflect.Value) {
 		if len(args) < method.Type().NumIn() {
 			var values []any
+			// New for each save, and the same in both households, as an answer names it.
+			token := func() string { return fmt.Sprintf("look-back-save-%d-%d", len(answers), len(values)) }
 			switch want := method.Type().In(len(args)); want {
 			case reflect.TypeFor[context.Context]():
 				values = []any{t.Context()}
@@ -164,7 +166,10 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 			case reflect.TypeFor[model.NewGoal]():
 				trip := model.GoalDetails{Name: "Grocer trip", Price: 70000}
 				// A household with no budget has no room to save in, so one goal asks for none.
-				values = []any{model.NewGoal{}, model.NewGoal{GoalDetails: trip, Saving: 500, First: 100}, model.NewGoal{GoalDetails: trip}}
+				for _, in := range []model.NewGoal{{}, {GoalDetails: trip, Saving: 500, First: 100}, {GoalDetails: trip}} {
+					in.Token = token()
+					values = append(values, in)
+				}
 			case reflect.TypeFor[model.GoalEdit]():
 				// Each goal as a change that renames it, which the check on what it was lets through.
 				page, err := v.Goals(t.Context(), p)
@@ -189,8 +194,11 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 				values = []any{(*model.GoalRemovedWas)(nil), &model.GoalRemovedWas{Saved: 1000}, &model.GoalRemovedWas{Saved: 1}}
 			case reflect.TypeFor[model.GoalMoneyInput]():
 				// The large leftover goes first: an offer takes it only if it covers it, which tells two offers apart.
-				values = []any{model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100}, model.GoalMoneyInput{Kind: model.AskLeftover, Amount: 20000},
-					model.GoalMoneyInput{Kind: model.AskLeftover, Amount: 100}, model.GoalMoneyInput{Kind: model.AskTakeOut, Amount: 50}}
+				for _, in := range []model.GoalMoneyInput{{Kind: model.AskPutIn, Amount: 100}, {Kind: model.AskLeftover, Amount: 20000},
+					{Kind: model.AskLeftover, Amount: 100}, {Kind: model.AskTakeOut, Amount: 50}} {
+					in.Token = token()
+					values = append(values, in)
+				}
 			case reflect.TypeFor[model.GoalPlanAsk]():
 				values = []any{model.GoalPlanAsk{Name: "Grocer trip", Price: 500000}}
 			case reflect.TypeFor[model.AssetInput]():

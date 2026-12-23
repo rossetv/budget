@@ -174,8 +174,6 @@
   // ---- last week's leftover: one goal chosen for it, its lane showing what it gains
 
   let chosen = null;
-  // The token each leftover goes in with, whichever goal it is tried for, so that it counts once.
-  let pouring = {};
   function offer() {
     const d = G.data();
     const o = d.leftover;
@@ -203,7 +201,7 @@
     const sums = d.own || { extra: d.extra, leftover: o.amount };
     const needed = Math.max(...open.map((one) => ownOf(one).price - ownOf(one).saved));
     const all = amount === o.amount && sums.leftover < sums.extra && sums.leftover < needed;
-    return { g, open, amount, after, gain, span, all, first: o.first };
+    return { g, open, amount, after, gain, span, all };
   }
 
   // Puts the focus on a goal's card or what stands in its place. For the keyboard it is brought into view too; a
@@ -214,43 +212,62 @@
     (el.closest('.gl-card') || el).scrollIntoView({ block: 'nearest', behavior: calm() ? 'instant' : 'smooth' });
   }
 
+  // Where the focus goes once a button's save has held: the button goes with it, so to the goal it was about.
+  function past(button, id) {
+    const card = $(`[data-key="goal${id}"]`, page.panel);
+    if (card && [button, document.body].includes(document.activeElement)) focusOn(card);
+  }
+  function tryAgain(button, focused, relabel) {
+    button.disabled = false;
+    if (focused && document.activeElement === document.body) button.focus({ preventScroll: true });
+    relabel();
+  }
+
   // What a button saves to a goal. A failure reads again, as the save may have held with its answer lost, which
-  // stands tells. One that did not says so and has retry word the same button, to try again with. done gets the
-  // goal as it is now, and as the save found it where there was an answer to say so.
-  async function save(button, retry, id, work, done, stands) {
+  // stands tells. One that did not says so and has relabel word the same button, to try again with.
+  async function save(button, relabel, id, work, done, stands) {
     const focused = document.activeElement === button;
-    // The button goes with its save, so the focus moves to the goal it was about.
-    const saved = (now, was) => {
-      const card = $(`[data-key="goal${now?.id || id}"]`, page.panel);
-      if (focused && card && [button, document.body].includes(document.activeElement)) focusOn(card);
-      done(now, was);
-    };
     button.disabled = true;
-    let answer;
+    let now;
     try {
-      answer = await work();
+      now = (await work()).after;
     } catch (failure) {
       // A slow read is not waited for: the button must not stay dead.
-      if ((await Promise.race([G.load(), kit.wait(1500)])) && stands()) return saved(G.goal(id));
-      button.disabled = false;
-      if (focused && document.activeElement === document.body) button.focus({ preventScroll: true });
-      retry();
-      toast(`Not saved. ${failure.message}`);
-      return;
+      if (!((await Promise.race([G.load(), kit.wait(1500)])) && stands())) {
+        tryAgain(button, focused, relabel);
+        return toast(G.unsaid(failure));
+      }
+      if (focused) past(button, id);
+      return done(G.goal(id));
     }
-    saved(answer.after, answer.before);
-    // Saved, but not read back: the button may be tried again, and the server counts nothing twice.
+    if (focused) past(button, id);
+    done(now);
+    // Saved, but not read back: the button may be tried again, for the same amount.
     if (!(await G.load())) button.disabled = false;
+  }
+
+  // The leftover's save: one at a time, whichever goal it is for, so that all of its tries are told here.
+  let pouring = null; // the button of the last one, and how to word it for another
+  async function poured({ state, kind, stored, answer, why, again, ask, loaded }) {
+    if (again) return;
+    const { button, focused, relabel } = pouring;
+    if (state !== 'held') {
+      tryAgain(button, focused, relabel);
+      // One that waited while another went in: that one is what is said.
+      return why || state !== 'unsent' ? G.say(G.unsaid(why, kind, state)) : undefined;
+    }
+    if (focused) past(button, stored.goal);
+    // How much sooner is known only from the answer to the save itself.
+    const [was, now] = [answer?.before, answer?.after];
+    const sooner = was?.finish && now && (now.finish || now.state === 'done') ? was.periods - now.periods : 0;
+    G.say(sooner > 0 ? `${G.count(sooner)} sooner · ${stored.name}` : G.storedSaid(stored, ask.body.amount, ask.body.currency), true);
+    if (!(await loaded)) button.disabled = false;
   }
 
   function offerCard(of) {
     if (!of) return null;
-    const { g, open, amount, gain, span, all, first } = of;
+    const { g, open, amount, gain, span, all } = of;
     const code = G.data().currency.code;
-    const pour = () => {
-      if (pouring.first !== first) pouring = { first, token: G.token() };
-      return G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code, token: pouring.token });
-    };
     // Which goal gets it: the browser's own list, laid over the goal's name.
     const pick = h(
       'select',
@@ -271,39 +288,15 @@
         type: 'button',
         'data-key': 'pour',
         'aria-label': `Put ${money(amount)} in ${g.name}`,
-        onclick: () =>
-          save(
-            button,
-            () => {
-              label.textContent = 'Retry';
-              button.setAttribute('aria-label', `Retry: put ${money(amount)} in ${g.name}`);
-            },
-            g.id,
-            pour,
-            // Said by what the goal took, which can be less than was offered, and by what the save itself did: others
-            // may have moved money since the page was drawn.
-            (now, was) => {
-              pouring = {};
-              // An earlier try may have been the one that held, for another goal than is chosen by now.
-              if (!now) return toast(kit.words(new kit.Failure('not-found')));
-              // The entry it left, not was: sent again after a lost answer, was holds the money already.
-              const took = now.history.find((e) => e.kind === 'leftover' && e.person === G.data().me).amount;
-              const sooner = was?.finish && (now.finish || now.state === 'done') ? was.periods - now.periods : 0;
-              const less = now.id === g.id && G.typed(amount) - G.typed(took) > 1;
-              toast(sooner > 0 ? `${G.count(sooner)} sooner · ${now.name}` : `${less ? 'Up to ' : ''}${money(took)} · ${now.name}`, true);
-            },
-            // Told by what it leaves behind: no offer for that period, more saved, and this person's leftover newest.
-            () => {
-              const now = G.goal(g.id);
-              const newest = now?.history[0];
-              return (
-                G.data().leftover?.first !== first &&
-                newest?.kind === 'leftover' &&
-                newest.person === G.data().me &&
-                ownOf(now).saved > ownOf(g).saved
-              );
-            },
-          ),
+        onclick: () => {
+          const relabel = () => {
+            label.textContent = 'Retry';
+            button.setAttribute('aria-label', `Retry: put ${money(amount)} in ${g.name}`);
+          };
+          pouring = { button, relabel, focused: document.activeElement === button };
+          button.disabled = true;
+          G.press('leftover', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code }, poured);
+        },
       },
       label,
       icons.tick(),
