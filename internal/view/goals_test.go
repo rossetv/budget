@@ -1334,6 +1334,14 @@ func TestGoalsWhatCanBeSpentOfTheNextBudgetIsGivenThoughGoalsTakeAsMuchNow(t *te
 	})
 	h.must(err)
 	spendable(20000, "the next week already settled")
+
+	h.must(h.store.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{budgetOf("", 15000, model.Weekly, 1), budgetOf("2027-05-24", 30000, model.Weekly, 1)}}, nil
+	}))
+	spendable(15000, "the next week already settled, and another budget after it")
+	if page := h.goals(h.alex); page.First != "2027-05-24" || *page.Budget != 30000 || *page.NextWhole != 15000 {
+		t.Errorf("saving starts %s of %d, and the next week has %d", page.First, *page.Budget, *page.NextWhole)
+	}
 }
 
 func TestGoalsWithNoBudgetNothingIsSaidOfTheNextOne(t *testing.T) {

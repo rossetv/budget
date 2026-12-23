@@ -508,7 +508,7 @@ type BudgetOutlook struct {
 	Goals *GoalsTake `json:"-"`
 }
 
-// GoalsTake is what goals would take from the first period they can still save from, which may begin today: Saving of its Budget,
+// GoalsTake is what goals would take from the first period they save from, which may begin today or wait for its transfer: Saving of its Budget,
 // of which only the rest can be spent.
 type GoalsTake struct {
 	First, Last    Date

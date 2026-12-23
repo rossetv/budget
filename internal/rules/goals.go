@@ -2,6 +2,7 @@ package rules
 
 import (
 	"cmp"
+	"iter"
 	"maps"
 	"slices"
 	"time"
@@ -16,6 +17,8 @@ const (
 	leftoverHistory = 12
 	// enoughHistory is how many of them it takes to say anything.
 	enoughHistory = 3
+	// lookAhead is how many days off a budget can begin for goals to count on it, some 10 years.
+	lookAhead = 3650
 )
 
 // sixteenths is each length in sixteenths of a day, so that a month of 365.25/12 days is whole.
@@ -64,7 +67,7 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 		// The list begins at the oldest entry, which may come after the first rate or not be there at all.
 		periods = append(at.fill(nil, "", periods[0].First.AddDays(-1), b.since), periods...)
 	}
-	b.pauseReached(at.following().First)
+	b.pauseReached(at.whole[len(at.whole)-1].Next)
 	for _, p := range periods {
 		b.settle(p)
 	}
@@ -206,29 +209,97 @@ func (r *Rules) Due() model.GoalWrites {
 	return model.GoalWrites{Moves: slices.Clone(due.Moves), Rates: slices.Clone(due.Rates), Settled: slices.Clone(due.Settled)}
 }
 
-// segmentOn is the stretch of a budget that covers a day after the current period.
-func (r *Rules) segmentOn(d model.Date) (segment, bool) {
-	for _, s := range r.segments {
-		if s.from <= d && (s.to == "" || s.to >= d) && s.item != noItem {
-			return s, true
-		}
-	}
-	return segment{}, false
+// segmentOn is the stretch of a budget, or of days without one, that covers a day.
+func (r *Rules) segmentOn(d model.Date) segment {
+	return r.segments[slices.IndexFunc(r.segments, func(s segment) bool { return s.to == "" || s.to >= d })]
 }
 
-// following is the period after the current one. A matched one that no transfer has come for yet is taken to
-// bring what the last one did.
-func (r *Rules) following() period {
-	cur := r.whole[len(r.whole)-1]
-	s, ok := r.segmentOn(cur.Next)
-	if !ok {
-		s = segment{Rhythm: cur.rhythm, item: noItem}
-	}
-	p := r.period(s, cur.Next)
+// after is the period that follows one.
+func (r *Rules) after(p period) period {
+	next := p.Last.AddDays(1)
+	return r.withUsual(r.segmentOn(next), next)
+}
+
+// withUsual is period, with a matched one that no transfer has come for yet taken to bring what the last one did.
+func (r *Rules) withUsual(s segment, day model.Date) period {
+	p := r.period(s, day)
 	if p.budget == nil {
 		p.budget = s.usual()
 	}
 	return p
+}
+
+// savingFrom is the first period with a budget, from one that begins on a day, that has not been saved from.
+func (r *Rules) savingFrom(day model.Date) (period, bool) {
+	for _, s := range r.segments {
+		if s.amount == nil && s.usual() == nil {
+			continue
+		}
+		for first := max(day, s.from); first <= r.today.AddDays(lookAhead) && (s.to == "" || first <= s.to); {
+			p := r.withUsual(s, first)
+			if p.First > r.goals.settled {
+				return p, true
+			}
+			first = p.Last.AddDays(1)
+		}
+	}
+	return period{}, false
+}
+
+// following is the next period that goals can save from, or without one the next, which then has no budget.
+func (r *Rules) following() period {
+	cur := r.whole[len(r.whole)-1]
+	if p, ok := r.savingFrom(cur.Next); ok {
+		return p
+	}
+	p := r.after(cur)
+	for p.First <= r.goals.settled {
+		p = r.after(p)
+	}
+	p.budget = nil
+	return p
+}
+
+// waiting is the current period while its transfer can still come, as goals save from it then.
+func (r *Rules) waiting() (period, bool) {
+	cur := r.whole[len(r.whole)-1]
+	if cur.budget != nil || cur.frozen || cur.First <= r.goals.settled {
+		return period{}, false
+	}
+	s := r.segmentOn(cur.First)
+	cur.budget = s.usual()
+	slot, ok := slotOf(s.Rhythm, max(cur.First, r.read))
+	return cur, cur.budget != nil && ok && slot == cur.First
+}
+
+// savings gives each period to come with what goals will save from it, for as long as any of them saves.
+func (r *Rules) savings() iter.Seq2[period, []model.GoalMove] {
+	return func(yield func(period, []model.GoalMove) bool) {
+		then, book := *r, *r.goals
+		book.saved = maps.Clone(book.saved)
+		then.goals = &book
+		p, ok := then.waiting()
+		if !ok {
+			p, ok = then.savingFrom(then.whole[len(then.whole)-1].Next)
+		}
+		for ; ok && then.saves(p.First); p, ok = then.savingFrom(p.Last.AddDays(1)) {
+			moves := then.split(p, *p.budget, then.rateOn(p.First))
+			for _, m := range moves {
+				book.saved[m.Goal] += m.Amount
+			}
+			if !yield(p, moves) {
+				return
+			}
+		}
+	}
+}
+
+// saves says whether any goal is set to save on a day or from a later one.
+func (r *Rules) saves(day model.Date) bool {
+	return slices.ContainsFunc(r.goals.goals, func(g model.Goal) bool {
+		return r.toSave(g, r.goals.saved[g.ID]) > 0 && (r.rateOn(day)(g.ID).Amount > 0 ||
+			slices.ContainsFunc(r.goals.rates[g.ID], func(rate model.GoalRate) bool { return rate.Amount > 0 && rate.From > day }))
+	})
 }
 
 // usual is what the last transfer of a matched stretch brought, nil without one.
@@ -243,12 +314,22 @@ func (s segment) usual() *model.Cents {
 func (r *Rules) GoalsDay() model.GoalRules { return r.goals.at }
 
 func (r *Rules) Next() (model.Date, *model.Cents) {
-	p := r.goals.at.following()
+	at := r.goals.at
+	p := at.after(at.whole[len(at.whole)-1])
 	if p.budget == nil {
 		return p.First, nil
 	}
 	budget := *p.budget
 	return p.First, &budget
+}
+
+func (r *Rules) NextSaving() (model.Date, model.Length, *model.Cents) {
+	p := r.goals.at.following()
+	if p.budget == nil {
+		return p.First, p.Every, nil
+	}
+	budget := *p.budget
+	return p.First, p.Every, &budget
 }
 
 func (r *Rules) Split(first model.Date, budget model.Cents) []model.GoalMove {
@@ -260,9 +341,7 @@ func (r *Rules) Split(first model.Date, budget model.Cents) []model.GoalMove {
 	if i := slices.IndexFunc(at.whole, func(p period) bool { return p.First == first }); i >= 0 {
 		p = at.whole[i]
 	} else if p.First != first {
-		if s, ok := at.segmentOn(first); ok {
-			p = at.period(s, first)
-		}
+		p = at.period(at.segmentOn(first), first)
 	}
 	return at.split(p, budget, at.rateOn(first))
 }
@@ -276,11 +355,10 @@ func (r *Rules) Convert(amount model.Cents, from, to model.Length) model.Cents {
 }
 
 func (r *Rules) Room(id int64) model.Cents {
-	_, budget := r.Next()
+	_, every, budget := r.NextSaving()
 	if budget == nil {
 		return 0
 	}
-	every := r.goals.at.following().Every
 	free := *budget
 	for _, g := range r.goals.goals {
 		if g.ID != id {
@@ -302,8 +380,7 @@ func (r *Rules) Room(id int64) model.Cents {
 // for it, if that is more, as after the budget is lowered under what the goals save.
 func Most(r model.GoalRules, id int64) model.Cents {
 	room := r.Room(id)
-	if _, budget := r.Next(); budget != nil {
-		_, start := r.Finish(1, 1)
+	if start, _, budget := r.NextSaving(); budget != nil {
 		for _, m := range r.Split(start, *budget) {
 			if m.Goal == id {
 				return max(room, m.Amount)
@@ -311,16 +388,6 @@ func Most(r model.GoalRules, id int64) model.Cents {
 		}
 	}
 	return room
-}
-
-// savingStart is the next period that can save, and the rhythm from there.
-func (r *Rules) savingStart() (model.Date, model.Rhythm) {
-	at := r.goals.at
-	p := at.following()
-	if p.First <= at.goals.settled {
-		return nextStart(p.rhythm, at.goals.settled), p.rhythm
-	}
-	return p.First, p.rhythm
 }
 
 // periodsBetween counts how many periods the one holding b comes after the one holding a.
@@ -341,8 +408,13 @@ func (r *Rules) Finish(remaining, amount model.Cents) (int, model.Date) {
 	if remaining <= 0 {
 		return 0, ""
 	}
+	return finishFrom(r.goals.at.following(), remaining, amount)
+}
+
+// finishFrom is Finish for a saving that starts with a period.
+func finishFrom(p period, remaining, amount model.Cents) (int, model.Date) {
 	periods := int((remaining + amount - 1) / amount)
-	start, rh := r.savingStart()
+	start, rh := p.First, p.rhythm
 	if periods == 1 {
 		return 1, start
 	}
@@ -362,11 +434,11 @@ func (r *Rules) AmountBy(id int64, remaining model.Cents, by model.Date) model.C
 		return 0
 	}
 	room := r.Room(id)
-	start, rh := r.savingStart()
-	if by < start {
+	start := r.goals.at.following()
+	if by < start.First {
 		return min(remaining, room)
 	}
-	periods := model.Cents(periodsBetween(rh, start, by) + 1)
+	periods := model.Cents(periodsBetween(start.rhythm, start.First, by) + 1)
 	return min((remaining+periods-1)/periods, room)
 }
 
@@ -412,7 +484,7 @@ func roundDown(amount, unit model.Cents) model.Cents {
 }
 
 func (r *Rules) Presets(id int64, remaining model.Cents, since model.Date, in model.Currency, show func(model.Cents) model.Cents) []model.GoalPreset {
-	_, budget := r.Next()
+	_, _, budget := r.NextSaving()
 	if budget == nil || remaining <= 0 {
 		return nil
 	}
@@ -479,22 +551,16 @@ func (r *Rules) Goal(id int64) (model.GoalRow, error) {
 	remaining := g.Price - saved
 	at := r.goals.at
 	row.Ready = remaining <= at.Now().Extra
-	_, budget := r.Next()
 	next := at.following()
 	set := r.latest(id)
 	row.Saving = r.Convert(set.Amount, set.Every, next.Every)
 	if set.Amount == 0 {
 		row.Resume = r.Convert(set.Resume, set.Every, next.Every)
 	}
-	if row.Saving > 0 && budget != nil {
-		// A budget lowered since can leave the goal less than it is set to save, or nothing.
-		for _, m := range at.split(next, *budget, r.latest) {
-			if m.Goal == id {
-				row.Periods, row.Finish = r.Finish(remaining, m.Amount)
-			}
-		}
+	if row.Saving > 0 {
+		row.Periods, row.Finish = at.finishOf(id, remaining)
 	}
-	_, rh := r.savingStart()
+	rh := next.rhythm
 	switch {
 	case g.Target != "" && g.Target < at.today:
 		row.State, row.Off = model.GoalOverDate, max(1, periodsBetween(rh, g.Target, at.today))
@@ -516,6 +582,34 @@ func (r *Rules) Goal(id int64) (model.GoalRow, error) {
 		}
 	}
 	return row, nil
+}
+
+// finishOf is how many more periods a goal saves in, and the first day of the last one. It is 0 and empty where the
+// first period that its amount holds in leaves it nothing, as a budget lowered since can.
+func (r *Rules) finishOf(id int64, remaining model.Cents) (int, model.Date) {
+	before := 0
+	for p, moves := range r.savings() {
+		if p.First >= r.latest(id).From {
+			for _, m := range r.split(p, *p.budget, r.latest) {
+				if m.Goal == id {
+					periods, finish := finishFrom(p, remaining, m.Amount)
+					return before + periods, finish
+				}
+			}
+			break
+		}
+		// Until then it saves what it was set to before.
+		for _, m := range moves {
+			if m.Goal != id {
+				continue
+			}
+			before++
+			if remaining -= m.Amount; remaining == 0 {
+				return before, p.First
+			}
+		}
+	}
+	return 0, ""
 }
 
 // takes says why a goal takes no money, in or out.

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -872,6 +874,53 @@ func TestAnOutlookCountsWhatGoalsSaveTodayOnceTheChangeIsMade(t *testing.T) {
 		s.g.Zone = cmp.Or(c.zone, s.g.Zone)
 		if out, err := s.on(c.at).Outlook(c.edit); err != nil || out.Goals == nil || *out.Goals != c.want {
 			t.Errorf("%s: %+v %v, want %+v", c.name, out.Goals, err, c.want)
+		}
+	}
+}
+
+func TestAnOutlookPromisesOfAMatchedBudgetOnlyWhatATransferCanBring(t *testing.T) {
+	matched := func(first model.Date) model.BudgetInput { return model.BudgetInput{First: first, Matched: true} }
+	byTransfer := []model.BudgetItem{{Budget: model.Budget{Matched: true, Rhythm: model.DefaultRhythm}}}
+	thisWeek := &model.GoalsTake{First: "2026-06-01", Last: "2026-06-07", Budget: 15000, Saving: 2000}
+	nextWeek := &model.GoalsTake{First: "2026-06-08", Last: "2026-06-14", Budget: 15000, Saving: 2000}
+	for _, c := range []struct {
+		name, at string
+		weeks    int // that the transfer has come, each Monday from 6 April
+		list     []model.BudgetItem
+		edit     model.BudgetEdit
+		want     *model.GoalsTake
+	}{
+		{"no transfer", "2026-05-20 12:00", 0, nil, adding(matched("2026-06-01")), nil},
+		{"no transfer until a budget by hand", "2026-05-20 12:00", 0, []model.BudgetItem{weeklyFrom("", 1, 15000), weeklyFrom("2026-06-08", 1, 15000)},
+			adding(matched("2026-06-01")), nextWeek},
+		{"a transfer due today", "2026-06-01 06:00", 8, byTransfer, changing("", matched("")), thisWeek},
+		{"a transfer that is late", "2026-06-03 12:00", 8, byTransfer, changing("", matched("")), thisWeek},
+		{"a transfer too late for the week", "2026-06-04 12:00", 8, byTransfer, changing("", matched("")), nextWeek},
+		{"a transfer that has come", "2026-06-03 12:00", 9, byTransfer, changing("", matched("")), nextWeek},
+	} {
+		s := newSaver(t)
+		s.weekly("2026-04-06", "07:10", slices.Repeat([]model.Cents{15000}, c.weeks)...)
+		if c.list != nil {
+			s.Budgets = c.list
+		}
+		s.goal(90000, "2026-06-01", 2000)
+		s.g.Settled = []model.SettledPeriod{{First: "2026-05-25", Last: "2026-05-31"}}
+		if out, err := s.on(c.at).Outlook(c.edit); err != nil || !reflect.DeepEqual(out.Goals, c.want) {
+			t.Errorf("%s: %+v %v, want %+v", c.name, out.Goals, err, c.want)
+		}
+	}
+}
+
+func TestAnOutlookOfABudgetFarOffDoesNotCountEveryPeriodUntilThen(t *testing.T) {
+	for name, saving := range map[string]model.Cents{"no goals": 0, "a goal that saves for ever": 700} {
+		s := newSaver(t)
+		if saving > 0 {
+			s.goal(model.MaxBudget, "2026-03-09", saving)
+		}
+		began := time.Now()
+		out, err := s.on("2026-03-11 12:00").Outlook(adding(byHand("9999-05-13", 3000, model.Daily)))
+		if took := time.Since(began); err != nil || out.Goals != nil || took > 500*time.Millisecond {
+			t.Errorf("%s: %+v %v after %v", name, out.Goals, err, took)
 		}
 	}
 }

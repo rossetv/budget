@@ -147,8 +147,8 @@ type goalsAnswer struct {
 	Today      model.Date   `json:"today"`
 	Every      model.Length `json:"every"`
 	Next       model.Date   `json:"next"`           // the first day saving can start
-	Budget     *money       `json:"budget"`         // the next period's whole, of which saving may take all; null without one
-	NextBudget *money       `json:"nextBudget"`     // what of it can be spent once goals have taken from it
+	Budget     *money       `json:"budget"`         // the whole of the period from Next, of which saving may take all; null without one
+	NextBudget *money       `json:"nextBudget"`     // what can be spent of the very next period's once goals have taken from it
 	Extra      money        `json:"extra"`          // below 0 while the balance is short of what is saved
 	Saved      money        `json:"saved"`          // marked for goals
 	Saving     money        `json:"saving"`         // each period from Next on
@@ -306,7 +306,7 @@ func (t *tools) changed(ctx context.Context, c model.GoalChange) (goalChanged, e
 		return goalChanged{}, err
 	}
 	cur := page.Currency
-	out := goalChanged{Rate: goalRate(page.Rate), Extra: amount(page.Extra, cur), Next: page.First, Budget: moneyOf(page.Budget, cur), NextBudget: moneyOf(page.NextBudget, cur)}
+	out := goalChanged{Rate: goalRate(page.Rate), Extra: amount(page.Extra, cur), Next: page.First, Budget: moneyOf(page.NextWhole, cur), NextBudget: moneyOf(page.NextBudget, cur)}
 	if c.Before != nil {
 		g := goalOf(*c.Before, page)
 		out.Before = &g

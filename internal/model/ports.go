@@ -547,6 +547,9 @@ type GoalRules interface {
 	Due() GoalWrites
 	// Next gives the first day of the period after the one that holds that day, and its whole budget, nil when none is known.
 	Next() (first Date, budget *Cents)
+	// NextSaving gives the first period after that one that goals can still save from: its first day, its length and its
+	// whole budget, nil where none to come is known.
+	NextSaving() (first Date, every Length, budget *Cents)
 	// Split shares a period's budget among the goals that save in it, in the order they were added.
 	Split(first Date, budget Cents) []GoalMove
 	// Goal gives a goal's figures, without History and in no one's currency but its own.

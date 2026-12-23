@@ -118,13 +118,14 @@ type GoalsPage struct {
 	People     []Face     `json:"people"`
 	Categories []Category `json:"categories"`
 	Today      Date       `json:"today"`
-	Every      Length     `json:"every"`
+	Every      Length     `json:"every"` // of the period that begins on First
 	First      Date       `json:"first"` // the first day saving can start
 	// Then is where each of the two periods after First begins, from which the page dates a finish.
 	Then   [2]Date `json:"then"`
-	Budget *Cents  `json:"budget"` // the next period's whole, of which saving may take all; null without one
-	// NextBudget is what of Budget can be spent once goals have taken from it; null without a budget.
+	Budget *Cents  `json:"budget"` // the whole of that period's, of which saving may take all; null without one
+	// NextBudget is what can be spent of the very next period's budget once goals have taken from it; null without one.
 	NextBudget *Cents        `json:"nextBudget,omitempty"`
+	NextWhole  *Cents        `json:"-"`     // the budget that NextBudget is what is left of
 	Extra      Cents         `json:"extra"` // negative while the balance is below what is saved
 	Saved      Cents         `json:"saved"`
 	Saving     Cents         `json:"saving"` // what all goals save each period from the next one

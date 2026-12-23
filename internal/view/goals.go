@@ -141,7 +141,8 @@ func latestRate(g model.GoalLedger, id int64) (rate model.GoalRate) {
 // stopped is the rate that ends a goal's saving from the next period.
 func stopped(r model.GoalRules, id int64, resume model.Cents, every model.Length) model.GoalRate {
 	first, _ := r.Next()
-	return model.GoalRate{Goal: id, From: first, Resume: resume, Every: cmp.Or(every, r.Period(0).NextEvery, model.Weekly)}
+	_, next, _ := r.NextSaving()
+	return model.GoalRate{Goal: id, From: first, Resume: resume, Every: cmp.Or(every, next)}
 }
 
 // enough is shown, a step more where typed back it would come to less than own.
@@ -351,19 +352,20 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 	}
 	r, c := s.goalRules.GoalsDay(), s.conv
 	now := r.Now()
-	first, budget := r.Next()
+	first, whole := r.Next()
 	var spendable *model.Cents
-	if budget != nil {
-		rest := *budget
-		for _, m := range r.Split(first, *budget) {
+	if whole != nil {
+		rest := *whole
+		for _, m := range r.Split(first, *whole) {
 			rest -= m.Amount
 		}
 		spendable = &rest
 	}
 	start, then := coming(r)
+	_, every, budget := r.NextSaving()
 	page := model.GoalsPage{
 		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
-		Today: s.goalRules.Today(), Every: r.Period(0).NextEvery, First: start, Then: then, Budget: c.maybe(budget), NextBudget: c.maybe(spendable),
+		Today: s.goalRules.Today(), Every: every, First: start, Then: then, Budget: c.maybe(budget), NextBudget: c.maybe(spendable), NextWhole: c.maybe(whole),
 		Extra: c.cents(now.Extra), Saved: c.cents(now.Saved), Room: c.cents(r.Room(0)),
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
@@ -566,11 +568,10 @@ func (v *View) SuggestGoalPlan(ctx context.Context, p model.Person, ask model.Go
 		return model.GoalSuggestion{}, err
 	}
 	r, c := s.goalRules.GoalsDay(), s.conv
-	start, _ := coming(r)
-	_, budget := r.Next()
+	start, every, budget := r.NextSaving()
 	extra, room := r.Now().Extra, min(r.Room(0), price)
 	out := model.GoalSuggestion{
-		Currency: c.currency(s.own), Category: s.category(categoryRules, name, price), Every: r.Period(0).NextEvery, First: start,
+		Currency: c.currency(s.own), Category: s.category(categoryRules, name, price), Every: every, First: start,
 		Budget: c.maybe(budget), Room: c.cents(room), Extra: c.cents(extra),
 		BuyNow: s.meant(ask.Price, price, extra) <= extra, Options: []model.GoalOption{},
 	}
@@ -769,7 +770,8 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 				return w, &model.FieldError{Field: "saving", Message: "is too small"}
 			}
 			first, _ := r.Next()
-			w.Rates = []model.GoalRate{{From: first, Amount: amount, Every: r.Period(0).NextEvery}}
+			_, every, _ := r.NextSaving()
+			w.Rates = []model.GoalRate{{From: first, Amount: amount, Every: every}}
 		}
 		return w, nil
 	})
@@ -916,7 +918,7 @@ func (s goalSight) savingWrites(r model.GoalRules, g model.GoalLedger, goal mode
 	rate := latestRate(g, id)
 	paused := rate.Amount == 0 && rate.Resume > 0
 	set, every := cmp.Or(rate.Amount, rate.Resume), rate.Every
-	next := r.Period(0).NextEvery
+	_, next, _ := r.NextSaving()
 	room := rules.Most(r, id)
 	// One the next period takes nothing for, and with no room, can still be lowered: it takes no more for that.
 	if kept := r.Convert(rate.Amount, rate.Every, next); room == 0 && in.Amount != nil && *in.Amount < s.conv.cents(kept) {

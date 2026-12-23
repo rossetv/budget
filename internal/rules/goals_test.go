@@ -318,6 +318,22 @@ func TestAMatchedPeriodSavesOnceItsTransferShows(t *testing.T) {
 	}
 }
 
+func TestAFinishCountsThePeriodThatWaitsForItsTransferAtTheAmountItHas(t *testing.T) {
+	s := newSaver(t)
+	s.history = usual(t)
+	s.goal(6000, "2026-04-01", 2000)
+	finishes := func(at string, periods int, day model.Date) {
+		t.Helper()
+		if row, err := s.on(at).Goal(1); err != nil || row.Periods != periods || row.Finish != day {
+			t.Errorf("%s: in %d to %s %v, want %d to %s", at, row.Periods, row.Finish, err, periods, day)
+		}
+	}
+	finishes("2026-04-02 12:00", 3, "2026-04-15")
+	finishes("2026-04-04 12:00", 3, "2026-04-22")
+	s.rate(1, "2026-04-08", 4000, model.Weekly)
+	finishes("2026-04-02 12:00", 2, "2026-04-08")
+}
+
 func TestMoneyBelowWhatIsSavedShowsAsShortAndNothingGoesIn(t *testing.T) {
 	s := newSaver(t)
 	id := s.goal(90000, "", 0)

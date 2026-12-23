@@ -327,24 +327,28 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 	return out, nil
 }
 
-// goalsTake is what goals take, once the list is as edited, from the first period not before a day that they can
-// still save from: the current one only if it begins today, since a change leaves one already running alone.
+// goalsTake is what goals take, once the list is as edited, from the first period they save from that does not end
+// before a day: the current one only if it begins today or waits for its transfer, since a change leaves one already
+// running alone.
 func (r *Rules) goalsTake(from model.Date) *model.GoalsTake {
 	book := r.goals.asEdited(r.ledger)
 	then := book.at
 	if cur := then.whole[len(then.whole)-1]; cur.First == then.today && cur.First > book.settled {
 		book.settle(cur)
-		if taken := then.takenFrom(cur); taken != 0 && from <= cur.First {
+		if taken := then.takenFrom(cur); taken != 0 && from <= cur.Last {
 			return &model.GoalsTake{First: cur.First, Last: cur.Last, Budget: *cur.budget, Saving: taken}
 		}
 	}
-	start, _ := then.savingStart()
-	coming := then.coming(max(from, start))
-	p := coming[len(coming)-1]
-	if p.taken == 0 {
-		return nil
+	for p, moves := range then.savings() {
+		var taken model.Cents
+		for _, m := range moves {
+			taken += m.Amount
+		}
+		if taken != 0 && from <= p.Last {
+			return &model.GoalsTake{First: p.First, Last: p.Last, Budget: *p.budget, Saving: taken}
+		}
 	}
-	return &model.GoalsTake{First: p.First, Last: p.Last, Budget: *p.budget, Saving: p.taken}
+	return nil
 }
 
 func sameFigures(p, q period) bool {
