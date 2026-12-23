@@ -806,7 +806,8 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   position: relative;
   display: flex;
   align-items: baseline;
-  gap: 2px;
+  /* The field's ring reaches 4px out of it, and must not lie on the currency sign. */
+  gap: 10px;
   margin-top: 6px;
   font: 600 50px/1.15 var(--head);
   letter-spacing: -1px;
@@ -820,7 +821,7 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   min-width: 0;
   border: 0;
   background: none;
-  padding: 0;
+  padding: 0 6px;
   font: inherit;
   letter-spacing: inherit;
   font-variant-numeric: tabular-nums;
