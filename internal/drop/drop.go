@@ -116,26 +116,36 @@ func (l *Links) Make(person int64, purchase, was string) (address string, expire
 type refusal struct {
 	status        int
 	problem, next string
-	wait          int // seconds, for Retry-After
+	wait          int // seconds to wait first, said in the text too, as few senders are shown a header
 }
 
 func (r *refusal) Error() string { return r.problem }
+
+func (r *refusal) said() string {
+	if r.wait > 0 {
+		return fmt.Sprintf("%s Wait %d seconds, then %s", r.problem, r.wait, r.next)
+	}
+	return r.problem + " " + r.next
+}
+
+// tryAgain follows the seconds to wait.
+const tryAgain = "try the same link again."
 
 var (
 	errMethod   = &refusal{status: http.StatusMethodNotAllowed, problem: "This address takes only a POST.", next: "Send the file's bytes as the body of one POST."}
 	errDead     = &refusal{status: http.StatusNotFound, problem: "This link is unknown, used or expired.", next: "If the file may have arrived already, see with get_purchase whether the purchase has a receipt; if not, ask create_receipt_link for a new link."}
 	errNewer    = &refusal{status: http.StatusConflict, problem: "The purchase got another receipt since this link was made, so nothing was replaced.", next: "Skip this one and report it."}
-	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: "Wait for Retry-After, then try the same link again.", wait: 5}
-	errBusy     = &refusal{status: http.StatusServiceUnavailable, problem: "Too many files are arriving at once.", next: "Wait for Retry-After, then try the same link again.", wait: 5}
+	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: tryAgain, wait: 5}
+	errBusy     = &refusal{status: http.StatusServiceUnavailable, problem: "Too many files are arriving at once.", next: tryAgain, wait: 5}
 	errTooLarge = &refusal{status: http.StatusRequestEntityTooLarge,
 		problem: fmt.Sprintf("The file is too large: at most %d MiB, and a picture at most %d pixels a side.", receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide),
 		next:    "Send a smaller copy to the same link, or skip this receipt and report it."}
 	errKind   = &refusal{status: http.StatusUnsupportedMediaType, problem: "The file is not a whole JPEG, PNG or PDF.", next: "Send the right file to the same link, or skip this receipt and report it."}
 	errForm   = &refusal{status: http.StatusUnsupportedMediaType, problem: "The file came inside a form.", next: "Send its bytes alone as the body, to the same link."}
 	errEmpty  = &refusal{status: http.StatusBadRequest, problem: "No file came.", next: "Send the file's bytes as the body, to the same link."}
-	errSlow   = &refusal{status: http.StatusRequestTimeout, problem: "The file took too long to arrive.", next: "Try the same link again.", wait: 5}
+	errSlow   = &refusal{status: http.StatusRequestTimeout, problem: "The file took too long to arrive.", next: tryAgain, wait: 5}
 	errBroken = &refusal{status: http.StatusBadRequest, problem: "The file did not arrive whole.", next: "Try the same link again."}
-	errInside = &refusal{status: http.StatusInternalServerError, problem: "Something went wrong in the app.", next: "Wait for Retry-After, then try the same link again.", wait: 30}
+	errInside = &refusal{status: http.StatusInternalServerError, problem: "Something went wrong in the app.", next: tryAgain, wait: 30}
 )
 
 // lastTry takes the place of next once the link is spent.
@@ -159,7 +169,7 @@ func (l *Links) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out, no := l.take(w, r)
 	status, said := http.StatusOK, any(out)
 	if no != nil {
-		status, said = no.status, map[string]string{"error": no.problem + " " + no.next}
+		status, said = no.status, map[string]string{"error": no.said()}
 		if no.wait > 0 {
 			h.Set("Retry-After", strconv.Itoa(no.wait))
 		}

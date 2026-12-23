@@ -173,14 +173,14 @@ func TestWhileOneFileIsTakenAnotherWaitsAndThenFindsTheLinkUsed(t *testing.T) {
 	var first sync.WaitGroup
 	first.Go(func() { a.want(link, pdf, http.StatusOK, "") })
 	<-held
-	if a.want(link, pdf, http.StatusTooManyRequests, "the same link") == "" {
-		t.Error("it does not say how long to wait")
+	if wait := a.want(link, pdf, http.StatusTooManyRequests, "Wait 5 seconds, then try the same link again"); wait != "5" {
+		t.Errorf("Retry-After is %q", wait)
 	}
 	a.links.mu.Lock()
 	a.links.running = maxAtOnce
 	a.links.mu.Unlock()
-	if a.want(a.link("q"), pdf, http.StatusServiceUnavailable, "the same link") == "" {
-		t.Error("with every place taken it does not say how long to wait")
+	if wait := a.want(a.link("q"), pdf, http.StatusServiceUnavailable, "Wait 5 seconds, then try the same link again"); wait != "5" {
+		t.Errorf("with every place taken Retry-After is %q", wait)
 	}
 	close(hold)
 	first.Wait()
@@ -192,8 +192,8 @@ func TestAFailureInsideIsToldAsOneAndKeepsTheLinkAndItsPlace(t *testing.T) {
 	a := newApp(t)
 	link := a.link("purchase-7")
 	a.set(func() { a.fail = errors.New("the disk is full") })
-	if a.want(link, pdf, http.StatusInternalServerError, "the same link") == "" {
-		t.Error("it does not say how long to wait")
+	if wait := a.want(link, pdf, http.StatusInternalServerError, "Wait 30 seconds, then try the same link again"); wait != "30" {
+		t.Errorf("Retry-After is %q", wait)
 	}
 	a.set(func() { a.fail, a.broken = nil, true })
 	a.want(link, pdf, http.StatusInternalServerError, "the same link")
