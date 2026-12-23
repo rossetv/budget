@@ -277,7 +277,7 @@ export default async function goals(helpers) {
 
   const groups = (page) =>
     page.run(`Object.fromEntries([...document.querySelectorAll('.gl-panel section:not(.gl-offer)')].map((s) => [
-      s.querySelector('h3').textContent,
+      s.querySelector('h2').textContent,
       Object.fromEntries([...s.querySelectorAll('.gl-card')].map((c) => [c.querySelector('b').textContent, {
         pills: [...c.querySelectorAll('.gl-pill')].map((p) => p.textContent.trim()).join(', '),
         lane: !!c.querySelector('.gl-lane'),
@@ -306,6 +306,55 @@ export default async function goals(helpers) {
       expect(/^€[\d.]+ \/wk$/.test(Runway.Sofa?.pills), `a goal with no plan reads ${quoted(Runway.Sofa)}`);
       await openGoal(page, await named(dev, 'Garden shed'));
       await shows(page, '#sheet .gl-hist', 'Max');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals the page is read with its name and day, headings that follow, and each card’s target', async () => {
+      const page = await goalsPage(dev);
+      const { nodes } = await page.send('Accessibility.getFullAXTree');
+      const read = (role) => nodes.filter((n) => !n.ignored && n.role.value === role);
+      const headings = read('heading').map((n) => `${n.properties.find((p) => p.name === 'level').value.value} ${n.name.value}`);
+      expect(headings.join('|') === '1 Goals, all by 7 June 2027|2 Runway', `the headings are ${headings.join('|')}`);
+      const flags = await page.run(`[...document.querySelectorAll('.gl-card:has(.gl-flag) b')].map((b) => b.textContent)`);
+      expect(flags.includes('Washing machine'), `the cards with a flag are ${flags}`);
+      for (const { name: { value: name } } of read('button').filter((n) => / \/ €/.test(n.name.value))) {
+        const { target } = (await server(dev)).goals.find((g) => name.startsWith(g.name));
+        const wanted = flags.some((flag) => name.startsWith(flag)) ? `Target ${await page.run(`kit.day('${target}', { day: 'numeric', month: 'long', year: 'numeric' })`)}` : '';
+        expect(wanted ? name.endsWith(` ${wanted}`) : !name.includes('Target'), `a card is read ${name}`);
+      }
+      await finished(page);
+    });
+
+    await check('goals a ring is empty until something is saved', async () => {
+      const page = await mainPage(dev);
+      // As sharp as a phone: at one point to a pixel the round ends of an empty arc may not show.
+      await page.send('Emulation.setDeviceMetricsOverride', { ...phone, deviceScaleFactor: 3, mobile: true });
+      await addGoal(page, 'Kayak', 10000);
+      await toGoals(page);
+      // Whether the ring is blue at its top, where an arc begins.
+      const drawn = async (goal) => {
+        await still(page);
+        const ring = `document.querySelector('.gl-card[data-goal="${goal.id}"] .gl-ring')`;
+        await page.run(`${ring}.scrollIntoView({ block: 'center' })`);
+        const at = await page.run(`(({ left, top, width }) => ({ x: left + width / 2 - 3, y: top - 1 }))(${ring}.getBoundingClientRect())`);
+        const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { ...at, width: 6, height: 5, scale: 1 } });
+        return page.run(`(async () => {
+          const picture = await createImageBitmap(new Blob([Uint8Array.from(atob('${data}'), (c) => c.charCodeAt(0))]));
+          const canvas = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+          canvas.drawImage(picture, 0, 0);
+          const { data } = canvas.getImageData(0, 0, picture.width, picture.height);
+          return data.some((red, i) => i % 4 === 0 && data[i + 2] - red > 100);
+        })()`);
+      };
+      const kayak = await named(dev, 'Kayak');
+      expect(await drawn(await named(dev, 'Washing machine')), 'a goal with money has no arc');
+      expect(!(await drawn(kayak)), 'a goal with nothing saved has an arc');
+      await putElsewhere(page, kayak, 5000);
+      await page.run('budget.goals.load()');
+      await shows(page, `.gl-card[data-goal="${kayak.id}"]`, '€50');
+      expect(await drawn(kayak), 'the arc does not come with the money');
       await finished(page);
     });
   });

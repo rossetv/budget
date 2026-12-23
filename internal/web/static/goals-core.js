@@ -425,8 +425,10 @@
     const arc = svg.lastChild;
     const was = filled.get(key) ?? 0;
     filled.set(key, share);
-    vars(arc, { '--o': 1 - was });
-    if (was !== share) when(() => vars(arc, { '--o': 1 - share }));
+    // An arc of no length still shows its round ends, so for 0 it is moved past the start.
+    const offset = (part) => (part > 0 ? 1 - part : 1.1);
+    vars(arc, { '--o': offset(was) });
+    if (was !== share) when(() => vars(arc, { '--o': offset(share) }));
     return svg;
   }
 

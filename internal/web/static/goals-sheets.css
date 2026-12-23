@@ -826,8 +826,7 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   position: relative;
   display: flex;
   align-items: baseline;
-  /* The field's ring reaches 4px out of it, and must not lie on the currency sign. */
-  gap: 10px;
+  gap: 2px;
   margin-top: 6px;
   font: 600 50px/1.15 var(--head);
   letter-spacing: -1px;
@@ -835,13 +834,15 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-amtbox .unit {
   color: var(--mute);
 }
-/* Its height, corners and ring when focused stay the app's fields'. */
-.gl-sheet input.gl-amt {
+.gl-sheet input.gl-amt,
+.gl-sheet input.gl-amt:focus {
   width: 100%;
   min-width: 0;
   border: 0;
+  border-radius: 0;
   background: none;
-  padding: 0 6px;
+  box-shadow: none;
+  padding: 0;
   font: inherit;
   letter-spacing: inherit;
   font-variant-numeric: tabular-nums;
@@ -992,6 +993,13 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
 .gl-edit .field.tall input,
 .gl-edit .two .money input {
   width: 100%;
+}
+.gl-edit .two .field {
+  border-bottom: 1px solid var(--line);
+}
+/* The line under the last row goes on through the gap between two fields side by side. */
+.gl-edit .two {
+  background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat;
 }
 .gl-changed {
   margin: 12px 0 0;

@@ -341,7 +341,7 @@
   padding: 10px 0 8px;
   background: var(--paper);
 }
-.gl-rhead h3 {
+.gl-rhead h2 {
   margin: 0;
   font: 600 17px/24px var(--head);
 }
@@ -436,6 +436,10 @@
   background: var(--tint);
   scale: 0.985;
 }
+.gl-card:has(> .gl-head:is(:active, :focus-visible))::before,
+.gl-card:has(> .gl-head:is(:active, :focus-visible)) + .gl-card::before {
+  opacity: 0;
+}
 @media (hover: hover) {
   .gl-card:has(> .gl-head:hover),
   .gl-new:hover {
@@ -523,7 +527,7 @@
   .gl-when > .gl-owners:not(:has(> :nth-child(4))) {
     grid-area: 1 / 1 / span 2;
     align-self: center;
-    margin-right: 12px;
+    margin-right: 8px;
   }
 }
 @container gl-card (min-width: 400px) {
@@ -589,21 +593,19 @@
 
 .gl-owners {
   display: inline-flex;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
 }
 .gl-owners .av {
   width: 20px;
   height: 20px;
   font-size: 10px;
-  box-shadow: 0 0 0 2px var(--paper);
 }
 .gl-owners .av.sm {
   width: 28px;
   height: 28px;
   font-size: 12px;
-}
-.gl-owners .av + .av {
-  margin-left: -6px;
 }
 
 /* a ring that fills */
@@ -618,8 +620,8 @@
 .gl-arc {
   stroke: var(--blue);
   stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: var(--o, 1);
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: var(--o, 1.1);
   transition: stroke-dashoffset 1.1s var(--soft);
 }
 .gl-full .gl-arc {
@@ -851,7 +853,7 @@
   padding: 34px 20px 10px;
   text-align: center;
 }
-.gl-empty h3 {
+.gl-empty h2 {
   margin: 16px 0 14px;
   font: 600 20px var(--head);
 }

@@ -87,6 +87,9 @@
   const grid = (scale) =>
     h('.gl-grid', { 'aria-hidden': 'true' }, scale.ticks.map((t) => vars(h(`i${t.year ? '.gl-year' : ''}`), { '--x': `${t.x}%` })));
 
+  const flagged = (g, scale) => g.target >= G.data().today && g.target <= scale.end;
+  const inFull = (date) => day(date, { day: 'numeric', month: 'long', year: 'numeric' });
+
   // ---- what was last on show, so that a change can be seen moving
 
   let shown;
@@ -113,7 +116,7 @@
     const bar = barOf(kind, fill, { '--w': `${fx}%`, '--t': `${cut}%` });
     const end = vars(h(`span.gl-end${kind}`, f.kind === 'ready' && icons.tick()), { '--x': `${fx}%` });
     const gain = preview && f.kind === 'run' && vars(h('span.gl-end.gl-next'), { '--x': `${scale.x(preview)}%` });
-    const flag = g.target >= today && g.target <= scale.end && vars(h('span.gl-flag', flagPole()), { '--x': `${scale.x(g.target)}%` });
+    const flag = flagged(g, scale) && vars(h('span.gl-flag', flagPole()), { '--x': `${scale.x(g.target)}%` });
     const el = h('.gl-lane', grid(scale), bar, gain, end, flag);
 
     const was = shown.lanes.get(g.id);
@@ -339,7 +342,7 @@
   function nearCard(g, scale, of, how) {
     const f = finishOf(g);
     return h(
-      `.gl-card${g.target >= G.data().today && g.target <= scale.end ? '' : '.gl-flat'}`,
+      `.gl-card${flagged(g, scale) ? '' : '.gl-flat'}`,
       { 'data-goal': g.id, 'data-glide': `goal${g.id}` },
       head(
         g,
@@ -347,6 +350,7 @@
         h('span.gl-t', h('b', g.name), figures(g)),
         // One that only Extra could pay for has no day of its own: it could be had today.
         h('span.gl-when', dateEl(g, f.kind === 'ready' ? 'Today' : G.date(f.date), f.kind === 'ghost' ? '.approx' : ''), pills(g, f), sharedBy(g)),
+        flagged(g, scale) && h('span.sr', `Target ${inFull(g.target)}`),
       ),
       h('.gl-under', { 'aria-hidden': 'true' }, lane(g, scale, { ...how, preview: of?.g.id === g.id && of.after })),
     );
@@ -420,7 +424,7 @@
     // below, the top stands low.
     if (!price) {
       const cls = `${d.goals.length ? '.gl-alone' : ''}${d.goals.length && d.extra < 0 ? '.gl-neg' : ''}`;
-      return { title: 'Extra', sub: goals, parts: [h(`.gl-big.gl-sum${cls}`, bigMoney(d.extra))] };
+      return { title: 'Extra', name: 'Goals, extra', sub: goals, parts: [h(`.gl-big.gl-sum${cls}`, bigMoney(d.extra))] };
     }
     // Each goal Ready today counts against the same Extra, so they are done today only if it holds them all.
     const ready = near.filter((g) => finishOf(g).kind === 'ready');
@@ -445,6 +449,7 @@
     if (d.extra < 0) lines.push(line('Extra', money(d.extra), '.gl-neg'));
     return {
       title: latest ? 'All by' : 'Goals',
+      name: latest ? `Goals, all by ${inFull(latest)}` : 'Goals',
       sub: latest && inside.length < active.length ? `${inside.length} of ${goals}` : goals,
       parts: [h('.gl-big', big), h('.gl-total', { 'aria-hidden': 'true' }, total), h('dl.gl-lines', lines)],
     };
@@ -465,14 +470,15 @@
     }
   }
 
-  function top({ title, sub, parts }) {
+  function top({ title, name, sub, parts }) {
     page.title.textContent = title;
+    page.title.setAttribute('aria-label', name);
     page.sub.textContent = sub;
     page.figures.replaceChildren(...parts);
     fit();
   }
 
-  const heading = (title, extra) => h('.gl-rhead', { 'data-glide': title }, h('h3', title), extra);
+  const heading = (title, extra) => h('.gl-rhead', { 'data-glide': title }, h('h2', title), extra);
   const section = (title, cls, ...parts) => h(`section${cls}`, heading(title), parts);
   const newGoal = () =>
     h(
@@ -485,7 +491,7 @@
     h(
       '.gl-empty',
       h('.gl-lane.gl-demo', { 'aria-hidden': 'true' }, h('.gl-bar.gl-ghost'), h('span.gl-end.gl-ghost'), h('span.gl-flag', flagPole())),
-      h('h3', 'No goals yet'),
+      h('h2', 'No goals yet'),
       h('button.btn.main', { type: 'button', 'data-key': 'new', onclick: () => budget.goalSheets.add() }, h('span', 'New goal')),
     );
 
@@ -637,7 +643,9 @@
     const mine = page;
     if ((await G.read()) || page !== mine) return;
     page.panel.removeAttribute('aria-busy');
-    page.panel.replaceChildren(didNotLoad(G.failure(), firstRead));
+    const failed = didNotLoad(G.failure(), firstRead);
+    $('h3', failed).ariaLevel = 2;
+    page.panel.replaceChildren(failed);
   }
 
   // ---- changes, shown once no sheet is over them
