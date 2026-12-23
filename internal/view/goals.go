@@ -996,7 +996,8 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in 
 			return w, model.ErrPurchaseHidden
 		}
 		purchase, already := in.Purchase, goal.Bought != ""
-		if was := in.Was; was != nil && !(already && goal.Purchase == purchase) &&
+		asIs := already && goal.Purchase == purchase
+		if was := in.Was; was != nil && !asIs &&
 			(already != (was.State == model.GoalBought) || goal.Purchase != was.Purchase) {
 			return w, model.ErrChanged
 		}
