@@ -96,6 +96,12 @@ input.mv-day.bad,
   display: grid;
   place-items: center;
 }
+.mv-days {
+  margin: 10px 0 0;
+}
+.mv-days[hidden] {
+  display: none;
+}
 .mv-another {
   margin-top: 4px;
 }

@@ -544,7 +544,7 @@
     }
 
     // Once for all the pasted days that could be read the other way round.
-    const dayNote = h('p.hint', { role: 'status', hidden: true });
+    const dayNote = h('p.hint.mv-days', { role: 'status', hidden: true });
     function daysNote() {
       const found = rows.find((row) => row.twoWays)?.twoWays;
       dayNote.hidden = !found;
