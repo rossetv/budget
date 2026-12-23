@@ -159,6 +159,20 @@ export default async function assets({ withState, check, open, phone, finished, 
     });
   });
 
+  // Corrects the typed count in the sheet that has just been asked for, and saves it.
+  const countUnits = async (page, units) => {
+    const field = `document.querySelector('#sheet:not([hidden]) .panel.mv input[name=units]')`;
+    await page.until(`!!${field}`, 'the sheet of the count');
+    await page.run(`{ const input = ${field}; input.value = ${JSON.stringify(units)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+    await tap(page, 'button', 'Save', 'document');
+    await page.until(`document.getElementById('sheet').hidden`, 'the count to be saved');
+  };
+  // Keeps the holding at a typed price of 140.50, which gives its page a figure to change.
+  const pricedByHand = async (page, id) => {
+    const [status, body] = await ask(page, 'PUT', `/api/assets/${id}`, { kind: 'shares', name: 'Example Bond Fund', currency: 'EUR', units: 4200000000, price: 140500000 });
+    expect(status === 204, body);
+  };
+
   // Every read fails while cut_ is on, though saves still go through; failed_ holds the ones that did.
   const cutReads = (page) =>
     page.run(`(() => {
@@ -231,7 +245,8 @@ export default async function assets({ withState, check, open, phone, finished, 
       await on(page, 'asset', id);
       await shows(page, '42 units at €138.20, Tuesday’s close');
       expect(!(await text(page)).includes('Type its price yourself'), 'a price that comes is offered to be typed');
-      await type(page, 'input[name=units]', '10');
+      await tap(page, 'button.reg', 'Correct it');
+      await countUnits(page, '10');
       await shows(page, '€1,382.00');
       expect((await owned(page)).find((a) => a.id === id).units === 1000000000, 'the change was not kept');
       await tap(page, 'button.row', 'Who sees it');
@@ -264,23 +279,26 @@ export default async function assets({ withState, check, open, phone, finished, 
       await page.until(`!!budget.view.page`, 'the app');
       const id = await idOf(page, 'Example Bond Fund');
       const fund = async () => (await owned(page)).find((a) => a.id === id);
+      await pricedByHand(page, id);
       await on(page, 'asset', id);
-      await shows(page, '42 units at €138.20');
-      const elsewhere = { kind: 'shares', name: 'Example Bond Fund, renamed', currency: 'EUR', units: 4200000000, price: 140500000 };
-      const [status, body] = await ask(page, 'PUT', `/api/assets/${id}`, elsewhere);
+      await shows(page, '42 units at €140.50');
+      // Renamed and counted again on another device.
+      const byHand = { kind: 'shares', name: 'Example Bond Fund, renamed', currency: 'EUR', units: 4200000000, price: 140500000 };
+      let [status, body] = await ask(page, 'PUT', `/api/assets/${id}`, byHand);
       expect(status === 204, body);
-      const { price_day: day } = await fund();
-      await type(page, 'input[name=units]', '10');
-      await shows(page, '10 units at €140.50');
+      [status, body] = await ask(page, 'PUT', `/api/assets/${id}/count`, { units: 1100000000, day: '2027-02-01', dry: false });
+      expect(status === 200, body);
+      await type(page, 'input[name=price]', '150');
+      await shows(page, '11 units at €150.00');
       const now = await fund();
-      expect(now.units === 1000000000 && now.price === 140500000 && now.price_day === day && now.name === elsewhere.name, JSON.stringify(now));
+      expect(now.units === 1100000000 && now.price === 150000000 && now.name === byHand.name, JSON.stringify(now));
 
       await page.run(`{ const real = fetch; window.fetch = (url, options) => (options?.method === 'PUT' ? Promise.reject(new TypeError('gone')) : real(url, options)); }`);
-      await type(page, 'input[name=units]', '7');
-      await page.until(`!!top_().querySelector('input[name=units].bad')`, 'the field to be marked');
+      await type(page, 'input[name=price]', '7');
+      await page.until(`!!top_().querySelector('input[name=price].bad')`, 'the field to be marked');
       expect((await text(page)).includes('Not saved'), await text(page));
       await page.run('budget.reread().then(() => {})');
-      expect((await page.run(`top_().querySelector('input[name=units]').value`)) === '7', 'a reread took the number back');
+      expect((await page.run(`top_().querySelector('input[name=price]').value`)) === '7', 'a reread took the number back');
       await finished(page);
     });
   });
@@ -290,15 +308,16 @@ export default async function assets({ withState, check, open, phone, finished, 
       const page = await open(dev.address, phone);
       await page.until(`!!budget.view.page`, 'the app');
       const id = await idOf(page, 'Example Bond Fund');
-      const units = async () => (await owned(page)).find((a) => a.id === id).units;
+      const price = async () => (await owned(page)).find((a) => a.id === id).price;
+      await pricedByHand(page, id);
       await on(page, 'asset', id);
-      await shows(page, '42 units at €138.20');
+      await shows(page, '42 units at €140.50');
       await page.run(`{ const real = fetch; window.puts = 0; window.fetch = (url, options) => {
         if (options?.method !== 'PUT') return real(url, options);
         window.puts++;
         return window.offline ? Promise.reject(new TypeError('gone')) : real(url, options);
       }; }`);
-      const field = `top_().querySelector('input[name=units]')`;
+      const field = `top_().querySelector('input[name=price]')`;
       const marked = () => page.run(`${field}.classList.contains('bad') && !!${field}.closest('.field').querySelector('.wrong')`);
       // A browser fires no change for a field left as it was last committed, so none is sent unless asked for.
       const leave = (value, changes) =>
@@ -308,15 +327,15 @@ export default async function assets({ withState, check, open, phone, finished, 
           input.blur(); }`);
       const fail = async (value) => {
         await page.run('window.offline = true');
-        await type(page, 'input[name=units]', value);
-        await page.until(`!!top_().querySelector('input[name=units].bad')`, 'the field to be marked');
+        await type(page, 'input[name=price]', value);
+        await page.until(`!!top_().querySelector('input[name=price].bad')`, 'the field to be marked');
       };
 
       await fail('7');
       await page.run('window.offline = false');
       await leave('7');
-      await shows(page, '7 units at');
-      expect((await units()) === 700000000 && !(await marked()), 'the same number typed again was not saved');
+      await shows(page, '42 units at €7.00');
+      expect((await price()) === 7000000 && !(await marked()), 'the same number typed again was not saved');
 
       await fail('8');
       await page.run('window.puts = 0');
@@ -327,13 +346,13 @@ export default async function assets({ withState, check, open, phone, finished, 
       expect(await page.run(`document.activeElement !== ${field}`), 'the field that was left took the focus back');
       await page.run('window.offline = false');
       await leave(null);
-      await shows(page, '8 units at');
-      expect((await units()) === 800000000 && !(await marked()), 'leaving with nothing typed did not save');
+      await shows(page, '42 units at €8.00');
+      expect((await price()) === 8000000 && !(await marked()), 'leaving with nothing typed did not save');
 
       await fail('9');
       await page.run('window.offline = false; window.puts = 0');
       await leave('6', true);
-      await shows(page, '6 units at');
+      await shows(page, '42 units at €6.00');
       expect((await page.run('window.puts')) === 1, 'one leaving saved twice');
       await finished(page);
     });
