@@ -1000,10 +1000,6 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   font-weight: 500;
   color: var(--mute);
 }
-/* The question before removing pops a message of its own over its buttons, and the mark says it already. */
-#app:has(#sheet:not([hidden]) [role='alertdialog'] .gl-failed) > #toast {
-  display: none;
-}
 /* Above the button that stays in reach, or it would be out of sight under it. */
 .gl-buy > .gl-failed {
   position: sticky;

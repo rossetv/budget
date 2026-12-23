@@ -1196,17 +1196,22 @@
             await G.act('DELETE', `/${id}`, { was });
           } catch (failure) {
             const loaded = G.load();
+            // budget.ask says a failure in a toast of its own and closes on success, so a failed act never
+            // comes back to it: the mark says it.
+            const unsettled = new Promise(() => {});
             // Asked again, with what would go back by now.
-            if (failure.code === 'changed' && (await loaded) && G.goal(id) && button?.isConnected) {
+            if (failure.code === 'changed' && (await loaded) && G.goal(id) && button.isConnected) {
               remove(G.goal(id));
               const again = $('.btn.danger', budget.sheet);
               notSaved(failure, again, () => again.click());
-              throw failure;
+              return unsettled;
             }
             // Removed already, by someone else or by a first try that did get through.
             if (failure.code !== 'not-found' && !(await landed(loaded, () => !G.goal(id)))) {
-              if (button?.isConnected) notSaved(failure, button, () => button.click());
-              throw failure;
+              button.disabled = false;
+              if (button.isConnected) notSaved(failure, button, () => button.click());
+              else toast(`Not saved. ${failure.message}`);
+              return unsettled;
             }
           }
           G.load();
