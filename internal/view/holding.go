@@ -140,7 +140,7 @@ func (h holdingSight) own(l model.ShareLedger, f growth.Figures) model.OwnShares
 		Moves: []model.OwnMove{}, Line: []model.WorthPoint{}, Jumps: []model.Date{},
 	}
 	if l.CountedOn != "" {
-		own.Count = &model.TypedCount{Units: l.Counted, Day: l.CountedOn}
+		own.Count = &model.TypedCount{Units: l.Counted, Day: l.CountedOn, Covered: f.Covered}
 	}
 	for _, m := range slices.Backward(f.Moves) {
 		own.Moves = append(own.Moves, model.OwnMove{

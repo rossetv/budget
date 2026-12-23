@@ -30,6 +30,9 @@ type Input struct {
 	Today    model.Date
 }
 
+// rest is less than a thousandth of a unit, a broker's rounding rather than shares still to be dated.
+const rest = model.Units(1e5)
+
 // Figures of one holding. A nil figure is one that cannot be known.
 type Figures struct {
 	Held, Dated, Undated model.Units // today
@@ -42,6 +45,8 @@ type Figures struct {
 	DatedWorth, UndatedWorth *model.Cents
 	Made                     *model.Cents // by sales, on the units whose cost is known
 	Provisional              bool         // units with no date remain, so dating them may change figures
+	// Covered says the purchases account for the typed count, so that dropping it loses no units.
+	Covered bool
 
 	Moves  []Move   // in the order they are taken
 	Years  []Period // the last 12 months, this year so far, then earlier years, newest first
@@ -107,6 +112,9 @@ func Work(in Input) (Figures, error) {
 		Moves: w.moves(), Line: w.line(), Jumps: w.jumps(),
 		Years: w.years(), Months: w.months(),
 	}
+	// Judged at the end of the count day: a later sale can empty the undated units that the count alone holds.
+	bought := slices.ContainsFunc(h.moves, func(t taken) bool { return t.lot != nil })
+	f.Covered = in.Ledger.CountedOn != "" && bought && in.Ledger.Counted-h.at(in.Ledger.CountedOn).dated < rest
 	if w.latest != nil {
 		worth, dated := w.cents(worthOf(f.Held, w.latest.Price, w.Currency)), worthOf(f.Dated, w.latest.Price, w.Currency)
 		datedWorth := w.cents(dated)

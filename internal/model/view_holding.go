@@ -71,6 +71,8 @@ type OwnShares struct {
 type TypedCount struct {
 	Units Units `json:"units"`
 	Day   Date  `json:"day"`
+	// Covered says the purchases account for the count, so that it can be dropped; given out, never read.
+	Covered bool `json:"covered"`
 }
 
 // OwnMove is a purchase or a sale with what has come of it.

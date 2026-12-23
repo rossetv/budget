@@ -335,6 +335,28 @@ func TestAMoveOnTheCountDayIsInTheCount(t *testing.T) {
 	check(t, "in count", f.Moves[0].InCount, true)
 }
 
+func TestACountIsCoveredOnlyByPurchasesStillHeldAtTheEndOfItsDay(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		counted model.Units
+		moves   []model.ShareMove
+		covered bool
+	}{
+		{"bought and sold after the count day", 10 * one,
+			[]model.ShareMove{buy("2026-02-02", 10*one, 100, 0), sell("2026-02-03", 10*one, 100, 0)}, false},
+		{"sold with no purchase", 42 * one, []model.ShareMove{sell("2026-02-02", 42*one, 100, 0)}, false},
+		{"dated in full", 20 * one, []model.ShareMove{buy("2026-02-01", 20*one, 100, 0)}, true},
+		{"dated in full, sold later", 20 * one,
+			[]model.ShareMove{buy("2026-01-05", 20*one, 100, 0), sell("2026-02-02", 20*one, 100, 0)}, true},
+		{"short by a broker's rounding", one, []model.ShareMove{buy("2026-01-05", one-rest+1, 100, 0)}, true},
+		{"short by more", one, []model.ShareMove{buy("2026-01-05", one-rest, 100, 0)}, false},
+		{"a count of nothing and no purchase", 0, nil, false},
+	} {
+		l := model.ShareLedger{Counted: c.counted, CountedOn: "2026-02-01", Moves: c.moves}
+		check(t, c.name, work1(t, Input{Ledger: l, Currency: eur, Today: "2026-03-01"}).Covered, c.covered)
+	}
+}
+
 func TestGrowthAYearShowsFromExactlyOneYearAfterThePurchase(t *testing.T) {
 	f := work1(t, Input{
 		Ledger:   model.ShareLedger{Moves: []model.ShareMove{buy("2025-03-01", one, 100, 0), buy("2025-03-02", one, 100, 0)}},

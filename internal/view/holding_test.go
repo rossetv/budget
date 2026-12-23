@@ -569,3 +569,18 @@ func TestAHoldingsChangedPurchaseSaysItIsInTheCount(t *testing.T) {
 		t.Errorf("got %s", h.json(c))
 	}
 }
+
+func TestAHoldingSaysWhetherItsPurchasesCoverTheCount(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	for _, c := range []struct {
+		bought model.Units
+		want   string
+	}{{20 * unit, `"count":{"units":4200000000,"day":"2027-04-10","covered":false}`},
+		{22 * unit, `"count":{"units":4200000000,"day":"2027-04-10","covered":true}`}} {
+		h.add(id, buy("2026-04-01", c.bought, 7_000_000))
+		if got := h.json(h.page(h.alex, id)); !strings.Contains(got, c.want) {
+			t.Errorf("page = %s, want %s", got, c.want)
+		}
+	}
+}
