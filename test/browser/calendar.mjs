@@ -304,6 +304,12 @@ export default async function calendar(helpers) {
         ['07012027', '2027-01-07'],
         ['01/02/2027', '2027-02-01'],
         ['2027-01-08', '2027-01-08'],
+        ['5th Jan', '2027-01-05'],
+        ['Jan 6th', '2027-01-06'],
+        ['1st may 2028', '2028-05-01'],
+        ['Fri 5 Jan 2027', '2027-01-05'],
+        ['Tuesday 5 January 2027', '2027-01-05'],
+        ['2027-01-08', '2027-01-08'],
       ]) {
         await typeIn(typed);
         await page.until(`!document.querySelector('.cal') || document.querySelector('.cal .bad')`, `an answer to ${typed}`);
@@ -317,6 +323,196 @@ export default async function calendar(helpers) {
         await pressKey(page, 'Escape');
         await pressKey(page, 'Escape');
       }
+      await finished(page);
+    });
+
+    // ---- pressed twice, held, and again on its way out
+
+    const FIRST = `document.querySelector('button[name=first]')`;
+    const focusedName = (page) => page.run(`document.activeElement.name || document.activeElement.className || document.activeElement.tagName`);
+    const doubleAt = async (page, [x, y]) => {
+      for (const clickCount of [1, 2]) {
+        for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
+      }
+    };
+    const middle = (page, find) => page.run(`(({ left, top, width, height }) => [left + width / 2, top + height / 2])(${find}.getBoundingClientRect())`);
+
+    await check('calendar the keys work after a double click, on the field to open it and outside to close it', async () => {
+      const page = await at(dev, computer, PLACES['New budget'], true);
+      await doubleAt(page, await middle(page, FIRST));
+      await still(page);
+      expect((await onDay(page)) === 'Wednesday 23 December 2026', `opened, the focus is on ${await focusedName(page)}`);
+      await doubleAt(page, [300, 400]);
+      await gone(page);
+      expect((await focusedName(page)) === 'first', `closed, the focus is on ${await focusedName(page)}`);
+      await finished(page);
+    });
+
+    await check('calendar Enter held down opens it and no more, and on a day takes that and no more', async () => {
+      const page = await at(dev, computer, PLACES['New budget']);
+      const hold = async () => {
+        for (const autoRepeat of [false, true]) {
+          await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat });
+          await pause(60);
+        }
+        await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      };
+      await page.run(`${FIRST}.focus()`);
+      await hold();
+      expect(await isOpenAt(page), 'held on the field, it took a day');
+      await pressKey(page, 'ArrowRight');
+      await hold();
+      expect(!(await isOpenAt(page)) && (await page.run(`${FIRST}.value`)) === '2026-12-24', 'held on a day, it opened again');
+      await finished(page);
+    });
+
+    await check('calendar a second day pressed while it closes changes nothing', async () => {
+      const page = await at(dev, phone, PLACES['New budget'], true);
+      await opened(page);
+      const [one, two] = [await middle(page, cell('Thursday 10 December 2026')), await middle(page, cell('Friday 11 December 2026'))];
+      await clickAt(page, ...one);
+      await clickAt(page, ...two);
+      expect(await isOpenAt(page), 'it had gone before the second press');
+      await gone(page);
+      expect((await page.run(`${FIRST}.value`)) === '2026-12-10', `it holds ${await page.run(`${FIRST}.value`)}`);
+      await finished(page);
+    });
+
+    await check('calendar a day long ago is taken where the field has no first day', async () => {
+      const page = await at(dev, computer, PLACES['New budget']);
+      await page.run(`${FIRST}.focus()`);
+      await typeDay(page, '31/12/1899');
+      expect((await page.run(`${FIRST}.value`)) === '1899-12-31', `it says ${quoted(await refusal(page))}`);
+      await finished(page);
+    });
+
+    await check('calendar no day is ringed for one typed that there is not', async () => {
+      const page = await at(dev, computer, PLACES['New budget']);
+      await page.run(`${FIRST}.focus()`);
+      const ringed = () => page.run(`[...document.querySelectorAll('.cal-cell')].filter((e) => getComputedStyle(e.firstChild).outlineStyle === 'solid').map((e) => e.ariaLabel).join()`);
+      await pressKey(page, '3');
+      await page.send('Input.insertText', { text: '0' });
+      expect((await ringed()) === 'Wednesday 30 December 2026', `for 30 there is a ring on ${await ringed()}`);
+      await page.send('Input.insertText', { text: ' feb' });
+      await pressKey(page, 'Enter');
+      expect((await refusal(page)) === 'Not a date' && !(await ringed()), `for 30 feb there is a ring on ${await ringed()}`);
+      await pressKey(page, 'Escape');
+      expect((await onDay(page)) === 'Wednesday 23 December 2026', `the keys start again from ${await onDay(page)}`);
+      await finished(page);
+    });
+
+    for (const size of [{ width: 768, height: 1024 }, computer]) {
+      await check(`calendar it ends where the form does on Plan at ${size.width} wide`, async () => {
+        const page = await at(dev, size, PLACES.Plan);
+        await opened(page);
+        const [form, card] = [await box(page, `top_().querySelector('form')`), await box(page, `document.querySelector('.cal-card')`)];
+        expect(card.right === form.right, `the form ends at ${form.right}, the calendar at ${card.right}`);
+        await finished(page);
+      });
+    }
+
+    // ---- low windows, for a finger
+
+    // The colours at these points of what is seen.
+    async function colours(page, points) {
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+      return page.run(`(async () => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${data}'), (c) => c.charCodeAt(0))]));
+        const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        canvas.drawImage(image, 0, 0);
+        return ${quoted(points)}.map(([x, y]) => [...canvas.getImageData(x, y, 1, 1).data].slice(0, 3).join());
+      })()`);
+    }
+    const byFinger = async (page, { width, height }) => {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    };
+    const turn = async (page, size) => {
+      await byFinger(page, size);
+      await page.until(`innerWidth === ${size.width} && innerHeight === ${size.height}`, 'the turn');
+      await page.run('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+      await still(page);
+    };
+    // Its field is whole and clear of it, its days are as large as a finger, and beside it is the dimmed page alone.
+    async function stands(page, { width, height }) {
+      const seen = await page.run(`(() => {
+        const [field, card, grid] = [${visible}, document.querySelector('.cal-card'), document.querySelector('.cal-grid')].map((e) => e.getBoundingClientRect());
+        const day = document.querySelector('.cal-cell').getBoundingClientRect();
+        return {
+          coarse: matchMedia('(pointer: coarse)').matches,
+          field: [field.left, field.top, field.right, field.bottom].map(Math.round),
+          card: [card.left, card.top, card.right, card.bottom].map(Math.round),
+          apart: field.bottom <= card.top || field.top >= card.bottom || field.right <= card.left || field.left >= card.right,
+          inside: field.top >= 0 && field.left >= 0 && field.bottom <= innerHeight && card.top >= 0 && card.bottom <= innerHeight && grid.bottom <= card.bottom,
+          day: [day.width, day.height],
+        };
+      })()`);
+      const at = `at ${width}x${height}`;
+      expect(seen.coarse, `no finger ${at}`);
+      expect(seen.apart && seen.inside, `${at} the field is at ${seen.field} and the calendar at ${seen.card}`);
+      expect(Math.min(...seen.day) >= 44, `${at} a day is ${seen.day}`);
+      if ((width >= 760 && height >= 560) || seen.card[2] - seen.card[0] === width) return;
+      const beside = await colours(page, [[3, height - 3], [width - 3, height - 3]]);
+      // White under the cover, a little darker where the calendar's shadow falls.
+      expect(beside.every((colour) => colour.split(',').every((part, i) => Math.abs(part - [114, 115, 120][i]) < 6)), `${at} beside it is ${beside.join(' and ')}`);
+    }
+    for (const place of ['Edit', 'New budget', 'Plan']) {
+      await check(`calendar it stands clear of its field in low windows on ${place}, with nothing showing through`, async () => {
+        const page = await at(dev, phone, PLACES[place]);
+        for (const size of [{ width: 844, height: 390 }, { width: 568, height: 320 }, { width: 600, height: 500 }, { width: 600, height: 960 }, { width: 1024, height: 690 }, { width: 780, height: 570 }]) {
+          await turn(page, size);
+          await page.run(`${visible}.scrollIntoView({ block: 'end' })`);
+          await opened(page);
+          await stands(page, size);
+          await pressKey(page, 'Escape');
+        }
+        await finished(page);
+      });
+    }
+
+    await check('calendar it finds its place again as the phone is turned, and leaves the page as it was', async () => {
+      const page = await at(dev, phone, PLACES.Edit);
+      const was = await box(page, visible);
+      await opened(page);
+      for (const size of [{ width: 844, height: 390 }, phone, { width: 667, height: 375 }, phone]) {
+        await turn(page, size);
+        await stands(page, size);
+      }
+      await pressKey(page, 'Escape');
+      await gone(page);
+      await still(page);
+      expect(quoted(await box(page, visible)) === quoted(was), `the field was at ${quoted(was)} and is at ${quoted(await box(page, visible))}`);
+      await finished(page);
+    });
+
+    await check('calendar the finish of a goal is whole beside it on a small phone on its side', async () => {
+      const size = { width: 667, height: 375 };
+      const page = await at(dev, size, PLACES['New goal']);
+      await byFinger(page, size);
+      await page.run(`${visible}.set('2028-09-27')`);
+      await opened(page);
+      await stands(page, size);
+      const shown = await page.run(`(({ textContent, scrollWidth, clientWidth }) => [textContent, scrollWidth <= clientWidth].join())(${visible}.querySelector('.shown'))`);
+      expect(/27 Sep.* 2028,true$/.test(shown), `the field shows ${shown}`);
+      await finished(page);
+    });
+
+    await check('calendar the days scroll under a finger where they have no room, and the one the keys are on shows', async () => {
+      const size = { width: 568, height: 320 };
+      const page = await at(dev, size, PLACES['New budget'], true);
+      await byFinger(page, size);
+      await opened(page);
+      const shows = (label) => page.run(`(() => { const [day, grid] = [${cell(label)}, document.querySelector('.cal-grid')].map((e) => e.getBoundingClientRect()); return day.top >= grid.top + 28 && day.bottom <= grid.bottom; })()`);
+      expect(await shows('Wednesday 23 December 2026'), 'the day it holds is not in sight');
+      const { left, right, bottom } = await box(page, `document.querySelector('.cal-grid')`);
+      const scrolled = () => page.run(`document.querySelector('.cal-grid').scrollTop`);
+      const from = await scrolled();
+      await drag(page, along((left + right) / 2, bottom - 90, 0, 80));
+      await page.until(`document.querySelector('.cal-grid').scrollTop < ${from}`, 'the days to scroll');
+      expect(await isOpenAt(page), 'scrolling the days closed it');
+      await pressKey(page, 'End');
+      await pressKey(page, 'ArrowUp');
+      expect(await shows('Sunday 20 December 2026'), 'the day the keys went to is not in sight');
       await finished(page);
     });
   }, '2026-12-23');

@@ -13,6 +13,7 @@
   const { $, $$, h, vars, icons, move, spring, shake, day, addDays, daysBetween, EASE } = kit;
   const app = $('#app');
   const wide = () => app.clientWidth >= 760 && app.clientHeight >= 560;
+  const byFinger = () => matchMedia('(pointer: coarse)').matches;
 
   const FULL = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
   const SHORT = { day: 'numeric', month: 'short', year: 'numeric' };
@@ -31,10 +32,14 @@
       .join('-');
 
   const MONTHS = Array.from({ length: 12 }, (_, i) => day(dayIn(i + 24000, 1), { month: 'long' }).toLowerCase());
-  // The day typed as 24, 24/3, 24 mar, mar 24, 24/3/27, 24032027, 20270324 or 2027-03-24, or '' while it is none. With
-  // its month or year left out it is the next such day from today on that can be picked, else the last one before.
+  const WEEKDAYS = Array.from({ length: 7 }, (_, i) => day(addDays(MONDAY, i), { weekday: 'long' }).toLowerCase());
+  const isWeekday = (word) => word.length > 2 && WEEKDAYS.some((name) => name.startsWith(word));
+  // The day typed as 24, 24/3, 24 mar, mar 24, 24/3/27, 24032027, 20270324 or 2027-03-24, or '' while it is none. A
+  // weekday, and the ending of 24th, are passed over. With its month or year left out it is the next such day from today
+  // on that can be picked, else the last one before.
   function typedDay(text, today, can) {
-    let parts = text.toLowerCase().match(/\d+|[a-z]+/g) || [];
+    const words = text.toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1');
+    let parts = (words.match(/\d+|[a-z]+/g) || []).filter((part) => !isWeekday(part));
     // A year of these centuries and then a month is never a day and then a month.
     const run = /^((?:19|20)\d\d)(0[1-9]|1[0-2])(\d\d)$|^(\d\d)(\d\d)(\d\d|\d{4})$/;
     if (parts.length === 1) parts = parts[0].match(run)?.slice(1).filter(Boolean) || parts;
@@ -83,6 +88,8 @@
     new ResizeObserver(fit).observe(field);
     // Typing a day on the field itself opens the calendar with it.
     field.addEventListener('keydown', (e) => {
+      // Enter still held from the day it took would open it again.
+      if (e.key === 'Enter' && e.repeat) return e.preventDefault();
       if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === 'ArrowDown' || TYPED.test(e.key))) return;
       e.preventDefault();
       open(e.key === 'ArrowDown' ? '' : e.key);
@@ -105,13 +112,13 @@
   };
 
   function calendar(field, label, options, typed, picked) {
-    const { today, min = '1900-01-01', max = '9999-12-31', clear = !!field.value } = options;
+    const { today, min = '0001-01-01', max = '9999-12-31', clear = !!field.value } = options;
     const low = dayIn(monthOf(min), 1);
     const high = dayIn(monthOf(max), 31);
     const holds = field.value;
     const can = (of) => of >= min && of <= max;
-    let at = [holds || today, max].sort()[0]; // the day the keys are on
-    if (at < min) at = min;
+    const start = [[holds || today, max].sort()[0], min].sort()[1];
+    let at = start; // the day the keys are on
     let view = 'days';
 
     const title = h('span');
@@ -151,8 +158,11 @@
     // The second press of a double one, which lands here once the first has opened it, is passed over.
     const cover = h('.cal-cover', { onclick: (e) => e.detail < 2 && close() });
     const layer = h('.cal', cover, card);
+    // Neither the cover nor anything on its way out takes the focus from where it is.
+    layer.addEventListener('mousedown', (e) => (e.target === cover || leaving === layer) && e.preventDefault());
 
     function pick(to) {
+      if (leaving === layer) return;
       close();
       picked(to);
     }
@@ -273,7 +283,13 @@
       names.hidden = view !== 'days';
       if (frames) move(page, frames, { duration: 260 });
       caption();
+      reveal();
       if (focused) focusDay();
+    }
+    // Where the weeks scroll, the one the keys are on is brought into sight, with a part of the next to say there is more.
+    function reveal() {
+      const { offsetTop: top, offsetHeight: height } = $('[tabindex="0"]', page).parentNode;
+      grid.scrollTop = clamp(grid.scrollTop, top + height + 18 + names.offsetHeight - grid.clientHeight, top - 18);
     }
     function caption() {
       const said = {
@@ -337,6 +353,7 @@
       left.page.inert = true;
       put(slid + way * (pages.clientWidth + GAP));
       caption();
+      reveal();
     }
     const pull = (y) => (card.style.transform = y ? `translateY(${y}px)` : '');
 
@@ -353,7 +370,7 @@
       if (!hold.as) {
         if (Math.hypot(dx, dy) < 7) return;
         const isSideways = Math.abs(dx) > Math.abs(dy) * 1.2;
-        if (!isSideways && wide()) return (hold = null);
+        if (!isSideways && (isAt || (layer.classList.contains('cal-rolls') && grid.contains(e.target)))) return (hold = null);
         dragged = true;
         rest();
         // What the last drag left on its way in the other direction is put in its place.
@@ -427,10 +444,19 @@
     const read = () => typedDay(entry.value, today, can);
     function follow() {
       const to = read();
+      entry.classList.toggle('cal-none', !to || !can(to));
       if (to < low || to > high || to === at) return;
       view = 'days';
       at = to;
       draw();
+    }
+    // To the days, from the first again where what was typed is none of them.
+    function stopTyping() {
+      if (entry.classList.contains('cal-none')) {
+        at = start;
+        draw();
+      }
+      focusDay();
     }
     // Why a day typed is not taken, or '' once it is changed.
     function refuse(why) {
@@ -464,7 +490,7 @@
       if (typing) {
         if (e.key === 'ArrowDown') {
           done();
-          focusDay();
+          stopTyping();
         } else if (e.key === 'Enter') {
           done();
           const to = read();
@@ -474,6 +500,8 @@
         }
         return;
       }
+      // Held down since the calendar opened, or since a month was chosen.
+      if (e.key === 'Enter' && e.repeat && grid.contains(e.target)) return done();
       if (TYPED.test(e.key)) {
         done();
         return startTyping(e.key);
@@ -506,56 +534,107 @@
       e.preventDefault();
       e.stopPropagation();
       if (entry.hidden) close();
-      else focusDay();
+      else stopTyping();
     };
 
     // ---- opening and closing
 
     const beneath = field.closest('.panel, .screen');
-    let raised = null; // holds what lies beneath up while the calendar would else cover its field
-    function raise(by) {
-      const [x, y = '0px'] = getComputedStyle(beneath).translate.replace('none', '0px').split(' ');
-      const to = { translate: `${x} calc(${y} - ${by}px)` };
-      raised = move(beneath, [{ translate: `${x} ${y}` }, to], { duration: 420, easing: EASE, fill: 'both' });
+    const scroller = field.closest('.sheet-body, .screen');
+    const { scrollTop } = scroller;
+    const box = (el) => el.getBoundingClientRect();
+    let isAt = false; // at its field, and not along the bottom
+    let raised = null; // holds what lies beneath up, or narrow, while the calendar would else cover its field
+    function raise(by, was, turned) {
+      const { translate, paddingRight } = getComputedStyle(beneath);
+      const [x, y = '0px'] = translate.replace('none', '0px').split(' ');
+      const frames = [
+        { translate: `${x} ${y}`, paddingRight: was },
+        { translate: `${x} calc(${y} - ${by}px)`, paddingRight },
+      ];
+      raised = move(beneath, frames, { duration: turned ? 0 : 420, easing: EASE, fill: 'both' });
     }
-    // At the field on a computer, over or under it as there is room; along the bottom on a phone.
-    function place() {
+    // At the field on a computer. Along the bottom on a phone, and where a finger would find the days there too small.
+    function place(turned) {
       raised?.cancel();
       raised = null;
-      const isWide = wide();
-      layer.classList.toggle('cal-at', isWide);
-      card.style.removeProperty('--week');
-      const [room, of, sheet] = [app, field, field.closest('.panel') || app].map((el) => el.getBoundingClientRect());
-      const [edge, gap] = [12, isWide ? 8 : 12];
-      const bottom = room.height - (isWide ? edge : 0);
+      beneath.style.paddingRight = '';
+      if (!isAt) scroller.scrollTop = scrollTop;
+      ['--week', '--rolls'].forEach((name) => card.style.removeProperty(name));
+      layer.classList.remove('cal-side', 'cal-low', 'cal-rolls');
+      isAt = wide();
+      layer.classList.toggle('cal-at', isAt);
+      if (isAt && !atField()) {
+        isAt = false;
+        layer.classList.remove('cal-at');
+      }
+      if (!isAt) alongBottom(!!turned);
+      reveal();
+    }
+    // Over or under the field as there is room, or false where there is not enough for a finger.
+    function atField() {
+      const [room, of] = [app, field].map(box);
+      const [edge, gap] = [12, 8];
+      const bottom = room.height - edge;
       const under = of.bottom - room.top + gap;
       const free = Math.max(bottom - under, of.top - room.top - gap - edge);
-      // In a low window its six weeks of 44 give way first.
-      if (isWide && card.offsetHeight > free) vars(card, { '--week': `${clamp(Math.floor(44 - (card.offsetHeight - free) / 6), 34, 44)}px` });
+      if (card.offsetHeight > free) {
+        if (byFinger()) return false;
+        // In a low window its six weeks of 44 give way first.
+        vars(card, { '--week': `${clamp(Math.floor(44 - (card.offsetHeight - free) / 6), 34, 44)}px` });
+      }
       const [width, height] = [card.offsetWidth, card.offsetHeight];
       const over = of.top - room.top - gap - height;
-      const isOver = isWide && under + height > bottom && over >= edge;
+      const isOver = under + height > bottom && over >= edge;
       // How far the field has to rise to stand clear of the calendar, as far as it can.
       let rise = isOver ? 0 : clamp(under + height - bottom, 0, Math.max(0, of.top - room.top - edge));
-      if (rise && isWide && beneath.matches('.screen')) {
+      if (rise && beneath.matches('.screen')) {
         // Raised, a whole page would show what is behind it, which on a computer the calendar does not cover.
         const was = beneath.scrollTop;
         beneath.scrollTop += rise;
         rise = beneath.scrollTop - was;
-      } else if (rise) raise(rise);
-      if (!isWide) return;
-      const isLeft = of.left + width <= sheet.right - edge;
+      } else if (rise) raise(rise, getComputedStyle(beneath).paddingRight);
+      const panel = field.closest('.panel');
+      const end = panel ? box(panel).right - edge : box(field.closest('form') || app).right;
+      const isLeft = of.left + width <= end;
       vars(card, {
         '--x': `${clamp((isLeft ? of.left : of.right - width) - room.left, edge, room.width - edge - width)}px`,
         '--y': `${isOver ? over : Math.min(under - rise, bottom - height)}px`,
         '--from': `${isLeft ? '0%' : '100%'} ${isOver ? '100%' : '0%'}`,
       });
+      return true;
+    }
+    // Under the field, which rises for it. In a window too low for both it stands beside it, and in one too narrow for
+    // that as well its weeks scroll.
+    function alongBottom(turned) {
+      const [gap, side, least] = [12, 340, 320];
+      const room = box(app);
+      const { paddingRight } = getComputedStyle(beneath);
+      let free = room.height - field.offsetHeight - 2 * gap;
+      const isBeside = card.offsetHeight > free && room.width - side >= least;
+      if (isBeside) {
+        layer.classList.add('cal-side');
+        beneath.style.paddingRight = `calc(${paddingRight} + ${side}px + env(safe-area-inset-right))`;
+        free = room.height - 8;
+      }
+      if (card.offsetHeight > free) layer.classList.add('cal-low');
+      const over = card.offsetHeight - free;
+      if (over > 0) {
+        vars(card, { '--rolls': `${Math.max(116, grid.offsetHeight - over)}px` });
+        layer.classList.add('cal-rolls');
+      }
+      field.scrollIntoView({ block: 'nearest' });
+      const of = box(field);
+      const under = of.bottom - room.top + gap + card.offsetHeight - room.height;
+      const rise = isBeside ? 0 : clamp(under, 0, Math.max(0, of.top - room.top - gap));
+      vars(beneath, { '--rise': `${rise}px` });
+      if (rise || isBeside) raise(rise, paddingRight, turned);
     }
     // The field can leave the page beneath an open calendar, with the sheet it is in.
     const watch = new MutationObserver(() => {
       if (!field.isConnected || field.closest('[data-leaving]')) close();
     });
-    const away = () => (wide() ? { opacity: 0, transform: 'scale(.94)' } : { transform: 'translateY(105%)' });
+    const away = () => (isAt ? { opacity: 0, transform: 'scale(.94)' } : { transform: 'translateY(105%)' });
     function close() {
       if (!shut) return;
       shut = null;
@@ -567,16 +646,18 @@
       field.focus({ preventScroll: true });
       rest();
       if (raised) {
-        const { translate } = getComputedStyle(beneath);
+        const { translate, paddingRight } = getComputedStyle(beneath);
         raised.cancel();
-        move(beneath, [{ translate }, {}], { duration: 340, easing: EASE });
+        beneath.style.paddingRight = '';
+        move(beneath, [{ translate, paddingRight }, {}], { duration: 340, easing: EASE });
       }
+      if (!isAt) scroller.scrollTop = scrollTop;
       // It takes the presses until it has gone, or a second one would land on what lies beneath.
       leaving = layer;
       const { opacity, transform } = getComputedStyle(card);
       const out = { duration: 200, easing: 'ease-out', fill: 'both' };
       const gone = [
-        move(card, [{ opacity, transform }, { opacity, ...away() }], { ...out, ...(!wide() && { duration: 340, easing: EASE }) }),
+        move(card, [{ opacity, transform }, { opacity, ...away() }], { ...out, ...(!isAt && { duration: 340, easing: EASE }) }),
         move(cover, [{ opacity: getComputedStyle(cover).opacity }, { opacity: 0 }], out),
       ];
       const end = () => layer.remove();
@@ -598,6 +679,6 @@
     else focusDay();
     if (beneath) beneath.inert = true;
     move(cover, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
-    const coming = move(card, [away(), {}], wide() ? { duration: 220 } : { duration: 420, easing: EASE });
+    const coming = move(card, [away(), {}], isAt ? { duration: 220 } : { duration: 420, easing: EASE });
   }
 }

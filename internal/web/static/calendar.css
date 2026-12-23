@@ -8,9 +8,14 @@
   overflow: clip;
   touch-action: none;
 }
-/* A page raised for its field goes on under its end, down to the calendar. */
+/* What is raised for its field goes on under its end, down to the bottom. */
 .screen:has(~ .cal) {
-  box-shadow: 0 60px var(--paper);
+  box-shadow: 0 var(--rise, 0) var(--paper);
+}
+@container app not ((min-width: 760px) and (min-height: 560px)) {
+  .panel:has(~ .cal) > .slab {
+    bottom: calc(-90px - var(--rise, 0px));
+  }
 }
 .cal-cover {
   position: absolute;
@@ -18,8 +23,7 @@
   background: rgb(7 9 18/0.56);
 }
 .cal-card {
-  /* The weeks give way where a window is too low for them. */
-  --week: clamp(28px, calc((100cqh - 164px) / 6), 44px);
+  --week: 44px;
   position: absolute;
   inset: auto 0 0;
   width: min(100%, 480px);
@@ -83,7 +87,6 @@
   background: none;
 }
 .cal-at .cal-card {
-  --week: 44px;
   inset: 0 auto auto 0;
   left: var(--x);
   top: var(--y);
@@ -261,7 +264,7 @@
     scale 0.35s var(--pop);
 }
 .cal-cell:focus-visible span,
-.cal:has(.cal-typed:focus) .cal-cell[tabindex='0'] span {
+.cal:has(.cal-typed:focus:not(.cal-none)) .cal-cell[tabindex='0'] span {
   outline: 3px solid var(--blue);
   outline-offset: -1px;
 }
@@ -316,15 +319,82 @@
 :is(.cal-months, .cal-years) .cal-cell::after {
   top: calc(50% + 14px);
 }
-/* A phone on its side: the title gives its line to the weeks, and the way out stands beside the month. */
-@container (max-height: 430px) and (min-width: 460px) {
-  .cal:not(.cal-at) .cal-card {
-    --week: clamp(28px, calc((100cqh - 124px) / 6), 44px);
+/* Beside its field, in a window too low for one over the other. */
+.cal-side .cal-card {
+  width: 344px;
+  margin-right: calc(8px + env(safe-area-inset-right));
+  padding-inline: 14px;
+}
+.cal-side .cal-shut {
+  right: 6px;
+}
+/* The day of a goal's planner stays whole in what is left of a small phone. */
+@container app (max-width: 760px) {
+  .panel:has(~ .cal-side) .gl-planner {
+    padding-inline: 10px;
   }
-  .cal:not(.cal-at) h2 {
+  .panel:has(~ .cal-side) .gl-pair {
+    gap: 8px;
+  }
+  .panel:has(~ .cal-side) .gl-by.long {
+    gap: 3px;
+    padding-inline: 6px;
+    font-size: 16px;
+  }
+  .panel:has(~ .cal-side) .gl-by svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+/* Lower still, the title gives its line to the weeks, and the way out stands beside the month. */
+.cal-low .cal-card {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+.cal-low .cal-grip {
+  margin-bottom: 8px;
+}
+@container (min-width: 460px) {
+  .cal-low h2 {
     display: none;
   }
-  .cal:not(.cal-at) .cal-head {
+  .cal-low .cal-shut {
+    top: 23px;
+  }
+  .cal-low .cal-head {
     padding-right: 44px;
   }
+}
+/* The weeks scroll under their names. */
+.cal-rolls .cal-card {
+  padding-bottom: 0;
+}
+.cal-rolls .cal-grid {
+  height: var(--rolls);
+  margin-inline: -24px;
+  padding-inline: max(6px, calc(24px + min(0px, (100cqw - 356px) / 2)));
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+.cal-rolls.cal-side .cal-grid {
+  margin-inline: -14px;
+  padding-inline: 14px;
+}
+.cal-rolls .cal-names {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: light-dark(#fff, #171a22);
+}
+.cal-rolls .cal-pages {
+  display: grid;
+  flex: 1 0 auto;
+}
+.cal-rolls .cal-pages > * {
+  grid-auto-rows: minmax(44px, 1fr);
+}
+.cal-rolls :is(.cal-months, .cal-years) .cal-cell span {
+  height: 40px;
 }
