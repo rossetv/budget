@@ -640,7 +640,8 @@
       // A purchase all sold since has no worth of its own.
       const kept = added.filter((move) => move.left);
       const texts = [];
-      if (added.some((move) => move.left < move.units)) texts.push('Some of these units are sold since.');
+      if (!kept.length) texts.push('These units are all sold since.');
+      else if (added.some((move) => move.left < move.units)) texts.push('Some of these units are sold since.');
       if (kept.some((move) => move.worth === null)) texts.push('What they are worth now is not known.');
       else if (kept.length) {
         const latest = kept.map((move) => move.day).sort().at(-1);
@@ -710,7 +711,7 @@
       'form.mv-form',
       { novalidate: true },
       again,
-      h('p.ask', 'Type them, or paste rows from a spreadsheet: day, how many, price.'),
+      h('p.ask', 'Type them, or paste rows from a spreadsheet.'),
       h('.mv-row.mv-top', { 'aria-hidden': 'true' }, h('span', 'Day'), h('span', 'How many'), h('span', 'Price')),
       list,
       another,
@@ -758,7 +759,7 @@
         const n = change.added.length;
         if (!change.known.length) return saved(stillOpen, `${purchases(n)} added`);
         if (stillOpen) added(change);
-        else toast(`${purchases(n)} added`, true);
+        else toast(skippedToo(change), true);
         await budget.reread();
       },
     });
@@ -774,6 +775,16 @@
     return { form, again, show };
   }
 
+  const knownWords = (known) => `${dayWords(known.day)}, ${unitsOf(known.units)}`;
+
+  // The same in one line, for a sheet that was shut while it was being saved.
+  function skippedToo({ added, known }) {
+    const named = known.slice(0, 3).map(knownWords);
+    if (known.length > named.length) named.push(`${known.length - named.length} more`);
+    const done = added.length ? `${purchases(added.length)} added` : 'Nothing was added';
+    return `${done}. Already here: ${named.join('; ')}.`;
+  }
+
   // What came of several, when some were there already.
   function added(change) {
     const n = change.added.length;
@@ -783,7 +794,7 @@
         h('p.ask', 'Already here, so not added again:'),
         h(
           'ul.mv-there',
-          change.known.map((known) => h('li', `${dayWords(known.day)}, ${unitsOf(known.units)}`)),
+          change.known.map((known) => h('li', knownWords(known))),
         ),
         h('button.btn.wide', { type: 'button', onclick: () => budget.shut() }, h('span', 'Done')),
       ],
