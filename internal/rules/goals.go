@@ -30,7 +30,7 @@ type goalBook struct {
 	// since is the first day any rate holds from, empty without a rate.
 	since     model.Date
 	leftovers []model.GoalMove
-	taken     []model.GoalMove // from a period's budget, in the household currency
+	taken     map[model.Date]model.Cents // from the budget of the period that begins on a day, in the household currency
 	saved     map[int64]model.Cents
 	settled   model.Date // no period that begins by this day saves any more
 	due       model.GoalWrites
@@ -45,7 +45,7 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 	if zone.String() != now.Location().String() {
 		at = newRules(l, now.In(zone), days)
 	}
-	b := &goalBook{at: at, goals: goals.Goals, rates: map[int64][]model.GoalRate{}, saved: map[int64]model.Cents{}}
+	b := &goalBook{at: at, goals: goals.Goals, rates: map[int64][]model.GoalRate{}, saved: map[int64]model.Cents{}, taken: map[model.Date]model.Cents{}}
 	r.goals, at.goals = b, b
 	for _, rate := range goals.Rates {
 		b.rates[rate.Goal] = append(b.rates[rate.Goal], rate)
@@ -92,8 +92,8 @@ func (b *goalBook) asEdited(l model.Ledger) *goalBook {
 	at.ledger, at.goals, book.at = l, &book, &at
 	at.items = at.budgetItems()
 	at.divide()
-	book.saved, book.rates = maps.Clone(b.saved), maps.Clone(b.rates)
-	book.taken, book.due = slices.Clone(b.taken), model.GoalWrites{}
+	book.saved, book.rates, book.taken = maps.Clone(b.saved), maps.Clone(b.rates), maps.Clone(b.taken)
+	book.due = model.GoalWrites{}
 	return &book
 }
 
@@ -119,18 +119,20 @@ func (b *goalBook) count(m model.GoalMove) {
 	case model.MoveSaved:
 		i := slices.IndexFunc(b.goals, func(g model.Goal) bool { return g.ID == m.Goal })
 		if i >= 0 && b.goals[i].Currency == b.at.currency.Code {
-			b.taken = append(b.taken, m)
+			b.taken[m.First] += m.Amount
 		}
 	}
 }
 
 // takenFrom is what goals took from a period, whatever became of them since.
 func (r *Rules) takenFrom(p period) model.Cents {
+	if len(r.goals.taken) == 0 {
+		return 0
+	}
 	var sum model.Cents
-	for _, m := range r.goals.taken {
-		if m.First >= p.First && m.First <= p.Last {
-			sum += m.Amount
-		}
+	// Periods cut anew since can hold the first days of several.
+	for day := p.First; day <= p.Last; day = day.AddDays(1) {
+		sum += r.goals.taken[day]
 	}
 	return sum
 }
