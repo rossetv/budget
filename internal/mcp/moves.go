@@ -186,7 +186,7 @@ func (t *tools) shares(ctx context.Context, in assetID) (any, string, error) {
 	case model.HistoryNone:
 		said += " There is no price history for it, so no change by year or month."
 	case model.HistoryComing:
-		said += " Its price history is still being fetched."
+		said += " Its price history is not here yet."
 	}
 	if o := page.Own; o != nil {
 		out.Own, out.Moves = ownOf(*o, cur), []moveSeen{}
@@ -374,7 +374,7 @@ func (t *tools) addMoves(ctx context.Context, in addMovesIn) (any, string, error
 		if !ok {
 			why := "the price of one is needed: none is known on or before " + r.Day + "."
 			if page.History == model.HistoryComing {
-				why += " Older prices are still being fetched."
+				why += " Older prices are not here yet."
 			}
 			return nil, "", rowError(i, "price", why)
 		}
