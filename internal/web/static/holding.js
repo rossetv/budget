@@ -76,6 +76,9 @@
     const worthShown = () => ui.chart === 'worth' && data.own?.line.length > 1;
     const valueOf = (value) => (worthShown() ? amountOf(value, code()) : priceOf(value, code()));
 
+    // The line of worth leaves out the units with no date, which the card's figure counts.
+    const partly = () => data.own.undated > 0 && h('small', 'for the units with a date');
+
     function rest() {
       picked = -1;
       at.hidden = true;
@@ -83,7 +86,7 @@
       let against;
       if (worthShown()) {
         const over = last.value - last.paid;
-        against = [h(`b.${tone(over)}`, signed(over)), over < 0 ? ' under what you paid' : ' over what you paid'];
+        against = [h(`b.${tone(over)}`, signed(over)), over < 0 ? ' under what you paid' : ' over what you paid', partly()];
       } else {
         const by = change(first.value, last.value);
         // A range that reaches back past the first close says where it starts instead.
@@ -101,7 +104,7 @@
       vars(at, { '--x': `${xOf(point.day)}%` });
       said.replaceChildren(
         h('b', valueOf(point.value)),
-        h('span', long(point.day), worthShown() && `, ${signed(point.value - point.paid)}`),
+        h('span', long(point.day), worthShown() && [`, ${signed(point.value - point.paid)}`, partly()]),
       );
       box.dataset.day = point.day;
     }
@@ -122,6 +125,8 @@
     box.addEventListener('blur', rest);
     box.addEventListener('keydown', (e) => {
       const from = picked < 0 ? points.length - 1 : picked;
+      // With one of these an arrow is the browser's, such as back a page.
+      if (e.altKey || e.metaKey || e.ctrlKey) return;
       const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: points.length - 1 }[e.key];
       if (to === undefined) return;
       e.preventDefault();
@@ -210,7 +215,7 @@
       const label = (value) => (worth ? kit.wholeCash(value, { code: code(), decimals: kit.decimalsOf(code()) }) : priceOf(value, code()));
       plot.append(h('span.sh-y.high', label(top)), vars(h('span.sh-y', label(bottom)), { '--y': `${yOf(bottom)}%` }));
 
-      const what = worth ? 'What it was worth' : 'The price of one';
+      const what = !worth ? 'The price of one' : data.own.undated > 0 ? 'What the units with a date were worth' : 'What it was worth';
       box.setAttribute('aria-label', `${what} over time. The left and right arrow keys move along the line.`);
       axis.replaceChildren(h('span', long(first.day)), h('span', long(last.day)));
       const kinds = worth
@@ -263,7 +268,11 @@
         );
         growthHolder.append(growthSwitch);
       }
-      const periods = ui.growth === 'year' ? data.years : data.months;
+      // A fund whose prices began this year has months and no year yet.
+      const both = data.years.length > 0 && data.months.length > 0;
+      growthHolder.hidden = !both;
+      const by = both ? ui.growth : data.years.length ? 'year' : 'month';
+      const periods = by === 'year' ? data.years : data.months;
       growthList.replaceChildren(
         ...periods.map((period) =>
           h(
@@ -314,8 +323,7 @@
     // What a year's purchases cost, fees and all.
     function yearRow(year, all) {
       const bought = all.filter((move) => move.kind === 'buy' && move.day.startsWith(year));
-      const scale = 10 ** kit.decimalsOf(code());
-      const cost = bought.reduce((sum, move) => sum + Math.round((move.units / 1e8) * (move.price / 1e6) * scale) + move.fee, 0);
+      const cost = bought.reduce((sum, move) => sum + budget.moves.inAll(move, code()), 0);
       return h('.sh-year', h('h3', year), h('span', `${bought.length} ${bought.length === 1 ? 'purchase' : 'purchases'}, ${amountOf(cost, code())}`));
     }
 
