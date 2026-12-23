@@ -198,6 +198,11 @@
   place-items: center;
   align-content: center;
 }
+/* On the small pictures here the tick stands further out, clear of the initial. */
+.gl-for2 .gl-pface i {
+  right: -8px;
+  bottom: -7px;
+}
 .gl-add .btn.wide {
   margin-top: 16px;
 }
@@ -676,8 +681,8 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   scale: 0.92;
 }
 .gl-pface .av {
-  opacity: 0.5;
-  filter: grayscale(0.6);
+  opacity: 0.85;
+  filter: grayscale(0.7);
   transition: opacity 0.2s;
 }
 .gl-person[aria-pressed='true'] .av {
