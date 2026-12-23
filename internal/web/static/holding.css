@@ -33,14 +33,17 @@
   justify-content: space-between;
   align-items: baseline;
   gap: 4px 12px;
-  min-height: 28px;
+  min-height: 34px;
   margin-top: 16px;
 }
 .sh-said b {
   font: 600 22px/1.2 var(--head);
   font-variant-numeric: tabular-nums;
 }
+/* On a narrow screen the words take two lines beside the figure, in the height the row already has. */
 .sh-said span {
+  flex: 1 1 0;
+  line-height: 1.2;
   font-size: 14px;
   color: var(--mute);
   text-align: right;
