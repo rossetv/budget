@@ -463,7 +463,8 @@ type GoalStore interface {
 	// what change gives from them, all as of GoalLedger.At. added is the id of GoalWrites.Add, else 0. An error of change saves
 	// none of its writes. A purchase that is not listed is ErrNotFound, one of another goal ErrPurchaseTaken.
 	// An owner who is not a person is ErrNotFound. change runs before the store looks for the writes' token,
-	// so each change must look for its own first and not refuse a retry of what was saved.
+	// so each change must look for its own first and not refuse a retry of what was saved. A nil change only
+	// saves what is due.
 	ChangeGoals(ctx context.Context, change func(Ledger, GoalLedger) (GoalWrites, error)) (added int64, err error)
 	// SettleGoalsWith sets how what is due is worked out, which the store does before and after whatever
 	// changes a budget, reads a bank or moves the zone goals go by, in the same transaction. After a change a

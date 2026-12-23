@@ -39,6 +39,12 @@ func goals(t *testing.T, s *Store) model.GoalLedger {
 	return g
 }
 
+// saves adds a goal that saves from January on, so that something can be due.
+func saves(t *testing.T, s *Store) {
+	t.Helper()
+	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{{From: "2026-01-05", Amount: 10, Every: model.Weekly}}})
+}
+
 // bought adds a goal and ties it to the purchase.
 func bought(t *testing.T, s *Store, e model.Entry) int64 {
 	t.Helper()
@@ -129,7 +135,7 @@ func TestGoalsGoByTheAdminsTimeZone(t *testing.T) {
 	// An admin who follows their device goes by the zone it last sent.
 	must(t, s.SetLastZone(t.Context(), alex.ID, tokyo))
 	equal(t, goals(t, s).Zone, tokyo)
-	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+	saves(t, s)
 	// A week is due under each zone, so that what a change of zone makes due is seen to be stored.
 	weeks := map[string]model.Date{tokyo: "2026-03-02", dublin: "2026-03-09"}
 	var seen []string
@@ -376,7 +382,7 @@ func TestGoalsAreSettledBeforeAndAfterWhateverChangesABudget(t *testing.T) {
 			t.Parallel()
 			s, id := connected(t)
 			get[model.Person](t)(s.Claim(ctx, "alex@example.com"))
-			writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+			saves(t, s)
 			var saw []int
 			calls := 0
 			s.SettleGoalsWith(func(_ time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
@@ -633,6 +639,7 @@ func TestABankConnectedAnewSavesTheWeekThatBeginsThatDay(t *testing.T) {
 func TestGoalsAreSettledAsOfOneMomentAroundAChange(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
+	saves(t, s)
 	// A clock that passes midnight between one reading and the next.
 	now := time.Date(2026, 3, 15, 23, 59, 59, 0, time.UTC)
 	s.SetClock(func() time.Time {
@@ -654,7 +661,7 @@ func TestGoalsAreSettledAsOfOneMomentAroundAChange(t *testing.T) {
 func TestADeviceZoneSettlesOnlyWhenGoalsGoByIt(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
-	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+	saves(t, s)
 	var seen []string
 	s.SettleGoalsWith(func(_ time.Time, _ model.Ledger, g model.GoalLedger) model.GoalWrites {
 		seen = append(seen, g.Zone)
@@ -683,7 +690,7 @@ func TestADeviceZoneSettlesOnlyWhenGoalsGoByIt(t *testing.T) {
 func TestAChangeToAGoalSeesWhatIsDueAsSaved(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+	saves(t, s)
 	s.SettleGoalsWith(saveOnce)
 	equal(t, len(goals(t, s).Moves), 0) // reading stores nothing
 
@@ -703,10 +710,72 @@ func TestAGoalBroughtToItsPriceIsPausedInTheSameChange(t *testing.T) {
 	equal(t, got[len(got)-1], model.GoalRate{Goal: 1, From: "2026-03-16", Resume: 10, Every: model.Weekly})
 }
 
+func TestNothingIsLoadedToSettleGoalsWhenNoneCanBeDue(t *testing.T) {
+	t.Parallel()
+	week := func(first model.Date) model.SettledPeriod {
+		return model.SettledPeriod{First: first, Last: first.AddDays(6)}
+	}
+	weekly := func(from model.Date) model.GoalRate {
+		return model.GoalRate{From: from, Amount: 10, Every: model.Weekly}
+	}
+	paused := func(from model.Date) model.GoalRate {
+		return model.GoalRate{From: from, Resume: 10, Every: model.Weekly}
+	}
+	done := aGoal("Bike")
+	done.Bought = "2026-03-09"
+	for name, c := range map[string]struct {
+		w   model.GoalWrites
+		on  time.Time
+		due bool
+	}{
+		"no goals":                     {model.GoalWrites{}, march(11), false},
+		"a goal that never saved":      {model.GoalWrites{Add: aGoal("Bike")}, march(11), false},
+		"a bought goal":                {model.GoalWrites{Add: done, Rates: []model.GoalRate{weekly("2026-03-02")}}, march(11), false},
+		"a pause from the same day":    {model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{weekly("2026-03-09"), paused("2026-03-09")}}, march(11), false},
+		"a pause since the weeks done": {model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{weekly("2026-03-02"), paused("2026-03-09")}, Settled: []model.SettledPeriod{week("2026-03-02")}}, march(11), false},
+		"a pause with a week to do":    {model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{weekly("2026-03-02"), paused("2026-03-16")}, Settled: []model.SettledPeriod{week("2026-03-02")}}, march(11), true},
+		"this week done":               {model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{weekly("2026-03-09")}, Settled: []model.SettledPeriod{week("2026-03-09")}}, march(15), false},
+		"the week after it":            {model.GoalWrites{Add: aGoal("Bike"), Rates: []model.GoalRate{weekly("2026-03-09")}, Settled: []model.SettledPeriod{week("2026-03-09")}}, march(16), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := open(t, t.TempDir())
+			s.SetClock(func() time.Time { return c.on })
+			writeGoals(t, s, c.w)
+			asked := false
+			s.SettleGoalsWith(func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites {
+				asked = true
+				return model.GoalWrites{}
+			})
+			if !c.due {
+				// Without one of its tables no ledger can be loaded.
+				_, err := s.db.ExecContext(t.Context(), `ALTER TABLE exclusions RENAME TO away`)
+				must(t, err)
+			}
+			_, err := s.ChangeGoals(t.Context(), nil)
+			must(t, err)
+			must(t, s.settled(t.Context(), func(*sql.Tx) error { return nil }))
+			equal(t, asked, c.due)
+		})
+	}
+}
+
+func TestAPurchaseLeftOutByHandSinceItWasPickedStaysOutWhenItsPickIsUndone(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("one", model.StatusBooked, 100))
+	one := onlyEntry(t, s)
+	bike := bought(t, s, one)
+	must(t, s.SetExcluded(t.Context(), one.ID(), false))
+	must(t, s.SetExcluded(t.Context(), one.ID(), true))
+	writeGoals(t, s, model.GoalWrites{Link: &model.GoalLink{Goal: bike}})
+	equal(t, ledger(t, s).Exclusions, map[[2]string]bool{{main, "one"}: true})
+}
+
 func TestAFailedBudgetChangeKeepsNoGoalMoneySaved(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
-	writeGoals(t, s, model.GoalWrites{Add: aGoal("Bike")})
+	saves(t, s)
 	s.SettleGoalsWith(saveOnce)
 	wantErr(t, s.ChangeBudgets(t.Context(), func(model.Ledger) (model.BudgetPlan, error) {
 		return model.BudgetPlan{}, sql.ErrTxDone

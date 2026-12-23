@@ -27,6 +27,9 @@ func (s *Store) ReadGoals(ctx context.Context) (l model.Ledger, g model.GoalLedg
 func (s *Store) ChangeGoals(ctx context.Context, change func(model.Ledger, model.GoalLedger) (model.GoalWrites, error)) (added int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		now := s.now()
+		if change == nil {
+			return s.settleAt(ctx, tx, now, true)
+		}
 		l, err := s.ledger(ctx, tx)
 		if err != nil {
 			return err
@@ -98,15 +101,51 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx, save bool) error {
 	return s.settleAt(ctx, tx, s.now(), save)
 }
 
+// settleAt loads nothing where nothing can be due, as a bank read and the app's own round ask it every time.
 func (s *Store) settleAt(ctx context.Context, tx *sql.Tx, now time.Time, save bool) error {
 	if s.due == nil {
 		return nil
+	}
+	if due, err := canBeDue(ctx, tx, now); err != nil || !due {
+		return err
 	}
 	l, err := s.ledger(ctx, tx)
 	if err != nil {
 		return err
 	}
 	return s.settleIn(ctx, tx, l, now, save)
+}
+
+// canBeDue says whether a period not done with yet can take anything: today is past the last one done, and some
+// goal has an amount that one of the days after it goes by.
+func canBeDue(ctx context.Context, tx *sql.Tx, now time.Time) (due bool, err error) {
+	zone, err := goalsZone(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	var from model.Date
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(max(last_day), '') FROM goal_periods`).Scan(&from); err != nil {
+		return false, err
+	}
+	if from != "" {
+		if from >= goalsToday(now, zone) {
+			return false, nil
+		}
+		from = from.AddDays(1)
+	}
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM goal_rates r JOIN goals g ON g.id = r.goal
+		WHERE r.amount > 0 AND g.bought = '' AND g.removed = '' AND NOT EXISTS (SELECT 1 FROM goal_rates later
+			WHERE later.goal = r.goal AND later.id > r.id AND later.from_day <= max(r.from_day, ?)))`, from).Scan(&due)
+	return due, err
+}
+
+func goalsToday(now time.Time, zone string) model.Date {
+	return model.DateOf(now.In(cmp.Or(model.ParseTimeZone(zone), time.UTC)))
+}
+
+func goalsZone(ctx context.Context, tx *sql.Tx) (zone string, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT COALESCE(NULLIF(time_zone, ''), last_zone) FROM people WHERE admin = 1), '')`).Scan(&zone)
+	return zone, err
 }
 
 // settleIn closes the periods due at now, with what goals take from them, and pauses the goals that have their
@@ -121,7 +160,7 @@ func (s *Store) settleIn(ctx context.Context, tx *sql.Tx, l model.Ledger, now ti
 	}
 	w := s.due(now, l, g)
 	if !save {
-		today := model.DateOf(now.In(cmp.Or(model.ParseTimeZone(g.Zone), time.UTC)))
+		today := goalsToday(now, g.Zone)
 		// The earlier periods close first: today's share depends on what was really saved before it.
 		w.Moves, w.Rates = nil, nil
 		w.Settled = slices.DeleteFunc(w.Settled, func(p model.SettledPeriod) bool { return p.First == today })
@@ -157,7 +196,7 @@ func retried(ctx context.Context, tx *sql.Tx, w model.GoalWrites) (added int64, 
 }
 
 func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error) {
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT COALESCE(NULLIF(time_zone, ''), last_zone) FROM people WHERE admin = 1), '')`).Scan(&g.Zone); err != nil {
+	if g.Zone, err = goalsZone(ctx, tx); err != nil {
 		return g, err
 	}
 	g.Goals, err = list(ctx, tx, func(scan func(...any) error) (o model.Goal, err error) {

@@ -228,8 +228,7 @@ func keepGoalsPinned(ctx context.Context, s *store.Store, every time.Duration, l
 
 // pinGoals records what goals are due now, whether or not anyone has looked.
 func pinGoals(ctx context.Context, s *store.Store, log *slog.Logger) {
-	// The store saves what is due before every change, so a change of nothing saves just that.
-	_, err := s.ChangeGoals(ctx, func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) { return model.GoalWrites{}, nil })
+	_, err := s.ChangeGoals(ctx, nil)
 	if err != nil && ctx.Err() == nil {
 		log.Error("what goals save could not be recorded", "err", err)
 	}
