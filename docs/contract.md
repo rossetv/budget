@@ -324,6 +324,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   needs. A budget lowered since never stops a saving being lowered: a goal that is saving can also be set to what
   the next period takes for it, and one it takes nothing for can still be set lower. When the budget's period
   changes, say from weeks to months, amounts are converted to the same pace.
+- A target day that has passed cannot be set, nor an amount be worked out from it (400 `target`); one that has
+  passed since it was set stays.
 - A goal that has its price, however it came by it, is paused from the next period with its amount remembered, so
   that saving starts again only when somebody resumes it.
 - A goal set to save that the next period has nothing left for, as when the budget is lowered, or that has no
@@ -373,7 +375,10 @@ make the next one differ from this one's.
 
 Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,
 `mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
-bought or removing one.
+bought or removing one. An answer to a change of saving says what is saved each period and from when, the finish
+(the earliest there is, when the target cannot be met) and what can be spent of the next period's budget; the
+change answers carry `next`, `budget` and `nextBudget`. `list_goals` gives `visibleFrom`, how far back a person
+with a look-back limit sees. Goal amounts carry no `inAccount`.
 
 ## Claude and accounts
 

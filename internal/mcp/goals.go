@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -31,14 +32,14 @@ const (
 )
 
 func (t *tools) goalRegister(s *sdk.Server) {
-	read(s, "list_goals", "The household's goals, things it saves up for, and their figures: price, saved, saving each period, room (the most it can save each period), finish, state (and off, in periods; no-room is one set to save that the next budget has nothing left for), owners, history, and for a goal with no saving a suggested way. Also extra, saved in all, saving in all, next (the first day saving can start), the next period's budget and what can be spent of it, the leftover of the last period when one waits, and the people who can own a goal.", t.listGoals)
-	read(s, "suggest_goal_plan", "Ways to save for a thing before adding it: its name and price, and optionally a target date or an amount each period. The answer gives the guessed category, room, extra, buyNow (extra covers the price) and the options: amount each period, number of periods and finish. "+goalAmounts, t.suggestGoal)
-	write(s, "add_goal", "Add a goal. Name and price are enough: the person owns it unless owners (ids from list_goals) say otherwise, and the category is guessed from the name. saving saves that much each period, from next in list_goals on; put_in puts that much in at once from extra. "+goalAmounts+goalToken, false, t.addGoal)
-	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. "+goalAmounts, false, t.changeGoal)
-	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date, works out the amount that reaches it (empty clears the date); paused true stops it and false resumes it. An amount above room becomes the most possible. Giving an amount resumes a paused goal, and reaching the price pauses one."+goalWas+" "+goalAmounts, false, t.setSaving)
-	write(s, "move_goal_money", "Put money into a goal from extra (put-in), return saved money to extra (take-out), or put the last period's leftover into it (leftover, offered by list_goals once). Nothing moves at the bank. "+goalAmounts+goalToken, false, t.moveGoalMoney)
-	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal, and the one it had then counts again if marking the goal had left it out."+goalWas, true, t.markBought)
-	write(s, "remove_goal", "Remove a goal by its id from list_goals: what it holds goes back to extra, and a purchase it was bought as stays left out of the budget. It cannot be undone. Ask the person first, naming the amount."+goalWas, true, t.removeGoal)
+	read(s, "list_goals", "The household's goals, things it saves up for, and their figures: price, saved, saving each period, room (the most it can save each period), finish, state (and off, in periods; no-room is one set to save that the next budget has nothing left for), owners, history, and for a goal with no saving a suggested way. history is each goal's 40 latest entries, a negative amount being money out of the goal; moreHistory says there are older ones, which only the app shows, and visibleFrom is how far back this person can see at all. A dormant goal is in another currency than the budget and counts in no figure. Also extra, saved in all, saving in all, next (the first day saving can start), the next period's budget and what can be spent of it, the leftover of the last period when one waits, and the people who can own a goal.", t.listGoals)
+	read(s, "suggest_goal_plan", "Ways to save for a thing before adding it: its name and price, and optionally a target date, not one that has passed, or an amount each period. The answer gives the guessed category, room, extra, buyNow (extra covers the price) and the options: amount each period, number of periods and finish. A date too soon gives the earliest finish. "+goalAmounts, t.suggestGoal)
+	write(s, "add_goal", "Add a goal. Name and price are enough: the person owns it unless owners (ids from list_goals) say otherwise, and the category is guessed from the name. saving saves that much each period out of the budget, from next in list_goals on; put_in puts that much in at once from extra. target is only the day it is wanted by, not one that has passed, and starts no saving. "+goalAmounts+goalToken, false, t.addGoal)
+	write(s, "change_goal", "Change a goal's name, price, target date, category, note or owners, by its id from list_goals. Give only what changes, and in was what list_goals showed for each of those, so that a change someone made meanwhile is not overwritten. An empty target or note, or category 0, takes it away. Moving the target changes no saving and resumes none; a new target cannot be a day that has passed. A price at or under what is saved ends the saving. "+goalAmounts, false, t.changeGoal)
+	write(s, "set_goal_saving", "Start, change, pause or resume what a goal saves each period out of the budget, from next in list_goals on. amount is per period and \"0\" turns saving off; target, a date (empty clears it), given without an amount works out the amount that reaches it, and a date too soon for that takes all of room. A date that has passed is refused. An amount or a target also resumes a paused goal unless paused is true: to move only the date, use change_goal. paused true stops it and false resumes it. An amount above room becomes the most possible, and reaching the price pauses a goal. The answer says what is saved each period, the finish (the earliest there is, when the target cannot be met) and nextBudget, what can be spent of the next period's budget: tell the person."+goalWas+" "+goalAmounts, false, t.setSaving)
+	write(s, "move_goal_money", "Put money into a goal from extra (put-in), return saved money to extra (take-out), or put the last period's leftover into it (leftover, offered by list_goals once). Nothing moves at the bank. Reaching the price ends the goal's saving. "+goalAmounts+goalToken, false, t.moveGoalMoney)
+	write(s, "mark_goal_bought", "Mark a goal bought: its saved money is no longer marked, its saving ends, and the purchase it was bought as is left out of the budget. Ask the person first. Called with only id, it changes nothing and lists the purchases that can be picked. Then give purchase, or no_purchase true to mark it bought without one; a purchase can be picked later, by calling again with it on the bought goal, and the one it had then counts again if marking the goal had left it out."+goalWas, true, t.markBought)
+	write(s, "remove_goal", "Remove a goal by its id from list_goals: its saving ends, what it holds goes back to extra (a dormant goal's counts in no figure, so none goes back), and a purchase it was bought as stays left out of the budget. It cannot be undone. Ask the person first, naming the amount."+goalWas, true, t.removeGoal)
 }
 
 type goalAnswer struct {
@@ -145,8 +146,10 @@ type goalsAnswer struct {
 	Room       money        `json:"room"`           // the most a new goal can save each period
 	Leftover   *goalLeft    `json:"leftover"`       // the last period's, while it waits to be put into a goal
 	Rate       *rate        `json:"rate,omitempty"` // how the amounts were translated
-	People     []planPerson `json:"people"`         // who can own a goal
-	Goals      []goalAnswer `json:"goals"`
+	// VisibleFrom is how far back this person can see; empty without a limit.
+	VisibleFrom model.Date   `json:"visibleFrom,omitempty"`
+	People      []planPerson `json:"people"` // who can own a goal
+	Goals       []goalAnswer `json:"goals"`
 }
 
 type goalLeft struct {
@@ -164,6 +167,10 @@ func (t *tools) listGoals(ctx context.Context, _ struct{}) (any, string, error) 
 	out := goalsAnswer{Today: page.Today, Every: page.Every, Next: page.First, Budget: moneyOf(page.Budget, cur), NextBudget: moneyOf(page.NextBudget, cur),
 		Extra: amount(page.Extra, cur), Saved: amount(page.Saved, cur), Saving: amount(page.Saving, cur), Room: amount(page.Room, cur),
 		Rate: rateOf(page.Rate), People: []planPerson{}, Goals: []goalAnswer{}}
+	// Goal amounts have no amount of the account's own beside them.
+	if out.Rate != nil && out.Rate.fact != "" {
+		out.Rate.Said = out.Rate.fact + " Goal amounts carry no inAccount."
+	}
 	who := names(page.People)
 	for _, f := range page.People {
 		out.People = append(out.People, planPerson{f.ID, who[f.ID]})
@@ -179,6 +186,12 @@ func (t *tools) listGoals(ctx context.Context, _ struct{}) (any, string, error) 
 	said := []string{plural(len(out.Goals), "goal") + "."}
 	if len(out.Goals) > 0 {
 		said = append(said, fmt.Sprintf("Saved %s in all, saving %s each period; extra %s.", out.Saved, out.Saving, out.Extra))
+		if out.VisibleFrom, err = t.view.GoalsVisibleFrom(ctx, t.me); err != nil {
+			return nil, "", err
+		}
+		if out.VisibleFrom != "" {
+			said = append(said, fmt.Sprintf("This person can see back to %s only, so older history is not listed.", out.VisibleFrom))
+		}
 	}
 	if page.Extra < 0 {
 		said = append(said, "The balance is short of what is saved, so nothing can be put in.")
@@ -259,6 +272,9 @@ func (t *tools) suggestGoal(ctx context.Context, in suggestIn) (any, string, err
 	if len(out.Options) == 0 {
 		said = "There is no room to save each period; money can still be put in from extra."
 	}
+	if in.Target != "" && in.Amount == "" && len(out.Options) > 0 && string(out.Options[0].Finish) > in.Target {
+		said += fmt.Sprintf(" It cannot be reached by %s: the earliest finish is %s, saving %s each period.", in.Target, out.Options[0].Finish, out.Options[0].Amount)
+	}
 	if out.BuyNow {
 		said += fmt.Sprintf(" Extra (%s) covers the price now.", out.Extra)
 	}
@@ -269,6 +285,10 @@ type goalChanged struct {
 	Before *goalAnswer `json:"before"` // null for one added
 	After  *goalAnswer `json:"after"`  // null once removed
 	Extra  money       `json:"extra"`  // now
+	Next   model.Date  `json:"next"`   // the first day a saving holds from
+	// Budget is the next period's whole and NextBudget what of it can be spent; both null without one.
+	Budget     *money `json:"budget"`
+	NextBudget *money `json:"nextBudget"`
 }
 
 // changed gives a goal before and after, as the page stands now.
@@ -277,7 +297,8 @@ func (t *tools) changed(ctx context.Context, c model.GoalChange) (goalChanged, e
 	if err != nil {
 		return goalChanged{}, err
 	}
-	out := goalChanged{Extra: amount(page.Extra, page.Currency)}
+	cur := page.Currency
+	out := goalChanged{Extra: amount(page.Extra, cur), Next: page.First, Budget: moneyOf(page.Budget, cur), NextBudget: moneyOf(page.NextBudget, cur)}
 	if c.Before != nil {
 		g := goalOf(*c.Before, page)
 		out.Before = &g
@@ -287,6 +308,45 @@ func (t *tools) changed(ctx context.Context, c model.GoalChange) (goalChanged, e
 		out.After = &g
 	}
 	return out, nil
+}
+
+// nextSaid says what goals leave of the next period's budget.
+func nextSaid(out goalChanged) string {
+	if out.NextBudget == nil {
+		return " There is no budget for the next period."
+	}
+	return fmt.Sprintf(" Next period, %s of the budget of %s can be spent.", out.NextBudget, out.Budget)
+}
+
+// savingSaid says what a goal saves as it now stands, when it finishes and what is left of the next budget.
+func (t *tools) savingSaid(ctx context.Context, c model.GoalChange, out goalChanged) (string, error) {
+	now := c.After
+	var said string
+	switch {
+	case now.State == model.GoalDone:
+		said = allSaved
+		if now.Saved > now.Price {
+			said += fmt.Sprintf(" It holds %s, more than its price of %s, and all of it stays saved until taken out.", out.After.Saved, out.After.Price)
+		}
+	case now.Resume > 0:
+		said = fmt.Sprintf(" Saving is paused from %s, so it has no finish date; resumed, it is %s each period.", out.Next, out.After.Resume)
+	case now.Saving == 0:
+		said = fmt.Sprintf(" It saves nothing each period, from %s.", out.Next)
+	case now.Finish == "":
+		said = fmt.Sprintf(" Saving is now %s each period, from %s, but the next period takes nothing for it, so it has no finish date.", out.After.Saving, out.Next)
+	default:
+		said = fmt.Sprintf(" Saving is now %s each period, from %s, finishing %s.", out.After.Saving, out.Next, now.Finish)
+	}
+	if now.Target != "" && now.State != model.GoalDone {
+		earliest, err := t.view.GoalEarliest(ctx, t.me, now.ID)
+		if err != nil {
+			return "", err
+		}
+		if earliest > now.Target {
+			said += fmt.Sprintf(" It cannot be reached by %s: the earliest finish is %s.", now.Target, earliest)
+		}
+	}
+	return said + nextSaid(out), nil
 }
 
 // goalRefused puts a refusal in plain words, with the figure that is possible. page and row are from before the call.
@@ -300,7 +360,14 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 		switch kind {
 		case model.AskTakeOut:
 			return say("not-enough", fmt.Sprintf("That is more than the goal holds: at most %s can be taken out.", amount(row.Saved, cur)))
-		case model.AskLeftover:
+		}
+		if row.State == model.GoalDone {
+			return say("reached", "All of its price is saved, so nothing more can be put in.")
+		}
+		if page.Extra < 0 {
+			return say("not-enough", fmt.Sprintf("Extra is %s: the balance is short of what is saved, so nothing can be put in until it no longer is.", amount(page.Extra, cur)))
+		}
+		if kind == model.AskLeftover {
 			var left model.Cents
 			if page.Leftover != nil {
 				left = page.Leftover.Amount
@@ -310,6 +377,9 @@ func goalRefused(err error, page model.GoalsPage, row model.GoalRow, kind model.
 		return say("not-enough", fmt.Sprintf("That is more than can be put in: at most %s (extra holds %s, the goal still needs %s).",
 			amount(min(extra, need), cur), amount(extra, cur), amount(need, cur)))
 	case errors.Is(err, model.ErrNoRoom):
+		if row.State == model.GoalDone {
+			return say("reached", "All of its price is saved, so it saves nothing and there is no saving to start or resume.")
+		}
 		return say("no-room", fmt.Sprintf("There is no room to save each period: the other goals take all of the budget, or there is none, so %s each period is possible. Money can still be put in from extra.", amount(0, cur)))
 	case errors.Is(err, model.ErrNoLeftover):
 		return say("no-leftover", "No leftover waits to be put in.")
@@ -369,16 +439,24 @@ func (t *tools) addGoal(ctx context.Context, in addGoalIn) (any, string, error) 
 	if err != nil {
 		return nil, "", err
 	}
-	// A token used before finds the goal it made then.
-	if c.After == nil || c.After.Name != strings.TrimSpace(in.Name) {
+	if c.After == nil {
 		return out, "Nothing was added: that token has already made a goal. Give a new token for another one.", nil
 	}
+	// A token used before finds the goal it made then, which the page already had.
+	retried := slices.ContainsFunc(page.Goals, func(one model.GoalRow) bool { return one.ID == c.After.ID })
 	said := "The goal is added."
-	switch {
-	case g.Saving > 0 && c.After.State == model.GoalDone:
-		said += allSaved
-	case g.Saving > 0 && c.After.Saving < g.Saving && c.After.Saving >= c.After.Room:
-		said += fmt.Sprintf(" It saves %s each period, the most possible.", out.After.Saving)
+	if retried {
+		said = fmt.Sprintf("This token has already added a goal, so nothing was added now: after shows it, priced %s with %s saved. Give a new token for another one.", out.After.Price, out.After.Saved)
+	}
+	if retried || g.Saving > 0 {
+		saving, err := t.savingSaid(ctx, c, out)
+		if err != nil {
+			return nil, "", err
+		}
+		said += saving
+	}
+	if !retried && c.After.State != model.GoalDone && c.After.Saving < g.Saving && c.After.Saving >= c.After.Room {
+		said += " That is the most possible."
 	}
 	return out, said, nil
 }
@@ -459,7 +537,21 @@ func (t *tools) changeGoal(ctx context.Context, in changeGoalIn) (any, string, e
 		return nil, "", goalRefused(err, page, row, "")
 	}
 	out, err := t.changed(ctx, c)
-	return out, "The goal is changed: see before and after.", err
+	if err != nil || out.Before == nil || out.After == nil {
+		return out, "The goal is changed: see before and after.", err
+	}
+	if reflect.DeepEqual(c.Before.GoalDetails, c.After.GoalDetails) {
+		return out, "Nothing changed: the goal already is as given.", nil
+	}
+	said := "The goal is changed: see before and after."
+	if c.Before.Price != c.After.Price || c.Before.Target != c.After.Target {
+		saving, err := t.savingSaid(ctx, c, out)
+		if err != nil {
+			return nil, "", err
+		}
+		said += saving
+	}
+	return out, said, nil
 }
 
 // listedAs gives an amount list_goals showed in the budget's currency, and -1, which nothing is, when it shows
@@ -533,12 +625,19 @@ func (t *tools) setSaving(ctx context.Context, in savingIn) (any, string, error)
 	if err != nil || out.After == nil {
 		return out, "Saving is set.", err
 	}
-	said := fmt.Sprintf("Saving is now %s each period, from %s.", out.After.Saving, page.First)
-	switch {
-	case c.After.State == model.GoalDone:
-		return out, "The goal is set." + allSaved, nil
-	case c.After.Resume > 0:
-		said = fmt.Sprintf("Saving is paused from %s; resumed, it is %s each period.", page.First, out.After.Resume)
+	said, err := t.savingSaid(ctx, c, out)
+	if err != nil {
+		return nil, "", err
+	}
+	if c.After.State == model.GoalDone {
+		return out, "The goal is set." + said, nil
+	}
+	said = strings.TrimSpace(said)
+	if c.Before.Resume > 0 && c.After.Saving > 0 {
+		said += " It was paused, and this resumed it."
+		if in.Target != nil && *in.Target != "" {
+			said += " To move a date without resuming, use change_goal."
+		}
 	}
 	if now := cmp.Or(c.After.Resume, c.After.Saving); set.Amount != nil && now < *set.Amount && now >= c.After.Room {
 		said += " That is the most possible."
@@ -576,7 +675,15 @@ func (t *tools) moveGoalMoney(ctx context.Context, in moveIn) (any, string, erro
 	if c.Before.Saved == c.After.Saved {
 		return out, fmt.Sprintf("Nothing was moved now: that token was already used. The goal holds %s. Give a new token for another move.", out.After.Saved), nil
 	}
-	return out, fmt.Sprintf("The goal held %s and holds %s; extra is %s.", out.Before.Saved, out.After.Saved, out.Extra), nil
+	said := fmt.Sprintf("The goal held %s and holds %s; extra is %s.", out.Before.Saved, out.After.Saved, out.Extra)
+	if c.Before.Saving > 0 {
+		saving, err := t.savingSaid(ctx, c, out)
+		if err != nil {
+			return nil, "", err
+		}
+		said += saving
+	}
+	return out, said, nil
 }
 
 type boughtWas struct {
@@ -635,6 +742,9 @@ func (t *tools) markBought(ctx context.Context, in boughtIn) (any, string, error
 	case out.After.Purchase != out.Before.Purchase:
 		said += " The purchase is left out of the budget."
 	}
+	if c.Before.Saving > 0 {
+		said += fmt.Sprintf(" It saves nothing more from %s.", out.Next) + nextSaid(out)
+	}
 	return out, said, nil
 }
 
@@ -692,8 +802,18 @@ func (t *tools) removeGoal(ctx context.Context, in removeGoalIn) (any, string, e
 		return nil, "", err
 	}
 	said := "The goal is removed."
-	if c.Before != nil && c.Before.Saved > 0 {
+	if c.Before == nil {
+		return out, said, nil
+	}
+	switch {
+	case c.Before.Saved <= 0:
+	case c.Before.Dormant:
+		said += fmt.Sprintf(" It was in another currency than the budget, where its %s counted in no figure, so nothing went back to extra.", out.Before.Saved)
+	default:
 		said += fmt.Sprintf(" %s went back to extra.", out.Before.Saved)
+	}
+	if c.Before.Saving > 0 {
+		said += fmt.Sprintf(" It saves nothing more from %s.", out.Next) + nextSaid(out)
 	}
 	return out, said, nil
 }
