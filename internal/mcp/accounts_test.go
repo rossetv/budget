@@ -299,7 +299,7 @@ func TestAnAccountsFreshBalanceIsNotSaidToBeOldBecauseItsTransactionsAre(t *test
 	}
 	var out accountsAnswer
 	said, _ := call(t, h.claude("sam@example.com"), "list_accounts", nil, &out)
-	if !strings.Contains(said, "oldest bank figure was read") || strings.Contains(said, "days ago") {
+	if !strings.Contains(said, "oldest bank balance in the total was read") || strings.Contains(said, "days ago") {
 		t.Errorf("said %q", said)
 	}
 }

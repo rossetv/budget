@@ -92,7 +92,7 @@ func (t *tools) accounts(ctx context.Context, _ struct{}) (any, string, error) {
 	}
 	said += "."
 	if page.Oldest != nil {
-		said += " The oldest bank figure was read " + readSaid(ctx, *page.Oldest, now.Today) + "."
+		said += " The oldest bank balance in the total was read " + readSaid(ctx, *page.Oldest, now.Today) + "."
 	}
 	if ended > 0 {
 		said += " The bank's access has ended for " + plural(ended, "account") + ", so those figures are out of date."
