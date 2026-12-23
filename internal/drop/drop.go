@@ -24,8 +24,8 @@ import (
 	"github.com/rossetv/budget/internal/receipt"
 )
 
-// Path is where Links is served; the token follows it.
-const Path = "/drop/"
+// path is where a link is; its token follows.
+const path = "/drop/"
 
 const (
 	// Life is how long a link works.
@@ -109,7 +109,7 @@ func (l *Links) Make(person int64, purchase, was string) (address string, expire
 	}
 	expires = now.Add(Life)
 	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, was: was, expires: expires}
-	return l.site + Path + token, expires, nil
+	return l.site + path + token, expires, nil
 }
 
 // refusal is an answer other than a 200. next tells a sender with nobody to ask what to do.
@@ -162,6 +162,18 @@ type attached struct {
 	Kind       string `json:"kind"`     // photo or pdf
 }
 
+// Before serves everything that begins with /drop and leaves the rest to next. It stands before a ServeMux, which
+// would answer a path such as /drop//x itself, once it had waited for the body.
+func (l *Links) Before(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, strings.TrimSuffix(path, "/")) {
+			l.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (l *Links) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	h := w.Header()
@@ -192,7 +204,7 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 		leaveUnread(w)
 		return attached{}, errMethod
 	}
-	k := key(sha256.Sum256([]byte(strings.TrimPrefix(r.URL.Path, Path))))
+	k := key(sha256.Sum256([]byte(strings.TrimPrefix(r.URL.Path, path))))
 	one, no := l.claim(k)
 	if no != nil {
 		leaveUnread(w)

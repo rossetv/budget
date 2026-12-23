@@ -404,8 +404,8 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	}
 }
 
-// raw sends these bytes as they are and gives the status line's code, or 0 when no answer comes in time.
-func (s *shopping) raw(request string) (status int, location string) {
+// raw sends these bytes as they are and gives the status and headers, or 0 when no answer comes in time.
+func (s *shopping) raw(request string) (status int, header http.Header) {
 	s.t.Helper()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(s.site, "http://"))
 	if err != nil {
@@ -418,10 +418,10 @@ func (s *shopping) raw(request string) (status int, location string) {
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
-		return 0, ""
+		return 0, nil
 	}
 	_ = resp.Body.Close()
-	return resp.StatusCode, resp.Header.Get("Location")
+	return resp.StatusCode, resp.Header
 }
 
 func TestAnUnknownLinkIsAnsweredWithoutItsBody(t *testing.T) {
@@ -438,6 +438,16 @@ func TestAnUnknownLinkIsAnsweredWithoutItsBody(t *testing.T) {
 	} {
 		if got, _ := s.raw(c.method + " /drop/" + strings.Repeat("A", 43) + " HTTP/1.1\r\nHost: budget.example.test\r\n" + c.body); got != c.status {
 			t.Errorf("%s %q gave %d", c.method, c.body, got)
+		}
+	}
+}
+
+func TestNothingUnderDropIsLeftToTheMuxWhichWouldReadTheBodyFirst(t *testing.T) {
+	s := newShopping(t)
+	for _, path := range []string{"/drop", "/drop/", "/drop//x", "/dropx", "/drop/../api/settings", "/drop/x/../y"} {
+		status, header := s.raw("POST " + path + " HTTP/1.1\r\nHost: budget.example.test\r\nContent-Length: 1000\r\n\r\n")
+		if status != http.StatusNotFound || header.Get("Cache-Control") != "no-store" || header.Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s gave %d %v", path, status, header)
 		}
 	}
 }
@@ -463,11 +473,11 @@ func TestNoSpellingOfTheLinksPathOpensAnotherRoute(t *testing.T) {
 		"/%64rop/../api/settings", "/drop/../mcp", "/drop/api/settings", "/DROP/../api/settings", "http://budget.example.test/drop/../api/settings", "/api/settings?/drop/", "/api/settings#/drop/",
 	} {
 		for _, method := range []string{"GET", "POST", "PUT", "HEAD", "CONNECT", "OPTIONS"} {
-			status, location := s.raw(method + " " + path + " HTTP/1.1\r\nHost: budget.example.test\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+			status, header := s.raw(method + " " + path + " HTTP/1.1\r\nHost: budget.example.test\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
 			// A redirect only names the plain path, which asks for a proof as ever.
-			moved := (status == http.StatusMovedPermanently || status == http.StatusTemporaryRedirect) && strings.HasPrefix(location, "/")
+			moved := (status == http.StatusMovedPermanently || status == http.StatusTemporaryRedirect) && strings.HasPrefix(header.Get("Location"), "/")
 			if status < 400 && !moved || status >= 500 {
-				t.Errorf("%s %s gave %d %s", method, path, status, location)
+				t.Errorf("%s %s gave %d %v", method, path, status, header)
 			}
 		}
 	}

@@ -203,7 +203,7 @@ func TestAFailureInsideIsToldAsOneAndKeepsTheLinkAndItsPlace(t *testing.T) {
 		t.Errorf("%d uploads still hold a place", a.links.running)
 	}
 	http.DefaultClient.CloseIdleConnections()
-	if log := a.log.String(); !strings.Contains(log, "the disk is full") || strings.Contains(log, "secret") || strings.Contains(log, strings.TrimPrefix(link, Path)) {
+	if log := a.log.String(); !strings.Contains(log, "the disk is full") || strings.Contains(log, "secret") || strings.Contains(log, strings.TrimPrefix(link, path)) {
 		t.Errorf("the log is\n%s", log)
 	}
 }

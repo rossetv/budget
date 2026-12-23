@@ -44,8 +44,7 @@ func newApp(p parts) (http.Handler, error) {
 	mux := http.NewServeMux()
 	links := drop.New(p.site, mcp.Reach(p.view, p.store.People), p.store, p.log)
 	mux.Handle("/", page)
-	mux.Handle(drop.Path, links)
 	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates, Prices: p.prices, Links: links}, p.access, p.log))
 	mux.Handle("GET /static/states/", http.StripPrefix("/static/", http.FileServer(http.Dir(pages))))
-	return mux, nil
+	return links.Before(mux), nil
 }

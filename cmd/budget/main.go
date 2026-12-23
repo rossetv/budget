@@ -136,9 +136,8 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	mux := http.NewServeMux()
 	links := drop.New(c.Site, mcp.Reach(v, s.People), s, log)
 	mux.Handle("/", page)
-	mux.Handle(drop.Path, links)
 	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, mcp.Changes{Store: s, Reader: rd, Rates: rates, Prices: quotes, Links: links}, check, log))
-	server := web.NewServer("", mux, log)
+	server := web.NewServer("", links.Before(mux), log)
 	healthServer := &http.Server{Handler: healthHandler(s), ReadHeaderTimeout: 5 * time.Second}
 
 	// The reader outlives the servers, as a request under way may still use it.
