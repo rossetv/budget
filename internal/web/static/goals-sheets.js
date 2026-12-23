@@ -296,7 +296,6 @@
   // goal is the one planned for, none for a new one. kept is what it saves now, {amount, periods, date}: it is shown
   // as it is, above room too, until the person touches the planner. draft carries on from another planner's draft().
   function planner({ room, saved = 0, amount = null, target = '', goal, kept, draft, onPick }) {
-    const { every, first, budget: whole } = data();
     // A goal's row has its own amounts to start from; a new one is offered them for its price as it is typed.
     let presets = goal ? goal.presets : data().presets;
     const box = h('.gl-planner');
@@ -318,21 +317,22 @@
       !remaining || a <= low() ? 0 : a >= most() ? TOP : (Math.log(a / low()) / Math.log(most() / low())) * TOP;
     const toAmount = (v) => (v >= TOP ? most() : Math.min(most(), tidy(low() * (most() / low()) ** (v / TOP))));
 
-    const input = figureInput({ name: 'saving', placeholder: '0', 'aria-label': `Each ${every}` });
+    const input = figureInput({ name: 'saving', placeholder: '0' });
     const part = h('small', { 'aria-live': 'polite' });
     // Without a most, a year of five or six digits can be typed.
-    const date = h('input', { type: 'date', name: 'target', min: first, max: LAST_DAY, 'aria-label': 'Finish' });
+    const date = h('input', { type: 'date', name: 'target', max: LAST_DAY, 'aria-label': 'Finish' });
     const shown = h('span.shown', { id: 'gl-finish' });
     const count = h('small');
     // The field holds the target, so the finish shown is said with it.
     date.setAttribute('aria-describedby', shown.id);
     const due = h('small.gl-due');
-    const range = h('input.gl-range', { type: 'range', min: 0, max: TOP, step: 1, 'aria-label': `Each ${every}` });
+    const range = h('input.gl-range', { type: 'range', min: 0, max: TOP, step: 1 });
+    const each = h('span.gl-lab');
     const chips = h('.gl-presets', { role: 'group', 'aria-label': 'Start from' });
     box.append(
       h(
         '.gl-pair',
-        h('.gl-side', h('span.gl-lab', `Each ${every}`), h('label.gl-box.gl-each', h('span.unit', symbol()), input), part),
+        h('.gl-side', each, h('label.gl-box.gl-each', h('span.unit', symbol()), input), part),
         h('.gl-side', h('span.gl-lab', 'Finish'), h('label.gl-box.gl-by', shown, icons.calendar(), date), count, due),
       ),
       range,
@@ -368,20 +368,26 @@
 
     // from: the control being used, which is left as the person has it
     function paint(from) {
+      const { every, first, budget: whole } = data();
+      each.textContent = `Each ${every}`;
+      for (const one of [input, range]) one.setAttribute('aria-label', each.textContent);
+      date.min = first;
       const amount = used();
       let plan = held() || (remaining > 0 && amount > 0 ? G.finishFor(amount, remaining, goal) : null);
       if (!plan?.periods) plan = null; // too little to count, or nothing saves it as things stand
       if (from !== input && !isWrong(input)) input.value = amount ? written(amount) : '';
       input.parentNode.classList.toggle('long', input.value.length > 7);
       if (from !== range) range.value = toPlace(amount);
-      range.disabled = !remaining;
+      range.disabled = !remaining || !most();
       date.disabled = dateless;
       vars(range, { '--v': `${(range.value / TOP) * 100}%` });
       range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
       shown.textContent = plan ? planDate(plan.date) : '–';
       shown.classList.toggle('blank', !plan);
       count.textContent = plan && yearsOff(plan.date) <= 99 ? G.count(plan.periods) : '';
-      part.textContent = amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
+      // More was chosen than there is room for by now.
+      const cut = chosen > room && amount === room;
+      part.textContent = cut ? upTo(room) : amount > 0 && whole ? `${share(amount / whole)} of budget` : '';
       due.replaceChildren(...(target && !(plan && plan.date === target) ? [marks.flag(), G.date(target)] : []));
       if (from !== date) date.value = target;
       paintChips(amount);
@@ -426,6 +432,7 @@
     });
     date.addEventListener('input', () => {
       right(input);
+      const { first } = data();
       target = date.value && date.value < first ? first : date.value;
       touched = dated = true;
       if (target && remaining) chosen = G.amountFor(target, remaining, goal);
@@ -466,6 +473,7 @@
       h('.gl-side', h('span.gl-lab', 'Extra'), h('.gl-rest', after)),
     );
     let price = 0;
+    let asked = 0; // as typed, which the cut to the most leaves alone
     let amount = 0;
     const most = () => Math.min(extra(), price || extra());
     const paint = () => {
@@ -474,25 +482,24 @@
       input.parentNode.classList.toggle('long', input.value.length > 7);
       onPut(amount);
     };
-    // The label says so while what was typed is cut to the most.
+    // The label says so while what was typed stands cut to the most.
     const cut = () => {
-      const over = amount > most();
-      if (over) input.value = input.dataset.cut = written((amount = most()));
-      label.textContent = over ? upTo(amount) : 'Put in';
+      if (amount > most()) input.value = input.dataset.cut = written((amount = most()));
+      label.textContent = input.dataset.cut && amount === most() ? upTo(amount) : 'Put in';
     };
-    input.disabled = !extra();
     input.addEventListener('focus', () => input.select());
     figure(input, (typed) => {
-      amount = typed;
+      asked = amount = typed;
       cut();
       paint();
     });
     box.update = (to) => {
       price = to || 0;
+      input.disabled = !extra();
       cut();
       paint();
     };
-    box.typed = () => amount;
+    box.typed = () => asked;
     box.refresh = () => box.update(price);
     return box;
   }
@@ -688,7 +695,7 @@
       go.firstChild.textContent = buying()
         ? `Buy now · ${money(state.price)}`
         : state.pick
-          ? `Start ${G.date(d.first)} · ${money(state.pick.amount)} /${G.unit()}`
+          ? `Start ${G.date(data().first)} · ${money(state.pick.amount)} /${G.unit()}`
           : state.first
             ? `Put in ${money(state.first)}`
             : 'Add';
@@ -735,6 +742,12 @@
       plan.update(price);
       paintWay();
     }
+    // Extra, the room and what they allow, drawn again as they now are.
+    const repaint = () => {
+      plan.refresh(data().room);
+      paintWay();
+      paintPrice();
+    };
     const typedPrice = () => (isWrong(price) ? 0 : read(price) || 0);
     figure(price, (typed) => {
       checkPrice(price, typed);
@@ -764,12 +777,16 @@
       words: () => ({ name: name.value, note: note.value }),
       show() {
         startOver.hidden = false;
+        // A buy whose goal is not there did not hold, so Extra has to cover it again.
+        if (!data().goals.some((g) => g.name === name.value.trim())) buyTried = false;
+        repaint();
         raise(heading('New goal'), form);
         setTimeout(() => $('.gl-failed button', form)?.focus(), 480);
       },
     };
 
     let sent; // whether the last try bought at once, and what to say when it holds
+    let tried = {}; // its token, and what had been typed for it
     sends(
       form,
       go,
@@ -792,6 +809,19 @@
         const pick = buy ? null : state.pick;
         sent = { buy, saving: pick?.amount || 0, first: buy ? 0 : state.first };
         unsaved = mine;
+        // While what was typed stands, a save that may have held keeps its token, so that it counts once. What goes
+        // with it is what shows now.
+        const what = JSON.stringify([
+          name.value.trim(),
+          read(price),
+          note.value.trim(),
+          picked && chosen(),
+          [...state.owners].sort(),
+          state.way,
+          plan.typed(),
+          wanted?.input?.value,
+        ]);
+        if (what !== tried.what) tried = { what, token: G.token() };
         return [
           'POST',
           '',
@@ -805,7 +835,7 @@
             saving: pick?.amount || 0,
             first: buy ? state.price : state.first,
             currency: d.currency.code,
-            token: G.token(),
+            token: tried.token,
           },
         ];
       },
@@ -831,19 +861,8 @@
           followCategories(cats);
           paintTile();
         }
-        plan.refresh(data().room);
-        paintPrice();
+        repaint();
       },
-      () => [
-        name.value.trim(),
-        read(price),
-        note.value.trim(),
-        picked && chosen(),
-        [...state.owners].sort(),
-        state.way,
-        plan.typed(),
-        wanted?.input?.value,
-      ],
     );
 
     paintTile();

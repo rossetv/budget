@@ -1268,6 +1268,108 @@ export default async function goals(helpers) {
     });
   });
 
+  // The household with no room has €112.40 of extra.
+  const putFromExtra = async (dev, page) => {
+    await newGoal(page);
+    await typeInto(page, '#sheet input[name=name]', 'Tent');
+    await typeInto(page, '#sheet input[name=price]', '500');
+    await shows(page, SUBMIT, 'Add');
+    await typeInto(page, '#sheet input[name=first]', '100');
+    await shows(page, SUBMIT, 'Put in €100');
+    return named(dev, 'Standing desk');
+  };
+
+  await household('goals-full', async (dev) => {
+    await check('goals a new goal refused for money gone elsewhere says Up to what is left', async () => {
+      const page = await goalsPage(dev);
+      const desk = await putFromExtra(dev, page);
+      await putElsewhere(page, desk, 8000);
+      await press(page, SUBMIT);
+      await marked(page);
+      // The sheet's own button: the mark's Retry submits too.
+      await shows(page, '#sheet .gl-add .btn.main', 'Put in €32.40');
+      expect((await value(page, '#sheet input[name=first]')) === '32.40', `the field holds ${await value(page, '#sheet input[name=first]')}`);
+      expect((await text(page, '#sheet .gl-fromextra .gl-lab')) === 'Up to €32.40', `the label reads ${await text(page, '#sheet .gl-fromextra .gl-lab')}`);
+      await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-full', async (dev) => {
+    await check('goals a new goal whose answers were lost is added once, though Extra no longer holds what it put in', async () => {
+      const page = await goalsPage(dev);
+      await putFromExtra(dev, page);
+      await stub(page, 'POST', '/api/goals', 'lost');
+      await stub(page, 'POST', '/api/goals', 'lost');
+      await press(page, SUBMIT);
+      await marked(page);
+      await shows(page, '#sheet .gl-fromextra .gl-lab', 'Up to €12.40');
+      await press(page, RETRY);
+      await sheetGone(page);
+      const tents = (await server(dev)).goals.filter((g) => g.name === 'Tent');
+      expect(tents.length === 1 && tents[0].saved === 10000, `the server has ${quoted(tents.map((g) => g.saved))}`);
+      await finished(page);
+    });
+  });
+
+  // A new goal that did not reach the server, closed again.
+  async function unsent(page, name, price, amount) {
+    await newGoal(page);
+    await typeInto(page, '#sheet input[name=name]', name);
+    await typeInto(page, '#sheet input[name=price]', price);
+    await shows(page, SUBMIT, amount ? 'Start' : 'Buy now');
+    if (amount) {
+      await typeInto(page, EACH, amount);
+      await shows(page, SUBMIT, `€${amount} /wk`);
+    }
+    await stub(page, 'POST', '/api/goals', 'fail');
+    await stub(page, 'POST', '/api/goals', 'fail');
+    await press(page, SUBMIT);
+    await marked(page);
+    await press(page, '#sheet .shut');
+    await sheetGone(page);
+  }
+  const tokens = async (page, name) =>
+    (await writes(page)).filter(([, path, body]) => path === '/api/goals' && body.name === name).map(([, , body]) => body.token);
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a new goal shown again no longer offers a buy that Extra stopped covering', async () => {
+      const page = await goalsPage(dev);
+      await unsent(page, 'Lamp', '100');
+      await putElsewhere(page, await named(dev, 'Standing desk'), 10000);
+      await page.run('budget.goals.load()');
+      await press(page, '[data-key=new]');
+      await shows(page, '#sheet .gl-add .btn.main', 'Start');
+      expect(!(await page.run(`!!byText_('#sheet .gl-ways, #sheet .gl-extrarow', '')`)), 'buying at once is still offered');
+      expect((await value(page, '#sheet input[name=name]')) === 'Lamp', 'what was typed is gone');
+      await press(page, '#sheet .gl-add .btn.main');
+      await sheetGone(page);
+      const lamp = await named(dev, 'Lamp');
+      expect(lamp.saved === 0 && lamp.saving > 0, `the server has ${quoted([lamp.saved, lamp.saving])}`);
+      expect(new Set(await tokens(page, 'Lamp')).size === 1, `the tries went with the tokens ${quoted(await tokens(page, 'Lamp'))}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a new goal shown again cuts its saving to the room there now is', async () => {
+      const page = await goalsPage(dev);
+      await unsent(page, 'Tent', '3000', '100');
+      // Of a room of €135, this leaves €35.
+      await addGoal(page, 'Piano', 500000, 10000);
+      await page.run('budget.goals.load()');
+      await press(page, '[data-key=new]');
+      await shows(page, '#sheet .gl-planner', 'Up to €35');
+      expect((await value(page, EACH)) === '35', `the field holds ${await value(page, EACH)}`);
+      await shows(page, '#sheet .gl-add .btn.main', '€35 /wk');
+      await press(page, RETRY);
+      await sheetGone(page);
+      const tent = await named(dev, 'Tent');
+      expect(tent.saving === 3500, `the server has ${tent.saving}`);
+      expect(new Set(await tokens(page, 'Tent')).size === 1, `the tries went with the tokens ${quoted(await tokens(page, 'Tent'))}`);
+      await finished(page);
+    });
+  });
+
   // ---- a new goal that has not been saved yet
 
   await household('goals-usual', async (dev) => {
