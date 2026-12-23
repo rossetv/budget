@@ -931,6 +931,20 @@ input.gl-range:focus-visible::-webkit-slider-thumb {
   font-weight: 600;
 }
 
+/* What a redraw took from someone else's change. */
+.gl-took {
+  display: block;
+  color: var(--gl-late);
+  font-size: 13px;
+  font-weight: 600;
+}
+.gl-dsec h3 > .gl-took {
+  display: inline;
+  margin-left: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 /* ---- a save that did not hold */
 .gl-failed {
   display: flex;
