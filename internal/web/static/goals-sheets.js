@@ -1080,7 +1080,7 @@
     function save(kind, what, after, make, { said, paced = null } = {}) {
       if (!sheet.takes()) {
         // The same again is saved already. Anything else has to be pressed again.
-        if (!same([kind, what, paced], [last.kind, last.what, last.paced])) G.say(G.unsaid(null, kind, 'unsent'));
+        if (!same([kind, what, paced], [last.kind, last.what, last.paced])) G.refuse(kind);
         return;
       }
       note();
@@ -1118,6 +1118,8 @@
       if (away(body)) return G.say(G.unsaid(why, kind, state));
       const { what, after, make, said, paced } = last;
       const mark = (at) => {
+        // One in doubt is told of again, by when a redraw may have moved it.
+        last.after = at;
         // While Retry stands, the planner's own button would save the same.
         const retry = () => (paced && pacing() ? $('.gl-keep', body).click() : save(kind, what, at, make, { said, paced }));
         failed = repeats(notSaved(why, at, retry, state), sheet.repeats);

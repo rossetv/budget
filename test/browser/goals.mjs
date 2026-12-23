@@ -1839,6 +1839,38 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a press while another save of its sheet is out is said not to be saved though the page is loaded again', async () => {
+      const page = await goalsPage(dev, computer);
+      const desk = await named(dev, 'Standing desk');
+      await openGoal(page, desk);
+      await stub(page, 'PUT', `/${desk.id}/saving`, 'hold');
+      await press(page, '#sheet [data-k=pause]');
+      await page.until('held_.length === 1', 'the pause to be out');
+      await press(page, '#sheet .gl-person', 'Sam');
+      await reload(page);
+      await toastIs(page, 'Not saved · Edit');
+      // By then nothing of the pause can still be on its way.
+      await page.run(`(() => { const now = Date.now; Date.now = () => now() + 10000; budget.goals.load(); })()`);
+      await toastIs(page, 'Not saved · Pause');
+      await finished(page);
+    });
+
+    await check('goals a save in doubt whose sheet was drawn again meanwhile is marked not saved once that is known', async () => {
+      const page = await goalsPage(dev, computer);
+      const trip = await named(dev, 'Summer trip');
+      await openGoal(page, trip);
+      await stub(page, 'PUT', `/${trip.id}`, 'fail');
+      await stub(page, 'POST', '/settle', 'fail', true);
+      await putElsewhere(page, trip, 777);
+      await press(page, '#sheet .gl-person', 'Sam');
+      await marked(page, DOUBT);
+      await page.until(`document.querySelector('#sheet .gl-dfig').textContent.includes('7.77')`, 'what they put in to be drawn');
+      await answered(page);
+      await page.run('budget.goals.load()');
+      await marked(page);
+      await finished(page);
+    });
+
     await check('goals a saving typed while another save of the sheet is out is kept, and said not to be saved where it was pressed', async () => {
       const page = await goalsPage(dev, computer);
       const desk = await named(dev, 'Standing desk');
