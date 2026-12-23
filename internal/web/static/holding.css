@@ -31,25 +31,25 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 12px;
-  min-height: 42px;
+  min-height: 30px;
   margin-top: 16px;
 }
 .sh-said b {
   font: 600 22px/1.2 var(--head);
   font-variant-numeric: tabular-nums;
 }
-/* On a narrow screen the words take two lines beside the figure, so the row is always that tall. */
+/* The words can take two lines beside the figure, which the row's height holds, so the chart stays put. */
 .sh-said span {
   flex: 1 1 0;
-  line-height: 1.2;
+  line-height: 15px;
   font-size: 14px;
   color: var(--mute);
   text-align: right;
 }
 .sh-said span b {
-  font: 600 14px var(--text);
+  font: 600 14px/15px var(--text);
 }
 
 /* A finger still scrolls the page up and down over the chart. */

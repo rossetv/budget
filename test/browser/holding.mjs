@@ -704,6 +704,37 @@ export default async function holding(helpers) {
     await finished(page);
   });
 
+  await run('shares-history', 'the words beside the worth take two lines in a row of one height, and the chart stays put', async (dev) => {
+    const page = await app(dev);
+    const id = await idOf(page, FUND);
+    // Tens of thousands over what was paid, too long for one line.
+    await answering(page, HOLDING, `(a) => ({ ...a, own: { ...a.own, line: a.own.line.map(([day, worth, paid]) => [day, worth + 3000000, paid]) } })`);
+    for (const width of [390, 360]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: true });
+      await go(page, id);
+      await drawn(page);
+      await tap(page, 'label', 'Worth');
+      await page.settled();
+      const got = await page.run(`(() => {
+        const box = top_().querySelector('.sh-chart');
+        const said = top_().querySelector('.sh-said');
+        const words = said.querySelector('span');
+        const measure = () => [box.getBoundingClientRect().top, said.offsetHeight];
+        const lines = Math.round(words.offsetHeight / parseFloat(getComputedStyle(words).lineHeight));
+        const rest = measure();
+        const { left, width } = box.getBoundingClientRect();
+        box.dispatchEvent(new PointerEvent('pointermove', { clientX: left + width / 2 }));
+        return { lines, rest, pointed: measure() };
+      })()`);
+      expect(got.lines === 2, `at ${width} the words take ${got.lines} lines`);
+      expect(got.rest[0] === got.pointed[0], `at ${width} the chart moves ${got.pointed[0] - got.rest[0]} pixels under the finger`);
+      expect(got.rest[1] <= 30 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
+      await page.run(`budget.leave(); budget.leave()`);
+      await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
+    }
+    await finished(page);
+  });
+
   await run('shares-history', 'a page that fails to load says so and loads on trying again', async (dev) => {
     const page = await app(dev);
     const id = await idOf(page, FUND);
