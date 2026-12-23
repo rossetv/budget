@@ -273,7 +273,9 @@
   // goal is the one planned for, none for a new one. kept is what it saves now, {amount, periods, date}: it is shown
   // as it is, above room too, until the person touches the planner. draft carries on from another planner's draft().
   function planner({ room, saved = 0, amount = null, target = '', goal, kept, draft, onPick }) {
-    const { every, first, budget: whole, presets } = data();
+    const { every, first, budget: whole } = data();
+    // A goal's row has its own amounts to start from; a new one is offered them for its price as it is typed.
+    let presets = goal ? goal.presets : data().presets;
     const box = h('.gl-planner');
     let remaining = 0; // nothing until there is a price
     let chosen = draft ? draft.chosen : amount;
@@ -399,6 +401,7 @@
       if (byDate && remaining) chosen = G.amountFor(target, remaining, goal);
       paint();
     };
+    box.offer = (list) => (presets = list);
     box.typed = () => [byDate ? null : chosen, target];
     box.draft = () => (touched ? { chosen, target, byDate, dated } : null);
     // Pressed to be saved, what is shown counts as chosen.
@@ -657,12 +660,30 @@
       go,
     );
 
-    // A price waits for a short rest: 5 and 52 on the way to 520 would flash plans nobody asked for.
+    // The amounts to start from for a price, or null where they cannot be had in good time.
+    async function offersFor(price) {
+      try {
+        // Not G.act, which gives a POST a token. Only the price tells them.
+        const ask = kit.api('POST', '/api/goals/plan', { name: 'New goal', price });
+        return (await Promise.race([ask, wait(2000)]))?.options ?? null;
+      } catch {
+        return null;
+      }
+    }
+    // A price waits for a short rest: 5 and 52 on the way to 520 would flash plans nobody asked for. What shows then
+    // stands until the price's amounts are here, so that no figure is drawn twice.
     let timer = 0;
-    function paintPrice() {
+    let asked = 0;
+    let waiting = false; // a submit that waits for them
+    async function paintPrice() {
       clearTimeout(timer);
-      state.price = typedPrice();
-      plan.update(state.price);
+      const mine = ++asked;
+      const price = typedPrice();
+      const offers = planned && price ? await offersFor(price) : null;
+      if (mine !== asked) return;
+      state.price = price;
+      if (offers) plan.offer(offers);
+      plan.update(price);
       paintWay();
     }
     const typedPrice = () => (isWrong(price) ? 0 : read(price) || 0);
@@ -680,20 +701,23 @@
       form,
       go,
       () => {
-        if (state.price !== typedPrice()) paintPrice(); // Enter can come before the rest is over
+        // Enter can come before the price's plan is drawn: what is saved is what has been shown.
+        if (state.price !== typedPrice()) {
+          if (!waiting) {
+            waiting = true;
+            paintPrice().then(() => {
+              waiting = false;
+              form.requestSubmit();
+            });
+          }
+          return;
+        }
         if (!name.value.trim()) return void shake(name);
         if (!state.price) return void shake(price);
         dropGuess();
         const buy = buying();
         const pick = buy ? null : state.pick;
-        sent = {
-          buy,
-          said: pick
-            ? `${money(pick.amount)} a ${d.every} from ${G.date(d.first)}`
-            : state.first
-              ? `${money(state.first)} · ${name.value.trim()}`
-              : name.value.trim(),
-        };
+        sent = { buy, saving: pick?.amount || 0, first: buy ? 0 : state.first };
         return [
           'POST',
           '',
@@ -711,8 +735,13 @@
           },
         ];
       },
-      async (answer, _, form) => {
-        if (answer.after && !sent.buy) toast(sent.said, true);
+      // Said by what the goal now holds, which others may have left less room for than was asked.
+      async ({ after }, _, form) => {
+        if (after && !sent.buy) {
+          const less = G.typed(sent.first) - (after.own || after).saved > 1;
+          const put = sent.first && `${less ? 'Up to ' : ''}${money(after.saved)} · ${after.name}`;
+          toast(sent.saving ? G.savingSaid(after, sent.saving) : put || after.name, true);
+        }
         await done(form);
       },
       async (failure, loaded) => {
@@ -728,7 +757,7 @@
           paintTile();
         }
         plan.refresh(data().room);
-        paintWay();
+        paintPrice();
       },
       () => [
         name.value.trim(),
@@ -784,11 +813,12 @@
     released: [() => 'Released', icons.tick],
     returned: [() => 'Returned', marks.out],
   };
-  function history(goal) {
-    if (!goal.history.length) return h('p.hint', '–');
+  function history(goal, entries) {
+    if (!entries.length) return h('p.hint', '–');
     return h(
       'ul.gl-hist',
-      goal.history.map((entry) => {
+      { tabindex: '-1' },
+      entries.map((entry) => {
         const [label, glyph] = MOVES[entry.kind];
         const who = entry.person && G.person(entry.person);
         const name = who?.name || entry.name;
@@ -815,6 +845,7 @@
     let code; // the currency it is drawn in
     let drawn = found; // the row it is drawn from, which saves go by
     let seen = ''; // that row and Extra, as drawn
+    let all = null; // the whole history, once asked for
     const title = heading(found.name);
     const noted = h('small.bankname');
 
@@ -859,14 +890,42 @@
           return;
         }
       }
-      if (said) toast(said, true);
+      const now = answer?.after || G.goal(id);
+      if (said && now) toast(said(now), true);
       const read = await (loaded || G.load());
+      if (all) await fetchAll();
       busy = false;
       body.removeAttribute('aria-busy');
       if (!body.isConnected) return;
       const goal = read ? G.goal(id) : answer.after;
       if (goal) fill(goal);
       else budget.shut();
+    }
+
+    async function fetchAll() {
+      try {
+        ({ history: all } = await G.act('GET', `/${id}/moves`));
+      } catch (failure) {
+        all = null;
+        toast(failure.message);
+      }
+    }
+    // The row cuts a long history short.
+    function past(goal) {
+      const list = history(goal, all || goal.history);
+      if (!goal.moreHistory || all) return list;
+      const more = h('button.btn.wide', { type: 'button', onclick: older }, h('span', 'More'));
+      async function older() {
+        more.disabled = true;
+        await fetchAll();
+        if (!all) return (more.disabled = false);
+        if (!more.isConnected) return;
+        const whole = history(goal, all);
+        list.replaceWith(whole);
+        more.remove();
+        whole.focus({ preventScroll: true });
+      }
+      return [list, more];
     }
 
     // Marks what a redraw took from someone else's change.
@@ -942,7 +1001,7 @@
           return !!now && (now.own || now).saving === each && (to.target === undefined || now.target === to.target);
         };
         save(keep, request, stands, {
-          said: to.amount ? `${money(to.amount)} a ${d.every} from ${G.date(d.first)}` : `Stops ${G.date(d.first)}`,
+          said: (now) => G.savingSaid(now, to.amount),
           // By the button now drawn. Where none is, the server says why not.
           again: (at) => {
             const button = $('.gl-keep', body);
@@ -1128,7 +1187,7 @@
           goal.state === 'bought' && !goal.dormant && purchase(goal),
           live && goal.state !== 'done' && (d.budget != null || goal.saving > 0) && section('Pace', pace(goal, draft)),
           live && several && section('Owners', ownerPicker(goal)),
-          section('History', history(goal)),
+          section('History', past(goal)),
           leave,
         ].filter(Boolean),
       );
