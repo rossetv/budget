@@ -195,7 +195,10 @@
     pending?.();
     pending = null;
     const back = from;
-    const leaving = leave($('.panel', sheet));
+    const panel = $('.panel', sheet);
+    // Still on the page while it leaves, where nothing put on it will be seen.
+    panel.dataset.leaving = '';
+    const leaving = leave(panel);
     const end = () => {
       // The time limit of an earlier close must not end a later one.
       if (closing !== end) return;

@@ -128,6 +128,8 @@
 
   // ---- saving
 
+  // Closed, or on its way out: nothing drawn in it is seen, and the person is done with it.
+  const away = (el) => !el.isConnected || !!el.closest('[data-leaving]');
   // A save that did not hold keeps what was typed, marked, with a way to try again. Without retry, the mark's button
   // submits the form it is in. A refusal says why in the server's words. A sign-in that has run out says so, with no
   // Retry, which could not work. Nothing pops up over the sheet's buttons.
@@ -209,9 +211,9 @@
           button.disabled = false;
           form.removeAttribute('aria-busy');
           kept = typed && !refusal(failure) ? { what, request } : null;
-          if (!form.isConnected) toast(`Not saved. ${failure.message}`);
+          if (away(form)) toast(`Not saved. ${failure.message}`);
           notSaved(failure, button); // on a form that is away too, which may be shown again
-          if (!form.isConnected) return;
+          if (away(form)) return;
           const wrong = failure.field && form.elements.namedItem(failure.field);
           if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
           return refused?.(failure, loaded);
@@ -852,7 +854,7 @@
       async (failure, loaded) => {
         buyTried = sent.buy && !refusal(failure);
         await loaded;
-        if (!form.isConnected) return;
+        if (away(form)) return;
         if (recast(failure, d.currency.code)) {
           toast(`Not saved. ${failure.message}`);
           return add({ name: name.value, note: note.value });
@@ -975,13 +977,13 @@
         if (!(await landed(loaded, stands))) {
           busy = false;
           body.removeAttribute('aria-busy');
-          if (!body.isConnected) return toast(`Not saved. ${failure.message}`);
+          if (away(body)) return toast(`Not saved. ${failure.message}`);
           const retry = (at) => (again ? again(at) : save(at, request, stands, { said }));
           const mark = (at) => notSaved(failure, at, () => retry(at));
           mark(after);
           await loaded;
           // Unless another try is under way by now, what no longer is so is drawn again.
-          if (!body.isConnected || busy) return;
+          if (away(body) || busy) return;
           const now = G.goal(id);
           // Whatever the failure: kept on the planner, what was typed would go again as the new currency.
           if (now && data().currency.code !== code) {
@@ -1250,7 +1252,7 @@
             // comes back to it: the mark says it.
             const unsettled = new Promise(() => {});
             // Asked again, with what would go back by now.
-            if (failure.code === 'changed' && (await loaded) && G.goal(id) && button.isConnected) {
+            if (failure.code === 'changed' && (await loaded) && G.goal(id) && !away(button)) {
               remove(G.goal(id));
               const again = $('.btn.danger', budget.sheet);
               notSaved(failure, again, () => again.click());
@@ -1259,8 +1261,8 @@
             // Removed already, by someone else or by a first try that did get through.
             if (failure.code !== 'not-found' && !(await landed(loaded, () => !G.goal(id)))) {
               button.disabled = false;
-              if (button.isConnected) notSaved(failure, button, () => button.click());
-              else toast(`Not saved. ${failure.message}`);
+              if (away(button)) toast(`Not saved. ${failure.message}`);
+              else notSaved(failure, button, () => button.click());
               return unsettled;
             }
           }
@@ -1412,7 +1414,7 @@
       (_, __, sent) => done(sent),
       async (failure, loaded) => {
         await loaded;
-        if (form.isConnected && recast(failure, code)) {
+        if (!away(form) && recast(failure, code)) {
           toast(`Not saved. ${failure.message}`);
           return again();
         }
@@ -1562,7 +1564,7 @@
     // says what it is now.
     async function changed(failure, loaded) {
       await loaded;
-      if (!form.isConnected) return;
+      if (away(form)) return;
       const now = G.goal(id);
       if (!now) return gone(failure);
       if (recast(failure, code)) {
@@ -1616,7 +1618,7 @@
       async (answer, loaded, sent) => {
         const read = await loaded;
         await wait(420);
-        if (sent.isConnected) open(id, read ? undefined : answer.after);
+        if (!away(sent)) open(id, read ? undefined : answer.after);
       },
       (failure, loaded) => (failure.code === 'changed' || failure.field === 'category') && changed(failure, loaded),
       null,
@@ -1699,7 +1701,7 @@
     // person's own stays.
     async function changed(loaded) {
       await loaded;
-      if (!form.isConnected) return;
+      if (away(form)) return;
       const now = G.goal(id);
       if (!now) return gone();
       if (now.purchaseHidden) return open(id);
@@ -1730,7 +1732,7 @@
         }
         const read = await loaded;
         await wait(420);
-        if (sent.isConnected) open(id, read ? undefined : answer.after);
+        if (!away(sent)) open(id, read ? undefined : answer.after);
       },
       // The goal may have changed, and the purchase may have gone or be another goal's by now.
       (failure, loaded) => {

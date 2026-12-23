@@ -983,6 +983,53 @@ export default async function goals(helpers) {
     });
   });
 
+  // Escape, while the sheet is still on the page on its way out.
+  const ESCAPE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`;
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a save that fails while its sheet is closing says Not saved', async () => {
+      // With movement, or the sheet would be gone before the failure comes.
+      const page = await goalsPage(dev, phone, { moving: true });
+      const desk = await named(dev, 'Standing desk');
+      async function failsOnTheWayOut(what, pressIt) {
+        await hush(page);
+        await pressIt();
+        await page.until(`held_.length === 1`, `${what} to be out`);
+        await page.run(`(() => { ${ESCAPE}; held_.pop().stop(); })()`);
+        await page.until(notSavedToast, `${what} to be said to have failed`);
+        await sheetGone(page);
+      }
+      await openAmount(page, desk, 'put');
+      await stub(page, 'POST', '/moves', 'hold');
+      await stub(page, 'POST', '/moves', 'fail');
+      await failsOnTheWayOut('putting in', () => press(page, '#sheet form button[type=submit]'));
+
+      await openGoal(page, desk);
+      await stub(page, 'PUT', '/saving', 'hold');
+      await failsOnTheWayOut('pausing', () => press(page, action('pause'), 'Pause'));
+
+      await openGoal(page, desk);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await stub(page, 'DELETE', `/${desk.id}`, 'hold');
+      await failsOnTheWayOut('removing', () => press(page, '#sheet .btn.danger'));
+      await finished(page);
+    });
+
+    await check('goals a sheet closed just after Save is not opened again', async () => {
+      const page = await goalsPage(dev, phone, { moving: true });
+      await openEdit(page, await named(dev, 'Standing desk'));
+      // The moment the tick shows before the goal's sheet comes back is held, to close in it.
+      await page.run(`(() => { const real = window.setTimeout; window.setTimeout = (run, ms, ...rest) => (ms === 420 ? (window.tick_ = run) : real(run, ms, ...rest)); })()`);
+      await press(page, '#sheet form button[type=submit]', 'Save');
+      await page.until(`!!window.tick_`, 'the save to hold');
+      await page.run(`(async () => { ${ESCAPE}; tick_(); })()`);
+      await page.settled();
+      await sheetGone(page);
+      await finished(page);
+    });
+  });
+
   await household('goals-usual', async (dev) => {
     await check('goals a save whose answer was lost is counted once, and ends without a failure', async () => {
       const page = await goalsPage(dev);
