@@ -252,10 +252,13 @@
     return `${bare(undated)} of your units ${one ? 'has' : 'have'} no date. A day up to ${dayWords(count.day)} gives ${one ? 'it' : 'them'} one; a later day adds new units.`;
   }
 
+  // The count is part of the key, so that a draft never offers units that have their day by now.
+  const dateKey = ({ asset, own }) => `date:${asset.id}:${own.undated}`;
+
   // dating is the purchase form opened to give units with no date a day: theirs to choose, so none is filled in.
   function oneForm(kind, holding, move, dating) {
     const buy = kind === 'buy';
-    const key = `${dating ? 'date' : kind}:${holding.asset.id}`;
+    const key = dating ? dateKey(holding) : `${kind}:${holding.asset.id}`;
     const url = `/api/assets/${holding.asset.id}/moves`;
     const { decimals, name } = sums(holding);
     const date = h('input.mv-day', { type: 'date', name: 'day', value: move?.day || (dating ? '' : today()), max: today() });
@@ -403,7 +406,7 @@
     );
 
   const dateUndated = (holding) =>
-    resume(`date:${holding.asset.id}`, 'When you bought them', holding, () => oneForm('buy', holding, null, true));
+    resume(dateKey(holding), 'When you bought them', holding, () => oneForm('buy', holding, null, true));
 
   // ---- several purchases
 
