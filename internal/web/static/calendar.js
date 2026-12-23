@@ -87,8 +87,6 @@
     new ResizeObserver(fit).observe(field);
     // Typing a day on the field itself opens the calendar with it.
     field.addEventListener('keydown', (e) => {
-      // Enter still held from the day it took would open it again.
-      if (e.key === 'Enter' && e.repeat) return e.preventDefault();
       if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === 'ArrowDown' || TYPED.test(e.key))) return;
       e.preventDefault();
       open(e.key === 'ArrowDown' ? '' : e.key);
@@ -499,8 +497,6 @@
         }
         return;
       }
-      // Held down since the calendar opened, or since a month was chosen.
-      if (e.key === 'Enter' && e.repeat && grid.contains(e.target)) return done();
       if (TYPED.test(e.key)) {
         done();
         return startTyping(e.key);

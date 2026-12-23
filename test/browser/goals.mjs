@@ -3089,6 +3089,41 @@ export default async function goals(helpers) {
     });
   });
 
+  await withState('regular', '', async (dev) => {
+    await check('goals a key held down presses once on the pages without a sheet too', async () => {
+      const page = await mainPage(dev, computer, { moving: true });
+      const bad = [];
+      await hold(page, 'button.me', '', 900);
+      const on = await page.run(`heading_()`);
+      if (!(await count(page, '.menu:not([hidden]) [role=menuitem]')) || on === 'Plan') bad.push(`the menu led to ${on}`);
+      await pressKey(page, 'Escape');
+
+      await page.run(`budget.push('regular')`);
+      const rows = `[...top_().querySelectorAll('button.reg[aria-pressed=false]')]`;
+      for (const key of ['Enter', 'Space']) {
+        await page.until(`${rows}.length > 0`, 'the payments');
+        await page.run(`(sent_.length = 0, ${rows}[0].focus())`);
+        await holdKey(page, key, 900);
+        await page.settled();
+        const sent = await page.run(`sent_.map(([method]) => method).join()`);
+        if (sent !== 'PUT') bad.push(`${key} on a regular payment sent ${sent}`);
+      }
+      await page.run('budget.leave()');
+      await home(page);
+
+      await page.run(`document.querySelector('.lookup').click()`);
+      await page.until(`!!top_().querySelector('.chips .chip')`, 'the filters');
+      await still(page);
+      await page.run(`window.turns_ = 0; new MutationObserver((all) => (turns_ += all.length)).observe(top_().querySelector('.chips'), { subtree: true, attributeFilter: ['aria-pressed'] })`);
+      await hold(page, '.chips .chip', '', 900);
+      if ((await page.run('turns_')) !== 1) bad.push(`a filter turned ${await page.run('turns_')} times`);
+      await hold(page, '#search-q', '', 500, 'Space');
+      if ((await value(page, '#search-q')).length < 3) bad.push('a space held in the search field is typed once');
+      expect(!bad.length, bad.join('; '));
+      await finished(page);
+    });
+  }, '2027-05-04');
+
   // ---- reading
 
   await household('goals-usual', async (dev) => {

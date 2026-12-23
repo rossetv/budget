@@ -1132,24 +1132,5 @@
     });
   }
 
-  // ---- a key held down
-
-  // A press that opens, closes or draws again puts the focus on something else, which the same press, still held, must
-  // not press too: until it is let go it does nothing more. Only a field to write in takes it again and again.
-  let spent = false;
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      if (!e.repeat) spent = false;
-      spent ||= !sheet.hidden || !!e.target.closest('.gl-frame');
-      const writes = e.key === ' ' ? 'textarea, input:not([type=checkbox], [type=radio])' : 'textarea';
-      if (!e.repeat || !spent || e.target.matches(writes)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    },
-    true,
-  );
-
   Object.assign(budget, { sheet, raise, details, openPurchase, latestTap, ask, shut, drag, drop });
 }
