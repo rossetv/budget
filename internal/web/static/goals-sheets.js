@@ -222,8 +222,8 @@
 
     function hold({ as, stored, answer, ask, plain, loaded }) {
       const words = G.storedSaid(stored, as === 'saved' ? said?.() : 0, ask[2].currency);
-      // The sheet closing says enough of most saved at once; one that was in doubt is named.
-      const toSay = plain ? usual?.(answer.after, words) : words;
+      // The sheet closing says enough of most saved at once; one that was in doubt, or closed before, is named.
+      const toSay = plain && !away(form) ? usual?.(answer.after, words) : words;
       if (toSay) G.say(toSay, true);
       clear();
       // Something else is in the sheet by now: it stays, over figures that are true again.
@@ -1086,7 +1086,7 @@
 
     async function saved({ stored, answer, ask, plain, loaded }) {
       const turn = ++turns;
-      const words = plain ? last.said?.(answer.after) : G.storedSaid(stored, ask[2].amount, ask[2].currency);
+      const words = plain && !away(body) ? last.said?.(answer.after) : G.storedSaid(stored, ask[2].amount, ask[2].currency);
       if (words) G.say(words, true);
       unmark(body);
       failed = null;

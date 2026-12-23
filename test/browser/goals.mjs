@@ -1187,6 +1187,59 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals a save that holds once its sheet is closed is said', async () => {
+      const page = await goalsPage(dev);
+      const [washing, desk] = [await named(dev, 'Washing machine'), await named(dev, 'Standing desk')];
+      const unsaid = [];
+      async function closed(what, method, end, open, pressed) {
+        await open();
+        await hush(page);
+        await stub(page, method, end, 'hold');
+        await press(page, ...pressed);
+        await page.until('held_.length === 1', `${what} to be out`);
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+        await page.run('held_.pop().go()');
+        await page.settled();
+        // One said before keeps the next back for a moment.
+        const words = `document.getElementById('toast').textContent`;
+        await page.until(`${words} || (window.since_ ??= Date.now()) < Date.now() - 2500`, `${what} to be said`);
+        const said = await page.run(`(window.since_ = undefined, ${words})`);
+        if (!said) unsaid.push(what);
+        return said;
+      }
+      const amount = (goal, which) => async () => {
+        await openAmount(page, goal, which);
+        await typeInto(page, AMOUNT, '10');
+      };
+      const said = [
+        await closed('money put in', 'POST', '/moves', amount(washing, 'put'), [SUBMIT]),
+        await closed('money taken out', 'POST', '/moves', amount(washing, 'out'), [SUBMIT]),
+        await closed(
+          'a new goal',
+          'POST',
+          '/api/goals',
+          async () => {
+            await newGoal(page);
+            await typeInto(page, '#sheet input[name=name]', 'Tent');
+            await typeInto(page, '#sheet input[name=price]', '200');
+            await shows(page, SUBMIT, 'Start');
+          },
+          [SUBMIT],
+        ),
+        await closed('an edit', 'PUT', `/${desk.id}`, () => openEdit(page, desk), [SUBMIT, 'Save']),
+        await closed('a pause', 'PUT', '/saving', () => openGoal(page, desk), [action('pause'), 'Pause']),
+      ];
+      expect(!unsaid.length, `nothing is said of ${unsaid.join(', ')}`);
+      expect(
+        said.map((words) => words.replace(/ · €.*/, '')).join('|') === 'Put in €10 · Washing machine|Take out €10 · Washing machine|Tent|Saved · Standing desk|Paused · Standing desk',
+        `it says ${said.join('|')}`,
+      );
+      await finished(page);
+    });
+  });
+
   // Escape, while the sheet is still on the page on its way out.
   const ESCAPE = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`;
 
