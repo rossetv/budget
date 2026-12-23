@@ -179,3 +179,19 @@ func TestAGivenNameOfAnAccountARenewalDroppedReachesOnlyThoseWhoMaySeeIt(t *test
 		t.Errorf("the admin, now ticked, is not given the owner's name: %s", got)
 	}
 }
+
+func TestNamingACardByItsOwnLabelClearsItsName(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	alex := h.claude("alex@example.com")
+	for _, label := range []string{"Visa 2222", " Card 2222 "} {
+		h.must(h.store.NameCard(t.Context(), "2222", "Groceries card"))
+		var got cardRenamed
+		call(t, alex, "rename_card", map[string]any{"last4": "2222", "name": label}, &got)
+		names, err := h.store.CardNames(t.Context())
+		h.must(err)
+		if want := (cardNames{Before: "Groceries card"}); got.Untrusted != want || len(names) != 0 {
+			t.Errorf("%q: answered %+v, stored %v", label, got, names)
+		}
+	}
+}

@@ -121,11 +121,7 @@ func (s *server) renameCard(w http.ResponseWriter, r *http.Request, _ model.Pers
 		if err != nil {
 			return err
 		}
-		// As the pages label it: by its network, or as a card while the bank gives none.
-		if name == "Card "+last4 || slices.ContainsFunc(l.Entries, func(e model.Entry) bool {
-			n := e.Card.Network
-			return e.Card.Last4 == last4 && n != "" && name == strings.ToUpper(n[:1])+n[1:]+" "+last4
-		}) {
+		if model.IsCardLabel(name, last4, l.Entries) {
 			name = ""
 		}
 	}

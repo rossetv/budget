@@ -225,8 +225,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   short name) is there only while `name` is the owner's, and `icon` only for who may see the account.
   A `Purchase` has `accountIcon`, absent for `card`. A plan line, a repeat and a gone account have the name only.
 - The admin names a card by its last four digits, so the name stays when the card changes hands, and two cards
-  with the same digits share it. It is 1 to 30 characters. An empty name removes it, as does, on the page, the
-  label the card has without one. `ways[]`, `olderWays[]` and `purchase.way` carry `name` only when there is
+  with the same digits share it. It is 1 to 30 characters. An empty name removes it, as does the label the card
+  has without one. `ways[]`, `olderWays[]` and `purchase.way` carry `name` only when there is
   one.
 - `trouble` `entries`, on an account: its balance was read after its entries, which could not be. `read` is
   then when entries were last read, or null. Accounts and its total use the newest balance, the budget the one

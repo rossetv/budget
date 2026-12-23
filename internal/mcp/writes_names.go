@@ -18,7 +18,7 @@ func (t *tools) nameWrites(s *sdk.Server) {
 		"name is 1 to 30 characters; empty, or the bank's own name, goes back to the bank's name. icon is one of "+strings.Join(model.AccountIcons, ", ")+
 		"; empty goes back to "+model.AccountIcons[0]+". Only the owner may: for anyone else there is no such account. Everyone who sees the account sees its name and icon. "+
 		"Only the name or icon changes."+onlyTheName, false, t.renameAccount)
-	write(s, "rename_card", "Admin only. Give a card a name of its own, by its last four digits; empty goes back to none. The name is 1 to 30 characters, "+
+	write(s, "rename_card", "Admin only. Give a card a name of its own, by its last four digits; empty, or the card's own label (\"Card 1111\", or its network and digits such as \"Mastercard 1111\"), goes back to none. The name is 1 to 30 characters, "+
 		"and everyone who is shown the card sees it. Only the name changes."+onlyTheName, false, t.renameCard)
 }
 
@@ -95,7 +95,7 @@ func (t *tools) renameAccount(ctx context.Context, in accountRename) (any, strin
 
 type cardRename struct {
 	Last4 string `json:"last4" jsonschema:"the card's last four digits"`
-	Name  string `json:"name" jsonschema:"1 to 30 characters; empty takes the card's name away"`
+	Name  string `json:"name" jsonschema:"1 to 30 characters; empty, or the card's own label, takes the card's name away"`
 }
 
 type cardNames struct {
@@ -118,6 +118,13 @@ func (t *tools) renameCard(ctx context.Context, in cardRename) (any, string, err
 		var err error
 		if name, err = model.CheckName(name); err != nil {
 			return nil, "", err
+		}
+		l, err := t.store.Ledger(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		if model.IsCardLabel(name, in.Last4, l.Entries) {
+			name = ""
 		}
 	}
 	names, err := t.store.CardNames(ctx)

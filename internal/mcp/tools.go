@@ -59,6 +59,7 @@ type Store interface {
 	SetLeftOut(ctx context.Context, stream string, out bool) error
 	NameCard(ctx context.Context, last4, name string) error
 	CardNames(ctx context.Context) (map[string]string, error)
+	Ledger(ctx context.Context) (model.Ledger, error)
 }
 
 // Reader is what the write tools call on the reader. Only Refresh asks the bank for entries or balances.
