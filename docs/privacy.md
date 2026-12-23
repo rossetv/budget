@@ -9,9 +9,10 @@ The admin can also limit how far back each member sees.
 | sees | its name, units and worth, the price chart, and the price's own growth by year and month |
 | never sees | purchases, sales, what you paid, fees, what you made, your growth, or that some units have no date |
 
-Nobody can tell who else holds the same fund. How soon a new holding's history comes does depend on how many
-holdings and different funds the household has, never on which. Only past about 14 different funds can a new
-holding of one already held get its price a day sooner.
+The app never shows who else holds the same fund. How soon a new holding's history comes does depend on how many
+holdings and different funds the household has, never on which. With about 14 different funds or more in the
+household, a new holding of one already held can get its price a day sooner, which hints that somebody holds it,
+never who.
 
 ## What leaves the server
 
