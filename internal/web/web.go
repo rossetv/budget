@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/rossetv/budget/internal/access"
@@ -199,13 +201,18 @@ func (s *server) logged(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
+		// A card's last four digits are part of its route, and are not for the log.
+		logPath := r.URL.Path
+		if strings.HasPrefix(path.Clean(logPath), "/api/cards/") {
+			logPath = "/api/cards/{last4}"
+		}
 		defer func() {
 			if v := recover(); v != nil {
 				if v == http.ErrAbortHandler { //nolint:errorlint // the server itself panics with this very value
 					panic(v)
 				}
 				// The value can hold anything the handler had, so it is not written.
-				s.log.Error("a request failed in the app itself", "method", r.Method, "path", r.URL.Path)
+				s.log.Error("a request failed in the app itself", "method", r.Method, "path", logPath)
 				if sw.status == 0 {
 					writeProblem(sw, http.StatusInternalServerError, model.ProblemInternal, "")
 				}
@@ -213,7 +220,7 @@ func (s *server) logged(next http.Handler) http.Handler {
 			if sw.status == 0 {
 				sw.status = http.StatusOK
 			}
-			s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+			s.log.Info("request", "method", r.Method, "path", logPath, "status", sw.status,
 				"duration", time.Since(start).Round(time.Millisecond))
 		}()
 		next.ServeHTTP(sw, r)

@@ -298,3 +298,15 @@ func wantEmptyForbidden(t *testing.T, w *httptest.ResponseRecorder) {
 		t.Fatalf("got %d %q, want an empty 403", w.Code, body)
 	}
 }
+
+func TestTheLogHoldsNoCardDigits(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	s.do(t, "PATCH", "/api/cards/8642", alex, `{"name":"Food card"}`)
+	s.do(t, "PATCH", "/api/cards/8642", sam, `{"name":"Sam's"}`)
+	s.do(t, "PATCH", "//api/cards/8642", alex, `{}`)
+	got := s.logs.String()
+	if strings.Count(got, "path=/api/cards/{last4} ") != 3 || strings.Contains(got, "cards/8642") {
+		t.Errorf("logged:\n%s", got)
+	}
+}
