@@ -230,7 +230,6 @@
   .gl-panel,
   .gl-hero:has(.gl-alone) + .gl-panel {
     justify-self: center;
-    align-self: start;
     width: 100%;
     max-width: 760px;
     min-height: 0;
