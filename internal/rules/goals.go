@@ -2,6 +2,7 @@ package rules
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 
@@ -65,19 +66,35 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 	}
 	b.pauseReached(at.following().First)
 	for _, p := range periods {
-		if p.budget == nil || p.First <= b.settled || b.since == "" || p.First < b.since {
-			continue
-		}
-		for _, m := range at.split(p, *p.budget, at.rateOn(p.First)) {
-			b.due.Moves = append(b.due.Moves, m)
-			b.count(m)
-		}
-		b.due.Settled = append(b.due.Settled, model.SettledPeriod{First: p.First, Last: p.Last})
-		b.settled = p.Last
-		// Next is not set in the periods put in front of the list.
-		b.pauseReached(p.Last.AddDays(1))
+		b.settle(p)
 	}
 	return r
+}
+
+// settle saves for goals from a period that has begun and is not done with.
+func (b *goalBook) settle(p period) {
+	if p.budget == nil || p.First <= b.settled || b.since == "" || p.First < b.since {
+		return
+	}
+	for _, m := range b.at.split(p, *p.budget, b.at.rateOn(p.First)) {
+		b.due.Moves = append(b.due.Moves, m)
+		b.count(m)
+	}
+	b.due.Settled = append(b.due.Settled, model.SettledPeriod{First: p.First, Last: p.Last})
+	b.settled = p.Last
+	// Next is not set in the periods put in front of the list.
+	b.pauseReached(p.Last.AddDays(1))
+}
+
+// asEdited is a copy to try an edited list of budgets on, cut by the day goals go by.
+func (b *goalBook) asEdited(l model.Ledger) *goalBook {
+	at, book := *b.at, *b
+	at.ledger, at.goals, book.at = l, &book, &at
+	at.items = at.budgetItems()
+	at.divide()
+	book.saved, book.rates = maps.Clone(b.saved), maps.Clone(b.rates)
+	book.taken, book.due = slices.Clone(b.taken), model.GoalWrites{}
+	return &book
 }
 
 // pauseReached ends from a day on the saving of each goal that has its price, so that it does not start again
