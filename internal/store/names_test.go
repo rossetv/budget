@@ -100,6 +100,63 @@ func TestARefusedFullHistoryIsRememberedUntilTheApprovalIsRenewed(t *testing.T) 
 	equal(t, find(t, s, main).FullRefused, false)
 }
 
+func TestAPurchaseBookedAcrossTheFirstDayReadIsOneEntryWithWhatTheHoldHad(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ reference, text, note string }{
+		"same reference":                {reference: "r1", text: "Booked", note: "a note"},
+		"same content and no reference": {note: "a note"},
+		"nothing to hand over":          {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			hold := pending(c.reference, "2025-11-30")
+			read(t, s, id, hold)
+			if c.note != "" {
+				must(t, s.SetNote(t.Context(), ledger(t, s).Entries[0].ID(), c.note))
+			}
+			booked := hold
+			booked.Status, booked.BookingDate = model.StatusBooked, "2025-12-02"
+			if c.text != "" {
+				booked.Text = []string{c.text}
+			}
+			r := readOf(t, s, id, booked)
+			r.Accounts[0].From = "2025-12-01"
+			must(t, noKeys(s.SaveRead(t.Context(), r)))
+
+			equal(t, rows(t, s.db, `SELECT booking_date FROM entries`), "2025-12-02\n")
+			equal(t, rows(t, s.db, `SELECT n.text FROM notes n JOIN entries e USING (account, key)`), rows(t, s.db, `SELECT text FROM notes`))
+			equal(t, rows(t, s.db, `SELECT count(*) FROM notes`) == "1\n", c.note != "")
+		})
+	}
+}
+
+func TestAPendingEntryBeforeTheFirstDayReadThatNothingMatchesKeepsItsThings(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	// The second is like the booked entry but further from the first day read than a booking takes.
+	far := pending("", "2025-11-20")
+	near := pending("near", "2025-11-30")
+	near.Amount = 900
+	read(t, s, id, far, near)
+	for _, q := range []string{
+		`INSERT INTO notes (account, key, text) SELECT account, key, booking_date FROM entries`,
+		`INSERT INTO entry_categories (account, key, category) SELECT account, key, 2 FROM entries`,
+	} {
+		_, err := s.db.Exec(q)
+		must(t, err)
+	}
+	booked := entry("", model.StatusBooked, 100)
+	booked.BookingDate = "2025-12-01"
+	r := readOf(t, s, id, booked)
+	r.Accounts[0].From = "2025-12-01"
+	must(t, noKeys(s.SaveRead(t.Context(), r)))
+
+	equal(t, rows(t, s.db, `SELECT booking_date FROM entries ORDER BY booking_date`), "2025-11-20\n2025-11-30\n2025-12-01\n")
+	equal(t, rows(t, s.db, `SELECT e.booking_date, n.text, c.category FROM entries e JOIN notes n USING (account, key)
+		JOIN entry_categories c USING (account, key) ORDER BY 1`), "2025-11-20 2025-11-20 2\n2025-11-30 2025-11-30 2\n")
+}
+
 func TestRenewingAfterARefusedHistoryAsksForEverythingOnceMore(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)

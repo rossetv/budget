@@ -236,7 +236,8 @@ type Read struct {
 
 // AccountRead holds the entries of every account in full: Store.SaveRead makes the traces.
 // It must hold whole booking days. Saving it drops the stored entries not booked that it does not hold,
-// so it must reach back to the oldest of them, save those booked before From, which are kept.
+// so it must reach back to the oldest of them, save those booked before From, which are kept unless
+// booked close to it and matched by a booked entry new in the read.
 type AccountRead struct {
 	Account   string // Account.Hash
 	Ticks     int64  // Account.Ticks when the read began

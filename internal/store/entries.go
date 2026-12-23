@@ -263,9 +263,21 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 		delete(isNew, key)
 	}
 	from := ordinaryFrom(a, before.entries, at)
-	// A hold booked before what was read is still stored, so it must not be taken for one that left.
+	// A hold booked before what was read is still stored, so it must not be taken for one that left. One close
+	// to it may have booked within what was read.
+	var edge []model.Entry
+	for _, h := range before.entries {
+		resent := slices.ContainsFunc(entries, func(e model.Entry) bool { return e.Key == h.Key })
+		if h.BookingDate < read.From && h.BookingDate.DaysTo(read.From) <= looseDays && !resent {
+			edge = append(edge, h)
+		}
+	}
 	before.entries = slices.DeleteFunc(before.entries, func(h model.Entry) bool { return h.BookingDate < read.From })
-	if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
+	taken, err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at)
+	if err != nil {
+		return nil, err
+	}
+	if err := carryEdge(ctx, tx, a.Hash, edge, before, entries, isNew, taken, accounts, at); err != nil {
 		return nil, err
 	}
 	if a.CatchUp {
