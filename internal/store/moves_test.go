@@ -152,7 +152,7 @@ func TestOnlyAHoldingsOwnerEditsItsLedgerAndAViewerReadsIt(t *testing.T) {
 			l.Moves = nil
 			return nil
 		})
-		if err != model.ErrNotFound {
+		if !errors.Is(err, model.ErrNotFound) {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}
