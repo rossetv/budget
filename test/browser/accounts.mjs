@@ -1062,18 +1062,24 @@ export default async function accounts({
   );
 
   await withState('several-accounts', '', (dev) =>
-    check('accounts a long name is cut short on a narrow phone, and the way back stays whole', async () => {
+    check('accounts a long name wraps whole beside its icon on a narrow phone, and the way back stays whole', async () => {
       const { path } = await account(dev, 'Budget');
-      const long = 'W'.repeat(30);
+      const long = 'Household savings for holidays';
       await did(dev, 'alex', path, 'PATCH', { name: long });
-      const page = await open(dev.address, { ...phone, width: 360 });
+      const page = await open(dev.address, { ...phone, width: 320 });
       await openAccounts(page);
       await openAccount(page, long);
       const seen = await page.run(`(() => {
-        const way = top_().querySelector('button.backto'), name = ${nameButton}, mark = ${tile}.getBoundingClientRect();
-        return { whole: way.scrollWidth <= way.clientWidth && way.getBoundingClientRect().right <= mark.left, cut: name.scrollWidth > name.clientWidth, inside: name.getBoundingClientRect().right <= innerWidth };
+        const way = top_().querySelector('button.backto'), name = ${nameButton}, mark = ${tile}.getBoundingClientRect(), said = name.getBoundingClientRect();
+        return {
+          way: way.scrollWidth <= way.clientWidth && way.getBoundingClientRect().right <= mark.left,
+          whole: name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight,
+          wraps: said.height > parseFloat(getComputedStyle(name).lineHeight) * 1.5,
+          beside: mark.right <= said.left && mark.top < said.bottom && said.top < mark.bottom,
+          inside: said.right <= innerWidth,
+        };
       })()`);
-      expect(seen.whole && seen.cut && seen.inside, `the title is ${JSON.stringify(seen)}`);
+      expect(Object.values(seen).every(Boolean), `the title is ${JSON.stringify(seen)}`);
       await fits(page);
       await snap(page, 'account-long-name');
       await finished(page);

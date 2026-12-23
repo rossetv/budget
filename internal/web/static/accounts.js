@@ -719,6 +719,8 @@
       draw(a) {
         now = a;
         title.title = a.name;
+        // Read out as the name alone, not as what the controls in it do.
+        title.setAttribute('aria-label', a.name);
         word.textContent = a.name;
         nameButton.setAttribute('aria-label', `Rename ${a.name}`);
         tile.setAttribute('aria-label', `Change the icon of ${a.name}`);
@@ -741,6 +743,7 @@
       gone() {
         title.textContent = 'Account';
         title.removeAttribute('title');
+        title.removeAttribute('aria-label');
         tile.setAttribute('aria-expanded', 'false');
         grid.hidden = true;
       },
