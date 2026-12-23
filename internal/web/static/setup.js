@@ -376,12 +376,11 @@
 
   const cards = (person) =>
     house()
-      .ways.filter((way) => way.kind === 'card' && way.last4 && way.person === person.id)
-      .map((way) => way.last4);
+      .ways.filter((way) => way.kind === 'card' && way.last4 && way.person === person.id);
 
   function about(person) {
     const seen = person.lookBack === 'all' ? 'Can look back at everything' : looking(person.lookBack);
-    const owned = cards(person);
+    const owned = cards(person).map((way) => (way.name ? `${way.name} ${way.last4}` : way.last4));
     const card = owned.length ? `, ${owned.length > 1 ? 'cards' : 'card'} ${both(owned)}` : '';
     return [person.email, h('br'), seen + card];
   }
@@ -448,7 +447,7 @@
   }
 
   function editPerson(person) {
-    const owned = cards(person)[0] || '';
+    const owned = cards(person)[0]?.last4 || '';
     const text = (name, value, more = {}) =>
       h('input', { type: 'text', name, value, autocomplete: 'off', ...more });
     const name = text('name', person.name, { maxlength: 30, 'data-first': true });
