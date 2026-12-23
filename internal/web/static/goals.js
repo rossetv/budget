@@ -546,7 +546,12 @@
   function holdStill() {
     const moving = pieces().flatMap((el) => el.getAnimations());
     if (!moving.length) return;
-    moving.forEach((one) => one.pause());
+    for (const one of moving) {
+      const at = one.currentTime;
+      one.pause();
+      // A pause alone takes hold a frame later, and the card would have left the finger by then.
+      one.currentTime = at;
+    }
     const ends = ['pointerup', 'pointercancel'];
     const go = () => {
       ends.forEach((end) => removeEventListener(end, go, true));
