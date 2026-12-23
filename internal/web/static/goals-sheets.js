@@ -77,7 +77,9 @@
       const grouping = !own && writeNumber(1.5, 1).includes('.');
       const typed = grouping ? input.value.replaceAll(',', '') : input.value;
       if (typed.trim() && !/^[.,]$/.test(typed) && parseAmount(typed, decimals()) === null) {
-        if (!/^[\d.,\s\p{Sc}]+$/u.test(typed)) input.value = was;
+        // Typed on after the most took its place, the digits are past it all the same, and are not taken.
+        if (was === input.dataset.cut && input.value.startsWith(was)) input.value = was;
+        else if (!/^[\d.,\s\p{Sc}]+$/u.test(typed)) input.value = was;
         else {
           wrong(input, `Enter a number, such as ${writeNumber(1234.5, decimals())}.`);
           onTyped(0);
@@ -85,6 +87,7 @@
         return;
       }
       right(input);
+      delete input.dataset.cut;
       if (grouping && /^\d*(\.\d*)?$/.test(typed)) group(input, typed);
       onTyped(read(input) || 0);
     });
@@ -383,6 +386,7 @@
     figure(input, (typed) => {
       if (typed <= most()) return pick(typed, input);
       pick(most());
+      input.dataset.cut = input.value;
       part.textContent = upTo(most()); // until the next change, or the field is left
     });
     input.addEventListener('focus', () => input.select());
@@ -457,7 +461,7 @@
     // The label says so while what was typed is cut to the most.
     const cut = () => {
       const over = amount > most();
-      if (over) input.value = written((amount = most()));
+      if (over) input.value = input.dataset.cut = written((amount = most()));
       label.textContent = over ? upTo(amount) : 'Put in';
     };
     input.disabled = !extra();
@@ -1234,7 +1238,7 @@
     const cut = () => {
       const max = cap();
       const over = max > 0 && typedAmount() > max;
-      if (over) input.value = written(max, true);
+      if (over) input.value = input.dataset.cut = written(max, true);
       most.textContent = over ? upTo(max) : '';
     };
     const chips = h('.gl-chips');
