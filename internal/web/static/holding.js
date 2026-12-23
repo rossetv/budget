@@ -12,9 +12,6 @@
     ['all', 'All', null, ''],
   ];
   const LATEST = 5;
-  // Less than a thousandth of a unit is a broker's rounding, not shares still to be dated.
-  const REST = 1e5;
-
   // A percentage in hundredths, and money in a currency's smallest unit, always with their sign.
   const sign = (n) => (n < 0 ? '−' : '+');
   const pct = (n) => `${sign(n)}${(Math.abs(n) / 100).toFixed(1)}%`;
@@ -328,7 +325,7 @@
     }
 
     function countRow(own) {
-      const covered = own.moves.length > 0 && own.undated < REST;
+      const { covered } = own.count;
       return h(
         'button.reg',
         { type: 'button', 'data-go': 'holding-count/', onclick: () => open('count', data) },
