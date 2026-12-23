@@ -140,3 +140,13 @@ func TestAGoalRefusalSaysWhatIsWrong(t *testing.T) {
 		t.Errorf("taking out of nothing: got %d %q", w.Code, w.Body.String())
 	}
 }
+
+func TestAGoalAmountTypedInAnotherCurrencyIsRefusedAsChanged(t *testing.T) {
+	t.Parallel()
+	s, _ := goalSite(t)
+	typed := func(currency string) string {
+		return fmt.Sprintf(`{"name":"Kettle","price":3000,"token":"a","currency":%q}`, currency)
+	}
+	wantProblem(t, s.do(t, "POST", "/api/goals", sam, typed("GBP")), http.StatusConflict, model.ProblemChanged)
+	goalAnswer[model.GoalChange](t, s, "POST", "/api/goals", sam, typed("EUR"))
+}

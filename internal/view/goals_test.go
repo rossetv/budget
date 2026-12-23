@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -1078,4 +1079,47 @@ func TestGoalsAPausedGoalIsNotResumedIntoNoRoom(t *testing.T) {
 			t.Errorf("%s got %v", name, err)
 		}
 	}
+}
+
+// A page drawn without a rate takes what is typed as the budget's currency. A rate that arrives before the save would
+// have it read as the person's.
+func TestGoalsAnAmountTypedInAnotherCurrencyThanItWouldBeReadInIsRefused(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	ctx := t.Context()
+	h.add(h.sam, thing("Boat", 90000))
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	row := h.goals(h.sam).Goals[0]
+	before := h.goals(h.alex).Goals
+	refused := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, model.ErrChanged) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+
+	added := thing("Tent", 1000)
+	added.Currency = "EUR"
+	_, err := h.AddGoal(ctx, h.sam, added)
+	refused("a new goal", err)
+	_, err = h.ChangeGoal(ctx, h.sam, row.ID, model.GoalEdit{Was: row.GoalDetails, GoalDetails: row.GoalDetails, Currency: "EUR"})
+	refused("an edit", err)
+	amount := model.Cents(500)
+	_, err = h.SetGoalSaving(ctx, h.sam, row.ID, model.GoalSavingInput{Amount: &amount, Currency: "EUR"})
+	refused("a saving", err)
+	put := model.GoalMoneyInput{Kind: model.AskPutIn, Amount: 100, Currency: "EUR", Token: "a"}
+	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
+	refused("a put-in", err)
+	if got := h.goals(h.alex).Goals; !reflect.DeepEqual(got, before) {
+		t.Errorf("written all the same: %+v", got)
+	}
+
+	put.Currency = "GBP"
+	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
+	h.must(err)
+	// One that held, sent again after the currency changed, is not said to have been refused.
+	put.Currency = "EUR"
+	_, err = h.MoveGoalMoney(ctx, h.sam, row.ID, put)
+	h.must(err)
 }

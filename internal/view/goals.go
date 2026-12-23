@@ -76,6 +76,15 @@ func (s goalSight) meant(typed, own model.Cents, limits ...model.Cents) model.Ce
 	return own
 }
 
+// readsAs refuses amounts typed in another currency than they would be read in: a rate has come or gone, or the
+// person chose anew, since the page was drawn. An empty code takes them as they come.
+func (s goalSight) readsAs(code string) error {
+	if code != "" && code != s.conv.currency(s.own).Code {
+		return model.ErrChanged
+	}
+	return nil
+}
+
 // offered is the leftover for goals, nil when its period is further back than seen reaches.
 func offered(r model.GoalRules, seen money) *model.GoalLeftover {
 	if offer := r.Leftover(); offer != nil && offer.Last >= seen.since {
@@ -573,6 +582,9 @@ func (v *View) AddGoal(ctx context.Context, p model.Person, in model.NewGoal) (m
 			id = g.Goals[i].ID
 			return model.GoalWrites{}, nil
 		}
+		if err := s.readsAs(in.Currency); err != nil {
+			return model.GoalWrites{}, err
+		}
 		w := model.GoalWrites{Add: &model.Goal{GoalDetails: details, Currency: s.own.Code, Added: v.now(), Token: in.Token}}
 		remaining := details.Price
 		if in.First > 0 {
@@ -634,6 +646,9 @@ func (v *View) ChangeGoal(ctx context.Context, p model.Person, id int64, e model
 		if err != nil {
 			return model.GoalWrites{}, err
 		}
+		if err := s.readsAs(e.Currency); err != nil {
+			return model.GoalWrites{}, err
+		}
 		if !sameDetails(s.shownDetails(goal), e.Was) {
 			return model.GoalWrites{}, model.ErrChanged
 		}
@@ -671,6 +686,9 @@ func (v *View) SetGoalSaving(ctx context.Context, p model.Person, id int64, in m
 		}
 		if goal.Bought != "" {
 			return w, model.ErrBought
+		}
+		if err := s.readsAs(in.Currency); err != nil {
+			return w, err
 		}
 		row, err := r.Goal(id)
 		if err != nil {
@@ -777,6 +795,9 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 		// Looked for before any check: what the first try took is no longer there to take.
 		if in.Token != "" && slices.ContainsFunc(g.Moves, func(m model.GoalMove) bool { return m.Token == in.Token }) {
 			return w, nil
+		}
+		if err := s.readsAs(in.Currency); err != nil {
+			return w, err
 		}
 		goal, err := liveGoal(g, id)
 		if err != nil {

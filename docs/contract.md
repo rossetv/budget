@@ -337,6 +337,9 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   by it, each rounded half away from zero. An amount equal to a figure as shown, such as the room, what a goal
   still needs or the leftover, means that figure. `GoalsPage` and its rows then carry `own`, the figures in the
   budget's currency, from which the page works out finishes and offered amounts as the server does.
+- `NewGoal`, `GoalEdit`, `GoalSavingInput` and `GoalMoneyInput` may name in `currency` the code their amounts were
+  typed in. If they would be read in another by now, because a rate has come or gone or the person chose anew, the
+  answer is 409 `changed` and nothing is written; a request without it is read as it comes.
 
 On the site, Goals is in the account menu, after Accounts and Plan. A dot there and on the picture
 (`goalsWaiting`) shows that a leftover waits or that Extra could pay for a goal. The Goals page lists the goals

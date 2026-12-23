@@ -150,18 +150,23 @@ type GoalSuggestion struct {
 	Options  []GoalOption `json:"options"`
 }
 
+// The Currency of the inputs below is the code the amounts were typed in: should they be read as another by now, it
+// is ErrChanged and nothing changes. Empty takes them as they come.
+
 // NewGoal adds a goal. A Category of 0 is guessed from the name, and no Owners means whoever adds it.
 type NewGoal struct {
 	GoalDetails
-	Saving Cents  `json:"saving"` // each period from the next one, 0 for none
-	First  Cents  `json:"first"`  // put in at once from Extra
-	Token  string `json:"token"`
+	Saving   Cents  `json:"saving"` // each period from the next one, 0 for none
+	First    Cents  `json:"first"`  // put in at once from Extra
+	Currency string `json:"currency"`
+	Token    string `json:"token"`
 }
 
 // GoalEdit changes a goal's details, unless they are no longer as Was.
 type GoalEdit struct {
 	GoalDetails
-	Was GoalDetails `json:"was"`
+	Was      GoalDetails `json:"was"`
+	Currency string      `json:"currency"`
 }
 
 // GoalSavingInput starts, changes, pauses and resumes saving, from the next period. A nil field stays.
@@ -169,6 +174,8 @@ type GoalSavingInput struct {
 	Amount *Cents `json:"amount"` // 0 turns it off
 	Target *Date  `json:"target"` // empty clears it
 	Paused *bool  `json:"paused"`
+	// Currency is of Amount.
+	Currency string `json:"currency"`
 }
 
 // GoalMoneyKind is what a person asks to do with a goal's money.
@@ -182,9 +189,10 @@ const (
 
 // GoalMoneyInput moves money by hand. Amount is above 0 whichever way it goes.
 type GoalMoneyInput struct {
-	Kind   GoalMoneyKind `json:"kind"`
-	Amount Cents         `json:"amount"`
-	Token  string        `json:"token"`
+	Kind     GoalMoneyKind `json:"kind"`
+	Amount   Cents         `json:"amount"`
+	Currency string        `json:"currency"`
+	Token    string        `json:"token"`
 }
 
 // GoalChange is a goal before and after an action: Before is nil for one added, After for one removed.
