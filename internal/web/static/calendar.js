@@ -524,10 +524,15 @@
       raised = null;
       const isWide = wide();
       layer.classList.toggle('cal-at', isWide);
+      card.style.removeProperty('--week');
       const [room, of, sheet] = [app, field, field.closest('.panel') || app].map((el) => el.getBoundingClientRect());
-      const [width, height, edge, gap] = [card.offsetWidth, card.offsetHeight, 12, isWide ? 8 : 12];
+      const [edge, gap] = [12, isWide ? 8 : 12];
       const bottom = room.height - (isWide ? edge : 0);
       const under = of.bottom - room.top + gap;
+      const free = Math.max(bottom - under, of.top - room.top - gap - edge);
+      // In a low window its six weeks of 44 give way first.
+      if (isWide && card.offsetHeight > free) vars(card, { '--week': `${clamp(Math.floor(44 - (card.offsetHeight - free) / 6), 34, 44)}px` });
+      const [width, height] = [card.offsetWidth, card.offsetHeight];
       const over = of.top - room.top - gap - height;
       const isOver = isWide && under + height > bottom && over >= edge;
       // How far the field has to rise to stand clear of the calendar, as far as it can.

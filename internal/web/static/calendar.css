@@ -79,6 +79,9 @@
 .cal-shut:active::before {
   scale: 0.85;
 }
+.cal-at .cal-cover {
+  background: none;
+}
 .cal-at .cal-card {
   --week: 44px;
   inset: 0 auto auto 0;

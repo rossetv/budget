@@ -207,7 +207,7 @@ export default async function calendar(helpers) {
       });
     }
 
-    for (const [place, size] of [['New goal', phone], ['New goal', low], ['Edit', low], ['New budget', low], ['Plan', low], ['Edit', { width: 1280, height: 600 }]]) {
+    for (const [place, size] of [['New goal', phone], ['New goal', low], ['Edit', low], ['New budget', low], ['Plan', low], ['Edit', { width: 1280, height: 600 }], ['New budget', { width: 1280, height: 600 }]]) {
       await check(`calendar its field stays in sight on ${place} at ${size.width}x${size.height}`, async () => {
         const page = await at(dev, size, PLACES[place]);
         const was = await box(page, visible);
