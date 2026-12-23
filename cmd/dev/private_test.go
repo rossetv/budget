@@ -664,7 +664,7 @@ func (w *walk) addShares() {
 	}
 	keep(w.people["sam"], shares("Quartz Meadow Shares", 1_739_110_000, 27_913_000),
 		buy("2024-04-13", 628_170_000, 22_718_300, 12_61), sell("2025-05-17", 143_590_000, 26_334_700, 0))
-	keep(w.people["jamie"], shares("Quince Yard Shares", 1_127_430_000, 19_613_700), buy("2024-05-18", 317_290_000, 17_829_100, 0))
+	keep(w.people["jamie"], shares("Quince Yard Shares", 1_127_430_000, 20_913_700), buy("2024-05-18", 317_290_000, 17_829_100, 0))
 
 	const symbol = "HZLG.DEX"
 	fund := shares(samsFund, 2_317_190_000, 0)
@@ -920,6 +920,9 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			money(what+", what sales made", own.Made)
 			money(what+", its undated worth", own.UndatedWorth)
 			if own.Growth != nil {
+				if *own.Growth%100 == 0 {
+					t.Fatalf("%s: a growth of %d hundredths of a percent is too common to search for; change the sample's price", what, *own.Growth)
+				}
 				amount(what+", its growth", *own.Growth)
 			}
 			for _, p := range slices.Concat(page.Years, page.Months) {
