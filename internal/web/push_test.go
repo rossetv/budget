@@ -1,7 +1,10 @@
 package web
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -67,6 +70,25 @@ func TestTheWorkerAndManifestAreServedWithTheirHeaders(t *testing.T) {
 	}
 	for _, p := range []string{"/sw.js", "/manifest.webmanifest"} {
 		wantEmptyForbidden(t, s.do(t, "GET", p, stranger, ""))
+	}
+}
+
+// An iPhone asks for the Home Screen icon without the sign-in, so an address there would be refused.
+func TestThePageCarriesItsHomeScreenIcon(t *testing.T) {
+	t.Parallel()
+	s := household(t)
+	s.setUp(t)
+	w := s.do(t, "GET", "/", sam, "")
+	_, rest, _ := strings.Cut(w.Body.String(), `<link rel="apple-touch-icon" href="data:image/png;base64,`)
+	encoded, _, _ := strings.Cut(rest, `"`)
+	body, err := base64.StdEncoding.DecodeString(encoded)
+	must(t, err)
+	icon, err := png.DecodeConfig(bytes.NewReader(body))
+	if err != nil || icon.Width != 180 || icon.Height != 180 {
+		t.Errorf("the icon is %dx%d: %v", icon.Width, icon.Height, err)
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' blob: data:;") {
+		t.Errorf("the policy %q refuses the icon", csp)
 	}
 }
 
