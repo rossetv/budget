@@ -176,9 +176,9 @@ func NewServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-// pageRules allows only the site's own files, and the page's own picture drafts.
+// pageRules allows only the site's own files, and the page's own picture drafts and icon.
 const pageRules = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
-	"img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	"img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 // secured puts the headers every answer carries. Handlers change them where they need to.
 func secured(next http.Handler) http.Handler {
