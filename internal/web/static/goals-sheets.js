@@ -322,8 +322,10 @@
     const part = h('small', { 'aria-live': 'polite' });
     // Without a most, a year of five or six digits can be typed.
     const date = h('input', { type: 'date', name: 'target', min: first, max: LAST_DAY, 'aria-label': 'Finish' });
-    const shown = h('span.shown');
+    const shown = h('span.shown', { id: 'gl-finish' });
     const count = h('small');
+    // The field holds the target, so the finish shown is said with it.
+    date.setAttribute('aria-describedby', shown.id);
     const due = h('small.gl-due');
     const range = h('input.gl-range', { type: 'range', min: 0, max: TOP, step: 1, 'aria-label': `Each ${every}` });
     const chips = h('.gl-presets', { role: 'group', 'aria-label': 'Start from' });
@@ -596,7 +598,7 @@
                 paintPeople();
               },
             },
-            h('span.gl-pface', face(p, 'sm'), h('i', icons.tick())),
+            h('span.gl-pface', { 'aria-hidden': 'true' }, face(p, 'sm'), h('i', icons.tick())),
           );
         }),
       );
@@ -1060,7 +1062,7 @@
                 save(e.currentTarget.parentNode, request, () => G.goal(id)?.owners.includes(p.id) === !on);
               },
             },
-            h('span.gl-pface', face(p), h('i', icons.tick())),
+            h('span.gl-pface', { 'aria-hidden': 'true' }, face(p), h('i', icons.tick())),
             h('span', p.name),
           );
         }),

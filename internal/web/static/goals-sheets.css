@@ -71,6 +71,9 @@
   height: 48px;
   font: 600 22px var(--text);
 }
+.gl-sheet input.gl-name:focus-visible {
+  box-shadow: 0 2px 0 var(--blue);
+}
 .gl-pricerow {
   position: relative;
   display: flex;
