@@ -92,11 +92,16 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 	if err != nil {
 		return model.PeriodPage{}, err
 	}
+	counts := func(a model.Account) bool { return a.Counts }
+	missing := func(a model.Account) bool { return a.Counts && !a.InFigures() }
+	unusable := func(a model.Account) bool { return s.me.Admin && a.Counts && a.State != model.AccountOpen }
+	// The pages take from one of the two lists the names the other has, so the two are told apart together.
+	told := s.toldApart(slices.DeleteFunc(s.counting(), func(a model.Account) bool { return !missing(a) && !unusable(a) }), s.name)
 	page := model.PeriodPage{
 		State:      s.state(),
 		Banks:      s.banks(),
-		Accounts:   s.accountNames(func(a model.Account) bool { return a.Counts }),
-		Missing:    s.accountNames(func(a model.Account) bool { return a.Counts && !a.InFigures() }),
+		Accounts:   s.accountNames(counts, nil),
+		Missing:    s.accountNames(missing, told),
 		Currency:   s.money.rules.Currency(),
 		Me:         s.me.ID,
 		People:     faces(s.people),
@@ -105,12 +110,9 @@ func (v *View) period(ctx context.Context, p model.Person, ago int, both bool) (
 		Freshness:  s.freshness(),
 		Due:        s.due(),
 		Access:     s.access(),
-		Unusable:   []string{},
+		Unusable:   s.accountNames(unusable, told),
 		TrackFrom:  s.ledger.Installation.TrackFrom,
 		Categories: s.categoryList(),
-	}
-	if s.me.Admin {
-		page.Unusable = s.accountNames(func(a model.Account) bool { return a.Counts && a.State != model.AccountOpen })
 	}
 	if s.inFigures() {
 		page.Oldest, page.Limited = s.money.oldest(), s.money.limited()

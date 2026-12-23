@@ -22,11 +22,11 @@ func namedHome(t *testing.T) (h *home, conn int64, jamie model.Person) {
 			paidOut("theirs", "clean"+string(day), day, 5500, model.Party{Name: "Sample Cleaner"}))
 	}
 	h = newHome(t, "2026-12-22T12:00:00Z")
-	main := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main account, Current, EUR, ending 5678", "IE29AIBK93115212345678"))
+	main := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90), account("main", "Main account, Current, EUR, ending 5678", "IE29ZZZZ93115212345678"))
 	h.count("main")
 	h.read(main, counted("main", 10000, bought("2026-12-21", "1111", 500)))
 	h.setUp()
-	conn = h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("theirs", theirLabel, "IE29AIBK93115212341111"))
+	conn = h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("theirs", theirLabel, "IE29ZZZZ93115212341111"))
 	h.read(conn, leftOut("theirs", paid...))
 	h.must(h.store.GiveAccount(t.Context(), h.alex, "theirs", h.sam.ID))
 	var err error
@@ -69,7 +69,7 @@ func (h *home) everything(p model.Person) string {
 func TestTheOwnersNameAndIconReachOnlyThoseWhoMaySeeTheAccount(t *testing.T) {
 	t.Parallel()
 	h, _, jamie := namedHome(t)
-	short := shortName(model.Account{Name: theirLabel, Kind: model.AccountCurrent, Currency: "EUR", IBAN: "IE29AIBK93115212341111"})
+	short := shortName(model.Account{Name: theirLabel, Kind: model.AccountCurrent, Currency: "EUR", IBAN: "IE29ZZZZ93115212341111"})
 	for _, p := range []model.Person{h.sam, jamie} {
 		page, err := h.Account(t.Context(), p, "theirs")
 		h.must(err)
@@ -262,5 +262,46 @@ func TestACardsNameGoesWithItWhereverItIsShownAndNowhereElse(t *testing.T) {
 	h.must(err)
 	if got := asJSON(t, sams.Ways); strings.Contains(got, "Groceries card") || strings.Contains(got, "1111") {
 		t.Errorf("Sam is offered %s", got)
+	}
+}
+
+func TestMissingAndUnreadableAccountsOfOneNameAreToldApartByTheirEndings(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, tuesday)
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90),
+		account("one", "Everyday", "IE29ZZZZ93115212341111"), account("two", "Spare", "IE29ZZZZ93115212342222"))
+	h.count("one", "two")
+	h.read(conn, counted("one", 1000))
+	h.read(conn, model.AccountRead{Account: "one", State: model.AccountUnreadable})
+	h.must(h.store.NameAccount(t.Context(), h.alex, "one", "Bills"))
+	h.must(h.store.NameAccount(t.Context(), h.alex, "two", "Bills"))
+
+	page := h.period(h.alex, 0)
+	if !slices.Equal(page.Unusable, []string{"Bills ending 1111"}) || !slices.Equal(page.Missing, []string{"Bills ending 2222"}) {
+		t.Errorf("cannot be read %q, missing %q", page.Unusable, page.Missing)
+	}
+}
+
+func TestRepeatsOnTwoAccountsOfOneNameSayWhichByTheirEndings(t *testing.T) {
+	t.Parallel()
+	h := newHome(t, "2026-12-22T12:00:00Z")
+	conn := h.approve(0, "Example Bank", h.now.AddDate(0, 0, 90),
+		account("one", "Everyday", "IE29ZZZZ93115212341111"), account("two", "Spare", "IE29ZZZZ93115212342222"))
+	h.count("one", "two")
+	for hash, amount := range map[string]model.Cents{"one": 3000, "two": 5500} {
+		paid := []model.Entry{}
+		for _, day := range []model.Date{"2026-09-25", "2026-10-25", "2026-11-25"} {
+			paid = append(paid, paidOut(hash, hash+string(day), day, amount, model.Party{Name: "Example Gym " + hash}))
+		}
+		h.read(conn, counted(hash, 10000, paid...))
+		h.must(h.store.NameAccount(t.Context(), h.alex, hash, "Bills"))
+	}
+
+	got := map[string]string{}
+	for _, r := range h.repeats(h.alex) {
+		got[r.Account.ID] = r.Account.Name
+	}
+	if got["one"] != "Bills ending 1111" || got["two"] != "Bills ending 2222" {
+		t.Errorf("repeats are on %q", got)
 	}
 }

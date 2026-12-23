@@ -241,12 +241,29 @@ func (s *sight) state() model.PageState {
 	return model.StateLive
 }
 
-func (s *sight) accountNames(which func(model.Account) bool) []string {
+// accountNames lists what those accounts are called, as told has it for those it holds.
+func (s *sight) accountNames(which func(model.Account) bool, told map[string]string) []string {
 	names := []string{}
 	for _, a := range s.ledger.Accounts {
 		if which(a) {
 			name, _ := s.called(a, s.name(a))
-			names = append(names, name)
+			names = append(names, cmp.Or(told[a.Hash], name))
+		}
+	}
+	return names
+}
+
+// toldApart gives what each of these accounts is called, by its hash, with the ending where two are called the
+// same. It takes only accounts whose names are about to be shown, so that no ending tells of another.
+func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) string) map[string]string {
+	names, count := map[string]string{}, map[string]int{}
+	for _, a := range accounts {
+		names[a.Hash], _ = s.called(a, bank(a))
+		count[names[a.Hash]]++
+	}
+	for _, a := range accounts {
+		if number := a.Number(); count[names[a.Hash]] > 1 && number != "" {
+			names[a.Hash] += " ending " + number[max(0, len(number)-numberEnding):]
 		}
 	}
 	return names
