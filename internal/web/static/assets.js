@@ -567,7 +567,7 @@
     function remove() {
       budget.ask({
         heading: `Remove ${asset.name}?`,
-        body: `It leaves your total, and the lists of anyone you share it with.${moved() ? ' Its purchases and sales go too.' : ''}`,
+        body: `It leaves your total, and the lists of anyone you share it with.${asset.kind === 'shares' ? ' Its purchases and sales go too.' : ''}`,
         yes: 'Remove it',
         no: 'Keep it',
         act: async () => {
