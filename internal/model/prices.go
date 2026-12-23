@@ -131,6 +131,7 @@ type PriceStore interface {
 	SaveFirst(ctx context.Context, f FirstLook, p PriceRow, daily ...Close) error
 	// SaveDaily gives a round's closes, oldest first, to each asset of symbol made by then. One whose closes end
 	// before these begin has days missing, so its weekly and monthly closes are due again.
+	// A holding that cannot see a newer price kept gets the last close as its own first price.
 	SaveDaily(ctx context.Context, symbol string, round time.Time, closes []Close) error
 	// HistoryDue gives the assets that lack weekly or monthly closes, have a known listing and were not tried
 	// since the round began then: longest untried first, then oldest.
