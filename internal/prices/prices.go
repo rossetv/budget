@@ -57,6 +57,8 @@ type Service struct {
 	// Only the loop uses this: the round, by when it began, in which a symbol, or an asset at its first look, was
 	// last told it came too soon.
 	retried map[string]time.Time
+	// Only the loop uses this: the round in which the source last failed a history call.
+	historyFailed time.Time
 	// refused is a key the source turned down since the round began, which the loop leaves alone until the
 	// next. Guarded by mu.
 	refused string
@@ -507,6 +509,9 @@ func (s *Service) firstLook(ctx context.Context, f model.FirstLook, now time.Tim
 // day's round leaves. Each holding's are asked for it alone, as what another of the same symbol has would tell of it.
 func (s *Service) histories(ctx context.Context, key string, now time.Time) (failed error) {
 	since := roundStart(now)
+	if s.historyFailed.Equal(since) {
+		return nil
+	}
 	due, err := s.store.HistoryDue(ctx, since)
 	if err != nil {
 		return err
@@ -537,9 +542,14 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 				s.retried[retry] = since
 				return errors.Join(failed, err)
 			}
-			if err != nil {
+			if errors.Is(err, model.ErrUnknownSymbol) {
 				failed, missed = err, true
 				continue
+			}
+			// A source that fails would take every call of the day, one holding after another.
+			if err != nil {
+				s.historyFailed = since
+				return errors.Join(failed, err, s.store.MarkHistoryTried(ctx, h, now))
 			}
 			if err := part.save(ctx, h, closes, now); err != nil {
 				return err

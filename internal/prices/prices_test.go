@@ -1345,6 +1345,117 @@ func TestASeriesThatFailedIsTheOnlyOneAskedAgainAndNotBeforeTheNextRound(t *test
 	}
 }
 
+// historyAnswers answers each history call with body, and anything else with a close.
+func historyAnswers(body string) func(url.Values) string {
+	ok := replies(days3, weeks, months)
+	return func(q url.Values) string {
+		if f := q.Get("function"); f == "TIME_SERIES_WEEKLY" || f == "TIME_SERIES_MONTHLY" {
+			return body
+		}
+		return ok(q)
+	}
+}
+
+// history is the calls for price history, the prices left out.
+func (r *rig) history() []string {
+	return slices.DeleteFunc(r.made(), func(call string) bool { return slices.Contains(r.looked(), call) })
+}
+
+func TestASourceThatFailsIsAskedForNoMoreHistoryUntilTheNextRound(t *testing.T) {
+	t.Parallel()
+	// Too soon is tried once more on a later look, and only once.
+	for body, calls := range map[string]int{"down": 1, `{"Information":"` + burst + `"}`: 2} {
+		r := newRig(t).keyed()
+		ctx := context.Background()
+		r.hold("EXA.DEX", "EXB.DEX")
+		r.known("EXA.DEX")
+		r.known("EXB.DEX")
+		r.reply = historyAnswers(body)
+		for range 4 {
+			r.pass(ctx)
+		}
+		if got := r.history(); !slices.Equal(got, slices.Repeat([]string{"TIME_SERIES_WEEKLY EXA.DEX"}, calls)) {
+			t.Errorf("%s: asked %v", body, got)
+		}
+		r.reply = replies(days3, weeks, months)
+		r.now = noon.Add(24 * time.Hour)
+		r.pass(ctx)
+		if !r.hasHistory("1") || !r.hasHistory("2") {
+			t.Errorf("%s: in the next round, asked %v", body, r.history())
+		}
+		// The one that failed waits behind the one not tried.
+		if got := r.history()[calls]; got != "TIME_SERIES_WEEKLY EXB.DEX" {
+			t.Errorf("%s: the next round began with %s", body, got)
+		}
+	}
+}
+
+func TestHistoryThatIsTooSoonOnceComesOnALaterLook(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.hold("EXA.DEX")
+	r.known("EXA.DEX")
+	r.reply = historyAnswers(`{"Information":"` + burst + `"}`)
+	r.pass(ctx)
+	r.reply = replies(days3, weeks, months)
+	r.pass(ctx)
+	if !r.hasHistory("1") {
+		t.Fatalf("asked %v", r.made())
+	}
+}
+
+func TestASymbolWithNoHistoryDoesNotHoldUpTheNext(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.hold("EXA.DEX", "EXB.DEX")
+	r.known("EXA.DEX")
+	r.known("EXB.DEX")
+	ok := replies(days3, weeks, months)
+	r.reply = func(q url.Values) string {
+		if q.Get("function") != "TIME_SERIES_DAILY" && q.Get("symbol") == "EXA.DEX" {
+			return unknown
+		}
+		return ok(q)
+	}
+	r.pass(context.Background())
+	if r.hasHistory("1") || !r.hasHistory("2") {
+		t.Fatalf("asked %v", r.made())
+	}
+}
+
+func TestAKeyRefusedForHistoryIsNotAskedAgainThatRound(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.hold("EXA.DEX")
+	r.known("EXA.DEX")
+	r.reply = historyAnswers(refused)
+	r.pass(context.Background())
+	r.pass(context.Background())
+	if got := r.history(); len(got) != 1 {
+		t.Fatalf("asked %v", r.made())
+	}
+}
+
+func TestHistoryWaitsUntilEveryNewHoldingHasHadItsFirstLook(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	r.hold("EXA.DEX")
+	r.known("EXA.DEX")
+	r.holdFrom(noon, "EXB.DEX")
+	ok := replies(days3, weeks, months)
+	r.reply = func(q url.Values) string {
+		if q.Get("keywords") == "EXB.DEX" {
+			return `{"Information":"` + burst + `"}`
+		}
+		return ok(q)
+	}
+	r.pass(context.Background())
+	if got := r.history(); len(got) != 0 {
+		t.Fatalf("asked %v", r.made())
+	}
+}
+
 func TestDaysMissingBeforeANewSeriesMakeTheHistoryDueAgain(t *testing.T) {
 	t.Parallel()
 	r := newRig(t).keyed()
