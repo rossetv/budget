@@ -321,3 +321,34 @@ func TestAHoldingWithMovesKeepsItsCountWhenItIsChanged(t *testing.T) {
 		t.Errorf("typed units: %v", err)
 	}
 }
+
+func TestAHoldingWithNoMovesKeepsACountAboveZero(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	for _, dry := range []bool{true, false} {
+		_, zero := h.SetCount(t.Context(), h.alex, id, 0, "2027-04-20", dry)
+		_, clearing := h.ClearCount(t.Context(), h.alex, id, dry)
+		for _, err := range []error{zero, clearing} {
+			var f *model.FieldError
+			if !errors.As(err, &f) || f.Field != "units" {
+				t.Errorf("dry %t: got %v", dry, err)
+			}
+		}
+	}
+	if got := h.page(h.alex, id); got.Asset.Units != 42*unit {
+		t.Errorf("got %s", h.json(got))
+	}
+}
+
+func TestTheLastPurchaseOfAHoldingWithNoCountCanBeRemoved(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	bought := h.add(id, buy("2027-04-12", unit, 1)).Added[0]
+	_, err := h.ClearCount(t.Context(), h.alex, id, false)
+	h.must(err)
+	c, err := h.RemoveMove(t.Context(), h.alex, id, bought, false)
+	h.must(err)
+	if c.Held != 0 {
+		t.Errorf("got %s", h.json(c))
+	}
+}

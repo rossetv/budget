@@ -157,6 +157,14 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				}
 			case reflect.TypeFor[model.AssetInput]():
 				values = []any{model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR"}}
+			case reflect.TypeFor[model.ShareMove]():
+				values = []any{model.ShareMove{Kind: model.MoveBuy, Day: "2027-02-20", Units: 1}}
+			case reflect.TypeFor[[]model.ShareMove]():
+				values = []any{[]model.ShareMove{{Kind: model.MoveBuy, Day: "2027-02-20", Units: 1}}}
+			case reflect.TypeFor[model.Units]():
+				values = []any{model.Units(1)}
+			case reflect.TypeFor[bool]():
+				values = []any{true} // of a change, only ever tried
 			case reflect.TypeFor[func(model.Entry) bool]():
 				values = []any{func(model.Entry) bool { return true }}
 			default:

@@ -213,15 +213,26 @@ func (v *View) SetCount(ctx context.Context, p model.Person, id string, units mo
 			return &model.FieldError{Field: "day", Message: "must be a day"}
 		}
 		l.Counted, l.CountedOn = units, day
-		return notToCome(day, today)
+		if err := notToCome(day, today); err != nil {
+			return err
+		}
+		return leftWithUnits(l)
 	})
 }
 
 func (v *View) ClearCount(ctx context.Context, p model.Person, id string, dry bool) (model.HoldingChange, error) {
 	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
 		l.Counted, l.CountedOn = 0, ""
-		return nil
+		return leftWithUnits(l)
 	})
+}
+
+// leftWithUnits refuses a count that would leave shares with neither units nor moves, as CheckAsset does.
+func leftWithUnits(l *model.ShareLedger) error {
+	if l.Counted == 0 && len(l.Moves) == 0 {
+		return &model.FieldError{Field: "units", Message: "must be more than 0"}
+	}
+	return nil
 }
 
 func checkMove(m model.ShareMove, today model.Date) (model.ShareMove, error) {
