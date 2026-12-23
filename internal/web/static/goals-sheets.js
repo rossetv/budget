@@ -243,6 +243,8 @@
     const used = () =>
       held()?.amount ?? Math.min(most(), chosen ?? presets.find((p) => p.kind === 'balanced')?.amount ?? most());
     const low = () => Math.min(Math.max(1, Math.round(unitAmount() / 2)), most());
+    // A saving the next period takes nothing for has no room to date it by, though it can be lowered.
+    const dateless = !!goal && goal.room <= 0;
     const toPlace = (a) =>
       !remaining || a <= low() ? 0 : a >= most() ? TOP : (Math.log(a / low()) / Math.log(most() / low())) * TOP;
     const toAmount = (v) => (v >= TOP ? most() : Math.min(most(), tidy(low() * (most() / low()) ** (v / TOP))));
@@ -301,6 +303,7 @@
       input.parentNode.classList.toggle('long', input.value.length > 7);
       if (from !== range) range.value = toPlace(amount);
       range.disabled = !remaining;
+      date.disabled = dateless;
       vars(range, { '--v': `${(range.value / TOP) * 100}%` });
       range.setAttribute('aria-valuetext', plan ? `${money(amount)}, ${planDate(plan.date)}` : '–');
       shown.textContent = plan ? planDate(plan.date) : '–';
@@ -310,7 +313,8 @@
       due.replaceChildren(...(target && !(plan && plan.date === target) ? [marks.flag(), G.date(target)] : []));
       if (from !== date) date.value = target;
       paintChips(amount);
-      onPick(!held() && plan ? { amount, target, date: plan.date } : null);
+      // Without a date to show, an amount is still offered where it turns off or lowers what a goal saves.
+      onPick(!held() && (plan || (kept && (!amount || dateless))) ? { amount, target, date: plan?.date || '' } : null);
     }
     function pick(amount, from) {
       touched = true;
@@ -823,7 +827,8 @@
     // The goal's saving, on the same planner as a new one, with a button once it differs from what is kept.
     function pace(goal, draft) {
       const d = data();
-      if (goal.room <= 0) {
+      // With no room, what a goal saves is still shown, to be lowered or turned off, and only that.
+      if (goal.room <= 0 && !goal.saving) {
         return h(
           '.gl-extra.gl-only',
           h('span', 'Extra'),
@@ -846,7 +851,7 @@
           return now?.saving === to.amount && (to.target === undefined || now.target === to.target);
         };
         save(keep, request, stands, {
-          said: `${money(to.amount)} a ${d.every} from ${G.date(d.first)}`,
+          said: to.amount ? `${money(to.amount)} a ${d.every} from ${G.date(d.first)}` : `Stops ${G.date(d.first)}`,
           // By the button now drawn. Where none is, the server says why not.
           again: (at) => {
             const button = $('.gl-keep', body);
@@ -856,7 +861,7 @@
         });
       });
       plan = planner({
-        room: goal.room,
+        room: goal.room > 0 ? goal.room : goal.saving,
         saved: goal.saved,
         amount: kept || goal.suggested?.amount || null,
         target: goal.target,
@@ -868,8 +873,13 @@
         draft,
         onPick: (x) => {
           pick = x;
-          keep.hidden = !x || (x.amount === Math.min(kept, remaining) && x.target === goal.target);
-          if (x) keep.firstChild.textContent = `${goal.saving ? 'Change' : 'Start'} ${G.date(d.first)} · ${money(x.amount)} /${G.unit()}`;
+          const same = x?.amount === Math.min(kept, remaining) && x.target === goal.target;
+          keep.hidden = !x || same || (!x.amount && !goal.saving);
+          if (x) {
+            keep.firstChild.textContent = x.amount
+              ? `${goal.saving ? 'Change' : 'Start'} ${G.date(d.first)} · ${money(x.amount)} /${G.unit()}`
+              : `Stop ${G.date(d.first)}`;
+          }
           box.toggleAttribute('data-changed', !keep.hidden && !!plan.draft());
         },
       });
@@ -1002,10 +1012,10 @@
             ),
           live && actions(goal),
           // Without room the planner's place has this row already.
-          live && goal.state !== 'done' && d.extra <= 0 && (d.budget == null || goal.room > 0) &&
+          live && goal.state !== 'done' && d.extra <= 0 && (d.budget == null || goal.room > 0 || goal.saving > 0) &&
             h('.gl-extra', h('span', 'Extra'), h('b', money(d.extra))),
           goal.state === 'bought' && !goal.dormant && purchase(goal),
-          live && goal.state !== 'done' && d.budget != null && section('Pace', pace(goal, draft)),
+          live && goal.state !== 'done' && (d.budget != null || goal.saving > 0) && section('Pace', pace(goal, draft)),
           live && several && section('Owners', ownerPicker(goal)),
           section('History', history(goal)),
           leave,
