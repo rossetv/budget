@@ -2978,6 +2978,23 @@ try {
       await finished(page, ['500']);
     });
 
+    await check('a card is found by its name, however its apostrophe was typed', async () => {
+      const page = await open(dev.address, phone);
+      await toCards(page);
+      const digits = (await firstCards(page)).at(-1);
+      await startRename(page, digits);
+      // A phone's keyboard curls an apostrophe in one field and may not in another.
+      await setField(page, 'input.titleedit', 'Kim’s card');
+      await pressKey(page, 'Enter');
+      await page.until(`!${nameField(digits)}`, 'the field to close');
+      for (const wanted of ["kim's", 'KIM’S']) {
+        await type(page, 'input.search', wanted);
+        expect((await firstCards(page)).join() === digits, `searching ${wanted} finds ${(await firstCards(page)).join() || 'nothing'}`);
+        expect(await page.run(`!!${cardRow(digits)}.querySelector('mark.hit')`), `searching ${wanted} marks nothing`);
+      }
+      await finished(page);
+    });
+
     await check('a card named as it is called without a name has none, and reads so at once', async () => {
       const page = await open(dev.address, phone);
       await toCards(page);

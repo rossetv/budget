@@ -378,9 +378,11 @@
   const SEARCH = kit.drawing(
     '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"></circle><path d="m13.2 13.2 3.8 3.8"></path></svg>',
   );
+  // How a search compares: a phone's keyboard curls an apostrophe in one field and may not in another.
+  const plain = (text) => text.toLowerCase().replace(/[‘’]/g, "'");
   // The text with the part that the search found marked.
   function marked(text, wanted) {
-    const at = wanted ? text.toLowerCase().indexOf(wanted) : -1;
+    const at = wanted ? plain(text).indexOf(wanted) : -1;
     if (at < 0) return text;
     return [text.slice(0, at), h('mark.hit', text.slice(at, at + wanted.length)), text.slice(at + wanted.length)];
   }
@@ -410,7 +412,7 @@
 
     // A card's own name, and the network and digits it is called without one.
     const labels = (way) => (isCard(way) ? [nameOf(way), bankNameOf(way)] : [nameOf(way)]);
-    const called = (way, wanted) => labels(way).some((label) => label.toLowerCase().includes(wanted));
+    const called = (way, wanted) => labels(way).some((label) => plain(label).includes(wanted));
 
     // show writes the card's name wherever its row says it.
     function pencil(way, holder, show) {
@@ -464,7 +466,7 @@
         parent.drawWays();
         parent.changed();
       });
-      const found = wanted && way.shops?.find((shop) => shop.toLowerCase().includes(wanted));
+      const found = wanted && way.shops?.find((shop) => plain(shop).includes(wanted));
       const owner = way.older && house.people.find((one) => one.id === way.person);
       const used = way.lastUsed
         ? capital(lastDay(way.lastUsed))
@@ -475,7 +477,7 @@
       const bankName = h('span.hint');
       const rename = isCard(way) && pencil(way, name, show);
       function show() {
-        const wanted = search.value.trim().toLowerCase();
+        const wanted = plain(search.value.trim());
         name.replaceChildren(...[marked(nameOf(way), wanted)].flat());
         if (!isCard(way)) return;
         rename.setAttribute('aria-label', `Rename ${nameOf(way)}`);
@@ -506,14 +508,14 @@
     }
 
     function draw() {
-      const wanted = search.value.trim().toLowerCase();
+      const wanted = plain(search.value.trim());
       const all = rules.ways().sort(recent);
       const shown = wanted
         ? all.filter(
             (way) =>
               way.last4.includes(wanted) ||
               called(way, wanted) ||
-              way.shops?.some((shop) => shop.toLowerCase().includes(wanted)),
+              way.shops?.some((shop) => plain(shop).includes(wanted)),
           )
         : all;
       // A row with a name half typed or not saved stays as it is, whatever is searched for.
