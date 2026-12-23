@@ -124,6 +124,74 @@ func TestACloseIsReadExactlyToAMillionth(t *testing.T) {
 	}
 }
 
+type seriesFunc func(*Source, context.Context, string, string, string, time.Time) ([]Close, error)
+
+var everySeries = []struct {
+	function, field string
+	get             seriesFunc
+}{
+	{"TIME_SERIES_DAILY", "Time Series (Daily)", (*Source).DailySeries},
+	{"TIME_SERIES_WEEKLY", "Weekly Time Series", (*Source).Weekly},
+	{"TIME_SERIES_MONTHLY", "Monthly Time Series", (*Source).Monthly},
+}
+
+func TestEverySeriesIsTheFinishedDaysWithAPriceOldestFirst(t *testing.T) {
+	t.Parallel()
+	for _, c := range everySeries {
+		s := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			// Only the daily call takes a size, and the full one is refused to a free key.
+			size := ""
+			if c.function == "TIME_SERIES_DAILY" {
+				size = "compact"
+			}
+			if q.Get("function") != c.function || q.Get("symbol") != "EXWE.DEX" || q.Get("outputsize") != size || q.Get("apikey") != testKey {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = io.WriteString(w, `{"Meta Data":{"2. Symbol":"EXWE.DEX"},"`+c.field+`":{
+				"2027-02-10":{"4. close":"9900.0"},
+				"2027-02-09":{"1. open":"1.0","4. close":"10300.0000","5. volume":"7"},
+				"2027-01-29":{"4. close":"0.0000"},
+				"2027-01-22":{"4. close":"n/a"},
+				"2027-01-15":{},
+				"not a day":{"4. close":"1.0"},
+				"2026-12-31":{"4. close":"10100.5000"}}}`)
+		})
+		got, err := c.get(s, context.Background(), testKey, "EXWE.DEX", "GBX", noon)
+		want := []Close{{"2026-12-31", 101_005_000}, {"2027-02-09", 103_000_000}}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: got %+v, %v", c.function, got, err)
+		}
+	}
+}
+
+func TestASeriesWithNothingToKeepOrARefusalIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, c := range everySeries {
+		for body, want := range map[string]error{
+			`{"` + c.field + `":{"2027-02-10":{"4. close":"1.0"},"2027-02-09":{"4. close":"0"}}}`: model.ErrPriceSource,
+			`{"Meta Data":{}}`: model.ErrPriceSource,
+			`{"Information":"standard API rate limit is 25 requests per day ` + testKey + `"}`: model.ErrNoLookups,
+			`{"Information":"` + burst + `"}`:                                                  model.ErrTooSoon,
+		} {
+			got, err := c.get(answering(t, body), context.Background(), testKey, "EXWE.DEX", "EUR", noon)
+			if got != nil || !errors.Is(err, want) || strings.Contains(err.Error(), testKey) {
+				t.Errorf("%s %s: got %+v, %v", c.function, body, got, err)
+			}
+		}
+	}
+}
+
+func TestALastDayWithNoPriceGivesNoCloseRatherThanAnOlderOne(t *testing.T) {
+	t.Parallel()
+	s := answering(t, `{"Time Series (Daily)":{"2027-02-09":{"4. close":"0"},"2027-02-08":{"4. close":"137.0"}}}`)
+	got, err := s.Daily(context.Background(), testKey, "EXWE.DEX", "EUR", noon)
+	if !errors.Is(err, model.ErrPriceSource) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 func TestEachFailureIsToldApartAndNeverHoldsTheKey(t *testing.T) {
 	t.Parallel()
 	// Every body quotes the key, as the source's own refusals may.
