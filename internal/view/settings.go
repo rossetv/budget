@@ -65,7 +65,7 @@ func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older []
 	older = []model.OlderWay{}
 	for w, network := range s.usedBefore {
 		if w.Kind == model.WayCard && !since[w] {
-			older = append(older, model.OlderWay{Last4: w.Last4, Network: network, Person: s.owner(w)})
+			older = append(older, model.OlderWay{Last4: w.Last4, Name: s.cards[w.Last4], Network: network, Person: s.owner(w)})
 		}
 	}
 	slices.SortFunc(older, func(a, b model.OlderWay) int { return cmp.Compare(a.Last4, b.Last4) })
@@ -84,6 +84,7 @@ func (s *sight) ways(spending []model.Spending) (list []model.OwnedWay, older []
 	}
 	for i := range all {
 		all[i].Person = s.owner(all[i].Way)
+		all[i].Name = s.cards[all[i].Last4]
 	}
 	return all, older
 }
@@ -129,21 +130,24 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 		}
 		if a.State == model.AccountNotApproved && !a.Counts {
 			if a.Owner != s.people[0].ID {
-				out.Gone = append(out.Gone, model.GoneAccount{Name: a.Name, Owner: a.Owner})
+				name, _ := s.called(a, a.Name)
+				out.Gone = append(out.Gone, model.GoneAccount{Name: name, Owner: a.Owner})
 			}
 			continue
 		}
 		// Of another's account the admin, who alone sees Settings, gets the name as it is kept here and whose it is.
 		if a.Owner != s.people[0].ID {
-			out.Accounts = append(out.Accounts, model.AccountChoice{ID: a.Hash, Name: a.Name, Counts: a.Counts, Owner: a.Owner})
+			name, look := s.called(a, a.Name)
+			out.Accounts = append(out.Accounts, model.AccountChoice{ID: a.Hash, Name: name, AccountLook: look, Counts: a.Counts, Owner: a.Owner})
 			if a.Counts {
 				counted = append(counted, a.BalanceRead)
 			}
 			continue
 		}
 		number := a.Number()
+		name, look := s.called(a, shortName(a))
 		out.Accounts = append(out.Accounts, model.AccountChoice{
-			ID: a.Hash, Name: shortName(a), Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
+			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
 		// No balance was kept for an account that did not count, so it says when its entries were read.

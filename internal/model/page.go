@@ -173,9 +173,12 @@ type Purchase struct {
 	Way       Way       `json:"way"`
 	Network   string    `json:"network"` // as Card.Network
 	Account   string    `json:"account"` // the name of the account it was paid from
-	Original  *Original `json:"original"`
-	BankText  string    `json:"bankText"` // empty when it says the same as the shop's own name
-	IBAN      string    `json:"iban"`     // the other side's
+	// AccountIcon is that account's drawing, one of AccountIcons; absent for the card.
+	AccountIcon string    `json:"accountIcon,omitempty"`
+	AccountHash string    `json:"-"` // Account.Hash, for matching
+	Original    *Original `json:"original"`
+	BankText    string    `json:"bankText"` // empty when it says the same as the shop's own name
+	IBAN        string    `json:"iban"`     // the other side's
 	// Category and CategoryID are the category it shows: its own, else the one remembered for its merchant.
 	// Both empty and 0 when it has none.
 	Category   string `json:"category"`
@@ -256,8 +259,9 @@ type OwnedWay struct {
 // OlderWay is a card used only before the tracking start, so that the digits of one typed in can say whose it is.
 type OlderWay struct {
 	Last4   string `json:"last4"`
-	Network string `json:"network"` // empty when not known
-	Person  int64  `json:"person"`  // who has it: the admin when it was given to nobody
+	Name    string `json:"name,omitempty"` // as Way.Name
+	Network string `json:"network"`        // empty when not known
+	Person  int64  `json:"person"`         // who has it: the admin when it was given to nobody
 }
 
 // Settings answers GET /api/settings.
@@ -347,14 +351,16 @@ type GoneAccount struct {
 }
 
 type AccountChoice struct {
-	ID       string       `json:"id"` // Account.Hash
-	Name     string       `json:"name"`
+	ID   string `json:"id"` // Account.Hash
+	Name string `json:"name"`
+	AccountLook
 	Kind     AccountKind  `json:"kind"`
 	Ending   string       `json:"ending"`   // the number's last four characters, or empty
 	Currency string       `json:"currency"` // empty for an account in several, which cannot be ticked
 	State    AccountState `json:"state"`    // only an open one can be ticked
 	Counts   bool         `json:"counts"`
-	// Owner is the Person.ID of an account that is not the admin's, of which only the id, name and Counts are given besides.
+	// Owner is the Person.ID of an account that is not the admin's, of which only the id, name and Counts are given besides,
+	// and the AccountLook where the admin may see it.
 	Owner int64 `json:"owner,omitempty"`
 }
 

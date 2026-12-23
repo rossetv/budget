@@ -27,7 +27,7 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	}
 	mine := ways[:0:0]
 	for _, w := range ways {
-		if s.owner(w.Way) != s.me.ID {
+		if w.Person != s.me.ID {
 			continue
 		}
 		if !s.me.Admin {
@@ -38,7 +38,7 @@ func (v *View) Me(ctx context.Context, p model.Person) (Me, error) {
 	// A card whose only use is before the tracking start is theirs all the same, as identity and network alone.
 	for _, o := range older {
 		if o.Person == s.me.ID {
-			mine = append(mine, model.OwnedWay{Way: model.Way{Kind: model.WayCard, Last4: o.Last4}, Network: o.Network, Shops: []string{}, Person: o.Person})
+			mine = append(mine, model.OwnedWay{Way: model.Way{Kind: model.WayCard, Last4: o.Last4, Name: o.Name}, Network: o.Network, Shops: []string{}, Person: o.Person})
 		}
 	}
 	return Me{Person: detail(s.me), Ways: mine}, nil

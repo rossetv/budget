@@ -41,7 +41,8 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	}
 	for _, a := range seen {
 		if leftByRenewal(a) {
-			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: a.Hash, Name: shortName(a.Account), Why: model.WhyGone})
+			name, _ := s.called(a.Account, shortName(a.Account))
+			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: a.Hash, Name: name, Why: model.WhyGone})
 			continue
 		}
 		row, err := s.accountRow(ctx, a, in)
@@ -50,7 +51,7 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 		}
 		if row.Worth != nil {
 			page.Banks += *row.Worth
-			if read := s.updated(a.BalanceRead); page.Oldest == nil || read.Before(*page.Oldest) {
+			if read := s.updated(a.ShownRead); page.Oldest == nil || read.Before(*page.Oldest) {
 				page.Oldest = read
 			}
 		} else {
@@ -153,10 +154,17 @@ func shortName(a model.Account) string {
 
 func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency) (model.AccountRow, error) {
 	number := a.Number()
+	name, look := s.called(a.Account, shortName(a.Account))
+	// The balance may have been read without the entries, so its time and theirs differ.
+	read := cmp.Or(a.ShownRead, a.LastRead)
+	without := a.ShownRead.After(a.LastRead)
+	if without {
+		read = a.LastRead
+	}
 	row := model.AccountRow{
-		ID: a.Hash, Name: shortName(a.Account), Bank: a.Approval.Bank.Name, Ending: number[max(0, len(number)-numberEnding):],
+		ID: a.Hash, Name: name, AccountLook: look, Bank: a.Approval.Bank.Name, Ending: number[max(0, len(number)-numberEnding):],
 		Kind: accountKind(a.Account), Currency: a.Currency, Counts: a.Counts, Mine: a.Mine, Owner: a.Owner,
-		Read: s.updated(cmp.Or(a.BalanceRead, a.LastRead)),
+		Read: s.updated(read),
 	}
 	if a.Mine {
 		row.Viewers = append([]int64{}, a.Viewers...)
@@ -165,23 +173,26 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 	case !a.Approval.Connected(s.at):
 		trouble := model.TroubleEnded
 		row.Trouble = &trouble
+	case without:
+		trouble := model.TroubleEntries
+		row.Trouble = &trouble
 	case row.Read != nil && s.at.Sub(*row.Read) > oldBalance:
 		trouble := model.TroubleOld
 		row.Trouble = &trouble
 	}
-	known := !a.BalanceRead.IsZero() && a.Currency != ""
+	known := !a.ShownRead.IsZero() && a.Currency != ""
 	if known {
-		balance := a.Amount
+		balance := a.Shown.Amount
 		row.Balance = &balance
 	}
-	without := func(why string) (model.AccountRow, error) {
+	left := func(why string) (model.AccountRow, error) {
 		row.Why = &why
 		return row, nil
 	}
 	// A card or a loan is in no total, yet its balance is shown in the list's currency like the others.
 	uncounted := func(why string) (model.AccountRow, error) {
 		if known && in.Code != "" && in.Code != a.Currency {
-			converted, rateDay, err := s.worthIn(ctx, a.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
+			converted, rateDay, err := s.worthIn(ctx, a.Shown.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
 			switch {
 			case err == nil:
 				row.Converted, row.RateDay = &converted, rateDay
@@ -189,7 +200,7 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 				return model.AccountRow{}, err
 			}
 		}
-		return without(why)
+		return left(why)
 	}
 	switch {
 	case a.Kind == model.AccountCard:
@@ -197,16 +208,16 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 	case a.Kind == model.AccountLoan:
 		return uncounted(model.WhyLoan)
 	case a.Currency == "" || in.Code == "":
-		return without(model.WhyCurrencies)
+		return left(model.WhyCurrencies)
 	case !known:
-		return without(model.WhyNoBalance)
+		return left(model.WhyNoBalance)
 	}
-	worth, rateDay, err := s.worthIn(ctx, a.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
+	worth, rateDay, err := s.worthIn(ctx, a.Shown.Amount, model.CurrencyOf(a.Currency), in, s.money.rules.Today())
 	if errors.Is(err, model.ErrNoRate) {
-		return without(model.WhyNoRate)
+		return left(model.WhyNoRate)
 	}
 	if errors.Is(err, errTooLarge) {
-		return without(model.WhyTooLarge)
+		return left(model.WhyTooLarge)
 	}
 	if err != nil {
 		return model.AccountRow{}, err
@@ -279,7 +290,7 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		return model.AccountEntries{}, err
 	}
 	for _, row := range kept {
-		row.Account = shortName(account.Account)
+		row.Account, _ = s.called(account.Account, shortName(account.Account))
 		row.Theirs = s.theirs(row, id)
 		out.Entries = append(out.Entries, model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]})
 	}

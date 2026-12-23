@@ -38,7 +38,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	// Only the accounts seen are known here, so that no other number changes what a payment is called.
 	var known []model.Account
 	for _, a := range accounts {
-		names[a.Hash] = shortName(a.Account)
+		names[a.Hash], _ = s.called(a.Account, shortName(a.Account))
 		known = append(known, a.Account)
 	}
 	found := map[string]model.Repeat{} // what the payments of one key share

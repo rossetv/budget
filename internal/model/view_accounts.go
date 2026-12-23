@@ -18,12 +18,21 @@ type Trouble string
 const (
 	TroubleEnded Trouble = "ended" // the bank's access has ended
 	TroubleOld   Trouble = "old"   // read more than a day ago
+	// TroubleEntries: the balance was read since the entries, which could not be.
+	TroubleEntries Trouble = "entries"
 )
+
+// AccountLook is what an account's owner chose for it, given only to those who may see the account.
+type AccountLook struct {
+	BankName string `json:"bank_name,omitempty"` // the bank's short name, only while the name shown is the owner's
+	Icon     string `json:"icon,omitempty"`      // one of AccountIcons; absent for an account the person may not see
+}
 
 // AccountRow is an account as the Accounts page shows it to one person.
 type AccountRow struct {
-	ID     string `json:"id"` // Account.Hash
-	Name   string `json:"name"`
+	ID   string `json:"id"` // Account.Hash
+	Name string `json:"name"`
+	AccountLook
 	Bank   string `json:"bank"`
 	Ending string `json:"ending"` // the number's last four characters, or empty
 	// Kind is "current", "savings", "pocket" (the bank gives no number), "card" or "loan".
@@ -40,7 +49,7 @@ type AccountRow struct {
 	Mine      bool       `json:"mine"`
 	Owner     int64      `json:"owner"`            // Person.ID
 	Viewers   []int64    `json:"viewers,omitzero"` // only when Mine; empty while it counts
-	Read      *time.Time `json:"read"`             // when the balance, or else the entries, were last read
+	Read      *time.Time `json:"read"`             // when the balance, or else the entries, were last read; the entries' with TroubleEntries
 	Trouble   *Trouble   `json:"trouble"`
 }
 

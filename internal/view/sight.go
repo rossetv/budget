@@ -38,6 +38,10 @@ type sight struct {
 	merchants  map[string]model.Merchant
 	// attachments are the notes and receipt versions by account and entry key.
 	attachments map[[2]string]model.Attachment
+	// cards are the names of the cards that have one, by last four digits.
+	cards map[string]string
+	// visible are the accounts the person may see, by Account.Hash: an account as they see it no longer says who else does.
+	visible map[string]bool
 	// names are the labels this person reads where one differs from what is kept, by Account.Hash.
 	names map[string]string
 	// moved is, by Purchase.ID, the other side of each row that beyond found to move money between accounts,
@@ -53,10 +57,33 @@ func (s *sight) theirs(p model.Purchase, account string) bool {
 
 func (s *sight) name(a model.Account) string { return cmp.Or(s.names[a.Hash], a.Name) }
 
+// maySee says that the person sees the account, and with it what its owner calls it.
+func maySee(a model.Account, person int64) bool {
+	return a.Counts || a.Owner == person || slices.Contains(a.Viewers, person)
+}
+
+// called gives what an account is called for the person looking, and its look: the owner's name and icon where
+// they may see it, else bank, the label the place shows, and neither.
+func (s *sight) called(a model.Account, bank string) (string, model.AccountLook) {
+	if !s.visible[a.Hash] {
+		return bank, model.AccountLook{}
+	}
+	look := model.AccountLook{Icon: a.Icon}
+	if !model.ValidAccountIcon(look.Icon) {
+		look.Icon = model.AccountIcons[0]
+	}
+	if a.Given == "" {
+		return bank, look
+	}
+	a.Name = s.name(a)
+	look.BankName = shortName(a)
+	return a.Given, look
+}
+
 // ownNames counts a bank's " (2)" among the accounts the person may see alone, so that no name tells of another.
 func ownNames(accounts []model.Account, person int64) map[string]string {
 	seen := slices.DeleteFunc(slices.Clone(accounts), func(a model.Account) bool {
-		return !a.Counts && a.Owner != person && !slices.Contains(a.Viewers, person)
+		return !maySee(a, person)
 	})
 	numbered := func(a model.Account) (label string, n int) {
 		suffix := repeated.FindString(a.Name)
@@ -117,10 +144,17 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if err != nil {
 		return nil, err
 	}
-	s := &sight{ledger: l, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
+	cards, err := v.store.CardNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := &sight{ledger: l, cards: cards, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
 		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{},
-		names: ownNames(l.Accounts, people[me].ID)}
+		names: ownNames(l.Accounts, people[me].ID), visible: map[string]bool{}}
+	for _, a := range l.Accounts {
+		s.visible[a.Hash] = maySee(a, s.me.ID)
+	}
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
 	}
@@ -154,7 +188,7 @@ func adminsNames(l model.Ledger, people []model.Person) model.Ledger {
 	admin := people[0].ID
 	l.Accounts = slices.Clone(l.Accounts)
 	for i, a := range l.Accounts {
-		if !a.Counts && a.Owner != admin && !slices.Contains(a.Viewers, admin) {
+		if !maySee(a, admin) {
 			l.Accounts[i].Name = ""
 		}
 	}
@@ -211,7 +245,8 @@ func (s *sight) accountNames(which func(model.Account) bool) []string {
 	names := []string{}
 	for _, a := range s.ledger.Accounts {
 		if which(a) {
-			names = append(names, s.name(a))
+			name, _ := s.called(a, s.name(a))
+			names = append(names, name)
 		}
 	}
 	return names
