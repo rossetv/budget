@@ -743,6 +743,13 @@ export default async function goals(helpers) {
       await shows(page, '#sheet .gl-upto', `Up to ${most}`);
       await shows(page, SUBMIT, `Put in ${most}`);
       expect(Math.round(Number(await value(page, AMOUNT)) * 100) === before.extra, `the field holds ${await value(page, AMOUNT)}, not all of Extra`);
+      // Kept from the server, to see what the button sends.
+      await stub(page, 'POST', '/moves', 'fail');
+      await stub(page, 'POST', '/moves', 'fail');
+      await press(page, SUBMIT);
+      await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
+      const [[, , sent]] = await writes(page);
+      expect(sent.amount === before.extra, `the button sends ${sent.amount}, with ${before.extra} in Extra`);
       await typeInto(page, AMOUNT, '50');
       await shows(page, '#sheet .gl-prevline', 'sooner');
       const promised = await text(page, '#sheet .gl-prevline b');
@@ -1947,12 +1954,19 @@ export default async function goals(helpers) {
       await page.run('budget.goals.load()');
       const lamp = await named(dev, 'Lamp');
       await openAmount(page, lamp, 'put');
+      // Back the moment the goal is under Done, and a note of when the wait for its card is over.
+      await page.run(`(() => {
+        window.waited_ = false;
+        const wait = window.setTimeout;
+        window.setTimeout = (run, ms, ...rest) => wait(ms === 600 ? () => { run(); waited_ = true; } : run, ms, ...rest);
+        new MutationObserver((_, watch) => {
+          if (!byText_('.gl-finished .gl-card b', 'Lamp')) return;
+          watch.disconnect();
+          document.querySelector('.gl-back').click();
+        }).observe(document.querySelector('.gl-panel'), { childList: true, subtree: true });
+      })()`);
       await press(page, SUBMIT, 'Put in €5');
-      await page.until(`!!byText_('.gl-finished .gl-card b', 'Lamp')`, 'the goal under Done');
-      await page.run(`document.querySelector('.gl-back').click()`);
-      await page.until(`!document.querySelector('.gl-frame')`, 'the main page');
-      // Past the filling and the wait after it.
-      await pause(2200);
+      await page.until(`waited_ && !document.querySelector('.gl-frame')`, 'the main page, past the wait for its card');
       expect((await page.run('raised_')) === 0, 'its card opened over the main page');
       await finished(page);
     });
