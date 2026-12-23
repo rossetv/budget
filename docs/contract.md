@@ -174,7 +174,7 @@ only for `/api/banks` and `/api/connect`. For each bank:
 | The bank | What is stored | What the page shows |
 |---|---|---|
 | answers | the read, and `Try` cleared | fresh figures |
-| refuses | the accounts it answered for before, with the entries of one whose balance alone it refused, and `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none. It holds for reading accounts only: the admin can still list banks, connect and renew | the old figures, and `nextTry` if they are the oldest |
+| refuses | the accounts it answered for before, with the entries of one whose balance alone it refused in the read that found it refuses full history, and `NextTry`: the time it gives, held between 15 minutes and 24 hours on, or about 6 hours on when it gives none. It holds for reading accounts only: the admin can still list banks, connect and renew | the old figures, and `nextTry` if they are the oldest |
 | leaves an account unread or without a usable balance, and comes back whole for no account that counts | what it gave, and `NextTry` after 1 minute, then 1, 2 and 4 hours | as for a refusal |
 | cannot be reached for some accounts, and comes back whole for one that counts | the others, and `Try` cleared | for those, the old figures and their age |
 | ends access | the accounts it answered for before, and `Ended` | `disconnected` when an account that counts is behind it, otherwise a line for the admin only |

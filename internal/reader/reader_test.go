@@ -962,7 +962,43 @@ func TestAFailedRetryKeepsThePurchasesAndTheNewOnesJoinThem(t *testing.T) {
 	})
 }
 
-func TestEntriesReadBeforeTheBalanceIsRefusedAreKept(t *testing.T) {
+// Kept without their balance, new purchases would raise what looks to be left over.
+func TestEntriesOfAUsualReadAreLeftWhenItsBalanceIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		history func(context.Context, call) error
+		err     error
+	}{
+		"asked too often":                   {nil, &model.RefusedError{}},
+		"access ended":                      {nil, model.ErrAccessEnded},
+		"a bank known to refuse it in full": {refusesHistory, &model.RefusedError{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t, func(t *testing.T, a *app) {
+				a.connect(exampleBank, household)
+				a.tick(household)
+				a.bank.ask = c.history
+				a.refresh()
+				before := a.account(household)
+				time.Sleep(pullGap)
+				a.bank.entries[household.UID] = []model.Entry{purchase(household, "bread", today())}
+				a.bank.ask = func(_ context.Context, asked call) error {
+					if asked.what == "balance" {
+						return c.err
+					}
+					return nil
+				}
+				a.refresh()
+
+				equal(t, a.stored(household), []string(nil))
+				equal(t, a.account(household).LastRead, before.LastRead)
+				equal(t, a.account(household).ShownRead, before.ShownRead)
+			})
+		})
+	}
+}
+
+// Left out too, they would have the refused history asked for again.
+func TestTheReadThatLearnsHistoryIsRefusedKeepsItsEntriesThoughItsBalanceIsRefused(t *testing.T) {
 	refusal := &model.RefusedError{}
 	for name, c := range map[string]struct {
 		of  model.Account
