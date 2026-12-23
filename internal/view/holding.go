@@ -223,10 +223,22 @@ func (v *View) AddMoves(ctx context.Context, p model.Person, id string, moves []
 }
 
 func (v *View) ChangeMove(ctx context.Context, p model.Person, id, move string, to model.ShareMove, dry bool) (model.HoldingChange, error) {
+	return v.PatchMove(ctx, p, id, move, func(m *model.ShareMove) error {
+		*m = to
+		return nil
+	}, dry)
+}
+
+// PatchMove is ChangeMove for a change of some of a move: patch gets the move as it is stored when the change is made.
+func (v *View) PatchMove(ctx context.Context, p model.Person, id, move string, patch func(*model.ShareMove) error, dry bool) (model.HoldingChange, error) {
 	return v.edit(ctx, p, id, move, dry, func(today model.Date, l *model.ShareLedger) error {
 		i := slices.IndexFunc(l.Moves, func(m model.ShareMove) bool { return m.ID == move })
 		if i < 0 {
 			return model.ErrNotFound
+		}
+		to := l.Moves[i]
+		if err := patch(&to); err != nil {
+			return err
 		}
 		to.ID = move
 		checked, err := checkMove(to, today)
@@ -236,18 +248,38 @@ func (v *View) ChangeMove(ctx context.Context, p model.Person, id, move string, 
 }
 
 func (v *View) RemoveMove(ctx context.Context, p model.Person, id, move string, dry bool) (model.HoldingChange, error) {
+	return v.TakeMove(ctx, p, id, move, func(model.ShareMove) {}, dry)
+}
+
+// TakeMove is RemoveMove that gives seen the move as it is stored when it is removed.
+func (v *View) TakeMove(ctx context.Context, p model.Person, id, move string, seen func(model.ShareMove), dry bool) (model.HoldingChange, error) {
 	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
 		i := slices.IndexFunc(l.Moves, func(m model.ShareMove) bool { return m.ID == move })
 		if i < 0 {
 			return model.ErrNotFound
 		}
+		seen(l.Moves[i])
 		l.Moves = slices.Delete(l.Moves, i, i+1)
 		return nil
 	})
 }
 
 func (v *View) SetCount(ctx context.Context, p model.Person, id string, units model.Units, day model.Date, dry bool) (model.HoldingChange, error) {
+	return v.PatchCount(ctx, p, id, func(c *model.TypedCount) error {
+		*c = model.TypedCount{Units: units, Day: day}
+		return nil
+	}, dry)
+}
+
+// PatchCount is SetCount for a change of some of the count: patch gets the count as it is stored when the change is
+// made, with an empty day when there is none.
+func (v *View) PatchCount(ctx context.Context, p model.Person, id string, patch func(*model.TypedCount) error, dry bool) (model.HoldingChange, error) {
 	return v.edit(ctx, p, id, "", dry, func(today model.Date, l *model.ShareLedger) error {
+		count := model.TypedCount{Units: l.Counted, Day: l.CountedOn}
+		if err := patch(&count); err != nil {
+			return err
+		}
+		units, day := count.Units, count.Day
 		if units < 0 || units > model.MaxFigure {
 			return &model.FieldError{Field: "units", Message: "must be 0 or more"}
 		}
@@ -263,7 +295,14 @@ func (v *View) SetCount(ctx context.Context, p model.Person, id string, units mo
 }
 
 func (v *View) ClearCount(ctx context.Context, p model.Person, id string, dry bool) (model.HoldingChange, error) {
+	return v.TakeCount(ctx, p, id, func(model.TypedCount) {}, dry)
+}
+
+// TakeCount is ClearCount that gives seen the count as it is stored when it is cleared, with an empty day when there
+// is none.
+func (v *View) TakeCount(ctx context.Context, p model.Person, id string, seen func(model.TypedCount), dry bool) (model.HoldingChange, error) {
 	return v.edit(ctx, p, id, "", dry, func(_ model.Date, l *model.ShareLedger) error {
+		seen(model.TypedCount{Units: l.Counted, Day: l.CountedOn})
 		l.Counted, l.CountedOn = 0, ""
 		return leftWithUnits(l)
 	})

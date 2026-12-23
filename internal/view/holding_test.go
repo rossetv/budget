@@ -3,6 +3,7 @@ package view
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -273,6 +274,40 @@ func TestAHoldingWithNoPriceHistoryHasNoChartButKeepsItsPurchases(t *testing.T) 
 	}
 }
 
+func TestAPartChangeOfAMoveOrCountIsMadeToWhatIsStored(t *testing.T) {
+	t.Parallel()
+	h, id := heldFund(t)
+	ctx := t.Context()
+	bought := h.add(id, buy("2026-04-01", unit, 8_000_000)).Added[0]
+	// Changed by somebody else since the caller read it.
+	_, err := h.ChangeMove(ctx, h.alex, id, bought, buy("2026-04-01", unit, 9_000_000), false)
+	h.must(err)
+	_, err = h.SetCount(ctx, h.alex, id, 50*unit, "2027-04-01", false)
+	h.must(err)
+
+	var move model.ShareMove
+	_, err = h.PatchMove(ctx, h.alex, id, bought, func(m *model.ShareMove) error {
+		move = *m
+		m.Units = 2 * unit
+		return nil
+	}, false)
+	h.must(err)
+	var count model.TypedCount
+	_, err = h.PatchCount(ctx, h.alex, id, func(c *model.TypedCount) error {
+		count = *c
+		c.Units = 60 * unit
+		return nil
+	}, false)
+	h.must(err)
+	if move.Price != 9_000_000 || count != (model.TypedCount{Units: 50 * unit, Day: "2027-04-01"}) {
+		t.Errorf("the changes were given %+v and %+v", move, count)
+	}
+	own := h.page(h.alex, id).Own
+	if own.Moves[0].Price != 9_000_000 || own.Moves[0].Units != 2*unit || *own.Count != (model.TypedCount{Units: 60 * unit, Day: "2027-04-01"}) {
+		t.Errorf("stored %s", h.json(own))
+	}
+}
+
 func TestNobodyButTheOwnerChangesAHoldingOrLearnsOfItsMoves(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
@@ -416,6 +451,33 @@ func TestAHoldingTooLargeToSumStillSaysWhichUnitsEachSaleTook(t *testing.T) {
 		if got.ShareMove != sent || got.Left != w.left || got.MadeOn != w.madeOn || got.Paid != nil || got.Made != nil {
 			t.Errorf("move %d is %s", i, h.json(got))
 		}
+	}
+
+	// Of purchases alike but for their fees, the cheaper fee is taken first, whatever ids they were given.
+	in.Price, in.HasMoves = 10_000_000, false
+	id, err = h.store.AddAsset(t.Context(), h.alex, in)
+	h.must(err)
+	alike := []model.ShareMove{sell("2027-04-02", 5*lot/2, 10_000_000)}
+	for fee := model.Cents(6); fee > 0; fee-- {
+		m := buy("2027-04-01", lot, 10_000_000)
+		m.Fee = fee
+		alike = append(alike, m)
+	}
+	h.add(id, alike...)
+	in.Price, in.HasMoves = model.MaxFigure, true
+	h.must(h.store.ChangeAsset(t.Context(), h.alex, id, in))
+	own = h.page(h.alex, id).Own
+	if own.Paid != nil {
+		t.Fatalf("not too large to sum: %s", h.json(own))
+	}
+	left := map[model.Cents]model.Units{}
+	for _, m := range own.Moves {
+		if m.Kind == model.MoveBuy {
+			left[m.Fee] = m.Left
+		}
+	}
+	if want := (map[model.Cents]model.Units{1: 0, 2: 0, 3: lot / 2, 4: lot, 5: lot, 6: lot}); !maps.Equal(left, want) {
+		t.Errorf("left by fee %v, want %v", left, want)
 	}
 }
 
