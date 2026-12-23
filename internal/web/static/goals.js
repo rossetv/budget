@@ -528,7 +528,7 @@
   // ---- a press does what it was aimed at or nothing, though the list is drawn again around it
 
   const UNSEEN = 300; // ms: sooner after a draw than this, a press was aimed at what stood there before it
-  const LONGEST = 1000; // ms: a press whose end never comes holds the list no longer
+  const LONGEST = 300; // ms: a long press, or some in a row, hold the list no longer
   const TAP = 100; // ms: the click of a finger comes this long after it is lifted, or not at all
   // The leftover's button is another once it is for another goal or amount.
   const nameOf = (button) => button && `${button.dataset.key} ${button.getAttribute('aria-label') || ''}`;
@@ -537,6 +537,7 @@
   let stood = []; // where the buttons were before each draw of the last moment
   let aimed; // the button the last press was meant for, by name
   let holding = 0; // the timer that ends a press under way
+  let since = 0; // when the list began to be held
   let held = []; // the glides it holds
   let owed = false; // whether a draw waits for its end
 
@@ -557,9 +558,10 @@
   }
   const letGoIn = (ms) => {
     clearTimeout(holding);
-    holding = setTimeout(letGo, ms);
+    holding = setTimeout(letGo, Math.min(ms, since + LONGEST - performance.now()));
   };
   function holdStill() {
+    if (!holding) since = performance.now();
     for (const one of pieces().flatMap((el) => el.getAnimations())) {
       const at = one.currentTime;
       one.pause();

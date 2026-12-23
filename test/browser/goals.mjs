@@ -2780,7 +2780,8 @@ export default async function goals(helpers) {
           const add = () => addGoal(page, 'Tent', 500);
           const read = () => page.run(`budget.goals.load().then(() => void (window.read_ = performance.now()))`);
           const listed = () => page.until(`!!byText_('.gl-card b', 'Tent')`, 'the tent to be listed');
-          await page.run(`addEventListener('pointerdown', (e) => (window.pressed_ = e.timeStamp), true)`);
+          await page.run(`addEventListener('pointerdown', (e) => (window.pressed_ = e.timeStamp), true);
+            addEventListener('pointerup', (e) => (window.released_ = e.timeStamp), true)`);
           async function opened() {
             await pause(150);
             if (await page.run(`document.getElementById('sheet').hidden`)) return 'nothing';
@@ -2805,7 +2806,9 @@ export default async function goals(helpers) {
           await read();
           await up(page, at);
           const during = await opened();
-          if (during !== 'Washing machine') bad.push(`drawn again during it, it opens ${during}`);
+          // Let go of late, on a slow machine, it is one that the list no longer waits for.
+          const long = (await page.run('released_ - pressed_')) > 250;
+          if (during !== 'Washing machine' && !(long && during === 'nothing')) bad.push(`drawn again during it, it opens ${during}`);
           await without();
 
           for (const gap of [0, 80, 160]) {
@@ -2840,9 +2843,31 @@ export default async function goals(helpers) {
           await down(page, at);
           await read();
           await listed();
+          const waited = await page.run('drawn_ - Math.max(pressed_, read_)');
+          if (waited > 450) bad.push(`held down, it keeps the list undrawn for ${Math.round(waited)} ms`);
           await up(page, at);
           const held = await opened();
           if (!['Washing machine', 'nothing'].includes(held)) bad.push(`held until the list is drawn, it opens ${held}`);
+          await without();
+
+          // The leftover's offer goes once it is saved, and every card moves up.
+          await aim(page, '.gl-pour');
+          await page.run(`window.gone_ = new Promise((then) => {
+            const watch = new MutationObserver(() => {
+              if (document.querySelector('.gl-pour:enabled')) return;
+              if (document.querySelector('.gl-offer:not(.gl-leaving)')) return;
+              watch.disconnect();
+              then((window.read_ = performance.now()));
+            });
+            watch.observe(document.querySelector('.gl-panel'), { childList: true, subtree: true });
+          }); undefined`);
+          await press(page, '.gl-pour');
+          await page.run('gone_');
+          await down(page, at);
+          await up(page, at);
+          const saved = await opened();
+          const late = await page.run('pressed_ - read_');
+          if (late <= 250 && !['Washing machine', 'nothing'].includes(saved)) bad.push(`${Math.round(late)} ms after a save, it opens ${saved}`);
           expect(!bad.length, bad.join('; '));
           await finished(page);
         });
