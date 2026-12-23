@@ -309,6 +309,12 @@
     let touched = !!draft;
     let dated = !!draft?.dated; // whether the target is the person's own, to be carried on
     const held = () => (touched ? null : kept);
+    // Whether a save of this amount would keep what the goal keeps already. In another currency than the budget's
+    // that can read back a digit off the amount, so it is told in the budget's.
+    const keptAs = (amount) => {
+      const of = goal && (goal.own || goal);
+      return !!of && amount > 0 && G.keeps(goal, amount) === (of.saving || of.resume);
+    };
     const most = () => (remaining ? Math.min(room, remaining) : room);
     const used = () =>
       held()?.amount ?? Math.min(most(), chosen ?? presets.find((p) => p.kind === 'balanced')?.amount ?? most());
@@ -365,7 +371,10 @@
         );
         chips.hidden = !offered.size;
       }
-      for (const chip of chips.children) chip.setAttribute('aria-pressed', String(Number(chip.value) === amount));
+      for (const chip of chips.children) {
+        const cut = Number(chip.value);
+        chip.setAttribute('aria-pressed', String(cut === amount || (!!held() && keptAs(cut))));
+      }
     }
 
     // from: the control being used, which is left as the person has it
@@ -451,6 +460,7 @@
     box.offer = (list) => (presets = list);
     box.typed = () => [byDate ? null : chosen, target];
     box.draft = () => (touched ? { chosen, target, byDate, dated } : null);
+    box.keptAs = keptAs;
     // Pressed to be saved, what is shown counts as chosen.
     box.press = () => {
       chosen = used();
@@ -1142,7 +1152,7 @@
         draft,
         onPick: (x) => {
           pick = x;
-          const same = x?.amount === Math.min(kept, remaining) && x.target === goal.target;
+          const same = x?.target === goal.target && (x.amount === Math.min(kept, remaining) || plan.keptAs(x.amount));
           keep.hidden = !x || same || (!x.amount && !goal.saving);
           if (x) {
             keep.firstChild.textContent = x.amount

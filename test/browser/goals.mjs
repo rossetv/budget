@@ -1483,6 +1483,32 @@ export default async function goals(helpers) {
     });
   });
 
+  // ---- the amounts offered to start from
+
+  for (const [state, name] of [['goals-kzt', 'Weekend in Almaty'], ['goals-usual', 'Standing desk']]) {
+    await household(state, async (dev) => {
+      await check(`goals each amount offered to start from stays marked once saved, in ${state.slice(6)}`, async () => {
+        const page = await goalsPage(dev);
+        await openGoal(page, await named(dev, name));
+        for (const kind of ['Easy', 'Balanced', 'Fast']) {
+          await press(page, '#sheet .gl-presets button', kind);
+          if (await page.run(`!!byText_('${KEEP}', '')`)) {
+            const before = (await writes(page)).length;
+            await press(page, KEEP);
+            await page.until(`sent_.length > ${before} && !document.querySelector('#sheet [aria-busy]')`, `${kind} to be saved`);
+          }
+          await page.settled();
+          const marked = await page.run(`[...document.querySelectorAll('#sheet .gl-presets button[aria-pressed=true] span')].map((s) => s.textContent).join()`);
+          expect(marked === kind && !(await page.run(`!!byText_('${KEEP}', '')`)), `${kind} was saved, and ${marked || 'none'} is marked`);
+          // Picked again, it changes nothing.
+          await press(page, '#sheet .gl-presets button', kind);
+          expect(!(await page.run(`!!byText_('${KEEP}', '')`)), `${kind}, saved already, is offered as a change`);
+        }
+        await finished(page);
+      });
+    });
+  }
+
   // ---- what someone else did while a sheet was up
 
   await household('goals-usual', async (dev) => {
