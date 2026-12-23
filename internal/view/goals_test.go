@@ -1022,6 +1022,16 @@ func TestGoalsAPurchaseFromBeforeTheTrackingStartIsLockedOnlyForWhoIsLimited(t *
 	}
 }
 
+func TestGoalsARefundAndAPurchaseOfNothingCannotBePicked(t *testing.T) {
+	t.Parallel()
+	refund := bought("2027-05-03", "1111", 500)
+	refund.Credit = true
+	h := goalHome(t, refund, bought("2027-05-03", "1111", 0))
+	if got := listed(t, h, h.alex, h.add(h.alex, thing("Canoe", 3000)).ID); !slices.Equal(got, []string{h.purchaseOf(3000)}) {
+		t.Errorf("offered %v", got)
+	}
+}
+
 func TestGoalsRemovingAGoalReturnsItsMoney(t *testing.T) {
 	t.Parallel()
 	h := goalHome(t)

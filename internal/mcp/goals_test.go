@@ -684,6 +684,30 @@ func TestAGoalHistoryCutByTheLookBackSaysHowFarItGoes(t *testing.T) {
 	}
 }
 
+func TestAGoalWithALongHistoryIsSaidToHaveOlderEntries(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	sam := h.claude("sam@example.com")
+	g := addGoal(t, h, "sam@example.com", "Trip")
+	for _, c := range []struct {
+		added, listed int
+		more          bool
+	}{{40, 40, false}, {1, 40, true}} {
+		_, err := h.store.ChangeGoals(t.Context(), func(model.Ledger, model.GoalLedger) (w model.GoalWrites, err error) {
+			for range c.added {
+				w.Moves = append(w.Moves, model.GoalMove{Goal: g.ID, Day: model.DateOf(noon), Kind: model.MovePutIn, Amount: 100, Name: "Sam"})
+			}
+			return w, nil
+		})
+		h.must(err)
+		var list goalsAnswer
+		call(t, sam, "list_goals", nil, &list)
+		if got := list.Goals[0]; len(got.History) != c.listed || got.MoreHistory != c.more {
+			t.Errorf("%d entries, more %v", len(got.History), got.MoreHistory)
+		}
+	}
+}
+
 func TestANegativePutInIsRefusedByItsOwnName(t *testing.T) {
 	t.Parallel()
 	sam := goalHome(t).claude("sam@example.com")
