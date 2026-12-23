@@ -15,8 +15,9 @@
 //                              caller calls load(): the save may have held with its answer lost.
 //     A body with amounts carries currency, the code they were typed in, which the server refuses once it would
 //     read them in another.
-//   token()                    a new token. A retry counts once only with the token of the first try, so whoever
-//                              offers Retry keeps it, and only as long as what was typed stands.
+//   token()                    a new token. Whatever is sent with one counts once, and the answer to it is what was
+//                              stored first. So what is to be added keeps the token of its first try, though it is
+//                              changed since, until the server has it.
 //   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining, goal) -> { periods, date }    amountFor(date, remaining, goal) -> amount
 //     remaining is what a goal still needs, or with no goal the price typed for a new one

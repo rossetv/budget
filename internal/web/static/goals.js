@@ -174,8 +174,8 @@
   // ---- last week's leftover: one goal chosen for it, its lane showing what it gains
 
   let chosen = null;
-  // The token of the last put-in tried, kept so that its own Retry counts once.
-  let tried = {};
+  // The token each leftover goes in with, whichever goal it is tried for, so that it counts once.
+  let pouring = {};
   function offer() {
     const d = G.data();
     const o = d.leftover;
@@ -221,7 +221,7 @@
     const focused = document.activeElement === button;
     // The button goes with its save, so the focus moves to the goal it was about.
     const saved = (now, was) => {
-      const card = $(`[data-key="goal${id}"]`, page.panel);
+      const card = $(`[data-key="goal${now?.id || id}"]`, page.panel);
       if (focused && card && [button, document.body].includes(document.activeElement)) focusOn(card);
       done(now, was);
     };
@@ -248,9 +248,8 @@
     const { g, open, amount, gain, span, all, first } = of;
     const code = G.data().currency.code;
     const pour = () => {
-      const what = `${g.id} ${amount} ${first}`;
-      if (tried.what !== what) tried = { what, token: G.token() };
-      return G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code, token: tried.token });
+      if (pouring.first !== first) pouring = { first, token: G.token() };
+      return G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code, token: pouring.token });
     };
     // Which goal gets it: the browser's own list, laid over the goal's name.
     const pick = h(
@@ -284,12 +283,14 @@
             // Said by what the goal took, which can be less than was offered, and by what the save itself did: others
             // may have moved money since the page was drawn.
             (now, was) => {
-              tried = {};
+              pouring = {};
+              // An earlier try may have been the one that held, for another goal than is chosen by now.
+              if (!now) return toast(kit.words(new kit.Failure('not-found')));
               // The entry it left, not was: sent again after a lost answer, was holds the money already.
               const took = now.history.find((e) => e.kind === 'leftover' && e.person === G.data().me).amount;
               const sooner = was?.finish && (now.finish || now.state === 'done') ? was.periods - now.periods : 0;
-              const less = G.typed(amount) - G.typed(took) > 1;
-              toast(sooner > 0 ? `${G.count(sooner)} sooner · ${g.name}` : `${less ? 'Up to ' : ''}${money(took)} · ${g.name}`, true);
+              const less = now.id === g.id && G.typed(amount) - G.typed(took) > 1;
+              toast(sooner > 0 ? `${G.count(sooner)} sooner · ${now.name}` : `${less ? 'Up to ' : ''}${money(took)} · ${now.name}`, true);
             },
             // Told by what it leaves behind: no offer for that period, more saved, and this person's leftover newest.
             () => {
@@ -743,7 +744,6 @@
     page = { p, title, sub, figures: hero, panel };
     p.again = G.read;
     chosen = null;
-    tried = {};
     toCelebrate = [];
     forget();
     new ResizeObserver(() => page.figures === hero && fit()).observe(root);

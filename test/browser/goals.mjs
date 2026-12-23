@@ -5,14 +5,26 @@ import pictures from './goals-pictures.mjs';
 const DAY = '2026-12-23';
 
 // Stands in front of fetch: notes what is written, and treats the requests a check names its own way. `lost` sends a
-// request and loses its answer, `fail` never sends it, `expired` answers as a sign-in that has run out does, `hold`
-// keeps the answer until it is released, and a function changes what the server answered.
+// request and loses its answer, `fail` never sends it, `refused` sends more than there is, which the server refuses,
+// `expired` answers as a sign-in that has run out does, `hold` keeps the answer until it is released, and a function
+// changes what the server answered. What the server took is noted in took_.
 const STUBS = `
   window.sent_ = [];
   window.held_ = [];
   window.stubs_ = [];
-  const real = window.fetch;
-  window.fetch = async (url, options = {}) => {
+  window.took_ = [];
+  window.out_ = 0;
+  const fetch_ = window.fetch;
+  const real = async (url, options = {}) => {
+    const answer = await fetch_(url, options);
+    if (answer.ok && options.method === 'POST' && options.body) took_.push([String(url), JSON.parse(options.body)]);
+    return answer;
+  };
+  window.fetch = (...of) => {
+    out_++;
+    return stubbed(...of).finally(() => out_--);
+  };
+  const stubbed = async (url, options = {}) => {
     const method = options.method || 'GET';
     const path = String(url);
     if (method !== 'GET') sent_.push([method, path, options.body ? JSON.parse(options.body) : null]);
@@ -27,6 +39,7 @@ const STUBS = `
       return new Response(JSON.stringify(body), answer);
     }
     if (how === 'hold') return new Promise((go, stop) => held_.push({ go: () => go(real(url, options)), stop: () => stop(new TypeError('network')) }));
+    if (how === 'refused') return real(url, { ...options, body: JSON.stringify({ ...JSON.parse(options.body), [path.endsWith('/moves') ? 'amount' : 'first']: 9e8 }) });
     if (how === 'expired') return new Response('', { status: 403 });
     if (how === 'lost') await (await real(url, options)).text();
     throw new TypeError('network');
@@ -1136,6 +1149,145 @@ export default async function goals(helpers) {
     });
   });
 
+  // ---- one sheet, sent, changed, closed and sent again, whatever becomes of its answers
+
+  // What a person does with one sheet, up to its being saved. `type 30` is its price or amount and `note red` its note.
+  // Every other step presses Retry, or the sheet's button where there is none: `lost` twice loses the answer, `once`
+  // loses it once, `none` finds no server, `late` finds it the second time only and loses that answer, `refused` is told
+  // no, and `ok` gets through. With `blind` the page cannot read the goals again after it.
+  const LIFE = `
+    window.life_ = async (kind, id, name, steps) => {
+      const G = budget.goals;
+      const sheet = document.getElementById('sheet');
+      const form = () => sheet.hidden || sheet.querySelector('[data-leaving]') ? null : sheet.querySelector('form.gl-add, form.gl-amtform');
+      const until = async (is, what) => {
+        for (const end = Date.now() + 15000; !is(); await kit.wait(15)) if (Date.now() > end) throw new Error('waited for ' + what);
+      };
+      const quiet = async () => {
+        for (let calm = 0; calm < 3; await kit.wait(15)) calm = out_ ? 0 : calm + 1;
+      };
+      const close = async () => {
+        budget.shut();
+        await until(() => sheet.hidden, 'the sheet to go');
+      };
+      const type = (field, value) => {
+        const input = form().elements.namedItem(field);
+        input.value = value;
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      };
+      const open = async () => {
+        if (form()) return;
+        kind === 'add' ? budget.goalSheets.add() : budget.goalSheets[kind](id);
+        await until(form, 'the sheet');
+        if (kind !== 'add' || form().elements.name.value) return;
+        type('name', name);
+        type('price', price);
+        await priced();
+      };
+      const priced = async () => {
+        await kit.wait(170);
+        await quiet();
+      };
+      let price = '30';
+      const said = [];
+      const listen = new MutationObserver(() => said.push(document.getElementById('toast').textContent));
+      listen.observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true });
+      let unsure = false;
+      const HOW = { lost: ['lost', 'lost'], once: ['lost'], none: ['fail', 'fail'], late: ['fail', 'lost'], refused: ['refused'], ok: [] };
+      // The last presses are of its own, until it is saved.
+      for (const step of [...steps, 'ok', 'ok', 'ok']) {
+        const [what, with_] = step.split(' ');
+        if (what === 'close') {
+          if (form()) await close();
+          continue;
+        }
+        await open();
+        if (what === 'type') {
+          type(kind === 'add' ? 'price' : 'amount', with_);
+          if (kind === 'add') {
+            price = with_;
+            await priced();
+          }
+          continue;
+        }
+        if (what === 'note') {
+          if (kind === 'add') type('note', with_ || '');
+          continue;
+        }
+        stubs_.push(...HOW[what].map((how) => ({ method: 'POST', end: kind === 'add' ? '/api/goals' : '/moves', how })));
+        if (with_) stubs_.push({ method: 'GET', end: '/api/goals', how: 'fail' });
+        said.length = 0;
+        const now = form();
+        const before = sent_.length;
+        (now.querySelector('.gl-failed button') || now.querySelector('.btn.main')).click();
+        await until(() => !form() || !now.hasAttribute('aria-busy'), step + ' to end');
+        await quiet();
+        stubs_.length = 0;
+        if (!form()) {
+          await until(() => sheet.hidden || sheet.querySelector('.gl-win'), 'the sheet to go');
+          if (!sheet.hidden) await close();
+          listen.disconnect();
+          return { saved: true, unsure, said: [...said] };
+        }
+        const tries = sent_.slice(before).filter(([, path]) => !path.endsWith('/plan'));
+        if (tries.length) unsure = what !== 'refused';
+      }
+      listen.disconnect();
+      return { saved: false, unsure, said: [...said] };
+    };
+  `;
+  // One sheet's life. The server must hold what it was opened for once, as the first try that reached it had it, and
+  // the page must have said so.
+  async function lived(dev, page, name, kind, steps) {
+    const story = `${kind}: ${steps.join(', ')}`;
+    let id = 0;
+    if (kind !== 'add') {
+      await addGoal(page, name, 900000);
+      ({ id } = await named(dev, name));
+      if (kind === 'takeOut') await putElsewhere(page, { id }, 5000);
+      await page.run('budget.goals.load()');
+    }
+    await page.run('took_.length = 0');
+    const { saved, unsure, said } = await page.run(`life_(${quoted(kind)}, ${id}, ${quoted(name)}, ${JSON.stringify(steps)})`);
+    expect(saved, `${story} was never saved; it said ${quoted(said)}`);
+    const [, first] = await page.run(`took_.find(([path]) => /goals$|moves$/.test(path))`);
+    const all = (await server(dev)).goals.filter((g) => g.name === name);
+    expect(all.length === 1, `${story} left ${all.length} goals`);
+    const [goal] = all;
+    let stored = first.first || first.saving;
+    if (kind === 'add') {
+      expect(goal.price === first.price && goal.note === first.note && goal.saved === first.first && goal.saving === first.saving, `${story} left ${quoted(goal)}, and first sent ${quoted(first)}`);
+    } else {
+      const moves = goal.history.slice(0, kind === 'takeOut' ? -1 : undefined).map((e) => Math.abs(e.amount));
+      stored = first.amount;
+      expect(moves.length === 1 && moves[0] === stored, `${story} moved ${quoted(moves)}, and first sent ${stored}`);
+    }
+    const amount = await page.run(`budget.goals.money(${stored})`);
+    const told = said.filter((one) => one.includes('€'));
+    expect(!said.some((one) => one.startsWith('Not saved')) && told.every((one) => one.includes(`${amount} `)), `${story} stored ${amount} and said ${quoted(said)}`);
+    if (unsure) expect(told.some((one) => one.includes(name)), `${story} stored ${amount} and did not say so: ${quoted(said)}`);
+    expect(await page.run(`budget.goals.data().goals.find((g) => g.name === ${quoted(name)})?.saved === ${goal.saved}`), `${story} is not shown as it is stored`);
+    await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+  }
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a sheet is saved once and says what was, however it was changed, closed and sent again', async () => {
+      const page = await goalsPage(dev);
+      await page.run(LIFE);
+      const lives = [
+        ['add', 'type 30', 'lost', 'note red'],
+        ['add', 'type 30', 'lost', 'note red', 'none', 'note'],
+        ['add', 'type 30', 'late blind', 'close', 'type 40', 'none'],
+        ['add', 'type 3000', 'refused', 'note red', 'lost', 'close', 'type 20'],
+        ['putIn', 'type 33', 'lost', 'type 40', 'none', 'type 33'],
+        ['putIn', 'type 33', 'refused', 'close', 'type 12', 'lost', 'close', 'type 33', 'none'],
+        ['takeOut', 'type 10', 'lost blind', 'type 15', 'once'],
+      ];
+      for (const [i, [kind, ...steps]] of lives.entries()) await lived(dev, page, `Lamp ${i}`, kind, steps);
+      await finished(page, ['409']);
+    });
+  });
+
   await household('goals-usual', async (dev) => {
     await check('goals an edit whose answer was lost, or could not be read back, ends saved', async () => {
       const page = await goalsPage(dev);
@@ -1713,6 +1865,32 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals a leftover that went in unseen stays where it went, and is said to be there, though another goal is chosen', async () => {
+      const page = await goalsPage(dev);
+      const [desk, washing] = [await named(dev, 'Standing desk'), await named(dev, 'Washing machine')];
+      const { leftover } = await server(dev);
+      await choose(page, '.gl-offer select', String(desk.id));
+      await shows(page, '.gl-to span', desk.name);
+      for (const how of ['lost', 'lost']) await stub(page, 'POST', '/moves', how);
+      await stub(page, 'GET', '/api/goals', 'fail', true);
+      await press(page, '.gl-pour');
+      await page.until(notSavedToast, 'it to be said not saved');
+      await choose(page, '.gl-offer select', String(washing.id));
+      await shows(page, '.gl-to span', washing.name);
+      await hush(page);
+      await page.run('stubs_.length = 0');
+      await press(page, '.gl-pour');
+      await page.until(`!document.querySelector('.gl-offer')`, 'the offer to go');
+      const said = await toast(page);
+      expect(said === `€${leftover.amount / 100}0 · ${desk.name}`, `it says ${said}`);
+      const now = await server(dev);
+      const saved = (goal) => now.goals.find((g) => g.id === goal.id).saved - goal.saved;
+      expect(saved(desk) === leftover.amount && saved(washing) === 0, `they gained ${quoted([saved(desk), saved(washing)])}`);
+      await finished(page);
+    });
+  });
+
   // ---- a currency changed under what was drawn in the old one
 
   await household('goals-usual', async (dev) => {
@@ -2010,6 +2188,49 @@ export default async function goals(helpers) {
       expect((await value(page, '#sheet input[name=name]')) === 'Lamp' && (await value(page, '#sheet input[name=price]')) === '', 'the name is gone or the price stayed');
       expect(!(await named(dev, 'Lamp')), 'it was added all the same');
       await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals what was sent in a currency no longer shown and may have held counts once with what is typed in the new one', async () => {
+      const page = await goalsPage(dev);
+      const lost = async (end) => {
+        for (const how of ['lost', 'lost']) await stub(page, 'POST', end, how);
+        await press(page, SUBMIT);
+        await marked(page);
+        await press(page, '#sheet .shut');
+        await sheetGone(page);
+        await toEuros(page);
+        await page.run('budget.goals.load()');
+        await still(page);
+        await hush(page);
+      };
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Lamp');
+      await typeInto(page, '#sheet input[name=price]', '900000');
+      await shows(page, SUBMIT, 'Start');
+      await lost('/api/goals');
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=price]', '7');
+      await shows(page, '#sheet .gl-add > .btn.main', '€');
+      await press(page, '#sheet .gl-add > .btn.main');
+      await sheetGone(page);
+      const lamps = (await server(dev)).goals.filter((g) => g.name === 'Lamp');
+      expect(lamps.length === 1 && lamps[0].price > 10000 && (await toast(page)).startsWith('Lamp · '), `there are ${quoted(lamps.map((g) => g.price))}, and it says ${await toast(page)}`);
+
+      await elsewhere(page, 'PATCH', '/api/people/1', { currency: 'KZT' });
+      await page.run('budget.goals.load()');
+      await still(page);
+      const puts = async () => (await named(dev, 'Lamp')).history.filter((e) => e.kind === 'put-in').length;
+      await openAmount(page, lamps[0], 'put');
+      await typeInto(page, AMOUNT, '1000');
+      await lost('/moves');
+      await openAmount(page, lamps[0], 'put');
+      await typeInto(page, AMOUNT, '3');
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      expect((await puts()) === 1 && /^Put in €\d.* · Lamp$/.test(await toast(page)), `it went in ${await puts()} times, and it says ${await toast(page)}`);
+      await finished(page);
     });
   });
 
