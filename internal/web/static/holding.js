@@ -16,7 +16,8 @@
   const sign = (n) => (n < 0 ? '−' : '+');
   const pct = (n) => `${sign(n)}${(Math.abs(n) / 100).toFixed(1)}%`;
   const tone = (n) => (n < 0 ? 'sh-down' : 'sh-up');
-  const change = (from, to) => Math.sign(to - from) * Math.round((Math.abs(to - from) * 1e4) / from);
+  // In hundredths like the server's, and like it rounded once, to the tenth that is shown.
+  const change = (from, to) => Math.sign(to - from) * Math.round((Math.abs(to - from) * 1e3) / from) * 10;
   const long = (date) => kit.day(date, { day: 'numeric', month: 'short', year: 'numeric' });
 
   // The same day so many months back, or that month's last day where it is shorter.
