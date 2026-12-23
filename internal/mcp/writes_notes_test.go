@@ -286,6 +286,38 @@ func TestAReceiptJustUnderTheCapGetsThroughWhenItsBase64IsWrappedAndOneOverIsRef
 	}
 }
 
+type madeLink struct {
+	URL          string `json:"url"`
+	Instructions string `json:"instructions"`
+}
+
+func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var made madeLink
+	alex := h.claude(h.alex.Email)
+	call(t, alex, "create_receipt_link", map[string]any{"purchase_id": h.idOf("Corner Grocer")}, &made)
+	list, err := alex.ListTools(t.Context(), nil)
+	h.must(err)
+	texts := map[string]string{"the instructions": strings.ReplaceAll(made.Instructions, made.URL, "<url>")}
+	for _, tool := range list.Tools {
+		if tool.Name == "create_receipt_link" {
+			texts["the description"] = tool.Description
+		}
+	}
+	for name, text := range texts {
+		for _, want := range []string{
+			`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST --data-binary @FILE '<url>'`,
+			"attached only when the answer is this app's JSON with purchase_id",
+			"try once more at most, then skip this receipt and report it",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s do not say %q:\n%s", name, want, text)
+			}
+		}
+	}
+}
+
 func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

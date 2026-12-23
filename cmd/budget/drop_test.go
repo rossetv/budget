@@ -213,7 +213,7 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 	if ends, err := time.Parse(time.RFC3339, made.ExpiresAt); err != nil || time.Until(ends) > 15*time.Minute || time.Until(ends) < 14*time.Minute {
 		t.Errorf("it expires at %q", made.ExpiresAt)
 	}
-	if made.HasReceipt || !strings.Contains(made.Instructions, "--data-binary @FILE '"+made.URL+"'") || !strings.Contains(made.Instructions, "add budget.example.test under") {
+	if made.HasReceipt || !strings.Contains(made.Instructions, "--data-binary @FILE '"+made.URL+"' ") || !strings.Contains(made.Instructions, "add budget.example.test under") {
 		t.Errorf("made: %+v", made)
 	}
 	if got := s.want(first, []byte(pdfFile), "", http.StatusOK, ""); got.body != fmt.Sprintf(`{"purchase_id":%q,"replaced":false,"kind":"pdf"}`+"\n", s.recent) {
