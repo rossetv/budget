@@ -68,7 +68,7 @@ func (r *Rules) entry(i int) model.BudgetEntry {
 	if !s.matched || e.Periods > 0 && e.Every != s.Every {
 		return e
 	}
-	e.Source = r.payments.fromOf(s.source)
+	e.Source, e.Account = r.payments.fromOf(s.source), accountOf(s.source)
 	// The transfer may have come for a period that has not begun, or before this budget did.
 	_, topUps, _ := r.asKnown(i).followed(b)
 	for _, t := range topUps {

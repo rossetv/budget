@@ -595,6 +595,27 @@ try {
     });
   });
 
+  await withState('usual', '', async (dev) => {
+    await check('a budget from an account with a comma in its name shows the whole of it', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const settings = await asJson(page, '/api/settings');
+      const source = settings.budgets.current.source;
+      const account = settings.banks.flatMap((bank) => bank.accounts).find((one) => one.name === source.split(', ')[0]);
+      expect(account, `the budget is from ${source}, which is no account`);
+      const [status] = await ask(page, 'PATCH', `/api/accounts/${account.id}`, { name: 'Bills, joint' });
+      expect(status === 204, `naming the account answered ${status}`);
+      await page.open(dev.address);
+      await page.run(PAGE_HELPERS);
+      await inSettings(page);
+      await page.run(`top_().querySelector('button.row').click()`);
+      await page.until(`heading_() === 'Budgets'`, 'the list of budgets');
+      const rows = await page.run(`top_().innerText`);
+      expect(rows.includes('from Bills, joint'), `the list of budgets reads ${rows}`);
+      await finished(page);
+    });
+  });
+
   await withState('usual', 'sam', async (dev) => {
     await check('the profile of a member does not hold the categories', async () => {
       const page = await open(dev.address, phone);

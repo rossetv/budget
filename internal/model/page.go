@@ -298,6 +298,7 @@ type BudgetEntry struct {
 	Pick     string      `json:"pick"`   // RegularTransfer.ID, as stored: empty for one set by hand, and for a matched one that leaves the choice to the app; "gone" for an old frozen budget whose transfer is lost
 	Amount   *Cents      `json:"amount"` // set by hand: the amount; matched: the latest transfer it follows by its last day or today, null when there is none
 	Source   string      `json:"source"` // matched: RegularTransfer.From of that transfer; otherwise empty
+	Account  string      `json:"-"`      // RegularTransfer.Account of that transfer
 	Currency Currency    `json:"currency"`
 	Rhythm
 	Periods int `json:"periods"` // how many periods it has covered so far, cut short ones included; 0 for a later one
@@ -332,6 +333,9 @@ type RegularTransfer struct {
 	Last   Date   `json:"last"`   // when it last came
 	Choice bool   `json:"choice"` // what the app would choose by itself: at most one, and always an own one
 	InUse  bool   `json:"inUse"`  // the budget now: at most one, and none while the budget is set by hand
+
+	// Account is the Account.Hash of the account From names, "" when it is not one of the person's own.
+	Account string `json:"-"`
 }
 
 type BankStatus struct {

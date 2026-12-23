@@ -1228,7 +1228,7 @@
   const entryKind = (entry, all = []) => {
     // An account's own name is never cut.
     const cut = (source) =>
-      house.banks.some((bank) => bank.accounts.some((account) => account.name === source))
+      house.banks.some((bank) => [...bank.accounts, ...(bank.gone || [])].some((account) => account.name === source))
         ? source
         : source?.split(', ')[0];
     const short = cut(entry.source);

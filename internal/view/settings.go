@@ -107,6 +107,7 @@ func (s *sight) settings() model.Settings {
 	if out.Budget.Transfers == nil {
 		out.Budget.Transfers = []model.RegularTransfer{}
 	}
+	s.nameSources(&out)
 	for _, c := range s.ledger.Connections {
 		out.Banks = append(out.Banks, s.bank(c))
 	}
@@ -114,6 +115,27 @@ func (s *sight) settings() model.Settings {
 		out.People = append(out.People, detail(p))
 	}
 	return out
+}
+
+// nameSources says the owner's name for an account money came from, to who may see it. The rules compare the
+// bank's words alone, so it is put in here.
+func (s *sight) nameSources(out *model.Settings) {
+	name := func(hash string, from *string) {
+		if i := slices.IndexFunc(s.ledger.Accounts, func(a model.Account) bool { return a.Hash == hash }); i >= 0 {
+			*from, _ = s.called(s.ledger.Accounts[i], *from)
+		}
+	}
+	for i := range out.Budget.Transfers {
+		name(out.Budget.Transfers[i].Account, &out.Budget.Transfers[i].From)
+	}
+	for i := range out.Budgets.Entries {
+		name(out.Budgets.Entries[i].Account, &out.Budgets.Entries[i].Source)
+	}
+	for _, e := range []*model.BudgetEntry{out.Budgets.Current, out.Budgets.Next} {
+		if e != nil {
+			name(e.Account, &e.Source)
+		}
+	}
 }
 
 // bank lists the accounts read through a connection, but not one that a renewal left out and that does not count.
