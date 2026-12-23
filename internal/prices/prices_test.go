@@ -1332,6 +1332,33 @@ func TestHoldingsAddedInTheEveningGetNoHistoryBeforeTheirRound(t *testing.T) {
 }
 
 // priced holds symbols that today's round has already priced.
+// The daily answer can end before the price another holder's fund already has, which a newer holding may not be given.
+func TestAHoldingAddedAfterTheDaysRoundBeganGetsNoEarlyPriceFromAFundAlreadyHeld(t *testing.T) {
+	t.Parallel()
+	const fund = "EXWE.DEX"
+	for _, alexHolds := range []string{fund, "EXBF.AMS"} {
+		r := newRig(t).keyed()
+		ctx := context.Background()
+		r.hold(alexHolds)
+		r.reply = replies(days3, weeks, months)
+		r.pass(ctx) // priced to 9 February
+		r.now = noon.Add(24 * time.Hour)
+		r.holdFrom(r.now.Add(-time.Minute), fund)
+		r.give("2", 2)
+		asked := 0
+		r.reply = func(q url.Values) string {
+			if asked++; asked > 1 {
+				return bursting(1)(q)
+			}
+			return replies(days3[:4], weeks, months)(q)
+		}
+		r.pass(ctx)
+		if got := r.shownTo(2); !slices.Equal(got, []string{""}) {
+			t.Errorf("Alex holds %s: Sam sees %q", alexHolds, got)
+		}
+	}
+}
+
 func (r *rig) priced(symbols ...string) {
 	r.t.Helper()
 	ctx := context.Background()
