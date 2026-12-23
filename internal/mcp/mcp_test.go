@@ -77,7 +77,7 @@ func TestReadToolsOnlyReadAndWriteToolsSayTheyChangeThings(t *testing.T) {
 	h := newHome(t)
 	list, err := h.claude("alex@example.com").ListTools(t.Context(), nil)
 	h.must(err)
-	destructive := []string{"delete_category", "change_budget", "set_tracking_start", "set_counted_accounts", "delete_category_rule", "attach_receipt", "remove_receipt", "remove_asset", "remove_plan_line"}
+	destructive := []string{"delete_category", "change_budget", "set_tracking_start", "set_counted_accounts", "delete_category_rule", "attach_receipt", "remove_receipt", "remove_asset", "remove_share_move", "remove_plan_line"}
 	for _, tool := range list.Tools {
 		if !slices.Contains(toolNames, tool.Name) {
 			t.Errorf("%s is offered but is not in toolNames", tool.Name)

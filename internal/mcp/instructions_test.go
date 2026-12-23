@@ -29,6 +29,7 @@ func TestTheInstructionsNameTheNewReadTools(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "set_purchase_note", "attach_receipt", "remove_receipt", "who_am_i",
 		"list_accounts", "list_account_transactions", "add_asset", "change_asset", "remove_asset", "find_ticker",
+		"get_shares", "add_share_moves", "change_share_move", "remove_share_move", "set_share_count",
 		"get_plan", "list_repeating_payments_for_plan", "add_plan_lines", "change_plan_line", "remove_plan_line", "tick_plan_line",
 		"Who sees", "spending_overview", "spending_breakdown", "preview_budget_change", "read_settings"} {
 		if !strings.Contains(instructions, name) {

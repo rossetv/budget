@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rossetv/budget/internal/growth"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
 	"github.com/rossetv/budget/internal/view"
@@ -84,14 +86,14 @@ type toolFamily struct {
 	register      func(*tools, *sdk.Server) // nil for a family with no tools
 }
 
-var families = []toolFamily{accountTools(), assetTools(), planTools()}
+var families = []toolFamily{accountTools(), assetTools(), moveTools(), planTools()}
 
 var readNames = slices.Concat([]string{
 	"get_budget", "get_period", "list_purchases", "get_purchase", "what_is_not_counted",
 	"list_categories", "find_purchases", "list_merchants", "spending_totals", "income_totals",
 	"list_regular_payments", "list_category_limits", "spending_trends", "list_category_rules", "who_am_i",
 	"spending_overview", "spending_breakdown", "preview_budget_change", "read_settings",
-}, accountTools().reads, assetTools().reads, planTools().reads)
+}, accountTools().reads, assetTools().reads, moveTools().reads, planTools().reads)
 
 var writeNames = slices.Concat([]string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
@@ -99,7 +101,7 @@ var writeNames = slices.Concat([]string{
 	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
 	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
 	"set_purchase_note", "attach_receipt", "remove_receipt",
-}, accountTools().writes, assetTools().writes, planTools().writes)
+}, accountTools().writes, assetTools().writes, moveTools().writes, planTools().writes)
 
 var toolNames = slices.Concat(readNames, writeNames)
 
@@ -246,6 +248,7 @@ func problemOf(err error) problem {
 	var bad badInput
 	var field *model.FieldError
 	var many tooMany
+	var short *growth.ShortSaleError
 	if p, ok := priceProblemOf(err); ok {
 		return p
 	}
@@ -276,7 +279,22 @@ func problemOf(err error) problem {
 		return problem{Code: model.ProblemNotFound, Message: "There is no such category."}
 	case errors.As(err, &many):
 		return problem{Code: ProblemTooMany, Message: many.what}
+	case errors.Is(err, model.ErrUnitsFixed):
+		return problem{Code: model.ProblemBadRequest, Field: "units", Message: "These shares have purchases or sales, so their units change only through those (add_share_moves, change_share_move, remove_share_move) or the count with its day (set_share_count)."}
+	case errors.Is(err, model.ErrTickerFixed):
+		return problem{Code: model.ProblemBadRequest, Field: "symbol", Message: "While shares have purchases or sales, their symbol and currency stay. The symbol can still be emptied, to type the price from now on."}
+	case errors.As(err, &short):
+		return problem{Code: model.ProblemBadRequest, Message: fmt.Sprintf("Nothing was saved: the sale of %s units on %s would be left without them, as there were %s to sell on that day.",
+			unitsOf(short.Sale.Units), short.Sale.Day, unitsOf(short.Held))}
+	case errors.Is(err, growth.ErrTooLarge):
+		return problem{Code: model.ProblemBadRequest, Message: "Nothing was saved: the figures would be too large to add up."}
 	case errors.As(err, &field):
+		if rest, ok := strings.CutPrefix(field.Field, "moves."); ok {
+			index, name, _ := strings.Cut(rest, ".")
+			if i, err := strconv.Atoi(index); err == nil {
+				return problem{Code: model.ProblemBadRequest, Field: field.Field, Message: fmt.Sprintf("Row %d: %s %s.", i+1, name, field.Message)}
+			}
+		}
 		return problem{Code: model.ProblemBadRequest, Field: field.Field, Message: field.Message}
 	case errors.As(err, &untracked):
 		return problem{Code: model.ProblemOutOfReach, VisibleFrom: untracked.From,
