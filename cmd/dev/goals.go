@@ -200,7 +200,7 @@ func saving(what func() goalsHome) func(context.Context, *household) error {
 	return func(ctx context.Context, h *household) error { return h.saveUp(ctx, what()) }
 }
 
-// inTengeForAlex shows Alex the goals in tenge, at a made-up rate that holds still.
+// inTengeForAlex shows Alex the goals in tenge, at made-up rates; the rate source soon replaces today's.
 func inTengeForAlex(ctx context.Context, h *household) error {
 	if err := h.saveUp(ctx, kztGoals()); err != nil {
 		return err
