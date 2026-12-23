@@ -384,7 +384,7 @@
                 own.undated > 0 &&
                   h(
                     'button.reg',
-                    { type: 'button', 'data-go': 'holding-undated/', onclick: () => open('add', 'buy', data) },
+                    { type: 'button', 'data-go': 'holding-undated/', onclick: () => open('date', data) },
                     h(
                       'span.reg-text',
                       h('span.reg-name', `${unitsOf(own.undated)} with no date`),
