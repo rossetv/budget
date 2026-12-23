@@ -348,6 +348,7 @@
 
 /* a goal: one surface, whatever is on it */
 .gl-card {
+  container: gl-card / inline-size;
   position: relative;
   margin: 0 -8px;
   padding: 0 8px 8px;
@@ -448,7 +449,7 @@
 .gl-when {
   display: grid;
   justify-items: end;
-  gap: 3px;
+  gap: 3px 0;
   flex: none;
   max-width: 50%;
 }
@@ -466,6 +467,27 @@
 }
 .gl-pills:empty {
   display: none;
+}
+/* Owners go under the date, or beside it where the card keeps room for the name: more of them need a wider card. */
+.gl-when > * {
+  grid-column: 2;
+}
+.gl-when:has(> .gl-owners) {
+  max-width: 65%;
+}
+@container gl-card (min-width: 300px) {
+  .gl-when > .gl-owners:not(:has(> :nth-child(4))) {
+    grid-area: 1 / 1 / span 2;
+    align-self: center;
+    margin-right: 12px;
+  }
+}
+@container gl-card (min-width: 400px) {
+  .gl-when > .gl-owners {
+    grid-area: 1 / 1 / span 2;
+    align-self: center;
+    margin-right: 12px;
+  }
 }
 
 /* a goal's state, in a word or two */

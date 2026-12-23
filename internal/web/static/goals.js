@@ -302,9 +302,7 @@
     return el;
   }
   const suggestion = (g) => h('span.gl-pill.gl-suggest', icons.plus(), `${money(g.suggested.amount)} /${G.unit()}`);
-  // Up to three owners stand beside the name; more would squeeze it, and go under the date.
-  const beside = (g) => g.owners.length > 1 && g.owners.length < 4 && G.owners(g);
-  const under = (g) => g.owners.length > 3 && G.owners(g);
+  const sharedBy = (g) => g.owners.length > 1 && G.owners(g);
   // A goal with no saving says how it could be saved for, and still that its date has gone.
   const pills = (g, f) => h('span.gl-pills', f?.kind === 'ghost' ? [g.state === 'over-date' && G.pill(g), suggestion(g)] : G.pill(g));
 
@@ -322,8 +320,7 @@
         g,
         tile(g),
         h('span.gl-t', h('b', g.name), figures(g)),
-        beside(g),
-        h('span.gl-when', dateEl(g, text, f.kind === 'ghost' ? '.approx' : ''), pills(g, f), under(g)),
+        h('span.gl-when', dateEl(g, text, f.kind === 'ghost' ? '.approx' : ''), pills(g, f), sharedBy(g)),
       ),
       h('.gl-under', { 'aria-hidden': 'true' }, lane(g, scale, { ...how, preview: of?.g.id === g.id && of.after })),
     );
@@ -373,7 +370,7 @@
     return h(
       '.gl-card.gl-row',
       { 'data-goal': g.id },
-      head(g, tile(g), h('span.gl-t', h('b', g.name), h('span.gl-figs', figures(g), mini(g))), beside(g), h('span.gl-when', right, under(g))),
+      head(g, tile(g), h('span.gl-t', h('b', g.name), h('span.gl-figs', figures(g), mini(g))), h('span.gl-when', right, sharedBy(g))),
       fix && h('.gl-fixrow', fix),
     );
   }
