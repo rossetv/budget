@@ -346,10 +346,8 @@
   }
   const suggestion = (g) => h('span.gl-pill.gl-suggest', icons.plus(), `${money(g.suggested.amount)} /${G.unit()}`);
   const sharedBy = (g) => g.owners.length > 1 && G.owners(g);
-  // A goal Extra can pay for says Ready, and nothing of being early or late.
-  const stateOf = (g) => G.pill(g.ready && ['early', 'late', 'over-date'].includes(g.state) ? { ...g, state: 'no-plan' } : g);
   // A goal with no saving says how it could be saved for, and still that its date has gone.
-  const pills = (g, f) => h('span.gl-pills', f?.kind === 'ghost' ? [g.state === 'over-date' && G.pill(g), suggestion(g)] : stateOf(g));
+  const pills = (g, f) => h('span.gl-pills', f?.kind === 'ghost' ? [g.state === 'over-date' && G.pill(g), suggestion(g)] : G.pill(g));
 
   // A goal's card is one surface: its button is stretched over all of it, so it lights up and presses whole.
   const head = (g, ...parts) =>
@@ -382,7 +380,7 @@
         pills(g, f),
       ];
     } else if (place === 'never') {
-      right = h('span.gl-pills', h('span.gl-pill.gl-late', 'Not at this pace'), g.ready && stateOf(g).filter((one) => one.matches('.gl-ready')));
+      right = h('span.gl-pills', h('span.gl-pill.gl-late', 'Not at this pace'), g.ready && G.pill(g).filter((one) => one.matches('.gl-ready')));
       if (g.nearer) {
         const code = G.data().currency.code;
         const each = G.keeps(g, g.nearer);

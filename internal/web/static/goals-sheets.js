@@ -1193,7 +1193,7 @@
         'Remove goal',
       );
       const fact = (key, label, value, cls = '') => h(`div${cls}`, { 'data-fact': key }, h('dt', label), h('dd', value));
-      const late = goal.state === 'late' || goal.state === 'over-date';
+      const late = !goal.ready && (goal.state === 'late' || goal.state === 'over-date');
       body.replaceChildren(
         ...[
           head(goal),
