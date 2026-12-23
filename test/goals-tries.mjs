@@ -201,7 +201,7 @@ function drive(rules) {
       // A press that was still waiting was never sent, and the page that knew of it is gone.
       // Unless another try of the same press is still open, or was found held in another tab.
       const { open, next } = tab.page;
-      if (next && (tab.waits !== w.of[open.token] || (w.kept?.token !== open.token && !w.tokens[open.token].stored))) w.press[tab.waits].told = 'gone with the page';
+      if (next && (tab.waits !== w.of[open.token] || (w.kept?.token !== open.token && !w.tokens[open.token]?.stored))) w.press[tab.waits].told = 'gone with the page';
       const passed = open?.passed && w.forms[open.key]?.last;
       if (passed && passed !== w.of[open.token]) w.press[passed].told = 'gone with the page';
       for (const key of Object.keys(w.forms)) if (tab.drafts.includes(key) || tab.page.open?.key === key) delete w.forms[key];
