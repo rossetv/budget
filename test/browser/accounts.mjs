@@ -1078,6 +1078,19 @@ export default async function accounts({
       await clickIcon(true);
       await gridOpen(page);
       await saved('Rainy day savings');
+
+      // A row below the title, which a save draws again.
+      await page.run(`${tile}.click()`);
+      await gridShut(page);
+      await rename(page, 'Holiday pot');
+      await page.until('window.held_.length === 1', 'the next save to be on its way');
+      const [x, y] = await page.run(`(() => { const row = top_().querySelector('[data-go="sees/"]'); row.scrollIntoView({ block: 'center' });
+        const r = row.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await page.run('window.held_.shift()()');
+      await page.run('new Promise((done) => setTimeout(done, 300))');
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      await page.until(`heading_() === 'Who sees this account'`, 'the press on the row to land');
       await finished(page);
     }),
   );

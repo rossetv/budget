@@ -685,6 +685,8 @@
       saving = true;
       try {
         await api('PATCH', path, { icon });
+        // What is drawn again must not move under a press.
+        await kit.released();
         changed({ icon });
         close();
       } catch (failure) {
@@ -705,6 +707,7 @@
         label: 'Account name',
         save: async (name) => {
           await api('PATCH', path, { name });
+          await kit.released();
           changed({ name: name || own, bank_name: name ? own : undefined });
         },
         back: () => nameButton,
