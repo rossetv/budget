@@ -62,8 +62,9 @@
       ),
     );
     const summary = h('p.sr');
+    const uncounted = h('p.tr-note', 'Units with no date are not counted here.');
     const jumps = h('p.tr-note');
-    const graph = h('div', said, box, axis, key, ranges, summary);
+    const graph = h('div', said, box, axis, key, ranges, uncounted, summary);
     const chart = h('section', { hidden: true }, chartSwitch, coming, graph, jumps);
 
     // What is drawn: the points, where each one stands, and the one being read.
@@ -73,9 +74,6 @@
     const worthShown = () => ui.chart === 'worth' && data.own?.line.length > 1;
     const valueOf = (value) => (worthShown() ? amountOf(value, code()) : priceOf(value, code()));
 
-    // The line of worth leaves out the units with no date, which the card's figure counts.
-    const partly = () => data.own.undated > 0 && h('small', 'for the units with a date');
-
     function rest() {
       picked = -1;
       at.hidden = true;
@@ -83,7 +81,7 @@
       let against;
       if (worthShown()) {
         const over = last.value - last.paid;
-        against = [h(`b.${tone(over)}`, signed(over)), over < 0 ? ' under what you paid' : ' over what you paid', partly()];
+        against = [h(`b.${tone(over)}`, signed(over)), over < 0 ? ' under what you paid' : ' over what you paid'];
       } else {
         const by = change(first.value, last.value);
         // A range that reaches back past the first close says where it starts instead.
@@ -101,7 +99,7 @@
       vars(at, { '--x': `${xOf(point.day)}%` });
       said.replaceChildren(
         h('b', valueOf(point.value)),
-        h('span', long(point.day), worthShown() && [`, ${signed(point.value - point.paid)}`, partly()]),
+        h('span', long(point.day), worthShown() && `, ${signed(point.value - point.paid)}`),
       );
       box.dataset.day = point.day;
     }
@@ -182,6 +180,8 @@
       for (const button of ranges.children) button.setAttribute('aria-pressed', String(button.dataset.go === `holding-range/${ui.range}`));
 
       const worth = worthShown();
+      // The line of worth leaves out the units with no date, which the card's figure counts.
+      uncounted.hidden = !worth || !(data.own.undated > 0);
       points = pointsOf(
         worth
           ? data.own.line.map(([day, value, paid]) => ({ day, value, paid }))

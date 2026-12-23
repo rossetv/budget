@@ -45,15 +45,6 @@
   color: var(--mute);
   text-align: right;
 }
-/* With a second line, the words go under the figure, so that reading along the line does not move the chart. */
-.sh-said:has(small) span {
-  flex-basis: 100%;
-  text-align: left;
-}
-.sh-said small {
-  display: block;
-  font-size: inherit;
-}
 .sh-said span b {
   font: 600 14px var(--text);
 }
