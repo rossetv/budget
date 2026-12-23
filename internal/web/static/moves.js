@@ -56,7 +56,7 @@
     const { price } = sums(holding);
     const put = `Put in what you ${kind === 'buy' ? 'paid' : 'got'}.`;
     if (!known) {
-      const coming = holding.history === 'coming' ? ' Older prices are still on their way.' : '';
+      const coming = holding.history === 'coming' ? ' Older prices are not here yet.' : '';
       return `No price is known for that day.${coming} ${put}`;
     }
     const [at, value] = known;

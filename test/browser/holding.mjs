@@ -625,7 +625,7 @@ export default async function holding(helpers) {
     const before = (await holdingOf(page, id)).own.moves.length;
     await onPage(page, 'holding-buy/');
     await put(page, 'input[name=day]', '2026-01-10');
-    await sheetSays(page, 'No price is known for that day. Older prices are still on their way.');
+    await sheetSays(page, 'No price is known for that day. Older prices are not here yet.');
     expect((await value(page, 'input[name=price]')) === '', 'a later price is filled in for an earlier day');
     await put(page, 'input[name=day]', TODAY);
     await sheetSays(page, 'The latest price known is');
