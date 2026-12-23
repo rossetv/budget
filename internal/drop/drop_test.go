@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -109,8 +110,8 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	late, inTime := a.link("late"), a.link("in time")
-	for range maxWaiting - 2 {
-		a.link("another")
+	for i := range maxWaiting - 2 {
+		a.link(fmt.Sprint("another ", i))
 	}
 	if _, _, err := a.links.Make(1, "one too many", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more than may wait gave %v", err)
@@ -126,6 +127,32 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	if a.kept["late"] != "" || len(a.links.links) != 1 {
 		t.Errorf("%d links are left, and %v kept", len(a.links.links), a.kept)
 	}
+}
+
+func TestANewLinkTakesThePlaceOfTheSamePersonsIdleOneForThePurchase(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	older, others := a.link("p"), a.link("q")
+	theirs, _, err := a.links.Make(2, "p", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := a.link("p")
+	a.want(older, pdf, http.StatusNotFound, "create_receipt_link")
+	for _, still := range []string{newer, others, theirs} {
+		a.want(still, pdf, http.StatusOK, "")
+	}
+
+	hold, held := make(chan struct{}), make(chan struct{})
+	a.set(func() { a.hold, a.held = hold, held })
+	busy := a.link("p")
+	var first sync.WaitGroup
+	first.Go(func() { a.want(busy, pdf, http.StatusOK, "") })
+	<-held
+	a.link("p")
+	a.want(busy, pdf, http.StatusTooManyRequests, "")
+	close(hold)
+	first.Wait()
 }
 
 func TestThereIsABoundOnAllLinksTogether(t *testing.T) {

@@ -384,7 +384,6 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	s := newShopping(t)
 	outOfSight, _ := s.link(sam, s.old)
 	stillSeen, _ := s.link(sam, s.recent)
-	removed, _ := s.link(sam, s.recent)
 	s.asAdmin("PATCH", fmt.Sprintf("/api/people/%d", s.samID), `{"lookBack":"1m"}`)
 	unknown := s.want(s.site+"/drop/"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
 	if got := s.want(outOfSight, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
@@ -395,6 +394,7 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	}
 	s.want(stillSeen, []byte(pdfFile), "", http.StatusOK, "")
 
+	removed, _ := s.link(sam, s.recent)
 	s.asAdmin("DELETE", fmt.Sprintf("/api/people/%d", s.samID), "")
 	if got := s.want(removed, photoOf(t, 20, 20), "", http.StatusNotFound, newLink); got.body != unknown.body {
 		t.Errorf("once its maker is removed it says %s", got.body)

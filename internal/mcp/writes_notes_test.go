@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"image"
 	"image/jpeg"
+	"slices"
 	"strings"
 	"testing"
 
@@ -303,6 +304,9 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	for _, tool := range list.Tools {
 		if tool.Name == "create_receipt_link" {
 			texts["the description"] = tool.Description
+			if !strings.Contains(tool.Description, "Look at hasReceipt first") {
+				t.Error("the description does not say to look for a receipt before asking for a link")
+			}
 		}
 	}
 	for name, text := range texts {
@@ -320,7 +324,11 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 
 func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
 	t.Parallel()
-	h := newHome(t)
+	var many []model.Entry
+	for i := range 51 {
+		many = append(many, shop(bought("2027-05-01", "1111", model.Cents(100+i)), "Crowded Stall"))
+	}
+	h := newHome(t, many...)
 	sam := h.claude(h.sam.Email)
 	refused := func(id string, code model.ProblemCode) string {
 		t.Helper()
@@ -333,11 +341,20 @@ func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
 	if old, made := refused(h.idOf("Winter Market"), model.ProblemNotFound), refused("no-such-purchase", model.ProblemNotFound); old != made {
 		t.Errorf("a purchase out of reach %q and none at all %q can be told apart", old, made)
 	}
-	id := h.idOf("Corner Grocer")
-	for range 50 {
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	var ids []string
+	for _, e := range l.Entries {
+		if e.Creditor.Name == "Crowded Stall" {
+			ids = append(ids, e.ID())
+		}
+	}
+	for _, id := range append(slices.Repeat(ids[:1], 60), ids[1:50]...) {
 		if _, failed := call(t, sam, "create_receipt_link", map[string]any{"purchase_id": id}, &map[string]any{}); failed {
 			t.Fatal("a run of a few dozen links was refused")
 		}
 	}
-	refused(id, ProblemTooMany)
+	if said := refused(ids[50], ProblemTooMany); !strings.Contains(said, "Send nothing just to use one up") {
+		t.Errorf("with every link waiting it says %q", said)
+	}
 }

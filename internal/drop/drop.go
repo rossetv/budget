@@ -88,7 +88,8 @@ func New(site string, reach Reach, store Store, log *slog.Logger) *Links {
 }
 
 // Make gives the address of a new link, which puts one receipt on this purchase for this person. was is the version
-// of the receipt they were told it has, the only one the link may replace, and empty for none.
+// of the receipt they were told it has, the only one the link may replace, and empty for none. It ends their older
+// link for this purchase, unless a file is on its way over that one.
 func (l *Links) Make(person int64, purchase, was string) (address string, expires time.Time, err error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
@@ -98,9 +99,10 @@ func (l *Links) Make(person int64, purchase, was string) (address string, expire
 	defer l.mu.Unlock()
 	now, waiting := l.now(), 0
 	for k, one := range l.links {
-		if !now.Before(one.expires) {
+		switch {
+		case !now.Before(one.expires), one.person == person && one.purchase == purchase && !one.sending:
 			delete(l.links, k)
-		} else if one.person == person {
+		case one.person == person:
 			waiting++
 		}
 	}
