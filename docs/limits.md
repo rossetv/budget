@@ -16,7 +16,13 @@ What budget cannot do, or does in a way that may surprise you.
 | Payments abroad | The original amount is worked out from the rate. A tilde (~₸1,900) marks a best guess. |
 | Regular payments | Only weekly and monthly ones are found, after three times. |
 | Plan | A bill whose amount varies a lot may not be ticked off. Tick it by hand. A plan holds 200 lines. |
-| Share prices | They are the last market close, for 15 different tickers a day. |
+| Share prices | They are the last market close, for 15 different tickers a day. A holding added late in the day through Claude may wait for the next morning's. |
+| Price history | Older days have one close a week. About the last 100 trading days, and every day from now on, have each close. |
+| Waiting for history | It takes two of the app's 15 daily lookups a holding, after the day's prices: a few holdings are ready in a day or two, ten different tickers in about a week, and with 15 or more it does not come. |
+| Share growth | Prices are as traded: dividends are not counted, and a unit split shows as a jump. A fund's first year is not in the list by year. |
+| Units typed earlier | Those from before purchases could be entered count as typed on the day of the update (UTC). A purchase dated up to then does not raise the total until you correct the count, and a correction can change past figures. |
+| Purchases and sales | 2000 a holding at most, 500 in one request. |
+| Shares priced by hand | No price chart and no growth by year or month. A holding with purchases that you switch to a typed price loses its chart and cannot go back. |
 | Tracking start | It hides earlier purchases from the shared budget and deletes nothing. |
 | Time zone | Without one in your profile, Claude counts days in UTC. |
 | Language | English only. |

@@ -103,8 +103,13 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/accounts/{id}/owner` | site | admin | `{"person": id}` | 204; 400 with field `person`; 404 unless the account is the admin's and the person a member |
 | `GET /api/currencies` | site | person | | the codes a thing kept by hand can be offered in: those of the newest rates kept, `KZT` and the person's own |
 | `POST /api/assets` | site | person | `AssetInput` | `{"id"}`; 400 with field `name`, `kind`, `currency` (no rate for it), `amount`, `units`, `price`, `symbol` or `exchange` |
-| `PUT /api/assets/{id}` | site | the owner | `AssetInput` | 204; 400 as for `POST`; 404 |
-| `DELETE /api/assets/{id}` | site | the owner | | 204; 404 |
+| `PUT /api/assets/{id}` | site | the owner | `AssetInput` | 204; 400 as for `POST`; 404; 409 `units-fixed` or `ticker-fixed`, see [Shares](#shares) |
+| `DELETE /api/assets/{id}` | site | the owner | | 204; 404. Its purchases and sales go with it |
+| `GET /api/assets/{id}` | site | the owner or a ticked person | | `HoldingPage` of shares; `own` is null for anybody but the owner; 404 |
+| `POST /api/assets/{id}/moves` | site | the owner | `{"moves": [{kind, day, units, price, fee}], "skip_known": bool, "dry": bool}` | `HoldingChange`; see [Shares](#shares) for this and the next three |
+| `PUT /api/assets/{id}/moves/{move}` | site | the owner | `{"move": {kind, day, units, price, fee}, "dry": bool}`, the whole move | `HoldingChange` |
+| `DELETE /api/assets/{id}/moves/{move}` | site | the owner | `{"dry": bool}`; a body is required, `{}` will do | `HoldingChange` |
+| `PUT /api/assets/{id}/count` | site | the owner | `{"units", "day", "dry": bool}` or `{"clear": true, "dry": bool}` | `HoldingChange` |
 | `PUT /api/assets/{id}/viewers` | site | the owner | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404, also for an unknown person; 409 `changed` |
 | `GET /api/tickers?q=…` | site | person | | the `Listing`s found; `q` is 1 to 64 characters, 400 with field `q`; refusals as below |
 | `GET /api/tickers/price?symbol=…` | site | person | | a `Quote`, which is not stored; 400 with field `symbol`; refusals as below |
@@ -253,6 +258,31 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - A refused key is left alone until the next round. A failed lookup leaves the last price with its day, and a
   price in another currency than the holding's is not used. Pence (`GBX`) are kept as pounds.
 - The source is sent the key, the searched text, symbols and nothing else of the household.
+- A holding's closes are its own, never shared by symbol. Each round keeps the source's daily series (about 100
+  trading days) on every holding of the symbol made before the round. The weekly and monthly series are fetched
+  once for each holding, one call each, from what the round and new holdings leave of the 15; and again when
+  days are missing between the closes kept and a new daily series. Another symbol or currency drops the closes.
+
+## Shares
+
+- Units are in 1e-8, prices in 1e-6, money in cents of the holding's currency, percentages in hundredths
+  (`AssetRow.worth` stays in the list's currency). `kind` is `buy` or `sell`; an `id` sent inside a move is ignored.
+- These writes need `Content-Type: application/json`, `DELETE` included, and refuse unknown keys. `dry` saves nothing.
+- The typed count is how many units there were at the end of its day. A move on or before that day only explains
+  it; a later one changes the total. Sales take the oldest units first, purchases of a day before its sales.
+- `skip_known` leaves out a row with the kind, day and units of a move already there (not of another row), and
+  names it in `known`. A holding takes 2000 moves at most, a request 500.
+- A holding with moves keeps its kind, currency and symbol, but the symbol may be left out, to type the price.
+  Its `units` are left out or 0; other units than the count has are 409 `units-fixed`.
+- `AssetRow.growth` is only in the owner's answers, and null without dated units.
+- Anybody else gets the closes and each period's `change`, never its `money`, and `own` null.
+
+| Refusal | When |
+|---|---|
+| 404 `not-found` | no such holding or move, a stranger, or a viewer writing |
+| 400 `bad-request` | `field` is `moves.<row>.<kind, day, units, price or fee>`; `moves` alone for none or too many; the plain name when changing one move or the count. A wrong JSON type names no row |
+| 400 `too-large` | the figures would be too large to sum (413 `too-large` is a body over 64 KiB) |
+| 409 `short-sale` | a sale would be left without its units; `sale` is `{id, day, units}` (`id` empty for one being added), `held` what there was |
 
 ## The plan
 
@@ -305,7 +335,10 @@ sent from 09:00 to 21:59 in the person's time zone.
 
 `list_accounts`, `list_account_transactions`, `find_ticker`, `add_asset`, `change_asset`, `remove_asset`,
 `get_plan`, `list_repeating_payments_for_plan`, `list_plan_line_payments`, `add_plan_lines`,
-`change_plan_line`, `remove_plan_line` and `tick_plan_line` answer for the person alone, as the pages do.
+`change_plan_line`, `remove_plan_line`, `tick_plan_line`, `get_shares`, `add_share_moves`,
+`change_share_move`, `remove_share_move` and `set_share_count` answer for the person alone, as the pages do.
+`add_share_moves` skips the rows already there, and the four writes take `preview`. `change_asset` refuses typed
+units on a holding with purchases or sales.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, as `ticks_off` and `rate_day` above.

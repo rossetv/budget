@@ -4,6 +4,13 @@
 
 The admin can also limit how far back each member sees.
 
+| Someone you share a holding of shares with | |
+|---|---|
+| sees | its name, units and worth, the price chart, and the price's own growth by year and month |
+| never sees | purchases, sales, what you paid, fees, what you made, your growth, or that some units have no date |
+
+Nobody can tell who else holds the same fund.
+
 ## What leaves the server
 
 | To | What it gets | When |
@@ -11,9 +18,9 @@ The admin can also limit how far back each member sees.
 | `api.enablebanking.com` | requests to read your accounts | through the day, and when you open the app |
 | your Cloudflare Access host | a request for its public keys | to check sign-ins |
 | `nationalbank.kz` | a date | daily, for exchange rates |
-| `www.alphavantage.co` | your key, tickers and ticker searches; never how many you hold or who does | only with a price key |
+| `www.alphavantage.co` | your key, tickers and ticker searches; never how many you hold, what you paid or who holds them | only with a price key |
 | your phone's push service | an encrypted alert, its time and size, a label that repeats for the same alert, and your site's address | only with alerts on |
-| Anthropic | whatever Claude reads for you: purchases, IBANs, balances, your plan | only if you connect Claude |
+| Anthropic | whatever Claude reads for you: purchases, IBANs, balances, your plan, your share purchases and sales | only if you connect Claude |
 
 Outgoing calls honour `HTTPS_PROXY`. If yours has an allow list, the push hosts are `*.push.apple.com`,
 `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `*.notify.windows.com`.
