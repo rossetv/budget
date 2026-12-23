@@ -41,7 +41,12 @@ func purchaseKey(ctx context.Context, q reader, id string) (account, key string,
 // SetExcluded records a person's choice to leave the purchase Entry.ID names out of the figures, or to count it.
 func (s *Store) SetExcluded(ctx context.Context, id string, excluded bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := setExcluded(ctx, tx, id, excluded)
+		e, err := setExcluded(ctx, tx, id, excluded)
+		if err != nil {
+			return err
+		}
+		// From now on it is this person who left it out or counts it, not the goal it was picked for.
+		_, err = tx.ExecContext(ctx, `UPDATE goal_purchases SET left_out = 0 WHERE account = ? AND key = ?`, e.Account, e.Key)
 		return err
 	})
 }
