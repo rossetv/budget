@@ -30,7 +30,8 @@
     return {
       decimals: decimalsOf(code),
       money,
-      signed: (cents) => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`,
+      // The word joiner keeps a line from ending between the sign and the amount.
+      signed: (cents) => `${cents < 0 ? '−' : '+'}\u2060${money(Math.abs(cents))}`,
       price: (micros) => priceOf(micros, code),
       inAll: (move) => inAll(move, code),
       name: kit.currencyName(code),
