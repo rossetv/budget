@@ -12,12 +12,16 @@
 //                              the answer or with a failure carrying words to show (message) and, for a bad field,
 //                              field. A POST carries body.token, or a new one when the caller gives none. After a
 //                              failure the caller calls load(): the save may have held with its answer lost.
+//     A body with amounts carries currency, the code they were typed in, which the server refuses once it would
+//     read them in another.
 //   token()                    a new token. A retry counts once only with the token of the first try, so whoever
 //                              offers Retry keeps it, and only as long as what was typed stands.
 //   money(amount, whole, currency)   date(day, long)   unit()   count(periods)   pct(share)
 //   finishFor(amount, remaining, goal) -> { periods, date }    amountFor(date, remaining, goal) -> amount
 //     remaining is what a goal still needs, or with no goal the price typed for a new one
 //   finishWith(goal, add) -> { periods, date } with that much more saved, null where no saving dates it
+//   typed(amount)  keeps(goal, amount)   a typed price, and a typed saving, as the server holds them, in the budget's
+//     currency: compared with a row's own figures, as those read back in another can differ by a digit
 //   person(id)  category(id)  catTile(goal, cls)  ring(key, share, options)  pill(goal) -> elements  owners(goal, size)
 {
   const { h, vars, icons, catIcon, face, api, words, cash, day, addDays, daysBetween, Failure } = kit;
@@ -180,6 +184,12 @@
     return { left, saves };
   }
 
+  // With no room left a saving can still be lowered.
+  function keeps(goal, amount) {
+    const of = goal.own || goal;
+    return of.room > 0 ? planned(0, goal).saves(amount) : Math.min(typed(amount), of.saving);
+  }
+
   function finishFor(amount, remaining, goal) {
     if (!(amount > 0) || !(remaining > 0)) return NEVER;
     const { left, saves } = planned(remaining, goal);
@@ -297,6 +307,8 @@
     finishFor,
     finishWith,
     amountFor,
+    typed,
+    keeps,
     person,
     category,
     catTile,

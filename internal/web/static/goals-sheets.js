@@ -91,14 +91,16 @@
   // ---- saving
 
   // A save that did not hold keeps what was typed, marked, with a way to try again. Without retry, the mark's button
-  // submits the form it is in. A refusal says why in the server's words. Nothing pops up over the sheet's buttons.
+  // submits the form it is in. A refusal says why in the server's words. A sign-in that has run out says so, with no
+  // Retry, which could not work. Nothing pops up over the sheet's buttons.
   function notSaved(failure, before, retry) {
+    const out = failure.code === 'signed-out';
     const mark = h(
       'p.gl-failed',
       { role: 'alert' },
       h('span', { 'aria-hidden': 'true' }, '!'),
-      h('span', 'Not saved', failure.code === 'conflict' && h('small', failure.message)),
-      h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
+      h('span', 'Not saved', (out || failure.code === 'conflict') && h('small', failure.message)),
+      !out && h('button', retry ? { type: 'button', onclick: retry } : { type: 'submit' }, 'Retry'),
     );
     before.before(mark);
   }
@@ -108,6 +110,9 @@
   // Whether what a failed save asked for is there all the same, its answer lost. The read that tells is given a moment,
   // so that a slow one does not hold back the mark.
   const landed = async (loaded, stands) => (await Promise.race([loaded, wait(1500)])) === true && stands();
+  // A save refused because the page now shows another currency than the sheet was drawn in. What was typed there
+  // would be read as something else, so the sheet is drawn afresh.
+  const recast = (failure, code) => failure.code === 'changed' && data().currency.code !== code;
   const sameDetails = (a, b) => {
     const of = (d) => JSON.stringify([d.name, d.price, d.target, d.category, d.note, [...d.owners].sort()]);
     return of(a) === of(b);
@@ -423,7 +428,8 @@
   const followCategories = (grid) =>
     grid.replaceChildren(...categoryChoices(Number($('input:checked', grid)?.value || 0)));
 
-  function add() {
+  // words are the name and note to start with.
+  function add(words = {}) {
     if (!data()) return;
     const d = data();
     const planned = d.budget != null && d.room > 0;
@@ -436,6 +442,7 @@
       autocomplete: 'off',
       placeholder: 'Washing machine',
       'aria-label': 'Name',
+      value: words.name || false,
     });
     const price = figureInput({ name: 'price', placeholder: '0', 'aria-label': 'Price' });
     price.classList.add('gl-price');
@@ -473,6 +480,7 @@
     });
 
     const note = h('input', { type: 'text', name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Optional' });
+    note.value = words.note || '';
     const wanted = !planned && dayField({ name: 'target', min: d.today, 'aria-label': 'Date' });
 
     const who = h('.gl-people', { role: 'group', 'aria-label': 'Owners' });
@@ -651,6 +659,7 @@
             owners: state.owners,
             saving: pick?.amount || 0,
             first: buy ? state.price : state.first,
+            currency: d.currency.code,
             token: G.token(),
           },
         ];
@@ -663,6 +672,10 @@
         buyTried = sent.buy && !refusal(failure);
         await loaded;
         if (!form.isConnected) return;
+        if (recast(failure, d.currency.code)) {
+          toast(`Not saved. ${failure.message}`);
+          return add({ name: name.value, note: note.value });
+        }
         if (failure.field === 'category') {
           followCategories(cats);
           paintTile();
@@ -744,6 +757,7 @@
     const body = h('.gl-detail');
     let busy = false;
     let plan = null; // the planner now drawn
+    let code; // the currency it is drawn in
 
     // One save at a time. after is where the mark of a failed one goes, request what is sent, stands whether what it
     // asks is there, again what tries it again where that is not simply the same request.
@@ -769,8 +783,13 @@
           mark(after);
           await loaded;
           // Unless another try is under way by now, what no longer is so is drawn again.
-          if (!body.isConnected || busy || figures() === drawn) return;
+          if (!body.isConnected || busy) return;
           const now = G.goal(id);
+          if (now && recast(failure, code)) {
+            toast(`Not saved. ${failure.message}`);
+            return fill(now);
+          }
+          if (figures() === drawn) return;
           if (!now) {
             toast(failure.message);
             return budget.shut();
@@ -812,7 +831,7 @@
                   const now = G.goal(id) || goal;
                   const owners = now.owners.filter((o) => o !== p.id);
                   if (!on) owners.push(p.id);
-                  return ['PUT', `/${id}`, { ...detailsOf(now), owners, was: detailsOf(now) }];
+                  return ['PUT', `/${id}`, { ...detailsOf(now), owners, was: detailsOf(now), currency: data().currency.code }];
                 };
                 save(e.currentTarget.parentNode, request, () => G.goal(id)?.owners.includes(p.id) === !on);
               },
@@ -844,11 +863,13 @@
       keep.addEventListener('click', () => {
         if (!pick) return void shake($('input[name=saving]', box));
         plan.press();
-        const to = { amount: pick.amount, ...(pick.target !== goal.target && { target: pick.target }) };
+        const to = { amount: pick.amount, ...(pick.target !== goal.target && { target: pick.target }), currency: code };
         const request = () => ['PUT', `/${id}/saving`, to];
+        // Worked out before it is sent, from the room and saving the goal has now.
+        const each = G.keeps(G.goal(id) || goal, to.amount);
         const stands = () => {
           const now = G.goal(id);
-          return now?.saving === to.amount && (to.target === undefined || now.target === to.target);
+          return !!now && (now.own || now).saving === each && (to.target === undefined || now.target === to.target);
         };
         save(keep, request, stands, {
           said: to.amount ? `${money(to.amount)} a ${d.every} from ${G.date(d.first)}` : `Stops ${G.date(d.first)}`,
@@ -989,6 +1010,7 @@
       plan = null;
       const at = body.contains(document.activeElement) && document.activeElement.dataset.k;
       const d = data();
+      code = d.currency.code;
       const live = goal.state !== 'bought' && !goal.dormant;
       const several = d.people.length > 1;
       const leave = h(
@@ -1031,7 +1053,8 @@
   // ---- money in and out
 
   // cap gives the most as things stand now, which a refused save can have changed.
-  function amountSheet({ goal, title, cap, verb, kind, source, preview }) {
+  function amountSheet({ goal, title, cap, verb, kind, source, preview, again }) {
+    const code = data().currency.code;
     const input = figureInput({ name: 'amount', 'aria-label': 'Amount', value: written(cap(), true) });
     input.classList.add('gl-amt');
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span'), icons.tick());
@@ -1090,13 +1113,17 @@
       () => {
         const v = read(input);
         $('.wrong', form)?.remove();
-        if (v > 0 && v <= cap()) return ['POST', `/${goal.id}/moves`, { kind, amount: v, token: G.token() }];
+        if (v > 0 && v <= cap()) return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code, token: G.token() }];
         $('.gl-amtbox', form).after(h('small.wrong', { role: 'alert' }, `Up to ${money(cap())}`));
         shake(input);
       },
       (_, __, sent) => done(sent),
       async (failure, loaded) => {
         await loaded;
+        if (form.isConnected && recast(failure, code)) {
+          toast(`Not saved. ${failure.message}`);
+          return again();
+        }
         offer();
         paint(!refusal(failure));
       },
@@ -1122,6 +1149,7 @@
       cap,
       verb: 'Put in',
       kind: 'put-in',
+      again: () => putIn(id),
       source: () => [h('span.gl-srcico', catIcon('cash')), h('span.t', 'Extra'), h('b', money(data().extra))],
       preview: (v) => {
         const now = G.goal(id);
@@ -1163,6 +1191,7 @@
       cap: () => G.goal(id)?.saved || 0,
       verb: 'Take out',
       kind: 'take-out',
+      again: () => takeOut(id),
       source: () => [h('span.gl-srcico', marks.out()), h('span.t', 'To extra'), h('b', money(data().extra))],
     });
   }
@@ -1172,6 +1201,7 @@
   function edit(id) {
     const goal = G.goal(id);
     if (!goal) return;
+    const code = data().currency.code;
     let was = detailsOf(goal);
     const name = h('input', { type: 'text', name: 'name', maxlength: 40, autocomplete: 'off', value: was.name });
     const price = figureInput({ name: 'price', value: written(was.price) });
@@ -1222,11 +1252,15 @@
     };
 
     // Someone else changed the goal: what was not typed over takes its new value, and the rest says what it is now.
-    async function changed(loaded) {
+    async function changed(failure, loaded) {
       await loaded;
       if (!form.isConnected) return;
       const now = G.goal(id);
       if (!now) return budget.shut();
+      if (recast(failure, code)) {
+        toast(`Not saved. ${failure.message}`);
+        return edit(id);
+      }
       const next = detailsOf(now);
       followCategories(grid);
       $$('.gl-changed', form).forEach((el) => el.remove());
@@ -1258,6 +1292,7 @@
             note: note.value.trim(),
             owners: was.owners,
             was,
+            currency: code,
           },
         ];
       },
@@ -1266,10 +1301,16 @@
         await wait(420);
         if (sent.isConnected) open(id, read ? undefined : answer.after);
       },
-      (failure, loaded) => (failure.code === 'changed' || failure.field === 'category') && changed(loaded),
+      (failure, loaded) => (failure.code === 'changed' || failure.field === 'category') && changed(failure, loaded),
       null,
-      // Saved if the goal now stands as typed, whoever made it so.
-      ([, , { was: _, ...to }]) => !!G.goal(id) && sameDetails(detailsOf(G.goal(id)), to),
+      // Saved if the goal now stands as typed, whoever made it so. A price left as shown was not touched; a typed one
+      // is compared as it is held.
+      ([, , { was: before, currency: _, ...to }]) => {
+        const now = G.goal(id);
+        if (!now) return false;
+        const priced = to.price === before.price ? now.price === to.price : (now.own || now).price === G.typed(to.price);
+        return priced && sameDetails({ ...detailsOf(now), price: to.price }, to);
+      },
     );
     raise(heading(goal.name), form);
   }

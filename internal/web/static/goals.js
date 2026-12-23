@@ -221,10 +221,11 @@
   function offerCard(of) {
     if (!of) return null;
     const { g, open, amount, gain, said, left, first } = of;
+    const code = G.data().currency.code;
     const pour = () => {
       const what = `${g.id} ${amount} ${first}`;
       if (tried.what !== what) tried = { what, token: G.token() };
-      return G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount, token: tried.token });
+      return G.act('POST', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code, token: tried.token });
     };
     // Which goal gets it: the browser's own list, laid over the goal's name.
     const pick = h(
@@ -255,9 +256,11 @@
               tried = {};
               toast(gain > 0 ? `${G.count(gain)} sooner · ${g.name}` : `${money(amount)} · ${g.name}`, true);
             },
+            // Told by the entry it makes: figures read back in another currency need not add up to the digit.
             () => {
-              const now = G.goal(g.id);
-              return now?.history[0]?.kind === 'leftover' && now.saved === g.saved + amount;
+              const history = G.goal(g.id)?.history || [];
+              const fresh = history.slice(0, Math.max(0, history.length - g.history.length));
+              return fresh.some((e) => e.kind === 'leftover' && e.person === G.data().me);
             },
           ),
       },
@@ -339,6 +342,8 @@
     } else if (place === 'never') {
       right = h('span.gl-pill.gl-late', 'Not at this pace');
       if (g.nearer) {
+        const code = G.data().currency.code;
+        const each = G.keeps(g, g.nearer);
         const label = h('b', `${money(g.nearer)} /${G.unit()}`);
         fix = h(
           'button.gl-fix',
@@ -349,9 +354,12 @@
               save(
                 fix,
                 label,
-                () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer }),
+                () => G.act('PUT', `/${g.id}/saving`, { amount: g.nearer, currency: code }),
                 () => toast(`${money(g.nearer)} a ${G.data().every}`, true),
-                () => G.goal(g.id)?.saving === g.nearer,
+                () => {
+                  const now = G.goal(g.id);
+                  return !!now && (now.own || now).saving === each;
+                },
               ),
           },
           icons.plus(),
