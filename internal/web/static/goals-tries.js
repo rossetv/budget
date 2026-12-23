@@ -143,7 +143,7 @@
 
   // What one sheet makes of its saves: what counts as a press, and whether what is told is of what it holds.
   //
-  // budget.goalSheet({ content, press, drop, show }, state)
+  // budget.goalSheet({ content, typed, press, drop, show }, state)
   //   takes(byEnter)     whether a submit is a press. After a try that failed the button may say something else, which has
   //                      to be read and pressed, so Enter in a field is none
   //   again()            the last ask where pressing now is asking for that one again, as while it is in doubt
@@ -152,12 +152,13 @@
   //   tell(told)         what goalTries says of its presses
   //   leave()            a question that is answered with no, or closed: nothing that still waits is to go
   //   free()             it stays open after a save, for the next
-  // The ports: content() is all that it would send as things stand, whoever changed it, the page too. press(kind, ask)
-  // and drop() go to goalTries. show(told) is given told with as added:
+  // The ports: content() is all that it would send as things stand, whoever changed it, the page too. typed() is the same
+  // for as long as the person changes nothing, whatever the page does. press(kind, ask) and drop() go to goalTries.
+  // show(told) is given told with as added:
   //   saved    what it holds is stored, and plain says that this was never in doubt
-  //   other    an older press of its own is stored, and not what it now holds
+  //   other    an older press of its own is stored, and not what the person has made of it since
   //   failed   what it holds is not stored, or may not be
-  budget.goalSheet = ({ content, press, drop, show }, state = { last: null, busy: false, mark: '', saved: false }) => {
+  budget.goalSheet = ({ content, typed = content, press, drop, show }, state = { last: null, busy: false, mark: '', saved: false }) => {
     const repeats = () => !!state.mark && !!state.last && same(content(), state.last.content);
     return {
       state,
@@ -166,7 +167,7 @@
       repeats,
       press(kind, ask) {
         const doubt = state.mark === 'unsure';
-        Object.assign(state, { last: { ask, content: content(), doubt }, busy: true, mark: '' });
+        Object.assign(state, { last: { ask, content: content(), typed: typed(), doubt }, busy: true, mark: '' });
         press(kind, ask);
       },
       tell(told) {
@@ -178,8 +179,8 @@
         const { last, mark } = state;
         const own = !!last && same(told.ask, last.ask);
         state.mark = '';
-        // While it is out nobody can change the sheet, so what the page has redrawn since does not count.
-        if (own && (state.busy || same(content(), last.content))) {
+        // While it is out nobody can change the sheet, and what the page alone has redrawn never counts.
+        if (own && (state.busy || same(typed(), last.typed) || same(content(), last.content))) {
           Object.assign(state, { busy: false, saved: true });
           const plain = mark !== 'unsure' && !last.doubt && !!told.answer?.after && !told.answer.replay;
           return show({ ...told, as: 'saved', plain });

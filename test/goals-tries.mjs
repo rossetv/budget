@@ -129,7 +129,7 @@ function drive(rules) {
           if (told.state === 'held') stored = w.press[told.press || w.of[told.token]];
           if (!key) return know(w, told);
           const form = w.forms[key];
-          const own = told.state === 'held' && form.sheet.busy && same(told.ask, form.sheet.last?.ask);
+          const own = told.state === 'held' && (form.sheet.busy || form.asked === form.sent) && same(told.ask, form.sheet.last?.ask);
           const sheet = sheetOf(w, t, key, page);
           sheet.tell(told);
           const { busy, saved } = sheet.state;
@@ -166,6 +166,7 @@ function drive(rules) {
     return rules.sheet(
       {
         content: () => form.typed,
+        typed: () => form.asked,
         press: (kind, ask) => page.press(key, kind, ask, !!guarded),
         drop: () => page.drop(key),
         show(told) {
@@ -230,6 +231,7 @@ function drive(rules) {
         const last = w.press[form.last];
         if (last?.told === 'unsure' && !held(w, tab).includes(form.last)) last.told = 'replaced';
         form.last = tab.pressing = `p${++w.ids}`;
+        form.sent = form.asked;
         w.press[form.last] = { key, kind, ask, amount: ask.amount, stored: 0, sent: false };
         sheet.press(kind, ask);
         delete tab.pressing;
@@ -377,7 +379,7 @@ function nameOf(w) {
   };
   const form = (key) => {
     const f = w.forms[key];
-    return f ? [short(key), f.kind, f.asked, f.typed, f.was, f.sheet, press(f.last)] : short(key);
+    return f ? [short(key), f.kind, f.asked, f.sent, f.typed, f.was, f.sheet, press(f.last)] : short(key);
   };
   const token = (id) => (id ? [short(id), w.tokens[id] && (w.tokens[id].stored?.amount ?? -1), w.old[id], press(w.of[id])] : 0);
   const waiting = (one) => one && [token(one.token), form(one.key)];

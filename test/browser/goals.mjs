@@ -1348,6 +1348,35 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a sheet closes once its save is known, though the page has drawn it again since', async () => {
+      const page = await goalsPage(dev);
+      const known = async (redrawn) => {
+        await press(page, SUBMIT);
+        await marked(page, DOUBT);
+        await page.until(redrawn, 'the sheet to be drawn again');
+        await answered(page);
+        await page.run('budget.goals.load()');
+        await sheetGone(page);
+      };
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Kettle');
+      await typeInto(page, '#sheet input[name=price]', '40');
+      await shows(page, SUBMIT, 'Buy now');
+      await unanswered(page, '/api/goals');
+      await known(`!document.querySelector('${SUBMIT}').textContent.includes('Buy now')`);
+      await later(page);
+      const washing = await named(dev, 'Washing machine');
+      await openAmount(page, washing, 'put');
+      const all = await value(page, AMOUNT);
+      await unanswered(page, '/moves');
+      await known(`document.querySelector('${AMOUNT}').value !== ${quoted(all)}`);
+      const { extra, goals } = await server(dev);
+      expect(extra === 0 && goals.filter((g) => g.name === 'Kettle').length === 1, `Extra has ${extra} left`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals an amount said not to be saved does not go in later, and the next one does', async () => {
       const page = await goalsPage(dev);
       const [washing, desk] = [await named(dev, 'Washing machine'), await named(dev, 'Standing desk')];

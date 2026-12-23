@@ -173,9 +173,11 @@
     let failed = null; // the check of the last try's Retry
     let touched = false; // whether the person has done anything since
     let entered = false; // whether what comes next is of Enter in a field
+    let edits = 0; // how often the person has changed anything
     const tell = (told) => sheet.tell(told);
     const sheet = budget.goalSheet({
       content,
+      typed: () => edits,
       press: (_, ask) => G.press(kind, ask, tell),
       show: (told) => (told.as === 'failed' ? fail(told) : hold(told)),
     });
@@ -190,7 +192,10 @@
       failed = null;
     };
     // What is typed or chosen is not to be lost to the reload that renews a sign-in.
-    const changed = () => (form.dataset.changed = '');
+    const changed = () => {
+      edits++;
+      form.dataset.changed = '';
+    };
     for (const type of ['input', 'click']) form.addEventListener(type, () => (touched = true), true);
     for (const type of ['input', 'change']) form.addEventListener(type, drawn);
     form.addEventListener('input', changed);
