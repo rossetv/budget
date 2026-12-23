@@ -200,8 +200,9 @@
           button.disabled = false;
           form.removeAttribute('aria-busy');
           kept = typed && !refusal(failure) ? { what, request } : null;
-          if (!form.isConnected) return toast(`Not saved. ${failure.message}`);
-          notSaved(failure, button);
+          if (!form.isConnected) toast(`Not saved. ${failure.message}`);
+          notSaved(failure, button); // on a form that is away too, which may be shown again
+          if (!form.isConnected) return;
           const wrong = failure.field && form.elements.namedItem(failure.field);
           if (wrong instanceof HTMLInputElement && wrong.type !== 'radio') shake(wrong);
           return refused?.(failure, loaded);
@@ -502,9 +503,19 @@
   const followCategories = (grid) =>
     grid.replaceChildren(...categoryChoices(Number($('input:checked', grid)?.value || 0)));
 
+  // A new goal sent and not yet saved, its token with it: New goal shows it again until it is saved or started
+  // over. It is kept in this page's memory only.
+  let unsaved = null; // { form, code, show(), words() }
+
   // words are the name and note to start with.
   function add(words = {}) {
     if (!data()) return;
+    if (unsaved) {
+      // What was typed in another currency would be read as something else in this one.
+      if (unsaved.code === data().currency.code) return unsaved.show();
+      words = unsaved.words();
+      unsaved = null;
+    }
     const d = data();
     const planned = d.budget != null && d.room > 0;
     const state = { pick: null, first: 0, price: 0, way: 'now', owners: [d.me] };
@@ -723,6 +734,30 @@
       guess();
     });
 
+    const startOver = h(
+      'button.quiet.gl-over',
+      {
+        type: 'button',
+        hidden: true,
+        onclick: () => {
+          unsaved = null;
+          add();
+        },
+      },
+      'Start over',
+    );
+    form.append(startOver);
+    const mine = {
+      form,
+      code: d.currency.code,
+      words: () => ({ name: name.value, note: note.value }),
+      show() {
+        startOver.hidden = false;
+        raise(heading('New goal'), form);
+        setTimeout(() => $('.gl-failed button', form)?.focus(), 480);
+      },
+    };
+
     let sent; // whether the last try bought at once, and what to say when it holds
     sends(
       form,
@@ -745,6 +780,7 @@
         const buy = buying();
         const pick = buy ? null : state.pick;
         sent = { buy, saving: pick?.amount || 0, first: buy ? 0 : state.first };
+        unsaved = mine;
         return [
           'POST',
           '',
@@ -764,6 +800,7 @@
       },
       // Said by what the goal now holds, which others may have left less room for than was asked.
       async ({ after }, _, form) => {
+        if (unsaved === mine) unsaved = null;
         if (after && !sent.buy) {
           const less = G.typed(sent.first) - (after.own || after).saved > 1;
           const put = sent.first && `${less ? 'Up to ' : ''}${money(after.saved)} · ${after.name}`;

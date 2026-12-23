@@ -198,6 +198,11 @@
 .gl-add .btn.wide {
   margin-top: 16px;
 }
+.gl-sheet .gl-over:not([hidden]) {
+  display: block;
+  min-height: 44px;
+  margin: 8px auto 0;
+}
 .gl-sheet .btn > span {
   font-variant-numeric: tabular-nums;
 }
