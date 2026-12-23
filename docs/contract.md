@@ -165,7 +165,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
-- Every other error under `/api` is a `Problem`, but for a refused plan line, `excluded` on a locked row and a goal's refusal, which are sentences as text. After a 204 the page reads again what it shows.
+- Every other error under `/api` is a `Problem`, but for a refused plan line, `excluded` on a locked row and a goal's refusal of a request without a token, which are sentences as text. After a 204 the page reads again what it shows.
 - The three `viewers` paths take the whole list of who is ticked, and in `was` who saw the thing when the page
   was drawn; everyone else in the household sees an account that counts. For an account, `counted` says whether
   it counted then. When either is no longer so, nothing is saved and the answer is 409 `changed`: read it again
