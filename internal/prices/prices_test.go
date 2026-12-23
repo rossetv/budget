@@ -1216,7 +1216,7 @@ func TestHistoryComesAfterThePricesOneHoldingAtATimeWhileThereIsSpare(t *testing
 	}
 }
 
-func TestHistoryLeavesTheNextRoundItsLookups(t *testing.T) {
+func TestHistoryWaitsForTheRoundOfTheSameDay(t *testing.T) {
 	t.Parallel()
 	r := newRig(t).keyed()
 	r.reply = replies(days3, weeks, months)
@@ -1224,11 +1224,98 @@ func TestHistoryLeavesTheNextRoundItsLookups(t *testing.T) {
 		r.hold(symbol)
 		r.known(symbol)
 	}
-	// Caught up after midnight, so the round at 06:00 takes six of the same day's fifteen.
+	// Caught up after midnight, so the round at 06:00 takes its calls from the same day's fifteen.
 	r.now = time.Date(2027, 2, 11, 1, 0, 0, 0, time.UTC)
 	r.pass(context.Background())
-	if got := len(r.made()); got != 6+3 {
-		t.Fatalf("made %d calls: %v", got, r.made())
+	if got := r.made(); len(got) != 6 || len(r.looked()) != 6 {
+		t.Fatalf("at night, asked %v", got)
+	}
+	r.now = time.Date(2027, 2, 11, 6, 0, 0, 0, time.UTC)
+	r.pass(context.Background())
+	if got := r.made(); len(got) != 15 || len(r.looked()) != 12 {
+		t.Fatalf("by the round, asked %v", got)
+	}
+}
+
+func TestHoldingsAddedInTheEveningGetNoHistoryBeforeTheirRound(t *testing.T) {
+	t.Parallel()
+	r := newRig(t).keyed()
+	ctx := context.Background()
+	r.reply = replies(days3, weeks, months)
+	r.pass(ctx)
+	r.holdFrom(noon.Add(8*time.Hour), "EXA.DEX", "EXB.DEX", "EXC.DEX", "EXD.DEX", "EXE.DEX")
+	if err := r.db.EndLookups(ctx, "2027-02-10"); err != nil {
+		t.Fatal(err)
+	}
+	r.now = time.Date(2027, 2, 11, 0, 1, 0, 0, time.UTC)
+	r.pass(ctx)
+	r.reply = replies([]string{"2027-02-10", "160"}, weeks, months)
+	r.now = time.Date(2027, 2, 11, 6, 0, 0, 0, time.UTC)
+	r.pass(ctx)
+	want := slices.Repeat([]string{"2027-02-10 160"}, 5)
+	if got := r.shown(); !slices.Equal(got, want) {
+		t.Fatalf("after the round, shows %q", got)
+	}
+}
+
+// priced holds symbols that today's round has already priced.
+func (r *rig) priced(symbols ...string) {
+	r.t.Helper()
+	ctx := context.Background()
+	if err := r.db.SetPriceKey(ctx, model.PriceKey{Key: testKey, State: model.KeyWorking, Round: roundStart(noon)}); err != nil {
+		r.t.Fatal(err)
+	}
+	for _, symbol := range symbols {
+		r.hold(symbol)
+		if err := r.db.SavePrice(ctx, model.PriceRow{
+			Listing: model.Listing{Symbol: symbol, Currency: "EUR"}, Price: 138_000_000, Day: "2027-02-09",
+			AskedAt: noon, AnsweredAt: roundStart(noon),
+		}); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+// overMidnight answers as reply does, and moves the clock into the next day at the first call.
+func (r *rig) overMidnight(reply func(url.Values) string) {
+	r.now = time.Date(2027, 2, 10, 23, 59, 50, 0, time.UTC)
+	r.reply = func(q url.Values) string {
+		r.now = time.Date(2027, 2, 11, 0, 0, 10, 0, time.UTC)
+		return reply(q)
+	}
+}
+
+func TestFirstLooksThatCrossMidnightLeaveTheNextRoundItsLookups(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	var old []string
+	for i := range 10 {
+		old = append(old, fmt.Sprintf("EX%02d.DEX", i))
+	}
+	r.priced(old...)
+	for i := range 8 {
+		r.holdFrom(noon.Add(time.Hour), fmt.Sprintf("EX%02d.DEX", 10+i))
+	}
+	r.overMidnight(replies(days3, weeks, months))
+	r.pass(ctx)
+	r.reply = replies([]string{"2027-02-10", "160"}, weeks, months)
+	r.now = time.Date(2027, 2, 11, 6, 0, 0, 0, time.UTC)
+	r.pass(ctx)
+	want := slices.Repeat([]string{"2027-02-10 160"}, 10)
+	if got := r.shown()[:10]; !slices.Equal(got, want) {
+		t.Fatalf("after the round, the older holdings show %q", got)
+	}
+}
+
+func TestHistoryStopsWhenAPassCrossesMidnight(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.priced("EXA.DEX", "EXB.DEX")
+	r.overMidnight(replies(days3, weeks, months))
+	r.pass(context.Background())
+	if got := r.made(); len(got) != 1 {
+		t.Fatalf("asked %v", got)
 	}
 }
 

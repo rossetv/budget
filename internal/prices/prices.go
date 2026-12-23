@@ -410,7 +410,7 @@ func (s *Service) round(ctx context.Context, first bool, key string, now time.Ti
 	for i, row := range due {
 		// The look that tries the key is made whatever is left, or the key's state would tell how many are held.
 		if !first || i > 0 {
-			if spare, err := s.spare(ctx, now, lookCalls); err != nil || !spare {
+			if spare, err := s.spare(ctx, now); err != nil || !spare {
 				return false, errors.Join(failed, err)
 			}
 		}
@@ -458,7 +458,7 @@ func (s *Service) firstLooks(ctx context.Context, key string, now time.Time) (do
 		return false, err
 	}
 	for _, f := range looks {
-		if spare, err := s.spare(ctx, now, lookCalls); err != nil || !spare {
+		if spare, err := s.spare(ctx, now); err != nil || !spare {
 			return false, errors.Join(failed, err)
 		}
 		row, daily, err := s.firstLook(ctx, f, now)
@@ -504,7 +504,7 @@ func (s *Service) firstLook(ctx context.Context, f model.FirstLook, now time.Tim
 }
 
 // histories fetches the weekly and monthly closes that holdings lack, one holding after another, with what the
-// prices leave. Each holding's are asked for it alone, as what another of the same symbol has would tell of it.
+// day's round leaves. Each holding's are asked for it alone, as what another of the same symbol has would tell of it.
 func (s *Service) histories(ctx context.Context, key string, now time.Time) (failed error) {
 	since := roundStart(now)
 	due, err := s.store.HistoryDue(ctx, since)
@@ -521,8 +521,9 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 			if !part.lacking {
 				continue
 			}
-			if spare, err := s.spare(ctx, now, 1); err != nil || !spare {
-				return errors.Join(failed, err)
+			// Calls counted on the day of the next round are all the round's until it has had them.
+			if _, waiting := s.beforeRound(since); waiting {
+				return failed
 			}
 			closes, err := s.series(ctx, byLoop, part.of, h.Listing, now)
 			if noMore(ctx, err) {
@@ -556,13 +557,20 @@ func (s *Service) histories(ctx context.Context, key string, now time.Time) (fai
 // A look at a holding's price takes two calls at most, the search and the price.
 const lookCalls = 2
 
-// spare says whether that many more calls leave the next round what it needs of the same day's lookups, which start again
+// beforeRound gives the day a call made now is counted on, and whether the round after the one that began at
+// since is still to come on that day. The clock says it, as a pass may run past midnight.
+func (s *Service) beforeRound(since time.Time) (day model.Date, waiting bool) {
+	day = model.DateOf(s.now().UTC())
+	return day, day == model.DateOf(since.AddDate(0, 0, 1))
+}
+
+// spare says whether a look leaves the next round what it needs of the same day's lookups, which start again
 // at midnight. Without it, a round caught up at night, or holdings added then, would keep the round at 06:00 from
 // asking, and prices a day behind.
-func (s *Service) spare(ctx context.Context, now time.Time, calls int) (bool, error) {
+func (s *Service) spare(ctx context.Context, now time.Time) (bool, error) {
 	since := roundStart(now)
-	day, next := model.DateOf(now.UTC()), since.AddDate(0, 0, 1)
-	if model.DateOf(next) != day {
+	day, waiting := s.beforeRound(since)
+	if !waiting {
 		return true, nil
 	}
 	left, err := s.store.LoopLookupsLeft(ctx, day)
@@ -573,11 +581,11 @@ func (s *Service) spare(ctx context.Context, now time.Time, calls int) (bool, er
 	if err != nil {
 		return false, err
 	}
-	coming, err := s.store.HeldSymbols(ctx, next)
+	coming, err := s.store.HeldSymbols(ctx, since.AddDate(0, 0, 1))
 	if err != nil {
 		return false, err
 	}
-	need := calls
+	need := lookCalls
 	for _, row := range coming {
 		added := row.AskedAt.IsZero() && !slices.ContainsFunc(due, func(d model.PriceRow) bool { return d.Symbol == row.Symbol })
 		if added {
