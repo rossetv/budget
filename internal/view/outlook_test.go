@@ -526,3 +526,21 @@ func TestAnAmountSetAgainAfterAChangeOfRhythmIsCutOnlyToTheBudget(t *testing.T) 
 		t.Errorf("saved %+v", got)
 	}
 }
+
+func TestGoalsASaveSaysNoPeriodThatTheOtherGoalsTookAllOf(t *testing.T) {
+	t.Parallel()
+	h := budgeted(t, "2027-05-05", budgetOf("", 40000, model.Weekly, 1))
+	first := thing("Kayak", 60000)
+	first.Saving = 30000
+	h.add(h.alex, first)
+	g := thing("Canoe", 90000)
+	g.Saving, g.Token = 10000, "a token long enough"
+	h.add(h.alex, g)
+	h.edit(startingOn("2027-05-10", 30000, model.Weekly))
+	h.onDay("2027-05-18")
+	asked, err := h.SettleGoalToken(t.Context(), h.alex, g.Token)
+	h.must(err)
+	if got := asked.Stored.From; got != "2027-05-24" {
+		t.Errorf("asked about, it says from %s", got)
+	}
+}

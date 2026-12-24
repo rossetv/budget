@@ -37,8 +37,14 @@ type goalBook struct {
 	saved     map[int64]model.Cents
 	done      []model.SettledPeriod
 	took      map[model.Date]bool // the first days of those that saved anything, in whatever currency
+	got       map[goalPeriod]bool // the goals that did
 	settled   model.Date          // no period that begins by this day saves any more
 	due       model.GoalWrites
+}
+
+type goalPeriod struct {
+	first model.Date
+	goal  int64
 }
 
 // NewWithGoals is NewWith for a household with goals.
@@ -51,7 +57,7 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 		at = newRules(l, now.In(zone), days)
 	}
 	b := &goalBook{at: at, goals: goals.Goals, rates: map[int64][]model.GoalRate{}, saved: map[int64]model.Cents{}, taken: map[model.Date]model.Cents{},
-		done: slices.Clone(goals.Settled), took: map[model.Date]bool{}}
+		done: slices.Clone(goals.Settled), took: map[model.Date]bool{}, got: map[goalPeriod]bool{}}
 	r.goals, at.goals = b, b
 	for _, rate := range goals.Rates {
 		b.rates[rate.Goal] = append(b.rates[rate.Goal], rate)
@@ -149,6 +155,7 @@ func (b *goalBook) asEdited(l model.Ledger) *goalBook {
 	at.items = at.budgetItems()
 	at.divide()
 	book.saved, book.rates, book.taken, book.took = maps.Clone(b.saved), maps.Clone(b.rates), maps.Clone(b.taken), maps.Clone(b.took)
+	book.got = maps.Clone(b.got)
 	book.due = model.GoalWrites{}
 	book.reopen(b.at)
 	return &book
@@ -174,7 +181,7 @@ func (b *goalBook) count(m model.GoalMove) {
 	case model.MoveLeftover:
 		b.leftovers = append(b.leftovers, m)
 	case model.MoveSaved:
-		b.took[m.First] = true
+		b.took[m.First], b.got[goalPeriod{m.First, m.Goal}] = true, true
 		i := slices.IndexFunc(b.goals, func(g model.Goal) bool { return g.ID == m.Goal })
 		if i >= 0 && b.goals[i].Currency == b.at.currency.Code {
 			b.taken[m.First] += m.Amount
@@ -402,19 +409,20 @@ func (r *Rules) NextSaving() (model.Date, model.Length, *model.Cents) {
 	return p.First, p.Every, &budget
 }
 
-// closedUnsaved says whether a change of the budgets closed a period, already running, that a goal was set to save from.
-func (r *Rules) closedUnsaved(p model.SettledPeriod) bool {
-	rate := r.rateOn(p.First)
-	return !r.goals.took[p.First] && slices.ContainsFunc(r.goals.goals, func(g model.Goal) bool {
-		return g.Currency == r.currency.Code && rate(g.ID).Amount > 0
+// closedUnsaved says whether a goal set to save from a settled period got nothing: a change of the budgets closed
+// it with nothing saved, or other goals took all of it.
+func (r *Rules) closedUnsaved(p model.SettledPeriod, goal int64) bool {
+	rate, took := r.rateOn(p.First), r.goals.took[p.First]
+	return !r.goals.got[goalPeriod{p.First, goal}] && slices.ContainsFunc(r.goals.goals, func(g model.Goal) bool {
+		return (!took || g.ID == goal) && g.Currency == r.currency.Code && rate(g.ID).Amount > 0
 	})
 }
 
-func (r *Rules) SavesFrom(set model.Date) model.Date {
+func (r *Rules) SavesFrom(set model.Date, goal int64) model.Date {
 	at := r.goals.at
 	var first model.Date
 	for _, p := range at.goals.done {
-		if p.First >= set && (first == "" || p.First < first) && !at.closedUnsaved(p) {
+		if p.First >= set && (first == "" || p.First < first) && !at.closedUnsaved(p, goal) {
 			first = p.First
 		}
 	}

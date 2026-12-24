@@ -555,8 +555,9 @@ type GoalRules interface {
 	// whole budget, nil where none to come is known.
 	NextSaving() (first Date, every Length, budget *Cents)
 	// SavesFrom gives the first day of the period that a rate holding from a day first counts in, NextSaving's while it is
-	// to come. A period that a changed budget closed with nothing saved is passed over.
-	SavesFrom(day Date) Date
+	// to come. A period that a changed budget closed with nothing saved is passed over, as is one that other goals took
+	// all of while this one was set to save.
+	SavesFrom(day Date, goal int64) Date
 	// Split shares a period's budget among the goals in the order they were added, after what an awaited one before it saves.
 	Split(first Date, budget Cents) []GoalMove
 	// Goal gives a goal's figures, without History and in no one's currency but its own.

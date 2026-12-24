@@ -651,7 +651,7 @@ func (v *View) changeGoals(ctx context.Context, p model.Person, s goalSight, id 
 // by the period it starts with, while that is to come as the page does.
 func (s goalSight) show(o *model.GoalStored) {
 	if o.From != "" {
-		o.From = s.goalRules.SavesFrom(o.From)
+		o.From = s.goalRules.SavesFrom(o.From, o.Goal)
 	}
 	if o.Currency == s.own {
 		o.Currency, o.Amount, o.Saving = s.conv.currency(s.own), s.conv.cents(o.Amount), s.conv.cents(o.Saving)
