@@ -17,7 +17,7 @@
 
   // Why a file was turned away, where the page's usual words would not do.
   function why(failure) {
-    if (failure.code === 'receipts-full') return `This purchase already holds ${MOST} receipts, the most it can.`;
+    if (failure.code === 'receipts-full') return `This purchase is full: it takes ${MOST} receipts at most.`;
     // A proxy in front of the app may refuse a large file with no code.
     if (failure.code === 'too-large' || failure.status === 413) return 'That file is too large. A receipt can be 3 MB at most.';
     if (failure.code === 'not-a-picture') return 'That file isn’t a photo or PDF we can use.';
