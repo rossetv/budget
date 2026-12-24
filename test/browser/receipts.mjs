@@ -253,7 +253,47 @@ export default async function receipts(helpers) {
       // A page that was left or loaded again has lost the helpers, so it is told by its address.
       const at = await page.run(`typeof heading_ === 'function' ? heading_() : location.href`);
       expect(at === 'Current' && (await onShow(page)) === 'Ticket', `the swipe left the account for ${at}`);
+      // Nor does one on what dims that page. Going back takes a moment to show, and nothing tells it will not come.
+      await close(page);
+      await touchDrag(page, 10, 30, 260, 0);
+      await new Promise((done) => setTimeout(done, 500));
+      const under = await page.run('heading_()');
+      expect(under === 'Current', `a swipe on the dimmed part took the page under the sheet back to ${under}`);
       await finished(page);
+    });
+
+    // Chrome on Linux takes a sideways drag that is left to it as the way back, here to the blank page the tab
+    // began on. It does so for the first drag of a page only, so each place has its own.
+    await check('receipts a swipe to the right beside a receipt does not leave the app', async () => {
+      for (const [where, shown, x, y] of [['on the bar over a receipt', true, 100, 25], ['on the dimmed part over the sheet', false, 10, 30]]) {
+        const page = await sheetOf(dev, 'City Trams');
+        if (shown) {
+          await unfold(page);
+          await see(page, 'Ticket');
+        }
+        await touchDrag(page, x, y, 300, 0);
+        // Leaving takes a moment to show, and nothing tells that it will not come.
+        await new Promise((done) => setTimeout(done, 500));
+        const at = await page.run('location.protocol');
+        expect(at === 'http:', `a swipe ${where} left the app`);
+        await finished(page);
+      }
+    });
+
+    await check('receipts one finger slides an enlarged receipt sideways', async () => {
+      // Enlarged before the receipt is opened, and after.
+      for (const early of [true, false]) {
+        const page = await sheetOf(dev, 'Pantry Lane');
+        const enlarge = () => page.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2.5 });
+        if (early) await enlarge();
+        await see(page, 'Photo');
+        if (!early) await enlarge();
+        // The page hears of its new scale, and the browser of what that changes, a frame or two on.
+        await page.run(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))`);
+        await touchDrag(page, 320, 400, -260, 0);
+        await page.until(`visualViewport.offsetLeft > 0`, `a receipt enlarged ${early ? 'before' : 'after'} it was opened to slide`);
+        await finished(page);
+      }
     });
 
     await check('receipts with reduced motion nothing moves by degrees', async () => {

@@ -161,7 +161,13 @@
       let at = list.findIndex((r) => r.id === opened);
       let removing = false;
       let current;
+      const sized = () => {
+        // A sheet shut from elsewhere takes the viewer with it, and close is never called.
+        if (!view.isConnected) return visualViewport.removeEventListener('resize', sized);
+        view.classList.toggle('enlarged', visualViewport.scale > 1.01);
+      };
       const close = () => {
+        visualViewport.removeEventListener('resize', sized);
         view.remove();
         panel.inert = false;
         redraw = null;
@@ -202,6 +208,8 @@
         }
         dots.replaceChildren(...list.map((_, i) => h(`i${i === at ? '.on' : ''}`)));
         $$('.rx-leaf', reel).forEach((leaf, i) => (leaf.inert = i !== at));
+        reel.classList.toggle('first', at === 0);
+        reel.classList.toggle('last', at === list.length - 1);
       }
 
       // A question asked about one receipt must not stand over another.
@@ -329,6 +337,8 @@
       fill();
       redraw = renew;
       view.focus();
+      visualViewport.addEventListener('resize', sized);
+      sized();
     }
 
     paint();
