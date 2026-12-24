@@ -149,7 +149,7 @@ var routeAnswers = map[string]routeAnswer{
 	"PUT /api/purchases/{id}/category":  {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/category", body: `{"categoryId":1}`}, {kind: "entry", path: "/api/purchases/{}/category", body: `{}`, bad: true}}},
 	"PUT /api/purchases/{id}/excluded":  {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/excluded", body: `{"excluded":true}`}, {kind: "entry", path: "/api/purchases/{}/excluded", body: `{}`, bad: true}}},
 	"PUT /api/purchases/{id}/note":      {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/note", body: `{"note":"` + walkerNote + `"}`}, {kind: "entry", path: "/api/purchases/{}/note", body: `{}`, bad: true}}},
-	"POST /api/purchases/{id}/receipts": {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts", body: "%PDF-1.4 walk"}, {kind: "entry", path: "/api/purchases/{}/receipts", body: "walk", bad: true}}},
+	"POST /api/purchases/{id}/receipts": {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts", body: "%PDF-1.4 walk %%EOF"}, {kind: "entry", path: "/api/purchases/{}/receipts", body: "walk", bad: true}}},
 	"GET /api/purchases/{id}/receipts/{receipt}": {reads: []string{"/api/purchases/{entry}/receipts/1", "/api/purchases/{entry}/receipts/2"}, probes: []probe{
 		{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}"},
 		{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}?download"},
@@ -277,7 +277,7 @@ var toolAnswers = map[string]toolAnswer{
 	"rename_card":                  {args: "last4 name", probes: []probe{toolProbe("card", `{"last4":"{}","name":"Probe"}`)}},
 	"set_purchase_note":            {uncalled: named, args: "note purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`)}},
 	"create_receipt_link":          {uncalled: named, args: "name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","name":"Probe"}`)}},
-	"attach_receipt":               {uncalled: named, args: "content kind name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2Fsaw==","kind":"pdf"}`)}},
+	"attach_receipt":               {uncalled: named, args: "content kind name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2FsayAlJUVPRg==","kind":"pdf"}`)}},
 	"remove_receipt":               {uncalled: named, args: "purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt}}`)}},
 	"refresh_from_bank":            {none: "takes nothing"},
 	"add_asset":                    {uncalled: ownAnswer, args: "amount currency exchange kind name price symbol units", none: "adds one's own"},
