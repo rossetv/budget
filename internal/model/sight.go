@@ -13,6 +13,9 @@ var ErrChanged = errors.New("it has changed since")
 const (
 	ProblemNotShared ProblemCode = "not-shared" // 409, an account made to count that not everyone sees
 	ProblemCounts    ProblemCode = "counts"     // 409, a member unticking someone on an account that counts
+	ProblemConflict  ProblemCode = "conflict"   // 409, a goal's refusal of a save sent with a token, with a sentence
+	ProblemUsed      ProblemCode = "used"       // 409, a token that holds another save
+	ProblemVoid      ProblemCode = "void"       // 409, a token that can save nothing any more
 	ProblemChanged   ProblemCode = "changed"    // 409, who sees it or whether it counts is not what the page showed
 )
 

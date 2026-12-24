@@ -71,7 +71,7 @@ func beforeReceipts(t *testing.T) (dir string) {
 	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	must(t, err)
 	before := &Store{dir: dir, db: old}
-	must(t, before.migrate(t.Context(), versions[:14]))
+	must(t, before.migrate(t.Context(), versions[:15]))
 	parked := `INSERT INTO parked (account, reference, merchant, content, credit, currency, amount, day, has_category, note, image, version, parked_at) VALUES `
 	for _, q := range []string{
 		`INSERT INTO connections (id, bank_country, bank_name, access_ends) VALUES (1, 'IE', 'Example Bank', 0)`,
@@ -120,7 +120,25 @@ func TestMigratingKeepsEveryReceiptOnItsPurchase(t *testing.T) {
 		"photo photo FFD8FFE0 Receipt 4 []1",
 	})
 	equal(t, rowsOf(t, s.db, `SELECT reference || ' ' || coalesce(note, '') FROM parked ORDER BY id`), []string{"a kept", "b ", "c no image"})
-	equal(t, count(t, s, `PRAGMA user_version`), 15)
+	equal(t, count(t, s, `PRAGMA user_version`), 16)
+}
+
+func TestMigratingReceiptsKeepsTheGoalsOfTheirPurchases(t *testing.T) {
+	t.Parallel()
+	dir := beforeReceipts(t)
+	old, err := sql.Open("sqlite", "file:"+filepath.Join(dir, databaseFile)+"?_pragma=foreign_keys(1)")
+	must(t, err)
+	_, err = old.Exec(`INSERT INTO goals (name, price, currency, added) VALUES ('Desk', 20000, 'EUR', 1), ('Tent', 9000, 'EUR', 2);
+		INSERT INTO goal_purchases (goal, account, key, left_out) VALUES (1, 'hash-main', 'photo', 1);
+		UPDATE parked SET goal = 2, goal_left_out = 1 WHERE reference = 'a'`)
+	must(t, err)
+	must(t, old.Close())
+
+	s := open(t, dir)
+	equal(t, rowsOf(t, s.db, `SELECT goal || ' ' || key || ' ' || left_out FROM goal_purchases`), []string{"1 photo 1"})
+	equal(t, rowsOf(t, s.db, `SELECT reference || ' ' || goal || ' ' || goal_left_out || ' ' || (SELECT hex(image) FROM receipts WHERE parked = parked.id)
+		FROM parked WHERE goal IS NOT NULL`), []string{"a 2 1 255044462D312E370A"})
+	equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE key = 'photo'`), 1)
 }
 
 func TestAReceiptsImageIsItsLastColumn(t *testing.T) {
@@ -138,18 +156,18 @@ func TestAMigrationThatWouldLoseAReceiptLeavesTheOldSchema(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := beforeReceipts(t)
-			changed := strings.Replace(versions[14], broken[0], broken[1], 1)
-			if changed == versions[14] {
+			changed := strings.Replace(versions[15], broken[0], broken[1], 1)
+			if changed == versions[15] {
 				t.Fatal("nothing was broken")
 			}
 			old, err := sql.Open("sqlite", "file:"+filepath.Join(dir, databaseFile)+"?_pragma=foreign_keys(1)")
 			must(t, err)
 			defer func() { _ = old.Close() }()
-			err = (&Store{dir: dir, db: old}).migrate(t.Context(), append(versions[:14:14], changed))
+			err = (&Store{dir: dir, db: old}).migrate(t.Context(), append(versions[:15:15], changed))
 			if err == nil || !strings.Contains(err.Error(), "CHECK constraint") {
 				t.Fatalf("the migration gave %v", err)
 			}
-			equal(t, rowsOf(t, old, `SELECT user_version FROM pragma_user_version`), []string{"14"})
+			equal(t, rowsOf(t, old, `SELECT user_version FROM pragma_user_version`), []string{"15"})
 			equal(t, rowsOf(t, old, `SELECT key || ' ' || hex(image) FROM receipts ORDER BY key`),
 				[]string{"other 0102", "pdf 255044462D312E340A", "photo FFD8FFE0"})
 			equal(t, rowsOf(t, old, `SELECT hex(image) FROM parked WHERE image IS NOT NULL ORDER BY id`),

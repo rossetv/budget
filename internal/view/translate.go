@@ -110,9 +110,11 @@ func (c conv) figures(f *model.PeriodFigures) *model.PeriodFigures {
 	}
 	out := *f
 	out.Budget, out.Spent, out.LeftOver = c.maybe(f.Budget), c.cents(f.Spent), c.maybe(f.LeftOver)
+	out.Saving = c.cents(f.Saving)
 	if n := f.Now; n != nil {
 		now := *n
 		now.Balance, now.BudgetLeft, now.Extra = c.cents(n.Balance), c.cents(n.BudgetLeft), c.cents(n.Extra)
+		now.Saved, now.NextBudget = c.cents(n.Saved), c.maybe(n.NextBudget)
 		if n.Expected != nil {
 			expected := *n.Expected
 			expected.Amount = c.cents(expected.Amount)

@@ -1172,19 +1172,20 @@
   function trackingPage(p) {
     const was = house.trackFrom;
     const today = view.page.today;
-    const input = h('input', {
-      type: 'date',
+    const input = kit.dateField({
       name: 'from',
       id: 'from',
-      max: today,
+      label: 'First day',
       value: was,
-      'aria-describedby': 'tracking-note',
+      say: weekdayDay,
+      empty: 'Choose a day',
+      about: () => ({ today, max: today }),
     });
-    const field = dayField('First day', input, 'Choose a day');
+    input.setAttribute('aria-describedby', 'tracking-note');
     const note = h('.note', { id: 'tracking-note', 'aria-live': 'polite', hidden: true });
     const all = h(
       'button.quiet.go',
-      { type: 'button', onclick: () => ((input.value = ''), field.paint(), p.changed(), input.focus()) },
+      { type: 'button', onclick: () => (input.set(''), p.changed(), input.focus()) },
       'Track everything instead',
     );
     const act = saveButton();
@@ -1228,7 +1229,7 @@
         if (failure.code === 'future') refuse(failure, form);
       }
     }
-    form.append(field.el, note, h('div', all));
+    form.append(kit.field('First day', input), note, h('div', all));
     p.changed();
     return page(
       'Tracking from',
@@ -1237,20 +1238,6 @@
     );
   }
 
-  // A day to pick, shown as written out. The real field lies over it, so a tap opens the phone's own picker.
-  function dayField(label, input, empty) {
-    const shown = h('span.shown');
-    const paint = () => {
-      shown.textContent = input.value ? weekdayDay(input.value) : empty;
-      shown.classList.toggle('blank', !input.value);
-    };
-    input.addEventListener('input', paint);
-    paint();
-    return {
-      paint,
-      el: h('.field.tall', h('label', h('b', label), h('span.date', shown, icons.calendar(), input))),
-    };
-  }
   const weekdayDay = (date) =>
     day(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -1498,16 +1485,18 @@
       return words;
     }
 
-    const input = h('input', {
-      type: 'date',
+    const input = kit.dateField({
       name: 'first',
       id: 'first',
+      label: 'Starts from',
       value: draft.first,
-      'aria-describedby': 'budget-note',
+      say: weekdayDay,
+      empty: mayBlank ? 'From the beginning' : 'Choose a day',
+      about: () => ({ today: view.page.today, clear: mayBlank && !!input.value }),
     });
+    input.setAttribute('aria-describedby', 'budget-note');
     note.id = 'budget-note';
     const first = input;
-    const field = dayField('Starts from', input, mayBlank ? 'From the beginning' : 'Choose a day');
     input.addEventListener('input', () => {
       draft.first = input.value;
       startsOn();
@@ -1690,7 +1679,7 @@
       'Remove this budget',
     );
     form.append(
-      field.el,
+      kit.field('Starts from', input),
       h(
         '.row',
         h(

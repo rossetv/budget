@@ -12,19 +12,23 @@ type money struct {
 	rules model.Rules
 	since model.Date // the first day of the oldest period in reach; empty without a limit
 	track model.Date // the tracking start; empty without one
+
+	person   int64 // who looks
+	accounts []model.Account
 }
 
 // within counts whole periods: one is in reach if any of its days is. A limit that reaches past everything
 // stored starts on its own first day.
-func within(l model.LookBack, r model.Rules, track model.Date) money {
-	if l == model.LookBackEverything {
-		return money{rules: r, track: track}
+func within(p model.Person, r model.Rules, l model.Ledger) money {
+	m := money{rules: r, track: l.Installation.TrackFrom, person: p.ID, accounts: l.Accounts}
+	if p.LookBack == model.LookBackEverything {
+		return m
 	}
-	first := firstDay(l, r.Today())
-	if ago := r.Ago(first); ago <= r.Oldest() {
-		first = r.Period(ago).First
+	m.since = firstDay(p.LookBack, r.Today())
+	if ago := r.Ago(m.since); ago <= r.Oldest() {
+		m.since = r.Period(ago).First
 	}
-	return money{rules: r, since: first, track: track}
+	return m
 }
 
 // cut says that the tracking start is where the periods end.

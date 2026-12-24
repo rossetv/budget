@@ -15,6 +15,8 @@ figures.
 | name an account or give it an icon | open it in Accounts and tap its name or icon; its owner only |
 | name a card | Your profile, **Cards**, the pencil; for the admin only |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
+| save up for something | Goals, **New goal**: a name and a price are enough |
+| buy what you saved for | open the goal, **Bought**, and pick the purchase |
 | change the budget, the people or the banks | Settings, for the admin only |
 
 ## Shares

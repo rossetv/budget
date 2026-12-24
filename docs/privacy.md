@@ -2,8 +2,8 @@
 
 ![Who sees what: everyone sees the shared budget; Alex's savings, shared with Sam, are seen by Alex and Sam; Sam's own account is seen by Sam, and the admin sees only its name; Sam's plan, shares and cash are seen by Sam; whoever runs the server can read everything](privacy.svg)
 
-A name or icon given to an account is seen only by those who see the account. The admin can also limit how far
-back each member sees.
+A name or icon given to an account is seen only by those who see the account. Everyone sees every goal. The name
+of a removed person stays in the history of goals. The admin can also limit how far back each member sees.
 
 | Someone you share a holding of shares with | |
 |---|---|
@@ -32,7 +32,7 @@ else.
 | `nationalbank.kz` | a date | daily, for exchange rates |
 | `www.alphavantage.co` | your key, tickers and ticker searches; never how many you hold, what you paid or who holds them | only with a price key |
 | your phone's push service | an encrypted alert, its time and size, a label that repeats for the same alert, and your site's address | only with alerts on |
-| Anthropic | whatever Claude reads for you: purchases, IBANs, balances, account and card names, your plan, your share purchases and sales | only if you connect Claude |
+| Anthropic | whatever Claude reads for you: purchases, IBANs, balances, account and card names, your plan, your share purchases and sales, goals | only if you connect Claude |
 
 Outgoing calls honour `HTTPS_PROXY`. If yours has an allow list, the push hosts are `*.push.apple.com`,
 `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `*.notify.windows.com`.

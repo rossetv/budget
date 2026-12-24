@@ -28,7 +28,10 @@ type sight struct {
 	me     model.Person
 	at     time.Time // in the person's time zone
 	money  money
-	rates  model.Rates // nil: no rate is known
+	// goalRules are money's own rules, for the goals in goalLedger, which was read with ledger.
+	goalRules  model.GoalRules
+	goalLedger model.GoalLedger
+	rates      model.Rates // nil: no rate is known
 	// earliest is the oldest day any entry read so far has; usedBefore the ways of the purchases the tracking
 	// start leaves out, each with its network when one of them says.
 	earliest   model.Date
@@ -133,13 +136,13 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 	if err != nil {
 		return nil, err
 	}
-	l, at, err := v.ledger(ctx)
+	l, goals, at, err := v.ledgers(ctx)
 	if err != nil {
 		return nil, err
 	}
 	days := v.rateDays(ctx, l, at)
 	seenByAdmin := adminsNames(l, people)
-	r := rules.NewWith(seenByAdmin, at, days)
+	r := rules.NewWithGoals(seenByAdmin, at, days, goals)
 	attached, err := v.store.Attachments(ctx)
 	if err != nil {
 		return nil, err
@@ -149,8 +152,9 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		return nil, err
 	}
 	s := &sight{ledger: l, cards: cards, attachments: attached, people: people, owners: owners, me: people[me], at: at, rates: v.fx,
-		money:      within(people[me].LookBack, r, l.Installation.TrackFrom),
+		money:      within(people[me], r, l),
 		categories: map[int64]model.Category{}, merchants: map[string]model.Merchant{},
+		goalRules: r, goalLedger: goals,
 		names: ownNames(l.Accounts, people[me].ID), visible: map[string]bool{}}
 	for _, a := range l.Accounts {
 		s.visible[a.Hash] = maySee(a, s.me.ID)
@@ -202,6 +206,19 @@ func (v *View) ledger(ctx context.Context) (model.Ledger, time.Time, error) {
 		return l, time.Time{}, err
 	}
 	return l, v.now().In(model.TimeZone(ctx)), nil
+}
+
+// ledgers is ledger with the goals', both of one moment.
+func (v *View) ledgers(ctx context.Context) (model.Ledger, model.GoalLedger, time.Time, error) {
+	if v.goals == nil {
+		l, at, err := v.ledger(ctx)
+		return l, model.GoalLedger{}, at, err
+	}
+	l, g, err := v.goals.ReadGoals(ctx)
+	if err != nil {
+		return l, g, time.Time{}, err
+	}
+	return l, g, v.now().In(model.TimeZone(ctx)), nil
 }
 
 func (s *sight) connection(id int64) (model.Connection, bool) {
@@ -412,9 +429,22 @@ func (s *sight) figures(sum model.PeriodSum) *model.PeriodFigures {
 		if s.state() == model.StateDisconnected {
 			now.Pace = nil
 		}
+		now.GoalsWaiting = s.goalsWaiting()
 		out.Now = &now
 	}
 	return out
+}
+
+// leftover is what this person is offered of the last period's leftover: nothing when that period is further
+// back than they may look.
+func (s *sight) leftover() *model.GoalLeftover { return offered(s.goalRules, s.money) }
+
+// goalsWaiting says that a leftover waits, or that Extra could pay for a goal.
+func (s *sight) goalsWaiting() bool {
+	return s.leftover() != nil || slices.ContainsFunc(s.goalLedger.Goals, func(g model.Goal) bool {
+		row, err := s.goalRules.Goal(g.ID) // ErrNotFound for a removed one
+		return err == nil && row.Ready
+	})
 }
 
 // owner is worked out anew each time, so that a way of paying that changes hands takes its earlier purchases along.

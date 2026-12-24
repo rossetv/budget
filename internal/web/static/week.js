@@ -18,6 +18,7 @@
     regular: draw('<path d="M4 10a6 6 0 0 1 10.6-3.8L16 7.6M16 3.8v3.8h-3.8M16 10a6 6 0 0 1-10.6 3.8L4 12.4M4 16.2v-3.8h3.8"></path>', 1.8),
     limits: draw('<path d="M3.5 5h13M3.5 10h8M3.5 15h11"></path>', 2),
     rules: draw('<path d="M3.5 6h9M10 3.2 12.8 6 10 8.8M3.5 14h13"></path>', 1.9),
+    flag: draw('<path d="M5.5 17V3.5M5.5 4h9l-2.2 3 2.2 3h-9"></path>', 1.8),
   });
 
   const bold = (text) => ({ strong: text });
@@ -408,7 +409,7 @@
   function pastWords(period) {
     const said = named(period);
     if (period.budget === null) return period.topUp ? said.noTopUp : said.noBudget;
-    if (period.leftOver === 0) return said.allSpent;
+    if (period.leftOver === 0) return period.saving ? 'Everything but what was saved was spent' : said.allSpent;
     if (period.leftOver < 0) return [bold(cash(-period.leftOver, false, period.ago)), said.overspent];
     return [bold(cash(period.leftOver, false, period.ago)), ' was left over'];
   }
@@ -450,10 +451,10 @@
     const next = dayCalled(period.next, after);
     const topUp = period.nextEvery ? period.nextTopUp : period.topUp;
     if (kind === 'spent') {
-      if (topUp) return `Everything is spent. The next top-up is ${on(period.next, after)}`;
-      return after === 'day'
-        ? 'Everything is spent'
-        : `Everything is spent. The new ${after} starts ${on(period.next, after)}`;
+      // What goals hold is still in the bank, so it has not been spent.
+      const spent = period.now.saved > 0 ? 'Everything but what is saved is spent' : 'Everything is spent';
+      if (topUp) return `${spent}. The next top-up is ${on(period.next, after)}`;
+      return after === 'day' ? spent : `${spent}. The new ${after} starts ${on(period.next, after)}`;
     }
     if (kind === 'new-period') return said.started;
     if (kind === 'budget-gone') return `${said.budget} is used up`;
@@ -504,9 +505,11 @@
   // The shares of the bar. The whole is what the week began with: its budget and the extra from before.
   function shares(period) {
     const budget = period.budget || 0;
-    if (view.ago) return [budget > 0 ? Math.min(100, (Math.max(0, period.spent) / budget) * 100) : 0, 0, 0];
+    // Goals can take the whole of a budget, and what is then spent of it is still over it.
+    const budgeted = budget > 0 || (period.budget !== null && !!period.saving);
+    if (view.ago) return [budgeted && period.spent > 0 ? Math.min(100, (period.spent / budget) * 100) : 0, 0, 0];
     const { budgetLeft, extra } = period.now;
-    const begun = budget + Math.max(0, extra + (budget ? Math.max(0, period.spent - budget) : 0));
+    const begun = budget + Math.max(0, extra + (budgeted ? Math.max(0, period.spent - budget) : 0));
     if (!begun) return [0, 0, 0];
     const left = (budgetLeft / begun) * 100;
     const extras = (Math.max(0, extra) / begun) * 100;
@@ -515,9 +518,10 @@
     return [Math.max(0, left) - owed, extras, owed];
   }
 
-  function rowsOfSplit(kind, said, still) {
-    if (split.kind === kind + said.budget) return;
-    split.kind = kind + said.budget;
+  function rowsOfSplit(kind, said, still, next) {
+    const key = [kind, said.budget, next].join();
+    if (split.kind === key) return;
+    split.kind = key;
     const row = (name, label) =>
       h(`div${name}`, h('dt', label), h('dd', h('span.n'), name ? null : h('span.of')));
     const rows = {
@@ -525,6 +529,7 @@
       budget: [row('', said.budget), row('.x', 'Extra')],
       extra: [row('.x', 'Extra')],
     }[kind];
+    if (next) rows.push(row('.due.next', next));
     split.replaceChildren(...rows);
     if (still) return;
     rows.forEach((el, i) =>
@@ -586,7 +591,12 @@
     vars(bar.children[1], { '--l': `${budget + due}%`, '--v': `${extra}%` });
     vars(bar.children[2], { '--l': `${budget}%`, '--v': `${due}%` });
     paintStill(past ? null : w.stillToCome);
-    rowsOfSplit(past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget', named(w), still);
+    const nextBudget = past ? undefined : w.now.nextBudget;
+    // A budget that ends in the middle of a period is followed by one of another length.
+    const unit = w.nextEvery || w.every;
+    const nextName = unit === 'day' ? 'Tomorrow’s budget' : `Next ${unit}’s budget`;
+    const kind = past ? 'past' : w.budget === null && !w.now.expected ? 'extra' : 'budget';
+    rowsOfSplit(kind, named(w), still, nextBudget !== undefined && nextName);
     const figures = $$('.n', split);
     if (past) roll(figures[0], round(w.budget || 0), still);
     else {
@@ -601,7 +611,8 @@
         // Longer figures, as in yen or past a thousand, still fit on one line on a phone.
         split.classList.toggle('tight', left.length + of.length > 13);
       }
-      roll(figures.at(-1), cash(w.now.extra), still);
+      roll($('.x .n', split), cash(w.now.extra), still);
+      if (nextBudget !== undefined) roll($('.next .n', split), cash(nextBudget), still);
     }
 
     warn(still);
@@ -746,8 +757,20 @@
   function account(box = corner, bare = false) {
     const person = me();
     const key = JSON.stringify(person);
-    if (box.key === key) return;
-    box.key = key;
+    if (box.key !== key) {
+      box.key = key;
+      drawAccount(box, person, bare);
+    }
+    // Apart from the rebuild: what waits changes while the person stays the same.
+    const waiting = !!view.page.period?.now?.goalsWaiting;
+    box.classList.toggle('waiting', waiting);
+    $('.me', box).setAttribute('aria-label', waiting ? 'Your menu, goals waiting' : 'Your menu');
+    const item = $('.goals', box);
+    if (waiting) item.setAttribute('aria-label', 'Goals, waiting');
+    else item.removeAttribute('aria-label');
+  }
+
+  function drawAccount(box, person, bare) {
     const go = (page) => () => budget.push(page);
     box.replaceChildren(
       h(
@@ -755,7 +778,6 @@
         {
           'aria-haspopup': 'menu',
           'aria-expanded': 'false',
-          'aria-label': 'Your menu',
           onclick: (e) => menu($('.menu', box).hidden, !e.detail),
         },
         face(person),
@@ -764,6 +786,7 @@
         '.menu',
         { role: 'menu', tabindex: '-1', hidden: true },
         h('button', { role: 'menuitem', onclick: go('plan') }, icons.calendar(), 'Plan'),
+        h('button.goals', { role: 'menuitem', onclick: go('goals') }, icons.flag(), 'Goals'),
         h('hr', { role: 'separator' }),
         !bare && [
           h('button', { role: 'menuitem', onclick: go('trends') }, icons.trends(), 'Trends'),

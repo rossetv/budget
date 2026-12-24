@@ -29,6 +29,7 @@ import (
 	"github.com/rossetv/budget/internal/fx"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/prices"
+	"github.com/rossetv/budget/internal/rules"
 	"github.com/rossetv/budget/internal/store"
 )
 
@@ -495,3 +496,112 @@ func TestThePriceKeyIsNeverInAnAnswerTheLogOrACopyOfTheData(t *testing.T) {
 
 // noKeys drops the new entries SaveRead names, for a test that needs only its error.
 func noKeys(_ []model.EntryKey, err error) error { return err }
+
+// savingHousehold has bought something every week since the start of 2020 at the latest, and has a goal that
+// was to save 1 of each week's 200 from then on.
+func savingHousehold(ctx context.Context, s *store.Store) error {
+	if _, err := s.Claim(ctx, alex); err != nil {
+		return err
+	}
+	main := model.Account{Hash: "main", UID: "uid-main", Holder: "Alex Example", Name: "Main", Kind: model.AccountCurrent,
+		IBAN: "IE29AIBK93115212345678", Currency: "EUR", State: model.AccountOpen}
+	id, err := s.SaveApproval(ctx, 0, model.BankID{Country: "IE", Name: "Example Bank"},
+		model.Session{ID: "approval", ValidUntil: time.Now().AddDate(0, 3, 0), Accounts: []model.Account{main}})
+	if err != nil {
+		return err
+	}
+	if err := s.Count(ctx, model.CountChoice{Accounts: []string{"main"}}, func(model.Ledger) model.Kept { return model.Kept{} }); err != nil {
+		return err
+	}
+	l, err := s.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	if err := noKeys(s.SaveRead(ctx, model.Read{Connection: id, At: time.Now(), Accounts: []model.AccountRead{{
+		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 500000},
+		Entries: []model.Entry{{Account: "main", Reference: "first", Status: model.StatusBooked, Amount: 100, Currency: "EUR",
+			Kind: model.EntryCard, BookingDate: "2020-01-06", Creditor: model.Party{Name: "Corner Grocer"}}},
+	}}})); err != nil {
+		return err
+	}
+	if err := s.ChangeBudgets(ctx, func(model.Ledger) (model.BudgetPlan, error) {
+		return model.BudgetPlan{Budgets: []model.BudgetItem{{Budget: model.Budget{Amount: 20000, Currency: "EUR", Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}}}, nil
+	}); err != nil {
+		return err
+	}
+	_, err = s.ChangeGoals(ctx, func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{
+			Add:   &model.Goal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: 10000000}, Currency: "EUR", Added: time.Now()},
+			Rates: []model.GoalRate{{From: "2020-01-06", Amount: 100, Every: model.Weekly}},
+		}, nil
+	})
+	return err
+}
+
+func TestTheWeeksGoalsSavedWhileTheAppWasOffAreRecordedAtStartAndOnlyOnce(t *testing.T) {
+	signIn(t)
+	dir := t.TempDir()
+	withStore(t, dir, savingHousehold)
+	recorded := func() (g model.GoalLedger) {
+		withStore(t, dir, func(ctx context.Context, s *store.Store) error {
+			var err error
+			_, g, err = s.ReadGoals(ctx)
+			return err
+		})
+		return g
+	}
+	if g := recorded(); len(g.Settled) != 0 {
+		t.Fatalf("%d weeks recorded before the app ran", len(g.Settled))
+	}
+	run := func() {
+		a := startApp(t, dir)
+		if err := a.stop(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	first := recorded()
+	// The first week of 2020 to the current one.
+	if len(first.Settled) < 300 || len(first.Moves) != len(first.Settled) || first.Settled[0].First != "2020-01-06" {
+		t.Fatalf("%d weeks and %d moves recorded", len(first.Settled), len(first.Moves))
+	}
+	run()
+	if again := recorded(); len(again.Settled) != len(first.Settled) || len(again.Moves) != len(first.Moves) {
+		t.Errorf("a second start leaves %d weeks and %d moves", len(again.Settled), len(again.Moves))
+	}
+}
+
+func TestSavingIsRecordedWhileTheAppRunsWithNobodyLooking(t *testing.T) {
+	t.Parallel()
+	s, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := savingHousehold(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	// Only now, so that nothing is recorded yet: what was due is left for the loop.
+	s.SettleGoalsWith(func(now time.Time, l model.Ledger, g model.GoalLedger) model.GoalWrites {
+		return rules.NewWithGoals(l, now, nil, g).Due()
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		keepGoalsPinned(ctx, s, time.Millisecond, slog.New(slog.DiscardHandler))
+	}()
+	defer func() { cancel(); <-ended }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		_, g, err := s.ReadGoals(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Settled) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no period was recorded")
+		}
+	}
+}

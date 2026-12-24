@@ -75,6 +75,17 @@
   const writePrice = (micros) => writeNumber(micros / 1e6, 6, { least: 2 });
   const writeUnits = (units) => writeNumber(units / 1e8, 8);
 
+  // A day that has come, picked in the calendar.
+  const dayField = (label, value, more) =>
+    kit.dateField({
+      label,
+      value,
+      say: (of) => day(of, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+      empty: 'Choose a day',
+      about: () => ({ today: today(), max: today(), clear: false }),
+      ...more,
+    });
+
   function wrong(input, said) {
     const holder = input.closest('.field');
     holder.querySelector('.wrong')?.remove();
@@ -267,7 +278,7 @@
     const key = dating ? dateKey(holding) : `${kind}:${holding.asset.id}`;
     const url = `/api/assets/${holding.asset.id}/moves`;
     const { decimals, name } = sums(holding);
-    const date = h('input.mv-day', { type: 'date', name: 'day', value: move?.day || (dating ? '' : today()), max: today() });
+    const date = dayField('Day', move?.day || (dating ? '' : today()), { name: 'day' });
     const units = numberInput('units', move ? writeUnits(move.units) : dating ? writeUnits(holding.own.undated) : '');
     const fee = numberInput('fee', move?.fee ? writeNumber(move.fee / 10 ** decimals, decimals, { least: decimals }) : '', {
       placeholder: 'Optional',
@@ -364,11 +375,9 @@
       button,
     );
     price.addEventListener('input', () => (own = true));
-    const dayChanged = () => {
+    date.addEventListener('input', () => {
       if (!price.value) own = false;
-    };
-    date.addEventListener('input', dayChanged);
-    date.addEventListener('change', dayChanged);
+    });
     const update = (e) => {
       if (e.target !== price) fill();
       summed.touch();
@@ -394,7 +403,6 @@
     });
     const show = (next) => {
       holding = next;
-      date.max = today();
       if (line) line.textContent = undatedLine(holding.own);
       fill();
       summed.again();
@@ -487,7 +495,7 @@
     const url = `/api/assets/${holding.asset.id}/moves`;
     const rows = [];
     const list = h('.mv-rows');
-    const dayOf = (row) => (row.date.type === 'date' ? row.date.value : readDay(row.date.value.trim())?.day || '');
+    const dayOf = (row) => (row.date.type === 'text' ? readDay(row.date.value.trim())?.day || '' : row.date.value);
 
     // A price that was filled in says which day it is of.
     const fill = (row) => {
@@ -539,7 +547,9 @@
 
     function label() {
       rows.forEach((row, i) => {
-        row.date.setAttribute('aria-label', `Day, row ${i + 1}`);
+        const { type, value } = row.date;
+        const said = type === 'text' ? '' : `, ${value ? day(value, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Choose a day'}`;
+        row.date.setAttribute('aria-label', `Day, row ${i + 1}${said}`);
         row.units.setAttribute('aria-label', `How many, row ${i + 1}`);
         row.price.setAttribute('aria-label', `Price of one, row ${i + 1}`);
         row.out.setAttribute('aria-label', `Take out row ${i + 1}`);
@@ -581,9 +591,7 @@
         if (!whole) [, units, price = ''] = cells;
         if (read?.twoWays) row.twoWays = { text, day: read.day };
       }
-      row.date = typedDay
-        ? h('input', { type: 'text', autocomplete: 'off', value: typedDay })
-        : h('input', { type: 'date', value: date, max: today() });
+      row.date = typedDay ? h('input', { type: 'text', autocomplete: 'off', value: typedDay }) : picker(date);
       row.units = numberInput(false, units);
       row.price = numberInput(false, price);
       row.own = !!price;
@@ -618,20 +626,35 @@
         if (!row.price.value) row.own = false;
         fill(row);
       };
-      row.date.addEventListener('input', changed);
-      row.date.addEventListener('change', () => {
-        changed();
-        // A day that can now be read goes back to the picker.
-        const read = row.date.type === 'text' && readDay(row.date.value.trim());
-        if (!read) return;
-        row.date.type = 'date';
-        row.date.max = today();
-        row.date.value = read.day;
-      });
+      function picker(value) {
+        const field = dayField('Day', value);
+        field.addEventListener('input', () => {
+          changed();
+          label();
+        });
+        return field;
+      }
+      if (typedDay) {
+        const typed = row.date;
+        typed.addEventListener('input', changed);
+        typed.addEventListener('change', () => {
+          changed();
+          // A day that can now be read goes back to the calendar.
+          const read = readDay(typed.value.trim());
+          if (!read) return;
+          const focused = document.activeElement === typed;
+          row.date = picker(read.day);
+          typed.replaceWith(row.date);
+          label();
+          if (focused) row.date.focus();
+        });
+      }
       row.el.addEventListener('change', () => check(row));
-      row.el.addEventListener('input', () => {
+      row.el.addEventListener('input', (e) => {
         mark(row);
         row.known.hidden = true;
+        // A pick in the calendar is no change event.
+        if (e.target === row.date && e.target.type !== 'text') check(row);
       });
       rows.push(row);
       list.append(row.el);
@@ -791,7 +814,6 @@
     });
     const show = (next) => {
       holding = next;
-      for (const row of rows) if (row.date.type === 'date') row.date.max = today();
       if (!rows.length) newRow({ date: today() });
       for (const row of rows) fill(row);
       label();
@@ -938,7 +960,7 @@
     const typed = holding.own.count;
     const moved = holding.own.moves.length > 0;
     const url = `/api/assets/${holding.asset.id}/count`;
-    const date = h('input.mv-day', { type: 'date', name: 'day', value: typed?.day || today(), max: today() });
+    const date = dayField('On this day', typed?.day || today(), { name: 'day' });
     const units = numberInput('units', typed ? writeUnits(typed.units) : '');
     const none = moved ? 'Enter how many you had, or zero.' : 'Enter how many you had, more than zero.';
 

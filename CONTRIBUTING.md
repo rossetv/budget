@@ -16,7 +16,7 @@ in the [contract](docs/contract.md), a reference to look things up in.
 |---|---|
 | `go run ./cmd/dev` | runs the app on http://127.0.0.1:8080 with a pretend bank; `-state x` lists what else it can show |
 | `make check` | secret scan, gofmt, vet, lint and tests |
-| `make browser` | opens the app in headless Chrome, on a phone and a computer, light and dark |
+| `make browser` | walks what can become of a goal's save, then opens the app in headless Chrome, on a phone and a computer, light and dark |
 | `make hooks` | runs `make check` and the secret scan before each push |
 
 You need Go 1.27.5, with `gitleaks` and `golangci-lint` on your `PATH`.

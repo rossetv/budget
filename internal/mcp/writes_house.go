@@ -125,6 +125,8 @@ type budgetWould struct {
 	before  []budgetRow
 	same    bool // the budget already has those values, so there is no outlook
 	outlook model.BudgetOutlook
+	// currency is that of the budgets' amounts.
+	currency model.Currency
 }
 
 func (t *tools) budgetWould(ctx context.Context, in budgetIn) (budgetWould, error) {
@@ -136,7 +138,7 @@ func (t *tools) budgetWould(ctx context.Context, in budgetIn) (budgetWould, erro
 	if err != nil {
 		return w, err
 	}
-	w.before = []budgetRow{}
+	w.before, w.currency = []budgetRow{}, cur
 	for _, e := range entries {
 		w.before = append(w.before, budgetRowOf(e))
 	}

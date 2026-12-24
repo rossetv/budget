@@ -731,3 +731,42 @@ func TestPairsOfTwoAccountsNeverCross(t *testing.T) {
 	equal(t, receiptIDs(receiptsOn(t, s, of(main, "BOOK"))), onMain)
 	equal(t, receiptIDs(receiptsOn(t, s, of(savings, "BOOK"))), onSavings)
 }
+
+func TestAGoalsPurchaseReachesTheBookedEntryListedBesideIt(t *testing.T) {
+	t.Parallel()
+	for name, booked := range map[string]model.Entry{
+		"its twin":           pairBooked,
+		"one with a tip":     spent("final", "Harbour Grill", 2200, "Dinner"),
+		"under another name": spent("final", "Quay Kitchen", 2000, "Dinner"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, pairHold)
+			read(t, s, id, pairHold, booked)
+			must(t, s.SetNote(t.Context(), entryKeyed(t, s, "final").ID(), "booked"))
+			// Its note finds no room, so what is left of the hold is set aside, without the goal.
+			must(t, s.SetNote(t.Context(), holdOf(t, s).ID(), "hold"))
+			bought(t, s, holdOf(t, s))
+
+			readAfter(t, s, id, 1, booked)
+			readAfter(t, s, id, 8, booked)
+			tiedTo(t, s, entryKeyed(t, s, "final"))
+			equal(t, rowsOf(t, s.db, `SELECT note || ' ' || (goal IS NULL) FROM parked`), []string{"hold 1"})
+		})
+	}
+}
+
+func TestAGoalIsFreeOnceItsPurchaseIsSetAside(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, pairHold)
+	threeOn(t, s, holdOf(t, s))
+	bought(t, s, holdOf(t, s))
+
+	readAfter(t, s, id, 1)
+	equal(t, goals(t, s).Goals[0].PaidFrom, main)
+	readAfter(t, s, id, 16)
+	equal(t, goals(t, s).Goals[0].PaidFrom, "")
+	equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 3)
+}

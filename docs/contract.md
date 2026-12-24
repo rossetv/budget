@@ -2,7 +2,7 @@
 
 For whoever changes one part of the app without reading the others. The types are in
 [internal/model](../internal/model): `page.go` is the JSON, `ports.go` the interfaces, `bank.go` and
-`people.go`, `budget.go` and `own.go` what is stored and how accounts are told apart, `sight.go`, `assets.go`,
+`people.go`, `budget.go`, `goals.go` and `own.go` what is stored and how accounts are told apart, `sight.go`, `assets.go`,
 `prices.go` and `plans.go` what is private and the `view_*.go` files their pages. This page holds only what
 types cannot say.
 
@@ -73,7 +73,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/categories` | site | person | `CategoryInput`, with `income` for a category of money in | 204; 400 `bad-request` with field `name` or `icon`; 409 `name-taken` |
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
 | `GET /api/categories/{id}/uses` | site | person | | `CategoryUses`: the purchases in it that the person may see (`limited` when their look-back may hide more), whether it has a limit, and its number of rules; 404 |
-| `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised; its limit and its rules go |
+| `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised, and goals lose it; its limit and its rules go |
 | `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
 | `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
 | `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
@@ -126,6 +126,17 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with `paid` true and no `amount`; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
 | `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
+| `GET /api/goals` | site | person | | `GoalsPage` |
+| `POST /api/goals` | site | person | `NewGoal` | `GoalChange`; 400 with field `name`, `price`, `target`, `category`, `note`, `owners`, `saving`, `first` or `token`; 409, also `used` or `void` for its `token` |
+| `POST /api/goals/plan` | site | person | `GoalPlanAsk` | `GoalSuggestion`: the category the name says, and ways to save for it; nothing changes. 400 with field `name`, `price`, `target` or `amount` |
+| `POST /api/goals/settle` | site | person | `{"token"}` | `GoalTry`: what the token came to, made void if it was not known; 400 with field `token` |
+| `PUT /api/goals/{id}` | site | person | `GoalEdit` | `GoalChange`; 400 with the field at fault; 404; 409, also `changed` when the details are no longer as `was`; `used` or `void` for a `token` |
+| `PUT /api/goals/{id}/saving` | site | person | `GoalSavingInput` | `GoalChange`; 400 with field `amount` or `target`; 404; 409, also `changed` when the target or the saving is no longer as `was`; `used` or `void` for a `token` |
+| `GET /api/goals/{id}/moves` | site | person | | `GoalHistory`, all the person may see of it; 404 |
+| `POST /api/goals/{id}/moves` | site | person | `GoalMoneyInput` | `GoalChange`; 400 with field `kind`, `amount` or `token`; 404; 409, also `used` or `void` for its `token` |
+| `GET /api/goals/{id}/purchases` | site | person | | `PurchaseList` of what the goal can be marked bought as; 404; 409 |
+| `PUT /api/goals/{id}/bought` | site | person | `GoalBoughtInput`, its `purchase` an id or null | `GoalChange`; 404, also for a purchase that cannot be picked; 409, also `changed` when it was bought or has another purchase since `was`; `used` or `void` for a `token` |
+| `DELETE /api/goals/{id}` | site | person | `GoalRemoval`, or no body | `GoalChange`; 404; 409 `changed` when it no longer holds what `was` says; `used` or `void` for a `token` |
 | `PUT /api/push` | site | person | `{endpoint, keys: {p256dh, auth}, kinds: [1..6]}` | 204, saves this device for the person; 400 with field `endpoint` (only Apple's, Google's, Mozilla's or Windows' push service is accepted), `keys` or `kinds` |
 | `DELETE /api/push` | site | person | `{"endpoint"}` | 204 |
 | `POST /api/push/check` | site | person | `{"endpoint"}` | whether the device is this person's and the server key still matches |
@@ -146,20 +157,26 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Everything else that begins with `/drop` is a 404, with any method. That and an unknown token are answered with the body unread. A file has 30 seconds to arrive, eight arrive at once, and one at a time over each link. The person must then still be able to change the purchase, or the link is as if unknown. Neither the token, what follows `/drop` nor any header is logged.
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
+- A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, a
+  price that is already saved, no room to save each period, no leftover waiting, already bought, a purchase that
+  is another goal's or that the person may not see, a goal in another currency than the budget. To a save sent
+  with a token the refusal is a `Problem` with code `conflict` and the sentence in `message`.
 - The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:
   a category or note changes that entry only, and `excluded` answers 404.
 - What a person may not see answers as something that does not exist, on every path that takes an id.
 - A member removed (`DELETE /api/people/{id}`) takes their plan and the things they kept by hand. Their
   accounts go back to the admin: one that counts stays as it is, the others lose the notes, receipts and
-  categories on their entries, and the names and icons their owner gave them.
+  categories on their entries, and the names and icons their owner gave them. Goals and the money in them stay:
+  one left with no owner is the admin's, and its history keeps the name.
 - The insights figures are the household's, without who paid, and each purchase listed carries its `id`; `/api/insights/day` answers 403 `out-of-reach` for a day before the person's look-back, as `Period` does.
 - A place with no merchant name has the key `NO-MERCHANT` and an empty name; `/api/insights/purchases?place=NO-MERCHANT` lists its purchases.
 - A week in the insights is the budget period while the budget runs by the week, else Monday to Sunday.
+- Every budget in the insights and in `Trends` is less what goals saved from it, and that of a period to come less what they will save, so a period has the budget the main page gives it.
 - An insights range is in one currency: the person's own when every day of it that they may see has a rate, else the account's. The day sheet is in its week's currency, and `recap.currency` is the account's where a day of that week has no rate. `hero.over` is what was spent beyond the budget, else null. For a week of a weekly budget the hero's figures are the week page's own. A person who may see only the current period gets no recap, streak, trend or change; `streak.edge` is set for a person with a look-back limit whose run has no over-budget week and reached the start of what they may count, whatever is stored before it.
 - `/api/insights/day` gives an empty day, with no budget, for a day the person may see that is before the oldest stored period.
 - `{first}` is a budget's first day, `2027-01-04`, or `beginning` (`BudgetBeginning`) for the one that has none.
 - Until there is an admin, every other path under `/api` answers 409 `setup`, and `/` leads to `/setup`.
-- Every other error under `/api` is a `Problem`, but for a refused plan line and `excluded` on a locked row, which are sentences as text. After a 204 the page reads again what it shows.
+- Every other error under `/api` is a `Problem`, but for a refused plan line, `excluded` on a locked row and a goal's refusal of a request without a token, which are sentences as text. After a 204 the page reads again what it shows.
 - The three `viewers` paths take the whole list of who is ticked, and in `was` who saw the thing when the page
   was drawn; everyone else in the household sees an account that counts. For an account, `counted` says whether
   it counted then. When either is no longer so, nothing is saved and the answer is 409 `changed`: read it again
@@ -243,6 +260,13 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 
 ## Who sees what
 
+- Goals are the household's: every member sees each one and may do everything to it. The look-back limits a
+  goal's history, the day it was bought, its purchase (also which can be picked) and the offer of a leftover.
+  Of a purchase they may not see they are told only that there is one (`purchaseHidden`), and can neither
+  replace it nor take it off. A person with no limit can, also when it lies before the tracking start, but not
+  when its account has stopped counting and they may not see it; the account's owner then always can, whatever
+  their limit, and who it is shared with by name can from the day their limit starts. All this holds too while the
+  bank has dropped a pending purchase that may still be booked. What a goal holds is always whole.
 - Every account and thing kept by hand has one owner. An account is the admin's when its bank is linked. The
   admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), which unticks
   everyone; its notes, receipts and categories go with it. Settings then tells the admin its name, whether it
@@ -366,6 +390,103 @@ at most 14 days; not for a day before the line was made or last changed in direc
 or by hand. It names only the month for a line due in a month, and no amount or account. It is
 sent from 09:00 to 21:59 in the person's time zone.
 
+## Goals
+
+A goal is a thing the household saves up for: a name, a price, one or more owners and, if wanted, a target day, a
+spending category and a note. Saved money is a mark on the balance: nothing moves at a bank. What a goal holds
+is the sum of its moves, which are only ever added; a removed goal is kept, and shown nowhere.
+
+- A goal saves nothing until somebody sets an amount each period. That amount, every change to it, a pause and a
+  resume hold from the next period: the first to begin after the day it was set, also where a change of budget since
+  has moved that day. A period saves once, when it has begun and its budget is known: the goals
+  take in the order they were added, each no more than it still needs, and all together no more than the budget.
+  A period with no known budget saves nothing, and what one saved never changes.
+- The budget that amounts, rooms and finishes go by, called the next one below, is that of the first period to come
+  that goals can still save from: it begins after the days already saved for, within some ten years, and its budget
+  is known. A matched budget is taken to bring what the last transfer did, and is not known where no transfer has
+  come. A goal's finish counts from the first period its own amount holds in, the current one while its transfer can
+  still come. Only `nextBudget` is always of the very next period.
+- A new or changed amount is cut to what the other goals leave of the next budget and to what the goal still
+  needs. While the current period's transfer can still come, the others first take what that period saves for them.
+  A budget lowered since never stops a saving being lowered: a goal that is saving can also be set to what
+  the next period takes for it, and one it takes nothing for can still be set lower. When the budget's period
+  changes, say from weeks to months, amounts are converted to the same pace.
+- A target day that has passed cannot be set, nor an amount be worked out from it (400 `target`); one that has
+  passed since it was set stays.
+- A goal that has its price, however it came by it, is paused from the next period with its amount remembered, so
+  that saving starts again only when somebody resumes it.
+- A goal set to save that the next period has nothing left for, as when the budget is lowered, or that has no
+  budget to save from, is `no-room`, with no finish.
+- The store records what is due before and after a bank read, an approval, a change of the zone goals go by or a
+  change to goals; the app also does at its start and every 10 minutes. A change of budgets records
+  what was due under the old ones first, and afterwards saves only for a period that begins that day. One that it
+  sets to begin that day saves at once, by what was set earlier that day too. Days to come of a period that saved
+  nothing are free for the new periods, and those of one that saved something are not: goals save again from the
+  first period that begins after them.
+- Periods begin for goals by the admin's chosen time zone, else that of the admin's last device, else UTC.
+- Money is put in only from Extra and only up to the price, and taken out up to what the goal holds; both count
+  at once. The last period's leftover is offered once, to any one goal.
+- Marking a goal bought releases what it holds and stops its saving. The purchase picked for it, at once or
+  later, is left out of the budget, can be counted again like any other, and belongs to one goal at most. When
+  another or none is picked in its place it counts again, unless a person had left it out themselves.
+  Removing a goal returns what it holds to Extra and leaves its purchase out.
+- A goal keeps the currency it was added in. While the budget is in another, it counts in no figure and can only
+  be removed.
+- Every save of a goal takes a `token` of the caller's own, 16 to 200 characters, new for each save. A new goal and a
+  move need one; the others may leave it out, and are then guarded by `was` alone. It comes to one of two ends, and
+  stays there:
+  - `held`: its save is stored. The same request sent again stores nothing and is answered with `replay`; another
+    request with it is 409 `used`. Both carry `stored`, what the token's own save stored: its
+    `kind`, the goal, and the amount moved or the saving set, with the first day of the period
+    it starts with: while that is to come, the first the goals can save from.
+  - `void`: it saved nothing and never will, as its save was refused or was settled before it came. A save sent
+    with it is 409 `void`.
+
+  Success, refusal and settling all name the `token` and its `state`. Any other answer, or none, says nothing of
+  the save: `POST /api/goals/settle` does, and no copy still on its way can store anything after it has said
+  `void`. A void token is forgotten after 30 days.
+- `GoalEdit` says in `was` what the person was shown, its price as shown. A change of saving, a marking as bought
+  and a removal may too, their amounts in the budget's currency (the row's `own`, or the row's figures without
+  one); without `was` they compare nothing. When it is no longer so, the answer is 409 `changed` and nothing is
+  written: read the goals again. A request for what is there already, as a retry is, succeeds all the same; a goal
+  already removed is 404.
+- A row's `history` is its 40 latest entries, and `moreHistory` says that there are older ones. A `saved` entry
+  has in `every` the length of the period it was saved from, `day`, `week` or `month`, though the budget's may
+  have changed since.
+- Amounts to start from are `presets`, a list of `{kind, amount}` with `kind` `easy`, `balanced` or `fast`. A row
+  has them for its own room and what it still needs, the page for a new goal of any price, and `GoalSuggestion`
+  as its `options` with a `kind`, for the price asked. They are a quarter, a half and three quarters of what is
+  usually left, or of a fifth of the budget with nothing to go by, in whole units and never more than the room.
+  What is usually left is the middle of up to 12 past periods, each with what goals saved from it added back, at
+  the pace of the coming period's length. So taking one of these amounts does not change them, and a goal and a
+  new one that need as much are offered the same where both have the room. `balanced` takes at least two periods
+  and `easy` three, so something cheap can have fewer than three. A row's list is empty when the goal is bought
+  or done, there is no room or budget, or it is in another currency.
+- A goal that finishes more than five years off is offered an amount in `nearer`: what meets its target, else the
+  balanced preset, else the least that finishes within five years.
+- In another currency than the budget's, a typed amount is divided by the day's `rate` and a shown one multiplied
+  by it, each rounded half away from zero. An amount equal to a figure as shown, such as the room, what a goal
+  still needs or the leftover, means that figure. `GoalsPage` and its rows then carry `own`, the figures in the
+  budget's currency, from which the page works out finishes and offered amounts as the server does.
+- `NewGoal`, `GoalEdit`, `GoalSavingInput` and `GoalMoneyInput` may name in `currency` the code their amounts were
+  typed in. If they would be read in another by now, because a rate has come or gone or the person chose anew, the
+  answer is 409 `changed` and nothing is written; a request without it is read as it comes.
+
+On the site, Goals is in the account menu, after Plan. A dot there and on the picture
+(`goalsWaiting`) shows that a leftover waits or that Extra could pay for a goal. The Goals page lists the goals
+by how soon they will be reached (within about a year, later, done), and a goal opens on its own sheet with its
+planner, history and actions. On the main page, "Next week's budget" (or month's, or day's) shows while goals
+make the next one differ from this one's.
+
+Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,
+`mark_goal_bought` and `remove_goal`, with the page's rules and rights. It is told to ask before marking a goal
+bought or removing one, that neither can be undone, and that a refused call spends its token. `change_goal`, `set_goal_saving`, `mark_goal_bought` and `remove_goal` refuse a call
+without `was`, what `list_goals` showed of what they change, except `mark_goal_bought` with only an id, which
+changes nothing. An answer to a change of saving says what is saved each period and from when, the finish
+(the earliest there is, when the target cannot be met; both count a period that waits for its transfer) and what can be spent of the next period's budget; the
+change answers carry `next`, `budget` and `nextBudget`. `list_goals` gives `visibleFrom`, how far back a person
+with a look-back limit sees. Goal amounts carry no `inAccount`.
+
 ## Claude and accounts
 
 `list_accounts`, `list_account_transactions`, `find_ticker`, `add_asset`, `change_asset`, `remove_asset`,
@@ -442,13 +563,13 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 ## Categories and merchants
 
 - A category is a name of 1 to 30 characters and one of `CategoryIcons`, on the spending list or, with `income`, the income list (`DefaultCategories` holds only spending categories; the income ones, Budget allowance, Salary, Interest, Gifts and Other income, are added by a store migration, under a suffixed name such as `Salary (income)` where the plain one was taken). Names are unique across both lists. The category a matched top-up takes has `allowance`. A payer remembers an income category as a shop remembers a spending one. A new database starts with `DefaultCategories` (ids 1 to 12). People may rename, repicture and remove any of them and add others; the first twelve ids are never given again. Any person changes the list; it is the household's.
-- A removed category leaves the purchases and merchants that had it without one; the store clears them with `ON DELETE SET NULL`. Its limit and its rules are deleted with it. Nothing comes back when a category of the same name is added.
+- A removed category leaves the purchases, merchants and goals that had it without one; the store clears them with `ON DELETE SET NULL`. Its limit and its rules are deleted with it. Nothing comes back when a category of the same name is added.
 - A purchase's category is its own pick (`Entry.Category`, nil for none, a pointer to 0 for uncategorised), else the category remembered for its merchant (`Merchants`), else uncategorised. `Purchase.Category` and `CategoryID` are the result.
 - A pick on a purchase becomes its merchant's remembered category, for purchases first received afterwards. Setting it, by a pick or as the merchant's default, first pins every purchase of that merchant already there to the category it shows, so nothing already there changes.
 - A merchant is keyed by `MerchantKey` of the shop name `view` shows (`Purchase.Merchant`): case and spacing are ignored. Its rule holds a custom name (`Purchase.Name` when set, otherwise the bank's) and a default category. `Profile`, `Settings` and `PeriodPage` carry `Categories` for the pickers. A `Purchase` carries `note` (empty when none) and `receipts`, oldest first, each `{id, name, kind, size, day, by, address}`: `kind` is `photo`, `pdf` or empty, `size` the bytes of the file as sent (as stored, for one from before receipts could be several), `by` `you`, `Claude` or a person's name, and `day` and `by` empty when not known. `categorySet` says who set the category shown: `person`, `claude`, `rule`, `frozen` (pinned for the merchant), `shop` (the shop's or payer's default shows) or `none`. A purchase with its own category row reads that row's setter, even when its category does not fit the flow and none shows; with no own row it reads `shop` or `none`, and a top-up reads `none` even while the allowance category shows. It has no `ownCategory` or `merchantCategoryId`.
-- A pending purchase's category, note and receipts follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read with the same bank reference, direction and currency within seven days, whatever its amount; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads. A booked entry that arrives while the hold is still listed, and could be it, is remembered with it. Where a hold still listed and a new booked entry are each other's only exact twin, the booked one gets what the hold has at once. When the hold leaves and no new booking is its own, what it has goes to the remembered exact twin nearest in day; failing that and the matching above, it waits seven days for its own booking, and then goes to the only remembered entry of its merchant (within seven days and 30%), or with none of those to the only one, of the same amount under another name. After 14 days a note or receipt still waiting is set aside: kept in the database for good, matched with nothing and shown nowhere. A category or exclusion alone is deleted. A purchase that gets the receipts of two holds them all, the same file once, even past 10.
+- A pending purchase's category, note and receipts follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read with the same bank reference, direction and currency within seven days, whatever its amount; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads. A booked entry that arrives while the hold is still listed, and could be it, is remembered with it. Where a hold still listed and a new booked entry are each other's only exact twin, the booked one gets what the hold has at once. When the hold leaves and no new booking is its own, what it has goes to the remembered exact twin nearest in day; failing that and the matching above, it waits seven days for its own booking, and then goes to the only remembered entry of its merchant (within seven days and 30%), or with none of those to the only one, of the same amount under another name. After 14 days a note or receipt still waiting is set aside: kept in the database for good, matched with nothing and shown nowhere. A category or exclusion alone is deleted. The link to a goal the purchase was picked for goes the same way, and ends after those 14 days. A purchase that gets the receipts of two holds them all, the same file once, even past 10.
 - Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, `hasReceipt` and `receiptCount`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `cardName`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
-- `spending_overview` (`range` `week` or `month`, optional `date`) and `spending_breakdown` (`range`, `by` `category` or `place`; `hidden` says only part of the range is counted) answer as Trends does. `find_purchases` takes `no_merchant`. `spending_trends` by `week` means budget periods, and marks approximate budgets. For the admin, `preview_budget_change` says what `change_budget` or `set_tracking_start` would do and changes nothing; `read_settings` gives no key, code or email address, leaves out accounts the admin may not see and always says Settings may list more.
+- `spending_overview` (`range` `week` or `month`, optional `date`) and `spending_breakdown` (`range`, `by` `category` or `place`; `hidden` says only part of the range is counted) answer as Trends does. `find_purchases` takes `no_merchant`. `spending_trends` by `week` means budget periods, and marks approximate budgets. For the admin, `preview_budget_change` says what `change_budget` or `set_tracking_start` would do and changes nothing; with goals that save, `goals` holds the first period they save from, what they would take of its budget and what is left to spend; `read_settings` gives no key, code or email address, leaves out accounts the admin may not see and always says Settings may list more.
 - Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and `hasReceipt` and `receiptCount`. `get_purchase` lists `receipts` as `{id, kind, size, day, by}` with each name under `untrusted`, only for a purchase within the person's look-back. It adds the contents of the only one, or of the one whose id is given as `receipt`: a photo as an image, a PDF of at most 1 MiB embedded. Claude writes them with `set_purchase_note`, `create_receipt_link` (`purchase_id`, `name`), `attach_receipt` (the same, with `content` and `kind`) and `remove_receipt` (`purchase_id`, `receipt_id`).
 - `set_purchase_categories` takes a category id, `none` or `shop` (follow the shop's default again) for each purchase and changes only that purchase, never a shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
 
@@ -475,6 +596,12 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   budget that holds them are worked out again whenever that budget is changed, or saved as it is: so are the
   single days without a budget that an update from before the list leaves, and they become its periods. A run of
   them has no `amount`, whichever transfer is known now.
+- `Now.BudgetLeft`, `Now.Extra` and `Now.Saved` add up to `Balance`. What is left is never more than the balance
+  less what is saved, so Extra is below zero only when the balance is short of it. A period's `Budget` is given
+  less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole. A budget
+  lowered below what a period saved leaves `Saving` as it was, and `Budget` at zero; one removed leaves it too,
+  and no `Budget`. What is left goes by the whole budget less `Saving`, so that a refund gives back nothing that
+  was saved.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what

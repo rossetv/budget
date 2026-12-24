@@ -384,10 +384,12 @@ type Rules interface {
 	Length(ago int) int
 	// Ahead gives the periods after the current one, oldest first, up to the one that holds until, from the
 	// planned budgets. Each budget is for the days its period holds; one that is not known is the current
-	// one's, at the same amount a day where the rhythm differs.
+	// one's, at the same amount a day where the rhythm differs. What goals will save from it is taken off.
 	Ahead(until Date) []PlannedPeriod
 	// Ago counts how many periods back a day lies.
 	Ago(d Date) int
+	// PeriodOn gives the period that holds a day, without its figures, which take adding up; empty for a day in none.
+	PeriodOn(d Date) Period
 	// Oldest is how many periods back the stored entries reach.
 	Oldest() int
 	// Spending gives all of it, newest first, and within a day those without a time last.
@@ -548,4 +550,103 @@ type View interface {
 	CreateRule(ctx context.Context, p Person, d RuleDraft) (CategoryRule, RulePreview, error)
 	// CategoriseNew gives each new purchase without a category the one the first matching rule names.
 	CategoriseNew(ctx context.Context, keys []EntryKey) error
+}
+
+// GoalStore keeps the goals. It is apart from Store, as GoalRules and GoalView are from Rules and View.
+type GoalStore interface {
+	// ReadGoals reads the figures' ledger and the goals' of one moment.
+	ReadGoals(ctx context.Context) (Ledger, GoalLedger, error)
+	// ChangeGoals runs in one immediate transaction: it saves what is due, reads both ledgers, and saves
+	// what change gives from them, all as of GoalLedger.At. added is the id of GoalWrites.Add, else 0. An error of change saves
+	// none of its writes. A purchase that is not listed is ErrNotFound, one of another goal ErrPurchaseTaken.
+	// An owner who is not a person is ErrNotFound. A nil change only saves what is due.
+	ChangeGoals(ctx context.Context, change func(Ledger, GoalLedger) (GoalWrites, error)) (added int64, err error)
+	// SaveGoalOnce is ChangeGoals for a save sent with a token, which adds a goal or changes one. A token that is held
+	// saves nothing more, and gives ErrTokenUsed where something else is asked with it. One that is void gives
+	// ErrTokenVoid. A refusal makes it void, and then only that is written. The try is given beside an error of
+	// change too, and is nil only where nothing was written.
+	SaveGoalOnce(ctx context.Context, ask GoalAsk, change func(Ledger, GoalLedger) (GoalWrites, error)) (*GoalTry, error)
+	// SettleGoalToken says what a token of this person's came to, and makes one not known yet void, so that no copy
+	// still on its way can save anything.
+	SettleGoalToken(ctx context.Context, person int64, token string) (GoalTry, error)
+	// SettleGoalsWith sets how what is due is worked out, which the store does before and after whatever
+	// changes a budget, reads a bank or moves the zone goals go by, in the same transaction. After a change a
+	// person makes to what budgets are, the periods it makes due are closed with no moves, unless they begin that
+	// day: the others have ended or are already running. It is then asked first with GoalLedger.Was. A period whose
+	// budget is not known stays open for its transfer to come late only until a later one is settled; then it saves
+	// nothing, so no day saves twice.
+	SettleGoalsWith(due func(time.Time, Ledger, GoalLedger) GoalWrites)
+}
+
+// GoalRules is Rules that know the goals: Period and Now report Budget less what was saved from it, with
+// Saving beside it. It counts what is due as saved, though nothing is stored yet. Amounts are in Currency,
+// and goals in another one are left out. What is saved and when goes by the admin's time zone, UTC without
+// one, whoever is looking, while Today stays the viewer's.
+type GoalRules interface {
+	Rules
+	// Due gives the saving of the periods that have begun on that day, after the last settled one, worked
+	// out on every period, those before the tracking start too.
+	Due() GoalWrites
+	// Next gives the first day of the period after the one that holds that day, and its whole budget, nil when none is known.
+	Next() (first Date, budget *Cents)
+	// NextSaving gives the first period after that one that goals can still save from: its first day, its length and its
+	// whole budget, nil where none to come is known.
+	NextSaving() (first Date, every Length, budget *Cents)
+	// SavesFrom gives the first day of the period that a rate holding from a day first counts in, NextSaving's while it is
+	// to come. A period that a changed budget closed with nothing saved is passed over, as is one that other goals took
+	// all of while this one was set to save.
+	SavesFrom(day Date, goal int64) Date
+	// Split shares a period's budget among the goals in the order they were added, after what an awaited one before it saves.
+	Split(first Date, budget Cents) []GoalMove
+	// Goal gives a goal's figures, without History and in no one's currency but its own.
+	Goal(id int64) (GoalRow, error)
+	// GoalsDay is these rules as of that day, for the figures that are the same whoever looks.
+	GoalsDay() GoalRules
+	// Room is the most a goal can save each period from the next one: what the others leave of the whole
+	// budget, or what is left of its price. An id of 0 is a new goal of any price.
+	Room(id int64) Cents
+	// Convert gives an amount each period of one length as one of another.
+	Convert(amount Cents, from, to Length) Cents
+	// Presets are the amounts to start from for a goal's price still to save, an id of 0 being a new goal; none
+	// without a budget or room. They are round amounts of the currency in, which show translates into. What
+	// is usually left goes by the periods from since on, the first day the person may see; empty for any.
+	Presets(id int64, remaining Cents, since Date, in Currency, show func(Cents) Cents) []GoalPreset
+	// Finish says how many periods an amount takes, and the first day of the last one. amount is above 0.
+	Finish(remaining, amount Cents) (periods int, last Date)
+	// Earliest is the first day of the period that can complete a goal at the soonest: at the most it can save from the
+	// next period on, after what it takes from the current one while its transfer can still come. It is empty when it can
+	// save nothing.
+	Earliest(id int64) Date
+	// AmountBy is the amount each period that saves remaining by a day, or the most a goal can take.
+	AmountBy(id int64, remaining Cents, by Date) Cents
+	// CheckPutIn gives ErrNotEnough past what Extra holds on that day or the goal still needs, ErrPriceSaved for a
+	// goal that needs nothing more, and ErrNotFound, ErrBought or ErrOtherCurrency for one that takes no money.
+	CheckPutIn(id int64, amount Cents) error
+	// CheckTakeOut gives ErrNotEnough past what is saved, and ErrNotFound, ErrBought or ErrOtherCurrency as CheckPutIn does.
+	CheckTakeOut(id int64, amount Cents) error
+	// Leftover is the last period's offer, nil when there is none.
+	Leftover() *GoalLeftover
+}
+
+// GoalView is what one person may see and do with goals, for the page and for Claude alike. Amounts given
+// and taken are in the person's currency. A goal that is not there is ErrNotFound, a bad field a *FieldError.
+type GoalView interface {
+	Goals(ctx context.Context, p Person) (GoalsPage, error)
+	SuggestGoalPlan(ctx context.Context, p Person, ask GoalPlanAsk) (GoalSuggestion, error)
+	// A save sent with a token counts once, as GoalStore.SaveGoalOnce does. AddGoal and MoveGoalMoney need one, and
+	// the others may leave it empty. GoalChange has the goal the token holds beside ErrTokenUsed, and only the try
+	// beside any other error.
+	AddGoal(ctx context.Context, p Person, g NewGoal) (GoalChange, error)
+	// ChangeGoal gives ErrChanged when the details are no longer as e.Was.
+	ChangeGoal(ctx context.Context, p Person, id int64, e GoalEdit) (GoalChange, error)
+	SetGoalSaving(ctx context.Context, p Person, id int64, in GoalSavingInput) (GoalChange, error)
+	MoveGoalMoney(ctx context.Context, p Person, id int64, in GoalMoneyInput) (GoalChange, error)
+	// SettleGoalToken is GoalStore's, its amounts in the person's currency.
+	SettleGoalToken(ctx context.Context, p Person, token string) (GoalTry, error)
+	GoalMoves(ctx context.Context, p Person, id int64) (GoalHistory, error)
+	// GoalPurchases gives the purchases the goal can be marked bought as, ErrPurchaseHidden as MarkGoalBought does.
+	GoalPurchases(ctx context.Context, p Person, id int64) (PurchaseList, error)
+	// MarkGoalBought gives ErrPurchaseHidden for a goal that has a purchase the person may not see.
+	MarkGoalBought(ctx context.Context, p Person, id int64, in GoalBoughtInput) (GoalChange, error)
+	RemoveGoal(ctx context.Context, p Person, id int64, in GoalRemoval) (GoalChange, error)
 }

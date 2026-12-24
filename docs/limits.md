@@ -19,6 +19,9 @@ What budget cannot do, or does in a way that may surprise you.
 | Payments abroad | The original amount is worked out from the rate. A tilde (~₸1,900) marks a best guess. |
 | Regular payments | Only weekly and monthly ones are found, after three times. |
 | Plan | A bill whose amount varies a lot may not be ticked off. Tick it by hand. A plan holds 200 lines. |
+| Goals | Saved money stays in the bank. If you move it to an account that does not count, take it out of the goal too. |
+| Buying a goal | The purchase counts as spending until you mark the goal bought and pick it. |
+| Goals and currency | If the budget moves to another currency, goals in the old one stop saving until it moves back. |
 | Share prices | They are the last market close, for 15 different tickers a day. A holding added once the day's lookups are used up gets its first price the next morning. |
 | Price history | Older days have one close a week. About the last 100 trading days, and every day from now on, have each close. The price filled in for an old purchase is that week's or the week before's, with its day. |
 | Waiting for history | It takes two of the app's 15 daily lookups a holding, after the day's prices: a few holdings are ready in a day or two, ten different tickers in about a week, and with 15 or more it does not come. |

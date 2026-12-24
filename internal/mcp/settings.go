@@ -20,7 +20,7 @@ const settingsSaid = "These are the settings. Settings in the app may list more:
 func (t *tools) settingsReads(s *sdk.Server) {
 	read(s, "read_settings", "Admin only. What the Settings page tells: the banks and how their connection stands (connected, the day access ends, when last updated), "+
 		"their accounts and which count in the budget, the people and how far back each can see, the ways of paying and whose they are, "+
-		"the budgets over time and the day tracking starts. Use it for how the banks are connected or who sees how far back. "+
+		"the budgets over time (whole, before what goals save) and the day tracking starts. Use it for how the banks are connected or who sees how far back. "+
 		"It gives no key, code or email address, and nothing of an account this person may not see. It changes nothing.", t.settings)
 }
 

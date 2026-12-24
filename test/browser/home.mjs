@@ -1,10 +1,32 @@
 export default async function home(helpers) {
-  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson } = helpers;
+  const { withState, everyLook, check, open, phone, computer, finished, fits, expect, tap, type, snap, quoted, settleSheet, ask, asJson, holdKey, openNewestPurchaseSheet, sheetOpen } = helpers;
 
   await withState('usual', '', async (dev) => {
     await check('home loads with no console error', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('home a key held down on a purchase presses once, whatever that opens or closes', async () => {
+      const page = await open(dev.address, computer);
+      await page.settled();
+      await openNewestPurchaseSheet(page, 'City Trams');
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await page.until(`!!document.querySelector('#sheet .catpick .search')?.offsetParent`, 'the categories');
+      await page.run(`document.querySelector('#sheet .catpick .search').focus()`);
+      await page.send('Input.insertText', { text: 'Held' });
+      await page.until(`!!document.querySelector('#sheet .catadd')`, 'the way to add it');
+      await holdKey(page, 'Enter', 900);
+      await page.settled();
+      expect(await page.run(`!!document.querySelector('#sheet .catsave')`), 'the form for a new category is gone');
+      const { categories } = await asJson(page, '/api/period?ago=0');
+      expect(!categories.some((c) => c.name === 'Held'), 'a category was added that nobody confirmed');
+      await page.run(`document.querySelector('#sheet .shut').focus()`);
+      await holdKey(page, 'Enter', 1500);
+      expect(!(await sheetOpen(page)), 'the purchase closed is open again');
       await finished(page);
     });
   });
@@ -24,7 +46,7 @@ export default async function home(helpers) {
     await page.settled();
     await openMenu(page);
     const lines = await page.run(inMenu);
-    const wanted = ['Plan', '-', 'Trends', 'Regular payments', 'Limits', 'Category rules', '-', 'Your profile'];
+    const wanted = ['Plan', 'Goals', '-', 'Trends', 'Regular payments', 'Limits', 'Category rules', '-', 'Your profile'];
     expect(quoted(lines) === quoted(wanted), `the menu holds ${quoted(lines)}`);
     await snap(page, 'menu');
     await fits(page);
@@ -44,7 +66,7 @@ export default async function home(helpers) {
         await press(key);
         walked.push(await focused());
       }
-      const wanted = ['Plan', 'Trends', 'Regular payments', 'Trends', 'Plan', 'Your profile'];
+      const wanted = ['Plan', 'Goals', 'Trends', 'Goals', 'Plan', 'Your profile'];
       expect(quoted(walked) === quoted(wanted), `the focus went ${quoted(walked)}`);
       await finished(page);
     });
@@ -52,10 +74,10 @@ export default async function home(helpers) {
 
   // ---- the menu while no account counts towards the budget
 
-  const HEADINGS = { Plan: 'Plan', 'Your profile': 'Your profile', Settings: 'Settings' };
+  const HEADINGS = { Plan: 'Plan', Goals: 'Goals', 'Your profile': 'Your profile', Settings: 'Settings' };
   for (const [state, heading, lines] of [
-    ['new-admin', 'to start', ['Plan', '-', 'Your profile', 'Settings']],
-    ['new-member', 'Nearly ready', ['Plan', '-', 'Your profile']],
+    ['new-admin', 'to start', ['Plan', 'Goals', '-', 'Your profile', 'Settings']],
+    ['new-member', 'Nearly ready', ['Plan', 'Goals', '-', 'Your profile']],
   ]) {
     await withState(state, '', async (dev) => {
       for (const size of [phone, computer]) {
@@ -63,6 +85,8 @@ export default async function home(helpers) {
           const page = await open(dev.address, size);
           const said = `document.querySelector('.first h2')?.textContent || ''`;
           await page.until(`(${said}).includes(${quoted(heading)})`, 'the screen');
+          // A page of its own stands in for Goals: only the way there and back is checked here.
+          await page.run(`budget.register('goals', () => budget.screen({ title: 'Goals', card: [], body: [] }))`);
           for (const item of lines.filter((line) => line !== '-')) {
             await page.run(`document.querySelector('.first button.me').click()`);
             const shown = await page.run(inMenu);
@@ -108,6 +132,104 @@ export default async function home(helpers) {
       await page.run(`document.querySelector('.cap button.me').click()`);
       const shown = await page.run(inMenu);
       expect(shown.includes('Trends') && shown.includes('Category rules'), `the menu holds ${quoted(shown)}`);
+      await finished(page);
+    });
+  });
+
+  // ---- what goals change on the main page
+
+  // Changes what the server says of a period, from when the page's window.changed_ is set, or from the start.
+  const changing = (address, change, { from = 'window.changed_', ago = 0 } = {}) =>
+    open(address, phone, false, (page) =>
+      page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const ask = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await ask(...args);
+            if (!(${from}) || !String(args[0]?.url || args[0]).includes('/api/period?ago=${ago}')) return answer;
+            const body = await answer.json();
+            const period = body.period;
+            ${change};
+            return new Response(JSON.stringify(body), answer);
+          };
+        })()`,
+      }),
+    );
+  const split = `[...document.querySelectorAll('.split > div')].map((row) =>
+    row.querySelector('dt').textContent + ' ' + [...row.querySelectorAll('.n, .of')].map((e) => e.value ?? e.textContent).join(' ').trim())`;
+  const dots = `(() => {
+    const [picture, item] = ['.cap button.me', '.cap .menu .goals'].map((s) => document.querySelector(s));
+    const dot = (e) => getComputedStyle(e, '::after').content !== 'none';
+    return [dot(picture), picture.getAttribute('aria-label'), dot(item), item.getAttribute('aria-label')];
+  })()`;
+
+  await withState('goals-main-next', '', async (dev) => {
+    await check('home goals mark the picture and the menu and give next week’s budget, only while the answer says so', async () => {
+      const page = await changing(dev.address, 'delete period.now.goalsWaiting; delete period.now.nextBudget');
+      await page.settled();
+      const marked = await page.run(dots);
+      const wanted = [true, 'Your menu, goals waiting', true, 'Goals, waiting'];
+      expect(quoted(marked) === quoted(wanted), `with something waiting the marks are ${quoted(marked)}`);
+      const rows = await page.run(split);
+      const three = ['This week’s budget €122.60 of €135', 'Extra €112.40', 'Next week’s budget €102.85'];
+      expect(quoted(rows) === quoted(three), `the figures read ${quoted(rows)}`);
+      await page.run(`window.changed_ = true; document.dispatchEvent(new Event('visibilitychange'))`);
+      await page.until(`!document.querySelector('.acct.waiting') && document.querySelectorAll('.split > div').length === 2`, 'the marks and the line to go');
+      const gone = await page.run(dots);
+      expect(quoted(gone) === quoted([false, 'Your menu', false, null]), `with nothing waiting the marks are ${quoted(gone)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('goals-overspent', '', async (dev) => {
+    await check('home goals never show saved money as there to spend once the balance is below it', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const rows = await page.run(split);
+      const wanted = ['This week’s budget €0.00 of €135', 'Extra -€25.00'];
+      expect(quoted(rows) === quoted(wanted), `the figures read ${quoted(rows)}`);
+      const sentence = `document.querySelector('.say').textContent.trim()`;
+      const now = await page.run(sentence);
+      expect(now.startsWith('Everything but what is saved is spent. The new week starts'), `the week is told as ${now}`);
+      await finished(page);
+
+      const before = await changing(dev.address, 'period.saving = 1500; period.leftOver = 0', { from: true, ago: 1 });
+      await before.settled();
+      await before.run(`document.querySelector('.week .step button').click()`);
+      await before.until(`document.querySelector('.week').dataset.tone === 'past' && !document.querySelector('.week.wait')`, 'last week');
+      await before.until(`(${sentence}).endsWith('was spent')`, 'what is said of last week');
+      const then = await before.run(sentence);
+      expect(then === 'Everything but what was saved was spent', `last week is told as ${then}`);
+      await finished(before);
+    });
+  });
+
+  const share = (part) => `parseFloat(document.querySelectorAll('.week .bar i')[${part}].style.getPropertyValue('--v'))`;
+  await withState('goals-main-next', '', async (dev) => {
+    await check('home goals that take the whole budget leave what is spent of it over', async () => {
+      // 50 spent of nothing, out of an extra of 100 and those 50.
+      const none = 'period.budget = 0; period.saving = 13500; period.spent = 5000';
+      const page = await changing(dev.address, `${none}; period.now.budgetLeft = 0; period.now.extra = 10000`, { from: true });
+      await page.settled();
+      const extra = await page.run(share(1));
+      expect(Math.round(extra) === 67, `extra fills ${extra}% of the bar`);
+      await finished(page);
+
+      const before = await changing(dev.address, none, { from: true, ago: 1 });
+      await before.settled();
+      await before.run(`document.querySelector('.week .step button').click()`);
+      await before.until(`document.querySelector('.week').dataset.tone === 'past' && !document.querySelector('.week.wait')`, 'last week');
+      const spent = await before.run(share(0));
+      expect(spent === 100, `what was spent fills ${spent}% of the bar`);
+      await finished(before);
+    });
+
+    await check('home a budget removed after goals saved from it leaves the bar to the extra', async () => {
+      const removed = 'period.budget = null; period.saving = 13500; period.spent = 5000';
+      const page = await changing(dev.address, `${removed}; period.now.budgetLeft = 0; period.now.extra = 10000`, { from: true });
+      await page.settled();
+      const extra = await page.run(share(1));
+      expect(extra === 100, `extra fills ${extra}% of the bar`);
       await finished(page);
     });
   });

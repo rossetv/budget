@@ -415,7 +415,7 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 			if l.claim.id == 0 {
 				continue
 			}
-			if err := settle(ctx, tx, account, l.claim.id, key, before, accounts); err != nil {
+			if err := giveStored(ctx, tx, account, l.claim.id, key, before, accounts); err != nil {
 				return err
 			}
 		} else if l.claim.id != 0 {
@@ -502,7 +502,7 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 		key := h.Key
 		if to, ok := moved[h.Key]; ok {
 			key = to
-			for _, table := range []string{"notes", "receipts", "exclusions"} {
+			for _, table := range []string{"notes", "receipts", "exclusions", "goal_purchases"} {
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
 					return err
 				}
@@ -531,7 +531,7 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 
 // endWaits gives what is parked with a booked entry to it once the hold's own has had looseDays to come. What was
 // parked before since is set aside: a receipt or a note that no booked purchase came for stays in the database, but
-// for good on no purchase, so that it never lands on a later one just like it.
+// for good on no purchase, so that it never lands on a later one just like it. A goal it was picked for is free.
 func endWaits(ctx context.Context, tx *sql.Tx, account string, since int64, before holds, accounts []model.Account, at time.Time) error {
 	last, err := list(ctx, tx, func(scan func(...any) error) (p pair, err error) {
 		err = scan(&p.claim, &p.key)
@@ -543,12 +543,15 @@ func endWaits(ctx context.Context, tx *sql.Tx, account string, since int64, befo
 		return err
 	}
 	for _, p := range last {
-		if err := settle(ctx, tx, account, p.claim, p.key, before, accounts); err != nil {
+		if err := giveStored(ctx, tx, account, p.claim, p.key, before, accounts); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND parked_at < ? AND note IS NULL
-		AND NOT EXISTS (SELECT 1 FROM receipts WHERE receipts.parked = parked.id)`, account, since)
+	if _, err := tx.ExecContext(ctx, `UPDATE parked SET goal = NULL, goal_left_out = 0 WHERE parked_at < ? AND goal IS NOT NULL`, since); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ? AND note IS NULL
+		AND NOT EXISTS (SELECT 1 FROM receipts WHERE receipts.parked = parked.id)`, since)
 	return err
 }
 
@@ -712,8 +715,8 @@ func trueFirst(a, b bool) int {
 	return 1
 }
 
-// settle gives what is parked under the id to a booked entry already stored.
-func settle(ctx context.Context, tx *sql.Tx, account string, id int64, key string, before holds, accounts []model.Account) error {
+// giveStored gives what is parked under the id to a booked entry already stored.
+func giveStored(ctx context.Context, tx *sql.Tx, account string, id int64, key string, before holds, accounts []model.Account) error {
 	to, err := scanEntry(tx.QueryRowContext(ctx, `SELECT `+entryColumns+` FROM entries WHERE account = ? AND key = ? AND status = ?`,
 		account, key, model.StatusBooked).Scan)
 	if err != nil {
@@ -748,9 +751,11 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 		category = id
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO parked
-		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, parked_at, excluded, source, rule_id)
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, parked_at, excluded, source, rule_id, goal, goal_left_out)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-			(SELECT text FROM notes WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15)`,
+			(SELECT text FROM notes WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15,
+			(SELECT goal FROM goal_purchases WHERE account = ?1 AND key = ?11),
+			COALESCE((SELECT left_out FROM goal_purchases WHERE account = ?1 AND key = ?11), 0))`,
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
 		parkedExclusion(excluded, hasExcl), o.source, o.rule)
 	if err != nil {
@@ -763,7 +768,7 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 	if _, err := tx.ExecContext(ctx, `UPDATE receipts SET parked = ?, key = NULL WHERE account = ? AND key = ?`, id, account, h.Key); err != nil {
 		return 0, err
 	}
-	for _, table := range []string{"notes", "exclusions"} {
+	for _, table := range []string{"notes", "exclusions", "goal_purchases"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
 			return 0, err
 		}
@@ -780,6 +785,8 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL AND NOT ?4)`,
 		`INSERT OR IGNORE INTO exclusions (account, key, excluded) SELECT account, ?2, excluded FROM parked
 			WHERE id = ?1 AND excluded IS NOT NULL`,
+		`INSERT OR IGNORE INTO goal_purchases (goal, account, key, left_out) SELECT goal, account, ?2, goal_left_out FROM parked
+			WHERE id = ?1 AND goal IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
 		`UPDATE receipts SET key = ?2, parked = NULL WHERE parked = ?1`,
 	} {

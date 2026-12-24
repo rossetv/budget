@@ -97,11 +97,30 @@ func (s *Store) DevicesWithKind(ctx context.Context, kind model.AlertKind) ([]mo
 	return s.devices(ctx, `WHERE kinds & ? <> 0`, kind.Bit())
 }
 
-// SetLastZone writes only when the zone differs from the one kept.
+// SetLastZone writes only when the zone differs from the one kept. Goals go by the admin's while they have
+// chosen none, so a change of that one settles them.
 func (s *Store) SetLastZone(ctx context.Context, person int64, zone string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE people SET last_zone = ? WHERE id = ? AND COALESCE(last_zone, '') <> ?`,
-			zone, person, zone)
-		return err
+		var goalsGoByIt bool
+		err := tx.QueryRowContext(ctx, `SELECT admin = 1 AND COALESCE(time_zone, '') = '' FROM people
+			WHERE id = ? AND COALESCE(last_zone, '') <> ?`, person, zone).Scan(&goalsGoByIt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if goalsGoByIt {
+			if err := s.settle(ctx, tx); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE people SET last_zone = ? WHERE id = ?`, zone, person); err != nil {
+			return err
+		}
+		if goalsGoByIt {
+			return s.settle(ctx, tx)
+		}
+		return nil
 	})
 }

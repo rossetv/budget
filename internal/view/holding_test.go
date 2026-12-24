@@ -59,7 +59,7 @@ func sell(day model.Date, units model.Units, price model.Micros) model.ShareMove
 	return model.ShareMove{Kind: model.MoveSell, Day: day, Units: units, Price: price}
 }
 
-func (h *home) add(id string, moves ...model.ShareMove) model.HoldingChange {
+func (h *home) addMoves(id string, moves ...model.ShareMove) model.HoldingChange {
 	h.t.Helper()
 	c, err := h.AddMoves(h.t.Context(), h.alex, id, moves, false, false)
 	h.must(err)
@@ -98,7 +98,7 @@ func TestAViewerOfAHoldingIsToldNothingOfItsPurchasesAndSales(t *testing.T) {
 	}
 	list, page := seen()
 	// As many units are held at the end as before.
-	h.add(id, buy("2026-04-01", 4*unit, 7_000_000), sell("2026-05-01", 2*unit, 9_000_000),
+	h.addMoves(id, buy("2026-04-01", 4*unit, 7_000_000), sell("2026-05-01", 2*unit, 9_000_000),
 		buy("2027-04-12", unit, 9_000_000), sell("2027-04-13", unit, 11_000_000))
 	if gotList, gotPage := seen(); gotList != list || gotPage != page {
 		t.Errorf("a viewer can tell:\n%s\n%s\nwas\n%s\n%s", gotList, gotPage, list, page)
@@ -127,10 +127,10 @@ func TestAHoldingsCountIsExplainedByEarlierPurchasesAndLaterMovesChangeTheTotal(
 			t.Errorf("got %s", h.json(c))
 		}
 	}
-	check(h.add(id, buy("2026-04-01", 20*unit, 8_000_000)), 42*unit, 20*unit, 1)
-	check(h.add(id, buy("2027-04-12", 180_000_000, 10_000_000)), 4380_000_000, 2180_000_000, 0)
-	check(h.add(id, sell("2027-04-15", 5*unit, 10_000_000)), 3880_000_000, 1680_000_000, 0)
-	check(h.add(id, sell("2026-05-01", 5*unit, 9_000_000)), 3880_000_000, 1180_000_000, 1)
+	check(h.addMoves(id, buy("2026-04-01", 20*unit, 8_000_000)), 42*unit, 20*unit, 1)
+	check(h.addMoves(id, buy("2027-04-12", 180_000_000, 10_000_000)), 4380_000_000, 2180_000_000, 0)
+	check(h.addMoves(id, sell("2027-04-15", 5*unit, 10_000_000)), 3880_000_000, 1680_000_000, 0)
+	check(h.addMoves(id, sell("2026-05-01", 5*unit, 9_000_000)), 3880_000_000, 1180_000_000, 1)
 	page := h.page(h.alex, id)
 	if page.Asset.Units != 3880_000_000 || *page.Asset.Worth != 38800 || page.Own.Count.Units != 42*unit ||
 		page.Own.Moves[0].Day != "2027-04-15" || *page.Own.Worth != 38800 || *page.Own.UndatedWorth != 27000 {
@@ -141,7 +141,7 @@ func TestAHoldingsCountIsExplainedByEarlierPurchasesAndLaterMovesChangeTheTotal(
 func TestADryRunOnAHoldingAnswersAsSavingDoesAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
-	h.add(id, buy("2026-04-01", 20*unit, 8_000_000))
+	h.addMoves(id, buy("2026-04-01", 20*unit, 8_000_000))
 	stored := h.json(h.page(h.alex, id))
 	answer := func(dry bool) string {
 		c, err := h.AddMoves(t.Context(), h.alex, id, []model.ShareMove{sell("2027-04-15", 5*unit, 10_000_000)}, false, dry)
@@ -190,7 +190,7 @@ func TestAHoldingGivenOneBadRowSavesNoneAndNamesIt(t *testing.T) {
 func TestAHoldingSkipsKnownRowsOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
-	h.add(id, buy("2026-04-01", unit, 8_000_000))
+	h.addMoves(id, buy("2026-04-01", unit, 8_000_000))
 	rows := []model.ShareMove{buy("2026-05-01", unit, 8_000_000), buy("2026-05-01", unit, 8_000_000), buy("2026-04-01", unit, 7_000_000)}
 	c, err := h.AddMoves(t.Context(), h.alex, id, rows, true, false)
 	h.must(err)
@@ -198,7 +198,7 @@ func TestAHoldingSkipsKnownRowsOnlyWhenAsked(t *testing.T) {
 	if len(c.Added) != 2 || !slices.Equal(c.Known, want) || len(c.Own.Moves) != 3 {
 		t.Errorf("got %s", h.json(c))
 	}
-	if c = h.add(id, rows[2]); len(c.Added) != 1 || len(c.Known) != 0 {
+	if c = h.addMoves(id, rows[2]); len(c.Added) != 1 || len(c.Known) != 0 {
 		t.Errorf("without asking: %s", h.json(c))
 	}
 }
@@ -206,8 +206,8 @@ func TestAHoldingSkipsKnownRowsOnlyWhenAsked(t *testing.T) {
 func TestARemovalFromAHoldingThatLeavesALaterSaleShortNamesThatSale(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
-	bought := h.add(id, buy("2027-04-12", 5*unit, 10_000_000)).Added[0]
-	h.add(id, sell("2027-04-15", 45*unit, 10_000_000))
+	bought := h.addMoves(id, buy("2027-04-12", 5*unit, 10_000_000)).Added[0]
+	h.addMoves(id, sell("2027-04-15", 45*unit, 10_000_000))
 	_, err := h.RemoveMove(t.Context(), h.alex, id, bought, false)
 	var short *growth.ShortSaleError
 	if !errors.As(err, &short) || short.Sale.Day != "2027-04-15" || short.Held != 42*unit {
@@ -221,8 +221,8 @@ func TestARemovalFromAHoldingThatLeavesALaterSaleShortNamesThatSale(t *testing.T
 func TestAHoldingNamesTheSaleThatAChangedCountOrPurchaseAlters(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
-	bought := h.add(id, buy("2026-04-01", 5*unit, 8_000_000)).Added[0]
-	sold := h.add(id, sell("2027-04-15", 5*unit, 10_000_000)).Added[0]
+	bought := h.addMoves(id, buy("2026-04-01", 5*unit, 8_000_000)).Added[0]
+	sold := h.addMoves(id, sell("2027-04-15", 5*unit, 10_000_000)).Added[0]
 	c, err := h.ChangeMove(t.Context(), h.alex, id, bought, buy("2026-04-01", 5*unit, 9_000_000), true)
 	h.must(err)
 	if len(c.ChangedSales) != 1 || c.ChangedSales[0].ID != sold || *c.ChangedSales[0].Was != 1000 || *c.ChangedSales[0].Made != 500 {
@@ -235,7 +235,7 @@ func TestAHoldingNamesTheSaleThatAChangedCountOrPurchaseAlters(t *testing.T) {
 		t.Errorf("another count: %s", h.json(c))
 	}
 	var short *growth.ShortSaleError
-	h.add(id, sell("2027-04-16", 8*unit, 10_000_000))
+	h.addMoves(id, sell("2027-04-16", 8*unit, 10_000_000))
 	if _, err := h.ClearCount(t.Context(), h.alex, id, false); !errors.As(err, &short) || short.Sale.Day != "2027-04-16" {
 		t.Errorf("clearing the count gives %v", err)
 	}
@@ -261,7 +261,7 @@ func TestAHoldingWithNoPriceHistoryHasNoChartButKeepsItsPurchases(t *testing.T) 
 			t.Parallel()
 			h, _ := heldFund(t)
 			id := setUp(h)
-			h.add(id, buy("2026-04-01", 4*unit, 8_000_000))
+			h.addMoves(id, buy("2026-04-01", 4*unit, 8_000_000))
 			page := h.page(h.alex, id)
 			if page.History != model.HistoryNone || len(page.Closes)+len(page.Years)+len(page.Months)+len(page.Own.Line) != 0 ||
 				len(page.Own.Moves) != 1 {
@@ -278,7 +278,7 @@ func TestAPartChangeOfAMoveOrCountIsMadeToWhatIsStored(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
 	ctx := t.Context()
-	bought := h.add(id, buy("2026-04-01", unit, 8_000_000)).Added[0]
+	bought := h.addMoves(id, buy("2026-04-01", unit, 8_000_000)).Added[0]
 	// Changed by somebody else since the caller read it.
 	_, err := h.ChangeMove(ctx, h.alex, id, bought, buy("2026-04-01", unit, 9_000_000), false)
 	h.must(err)
@@ -312,7 +312,7 @@ func TestNobodyButTheOwnerChangesAHoldingOrLearnsOfItsMoves(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
 	ctx := t.Context()
-	move := h.add(id, buy("2026-04-01", unit, 1)).Added[0]
+	move := h.addMoves(id, buy("2026-04-01", unit, 1)).Added[0]
 	if _, err := h.Holding(ctx, h.sam, id); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("a holding not shared: %v", err)
 	}
@@ -345,7 +345,7 @@ func TestAHoldingWithMovesKeepsItsCountWhenItIsChanged(t *testing.T) {
 	if _, err := h.CheckChange(t.Context(), h.alex, id, in); !errors.As(err, &f) || f.Field != "units" {
 		t.Errorf("no units and no moves: %v", err)
 	}
-	h.add(id, buy("2027-04-12", unit, 1))
+	h.addMoves(id, buy("2027-04-12", unit, 1))
 	got, err := h.CheckChange(t.Context(), h.alex, id, in)
 	h.must(err)
 	if got.Counted != 42*unit {
@@ -379,7 +379,7 @@ func TestAHoldingWithNoMovesKeepsACountAboveZero(t *testing.T) {
 func TestTheLastPurchaseOfAHoldingWithNoCountCanBeRemoved(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
-	bought := h.add(id, buy("2027-04-12", unit, 1)).Added[0]
+	bought := h.addMoves(id, buy("2027-04-12", unit, 1)).Added[0]
 	_, err := h.ClearCount(t.Context(), h.alex, id, false)
 	h.must(err)
 	c, err := h.RemoveMove(t.Context(), h.alex, id, bought, false)
@@ -394,7 +394,7 @@ func TestAHoldingThatStandsAtNothingCanStillBeChangedAndCounted(t *testing.T) {
 	h, _ := heldFund(t)
 	h.with(dayRates{day: "2027-04-20"})
 	id := h.addShares("", "EUR", unit)
-	bought := h.add(id, buy("2027-04-12", unit, 1)).Added[0]
+	bought := h.addMoves(id, buy("2027-04-12", unit, 1)).Added[0]
 	_, err := h.ClearCount(t.Context(), h.alex, id, false)
 	h.must(err)
 	_, err = h.RemoveMove(t.Context(), h.alex, id, bought, false)
@@ -472,7 +472,7 @@ func TestAMoveThatMakesAHoldingTooLargeToSumCanBeRemovedOrChanged(t *testing.T) 
 			id := h.addShares("", "EUR", 42*unit)
 			large := buy("2027-04-12", 2e15, 10_000_000)
 			large.Fee = 150
-			large.ID = h.add(id, large).Added[0]
+			large.ID = h.addMoves(id, large).Added[0]
 			h.must(h.store.ChangeAsset(t.Context(), h.alex, id, model.AssetInput{Kind: model.AssetShares, Name: "Example World ETF",
 				Currency: "EUR", Counted: 42 * unit, Price: model.MaxFigure, SetOn: "2027-04-10", HasMoves: true}))
 			if own := h.page(h.alex, id).Own; own.Worth != nil {
@@ -506,7 +506,7 @@ func TestAHoldingTooLargeToSumStillSaysWhichUnitsEachSaleTook(t *testing.T) {
 	for i := range moves {
 		moves[i].Fee = model.Cents(i + 1)
 	}
-	h.add(id, moves...)
+	h.addMoves(id, moves...)
 	in.Price, in.HasMoves = model.MaxFigure, true
 	h.must(h.store.ChangeAsset(t.Context(), h.alex, id, in))
 
@@ -537,7 +537,7 @@ func TestAHoldingTooLargeToSumStillSaysWhichUnitsEachSaleTook(t *testing.T) {
 		m.Fee = fee
 		alike = append(alike, m)
 	}
-	h.add(id, alike...)
+	h.addMoves(id, alike...)
 	in.Price, in.HasMoves = model.MaxFigure, true
 	h.must(h.store.ChangeAsset(t.Context(), h.alex, id, in))
 	own = h.page(h.alex, id).Own
@@ -580,7 +580,7 @@ func TestAHoldingsUnitsTakeInAMoveOfADayNotYetReachedByTheReader(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
 	h.must(h.store.SetAssetViewers(t.Context(), h.alex, id, []int64{h.sam.ID}))
-	h.add(id, buy("2027-04-20", unit, 10_000_000))
+	h.addMoves(id, buy("2027-04-20", unit, 10_000_000))
 	h.now = moment(t, "2027-04-19T12:00:00Z")
 	if got := h.page(h.sam, id).Asset.Units; got != 43*unit {
 		t.Errorf("a viewer holds %d", got)
@@ -600,7 +600,7 @@ func TestAHoldingShowsNoCloseLaterThanItsPrice(t *testing.T) {
 func TestAHoldingsChangedPurchaseSaysItIsInTheCount(t *testing.T) {
 	t.Parallel()
 	h, id := heldFund(t)
-	bought := h.add(id, buy("2026-04-01", unit, 8_000_000)).Added[0]
+	bought := h.addMoves(id, buy("2026-04-01", unit, 8_000_000)).Added[0]
 	c, err := h.ChangeMove(t.Context(), h.alex, id, bought, buy("2026-05-01", unit, 8_000_000), true)
 	h.must(err)
 	if !slices.Equal(c.InCount, []string{bought}) {
@@ -616,7 +616,7 @@ func TestAHoldingSaysWhetherItsPurchasesCoverTheCount(t *testing.T) {
 		want   string
 	}{{20 * unit, `"count":{"units":4200000000,"day":"2027-04-10","covered":false}`},
 		{22 * unit, `"count":{"units":4200000000,"day":"2027-04-10","covered":true}`}} {
-		h.add(id, buy("2026-04-01", c.bought, 7_000_000))
+		h.addMoves(id, buy("2026-04-01", c.bought, 7_000_000))
 		if got := h.json(h.page(h.alex, id)); !strings.Contains(got, c.want) {
 			t.Errorf("page = %s, want %s", got, c.want)
 		}

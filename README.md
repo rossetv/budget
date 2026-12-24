@@ -4,6 +4,7 @@
 
 A private page, on your own server, that shows a household what is left of its budget for the day, week or
 month. It reads your bank accounts through [Enable Banking](https://enablebanking.com) and can never move money.
+The household can also save up in it for bigger things.
 
 ![Three pages on a phone: Home with what is left this week, Trends with each day and where the money went, and Plan with what comes in and goes out this month](docs/screens.svg)
 
@@ -15,7 +16,8 @@ With Go installed, this opens the whole app with a pretend bank and a made-up ho
 go run ./cmd/dev
 ```
 
-Then open http://127.0.0.1:8080. Add `-state several-accounts` to see Accounts and a plan.
+Then open http://127.0.0.1:8080. Add `-state several-accounts` to see Accounts and a plan, or
+`-state goals-usual` for Goals.
 
 ## Read on
 

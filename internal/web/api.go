@@ -53,20 +53,48 @@ var conflicts = []struct {
 	{model.ErrChanged, model.ProblemChanged},
 	{model.ErrOnlyBudget, model.ProblemOnlyBudget},
 	{model.ErrNameTaken, model.ProblemNameTaken},
+	{model.ErrTokenUsed, model.ProblemUsed},
+	{model.ErrTokenVoid, model.ProblemVoid},
 	{model.ErrUnitsFixed, model.ProblemUnitsFixed},
 	{model.ErrTickerFixed, model.ProblemTickerFixed},
 	{model.ErrReceiptsFull, model.ProblemReceiptsFull},
 }
 
+// told is the problem that says what an error is, nil for one of the app's own.
+func told(err error) *problem {
+	var p *problem
+	of := func(status int, code model.ProblemCode, field string) *problem {
+		return &problem{status: status, Problem: model.Problem{Code: code, Field: field}}
+	}
+	switch {
+	case errors.As(err, &p):
+		return p
+	case errors.As(err, new(*model.NotTrackedError)):
+		return of(http.StatusNotFound, model.ProblemNotFound, "")
+	case errors.Is(err, model.ErrOutOfReach):
+		return of(http.StatusForbidden, model.ProblemOutOfReach, "")
+	case errors.Is(err, model.ErrFuture):
+		return of(http.StatusBadRequest, model.ProblemFuture, "from")
+	case errors.Is(err, model.ErrSameDay):
+		return of(http.StatusConflict, model.ProblemSameDay, "first")
+	case errors.Is(err, model.ErrNotFound):
+		return of(http.StatusNotFound, model.ProblemNotFound, "")
+	case errors.Is(err, model.ErrNoCategory), errors.Is(err, model.ErrWrongList):
+		return of(http.StatusBadRequest, model.ProblemBadRequest, "categoryId")
+	}
+	for _, c := range conflicts {
+		if errors.Is(err, c.err) {
+			return of(http.StatusConflict, c.code, "")
+		}
+	}
+	return nil
+}
+
 // fail answers an error under /api. Only the app's own errors are logged, by their text, which holds no
 // amount, name or entry: those are never put in an error.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var p *problem
 	var short *growth.ShortSaleError
 	switch {
-	case errors.As(err, &p):
-		writeProblem(w, p.status, p.Code, p.Field)
-		return
 	case errors.As(err, &short):
 		writeJSONStatus(w, http.StatusConflict, model.ShortSaleProblem{
 			Problem: model.Problem{Code: model.ProblemShortSale},
@@ -80,30 +108,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errStranger), errors.Is(err, view.ErrNobody):
 		w.WriteHeader(http.StatusForbidden)
 		return
-	case errors.As(err, new(*model.NotTrackedError)):
-		writeProblem(w, http.StatusNotFound, model.ProblemNotFound, "")
-		return
-	case errors.Is(err, model.ErrOutOfReach):
-		writeProblem(w, http.StatusForbidden, model.ProblemOutOfReach, "")
-		return
-	case errors.Is(err, model.ErrFuture):
-		writeProblem(w, http.StatusBadRequest, model.ProblemFuture, "from")
-		return
-	case errors.Is(err, model.ErrSameDay):
-		writeProblem(w, http.StatusConflict, model.ProblemSameDay, "first")
-		return
-	case errors.Is(err, model.ErrNotFound):
-		writeProblem(w, http.StatusNotFound, model.ProblemNotFound, "")
-		return
-	case errors.Is(err, model.ErrNoCategory), errors.Is(err, model.ErrWrongList):
-		writeProblem(w, http.StatusBadRequest, model.ProblemBadRequest, "categoryId")
-		return
 	}
-	for _, c := range conflicts {
-		if errors.Is(err, c.err) {
-			writeProblem(w, http.StatusConflict, c.code, "")
-			return
-		}
+	if p := told(err); p != nil {
+		writeProblem(w, p.status, p.Code, p.Field)
+		return
 	}
 	s.log.Error("request failed", "method", r.Method, "path", loggedPath(r), "err", err)
 	writeProblem(w, http.StatusInternalServerError, model.ProblemInternal, "")

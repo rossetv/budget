@@ -38,6 +38,7 @@ type server struct {
 	store  model.Store
 	reader model.Reader
 	view   model.View
+	goals  model.GoalView
 	rates  model.Rates
 	prices model.Prices
 	access *access.Checker
@@ -53,6 +54,8 @@ func New(p Parts) (http.Handler, error) {
 		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, prices: p.Prices, access: p.Access,
 		claim: &claim{code: plainCode(p.Code)}, log: p.Log,
 	}
+	// The app's view does goals too; a narrower one serves every other path.
+	s.goals, _ = p.View.(model.GoalView)
 	if p.PushKey != nil {
 		s.pushKey = p.PushKey.PublicKey()
 	}
@@ -154,6 +157,7 @@ func (s *server) routes() *http.ServeMux {
 	s.assetRoutes(mux)
 	s.priceRoutes(mux)
 	s.planRoutes(mux)
+	s.goalRoutes(mux)
 	s.repeatRoutes(mux)
 	// Anything else under /api, a known path with another method included, is a Problem too.
 	mux.Handle("/api/", s.person(func(http.ResponseWriter, *http.Request, model.Person) error {

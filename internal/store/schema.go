@@ -562,6 +562,87 @@ CREATE TABLE closes (
 	PRIMARY KEY (asset, day)
 ) STRICT;
 `, `
+-- Things the household saves up for. A goal is never deleted: removed is the day it was taken off. target,
+-- bought and removed are days, empty for none.
+CREATE TABLE goals (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	name     TEXT NOT NULL CHECK (name <> ''),
+	price    INTEGER NOT NULL CHECK (price > 0),
+	currency TEXT NOT NULL CHECK (currency <> ''),
+	target   TEXT NOT NULL DEFAULT '',
+	category INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+	note     TEXT NOT NULL DEFAULT '',
+	added    INTEGER NOT NULL,
+	bought   TEXT NOT NULL DEFAULT '',
+	removed  TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE TABLE goal_owners (
+	goal   INTEGER NOT NULL REFERENCES goals (id) ON DELETE CASCADE,
+	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	PRIMARY KEY (goal, person)
+) STRICT;
+
+-- The money of goals, only ever added to: what a goal holds is the sum. Nothing may delete a row, so no key
+-- cascades. person_name outlives the person. A saved or leftover row names the period it came from.
+CREATE TABLE goal_moves (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	goal        INTEGER NOT NULL REFERENCES goals (id),
+	day         TEXT NOT NULL CHECK (day <> ''),
+	kind        TEXT NOT NULL CHECK (kind IN ('saved', 'put-in', 'leftover', 'taken-out', 'released', 'returned')),
+	amount      INTEGER NOT NULL,
+	person      INTEGER REFERENCES people (id) ON DELETE SET NULL,
+	person_name TEXT NOT NULL DEFAULT '',
+	first_day   TEXT NOT NULL DEFAULT '',
+	last_day    TEXT NOT NULL DEFAULT '',
+	CHECK (CASE WHEN kind IN ('saved', 'put-in', 'leftover') THEN amount > 0 ELSE amount < 0 END),
+	CHECK ((kind IN ('saved', 'leftover')) = (first_day <> '') AND (first_day = '') = (last_day = '') AND first_day <= last_day)
+) STRICT;
+
+-- What a goal saves each period from a day on, the latest row winning among those of one day. An amount of 0
+-- is off, or paused where resume says what to go back to.
+CREATE TABLE goal_rates (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	goal     INTEGER NOT NULL REFERENCES goals (id),
+	from_day TEXT NOT NULL CHECK (from_day <> ''),
+	amount   INTEGER NOT NULL CHECK (amount >= 0),
+	resume   INTEGER NOT NULL DEFAULT 0 CHECK (resume >= 0 AND (resume = 0 OR amount = 0)),
+	every    TEXT NOT NULL CHECK (every IN ('day', 'week', 'month'))
+) STRICT;
+
+-- What became of each save sent with a token of the person's own. It is held where goal names the goal it added or
+-- changed, with the move and the rate it left, and has its kind and a digest of what was asked, which tells a copy of
+-- it from another save; without a goal it is void, and saves nothing any more.
+CREATE TABLE goal_tokens (
+	person INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+	token  TEXT NOT NULL CHECK (token <> ''),
+	at     INTEGER NOT NULL,
+	kind   TEXT NOT NULL DEFAULT '',
+	asked  TEXT NOT NULL DEFAULT '',
+	goal   INTEGER REFERENCES goals (id),
+	move   INTEGER REFERENCES goal_moves (id),
+	rate   INTEGER REFERENCES goal_rates (id),
+	PRIMARY KEY (person, token),
+	CHECK (CASE WHEN goal IS NULL THEN kind = '' AND asked = '' AND move IS NULL AND rate IS NULL ELSE kind <> '' AND asked <> '' END)
+) STRICT;
+
+-- The periods whose saving is done with, whether or not anything was taken.
+CREATE TABLE goal_periods (
+	first_day TEXT PRIMARY KEY CHECK (first_day <> ''),
+	last_day  TEXT NOT NULL CHECK (first_day <= last_day)
+) STRICT;
+
+-- The purchase a bought goal became, keyed like its exclusion, and carried with it while parked. left_out says
+-- that the goal left it out, where it counted before, so that it counts again once the goal has another or none.
+CREATE TABLE goal_purchases (
+	goal     INTEGER PRIMARY KEY REFERENCES goals (id) ON DELETE CASCADE,
+	account  TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key      TEXT NOT NULL,
+	left_out INTEGER NOT NULL DEFAULT 0 CHECK (left_out IN (0, 1)),
+	UNIQUE (account, key)
+) STRICT;
+ALTER TABLE parked ADD COLUMN goal INTEGER REFERENCES goals (id) ON DELETE SET NULL;
+ALTER TABLE parked ADD COLUMN goal_left_out INTEGER NOT NULL DEFAULT 0 CHECK (goal_left_out IN (0, 1));
+`, `
 -- A receipt is on a purchase (key) or waits with a parked hold. parked has no cascade, so that no receipt goes
 -- with a parked row unless it is deleted by name. size and sent are of the file as it was sent.
 CREATE TABLE receipts_new (
