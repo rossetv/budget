@@ -181,7 +181,9 @@ var (
 	errMethod = &refusal{status: http.StatusMethodNotAllowed, problem: "This address takes only a POST.", next: "Send the file's bytes as the body of one POST; " + orSkip}
 	errDead   = &refusal{status: http.StatusNotFound, problem: "This link is unknown, used or expired.", next: "Ask create_receipt_link once for a new link and send the same file: one already there is answered as there. If that fails too, skip this receipt and report it."}
 	// errUsed reads as errDead, but leaves the link to answer its own file again.
-	errUsed     = &refusal{status: errDead.status, problem: errDead.problem, next: errDead.next}
+	errUsed = &refusal{status: errDead.status, problem: errDead.problem, next: errDead.next}
+	// errLost must not have the file sent over a new link, which could add a removed receipt again.
+	errLost     = &refusal{status: http.StatusGone, problem: "This link has added its file, and can no longer look at the purchase.", next: "Do not send the file again: report that this link added it."}
 	errRemoved  = &refusal{status: http.StatusGone, problem: "The file was on the purchase and has been removed since, and nothing was added.", next: "Skip this one and report it."}
 	errFull     = &refusal{status: http.StatusConflict, problem: fmt.Sprintf("The purchase already holds %d receipts, the most it can.", model.MaxReceipts), next: "Skip this one and report it."}
 	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: tryAgain, wait: 5}
@@ -262,10 +264,12 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 	}
 	out, err := l.receive(w, r, k, one)
 	over := errors.Is(err, errDead) || errors.Is(err, errFull)
-	spent := l.release(k, over)
+	done, spent := l.release(k, over)
 	switch {
 	case err == nil:
 		return out, nil
+	case done && errors.Is(err, errDead):
+		return attached{}, errLost
 	case !errors.As(err, &no):
 		l.log.Error("receipt link failed", "err", err)
 		no = errInside
@@ -405,21 +409,23 @@ func (l *Links) finish(k key, sent string, receiptID int64) {
 	}
 }
 
-// release gives the upload's place back, and says whether the link has used up its tries without doing its work.
-func (l *Links) release(k key, over bool) (spent bool) {
+// release gives the upload's place back, and says whether the link has done its work, and whether it has used up
+// its tries without doing it.
+func (l *Links) release(k key, over bool) (done, spent bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.running--
 	if one := l.links[k]; one != nil {
 		one.sending = false
-		// A link that has done its work is not held to its tries: forgotten, it would read as unknown, which has
+		// A link that has done its work is kept until it expires: forgotten, it would read as unknown, which has
 		// the file sent over a new link, and that brings back a removed receipt.
-		spent = !over && one.sent == "" && one.tries >= maxTries
-		if over || spent {
+		done = one.sent != ""
+		spent = !done && !over && one.tries >= maxTries
+		if !done && (over || spent) {
 			delete(l.links, k)
 		}
 	}
-	return spent
+	return done, spent
 }
 
 func (l *Links) reached(ctx context.Context, one link) error {

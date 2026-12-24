@@ -43,7 +43,8 @@ type app struct {
 	held      chan struct{} // closes once the store waits
 	kept      map[string][]file
 	next      int64
-	uncounted bool // listing fails
+	uncounted bool  // listing fails
+	unlisted  error // what listing gives instead
 }
 
 type file struct {
@@ -112,6 +113,9 @@ func (a *app) ListReceipts(_ context.Context, purchase string) (all []model.Stor
 	defer a.mu.Unlock()
 	if a.uncounted {
 		return nil, errors.New("the disk is full")
+	}
+	if a.unlisted != nil {
+		return nil, a.unlisted
 	}
 	for _, f := range a.kept[purchase] {
 		all = append(all, f.StoredReceipt)
@@ -282,19 +286,32 @@ func TestAFullPurchaseTakesNoMoreButStillKnowsItsOwn(t *testing.T) {
 	a.want(a.link("p"), "%PDF-1.4\n3\n%%EOF\n", http.StatusOK, `"already_there":true,"receipts":10`)
 }
 
-func TestLosingSightOfThePurchaseEndsARepeatAsAnUnknownLink(t *testing.T) {
+func TestAUsedLinkThatLosesSightOfThePurchaseIsKeptAndNeverHasTheFileSentAgain(t *testing.T) {
 	t.Parallel()
+	const lost = `"This link has added its file, and can no longer look at the purchase. Do not send the file again: report that this link added it."`
 	// The check before the body and the one after it.
 	for _, from := range []int{3, 4} {
 		a := newApp(t)
 		link := a.link("p")
 		a.want(link, pdf, http.StatusOK, "")
 		a.set(func() { a.gone = from })
-		a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
+		a.want(link, pdf, http.StatusGone, lost)
 		if a.checks != from {
 			t.Errorf("%d checks, want %d", a.checks, from)
 		}
+		a.set(func() { a.gone = 0 })
+		a.want(link, pdf, http.StatusOK, `"already_there":true`)
 	}
+}
+
+// A pending purchase can be booked, and so change its id, between the file being added and counted.
+func TestAPurchaseThatGoesJustAfterTheFileIsAddedLeavesTheLinkUsed(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.set(func() { a.unlisted = model.ErrNotFound })
+	a.want(link, pdf, http.StatusGone, "Do not send the file again")
+	a.want(link, pdf, http.StatusGone, "Do not send the file again")
 }
 
 func TestLinksThatAreDoneCountForNoLimitAndTheOldestMakesRoom(t *testing.T) {
@@ -411,8 +428,8 @@ func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
 	t.Parallel()
 	spent := *errKind
 	spent.next = lastTry
-	skip := []*refusal{errFull, errRemoved}
-	for _, no := range []*refusal{errMethod, errDead, errUsed, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+	skip := []*refusal{errFull, errRemoved, errLost}
+	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
 		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && !slices.Contains(skip, no) {
 			t.Errorf("%d goes on for ever: %s", no.status, no.said())
 		}

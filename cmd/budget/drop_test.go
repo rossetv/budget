@@ -427,9 +427,7 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	if got := s.want(outOfSight, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
 		t.Errorf("past the look-back it says %s", got.body)
 	}
-	if got := s.want(used, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
-		t.Errorf("sent again past the look-back it says %s", got.body)
-	}
+	s.want(used, []byte(pdfFile), "", http.StatusGone, "Do not send the file again")
 	if got := s.receipts(s.old); len(got) != 1 {
 		t.Errorf("a purchase out of sight was given a receipt: %+v", got)
 	}
