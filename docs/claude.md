@@ -19,7 +19,7 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
   then, Claude needs one from you.
 - It can rename your own accounts and pick their icons, and name cards for the admin.
 - It can add receipts to a purchase, look at each one and remove one. A purchase holds up to 10, and adding never
-  replaces one.
+  replaces one. A PDF over 1 MiB is not shown to it.
 - It sends each receipt over its own one-time link, which [your server must let in](install.md#1-make-the-three-doors).
   To send a file from its sandbox, add your site's host in Claude under Settings, Capabilities, Additional allowed domains.
 - Each change is answered with what was there before. The app keeps no record of who changed what.

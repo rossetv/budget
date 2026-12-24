@@ -3,7 +3,7 @@
 budget copies its database into `/data/backups` every day and keeps the newest 14. Keep a copy of that
 folder somewhere private: it holds every purchase.
 
-Receipts are inside the database, so each copy holds them all. At the very worst, 10 receipts of 3 MiB are 30 MiB on
+Receipts are inside the database, so each copy holds them all. 10 receipts of 3 MiB are 30 MiB on
 one purchase, and about 450 MiB with the 14 daily copies.
 
 | In `/data` | Holds | In the daily copy | If you lose it |
