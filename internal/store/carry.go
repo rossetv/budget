@@ -478,8 +478,11 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 		return err
 	}
 
-	for _, key := range own {
-		taken[key] = true
+	for i, key := range own {
+		// place may have given its things to another one just alike, which leaves this one free.
+		if !given[gone[i].claim.id] {
+			taken[key] = true
+		}
 	}
 	booked = slices.DeleteFunc(booked, func(t target) bool { return taken[t.key] })
 	now := map[string][]target{}
@@ -633,7 +636,8 @@ func pick(fits []fit, order func(a, b fit) int) map[int]string {
 	return out
 }
 
-// newBookings gives the booked entry new in the read that each leaver is. The one with the fewest twins
+// newBookings gives the booked entry new in the read that each leaver is, unless a remembered twin is nearer in
+// day. The one with the fewest twins
 // remembered comes first: another has those to go to.
 func newBookings(gone []leaver, booked []target, pairs map[string][]target, whole bool) map[int]string {
 	var fits []fit
@@ -641,7 +645,10 @@ func newBookings(gone []leaver, booked []target, pairs map[string][]target, whol
 		for _, b := range booked {
 			// Another amount than the hold's is still its own booking where the bank's reference says so.
 			byReference := l.claim.sharesReference(b.purchase)
-			if byReference || couldBook(l.claim.purchase, b.purchase, whole) {
+			nearer := slices.ContainsFunc(pairs[l.hold], func(r target) bool {
+				return l.claim.same(r.purchase) && absDays(l.claim.day.DaysTo(r.day)) < absDays(l.claim.day.DaysTo(b.day))
+			})
+			if byReference || !nearer && couldBook(l.claim.purchase, b.purchase, whole) {
 				fits = append(fits, fit{leaver: i, key: b.key, byReference: byReference,
 					remembered: countExact(l.claim.purchase, pairs[l.hold]), apart: absDays(l.claim.day.DaysTo(b.day))})
 			}
@@ -766,7 +773,7 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 
 // give hands what was parked to the entry at key, which keeps what it has. A hold that followed its merchant
 // keeps that merchant's category when it books under another, unless that one has a category of its own:
-// matched by amount alone, it may be another shop's purchase.
+// matched by amount alone, it may be another shop's purchase. A note the entry has no room for is set aside.
 func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remembered bool) error {
 	for _, q := range []string{
 		`INSERT OR IGNORE INTO entry_categories (account, key, category, source, rule_id) SELECT account, ?2, category, source, rule_id FROM parked
@@ -781,7 +788,11 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 		}
 	}
 	var account string
-	if err := tx.QueryRowContext(ctx, `DELETE FROM parked WHERE id = ? RETURNING account`, id).Scan(&account); err != nil {
+	if err := tx.QueryRowContext(ctx, `UPDATE parked SET parked_at = 0, booked = NULL WHERE id = ? RETURNING account`, id).Scan(&account); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE id = ?1 AND (note IS NULL
+		OR note = (SELECT text FROM notes WHERE account = ?2 AND key = ?3))`, id, account, key); err != nil {
 		return err
 	}
 	return dropSameFiles(ctx, tx, account, key)

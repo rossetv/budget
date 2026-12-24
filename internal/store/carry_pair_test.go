@@ -367,6 +367,63 @@ func TestAHoldDroppedBeforeItBooksLosesNothingToTheShopsOtherBooking(t *testing.
 	}
 }
 
+func TestTwoPurchasesJustAlikeOnADayKeepAReceiptEachInAnyOrderOfTheBank(t *testing.T) {
+	t.Parallel()
+	hold := coffee("", "PDNG", "2026-03-02")
+	a, b := coffee("a", "BOOK", "2026-03-02"), coffee("b", "BOOK", "2026-03-02")
+	for name, booked := range map[string][]model.Entry{"a first": {a, b}, "b first": {b, a}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, hold, hold)
+			for i, h := range pendingOn(t, s, "2026-03-02") {
+				attached(t, s, h, string(rune('a'+i)))
+			}
+
+			read(t, s, id, append([]model.Entry{hold}, booked...)...)
+			read(t, s, id, booked...)
+			equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "a"))), 1)
+			equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "b"))), 1)
+		})
+	}
+}
+
+func TestARememberedTwinOfTheDayComesBeforeANewOneOfTheNext(t *testing.T) {
+	t.Parallel()
+	byBank := func(reference, status string, day model.Date) model.Entry {
+		e := coffee(reference, status, day)
+		e.TransactionDate = day
+		return e
+	}
+	holdMon, holdTue := byBank("", "PDNG", "2026-03-02"), byBank("", "PDNG", "2026-03-03")
+	mon, tue := byBank("mon", "BOOK", "2026-03-02"), byBank("tue", "BOOK", "2026-03-03")
+	s, id := connected(t)
+	read(t, s, id, holdMon)
+	read(t, s, id, holdTue, mon, holdMon)
+	want := threeOn(t, s, pendingOn(t, s, "2026-03-02")[0])
+
+	read(t, s, id, holdTue, tue, mon)
+	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "mon"))), want)
+}
+
+func TestANoteItsBookedEntryHasNoRoomForIsKept(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, pairHold)
+	must(t, s.SetNote(t.Context(), holdOf(t, s).ID(), "birthday"))
+	read(t, s, id, pairHold, pairBooked)
+	must(t, s.SetNote(t.Context(), holdOf(t, s).ID(), "with Sam"))
+	want := threeOn(t, s, holdOf(t, s))
+
+	read(t, s, id, pairBooked)
+	equal(t, attachmentOf(t, s, entryKeyed(t, s, "final")).Note, "birthday")
+	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
+	// It is set aside, so an alike purchase does not get it.
+	read(t, s, id, pairBooked, meal("again", "BOOK", 2000, "2026-03-03", "Dinner"))
+	equal(t, attachmentOf(t, s, entryKeyed(t, s, "again")).Note, "")
+	equal(t, rowsOf(t, s.db, `SELECT note FROM parked`), []string{"with Sam"})
+}
+
 func TestAHoldsOwnBookingOnTheLastDayOfTheWaitStillWins(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
