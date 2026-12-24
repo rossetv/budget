@@ -1148,7 +1148,7 @@ func (v *View) MarkGoalBought(ctx context.Context, p model.Person, id int64, in 
 			default:
 				return w, model.ErrNotFound
 			}
-		} else if goal.Purchase != "" {
+		} else if goal.PaidFrom != "" { // Purchase is empty while the bank has dropped a pending one
 			w.Link = &model.GoalLink{Goal: id}
 		}
 		if already {

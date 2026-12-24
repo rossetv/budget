@@ -1145,6 +1145,25 @@ func TestGoalsAPurchaseThatWaitsToBeBookedIsNotTakenOffByWhoCannotSeeIt(t *testi
 	}
 }
 
+func TestGoalsAPurchaseThatTheBankDroppedCanBeTakenOffBeforeItIsBooked(t *testing.T) {
+	t.Parallel()
+	hold := bought("2027-05-03", "1111", 700)
+	hold.Status, hold.Reference = model.StatusPending, "hold"
+	h, conn, bike := potBought(t, hold)
+	h.now = h.now.Add(time.Hour)
+	h.read(conn, counted("pot", 5000))
+	_, err := h.MarkGoalBought(t.Context(), h.alex, bike, model.GoalBoughtInput{Was: &model.GoalBoughtWas{State: model.GoalBought}})
+	h.must(err)
+
+	h.now = h.now.Add(time.Hour)
+	booked := bought("2027-05-03", "1111", 700)
+	booked.Account = "pot"
+	h.read(conn, counted("pot", 5000, booked))
+	if got, spent := h.goals(h.alex).Goals[0].Purchase, h.period(h.alex, 0).Period.Spent; got != "" || spent != 3700 {
+		t.Errorf("once booked it is tied to %q and %d is spent", got, spent)
+	}
+}
+
 func TestGoalsAPurchaseFromBeforeTheTrackingStartIsLockedOnlyForWhoIsLimited(t *testing.T) {
 	t.Parallel()
 	h, old, recent, _, tent := shopping(t)
