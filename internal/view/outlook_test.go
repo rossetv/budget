@@ -236,6 +236,67 @@ func TestGoalsASaveSaysTheDayThatSavingReallyStarts(t *testing.T) {
 	}
 }
 
+func TestGoalsASaveAskedAboutAfterABudgetChangeSaysTheDayThatItFirstSaves(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		budget         model.BudgetItem
+		saver          bool // another goal, which saves already
+		added, changed model.Date
+		edit           model.BudgetEdit
+		first          model.Date
+	}{
+		"added and changed the day a week has saved": {
+			budgetOf("", 40000, model.Weekly, 1), true, "2027-06-07", "2027-06-07", startingOn("2027-06-07", 30000, model.Weekly), "2027-06-14",
+		},
+		"changed in a week that has saved": {
+			budgetOf("", 40000, model.Weekly, 1), true, "2027-06-07", "2027-06-09", startingOn("2027-06-09", 30000, model.Weekly), "2027-06-16",
+		},
+		"to weeks, of which one is running": {
+			budgetOf("", 40000, model.Monthly, 1), false, "2027-05-10", "2027-05-20",
+			model.BudgetEdit{Op: model.BudgetOpChange, Input: model.BudgetInput{Amount: 10000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 1}}}, "2027-05-24",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := budgeted(t, "2027-05-05", c.budget)
+			if c.saver {
+				other := thing("Kayak", 90000)
+				other.Saving = 5000
+				h.add(h.alex, other)
+			}
+			h.onDay(c.added)
+			g := thing("Canoe", 90000)
+			g.Saving, g.Token = 2000, "a token long enough"
+			id := h.add(h.alex, g).ID
+			h.onDay(c.changed)
+			h.edit(c.edit)
+			says := func(when string) {
+				t.Helper()
+				again, err := h.AddGoal(t.Context(), h.alex, g)
+				h.must(err)
+				asked, err := h.SettleGoalToken(t.Context(), h.alex, g.Token)
+				h.must(err)
+				if again.Stored.From != c.first || asked.Stored.From != c.first {
+					t.Errorf("%s: sent again it says from %s and asked about %s, want %s", when, again.Stored.From, asked.Stored.From, c.first)
+				}
+			}
+			says("after the change")
+			if page := h.goals(h.alex).First; page != c.first {
+				t.Errorf("the page says %s, want %s", page, c.first)
+			}
+			h.onDay(c.first.AddDays(-1))
+			if early := h.taken(id); len(early) != 0 {
+				t.Errorf("saved early: %+v", early)
+			}
+			h.onDay(c.first)
+			if got := h.taken(id); len(got) != 1 || got[0].Day != c.first {
+				t.Errorf("saved %+v, want first on %s", got, c.first)
+			}
+			says("once it has saved")
+		})
+	}
+}
+
 func startingOn(first model.Date, amount model.Cents, every model.Length) model.BudgetEdit {
 	day := 1
 	if every == model.Daily {

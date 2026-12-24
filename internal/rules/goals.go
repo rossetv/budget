@@ -81,10 +81,13 @@ func NewWithGoals(l model.Ledger, now time.Time, days []model.DayRates, goals mo
 }
 
 // reopen gives goals the days that a change of the budgets cut anew, was being the figures before it: from today where
-// it set a period that begins today, else from tomorrow.
+// it set a period that begins today and nothing was saved from today yet, else from tomorrow.
 func (b *goalBook) reopen(was *Rules) {
 	open := b.at.today.AddDays(1)
-	if b.at.setsToday(was) {
+	saved := slices.ContainsFunc(b.done, func(p model.SettledPeriod) bool {
+		return b.took[p.First] && p.First <= b.at.today && b.at.today <= p.Last
+	})
+	if !saved && b.at.setsToday(was) {
 		open = b.at.today
 	}
 	b.due.Open = open
@@ -399,11 +402,20 @@ func (r *Rules) NextSaving() (model.Date, model.Length, *model.Cents) {
 	return p.First, p.Every, &budget
 }
 
+// closedUnsaved says whether goals took nothing from a settled period though one was set to, as a change of the budgets
+// closed it once it was running.
+func (r *Rules) closedUnsaved(p model.SettledPeriod) bool {
+	rate := r.rateOn(p.First)
+	return !r.goals.took[p.First] && slices.ContainsFunc(r.goals.goals, func(g model.Goal) bool {
+		return g.Currency == r.currency.Code && rate(g.ID).Amount > 0
+	})
+}
+
 func (r *Rules) SavesFrom(set model.Date) model.Date {
 	at := r.goals.at
 	var first model.Date
 	for _, p := range at.goals.done {
-		if p.First >= set && (first == "" || p.First < first) {
+		if p.First >= set && (first == "" || p.First < first) && !at.closedUnsaved(p) {
 			first = p.First
 		}
 	}
