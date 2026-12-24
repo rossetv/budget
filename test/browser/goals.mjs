@@ -2101,6 +2101,54 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a saving typed for a goal that saves nothing yet says Up to once the room has gone, and comes back with it', async () => {
+      const page = await goalsPage(dev, computer);
+      const { room } = await server(dev);
+      await addGoal(page, 'Piano', 5000000);
+      const piano = await named(dev, 'Piano');
+      const takes = (amount) => elsewhere(page, 'PUT', `/api/goals/${piano.id}/saving`, { amount });
+      const NONE = 'Each week · Up to €0';
+      const back = async () => {
+        await page.until(`document.querySelector('${EACH}')?.value === '50'`, 'the 50 to be back');
+        await shows(page, KEEP, '€50 /wk');
+        expect(!(await text(page, '#sheet .gl-detail')).includes('Up to'), 'it is still said to be cut');
+      };
+      // A press on an owner reads the goal again, and is told of before the next one.
+      const owner = async (name) => {
+        await press(page, '#sheet .gl-person', name);
+        await page.until(`!document.querySelector('#sheet [aria-busy=true]') && !out_`, 'the owner to be saved');
+      };
+      await openGoal(page, await named(dev, 'Summer trip'));
+      await typeInto(page, EACH, '50');
+      await takes(room);
+      await press(page, KEEP);
+      await marked(page);
+      await shows(page, '#sheet [data-section=Pace]', NONE);
+      await noRetry(page);
+      await owner('Jamie');
+      await shows(page, '#sheet [data-section=Pace]', NONE);
+      await takes(0);
+      await owner('Jamie');
+      await back();
+
+      // Gone and back as another save of the sheet holds.
+      await takes(room);
+      await owner('Jamie');
+      await shows(page, '#sheet [data-section=Pace]', NONE);
+      await takes(0);
+      await owner('Jamie');
+      await back();
+      await press(page, KEEP);
+      await shows(page, '#sheet [data-fact=each]', '€50');
+      expect((await named(dev, 'Summer trip')).saving === 5000, 'the 50 is not saved');
+
+      await owner('Jamie');
+      expect(await page.run(`document.querySelector('${KEEP}').hidden`), 'what is saved is offered again');
+      await finished(page, ['409']);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals a press on a goal’s sheet that another kind takes the place of is said not to be saved', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');

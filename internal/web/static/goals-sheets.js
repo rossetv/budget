@@ -342,6 +342,7 @@
   const planDate = (of) => (yearsOff(of) > 99 ? '99 yr+' : yearsOff(of) > 5 ? `${Math.round(yearsOff(of))} yr` : G.date(of));
   const share = (part) => (part < 0.01 ? '<1%' : G.pct(part));
   const upTo = (amount) => `Up to ${money(amount)}`;
+  const noRoom = () => h('small.gl-upto', `Each ${data().every} · ${upTo(0)}`);
   const KINDS = { easy: 'Easy', balanced: 'Balanced', fast: 'Fast' };
 
   // room is the most the goal can take each period. A null amount starts at the balanced one.
@@ -570,7 +571,7 @@
       '.gl-planner.gl-fromextra',
       h('.gl-side', label, h('label.gl-box.gl-each', h('span.unit', symbol()), input)),
       h('.gl-side', h('span.gl-lab', 'Extra'), h('.gl-rest', after)),
-      unsaved && h('small.gl-upto', `Each ${data().every} · ${upTo(0)}`),
+      unsaved && noRoom(),
     );
     let price = 0;
     let asked = first; // as typed, which the cut to the most leaves alone
@@ -1064,6 +1065,7 @@
     let last = null; // the save last asked for, and where it is marked
     let turns = 0; // how often one has been told of
     let plan = null; // the planner now drawn
+    let parked = null; // the draft of one that there is no room for, until there is
     let code; // the currency it is drawn in
     let drawn = found; // the row it is drawn from, which saves go by
     let seen = ''; // that row and Extra, as drawn
@@ -1127,8 +1129,9 @@
       if (away(body)) return;
       const goal = (!read && answer.after) || G.goal(id);
       // What was typed meanwhile, or not what is stored, is still to be saved.
-      const left = pacing() && data().currency.code === code && !(as === 'saved' && same(pacing(), last.paced));
-      if (goal) fill(goal, left ? plan.draft() : null);
+      const paced = as === 'saved' && last.paced;
+      const left = plan ? pacing() && !same(pacing(), paced) && plan.draft() : !paced && parked;
+      if (goal) fill(goal, (data().currency.code === code && left) || null);
       else gone();
     }
 
@@ -1165,7 +1168,7 @@
       if (JSON.stringify([now, data().extra]) === seen) return;
       const marked = $('.gl-failed', body);
       const before = drawn;
-      fill(now, plan?.draft());
+      fill(now, plan ? plan.draft() : parked);
       if (why?.code === 'changed') markTaken(before, now);
       // Where the planner was may now be the Extra row, or nothing: the mark stays all the same.
       const at = $(`[data-after="${after.dataset.after}"]`, body) || $('.gl-only', body) || $('[data-after="acts"]', body);
@@ -1253,12 +1256,13 @@
       const d = data();
       // With no room, what a goal saves is still shown, to be lowered or turned off, and only that.
       if (goal.room <= 0 && !goal.saving) {
-        return h(
+        const extra = h(
           '.gl-extra.gl-only',
           h('span', 'Extra'),
           h('b', money(d.extra)),
           h('button.btn', { type: 'button', disabled: d.extra <= 0, onclick: () => putIn(id) }, h('span', 'Put in')),
         );
+        return [draft?.chosen > 0 && noRoom(), extra];
       }
       const kept = goal.saving || goal.resume;
       const remaining = Math.max(0, goal.price - goal.saved);
@@ -1481,6 +1485,7 @@
           leave,
         ].filter(Boolean),
       );
+      parked = plan ? null : draft;
       // Someone in the middle of an amount types on as if nothing had been drawn.
       const input = typing && $('.gl-bpace .gl-each input', body);
       if (!input) return regain();
