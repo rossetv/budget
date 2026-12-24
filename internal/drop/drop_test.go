@@ -211,13 +211,26 @@ func TestTheSameFileAgainIsThereOnceAndAnyOtherIsRefused(t *testing.T) {
 	a.want(link, pdf, http.StatusOK, there)
 	a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
 	a.want(link, "GIF89a", http.StatusNotFound, "create_receipt_link")
-	for range maxTries {
-		a.want(link, pdf, http.StatusOK, there)
-		a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
-	}
 	a.want(a.link("p"), pdf, http.StatusOK, there)
 	if a.count("p") != 1 {
 		t.Errorf("%d receipts", a.count("p"))
+	}
+}
+
+func TestAUsedLinkAnswersAFewRepeatsAndThenReadsNoMore(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.want(link, pdf, http.StatusOK, "")
+	for range maxTries {
+		a.want(link, pdf, http.StatusOK, `"already_there":true`)
+	}
+	checks := a.checks
+	for range 2 {
+		a.want(link, pdf, http.StatusGone, `"This link has added its file and takes no more. Stop sending to it: report that this link added it."`)
+	}
+	if a.checks != checks {
+		t.Errorf("a repeat past the last one was still looked into")
 	}
 }
 
@@ -227,7 +240,7 @@ func TestAUsedLinkNeverAddsARemovedReceiptAgain(t *testing.T) {
 	link := a.link("p")
 	a.want(link, pdf, http.StatusOK, "")
 	a.set(func() { a.kept["p"] = nil })
-	for range maxTries * 2 {
+	for range maxTries {
 		a.want(link, pdf, http.StatusGone, `"The file was on the purchase and has been removed since, and nothing was added. Skip this one and report it."`)
 	}
 	if a.count("p") != 0 {
@@ -428,8 +441,8 @@ func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
 	t.Parallel()
 	spent := *errKind
 	spent.next = lastTry
-	skip := []*refusal{errFull, errRemoved, errLost}
-	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+	skip := []*refusal{errFull, errRemoved, errLost, errEnough}
+	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errEnough, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
 		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && !slices.Contains(skip, no) {
 			t.Errorf("%d goes on for ever: %s", no.status, no.said())
 		}

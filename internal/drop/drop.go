@@ -87,6 +87,7 @@ type link struct {
 	// Once the link has done its work: the model.SentHash of the file, and the receipt that holds it.
 	sent    string
 	receipt int64
+	repeats int // the uploads taken since then, at most maxTries
 }
 
 // New takes the site's address, such as https://budget.example.test.
@@ -184,6 +185,7 @@ var (
 	errUsed = &refusal{status: errDead.status, problem: errDead.problem, next: errDead.next}
 	// errLost must not have the file sent over a new link, which could add a removed receipt again.
 	errLost     = &refusal{status: http.StatusGone, problem: "This link has added its file, and can no longer look at the purchase.", next: "Do not send the file again: report that this link added it."}
+	errEnough   = &refusal{status: http.StatusGone, problem: "This link has added its file and takes no more.", next: "Stop sending to it: report that this link added it."}
 	errRemoved  = &refusal{status: http.StatusGone, problem: "The file was on the purchase and has been removed since, and nothing was added.", next: "Skip this one and report it."}
 	errFull     = &refusal{status: http.StatusConflict, problem: fmt.Sprintf("The purchase already holds %d receipts, the most it can.", model.MaxReceipts), next: "Skip this one and report it."}
 	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: tryAgain, wait: 5}
@@ -389,6 +391,9 @@ func (l *Links) claim(k key) (link, *refusal) {
 	switch {
 	case one == nil || !l.now().Before(one.expires):
 		return link{}, errDead
+	// Each repeat reads a whole file, so whoever holds the link gets only a few.
+	case one.sent != "" && one.repeats >= maxTries:
+		return link{}, errEnough
 	case one.sending:
 		return link{}, errSending
 	case l.running >= maxAtOnce:
@@ -396,6 +401,9 @@ func (l *Links) claim(k key) (link, *refusal) {
 	}
 	one.sending = true
 	one.tries++
+	if one.sent != "" {
+		one.repeats++
+	}
 	l.running++
 	return *one, nil
 }
