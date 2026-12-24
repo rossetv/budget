@@ -22,6 +22,8 @@
     press = null;
     // A receipt on show swipes by itself, and must drag neither the sheet nor the page behind.
     if (e.button || !e.isPrimary || e.target.closest('.viewer')) return;
+    // What dims the page behind a sheet must not drag it either.
+    if (e.target.closest('.dim')) return;
     // A slider takes the whole of its drag, however far it drifts.
     if (e.target.closest('input[type=range]')) return;
     // The calendar lies over the sheet it was opened from.

@@ -250,6 +250,12 @@ export default async function receipts(helpers) {
       // A page that was left or loaded again has lost the helpers, so it is told by its address.
       const at = await page.run(`typeof heading_ === 'function' ? heading_() : location.href`);
       expect(at === 'Current' && (await onShow(page)) === 'Ticket', `the swipe left the account for ${at}`);
+      // Nor does one on what dims that page. Going back takes a moment to show, and nothing tells it will not come.
+      await close(page);
+      await touchDrag(page, 10, 30, 260, 0);
+      await new Promise((done) => setTimeout(done, 500));
+      const under = await page.run('heading_()');
+      expect(under === 'Current', `a swipe on the dimmed part took the page under the sheet back to ${under}`);
       await finished(page);
     });
 
