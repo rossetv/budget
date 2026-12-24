@@ -38,7 +38,7 @@ The return address to register with Enable Banking is `<BUDGET_SITE>/connect/cal
 
 The proof is the `Cf-Access-Jwt-Assertion` header. "Person" is anyone in the app, the admin included.
 Without a valid proof for that part of the site, or for an address that is nobody's, the answer is a 403
-with an empty body, under `/api` too. That is the one error there that is not a `Problem`. Only `/drop/` takes no proof.
+with an empty body, under `/api` too. That is the one error there that is not a `Problem`. Only `/drop` takes no proof.
 
 | Path | Proof | Who | Takes | Gives |
 |---|---|---|---|---|
@@ -139,10 +139,10 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
 | `/mcp` | mcp | person | | Claude's tools: reads, writes (admin-only for the budget, tracking start, counted accounts and card names), and `refresh_from_bank`, which is `Reader.Refresh` with no visitor, answered with `get_budget` once the read is over or, after 60 seconds, as it stands while the read goes on |
-| `POST /drop/{token}` | none | whoever holds the link | the bytes of a JPEG, PNG or PDF, and no form | 200 `{"purchase_id", "replaced", "kind"}`; otherwise `{"error"}`, which says what to do next: 404 for a link unknown, used or expired, all alike; 409 when the purchase got another receipt since the link was made: that one stays, and the link ends; 405; 413 too large; 415 not a whole JPEG, PNG or PDF, or a form; 400 empty or broken off; 408 too slow; 429 (a file is on its way to this link), 503 (too many at once) and 500 with `Retry-After` |
+| `POST /drop` | none | whoever holds the link | its token in the header `X-Upload-Token`, and the bytes of a JPEG, PNG or PDF, no form | 200 `{"purchase_id", "replaced", "kind"}`; otherwise `{"error"}`, which says what to do next: 404 for a link unknown, used or expired, or a header missing or sent twice, all alike; 409 when the purchase got another receipt since the link was made: that one stays, and the link ends; 405; 413 too large; 415 not a whole JPEG, PNG or PDF, or a form; 400 empty or broken off; 408 too slow; 429 (a file is on its way to this link), 503 (too many at once) and 500 with `Retry-After` |
 
-- Claude's `create_receipt_link` makes a `/drop/` link for one purchase and one person. It takes one receipt, within 15 minutes and five tries, and replaces none but the one `has_receipt` told of. Only its SHA-256 is kept, in memory, so a restart ends it. A person may have 50 waiting, the app 200; a new one ends that person's idle one for the same purchase.
-- Everything that begins with `/drop` is a link's address, and an unknown one is answered with the body unread. A file has 30 seconds to arrive, eight arrive at once, and one at a time over each link. The person must then still be able to change the purchase, or the link is as if unknown. Neither the token nor its address is logged.
+- Claude's `create_receipt_link` makes a link, `https://budget.example.test/drop#<token>`, for one purchase and one person. What follows `#` is the token for the header, and is never sent as part of an address. It takes one receipt, within 15 minutes and five tries, and replaces none but the one `has_receipt` told of. Only its SHA-256 is kept, in memory, so a restart ends it. A person may have 50 waiting, the app 200; a new one ends that person's idle one for the same purchase.
+- Everything else that begins with `/drop` is a 404, with any method. That and an unknown token are answered with the body unread. A file has 30 seconds to arrive, eight arrive at once, and one at a time over each link. The person must then still be able to change the purchase, or the link is as if unknown. Neither the token, what follows `/drop` nor any header is logged.
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
 - The `/api/purchases` paths also take an entry of an account that does not count, for those who may see it:

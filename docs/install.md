@@ -14,9 +14,10 @@ In Cloudflare Access, make three applications on the same host. Each has its own
 | `/connect` | the admin only, as this is where a bank is linked |
 | `/mcp` | whoever uses Claude |
 
-To let Claude send receipts, add one more for `/drop/`, with the action Bypass for everyone. The app checks each
-one-time link itself. Let nothing else past, set a rate limit on that path, and keep it out of your proxy's log. A proxy
-in front must take a body of 3 MiB there: nginx stops at 1 MB unless `client_max_body_size` says more.
+To let Claude send receipts, add one more for `/drop`, with the action Bypass for everyone. The app checks each
+one-time link itself. Let nothing else past, and set a rate limit there. Your proxy must pass the header
+`X-Upload-Token` on, keep it out of its log, and take a body of 3 MiB there: nginx stops at 1 MB unless
+`client_max_body_size` says more.
 
 In Enable Banking, register `https://budget.example.test/connect/callback` as the return address, with your own
 host, and link every account you want budget to read.
