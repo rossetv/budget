@@ -79,7 +79,6 @@ type key [sha256.Size]byte
 type link struct {
 	person   int64
 	purchase string
-	was      string // the version of the receipt it had when the link was made, empty for none
 	name     string
 	expires  time.Time
 	tries    int
@@ -111,10 +110,9 @@ func wayTo(site, token string) Way {
 	}
 }
 
-// Make gives a new link, which puts one receipt on this purchase for this person. was is the version
-// of the receipt they were told it has, the only one the link may replace, and empty for none. It ends their older
-// link for this purchase, unless a file is on its way over that one.
-func (l *Links) Make(person int64, purchase, was, name string) (way Way, expires time.Time, err error) {
+// Make gives a new link, which puts one receipt on this purchase for this person. It ends their older link for this
+// purchase, unless a file is on its way over that one.
+func (l *Links) Make(person int64, purchase, name string) (way Way, expires time.Time, err error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
@@ -134,7 +132,7 @@ func (l *Links) Make(person int64, purchase, was, name string) (way Way, expires
 		return Way{}, time.Time{}, ErrTooMany
 	}
 	expires = now.Add(Life)
-	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, was: was, name: name, expires: expires}
+	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, name: name, expires: expires}
 	return wayTo(l.site, token), expires, nil
 }
 
@@ -294,7 +292,7 @@ func (l *Links) receive(w http.ResponseWriter, r *http.Request, one link) (out a
 	if refused != nil {
 		return attached{}, refused
 	}
-	replaced, err := l.store.ReplaceReceipt(ctx, one.purchase, one.was, kept)
+	replaced, err := l.store.ReplaceReceipt(ctx, one.purchase, "", kept)
 	switch {
 	case errors.Is(err, model.ErrNotFound):
 		return attached{}, errDead

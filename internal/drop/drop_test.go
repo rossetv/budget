@@ -84,7 +84,7 @@ func (a *app) ReplaceReceipt(_ context.Context, purchase, _ string, data []byte)
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	way, _, err := a.links.Make(1, purchase, "", "")
+	way, _, err := a.links.Make(1, purchase, "")
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -121,10 +121,10 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	for i := range maxWaiting - 2 {
 		a.link(fmt.Sprint("another ", i))
 	}
-	if _, _, err := a.links.Make(1, "one too many", "", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(1, "one too many", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more than may wait gave %v", err)
 	}
-	if _, _, err := a.links.Make(2, "somebody else's", "", ""); err != nil {
+	if _, _, err := a.links.Make(2, "somebody else's", ""); err != nil {
 		t.Errorf("one person's links take another's place: %v", err)
 	}
 	a.set(func() { a.now = a.now.Add(Life - time.Second) })
@@ -141,7 +141,7 @@ func TestANewLinkTakesThePlaceOfTheSamePersonsIdleOneForThePurchase(t *testing.T
 	t.Parallel()
 	a := newApp(t)
 	older, others := a.link("p"), a.link("q")
-	theirs, _, err := a.links.Make(2, "p", "", "")
+	theirs, _, err := a.links.Make(2, "p", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +167,11 @@ func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	for i := range maxLinks {
-		if _, _, err := a.links.Make(int64(i), "p", "", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i), "p", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := a.links.Make(-1, "p", "", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(-1, "p", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more gave %v", err)
 	}
 }
