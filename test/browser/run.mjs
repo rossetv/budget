@@ -16,9 +16,15 @@ import home from './home.mjs';
 import insights from './insights.mjs';
 import insightsSheets from './insights-sheets.mjs';
 import plan from './plan.mjs';
+import piggy from './piggy.mjs';
+import piggyGoal from './piggy-goal.mjs';
+import piggyHome from './piggy-home.mjs';
+import piggyMoney from './piggy-money.mjs';
 import planline from './planline.mjs';
 import prices from './prices.mjs';
+import quick from './quick.mjs';
 import receipts from './receipts.mjs';
+import smooth from './smooth.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const phone = { width: 390, height: 844 };
@@ -27,7 +33,10 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts };
+const parts = {
+  home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
+  piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, quick, smooth,
+};
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
