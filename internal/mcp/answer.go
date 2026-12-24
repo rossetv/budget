@@ -164,7 +164,8 @@ type pace struct {
 	About      *money         `json:"about,omitempty"` // a projection at the pace so far, not a figure from the bank
 }
 
-func paceOf(p *model.Pace, per model.Period, cur model.Currency, account *model.Pace, from model.Currency) *pace {
+// saved says money is marked for goals, which is not spent though nothing is left to spend.
+func paceOf(p *model.Pace, per model.Period, cur model.Currency, account *model.Pace, from model.Currency, saved bool) *pace {
 	if p == nil {
 		return nil
 	}
@@ -176,6 +177,9 @@ func paceOf(p *model.Pace, per model.Period, cur model.Currency, account *model.
 	switch p.Kind {
 	case model.PaceSpent:
 		out.Said = "Everything is spent; " + next + "."
+		if saved {
+			out.Said = "Everything but what is saved in goals is spent; " + next + "."
+		}
 	case model.PaceNewPeriod:
 		out.Said = "The new " + string(per.Every) + " has started."
 	case model.PaceRunsOut:

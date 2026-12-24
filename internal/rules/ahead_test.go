@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"math/rand/v2"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,5 +81,85 @@ func TestAheadCountsAPeriodWithoutABudgetAtTheSameAmountADay(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Goals take from each period to come as they will once it is here: a goal stops at its price, the whole budget is
+// the most they take, and nothing is taken yet by looking.
+func TestAheadGivesWhatGoalsWillLeaveOfEachPeriod(t *testing.T) {
+	s := newSaver(t)
+	s.goal(5000, "2026-03-16", 2000)
+	s.goal(90000, "2026-03-30", 14000)
+	r := s.on("2026-03-11 12:00")
+	now, due := r.Now(), r.Due()
+	for range 2 {
+		var got []model.Cents
+		for _, p := range r.Ahead("2026-04-06") {
+			got = append(got, *p.Budget)
+		}
+		if want := []model.Cents{13000, 13000, 0, 1000}; !slices.Equal(got, want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+	if *now.NextBudget != 13000 || !reflect.DeepEqual(r.Now(), now) || !reflect.DeepEqual(r.Due(), due) {
+		t.Errorf("before %+v, after %+v", now, r.Now())
+	}
+}
+
+func TestAheadGivesTheBudgetsThePeriodsHaveOnceTheyCome(t *testing.T) {
+	for seed := range uint64(40) {
+		random := rand.New(rand.NewPCG(seed, 2))
+		s := newSaver(t)
+		s.Budgets = []model.BudgetItem{weeklyFrom("", 1, model.Cents(1+random.IntN(20000)))}
+		if random.IntN(2) == 0 {
+			s.Budgets = append(s.Budgets, weeklyFrom("2026-03-25", 3, model.Cents(1+random.IntN(20000))))
+		}
+		for range 1 + random.IntN(4) {
+			s.goal(model.Cents(1+random.IntN(40000)), model.Date("2026-03-02").AddDays(7*random.IntN(4)), model.Cents(1+random.IntN(9000)))
+		}
+		planned := s.on("2026-03-04 12:00").Ahead("2026-04-15")
+		come := s.on("2026-04-15 12:00")
+		for _, p := range planned {
+			if got := come.Period(come.Ago(p.First)); got.First != p.First || *got.Budget != *p.Budget || got.Saving != p.Saving {
+				t.Errorf("seed %d: %s planned at %d less %d, came at %d less %d", seed, p.First, *p.Budget, p.Saving, *got.Budget, got.Saving)
+			}
+		}
+	}
+}
+
+func TestAheadSharesWhatGoalsLeaveOfAMonthOverTheDaysItHas(t *testing.T) {
+	s := newSaver(t)
+	// From 17 to 31 May, 15 of the 31 days of a month of €620.
+	s.Budgets = []model.BudgetItem{monthlyFrom("", 62000), monthlyFrom("2026-05-17", 62000)}
+	s.goal(900000, "", 0)
+	s.rate(1, "2026-05-01", 31000, model.Monthly)
+	p := s.on("2026-05-04 12:00").Ahead("2026-05-17")[0]
+	if *p.Budget != 15000 || p.Saving != 15000 || !p.Share {
+		t.Errorf("%d less %d, a share %v", *p.Budget, p.Saving, p.Share)
+	}
+}
+
+func TestAheadBeginsWithTheNextBudgetTheMainPageGives(t *testing.T) {
+	s := newSaver(t)
+	// Set by hand until a transfer that has come every week takes over, which brings another amount.
+	s.weekly("2026-01-05", "07:10", 20000, 20000, 20000, 20000, 20000, 20000, 20000, 20000, 20000, 20000)
+	s.Budgets = append(s.Budgets, model.BudgetItem{First: "2026-03-16", Budget: model.Budget{Matched: true, Rhythm: model.DefaultRhythm}})
+	s.goal(90000, "2026-03-16", 2000)
+	r := s.on("2026-03-11 12:00")
+	next := r.Now().NextBudget
+	if p := r.Ahead("2026-03-16")[0]; next == nil || p.Budget == nil || *p.Budget != *next || *next != 18000 {
+		t.Errorf("the main page gives %v, the periods to come begin with %v", next, p.Budget)
+	}
+}
+
+func TestAheadTakesTheSavingOffABudgetCarriedIntoAnotherRhythm(t *testing.T) {
+	s := newSaver(t)
+	// By the month from April, after a transfer that has never come.
+	s.Budgets = append(s.Budgets, model.BudgetItem{First: "2026-04-01", Budget: model.Budget{Matched: true, Rhythm: model.Rhythm{Every: model.Monthly, Day: 1}}})
+	s.goal(900000, "2026-03-16", 2000)
+	ahead := s.on("2026-03-25 12:00").Ahead("2026-04-01")
+	// €150 a week is €642.86 in the 30 days of April, and €20 a week €86.96 a month.
+	if p := ahead[len(ahead)-1]; p.First != "2026-04-01" || *p.Budget != 64286-8696 || p.Saving != 8696 {
+		t.Errorf("from %s, %d less %d", p.First, *p.Budget, p.Saving)
 	}
 }

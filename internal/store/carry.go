@@ -390,7 +390,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 		key := h.Key
 		if to, ok := moved[h.Key]; ok {
 			key = to
-			for _, table := range []string{"notes", "receipts", "exclusions"} {
+			for _, table := range []string{"notes", "receipts", "exclusions", "goal_purchases"} {
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
 					return err
 				}
@@ -426,16 +426,18 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 		category = id
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
-		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded, source, rule_id)
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded, source, rule_id, goal, goal_left_out)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
 			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
-			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15)`,
+			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15,
+			(SELECT goal FROM goal_purchases WHERE account = ?1 AND key = ?11),
+			COALESCE((SELECT left_out FROM goal_purchases WHERE account = ?1 AND key = ?11), 0))`,
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
 		parkedExclusion(excluded, hasExcl), o.source, o.rule); err != nil {
 		return err
 	}
-	for _, table := range []string{"notes", "receipts", "exclusions"} {
+	for _, table := range []string{"notes", "receipts", "exclusions", "goal_purchases"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
 			return err
 		}
@@ -452,6 +454,8 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 			WHERE id = ?1 AND (has_category OR merchant <> ?3 AND category IS NOT NULL AND NOT ?4)`,
 		`INSERT OR IGNORE INTO exclusions (account, key, excluded) SELECT account, ?2, excluded FROM parked
 			WHERE id = ?1 AND excluded IS NOT NULL`,
+		`INSERT OR IGNORE INTO goal_purchases (goal, account, key, left_out) SELECT goal, account, ?2, goal_left_out FROM parked
+			WHERE id = ?1 AND goal IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
 		`INSERT OR IGNORE INTO receipts (account, key, image, version, kind) SELECT account, ?2, image, version, CASE
 			WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END

@@ -1,4 +1,7 @@
 /* The sheets of purchases, sales and the typed count. */
+.mv-form {
+  container: mv-form / inline-size;
+}
 .mv-form .field {
   margin-top: 16px;
   padding: 0;
@@ -10,7 +13,6 @@
 .mv-form .two .field {
   margin-top: 0;
 }
-input.mv-day,
 .mv-row input {
   -webkit-appearance: none;
   appearance: none;
@@ -23,10 +25,6 @@ input.mv-day,
   color: var(--ink);
   font-weight: 500;
 }
-input.mv-day {
-  padding: 0 14px;
-}
-input.mv-day.bad,
 .mv-row input.bad {
   border-color: #d0381c;
 }
@@ -46,27 +44,20 @@ input.mv-day.bad,
   color: var(--mute);
   white-space: nowrap;
 }
-.mv-row input {
+.mv-row input,
+.mv-row .date {
   padding: 0 6px;
   border-radius: 12px;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
-.mv-row input[type='date'] {
-  position: relative;
+/* The column has room for the day alone. */
+.mv-row .date svg {
+  display: none;
 }
-.mv-row input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-}
-/* The picker's button is unseen, so its field takes the ring for it. */
-.mv-row input[type='date']:focus-within {
-  outline: 3px solid var(--blue);
-  outline-offset: 2px;
+.mv-row .date {
+  padding: 0 4px 0 5px;
+  font-weight: 500;
 }
 .mv-row small {
   grid-column: 1 / -1;
@@ -205,13 +196,15 @@ input.mv-day.bad,
   margin-top: 10px;
 }
 /* Just too wide for two lines a row, and just too narrow for a count in the thousands at the usual size. */
-@media (min-width: 381px) and (max-width: 389px) {
-  .mv-row input {
+@container mv-form (min-width: 333px) and (max-width: 341px) {
+  .mv-row input,
+  .mv-row .date {
     font-size: 14px;
   }
 }
-/* A narrow phone gives the day a line of its own, so that the figures under it are read whole. */
-@media (max-width: 380px) {
+/* A narrow phone, or a calendar beside the sheet, gives the day a line of its own, so that the figures under it are read
+   whole. */
+@container mv-form (max-width: 332px) {
   .mv-rows {
     gap: 16px;
   }
@@ -220,6 +213,12 @@ input.mv-day.bad,
   }
   .mv-row > :first-child {
     grid-column: 1 / 3;
+  }
+  .mv-row .date {
+    padding: 0 6px;
+  }
+  .mv-row .date svg {
+    display: block;
   }
   .mv-row > :nth-child(2) {
     grid-column: 1;

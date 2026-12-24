@@ -1,6 +1,6 @@
 // The page of one holding of shares, and the sheets that enter what was bought and sold.
 export default async function holding(helpers) {
-  const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, snap, quoted, ask, asJson, printsMissing, zeroMoney } = helpers;
+  const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, typeDay, pickDay, settleSheet, snap, quoted, ask, asJson, dismissal, dismissals, startsAtOnce, printsMissing, zeroMoney } = helpers;
 
   // A fixed day, so that what is a month or a year back is the same on every run.
   const TODAY = '2027-05-04';
@@ -57,6 +57,8 @@ export default async function holding(helpers) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+  const DAY = 'button[name=day]';
+  const dayIn = (row) => `button[aria-label^="Day, row ${row},"]`;
   const paste = (page, selector, rows) =>
     page.run(`(() => {
       const data = new DataTransfer();
@@ -70,7 +72,7 @@ export default async function holding(helpers) {
   }
   // What stands under one field of the sheet, or in one row of several.
   const under = (page, selector) => page.run(`${field(selector)}.closest('.field, .mv-row').querySelector('.wrong:not([hidden])')?.textContent || ''`);
-  const rowValues = (page, label) => page.run(`[...${SHEET}.querySelectorAll('input[aria-label^="${label}, row"]')].map((i) => i.value)`);
+  const rowValues = (page, label) => page.run(`[...${SHEET}.querySelectorAll('.mv-row [aria-label^="${label}, row"]')].map((i) => i.value)`);
 
   // ---- every size and theme, the page and each sheet
 
@@ -279,7 +281,7 @@ export default async function holding(helpers) {
     expect(before.own.undated >= UNIT, 'there is no unit without a date to take');
     await onPage(page, 'holding-buy/');
     const filled = async (date) => {
-      await put(page, 'input[name=day]', date);
+      await pickDay(page, DAY, date);
       const [at, price] = closeOn(date);
       await sheetSays(page, `It closed at ${await priceWords(page, price)} on ${await dayWords(page, at)}.`);
       expect(Number(await value(page, 'input[name=price]')) === price / 1e6, `${date}: the price is ${await value(page, 'input[name=price]')}`);
@@ -291,28 +293,35 @@ export default async function holding(helpers) {
     await filled('2026-10-18');
     await filled('2027-04-28');
     await put(page, 'input[name=price]', '100');
-    await put(page, 'input[name=day]', '2026-10-18');
+    await pickDay(page, DAY, '2026-10-18');
     expect((await value(page, 'input[name=price]')) === '100', 'the typed price was written over');
     await put(page, 'input[name=price]', '');
     expect((await value(page, 'input[name=price]')) === '', 'a price cannot be cleared');
     await filled('2027-04-28');
     await put(page, 'input[name=price]', '100');
-    await put(page, 'input[name=day]', '2026-10-18');
+    await pickDay(page, DAY, '2026-10-18');
     await put(page, 'input[name=units]', '1');
     await put(page, 'input[name=fee]', '1.50');
     await summed(page, `You paid ${await moneyWords(page, 10150)}`);
     await summed(page, 'already in your count, so your total stays');
-    await put(page, 'input[name=day]', TODAY);
+    await pickDay(page, DAY, TODAY);
     await summed(page, 'Your total goes from');
 
-    await put(page, 'input[name=day]', shift(TODAY, 1));
+    // The calendar takes no day still to come, and a day that got past it is refused by the form.
+    await page.run(`${field(DAY)}.focus()`);
+    await typeDay(page, await dayWords(page, shift(TODAY, 1)));
+    await page.until(`!!document.querySelector('.cal .wrong')?.textContent`, 'the calendar to refuse tomorrow');
+    await page.run(`document.querySelector('.cal-shut').click()`);
+    await page.until(`!document.querySelector('.cal')`, 'the calendar to go');
+    expect((await value(page, DAY)) === TODAY, 'a day still to come was taken');
+    await page.run(`${field(DAY)}.set(${quoted(shift(TODAY, 1))})`);
     await press(page, 'Add it');
     await sheetSays(page, 'Choose a day, today or earlier.');
-    expect((await under(page, 'input[name=day]')) === 'Choose a day, today or earlier.', 'the refusal is not under the day');
+    expect((await under(page, DAY)) === 'Choose a day, today or earlier.', 'the refusal is not under the day');
     expect((await holdingOf(page, id)).own.moves.length === before.own.moves.length, 'a day still to come was saved');
 
     await page.run(`window.same_ = top_().querySelector('.sh-page')`);
-    await put(page, 'input[name=day]', TODAY);
+    await pickDay(page, DAY, TODAY);
     await press(page, 'Add it');
     await gone(page);
     await shows(page, `1 unit at ${await priceWords(page, 100_000_000)}`);
@@ -444,13 +453,28 @@ export default async function holding(helpers) {
     await finished(page, ['400', '404']);
   });
 
+  await run('shares-history', 'each sheet starts to move away at once when dismissed', async (dev) => {
+    const { page } = await on(dev);
+    for (const go_ of ['holding-buy/', 'holding-sell/', 'holding-several/', 'holding-count/']) {
+      for (const [how, dismiss] of [...Object.entries(dismissals), ['pulled down', `budget.drop(200, 0, false)`]]) {
+        await onPage(page, go_);
+        await page.until(`!!${SHEET}?.querySelector('.mv-form')`, go_);
+        await settleSheet(page);
+        if (how === 'pulled down') await page.run('budget.drag(200)');
+        startsAtOnce(await dismissal(page, dismiss), `${go_}, ${how}`);
+        await gone(page);
+      }
+    }
+    await finished(page);
+  });
+
   // ---- several at once
 
   await run('shares-history', 'several rows run a month apart, and 31 January is followed by the end of February', async (dev) => {
     const { page } = await on(dev);
     await onPage(page, 'holding-several/');
     await sheetSays(page, 'Several you bought');
-    await put(page, 'input[type=date]', '2027-01-31');
+    await pickDay(page, dayIn(1), '2027-01-31');
     await press(page, 'Another one');
     await press(page, 'Another one');
     const days = await rowValues(page, 'Day');
@@ -471,13 +495,29 @@ export default async function holding(helpers) {
     expect((await described()) === '', `a typed price is still described as ${await described()}`);
     // Bought before the sales, which leave half a unit of the first row and all of the second.
     for (const [row, day, units] of [[1, '2024-01-02', 9], [2, '2024-01-03', 1]]) {
-      await put(page, `[aria-label="Day, row ${row}"]`, day);
+      await pickDay(page, dayIn(row), day);
       await put(page, `[aria-label="How many, row ${row}"]`, units);
       await put(page, `[aria-label="Price of one, row ${row}"]`, '100');
     }
     await summed(page, `1.5 units of them are still yours. You paid ${await moneyWords(page, 15000)} for those.`);
     await finished(page);
   });
+
+  for (const width of [360, 381, 389, 390]) {
+    await run('shares-history', `the longest day is whole in a row at ${width} wide`, async (dev) => {
+      const { page } = await on(dev, FUND, { width, height: 844 });
+      await onPage(page, 'holding-several/');
+      await sheetSays(page, 'Several you bought');
+      await pickDay(page, dayIn(1), '2026-09-28');
+      const [said, needs, has] = await page.run(`(() => {
+        const shown = ${field('.mv-row .date .shown')};
+        return [shown.textContent, shown.scrollWidth, shown.clientWidth];
+      })()`);
+      expect(said.includes('28') && said.includes('2026') && needs <= has, `${said} needs ${needs}px and has ${has}px`);
+      await fits(page);
+      await finished(page);
+    });
+  }
 
   await run('shares-history', 'pasted rows leave out and name what is there, and one bad row saves none', async (dev) => {
     const { page, id } = await on(dev);
@@ -505,7 +545,16 @@ export default async function holding(helpers) {
     expect((await under(page, '[aria-label="Day, row 4"]')) === 'This day can’t be read.', 'the bad row is not marked');
     expect((await holdingOf(page, id)).own.moves.length === before.length, 'some rows were saved beside a bad one');
 
-    await put(page, '[aria-label="Day, row 4"]', '2027-04-15');
+    // Typed anew, a day that can be read becomes one of the calendar, and the keys go on from it.
+    await page.run(`${field('[aria-label="Day, row 4"]')}.select()`);
+    await page.send('Input.insertText', { text: '2027-04-14' });
+    await pressKey(page, 'Tab');
+    await page.until(`!!${field(dayIn(4))}`, 'the calendar’s field in row 4');
+    const next = await page.run(`document.activeElement.getAttribute('aria-label')`);
+    expect(next === 'How many, row 4', `Tab led to ${next}`);
+    await pickDay(page, dayIn(4), '2027-04-15');
+    expect((await rowValues(page, 'Day'))[3] === '2027-04-15', 'the day picked was not taken');
+    expect((await under(page, dayIn(4))) === '', 'a day put right is still marked');
     await summed(page, '3 purchases,');
     await press(page, 'Add them');
     await sheetSays(page, 'Already here, so not added again:');
@@ -619,9 +668,9 @@ export default async function holding(helpers) {
     await sheetSays(page, 'When you bought them');
     await sheetSays(page, '42 of your units have no date.');
     await sheetSays(page, 'Choose the day first.');
-    const [day, units] = [await value(page, 'input[name=day]'), await value(page, 'input[name=units]')];
+    const [day, units] = [await value(page, DAY), await value(page, 'input[name=units]')];
     expect(day === '' && units === '42', `the form opens with the day ${day} and ${units} units`);
-    await put(page, 'input[name=day]', '2026-10-20');
+    await pickDay(page, DAY, '2026-10-20');
     await put(page, 'input[name=units]', '10');
     await summed(page, 'It is already in your count, so your total stays 42 units.');
     await press(page, 'Add it');
@@ -667,10 +716,10 @@ export default async function holding(helpers) {
     await snap(page, 'holding-coming');
     const before = (await holdingOf(page, id)).own.moves.length;
     await onPage(page, 'holding-buy/');
-    await put(page, 'input[name=day]', '2026-01-10');
+    await pickDay(page, DAY, '2026-01-10');
     await sheetSays(page, 'No price is known for that day. Older prices are not here yet.');
     expect((await value(page, 'input[name=price]')) === '', 'a later price is filled in for an earlier day');
-    await put(page, 'input[name=day]', TODAY);
+    await pickDay(page, DAY, TODAY);
     await sheetSays(page, 'The latest price known is');
     await put(page, 'input[name=units]', '1');
     await press(page, 'Add it');

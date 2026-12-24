@@ -677,7 +677,7 @@
       throw new Failure('signed-out');
     }
     const { status } = response;
-    throw Object.assign(new Failure(problem?.code || 'internal', problem?.field), { status, problem });
+    throw Object.assign(new Failure(problem?.code || 'internal', problem?.field, problem?.message), { status, problem, answer: problem });
   }
 
   const FIELDS = {
@@ -993,6 +993,21 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => box.classList.remove('on'), Math.max(2300, message.length * 75));
   }
+
+  // ---- a key held down
+
+  // Enter or Space held presses once, whatever has the focus by then. In a field to write in it goes on.
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (!e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return;
+      if (!e.target.matches('a, button, input, select, summary, [role=button]')) return;
+      if (e.key === ' ' && e.target.matches('input:not([type=checkbox], [type=radio])')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
 
   window.kit = {
     $,

@@ -1,7 +1,7 @@
 // One line of the Plan: adding it, changing it, and saying what was paid. The made-up household's today is
 // 10 February 2027.
 export default async function planline(helpers) {
-  const { withState, everyLook, check, open, finished, phone, fits, expect, tap, type, snap, quoted, asJson, ask, toastText } =
+  const { withState, everyLook, check, open, finished, phone, fits, expect, tap, type, pickDay, snap, quoted, asJson, ask, toastText } =
     helpers;
 
   const save = `top_().querySelector('button.btn.main')`;
@@ -65,7 +65,7 @@ export default async function planline(helpers) {
       await type(page, control('amount'), '12');
       await type(page, control('every'), '2weeks');
       expect(await page.run(`${save}.disabled`), 'it can be added with no starting day');
-      await type(page, control('on'), '2027-02-12');
+      await pickDay(page, control('on'), '2027-02-12');
       expect(!(await page.run(`${save}.disabled`)), 'a starting day is not enough');
       await type(page, control('every'), 'year');
       await type(page, control('on'), '2028-01-01');
@@ -84,7 +84,7 @@ export default async function planline(helpers) {
       await type(page, control('name'), 'Far off');
       await type(page, control('amount'), '5');
       await type(page, control('every'), '4weeks');
-      await type(page, control('on'), '2060-01-01');
+      await pickDay(page, control('on'), '2060-01-01');
       await page.run(`${save}.click()`);
       await page.until(`document.getElementById('toast').textContent.includes('A start is within 10 years of today.')`, 'the sentence');
       expect((await value(page, 'name')) === 'Far off' && (await value(page, 'on')) === '2060-01-01', 'what was typed is gone');

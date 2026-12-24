@@ -558,19 +558,3 @@ input[type='text'].typed {
 .other {
   margin-top: 0;
 }
-.other input[type='date'] {
-  height: 48px;
-  border: 1px solid var(--edge);
-  border-radius: 14px;
-  background: var(--paper);
-  padding: 0 14px;
-  font: inherit;
-  font-weight: 600;
-  color: inherit;
-  min-width: 0;
-}
-.other input[type='date']:focus {
-  outline: 0;
-  border-color: var(--blue);
-  box-shadow: 0 0 0 4px light-dark(rgb(29 63 209/0.14), rgb(147 170 255/0.2));
-}

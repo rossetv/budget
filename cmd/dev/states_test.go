@@ -18,6 +18,7 @@ import (
 
 	"github.com/rossetv/budget/internal/devbank"
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 const site = "http://127.0.0.1:8080"
@@ -519,10 +520,121 @@ var promises = map[string]func(shown){
 	"several-no-key":   showsSeveralNoKey,
 	"several-no-plan":  showsSeveralNoPlan,
 	"several-stale":    showsSeveralStale,
-
+	"goals-usual":      goalsShow(usualFigures, usualGoalsShow),
+	"goals-main-next": goalsShow(usualFigures, func(s shown, r *rules.Rules, _ map[string]model.GoalRow) {
+		first, budget := r.Next()
+		var next model.Cents
+		if budget != nil {
+			next = *budget
+			for _, m := range r.Split(first, *budget) {
+				next -= m.Amount
+			}
+		}
+		s.is("next week has 102.85 to spend", next == 102_85)
+	}),
+	"goals-add-buynow": goalsShow(usualFigures, usualGoalsShow),
+	"goals-empty":      goalsShow(goalFigures{extra: 97_40, left: 137_60}, nil),
+	"goals-nobudget": goalsShow(goalFigures{goals: 1, saved: 60_00, extra: 550_00}, func(s shown, r *rules.Rules, _ map[string]model.GoalRow) {
+		_, budget := r.Next()
+		s.is("there is no budget", budget == nil)
+	}),
+	"goals-many": goalsShow(goalFigures{goals: 12, saved: 1790_00, extra: 60_00, left: 102_60, offer: 48_70}, func(s shown, _ *rules.Rules, goals map[string]model.GoalRow) {
+		for name, state := range map[string]model.GoalState{
+			"Winter tyres": model.GoalLate, "Piano lessons": model.GoalPaused, "New glasses": model.GoalOverDate, "Camera lens": model.GoalDone,
+		} {
+			s.is(name+" is "+string(state), goals[name].State == state)
+		}
+		s.is("the winter tyres are ready", goals["Winter tyres"].Ready)
+		_, g, err := s.h.store.ReadGoals(s.t.Context())
+		s.is("money from someone who left keeps the name", err == nil && slices.ContainsFunc(g.Moves, func(m model.GoalMove) bool { return m.Name == "Max" && m.Person == 0 }))
+	}),
+	"goals-kzt": goalsShow(goalFigures{goals: 2, saved: 90_00, extra: 545_00, left: 95_00}, func(s shown, _ *rules.Rules, _ map[string]model.GoalRow) {
+		i := slices.IndexFunc(s.people, func(p model.Person) bool { return p.Email == alex })
+		rates, err := s.h.store.RatesOn(s.t.Context(), model.DateOf(s.start.In(devbank.Zone)))
+		s.is("Alex sees tenge", i >= 0 && s.people[i].Currency == "KZT")
+		s.is("there is a rate for today", err == nil && rates.PerUnit["EUR"] == 520)
+	}),
+	"goals-later": goalsShow(goalFigures{goals: 3, saved: 610_00, extra: 112_40, left: 122_60}, func(s shown, _ *rules.Rules, goals map[string]model.GoalRow) {
+		s.is("the piano is more than five years off", goals["Piano"].Periods > 5*53)
+		s.is("the washing machine is on track", goals["Washing machine"].State == model.GoalOnTrack)
+	}),
+	"goals-never": goalsShow(goalFigures{goals: 3, saved: 346_00, extra: 107_40, left: 127_60}, func(s shown, r *rules.Rules, goals map[string]model.GoalRow) {
+		s.is("the piano is more than five years off", goals["Piano"].Periods > 5*53)
+		s.is("the boat is paused", goals["Boat"].State == model.GoalPaused)
+		presets := r.Presets(0, 900_00, "", model.CurrencyOf("EUR"), func(c model.Cents) model.Cents { return c })
+		s.is("the balanced amount is half of what is usually left", len(presets) == 3 && presets[1].Amount == 19_00)
+	}),
+	"goals-twelve": goalsShow(goalFigures{goals: 12, saved: 1230_00, extra: 142_70, left: 92_30}, nil),
+	"goals-full": goalsShow(usualFigures, func(s shown, r *rules.Rules, _ map[string]model.GoalRow) {
+		s.is("there is no room for another goal", r.Room(0) == 0)
+	}),
+	"goals-overspent": goalsShow(goalFigures{goals: 3, saved: 465_00, extra: -25_00}, func(s shown, r *rules.Rules, _ map[string]model.GoalRow) {
+		s.is("more was spent than the budget", r.Period(0).Spent > 150_00)
+	}),
+	"goals-short": goalsShow(goalFigures{goals: 3, saved: 465_00, extra: -25_00}, func(s shown, r *rules.Rules, _ map[string]model.GoalRow) {
+		s.is("the budget is not passed", r.Period(0).Spent < 135_00)
+	}),
+	"goals-long": goalsShow(usualFigures, func(s shown, _ *rules.Rules, goals map[string]model.GoalRow) {
+		long := goals["Family holiday to the lakes, July, all 4"]
+		s.is("the name is as long as one can be, with three owners", len(long.Name) == 40 && len(long.Owners) == 3)
+	}),
+	"goals-people-five": goalsShow(usualFigures, func(s shown, _ *rules.Rules, goals map[string]model.GoalRow) {
+		s.is("five people own the washing machine", len(goals["Washing machine"].Owners) == 5)
+	}),
+	"goals-reached": goalsShow(goalFigures{goals: 3, saved: 580_00, extra: 112_40, left: 122_60, offer: 48_70}, func(s shown, r *rules.Rules, goals map[string]model.GoalRow) {
+		desk := goals["Standing desk"]
+		s.is("the desk is 5 short", desk.Price-desk.Saved == 5_00)
+		s.is("5 can be put in", r.CheckPutIn(desk.ID, 5_00) == nil)
+	}),
 	"shares-history":    showsSharesHistory,
 	"shares-first-time": showsSharesFirstTime,
 	"shares-coming":     showsSharesComing,
+}
+
+// goalFigures is what the goals of a state come to.
+type goalFigures struct {
+	goals                     int
+	saved, extra, left, offer model.Cents
+}
+
+// goalsShow checks the figures, that nothing is left to be saved, and what else the state is there for.
+func goalsShow(want goalFigures, more func(shown, *rules.Rules, map[string]model.GoalRow)) func(shown) {
+	return func(s shown) {
+		s.t.Helper()
+		l, g, err := s.h.store.ReadGoals(s.t.Context())
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		r := rules.NewWithGoals(l, s.start.In(devbank.Zone), nil, g)
+		rows := map[string]model.GoalRow{}
+		for _, goal := range g.Goals {
+			if rows[goal.Name], err = r.Goal(goal.ID); err != nil {
+				s.t.Fatal(err)
+			}
+		}
+		now := r.Now()
+		got := goalFigures{goals: len(rows), saved: now.Saved, extra: now.Extra, left: now.BudgetLeft}
+		if offer := r.Leftover(); offer != nil {
+			got.offer = offer.Amount
+		}
+		if got != want {
+			s.t.Errorf("the goals come to %+v, not %+v", got, want)
+		}
+		s.is("left, extra and saved add up to the balance", now.BudgetLeft+now.Extra+now.Saved == now.Balance)
+		s.is("what was due is saved", len(r.Due().Moves) == 0)
+		if more != nil {
+			more(s, r, rows)
+		}
+	}
+}
+
+// usualFigures are those of the household most goal states start from.
+var usualFigures = goalFigures{goals: 3, saved: 465_00, extra: 112_40, left: 122_60, offer: 48_70}
+
+func usualGoalsShow(s shown, _ *rules.Rules, goals map[string]model.GoalRow) {
+	washing, trip := goals["Washing machine"], goals["Summer trip"]
+	s.is("the washing machine is three weeks late", washing.State == model.GoalLate && washing.Off == 3)
+	s.is("the summer trip has no plan", trip.State == model.GoalNoPlan)
 }
 
 func TestEveryStateRemembersACategoryForTheCardMerchants(t *testing.T) {

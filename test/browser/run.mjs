@@ -2,14 +2,15 @@
 // a phone's size and a computer's, light and dark. Run it from anywhere: node test/browser/run.mjs
 // It needs Go and an installed Chrome (or CHROME=/path/to/chrome), and skips with a message without one.
 // MODULE=home runs the checks of home.mjs alone, and ONLY=a pattern those whose names match it.
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import accounts from './accounts.mjs';
 import assets from './assets.mjs';
-import { findChrome, launchChrome, startDev } from './cdp.mjs';
+import calendar from './calendar.mjs';
+import { findChrome, launchChrome, removeFolder, startDev, tempFolder } from './cdp.mjs';
+import goals from './goals.mjs';
 import holding from './holding.mjs';
 import home from './home.mjs';
 import insights from './insights.mjs';
@@ -25,7 +26,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, accounts, assets, holding, prices, plan, planline, insights, 'insights-sheets': insightsSheets };
+const parts = { home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -40,11 +41,11 @@ if (!chromePath) {
   process.exit(0);
 }
 
-const scratch = mkdtempSync(join(tmpdir(), 'budget-browser-'));
+const scratch = tempFolder('budget-browser-');
 const binary = join(scratch, 'dev');
 const built = spawnSync('go', ['build', '-o', binary, './cmd/dev'], { cwd: root, stdio: 'inherit' });
 if (built.status !== 0) {
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
   process.exit(1);
 }
 
@@ -86,6 +87,7 @@ async function check(name, work) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   checks++;
   try {
+    await startProgram();
     await work();
     console.log(`ok    ${name}`);
   } catch (err) {
@@ -103,35 +105,25 @@ const printsMissing = /\b(?:null|undefined|NaN|false)\b/;
 // A figure of nothing: 0.00 on its own (not the end of 10.00 or 1,000.00), or a bare currency zero such as €0.
 const zeroMoney = /(?<![\d.,])0\.00|[€£$₸]0(?![\d.,])/;
 
-// withState runs the program in a state for the checks given, and stops it after. A day of the year it is not
-// can be given, for what depends on the day, such as the regular payments still to come.
+// Starts the program of the state whose checks are running, if it is not running yet.
+let startProgram = async () => {};
+
+// withState runs the program in a state for the checks given, and stops it after. The program starts with the
+// first of them to run, so a narrowed run starts no more than it needs; only a check may use what `checks` is
+// given. A day of the year it is not can be given, for what depends on the day, such as the regular payments
+// still to come.
 async function withState(state, as, checks, day) {
   if (skipping) return;
-  if (!day) {
-    const dev = await startDev(binary, root, state, as);
-    try {
-      await checks(dev);
-    } finally {
-      await dev.stop();
-    }
-    return;
-  }
-  const args = ['-state', state, '-port', '0', '-day', day, ...(as ? ['-as', as] : [])];
-  const dev = spawn(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
-  const address = await new Promise((resolve, reject) => {
-    let said = '';
-    dev.stdout.on('data', (d) => {
-      said += d;
-      const found = said.match(/(http:\/\/127\.0\.0\.1:\d+\S*)/);
-      if (found) resolve(found[1]);
-    });
-    dev.once('exit', () => reject(new Error(`${state} stopped before it gave an address`)));
-  });
+  const dev = {};
+  let program;
+  const outer = startProgram;
+  startProgram = () => (program ??= startDev(binary, root, state, as, day).then((started) => Object.assign(dev, started)));
   try {
-    await checks({ address, site: new URL(address).origin });
+    await checks(dev);
   } finally {
-    dev.kill('SIGINT');
-    await new Promise((done) => (dev.exitCode === null ? dev.once('exit', done) : done()));
+    startProgram = outer;
+    // A program that would not start has already failed its checks.
+    await (await program?.catch(() => {}))?.stop();
   }
 }
 
@@ -192,14 +184,26 @@ try {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
 
-  // dayFrom is the day a number of days from the one a date field stops at, or from today.
-  const dayFrom = (page, selector, days) =>
-    page.run(`(() => {
-      const input = top_().querySelector(${quoted(selector)});
-      const day = new Date((input.max || input.value || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');
-      day.setUTCDate(day.getUTCDate() + ${days});
-      return day.toISOString().slice(0, 10);
-    })()`);
+  // dayFrom is the day a number of days from the household's today.
+  const dayFrom = (page, days) =>
+    page.run(`kit.addDays(window.budget?.view.page?.today || new Date().toISOString().slice(0, 10), ${days})`);
+
+  // typeDay types a day where a calendar or its field has the focus, and presses Enter.
+  async function typeDay(page, words) {
+    await pressKey(page, words[0]);
+    await page.send('Input.insertText', { text: words.slice(1) });
+    await pressKey(page, 'Enter');
+  }
+
+  // pickDay types a day on a date field, which opens its calendar with it, and takes it there with Enter.
+  async function pickDay(page, selector, iso) {
+    const [year, month, dom] = iso.split('-');
+    const field = `[...document.querySelectorAll(${quoted(selector)})].at(-1)`;
+    await page.until(`!!${field} && !document.querySelector('.cal')`, selector);
+    await page.run(`${field}.focus()`);
+    await typeDay(page, `${dom}/${month}/${year}`);
+    await page.until(`!document.querySelector('.cal')`, `the calendar to take ${iso}`);
+  }
 
   // snap saves the screen as it stands, named by what it shows and by the size and theme.
   async function snap(page, name) {
@@ -675,12 +679,15 @@ try {
       Enter: { code: 'Enter', vk: 13 },
       Space: { code: 'Space', vk: 32, key: ' ' },
       ArrowDown: { code: 'ArrowDown', vk: 40 },
-      ArrowLeft: { code: 'ArrowLeft', vk: 37 },
-      ArrowRight: { code: 'ArrowRight', vk: 39 },
+      ArrowUp: { code: 'ArrowUp', vk: 38 },
+      PageUp: { code: 'PageUp', vk: 33 },
+      PageDown: { code: 'PageDown', vk: 34 },
       Home: { code: 'Home', vk: 36 },
       End: { code: 'End', vk: 35 },
+      ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+      ArrowRight: { code: 'ArrowRight', vk: 39 },
     };
-    const { code, vk, key = name } = keys[name];
+    const { code, vk, key = name } = keys[name] || { code: `Digit${name}`, vk: name.charCodeAt(0) };
     for (const type of ['rawKeyDown', 'keyUp']) {
       await page.send('Input.dispatchKeyEvent', {
         type,
@@ -690,6 +697,19 @@ try {
         modifiers: shift ? 8 : 0,
       });
     }
+  };
+  // Holds Enter or Space down on what has the focus, repeating as a keyboard does, and lets it go after so long.
+  const holdKey = async (page, name, ms) => {
+    const { vk, key, text } = { Enter: { vk: 13, key: 'Enter', text: '\r' }, Space: { vk: 32, key: ' ', text: ' ' } }[name];
+    const of = { key, code: name, windowsVirtualKeyCode: vk };
+    const until = Date.now() + ms;
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text, ...of });
+    await pause(250);
+    while (Date.now() < until) {
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text, autoRepeat: true, ...of });
+      await pause(30);
+    }
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...of });
   };
   // Clicks at a point with a real mouse, as a person would.
   const clickAt = async (page, x, y) => {
@@ -1358,6 +1378,112 @@ try {
       });
     });
   }
+
+  // How far the sheet's surface has got 80 ms after being dismissed, and how far it jumped on the spot.
+  const dismissal = (page, dismiss) =>
+    page.run(`(async () => {
+      const edges = () => {
+        const r = document.querySelector('#sheet .slab').getBoundingClientRect();
+        return [r.top, r.right, r.bottom, r.left];
+      };
+      const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      const before = edges();
+      const at = performance.now();
+      ${dismiss};
+      const jump = far(before, edges());
+      while (performance.now() - at < 80) await new Promise(requestAnimationFrame);
+      const after = edges();
+      return { jump, moved: far(before, after), down: after[0] - before[0] };
+    })()`);
+  const dismissals = {
+    'a tap outside': `document.querySelector('#sheet .dim').click()`,
+    Escape: `dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`,
+    'its close button': `document.querySelector('#sheet button.shut').click()`,
+  };
+  const question = `budget.ask({ heading: 'Sure?', body: 'This cannot be undone.', yes: 'Yes', no: 'No', act: async () => {} })`;
+  const gone = (page) => page.until(`document.getElementById('sheet').hidden`, 'the sheet to go');
+  // A sheet that grew out of a row goes back to it; a question goes down and away.
+  const startsAtOnce = ({ jump, moved, down }, how) => {
+    expect(jump < 3, `${how}: the sheet jumped ${jump}px as it was dismissed`);
+    const got = how.startsWith('a question') ? down : moved;
+    expect(got > 40, `${how}: the sheet had moved only ${got}px after 80 ms`);
+  };
+
+  for (const [name, size] of [['a phone', phone], ['a computer', computer]]) {
+    await withState('details', '', async (dev) => {
+      await check(`a dismissed sheet starts to move at once on ${name}`, async () => {
+        const page = await open(dev.address, size);
+        await page.settled();
+        for (const [how, dismiss] of Object.entries(dismissals)) {
+          await openPurchaseSheet(page, 'Quickdish.example');
+          startsAtOnce(await dismissal(page, dismiss), `a purchase, ${how}`);
+          await gone(page);
+          await page.run(question);
+          await settleSheet(page);
+          startsAtOnce(await dismissal(page, dismiss), `a question, ${how}`);
+          await gone(page);
+        }
+        await page.run(question);
+        await settleSheet(page);
+        await page.run(`budget.drag(200)`);
+        startsAtOnce(await dismissal(page, `budget.drop(200, 0, false)`), 'a question, pulled down');
+        await gone(page);
+        // Dismissed while still on its way up.
+        await page.run(`(async () => { ${question}; await new Promise((done) => setTimeout(done, 90)); })()`);
+        startsAtOnce(await dismissal(page, dismissals.Escape), 'a question still opening');
+        await gone(page);
+        expect(!(await page.run(`!!document.querySelector('.sunk, .lifted')`)), 'the page or a row kept the look of an open sheet');
+        await finished(page);
+      });
+    });
+  }
+
+  await withState('details', '', async (dev) => {
+    await check('a sheet raised while another leaves ends up open and usable', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await openPurchaseSheet(page, 'Quickdish.example');
+      await page.run(`budget.shut(); budget.raise([kit.h('h2', { id: 'sheet-title' }, 'Second'), kit.h('p', 'Body')], { cls: 'second' })`);
+      // Longer than the first one could take to leave, so its end would have run by now.
+      await pause(1000);
+      expect((await sheetOpen(page)) && (await titleOf(page)) === 'Second', 'the second sheet is not open');
+      expect(await page.run(`document.activeElement === document.querySelector('#sheet .panel.second')`), 'the second sheet lacks its class or focus');
+      expect(!(await page.run(`!!document.querySelector('.lifted')`)), 'the first sheet’s row stayed lifted');
+      // A sheet is gone only when its own leaving ends, not when an earlier one's time runs out.
+      const took = await page.run(`(async () => {
+        const sheet = document.getElementById('sheet');
+        budget.shut();
+        ${question};
+        await new Promise((done) => setTimeout(done, 500));
+        const at = performance.now();
+        const hidden = new Promise((done) => new MutationObserver(done).observe(sheet, { attributeFilter: ['hidden'] }));
+        budget.shut();
+        await hidden;
+        return performance.now() - at;
+      })()`);
+      expect(took >= 300, `the last sheet was gone after ${took} ms`);
+      expect(!(await page.run(`!!document.querySelector('.second, .sunk') || !!document.querySelector('[inert] .list')`)), 'something of the sheets was left behind');
+      await finished(page);
+    });
+  });
+
+  await withState('details', '', async (dev) => {
+    await check('a sheet that takes the place of a purchase’s leaves the page behind it as it is, and goes at once', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const behind = `getComputedStyle(document.querySelector('.sunk')).transform + getComputedStyle(document.querySelector('#sheet .dim')).opacity`;
+      await openPurchaseSheet(page, 'Quickdish.example');
+      const before = await page.run(behind);
+      await page.run(question);
+      const after = await page.run(behind);
+      expect(before === after && !after.includes('none'), `the page behind and the shade went from ${before} to ${after}`);
+      await settleSheet(page);
+      startsAtOnce(await dismissal(page, dismissals.Escape), 'a question over a purchase');
+      await gone(page);
+      expect(!(await page.run(`!!document.querySelector('.sunk, .lifted')`)), 'the page or a row kept the look of an open sheet');
+      await finished(page);
+    });
+  });
 
   for (const [width, height] of [[360, 640], [390, 844]]) {
     await withState('details', '', async (dev) => {
@@ -2473,6 +2599,60 @@ try {
     });
   });
 
+  // ---- a category removed while a goal's sheet still offers it
+
+  const goalsOf = async (page) => (await asJson(page, '/api/goals')).goals;
+  const onGoals = async (dev) => {
+    const page = await open(dev.address, phone);
+    await page.settled();
+    await page.run(`document.querySelector('button.me').click()`);
+    await tap(page, '[role=menuitem]', 'Goals', 'document');
+    await page.until(`!!top_().querySelector('.gl-new')`, 'the goals');
+    return page;
+  };
+  const removeCategory = async (page, id) => {
+    const [status] = await ask(page, 'DELETE', `/api/categories/${id}`);
+    expect(status === 204, `removing the category answered ${status}`);
+  };
+  // The first try is refused, and Retry then holds.
+  const retried = async (page, id) => {
+    await page.run(`document.querySelector('#sheet form button[type=submit]').click()`);
+    await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'Not saved');
+    await page.until(`!document.querySelector('#sheet form input[name=category][value="${id}"]')`, 'the removed category to leave the sheet');
+    await page.run(`document.querySelector('#sheet .gl-failed button').click()`);
+  };
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('a goal is still saved after the category its edit sheet shows was removed', async () => {
+      const page = await onGoals(dev);
+      const goal = (await goalsOf(page)).find((g) => g.name === 'Washing machine');
+      await page.run(`budget.goalSheets.open(${goal.id})`);
+      await tap(page, '#sheet button', 'Edit', 'document');
+      await page.until(`!!document.querySelector('#sheet form.gl-edit')`, 'the edit sheet');
+      await setField(page, '#sheet input[name=name]', 'Washer');
+      await removeCategory(page, goal.category);
+      await retried(page, goal.category);
+      await page.until(`!document.querySelector('#sheet form.gl-edit')`, 'the save to hold');
+      const now = (await goalsOf(page)).find((g) => g.id === goal.id);
+      expect(now.name === 'Washer' && now.category === 0, `the server has ${JSON.stringify([now.name, now.category])}`);
+      await finished(page, ['400']);
+    });
+
+    await check('a new goal is still added after the category picked for it was removed', async () => {
+      const page = await onGoals(dev);
+      await page.run(`budget.goalSheets.add()`);
+      await setField(page, '#sheet input[name=name]', 'Paddle board');
+      await setField(page, '#sheet input[name=price]', '300');
+      const id = (await asJson(page, '/api/goals')).categories.find((c) => c.name === 'Travel').id;
+      await page.run(`document.querySelector('#sheet input[name=category][value="${id}"]').click()`);
+      await removeCategory(page, id);
+      await retried(page, id);
+      await page.until(`document.getElementById('sheet').hidden`, 'the save to hold');
+      expect((await goalsOf(page)).some((g) => g.name === 'Paddle board'), 'the goal was not added');
+      await finished(page, ['400']);
+    });
+  });
+
   // ---- the tracking start: older purchases go, and come back with the start
 
   await everyLook('the admin sets the tracking start, and moves it back', 'usual', '', async (dev, size, dark) => {
@@ -2482,8 +2662,8 @@ try {
     await inSettings(page);
     await tap(page, 'button.row', 'Tracking everything');
     await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
-    const from = await dayFrom(page, 'input[name=from]', -3);
-    await type(page, 'input[name=from]', from);
+    const from = await dayFrom(page, -3);
+    await pickDay(page, 'button[name=from]', from);
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the count of purchases to hide');
     const note = await page.run(`top_().querySelector('.note').innerText`);
     expect(/stay stored/.test(note) && /balance does not change/.test(note), `the note says: ${note}`);
@@ -2539,8 +2719,8 @@ try {
     async function newBudget(daysFromToday, amount) {
       await tap(page, 'button', 'Add a budget');
       await page.until(`heading_() === 'New budget'`, 'the new budget screen');
-      const first = await dayFrom(page, 'input[name=first]', daysFromToday);
-      await type(page, 'input[name=first]', first);
+      const first = await dayFrom(page, daysFromToday);
+      await pickDay(page, 'button[name=first]', first);
       await type(page, 'input[name=amount]', amount);
       await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
       await page.until(`!!top_().querySelector('.note') && !top_().querySelector('.note').hidden`, 'what the screen says of it');
@@ -2701,12 +2881,14 @@ try {
     };
     await check('the first day of a budget that cannot start from the beginning does not say it can', async () => {
       const page = await toNew();
-      await type(page, 'input[name=first]', '');
       expect(!/From the beginning/.test(await page.run(`top_().querySelector('.shown').textContent`)), 'the empty first day offers the beginning');
+      await pickDay(page, 'button[name=first]', '2026-10-05');
+      await page.run(`top_().querySelector('button[name=first]').click()`);
+      expect(!(await page.run(`!!document.querySelector('.cal-clear')`)), 'the first day can be cleared');
     });
     await check('the preview does not say a budget without an amount ends', async () => {
       const page = await toNew();
-      await type(page, 'input[name=first]', '2026-10-05');
+      await pickDay(page, 'button[name=first]', '2026-10-05');
       await type(page, 'input[name=amount]', '200');
       await page.run(`top_().querySelector('input[name=every][value=week]').click()`);
       await page.until(`/Changes the \\d+/.test(top_().innerText)`, 'what the change would do');
@@ -2777,7 +2959,7 @@ try {
     // a later tracking start leaves more cards out, and says so
     await tap(page, 'button.row', 'Tracking from');
     await page.until(`heading_() === 'Tracking from'`, 'the tracking screen');
-    await type(page, 'input[name=from]', await dayFrom(page, 'input[name=from]', 0));
+    await pickDay(page, 'button[name=from]', await dayFrom(page, 0));
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the note');
     await page.run(`top_().querySelector('button.save').click()`);
     await page.until(`heading_() === 'Settings'`, 'Settings after the start');
@@ -4764,7 +4946,7 @@ try {
       await page.run(`document.querySelector('button.me').click()`);
       await page.until(`!!byText_('[role=menuitem]', 'Your profile')`, 'the menu');
       const items = await page.run(`[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent.trim()).join('|')`);
-      expect(items === 'Plan|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
+      expect(items === 'Plan|Goals|Trends|Regular payments|Limits|Category rules|Your profile', `a member’s menu reads ${items}`);
       expect(!(await page.run(`!!byText_('[role=menuitem], button', 'Settings')`)), 'a member is offered Settings');
       // Sent from here, as the page would log the refusal; the program signs it in as Sam all the same.
       const answer = await fetch(dev.site + '/api/settings');
@@ -4862,9 +5044,9 @@ try {
     await fits(page);
     await snap(page, 'setup-tracking');
     await tap(page, 'label', 'Another day');
-    await page.until(`!!top_().querySelector('input[name=from]')?.offsetParent`, 'the field for the day');
-    const from = await dayFrom(page, 'input[name=from]', -2);
-    await type(page, 'input[name=from]', from);
+    await page.until(`!!top_().querySelector('button[name=from]')?.offsetParent`, 'the field for the day');
+    const from = await dayFrom(page, -2);
+    await pickDay(page, 'button[name=from]', from);
     await snap(page, 'setup-tracking-day');
     await page.run(`top_().querySelector('form').requestSubmit()`);
 
@@ -4893,12 +5075,16 @@ try {
   // Start every check's name with its file's name and a space, so that ONLY='^plan ' runs that file's alone.
   const helpers = {
     // programs and pages: open(address, size, dark, before) gives a page, finished(page, expectedErrors) closes it
-    withState, everyLook, check, open, finished, browser, phone, computer,
+    withState, everyLook, check, open, finished, reload, browser, phone, computer,
     // on a page
-    fits, expect, tap, pressKey, type, setField, dayFrom, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
+    fits, expect, tap, pressKey, holdKey, type, setField, dayFrom, typeDay, pickDay, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
     openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
+    // a real mouse, and what has the focus
+    clickAt, focused,
+    // how a sheet leaves
+    dismissal, dismissals, startsAtOnce,
     // what text must not hold
     printsMissing, zeroMoney,
   };
@@ -4906,7 +5092,7 @@ try {
   for (const part of only ? [parts[only]] : Object.values(parts)) await part(helpers);
 } finally {
   await browser?.close();
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
 }
 console.log(failures.length ? `\n${failures.length} of ${checks} checks failed` : `\nall ${checks} checks passed`);
 process.exit(failures.length ? 1 : 0);

@@ -10,7 +10,7 @@ import (
 const heldRows = `SELECT m.asset, m.id, m.kind, m.day, m.units, m.price, m.fee, m.created, a.units, a.counted_on, a.set_on, a.created
 	FROM assets a LEFT JOIN share_moves m ON m.asset = a.id ORDER BY a.id, m.id`
 
-func bought(day model.Date, units model.Units) model.ShareMove {
+func boughtUnits(day model.Date, units model.Units) model.ShareMove {
 	return model.ShareMove{Kind: model.MoveBuy, Day: day, Units: units, Price: 10_000_000, Fee: 150}
 }
 
@@ -38,12 +38,12 @@ func TestALedgerKeepsSeveralMovesAddedAtOnce(t *testing.T) {
 	var given *model.ShareLedger
 	must(t, s.EditLedger(t.Context(), alex, id, false, func(l *model.ShareLedger) error {
 		equal(t, *l, model.ShareLedger{Counted: 2e8, CountedOn: "2027-02-01"})
-		l.Moves = append(l.Moves, sale, bought("2027-01-04", 3e8))
+		l.Moves = append(l.Moves, sale, boughtUnits("2027-01-04", 3e8))
 		given = l
 		return nil
 	}))
 	sale.ID = given.Moves[0].ID
-	first := bought("2027-01-04", 3e8)
+	first := boughtUnits("2027-01-04", 3e8)
 	first.ID = given.Moves[1].ID
 	if sale.ID == "" || first.ID == "" || sale.ID == first.ID {
 		t.Fatalf("the new moves have the ids %q and %q", sale.ID, first.ID)
@@ -54,11 +54,11 @@ func TestALedgerKeepsSeveralMovesAddedAtOnce(t *testing.T) {
 func TestALedgersDryRunChangesNothing(t *testing.T) {
 	t.Parallel()
 	s, alex, _ := household(t)
-	id, _ := holding(t, s, alex, bought("2027-01-04", 3e8), bought("2027-01-05", 1e8))
+	id, _ := holding(t, s, alex, boughtUnits("2027-01-04", 3e8), boughtUnits("2027-01-05", 1e8))
 	before := rows(t, s.db, heldRows)
 	must(t, s.EditLedger(t.Context(), alex, id, true, func(l *model.ShareLedger) error {
 		l.Moves[0].Units = 5e8
-		l.Moves = append(l.Moves[:1], bought("2027-01-06", 1e8))
+		l.Moves = append(l.Moves[:1], boughtUnits("2027-01-06", 1e8))
 		l.Counted, l.CountedOn = 0, ""
 		return nil
 	}))
@@ -68,11 +68,11 @@ func TestALedgersDryRunChangesNothing(t *testing.T) {
 func TestALedgerEditThatFailsSavesNothing(t *testing.T) {
 	t.Parallel()
 	s, alex, _ := household(t)
-	id, _ := holding(t, s, alex, bought("2027-01-04", 3e8))
+	id, _ := holding(t, s, alex, boughtUnits("2027-01-04", 3e8))
 	before := rows(t, s.db, heldRows)
 	refused := &model.FieldError{Field: "units"}
 	err := s.EditLedger(t.Context(), alex, id, false, func(l *model.ShareLedger) error {
-		l.Moves = append(l.Moves, bought("2027-01-05", 1e8))
+		l.Moves = append(l.Moves, boughtUnits("2027-01-05", 1e8))
 		l.Counted = 9e8
 		return refused
 	})
@@ -83,10 +83,10 @@ func TestALedgerEditThatFailsSavesNothing(t *testing.T) {
 	equal(t, rows(t, s.db, heldRows), before)
 
 	// The same when the store is what refuses one of them.
-	for _, bad := range []model.ShareMove{bought("2027-01-05", 0), {ID: "made-up", Kind: model.MoveBuy, Day: "2027-01-05", Units: 1}} {
+	for _, bad := range []model.ShareMove{boughtUnits("2027-01-05", 0), {ID: "made-up", Kind: model.MoveBuy, Day: "2027-01-05", Units: 1}} {
 		err = s.EditLedger(t.Context(), alex, id, false, func(l *model.ShareLedger) error {
 			l.Moves[0].Fee = 0
-			l.Moves = append(l.Moves, bought("2027-01-05", 1e8), bad)
+			l.Moves = append(l.Moves, boughtUnits("2027-01-05", 1e8), bad)
 			l.Counted = 9e8
 			return nil
 		})
@@ -100,7 +100,7 @@ func TestALedgerEditThatFailsSavesNothing(t *testing.T) {
 func TestALedgersMovesAreChangedAndRemoved(t *testing.T) {
 	t.Parallel()
 	s, alex, _ := household(t)
-	id, was := holding(t, s, alex, bought("2027-01-04", 3e8), bought("2027-01-05", 1e8), bought("2027-01-06", 2e8))
+	id, was := holding(t, s, alex, boughtUnits("2027-01-04", 3e8), boughtUnits("2027-01-05", 1e8), boughtUnits("2027-01-06", 2e8))
 	const made = `SELECT id, created FROM share_moves WHERE day <> '2027-01-05' ORDER BY id`
 	before := rows(t, s.db, made)
 	changed := was.Moves[0]
@@ -117,8 +117,8 @@ func TestALedgerNeverTouchesAnotherHoldingsMoves(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
 	id := get[string](t)(s.AddAsset(t.Context(), alex, typed("Fund")))
-	_, mine := holding(t, s, alex, bought("2027-01-04", 3e8))
-	_, theirs := holding(t, s, sam, bought("2027-01-04", 3e8))
+	_, mine := holding(t, s, alex, boughtUnits("2027-01-04", 3e8))
+	_, theirs := holding(t, s, sam, boughtUnits("2027-01-04", 3e8))
 	before := rows(t, s.db, heldRows)
 	for _, other := range []model.ShareMove{mine.Moves[0], theirs.Moves[0]} {
 		other.Units = 1
@@ -134,7 +134,7 @@ func TestOnlyAHoldingsOwnerEditsItsLedgerAndAViewerReadsIt(t *testing.T) {
 	t.Parallel()
 	s, alex, sam := household(t)
 	jamie := add(t, s, "Jamie", "3333")
-	id, was := holding(t, s, alex, bought("2027-01-04", 3e8))
+	id, was := holding(t, s, alex, boughtUnits("2027-01-04", 3e8))
 	must(t, s.SetAssetViewers(t.Context(), alex, id, []int64{sam.ID}))
 	cash := get[string](t)(s.AddAsset(t.Context(), alex, model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR", SetOn: "2027-02-01"}))
 	before := rows(t, s.db, heldRows)

@@ -120,7 +120,7 @@ func saveBudgets(ctx context.Context, tx *sql.Tx, items []model.BudgetItem) erro
 }
 
 func (s *Store) ChangeBudgets(ctx context.Context, change func(model.Ledger) (model.BudgetPlan, error)) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.recut(ctx, func(tx *sql.Tx) error {
 		l, err := s.ledger(ctx, tx)
 		if err != nil {
 			return err

@@ -7,12 +7,13 @@
   const sheet = app.appendChild(h('div', { id: 'sheet', hidden: true }));
   app.append($('#toast'));
   let from = null; // the row the sheet grew out of
+  let grown = false; // whether the sheet shown did, and not one it took the place of
   let around = []; // what held that row, nearest first
   let motions = [];
   let watchers = [];
   let frame = 0;
-  let closing = false;
-  let closes = 0; // what is left of an earlier close must not end a later one
+  let closing = null; // ends the close that is under way
+  let closes = 0; // how many there have been
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
@@ -30,10 +31,12 @@
   }
 
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
-  // grows out of it, and its picture, name and amount fly to their new places.
+  // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
   function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
+    // A sheet still leaving is finished off first, so that nothing of it is left on the page.
+    closing?.();
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
-    const swap = !sheet.hidden && !closing && !row;
+    const swap = !sheet.hidden && !row;
     // The fields about to leave the page may fire no blur, so what they hold is saved now.
     pending?.();
     pending = null;
@@ -66,12 +69,13 @@
       around = [];
       for (let el = from?.parentElement; el; el = el.parentElement) around.push(el);
       sheet.replaceChildren(dim, panel);
+      motions.forEach((motion) => motion.cancel());
       motions = [];
       shared = new Set();
     }
+    grown = !!row;
     sheet.hidden = false;
     hold(true);
-    closing = false;
     unwatch();
     const syncBody = () => body.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 1);
     syncBody();
@@ -128,16 +132,9 @@
       ),
     );
     if (!isWide && !swap) {
-      once(
-        move(
-          under(),
-          [
-            { transform: 'none', borderRadius: '0px' },
-            { transform: 'scale(.945) translateY(10px)', borderRadius: '30px' },
-          ],
-          base,
-        ),
-      );
+      // Round from the start: a radius that animates repaints the whole page on every frame.
+      under().classList.add('sunk');
+      once(move(under(), [{ transform: 'none' }, { transform: 'scale(.945) translateY(10px)' }], base));
       // What lies under a page must not show beside it once it is smaller.
       const veil = budget.stack.at(-1)?.veil;
       if (veil) once(move(veil, [{ opacity: 0.34 }, { opacity: 1 }], { ...base, duration: 200 }));
@@ -201,36 +198,58 @@
     panel.focus({ preventScroll: true });
   }
 
-  // Plays the opening backwards, from where a finger has dragged the sheet to.
-  function shut(dragged = 0) {
+  // Takes everything from wherever it is now back to where it came from, fast at first: the opening played
+  // backwards would start at its slow end and seem to stand still.
+  function leave(panel) {
+    const base = { fill: 'both', easing: EASE, duration: 340 };
+    // A sheet that grew out of a row goes back into it; any other slides away in one piece.
+    const y = new DOMMatrix(getComputedStyle(panel).transform).m42;
+    const away = grown ? 0 : y + app.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + 60;
+    const returning = [];
+    for (const motion of motions) {
+      const el = motion.effect.target;
+      if (!grown && panel.contains(el)) {
+        motion.pause();
+        continue;
+      }
+      const { offset, computedOffset, easing, composite, ...first } = motion.effect.getKeyframes()[0];
+      const style = getComputedStyle(el);
+      returning.push([motion, el, Object.fromEntries(Object.keys(first).map((name) => [name, style[name]])), first]);
+    }
+    panel.style.transform = '';
+    const leaving = returning.map(([motion, el, now, first]) => {
+      // Cancelled only now that all are read: two motions of one property are drawn by the page's own thread.
+      motion.cancel();
+      // What fades out inside the sheet goes sooner, or it shows over the list while the sheet shrinks.
+      return move(el, [now, first], panel.contains(el) && first.opacity === '0' ? { ...base, duration: 140 } : base);
+    });
+    leaving.push(move(panel, [{ transform: `translateY(${y}px)` }, { transform: `translateY(${away}px)` }], base));
+    motions.push(...leaving);
+    return leaving;
+  }
+
+  function shut() {
     if (sheet.hidden || closing) return;
-    closing = true;
-    const mine = ++closes;
+    closes++;
     shown = null;
     // A field removed from the page may fire no blur, so what it holds is saved now.
     pending?.();
     pending = null;
     const back = from;
     const panel = $('.panel', sheet);
-    if (dragged) {
-      move(panel, [{ transform: `translateY(${dragged}px)` }, { transform: 'none' }], {
-        duration: 380,
-        easing: EASE,
-      });
-    }
-    panel.style.transform = '';
-    for (const motion of motions) {
-      motion.updatePlaybackRate(-1.3);
-      motion.play();
-    }
+    // Still on the page while it leaves, where nothing put on it will be seen.
+    panel.dataset.leaving = '';
+    const leaving = leave(panel);
     const end = () => {
-      if (!closing || mine !== closes) return;
-      closing = false;
+      // The time limit of an earlier close must not end a later one.
+      if (closing !== end) return;
+      closing = null;
       unwatch();
       sheet.hidden = true;
       sheet.replaceChildren();
       motions.forEach((motion) => motion.cancel());
       motions = [];
+      $$('.sunk').forEach((el) => el.classList.remove('sunk'));
       hold(false);
       if (back?.classList.contains('lifted')) {
         back.classList.remove('lifted');
@@ -245,7 +264,8 @@
       (shows(again) ? again : nearby())?.focus({ preventScroll: true });
       budget.stillAgain();
     };
-    Promise.allSettled(motions.map((motion) => motion.finished)).then(end);
+    closing = end;
+    Promise.allSettled(leaving.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
   }
 
@@ -1074,7 +1094,8 @@
       go.disabled = true;
       try {
         await act();
-        shut();
+        // It may have been closed meanwhile, and another sheet opened.
+        if (go.isConnected && !go.closest('[data-leaving]')) shut();
       } catch (failure) {
         go.disabled = false;
         kit.toast(kit.words(failure));
@@ -1102,7 +1123,10 @@
     const panel = $('.panel', sheet);
     if (!panel) return;
     const y = Math.max(0, dy);
-    if (!off && (y > 110 || (speed > 550 && y > 12))) return shut(y);
+    if (!off && (y > 110 || (speed > 550 && y > 12))) {
+      drag(dy);
+      return shut();
+    }
     spring(drag(dy), 0, 0, (v) => {
       if (panel.isConnected) panel.style.transform = v ? `translateY(${v}px)` : '';
     });

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -100,13 +101,16 @@ func TestALimitPastEverythingStoredShowsAllOfIt(t *testing.T) {
 // everyAnswer calls every public method that takes a person, also those added later, with everything a caller
 // could pass, and gives what comes back under the call that gave it. The admin's own settings take no person:
 // the look-back cuts the figures, not the list of what the household has.
-func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...string) map[string]string {
+func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...string) map[string]string {
 	t.Helper()
+	v := h.View
 	answers := map[string]string{}
 	var call func(name string, method reflect.Value, args []reflect.Value)
 	call = func(name string, method reflect.Value, args []reflect.Value) {
 		if len(args) < method.Type().NumIn() {
 			var values []any
+			// New for each save, and the same in both households, as an answer names it.
+			token := func() string { return fmt.Sprintf("look-back-save-%d-%d", len(answers), len(values)) }
 			switch want := method.Type().In(len(args)); want {
 			case reflect.TypeFor[context.Context]():
 				values = []any{t.Context()}
@@ -129,6 +133,10 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				values = []any{Filter{}, Filter{Uncategorised: true}, Filter{Merchant: "Corner Grocer"}, Filter{From: "2027-02-20"}}
 			case reflect.TypeFor[int64]():
 				values = []any{int64(0), int64(1)}
+				// One of its own for each method, or one that marks bought or removes leaves the next only errors.
+				if strings.Contains(name, "Goal") {
+					values = []any{int64(0), h.ownGoal(p)}
+				}
 			case reflect.TypeFor[[]string]():
 				values = []any{ids, []string{"unknown"}}
 			case reflect.TypeFor[Grouping]():
@@ -155,6 +163,44 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				for _, l := range month.Lines {
 					values = append(values, model.PlanLine{ID: l.ID, Name: "Fitness", Amount: 3150})
 				}
+			case reflect.TypeFor[model.NewGoal]():
+				trip := model.GoalDetails{Name: "Grocer trip", Price: 70000}
+				// A household with no budget has no room to save in, so one goal asks for none.
+				for _, in := range []model.NewGoal{{}, {GoalDetails: trip, Saving: 500, First: 100}, {GoalDetails: trip}} {
+					in.Token = token()
+					values = append(values, in)
+				}
+			case reflect.TypeFor[model.GoalEdit]():
+				// Each goal as a change that renames it, which the check on what it was lets through.
+				page, err := v.Goals(t.Context(), p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				values = []any{model.GoalEdit{}}
+				for _, g := range page.Goals {
+					edit := model.GoalEdit{Was: g.GoalDetails, GoalDetails: g.GoalDetails}
+					edit.Name = "Kayak"
+					values = append(values, edit)
+				}
+			case reflect.TypeFor[model.GoalSavingInput]():
+				amount, target, yes := model.Cents(1000), model.Date("2027-09-01"), true
+				values = []any{model.GoalSavingInput{Amount: &amount}, model.GoalSavingInput{Target: &target}, model.GoalSavingInput{Paused: &yes}}
+			case reflect.TypeFor[model.GoalBoughtInput]():
+				values = []any{model.GoalBoughtInput{}}
+				for _, id := range ids {
+					values = append(values, model.GoalBoughtInput{Purchase: id})
+				}
+			case reflect.TypeFor[model.GoalRemoval]():
+				values = []any{model.GoalRemoval{}, model.GoalRemoval{Was: &model.GoalRemovedWas{Saved: 1000}}, model.GoalRemoval{Was: &model.GoalRemovedWas{Saved: 1}}}
+			case reflect.TypeFor[model.GoalMoneyInput]():
+				// The large leftover goes first: an offer takes it only if it covers it, which tells two offers apart.
+				for _, in := range []model.GoalMoneyInput{{Kind: model.AskPutIn, Amount: 100}, {Kind: model.AskLeftover, Amount: 20000},
+					{Kind: model.AskLeftover, Amount: 100}, {Kind: model.AskTakeOut, Amount: 50}} {
+					in.Token = token()
+					values = append(values, in)
+				}
+			case reflect.TypeFor[model.GoalPlanAsk]():
+				values = []any{model.GoalPlanAsk{Name: "Grocer trip", Price: 500000}}
 			case reflect.TypeFor[model.AssetInput]():
 				values = []any{model.AssetInput{Kind: model.AssetCash, Name: "Drawer", Currency: "EUR"}}
 			case reflect.TypeFor[model.ShareMove]():
@@ -179,6 +225,10 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 				if l, isLine := value.(model.PlanLine); isLine {
 					l.ID = ""
 					shown = l
+				}
+				switch value.(type) {
+				case model.GoalSavingInput, model.GoalRemoval:
+					shown = asJSON(t, value) // they print as addresses, which differ between the households
 				}
 				if _, isContext := value.(context.Context); !isContext {
 					next = fmt.Sprintf("%s %v", name, shown)
@@ -208,8 +258,28 @@ func everyAnswer(t *testing.T, v *View, p model.Person, ids []string, skip ...st
 			continue
 		}
 		call(m.Name, reflect.ValueOf(v).Method(i), nil)
+		// An answer without an error ends in that error's null.
+		succeeded := func(asked string) bool {
+			return strings.HasPrefix(asked, m.Name+" ") && strings.HasSuffix(answers[asked], "null")
+		}
+		if strings.Contains(m.Name, "Goal") && !slices.ContainsFunc(slices.Collect(maps.Keys(answers)), succeeded) {
+			t.Errorf("%s only answers %s with errors, which proves nothing of it", m.Name, p.Name)
+		}
 	}
 	return answers
+}
+
+// ownGoal adds a goal of this person's with money in it, and gives its id.
+func (h *home) ownGoal(p model.Person) int64 {
+	h.t.Helper()
+	id, err := h.store.ChangeGoals(h.t.Context(), func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{
+			Add:   &model.Goal{GoalDetails: model.GoalDetails{Name: "Canoe", Price: 500000, Owners: []int64{p.ID}}, Currency: "EUR", Added: h.now},
+			Moves: []model.GoalMove{{Day: "2027-05-04", Kind: model.MovePutIn, Amount: 1000}},
+		}, nil
+	})
+	h.must(err)
+	return id
 }
 
 var (
@@ -276,6 +346,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 				}))
 				// The bank rows pay a gym on both sides of each limit.
 				h.planLines(h.sam, monthlyLine("Gym", "main", 5, 3150))
+				h.goal(500000, 0, "2027-05-04", 1000)
 				return h, conn
 			}
 			whole, conn := household(c.entries)
@@ -300,8 +371,8 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 					old.Account = "savings"
 					whole.read(conn, leftOut("savings", old))
 				}
-				want := everyAnswer(t, cut.View, p, ids, skip...)
-				for asked, got := range everyAnswer(t, whole.View, p, ids, skip...) {
+				want := everyAnswer(t, cut, p, ids, skip...)
+				for asked, got := range everyAnswer(t, whole, p, ids, skip...) {
 					if strings.HasPrefix(asked, "Regular") {
 						// Regular payments are found in the whole history, so the answer may differ; it must name no day before the limit.
 						for _, day := range dayPattern.FindAllString(got, -1) {

@@ -108,12 +108,15 @@ type StillToCome struct {
 
 type PeriodSum struct {
 	Period
-	Budget   *Cents `json:"budget"`   // the whole of it; null when there is none
+	Budget   *Cents `json:"budget"`   // the whole of it less Saving; null when there is none
 	Spent    Cents  `json:"spent"`    // refunds taken off, so it can be negative
 	LeftOver *Cents `json:"leftOver"` // earlier periods with a budget only; negative when more was spent
+	// Saving is what goals took from this period's budget, more than the whole of it where that was lowered or
+	// removed since.
+	Saving Cents `json:"saving,omitempty"`
 }
 
-// Now is the state of the balance. BudgetLeft and Extra always add up to Balance.
+// Now is the state of the balance. BudgetLeft, Extra and Saved always add up to Balance.
 type Now struct {
 	Balance    Cents `json:"balance"` // of all the accounts in the figures
 	Booked     bool  `json:"booked"`  // a bank gives only the booked balance
@@ -122,6 +125,12 @@ type Now struct {
 	Pace       *Pace `json:"pace"` // null when there is nothing to say, as when disconnected
 	// Expected is set only in the current period of a matched budget whose top-up has not arrived.
 	Expected *Expected `json:"expected,omitempty"`
+	// Saved is the money marked for goals.
+	Saved Cents `json:"saved,omitempty"`
+	// NextBudget is what can be spent of the next period's budget, only while goals make it differ from this one's.
+	NextBudget *Cents `json:"nextBudget,omitempty"`
+	// GoalsWaiting says that a leftover or a goal Extra could pay for waits. It depends on who is looking.
+	GoalsWaiting bool `json:"goalsWaiting,omitempty"`
 }
 
 // Expected is the top-up the budget waits for.
@@ -496,6 +505,15 @@ type BudgetOutlook struct {
 	Hidden int `json:"hidden"`
 	// Length is the length of the periods that change: empty when they are of more than one.
 	Length Length `json:"length"`
+	// Goals is what goals would take of the budget, nil when they would take nothing.
+	Goals *GoalsTake `json:"-"`
+}
+
+// GoalsTake is what goals would take from the first period they save from, which may begin today or wait for its transfer: Saving of its Budget,
+// of which only the rest can be spent.
+type GoalsTake struct {
+	First, Last    Date
+	Budget, Saving Cents
 }
 
 // BudgetBeginning is the word that stands for an empty first day in the address of a budget.

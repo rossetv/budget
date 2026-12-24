@@ -19,9 +19,10 @@ build:
 dev:
 	go run ./cmd/dev
 
-# Opens the app in a headless Chrome, at a phone's size and a computer's, light and dark. It skips
-# without an installed Chrome.
+# Walks what can become of a goal's save, then opens the app in a headless Chrome, at a phone's size and a
+# computer's, light and dark. The second skips without an installed Chrome.
 browser:
+	node test/goals-tries.mjs
 	node test/browser/run.mjs
 
 # Installs the pre-push hook in this clone, unless a hook of that name is already there.

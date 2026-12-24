@@ -164,3 +164,34 @@ func TestThePreviewsOpNamesTracking(t *testing.T) {
 	}
 	t.Fatal("no preview_budget_change listed")
 }
+
+func TestABudgetPreviewNeverGivesWhatGoalsTakeAsThereToSpend(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	alex := h.claude("alex@example.com")
+	preview := func(amount string) (previewOut, string) {
+		t.Helper()
+		var out previewOut
+		said, failed := call(t, alex, "preview_budget_change", map[string]any{"op": "change", "first": "beginning", "amount": amount, "every": "weekly"}, &out)
+		if failed {
+			t.Fatal(said)
+		}
+		return out, said
+	}
+	if out, said := preview("100.00"); out.Budget.Goals != nil || strings.Contains(said, "goal") {
+		t.Errorf("with no goals: %+v, %q", out.Budget.Goals, said)
+	}
+	g := addGoal(t, h, "sam@example.com", "Trip")
+	var saved goalChanged
+	if said, failed := call(t, alex, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00", "was": map[string]any{"saving": "0"}}, &saved); failed {
+		t.Fatal(said)
+	}
+	out, said := preview("100.00")
+	if got := out.Budget.Goals; got == nil || got.Budget.Amount != "100.00" || got.Saving.Amount != "20.00" || got.Spendable.Amount != "80.00" || !strings.Contains(said, "80.00") {
+		t.Errorf("%+v, %q", got, said)
+	}
+	out, said = preview("15.00")
+	if got := out.Budget.Goals; got == nil || got.Saving.Amount != "15.00" || got.Spendable.Amount != "0.00" || !strings.Contains(said, "nothing to spend") {
+		t.Errorf("a budget below what goals save: %+v, %q", got, said)
+	}
+}

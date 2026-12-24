@@ -35,20 +35,6 @@
     return field(label, h('input', { autocomplete: 'off', ...attributes }));
   }
 
-  function dateField(label, attributes) {
-    const input = h('input', { type: 'date', ...attributes });
-    const shown = h('span.shown');
-    const paint = () => {
-      shown.textContent = input.value
-        ? day(input.value, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-        : 'Choose a day';
-      shown.classList.toggle('blank', !input.value);
-    };
-    input.addEventListener('input', paint);
-    paint();
-    return h('.field.tall', h('label', h('b', label), h('span.date', shown, icons.calendar(), input)));
-  }
-
   // A message under a field, put in when it is left wrong. The app's own listener takes it out at the first key.
   function need(box, wrong, message, now) {
     const note = h('small.wrong', { role: 'alert' }, message);
@@ -173,7 +159,16 @@
         return field('On', select({ name: 'on', onchange: (e) => (d.monthday = +e.target.value) }, options, d.monthday));
       }
       if (counted(d.every)) {
-        return dateField('Starting', { name: 'on', value: d.start, oninput: (e) => (d.start = e.target.value) });
+        const start = kit.dateField({
+          name: 'on',
+          label: 'Starting',
+          value: d.start,
+          say: (of) => day(of, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+          empty: 'Choose a day',
+          about: () => ({ today, clear: false }),
+        });
+        start.addEventListener('input', () => (d.start = start.value));
+        return field('Starting', start);
       }
       const months = Array.from({ length: 12 }, (_, i) => addMonths(thisMonth, i));
       let options = months.map((date) => [date, monthOf(date, today)]);

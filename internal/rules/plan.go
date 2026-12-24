@@ -303,6 +303,11 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 			}
 		}
 	}
+	from := e.Input.First
+	if e.Op == model.BudgetOpRemove {
+		from = e.Was
+	}
+	out.Goals = after.goalsTake(from)
 	shown := min(r.ledger.Installation.TrackFrom, r.today)
 	for _, p := range r.whole {
 		if slices.ContainsFunc(after.whole, func(q period) bool { return sameFigures(p, q) }) {
@@ -320,6 +325,30 @@ func (r *Rules) Outlook(e model.BudgetEdit) (model.BudgetOutlook, error) {
 		}
 	}
 	return out, nil
+}
+
+// goalsTake is what goals take, once the list is as edited, from the first period they save from that does not end
+// before a day: the current one only if it begins today or waits for its transfer, since a change leaves one already
+// running alone.
+func (r *Rules) goalsTake(from model.Date) *model.GoalsTake {
+	book := r.goals.asEdited(r.ledger)
+	then := book.at
+	if cur := then.whole[len(then.whole)-1]; cur.First == then.today && cur.First > book.settled {
+		book.settle(cur)
+		if taken := then.takenFrom(cur); taken != 0 && from <= cur.Last {
+			return &model.GoalsTake{First: cur.First, Last: cur.Last, Budget: *cur.budget, Saving: taken}
+		}
+	}
+	for p, moves := range then.savings() {
+		var taken model.Cents
+		for _, m := range moves {
+			taken += m.Amount
+		}
+		if taken != 0 && from <= p.Last {
+			return &model.GoalsTake{First: p.First, Last: p.Last, Budget: *p.budget, Saving: taken}
+		}
+	}
+	return nil
 }
 
 func sameFigures(p, q period) bool {

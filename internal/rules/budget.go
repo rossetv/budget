@@ -35,6 +35,7 @@ type Rules struct {
 	stream  *stream
 	topUps  []topUp
 	matched bool
+	goals   *goalBook
 }
 
 var _ model.Rules = (*Rules)(nil)
@@ -54,6 +55,12 @@ func New(l model.Ledger, now time.Time) *Rules { return NewWith(l, now, nil) }
 // NewWith is New with the day rates of the national bank, oldest day first, to name the currency of a purchase
 // from the bank's exchange rate.
 func NewWith(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
+	r := newRules(l, now, days)
+	r.goals = &goalBook{at: r}
+	return r
+}
+
+func newRules(l model.Ledger, now time.Time, days []model.DayRates) *Rules {
 	r := &Rules{ledger: l, today: model.DateOf(now)}
 	r.read = r.today
 	for _, a := range l.Accounts {
@@ -172,6 +179,14 @@ func (r *Rules) Ago(d model.Date) int {
 	return len(r.periods)
 }
 
+func (r *Rules) PeriodOn(d model.Date) model.Period {
+	i, _ := slices.BinarySearchFunc(r.periods, d, func(p period, d model.Date) int { return cmp.Compare(p.Last, d) })
+	if i == len(r.periods) || d < r.periods[i].First {
+		return model.Period{}
+	}
+	return r.periods[i].Period
+}
+
 func (r *Rules) Spending() []model.Spending { return r.spending }
 
 func (r *Rules) Period(ago int) model.PeriodSum {
@@ -185,8 +200,11 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 			sum.Spent += s.Spent()
 		}
 	}
-	if ago > 0 && p.budget != nil {
-		over := *p.budget - sum.Spent
+	if ago > 0 && sum.Budget != nil {
+		over := *sum.Budget - sum.Spent
+		if over > 0 {
+			over = max(0, *p.budget-sum.Saving-sum.Spent)
+		}
 		sum.LeftOver = &over
 	}
 	return sum
@@ -195,19 +213,25 @@ func (r *Rules) Period(ago int) model.PeriodSum {
 func (r *Rules) Now() model.Now {
 	now := r.balance
 	sum := r.Period(0)
-	now.BudgetLeft = budgetLeft(sum.Budget, sum.Spent, now.Balance)
-	now.Extra = now.Balance - now.BudgetLeft
-	now.Pace = r.pace(sum, now)
+	now.Saved = r.marked()
+	// What can be spent of the balance, which the pace goes by too.
+	free := now
+	free.Balance -= now.Saved
+	free.BudgetLeft = budgetLeft(r.periods[len(r.periods)-1].budget, sum.Saving+sum.Spent, free.Balance)
+	now.BudgetLeft = free.BudgetLeft
+	now.Extra = free.Balance - free.BudgetLeft
+	now.Pace = r.pace(sum, free)
 	now.Expected = r.expected()
+	now.NextBudget = r.nextBudget()
 	return now
 }
 
 // budgetLeft is never more than the balance, since money moved out can leave less than was unspent.
-func budgetLeft(budget *model.Cents, spent, balance model.Cents) model.Cents {
+func budgetLeft(budget *model.Cents, used, balance model.Cents) model.Cents {
 	if budget == nil {
 		return 0
 	}
-	return max(0, min(*budget-spent, balance))
+	return max(0, min(*budget-used, balance))
 }
 
 func (r *Rules) Budget() model.BudgetStatus {
