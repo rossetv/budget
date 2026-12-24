@@ -2943,6 +2943,26 @@ export default async function goals(helpers) {
       await toastIs(page, gone);
       await finished(page, ['404']);
     });
+
+    await check('goals a removal closed while it is out says nothing of a goal somebody else has removed', async () => {
+      const page = await goalsPage(dev);
+      const goal = await addGoal(page, 'Kettle', 10000).then(() => named(dev, 'Kettle'));
+      await page.run('budget.goals.load()');
+      await openGoal(page, goal);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+      await stub(page, 'DELETE', `/${goal.id}`, 'hold');
+      await press(page, '#sheet .btn.danger');
+      await page.until('held_.length === 1', 'it to be out');
+      await press(page, '#sheet button', 'Keep');
+      await page.until(`!document.querySelector('#sheet .btn.danger')`, 'the question to go');
+      await noteToasts(page);
+      await page.run('held_.pop().go()');
+      await page.settled();
+      expect(!(await page.run(`said_.some((said) => said.startsWith('Not saved'))`)), `it says ${quoted(await page.run('said_'))}`);
+      await finished(page, ['404']);
+    });
   });
 
   // ---- the keyboard's place

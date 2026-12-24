@@ -1404,7 +1404,8 @@
         if (why?.code === 'changed' && (await loaded) && G.goal(id) && !away(button)) return remove(G.goal(id)).says(why, state);
         button.disabled = false;
         button.removeAttribute('aria-busy');
-        if (away(button)) return G.say(G.unsaid(why, kind, state));
+        // Gone already is what was asked for, so there is nothing to tell once the question is closed.
+        if (away(button)) return why?.code === 'not-found' ? undefined : G.say(G.unsaid(why, kind, state));
         if (why?.code === 'not-found') return gone();
         unmark(budget.sheet);
         notSaved(why, button, () => button.click(), state);
