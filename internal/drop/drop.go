@@ -187,7 +187,7 @@ var (
 	errLost     = &refusal{status: http.StatusGone, problem: "This link has added its file, and can no longer look at the purchase.", next: "Do not send the file again: report that this link added it."}
 	errEnough   = &refusal{status: http.StatusGone, problem: "This link has added its file and takes no more.", next: "Stop sending to it: report that this link added it."}
 	errRemoved  = &refusal{status: http.StatusGone, problem: "The file is no longer on this purchase, where it once was, and nothing was added.", next: "Do not add it again: skip this one and report it."}
-	errFull     = &refusal{status: http.StatusConflict, problem: fmt.Sprintf("The purchase already holds %d receipts, the most it can.", model.MaxReceipts), next: "Skip this one and report it."}
+	errFull     = &refusal{status: http.StatusConflict, problem: fmt.Sprintf("The purchase is full: it takes %d receipts at most.", model.MaxReceipts), next: "Skip this one and report it."}
 	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: tryAgain, wait: 5}
 	errBusy     = &refusal{status: http.StatusServiceUnavailable, problem: "Too many files are arriving at once.", next: tryAgain, wait: 5}
 	errTooLarge = &refusal{status: http.StatusRequestEntityTooLarge,

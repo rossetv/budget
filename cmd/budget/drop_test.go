@@ -409,7 +409,7 @@ func TestAFullPurchaseRefusesAReceiptOverALinkButKnowsItsOwn(t *testing.T) {
 		return nil
 	})
 	link, _ := s.link(sam, s.recent)
-	s.want(link, []byte(pdfFile), "", http.StatusConflict, "already holds 10 receipts")
+	s.want(link, []byte(pdfFile), "", http.StatusConflict, "is full: it takes 10 receipts at most")
 	link, _ = s.link(sam, s.recent)
 	if got := s.want(link, held(3), "", http.StatusOK, ""); !got.AlreadyThere || got.Receipts != model.MaxReceipts {
 		t.Errorf("one of its own: %s", got.body)

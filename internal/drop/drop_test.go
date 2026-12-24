@@ -305,7 +305,7 @@ func TestAFullPurchaseTakesNoMoreButStillKnowsItsOwn(t *testing.T) {
 		a.want(a.link("p"), fmt.Sprintf("%%PDF-1.4\n%d\n%%%%EOF\n", i), http.StatusOK, "")
 	}
 	link := a.link("p")
-	a.want(link, pdf, http.StatusConflict, `"The purchase already holds 10 receipts, the most it can. Skip this one and report it."`)
+	a.want(link, pdf, http.StatusConflict, `"The purchase is full: it takes 10 receipts at most. Skip this one and report it."`)
 	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
 	a.want(a.link("p"), "%PDF-1.4\n3\n%%EOF\n", http.StatusOK, `"already_there":true,"receipts":10`)
 }

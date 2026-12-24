@@ -197,7 +197,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ stri
 	held := len(cur.Receipts)
 	said, full := fmt.Sprintf("Link made; the purchase holds %s.", plural(held, "receipt")), ""
 	if held >= model.MaxReceipts {
-		said = fmt.Sprintf("The purchase already holds %d receipts, the most it can: a new file sent to this link is refused, and only one it holds already is answered as there. For a new paper, skip it and report it.", held)
+		said = fmt.Sprintf("The purchase is full: it takes %d receipts at most. A new file sent to this link is refused, and only one it holds already is answered as there. For a new paper, skip it and report it.", model.MaxReceipts)
 		full = said + " "
 	}
 	return receiptLink{
@@ -256,7 +256,7 @@ func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (_ any, _ strin
 		Image: stored, Sent: sent, Name: in.Name, By: t.me.ID, Via: model.ReceiptViaClaude,
 	})
 	if errors.Is(err, model.ErrReceiptsFull) {
-		return nil, "", tooMany{fmt.Sprintf("The purchase already holds %d receipts, the most it can. Skip this one and report it.", model.MaxReceipts)}
+		return nil, "", tooMany{fmt.Sprintf("The purchase is full: it takes %d receipts at most. Skip this one and report it.", model.MaxReceipts)}
 	}
 	if err != nil {
 		return nil, "", err

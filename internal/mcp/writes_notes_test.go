@@ -228,7 +228,7 @@ func TestTheSameFileIsKeptOnceAlsoWhenThePurchaseIsFullAndAnEleventhIsRefused(t 
 	}
 	var r refusal
 	_, failed = call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdfOf(999)), "kind": "pdf"}, &r)
-	if !failed || r.Error.Code != ProblemTooMany || !strings.Contains(r.Error.Message, "holds 10 receipts") || !strings.Contains(r.Error.Message, "Skip this one and report it") {
+	if !failed || r.Error.Code != ProblemTooMany || !strings.Contains(r.Error.Message, "is full: it takes 10 receipts at most") || !strings.Contains(r.Error.Message, "Skip this one and report it") {
 		t.Errorf("the 11th: %v %+v", failed, r)
 	}
 	if n := len(h.held(id)); n != model.MaxReceipts {
@@ -236,7 +236,7 @@ func TestTheSameFileIsKeptOnceAlsoWhenThePurchaseIsFullAndAnEleventhIsRefused(t 
 	}
 	var made receiptLink
 	said, failed = call(t, alex, "create_receipt_link", map[string]any{"purchase_id": id}, &made)
-	if failed || made.URL == "" || made.Receipts != model.MaxReceipts || !strings.Contains(said, "already holds 10") || !strings.Contains(made.Instructions, "already holds 10") {
+	if failed || made.URL == "" || made.Receipts != model.MaxReceipts || !strings.Contains(said, "is full: it takes 10 receipts at most") || !strings.Contains(made.Instructions, "is full: it takes 10 receipts at most") {
 		t.Errorf("a link for a full purchase: %v %q %+v", failed, said, made)
 	}
 }
