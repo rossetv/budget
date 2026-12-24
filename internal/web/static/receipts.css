@@ -321,3 +321,37 @@
     box-sizing: border-box;
   }
 }
+/* A phone on its side: the top and the foot give their height to the receipt. */
+@container app (max-height:500px) {
+  .viewer-top {
+    padding-block: 6px 0;
+  }
+  .viewer-top small {
+    display: inline-block;
+    margin-inline: 5px;
+  }
+  .rx-leaf {
+    padding-block: 6px;
+  }
+  .rx-dots {
+    padding: 2px 0 8px;
+  }
+  .viewer-foot {
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .viewer-foot p {
+    flex: 1;
+    margin: 0;
+  }
+  .viewer-acts {
+    flex: 0 1 300px;
+  }
+  .viewer-acts .btn {
+    min-height: 44px;
+  }
+}
