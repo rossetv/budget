@@ -49,7 +49,7 @@ func TestMigratingToClaudePicksKeepsEveryRowAndWidensTheSource(t *testing.T) {
 	var note, source string
 	var image []byte
 	var excluded, rule, category int64
-	must(t, s.db.QueryRow(`SELECT note, image, excluded, source, rule_id, category FROM parked`).Scan(&note, &image, &excluded, &source, &rule, &category))
+	must(t, s.db.QueryRow(`SELECT note, r.image, excluded, source, rule_id, category FROM parked JOIN receipts AS r ON r.parked = parked.id`).Scan(&note, &image, &excluded, &source, &rule, &category))
 	equal(t, []any{note, string(image), excluded, source, rule, category}, []any{"a note", "\x01\x02", int64(1), "rule", int64(7), int64(2)})
 
 	for _, q := range []string{

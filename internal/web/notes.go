@@ -1,11 +1,17 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
@@ -64,37 +70,86 @@ func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Per
 	return noContent(w)
 }
 
-func (s *server) showReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
+// receiptNamed is the purchase and the number of its receipt that the request names. The purchase comes first, so
+// that someone who may not see it learns nothing of its receipts.
+func (s *server) receiptNamed(r *http.Request, me model.Person) (string, int64, error) {
 	id, err := s.reach(r, me)
 	if err != nil {
-		return err
+		return "", 0, err
 	}
-	stored, version, err := s.store.Receipt(r.Context(), id)
+	number, err := strconv.ParseInt(r.PathValue("receipt"), 10, 64)
+	if err != nil {
+		return "", 0, model.ErrNotFound
+	}
+	return id, number, nil
+}
+
+func (s *server) showReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
+	id, number, err := s.receiptNamed(r, me)
 	if err != nil {
 		return err
 	}
-	tag := `"` + version + `"`
+	_, stored, err := s.store.GetReceipt(r.Context(), id, number)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(stored)
+	tag := `"` + hex.EncodeToString(sum[:6]) + `"`
 	h := w.Header()
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("ETag", tag)
-	if match := r.Header.Get("If-None-Match"); match != "" && (match == "*" || strings.Contains(match, tag)) {
-		w.WriteHeader(http.StatusNotModified)
-		return nil
-	}
 	h.Set("X-Content-Type-Options", "nosniff")
-	if receipt.Kind(stored) == receipt.KindPDF {
+	isPDF := receipt.Kind(stored) == receipt.KindPDF
+	if isPDF {
 		// A PDF can carry script, so it is only ever downloaded, and sandboxed should it be opened.
 		h.Set("Content-Type", "application/pdf")
-		h.Set("Content-Disposition", `attachment; filename="receipt.pdf"`)
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	} else {
 		h.Set("Content-Type", "image/jpeg")
+	}
+	if isPDF || r.URL.Query().Has("download") {
+		all, err := s.store.ListReceipts(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName(all, number)}))
+	}
+	if match := r.Header.Get("If-None-Match"); match != "" && (match == "*" || strings.Contains(match, tag)) {
+		w.WriteHeader(http.StatusNotModified)
+		return nil
 	}
 	_, _ = w.Write(stored)
 	return nil
 }
 
-func (s *server) saveReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
+// downloadName is the file name of one of a purchase's receipts, told apart from those before it of the same name.
+func downloadName(all []model.StoredReceipt, number int64) string {
+	taken := map[string]bool{}
+	for _, one := range all {
+		base := strings.Map(func(c rune) rune {
+			if c == '/' || c == '\\' || unicode.IsControl(c) {
+				return '-'
+			}
+			return c
+		}, one.Name)
+		ending := ".jpg"
+		if one.Kind == receipt.KindPDF {
+			ending = ".pdf"
+		}
+		name := base + ending
+		// Some file systems ignore capitals.
+		for n := 2; taken[strings.ToLower(name)]; n++ {
+			name = base + " " + strconv.Itoa(n) + ending
+		}
+		if one.ID == number {
+			return name
+		}
+		taken[strings.ToLower(name)] = true
+	}
+	return ""
+}
+
+func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id, err := s.reach(r, me)
 	if err != nil {
 		return err
@@ -121,19 +176,56 @@ func (s *server) saveReceipt(w http.ResponseWriter, r *http.Request, me model.Pe
 	if err != nil {
 		return receiptProblem(err)
 	}
-	version, err := s.store.SetReceipt(r.Context(), id, stored)
+	// A header, as an address is written to a proxy's log. One that cannot be read leaves the name to the store.
+	name, err := url.PathUnescape(r.Header.Get("X-Receipt-Name"))
+	if err != nil || !utf8.ValidString(name) {
+		name = ""
+	}
+	// An upload can take long enough for the sharing or the membership to change.
+	if _, err := s.seen(r, me); err != nil {
+		if errors.Is(err, view.ErrNobody) {
+			return model.ErrNotFound
+		}
+		return err
+	}
+	added, already, err := s.store.AddReceipt(r.Context(), id,
+		model.NewReceipt{Image: stored, Sent: sent, Name: name, By: me.ID, Via: model.ReceiptViaPerson})
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, model.PurchaseReceipt{Receipt: view.ReceiptAddress(id, version)})
+	return writeJSON(w, model.PurchaseReceipt{Receipt: s.shown(r, me, id, added), Already: already})
+}
+
+// shown is a stored receipt as the purchase lists it. The purchase may have been booked since, under another id,
+// and the receipt must still be answered as added.
+func (s *server) shown(r *http.Request, me model.Person, id string, kept model.StoredReceipt) model.Receipt {
+	if list, err := s.seen(r, me); err == nil {
+		for _, one := range list.Purchases[0].Receipts {
+			if one.ID == kept.ID {
+				return one
+			}
+		}
+	}
+	out := model.Receipt{ID: kept.ID, Name: kept.Name, Kind: kept.Kind, Size: kept.Size,
+		Address: "/api/purchases/" + url.PathEscape(id) + "/receipts/" + strconv.FormatInt(kept.ID, 10)}
+	if !kept.At.IsZero() {
+		out.Day = model.DateOf(kept.At.In(model.TimeZone(r.Context())))
+	}
+	switch {
+	case kept.Via == model.ReceiptViaClaude:
+		out.By = "Claude"
+	case kept.By == me.ID:
+		out.By = "you"
+	}
+	return out
 }
 
 func (s *server) removeReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	id, err := s.reach(r, me)
+	id, number, err := s.receiptNamed(r, me)
 	if err != nil {
 		return err
 	}
-	if err := s.store.RemoveReceipt(r.Context(), id); err != nil {
+	if err := s.store.DeleteReceipt(r.Context(), id, number); err != nil {
 		return err
 	}
 	return noContent(w)

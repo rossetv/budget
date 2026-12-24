@@ -18,6 +18,7 @@ import insightsSheets from './insights-sheets.mjs';
 import plan from './plan.mjs';
 import planline from './planline.mjs';
 import prices from './prices.mjs';
+import receipts from './receipts.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const phone = { width: 390, height: 844 };
@@ -26,7 +27,7 @@ const computer = { width: 1280, height: 800 };
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const parts = { home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets };
+const parts = { home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
   console.log(`MODULE=${only} names no module; the modules are ${Object.keys(parts).join(', ')}.`);
@@ -2113,7 +2114,7 @@ try {
     });
   });
 
-  // ---- the note and the receipt
+  // ---- the note
 
   await withState('details', '', async (dev) => {
     await check('a note saves on Enter and shows in quotes on the week list', async () => {
@@ -2181,153 +2182,6 @@ try {
       })()`);
       expect(found.nowrap && found.ellipsis && found.cut, `the note is ${JSON.stringify(found)}`);
       await fits(page);
-      await finished(page);
-    });
-  });
-
-  // A small picture the page makes and picks as a file, as a phone's photo picker would.
-  const pickReceiptFile = (page) =>
-    page.run(`(async () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 40;
-      canvas.height = 60;
-      const c = canvas.getContext('2d');
-      c.fillStyle = '#eee';
-      c.fillRect(0, 0, 40, 60);
-      c.fillStyle = '#333';
-      c.fillRect(6, 8, 28, 4);
-      const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
-      const files = new DataTransfer();
-      files.items.add(new File([blob], 'till.png', { type: 'image/png' }));
-      const input = document.querySelector('#sheet input[type=file]');
-      input.files = files.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-
-  await withState('details', '', async (dev) => {
-    await check('a receipt added to a purchase shows in the sheet and as a camera on the week row', async () => {
-      const page = await open(dev.address, phone);
-      await page.settled();
-      await openNewestPurchaseSheet(page, 'Quickdish.example');
-      expect(!!(await page.run(`byText_('#sheet button', 'Add a receipt')`)), 'the sheet has no “Add a receipt”');
-      await pickReceiptFile(page);
-      await page.until(`!!document.querySelector('#sheet .receiptview img')`, 'the receipt in the sheet');
-      expect(!(await page.run(`!!byText_('#sheet button', 'Add a receipt')`)), '“Add a receipt” stays beside a receipt');
-      const [newest] = await purchasesOf(page, 'Quickdish.example');
-      expect(!!newest.receipt, 'the server has no receipt');
-      await page.run(`document.querySelector('#sheet button.shut').click()`);
-      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
-      await page.until(
-        `[...document.querySelectorAll('.list button.buy')].some((b) => b.textContent.includes('Quickdish.example') && b.querySelector('.memo svg'))`,
-        'the camera on the week row',
-      );
-      await finished(page);
-    });
-  });
-
-  // A tiny valid PDF the page builds and picks as a file.
-  const pickPdfFile = (page, type = 'application/pdf', name = 'till.pdf') =>
-    page.run(`(async () => {
-      const text = '%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n';
-      const files = new DataTransfer();
-      files.items.add(new File([text], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
-      const input = document.querySelector('#sheet input[type=file]');
-      input.files = files.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-
-  await everyLook('a pdf receipt shows as a PDF tile, downloads from its address and can be removed', 'details', '', async (dev, size, dark) => {
-    const page = await open(dev.address, size, dark);
-    await page.settled();
-    await openNewestPurchaseSheet(page, 'Quickdish.example');
-    await pickPdfFile(page);
-    await page.until(`!!document.querySelector('#sheet a.receiptview .pdftile')`, 'the PDF tile');
-    await snap(page, 'pdf-tile');
-    expect(!(await page.run(`!!document.querySelector('#sheet .receiptview img')`)), 'a photo thumbnail beside a PDF');
-    expect((await page.run(`document.querySelector('#sheet a.receiptview').textContent`)).includes('PDF · tap to open it'), 'the PDF line is missing');
-    const [newest] = await purchasesOf(page, 'Quickdish.example');
-    expect(newest.receiptKind === 'pdf', `the server says ${newest.receiptKind}`);
-    const served = await page.run(`(async () => {
-      const r = await fetch(document.querySelector('#sheet a.receiptview').getAttribute('href'));
-      return [r.headers.get('content-type'), r.headers.get('content-disposition')];
-    })()`);
-    expect(served[0] === 'application/pdf' && /^attachment/.test(served[1] || ''), `the receipt is served as ${served}`);
-    await fits(page);
-    await page.run(`document.querySelector('#sheet .receiptoff').click()`);
-    await page.until(`!!byText_('#sheet button', 'Add a receipt')`, '“Add a receipt” after removing the PDF');
-    // Some phones give a PDF no type at all.
-    await pickPdfFile(page, '', 'TILL.PDF');
-    await page.until(`!!document.querySelector('#sheet a.receiptview .pdftile')`, 'the PDF tile for a PDF picked with an empty type');
-    const [typeless] = await purchasesOf(page, 'Quickdish.example');
-    expect(typeless.receiptKind === 'pdf', `a typeless PDF is ${typeless.receiptKind}`);
-    await page.run(`document.querySelector('#sheet .receiptoff').click()`);
-    await page.until(`!!byText_('#sheet button', 'Add a receipt')`, '“Add a receipt” after removing the typeless PDF');
-    await finished(page);
-  });
-
-  await withState('details', '', async (dev) => {
-    await check('a receipt opens full screen on a tap, and Escape closes only the view', async () => {
-      const page = await open(dev.address, phone);
-      await page.settled();
-      await openPurchaseSheet(page, 'Morning coffee');
-      await page.run(`document.querySelector('#sheet .receiptview').click()`);
-      await page.until(`!!document.querySelector('#sheet .receiptfull img')`, 'the full view');
-      const size = await page.run(`(() => {
-        const r = document.querySelector('#sheet .receiptfull').getBoundingClientRect();
-        const p = document.querySelector('#sheet .panel').getBoundingClientRect();
-        return r.width >= p.width - 1 && r.height >= p.height - 1;
-      })()`);
-      expect(size, 'the full view does not cover the sheet');
-      await pressKey(page, 'Escape');
-      await page.until(`!document.querySelector('#sheet .receiptfull')`, 'the view to close');
-      expect(await holdsOpen(page), 'Escape closed the sheet with the view');
-      expect(await page.run(`document.activeElement === document.querySelector('#sheet .receiptview')`), 'focus did not return to the receipt');
-      await page.run(`document.querySelector('#sheet .receiptview').click()`);
-      await page.until(`!!document.querySelector('#sheet .receiptfull')`, 'the full view again');
-      await page.run(`document.querySelector('#sheet .receiptfull').click()`);
-      await page.until(`!document.querySelector('#sheet .receiptfull')`, 'a tap to close the view');
-      await finished(page);
-    });
-
-    await check('removing the receipt brings “Add a receipt” back and drops the camera', async () => {
-      const page = await open(dev.address, phone);
-      await page.settled();
-      await openPurchaseSheet(page, 'Morning coffee');
-      await page.run(`document.querySelector('#sheet .receiptoff').click()`);
-      await page.until(`!!byText_('#sheet button', 'Add a receipt')`, '“Add a receipt”');
-      const [coffee] = await purchasesOf(page, 'Harbour Cafe');
-      expect(!coffee.receipt, 'the server still has the receipt');
-      await page.run(`document.querySelector('#sheet button.shut').click()`);
-      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
-      await page.until(
-        `!!byText_('.list button.buy', 'Morning coffee') && !byText_('.list button.buy', 'Morning coffee').querySelector('.memo svg')`,
-        'the camera to leave the week row',
-      );
-      await finished(page);
-    });
-
-  });
-
-  await withState('details', '', async (dev) => {
-    await check('Escape closes the receipt view, then a title edit, then the open list, then the sheet', async () => {
-      const page = await open(dev.address, phone);
-      await page.settled();
-      await openPurchaseSheet(page, 'Morning coffee');
-      await openList(page);
-      await page.run(`document.querySelector('#sheet .receiptview').click()`);
-      await page.until(`!!document.querySelector('#sheet .receiptfull')`, 'the full view');
-      await pressKey(page, 'Escape');
-      await page.until(`!document.querySelector('#sheet .receiptfull')`, 'the view to close');
-      expect(await page.run(`!document.querySelector('#sheet .catpick').hidden`), 'Escape on the view also folded the list');
-      await page.run(`document.querySelector('#sheet .titlebtn').click()`);
-      await pressKey(page, 'Escape');
-      expect(!(await page.run(`!!document.querySelector('#sheet input.titleedit')`)), 'Escape did not end the title edit');
-      expect(await page.run(`!document.querySelector('#sheet .catpick').hidden`), 'Escape on the edit also folded the list');
-      await pressKey(page, 'Escape');
-      await page.until(`document.querySelector('#sheet .catpick').hidden`, 'the list to fold');
-      expect(await holdsOpen(page), 'Escape on the list also closed the sheet');
-      await pressKey(page, 'Escape');
-      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
       await finished(page);
     });
   });
@@ -5080,7 +4934,7 @@ try {
     fits, expect, tap, pressKey, holdKey, type, setField, dayFrom, typeDay, pickDay, snap, pause, quoted, backWord, inProfile, inSettings, fromMenu,
     ask, asJson, periods, failRequests, toastText,
     // the purchase's sheet
-    openPurchaseSheet, openNewestPurchaseSheet, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
+    openPurchaseSheet, openNewestPurchaseSheet, touchDrag, holdsOpen, settleSheet, sheetOpen, titleOf, rowText, purchasesOf, categoryId,
     // a real mouse, and what has the focus
     clickAt, focused,
     // how a sheet leaves

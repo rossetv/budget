@@ -31,7 +31,7 @@ func byAmount(t *testing.T, s *Store, amount model.Cents) model.Entry {
 func annotate(t *testing.T, s *Store, e model.Entry, note string) {
 	t.Helper()
 	must(t, s.SetNote(t.Context(), e.ID(), note))
-	get[string](t)(s.SetReceipt(t.Context(), e.ID(), []byte(note+" photo")))
+	attached(t, s, e, note+" photo")
 	must(t, s.SetPurchaseCategory(t.Context(), e.ID(), model.CategoryEatingOut))
 }
 
@@ -39,15 +39,15 @@ func annotate(t *testing.T, s *Store, e model.Entry, note string) {
 func attach(t *testing.T, s *Store, e model.Entry, note string) {
 	t.Helper()
 	must(t, s.SetNote(t.Context(), e.ID(), note))
-	get[string](t)(s.SetReceipt(t.Context(), e.ID(), []byte(note+" photo")))
+	attached(t, s, e, note+" photo")
 }
 
 // hasAll fails unless the purchase has the note, a receipt made for it and its own category.
 func hasAll(t *testing.T, s *Store, e model.Entry, note string) {
 	t.Helper()
 	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}]
-	jpeg, _, _ := s.Receipt(t.Context(), e.ID())
-	if att.Note != note || string(jpeg) != note+" photo" || e.Category == nil || *e.Category != model.CategoryEatingOut {
+	jpeg := newestImage(t, s, e)
+	if att.Note != note || jpeg != note+" photo" || e.Category == nil || *e.Category != model.CategoryEatingOut {
 		t.Fatalf("note %q, receipt %q, category %v; want %q, its photo and eating out", att.Note, jpeg, e.Category, note)
 	}
 }
@@ -77,13 +77,13 @@ func TestAPurchaseAlreadyStoredIsNeverTheTargetEvenWhenClosest(t *testing.T) {
 	read(t, s, id, meal("old", "BOOK", 2000, "2026-02-28", "Lunch"), meal("final", "BOOK", 2300, "2026-03-02", "Dinner incl. service"))
 	booked := byAmount(t, s, 2300)
 	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{booked.Account, booked.Key}]
-	if att.Note != "birthday" || att.Receipt == "" {
+	if att.Note != "birthday" || len(att.Receipts) == 0 {
 		t.Fatalf("the booked purchase has %+v", att)
 	}
 	for _, e := range ledger(t, s).Entries {
 		if e.Key == "old" {
 			att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}]
-			if att.Note != "lunch with Sam" || att.Receipt != "" {
+			if att.Note != "lunch with Sam" || len(att.Receipts) != 0 {
 				t.Fatalf("the stored purchase has %+v", att)
 			}
 		}
@@ -111,7 +111,7 @@ func TestWhatWasParkedMoreThanTwoWeeksAgoIsGone(t *testing.T) {
 	must(t, noKeys(s.SaveRead(t.Context(), late)))
 	e := byAmount(t, s, 2300)
 	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}]
-	if att != (model.Attachment{}) || e.Category != nil {
+	if !bare(att) || e.Category != nil {
 		t.Fatalf("an old hold gave %+v and %v", att, e.Category)
 	}
 }
@@ -218,11 +218,13 @@ func TestAmbiguousSameAmountPurchasesAfterARewriteTakeNothing(t *testing.T) {
 	read(t, s, id, a, b)
 	atts := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))
 	for _, e := range ledger(t, s).Entries {
-		if e.Account == main && (atts[[2]string{e.Account, e.Key}] != model.Attachment{} || e.Category != nil) {
+		if e.Account == main && (!bare(atts[[2]string{e.Account, e.Key}]) || e.Category != nil) {
 			t.Fatalf("%s took %+v and %v from an ambiguous match", e.Key, atts[[2]string{e.Account, e.Key}], e.Category)
 		}
 	}
 }
+
+func bare(a model.Attachment) bool { return a.Note == "" && len(a.Receipts) == 0 }
 
 func attachmentOf(t *testing.T, s *Store, e model.Entry) model.Attachment {
 	t.Helper()
@@ -235,7 +237,7 @@ func TestAPendingPurchaseStillOnThePageNeverTakesADroppedHoldsThings(t *testing.
 	read(t, s, id, meal("", "PDNG", 300, "2026-03-01", "Coffee"), meal("", "PDNG", 320, "2026-03-01", "Coffee"))
 	attach(t, s, byAmount(t, s, 300), "client")
 	read(t, s, id, meal("", "PDNG", 320, "2026-03-01", "Coffee"))
-	if att := attachmentOf(t, s, byAmount(t, s, 320)); att != (model.Attachment{}) {
+	if att := attachmentOf(t, s, byAmount(t, s, 320)); !bare(att) {
 		t.Fatalf("the other hold took %+v", att)
 	}
 }
@@ -247,7 +249,7 @@ func TestABookedPurchaseNeverTakesADroppedHoldsThingsEvenWhenIdentical(t *testin
 	read(t, s, id, monday, meal("", "PDNG", 300, "2026-03-03", "Coffee"))
 	attach(t, s, entryOn(t, s, 300, "2026-03-03"), "client")
 	read(t, s, id, monday)
-	if att := attachmentOf(t, s, byAmount(t, s, 300)); att != (model.Attachment{}) {
+	if att := attachmentOf(t, s, byAmount(t, s, 300)); !bare(att) {
 		t.Fatalf("the booked purchase took %+v", att)
 	}
 }
@@ -412,7 +414,7 @@ func TestAReferenceTheBankGivesAgainWeeksLaterTakesNothing(t *testing.T) {
 	fuel.Creditor = model.Party{Name: "Fuel Stop"}
 	read(t, s, id, fuel)
 	e := entryKeyed(t, s, "r1")
-	if att := attachmentOf(t, s, e); att != (model.Attachment{}) || e.Category != nil {
+	if att := attachmentOf(t, s, e); !bare(att) || e.Category != nil {
 		t.Fatalf("the later purchase took %+v and %v", att, e.Category)
 	}
 }
@@ -483,13 +485,13 @@ func TestAReceiptAndTheAttachmentsAreReadWhileAnotherProcessWrites(t *testing.T)
 	s, id := connected(t)
 	read(t, s, id, entry("shop", model.StatusBooked, 100))
 	e := onlyEntry(t, s)
-	get[string](t)(s.SetReceipt(t.Context(), e.ID(), []byte("photo")))
+	r := attached(t, s, e, "photo")
 	writer, err := open(t, s.dir).db.BeginTx(t.Context(), nil)
 	must(t, err)
 	defer func() { _ = writer.Rollback() }()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if _, _, err := s.Receipt(ctx, e.ID()); err != nil {
+	if _, _, err := s.GetReceipt(ctx, e.ID(), r.ID); err != nil {
 		t.Fatalf("reading the receipt: %v", err)
 	}
 	if _, err := s.Attachments(ctx); err != nil {
@@ -506,7 +508,7 @@ func TestACancelledHoldsThingsStayOffAnotherHoldThatBooksUnderItsOwnReference(t 
 	read(t, s, id, other)
 	read(t, s, id, meal("b1", "BOOK", 2100, "2026-03-02", "Dinner"))
 	e := entryKeyed(t, s, "b1")
-	if att := attachmentOf(t, s, e); att != (model.Attachment{}) || e.Category != nil {
+	if att := attachmentOf(t, s, e); !bare(att) || e.Category != nil {
 		t.Fatalf("the other purchase took %+v and %v", att, e.Category)
 	}
 }

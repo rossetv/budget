@@ -117,7 +117,7 @@
       for (const purchase of day.purchases) {
         purchase.by = owner(purchase.way, purchase.by);
         purchase.note = notes[purchase.id] || '';
-        purchase.receipt = receipts[purchase.id] || '';
+        purchase.receipts = receipts[purchase.id] ??= (purchase.receipts || []).map(drawn);
         if (names[purchase.merchant]) purchase.name = names[purchase.merchant];
         sorted(purchase, page.categories || []);
       }
@@ -154,6 +154,11 @@
   const names = {};
   const notes = { a3917b72549398ecf972a71a14b236ce: 'Anniversary dinner' };
   const receipts = {};
+  // Past every number the samples use.
+  let lastReceipt = 100;
+  // A sample has no file behind its address, so a photo is shown as a blank slip.
+  const SLIP = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="%23f4f0e4"/></svg>';
+  const drawn = (r) => (r.kind === 'photo' ? { ...r, address: SLIP } : r);
   const own = { a5323e5fdb153b15e5444e662285b64d: 1 };
   const merchantDefault = { 'Quick Courier': 2, 'Corner Coffee': 2, 'Noodle House': 2, 'City Trams': 3 };
   function sorted(purchase, categories) {
@@ -244,17 +249,28 @@
     list.sort((a, b) => (a.first < b.first ? -1 : 1));
   }
 
-  async function answer(method, path, body) {
+  async function answer(method, path, body, headers) {
     const id = +path.split('/')[3];
     if (path.startsWith('/api/purchases/') && path.endsWith('/note')) {
       notes[decodeURIComponent(path.split('/')[3])] = JSON.parse(body).note;
       return;
     }
-    if (path.startsWith('/api/purchases/') && path.endsWith('/receipt')) {
-      const id = decodeURIComponent(path.split('/')[3]);
-      if (method === 'DELETE') return void delete receipts[id];
-      receipts[id] = URL.createObjectURL(body);
-      return { receipt: receipts[id] };
+    if (path.startsWith('/api/purchases/') && path.split('/')[4] === 'receipts') {
+      const [, , , purchase, , receipt] = path.split('/').map(decodeURIComponent);
+      const list = (receipts[purchase] ??= []);
+      if (method === 'DELETE') return void (receipts[purchase] = list.filter((one) => one.id !== +receipt));
+      if (list.length >= 10) return new Refusal(409, 'receipts-full');
+      const added = {
+        id: ++lastReceipt,
+        name: decodeURIComponent(headers['X-Receipt-Name']),
+        kind: body.type === 'application/pdf' ? 'pdf' : 'photo',
+        size: body.size,
+        day: new Date().toISOString().slice(0, 10),
+        by: 'you',
+        address: URL.createObjectURL(body),
+      };
+      list.push(added);
+      return { receipt: added, already: false };
     }
     if (path === '/api/merchants') {
       const { merchant, name } = JSON.parse(body);
@@ -338,8 +354,8 @@
     why: '',
   });
 
-  window.fetch = async (path, { method = 'GET', body } = {}) => {
-    const given = await answer(method, path, body);
+  window.fetch = async (path, { method = 'GET', body, headers } = {}) => {
+    const given = await answer(method, path, body, headers);
     if (given instanceof Refusal) return new Response(JSON.stringify(given.body), { status: given.status });
     return new Response(given ? JSON.stringify(given) : null, { status: given ? 200 : 204 });
   };

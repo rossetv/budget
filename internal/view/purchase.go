@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
@@ -63,6 +64,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		Locked:      b.Locked,
 		TopUp:       b.TopUp,
 		AccountHash: b.Account,
+		Receipts:    []model.Receipt{},
 	}
 	out.Way.Name = s.cards[b.Way.Last4]
 	if !faceless(b) {
@@ -70,9 +72,8 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	}
 	if a, ok := s.attachments[[2]string{b.Account, b.Key}]; ok {
 		out.Note = a.Note
-		if a.Receipt != "" {
-			out.Receipt = ReceiptAddress(out.ID, a.Receipt)
-			out.ReceiptKind = a.ReceiptKind
+		for _, r := range a.Receipts {
+			out.Receipts = append(out.Receipts, s.receipt(out.ID, r))
 		}
 	}
 	for _, a := range s.ledger.Accounts {
@@ -86,6 +87,23 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	}
 	if !b.At.IsZero() {
 		out.Time = b.At.Format("15:04")
+	}
+	return out
+}
+
+func (s *sight) receipt(purchase string, r model.StoredReceipt) model.Receipt {
+	out := model.Receipt{ID: r.ID, Name: r.Name, Kind: r.Kind, Size: r.Size,
+		Address: "/api/purchases/" + url.PathEscape(purchase) + "/receipts/" + strconv.FormatInt(r.ID, 10)}
+	if !r.At.IsZero() {
+		out.Day = model.DateOf(r.At.In(s.at.Location()))
+	}
+	switch i := slices.IndexFunc(s.people, func(p model.Person) bool { return p.ID == r.By }); {
+	case r.Via == model.ReceiptViaClaude:
+		out.By = "Claude"
+	case r.By == s.me.ID:
+		out.By = "you"
+	case i >= 0:
+		out.By = s.people[i].Name
 	}
 	return out
 }
@@ -322,17 +340,3 @@ func otherText(text []string, name string) string {
 
 // plainText ignores capitals and spacing, in which a bank's name and text often differ.
 func plainText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-
-// ReceiptAddress is where a purchase's receipt photo is served; the version busts caches when it changes.
-func ReceiptAddress(id, version string) string {
-	return "/api/purchases/" + url.PathEscape(id) + "/receipt?v=" + url.QueryEscape(version)
-}
-
-// ReceiptVersion is the version in a ReceiptAddress, and empty for the empty address of no receipt.
-func ReceiptVersion(address string) string {
-	u, err := url.Parse(address)
-	if err != nil {
-		return ""
-	}
-	return u.Query().Get("v")
-}

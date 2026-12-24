@@ -20,7 +20,10 @@
   app.addEventListener('pointerdown', (e) => {
     swallow = false;
     press = null;
-    if (e.button || !e.isPrimary) return;
+    // A receipt on show swipes by itself, and must drag neither the sheet nor the page behind.
+    if (e.button || !e.isPrimary || e.target.closest('.viewer')) return;
+    // What dims the page behind a sheet must not drag it either.
+    if (e.target.closest('.dim')) return;
     // A slider takes the whole of its drag, however far it drifts.
     if (e.target.closest('input[type=range]')) return;
     // The calendar lies over the sheet it was opened from.
@@ -261,9 +264,9 @@
     const menu = budget.openMenu();
     if (e.key === 'Escape') {
       if (!sheet.hidden) {
-        // The receipt's full view, then an open category list fold away before the sheet does; the
+        // A receipt on show, then an open category list fold away before the sheet does; the
         // title and note fields end their own edit and stop the key before it gets here.
-        const full = $('.receiptfull', sheet);
+        const full = $('.viewer .rx-close', sheet);
         const picker = $('.catpick', sheet);
         const button = $('.catbtn', sheet);
         if (full) {

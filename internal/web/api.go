@@ -57,6 +57,7 @@ var conflicts = []struct {
 	{model.ErrTokenVoid, model.ProblemVoid},
 	{model.ErrUnitsFixed, model.ProblemUnitsFixed},
 	{model.ErrTickerFixed, model.ProblemTickerFixed},
+	{model.ErrReceiptsFull, model.ProblemReceiptsFull},
 }
 
 // told is the problem that says what an error is, nil for one of the app's own.

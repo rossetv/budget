@@ -36,6 +36,7 @@ var visitor = model.Visitor{IP: "192.0.2.1", UserAgent: "cmd/dev"}
 
 // household is the app's real store, reader and bank client, with the pretend banks at the other end.
 type household struct {
+	dir    string    // holds the database
 	start  time.Time // the household's time when the program began
 	clock  *clock
 	bank   *devbank.Bank
@@ -59,7 +60,7 @@ type household struct {
 }
 
 func newHousehold(ctx context.Context, dir, site string, start time.Time, key *rsa.PrivateKey, log *slog.Logger) (*household, error) {
-	h := &household{start: start, clock: &clock{}}
+	h := &household{dir: dir, start: start, clock: &clock{}}
 	h.twin = func(ctx context.Context) (*household, error) {
 		spare, err := os.MkdirTemp("", "budget-dev-twin-")
 		if err != nil {

@@ -10,16 +10,21 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/receipt"
 	"github.com/rossetv/budget/internal/web"
 )
 
-const pdf = "%PDF-1.4\na receipt\n%%EOF\n"
+const (
+	pdf   = "%PDF-1.4\na receipt\n%%EOF\n"
+	other = "%PDF-1.4\nanother\n%%EOF\n"
+)
 
 // app stands for the rest of the app behind real links on the real server.
 type app struct {
@@ -28,20 +33,27 @@ type app struct {
 	url   string
 	log   *bytes.Buffer // read it once the server is closed
 
-	mu     sync.Mutex
-	now    time.Time
-	checks int
-	gone   int // the check from which on the person is gone; 0 for never
-	fail   error
-	broken bool
-	hold   chan struct{} // when set, the store waits for it to close
-	held   chan struct{} // closes once the store waits
-	kept   map[string]string
+	mu        sync.Mutex
+	now       time.Time
+	checks    int
+	gone      int // the check from which on the person is gone; 0 for never
+	fail      error
+	broken    bool
+	hold      chan struct{} // when set, the store waits for it to close
+	held      chan struct{} // closes once the store waits
+	kept      map[string][]file
+	next      int64
+	uncounted bool // listing fails
+}
+
+type file struct {
+	model.StoredReceipt
+	sent, image string
 }
 
 func newApp(t *testing.T) *app {
 	t.Helper()
-	a := &app{t: t, now: time.Now(), kept: map[string]string{}, log: &bytes.Buffer{}}
+	a := &app{t: t, now: time.Now(), kept: map[string][]file{}, log: &bytes.Buffer{}}
 	log := slog.New(slog.NewTextHandler(a.log, nil))
 	a.links = New("", a.reach, a, log)
 	a.links.now = func() time.Time { a.mu.Lock(); defer a.mu.Unlock(); return a.now }
@@ -64,7 +76,8 @@ func (a *app) reach(context.Context, int64, string) error {
 	return nil
 }
 
-func (a *app) ReplaceReceipt(_ context.Context, purchase, _ string, data []byte) (bool, error) {
+// AddReceipt does as the store does: the same file or the same picture once, and no more than the most.
+func (a *app) AddReceipt(_ context.Context, purchase string, n model.NewReceipt) (model.StoredReceipt, bool, error) {
 	a.mu.Lock()
 	hold, held, fail, broken := a.hold, a.held, a.fail, a.broken
 	a.mu.Unlock()
@@ -76,15 +89,51 @@ func (a *app) ReplaceReceipt(_ context.Context, purchase, _ string, data []byte)
 		panic("secret " + purchase)
 	}
 	if fail != nil {
-		return false, fail
+		return model.StoredReceipt{}, false, fail
 	}
-	a.set(func() { a.kept[purchase] = string(data) })
-	return false, nil
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, f := range a.kept[purchase] {
+		if f.sent == model.SentHash(n.Sent) || f.image == string(n.Image) {
+			return f.StoredReceipt, true, nil
+		}
+	}
+	if len(a.kept[purchase]) >= model.MaxReceipts {
+		return model.StoredReceipt{}, false, model.ErrReceiptsFull
+	}
+	a.next++
+	f := file{model.StoredReceipt{ID: a.next, Kind: receipt.Kind(n.Image), Name: n.Name, By: n.By, Via: n.Via}, model.SentHash(n.Sent), string(n.Image)}
+	a.kept[purchase] = append(a.kept[purchase], f)
+	return f.StoredReceipt, false, nil
+}
+
+func (a *app) ListReceipts(_ context.Context, purchase string) (all []model.StoredReceipt, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.uncounted {
+		return nil, errors.New("the disk is full")
+	}
+	for _, f := range a.kept[purchase] {
+		all = append(all, f.StoredReceipt)
+	}
+	return all, nil
+}
+
+func (a *app) HasReceiptSent(_ context.Context, purchase, hash string) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.kept[purchase], func(f file) bool { return f.sent == hash }), nil
+}
+
+func (a *app) count(purchase string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.kept[purchase])
 }
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	way, _, err := a.links.Make(1, purchase, "")
+	way, _, err := a.links.Make(1, purchase, "Till receipt")
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -130,37 +179,149 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	a.set(func() { a.now = a.now.Add(Life - time.Second) })
 	a.want(inTime, pdf, http.StatusOK, `"kind":"pdf"`)
 	a.set(func() { a.now = a.now.Add(time.Second) })
-	a.want(late, pdf, http.StatusNotFound, "ask create_receipt_link once for a new link; if that fails too, skip this receipt and report it.")
+	a.want(late, pdf, http.StatusNotFound, "create_receipt_link")
+	a.want(inTime, pdf, http.StatusNotFound, "create_receipt_link")
 	a.link("after the others ended")
-	if a.kept["late"] != "" || len(a.links.links) != 1 {
+	if a.count("late") != 0 || len(a.links.links) != 1 {
 		t.Errorf("%d links are left, and %v kept", len(a.links.links), a.kept)
 	}
 }
 
-func TestANewLinkTakesThePlaceOfTheSamePersonsIdleOneForThePurchase(t *testing.T) {
+func TestTwoLinksForOnePurchaseAreOpenSideBySide(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
-	older, others := a.link("p"), a.link("q")
-	theirs, _, err := a.links.Make(2, "p", "")
-	if err != nil {
+	older, newer := a.link("p"), a.link("p")
+	a.want(older, pdf, http.StatusOK, `"receipts":1`)
+	a.want(newer, other, http.StatusOK, `"receipts":2`)
+}
+
+func TestTheSameFileAgainIsThereOnceAndAnyOtherIsRefused(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.want(link, pdf, http.StatusOK, `{"purchase_id":"p","receipt_id":1,"name":"Till receipt","kind":"pdf","already_there":false,"receipts":1}`)
+	if f := a.kept["p"][0]; f.By != 1 || f.Via != model.ReceiptViaClaude {
+		t.Errorf("added by %d via %q", f.By, f.Via)
+	}
+	const there = `{"purchase_id":"p","receipt_id":1,"name":"Till receipt","kind":"pdf","already_there":true,"receipts":1}`
+	a.want(link, pdf, http.StatusOK, there)
+	a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
+	a.want(link, "GIF89a", http.StatusNotFound, "create_receipt_link")
+	for range maxTries {
+		a.want(link, pdf, http.StatusOK, there)
+		a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
+	}
+	a.want(a.link("p"), pdf, http.StatusOK, there)
+	if a.count("p") != 1 {
+		t.Errorf("%d receipts", a.count("p"))
+	}
+}
+
+func TestAUsedLinkNeverAddsARemovedReceiptAgain(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.want(link, pdf, http.StatusOK, "")
+	a.set(func() { a.kept["p"] = nil })
+	for range maxTries * 2 {
+		a.want(link, pdf, http.StatusGone, `"The file was on the purchase and has been removed since, and nothing was added. Skip this one and report it."`)
+	}
+	if a.count("p") != 0 {
+		t.Errorf("%d receipts", a.count("p"))
+	}
+	a.set(func() { a.now = a.now.Add(Life) })
+	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
+}
+
+func TestAUsedLinkFindsItsFileHoweverItIsHeld(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	held := a.link("held")
+	a.set(func() { a.kept["held"] = []file{{model.StoredReceipt{ID: 90, Kind: "pdf", Name: "Receipt"}, "", pdf}} })
+	a.want(held, pdf, http.StatusOK, `"receipt_id":90`)
+	a.want(held, pdf, http.StatusOK, `"receipt_id":90`)
+
+	again := a.link("added again")
+	a.want(again, pdf, http.StatusOK, "")
+	a.set(func() { a.kept["added again"][0].ID = 91 })
+	a.want(again, pdf, http.StatusOK, `{"purchase_id":"added again","kind":"pdf","already_there":true,"receipts":1}`)
+}
+
+func TestAnUploadWhoseCountFailedIsNotAddedAgain(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.set(func() { a.uncounted = true })
+	a.want(link, pdf, http.StatusInternalServerError, "the same link")
+	a.set(func() { a.uncounted, a.kept["p"] = false, nil })
+	a.want(link, pdf, http.StatusGone, "nothing was added")
+}
+
+func TestALinkThatAddsOnItsLastTryIsNotSpent(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	for range maxTries - 1 {
+		a.want(link, "", http.StatusBadRequest, "No file came.")
+	}
+	a.set(func() { a.uncounted = true })
+	a.want(link, pdf, http.StatusInternalServerError, "try the same link again")
+	a.set(func() { a.uncounted = false })
+	a.want(link, pdf, http.StatusOK, `"already_there":true`)
+}
+
+func TestAFullPurchaseTakesNoMoreButStillKnowsItsOwn(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	for i := range model.MaxReceipts {
+		a.want(a.link("p"), fmt.Sprintf("%%PDF-1.4\n%d\n%%%%EOF\n", i), http.StatusOK, "")
+	}
+	link := a.link("p")
+	a.want(link, pdf, http.StatusConflict, `"The purchase already holds 10 receipts, the most it can. Skip this one and report it."`)
+	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
+	a.want(a.link("p"), "%PDF-1.4\n3\n%%EOF\n", http.StatusOK, `"already_there":true,"receipts":10`)
+}
+
+func TestLosingSightOfThePurchaseEndsARepeatAsAnUnknownLink(t *testing.T) {
+	t.Parallel()
+	// The check before the body and the one after it.
+	for _, from := range []int{3, 4} {
+		a := newApp(t)
+		link := a.link("p")
+		a.want(link, pdf, http.StatusOK, "")
+		a.set(func() { a.gone = from })
+		a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
+		if a.checks != from {
+			t.Errorf("%d checks, want %d", a.checks, from)
+		}
+	}
+}
+
+func TestLinksThatAreDoneCountForNoLimitAndTheOldestMakesRoom(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	first := a.link("first")
+	a.want(first, pdf, http.StatusOK, "")
+	a.set(func() { a.now = a.now.Add(time.Second) })
+	second := a.link("second")
+	a.want(second, pdf, http.StatusOK, "")
+	for i := range maxWaiting {
+		a.link(fmt.Sprint(i))
+	}
+	for i := range maxLinks - maxWaiting - 2 {
+		if _, _, err := a.links.Make(int64(i+2), "p", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.want(first, pdf, http.StatusOK, "")
+	if _, _, err := a.links.Make(-1, "p", ""); err != nil {
 		t.Fatal(err)
 	}
-	newer := a.link("p")
-	a.want(older, pdf, http.StatusNotFound, "create_receipt_link")
-	for _, still := range []string{newer, others, theirs.URL} {
-		a.want(still, pdf, http.StatusOK, "")
+	a.want(first, pdf, http.StatusNotFound, "create_receipt_link")
+	a.want(second, pdf, http.StatusOK, "")
+	if len(a.links.links) != maxLinks {
+		t.Errorf("%d links are held", len(a.links.links))
 	}
-
-	hold, held := make(chan struct{}), make(chan struct{})
-	a.set(func() { a.hold, a.held = hold, held })
-	busy := a.link("p")
-	var first sync.WaitGroup
-	first.Go(func() { a.want(busy, pdf, http.StatusOK, "") })
-	<-held
-	a.link("p")
-	a.want(busy, pdf, http.StatusTooManyRequests, "")
-	close(hold)
-	first.Wait()
 }
 
 func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
@@ -219,7 +380,10 @@ func TestWhileOneFileIsTakenAnotherWaitsAndThenFindsTheLinkUsed(t *testing.T) {
 	}
 	close(hold)
 	first.Wait()
-	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
+	a.want(link, pdf, http.StatusOK, `"already_there":true`)
+	if a.count("p") != 1 {
+		t.Errorf("%d receipts", a.count("p"))
+	}
 }
 
 func TestAFailureInsideIsToldAsOneAndKeepsTheLinkAndItsPlace(t *testing.T) {
@@ -247,13 +411,38 @@ func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
 	t.Parallel()
 	spent := *errKind
 	spent.next = lastTry
-	for _, no := range []*refusal{errMethod, errDead, errNewer, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
-		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && no != errNewer {
+	skip := []*refusal{errFull, errRemoved}
+	for _, no := range []*refusal{errMethod, errDead, errUsed, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && !slices.Contains(skip, no) {
 			t.Errorf("%d goes on for ever: %s", no.status, no.said())
 		}
+		if len(no.said()) > 250 {
+			t.Errorf("%d says %d characters", no.status, len(no.said()))
+		}
 	}
-	if want := "The purchase got another receipt since this link was made, so nothing was replaced. Skip this one and report it."; errNewer.said() != want {
-		t.Errorf("a newer receipt is told as %q", errNewer.said())
+}
+
+// Programs that send files read these.
+func TestWhatSendersRelyOnDoesNotMove(t *testing.T) {
+	t.Parallel()
+	for no, want := range map[*refusal]string{
+		errTooLarge: "The file is too large: at most 3 MiB, and a picture at most 3200 pixels a side. Send a smaller copy to the same link, or skip this receipt and report it.",
+		errSending:  "Another file is on its way to this link. Wait 5 seconds, then try the same link again, three times at most; if that fails too, skip this receipt and report it.",
+		errBusy:     "Too many files are arriving at once. Wait 5 seconds, then try the same link again, three times at most; if that fails too, skip this receipt and report it.",
+	} {
+		if no.said() != want {
+			t.Errorf("%d says %q", no.status, no.said())
+		}
+	}
+	if errTooLarge.status != 413 || errSending.status != 429 || errBusy.status != 503 {
+		t.Error("a status moved")
+	}
+	way := wayTo("https://budget.example.test", "t")
+	if way.URL != "https://budget.example.test/drop#t" || !strings.Contains(way.Command, "-X POST -H 'X-Upload-Token: t' --data-binary @FILE 'https://budget.example.test/drop'") {
+		t.Errorf("a link is %+v", way)
+	}
+	if Life != 15*time.Minute || maxWaiting != 50 || maxLinks != 200 || maxTries != 5 || maxAtOnce != 8 || readWait != 30*time.Second || receipt.MaxReceiptBytes != 3<<20 {
+		t.Error("a limit moved")
 	}
 }
 
@@ -262,7 +451,7 @@ func TestSomebodyRemovedWhileTheirFileArrivesAttachesNothing(t *testing.T) {
 	a := newApp(t)
 	a.gone = 2
 	a.want(a.link("p"), pdf, http.StatusNotFound, "create_receipt_link")
-	if a.checks != 2 || len(a.kept) != 0 {
+	if a.checks != 2 || a.count("p") != 0 {
 		t.Errorf("after %d checks, kept %v", a.checks, a.kept)
 	}
 }

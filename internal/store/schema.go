@@ -642,6 +642,58 @@ CREATE TABLE goal_purchases (
 ) STRICT;
 ALTER TABLE parked ADD COLUMN goal INTEGER REFERENCES goals (id) ON DELETE SET NULL;
 ALTER TABLE parked ADD COLUMN goal_left_out INTEGER NOT NULL DEFAULT 0 CHECK (goal_left_out IN (0, 1));
+`, `
+-- A receipt is on a purchase (key) or waits with a parked hold. parked has no cascade, so that no receipt goes
+-- with a parked row unless it is deleted by name. size and sent are of the file as it was sent.
+CREATE TABLE receipts_new (
+	-- seq orders them and never leaves the store: id is what people are shown, random so that it tells nothing
+	-- of receipts they may not see, and below 2^53 so that the page can read it.
+	seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+	id       INTEGER NOT NULL UNIQUE,
+	account  TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key      TEXT,
+	parked   INTEGER REFERENCES parked (id),
+	kind     TEXT NOT NULL CHECK (kind IN ('', 'photo', 'pdf')),
+	name     TEXT NOT NULL,
+	size     INTEGER NOT NULL,
+	sent     TEXT NOT NULL DEFAULT '',
+	added_at TEXT NOT NULL DEFAULT '',
+	added_by INTEGER,
+	via      TEXT NOT NULL DEFAULT '' CHECK (via IN ('', 'person', 'claude')),
+	-- Last: SQLite walks a whole image to reach a column stored after it, and every page reads those.
+	image    BLOB NOT NULL,
+	CHECK ((key IS NULL) <> (parked IS NULL))
+) STRICT;
+INSERT INTO receipts_new (id, account, key, kind, name, image, size)
+	SELECT 1 + abs(random() % 9007199254740991), account, key, kind, 'Receipt', image, length(image) FROM receipts ORDER BY account, key;
+INSERT INTO receipts_new (id, account, parked, kind, name, image, size)
+	SELECT 1 + abs(random() % 9007199254740991), account, id, CASE WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END,
+		'Receipt', image, length(image) FROM parked WHERE image IS NOT NULL ORDER BY id;
+-- The old images go only if the new table holds as many, of as many bytes: else all of this is rolled back.
+CREATE TABLE receipts_gate (ok INTEGER NOT NULL CHECK (ok = 1)) STRICT;
+INSERT INTO receipts_gate SELECT
+	(SELECT count(*) FROM receipts_new) = (SELECT count(*) FROM receipts) + (SELECT count(image) FROM parked)
+	AND (SELECT total(length(image)) FROM receipts_new) = (SELECT total(length(image)) FROM receipts) + (SELECT total(length(image)) FROM parked);
+DROP TABLE receipts_gate;
+DROP TABLE receipts;
+ALTER TABLE receipts_new RENAME TO receipts;
+CREATE INDEX receipts_of_purchase ON receipts (account, key);
+CREATE INDEX receipts_of_parked ON receipts (parked);
+ALTER TABLE parked DROP COLUMN image;
+ALTER TABLE parked DROP COLUMN version;
+-- The booked entry, near in amount or alike in it, that gets what is parked if the hold's own does not come in time.
+ALTER TABLE parked ADD COLUMN booked INTEGER REFERENCES entries (id) ON DELETE SET NULL;
+-- What no purchase came for stays parked: these keep it out of the way of every read.
+CREATE INDEX parked_by_age ON parked (account, parked_at);
+CREATE INDEX parked_by_booked ON parked (booked);
+
+-- A hold and the booked entries that arrived while it was listed and may be what it booked as. The hold has no foreign key: every read deletes it and writes it anew.
+CREATE TABLE booked_pairs (
+	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
+	key     TEXT NOT NULL,
+	entry   INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+	PRIMARY KEY (account, key, entry)
+) STRICT;
 `}
 
 var errNewer = errors.New("the database was written by a newer version of the app")

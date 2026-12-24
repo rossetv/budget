@@ -636,7 +636,7 @@
   }
 
   // Gives the answer, or throws a Failure with the code the page has words for.
-  async function api(method, path, body) {
+  async function api(method, path, body, headers) {
     const isFile = body instanceof Blob;
     let response;
     try {
@@ -646,6 +646,7 @@
         headers: {
           'X-Time-Zone': browserZone(),
           ...(body ? { 'Content-Type': isFile ? body.type : 'application/json' } : {}),
+          ...headers,
         },
         body: body && !isFile ? JSON.stringify(body) : body,
       });

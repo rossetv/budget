@@ -7,7 +7,7 @@ import (
 
 var ErrNotShared = errors.New("an account that not everyone sees can count only when the admin shares their own")
 
-// ErrChanged says that who sees something, whether it counts, or its receipt is no longer what the change was made from.
+// ErrChanged says that who sees something or whether it counts is no longer what the change was made from.
 var ErrChanged = errors.New("it has changed since")
 
 const (

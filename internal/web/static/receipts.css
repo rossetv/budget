@@ -1,0 +1,341 @@
+/* the receipts of a purchase, in its sheet */
+.receipts {
+  padding-bottom: 6px;
+}
+.rx-slips {
+  display: grid;
+}
+.rx-slip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.rx-slip .t {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rx-slip b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rx-slip small {
+  font-size: 14px;
+  color: var(--mute);
+}
+.rx-slip > svg {
+  flex: none;
+  color: var(--edge);
+  rotate: -90deg;
+}
+.rx-mini {
+  width: 36px;
+  height: 44px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--over) 13%, light-dark(#fff, #171a22));
+  color: var(--over);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.rx-mini img {
+  width: 36px;
+  height: 44px;
+  object-fit: cover;
+}
+.rx-slip.new {
+  color: var(--blue);
+}
+.rx-slip.new .rx-mini {
+  background: var(--tint);
+  color: inherit;
+}
+.rx-slip.new b {
+  font-weight: 600;
+}
+.rx-fresh {
+  animation: rx-fresh 0.42s var(--ease) both;
+}
+@keyframes rx-fresh {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+}
+.rx-names {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.receipts .catbtn > .t {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rx-full {
+  margin: 6px 0 4px 48px;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+/* one receipt, over the whole window */
+.viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: #090b12;
+  color: #fff;
+  outline: 0;
+  animation: rx-shade 0.22s both;
+  /* A sideways drag the page leaves to the browser can be its way back, out of the app. */
+  touch-action: pan-y pinch-zoom;
+}
+/* The viewer is dark in both modes, so its ring is the dark mode's blue. */
+.viewer :focus-visible {
+  outline-color: #93aaff;
+}
+@keyframes rx-shade {
+  from {
+    opacity: 0;
+  }
+}
+.viewer-top {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  column-gap: 8px;
+  align-items: center;
+  padding: 14px 12px 6px;
+  text-align: center;
+}
+.viewer-top b,
+.viewer-top small {
+  display: block;
+}
+.viewer-top b {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewer-top small {
+  font-size: 14px;
+  color: #a8b0c4;
+}
+.rx-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rx-round {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255/0.12);
+  color: #fff;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.rx-reel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+/* At an end, a drag past it is not the reel's either, and overscroll-behavior does not keep it from the browser. */
+.rx-reel.first {
+  touch-action: pan-right pan-y pinch-zoom;
+}
+.rx-reel.last {
+  touch-action: pan-left pan-y pinch-zoom;
+}
+.rx-reel.first.last {
+  touch-action: pan-y pinch-zoom;
+}
+/* On an enlarged page one finger has to slide the view every way, to read what is off to a side. */
+.viewer.enlarged,
+.viewer.enlarged .rx-reel {
+  touch-action: auto;
+}
+.rx-leaf {
+  flex: none;
+  width: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 14px 26px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+.rx-leaf img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 12px;
+}
+.sheetpaper {
+  width: min(250px, 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  aspect-ratio: 210/280;
+  padding: 26px 24px;
+  border-radius: 12px;
+  background: #fff;
+  color: #14161c;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.sheetpaper .rx-kind {
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  color: #b3260b;
+  background: #f9e4df;
+}
+.sheetpaper strong {
+  margin-top: 16px;
+  font: 600 23px/1.2 var(--head);
+  overflow-wrap: anywhere;
+}
+.sheetpaper p {
+  margin: 8px 0 0;
+  color: #5a6070;
+  font-size: 14px;
+}
+.rx-rules {
+  width: 100%;
+  margin-top: auto;
+  display: grid;
+  gap: 10px;
+}
+.rx-rules i {
+  height: 5px;
+  border-radius: 3px;
+  background: #e9ebf1;
+}
+.rx-rules i:nth-child(2) {
+  width: 82%;
+}
+.rx-rules i:nth-child(3) {
+  width: 48%;
+}
+.rx-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 0 12px;
+}
+.rx-dots[hidden] {
+  display: none;
+}
+.rx-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255/0.28);
+  transition: background 0.2s;
+}
+.rx-dots i.on {
+  background: #fff;
+}
+.viewer-foot {
+  min-height: 128px;
+  padding: 0 20px calc(26px + env(safe-area-inset-bottom));
+}
+.viewer-foot p {
+  margin: 0 0 14px;
+  text-align: center;
+  color: #d5dae6;
+  font-size: 15px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.viewer-foot p b {
+  color: #fff;
+  font-weight: 600;
+}
+.viewer-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.viewer-acts .btn {
+  min-height: 52px;
+  border-radius: 17px;
+  text-decoration: none;
+}
+.rx-round.turn {
+  position: absolute;
+  top: calc(50% - 22px);
+  display: none;
+}
+.turn.prev {
+  left: 20px;
+}
+.turn.next {
+  right: 20px;
+}
+.turn.next svg {
+  rotate: 180deg;
+}
+.turn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rx-round.turn:not([hidden]) {
+    display: grid;
+  }
+  .rx-leaf {
+    padding-inline: 72px;
+  }
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .rx-round.turn:not([hidden]) {
+    display: grid;
+  }
+  .rx-leaf {
+    padding-inline: 84px;
+  }
+  .viewer-foot {
+    width: 420px;
+    max-width: 100%;
+    margin-inline: auto;
+    box-sizing: border-box;
+  }
+}

@@ -261,7 +261,7 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	for _, key := range renamed {
 		delete(isNew, key)
 	}
-	if err := carry(ctx, tx, a.Hash, before, entries, isNew, accounts, at); err != nil {
+	if err := carry(ctx, tx, a, before, entries, isNew, accounts, at); err != nil {
 		return nil, err
 	}
 	from := ordinaryFrom(a, before.entries, at)

@@ -1,12 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"image"
-	"image/color" //nolint:misspell // standard library package name
-	"image/jpeg"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +88,8 @@ var states = []state{
 
 	{"menu", alex, "/", "open the menu", usual},
 	{"details", sam, "/", "open a purchase", withNoteAndReceipt},
+	{"receipts", alex, "/", "open a purchase: Pantry Lane has one receipt, Copper Kettle Inn two from Claude, City Trams three from Sam, " +
+		"Corner Grocer ten, Harbour Cafe one with nothing noted", severalReceipts},
 	{"debit", alex, "/", "open the direct debit", now(purchases)},
 	{"transfer", alex, "/", "open the bank transfer", now(purchases)},
 	{"refund", alex, "/", "open the refund", now(purchases)},
@@ -252,19 +250,9 @@ func withNoteAndReceipt(ctx context.Context, h *household) error {
 	if err := now(purchases)(ctx, h); err != nil {
 		return err
 	}
-	l, err := h.store.Ledger(ctx)
+	id, err := h.latestAt(ctx, "Harbour Cafe")
 	if err != nil {
 		return err
-	}
-	var id string
-	var latest model.Date
-	for _, e := range l.Entries {
-		if model.MerchantOf(e, l.Accounts) == "Harbour Cafe" && !e.Credit && e.Day() >= latest {
-			id, latest = e.ID(), e.Day()
-		}
-	}
-	if id == "" {
-		return errors.New("no coffee to give a note")
 	}
 	if err := h.store.RenameMerchant(ctx, model.MerchantKey("Harbour Cafe"), "Morning coffee"); err != nil {
 		return err
@@ -272,32 +260,8 @@ func withNoteAndReceipt(ctx context.Context, h *household) error {
 	if err := h.store.SetNote(ctx, id, "Anniversary breakfast, the table by the window"); err != nil {
 		return err
 	}
-	_, err = h.store.SetReceipt(ctx, id, receiptPhoto())
+	_, err = h.addSample(ctx, id, sampleReceipt{name: "Photo", email: sam, via: model.ReceiptViaPerson})
 	return err
-}
-
-// receiptPhoto is a small picture of a till slip: pale paper with a few dark lines.
-func receiptPhoto() []byte {
-	img := image.NewRGBA(image.Rect(0, 0, 600, 900))
-	paper, ink := color.RGBA{244, 240, 228, 255}, color.RGBA{50, 48, 44, 255} //nolint:misspell // standard library type
-	for y := range 900 {
-		for x := range 600 {
-			img.Set(x, y, paper)
-		}
-	}
-	for line := range 14 {
-		y, width := 120+line*46, 200+line*37%300
-		for dy := range 8 {
-			for x := 90; x < 90+width; x++ {
-				img.Set(x, y+dy, ink)
-			}
-		}
-	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 70}); err != nil {
-		panic(err)
-	}
-	return out.Bytes()
 }
 
 // otherNames are those of the approved pictures, where they differ.

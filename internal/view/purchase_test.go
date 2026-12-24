@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -332,5 +333,36 @@ func TestAPrivateAmountHasTheDecimalsOfTheAnswerItIsIn(t *testing.T) {
 				t.Errorf("statement: %+v %+v", statement.Currency, statement.Entries)
 			}
 		})
+	}
+}
+
+func TestAPurchaseTellsEachViewerWhoAddedItsReceipts(t *testing.T) {
+	t.Parallel()
+	h := privately(t)
+	at := time.Date(2027, 5, 3, 12, 0, 0, 0, time.UTC)
+	id := h.idOf(500)
+	for _, r := range []model.NewReceipt{
+		{By: h.alex.ID, Via: model.ReceiptViaPerson},
+		{By: h.sam.ID, Via: model.ReceiptViaPerson},
+		{By: h.sam.ID, Via: model.ReceiptViaClaude},
+		{},
+	} {
+		r.At, r.Name = at, "Paper"
+		r.Image = []byte(fmt.Sprintf("%%PDF-1.4 %d %s", r.By, r.Via))
+		_, _, err := h.store.AddReceipt(t.Context(), id, r)
+		h.must(err)
+	}
+
+	got := h.purchases(h.sam).Purchases[0].Receipts
+	people, err := h.store.People(t.Context())
+	h.must(err)
+	want := []string{people[0].Name, "you", "Claude", ""}
+	if len(got) != len(want) {
+		t.Fatalf("%d receipts, want %d", len(got), len(want))
+	}
+	for i, r := range got {
+		if r.By != want[i] || r.Day != "2027-05-03" || r.Name != "Paper" || r.Kind != "pdf" {
+			t.Errorf("receipt %d is %+v, want it by %q", i, r, want[i])
+		}
 	}
 }

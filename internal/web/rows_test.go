@@ -44,13 +44,7 @@ func TestNotesReceiptsAndRenamesWorkOnEveryKindOfRow(t *testing.T) {
 		if w := s.do(t, "PUT", "/api/purchases/"+id+"/note", sam, `{"note":"about the `+name+`"}`); w.Code != http.StatusNoContent {
 			t.Fatalf("%s note: %d %s", name, w.Code, w.Body.String())
 		}
-		r := request(t, "PUT", "/api/purchases/"+id+"/receipt", sam, "")
-		body := pngOf(t, image.NewRGBA(image.Rect(0, 0, 10, 10)))
-		r.Body, r.ContentLength = readCloser(body), int64(len(body))
-		r.Header.Set("Content-Type", "image/png")
-		if w := s.serve(r); w.Code != http.StatusOK {
-			t.Fatalf("%s receipt: %d %s", name, w.Code, w.Body.String())
-		}
+		addedReceipt(t, sendReceipt(t, s, sam, id, "image/png", "", pngOf(t, image.NewRGBA(image.Rect(0, 0, 10, 10)))))
 		if before.Merchant == "" {
 			t.Fatalf("%s row names no merchant, so it cannot be renamed", name)
 		}
@@ -60,8 +54,8 @@ func TestNotesReceiptsAndRenamesWorkOnEveryKindOfRow(t *testing.T) {
 			t.Fatalf("%s rename: %d %s", name, w.Code, w.Body.String())
 		}
 		after := noteOnPage(t, s, alex, id)
-		if after.Note != "about the "+name || after.Receipt == "" || after.Name != wantName {
-			t.Errorf("%s row after: note %q, receipt %q, name %q, want %q", name, after.Note, after.Receipt, after.Name, wantName)
+		if after.Note != "about the "+name || len(after.Receipts) != 1 || after.Name != wantName {
+			t.Errorf("%s row after: note %q, receipts %+v, name %q, want %q", name, after.Note, after.Receipts, after.Name, wantName)
 		}
 	}
 }

@@ -121,7 +121,7 @@ func TestSightOfARowStartsAtTheDayAskedForAndCarriesWhatWasPutOnIt(t *testing.T)
 	h := accountsHome(t)
 	const key = "2026-08-10"
 	h.exec(`INSERT INTO notes (account, key, text) VALUES (?, ?, 'for the trip')`, savings, key)
-	h.exec(`INSERT INTO receipts (account, key, image, version, kind) VALUES (?, ?, x'00', 'v1', 'pdf')`, savings, key)
+	h.exec(`INSERT INTO receipts (id, account, key, image, kind, name, size) VALUES (1, ?, ?, x'00', 'pdf', 'Receipt', 1)`, savings, key)
 	h.exec(`INSERT INTO entry_categories (account, key, category) VALUES (?, ?, NULL)`, savings, key)
 	h.exec(`INSERT INTO exclusions (account, key, excluded) VALUES (?, ?, 1)`, savings, key)
 
@@ -132,7 +132,8 @@ func TestSightOfARowStartsAtTheDayAskedForAndCarriesWhatWasPutOnIt(t *testing.T)
 	}
 	equal(t, days, []string{main + " 2026-06-10", main + " " + key, savings + " " + key})
 	row := got[2]
-	equal(t, row.Attachment, model.Attachment{Note: "for the trip", Receipt: "v1", ReceiptKind: "pdf"})
+	equal(t, row.Attachment, model.Attachment{Note: "for the trip",
+		Receipts: []model.StoredReceipt{{ID: 1, Kind: "pdf", Name: "Receipt", Size: 1}}})
 	if row.Category == nil || *row.Category != 0 || row.Excluded == nil || !*row.Excluded {
 		t.Errorf("own pick %v, left out %v", row.Category, row.Excluded)
 	}

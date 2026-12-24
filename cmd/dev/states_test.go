@@ -436,7 +436,7 @@ var promises = map[string]func(shown){
 		}
 		var both bool
 		for _, a := range attached {
-			both = both || a.Note != "" && a.Receipt != ""
+			both = both || a.Note != "" && len(a.Receipts) == 1
 		}
 		s.is("a purchase has a note and a receipt", both)
 		var named bool
@@ -444,6 +444,24 @@ var promises = map[string]func(shown){
 			named = named || m.Custom != ""
 		}
 		s.is("a merchant has a name of the household's own", named)
+	},
+	"receipts": func(s shown) {
+		attached, err := s.store.Attachments(s.t.Context())
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		var counts []int
+		var unnoted, fromClaude bool
+		for _, a := range attached {
+			counts = append(counts, len(a.Receipts))
+			for _, r := range a.Receipts {
+				unnoted = unnoted || r.At.IsZero() && r.By == 0 && r.Via == ""
+				fromClaude = fromClaude || r.Via == model.ReceiptViaClaude
+			}
+		}
+		slices.Sort(counts)
+		s.is("purchases have one, one, two, three and ten receipts", slices.Equal(counts, []int{1, 1, 2, 3, 10}))
+		s.is("one says nothing of who or when, and some came through Claude", unnoted && fromClaude)
 	},
 	"every-kind": func(s shown) {
 		check, ok := s.row("Amazon")

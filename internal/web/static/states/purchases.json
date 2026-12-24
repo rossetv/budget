@@ -93,8 +93,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "refund",
             "excluded": false
           },
@@ -126,8 +125,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           },
@@ -156,8 +154,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           }
@@ -196,8 +193,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           },
@@ -226,8 +222,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           }
@@ -262,8 +257,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           },
@@ -292,8 +286,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           },
@@ -322,8 +315,7 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [],
             "as": "spending",
             "excluded": false
           }

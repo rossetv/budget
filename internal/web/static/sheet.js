@@ -61,6 +61,7 @@
     const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row)?.getBoundingClientRect());
     const start = row?.getBoundingClientRect();
     if (swap) {
+      $('.viewer', sheet)?.remove();
       $('.panel', sheet).replaceWith(panel);
       motions.filter((motion) => !shared.has(motion)).forEach((motion) => motion.cancel());
       motions = motions.filter((motion) => shared.has(motion));
@@ -235,6 +236,7 @@
     // A field removed from the page may fire no blur, so what it holds is saved now.
     pending?.();
     pending = null;
+    $('.viewer', sheet)?.remove();
     const back = from;
     const panel = $('.panel', sheet);
     // Still on the page while it leaves, where nothing put on it will be seen.
@@ -902,108 +904,7 @@
     const noteRow = h('label.noterow', h('span.caticon', NOTE()), note);
     requestAnimationFrame(fit);
 
-    let receipt = p.receipt || '';
-    let receiptKind = p.receiptKind || '';
-    const file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
-    const receiptBox = h('.receiptbox');
-    function paintReceipt() {
-      receiptBox.replaceChildren(
-        receipt
-          ? h(
-              '.receiptrow',
-              receiptKind === 'pdf'
-                ? h(
-                    'a.receiptview',
-                    { href: receipt, 'aria-label': 'Open the PDF receipt' },
-                    h('span.pdftile', 'PDF'),
-                    h('span.t', h('b', 'Receipt'), h('small', 'PDF · tap to open it')),
-                  )
-                : h(
-                    'button.receiptview',
-                    { type: 'button', 'aria-label': 'Show the receipt', onclick: () => showReceipt() },
-                    h('img', { src: receipt, alt: '' }),
-                    h('span.t', h('b', 'Receipt'), h('small', 'Tap to see it')),
-                  ),
-              h('button.receiptoff', { type: 'button', 'aria-label': 'Remove the receipt', onclick: () => dropReceipt() }, icons.cross()),
-            )
-          : h(
-              'button.catbtn',
-              { type: 'button', onclick: () => file.click() },
-              h('span.caticon', icons.camera()),
-              h('span.t', h('b', 'Add a receipt'), h('small', 'Take a photo, or choose a photo or PDF')),
-            ),
-        file,
-      );
-    }
-    // One receipt change at a time: a second pick or a removal waits for the first.
-    let receiptBusy = false;
-    file.addEventListener('change', async () => {
-      const picked = file.files[0];
-      file.value = '';
-      if (!picked || receiptBusy) return;
-      receiptBusy = true;
-      receiptBox.inert = true;
-      try {
-        // A PDF goes as it is. The server refuses what a phone photo is straight from the camera, so a photo is shrunk first.
-        // Some devices give a PDF an empty or generic type, so its name decides then.
-        const isPDF = picked.type === 'application/pdf' || (/^(|application\/octet-stream)$/.test(picked.type) && /\.pdf$/i.test(picked.name));
-        const body = isPDF ? new Blob([picked], { type: 'application/pdf' }) : await kit.shrink(picked, 'long');
-        const answer = await kit.api('PUT', `/api/purchases/${encodeURIComponent(p.id)}/receipt`, body);
-        receipt = answer.receipt;
-        receiptKind = isPDF ? 'pdf' : 'photo';
-        paintReceipt();
-        budget.reread();
-      } catch (failure) {
-        refused(failure);
-      } finally {
-        receiptBusy = false;
-        receiptBox.inert = false;
-      }
-    });
-    async function dropReceipt() {
-      if (receiptBusy) return;
-      receiptBusy = true;
-      receiptBox.inert = true;
-      try {
-        await kit.api('DELETE', `/api/purchases/${encodeURIComponent(p.id)}/receipt`);
-        receipt = '';
-        receiptKind = '';
-        paintReceipt();
-        budget.reread();
-      } catch (failure) {
-        refused(failure, 'Not removed.');
-      } finally {
-        receiptBusy = false;
-        receiptBox.inert = false;
-      }
-    }
-    // The picture over the whole sheet; a tap or Escape puts it away.
-    function showReceipt() {
-      const panel = $('.panel', sheet);
-      const shut = () => {
-        panel.inert = false;
-        view.remove();
-        $('.receiptview', receiptBox)?.focus();
-      };
-      const view = h(
-        'button.receiptfull',
-        {
-          type: 'button',
-          'aria-label': 'Close the receipt',
-          onclick: shut,
-          onkeydown: (e) => {
-            if (e.key !== 'Escape') return;
-            e.stopPropagation();
-            shut();
-          },
-        },
-        h('img', { src: receipt, alt: 'Receipt' }),
-      );
-      sheet.append(view);
-      panel.inert = true;
-      view.focus();
-    }
-    paintReceipt();
+    const receiptBox = budget.receiptsPart(p, refused);
 
     raise(
       [

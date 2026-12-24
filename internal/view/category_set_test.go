@@ -102,15 +102,19 @@ func TestAReceiptSaysWhetherItIsAPhotoOrAPDF(t *testing.T) {
 	)
 	ctx := t.Context()
 	get := func(name string) model.Purchase { return h.row(name) }
-	if _, err := h.store.SetReceipt(ctx, h.id("Harbour Cafe"), []byte("\xff\xd8\xff photo")); err != nil {
+	if _, _, err := h.store.AddReceipt(ctx, h.id("Harbour Cafe"), model.NewReceipt{Image: []byte("\xff\xd8\xff photo")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.store.SetReceipt(ctx, h.id("Pier Cafe"), []byte("%PDF-1.4 body")); err != nil {
+	if _, _, err := h.store.AddReceipt(ctx, h.id("Pier Cafe"), model.NewReceipt{Image: []byte("%PDF-1.4 body")}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"Harbour Cafe": "photo", "Pier Cafe": "pdf", "Dock Cafe": ""} {
-		if p := get(name); p.ReceiptKind != want || (want != "" && p.Receipt == "") {
-			t.Errorf("%s: kind %q receipt %q, want kind %q", name, p.ReceiptKind, p.Receipt, want)
+		var kind string
+		for _, r := range get(name).Receipts {
+			kind += r.Kind
+		}
+		if kind != want {
+			t.Errorf("%s has receipts of kind %q, want %q", name, kind, want)
 		}
 	}
 }

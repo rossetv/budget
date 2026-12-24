@@ -107,6 +107,9 @@ export async function launchChrome(path) {
       '--disable-gpu',
       '--disable-extensions',
       '--hide-scrollbars',
+      // A machine with no mouse gives a headless Chrome no pointer at all. These give it a mouse; a page that
+      // emulates touch is a finger's all the same.
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
