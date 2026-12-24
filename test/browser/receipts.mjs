@@ -399,6 +399,34 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
+    await check('receipts a folded list counts the photos and calls a PDF named Photo a PDF', async () => {
+      let page = await sheetOf(dev, 'Copper Kettle Inn');
+      const [bought] = await purchasesOf(page, 'Copper Kettle Inn');
+      const statuses = await page.run(`(async () => {
+        const got = [];
+        const add = async (body) => got.push((await fetch('/api/purchases/${bought.id}/receipts', { method: 'POST', headers: { 'Content-Type': body.type, 'X-Receipt-Name': 'Photo' }, body })).status);
+        for (const width of [10, 20]) {
+          const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 60 });
+          const draw = canvas.getContext('2d');
+          draw.fillStyle = '#fff';
+          draw.fillRect(6, 8, width, 4);
+          await add(await new Promise((done) => canvas.toBlob(done, 'image/jpeg')));
+        }
+        await add(new Blob([${quoted(pdf('named'))}], { type: 'application/pdf' }));
+        return got;
+      })()`);
+      expect(statuses.every((s) => s === 200), `adding them answered ${statuses}`);
+      await finished(page);
+
+      page = await sheetOf(dev, 'Copper Kettle Inn');
+      const names = await page.run(`document.querySelector('#sheet .rx-names').textContent`);
+      expect(names === 'Order confirmation, Delivery and fees, 2 photos, Photo', `the folded row reads “${names}”`);
+      await unfold(page);
+      const about = await page.run(`${rows}.at(-1).querySelector('small').textContent`);
+      expect(about.startsWith('PDF'), `the PDF is told as “${about}”`);
+      await finished(page);
+    });
+
     await check('receipts a wrong file and one too many are refused in words', async () => {
       const page = await sheetOf(dev, 'Harbour Cafe');
       await pick(page, 'letter.pdf', 'application/pdf', 'Dear you');

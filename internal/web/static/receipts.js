@@ -79,6 +79,12 @@
       );
       if (list.length === 1) return box.replaceChildren(rows, file);
       rows.hidden = !unfolded;
+      // A name dropped as a repeat would make the row read as fewer receipts than it counts, so photos are counted.
+      const photo = (r) => r.name === 'Photo' && r.kind !== 'pdf';
+      const photos = list.filter(photo);
+      const names = list
+        .filter((r) => !photo(r) || r === photos[0])
+        .map((r) => (photo(r) && photos.length > 1 ? `${photos.length} photos` : r.name));
       const head = h(
         'button.catbtn',
         {
@@ -91,7 +97,7 @@
           },
         },
         h('span.caticon', catIcon('receipt')),
-        h('span.t', h('b', `${list.length} receipts`), h('small.rx-names', [...new Set(list.map((r) => r.name))].join(', '))),
+        h('span.t', h('b', `${list.length} receipts`), h('small.rx-names', names.join(', '))),
         icons.down(),
       );
       box.replaceChildren(head, rows, file);
