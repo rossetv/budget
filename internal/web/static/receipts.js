@@ -8,7 +8,7 @@
     bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   // A receipt called "Photo" needs no second word for what it is.
   const about = (r) =>
-    r.name === 'Photo' ? size(r.size) : `${r.kind === 'pdf' ? 'PDF' : 'Photo'} · ${size(r.size)}`;
+    r.name === 'Photo' && r.kind !== 'pdf' ? size(r.size) : `${r.kind === 'pdf' ? 'PDF' : 'Photo'} · ${size(r.size)}`;
   function added({ by, day: date }) {
     const when = date && day(date, { day: 'numeric', month: 'short', ...yearOf(date, localDay(Date.now())) });
     if (!by) return when ? `Added ${when}` : '';
