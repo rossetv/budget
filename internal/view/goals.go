@@ -369,7 +369,7 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 		spendable = &rest
 	}
 	start, then := coming(r)
-	_, every, budget := r.NextSaving()
+	from, every, budget := r.NextSaving()
 	page := model.GoalsPage{
 		Currency: c.currency(s.own), Rate: c.line, Me: s.me.ID, People: faces(s.people), Categories: s.categoryList(),
 		Today: s.goalRules.Today(), Every: every, First: start, Then: then, Budget: c.maybe(budget), NextBudget: c.maybe(spendable), NextWhole: c.maybe(whole),
@@ -377,7 +377,6 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 		Presets: []model.GoalPreset{}, Goals: []model.GoalRow{},
 	}
 	page.Presets = append(page.Presets, r.Presets(0, model.MaxBudget, s.money.from(), page.Currency, c.cents)...)
-	var saving model.Cents
 	for _, goal := range s.goalLedger.Goals {
 		row, err := s.row(ctx, goal.ID)
 		if err != nil {
@@ -387,16 +386,13 @@ func (v *View) Goals(ctx context.Context, p model.Person) (model.GoalsPage, erro
 			continue
 		}
 		page.Goals = append(page.Goals, *row)
-		if !row.Dormant && row.State != model.GoalBought {
-			own, err := r.Goal(goal.ID)
-			if err != nil {
-				return model.GoalsPage{}, err
-			}
-			saving += max(0, min(own.Saving, goal.Price-own.Saved))
-		}
 	}
 	if budget != nil {
-		page.Saving = c.cents(min(saving, *budget))
+		var saving model.Cents
+		for _, m := range r.Split(from, *budget) {
+			saving += m.Amount
+		}
+		page.Saving = c.cents(saving)
 	}
 	if c.active() {
 		page.Own = &model.GoalPageSums{Room: r.Room(0), Extra: now.Extra}

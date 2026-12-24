@@ -324,6 +324,21 @@ func (r *Rules) waiting() (period, bool) {
 	return cur, cur.budget != nil && ok && slot == cur.First
 }
 
+// afterAwaited is these rules once the period that waits for its transfer has saved, or as they are where none waits.
+func (r *Rules) afterAwaited() *Rules {
+	p, ok := r.waiting()
+	if !ok {
+		return r
+	}
+	then, book := *r, *r.goals
+	book.saved = maps.Clone(book.saved)
+	then.goals = &book
+	for _, m := range r.split(p, *p.budget, r.rateOn(p.First)) {
+		book.saved[m.Goal] += m.Amount
+	}
+	return &then
+}
+
 // savings gives each period to come with what goals will save from it, for as long as any of them saves.
 func (r *Rules) savings() iter.Seq2[period, []model.GoalMove] {
 	return func(yield func(period, []model.GoalMove) bool) {
@@ -412,6 +427,9 @@ func (r *Rules) Split(first model.Date, budget model.Cents) []model.GoalMove {
 	} else if p.First != first {
 		p = at.period(at.segmentOn(first), first)
 	}
+	if first > at.today {
+		at = at.afterAwaited()
+	}
 	return at.split(p, budget, at.rateOn(first))
 }
 
@@ -428,11 +446,11 @@ func (r *Rules) Room(id int64) model.Cents {
 	if budget == nil {
 		return 0
 	}
-	free := *budget
+	free, then := *budget, r.goals.at.afterAwaited()
 	for _, g := range r.goals.goals {
 		if g.ID != id {
 			set := r.latest(g.ID)
-			free -= min(r.Convert(set.Amount, set.Every, every), r.toSave(g, r.goals.saved[g.ID]))
+			free -= min(r.Convert(set.Amount, set.Every, every), then.toSave(g, then.goals.saved[g.ID]))
 		}
 	}
 	if id != 0 {

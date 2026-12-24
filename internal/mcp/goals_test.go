@@ -604,6 +604,44 @@ func TestWhileATransferIsAwaitedAGoalsAnswerCountsItsPeriodThroughout(t *testing
 	}
 }
 
+func TestWhileATransferIsAwaitedAGoalHasTheRoomThatItsPeriodLeavesOfTheOthers(t *testing.T) {
+	t.Parallel()
+	h := awaiting(t, 40000)
+	ctx := t.Context()
+	_, err := h.store.ChangeGoals(ctx, func(model.Ledger, model.GoalLedger) (model.GoalWrites, error) {
+		return model.GoalWrites{
+			Add:   &model.Goal{GoalDetails: model.GoalDetails{Name: "Bike", Price: 100000, Target: "2027-05-20", Owners: []int64{h.alex.ID}}, Currency: "EUR", Added: noon},
+			Rates: []model.GoalRate{{From: "2027-05-05", Amount: 5000, Every: model.Weekly}},
+		}, nil
+	})
+	h.must(err)
+	h.must(h.store.ChangeBudgets(ctx, func(l model.Ledger) (model.BudgetPlan, error) {
+		return rules.New(l, h.now).Plan(model.BudgetEdit{Op: model.BudgetOpAdd, Input: model.BudgetInput{
+			First: "2027-05-12", Amount: 20000, Rhythm: model.Rhythm{Every: model.Weekly, Day: 3}}})
+	}))
+	alex := h.claude("alex@example.com")
+	bike := func() goalAnswer {
+		t.Helper()
+		var list goalsAnswer
+		call(t, alex, "list_goals", nil, &list)
+		return list.Goals[1]
+	}
+	// The awaited week leaves 150 of the trip to save, and so 50 of the next week's 200.
+	if got := bike(); got.Room.Amount != "50.00" {
+		t.Errorf("room for %s", got.Room)
+	}
+	id := bike().ID
+	said, _ := ask(t, alex, "set_goal_saving", map[string]any{"id": id, "amount": "40.00", "was": map[string]any{"saving": "50.00", "target": "2027-05-20"}})
+	says(t, said, "EUR 40.00 each period, from 2027-05-12, finishing 2027-10-20.", "cannot be reached by 2027-05-20", "earliest finish is 2027-09-15", "EUR 10.00 of the budget of EUR 200.00 can be spent")
+	if got := bike(); got.Room.Amount != "50.00" {
+		t.Errorf("with 40 set there is room for %s", got.Room)
+	}
+	said, _ = ask(t, alex, "set_goal_saving", map[string]any{"id": id, "paused": true, "was": map[string]any{"saving": "40.00", "target": "2027-05-20"}})
+	says(t, said, "paused from 2027-05-12")
+	said, _ = ask(t, alex, "set_goal_saving", map[string]any{"id": id, "paused": false, "was": map[string]any{"saving": "0.00", "resume": "40.00", "target": "2027-05-20"}})
+	says(t, said, "EUR 40.00 each period, from 2027-05-12, finishing 2027-10-20.")
+}
+
 func TestWhatWasSavedFromABudgetSinceRemovedIsNotSaidToBeLeftOutOfIt(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

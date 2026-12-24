@@ -406,7 +406,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
   come. A goal's finish counts from the first period its own amount holds in, the current one while its transfer can
   still come. Only `nextBudget` is always of the very next period.
 - A new or changed amount is cut to what the other goals leave of the next budget and to what the goal still
-  needs. A budget lowered since never stops a saving being lowered: a goal that is saving can also be set to what
+  needs. While the current period's transfer can still come, the others first take what that period saves for them.
+  A budget lowered since never stops a saving being lowered: a goal that is saving can also be set to what
   the next period takes for it, and one it takes nothing for can still be set lower. When the budget's period
   changes, say from weeks to months, amounts are converted to the same pace.
 - A target day that has passed cannot be set, nor an amount be worked out from it (400 `target`); one that has

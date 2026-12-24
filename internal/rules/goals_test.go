@@ -334,6 +334,28 @@ func TestAFinishCountsThePeriodThatWaitsForItsTransferAtTheAmountItHas(t *testin
 	finishes("2026-04-02 12:00", 2, "2026-04-08")
 }
 
+func TestRoomAndTheNextSavingCountWhatTheAwaitedPeriodSavesFirst(t *testing.T) {
+	s := newSaver(t)
+	s.history = usual(t)
+	s.Budgets = append(s.Budgets, weeklyFrom("2026-04-08", 3, 20000))
+	trip := s.goal(40000, "2026-04-01", 25000)
+	bike := s.goal(100000, "2026-04-01", 5000)
+	tent := s.goal(100000, "2026-04-03", 10000)
+	r := s.on("2026-04-02 12:00")
+	// The trip still needs 150 after the awaited week, which leaves 50 of the next 200 to the bicycle and none to the tent.
+	if got := r.Split("2026-04-08", 20000); len(got) != 2 || got[0].Amount != 15000 || got[1].Amount != 5000 {
+		t.Errorf("the next week saves %+v", got)
+	}
+	for id, want := range map[int64]model.Cents{trip: 15000, bike: 5000, tent: 0, 0: 0} {
+		if got := Most(r, id); got != want {
+			t.Errorf("goal %d may save %d, want %d", id, got, want)
+		}
+	}
+	s.pocketIn("savings", "2026-04-03 07:10", 45000)
+	s.pin("2026-04-03 12:00")
+	sameTakes(t, s.on("2026-04-08 12:00"), took(trip, "2026-04-08", 15000), took(bike, "2026-04-08", 5000))
+}
+
 func TestMoneyBelowWhatIsSavedShowsAsShortAndNothingGoesIn(t *testing.T) {
 	s := newSaver(t)
 	id := s.goal(90000, "", 0)
