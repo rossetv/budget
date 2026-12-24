@@ -2139,6 +2139,7 @@ export default async function goals(helpers) {
       const owner = async (name) => {
         await press(page, '#sheet .gl-person', name);
         await page.until(`!document.querySelector('#sheet [aria-busy=true]') && !out_`, 'the owner to be saved');
+        await pause(400); // a button that has just turned takes no press
       };
       await openGoal(page, await named(dev, 'Summer trip'));
       await typeInto(page, EACH, '50');
@@ -3319,6 +3320,63 @@ export default async function goals(helpers) {
       });
     }
   }
+
+  await household('goals-usual', async (dev) => {
+    await check('goals a press on a goal’s sheet just as it is drawn again saves nothing but what it was aimed at', async () => {
+      const page = await goalsPage(dev, computer);
+      const desk = await named(dev, 'Standing desk');
+      const now = () => named(dev, 'Standing desk');
+      await page.run(`addEventListener('pointerdown', () => (window.pressed_ = performance.now()), true)`);
+      const watch = `window.turned_ = new Promise((then) => {
+        const watch = new MutationObserver(() => {
+          watch.disconnect();
+          then((window.read_ = performance.now()));
+        });
+        watch.observe(document.querySelector('#sheet .gl-detail'), { childList: true });
+      }); undefined`;
+      const there = ({ x, y }) => clickAt(page, x, y);
+      // A slow machine can press later than meant, which then tells nothing.
+      async function justAfter(end, first, aimed, words) {
+        for (let tries = 0; tries < 5; tries++) {
+          const to = await aim(page, ...aimed);
+          await stub(page, 'PUT', end, 'late');
+          await first(to);
+          await page.until('held_.length === 1', `${words} to be out`);
+          await page.run(watch);
+          await page.run('said_.length = 0; held_.pop().go()');
+          await page.run('turned_');
+          await there(to);
+          const late = await page.run('pressed_ - read_');
+          await page.settled();
+          if (late <= 250) return;
+          await page.run('budget.shut()');
+          await sheetGone(page);
+          await openGoal(page, desk);
+        }
+        throw new Error('no press came within 250 ms');
+      }
+      await noteToasts(page);
+      await openGoal(page, desk);
+
+      // The same again is what is saved already.
+      await justAfter('/saving', there, [action('pause'), 'Pause'], 'the pause');
+      expect((await now()).resume === desk.saving, 'the pause was undone');
+      await justAfter(`/${desk.id}`, there, ['#sheet .gl-person', 'Sam'], 'the owner');
+      expect((await now()).owners.length === desk.owners.length + 1, 'the owner was taken off again');
+
+      // Another one is said not to be saved.
+      await pause(400);
+      await typeInto(page, EACH, '7');
+      await justAfter('/saving', () => enter(page), [action('pause'), 'Resume'], 'the saving');
+      expect((await now()).saving === 700, `the server has ${quoted(await now())}`);
+      await page.until(`said_.includes('Not saved · Resume')`, 'the press to be said not to be saved');
+
+      await pause(400);
+      await press(page, action('pause'), 'Pause');
+      await shows(page, '#sheet .gl-facts', 'Paused');
+      await finished(page);
+    });
+  });
 
   // ---- a key held down
 

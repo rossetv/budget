@@ -1058,6 +1058,8 @@
 
   const section = (title, ...body) => h('section.gl-dsec', { 'data-section': title }, h('h3', title), ...body);
 
+  const UNSEEN = 300; // ms: a press sooner after a redraw than this was aimed at what stood there before
+
   function open(id, stale) {
     const found = stale || G.goal(id);
     if (!found) return gone();
@@ -1073,8 +1075,25 @@
     let failed = null; // the check of a failed saving's Retry
     let all = null; // the whole history, once asked for
     let focused = ''; // which of its controls had the focus, to give it back after a redraw
+    let stood = new Map(); // what each button that turns meant before the last redraw
+    let redrawn = -Infinity; // when that was
     const title = heading(found.name);
     const noted = h('small.bankname');
+
+    // A button that turned just before a press was aimed at for what it was, which would now be undone.
+    body.addEventListener(
+      'click',
+      (e) => {
+        const button = e.target.closest('[data-means]');
+        const meant = button && stood.get(button.dataset.k);
+        if (!e.detail || !meant || meant === button.dataset.means || performance.now() - redrawn > UNSEEN) return;
+        e.stopPropagation();
+        const [kind, what] = JSON.parse(meant);
+        if (!last || !same([kind, what], [last.kind, last.what])) G.refuse(kind);
+      },
+      true,
+    );
+    const means = (...of) => ({ 'data-means': JSON.stringify(of) });
 
     function note() {
       const at = document.activeElement;
@@ -1227,12 +1246,14 @@
         { role: 'group', 'aria-label': 'Owners', 'data-after': 'owners' },
         data().people.map((p) => {
           const on = goal.owners.includes(p.id);
+          const what = `owner ${p.id} ${!on}`;
           return h(
             'button.gl-person',
             {
               type: 'button',
               'aria-pressed': String(on),
               'data-k': `owner ${p.id}`,
+              ...means('edit', what),
               onclick: (e) => {
                 if (on && goal.owners.length === 1) return toast('At least one owner');
                 // Made from the goal as it stands when sent, so that a second try goes by what it says by then.
@@ -1241,7 +1262,7 @@
                   if (!on) owners.push(p.id);
                   return ['PUT', `/${id}`, { ...detailsOf(drawn), owners, was: detailsOf(drawn), currency: code }];
                 };
-                save('edit', `owner ${p.id} ${!on}`, e.currentTarget.parentNode, make);
+                save('edit', what, e.currentTarget.parentNode, make);
               },
             },
             h('span.gl-pface', { 'aria-hidden': 'true' }, face(p), h('i', icons.tick())),
@@ -1326,10 +1347,10 @@
 
     function actions(goal) {
       const d = data();
-      const act = (key, label, glyph, onclick, off) =>
+      const act = (key, label, glyph, onclick, off, more) =>
         h(
           'button.gl-act',
-          { type: 'button', 'data-k': key, onclick, disabled: off },
+          { type: 'button', 'data-k': key, onclick, disabled: off, ...more },
           h('span.gl-actdot', glyph),
           h('span', label),
         );
@@ -1347,8 +1368,8 @@
         act('put', goal.ready ? 'Buy now' : 'Put in', goal.ready ? icons.tick() : icons.plus(), () => putIn(id), full || d.extra <= 0),
         act('out', 'Take out', marks.out(), () => takeOut(id), !goal.saved),
         goal.resume
-          ? act('pause', 'Resume', marks.resume(), (e) => pause(false, e), full || goal.room <= 0)
-          : act('pause', 'Pause', marks.pause(), (e) => pause(true, e), full || !goal.saving),
+          ? act('pause', 'Resume', marks.resume(), (e) => pause(false, e), full || goal.room <= 0, means('resume', ''))
+          : act('pause', 'Pause', marks.pause(), (e) => pause(true, e), full || !goal.saving, means('pause', '')),
         act('edit', 'Edit', marks.pen(), () => edit(id), false),
         act('bought', 'Bought', icons.tick(), () => bought(id), false),
       );
@@ -1463,6 +1484,8 @@
       );
       const fact = (key, label, value, cls = '') => h(`div${cls}`, { 'data-fact': key }, h('dt', label), h('dd', value));
       const late = goal.state === 'late' || goal.state === 'over-date';
+      stood = new Map($$('[data-means]', body).map((el) => [el.dataset.k, el.dataset.means]));
+      redrawn = performance.now();
       body.replaceChildren(
         ...[
           head(goal),
