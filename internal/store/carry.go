@@ -547,10 +547,12 @@ func endWaits(ctx context.Context, tx *sql.Tx, account string, since int64, befo
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE parked SET goal = NULL, goal_left_out = 0 WHERE parked_at < ? AND goal IS NOT NULL`, since); err != nil {
+	// In every account, as one may never be read again. One still with a booked entry is another account's, whose own
+	// next read gives it all it has.
+	if _, err := tx.ExecContext(ctx, `UPDATE parked SET goal = NULL, goal_left_out = 0 WHERE parked_at < ? AND booked IS NULL AND goal IS NOT NULL`, since); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ? AND note IS NULL
+	_, err = tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ? AND booked IS NULL AND note IS NULL
 		AND NOT EXISTS (SELECT 1 FROM receipts WHERE receipts.parked = parked.id)`, since)
 	return err
 }

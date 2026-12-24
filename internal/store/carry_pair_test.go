@@ -770,3 +770,35 @@ func TestAGoalIsFreeOnceItsPurchaseIsSetAside(t *testing.T) {
 	equal(t, goals(t, s).Goals[0].PaidFrom, "")
 	equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 3)
 }
+
+func TestAGoalWaitsForItsOwnAccountsReadWhereABookedEntryIsRemembered(t *testing.T) {
+	t.Parallel()
+	tipped := spent("final", "Harbour Grill", 2200, "Dinner")
+	for name, remembered := range map[string]bool{"remembered": true, "gone since": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, pairHold)
+			read(t, s, id, pairHold, tipped)
+			want := threeOn(t, s, holdOf(t, s))
+			bought(t, s, holdOf(t, s))
+			readAfter(t, s, id, 1, tipped)
+			if !remembered {
+				_, err := s.db.ExecContext(t.Context(), `DELETE FROM entries WHERE key = 'final'`)
+				must(t, err)
+			}
+
+			other := readOf(t, s, id)
+			other.At = noon.AddDate(0, 0, 20)
+			other.Accounts = slices.DeleteFunc(other.Accounts, func(a model.AccountRead) bool { return a.Account == main })
+			must(t, noKeys(s.SaveRead(t.Context(), other)))
+			if !remembered {
+				equal(t, goals(t, s).Goals[0].PaidFrom, "")
+				return
+			}
+			readAfter(t, s, id, 21, tipped)
+			tiedTo(t, s, entryKeyed(t, s, "final"))
+			equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
+		})
+	}
+}
