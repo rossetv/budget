@@ -105,6 +105,12 @@ export async function launchChrome(path) {
       '--disable-gpu',
       '--disable-extensions',
       '--hide-scrollbars',
+      // A machine with no mouse gives a headless Chrome no pointer at all. These give it a mouse; a page that
+      // emulates touch is a finger's all the same.
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
+      // A drag to the right must reach the page, not take it back to the blank one before it, as Chrome's own
+      // gesture can on Linux.
+      '--overscroll-history-navigation=0',
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },

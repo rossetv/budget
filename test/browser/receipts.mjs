@@ -247,7 +247,9 @@ export default async function receipts(helpers) {
       const dragged = await page.run(`top_().style.transform`);
       await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       expect(dragged === resting, `the page under the sheet was dragged: ${dragged}`);
-      expect((await page.run('heading_()')) === 'Current' && (await onShow(page)) === 'Ticket', 'the swipe left the account');
+      // A page that was left or loaded again has lost the helpers, so it is told by its address.
+      const at = await page.run(`typeof heading_ === 'function' ? heading_() : location.href`);
+      expect(at === 'Current' && (await onShow(page)) === 'Ticket', `the swipe left the account for ${at}`);
       await finished(page);
     });
 
