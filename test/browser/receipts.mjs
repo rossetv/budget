@@ -153,8 +153,11 @@ export default async function receipts(helpers) {
         await unfold(page);
         await see(page, 'Photo');
         const arrows = () =>
-          page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.getClientRects().length).map((b) => b.getAttribute('aria-label'))`);
+          page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.getBoundingClientRect().width > 1).map((b) => b.getAttribute('aria-label'))`);
         expect((await arrows()).length === (mouse ? 2 : 0), `at ${size.width}x${size.height} the arrows are ${await arrows()}`);
+        // Out of sight on a phone, and still there for a screen reader.
+        const there = await page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.checkVisibility()).length`);
+        expect(there === 2, `at ${size.width}x${size.height} a screen reader has ${there} arrows`);
         if (mouse) {
           const clear = await page.run(`(() => {
             const photo = document.querySelectorAll('#sheet .rx-leaf')[1].firstElementChild.getBoundingClientRect();

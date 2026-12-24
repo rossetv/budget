@@ -283,9 +283,17 @@
   border-radius: 17px;
   text-decoration: none;
 }
+/* Without a mouse or the room, out of sight only: a screen reader has no swipe to the next one. */
 .rx-round.turn {
   position: absolute;
   top: calc(50% - 22px);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.rx-round.turn[hidden] {
   display: none;
 }
 .turn.prev {
@@ -302,16 +310,20 @@
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {
-  .rx-round.turn:not([hidden]) {
-    display: grid;
+  .rx-round.turn {
+    width: 44px;
+    height: 44px;
+    clip-path: none;
   }
   .rx-leaf {
     padding-inline: 72px;
   }
 }
 @container app (min-width:760px) and (min-height:560px) {
-  .rx-round.turn:not([hidden]) {
-    display: grid;
+  .rx-round.turn {
+    width: 44px;
+    height: 44px;
+    clip-path: none;
   }
   .rx-leaf {
     padding-inline: 84px;
