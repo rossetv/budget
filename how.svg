@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 842" width="830" height="842" role="img" aria-label="How goals save money: from the week’s budget and from Extra, as a mark on the balance"><style>
+svg{--page:#ffffff;--box:#f6f8fa;--line:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--arrow:#6e7781;--blue:#0969da;--tint:#ddf4ff;--bad:#cf222e;--onblue:#ffffff}
+@media (prefers-color-scheme:dark){svg{--page:#0d1117;--box:#151b23;--line:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--arrow:#7d8590;--blue:#4493f8;--tint:#121d2f;--bad:#f85149;--onblue:#0d1117}.l{display:none}}
+@media (prefers-color-scheme:light){.d{display:none}}
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}
+.t{fill:var(--ink)}.q{fill:var(--quiet)}.b{fill:var(--blue)}.r{fill:var(--bad)}.w{fill:var(--onblue)}
+.page{fill:var(--page);stroke:var(--line)}.box{fill:var(--box);stroke:var(--line)}.new{fill:var(--tint);stroke:var(--blue);stroke-width:1.5}.blue{stroke:var(--blue);stroke-width:1.5}.none{fill:none}
+.solid{fill:var(--blue)}.lit{fill:none;stroke:var(--blue);stroke-width:3}.tint{fill:var(--tint)}.rule{stroke:var(--line)}
+.arrow{fill:none;stroke:var(--arrow);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.cross{fill:none;stroke:var(--bad);stroke-width:2.5;stroke-linecap:round}
+.off{opacity:0}
+@keyframes k1{0%{opacity:1}60.83%{opacity:1}61.67%{opacity:0}99.17%{opacity:0}100.00%{opacity:1}100%{opacity:1}}.k1{animation:k1 24s linear infinite}
+@keyframes k2{0%{opacity:0}61.67%{opacity:0}62.50%{opacity:1}98.33%{opacity:1}99.17%{opacity:0}100%{opacity:0}}.k2{animation:k2 24s linear infinite}
+@keyframes k3{0%{opacity:0}10.83%{opacity:0}11.67%{opacity:1}25.83%{opacity:1}26.67%{opacity:0}100%{opacity:0}}.k3{animation:k3 24s linear infinite}
+@keyframes k4{0%{opacity:1}18.33%{opacity:1}19.17%{opacity:0}99.17%{opacity:0}100.00%{opacity:1}100%{opacity:1}}.k4{animation:k4 24s linear infinite}
+@keyframes k5{0%{opacity:0}19.17%{opacity:0}20.00%{opacity:1}98.33%{opacity:1}99.17%{opacity:0}100%{opacity:0}}.k5{animation:k5 24s linear infinite}
+@keyframes k6{0%{opacity:0}18.33%{opacity:0}19.17%{opacity:1}25.83%{opacity:1}26.67%{opacity:0}37.50%{opacity:0}38.33%{opacity:1}45.83%{opacity:1}46.67%{opacity:0}50.83%{opacity:0}51.67%{opacity:1}56.67%{opacity:1}57.50%{opacity:0}91.67%{opacity:0}92.50%{opacity:1}97.50%{opacity:1}98.33%{opacity:0}100%{opacity:0}}.k6{animation:k6 24s linear infinite}
+@keyframes k7{0%{opacity:1}18.33%{opacity:1}19.17%{opacity:0}99.17%{opacity:0}100.00%{opacity:1}100%{opacity:1}}.k7{animation:k7 24s linear infinite}
+@keyframes k8{0%{opacity:0}19.17%{opacity:0}20.00%{opacity:1}37.50%{opacity:1}38.33%{opacity:0}100%{opacity:0}}.k8{animation:k8 24s linear infinite}
+@keyframes k9{0%{opacity:0}38.33%{opacity:0}39.17%{opacity:1}60.83%{opacity:1}61.67%{opacity:0}100%{opacity:0}}.k9{animation:k9 24s linear infinite}
+@keyframes k10{0%{opacity:0}61.67%{opacity:0}62.50%{opacity:1}91.67%{opacity:1}92.50%{opacity:0}100%{opacity:0}}.k10{animation:k10 24s linear infinite}
+@keyframes k11{0%{opacity:0}92.50%{opacity:0}93.33%{opacity:1}98.33%{opacity:1}99.17%{opacity:0}100%{opacity:0}}.k11{animation:k11 24s linear infinite}
+@keyframes k12{0%{opacity:0}29.17%{opacity:0}30.00%{opacity:1}35.00%{opacity:1}35.83%{opacity:0}60.83%{opacity:0}61.67%{opacity:1}69.17%{opacity:1}70.00%{opacity:0}91.67%{opacity:0}92.50%{opacity:1}97.50%{opacity:1}98.33%{opacity:0}100%{opacity:0}}.k12{animation:k12 24s linear infinite}
+@keyframes k13{0%{opacity:1}37.50%{opacity:1}38.33%{opacity:0}99.17%{opacity:0}100.00%{opacity:1}100%{opacity:1}}.k13{animation:k13 24s linear infinite}
+@keyframes k14{0%{opacity:0}38.33%{opacity:0}39.17%{opacity:1}60.83%{opacity:1}61.67%{opacity:0}100%{opacity:0}}.k14{animation:k14 24s linear infinite}
+@keyframes k15{0%{opacity:0}61.67%{opacity:0}62.50%{opacity:1}91.67%{opacity:1}92.50%{opacity:0}100%{opacity:0}}.k15{animation:k15 24s linear infinite}
+@keyframes k16{0%{opacity:0}92.50%{opacity:0}93.33%{opacity:1}98.33%{opacity:1}99.17%{opacity:0}100%{opacity:0}}.k16{animation:k16 24s linear infinite}
+@keyframes k17{0%{opacity:1}80.83%{opacity:1}81.67%{opacity:0}90.00%{opacity:0}90.83%{opacity:1}100%{opacity:1}}.k17{animation:k17 24s linear infinite}
+@keyframes k18{0%{opacity:0}81.67%{opacity:0}82.50%{opacity:1}89.17%{opacity:1}90.00%{opacity:0}100%{opacity:0}}.k18{animation:k18 24s linear infinite}
+@keyframes k19{0%{opacity:0}2.50%{opacity:0}3.33%{opacity:1}9.17%{opacity:1}10.00%{opacity:0}29.17%{opacity:0}30.00%{opacity:1}35.00%{opacity:1}35.83%{opacity:0}49.17%{opacity:0}50.00%{opacity:1}54.17%{opacity:1}55.00%{opacity:0}72.50%{opacity:0}73.33%{opacity:1}91.67%{opacity:1}92.50%{opacity:0}100%{opacity:0}}.k19{animation:k19 24s linear infinite}
+@keyframes k20{0%{opacity:0}78.75%{opacity:0}79.58%{opacity:1}90.83%{opacity:1}91.67%{opacity:0}100%{opacity:0}}.k20{animation:k20 24s linear infinite}
+@keyframes k21{0%{opacity:0}91.67%{opacity:0}92.50%{opacity:1}97.92%{opacity:1}98.75%{opacity:0}100%{opacity:0}}.k21{animation:k21 24s linear infinite}
+@keyframes k22{0.00%{transform:translate(191px,-122px);opacity:0}3.33%{transform:translate(191px,-122px);opacity:0}4.17%{transform:translate(191px,-122px);opacity:1}10.00%{transform:translate(191px,-202px);opacity:1}10.83%{transform:translate(191px,-202px);opacity:0}100.00%{transform:translate(191px,-202px);opacity:0}}.k22{animation:k22 24s linear infinite}
+@keyframes k23{0.00%{transform:translate(-55px,-287px);opacity:0}11.67%{transform:translate(-55px,-287px);opacity:0}12.50%{transform:translate(-55px,-287px);opacity:1}18.33%{transform:translate(46px,-287px);opacity:1}19.17%{transform:translate(46px,-287px);opacity:0}100.00%{transform:translate(46px,-287px);opacity:0}}.k23{animation:k23 24s linear infinite}
+@keyframes k24{0.00%{transform:translate(1px,-122px);opacity:0}28.33%{transform:translate(1px,-122px);opacity:0}29.17%{transform:translate(1px,-122px);opacity:1}33.33%{transform:translate(1px,-202px);opacity:1}34.17%{transform:translate(1px,-202px);opacity:0}100.00%{transform:translate(1px,-202px);opacity:0}}.k24{animation:k24 24s linear infinite}
+@keyframes k25{0.00%{transform:translate(145px,-312px);opacity:0}32.50%{transform:translate(145px,-312px);opacity:0}33.33%{transform:translate(145px,-312px);opacity:1}37.50%{transform:translate(44px,-312px);opacity:1}38.33%{transform:translate(44px,-312px);opacity:0}100.00%{transform:translate(44px,-312px);opacity:0}}.k25{animation:k25 24s linear infinite}
+@keyframes k26{0.00%{transform:translate(191px,-146px);opacity:0}49.17%{transform:translate(191px,-146px);opacity:0}50.00%{transform:translate(191px,-146px);opacity:1}55.00%{transform:translate(191px,-226px);opacity:1}55.83%{transform:translate(191px,-226px);opacity:0}100.00%{transform:translate(191px,-226px);opacity:0}}.k26{animation:k26 24s linear infinite}
+@keyframes k27{0.00%{transform:translate(234px,-292px);opacity:0}55.00%{transform:translate(234px,-292px);opacity:0}55.83%{transform:translate(234px,-292px);opacity:1}60.83%{transform:translate(335px,-292px);opacity:1}61.67%{transform:translate(335px,-292px);opacity:0}100.00%{transform:translate(335px,-292px);opacity:0}}.k27{animation:k27 24s linear infinite}
+@keyframes k28{0.00%{transform:translate(1px,-146px);opacity:0}72.50%{transform:translate(1px,-146px);opacity:0}73.33%{transform:translate(1px,-146px);opacity:1}76.67%{transform:translate(1px,-186px);opacity:1}77.50%{transform:translate(1px,-186px);opacity:0}100.00%{transform:translate(1px,-186px);opacity:0}}.k28{animation:k28 24s linear infinite}
+@keyframes k29{0%{opacity:0}77.08%{opacity:0}77.92%{opacity:1}80.42%{opacity:1}81.25%{opacity:0}100%{opacity:0}}.k29{animation:k29 24s linear infinite}
+@keyframes k30{0.00%{transform:translate(-94px,-146px);opacity:0}80.83%{transform:translate(-94px,-146px);opacity:0}81.67%{transform:translate(-94px,-146px);opacity:1}85.83%{transform:translate(-94px,-226px);opacity:1}86.67%{transform:translate(-94px,-226px);opacity:0}100.00%{transform:translate(-94px,-226px);opacity:0}}.k30{animation:k30 24s linear infinite}
+@keyframes k31{0.00%{transform:translate(191px,-250px);opacity:0}86.25%{transform:translate(191px,-250px);opacity:0}87.08%{transform:translate(191px,-250px);opacity:1}90.83%{transform:translate(191px,-170px);opacity:1}91.67%{transform:translate(191px,-170px);opacity:0}100.00%{transform:translate(191px,-170px);opacity:0}}.k31{animation:k31 24s linear infinite}
+@keyframes k32{0%{opacity:0}1.67%{opacity:0}2.50%{opacity:1}26.67%{opacity:1}27.50%{opacity:0}100%{opacity:0}}.k32{animation:k32 24s linear infinite}
+@keyframes k33{0%{opacity:0}27.50%{opacity:0}28.33%{opacity:1}46.67%{opacity:1}47.50%{opacity:0}100%{opacity:0}}.k33{animation:k33 24s linear infinite}
+@keyframes k34{0%{opacity:0}47.50%{opacity:0}48.33%{opacity:1}70.83%{opacity:1}71.67%{opacity:0}100%{opacity:0}}.k34{animation:k34 24s linear infinite}
+@keyframes k35{0%{opacity:0}71.67%{opacity:0}72.50%{opacity:1}98.33%{opacity:1}99.17%{opacity:0}100%{opacity:0}}.k35{animation:k35 24s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style><rect width="830" height="842" fill="var(--page)"/>
+<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M2 1 L9 5 L2 9" class="arrow"/></marker></defs>
+<rect x="16" y="16" width="798" height="262" rx="10" class="box"/>
+<text x="32.0" y="44" class="t " font-size="15" font-weight="600" textLength="106.7">Bank accounts</text>
+<text x="32.0" y="64" class="q " font-size="13" font-weight="400" textLength="362.8">The balance: Left + Extra + Saved. Nothing moves at the bank.</text>
+<text x="753.5" y="52" class="t k1" font-size="20" font-weight="600" textLength="44.5">€885</text>
+<text x="753.5" y="52" class="t off k2" font-size="20" font-weight="600" textLength="44.5">€376</text>
+<rect x="32" y="90" width="188" height="170" rx="10" class="page blue"/>
+<rect x="32" y="90" width="188" height="170" rx="10" class="lit off k3"/>
+<rect x="46" y="80" width="69.3" height="20" rx="10" class="page blue"/>
+<text x="56.0" y="94" class="b " font-size="12" font-weight="600" textLength="49.3">changed</text>
+<text x="46.0" y="124" class="t " font-size="15" font-weight="600" textLength="137.8">This week’s budget</text>
+<text x="46.0" y="152" class="t k4" font-size="20" font-weight="600" textLength="80.0">€150 left</text>
+<text x="46.0" y="152" class="t off k5" font-size="20" font-weight="600" textLength="80.0">€130 left</text>
+<text x="46.0" y="178" class="q " font-size="13" font-weight="400" textLength="132.2">What can be spent this</text>
+<text x="46.0" y="196" class="q " font-size="13" font-weight="400" textLength="126.5">week, less what goals</text>
+<text x="46.0" y="214" class="q " font-size="13" font-weight="400" textLength="98.3">saved at its start.</text>
+<rect x="321" y="90" width="188" height="170" rx="10" class="new"/>
+<rect x="321" y="90" width="188" height="170" rx="10" class="lit off k6"/>
+<rect x="335" y="80" width="43.3" height="20" rx="10" class="page blue"/>
+<text x="345.0" y="94" class="b " font-size="12" font-weight="600" textLength="23.3">new</text>
+<text x="335.0" y="124" class="t " font-size="15" font-weight="600" textLength="41.7">Goals</text>
+<text x="335.0" y="152" class="t k7" font-size="20" font-weight="600" textLength="106.8">€500 saved</text>
+<text x="335.0" y="152" class="t off k8" font-size="20" font-weight="600" textLength="106.8">€520 saved</text>
+<text x="335.0" y="152" class="t off k9" font-size="20" font-weight="600" textLength="106.8">€620 saved</text>
+<text x="335.0" y="152" class="t off k10" font-size="20" font-weight="600" textLength="106.8">€100 saved</text>
+<text x="335.0" y="152" class="t off k11" font-size="20" font-weight="600" textLength="106.8">€140 saved</text>
+<text x="335.0" y="178" class="q " font-size="13" font-weight="400" textLength="106.0">Keeps each goal’s</text>
+<text x="335.0" y="196" class="q " font-size="13" font-weight="400" textLength="141.4">saved money, a mark on</text>
+<text x="335.0" y="214" class="q " font-size="13" font-weight="400" textLength="70.8">the balance.</text>
+<rect x="610" y="90" width="188" height="170" rx="10" class="page blue"/>
+<rect x="610" y="90" width="188" height="170" rx="10" class="lit off k12"/>
+<rect x="624" y="80" width="69.3" height="20" rx="10" class="page blue"/>
+<text x="634.0" y="94" class="b " font-size="12" font-weight="600" textLength="49.3">changed</text>
+<text x="624.0" y="124" class="t " font-size="15" font-weight="600" textLength="37.5">Extra</text>
+<text x="624.0" y="152" class="t k13" font-size="20" font-weight="600" textLength="44.5">€235</text>
+<text x="624.0" y="152" class="t off k14" font-size="20" font-weight="600" textLength="44.5">€135</text>
+<text x="624.0" y="152" class="t off k15" font-size="20" font-weight="600" textLength="44.5">€146</text>
+<text x="624.0" y="152" class="t off k16" font-size="20" font-weight="600" textLength="44.5">€106</text>
+<text x="624.0" y="178" class="q " font-size="13" font-weight="400" textLength="133.0">The balance, less what</text>
+<text x="624.0" y="196" class="q " font-size="13" font-weight="400" textLength="138.0">is saved and what is left</text>
+<text x="624.0" y="214" class="q " font-size="13" font-weight="400" textLength="79.5">of the budget.</text>
+<text x="234.5" y="141" class="q " font-size="12" font-weight="400" textLength="72.1">€20 when the</text>
+<text x="237.1" y="157" class="q " font-size="12" font-weight="400" textLength="66.7">week begins</text>
+<path d="M220 175 H320" class="arrow" marker-end="url(#tip)"/>
+<text x="523.8" y="116" class="q " font-size="12" font-weight="400" textLength="71.4">put in, counts</text>
+<text x="539.8" y="132" class="q " font-size="12" font-weight="400" textLength="39.4">at once</text>
+<path d="M610 150 H510" class="arrow" marker-end="url(#tip)"/>
+<path d="M509 194 H609" class="arrow" marker-end="url(#tip)"/>
+<text x="526.1" y="221" class="q " font-size="12" font-weight="400" textLength="66.7">taken out, or</text>
+<text x="521.8" y="237" class="q " font-size="12" font-weight="400" textLength="75.4">released once</text>
+<text x="541.1" y="253" class="q " font-size="12" font-weight="400" textLength="36.7">bought</text>
+<path d="M371 340 V261" class="arrow" marker-end="url(#tip)"/>
+<path d="M459 340 V261" class="arrow" marker-end="url(#tip)"/>
+<text x="209.0" y="312" class="q k17" font-size="13" font-weight="400" textLength="138.0">one save, counted once</text>
+<text x="191.6" y="312" class="q off k18" font-size="13" font-weight="400" textLength="155.4">what became of that save?</text>
+<text x="483.0" y="312" class="q " font-size="13" font-weight="400" textLength="138.0">one save, counted once</text>
+<rect x="16" y="340" width="391" height="92" rx="10" class="new"/>
+<rect x="16" y="340" width="391" height="92" rx="10" class="lit off k19"/>
+<rect x="30" y="330" width="43.3" height="20" rx="10" class="page blue"/>
+<text x="40.0" y="344" class="b " font-size="12" font-weight="600" textLength="23.3">new</text>
+<text x="30.0" y="374" class="t " font-size="15" font-weight="600" textLength="80.9">Goals page</text>
+<text x="30.0" y="398" class="q " font-size="13" font-weight="400" textLength="318.7">Anyone in the household adds goals, puts in, takes out,</text>
+<text x="30.0" y="416" class="q " font-size="13" font-weight="400" textLength="153.2">pauses and marks bought.</text>
+<rect x="439" y="340" width="375" height="92" rx="10" class="page blue"/>
+<rect x="481" y="330" width="69.3" height="20" rx="10" class="page blue"/>
+<text x="491.0" y="344" class="b " font-size="12" font-weight="600" textLength="49.3">changed</text>
+<text x="453.0" y="374" class="t " font-size="15" font-weight="600" textLength="50.0">Claude</text>
+<text x="453.0" y="398" class="q " font-size="13" font-weight="400" textLength="302.0">Does the same through its tools, with the same rules</text>
+<text x="453.0" y="416" class="q " font-size="13" font-weight="400" textLength="60.7">and rights.</text>
+<g class="off k20"><rect x="277.666015625" y="357" width="115.333984375" height="24" rx="12" class="page"/>
+<text x="294.7" y="373" class="r " font-size="12" font-weight="600" textLength="81.3">Not confirmed</text>
+</g>
+<g class="off k21"><rect x="302.31640625" y="357" width="90.68359375" height="24" rx="12" class="page"/>
+<text x="319.3" y="373" class="b " font-size="12" font-weight="600" textLength="56.7">Put in €40</text>
+</g>
+<g class="off k22"><rect x="133.5046875" y="452" width="92.99062500000001" height="20" rx="10" class="solid"/>
+<text x="148.6" y="466" class="w " font-size="12" font-weight="600" textLength="62.7">€20 a week</text>
+</g>
+<g class="off k23"><rect x="251.98818359375" y="452" width="46.0236328125" height="20" rx="10" class="solid"/>
+<text x="265.0" y="466" class="w " font-size="12" font-weight="600" textLength="20.0">€20</text>
+</g>
+<g class="off k24"><rect x="340.04013671875" y="452" width="59.9197265625" height="20" rx="10" class="solid"/>
+<text x="353.7" y="466" class="w " font-size="12" font-weight="600" textLength="32.7">put in</text>
+</g>
+<g class="off k25"><rect x="438.317578125" y="452" width="53.364843750000006" height="20" rx="10" class="solid"/>
+<text x="451.7" y="466" class="w " font-size="12" font-weight="600" textLength="26.7">€100</text>
+</g>
+<g class="off k26"><rect x="145.64443359375" y="476" width="68.71113281250001" height="20" rx="10" class="solid"/>
+<text x="159.7" y="490" class="w " font-size="12" font-weight="600" textLength="40.6">bought</text>
+</g>
+<g class="off k27"><rect x="248.317578125" y="476" width="53.364843750000006" height="20" rx="10" class="solid"/>
+<text x="261.7" y="490" class="w " font-size="12" font-weight="600" textLength="26.7">€520</text>
+</g>
+<g class="off k28"><rect x="346.98818359375" y="476" width="46.0236328125" height="20" rx="10" class="solid"/>
+<text x="360.0" y="490" class="w " font-size="12" font-weight="600" textLength="20.0">€40</text>
+</g>
+<g class="off k29"><path class="cross" d="M364 293 l14 14 m0 -14 l-14 14"/></g>
+<g class="off k30"><rect x="448.96845703125" y="476" width="32.0630859375" height="20" rx="10" class="solid"/>
+<text x="461.3" y="490" class="w " font-size="12" font-weight="600" textLength="7.3">?</text>
+</g>
+<g class="off k31"><rect x="149.28603515625" y="500" width="61.427929687500004" height="20" rx="10" class="solid"/>
+<text x="163.0" y="514" class="w " font-size="12" font-weight="600" textLength="34.0">saved</text>
+</g>
+<text x="538.0" y="462" class="q " font-size="12" font-weight="600" textLength="22.0">Left</text>
+<text x="602.0" y="462" class="q " font-size="12" font-weight="600" textLength="30.0">Extra</text>
+<text x="672.6" y="462" class="q " font-size="12" font-weight="600" textLength="35.4">Saved</text>
+<text x="752.0" y="462" class="q " font-size="12" font-weight="600" textLength="46.0">Balance</text>
+<text x="28.0" y="486" class="t " font-size="14" font-weight="600" textLength="73.9">At the start</text>
+<text x="528.9" y="486" class="t " font-size="14" font-weight="600" textLength="31.1">€150</text>
+<text x="600.9" y="486" class="t " font-size="14" font-weight="600" textLength="31.1">€235</text>
+<text x="676.9" y="486" class="t " font-size="14" font-weight="600" textLength="31.1">€500</text>
+<text x="766.9" y="486" class="t " font-size="14" font-weight="600" textLength="31.1">€885</text>
+<path d="M16 500 H814" class="rule"/>
+<rect x="16" y="503" width="798" height="70" rx="8" class="tint off k32"/>
+<text x="28.0" y="524" class="t " font-size="14" font-weight="600" textLength="76.3">Every week</text>
+<text x="28.0" y="545" class="q " font-size="13" font-weight="400" textLength="451.2">Alex sets €20 a week on Monday. This week’s €150 stays; next Monday €20 is</text>
+<text x="28.0" y="563" class="q " font-size="13" font-weight="400" textLength="174.2">saved and €130 can be spent.</text>
+<text x="528.9" y="524" class="t " font-size="14" font-weight="600" textLength="31.1">€130</text>
+<text x="600.9" y="524" class="q " font-size="14" font-weight="400" textLength="31.1">€235</text>
+<text x="676.9" y="524" class="t " font-size="14" font-weight="600" textLength="31.1">€520</text>
+<text x="766.9" y="524" class="q " font-size="14" font-weight="400" textLength="31.1">€885</text>
+<path d="M16 576 H814" class="rule"/>
+<rect x="16" y="579" width="798" height="52" rx="8" class="tint off k33"/>
+<text x="28.0" y="600" class="t " font-size="14" font-weight="600" textLength="38.9">Put in</text>
+<text x="28.0" y="621" class="q " font-size="13" font-weight="400" textLength="434.3">Sam puts €100 into the desk. Extra shows €135; the balance is unchanged.</text>
+<text x="528.9" y="600" class="q " font-size="14" font-weight="400" textLength="31.1">€130</text>
+<text x="600.9" y="600" class="t " font-size="14" font-weight="600" textLength="31.1">€135</text>
+<text x="676.9" y="600" class="t " font-size="14" font-weight="600" textLength="31.1">€620</text>
+<text x="766.9" y="600" class="q " font-size="14" font-weight="400" textLength="31.1">€885</text>
+<path d="M16 634 H814" class="rule"/>
+<rect x="16" y="637" width="798" height="70" rx="8" class="tint off k34"/>
+<text x="28.0" y="658" class="t " font-size="14" font-weight="600" textLength="49.0">Bought</text>
+<text x="28.0" y="679" class="q " font-size="13" font-weight="400" textLength="450.9">The washing machine is bought for €509. Its purchase is left out of the budget,</text>
+<text x="28.0" y="697" class="q " font-size="13" font-weight="400" textLength="410.9">and its €520 is no longer marked as saved. The €11 over goes to Extra.</text>
+<text x="528.9" y="658" class="q " font-size="14" font-weight="400" textLength="31.1">€130</text>
+<text x="600.9" y="658" class="t " font-size="14" font-weight="600" textLength="31.1">€146</text>
+<text x="676.9" y="658" class="t " font-size="14" font-weight="600" textLength="31.1">€100</text>
+<text x="766.9" y="658" class="t " font-size="14" font-weight="600" textLength="31.1">€376</text>
+<path d="M16 710 H814" class="rule"/>
+<rect x="16" y="713" width="798" height="118" rx="8" class="tint off k35"/>
+<text x="28.0" y="734" class="t " font-size="14" font-weight="600" textLength="146.2">The connection drops</text>
+<text x="28.0" y="755" class="q " font-size="13" font-weight="400" textLength="435.7">Jamie puts in €40. The page says “Not confirmed” and asks the server what</text>
+<text x="28.0" y="773" class="q " font-size="13" font-weight="400" textLength="267.4">became of that save. It is never counted twice.</text>
+<text x="528.9" y="797" class="q " font-size="14" font-weight="400" textLength="31.1">€130</text>
+<text x="600.9" y="797" class="t " font-size="14" font-weight="600" textLength="31.1">€106</text>
+<text x="676.9" y="797" class="t " font-size="14" font-weight="600" textLength="31.1">€140</text>
+<text x="766.9" y="797" class="q " font-size="14" font-weight="400" textLength="31.1">€376</text>
+<text x="28.0" y="797" class="t " font-size="13" font-weight="600" textLength="120.6">Saved: “Put in €40”</text>
+<text x="528.9" y="821" class="q " font-size="14" font-weight="400" textLength="31.1">€130</text>
+<text x="600.9" y="821" class="q " font-size="14" font-weight="400" textLength="31.1">€146</text>
+<text x="676.9" y="821" class="q " font-size="14" font-weight="400" textLength="31.1">€100</text>
+<text x="766.9" y="821" class="q " font-size="14" font-weight="400" textLength="31.1">€376</text>
+<text x="28.0" y="821" class="t " font-size="13" font-weight="600" textLength="192.1">Or not: “Not saved”, with Retry</text></svg>
