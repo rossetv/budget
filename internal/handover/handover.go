@@ -13,6 +13,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -43,6 +44,7 @@ func (*Refused) Error() string { return "the app did not take the file" }
 // Unclear means the file went out and it is not known whether the app took it.
 type Unclear struct {
 	Reason string // the words that came back, empty when there were none
+	Wait   int    // the seconds the app asked to wait, zero when it did not say
 }
 
 func (*Unclear) Error() string { return "the app may have taken the file" }
@@ -151,7 +153,11 @@ func (c *Client) Send(ctx context.Context, link string, file []byte, name string
 		if !sent.Load() {
 			return "", ErrNotSent
 		}
-		return "", &Unclear{Reason: reason}
+		wait, err := strconv.Atoi(res.Header.Get("Retry-After"))
+		if err != nil || wait < 0 {
+			wait = 0
+		}
+		return "", &Unclear{Reason: reason, Wait: wait}
 	}
 	return "", &Refused{Reason: reason}
 }

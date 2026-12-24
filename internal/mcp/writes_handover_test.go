@@ -128,14 +128,36 @@ func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":"The app did not answer\u202e `+dropCode+`"}`)
 	})
 	said, failed := h.copied(h.claude(h.alex.Email), id, kept, otherApp+dropCode)
-	if !failed || stored != 1 || !strings.Contains(said, "not known whether") || !strings.Contains(said, "Do not copy it again") ||
-		!strings.Contains(said, "The app did not answer") {
+	if !failed || stored != 1 || !strings.Contains(said, "not known whether") || !strings.Contains(said, "Do not copy it again now. Wait a minute, then look in that app. "+
+		"If the file is there, stop. If it is not, call once more with the same link") ||
+		!strings.Contains(said, "unclear too, or you cannot look, skip this receipt and report it") || !strings.Contains(said, "The app did not answer") {
 		t.Errorf("sent %d times, %v: %s", stored, failed, said)
 	}
 	for _, never := range []string{"did not take", "Nothing was sent", "ask that app for a new", "\u202e", dropCode} {
 		if strings.Contains(said, never) {
 			t.Errorf("says %q: %s", never, said)
 		}
+	}
+}
+
+func TestTheWaitAnUnclearAnswerAsksForComesBeforeLooking(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Harbour Bakery")
+	kept := h.keep(id, pdfOf(300), "Oven")
+	wait := "30"
+	h.handing(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Retry-After", wait)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	cs := h.claude(h.alex.Email)
+	if said, _ := h.copied(cs, id, kept, otherApp+dropCode); !strings.Contains(said, "Wait 30 seconds, then look in that app") {
+		t.Errorf("a short wait: %s", said)
+	}
+	wait = "301"
+	if said, _ := h.copied(cs, id, kept, otherApp+dropCode); !strings.Contains(said, "301 seconds") || strings.Contains(said, "once more") {
+		t.Errorf("a long wait: %s", said)
 	}
 }
 

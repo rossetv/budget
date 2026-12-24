@@ -68,7 +68,7 @@ func TestEachAnswerEndsAsTakenRefusedOrUnclearAfterOneSend(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":"no such link `+code+`"}`)
 		}, &Refused{"no such link [code]"}},
-		"a 5xx with words": {answers(503, `{"error":"busy `+code+`"}`), &Unclear{"busy [code]"}},
+		"a 5xx with words": {answers(503, `{"error":"busy `+code+`"}`), &Unclear{Reason: "busy [code]"}},
 		"a bare 5xx":       {answers(502, "<html>"), &Unclear{}},
 		"a page in place":  {answers(200, "<html>"), &Unclear{}},
 		"a broken connection": {func(_ http.ResponseWriter, r *http.Request) {
