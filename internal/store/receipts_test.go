@@ -102,6 +102,12 @@ func TestMigratingKeepsEveryReceiptOnItsPurchase(t *testing.T) {
 	equal(t, count(t, s, `PRAGMA user_version`), 15)
 }
 
+func TestAReceiptsImageIsItsLastColumn(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	equal(t, rowsOf(t, s.db, `SELECT name FROM pragma_table_info('receipts') ORDER BY cid DESC LIMIT 1`), []string{"image"})
+}
+
 func TestAMigrationThatWouldLoseAReceiptLeavesTheOldSchema(t *testing.T) {
 	t.Parallel()
 	for name, broken := range map[string][2]string{

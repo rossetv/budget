@@ -571,12 +571,13 @@ CREATE TABLE receipts_new (
 	parked   INTEGER REFERENCES parked (id),
 	kind     TEXT NOT NULL CHECK (kind IN ('', 'photo', 'pdf')),
 	name     TEXT NOT NULL,
-	image    BLOB NOT NULL,
 	size     INTEGER NOT NULL,
 	sent     TEXT NOT NULL DEFAULT '',
 	added_at TEXT NOT NULL DEFAULT '',
 	added_by INTEGER,
 	via      TEXT NOT NULL DEFAULT '' CHECK (via IN ('', 'person', 'claude')),
+	-- Last: SQLite walks a whole image to reach a column stored after it, and every page reads those.
+	image    BLOB NOT NULL,
 	CHECK ((key IS NULL) <> (parked IS NULL))
 ) STRICT;
 INSERT INTO receipts_new (account, key, kind, name, image, size)
@@ -595,6 +596,7 @@ ALTER TABLE receipts_new RENAME TO receipts;
 CREATE INDEX receipts_of_purchase ON receipts (account, key);
 CREATE INDEX receipts_of_parked ON receipts (parked);
 ALTER TABLE parked DROP COLUMN image;
+ALTER TABLE parked DROP COLUMN version;
 
 -- A hold and the booked entry it was seen beside. The hold has no foreign key: every read deletes it and writes it anew.
 CREATE TABLE booked_pairs (
