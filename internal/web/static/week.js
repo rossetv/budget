@@ -506,7 +506,7 @@
   function shares(period) {
     const budget = period.budget || 0;
     // Goals can take the whole of a budget, and what is then spent of it is still over it.
-    const budgeted = budget > 0 || !!period.saving;
+    const budgeted = budget > 0 || (period.budget !== null && !!period.saving);
     if (view.ago) return [budgeted && period.spent > 0 ? Math.min(100, (period.spent / budget) * 100) : 0, 0, 0];
     const { budgetLeft, extra } = period.now;
     const begun = budget + Math.max(0, extra + (budgeted ? Math.max(0, period.spent - budget) : 0));

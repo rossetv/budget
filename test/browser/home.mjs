@@ -223,6 +223,15 @@ export default async function home(helpers) {
       expect(spent === 100, `what was spent fills ${spent}% of the bar`);
       await finished(before);
     });
+
+    await check('home a budget removed after goals saved from it leaves the bar to the extra', async () => {
+      const removed = 'period.budget = null; period.saving = 13500; period.spent = 5000';
+      const page = await changing(dev.address, `${removed}; period.now.budgetLeft = 0; period.now.extra = 10000`, { from: true });
+      await page.settled();
+      const extra = await page.run(share(1));
+      expect(extra === 100, `extra fills ${extra}% of the bar`);
+      await finished(page);
+    });
   });
 
   // ---- search, and the details of what it finds
