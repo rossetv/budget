@@ -98,6 +98,8 @@ export async function launchChrome(path) {
     path,
     [
       '--headless=new',
+      // On macOS Chrome copies itself at each start, and leaves the copy when it is ended from outside.
+      '--disable-features=MacAppCodeSignClone',
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
       '--no-first-run',
