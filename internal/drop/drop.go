@@ -109,7 +109,7 @@ type Way struct {
 func Example() Way { return wayTo("https://<host>", "<token>", handOutOlder) }
 
 func wayTo(site, token string, older bool) Way {
-	const curl = `curl -sS -w '\n%{http_code}\n' -X POST `
+	const curl = `curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST `
 	if older {
 		address := site + olderPath + token
 		return Way{URL: address, Command: curl + `--data-binary @FILE '` + address + `'`}

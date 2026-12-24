@@ -315,7 +315,7 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	}
 	for name, text := range texts {
 		for _, want := range []string{
-			`curl -sS -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: <token>' --data-binary @FILE 'https://budget.example.test/drop'`,
+			`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: <token>' --data-binary @FILE 'https://budget.example.test/drop'`,
 			"The address alone, without the header, is refused",
 			"the url whole",
 			"attached only when the answer is this app's JSON with purchase_id",

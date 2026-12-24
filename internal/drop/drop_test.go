@@ -171,7 +171,7 @@ func TestTheOlderLinksCanStillBeHandedOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `curl -sS -w '\n%{http_code}\n' -X POST --data-binary @FILE '` + way.URL + `'`; !strings.HasPrefix(way.URL, "/drop/") || way.Command != want || way.Note != "" {
+	if want := `curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST --data-binary @FILE '` + way.URL + `'`; !strings.HasPrefix(way.URL, "/drop/") || way.Command != want || way.Note != "" {
 		t.Errorf("handed out %+v", way)
 	}
 	a.want(way.URL, pdf, http.StatusOK, "")
