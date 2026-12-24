@@ -14,7 +14,8 @@ import (
 // What the hold had, its note, receipt and own category, then goes to the entry it booked as. Every hold that
 // leaves the bank's list is parked first, as a claim; the entries new in the read are the targets; and place
 // pairs them. What no entry takes stays parked a while, since the bank may drop a hold days before it books
-// the purchase.
+// the purchase. A hold seen beside its booked entry is remembered with it in booked_pairs while it is sent,
+// and what it was given since goes to that entry when it leaves.
 
 const (
 	looseDays  = 7
@@ -345,15 +346,61 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 			return err
 		}
 	}
+	paired, err := pairsOf(ctx, tx, account)
+	if err != nil {
+		return err
+	}
+	renumbered := map[string]int64{}
 	// A hold sent again unchanged is still on the page: it keeps its own, and is no target for another's.
 	var kept []model.Entry
 	for _, h := range before.entries {
+		entry, isPaired := paired[h.Key]
+		again := sentAs(h, entries)
 		if e, ok := byKey[h.Key]; ok && resent(h, e) {
 			kept = append(kept, h)
 			delete(isNew, h.Key)
+			// Beside another hold just like it, which of the two was paired cannot be told.
+			if isPaired && len(again) > 1 {
+				if err := unpair(ctx, tx, account, h.Key); err != nil {
+					return err
+				}
+			}
 			continue
 		}
-		if err := park(ctx, tx, account, h, before, accounts, at); err != nil {
+		claim, err := park(ctx, tx, account, h, before, accounts, at)
+		if err != nil {
+			return err
+		}
+		if !isPaired {
+			continue
+		}
+		if err := unpair(ctx, tx, account, h.Key); err != nil {
+			return err
+		}
+		switch {
+		// The count in a hold's key moves when one alike in day and money comes or goes.
+		case len(again) == 1:
+			renumbered[again[0]] = entry
+		case len(again) == 0 && claim != 0:
+			to, err := scanEntry(tx.QueryRowContext(ctx, `SELECT `+entryColumns+` FROM entries WHERE id = ?`, entry).Scan)
+			if err != nil {
+				return err
+			}
+			merchant := purchaseOf(to, accounts).merchant
+			// A pin only holds an entry as it showed, so what was chosen for the purchase goes over it.
+			if _, chosen := before.own[h.Key]; chosen && before.origin[h.Key].source != "pin" {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key = ? AND source = 'pin'`,
+					account, to.Key); err != nil {
+					return err
+				}
+			}
+			if err := give(ctx, tx, claim, to.Key, merchant, before.rememberedFor(to.Flow(), merchant) != 0); err != nil {
+				return err
+			}
+		}
+	}
+	for key, entry := range renumbered {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO booked_pairs (account, key, entry) VALUES (?, ?, ?)`, account, key, entry); err != nil {
 			return err
 		}
 	}
@@ -391,11 +438,20 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 			booked = append(booked, e)
 		}
 	}
-	moved := twins(kept, booked)
+	moved := twins(slices.DeleteFunc(slices.Clone(kept), func(h model.Entry) bool {
+		_, was := paired[h.Key]
+		return was
+	}), booked)
 	for _, h := range kept {
 		key := h.Key
 		if to, ok := moved[h.Key]; ok {
 			key = to
+			if len(sentAs(h, entries)) == 1 {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO booked_pairs (account, key, entry)
+					SELECT account, ?, id FROM entries WHERE account = ? AND key = ?`, h.Key, account, to); err != nil {
+					return err
+				}
+			}
 			for _, table := range []string{"notes", "receipts", "exclusions"} {
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
 					return err
@@ -418,13 +474,14 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 
 // park keeps what a hold that left the bank's list had, and takes its note and receipt off its key, which
 // another entry of the read may now have. Its category is the one it showed: its own, else its merchant's.
-func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) error {
+// The claim it gives is 0 where there was nothing to keep.
+func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before holds, accounts []model.Account, at time.Time) (int64, error) {
 	own, hasOwn := before.own[h.Key]
 	p := purchaseOf(h, accounts)
 	excluded, hasExcl := before.excluded[h.Key]
 	remembered := before.rememberedFor(h.Flow(), p.merchant)
 	if !hasOwn && !hasExcl && !before.attached[h.Key] && h.Reference == "" && remembered == 0 {
-		return nil
+		return 0, nil
 	}
 	category := optionalID(own)
 	o := before.origin[h.Key]
@@ -441,21 +498,21 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
 		parkedExclusion(excluded, hasExcl), o.source, o.rule)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE receipts SET parked = ?, key = NULL WHERE account = ? AND key = ?`, id, account, h.Key); err != nil {
-		return err
+		return 0, err
 	}
 	for _, table := range []string{"notes", "exclusions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return id, nil
 }
 
 // give hands what was parked to the entry at key, which keeps what it has. A hold that followed its merchant
@@ -504,6 +561,28 @@ func twins(kept, booked []model.Entry) map[string]string {
 	return out
 }
 
+// pairsOf gives the booked entry remembered for each of the account's holds, by the hold's key.
+func pairsOf(ctx context.Context, tx *sql.Tx, account string) (map[string]int64, error) {
+	type row struct {
+		key   string
+		entry int64
+	}
+	rows, err := list(ctx, tx, func(scan func(...any) error) (r row, err error) {
+		err = scan(&r.key, &r.entry)
+		return r, err
+	}, `SELECT key, entry FROM booked_pairs WHERE account = ?`, account)
+	out := map[string]int64{}
+	for _, r := range rows {
+		out[r.key] = r.entry
+	}
+	return out, err
+}
+
+func unpair(ctx context.Context, tx *sql.Tx, account, key string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM booked_pairs WHERE account = ? AND key = ?`, account, key)
+	return err
+}
+
 // parkedExclusion writes a person's choice for the parked table: null for none.
 func parkedExclusion(excluded, has bool) any {
 	if !has {
@@ -547,6 +626,18 @@ func absDays(n int) int { return max(n, -n) }
 // resent says whether e is the pending entry p sent again unchanged.
 func resent(p, e model.Entry) bool {
 	return p.Key == e.Key && p.BookingDate == e.BookingDate && samePurchase(p, e)
+}
+
+// sentAs gives the keys of the read's pending entries that the hold p may now be: all of it the same but the
+// count in its key.
+func sentAs(p model.Entry, entries []model.Entry) []string {
+	var keys []string
+	for _, e := range entries {
+		if e.Status != model.StatusBooked && e.Reference == p.Reference && e.BookingDate == p.BookingDate && samePurchase(p, e) {
+			keys = append(keys, e.Key)
+		}
+	}
+	return keys
 }
 
 func samePurchase(a, b model.Entry) bool {
