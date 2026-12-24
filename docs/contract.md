@@ -38,7 +38,7 @@ The return address to register with Enable Banking is `<BUDGET_SITE>/connect/cal
 
 The proof is the `Cf-Access-Jwt-Assertion` header. "Person" is anyone in the app, the admin included.
 Without a valid proof for that part of the site, or for an address that is nobody's, the answer is a 403
-with an empty body, under `/api` too. That is the one error there that is not a `Problem`.
+with an empty body, under `/api` too. That is the one error there that is not a `Problem`. Only `/drop/` takes no proof.
 
 | Path | Proof | Who | Takes | Gives |
 |---|---|---|---|---|
@@ -150,7 +150,10 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `POST /api/setup/admin` | site | admin | `AdminRequest` | 204 |
 | `POST /api/setup/done` | site | admin | | 204, for good; 409 `none-counts` while no account counts |
 | `/mcp` | mcp | person | | Claude's tools: reads, writes (admin-only for the budget, tracking start, counted accounts and card names), and `refresh_from_bank`, which is `Reader.Refresh` with no visitor, answered with `get_budget` once the read is over or, after 60 seconds, as it stands while the read goes on |
+| `POST /drop/{token}` | none | whoever holds the link | the bytes of a JPEG, PNG or PDF, and no form | 200 `{"purchase_id", "replaced", "kind"}`; otherwise `{"error"}`, which says what to do next: 404 for a link unknown, used or expired, all alike; 409 when the purchase got another receipt since the link was made: that one stays, and the link ends; 405; 413 too large; 415 not a whole JPEG, PNG or PDF, or a form; 400 empty or broken off; 408 too slow; 429 (a file is on its way to this link), 503 (too many at once) and 500 with `Retry-After` |
 
+- Claude's `create_receipt_link` makes a `/drop/` link for one purchase and one person. It takes one receipt, within 15 minutes and five tries, and replaces none but the one `has_receipt` told of. Only its SHA-256 is kept, in memory, so a restart ends it. A person may have 50 waiting, the app 200; a new one ends that person's idle one for the same purchase.
+- Everything that begins with `/drop` is a link's address, and an unknown one is answered with the body unread. A file has 30 seconds to arrive, eight arrive at once, and one at a time over each link. The person must then still be able to change the purchase, or the link is as if unknown. Neither the token nor its address is logged.
 - The price routes refuse with 409 `no-price-key` or `key-refused` (a member is only ever told `no-price-key`),
   429 `no-lookups` (until tomorrow) or `too-soon`, 404 `unknown-ticker` and 502 `price-source`.
 - A goal refuses with 409 and a sentence as text what cannot be done as things stand: more than there is, a
@@ -564,7 +567,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - A pending purchase's category, note and receipt follow it to its booked entry, which has a new key. `SaveRead` gives them, in this order, to the same entry sent again; to an entry new in that read that matches in content, direction, amount and currency within seven days; else one of the same merchant that fits best, with the same direction and currency, within seven days and an amount within 30%; else the only entry of the same amount. What no entry takes is kept for 14 days and offered to later reads; a hold the bank cancels loses them after that.
 - Claude's `purchase` carries `kind`, `as`, `refund`, `excluded`, `excludedBy`, `locked`, `topUp`, and `way` for how it was paid. `income_totals` totals money in; `set_exclusions` excludes or includes by id; `create_category` takes `income`; `what_is_not_counted` lists these rules. It carries `categoryId` and `categorySource`, which takes the six `categorySet` values, and `receiptKind`; the bank's text and every name (`category`, `merchant`, `customName`, `account`, `cardName`, `shop`) sit under its `untrusted` object, where `shop` is the custom name when one is shown.
 - `spending_overview` (`range` `week` or `month`, optional `date`) and `spending_breakdown` (`range`, `by` `category` or `place`; `hidden` says only part of the range is counted) answer as Trends does. `find_purchases` takes `no_merchant`. `spending_trends` by `week` means budget periods, and marks approximate budgets. For the admin, `preview_budget_change` says what `change_budget` or `set_tracking_start` would do and changes nothing; with goals that save, `goals` holds the first period they save from, what they would take of its budget and what is left to spend; `read_settings` gives no key, code or email address, leaves out accounts the admin may not see and always says Settings may list more.
-- Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude writes them with `set_purchase_note`, `attach_receipt` and `remove_receipt`.
+- Claude reads a purchase's note as `untrusted.note`, cut to 300 characters like other text, and a `hasReceipt` flag. `get_purchase` adds the receipt as an image part, only for a purchase within the person's look-back. Claude writes them with `set_purchase_note`, `create_receipt_link`, `attach_receipt` and `remove_receipt`.
 - `set_purchase_categories` takes a category id, `none` or `shop` (follow the shop's default again) for each purchase and changes only that purchase, never a shop's default. `set_merchant_category` sets only that default and changes no existing purchase. Given an income category it sets the payer's default instead, and is refused for a shop the person sees no money in from; it reports the stored payer default as `before`, and `changed` false when it is already that. `none` removes the shop's default and the payer's too when one is stored.
 
 ## The budget
@@ -746,7 +749,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   The fifth wrong one locks it.
 - Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
   draws it as a 512 pixel square JPEG first, which also turns a phone's own formats into one the server reads.
-- A receipt, from the page or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
+- A receipt, from the page, over a link or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
 - A way unticked on a member's page goes to the admin. On the admin's own page a tick takes it from
   its owner, and taking one away works only with exactly one member, who gets it.
 

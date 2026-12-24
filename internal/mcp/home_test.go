@@ -19,6 +19,7 @@ import (
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/devaccess"
+	"github.com/rossetv/budget/internal/drop"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/store"
 	"github.com/rossetv/budget/internal/view"
@@ -114,7 +115,7 @@ func newHome(t *testing.T, extra ...model.Entry) *home {
 	}))
 
 	log := slog.New(slog.NewTextHandler(h.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store}, access.New(team, audiences), log))
+	srv := httptest.NewServer(New(h.view, h.find, Changes{Store: h.store, Links: drop.New("https://budget.example.test", Reach(h.view, s.People), s, log)}, access.New(team, audiences), log))
 	t.Cleanup(srv.Close)
 	h.url = srv.URL
 	return h

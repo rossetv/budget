@@ -12,6 +12,7 @@ We aim to answer within five working days and to agree a date for disclosure wit
 | the bank key, bank requests and stored sessions | a key file that other users can read |
 | what Claude may see and change over `/mcp` | flaws in Enable Banking, Cloudflare or another service |
 | one person seeing what another keeps private | |
+| a receipt link that opens anything but its own purchase, or is logged | |
 | secrets in logs or errors, the database and its copies | |
 
 ## Known, and by design
@@ -19,4 +20,5 @@ We aim to answer within five working days and to agree a date for disclosure wit
 - Whoever runs the server can read the whole database.
 - Claude is told to treat bank text as data and to ask before deleting. A shop's name could still try to steer it, so
   connect it only for people you trust to change shared data.
+- A receipt link needs no sign-in: whoever holds it can put one file on its purchase, for 15 minutes.
 - What Claude reads goes to that person's Claude account. See [Privacy](docs/privacy.md).

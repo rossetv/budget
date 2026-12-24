@@ -38,6 +38,49 @@ func TestAPurchaseKeepsANoteAndAReceipt(t *testing.T) {
 	wantErr(t, err, model.ErrNotFound)
 }
 
+func TestAReceiptReplacesNoneButTheOneItWasToldOf(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	ctx, e := t.Context(), onlyEntry(t, s).ID()
+	put := func(was, data string) bool {
+		t.Helper()
+		return get[bool](t)(s.ReplaceReceipt(ctx, e, was, []byte(data)))
+	}
+	holds := func(data string) string {
+		t.Helper()
+		image, version, err := s.Receipt(ctx, e)
+		must(t, err)
+		if string(image) != data {
+			t.Fatalf("the receipt is %q, want %q", image, data)
+		}
+		return version
+	}
+
+	if put("", "one") {
+		t.Error("the first receipt says it replaced one")
+	}
+	one := holds("one")
+	for _, was := range []string{"", "another"} {
+		replaced, err := s.ReplaceReceipt(ctx, e, was, []byte("two"))
+		wantErr(t, err, model.ErrChanged)
+		if replaced {
+			t.Error("it says it replaced the receipt that it left")
+		}
+	}
+	holds("one")
+	if !put(one, "two") {
+		t.Error("it does not say it replaced one")
+	}
+	two := holds("two")
+	must(t, s.RemoveReceipt(ctx, e))
+	if put(two, "three") {
+		t.Error("with the receipt gone it says it replaced one")
+	}
+	_, err := s.ReplaceReceipt(ctx, "nope", "", []byte("x"))
+	wantErr(t, err, model.ErrNotFound)
+}
+
 func TestANoteOrReceiptForAnUnknownPurchaseIsNotFound(t *testing.T) {
 	t.Parallel()
 	s, _ := connected(t)

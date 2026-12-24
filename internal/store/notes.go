@@ -77,23 +77,52 @@ func (s *Store) SetNote(ctx context.Context, id, text string) error {
 	})
 }
 
-func (s *Store) SetReceipt(ctx context.Context, id string, data []byte) (string, error) {
-	sum := sha256.Sum256(data)
-	version := hex.EncodeToString(sum[:6])
-	err := s.write(ctx, func(tx *sql.Tx) error {
+func (s *Store) SetReceipt(ctx context.Context, id string, data []byte) (version string, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
 		account, key, err := purchaseKey(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO receipts (account, key, image, version, kind) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (account, key) DO UPDATE SET image = excluded.image, version = excluded.version, kind = excluded.kind`,
-			account, key, data, version, receipt.Kind(data))
+		version, err = putReceipt(ctx, tx, account, key, data)
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	return version, nil
+}
+
+// ReplaceReceipt is SetReceipt for a receipt that may take the place of no other than the one of version was,
+// empty for none. With another there it changes nothing and gives ErrChanged. replaced says it took one's place.
+func (s *Store) ReplaceReceipt(ctx context.Context, id, was string, data []byte) (replaced bool, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		account, key, err := purchaseKey(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		var now string
+		switch err := tx.QueryRowContext(ctx, `SELECT version FROM receipts WHERE account = ? AND key = ?`, account, key).Scan(&now); {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return err
+		case now != was:
+			return model.ErrChanged
+		default:
+			replaced = true
+		}
+		_, err = putReceipt(ctx, tx, account, key, data)
+		return err
+	})
+	return replaced && err == nil, err
+}
+
+func putReceipt(ctx context.Context, tx *sql.Tx, account, key string, data []byte) (version string, err error) {
+	sum := sha256.Sum256(data)
+	version = hex.EncodeToString(sum[:6])
+	_, err = tx.ExecContext(ctx, `INSERT INTO receipts (account, key, image, version, kind) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (account, key) DO UPDATE SET image = excluded.image, version = excluded.version, kind = excluded.kind`,
+		account, key, data, version, receipt.Kind(data))
+	return version, err
 }
 
 func (s *Store) RemoveReceipt(ctx context.Context, id string) error {

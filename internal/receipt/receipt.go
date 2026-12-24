@@ -26,9 +26,10 @@ const (
 const (
 	// MaxReceiptBytes is the most a receipt, photo or PDF, may weigh; callers cap the body at this size.
 	MaxReceiptBytes = 3 << 20
-	maxReceiptSide  = 3200
-	receiptSide     = 1600
-	receiptQuality  = 82
+	// MaxReceiptSide is the most pixels a photo may have on either side.
+	MaxReceiptSide = 3200
+	receiptSide    = 1600
+	receiptQuality = 82
 	// maxReceiptScans is far above the ten or so scans of a real progressive JPEG.
 	maxReceiptScans = 100
 )
@@ -57,7 +58,7 @@ func Redraw(sent []byte) ([]byte, error) {
 	switch {
 	case err != nil || size.Width < 1 || size.Height < 1:
 		return nil, ErrNotPicture
-	case size.Width > maxReceiptSide || size.Height > maxReceiptSide:
+	case size.Width > MaxReceiptSide || size.Height > MaxReceiptSide:
 		return nil, ErrTooLarge
 	}
 
@@ -158,6 +159,14 @@ func Kind(b []byte) string {
 		return KindPDF
 	}
 	return ""
+}
+
+// Checked gives the bytes to keep of a file whose kind its own bytes tell: a photo redrawn, a PDF as sent.
+func Checked(sent []byte) ([]byte, error) {
+	if Kind(sent) == KindPDF {
+		return sent, CheckPDF(sent)
+	}
+	return Redraw(sent)
 }
 
 // CheckPDF accepts a PDF that starts with its header and ends with its end marker within the last kilobyte,

@@ -284,6 +284,7 @@ var toolAnswers = map[string]toolAnswer{
 	"rename_account":               {args: "account icon name", probes: []probe{toolProbe("account", `{"account":"{}","name":"Probe","icon":"bus"}`), {kind: "account", body: `{"account":"{}","icon":"sideways"}`, bad: true}}},
 	"rename_card":                  {args: "last4 name", probes: []probe{toolProbe("card", `{"last4":"{}","name":"Probe"}`)}},
 	"set_purchase_note":            {uncalled: named, args: "note purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`)}},
+	"create_receipt_link":          {uncalled: named, args: "purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}"}`)}},
 	"attach_receipt":               {uncalled: named, args: "content kind purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2Fsaw==","kind":"pdf"}`)}},
 	"remove_receipt":               {uncalled: named, args: "purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}"}`)}},
 	"refresh_from_bank":            {none: "takes nothing"},

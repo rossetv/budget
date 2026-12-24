@@ -26,6 +26,8 @@ What budget cannot do, or does in a way that may surprise you.
 | Price history | Older days have one close a week. About the last 100 trading days, and every day from now on, have each close. The price filled in for an old purchase is that week's or the week before's, with its day. |
 | Waiting for history | It takes two of the app's 15 daily lookups a holding, after the day's prices: a few holdings are ready in a day or two, ten different tickers in about a week, and with 15 or more it does not come. |
 | Share growth | Prices are as traded: dividends are not counted, and a unit split shows as a jump. A fund's first year is not in the list by year, nor is a month or year with no close near its start or end. The Worth chart needs two closes since your first purchase. |
+| Receipts | At most 3 MiB, and a picture at most 3200 pixels a side. The page shrinks a photo for you; Claude has to do it itself. |
+| Receipt links | Claude's link takes one file within 15 minutes. Restarting the app ends it, and Claude asks for another. It never replaces a receipt added since it was made. |
 | Pasted days | One such as 03/04/2026 can be read two ways, so check the rows. |
 | Units typed earlier | Those from before purchases could be entered count as typed on the day of the update (UTC). A purchase dated up to then does not raise the total, unless the units dated by then come to more than the count, and a correction can change past figures. |
 | Purchases and sales | 2000 a holding at most, 500 in one request. |

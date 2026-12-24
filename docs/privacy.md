@@ -15,6 +15,9 @@ holdings and different funds the household has, never on which. With about 14 di
 household, a new holding of one already held can get its price a day sooner, which hints that somebody holds it,
 never who.
 
+Whoever holds a link Claude made for a receipt can put one file on that purchase, for 15 minutes. They learn its id,
+whether it had a receipt and the kind it has now, and nothing else.
+
 ## What leaves the server
 
 | To | What it gets | When |
