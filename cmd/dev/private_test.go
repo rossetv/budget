@@ -45,7 +45,7 @@ import (
 
 // routeAnswer is how the walk deals with one route of the app.
 type routeAnswer struct {
-	// reads are the addresses asked at; {account}, {entry}, {line}, {person} and {category} stand for each
+	// reads are the addresses asked at; {account}, {entry}, {receipt}, {line}, {person} and {category} stand for each
 	// one the walker knows. A route that is not a GET is sent body there, and changes nothing by it.
 	reads []string
 	body  string
@@ -60,7 +60,7 @@ type routeAnswer struct {
 }
 
 // probe asks the same thing twice, with something private of another's in the place of {} and then with
-// something made up. {own.line} is a line of the walker's own plan.
+// something made up. {own.line} is a line of the walker's own plan, {own.entry} a purchase they can see.
 type probe struct {
 	kind string
 	path string
@@ -150,11 +150,12 @@ var routeAnswers = map[string]routeAnswer{
 	"PUT /api/purchases/{id}/excluded":  {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/excluded", body: `{"excluded":true}`}, {kind: "entry", path: "/api/purchases/{}/excluded", body: `{}`, bad: true}}},
 	"PUT /api/purchases/{id}/note":      {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/note", body: `{"note":"` + walkerNote + `"}`}, {kind: "entry", path: "/api/purchases/{}/note", body: `{}`, bad: true}}},
 	"POST /api/purchases/{id}/receipts": {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts", body: "%PDF-1.4 walk %%EOF"}, {kind: "entry", path: "/api/purchases/{}/receipts", body: "walk", bad: true}}},
-	"GET /api/purchases/{id}/receipts/{receipt}": {reads: []string{"/api/purchases/{entry}/receipts/1", "/api/purchases/{entry}/receipts/2"}, probes: []probe{
+	"GET /api/purchases/{id}/receipts/{receipt}": {reads: []string{"/api/purchases/{entry}/receipts/{receipt}"}, probes: []probe{
 		{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}"},
 		{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}?download"},
+		{kind: "receipt", path: "/api/purchases/{own.entry}/receipts/{}"},
 	}},
-	"DELETE /api/purchases/{id}/receipts/{receipt}": {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}"}}},
+	"DELETE /api/purchases/{id}/receipts/{receipt}": {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}"}, {kind: "receipt", path: "/api/purchases/{own.entry}/receipts/{}"}}},
 	"GET /api/banks":                 {reads: []string{"/api/banks", "/api/banks?country=IE"}, none: "takes a country"},
 	"DELETE /api/banks/{id}":         {uncalled: noAnswer, probes: []probe{{kind: "connection", path: "/api/banks/{}"}}},
 	"POST /api/connect":              {uncalled: "answers an address to go to", probes: []probe{{kind: "connection", path: "/api/connect", body: `{"connection":{}}`}}},
@@ -229,7 +230,7 @@ var toolAnswers = map[string]toolAnswer{
 	"get_budget":          {reads: []string{`{}`}, none: "takes nothing"},
 	"get_period":          {args: "ago", reads: []string{`{}`, `{"ago":1}`, `{"ago":2}`, `{"ago":3}`}, none: "counted accounts only"},
 	"list_purchases":      {args: "as excluded from kind mine to", reads: []string{`{}`, `{"from":"2026-01-01"}`}, none: "counted accounts only"},
-	"get_purchase":        {args: "id receipt", reads: []string{`{"id":"{entry}"}`}, probes: []probe{toolProbe("entry", `{"id":"{}"}`), toolProbe("entry", `{"id":"{}","receipt":{its.receipt}}`)}},
+	"get_purchase":        {args: "id receipt", reads: []string{`{"id":"{entry}"}`}, probes: []probe{toolProbe("entry", `{"id":"{}"}`), toolProbe("entry", `{"id":"{}","receipt":{its.receipt}}`), toolProbe("receipt", `{"id":"{own.entry}","receipt":{}}`)}},
 	"what_is_not_counted": {reads: []string{`{}`}, none: "takes nothing"},
 	"income_totals":       {args: "from to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
 	"list_categories":     {args: "from to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
@@ -278,7 +279,7 @@ var toolAnswers = map[string]toolAnswer{
 	"set_purchase_note":            {uncalled: named, args: "note purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`)}},
 	"create_receipt_link":          {uncalled: named, args: "name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","name":"Probe"}`)}},
 	"attach_receipt":               {uncalled: named, args: "content kind name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2FsayAlJUVPRg==","kind":"pdf"}`)}},
-	"remove_receipt":               {uncalled: named, args: "purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt}}`)}},
+	"remove_receipt":               {uncalled: named, args: "purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt}}`), toolProbe("receipt", `{"purchase_id":"{own.entry}","receipt_id":{}}`)}},
 	"refresh_from_bank":            {none: "takes nothing"},
 	"add_asset":                    {uncalled: ownAnswer, args: "amount currency exchange kind name price symbol units", none: "adds one's own"},
 	"change_asset":                 {uncalled: named, args: "amount currency exchange id name price symbol units", probes: []probe{toolProbe("asset", `{"id":"{}","name":"Probe"}`)}},
@@ -895,6 +896,11 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			}
 			for _, e := range entries {
 				on := what + ", a transaction"
+				// Probed with its own receipt, and that receipt through another purchase.
+				if receipt, ok := w.itsReceipt[e.ID()]; ok {
+					out.ids["entry"] = append(out.ids["entry"], e.ID())
+					out.ids["receipt"] = append(out.ids["receipt"], receipt)
+				}
 				if last4 := e.Card.Last4; last4 != "" {
 					out.ids["card"] = append(out.ids["card"], last4)
 					text(on+"'s card's name", cards[last4])
@@ -1056,7 +1062,7 @@ func (w *walk) hiddenFrom(walker string) hidden {
 			text("a bank known only through another's account", bank)
 		}
 	}
-	for _, kind := range []string{"account", "entry", "asset", "line", "planner", "payee", "word", "amount", "card", "holding", "move"} {
+	for _, kind := range []string{"account", "entry", "asset", "line", "planner", "payee", "word", "amount", "card", "holding", "move", "receipt"} {
 		slices.Sort(out.ids[kind])
 		out.ids[kind] = slices.Compact(out.ids[kind])
 		if len(out.ids[kind]) == 0 {
@@ -1246,15 +1252,17 @@ func (w *walk) knownTo(walker string) known {
 		k["person"] = append(k["person"], strconv.FormatInt(p.ID, 10))
 	}
 	k["category"] = []string{"1", "2"}
+	k["receipt"] = slices.Sorted(maps.Values(w.itsReceipt))
 	if len(k["entry"]) == 0 || len(k["account"]) == 0 || len(k["own.line"]) == 0 || len(k["own.holding"]) == 0 {
 		t.Fatalf("%s knows too little to walk with: %d accounts, %d entries, %d lines", walker, len(k["account"]), len(k["entry"]), len(k["line"]))
 	}
+	k["own.entry"] = k["entry"][:1]
 	return k
 }
 
-var placeholder = regexp.MustCompile(`\{(account|entry|line|holding|person|category|file)\}`)
+var placeholder = regexp.MustCompile(`\{(account|entry|line|holding|person|category|receipt|file)\}`)
 
-// expand gives a template once for each known value of its placeholder.
+// expand gives a template once for each known value of its placeholders.
 func (k known) expand(template string) []string {
 	m := placeholder.FindStringSubmatch(template)
 	if m == nil {
@@ -1265,7 +1273,7 @@ func (k known) expand(template string) []string {
 		if m[1] != "file" {
 			v = url.PathEscape(v)
 		}
-		out = append(out, strings.Replace(template, m[0], v, 1))
+		out = append(out, k.expand(strings.Replace(template, m[0], v, 1))...)
 	}
 	return out
 }
@@ -1561,8 +1569,9 @@ func (w *walk) probe(walker, where string, p probe, others hidden, k known, ask 
 				s = strings.ReplaceAll(s, "{own.line}", url.PathEscape(k["own.line"][0]))
 			}
 			s = strings.ReplaceAll(s, "{own.holding}", k["own.holding"][0])
+			s = strings.ReplaceAll(s, "{own.entry}", k["own.entry"][0])
 			// A purchase with no receipt is asked for one that another has.
-			s = strings.ReplaceAll(s, "{its.receipt}", cmp.Or(w.itsReceipt[real], "1"))
+			s = strings.ReplaceAll(s, "{its.receipt}", cmp.Or(w.itsReceipt[real], slices.Min(slices.Collect(maps.Values(w.itsReceipt)))))
 			// The same move for the holding and for a made-up one.
 			return strings.ReplaceAll(s, "{its.move}", w.itsMove[real])
 		}
