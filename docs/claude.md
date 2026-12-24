@@ -18,6 +18,8 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
   shares whose price you type, with that price, if typed by that day. The answer says so. With no price known by
   then, Claude needs one from you.
 - It can rename your own accounts and pick their icons, and name cards for the admin.
+- It sends a receipt over a one-time link, which [your server must let in](install.md#1-make-the-three-doors). To send
+  a file from its sandbox, add your site's host in Claude under Settings, Capabilities, Additional allowed domains.
 - Each change is answered with what was there before. The app keeps no record of who changed what.
 - Asking for fresh figures uses one of the four reads a day most banks allow. Opening the page does not.
 

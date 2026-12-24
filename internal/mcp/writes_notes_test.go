@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"image"
 	"image/jpeg"
+	"slices"
 	"strings"
 	"testing"
 
@@ -283,5 +284,77 @@ func TestAReceiptJustUnderTheCapGetsThroughWhenItsBase64IsWrappedAndOneOverIsRef
 	_, failed := call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": wrapped(pdfOf(receipt.MaxReceiptBytes + 100)), "kind": "pdf"}, &r)
 	if !failed || r.Error.Code != model.ProblemBadRequest {
 		t.Errorf("wrapped, over the cap: %v %+v", failed, r)
+	}
+}
+
+type madeLink struct {
+	URL          string `json:"url"`
+	Instructions string `json:"instructions"`
+}
+
+func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var made madeLink
+	alex := h.claude(h.alex.Email)
+	call(t, alex, "create_receipt_link", map[string]any{"purchase_id": h.idOf("Corner Grocer")}, &made)
+	list, err := alex.ListTools(t.Context(), nil)
+	h.must(err)
+	texts := map[string]string{"the instructions": strings.ReplaceAll(made.Instructions, made.URL, "<url>")}
+	for _, tool := range list.Tools {
+		if tool.Name == "create_receipt_link" {
+			texts["the description"] = tool.Description
+			if !strings.Contains(tool.Description, "Look at hasReceipt first") {
+				t.Error("the description does not say to look for a receipt before asking for a link")
+			}
+		}
+	}
+	for name, text := range texts {
+		for _, want := range []string{
+			`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST --data-binary @FILE '<url>'`,
+			"attached only when the answer is this app's JSON with purchase_id",
+			"try once more at most, then skip this receipt and report it",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s do not say %q:\n%s", name, want, text)
+			}
+		}
+	}
+}
+
+func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
+	t.Parallel()
+	var many []model.Entry
+	for i := range 51 {
+		many = append(many, shop(bought("2027-05-01", "1111", model.Cents(100+i)), "Crowded Stall"))
+	}
+	h := newHome(t, many...)
+	sam := h.claude(h.sam.Email)
+	refused := func(id string, code model.ProblemCode) string {
+		t.Helper()
+		var r refusal
+		if _, failed := call(t, sam, "create_receipt_link", map[string]any{"purchase_id": id}, &r); !failed || r.Error.Code != code || !strings.Contains(r.Error.Message, "skip this receipt and report it") {
+			t.Errorf("%s: %v %+v", id, failed, r)
+		}
+		return r.Error.Message
+	}
+	if old, made := refused(h.idOf("Winter Market"), model.ProblemNotFound), refused("no-such-purchase", model.ProblemNotFound); old != made {
+		t.Errorf("a purchase out of reach %q and none at all %q can be told apart", old, made)
+	}
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	var ids []string
+	for _, e := range l.Entries {
+		if e.Creditor.Name == "Crowded Stall" {
+			ids = append(ids, e.ID())
+		}
+	}
+	for _, id := range append(slices.Repeat(ids[:1], 60), ids[1:50]...) {
+		if _, failed := call(t, sam, "create_receipt_link", map[string]any{"purchase_id": id}, &map[string]any{}); failed {
+			t.Fatal("a run of a few dozen links was refused")
+		}
+	}
+	if said := refused(ids[50], ProblemTooMany); !strings.Contains(said, "Send nothing just to use one up") {
+		t.Errorf("with every link waiting it says %q", said)
 	}
 }
