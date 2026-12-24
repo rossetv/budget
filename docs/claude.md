@@ -22,6 +22,9 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
   replaces one. A PDF over 1 MiB is not shown to it.
 - It sends each receipt over its own one-time link, which [your server must let in](install.md#1-make-the-three-doors).
   To send a file from its sandbox, add your site's host in Claude under Settings, Capabilities, Additional allowed domains.
+- With [another app listed](install.md#2-fill-in-the-settings), it can copy a receipt there, over a one-time link that
+  app gave it. The file goes from app to app, not through Claude. You may set this to "always allow" where every app
+  listed is your own, with one limit to know: the app a link leads to checks it, but not whose account there made it.
 - Each change is answered with what was there before. The app keeps no history of changes, except of the money
   put into and taken out of goals, and by whom.
 - Asking for fresh figures uses one of the four reads a day most banks allow. Opening the page does not.

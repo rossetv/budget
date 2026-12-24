@@ -176,3 +176,19 @@ func TestABankKeyFileThatIsNoRSAPrivateKeyIsRefusedWithoutShowingIt(t *testing.T
 		t.Error("a folder in place of the file was accepted")
 	}
 }
+
+func TestTheListOfAppsAReceiptMayBeCopiedToIsOptionalAndAWrongOneStopsTheApp(t *testing.T) {
+	t.Parallel()
+	path := keyFile(t, pkcs8(rsaKey))
+	if c, err := load(env(nil), path); err != nil || c.Handover != nil {
+		t.Errorf("unset: %v, %v", c.Handover, err)
+	}
+	list := "https://files.example.com/drop#=http://files:8080/drop"
+	if c, err := load(env(map[string]string{"BUDGET_HANDOVER": list}), path); err != nil || len(c.Handover) != 1 {
+		t.Errorf("set: %v, %v", c.Handover, err)
+	}
+	_, err := load(env(map[string]string{"BUDGET_HANDOVER": "files.example.com"}), path)
+	if err == nil || !strings.Contains(err.Error(), "BUDGET_HANDOVER") || strings.Contains(err.Error(), "files.example.com") {
+		t.Errorf("wrong: %v", err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/rossetv/budget/internal/access"
+	"github.com/rossetv/budget/internal/handover"
 )
 
 const bankKeyPath = "/run/secrets/bank-key.pem"
@@ -29,6 +30,7 @@ type Config struct {
 	Audiences       map[access.Part]string
 	BankApplication string
 	BankKey         *rsa.PrivateKey
+	Handover        map[string]string // the other apps a receipt may be copied to, as handover.Parse gives them; nil for none
 }
 
 // Load gives an error that names everything missing or wrong, one to a line, and never a value.
@@ -77,6 +79,14 @@ func load(getenv func(string) string, keyPath string) (Config, error) {
 		}
 		settingOf[tag] = a.name
 		c.Audiences[a.part] = tag
+	}
+
+	if list := getenv("BUDGET_HANDOVER"); list != "" {
+		to, err := handover.Parse(list)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("BUDGET_HANDOVER is wrong: it is %w", err))
+		}
+		c.Handover = to
 	}
 
 	key, err := readKey(keyPath)

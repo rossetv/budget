@@ -13,6 +13,7 @@ We aim to answer within five working days and to agree a date for disclosure wit
 | what Claude may see and change over `/mcp` | flaws in Enable Banking, Cloudflare or another service |
 | one person seeing what another keeps private | |
 | a receipt link that opens anything but its own purchase, or is logged | |
+| a copy to another app that sends a file to an address off the list, or logs a link's code | |
 | secrets in logs or errors, the database and its copies | |
 
 ## Known, and by design

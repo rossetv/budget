@@ -14,6 +14,7 @@ import (
 
 	"github.com/rossetv/budget/internal/drop"
 	"github.com/rossetv/budget/internal/growth"
+	"github.com/rossetv/budget/internal/handover"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
 	"github.com/rossetv/budget/internal/view"
@@ -32,6 +33,8 @@ type tools struct {
 	rates  Waker
 	prices model.Prices
 	links  *drop.Links
+	// handover is nil where no other app is listed.
+	handover *handover.Client
 }
 
 // Store is what the write tools call on the store; a person's rights are checked before it is.
@@ -84,6 +87,8 @@ type Changes struct {
 	Rates  Waker
 	Prices model.Prices
 	Links  *drop.Links
+	// Handover is nil where no other app is listed.
+	Handover *handover.Client
 }
 
 // toolFamily is the tools of one part of the app: the names it offers and what registers them.
@@ -106,7 +111,7 @@ var writeNames = slices.Concat([]string{
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
 	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
 	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
-	"set_purchase_note", "create_receipt_link", "attach_receipt", "remove_receipt",
+	"set_purchase_note", "create_receipt_link", "attach_receipt", "remove_receipt", "copy_receipt_to_app",
 }, accountTools().writes, assetTools().writes, moveTools().writes, planTools().writes, goalTools().writes)
 
 var toolNames = slices.Concat(readNames, writeNames)
@@ -141,6 +146,7 @@ func (t *tools) register(s *sdk.Server) {
 	t.regularWrites(s)
 	t.houseWrites(s)
 	t.noteWrites(s)
+	t.handoverWrites(s)
 	t.refreshes(s)
 	for _, f := range families {
 		if f.register != nil {
@@ -221,6 +227,7 @@ type problem struct {
 	Field       string            `json:"field,omitempty"`
 	VisibleFrom model.Date        `json:"visibleFrom,omitempty"` // the first day this person may see
 	Message     string            `json:"message"`
+	Untrusted   *theirWords       `json:"untrusted,omitempty"`
 }
 
 // The codes the write tools add to the app's own.
@@ -274,6 +281,7 @@ func problemOf(err error) problem {
 	var no plainRefusal
 	var short *growth.ShortSaleError
 	var advised withNext
+	var undelivered notTaken
 	if errors.As(err, &advised) {
 		p := problemOf(advised.err)
 		p.Message += " " + advised.next
@@ -309,6 +317,12 @@ func problemOf(err error) problem {
 		return problem{Code: model.ProblemNotFound, Message: "There is no such category."}
 	case errors.As(err, &no):
 		return problem{Code: no.code, Message: no.message}
+	case errors.As(err, &undelivered):
+		p := problem{Code: model.ProblemUnavailable, Message: undelivered.said}
+		if undelivered.theirs != "" {
+			p.Untrusted = &theirWords{undelivered.theirs}
+		}
+		return p
 	case errors.As(err, &many):
 		return problem{Code: ProblemTooMany, Message: many.what}
 	case errors.Is(err, model.ErrUnitsFixed):

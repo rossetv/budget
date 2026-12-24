@@ -26,6 +26,11 @@ Whoever holds a link Claude made for a receipt can add one file to that purchase
 purchase's id, how many receipts it holds, and the id, name and kind of the one that holds their file, and nothing
 else.
 
+With `BUDGET_HANDOVER` set ([Install](install.md#2-fill-in-the-settings)), a receipt can leave budget for the apps on
+that list. Claude copies it there on your word, over a one-time link the other app gave out, and budget does this for
+nobody else: there is no button or address for it. It sends the file, its name and when it was added, of a purchase
+you can see, and budget asks no question of its own. What the other app does with it is that app's business.
+
 ## What leaves the server
 
 | To | What it gets | When |
@@ -35,9 +40,10 @@ else.
 | `nationalbank.kz` | a date | daily, for exchange rates |
 | `www.alphavantage.co` | your key, tickers and ticker searches; never how many you hold, what you paid or who holds them | only with a price key |
 | your phone's push service | an encrypted alert, its time and size, a label that repeats for the same alert, and your site's address | only with alerts on |
+| an app in `BUDGET_HANDOVER` | a receipt's file, its name and when it was added | only when you ask Claude to copy it there |
 | Anthropic | whatever Claude reads for you: purchases, IBANs, balances, account and card names, your plan, your share purchases and sales, goals | only if you connect Claude |
 
-Outgoing calls honour `HTTPS_PROXY`. If yours has an allow list, the push hosts are `*.push.apple.com`,
+Outgoing calls honour `HTTPS_PROXY`, except a copy to another app, which never goes through a proxy. If yours has an allow list, the push hosts are `*.push.apple.com`,
 `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `*.notify.windows.com`.
 
 The terms of use of `nationalbank.kz` were not checked. Read them before you run the app.

@@ -26,6 +26,7 @@ import (
 	"github.com/rossetv/budget/internal/config"
 	"github.com/rossetv/budget/internal/drop"
 	"github.com/rossetv/budget/internal/fx"
+	"github.com/rossetv/budget/internal/handover"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/prices"
@@ -140,8 +141,12 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	}
 	mux := http.NewServeMux()
 	links := drop.New(c.Site, mcp.Reach(v, s.People), s, log)
+	var copies *handover.Client
+	if c.Handover != nil {
+		copies = handover.New(c.Handover)
+	}
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, mcp.Changes{Store: s, Reader: rd, Rates: rates, Prices: quotes, Links: links}, check, log))
+	mux.Handle("/mcp", mcp.New(v, s.PersonByEmail, mcp.Changes{Store: s, Reader: rd, Rates: rates, Prices: quotes, Links: links, Handover: copies}, check, log))
 	server := web.NewServer("", links.Before(mux), log)
 	healthServer := &http.Server{Handler: healthHandler(s), ReadHeaderTimeout: 5 * time.Second}
 
