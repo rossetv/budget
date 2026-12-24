@@ -1,0 +1,352 @@
+// The receipts of a purchase: their list in its sheet, and one of them over the whole window.
+export default async function receipts(helpers) {
+  const {
+    withState, check, open, finished, phone, computer, fits, expect, snap, quoted, asJson, pressKey, touchDrag, settleSheet,
+    openNewestPurchaseSheet, sheetOpen, holdsOpen, purchasesOf, toastText, inProfile,
+  } = helpers;
+
+  const small = { width: 360, height: 640 };
+  const rows = `[...document.querySelectorAll('#sheet .rx-slip[data-receipt]')]`;
+  const named = (page) => page.run(`${rows}.map((r) => r.querySelector('b').textContent)`);
+  const addRow = `document.querySelector('#sheet .rx-add')`;
+  const head = `document.querySelector('#sheet .receipts > .catbtn[aria-expanded]')`;
+  const viewer = `document.querySelector('#sheet .viewer')`;
+  const onShow = (page) => page.run(`document.getElementById('rx-name').textContent`);
+  const shows = (page, name) => page.until(`document.getElementById('rx-name').textContent === ${quoted(name)}`, `${name} on show`);
+  // The name changes halfway through a slide, so the next gesture waits for the slide to end.
+  const rests = (page, at) =>
+    page.until(`(() => { const reel = document.querySelector('#sheet .rx-reel'); return Math.abs(reel.scrollLeft - ${at} * reel.clientWidth) < 1; })()`, `receipt ${at + 1} to arrive`);
+  const says = (page, words) => page.until(`document.getElementById('toast').textContent.includes(${quoted(words)})`, `“${words}”`);
+
+  async function sheetOf(dev, merchant, size = phone, dark = false) {
+    const page = await open(dev.address, size, dark);
+    await page.settled();
+    await openNewestPurchaseSheet(page, merchant);
+    return page;
+  }
+  async function unfold(page) {
+    await page.run(`${head}.click()`);
+    await page.until(`!document.querySelector('#sheet .rx-slips').hidden`, 'the list to open');
+    await settleSheet(page);
+  }
+  async function see(page, name) {
+    await page.run(`${rows}.find((r) => r.querySelector('b').textContent === ${quoted(name)}).click()`);
+    await page.until(`!!${viewer}`, 'the receipt over the window');
+    await shows(page, name);
+  }
+  const close = async (page) => {
+    await pressKey(page, 'Escape');
+    await page.until(`!${viewer}`, 'the receipt to close');
+  };
+  const press = (page, label) => page.run(`byText_('#sheet .viewer-foot .btn', ${quoted(label)}, document).click()`);
+  // Picks a file as a phone's picker would: a PDF of the words given, or a small picture drawn here.
+  const pick = (page, name, type, words) =>
+    page.run(`(async () => {
+      let data = ${quoted(words || '')};
+      if (!data) {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 60 });
+        canvas.getContext('2d').fillRect(6, 8, 28, 4);
+        data = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+      }
+      const files = new DataTransfer();
+      files.items.add(new File([data], ${quoted(name)}, { type: ${quoted(type)} }));
+      const input = document.querySelector('#sheet input[type=file]');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  const pdf = (words) => `%PDF-1.4\n% ${words}\n%%EOF\n`;
+  const mark = (merchant) =>
+    `[...document.querySelectorAll('.list button.buy')].find((b) => b.textContent.includes(${quoted(merchant)})).querySelector('.memo svg')`;
+  const marked = (page, merchant) => page.run(`!!${mark(merchant)}`);
+
+  // The list catches up once the sheet is out of its way.
+  async function closeSheet(page) {
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+  }
+
+  await withState('receipts', '', async (dev) => {
+    await check('receipts a purchase shows none, one, a folded list, an open list and ten as they are', async () => {
+      for (const dark of [false, true]) {
+        let page = await sheetOf(dev, 'Quickdish.example', phone, dark);
+        expect(await page.run(`${addRow}.textContent.includes('Add a receipt')`), 'no “Add a receipt”');
+        expect((await named(page)).length === 0 && !(await marked(page, 'Quickdish.example')), 'a purchase with none has a row or a mark');
+        await finished(page);
+
+        page = await sheetOf(dev, 'Pantry Lane', phone, dark);
+        expect(quoted(await named(page)) === quoted(['Photo']) && !(await page.run(`!!${head}`)), `one reads ${await named(page)}`);
+        expect(await page.run(`${addRow}.textContent.includes('Add another receipt')`), 'no “Add another receipt”');
+        expect(await marked(page, 'Pantry Lane'), 'no mark on the list');
+        await snap(page, 'one');
+        await finished(page);
+
+        for (const [merchant, count, shot] of [['Copper Kettle Inn', 2, 'two'], ['Corner Grocer', 10, 'ten']]) {
+          page = await sheetOf(dev, merchant, phone, dark);
+          expect(await page.run(`${head}.textContent.includes('${count} receipts') && ${head}.getAttribute('aria-expanded') === 'false'`), `${merchant} is not ${count} folded`);
+          expect(await page.run(`document.querySelector('#sheet .rx-slips').hidden`), 'a folded list shows its rows');
+          await snap(page, `${shot}-folded`);
+          await unfold(page);
+          expect((await named(page)).length === count, `${merchant} opens to ${await named(page)}`);
+          const last = await page.run(`document.querySelector('#sheet .rx-slips').lastElementChild.textContent`);
+          expect(count === 10 ? last === 'A purchase holds at most 10.' : last.includes('Add another receipt'), `the list ends “${last}”`);
+          await snap(page, `${shot}-open`);
+          await fits(page);
+          await finished(page);
+        }
+      }
+    });
+
+    await check('receipts the viewer says who added one and when, and leaves out what is not known', async () => {
+      for (const [merchant, name, wanted] of [
+        ['Pantry Lane', 'Photo', /^Added by you, \d+ \w+$/],
+        ['City Trams', 'Ticket', /^Added by Sam, \d+ \w+$/],
+        ['Copper Kettle Inn', 'Delivery and fees', /^Added by Claude, \d+ \w+$/],
+        ['Harbour Cafe', 'Receipt', /^$/],
+      ]) {
+        const page = await sheetOf(dev, merchant);
+        if (await page.run(`!!${head}`)) await unfold(page);
+        await see(page, name);
+        const who = await page.run(`document.querySelector('#sheet .rx-who').textContent`);
+        expect(wanted.test(who), `${name} at ${merchant} says “${who}”`);
+        if (merchant === 'Copper Kettle Inn') await snap(page, 'viewer-phone');
+        await finished(page);
+      }
+    });
+
+    await check('receipts a download is named after the receipt, with the type of its file', async () => {
+      const page = await sheetOf(dev, 'City Trams');
+      await unfold(page);
+      for (const [name, file, type] of [['Ticket', 'Ticket.pdf', 'application/pdf'], ['Photo', 'Photo.jpg', 'image/jpeg']]) {
+        await see(page, name);
+        const served = await page.run(`(async () => {
+          const r = await fetch(document.querySelector('#sheet .viewer a[download]').getAttribute('href'));
+          return [r.headers.get('content-type'), r.headers.get('content-disposition')];
+        })()`);
+        const [got, disposition] = served;
+        expect(got === type && disposition?.startsWith('attachment') && disposition.includes(file), `${name} is served as ${served}`);
+        await close(page);
+      }
+      await finished(page);
+    });
+
+    await check('receipts the next one comes by the arrow keys and by a swipe, and the list ends at both ends', async () => {
+      const page = await sheetOf(dev, 'City Trams');
+      await unfold(page);
+      await see(page, 'Ticket');
+      for (const [move, name, at] of [
+        [() => pressKey(page, 'ArrowRight'), 'Photo', 1],
+        [() => pressKey(page, 'ArrowLeft'), 'Ticket', 0],
+        [() => touchDrag(page, 320, 400, -260, 0), 'Photo', 1],
+        [() => touchDrag(page, 70, 400, 260, 0), 'Ticket', 0],
+      ]) {
+        await move();
+        await shows(page, name);
+        await rests(page, at);
+        expect(await page.run(`[...document.querySelectorAll('#sheet .rx-dots i')].findIndex((dot) => dot.classList.contains('on')) === ${at}`), 'the dots did not move');
+      }
+      await finished(page);
+    });
+
+    await check('receipts a mouse has arrows in a window of any size, and a finger has none', async () => {
+      for (const [size, mouse] of [[computer, true], [{ width: 620, height: 480 }, true], [phone, false]]) {
+        const page = await sheetOf(dev, 'City Trams', size);
+        await unfold(page);
+        await see(page, 'Photo');
+        const arrows = () =>
+          page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.getClientRects().length).map((b) => b.getAttribute('aria-label'))`);
+        expect((await arrows()).length === (mouse ? 2 : 0), `at ${size.width}x${size.height} the arrows are ${await arrows()}`);
+        if (mouse) {
+          const clear = await page.run(`(() => {
+            const photo = document.querySelectorAll('#sheet .rx-leaf')[1].firstElementChild.getBoundingClientRect();
+            const [prev, next] = [...document.querySelectorAll('#sheet .turn')].map((b) => b.getBoundingClientRect());
+            return prev.right <= photo.left && next.left >= photo.right;
+          })()`);
+          expect(clear, `at ${size.width}x${size.height} an arrow lies on the photo`);
+          await page.run(`document.querySelector('#sheet .turn.next').click()`);
+          await shows(page, 'Seat booking');
+          await page.run(`document.querySelector('#sheet .turn.prev').click()`);
+          await shows(page, 'Photo');
+          if (size === computer) await snap(page, 'viewer-computer');
+          await fits(page);
+        }
+        await finished(page);
+      }
+    });
+
+    await check('receipts focus goes into the viewer, stays there and comes back, and Escape closes the viewer before the sheet', async () => {
+      const page = await sheetOf(dev, 'Copper Kettle Inn');
+      const listOpen = `document.querySelector('#sheet .catbtn').getAttribute('aria-expanded') === 'true'`;
+      await page.run(`document.querySelector('#sheet .catbtn').click()`);
+      await unfold(page);
+      await see(page, 'Delivery and fees');
+      const inside = () => page.run(`${viewer}.contains(document.activeElement)`);
+      expect(await inside(), 'focus did not go into the viewer');
+      for (let i = 0; i < 8; i++) {
+        await pressKey(page, 'Tab', { shift: i > 5 });
+        expect(await inside(), `Tab ${i + 1} left the viewer`);
+      }
+      await close(page);
+      expect(await holdsOpen(page), 'Escape closed the sheet with the viewer');
+      const back = await page.run(`[document.activeElement.querySelector('b')?.textContent, document.querySelector('#sheet .rx-slips').hidden, document.querySelector('#sheet .panel').inert]`);
+      expect(quoted(back) === quoted(['Delivery and fees', false, false]), `the sheet came back as ${quoted(back)}`);
+      // Then the open category list, and only then the sheet.
+      expect(await page.run(listOpen), 'Escape on the viewer also folded the category list');
+      await pressKey(page, 'Escape');
+      expect(!(await page.run(listOpen)), 'Escape did not fold the category list');
+      await pressKey(page, 'Escape');
+      await page.until(`document.getElementById('sheet').hidden`, 'the sheet to close');
+      await finished(page);
+    });
+
+    await check('receipts a swipe in a sheet over an account’s page does not drag that page', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await inProfile(page);
+      await page.until(`!!top_().querySelector('.holds [data-go^="accounts/"]')`, 'the way to Accounts');
+      await page.settled();
+      await page.run(`top_().querySelector('.holds [data-go^="accounts/"]').click()`);
+      await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.acc-list button.reg')`, 'Accounts');
+      await page.settled();
+      await page.run(`byText_('.acc-list button.reg', 'Current').click()`);
+      await page.until(`!!byText_('button.buy', 'City Trams', top_())`, 'the account’s purchases');
+      await page.settled();
+      // The newest of that merchant's, which is the one with receipts.
+      await page.run(`[...top_().querySelectorAll('button.buy')].find((b) => b.textContent.includes('City Trams')).click()`);
+      await page.until(`!!${head}`, 'the purchase over the account');
+      await settleSheet(page);
+      await unfold(page);
+      await see(page, 'Ticket');
+      const resting = await page.run(`top_().style.transform`);
+      // From the left edge rightwards, which on the page itself is the way back.
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 10, y: 400, id: 1 }] });
+      for (let x = 40; x <= 310; x += 45) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 400, id: 1 }] });
+      const dragged = await page.run(`top_().style.transform`);
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(dragged === resting, `the page under the sheet was dragged: ${dragged}`);
+      expect((await page.run('heading_()')) === 'Current' && (await onShow(page)) === 'Ticket', 'the swipe left the account');
+      await finished(page);
+    });
+
+    await check('receipts with reduced motion nothing moves by degrees', async () => {
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      );
+      await page.settled();
+      await openNewestPurchaseSheet(page, 'City Trams');
+      await unfold(page);
+      await see(page, 'Ticket');
+      expect(await page.run(`${viewer}.getAnimations({ subtree: true }).length === 0`), 'the viewer is animated');
+      const jumped = await page.run(`(() => {
+        ${viewer}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        const reel = document.querySelector('#sheet .rx-reel');
+        return reel.scrollLeft === reel.clientWidth;
+      })()`);
+      expect(jumped, 'the next receipt slides in');
+      await finished(page);
+    });
+
+    await check('receipts ten, the viewer and the question fit a 360x640 phone', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer', small);
+      await unfold(page);
+      await fits(page);
+      await see(page, 'Returns label');
+      await press(page, 'Remove');
+      const outside = await page.run(`[...document.querySelectorAll('#sheet .viewer :is(button, a, b, p)')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width && !e.closest('.rx-leaf') && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight);
+      }).map((e) => e.textContent)`);
+      expect(!outside.length, `off the screen: ${quoted(outside)}`);
+      await snap(page, 'remove-question-phone');
+      await fits(page);
+      await finished(page);
+    });
+
+    await check('receipts Remove asks first and names it, removes only that one and shows the next, then the sheet', async () => {
+      const page = await sheetOf(dev, 'City Trams');
+      await unfold(page);
+      await see(page, 'Photo');
+      await press(page, 'Remove');
+      const asked = await page.run(`document.querySelector('#sheet .viewer-foot p').textContent`);
+      expect(asked.startsWith('Remove Photo?'), `the question reads “${asked}”`);
+      await press(page, 'Keep it');
+      const kept = async () => (await purchasesOf(page, 'City Trams'))[0].receipts.map((r) => r.name);
+      expect((await kept()).length === 3, 'Keep it removed something');
+
+      for (const [next, left] of [['Seat booking', ['Ticket', 'Seat booking']], ['Ticket', ['Ticket']]]) {
+        await press(page, 'Remove');
+        await press(page, 'Remove');
+        await shows(page, next);
+        expect(quoted(await kept()) === quoted(left), `left on the purchase: ${await kept()}`);
+      }
+      // The toast has to be seen over the viewer.
+      const above = await page.run(`(() => {
+        kit.toast('Over the receipt');
+        const toast = document.getElementById('toast');
+        toast.style.pointerEvents = 'auto';
+        for (const motion of toast.getAnimations({ subtree: true })) motion.finish();
+        const r = toast.getBoundingClientRect();
+        return toast.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })()`);
+      expect(above, 'the viewer covers the toast');
+      await press(page, 'Remove');
+      await press(page, 'Remove');
+      await page.until(`!${viewer}`, 'the sheet again');
+      expect(await sheetOpen(page), 'the sheet closed too');
+      await page.until(`${addRow}.textContent.includes('Add a receipt')`, '“Add a receipt”');
+      expect(await page.run(`document.querySelector('#sheet .receipts').contains(document.activeElement)`), 'focus did not come back');
+      await closeSheet(page);
+      await page.until(`!${mark('City Trams')}`, 'the mark to leave the list');
+      await finished(page);
+    });
+
+    await check('receipts adding says so, keeps a PDF’s name, calls a picture Photo, opens the list and knows a file it has', async () => {
+      const page = await sheetOf(dev, 'Quickdish.example');
+      await page.run(`(() => {
+        const send = window.fetch;
+        const held = new Promise((done) => (window.release_ = done));
+        window.fetch = async (url, options) => {
+          if (options?.method === 'POST') await held;
+          return send(url, options);
+        };
+      })()`);
+      // Some phones give a PDF no type at all.
+      await pick(page, 'Return note.PDF', '', pdf('return'));
+      await page.until(`${addRow}.textContent.includes('Adding') && ${addRow}.getAttribute('aria-busy') === 'true'`, 'the Adding state');
+      await page.run('release_()');
+      await page.until(`${rows}.length === 1`, 'the first receipt');
+      await pick(page, 'IMG_0001.png', 'image/png');
+      await page.until(`${rows}.length === 2`, 'the second receipt');
+      expect(quoted(await named(page)) === quoted(['Return note', 'Photo']), `they are called ${await named(page)}`);
+      expect(await page.run(`!document.querySelector('#sheet .rx-slips').hidden`), 'the list is folded after adding');
+      await pick(page, 'Return note.pdf', 'application/pdf', pdf('return'));
+      await says(page, 'already');
+      expect(!/not added/i.test(await toastText(page)), `a file that is there is told as “${await toastText(page)}”`);
+      const [bought] = await purchasesOf(page, 'Quickdish.example');
+      expect(bought.receipts.length === 2, `the server holds ${bought.receipts.length}`);
+      await closeSheet(page);
+      await page.until(`!!${mark('Quickdish.example')}`, 'the mark on the list');
+      await finished(page);
+    });
+
+    await check('receipts a wrong file and one too many are refused in words', async () => {
+      const page = await sheetOf(dev, 'Harbour Cafe');
+      await pick(page, 'letter.pdf', 'application/pdf', 'Dear you');
+      await says(page, 'isn’t a photo or PDF');
+      // Another device fills the purchase while this sheet still offers to add.
+      const statuses = await page.run(`(async () => {
+        const [bought] = (await (await fetch('/api/period?ago=0')).json()).period.days.flatMap((d) => d.purchases).filter((p) => p.merchant === 'Harbour Cafe');
+        const got = [];
+        for (let i = 0; i < 9; i++) {
+          const r = await fetch('/api/purchases/' + bought.id + '/receipts', { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: '%PDF-1.4\\n' + i + '\\n%%EOF\\n' });
+          got.push(r.status);
+        }
+        return got;
+      })()`);
+      expect(statuses.every((s) => s === 200), `filling it answered ${statuses}`);
+      await pick(page, 'one more.pdf', 'application/pdf', pdf('eleventh'));
+      await says(page, 'already holds 10 receipts');
+      // The wrong file and the eleventh are answered as refusals, which the browser writes down.
+      await finished(page, ['400', '409', '415']);
+    });
+  });
+}
