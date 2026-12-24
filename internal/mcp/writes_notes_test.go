@@ -298,12 +298,16 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	var made madeLink
 	alex := h.claude(h.alex.Email)
 	call(t, alex, "create_receipt_link", map[string]any{"purchase_id": h.idOf("Corner Grocer")}, &made)
+	_, token, ok := strings.Cut(made.URL, "#")
+	if !ok {
+		t.Fatalf("the link is %q", made.URL)
+	}
 	list, err := alex.ListTools(t.Context(), nil)
 	h.must(err)
-	texts := map[string]string{"the instructions": strings.ReplaceAll(made.Instructions, made.URL, "<url>")}
+	texts := map[string]string{"the instructions": strings.ReplaceAll(made.Instructions, token, "<token>")}
 	for _, tool := range list.Tools {
 		if tool.Name == "create_receipt_link" {
-			texts["the description"] = tool.Description
+			texts["the description"] = strings.ReplaceAll(tool.Description, "https://<host>", "https://budget.example.test")
 			if !strings.Contains(tool.Description, "Look at hasReceipt first") {
 				t.Error("the description does not say to look for a receipt before asking for a link")
 			}
@@ -311,7 +315,9 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	}
 	for name, text := range texts {
 		for _, want := range []string{
-			`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST --data-binary @FILE '<url>'`,
+			`curl -sS -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: <token>' --data-binary @FILE 'https://budget.example.test/drop'`,
+			"The address alone, without the header, is refused",
+			"the url whole",
 			"attached only when the answer is this app's JSON with purchase_id",
 			"try once more at most, then skip this receipt and report it",
 		} {

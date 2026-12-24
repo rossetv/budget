@@ -47,7 +47,7 @@ type server struct {
 	pushKey string
 }
 
-// New gives the handler for every path but /mcp, /drop/ and /health.
+// New gives the handler for every path but /mcp, /drop and /health.
 func New(p Parts) (http.Handler, error) {
 	s := &server{
 		store: p.Store, reader: p.Reader, view: p.View, rates: p.Rates, prices: p.Prices, access: p.Access,

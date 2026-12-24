@@ -1,6 +1,6 @@
-// Package drop takes a receipt over a one-time link. The token in the address is the only proof, so this is the
-// one place where a stranger can send a body: an unknown token is answered with the body unread, and no address
-// is ever logged.
+// Package drop takes a receipt over a one-time link. The link's token is the only proof, so this is the one place
+// where a stranger can send a body: an unknown token is answered with the body unread, and neither an address nor
+// a header is ever logged.
 package drop
 
 import (
@@ -24,8 +24,15 @@ import (
 	"github.com/rossetv/budget/internal/receipt"
 )
 
-// path is where a link is; its token follows.
-const path = "/drop/"
+const (
+	// path is where every file goes, with the link's token in the header.
+	path   = "/drop"
+	header = "X-Upload-Token"
+	// olderPath takes the same tokens, each at the end of the address.
+	olderPath = path + "/"
+	// handOutOlder has links made for olderPath; both ways are taken whatever it is.
+	handOutOlder = false
+)
 
 const (
 	// Life is how long a link works.
@@ -59,6 +66,7 @@ type Store interface {
 // Links makes the links and serves them. They are kept in memory alone, so a restart ends them all.
 type Links struct {
 	site     string
+	older    bool // hand out links for olderPath
 	reach    Reach
 	store    Store
 	log      *slog.Logger
@@ -84,13 +92,40 @@ type link struct {
 
 // New takes the site's address, such as https://budget.example.test.
 func New(site string, reach Reach, store Store, log *slog.Logger) *Links {
-	return &Links{site: site, reach: reach, store: store, log: log, now: time.Now, readWait: readWait, links: map[key]*link{}}
+	return &Links{site: site, older: handOutOlder, reach: reach, store: store, log: log, now: time.Now, readWait: readWait, links: map[key]*link{}}
 }
 
-// Make gives the address of a new link, which puts one receipt on this purchase for this person. was is the version
+// Way is one link and how to send a file over it.
+type Way struct {
+	// URL is the whole link. What follows # is the token, for the header: it is never sent as part of an address.
+	URL string
+	// Command sends the file FILE and shows the status as well, since a sign-in page in front of the app answers
+	// with a redirect and no text.
+	Command string
+	Note    string // what else its sender must know, empty for nothing
+}
+
+// Example is what a link handed out looks like.
+func Example() Way { return wayTo("https://<host>", "<token>", handOutOlder) }
+
+func wayTo(site, token string, older bool) Way {
+	const curl = `curl -sS -w '\n%{http_code}\n' -X POST `
+	if older {
+		address := site + olderPath + token
+		return Way{URL: address, Command: curl + `--data-binary @FILE '` + address + `'`}
+	}
+	address := site + path
+	return Way{
+		URL:     address + "#" + token,
+		Command: curl + `-H '` + header + `: ` + token + `' --data-binary @FILE '` + address + `'`,
+		Note:    "The address alone, without the header, is refused. ",
+	}
+}
+
+// Make gives a new link, which puts one receipt on this purchase for this person. was is the version
 // of the receipt they were told it has, the only one the link may replace, and empty for none. It ends their older
 // link for this purchase, unless a file is on its way over that one.
-func (l *Links) Make(person int64, purchase, was string) (address string, expires time.Time, err error) {
+func (l *Links) Make(person int64, purchase, was string) (way Way, expires time.Time, err error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
@@ -107,11 +142,11 @@ func (l *Links) Make(person int64, purchase, was string) (address string, expire
 		}
 	}
 	if waiting >= maxWaiting || len(l.links) >= maxLinks {
-		return "", time.Time{}, ErrTooMany
+		return Way{}, time.Time{}, ErrTooMany
 	}
 	expires = now.Add(Life)
 	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, was: was, expires: expires}
-	return l.site + path + token, expires, nil
+	return wayTo(l.site, token, l.older), expires, nil
 }
 
 // refusal is an answer other than a 200. next tells a sender with nobody to ask what to do.
@@ -168,7 +203,7 @@ type attached struct {
 // would answer a path such as /drop//x itself, once it had waited for the body.
 func (l *Links) Before(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, strings.TrimSuffix(path, "/")) {
+		if strings.HasPrefix(r.URL.Path, path) {
 			l.ServeHTTP(w, r)
 			return
 		}
@@ -197,7 +232,7 @@ func (l *Links) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(said)
-	// Without the path, which holds the token.
+	// Without the path and the headers, which hold the token.
 	l.log.Info("receipt link", "method", r.Method, "status", status, "duration", time.Since(start).Round(time.Millisecond))
 }
 
@@ -206,7 +241,7 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 		leaveUnread(w)
 		return attached{}, errMethod
 	}
-	k := key(sha256.Sum256([]byte(strings.TrimPrefix(r.URL.Path, path))))
+	k := key(sha256.Sum256([]byte(tokenOf(r))))
 	one, no := l.claim(k)
 	if no != nil {
 		leaveUnread(w)
@@ -228,6 +263,18 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 		no = &last
 	}
 	return attached{}, no
+}
+
+// tokenOf gives what the request holds in the place of a token, and nothing, which no link has, for none or several.
+func tokenOf(r *http.Request) string {
+	if r.URL.Path != path {
+		token, _ := strings.CutPrefix(r.URL.Path, olderPath)
+		return token
+	}
+	if sent := r.Header.Values(header); len(sent) == 1 {
+		return sent[0]
+	}
+	return ""
 }
 
 // receive puts the file of one upload on the link's purchase.

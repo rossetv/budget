@@ -121,12 +121,12 @@ func (s *shopping) link(email, purchase string) (string, linkAnswer) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil || got.Result.IsError {
 		s.t.Fatalf("no link: %v %s", err, body)
 	}
-	token, ok := strings.CutPrefix(got.Result.StructuredContent.URL, "https://budget.example.test/drop/")
+	token, ok := strings.CutPrefix(got.Result.StructuredContent.URL, "https://budget.example.test/drop#")
 	if !ok || !regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`).MatchString(token) {
 		s.t.Fatalf("the link is %q", got.Result.StructuredContent.URL)
 	}
 	s.tokens = append(s.tokens, token)
-	return s.site + "/drop/" + token, got.Result.StructuredContent
+	return s.site + "/drop#" + token, got.Result.StructuredContent
 }
 
 type dropped struct {
@@ -141,11 +141,16 @@ type dropped struct {
 	Error string `json:"error"`
 }
 
+// post sends a file as a program that takes a link does: what follows # goes in the header.
 func post(t *testing.T, address string, file []byte, contentType string) dropped {
 	t.Helper()
+	address, token, _ := strings.Cut(address, "#")
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address, bytes.NewReader(file))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("X-Upload-Token", token)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -213,7 +218,7 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 	if ends, err := time.Parse(time.RFC3339, made.ExpiresAt); err != nil || time.Until(ends) > 15*time.Minute || time.Until(ends) < 14*time.Minute {
 		t.Errorf("it expires at %q", made.ExpiresAt)
 	}
-	if made.HasReceipt || !strings.Contains(made.Instructions, "--data-binary @FILE '"+made.URL+"' ") || !strings.Contains(made.Instructions, "add budget.example.test under") {
+	if made.HasReceipt || !strings.Contains(made.Instructions, "-H 'X-Upload-Token: "+s.tokens[0]+"' --data-binary @FILE 'https://budget.example.test/drop' ") || !strings.Contains(made.Instructions, "add budget.example.test under") {
 		t.Errorf("made: %+v", made)
 	}
 	if got := s.want(first, []byte(pdfFile), "", http.StatusOK, ""); got.body != fmt.Sprintf(`{"purchase_id":%q,"replaced":false,"kind":"pdf"}`+"\n", s.recent) {
@@ -223,7 +228,7 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 		t.Errorf("the purchase has the receipt %q", got)
 	}
 	again := s.want(first, photoOf(t, 20, 20), "", http.StatusNotFound, newLink)
-	unknown := s.want(s.site+"/drop/"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
+	unknown := s.want(s.site+"/drop#"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
 	if again.body != unknown.body {
 		t.Errorf("a used link says %s, an unknown one %s", again.body, unknown.body)
 	}
@@ -241,8 +246,13 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 	}
 
 	misspelt := s.tokens[0]
-	for _, path := range []string{"/Drop/", "/drop%2F", "//drop/", "/x/drop/", "/api/drop/"} {
+	for _, path := range []string{"/Drop/", "/drop%2F", "//drop/", "/x/drop/", "/api/drop/", "/drop%23", "/Drop%23", "/drop?"} {
 		_, _ = send(t, "POST", s.site+path+misspelt, "", "")
+	}
+	for _, path := range []string{"/Drop#", "/#", "/api/profile#", "/mcp#", "/connect/start#"} {
+		address, _, _ := strings.Cut(path, "#")
+		s.raw("POST " + address + " HTTP/1.1\r\nHost: x\r\nX-Upload-Token: " + misspelt + "\r\nContent-Length: 0\r\n\r\n")
+		s.raw("POST " + address + " HTTP/1.1\r\nHost: x\r\nX-Upload-Token: " + misspelt + "\x01\r\nX Upload Token " + misspelt + "\r\n\r\n")
 	}
 	log := s.log.String()
 	if !strings.Contains(log, `msg="receipt link" method=POST status=200`) || !strings.Contains(log, "path=/drop/{token}") {
@@ -385,7 +395,7 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	outOfSight, _ := s.link(sam, s.old)
 	stillSeen, _ := s.link(sam, s.recent)
 	s.asAdmin("PATCH", fmt.Sprintf("/api/people/%d", s.samID), `{"lookBack":"1m"}`)
-	unknown := s.want(s.site+"/drop/"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
+	unknown := s.want(s.site+"/drop#"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
 	if got := s.want(outOfSight, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
 		t.Errorf("past the look-back it says %s", got.body)
 	}
@@ -436,10 +446,56 @@ func TestAnUnknownLinkIsAnsweredWithoutItsBody(t *testing.T) {
 		{"POST", "Expect: 100-continue\r\nContent-Length: 1000\r\n\r\n", http.StatusNotFound},
 		{"PUT", "Content-Length: 1000\r\n\r\n", http.StatusMethodNotAllowed},
 	} {
-		if got, _ := s.raw(c.method + " /drop/" + strings.Repeat("A", 43) + " HTTP/1.1\r\nHost: budget.example.test\r\n" + c.body); got != c.status {
-			t.Errorf("%s %q gave %d", c.method, c.body, got)
+		unknown := strings.Repeat("A", 43)
+		for _, start := range []string{" /drop HTTP/1.1\r\nX-Upload-Token: " + unknown, " /drop/" + unknown + " HTTP/1.1"} {
+			if got, _ := s.raw(c.method + start + "\r\nHost: budget.example.test\r\n" + c.body); got != c.status {
+				t.Errorf("%s%s %q gave %d", c.method, start, c.body, got)
+			}
 		}
 	}
+}
+
+func TestATokenHeaderThatIsMissingDoubledOrMalformedIsAnUnknownLink(t *testing.T) {
+	s := newShopping(t)
+	link, _ := s.link(sam, s.recent)
+	address, token, _ := strings.Cut(link, "#")
+	unknown := s.want(address+"#"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
+	alone := s.want(address, []byte(pdfFile), "", http.StatusNotFound, newLink)
+	if alone.body != unknown.body {
+		t.Errorf("the address alone says %s, an unknown link %s", alone.body, unknown.body)
+	}
+	one := "X-Upload-Token: " + token + "\r\n"
+	for name, c := range map[string]struct{ path, headers string }{
+		"missing":             {"/drop", ""},
+		"empty":               {"/drop", "X-Upload-Token:\r\n"},
+		"doubled":             {"/drop", one + one},
+		"beside another":      {"/drop", one + "X-Upload-Token: " + strings.Repeat("A", 43) + "\r\n"},
+		"doubled in one line": {"/drop", "X-Upload-Token: " + token + ", " + token + "\r\n"},
+		"with more":           {"/drop", "X-Upload-Token: " + token + "=\r\n"},
+		"after the address":   {"/drop?" + token, ""},
+		"another path":        {"/drop/", one},
+		"yet another path":    {"/dropx", one},
+	} {
+		status, header := s.raw("POST " + c.path + " HTTP/1.1\r\nHost: x\r\n" + c.headers + "Content-Length: 1000\r\n\r\n")
+		if status != http.StatusNotFound || header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s gave %d %v", name, status, header)
+		}
+	}
+	s.want(link, []byte(pdfFile), "", http.StatusOK, "")
+}
+
+func TestATokenWorksOnceHoweverItIsSent(t *testing.T) {
+	s := newShopping(t)
+	older := func(link string) string { return strings.Replace(link, "#", "/", 1) }
+	link, _ := s.link(sam, s.recent)
+	s.want(older(link), []byte("GIF89a, say"), "", http.StatusUnsupportedMediaType, sameLink)
+	s.want(link, []byte(pdfFile), "", http.StatusOK, "")
+	s.want(older(link), []byte(pdfFile), "", http.StatusNotFound, newLink)
+	link, _ = s.link(sam, s.recent)
+	if got := s.want(older(link), []byte(pdfFile), "", http.StatusOK, ""); !got.Replaced {
+		t.Errorf("the older way: %s", got.body)
+	}
+	s.want(link, []byte(pdfFile), "", http.StatusNotFound, newLink)
 }
 
 func TestNothingUnderDropIsLeftToTheMuxWhichWouldReadTheBodyFirst(t *testing.T) {
@@ -466,14 +522,14 @@ func TestTheRequestAfterARefusedLinkIsServedAsEver(t *testing.T) {
 func TestNoSpellingOfTheLinksPathOpensAnotherRoute(t *testing.T) {
 	s := newShopping(t)
 	link, _ := s.link(alex, s.recent)
-	token := strings.TrimPrefix(link, s.site+"/drop/")
+	_, token, _ := strings.Cut(link, "#")
 	for _, path := range []string{
 		"/drop", "/drop/", "/drop//", "/drop/../api/settings", "/drop/%2e%2e/api/settings", "/drop/..%2fapi%2fsettings", "/drop/" + token + "/../../api/settings",
 		"/drop/" + token + "%2f..%2f..%2fapi%2fsettings", "/drop/" + token + "/api/settings", "//drop/../api/settings", "/drop/..;/api/settings", "/drop/..\\api\\settings",
 		"/%64rop/../api/settings", "/drop/../mcp", "/drop/api/settings", "/DROP/../api/settings", "http://budget.example.test/drop/../api/settings", "/api/settings?/drop/", "/api/settings#/drop/",
 	} {
 		for _, method := range []string{"GET", "POST", "PUT", "HEAD", "CONNECT", "OPTIONS"} {
-			status, header := s.raw(method + " " + path + " HTTP/1.1\r\nHost: budget.example.test\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+			status, header := s.raw(method + " " + path + " HTTP/1.1\r\nHost: budget.example.test\r\nX-Upload-Token: " + strings.Repeat("A", 43) + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
 			// A redirect only names the plain path, which asks for a proof as ever.
 			moved := (status == http.StatusMovedPermanently || status == http.StatusTemporaryRedirect) && strings.HasPrefix(header.Get("Location"), "/")
 			if status < 400 && !moved || status >= 500 {
