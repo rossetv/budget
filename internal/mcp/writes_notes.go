@@ -30,12 +30,12 @@ func (t *tools) noteWrites(s *sdk.Server) {
 	write(s, "create_receipt_link", fmt.Sprintf("Get a one-time link to put a receipt on one purchase, by its id from a list. Use it for any real file (a photo, a PDF, a mail attachment): the file goes straight to the app, never as text through a call. "+
 		"Look at hasReceipt first (list_purchases shows it for many purchases at once, get_purchase for one) and ask for a link only where it is false, unless a receipt is to be replaced. "+
 		"Each receipt needs a link of its own; make it just before sending, as it ends after %d minutes, or once you make a newer one for the same purchase. "+
-		"From a mail attachment, pass the url whole to the mail connector's upload tool, if it has one. From a file in your code sandbox, run the command that comes with the link, %s with the file's path for FILE. %sIf the command is blocked, the person adds this site's host under Settings, Capabilities, Additional allowed domains. "+
+		"From a mail attachment, pass the url whole to the mail connector's upload tool, if it has one. From a file in your code sandbox, run the command that comes with the link, %s with the file's path for FILE. The address alone, without the header, is refused. If the command is blocked, the person adds this site's host under Settings, Capabilities, Additional allowed domains. "+
 		"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side. "+
 		"has_receipt true means the purchase has a receipt already, which a file sent to the link replaces for good: send one only if that is wanted. "+
 		"To check whether a file arrived, look at hasReceipt and receiptKind (photo or pdf) there again. "+
 		attachedWhen+"The receipt is shared by the whole household.",
-		int(drop.Life.Minutes()), way.Command, way.Note, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide)+privateToo, true, t.createReceiptLink)
+		int(drop.Life.Minutes()), way.Command, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide)+privateToo, true, t.createReceiptLink)
 	write(s, "attach_receipt", fmt.Sprintf("Only for a tiny receipt you already hold in base64: for any real file use create_receipt_link, as base64 in a call is slow and easily cut short. Attaches it to one purchase, by its id from a list, replacing the one it has. content is the file in base64, kind is photo (JPEG or PNG) or pdf, and it may weigh at most %d MiB. The answer says whether the purchase had a receipt, and of what kind, and the kind it has now.", receipt.MaxReceiptBytes>>20)+shared+privateToo, true, t.attachReceipt)
 	write(s, "remove_receipt", "Remove the receipt from one purchase, by its id from a list. The answer says whether it had one, and of what kind."+shared+privateToo, true, t.removeReceipt)
 }
@@ -158,11 +158,11 @@ func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, 
 		HasReceipt: cur.Receipt != "", ReceiptKind: cur.ReceiptKind, URL: way.URL, ExpiresAt: expires.UTC().Format(time.RFC3339),
 		Instructions: has + fmt.Sprintf("Send the file as the raw body of one POST, with no form or sign-in. "+
 			"From a mail attachment: give the url whole to the mail connector's upload tool, if it has one. "+
-			"From a file in your code sandbox: run %s with the file's path for FILE. %s"+
+			"From a file in your code sandbox: run %s with the file's path for FILE. The address alone, without the header, is refused. "+
 			"If the command is blocked, the person has to add %s under Settings, Capabilities, Additional allowed domains; with nobody there, skip this receipt and report that. "+
 			"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side: shrink a larger one first. "+
 			attachedWhen+"If no answer came, do the same.",
-			way.Command, way.Note, u.Host, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide),
+			way.Command, u.Host, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide),
 	}, said, nil
 }
 

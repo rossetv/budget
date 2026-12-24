@@ -223,7 +223,7 @@ func (s *server) logged(next http.Handler) http.Handler {
 }
 
 // loggedPath is the request's path, without a card's last four digits: they are part of its route. A misspelt
-// address of a receipt link ends up here too, and is written without its token.
+// address of a receipt link ends up here too, and may hold its token.
 func loggedPath(r *http.Request) string {
 	if strings.Contains(strings.ToLower(r.URL.Path), "/drop") {
 		return "/drop/{token}"

@@ -163,20 +163,6 @@ func TestANewLinkTakesThePlaceOfTheSamePersonsIdleOneForThePurchase(t *testing.T
 	first.Wait()
 }
 
-func TestTheOlderLinksCanStillBeHandedOut(t *testing.T) {
-	t.Parallel()
-	a := newApp(t)
-	a.links.older = true
-	way, _, err := a.links.Make(1, "p", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST --data-binary @FILE '` + way.URL + `'`; !strings.HasPrefix(way.URL, "/drop/") || way.Command != want || way.Note != "" {
-		t.Errorf("handed out %+v", way)
-	}
-	a.want(way.URL, pdf, http.StatusOK, "")
-}
-
 func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)

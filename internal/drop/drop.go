@@ -28,10 +28,6 @@ const (
 	// path is where every file goes, with the link's token in the header.
 	path   = "/drop"
 	header = "X-Upload-Token"
-	// olderPath takes the same tokens, each at the end of the address.
-	olderPath = path + "/"
-	// handOutOlder has links made for olderPath; both ways are taken whatever it is.
-	handOutOlder = false
 )
 
 const (
@@ -66,7 +62,6 @@ type Store interface {
 // Links makes the links and serves them. They are kept in memory alone, so a restart ends them all.
 type Links struct {
 	site     string
-	older    bool // hand out links for olderPath
 	reach    Reach
 	store    Store
 	log      *slog.Logger
@@ -92,7 +87,7 @@ type link struct {
 
 // New takes the site's address, such as https://budget.example.test.
 func New(site string, reach Reach, store Store, log *slog.Logger) *Links {
-	return &Links{site: site, older: handOutOlder, reach: reach, store: store, log: log, now: time.Now, readWait: readWait, links: map[key]*link{}}
+	return &Links{site: site, reach: reach, store: store, log: log, now: time.Now, readWait: readWait, links: map[key]*link{}}
 }
 
 // Way is one link and how to send a file over it.
@@ -102,23 +97,16 @@ type Way struct {
 	// Command sends the file FILE and shows the status as well, since a sign-in page in front of the app answers
 	// with a redirect and no text.
 	Command string
-	Note    string // what else its sender must know, empty for nothing
 }
 
-// Example is what a link handed out looks like.
-func Example() Way { return wayTo("https://<host>", "<token>", handOutOlder) }
+// Example is what a link looks like.
+func Example() Way { return wayTo("https://<host>", "<token>") }
 
-func wayTo(site, token string, older bool) Way {
-	const curl = `curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST `
-	if older {
-		address := site + olderPath + token
-		return Way{URL: address, Command: curl + `--data-binary @FILE '` + address + `'`}
-	}
+func wayTo(site, token string) Way {
 	address := site + path
 	return Way{
 		URL:     address + "#" + token,
-		Command: curl + `-H '` + header + `: ` + token + `' --data-binary @FILE '` + address + `'`,
-		Note:    "The address alone, without the header, is refused. ",
+		Command: `curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H '` + header + `: ` + token + `' --data-binary @FILE '` + address + `'`,
 	}
 }
 
@@ -146,7 +134,7 @@ func (l *Links) Make(person int64, purchase, was string) (way Way, expires time.
 	}
 	expires = now.Add(Life)
 	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, was: was, expires: expires}
-	return wayTo(l.site, token, l.older), expires, nil
+	return wayTo(l.site, token), expires, nil
 }
 
 // refusal is an answer other than a 200. next tells a sender with nobody to ask what to do.
@@ -199,7 +187,7 @@ type attached struct {
 	Kind       string `json:"kind"`     // photo or pdf
 }
 
-// Before serves everything that begins with /drop and leaves the rest to next. It stands before a ServeMux, which
+// Before serves everything that begins with /drop, though only /drop itself takes a file, and leaves the rest to next. It stands before a ServeMux, which
 // would answer a path such as /drop//x itself, once it had waited for the body.
 func (l *Links) Before(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -232,11 +220,15 @@ func (l *Links) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(said)
-	// Without the path and the headers, which hold the token.
+	// Without the headers, which hold the token, and the path, where somebody may have put it.
 	l.log.Info("receipt link", "method", r.Method, "status", status, "duration", time.Since(start).Round(time.Millisecond))
 }
 
 func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal) {
+	if r.URL.Path != path {
+		leaveUnread(w)
+		return attached{}, errDead
+	}
 	if r.Method != http.MethodPost {
 		leaveUnread(w)
 		return attached{}, errMethod
@@ -265,12 +257,8 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 	return attached{}, no
 }
 
-// tokenOf gives what the request holds in the place of a token, and nothing, which no link has, for none or several.
+// tokenOf gives the token sent, and nothing, which no link has, for none or several.
 func tokenOf(r *http.Request) string {
-	if r.URL.Path != path {
-		token, _ := strings.CutPrefix(r.URL.Path, olderPath)
-		return token
-	}
 	if sent := r.Header.Values(header); len(sent) == 1 {
 		return sent[0]
 	}

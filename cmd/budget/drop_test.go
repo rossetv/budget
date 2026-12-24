@@ -446,11 +446,8 @@ func TestAnUnknownLinkIsAnsweredWithoutItsBody(t *testing.T) {
 		{"POST", "Expect: 100-continue\r\nContent-Length: 1000\r\n\r\n", http.StatusNotFound},
 		{"PUT", "Content-Length: 1000\r\n\r\n", http.StatusMethodNotAllowed},
 	} {
-		unknown := strings.Repeat("A", 43)
-		for _, start := range []string{" /drop HTTP/1.1\r\nX-Upload-Token: " + unknown, " /drop/" + unknown + " HTTP/1.1"} {
-			if got, _ := s.raw(c.method + start + "\r\nHost: budget.example.test\r\n" + c.body); got != c.status {
-				t.Errorf("%s%s %q gave %d", c.method, start, c.body, got)
-			}
+		if got, _ := s.raw(c.method + " /drop HTTP/1.1\r\nX-Upload-Token: " + strings.Repeat("A", 43) + "\r\nHost: budget.example.test\r\n" + c.body); got != c.status {
+			t.Errorf("%s %q gave %d", c.method, c.body, got)
 		}
 	}
 }
@@ -484,18 +481,28 @@ func TestATokenHeaderThatIsMissingDoubledOrMalformedIsAnUnknownLink(t *testing.T
 	s.want(link, []byte(pdfFile), "", http.StatusOK, "")
 }
 
-func TestATokenWorksOnceHoweverItIsSent(t *testing.T) {
+func TestATokenInTheAddressIsAPlain404AndIsNotLogged(t *testing.T) {
 	s := newShopping(t)
-	older := func(link string) string { return strings.Replace(link, "#", "/", 1) }
 	link, _ := s.link(sam, s.recent)
-	s.want(older(link), []byte("GIF89a, say"), "", http.StatusUnsupportedMediaType, sameLink)
-	s.want(link, []byte(pdfFile), "", http.StatusOK, "")
-	s.want(older(link), []byte(pdfFile), "", http.StatusNotFound, newLink)
-	link, _ = s.link(sam, s.recent)
-	if got := s.want(older(link), []byte(pdfFile), "", http.StatusOK, ""); !got.Replaced {
-		t.Errorf("the older way: %s", got.body)
+	address, token, _ := strings.Cut(link, "#")
+	unknown := s.want(address+"#"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
+	for _, path := range []string{"/", "%2F", "//", "%23", "/x/"} {
+		// With the header too, only the one address takes a file.
+		for _, sent := range []string{address + path + token, address + path + token + "#" + token} {
+			if got := s.want(sent, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
+				t.Errorf("%s says %s", path, got.body)
+			}
+		}
 	}
-	s.want(link, []byte(pdfFile), "", http.StatusNotFound, newLink)
+	for _, method := range []string{"GET", "PUT", "OPTIONS"} {
+		if status, _ := s.raw(method + " /drop/" + token + " HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n"); status != http.StatusNotFound {
+			t.Errorf("%s gave %d", method, status)
+		}
+	}
+	if strings.Contains(s.log.String(), token) {
+		t.Errorf("the log holds the token:\n%s", s.log)
+	}
+	s.want(link, []byte(pdfFile), "", http.StatusOK, "")
 }
 
 func TestNothingUnderDropIsLeftToTheMuxWhichWouldReadTheBodyFirst(t *testing.T) {
