@@ -148,7 +148,8 @@
       const go = (by) =>
         reel.scrollTo({ left: (at + by) * reel.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
 
-      const reel = h('.rx-reel');
+      // Chrome lets Tab into a box that scrolls, which the app's own Tab round does not count.
+      const reel = h('.rx-reel', { tabindex: '-1' });
       const name = h('b', { id: 'rx-name' });
       const sub = h('small');
       const who = h('small.rx-who');

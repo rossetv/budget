@@ -103,6 +103,10 @@
   outline: 0;
   animation: rx-shade 0.22s both;
 }
+/* The viewer is dark in both modes, so its ring is the dark mode's blue. */
+.viewer :focus-visible {
+  outline-color: #93aaff;
+}
 @keyframes rx-shade {
   from {
     opacity: 0;

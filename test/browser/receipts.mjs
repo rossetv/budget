@@ -173,18 +173,42 @@ export default async function receipts(helpers) {
       }
     });
 
+    await check('receipts Tab goes round every button over a receipt and its question, both ways', async () => {
+      // With a mouse, on the middle one of three, so that both arrows show too.
+      const page = await sheetOf(dev, 'City Trams', computer);
+      await unfold(page);
+      await see(page, 'Photo');
+      const focused = () => page.run(`document.activeElement.getAttribute('aria-label') || document.activeElement.textContent`);
+      const tabs = async (times, shift) => {
+        const met = [];
+        for (let i = 0; i < times; i++) {
+          await pressKey(page, 'Tab', { shift });
+          met.push(await focused());
+        }
+        return quoted(met);
+      };
+      const round = ['Close', 'Previous receipt', 'Next receipt', 'Download', 'Remove'];
+      let met = await tabs(6, false);
+      expect(met === quoted([...round, 'Close']), `Tab went ${met}`);
+      met = await tabs(5, true);
+      expect(met === quoted([...round].reverse()), `Shift+Tab went ${met}`);
+      await press(page, 'Remove');
+      expect((await focused()) === 'Keep it', 'the question did not take the focus');
+      const asked = ['Close', 'Previous receipt', 'Next receipt', 'Keep it', 'Remove'];
+      met = await tabs(5, false);
+      expect(met === quoted(['Remove', ...asked.slice(0, 4)]), `on the question, Tab went ${met}`);
+      met = await tabs(5, true);
+      expect(met === quoted([...asked.slice(0, 3).reverse(), 'Remove', 'Keep it']), `on the question, Shift+Tab went ${met}`);
+      await finished(page);
+    });
+
     await check('receipts focus goes into the viewer, stays there and comes back, and Escape closes the viewer before the sheet', async () => {
       const page = await sheetOf(dev, 'Copper Kettle Inn');
       const listOpen = `document.querySelector('#sheet .catbtn').getAttribute('aria-expanded') === 'true'`;
       await page.run(`document.querySelector('#sheet .catbtn').click()`);
       await unfold(page);
       await see(page, 'Delivery and fees');
-      const inside = () => page.run(`${viewer}.contains(document.activeElement)`);
-      expect(await inside(), 'focus did not go into the viewer');
-      for (let i = 0; i < 8; i++) {
-        await pressKey(page, 'Tab', { shift: i > 5 });
-        expect(await inside(), `Tab ${i + 1} left the viewer`);
-      }
+      expect(await page.run(`${viewer}.contains(document.activeElement)`), 'focus did not go into the viewer');
       await close(page);
       expect(await holdsOpen(page), 'Escape closed the sheet with the viewer');
       const back = await page.run(`[document.activeElement.querySelector('b')?.textContent, document.querySelector('#sheet .rx-slips').hidden, document.querySelector('#sheet .panel').inert]`);
