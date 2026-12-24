@@ -17,9 +17,9 @@ import (
 // pairs them. What no entry takes stays parked a while, since the bank may drop a hold days before it books
 // the purchase. The bank can also list a hold beside the entry it booked as, for days: booked_pairs remembers
 // every booked entry that arrived while the hold was listed and could be it. When the hold leaves with no new
-// booking, what it has goes to the nearest of those that is its exact twin, else to the only one of its shop.
-// One that is alike in amount alone waits on the parked row, and gets it when the hold's own never comes. After
-// parkedDays a note or receipt still parked is set aside: kept, but matched with nothing any more.
+// booking, what it has goes to the nearest of those that is its exact twin. The only other one, of its shop or
+// alike in amount, may be another purchase: it gets that when the hold's own booking has not come in looseDays.
+// After parkedDays a note or receipt still parked is set aside: kept, but matched with nothing any more.
 // Entries already stored are never searched for one.
 
 const (
@@ -349,9 +349,6 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 	}
 	// What was parked before this day is set aside: it takes no part in any matching.
 	since := toMicros(at.AddDate(0, 0, -parkedDays))
-	if err := setAside(ctx, tx, account, since, before, accounts); err != nil {
-		return err
-	}
 	// A hold sent again unchanged is still on the page: it keeps its own, and is no target for another's.
 	var kept, left []model.Entry
 	claimOf := map[string]int64{}
@@ -408,20 +405,17 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 		}
 	}
 	own := newBookings(gone, booked, pairs, whole)
-	// use takes a remembered entry out of the reach of every other hold, one with nothing to give included.
-	use := func(l leaver, key string) error {
-		for hold, remembered := range pairs {
-			pairs[hold] = slices.DeleteFunc(remembered, func(b target) bool { return b.key == key })
-		}
-		if l.claim.id == 0 {
-			return nil
-		}
-		return settle(ctx, tx, account, l.claim.id, key, before, accounts)
-	}
 	exact := exactPairs(gone, own, pairs)
 	for i, l := range gone {
 		if key := exact[i]; key != "" {
-			if err := use(l, key); err != nil {
+			// No other hold may have it now, also where this one has nothing to give.
+			for hold, remembered := range pairs {
+				pairs[hold] = slices.DeleteFunc(remembered, func(b target) bool { return b.key == key })
+			}
+			if l.claim.id == 0 {
+				continue
+			}
+			if err := settle(ctx, tx, account, l.claim.id, key, before, accounts); err != nil {
 				return err
 			}
 		} else if l.claim.id != 0 {
@@ -464,23 +458,18 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 		if own[i] != "" || exact[i] != "" || given[l.claim.id] {
 			continue
 		}
-		remembered := pairs[l.hold]
-		if key := onlyOfShop(l, pairs); key != "" {
-			if err := use(l, key); err != nil {
-				return err
-			}
-			continue
-		}
-		for _, b := range remembered {
+		for _, b := range pairs[l.hold] {
 			unsure[b.key] = true
 		}
-		if l.claim.things && len(remembered) == 1 && !remembered[0].sameShop(l.claim.purchase) && !sharedPair(l.hold, remembered[0].key, pairs) {
-			// Too weak a sign to go by while the hold's own booking may still come.
+		if key := lastResort(l, pairs); key != "" && l.claim.things {
 			if _, err := tx.ExecContext(ctx, `UPDATE parked SET booked = (SELECT id FROM entries WHERE account = ?1 AND key = ?2 AND status = ?3)
-				WHERE account = ?1 AND id = ?4`, account, remembered[0].key, model.StatusBooked, l.claim.id); err != nil {
+				WHERE account = ?1 AND id = ?4`, account, key, model.StatusBooked, l.claim.id); err != nil {
 				return err
 			}
 		}
+	}
+	if err := endWaits(ctx, tx, account, since, before, accounts, at); err != nil {
+		return err
 	}
 	// A claim that only showed its merchant's category is kept no longer than its read: left parked, it would
 	// put that category on another shop's purchase of the same amount, and nothing the person set is lost.
@@ -537,15 +526,16 @@ func carry(ctx context.Context, tx *sql.Tx, a model.Account, before holds, entri
 	return savePairs(ctx, tx, account, now)
 }
 
-// setAside ends the wait of what was parked before since. Its last chance is the booked entry it waited for,
-// which no other hold may have been. A receipt or a note that no booked purchase came for stays in the database, but
+// endWaits gives what is parked with a booked entry to it once the hold's own has had looseDays to come. What was
+// parked before since is set aside: a receipt or a note that no booked purchase came for stays in the database, but
 // for good on no purchase, so that it never lands on a later one just like it.
-func setAside(ctx context.Context, tx *sql.Tx, account string, since int64, before holds, accounts []model.Account) error {
+func endWaits(ctx context.Context, tx *sql.Tx, account string, since int64, before holds, accounts []model.Account, at time.Time) error {
 	last, err := list(ctx, tx, func(scan func(...any) error) (p pair, err error) {
 		err = scan(&p.claim, &p.key)
 		return p, err
 	}, `SELECT p.id, e.key FROM parked AS p JOIN entries AS e ON e.id = p.booked
-		WHERE p.account = ?1 AND e.account = ?1 AND e.status = ?2 AND p.parked_at < ?3`, account, model.StatusBooked, since)
+		WHERE p.account = ?1 AND e.account = ?1 AND e.status = ?2 AND p.parked_at <= ?3`,
+		account, model.StatusBooked, toMicros(at.AddDate(0, 0, -looseDays)))
 	if err != nil {
 		return err
 	}
@@ -678,31 +668,22 @@ func exactPairs(gone []leaver, own map[int]string, pairs map[string][]target) ma
 	})
 }
 
-// onlyOfShop gives the one entry of the leaver's shop remembered for it, where no other hold remembers it too.
-func onlyOfShop(l leaver, pairs map[string][]target) string {
-	key := ""
-	for _, b := range pairs[l.hold] {
-		if b.sameShop(l.claim.purchase) {
-			if key != "" {
-				return ""
-			}
-			key = b.key
-		}
+// lastResort gives the booked entry a leaver goes to if its own never comes: the only one remembered of its shop,
+// or, with none of its shop, the only one, where no other hold remembers it too.
+func lastResort(l leaver, pairs map[string][]target) string {
+	remembered := pairs[l.hold]
+	if slices.ContainsFunc(remembered, func(b target) bool { return b.sameShop(l.claim.purchase) }) {
+		remembered = slices.DeleteFunc(slices.Clone(remembered), func(b target) bool { return !b.sameShop(l.claim.purchase) })
 	}
-	if sharedPair(l.hold, key, pairs) {
+	if len(remembered) != 1 {
 		return ""
 	}
-	return key
-}
-
-// sharedPair says whether another hold remembers the entry too.
-func sharedPair(hold, key string, pairs map[string][]target) bool {
-	for other, remembered := range pairs {
-		if other != hold && slices.ContainsFunc(remembered, func(b target) bool { return b.key == key }) {
-			return true
+	for other, theirs := range pairs {
+		if other != l.hold && slices.ContainsFunc(theirs, func(b target) bool { return b.key == remembered[0].key }) {
+			return ""
 		}
 	}
-	return false
+	return remembered[0].key
 }
 
 func countExact(hold purchase, booked []target) (n int) {

@@ -332,16 +332,52 @@ func TestAHoldsReceiptsReachABookedEntryThatDiffersALittle(t *testing.T) {
 			read(t, s, id, pairHold, booked)
 			want := threeOn(t, s, holdOf(t, s))
 
+			// Its own booking may still come.
 			readAfter(t, s, id, 1, booked)
-			// Alike in amount alone, it is left for a better one until the wait is over.
-			if name == "another name" {
-				equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "final"))), 0)
-				equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 3)
-			}
-			readAfter(t, s, id, 17, booked)
+			readAfter(t, s, id, 7, booked)
+			equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 3)
+			readAfter(t, s, id, 8, booked)
 			equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
 		})
 	}
+}
+
+func TestAHoldDroppedBeforeItBooksLosesNothingToTheShopsOtherBooking(t *testing.T) {
+	t.Parallel()
+	for name, note := range map[string]string{"which has a note": "with Sam", "which has none": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			hold, other := meal("", "PDNG", 1000, "2026-03-01", "Dinner"), meal("other", "BOOK", 900, "2026-03-01", "Dinner")
+			own := meal("own", "BOOK", 1000, "2026-03-01", "Dinner")
+			read(t, s, id, hold)
+			read(t, s, id, hold, other)
+			want := threeOn(t, s, holdOf(t, s))
+			must(t, s.SetNote(t.Context(), holdOf(t, s).ID(), "birthday"))
+			must(t, s.SetNote(t.Context(), entryKeyed(t, s, "other").ID(), note))
+
+			readAfter(t, s, id, 1, other)
+			readAfter(t, s, id, 3, other, own)
+			readAfter(t, s, id, 17, other, own)
+			equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "own"))), want)
+			equal(t, attachmentOf(t, s, entryKeyed(t, s, "own")).Note, "birthday")
+			equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "other"))), 0)
+			equal(t, attachmentOf(t, s, entryKeyed(t, s, "other")).Note, note)
+		})
+	}
+}
+
+func TestAHoldsOwnBookingOnTheLastDayOfTheWaitStillWins(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	tipped := spent("tipped", "Harbour Grill", 2200, "Dinner")
+	read(t, s, id, pairHold)
+	read(t, s, id, pairHold, tipped)
+	want := threeOn(t, s, holdOf(t, s))
+
+	readAfter(t, s, id, 1, tipped)
+	readAfter(t, s, id, 8, tipped, pairBooked)
+	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
 }
 
 func TestAHoldsReceiptsAreNotGuessedOntoABookedEntryThatDiffersALittle(t *testing.T) {
