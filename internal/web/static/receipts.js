@@ -227,7 +227,7 @@
             refused(failure, 'Not removed.');
             return;
           }
-          kit.toast('That receipt was already removed.');
+          kit.toast('That receipt is no longer here.');
         }
         removing = false;
         const current = list[at];

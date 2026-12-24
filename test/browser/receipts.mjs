@@ -374,5 +374,22 @@ export default async function receipts(helpers) {
       // The wrong file and the eleventh are answered as refusals, which the browser writes down.
       await finished(page, ['400', '409', '415']);
     });
+
+    await check('receipts a Remove that finds nothing does not say who removed what', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer');
+      await unfold(page);
+      await see(page, 'Card slip');
+      // The server answers the same when it is the purchase that is gone.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) =>
+          options?.method === 'DELETE' ? new Response('{"code":"not-found"}', { status: 404 }) : send(url, options);
+      })()`);
+      await press(page, 'Remove');
+      await press(page, 'Remove');
+      await says(page, 'no longer here');
+      expect(!/already/i.test(await toastText(page)), `it reads “${await toastText(page)}”`);
+      await finished(page);
+    });
   });
 }
