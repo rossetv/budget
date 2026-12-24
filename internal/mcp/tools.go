@@ -227,6 +227,7 @@ type problem struct {
 	Field       string            `json:"field,omitempty"`
 	VisibleFrom model.Date        `json:"visibleFrom,omitempty"` // the first day this person may see
 	Message     string            `json:"message"`
+	Untrusted   *theirWords       `json:"untrusted,omitempty"`
 }
 
 // The codes the write tools add to the app's own.
@@ -317,7 +318,11 @@ func problemOf(err error) problem {
 	case errors.As(err, &no):
 		return problem{Code: no.code, Message: no.message}
 	case errors.As(err, &undelivered):
-		return problem{Code: model.ProblemUnavailable, Message: undelivered.said}
+		p := problem{Code: model.ProblemUnavailable, Message: undelivered.said}
+		if undelivered.theirs != "" {
+			p.Untrusted = &theirWords{undelivered.theirs}
+		}
+		return p
 	case errors.As(err, &many):
 		return problem{Code: ProblemTooMany, Message: many.what}
 	case errors.Is(err, model.ErrUnitsFixed):

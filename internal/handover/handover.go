@@ -10,21 +10,17 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 )
 
 const (
 	maxAnswer  = 8 << 10
 	maxHeaders = 64 << 10
-	maxName    = 255 // bytes, before percent-encoding
-	maxEnding  = 32  // a longer one is no file ending worth keeping
 )
 
 var (
@@ -122,7 +118,7 @@ func (c *Client) Send(ctx context.Context, link string, file []byte, name string
 	req.Header.Set("Expect", "100-continue")
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Upload-Token", code)
-	req.Header.Set("X-Drop-Name", url.PathEscape(cutName(name)))
+	req.Header.Set("X-Drop-Name", url.PathEscape(name))
 	if !since.IsZero() {
 		req.Header.Set("X-Drop-Since", since.UTC().Format(time.RFC3339))
 	}
@@ -172,21 +168,4 @@ type content struct {
 func (c *content) Read(p []byte) (int, error) {
 	c.sent.Store(true)
 	return c.file.Read(p)
-}
-
-// cutName shortens name to maxName bytes between two characters, keeping its ending.
-func cutName(name string) string {
-	name = strings.ToValidUTF8(name, "_")
-	if len(name) <= maxName {
-		return name
-	}
-	ending := path.Ext(name)
-	if len(ending) > maxEnding {
-		ending = ""
-	}
-	n := maxName - len(ending)
-	for !utf8.RuneStart(name[n]) {
-		n--
-	}
-	return name[:n] + ending
 }

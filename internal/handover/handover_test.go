@@ -37,12 +37,12 @@ func TestAFileArrivesWithTheHeadersOfTheHandover(t *testing.T) {
 		_, _ = io.WriteString(w, `{"id":7,"echo":"`+code+`"}`)
 	})
 	since := time.Date(2027, 3, 4, 13, 5, 6, 0, time.FixedZone("", 3600))
-	answer, err := c.Send(context.Background(), prefix+code, []byte("%PDF-1.4"), strings.Repeat("é", 200)+".pdf", since)
+	answer, err := c.Send(context.Background(), prefix+code, []byte("%PDF-1.4"), "Façade 100%.pdf", since)
 	if err != nil || strings.Contains(answer, code) || !strings.Contains(answer, `"id":7`) {
 		t.Fatalf("%q, %v", answer, err)
 	}
 	name, err := url.PathUnescape(got.Header.Get("X-Drop-Name"))
-	if err != nil || len(name) > 255 || !strings.HasSuffix(name, "é.pdf") || !strings.HasPrefix(name, "é") {
+	if err != nil || name != "Façade 100%.pdf" {
 		t.Errorf("name %q, %v", name, err)
 	}
 	if got.Host != "files.example.com" || got.URL.Path != "/drop" || got.Header.Get("X-Upload-Token") != code ||

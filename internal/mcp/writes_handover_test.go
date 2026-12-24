@@ -87,32 +87,55 @@ func TestAReceiptsStoredFileGoesToTheLinksAppUnderItsName(t *testing.T) {
 	}
 }
 
-func TestWhatDidNotArriveIsRefusedWithWhatToDo(t *testing.T) {
+// copyRefusal is what a refused copy says: its own words, and the other app's apart from them.
+type copyRefusal struct {
+	Error struct {
+		Message   string `json:"message"`
+		Untrusted struct {
+			Reason string `json:"reason"`
+		} `json:"untrusted"`
+	} `json:"error"`
+}
+
+func (h *home) refusal(cs *sdk.ClientSession, id string, receipt int64) (message, theirs string) {
+	h.t.Helper()
+	var r copyRefusal
+	if _, failed := call(h.t, cs, "copy_receipt_to_app", map[string]any{"purchase_id": id, "receipt_id": receipt, "link": otherApp + dropCode}, &r); !failed {
+		h.t.Fatal("not refused")
+	}
+	return r.Error.Message, r.Error.Untrusted.Reason
+}
+
+// tells fails unless message holds every one of want and none of never.
+func tells(t *testing.T, message string, want, never []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(message, w) {
+			t.Errorf("does not say %q: %s", w, message)
+		}
+	}
+	for _, n := range never {
+		if strings.Contains(message, n) {
+			t.Errorf("says %q: %s", n, message)
+		}
+	}
+}
+
+func TestARefusalGivesTheOtherAppsWordsApartAndNoNewLinkAfterAnUnclearCopy(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Harbour Bakery")
 	kept := h.keep(id, pdfOf(300), "Oven")
-	status, body := http.StatusGone, `{"error":"the link is over\u202e `+strings.Repeat("y", 2000)+`"}`
 	h.handing(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
+		w.WriteHeader(http.StatusGone)
+		_, _ = io.WriteString(w, `{"error":"the link is over `+strings.Repeat("y", 2000)+`"}`)
 	})
-	cs := h.claude(h.alex.Email)
-	said, refused := h.copied(cs, id, kept, otherApp+dropCode)
-	if !refused || !strings.Contains(said, "the link is over") || strings.Contains(said, "\u202e") || strings.Count(said, "y") > 3*maxText {
-		t.Errorf("a refusal: %v %s", refused, said)
+	message, theirs := h.refusal(h.claude(h.alex.Email), id, kept)
+	if !strings.HasPrefix(theirs, "the link is over") || len(theirs) > maxText {
+		t.Errorf("their words: %q", theirs)
 	}
-	status, body = http.StatusBadGateway, ""
-	if said, refused = h.copied(cs, id, kept, otherApp+dropCode); !refused || !strings.Contains(said, "Do not copy it again") {
-		t.Errorf("unclear: %v %s", refused, said)
-	}
-	if said, refused = h.copied(cs, id, kept, "https://else.example.com/drop#"+dropCode); !refused || !strings.Contains(said, "Nothing was sent") {
-		t.Errorf("a link elsewhere: %v %s", refused, said)
-	}
-	if said, refused = h.copied(cs, id, kept+1, otherApp+dropCode); !refused || !strings.Contains(said, "no receipt with that id") {
-		t.Errorf("no such receipt: %v %s", refused, said)
-	}
+	tells(t, message, []string{"If an earlier copy of this receipt ended unclear", "get no new link"}, []string{"the link is over"})
 }
 
 func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
@@ -120,58 +143,139 @@ func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
 	h := newHome(t)
 	id := h.idOf("Harbour Bakery")
 	kept := h.keep(id, pdfOf(300), "Oven")
-	stored := 0
+	stored, wait := 0, ""
 	h.handing(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		stored++
+		w.Header().Set("Retry-After", wait)
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = io.WriteString(w, `{"error":"The app did not answer\u202e `+dropCode+`"}`)
+		_, _ = io.WriteString(w, `{"error":"The app did not answer `+dropCode+`"}`)
 	})
-	said, failed := h.copied(h.claude(h.alex.Email), id, kept, otherApp+dropCode)
-	if !failed || stored != 1 || !strings.Contains(said, "not known whether") || !strings.Contains(said, "Do not copy it again now. Wait a minute, then look in that app. "+
-		"If the file is there, stop. If it is not, call once more with the same link") ||
-		!strings.Contains(said, "unclear too, or you cannot look, skip this receipt and report it") || !strings.Contains(said, "The app did not answer") {
-		t.Errorf("sent %d times, %v: %s", stored, failed, said)
+	cs := h.claude(h.alex.Email)
+	message, theirs := h.refusal(cs, id, kept)
+	if stored != 1 || theirs != "The app did not answer [code]" {
+		t.Errorf("sent %d times, their words %q", stored, theirs)
 	}
-	for _, never := range []string{"did not take", "Nothing was sent", "ask that app for a new", "\u202e", dropCode} {
-		if strings.Contains(said, never) {
-			t.Errorf("says %q: %s", never, said)
-		}
-	}
+	tells(t, message, []string{"not known whether", "Do not copy it again now: wait a minute and look in that app",
+		"Only if the file is not there, call once more with the same link", "unclear too", "skip this receipt and report it",
+		"refused as unknown, used or expired", "get no new link, look again"},
+		[]string{"did not take", "Nothing was sent", "ask that app for a new", "did not answer"})
+
+	wait = "900"
+	message, _ = h.refusal(cs, id, kept)
+	tells(t, message, []string{"wait 900 seconds and look", "once more with the same link"}, nil)
 }
 
-func TestTheWaitAnUnclearAnswerAsksForComesBeforeLooking(t *testing.T) {
+func TestWhatNeverLeftMayGoByTheSameLinkAgain(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Harbour Bakery")
 	kept := h.keep(id, pdfOf(300), "Oven")
-	wait := "30"
-	h.handing(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("Retry-After", wait)
-		w.WriteHeader(http.StatusServiceUnavailable)
-	})
-	cs := h.claude(h.alex.Email)
-	if said, _ := h.copied(cs, id, kept, otherApp+dropCode); !strings.Contains(said, "Wait 30 seconds, then look in that app") {
-		t.Errorf("a short wait: %s", said)
-	}
-	wait = "301"
-	if said, _ := h.copied(cs, id, kept, otherApp+dropCode); !strings.Contains(said, "301 seconds") || strings.Contains(said, "once more") {
-		t.Errorf("a long wait: %s", said)
+	h.handing(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	message, _ := h.refusal(h.claude(h.alex.Email), id, kept)
+	tells(t, message, []string{"Nothing was sent", "with the same link"}, []string{"new link", "new one"})
+	said, refused := h.copied(h.claude(h.alex.Email), id, kept, "https://else.example.com/drop#"+dropCode)
+	if !refused || !strings.Contains(said, "Nothing was sent") {
+		t.Errorf("a link elsewhere: %v %s", refused, said)
 	}
 }
 
-func TestAReceiptOfAPurchaseThePersonCannotSeeIsNotSentAndAnswersAsOneThatIsNot(t *testing.T) {
+func TestTheNameSentIsTheNameAnsweredAndFitsTheOtherApp(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	private := h.samsOwn()
-	kept := h.keep(private, pdfOf(300), "Surprise")
-	h.handing(func(http.ResponseWriter, *http.Request) { t.Error("sent") })
+	id := h.idOf("Harbour Bakery")
+	var sent string
+	h.handing(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ = url.PathUnescape(r.Header.Get("X-Drop-Name"))
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(w, `{"id":1}`)
+	})
 	cs := h.claude(h.alex.Email)
-	hidden, refused := h.copied(cs, private, kept, otherApp+dropCode)
-	never, _ := h.copied(cs, "no-such-purchase", kept, otherApp+dropCode)
-	if !refused || hidden != never || strings.Contains(hidden, "Surprise") {
-		t.Errorf("%s against %s", hidden, never)
+	// 80 characters of 4 bytes are more than a name may be.
+	long := strings.Repeat("\U0001D11E", 80)
+	for i, one := range []struct{ kept, want string }{
+		{".", "Receipt.pdf"},
+		{". . Oven", "Oven.pdf"},
+		{long, strings.Repeat("\U0001D11E", 62) + ".pdf"},
+	} {
+		var out receiptCopied
+		kept := h.keep(id, pdfOf(300+i), one.kept)
+		if _, failed := call(t, cs, "copy_receipt_to_app", map[string]any{"purchase_id": id, "receipt_id": kept, "link": otherApp + dropCode}, &out); failed {
+			t.Fatalf("%q was refused", one.kept)
+		}
+		if sent != one.want || out.Untrusted.Name != one.want {
+			t.Errorf("%q: sent %q, answered %q, want %q", one.kept, sent, out.Untrusted.Name, one.want)
+		}
+	}
+}
+
+func TestAReceiptThatIsNotThePersonsToSeeAnswersAsOneThatIsNotThereAndNothingIsSent(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	conn, err := h.store.Ledger(t.Context())
+	h.must(err)
+	// read takes a new statement of the shared account, with only these pending purchases on it.
+	read := func(after time.Duration, pending ...model.Entry) {
+		t.Helper()
+		l, err := h.store.Ledger(t.Context())
+		h.must(err)
+		h.must(noKeys(h.store.SaveRead(t.Context(), model.Read{Connection: conn.Connections[0].ID, At: noon.Add(after), Accounts: []model.AccountRead{{
+			Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 50000}, Entries: pending,
+		}}})))
+	}
+	// gone keeps a receipt on a pending purchase, which then leaves the statement unbooked.
+	gone := func(after time.Duration, shopName string, file []byte) (string, int64) {
+		t.Helper()
+		e := shop(bought("2027-05-04", "3333", model.Cents(len(file))), shopName)
+		e.Status = model.StatusPending
+		read(after, e)
+		id := h.idOf(shopName)
+		kept := h.keep(id, file, shopName)
+		read(after + time.Second)
+		return id, kept
+	}
+	asideID, aside := gone(-7*time.Minute, "Old Hold", pdfOf(301))
+	read(15 * 24 * time.Hour)
+	waitingID, waiting := gone(15*24*time.Hour+time.Minute, "New Hold", pdfOf(302))
+
+	mine := h.idOf("Harbour Bakery")
+	removed := h.keep(mine, pdfOf(303), "Removed")
+	h.must(h.store.DeleteReceipt(t.Context(), mine, removed))
+	private := h.samsOwn()
+	surprise := h.keep(private, pdfOf(304), "Surprise")
+	old := h.idOf("Winter Market")
+	before := h.keep(old, pdfOf(305), "Before Sam joined")
+
+	h.handing(func(http.ResponseWriter, *http.Request) { t.Error("sent") })
+	ask := func(cs *sdk.ClientSession, id string, receipt int64) string {
+		t.Helper()
+		said, refused := h.copied(cs, id, receipt, otherApp+dropCode)
+		if !refused {
+			t.Errorf("copied: %s", said)
+		}
+		return said
+	}
+	alex, sam := h.claude(h.alex.Email), h.claude(h.sam.Email)
+	never := ask(alex, "no-such-purchase", 1)
+	for name, one := range map[string]struct {
+		id      string
+		receipt int64
+	}{
+		"waiting for its purchase":             {waitingID, waiting},
+		"waiting, under a purchase one sees":   {mine, waiting},
+		"set aside":                            {asideID, aside},
+		"set aside, under a purchase one sees": {mine, aside},
+		"another's private purchase":           {private, surprise},
+		"private, under a purchase one sees":   {mine, surprise},
+		"removed":                              {mine, removed},
+		"never made":                           {mine, 12345},
+	} {
+		if said := ask(alex, one.id, one.receipt); said != never {
+			t.Errorf("%s: %s, not %s", name, said, never)
+		}
+	}
+	if said, unknown := ask(sam, old, before), ask(sam, "no-such-purchase", before); said != unknown {
+		t.Errorf("before the look-back: %s, not %s", said, unknown)
 	}
 }
 
