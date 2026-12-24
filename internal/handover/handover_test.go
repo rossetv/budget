@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -60,34 +61,33 @@ func TestEachAnswerEndsAsTakenRefusedOrUnclearAfterOneSend(t *testing.T) {
 		}
 	}
 	for name, one := range map[string]struct {
-		app    http.HandlerFunc
-		want   error
-		reason string
+		app  http.HandlerFunc
+		want error // *Refused or *Unclear, with the words that came back
 	}{
 		"a refusal before the file": {func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":"no such link `+code+`"}`)
-		}, nil, "no such link [code]"},
-		"a 5xx with words": {answers(503, `{"error":"busy"}`), nil, "busy"},
-		"a bare 5xx":       {answers(502, "<html>"), ErrUnclear, ""},
-		"a page in place":  {answers(200, "<html>"), ErrUnclear, ""},
+		}, &Refused{"no such link [code]"}},
+		"a 5xx with words": {answers(503, `{"error":"busy `+code+`"}`), &Unclear{"busy [code]"}},
+		"a bare 5xx":       {answers(502, "<html>"), &Unclear{}},
+		"a page in place":  {answers(200, "<html>"), &Unclear{}},
 		"a broken connection": {func(_ http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			panic(http.ErrAbortHandler)
-		}, ErrUnclear, ""},
+		}, &Unclear{}},
+		"a 5xx before the file": {func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":"busy"}`)
+		}, ErrNotSent},
 		"a redirect": {func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
-		}, nil, ""},
+		}, &Refused{}},
 	} {
 		var calls atomic.Int32
 		c := to(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); one.app(w, r) })
 		_, err := c.Send(context.Background(), prefix+code, []byte("file"), "a.pdf", time.Time{})
-		var refused *Refused
-		switch {
-		case one.want != nil && !errors.Is(err, one.want):
-			t.Errorf("%s: %v", name, err)
-		case one.want == nil && (!errors.As(err, &refused) || refused.Reason != one.reason):
-			t.Errorf("%s: %v %+v", name, err, refused)
+		if !reflect.DeepEqual(err, one.want) {
+			t.Errorf("%s: %#v, want %#v", name, err, one.want)
 		}
 		if calls.Load() != 1 {
 			t.Errorf("%s: asked %d times", name, calls.Load())

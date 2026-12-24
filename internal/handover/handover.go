@@ -31,8 +31,6 @@ var (
 	ErrLink = errors.New("not a link of a listed app")
 	// ErrNotSent means none of the file left: the app was not reached or did not answer as one that takes it.
 	ErrNotSent = errors.New("the app was not reached")
-	// ErrUnclear means the file went out and it is not known whether the app took it.
-	ErrUnclear = errors.New("the app may have taken the file")
 )
 
 // Refused is an app's answer that it did not take the file.
@@ -41,6 +39,13 @@ type Refused struct {
 }
 
 func (*Refused) Error() string { return "the app did not take the file" }
+
+// Unclear means the file went out and it is not known whether the app took it.
+type Unclear struct {
+	Reason string // the words that came back, empty when there were none
+}
+
+func (*Unclear) Error() string { return "the app may have taken the file" }
 
 var codeForm = regexp.MustCompile(`^[A-Za-z0-9_-]{20,128}$`)
 
@@ -95,7 +100,7 @@ func (c *Client) split(link string) (prefix, code string, ok bool) {
 }
 
 // Send posts file to link, once, and gives the app's own JSON answer when it took it. since is left out when
-// zero. An error is ErrLink, ErrNotSent, ErrUnclear or a *Refused, and none holds the link's code.
+// zero. An error is ErrLink, ErrNotSent, an *Unclear or a *Refused, and none holds the link's code.
 func (c *Client) Send(ctx context.Context, link string, file []byte, name string, since time.Time) (string, error) {
 	prefix, code, ok := c.split(link)
 	if !ok {
@@ -122,7 +127,7 @@ func (c *Client) Send(ctx context.Context, link string, file []byte, name string
 	res, err := c.transport.RoundTrip(req)
 	if err != nil {
 		if sent.Load() {
-			return "", ErrUnclear
+			return "", &Unclear{}
 		}
 		return "", ErrNotSent
 	}
@@ -140,14 +145,15 @@ func (c *Client) Send(ctx context.Context, link string, file []byte, name string
 	}
 	var reason string
 	_ = json.Unmarshal(said, &reason) // no reason is one of the answers
-	// A bare 5xx may come from something in front of an app still at work.
-	if res.StatusCode/100 == 2 || res.StatusCode >= 500 && reason == "" {
+	reason = strings.ReplaceAll(reason, code, "[code]")
+	// A 5xx, whatever its words, may come from something in front of an app that has the file.
+	if res.StatusCode/100 == 2 || res.StatusCode >= 500 {
 		if !sent.Load() {
 			return "", ErrNotSent
 		}
-		return "", ErrUnclear
+		return "", &Unclear{Reason: reason}
 	}
-	return "", &Refused{Reason: strings.ReplaceAll(reason, code, "[code]")}
+	return "", &Refused{Reason: reason}
 }
 
 // content is a file on its way out. It notes when the first of it is asked for, since from then on the app may

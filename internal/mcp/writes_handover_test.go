@@ -115,6 +115,30 @@ func TestWhatDidNotArriveIsRefusedWithWhatToDo(t *testing.T) {
 	}
 }
 
+func TestAFileTheAppMayHaveKeptIsNeverToldAsNotTaken(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Harbour Bakery")
+	kept := h.keep(id, pdfOf(300), "Oven")
+	stored := 0
+	h.handing(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		stored++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"error":"The app did not answer\u202e `+dropCode+`"}`)
+	})
+	said, failed := h.copied(h.claude(h.alex.Email), id, kept, otherApp+dropCode)
+	if !failed || stored != 1 || !strings.Contains(said, "not known whether") || !strings.Contains(said, "Do not copy it again") ||
+		!strings.Contains(said, "The app did not answer") {
+		t.Errorf("sent %d times, %v: %s", stored, failed, said)
+	}
+	for _, never := range []string{"did not take", "Nothing was sent", "ask that app for a new", "\u202e", dropCode} {
+		if strings.Contains(said, never) {
+			t.Errorf("says %q: %s", never, said)
+		}
+	}
+}
+
 func TestAReceiptOfAPurchaseThePersonCannotSeeIsNotSentAndAnswersAsOneThatIsNot(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
