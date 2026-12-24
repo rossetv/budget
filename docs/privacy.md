@@ -19,6 +19,9 @@ A receipt is stored with its name, when it was added, who added it and whether i
 the purchase sees its name, the day, and who added it, or Claude in their place. A PDF added in the app is named
 after its file.
 
+A note or receipt that found no booked purchase stays in the database and in its daily copies, where the app neither
+shows it nor lets you remove it.
+
 Whoever holds a link Claude made for a receipt can add one file to that purchase, for 15 minutes. They learn the
 purchase's id, how many receipts it holds, and the id, name and kind of the one that holds their file, and nothing
 else.
