@@ -1847,6 +1847,8 @@
     if (goal.dormant || goal.purchaseHidden) return;
     let already = goal.state === 'bought';
     let chosen = goal.purchase;
+    // "No purchase" pressed: a goal can show none and still be tied to a pending one the bank has dropped.
+    let none = false;
     let list = null;
     let shown = PAGE;
     const box = h('.gl-pick');
@@ -1858,6 +1860,8 @@
     let back = released() || h('span', { hidden: true });
     const form = h('form.gl-buy', { novalidate: true, 'data-goal': id }, back, box, go);
     form.addEventListener('change', (e) => (chosen = e.target.value));
+    // Pressing the choice already made is no change.
+    form.addEventListener('click', (e) => e.target.name === 'purchase' && (none = !e.target.value));
 
     function draw() {
       // The one it has comes first, then the newest.
@@ -1909,7 +1913,7 @@
       const now = G.goal(id);
       if (!now) return gone();
       if (now.purchaseHidden) return open(id);
-      if (chosen === goal.purchase) chosen = now.purchase;
+      if (chosen === goal.purchase && !none) chosen = now.purchase;
       goal = now;
       already = goal.state === 'bought';
       go.firstChild.textContent = already ? 'Save' : 'Bought';
@@ -1927,7 +1931,7 @@
       'bought',
       () => {
         // Nothing is said of a purchase before the list is here to say it from.
-        if (already && (!list || chosen === goal.purchase)) return void open(id);
+        if (already && (!list || (chosen === goal.purchase && !none))) return void open(id);
         return ['PUT', `/${id}/bought`, { purchase: chosen || null, was: boughtWas(goal) }];
       },
       {

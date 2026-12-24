@@ -1215,6 +1215,33 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    // Where the bank has dropped a pending purchase the goal names none, though the server still ties it to one.
+    await check('goals No purchase pressed on a bought goal that shows none is sent, and Save alone sends nothing', async () => {
+      const page = await goalsPage(dev);
+      const washing = await named(dev, 'Washing machine');
+      await elsewhere(page, 'PUT', `/api/goals/${washing.id}/bought`, { purchase: null });
+      await page.run('budget.goals.load()');
+      await openGoal(page, washing);
+      await page.run('sent_.length = 0');
+      const sent = async () => (await writes(page)).filter(([, path]) => path.endsWith('/bought'));
+      const save = async (pick) => {
+        await press(page, action('purchase'), 'Pick');
+        await sheetWith(page, '.gl-pick input');
+        if (pick) await press(page, PURCHASES, 'No purchase');
+        await press(page, SUBMIT, 'Save');
+        await sheetWith(page, '.gl-bought b');
+        await page.settled();
+      };
+      await save(false);
+      expect((await sent()).length === 0, 'saving with nothing changed sent something');
+      await save(true);
+      const [one, ...more] = await sent();
+      expect(one && !more.length && one[2].purchase === null, `it sent ${JSON.stringify(await sent())}`);
+      await finished(page);
+    });
+  });
+
   // ---- saves that fail, and answers that are lost
 
   // Not saved is said once the server has answered so; without an answer it is Not confirmed.
