@@ -32,6 +32,7 @@ type shopping struct {
 	*app
 	t           *testing.T
 	sign        *devaccess.Access
+	dir         string
 	samID       int64
 	recent, old string
 	tokens      []string // of every link made, none of which may be logged
@@ -41,6 +42,7 @@ func newShopping(t *testing.T) *shopping {
 	t.Helper()
 	s := &shopping{t: t, sign: signIn(t)}
 	dir := t.TempDir()
+	s.dir = dir
 	withStore(t, dir, func(ctx context.Context, st *store.Store) error {
 		if _, err := st.Claim(ctx, alex); err != nil {
 			return err
@@ -100,8 +102,6 @@ func (s *shopping) proof(email string, part access.Part) string {
 }
 
 type linkAnswer struct {
-	HasReceipt   bool   `json:"has_receipt"`
-	ReceiptKind  string `json:"receipt_kind"`
 	URL          string `json:"url"`
 	ExpiresAt    string `json:"expires_at"`
 	Instructions string `json:"instructions"`
@@ -134,9 +134,11 @@ type dropped struct {
 	header http.Header
 	body   string
 	// What a 200 holds.
-	PurchaseID string `json:"purchase_id"`
-	Replaced   bool   `json:"replaced"`
-	Kind       string `json:"kind"`
+	PurchaseID   string `json:"purchase_id"`
+	ReceiptID    int64  `json:"receipt_id"`
+	Kind         string `json:"kind"`
+	AlreadyThere bool   `json:"already_there"`
+	Receipts     int    `json:"receipts"`
 	// What anything else holds.
 	Error string `json:"error"`
 }
@@ -180,14 +182,29 @@ func (s *shopping) want(address string, file []byte, contentType string, status 
 	return d
 }
 
-// stored is the receipt as the page is given it, empty while there is none.
-func (s *shopping) stored(purchase string) string {
+// receipts gives what the purchase holds, oldest first, read from beside the running app.
+func (s *shopping) receipts(purchase string) (all []model.StoredReceipt) {
 	s.t.Helper()
-	status, body := send(s.t, "GET", s.site+"/api/purchases/"+purchase+"/receipt", s.proof(alex, access.Site), "")
-	if status != http.StatusOK {
+	withStore(s.t, s.dir, func(ctx context.Context, st *store.Store) (err error) {
+		all, err = st.ListReceipts(ctx, purchase)
+		return err
+	})
+	return all
+}
+
+// stored is the image of the newest receipt, empty while there is none.
+func (s *shopping) stored(purchase string) (image string) {
+	s.t.Helper()
+	all := s.receipts(purchase)
+	if len(all) == 0 {
 		return ""
 	}
-	return body
+	withStore(s.t, s.dir, func(ctx context.Context, st *store.Store) error {
+		_, got, err := st.GetReceipt(ctx, purchase, all[len(all)-1].ID)
+		image = string(got)
+		return err
+	})
+	return image
 }
 
 func (s *shopping) asAdmin(method, path, body string) {
@@ -218,28 +235,29 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 	if ends, err := time.Parse(time.RFC3339, made.ExpiresAt); err != nil || time.Until(ends) > 15*time.Minute || time.Until(ends) < 14*time.Minute {
 		t.Errorf("it expires at %q", made.ExpiresAt)
 	}
-	if made.HasReceipt || !strings.Contains(made.Instructions, "-H 'X-Upload-Token: "+s.tokens[0]+"' --data-binary @FILE 'https://budget.example.test/drop' ") || !strings.Contains(made.Instructions, "add budget.example.test under") {
+	if !strings.Contains(made.Instructions, "-H 'X-Upload-Token: "+s.tokens[0]+"' --data-binary @FILE 'https://budget.example.test/drop' ") || !strings.Contains(made.Instructions, "add budget.example.test under") {
 		t.Errorf("made: %+v", made)
 	}
-	if got := s.want(first, []byte(pdfFile), "", http.StatusOK, ""); got.body != fmt.Sprintf(`{"purchase_id":%q,"replaced":false,"kind":"pdf"}`+"\n", s.recent) {
+	got := s.want(first, []byte(pdfFile), "", http.StatusOK, "")
+	if got.PurchaseID != s.recent || got.ReceiptID == 0 || got.Kind != "pdf" || got.AlreadyThere || got.Receipts != 1 {
 		t.Errorf("the answer is %s", got.body)
 	}
 	if got := s.stored(s.recent); got != pdfFile {
-		t.Errorf("the purchase has the receipt %q", got)
+		t.Error("the purchase has another receipt")
 	}
-	again := s.want(first, photoOf(t, 20, 20), "", http.StatusNotFound, newLink)
+	if all := s.receipts(s.recent); len(all) != 1 || all[0].By != s.samID || all[0].Via != model.ReceiptViaClaude {
+		t.Errorf("it is kept as %+v", all)
+	}
+	other := s.want(first, photoOf(t, 20, 20), "", http.StatusNotFound, newLink)
 	unknown := s.want(s.site+"/drop#"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
-	if again.body != unknown.body {
-		t.Errorf("a used link says %s, an unknown one %s", again.body, unknown.body)
+	if other.body != unknown.body {
+		t.Errorf("a used link says %s, an unknown one %s", other.body, unknown.body)
 	}
 
-	second, made := s.link(alex, s.recent)
-	if !made.HasReceipt || made.ReceiptKind != "pdf" || !strings.HasPrefix(made.Instructions, "This purchase already has a receipt") {
-		t.Errorf("a link for a purchase with a receipt: %+v", made)
-	}
+	second, _ := s.link(alex, s.recent)
 	// What curl and a mail program may say of the file counts for nothing.
-	if got := s.want(second, photoOf(t, 2000, 1000), "application/x-www-form-urlencoded", http.StatusOK, ""); !got.Replaced || got.Kind != "photo" {
-		t.Errorf("replacing: %s", got.body)
+	if got := s.want(second, photoOf(t, 2000, 1000), "application/x-www-form-urlencoded", http.StatusOK, ""); got.AlreadyThere || got.Receipts != 2 || got.Kind != "photo" {
+		t.Errorf("adding a second: %s", got.body)
 	}
 	if size, err := jpeg.DecodeConfig(strings.NewReader(s.stored(s.recent))); err != nil || size.Width != 1600 {
 		t.Errorf("the photo was not redrawn: %+v %v", size, err)
@@ -288,7 +306,7 @@ func TestARefusedFileLeavesTheLinkForTheRightOne(t *testing.T) {
 	}
 	s.want(address, photoOf(t, 20, 20), "", http.StatusNotFound, newLink)
 	if got := s.stored(s.recent); got != pdfFile {
-		t.Error("a spent link replaced the receipt")
+		t.Error("a spent link added a receipt")
 	}
 }
 
@@ -302,12 +320,13 @@ func TestOfManyUploadsAtOnceOverOneLinkOneIsAttached(t *testing.T) {
 		wait.Go(func() { answers[i] = post(t, address, file, "") })
 	}
 	wait.Wait()
-	attached := 0
+	added := 0
 	for _, d := range answers {
 		switch d.status {
 		case http.StatusOK:
-			attached++
-		case http.StatusNotFound:
+			if !d.AlreadyThere {
+				added++
+			}
 		case http.StatusTooManyRequests:
 			if d.header.Get("Retry-After") == "" {
 				t.Error("a 429 does not say how long to wait")
@@ -316,77 +335,70 @@ func TestOfManyUploadsAtOnceOverOneLinkOneIsAttached(t *testing.T) {
 			t.Errorf("got %d %s", d.status, d.body)
 		}
 	}
-	if attached != 1 {
-		t.Errorf("%d uploads were attached", attached)
+	if added != 1 || len(s.receipts(s.recent)) != 1 {
+		t.Errorf("%d uploads were added", added)
 	}
 }
 
-const newerThere = "The purchase got another receipt since this link was made, so nothing was replaced. Skip this one and report it."
-
-// putReceipt adds one on the page, as this person.
-func (s *shopping) putReceipt(email, purchase, file string) {
-	s.t.Helper()
-	req, err := http.NewRequestWithContext(s.t.Context(), http.MethodPut, s.site+"/api/purchases/"+purchase+"/receipt", strings.NewReader(file))
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	req.Header.Set(access.Header, s.proof(email, access.Site))
-	req.Header.Set("Content-Type", "application/pdf")
-	resp, err := client.Do(req)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		s.t.Fatalf("the page's receipt was answered %d", resp.StatusCode)
-	}
-}
-
-func TestALinkNeverReplacesAReceiptItsMakerWasNotToldOf(t *testing.T) {
+func TestALostAnswerNeverMakesASecondReceipt(t *testing.T) {
 	s := newShopping(t)
-	pdf := func(name string) string { return "%PDF-1.4\n" + name + "\n%%EOF\n" }
-	blank, _ := s.link(sam, s.recent)
-	s.putReceipt(alex, s.recent, pdf("by hand"))
-	s.want(blank, []byte(pdf("late")), "", http.StatusConflict, newerThere)
-	if got := s.stored(s.recent); got != pdf("by hand") {
-		t.Errorf("the purchase has %q", got)
+	file := photoOf(t, 2000, 1000)
+	link, _ := s.link(sam, s.recent)
+	first := s.want(link, file, "", http.StatusOK, "")
+	same := s.want(link, file, "", http.StatusOK, "")
+	anew, _ := s.link(sam, s.recent)
+	for _, d := range []dropped{same, s.want(anew, file, "", http.StatusOK, "")} {
+		if !d.AlreadyThere || d.ReceiptID != first.ReceiptID || d.Receipts != 1 {
+			t.Errorf("sent again: %s", d.body)
+		}
 	}
-	s.want(blank, []byte(pdf("late")), "", http.StatusNotFound, newLink)
 
-	told, made := s.link(sam, s.recent)
-	s.putReceipt(alex, s.recent, pdf("by hand, again"))
-	if s.want(told, []byte(pdf("late")), "", http.StatusConflict, newerThere); !made.HasReceipt || s.stored(s.recent) != pdf("by hand, again") {
-		t.Errorf("told of a receipt %v, the purchase has %q", made.HasReceipt, s.stored(s.recent))
+	withStore(t, s.dir, func(ctx context.Context, st *store.Store) error {
+		return st.DeleteReceipt(ctx, s.recent, first.ReceiptID)
+	})
+	for _, used := range []string{link, anew} {
+		s.want(used, file, "", http.StatusGone, "nothing was added")
 	}
-	told, _ = s.link(sam, s.recent)
-	if got := s.want(told, []byte(pdf("wanted")), "", http.StatusOK, ""); !got.Replaced {
-		t.Errorf("the one it was told of: %s", got.body)
+	if got := s.receipts(s.recent); len(got) != 0 {
+		t.Errorf("a used link added it again: %+v", got)
 	}
 }
 
-func TestOfTwoLinksForOnePurchaseUsedAtOnceTheSecondReplacesNothing(t *testing.T) {
+func TestTwoLinksForOnePurchaseUsedAtOnceBothAdd(t *testing.T) {
 	s := newShopping(t)
-	for round := range 20 {
-		var links [2]string
-		links[0], _ = s.link(alex, s.recent)
-		links[1], _ = s.link(sam, s.recent)
-		files := [2]string{fmt.Sprintf("%%PDF-1.4\nalex %d\n%%%%EOF\n", round), fmt.Sprintf("%%PDF-1.4\nsam %d\n%%%%EOF\n", round)}
-		var answers [2]dropped
-		var wait sync.WaitGroup
-		for i := range links {
-			wait.Go(func() { answers[i] = post(t, links[i], []byte(files[i]), "") })
+	var links [2]string
+	links[0], _ = s.link(alex, s.recent)
+	links[1], _ = s.link(sam, s.recent)
+	var wait sync.WaitGroup
+	for i := range links {
+		wait.Go(func() {
+			if got := post(t, links[i], fmt.Appendf(nil, "%%PDF-1.4\n%d\n%%%%EOF\n", i), ""); got.status != http.StatusOK {
+				t.Errorf("got %d %s", got.status, got.body)
+			}
+		})
+	}
+	wait.Wait()
+	if got := s.receipts(s.recent); len(got) != 2 {
+		t.Errorf("the purchase has %+v", got)
+	}
+}
+
+func TestAFullPurchaseRefusesAReceiptOverALinkButKnowsItsOwn(t *testing.T) {
+	s := newShopping(t)
+	held := func(i int) []byte { return fmt.Appendf(nil, "%%PDF-1.4\n%d\n%%%%EOF\n", i) }
+	withStore(t, s.dir, func(ctx context.Context, st *store.Store) error {
+		for i := range model.MaxReceipts {
+			if _, _, err := st.AddReceipt(ctx, s.recent, model.NewReceipt{Image: held(i), Sent: held(i)}); err != nil {
+				return err
+			}
 		}
-		wait.Wait()
-		won := 0
-		if answers[1].status == http.StatusOK {
-			won = 1
-		}
-		if answers[won].status != http.StatusOK || answers[won].Replaced || answers[1-won].status != http.StatusConflict || s.stored(s.recent) != files[won] {
-			t.Fatalf("round %d: %d %s and %d %s", round, answers[0].status, answers[0].body, answers[1].status, answers[1].body)
-		}
-		if status, _ := send(t, "DELETE", s.site+"/api/purchases/"+s.recent+"/receipt", s.proof(alex, access.Site), ""); status != http.StatusNoContent {
-			t.Fatalf("removing it gave %d", status)
-		}
+		return nil
+	})
+	link, _ := s.link(sam, s.recent)
+	s.want(link, []byte(pdfFile), "", http.StatusConflict, "already holds 10 receipts")
+	link, _ = s.link(sam, s.recent)
+	if got := s.want(link, held(3), "", http.StatusOK, ""); !got.AlreadyThere || got.Receipts != model.MaxReceipts {
+		t.Errorf("one of its own: %s", got.body)
 	}
 }
 
@@ -394,13 +406,18 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	s := newShopping(t)
 	outOfSight, _ := s.link(sam, s.old)
 	stillSeen, _ := s.link(sam, s.recent)
+	used, _ := s.link(sam, s.old)
+	s.want(used, []byte(pdfFile), "", http.StatusOK, "")
 	s.asAdmin("PATCH", fmt.Sprintf("/api/people/%d", s.samID), `{"lookBack":"1m"}`)
 	unknown := s.want(s.site+"/drop#"+strings.Repeat("A", 43), []byte(pdfFile), "", http.StatusNotFound, newLink)
 	if got := s.want(outOfSight, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
 		t.Errorf("past the look-back it says %s", got.body)
 	}
-	if got := s.stored(s.old); got != "" {
-		t.Error("a purchase out of sight was given a receipt")
+	if got := s.want(used, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
+		t.Errorf("sent again past the look-back it says %s", got.body)
+	}
+	if got := s.receipts(s.old); len(got) != 1 {
+		t.Errorf("a purchase out of sight was given a receipt: %+v", got)
 	}
 	s.want(stillSeen, []byte(pdfFile), "", http.StatusOK, "")
 
@@ -410,7 +427,7 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 		t.Errorf("once its maker is removed it says %s", got.body)
 	}
 	if got := s.stored(s.recent); got != pdfFile {
-		t.Error("the link of somebody removed replaced the receipt")
+		t.Error("the link of somebody removed added a receipt")
 	}
 }
 
