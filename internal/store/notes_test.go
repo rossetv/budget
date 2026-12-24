@@ -194,3 +194,18 @@ func TestAPrivateRowTakesANoteAndAReceiptButIsNotExcluded(t *testing.T) {
 	equal(t, newestImage(t, s, private), "one")
 	must(t, s.DeleteReceipt(ctx, private.ID(), r.ID))
 }
+
+func TestAReceiptsNameKeepsNoCharacterThatIsNotSeen(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	e := onlyEntry(t, s)
+	for i, c := range []struct{ name, kept string }{
+		{"Till\u202e\u200b slip", "Till slip"},
+		{"\u200b\u2066\ufeff", "Receipt"},
+	} {
+		r, _, err := s.AddReceipt(t.Context(), e.ID(), model.NewReceipt{Image: []byte{byte(i)}, Name: c.name})
+		must(t, err)
+		equal(t, r.Name, c.kept)
+	}
+}

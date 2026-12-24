@@ -219,7 +219,7 @@ const maxReceiptName = 80
 // receiptName is the name kept: it goes on the page and into the name of a download.
 func receiptName(name, kind string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
