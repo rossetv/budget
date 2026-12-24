@@ -84,17 +84,25 @@ func (a *app) ReplaceReceipt(_ context.Context, purchase, _ string, data []byte)
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	address, _, err := a.links.Make(1, purchase, "")
+	way, _, err := a.links.Make(1, purchase, "")
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	return address
+	return way.URL
 }
 
 // want posts and gives the wait the answer asks for.
 func (a *app) want(address, body string, status int, says string) (wait string) {
 	a.t.Helper()
-	resp, err := http.Post(a.url+address, "", strings.NewReader(body))
+	address, token, _ := strings.Cut(address, "#")
+	req, err := http.NewRequest(http.MethodPost, a.url+address, strings.NewReader(body))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set(header, token)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -139,7 +147,7 @@ func TestANewLinkTakesThePlaceOfTheSamePersonsIdleOneForThePurchase(t *testing.T
 	}
 	newer := a.link("p")
 	a.want(older, pdf, http.StatusNotFound, "create_receipt_link")
-	for _, still := range []string{newer, others, theirs} {
+	for _, still := range []string{newer, others, theirs.URL} {
 		a.want(still, pdf, http.StatusOK, "")
 	}
 
@@ -179,7 +187,7 @@ func TestASlowSenderSoonGivesItsPlaceBack(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	_, _ = io.WriteString(conn, "POST "+slow+" HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n%PDF-")
+	_, _ = io.WriteString(conn, "POST /drop HTTP/1.1\r\nHost: x\r\nX-Upload-Token: "+strings.TrimPrefix(slow, "/drop#")+"\r\nContent-Length: 1000\r\n\r\n%PDF-")
 	answer, _ := io.ReadAll(conn)
 	if !strings.HasPrefix(string(answer), "HTTP/1.1 408 ") || !strings.Contains(string(answer), "the same link") {
 		t.Errorf("the slow sender got %q", answer)
@@ -230,7 +238,7 @@ func TestAFailureInsideIsToldAsOneAndKeepsTheLinkAndItsPlace(t *testing.T) {
 		t.Errorf("%d uploads still hold a place", a.links.running)
 	}
 	http.DefaultClient.CloseIdleConnections()
-	if log := a.log.String(); !strings.Contains(log, "the disk is full") || strings.Contains(log, "secret") || strings.Contains(log, strings.TrimPrefix(link, path)) {
+	if log := a.log.String(); !strings.Contains(log, "the disk is full") || strings.Contains(log, "secret") || strings.Contains(log, strings.TrimPrefix(link, "/drop#")) {
 		t.Errorf("the log is\n%s", log)
 	}
 }
