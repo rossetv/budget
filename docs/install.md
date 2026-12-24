@@ -1,6 +1,6 @@
 # Install
 
-![You and Claude reach budget through Cloudflare Access and your proxy, a receipt over a one-time link with no sign-in; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it sends alerts through push services and keeps everything in /data](how-it-fits.svg)
+![You and Claude reach budget through Cloudflare Access and your proxy, a receipt over a one-time link with no sign-in; budget reads the banks through Enable Banking, exchange rates from the National Bank of Kazakhstan and, if you want them, share prices from Alpha Vantage; it sends alerts through push services and, when you ask Claude, a receipt straight to one of your other apps over a one-time link, if you set that up; it keeps everything in /data](how-it-fits.svg)
 
 You need a server with Docker, a domain on Cloudflare and an [Enable Banking](https://enablebanking.com) account.
 
