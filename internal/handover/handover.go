@@ -116,6 +116,8 @@ func (c *Client) Send(ctx context.Context, link string, file []byte, name string
 	req.ContentLength = int64(len(file))
 	// The app can refuse the link before the file goes out.
 	req.Header.Set("Expect", "100-continue")
+	// Without it the file follows an early refusal that does not say "Connection: close".
+	req.Close = true
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Upload-Token", code)
 	req.Header.Set("X-Drop-Name", url.PathEscape(name))

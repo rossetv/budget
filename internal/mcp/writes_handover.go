@@ -60,6 +60,9 @@ type theirWords struct {
 // noCopy answers for every receipt the person may not see as for one that is not there.
 var noCopy = withNext{model.ErrNotFound, "Nothing was sent: there is no such receipt to copy. Look for the purchase once in a list (a pending purchase gets a new id once it is booked) and at get_purchase for its receipts' ids; if it is not there, report that the receipt was not copied."}
 
+// afterUnclear keeps a later failure from undoing an unclear copy.
+const afterUnclear = " If an earlier copy of this receipt ended unclear, get no new link and say that it is not known whether the other app has it."
+
 // mayHaveArrived says how to find out what became of a file that went out.
 func mayHaveArrived(asked int) string {
 	wait := "a minute"
@@ -96,9 +99,9 @@ func (t *tools) copyReceipt(ctx context.Context, in copyIn) (_ any, _ string, er
 	var unclear *handover.Unclear
 	switch {
 	case errors.Is(err, handover.ErrLink):
-		return nil, "", badInput{"link", "Nothing was sent: the link must be a whole one-time link that begins with " + strings.Join(t.handover.Prefixes(), " or ") + ". Ask that app for one; if this app is not among them, report that the receipt cannot be copied there."}
+		return nil, "", badInput{"link", "Nothing was sent: the link must be a whole one-time link that begins with " + strings.Join(t.handover.Prefixes(), " or ") + ". Ask that app for one; if this app is not among them, report that the receipt cannot be copied there." + afterUnclear}
 	case errors.Is(err, handover.ErrNotSent):
-		return nil, "", notTaken{said: "Nothing was sent: the other app was not reached or not ready. Wait a minute and call once more with the same link; if that fails too, report that the receipt was not copied."}
+		return nil, "", notTaken{said: "Nothing was sent: the other app was not reached or not ready. Wait a minute and call once more with the same link; if that fails too, report that the receipt was not copied." + afterUnclear}
 	case errors.As(err, &refused):
 		why := "It did not say why."
 		if refused.Reason != "" {

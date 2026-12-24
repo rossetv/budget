@@ -1,9 +1,11 @@
 package handover
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -80,7 +82,7 @@ func TestEachAnswerEndsAsTakenRefusedOrUnclearAfterOneSend(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"busy"}`)
 		}, ErrNotSent},
 		"a redirect": {func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+			http.Redirect(w, r, "/elsewhere", http.StatusSeeOther)
 		}, &Refused{}},
 	} {
 		var calls atomic.Int32
@@ -91,6 +93,40 @@ func TestEachAnswerEndsAsTakenRefusedOrUnclearAfterOneSend(t *testing.T) {
 		}
 		if calls.Load() != 1 {
 			t.Errorf("%s: asked %d times", name, calls.Load())
+		}
+	}
+}
+
+// Go's own test server closes the connection of an early answer itself, so this app is written by hand.
+func TestAnAppThatRefusesEarlyGetsNoneOfTheFile(t *testing.T) {
+	t.Parallel()
+	for status, want := range map[string]error{"404 Not Found": &Refused{}, "503 Service Unavailable": ErrNotSent} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		got := make(chan int, 1)
+		go func() {
+			conn, err := l.Accept()
+			if err != nil {
+				got <- -1
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			r := bufio.NewReader(conn)
+			if _, err := http.ReadRequest(r); err != nil {
+				got <- -1
+				return
+			}
+			_, _ = io.WriteString(conn, "HTTP/1.1 "+status+"\r\nContent-Length: 2\r\n\r\n{}")
+			n, _ := io.Copy(io.Discard, r)
+			got <- int(n)
+		}()
+		c := New(map[string]string{prefix: "http://" + l.Addr().String() + "/drop"})
+		_, err = c.Send(context.Background(), prefix+code, []byte("file"), "a.pdf", time.Time{})
+		if n := <-got; n != 0 || !reflect.DeepEqual(err, want) {
+			t.Errorf("%s: %d bytes of the file left, %#v", status, n, err)
 		}
 	}
 }

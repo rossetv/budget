@@ -173,11 +173,12 @@ func TestWhatNeverLeftMayGoByTheSameLinkAgain(t *testing.T) {
 	kept := h.keep(id, pdfOf(300), "Oven")
 	h.handing(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
 	message, _ := h.refusal(h.claude(h.alex.Email), id, kept)
-	tells(t, message, []string{"Nothing was sent", "with the same link"}, []string{"new link", "new one"})
+	tells(t, message, []string{"Nothing was sent", "with the same link", "get no new link", "not known"}, []string{"new one", "Ask that app"})
 	said, refused := h.copied(h.claude(h.alex.Email), id, kept, "https://else.example.com/drop#"+dropCode)
-	if !refused || !strings.Contains(said, "Nothing was sent") {
-		t.Errorf("a link elsewhere: %v %s", refused, said)
+	if !refused {
+		t.Errorf("a link elsewhere was taken: %s", said)
 	}
+	tells(t, said, []string{"Nothing was sent", "get no new link", "not known"}, nil)
 }
 
 func TestTheNameSentIsTheNameAnsweredAndFitsTheOtherApp(t *testing.T) {
@@ -276,6 +277,21 @@ func TestAReceiptThatIsNotThePersonsToSeeAnswersAsOneThatIsNotThereAndNothingIsS
 	}
 	if said, unknown := ask(sam, old, before), ask(sam, "no-such-purchase", before); said != unknown {
 		t.Errorf("before the look-back: %s, not %s", said, unknown)
+	}
+}
+
+func TestAnOwnersRowFromBeforeTheirLookBackCanBeCopied(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	old := h.idOf("Winter Market")
+	kept := h.keep(old, pdfOf(300), "Boots")
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "main", h.sam.ID))
+	h.handing(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(w, `{"id":1}`)
+	})
+	if said, refused := h.copied(h.claude(h.sam.Email), old, kept, otherApp+dropCode); refused {
+		t.Errorf("refused: %s", said)
 	}
 }
 
