@@ -943,7 +943,7 @@
           named && p.account && h('small.from', kit.accIcon(p.accountIcon), h('span', p.account)),
           p.topUp && h('small.badge', kit.catIcon('star'), 'Budget allowance'),
           !dated && p.category && !(p.topUp && (!cat || cat.allowance)) && h('small.cat', kit.catIcon(cat?.icon), p.category),
-          (p.note || p.receipt) && h('small.memo', p.receipt && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
+          (p.note || p.receipts?.length > 0) && h('small.memo', p.receipts?.length > 0 && icons.camera(), p.note && h('span.memotext', `“${p.note}”`)),
         ),
         h(
           'span.sum',
