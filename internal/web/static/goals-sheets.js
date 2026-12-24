@@ -1598,7 +1598,10 @@
       kind,
       () => {
         // The page may have read that it is gone since this opened.
-        if (!G.goal(goal.id)) return void gone();
+        if (!G.goal(goal.id)) {
+          G.refuse(kind, new kit.Failure('not-found'));
+          return void budget.shut();
+        }
         const v = read(input);
         if (v > 0 && v === Math.min(asked, cap())) {
           drafts.set(place, mine);

@@ -1951,6 +1951,25 @@ export default async function goals(helpers) {
       await finished(page);
     });
 
+    await check('goals a take out from a goal known to be gone is said not to be saved though the page is loaded again', async () => {
+      const page = await goalsPage(dev, computer);
+      await addGoal(page, 'Kettle', 10000);
+      const kettle = await named(dev, 'Kettle');
+      await putElsewhere(page, kettle, 500);
+      await page.run('budget.goals.load()');
+      await openAmount(page, kettle, 'out');
+      await typeInto(page, AMOUNT, '3');
+      await elsewhere(page, 'DELETE', `/api/goals/${kettle.id}`);
+      await page.run('budget.goals.load()');
+      await page.until(`!budget.goals.goal(${kettle.id})`, 'the kettle to be gone');
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      await toastIs(page, `Not saved. ${await page.run(`kit.words(new kit.Failure('not-found'))`)}`);
+      await reload(page);
+      await toastIs(page, 'Not saved · Take out');
+      await finished(page);
+    });
+
     await check('goals a save in doubt whose sheet was drawn again meanwhile is marked not saved once that is known', async () => {
       const page = await goalsPage(dev, computer);
       const trip = await named(dev, 'Summer trip');
