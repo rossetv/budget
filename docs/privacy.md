@@ -15,8 +15,13 @@ holdings and different funds the household has, never on which. With about 14 di
 household, a new holding of one already held can get its price a day sooner, which hints that somebody holds it,
 never who.
 
-Whoever holds a link Claude made for a receipt can put one file on that purchase, for 15 minutes. They learn its id,
-whether it had a receipt and the kind it has now, and nothing else.
+A receipt is stored with its name, when it was added, who added it and whether it came through Claude. Whoever sees
+the purchase sees its name, the day, and who added it, or Claude in their place. A PDF added in the app is named
+after its file.
+
+Whoever holds a link Claude made for a receipt can add one file to that purchase, for 15 minutes. They learn the
+purchase's id, how many receipts it holds, and the id, name and kind of the one that holds their file, and nothing
+else.
 
 ## What leaves the server
 

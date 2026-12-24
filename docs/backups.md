@@ -3,6 +3,9 @@
 budget copies its database into `/data/backups` every day and keeps the newest 14. Keep a copy of that
 folder somewhere private: it holds every purchase.
 
+Receipts are inside the database, so each copy holds them all. At the very worst, 10 receipts of 3 MiB are 30 MiB on
+one purchase, and about 450 MiB with the 14 daily copies.
+
 | In `/data` | Holds | In the daily copy | If you lose it |
 |---|---|---|---|
 | `budget.db` | everything you see | yes | restore a copy |
@@ -19,8 +22,9 @@ folder somewhere private: it holds every purchase.
 
 ## Go back a version
 
-An older image refuses a newer database. Before an update changes the database, the app saves the old one as
-`backups/budget-version-N.db`. Restore that one, and start the older image.
+An older image refuses a newer database. Before an update changes the database, such as the one that lets a purchase
+hold several receipts, the app saves the old one as `backups/budget-version-N.db`. The only way back is to restore
+that copy and start the older image; what was added since is not in it.
 
 ## Replace a lost admin address
 
