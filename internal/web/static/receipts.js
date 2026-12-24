@@ -110,6 +110,20 @@
       if (ours) target()?.focus();
     }
 
+    // It was filled from elsewhere, so the list here is old.
+    async function refill() {
+      try {
+        const { purchases } = await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`);
+        list = [...(purchases[0].receipts || [])];
+      } catch {
+        return; // why the file was not added has been said, and is what matters
+      }
+      unfolded = true;
+      repaint(() => addRow() || $('button', box));
+      redraw?.();
+      budget.reread();
+    }
+
     file.addEventListener('change', async () => {
       const picked = file.files[0];
       file.value = '';
@@ -137,6 +151,7 @@
         const words = why(failure);
         if (words) kit.toast(`Not added. ${words}`);
         else refused(failure, 'Not added.');
+        if (failure.code === 'receipts-full') await refill();
       }
     });
 

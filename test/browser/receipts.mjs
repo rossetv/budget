@@ -444,6 +444,8 @@ export default async function receipts(helpers) {
       expect(statuses.every((s) => s === 200), `filling it answered ${statuses}`);
       await pick(page, 'one more.pdf', 'application/pdf', pdf('eleventh'));
       await says(page, 'already holds 10 receipts');
+      await page.until(`${rows}.length === 10 && !${addRow}`, 'the list as it is now, with no offer to add');
+      expect((await toastText(page)).includes('Not added'), `the message became “${await toastText(page)}”`);
       // The wrong file and the eleventh are answered as refusals, which the browser writes down.
       await finished(page, ['400', '409', '415']);
     });
