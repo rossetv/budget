@@ -69,7 +69,7 @@
             h(
               'span.rx-mini',
               { 'aria-hidden': 'true' },
-              r.kind === 'pdf' ? 'PDF' : h('img', { src: r.address, alt: '' }),
+              r.kind === 'pdf' ? 'PDF' : h('img', { loading: 'lazy', src: r.address, alt: '' }),
             ),
             h('span.t', h('b', r.name), h('small', about(r))),
             icons.down(),

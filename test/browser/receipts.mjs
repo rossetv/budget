@@ -354,6 +354,16 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
+    await check('receipts a folded list asks for none of its photos', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer');
+      const asked = `performance.getEntriesByType('resource').filter((e) => e.name.includes('/receipts/')).length`;
+      await page.settled();
+      expect((await page.run(asked)) === 0, 'a folded list loaded a receipt');
+      await unfold(page);
+      await page.until(`${asked} > 0`, 'the photo of the open list');
+      await finished(page);
+    });
+
     await check('receipts a wrong file and one too many are refused in words', async () => {
       const page = await sheetOf(dev, 'Harbour Cafe');
       await pick(page, 'letter.pdf', 'application/pdf', 'Dear you');
