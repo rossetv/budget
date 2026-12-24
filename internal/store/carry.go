@@ -336,8 +336,14 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	for _, e := range entries {
 		byKey[e.Key] = e
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE parked_at < ?`, toMicros(at.AddDate(0, 0, -parkedDays))); err != nil {
-		return err
+	// The one place where receipts are meant to be lost: no booked purchase came for them.
+	for _, q := range []string{
+		`DELETE FROM receipts WHERE parked IN (SELECT id FROM parked WHERE parked_at < ?)`,
+		`DELETE FROM parked WHERE parked_at < ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, toMicros(at.AddDate(0, 0, -parkedDays))); err != nil {
+			return err
+		}
 	}
 	// A hold sent again unchanged is still on the page: it keeps its own, and is no target for another's.
 	var kept []model.Entry
@@ -354,7 +360,7 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	claims, err := list(ctx, tx, func(scan func(...any) error) (c claim, err error) {
 		err = scan(&c.id, &c.reference, &c.merchant, &c.content, &c.credit, &c.currency, &c.amount, &c.day, &c.things, &c.shows)
 		return c, err
-	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR image IS NOT NULL OR excluded IS NOT NULL,
+	}, `SELECT id, reference, merchant, content, credit, currency, amount, day, has_category OR note IS NOT NULL OR EXISTS (SELECT 1 FROM receipts WHERE receipts.parked = parked.id) OR excluded IS NOT NULL,
 		category IS NOT NULL FROM parked WHERE account = ? ORDER BY id`, account)
 	if err != nil {
 		return err
@@ -375,8 +381,8 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 	}
 	// A claim that only showed its merchant's category is kept no longer than its read: left parked, it would
 	// put that category on another shop's purchase of the same amount, and nothing the person set is lost.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND NOT has_category AND note IS NULL AND image IS NULL
-		AND excluded IS NULL AND category IS NOT NULL`, account); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM parked WHERE account = ? AND NOT has_category AND note IS NULL
+		AND NOT EXISTS (SELECT 1 FROM receipts WHERE receipts.parked = parked.id) AND excluded IS NULL AND category IS NOT NULL`, account); err != nil {
 		return err
 	}
 	var booked []model.Entry
@@ -394,6 +400,9 @@ func carry(ctx context.Context, tx *sql.Tx, account string, before holds, entrie
 				if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET key = ? WHERE account = ? AND key = ?`, to, account, h.Key); err != nil {
 					return err
 				}
+			}
+			if err := dropSameFiles(ctx, tx, account, to); err != nil {
+				return err
 			}
 		}
 		if category, ok := before.own[h.Key]; ok {
@@ -425,17 +434,23 @@ func park(ctx context.Context, tx *sql.Tx, account string, h model.Entry, before
 	if id := remembered; !hasOwn && id != 0 {
 		category = id
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO parked
-		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, image, version, parked_at, excluded, source, rule_id)
+	res, err := tx.ExecContext(ctx, `INSERT INTO parked
+		(account, reference, merchant, content, credit, currency, amount, day, has_category, category, note, parked_at, excluded, source, rule_id)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-			(SELECT text FROM notes WHERE account = ?1 AND key = ?11),
-			(SELECT image FROM receipts WHERE account = ?1 AND key = ?11),
-			(SELECT version FROM receipts WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15)`,
+			(SELECT text FROM notes WHERE account = ?1 AND key = ?11), ?12, ?13, ?14, ?15)`,
 		account, p.reference, p.merchant, p.content, p.credit, p.currency, p.amount, p.day, hasOwn, category, h.Key, toMicros(at),
-		parkedExclusion(excluded, hasExcl), o.source, o.rule); err != nil {
+		parkedExclusion(excluded, hasExcl), o.source, o.rule)
+	if err != nil {
 		return err
 	}
-	for _, table := range []string{"notes", "receipts", "exclusions"} {
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE receipts SET parked = ?, key = NULL WHERE account = ? AND key = ?`, id, account, h.Key); err != nil {
+		return err
+	}
+	for _, table := range []string{"notes", "exclusions"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ? AND key = ?`, account, h.Key); err != nil {
 			return err
 		}
@@ -453,16 +468,17 @@ func give(ctx context.Context, tx *sql.Tx, id int64, key, merchant string, remem
 		`INSERT OR IGNORE INTO exclusions (account, key, excluded) SELECT account, ?2, excluded FROM parked
 			WHERE id = ?1 AND excluded IS NOT NULL`,
 		`INSERT OR IGNORE INTO notes (account, key, text) SELECT account, ?2, note FROM parked WHERE id = ?1 AND note IS NOT NULL`,
-		`INSERT OR IGNORE INTO receipts (account, key, image, version, kind) SELECT account, ?2, image, version, CASE
-			WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END
-			FROM parked WHERE id = ?1 AND image IS NOT NULL`,
-		`DELETE FROM parked WHERE id = ?1`,
+		`UPDATE receipts SET key = ?2, parked = NULL WHERE parked = ?1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id, key, merchant, remembered); err != nil {
 			return err
 		}
 	}
-	return nil
+	var account string
+	if err := tx.QueryRowContext(ctx, `DELETE FROM parked WHERE id = ? RETURNING account`, id).Scan(&account); err != nil {
+		return err
+	}
+	return dropSameFiles(ctx, tx, account, key)
 }
 
 // twins pairs a hold read again with a booked entry new in the read that is its exact twin, where each is the
@@ -518,7 +534,7 @@ func attachedKeys(ctx context.Context, tx *sql.Tx, account string) (map[string]b
 	keys, err := list(ctx, tx, func(scan func(...any) error) (key string, err error) {
 		err = scan(&key)
 		return key, err
-	}, `SELECT key FROM notes WHERE account = ?1 UNION SELECT key FROM receipts WHERE account = ?1`, account)
+	}, `SELECT key FROM notes WHERE account = ?1 UNION SELECT key FROM receipts WHERE account = ?1 AND key IS NOT NULL`, account)
 	out := map[string]bool{}
 	for _, k := range keys {
 		out[k] = true

@@ -138,7 +138,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, 
 		}
 		return nil, "", err
 	}
-	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, view.ReceiptVersion(cur.Receipt))
+	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, view.ReceiptVersion(cur.Receipt), "")
 	if errors.Is(err, drop.ErrTooMany) {
 		return nil, "", tooMany{fmt.Sprintf("Too many receipt links are waiting for a file. Send nothing just to use one up: each ends by itself %d minutes after it was made. Wait for that and call once more; if that fails too, skip this receipt and report it.", int(drop.Life.Minutes()))}
 	}

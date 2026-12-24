@@ -111,7 +111,7 @@ func TestWhatWasParkedMoreThanTwoWeeksAgoIsGone(t *testing.T) {
 	must(t, noKeys(s.SaveRead(t.Context(), late)))
 	e := byAmount(t, s, 2300)
 	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{e.Account, e.Key}]
-	if att != (model.Attachment{}) || e.Category != nil {
+	if !bare(att) || e.Category != nil {
 		t.Fatalf("an old hold gave %+v and %v", att, e.Category)
 	}
 }
@@ -218,11 +218,13 @@ func TestAmbiguousSameAmountPurchasesAfterARewriteTakeNothing(t *testing.T) {
 	read(t, s, id, a, b)
 	atts := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))
 	for _, e := range ledger(t, s).Entries {
-		if e.Account == main && (atts[[2]string{e.Account, e.Key}] != model.Attachment{} || e.Category != nil) {
+		if e.Account == main && (!bare(atts[[2]string{e.Account, e.Key}]) || e.Category != nil) {
 			t.Fatalf("%s took %+v and %v from an ambiguous match", e.Key, atts[[2]string{e.Account, e.Key}], e.Category)
 		}
 	}
 }
+
+func bare(a model.Attachment) bool { return a.Note == "" && len(a.Receipts) == 0 }
 
 func attachmentOf(t *testing.T, s *Store, e model.Entry) model.Attachment {
 	t.Helper()
@@ -235,7 +237,7 @@ func TestAPendingPurchaseStillOnThePageNeverTakesADroppedHoldsThings(t *testing.
 	read(t, s, id, meal("", "PDNG", 300, "2026-03-01", "Coffee"), meal("", "PDNG", 320, "2026-03-01", "Coffee"))
 	attach(t, s, byAmount(t, s, 300), "client")
 	read(t, s, id, meal("", "PDNG", 320, "2026-03-01", "Coffee"))
-	if att := attachmentOf(t, s, byAmount(t, s, 320)); att != (model.Attachment{}) {
+	if att := attachmentOf(t, s, byAmount(t, s, 320)); !bare(att) {
 		t.Fatalf("the other hold took %+v", att)
 	}
 }
@@ -247,7 +249,7 @@ func TestABookedPurchaseNeverTakesADroppedHoldsThingsEvenWhenIdentical(t *testin
 	read(t, s, id, monday, meal("", "PDNG", 300, "2026-03-03", "Coffee"))
 	attach(t, s, entryOn(t, s, 300, "2026-03-03"), "client")
 	read(t, s, id, monday)
-	if att := attachmentOf(t, s, byAmount(t, s, 300)); att != (model.Attachment{}) {
+	if att := attachmentOf(t, s, byAmount(t, s, 300)); !bare(att) {
 		t.Fatalf("the booked purchase took %+v", att)
 	}
 }
@@ -412,7 +414,7 @@ func TestAReferenceTheBankGivesAgainWeeksLaterTakesNothing(t *testing.T) {
 	fuel.Creditor = model.Party{Name: "Fuel Stop"}
 	read(t, s, id, fuel)
 	e := entryKeyed(t, s, "r1")
-	if att := attachmentOf(t, s, e); att != (model.Attachment{}) || e.Category != nil {
+	if att := attachmentOf(t, s, e); !bare(att) || e.Category != nil {
 		t.Fatalf("the later purchase took %+v and %v", att, e.Category)
 	}
 }
@@ -506,7 +508,7 @@ func TestACancelledHoldsThingsStayOffAnotherHoldThatBooksUnderItsOwnReference(t 
 	read(t, s, id, other)
 	read(t, s, id, meal("b1", "BOOK", 2100, "2026-03-02", "Dinner"))
 	e := entryKeyed(t, s, "b1")
-	if att := attachmentOf(t, s, e); att != (model.Attachment{}) || e.Category != nil {
+	if att := attachmentOf(t, s, e); !bare(att) || e.Category != nil {
 		t.Fatalf("the other purchase took %+v and %v", att, e.Category)
 	}
 }

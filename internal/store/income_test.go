@@ -72,7 +72,7 @@ func TestMigratingKeepsEveryChoiceAndRenamesATakenIncomeName(t *testing.T) {
 		t.Fatalf("the merchant is %+v", l.Merchants)
 	}
 	att := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))[[2]string{"hash-main", "k1"}]
-	equal(t, att, model.Attachment{Note: "birthday", Receipt: "v1"})
+	equal(t, att, model.Attachment{Note: "birthday", Receipt: "1", Receipts: []model.StoredReceipt{{ID: 1, Name: "Receipt", Size: 2}}})
 	if c := categoryNamed(t, s, "salary"); c.ID != 13 || c.Income {
 		t.Fatalf("the spending category changed: %+v", c)
 	}

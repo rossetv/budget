@@ -63,12 +63,10 @@ func (s *Store) SeenAccounts(ctx context.Context, person model.Person) (seen []m
 }
 
 // The joined columns are renamed so that those of entryColumns stay unambiguous.
-const seenEntries = `SELECT ` + entryColumns + `, note, version, receipt_kind, picked, pick, source, rule_id, excluded
+const seenEntries = `SELECT ` + entryColumns + `, note, picked, pick, source, rule_id, excluded
 	FROM entries
 	LEFT JOIN (SELECT account AS note_account, key AS note_key, text AS note FROM notes)
 		ON note_account = account AND note_key = key
-	LEFT JOIN (SELECT account AS receipt_account, key AS receipt_key, version, kind AS receipt_kind FROM receipts)
-		ON receipt_account = account AND receipt_key = key
 	LEFT JOIN (SELECT account AS picked, key AS picked_key, category AS pick, source, rule_id FROM entry_categories)
 		ON picked = account AND picked_key = key
 	LEFT JOIN (SELECT account AS excluded_account, key AS excluded_key, excluded FROM exclusions)
@@ -77,12 +75,12 @@ const seenEntries = `SELECT ` + entryColumns + `, note, version, receipt_kind, p
 	ORDER BY booking_date, id`
 
 func scanSeenEntry(scan func(...any) error) (e model.SeenEntry, err error) {
-	var note, version, kind, picked, source sql.NullString
+	var note, picked, source sql.NullString
 	var pick, rule sql.NullInt64
 	e.Entry, err = scanEntry(func(columns ...any) error {
-		return scan(append(columns, &note, &version, &kind, &picked, &pick, &source, &rule, &e.Excluded)...)
+		return scan(append(columns, &note, &picked, &pick, &source, &rule, &e.Excluded)...)
 	})
-	e.Attachment = model.Attachment{Note: note.String, Receipt: version.String, ReceiptKind: kind.String}
+	e.Attachment = model.Attachment{Note: note.String}
 	if picked.Valid {
 		id := pick.Int64 // 0 says uncategorised
 		e.Category, e.CategorySource, e.CategoryRule = &id, source.String, rule.Int64
@@ -104,7 +102,17 @@ func (s *Store) SeenEntries(ctx context.Context, person model.Person, spans []mo
 	}
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		seen, err = list(ctx, tx, scanSeenEntry, seenEntries, sql.Named("accounts", string(wanted)), sql.Named("person", person.ID))
-		return err
+		if err != nil {
+			return err
+		}
+		receipts, err := receiptsOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for i := range seen {
+			setReceipts(&seen[i].Attachment, receipts[[2]string{seen[i].Account, seen[i].Key}])
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

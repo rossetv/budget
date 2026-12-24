@@ -74,6 +74,9 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 			out.Receipt = ReceiptAddress(out.ID, a.Receipt)
 			out.ReceiptKind = a.ReceiptKind
 		}
+		for _, r := range a.Receipts {
+			out.Receipts = append(out.Receipts, s.receipt(r))
+		}
 	}
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
@@ -86,6 +89,22 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	}
 	if !b.At.IsZero() {
 		out.Time = b.At.Format("15:04")
+	}
+	return out
+}
+
+func (s *sight) receipt(r model.StoredReceipt) model.Receipt {
+	out := model.Receipt{ID: r.ID, Name: r.Name, Kind: r.Kind, Size: r.Size}
+	if !r.At.IsZero() {
+		out.Day = model.DateOf(r.At.In(s.at.Location()))
+	}
+	switch i := slices.IndexFunc(s.people, func(p model.Person) bool { return p.ID == r.By }); {
+	case r.Via == model.ReceiptViaClaude:
+		out.By = "Claude"
+	case r.By == s.me.ID:
+		out.By = "you"
+	case i >= 0:
+		out.By = s.people[i].Name
 	}
 	return out
 }

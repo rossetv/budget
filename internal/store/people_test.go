@@ -178,7 +178,7 @@ func TestARemovedPersonsPrivateAccountsGoBackToTheAdminWithoutWhatTheyWrote(t *t
 	// Sam owns both: main counts and savings does not. Both hold what Sam wrote.
 	for _, q := range []string{
 		`INSERT INTO notes (account, key, text) SELECT hash, 'k', 'a note' FROM accounts`,
-		`INSERT INTO receipts (account, key, image, version) SELECT hash, 'k', x'00', 'v' FROM accounts`,
+		`INSERT INTO receipts (account, key, image, kind, name, size) SELECT hash, 'k', x'00', '', 'Receipt', 1 FROM accounts`,
 		`INSERT INTO entry_categories (account, key) SELECT hash, 'k' FROM accounts`,
 		`INSERT INTO exclusions (account, key, excluded) SELECT hash, 'k', 1 FROM accounts`,
 		`INSERT INTO parked (account, reference, merchant, content, credit, currency, amount, day, has_category, parked_at)

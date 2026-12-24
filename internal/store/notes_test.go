@@ -25,9 +25,6 @@ func TestAPurchaseKeepsANoteAndAReceipt(t *testing.T) {
 	if !bytes.Equal(image, []byte("one")) || version != first {
 		t.Fatalf("receipt is %q %q", image, version)
 	}
-	if second := get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("two"))); second == first {
-		t.Fatal("the version did not change with the bytes")
-	}
 
 	must(t, s.SetNote(ctx, e.ID(), ""))
 	must(t, s.RemoveReceipt(ctx, e.ID()))
@@ -38,45 +35,33 @@ func TestAPurchaseKeepsANoteAndAReceipt(t *testing.T) {
 	wantErr(t, err, model.ErrNotFound)
 }
 
-func TestAReceiptReplacesNoneButTheOneItWasToldOf(t *testing.T) {
+func TestTheOneReceiptMethodsNeverReplaceAndRemoveOnlyTheNewest(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
 	read(t, s, id, entry("shop", model.StatusBooked, 100))
-	ctx, e := t.Context(), onlyEntry(t, s).ID()
-	put := func(was, data string) bool {
+	ctx, e := t.Context(), onlyEntry(t, s)
+	newest := func(data string) string {
 		t.Helper()
-		return get[bool](t)(s.ReplaceReceipt(ctx, e, was, []byte(data)))
-	}
-	holds := func(data string) string {
-		t.Helper()
-		image, version, err := s.Receipt(ctx, e)
+		image, version, err := s.Receipt(ctx, e.ID())
 		must(t, err)
-		if string(image) != data {
-			t.Fatalf("the receipt is %q, want %q", image, data)
-		}
+		equal(t, string(image), data)
 		return version
 	}
 
-	if put("", "one") {
-		t.Error("the first receipt says it replaced one")
-	}
-	one := holds("one")
+	equal(t, get[bool](t)(s.ReplaceReceipt(ctx, e.ID(), "", []byte("one"))), false)
+	one := newest("one")
 	for _, was := range []string{"", "another"} {
-		replaced, err := s.ReplaceReceipt(ctx, e, was, []byte("two"))
+		replaced, err := s.ReplaceReceipt(ctx, e.ID(), was, []byte("two"))
 		wantErr(t, err, model.ErrChanged)
-		if replaced {
-			t.Error("it says it replaced the receipt that it left")
-		}
+		equal(t, replaced, false)
 	}
-	holds("one")
-	if !put(one, "two") {
-		t.Error("it does not say it replaced one")
-	}
-	two := holds("two")
-	must(t, s.RemoveReceipt(ctx, e))
-	if put(two, "three") {
-		t.Error("with the receipt gone it says it replaced one")
-	}
+	equal(t, get[bool](t)(s.ReplaceReceipt(ctx, e.ID(), one, []byte("two"))), true)
+	two := newest("two")
+	get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("three")))
+	equal(t, len(receiptsOn(t, s, e)), 3)
+	must(t, s.RemoveReceipt(ctx, e.ID()))
+	equal(t, newest("two"), two)
+	equal(t, len(receiptsOn(t, s, e)), 2)
 	_, err := s.ReplaceReceipt(ctx, "nope", "", []byte("x"))
 	wantErr(t, err, model.ErrNotFound)
 }

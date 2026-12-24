@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 )
@@ -184,17 +186,27 @@ type Store interface {
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
 	SetNote(ctx context.Context, id, text string) error
-	// SetReceipt keeps a purchase's receipt photo and gives its version, a short hash of the bytes.
+	// SetReceipt adds a receipt and gives its version.
 	SetReceipt(ctx context.Context, id string, jpeg []byte) (version string, err error)
-	// ReplaceReceipt puts a receipt where there is none or in place of the one of version was, and says which. With
-	// another there it changes nothing and gives ErrChanged.
+	// ReplaceReceipt adds a receipt where the newest is the one of version was, empty for none, and says whether
+	// there was one. With another newest it changes nothing and gives ErrChanged.
 	ReplaceReceipt(ctx context.Context, id, was string, data []byte) (replaced bool, err error)
-	// RemoveReceipt removes a purchase's receipt photo; ErrNotFound for an unknown id.
+	// RemoveReceipt removes a purchase's newest receipt; no error when it has none.
 	RemoveReceipt(ctx context.Context, id string) error
-	// Receipt gives a purchase's receipt photo and its version; ErrNotFound when there is none.
+	// Receipt gives a purchase's newest receipt and its version; ErrNotFound when there is none.
 	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
-	// Attachments gives every note and receipt version, by account and entry key, without the images.
+	// Attachments gives every note and receipt, by account and entry key, without the images.
 	Attachments(ctx context.Context) (map[[2]string]Attachment, error)
+
+	// The receipts of a purchase, by Purchase.ID; ErrNotFound for an unknown id or a receipt that is not on it.
+	ListReceipts(ctx context.Context, id string) ([]StoredReceipt, error)
+	GetReceipt(ctx context.Context, id string, receipt int64) (StoredReceipt, []byte, error)
+	// AddReceipt does not add a file the purchase holds already: it gives that one, with already true.
+	// ErrReceiptsFull when the purchase holds MaxReceipts.
+	AddReceipt(ctx context.Context, id string, r NewReceipt) (added StoredReceipt, already bool, err error)
+	DeleteReceipt(ctx context.Context, id string, receipt int64) error
+	// HasReceiptSent says whether the purchase holds a receipt that was sent as the file of this SentHash.
+	HasReceiptSent(ctx context.Context, id, hash string) (bool, error)
 
 	// Limits gives every category limit.
 	Limits(ctx context.Context) ([]CategoryLimit, error)
@@ -240,12 +252,50 @@ type Store interface {
 	ApplyRule(ctx context.Context, rule int64, entries []string) (changed []string, err error)
 }
 
-// Attachment is a purchase's note and the version of its receipt photo; each is empty when there is none.
+// Attachment is a purchase's note and receipts; each is empty when there is none.
 type Attachment struct {
-	Note    string
-	Receipt string
+	Note     string
+	Receipts []StoredReceipt // oldest first
+	Receipt  string          // of the newest
 	// ReceiptKind is "photo", "pdf", or "" when there is no receipt or its bytes are not known.
 	ReceiptKind string
+}
+
+// MaxReceipts is how many receipts a purchase can be given. One that two have become may hold more.
+const MaxReceipts = 10
+
+var ErrReceiptsFull = errors.New("the purchase holds as many receipts as it can")
+
+// StoredReceipt is what is kept of a receipt, without its image.
+type StoredReceipt struct {
+	ID   int64
+	Kind string // "photo", "pdf", or "" when its bytes are not known
+	Name string
+	Size int       // of the file as it was sent
+	At   time.Time // zero when not known
+	By   int64     // Person.ID, 0 when not known or no longer in the household
+	Via  string    // ReceiptViaPerson, ReceiptViaClaude, or "" when not known
+}
+
+const (
+	ReceiptViaPerson = "person"
+	ReceiptViaClaude = "claude"
+)
+
+// NewReceipt is a receipt to add.
+type NewReceipt struct {
+	Image []byte // as it is to be kept
+	Sent  []byte // the file as it was sent; nil when not known
+	Name  string // empty for one by its kind
+	By    int64
+	Via   string
+	At    time.Time // zero for now
+}
+
+// SentHash names a file as it was sent.
+func SentHash(sent []byte) string {
+	sum := sha256.Sum256(sent)
+	return hex.EncodeToString(sum[:])
 }
 
 // HouseholdCategory is what the household's shop defaults and category rules show on an entry that has no pick

@@ -191,6 +191,7 @@ type Purchase struct {
 	Note        string     `json:"note"`        // the household's line about it; empty when none
 	Receipt     string     `json:"receipt"`     // the address of its receipt, version included; empty when none
 	ReceiptKind string     `json:"receiptKind"` // "photo" or "pdf"; empty when none or not known
+	Receipts    []Receipt  `json:"-"`           // oldest first
 	Kind        Kind       `json:"kind,omitempty"`
 	As          Flow       `json:"as"`
 	Excluded    bool       `json:"excluded"`
@@ -564,6 +565,16 @@ type ShortSale struct {
 // PurchaseNote is the body of a change to a purchase's note; an empty note removes it.
 type PurchaseNote struct {
 	Note *string `json:"note"` // required
+}
+
+// Receipt is one of a purchase's receipts, as the viewer is told of it.
+type Receipt struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"` // "photo", "pdf", or "" when not known
+	Size int    `json:"size"` // bytes
+	Day  Date   `json:"day"`  // the day it was added; empty when not known
+	By   string `json:"by"`   // "you", "Claude" or a person's name; empty when not known
 }
 
 // PurchaseReceipt answers a saved receipt photo.

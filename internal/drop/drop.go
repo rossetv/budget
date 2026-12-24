@@ -80,6 +80,7 @@ type link struct {
 	person   int64
 	purchase string
 	was      string // the version of the receipt it had when the link was made, empty for none
+	name     string
 	expires  time.Time
 	tries    int
 	sending  bool
@@ -113,7 +114,7 @@ func wayTo(site, token string) Way {
 // Make gives a new link, which puts one receipt on this purchase for this person. was is the version
 // of the receipt they were told it has, the only one the link may replace, and empty for none. It ends their older
 // link for this purchase, unless a file is on its way over that one.
-func (l *Links) Make(person int64, purchase, was string) (way Way, expires time.Time, err error) {
+func (l *Links) Make(person int64, purchase, was, name string) (way Way, expires time.Time, err error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
@@ -133,7 +134,7 @@ func (l *Links) Make(person int64, purchase, was string) (way Way, expires time.
 		return Way{}, time.Time{}, ErrTooMany
 	}
 	expires = now.Add(Life)
-	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, was: was, expires: expires}
+	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, was: was, name: name, expires: expires}
 	return wayTo(l.site, token), expires, nil
 }
 
