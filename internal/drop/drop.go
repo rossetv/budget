@@ -360,7 +360,12 @@ func (l *Links) again(ctx context.Context, one link, sent []byte) (attached, err
 	if err != nil {
 		return attached{}, err
 	}
-	out := attached{PurchaseID: one.purchase, Kind: receipt.Kind(sent), AlreadyThere: true, Receipts: len(all)}
+	// What is sent may be a PNG, which is no kind a receipt is kept as.
+	kind := receipt.Kind(sent)
+	if kind != receipt.KindPDF {
+		kind = receipt.KindPhoto
+	}
+	out := attached{PurchaseID: one.purchase, Kind: kind, AlreadyThere: true, Receipts: len(all)}
 	// By id first: a file may be held as a receipt that was sent as other bytes of the same picture.
 	if i := slices.IndexFunc(all, func(r model.StoredReceipt) bool { return r.ID == one.receipt }); i >= 0 {
 		out.ReceiptID, out.Name, out.Kind = all[i].ID, all[i].Name, all[i].Kind

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -262,6 +264,15 @@ func TestAUsedLinkFindsItsFileHoweverItIsHeld(t *testing.T) {
 	a.want(again, pdf, http.StatusOK, "")
 	a.set(func() { a.kept["added again"][0].ID = 91 })
 	a.want(again, pdf, http.StatusOK, `{"purchase_id":"added again","kind":"pdf","already_there":true,"receipts":1}`)
+
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	redrawn := a.link("redrawn")
+	a.want(redrawn, picture.String(), http.StatusOK, "")
+	a.set(func() { a.kept["redrawn"][0].ID = 92 })
+	a.want(redrawn, picture.String(), http.StatusOK, `"kind":"photo"`)
 }
 
 func TestAnUploadWhoseCountFailedIsNotAddedAgain(t *testing.T) {
