@@ -205,6 +205,9 @@ func TestAReceiptsNameKeepsNoCharacterThatIsNotSeen(t *testing.T) {
 	for i, c := range []struct{ name, kept string }{
 		{"Till\u202e\u200b slip", "Till slip"},
 		{"\u200b\u2066\ufeff", "Receipt"},
+		// The two joiners shape emoji and Persian words.
+		{"\U0001F469\u200d\U0001F373 \u0645\u06cc\u200c\u062e\u0631\u0645", "\U0001F469\u200d\U0001F373 \u0645\u06cc\u200c\u062e\u0631\u0645"},
+		{"\u200d \u200c\ufe0f", "Receipt"},
 	} {
 		r, _, err := s.AddReceipt(t.Context(), e.ID(), model.NewReceipt{Image: []byte{byte(i)}, Name: c.name})
 		must(t, err)

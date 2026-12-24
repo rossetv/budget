@@ -219,7 +219,8 @@ const maxReceiptName = 80
 // receiptName is the name kept: it goes on the page and into the name of a download.
 func receiptName(name, kind string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		// The joiners are format characters too, but emoji and some scripts are written with them.
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
 			return -1
 		}
 		return r
@@ -231,12 +232,17 @@ func receiptName(name, kind string) string {
 		name = string(runes[:maxReceiptName])
 	}
 	switch name = strings.TrimSpace(name); {
-	case name != "":
+	case strings.ContainsFunc(name, seen):
 		return name
 	case kind == receipt.KindPhoto:
 		return "Photo"
 	}
 	return "Receipt"
+}
+
+// seen says whether a character shows by itself.
+func seen(r rune) bool {
+	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Mn, r)
 }
 
 // dropSameFiles removes the later of any two same files, for a purchase that two have become. No cap holds here:
