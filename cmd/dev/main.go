@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/devaccess"
 	"github.com/rossetv/budget/internal/devbank"
+	"github.com/rossetv/budget/internal/handover"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/push"
 	"github.com/rossetv/budget/internal/web"
@@ -108,6 +109,14 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	var copies *handover.Client
+	if list := os.Getenv("BUDGET_HANDOVER"); list != "" {
+		to, err := handover.Parse(list)
+		if err != nil {
+			return fmt.Errorf("BUDGET_HANDOVER is %w", err)
+		}
+		copies = handover.New(to)
+	}
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", o.port))
 	if err != nil {
 		return fmt.Errorf("%w; -port takes another one", err)
@@ -158,7 +167,7 @@ func run(ctx context.Context, args []string, out, errs io.Writer) (err error) {
 	}
 	app, err := newApp(parts{
 		store: h.store, reader: h.reader, view: h.view, rates: h.rates, prices: h.prices, access: access.New(team, audiences),
-		site: site, code: code, log: log, pushKey: pushKey,
+		site: site, code: code, log: log, pushKey: pushKey, handover: copies,
 	})
 	if err != nil {
 		return err

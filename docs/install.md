@@ -28,7 +28,7 @@ host, and link every account you want budget to read.
 cp deploy/.env.example deploy/.env
 ```
 
-All six are required. The log names one that is missing or wrong.
+These six are required. The log names one that is missing or wrong.
 
 | Setting | Value |
 |---|---|
@@ -38,6 +38,17 @@ All six are required. The log names one that is missing or wrong.
 | `BUDGET_AUDIENCE_CONNECT` | the one for `/connect` |
 | `BUDGET_AUDIENCE_MCP` | the one for `/mcp` |
 | `BUDGET_BANK_APPLICATION` | the Enable Banking application id |
+
+One more is optional. It lets Claude [copy a receipt to another of your apps](privacy.md): leave it out and there is
+no such tool.
+
+```
+BUDGET_HANDOVER=https://files.example.com/drop#=http://files:8080/drop
+```
+
+Each entry is what that app's one-time links begin with, `=`, and the address on your own network that takes the
+file instead; separate several with commas. Budget must reach that address directly, and the app there must accept
+a `POST /drop` as budget's [contract](contract.md) describes it.
 
 ## 3. Add the bank key
 

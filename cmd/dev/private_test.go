@@ -39,6 +39,7 @@ import (
 	pushes "github.com/rossetv/budget/internal/alerts"
 	"github.com/rossetv/budget/internal/devaccess"
 	"github.com/rossetv/budget/internal/devbank"
+	"github.com/rossetv/budget/internal/handover"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/web"
 )
@@ -291,6 +292,7 @@ var toolAnswers = map[string]toolAnswer{
 	"create_receipt_link":          {uncalled: named, args: "name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","name":"Probe"}`)}},
 	"attach_receipt":               {uncalled: named, args: "content kind name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2FsayAlJUVPRg==","kind":"pdf"}`)}},
 	"remove_receipt":               {uncalled: named, args: "purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt}}`), toolProbe("receipt", `{"purchase_id":"{own.entry}","receipt_id":{}}`)}},
+	"copy_receipt_to_app":          {uncalled: named, args: "link purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt},"link":"https://files.example.com/drop#abcdefghijklmnopqrstuvwxyz"}`), toolProbe("receipt", `{"purchase_id":"{own.entry}","receipt_id":{},"link":"https://files.example.com/drop#abcdefghijklmnopqrstuvwxyz"}`)}},
 	"refresh_from_bank":            {none: "takes nothing"},
 	"list_goals":                   {reads: []string{`{}`}, none: "takes nothing"},
 	"suggest_goal_plan":            {args: "amount name price target", reads: []string{`{"name":"Walk","price":"100.00"}`}, none: "a name and figures"},
@@ -454,9 +456,13 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 	h.clock.hold(severalStart)
 	w.static = staticFiles(t)
 
+	// The walk only ever names what is another's, so nothing may arrive at the app a receipt is copied to.
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("LEAK: a receipt was copied out") }))
+	t.Cleanup(other.Close)
 	app, err := newApp(parts{
 		store: h.store, reader: h.reader, view: h.view, rates: h.rates, prices: h.prices, access: access.New(team, audiences),
 		site: site, log: log,
+		handover: handover.New(map[string]string{"https://files.example.com/drop#": other.URL + "/drop"}),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -60,7 +60,7 @@ func New(v *view.View, find FindPerson, ch Changes, check *access.Checker, log *
 		if !ok {
 			return nil
 		}
-		return newServer(&tools{view: v, me: p, store: ch.Store, reader: ch.Reader, rates: ch.Rates, prices: ch.Prices, links: ch.Links}, cache, log)
+		return newServer(&tools{view: v, me: p, store: ch.Store, reader: ch.Reader, rates: ch.Rates, prices: ch.Prices, links: ch.Links, handover: ch.Handover}, cache, log)
 	}, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBody})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

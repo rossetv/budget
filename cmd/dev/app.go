@@ -6,6 +6,7 @@ import (
 
 	"github.com/rossetv/budget/internal/access"
 	"github.com/rossetv/budget/internal/drop"
+	"github.com/rossetv/budget/internal/handover"
 	"github.com/rossetv/budget/internal/mcp"
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/push"
@@ -26,7 +27,8 @@ type parts struct {
 	code   string // the setup code, empty once setup is done
 	log    *slog.Logger
 
-	pushKey *push.Key
+	pushKey  *push.Key
+	handover *handover.Client // nil where no other app is listed
 }
 
 // pages holds the page's files. Its states folder, of made-up answers, is served from disk here and never
@@ -44,7 +46,7 @@ func newApp(p parts) (http.Handler, error) {
 	mux := http.NewServeMux()
 	links := drop.New(p.site, mcp.Reach(p.view, p.store.People), p.store, p.log)
 	mux.Handle("/", page)
-	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates, Prices: p.prices, Links: links}, p.access, p.log))
+	mux.Handle("/mcp", mcp.New(p.view, p.store.PersonByEmail, mcp.Changes{Store: p.store, Reader: p.reader, Rates: p.rates, Prices: p.prices, Links: links, Handover: p.handover}, p.access, p.log))
 	mux.Handle("GET /static/states/", http.StripPrefix("/static/", http.FileServer(http.Dir(pages))))
 	return links.Before(mux), nil
 }
