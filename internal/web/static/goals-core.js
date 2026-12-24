@@ -17,7 +17,7 @@
 //                              made from
 //   drop(tell)                 takes back a press of that sheet's that still waits; says if there was one
 //   owe(kind)                  a press that waits for something before it can be saved, as goals-tries.js says
-//   refuse(kind)               says that a press was not taken, on the next page too where this one goes before that is read
+//   refuse(kind, why)          says that a press was not taken, on the next page too where this one goes before that is read
 //   settle()                   asks again what became of a save in doubt    trying(tell)  whether one of that sheet's
 //                              is open or waits
 //     A body with amounts carries currency, the code they were typed in, which the server refuses once it would
@@ -192,9 +192,9 @@
   });
   // Read a moment after it shows, which another toast can put off.
   const onceRead = (seen) => queue.then(() => wait(1000)).then(seen);
-  function refuse(kind) {
+  function refuse(kind, why) {
     const seen = tries.owe(kind);
-    say(unsaid(null, kind, 'unsent'));
+    say(unsaid(why && worded(why), kind, 'unsent'));
     onceRead(seen);
   }
   addEventListener('pagehide', () => tries.leave());
