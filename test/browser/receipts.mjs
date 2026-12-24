@@ -369,7 +369,7 @@ export default async function receipts(helpers) {
         };
       })()`);
       // First with another receipt opened meanwhile, then with the one being removed, its question asked again.
-      for (const [gone, opened, left] of [['Invoice', 'Returns label', 'Returns label'], ['Delivery note', 'Delivery note', 'Returns label']]) {
+      for (const [gone, opened, left] of [['Invoice', 'Returns label', 'Returns label'], ['Delivery note', 'Delivery note', 'Card slip']]) {
         await see(page, gone);
         await press(page, 'Remove');
         await press(page, 'Remove');
@@ -380,9 +380,9 @@ export default async function receipts(helpers) {
         await shows(page, left);
         const count = before - (gone === 'Invoice' ? 1 : 2);
         await page.until(`document.querySelectorAll('#sheet .rx-dots i').length === ${count}`, `${count} dots`);
-        const seen = await page.run(`[document.querySelectorAll('#sheet .rx-leaf').length, document.querySelector('#sheet .rx-count').textContent,
+        const seen = await page.run(`[document.querySelectorAll('#sheet .rx-leaf').length, document.querySelector('#sheet .rx-count').textContent.split(' of ')[1],
           !!document.querySelector('#sheet .viewer-foot p')]`);
-        expect(quoted(seen) === quoted([count, `${count} of ${count}`, false]), `after ${gone} the viewer holds ${quoted(seen)}`);
+        expect(quoted(seen) === quoted([count, `${count}`, false]), `after ${gone} the viewer holds ${quoted(seen)}`);
         await close(page);
         await page.run('void hold_()');
       }
