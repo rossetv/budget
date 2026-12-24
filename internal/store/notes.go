@@ -82,16 +82,17 @@ func (s *Store) SetNote(ctx context.Context, id, text string) error {
 
 // ListReceipts gives the receipts of the purchase Entry.ID names, oldest first.
 func (s *Store) ListReceipts(ctx context.Context, id string) ([]model.StoredReceipt, error) {
-	var out []model.StoredReceipt
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		account, key, err := purchaseKey(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		out, err = list(ctx, tx, scanReceipt, `SELECT `+receiptColumns+` FROM receipts WHERE account = ? AND key = ? ORDER BY seq`, account, key)
-		return err
-	})
-	return out, err
+	// Read-only, so that it does not wait for a writer's lock; one transaction, so that the key still holds.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	account, key, err := purchaseKey(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return list(ctx, tx, scanReceipt, `SELECT `+receiptColumns+` FROM receipts WHERE account = ? AND key = ? ORDER BY seq`, account, key)
 }
 
 // GetReceipt gives one receipt of a purchase with its image; ErrNotFound for one that is not on it.

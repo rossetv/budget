@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -208,4 +209,24 @@ func TestAReceiptsNameKeepsNoCharacterThatIsNotSeen(t *testing.T) {
 		must(t, err)
 		equal(t, r.Name, c.kept)
 	}
+}
+
+func TestAPurchasesReceiptsAreListedWhileAWriteIsUnderWay(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	ctx := t.Context()
+	e := onlyEntry(t, s)
+	attached(t, s, e, "one")
+	other, err := Open(ctx, s.dir)
+	must(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+
+	must(t, other.write(ctx, func(*sql.Tx) error {
+		got, err := s.ListReceipts(ctx, e.ID())
+		if len(got) != 1 {
+			t.Errorf("listed %+v, %v", got, err)
+		}
+		return nil
+	}))
 }
