@@ -159,8 +159,8 @@ var tooLargeReceipt = badInput{"content", fmt.Sprintf("The receipt is too large:
 
 const sendRightFile = " Send the right file, or " + skipReceipt + "."
 
-// receiptNext adds what to do next where a receipt tool's refusal does not say it: a purchase not reached, or
-// a failure. gaveUp is how the caller ends the matter.
+// receiptNext adds what to do next where the refusal of a receipt tool or of get_purchase does not say it: a
+// purchase not reached, or a failure. gaveUp is how the caller ends the matter.
 func receiptNext(err *error, gaveUp string) {
 	var said withNext
 	if *err == nil || errors.As(*err, &said) {

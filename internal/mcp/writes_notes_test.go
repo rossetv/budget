@@ -578,6 +578,7 @@ func TestEveryReceiptRefusalSaysWhatToDoNext(t *testing.T) {
 		{"attach_receipt", func(id string) map[string]any { return attach(id, b64(pdfOf(300)), "pdf") }, lookAgain},
 		{"remove_receipt", func(id string) map[string]any { return map[string]any{"purchase_id": id, "receipt_id": kept} }, notRemoved},
 		{"get_purchase", func(id string) map[string]any { return map[string]any{"id": id, "receipt": kept} }, lookAgain},
+		{"get_purchase", func(id string) map[string]any { return map[string]any{"id": id} }, "look for it again in a list; if it is not there, report that it could not be shown."},
 	}
 	refused := func(cs *sdk.ClientSession, tool string, args map[string]any, next string) problem {
 		t.Helper()
@@ -614,10 +615,7 @@ func TestEveryReceiptRefusalSaysWhatToDoNext(t *testing.T) {
 	h.shut.Store(true)
 	h.must(h.store.Close())
 	for _, c := range calls {
-		gaveUp := "skip this receipt and report it."
-		if c.tool == "remove_receipt" {
-			gaveUp = "report that the receipt was not removed."
-		}
+		_, gaveUp, _ := strings.Cut(c.gone, "if it is not there, ")
 		if got := refused(alex, c.tool, c.in(id), later+gaveUp); got.Code != model.ProblemInternal {
 			t.Errorf("%s with the store shut: %+v", c.tool, got)
 		}
