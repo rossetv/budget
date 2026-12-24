@@ -181,6 +181,11 @@
 .rx-reel.first.last {
   touch-action: pan-y pinch-zoom;
 }
+/* On an enlarged page one finger has to slide the view every way, to read what is off to a side. */
+.viewer.enlarged,
+.viewer.enlarged .rx-reel {
+  touch-action: auto;
+}
 .rx-leaf {
   flex: none;
   width: 100%;

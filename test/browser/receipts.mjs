@@ -277,6 +277,22 @@ export default async function receipts(helpers) {
       }
     });
 
+    await check('receipts one finger slides an enlarged receipt sideways', async () => {
+      // Enlarged before the receipt is opened, and after.
+      for (const early of [true, false]) {
+        const page = await sheetOf(dev, 'Pantry Lane');
+        const enlarge = () => page.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2.5 });
+        if (early) await enlarge();
+        await see(page, 'Photo');
+        if (!early) await enlarge();
+        // The page hears of its new scale, and the browser of what that changes, a frame or two on.
+        await page.run(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))`);
+        await touchDrag(page, 320, 400, -260, 0);
+        await page.until(`visualViewport.offsetLeft > 0`, `a receipt enlarged ${early ? 'before' : 'after'} it was opened to slide`);
+        await finished(page);
+      }
+    });
+
     await check('receipts with reduced motion nothing moves by degrees', async () => {
       const page = await open(dev.address, phone, false, (p) =>
         p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),

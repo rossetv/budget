@@ -139,7 +139,13 @@
       const panel = $('.panel', sheet);
       let at = list.findIndex((r) => r.id === opened);
       let removing = false;
+      const sized = () => {
+        // A sheet shut from elsewhere takes the viewer with it, and close is never called.
+        if (!view.isConnected) return visualViewport.removeEventListener('resize', sized);
+        view.classList.toggle('enlarged', visualViewport.scale > 1.01);
+      };
       const close = () => {
+        visualViewport.removeEventListener('resize', sized);
         view.remove();
         panel.inert = false;
         redraw = null;
@@ -305,6 +311,8 @@
       fill();
       redraw = fill;
       view.focus();
+      visualViewport.addEventListener('resize', sized);
+      sized();
     }
 
     paint();
