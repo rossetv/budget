@@ -207,7 +207,10 @@ func TestTheSameFileAgainIsThereOnceAndAnyOtherIsRefused(t *testing.T) {
 	a.want(link, pdf, http.StatusOK, there)
 	a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
 	a.want(link, "GIF89a", http.StatusNotFound, "create_receipt_link")
-	a.want(link, pdf, http.StatusOK, there)
+	for range maxTries {
+		a.want(link, pdf, http.StatusOK, there)
+		a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
+	}
 	a.want(a.link("p"), pdf, http.StatusOK, there)
 	if a.count("p") != 1 {
 		t.Errorf("%d receipts", a.count("p"))
@@ -220,12 +223,13 @@ func TestAUsedLinkNeverAddsARemovedReceiptAgain(t *testing.T) {
 	link := a.link("p")
 	a.want(link, pdf, http.StatusOK, "")
 	a.set(func() { a.kept["p"] = nil })
-	for range maxTries {
+	for range maxTries * 2 {
 		a.want(link, pdf, http.StatusGone, `"The file was on the purchase and has been removed since, and nothing was added. Skip this one and report it."`)
 	}
 	if a.count("p") != 0 {
 		t.Errorf("%d receipts", a.count("p"))
 	}
+	a.set(func() { a.now = a.now.Add(Life) })
 	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
 }
 
@@ -251,6 +255,19 @@ func TestAnUploadWhoseCountFailedIsNotAddedAgain(t *testing.T) {
 	a.want(link, pdf, http.StatusInternalServerError, "the same link")
 	a.set(func() { a.uncounted, a.kept["p"] = false, nil })
 	a.want(link, pdf, http.StatusGone, "nothing was added")
+}
+
+func TestALinkThatAddsOnItsLastTryIsNotSpent(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	for range maxTries - 1 {
+		a.want(link, "", http.StatusBadRequest, "No file came.")
+	}
+	a.set(func() { a.uncounted = true })
+	a.want(link, pdf, http.StatusInternalServerError, "try the same link again")
+	a.set(func() { a.uncounted = false })
+	a.want(link, pdf, http.StatusOK, `"already_there":true`)
 }
 
 func TestAFullPurchaseTakesNoMoreButStillKnowsItsOwn(t *testing.T) {

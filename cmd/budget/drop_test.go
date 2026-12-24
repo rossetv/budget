@@ -110,8 +110,13 @@ type linkAnswer struct {
 // link asks for one as this person's Claude, and gives it at the address the test serves.
 func (s *shopping) link(email, purchase string) (string, linkAnswer) {
 	s.t.Helper()
+	return s.namedLink(email, purchase, "")
+}
+
+func (s *shopping) namedLink(email, purchase, name string) (string, linkAnswer) {
+	s.t.Helper()
 	_, body := send(s.t, "POST", s.site+"/mcp", s.proof(email, access.MCP),
-		fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_receipt_link","arguments":{"purchase_id":%q}}}`, purchase))
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_receipt_link","arguments":{"purchase_id":%q,"name":%q}}}`, purchase, name))
 	var got struct {
 		Result struct {
 			IsError           bool
@@ -280,6 +285,15 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 		if strings.Contains(log, token) {
 			t.Errorf("the log holds a link:\n%s", log)
 		}
+	}
+}
+
+func TestTheNameGivenForALinkIsTheReceiptsName(t *testing.T) {
+	s := newShopping(t)
+	address, _ := s.namedLink(sam, s.recent, "Till receipt")
+	s.want(address, []byte(pdfFile), "", http.StatusOK, "")
+	if all := s.receipts(s.recent); len(all) != 1 || all[0].Name != "Till receipt" {
+		t.Errorf("it is kept as %+v", all)
 	}
 }
 

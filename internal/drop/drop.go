@@ -262,7 +262,7 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 	}
 	out, err := l.receive(w, r, k, one)
 	over := errors.Is(err, errDead) || errors.Is(err, errFull)
-	l.release(k, over)
+	spent := l.release(k, over)
 	switch {
 	case err == nil:
 		return out, nil
@@ -270,8 +270,7 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 		l.log.Error("receipt link failed", "err", err)
 		no = errInside
 	}
-	// errUsed says to ask anew already, and errRemoved must not: a new link would add the removed file again.
-	if one.tries >= maxTries && !over && no != errUsed && no != errRemoved {
+	if spent {
 		last := *no
 		last.next, last.wait = lastTry, 0
 		no = &last
@@ -397,25 +396,30 @@ func (l *Links) claim(k key) (link, *refusal) {
 	return *one, nil
 }
 
-// finish keeps a link known once it has done its work, with its tries to answer repeats.
+// finish keeps a link known once it has done its work.
 func (l *Links) finish(k key, sent string, receiptID int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if one := l.links[k]; one != nil {
-		one.sent, one.receipt, one.tries = sent, receiptID, 0
+		one.sent, one.receipt = sent, receiptID
 	}
 }
 
-func (l *Links) release(k key, over bool) {
+// release gives the upload's place back, and says whether the link has used up its tries without doing its work.
+func (l *Links) release(k key, over bool) (spent bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.running--
 	if one := l.links[k]; one != nil {
 		one.sending = false
-		if over || one.tries >= maxTries {
+		// A link that has done its work is not held to its tries: forgotten, it would read as unknown, which has
+		// the file sent over a new link, and that brings back a removed receipt.
+		spent = !over && one.sent == "" && one.tries >= maxTries
+		if over || spent {
 			delete(l.links, k)
 		}
 	}
+	return spent
 }
 
 func (l *Links) reached(ctx context.Context, one link) error {
