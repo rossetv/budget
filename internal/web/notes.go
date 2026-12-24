@@ -15,6 +15,7 @@ import (
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
+	"github.com/rossetv/budget/internal/view"
 )
 
 // seen is the purchase the request names, refused when the person may not see it or it does not exist, as the
@@ -180,21 +181,43 @@ func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Per
 	if err != nil || !utf8.ValidString(name) {
 		name = ""
 	}
+	// An upload can take long enough for the sharing or the membership to change.
+	if _, err := s.seen(r, me); err != nil {
+		if errors.Is(err, view.ErrNobody) {
+			return model.ErrNotFound
+		}
+		return err
+	}
 	added, already, err := s.store.AddReceipt(r.Context(), id,
 		model.NewReceipt{Image: stored, Sent: sent, Name: name, By: me.ID, Via: model.ReceiptViaPerson})
 	if err != nil {
 		return err
 	}
-	list, err := s.seen(r, me)
-	if err != nil {
-		return err
-	}
-	for _, one := range list.Purchases[0].Receipts {
-		if one.ID == added.ID {
-			return writeJSON(w, model.PurchaseReceipt{Receipt: one, Already: already})
+	return writeJSON(w, model.PurchaseReceipt{Receipt: s.shown(r, me, id, added), Already: already})
+}
+
+// shown is a stored receipt as the purchase lists it. The purchase may have been booked since, under another id,
+// and the receipt must still be answered as added.
+func (s *server) shown(r *http.Request, me model.Person, id string, kept model.StoredReceipt) model.Receipt {
+	if list, err := s.seen(r, me); err == nil {
+		for _, one := range list.Purchases[0].Receipts {
+			if one.ID == kept.ID {
+				return one
+			}
 		}
 	}
-	return model.ErrNotFound
+	out := model.Receipt{ID: kept.ID, Name: kept.Name, Kind: kept.Kind, Size: kept.Size,
+		Address: "/api/purchases/" + url.PathEscape(id) + "/receipts/" + strconv.FormatInt(kept.ID, 10)}
+	if !kept.At.IsZero() {
+		out.Day = model.DateOf(kept.At.In(model.TimeZone(r.Context())))
+	}
+	switch {
+	case kept.Via == model.ReceiptViaClaude:
+		out.By = "Claude"
+	case kept.By == me.ID:
+		out.By = "you"
+	}
+	return out
 }
 
 func (s *server) removeReceipt(w http.ResponseWriter, r *http.Request, me model.Person) error {

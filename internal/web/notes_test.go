@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -14,9 +15,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
+	"github.com/rossetv/budget/internal/store"
+	"github.com/rossetv/budget/internal/view"
 )
 
 func noteOnPage(t *testing.T, s *site, who, id string) model.Purchase {
@@ -397,5 +401,85 @@ func TestAPDFReceiptIsKeptAsSentAndServedOnlyAsADownload(t *testing.T) {
 	}
 	if n := noteOnPage(t, s, sam, ids[0]); len(n.Receipts) != 1 || n.Receipts[0].Address != path {
 		t.Errorf("the page has %+v", n.Receipts)
+	}
+}
+
+// slowBody changes something while the upload is still on its way.
+type slowBody struct {
+	meanwhile func()
+	rest      *bytes.Reader
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	if b.meanwhile != nil {
+		b.meanwhile()
+		b.meanwhile = nil
+	}
+	return b.rest.Read(p)
+}
+
+func (*slowBody) Close() error { return nil }
+
+func TestAReceiptIsNotAddedWhenSightEndsWhileItArrives(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		end func(t *testing.T, s *site)
+		// gone says the sender is no longer a member; else they are answered as for a purchase that is not there.
+		gone bool
+	}{
+		"the account is no longer shared": {end: func(t *testing.T, s *site) {
+			must(t, s.store.SetViewers(t.Context(), s.alex, "own", nil))
+		}},
+		"the member is removed": {gone: true, end: func(t *testing.T, s *site) {
+			must(t, s.store.RemovePerson(t.Context(), s.sam.ID))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _, recent, _ := privateSite(t)
+			r := request(t, "POST", "/api/purchases/"+recent+"/receipts", sam, "")
+			r.Body = &slowBody{meanwhile: func() { c.end(t, s) }, rest: bytes.NewReader(pdfNumbered(1))}
+			r.ContentLength = -1
+			r.Header.Set("Content-Type", "application/pdf")
+			w := s.serve(r)
+
+			if c.gone {
+				wantProblem(t, w, http.StatusNotFound, model.ProblemNotFound)
+			} else if unknown := s.do(t, "GET", "/api/purchases/nothing", sam, ""); w.Code != unknown.Code || w.Body.String() != unknown.Body.String() {
+				t.Errorf("got %d %s, an unknown purchase gets %d %s", w.Code, w.Body, unknown.Code, unknown.Body)
+			}
+			kept, err := s.store.ListReceipts(t.Context(), recent)
+			must(t, err)
+			if len(kept) != 0 {
+				t.Errorf("kept %+v", kept)
+			}
+		})
+	}
+}
+
+// bookedAway stops finding a purchase once it holds a receipt, as when a pending one is booked right after.
+type bookedAway struct {
+	model.View
+	store *store.Store
+}
+
+func (v *bookedAway) Purchase(ctx context.Context, p model.Person, id string) (model.PurchaseList, error) {
+	if kept, err := v.store.ListReceipts(ctx, id); err != nil || len(kept) > 0 {
+		return model.PurchaseList{}, model.ErrNotFound
+	}
+	return v.View.Purchase(ctx, p, id)
+}
+
+func TestAReceiptThatWasAddedIsAnsweredEvenWhenItsPurchaseHasGone(t *testing.T) {
+	t.Parallel()
+	v := &bookedAway{}
+	s, ids := withEntries(t, []model.Entry{{Account: "main", Reference: "one", Status: model.StatusBooked, Amount: 500,
+		Currency: "EUR", Kind: model.EntryCard, BookingDate: "2027-03-01", Creditor: model.Party{Name: "Kestrel Market"}}}, v)
+	v.View, v.store = view.New(s.store, func() time.Time { return noon }), s.store
+
+	got := addedReceipt(t, sendReceipt(t, s, sam, ids[0], "application/pdf", "Slip", pdfNumbered(1)))
+	if got.Already || got.Receipt.Name != "Slip" || got.Receipt.Kind != "pdf" || got.Receipt.By != "you" ||
+		got.Receipt.Day == "" || !strings.HasPrefix(got.Receipt.Address, "/api/purchases/"+ids[0]+"/receipts/") {
+		t.Errorf("answered %+v", got)
 	}
 }
