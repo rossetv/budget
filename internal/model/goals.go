@@ -41,6 +41,7 @@ type Goal struct {
 	Removed  Date   // empty until removed; a removed goal is shown nowhere
 	Purchase string // Entry.ID of the purchase it was bought as, or empty; read only, see GoalLink
 	PaidFrom string // Account.Hash of that purchase's account; read only
+	PaidOn   Date   // Entry.Day of that purchase; read only
 }
 
 // GoalMoveKind is why money went into or out of a goal.

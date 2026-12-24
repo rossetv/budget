@@ -1043,6 +1043,48 @@ func TestGoalsAPurchaseOnAnAccountMadePrivateIsHiddenFromWhoCannotSeeTheAccount(
 	}
 }
 
+// potBought is a household where Alex marked a goal bought with an entry of a second account that counts.
+func potBought(t *testing.T, entry model.Entry) (h *home, conn, goal int64) {
+	t.Helper()
+	h = goalHome(t)
+	conn = h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("pot", "Pot", "IE29AIBK93115212341111"))
+	h.count("main", "pot")
+	h.now = h.now.Add(time.Hour)
+	entry.Account = "pot"
+	h.read(conn, counted("pot", 5000, entry))
+	goal = h.add(h.alex, thing("Bike", entry.Amount)).ID
+	_, err := h.MarkGoalBought(t.Context(), h.alex, goal, model.GoalBoughtInput{Purchase: h.purchaseOf(entry.Amount)})
+	h.must(err)
+	return h, conn, goal
+}
+
+func TestGoalsAPurchaseOnAnAccountSharedByNameIsHiddenOnlyPastTheLookBack(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		day    model.Date
+		hidden bool
+	}{"yesterday": {"2027-05-03", false}, "before the look-back": {"2027-03-20", true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _, bike := potBought(t, bought(c.day, "1111", 700))
+			ctx, mine := t.Context(), h.goals(h.alex).Goals[0].Purchase
+			h.count("main")
+			h.must(h.store.SetViewers(ctx, h.alex, "pot", []int64{h.sam.ID}))
+			h.limit(h.sam, model.LookBackMonth)
+
+			if opened, err := h.Purchase(ctx, h.sam, mine); (err != nil || len(opened.Purchases) != 1) != c.hidden {
+				t.Errorf("Sam opens %d purchases: %v", len(opened.Purchases), err)
+			}
+			if row := h.goals(h.sam).Goals[0]; row.PurchaseHidden != c.hidden || (row.Purchase == mine) == c.hidden {
+				t.Errorf("Sam is told of %q, hidden %v", row.Purchase, row.PurchaseHidden)
+			}
+			if _, err := h.MarkGoalBought(ctx, h.sam, bike, model.GoalBoughtInput{Purchase: h.purchaseOf(3000)}); errors.Is(err, model.ErrPurchaseHidden) != c.hidden || err != nil && !c.hidden {
+				t.Errorf("Sam picking another gave %v", err)
+			}
+		})
+	}
+}
+
 func TestGoalsAPurchaseFromBeforeTheTrackingStartIsLockedOnlyForWhoIsLimited(t *testing.T) {
 	t.Parallel()
 	h, old, recent, _, tent := shopping(t)

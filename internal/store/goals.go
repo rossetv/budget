@@ -323,15 +323,18 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 	type link struct {
 		goal  int64
 		entry model.Entry
+		day   model.Date
 	}
 	links, err := list(ctx, tx, func(scan func(...any) error) (k link, err error) {
-		return k, scan(&k.goal, &k.entry.Account, &k.entry.Key)
-	}, `SELECT goal, account, key FROM goal_purchases`)
+		return k, scan(&k.goal, &k.entry.Account, &k.entry.Key, &k.day)
+	}, `SELECT p.goal, p.account, p.key, COALESCE(NULLIF(e.transaction_date, ''), e.booking_date, '')
+		FROM goal_purchases p LEFT JOIN entries e ON e.account = p.account AND e.key = p.key`)
 	if err != nil {
 		return g, err
 	}
 	for _, k := range links {
-		byID[k.goal].Purchase, byID[k.goal].PaidFrom = k.entry.ID(), k.entry.Account
+		g := byID[k.goal]
+		g.Purchase, g.PaidFrom, g.PaidOn = k.entry.ID(), k.entry.Account, k.day
 	}
 	g.Moves, err = list(ctx, tx, func(scan func(...any) error) (m model.GoalMove, err error) {
 		return m, scan(&m.Goal, &m.Day, &m.Kind, &m.Amount, &m.Person, &m.Name, &m.First, &m.Last)
