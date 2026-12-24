@@ -328,13 +328,17 @@ func goalLedger(ctx context.Context, tx *sql.Tx) (g model.GoalLedger, err error)
 	links, err := list(ctx, tx, func(scan func(...any) error) (k link, err error) {
 		return k, scan(&k.goal, &k.entry.Account, &k.entry.Key, &k.day)
 	}, `SELECT p.goal, p.account, p.key, COALESCE(NULLIF(e.transaction_date, ''), e.booking_date, '')
-		FROM goal_purchases p LEFT JOIN entries e ON e.account = p.account AND e.key = p.key`)
+		FROM goal_purchases p LEFT JOIN entries e ON e.account = p.account AND e.key = p.key
+		UNION ALL SELECT goal, account, '', day FROM parked WHERE goal IS NOT NULL`)
 	if err != nil {
 		return g, err
 	}
 	for _, k := range links {
 		g := byID[k.goal]
-		g.Purchase, g.PaidFrom, g.PaidOn = k.entry.ID(), k.entry.Account, k.day
+		g.PaidFrom, g.PaidOn = k.entry.Account, k.day
+		if k.entry.Key != "" {
+			g.Purchase = k.entry.ID()
+		}
 	}
 	g.Moves, err = list(ctx, tx, func(scan func(...any) error) (m model.GoalMove, err error) {
 		return m, scan(&m.Goal, &m.Day, &m.Kind, &m.Amount, &m.Person, &m.Name, &m.First, &m.Last)

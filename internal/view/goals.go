@@ -1070,6 +1070,9 @@ func hides(m money, goal model.Goal) bool {
 		a := m.accounts[i]
 		return a.Owner != m.person && (!maySee(a, m.person) || goal.PaidOn < m.since)
 	}
+	if goal.Purchase == "" && goal.PaidFrom != "" { // it waits to be booked, and is listed nowhere
+		return m.since != "" && goal.PaidOn < m.from()
+	}
 	return m.since != "" && goal.Purchase != "" && !slices.ContainsFunc(m.spending(), func(b model.Spending) bool { return b.ID() == goal.Purchase })
 }
 

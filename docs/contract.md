@@ -264,7 +264,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Of a purchase they may not see they are told only that there is one (`purchaseHidden`), and can neither
   replace it nor take it off. A person with no limit can, also when it lies before the tracking start, but not
   when its account has stopped counting and they may not see it; the account's owner then always can, whatever
-  their limit, and who it is shared with by name can from the day their limit starts. What it holds is always whole.
+  their limit, and who it is shared with by name can from the day their limit starts. All this holds too while the
+  bank has dropped a pending purchase that may still be booked. What a goal holds is always whole.
 - Every account and thing kept by hand has one owner. An account is the admin's when its bank is linked. The
   admin, asked to confirm by the page, can give one of their own to a member (`GiveAccount`), which unticks
   everyone; its notes, receipts and categories go with it. Settings then tells the admin its name, whether it

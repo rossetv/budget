@@ -1085,6 +1085,66 @@ func TestGoalsAPurchaseOnAnAccountSharedByNameIsHiddenOnlyPastTheLookBack(t *tes
 	}
 }
 
+func TestGoalsAPurchaseThatWaitsToBeBookedIsNotTakenOffByWhoCannotSeeIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		day     model.Date
+		private bool
+		limit   model.LookBack
+	}{
+		"on a private account": {"2027-05-03", true, model.LookBackEverything},
+		"past the look-back":   {"2027-04-30", false, model.LookBackPeriod},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hold := bought(c.day, "1111", 700)
+			hold.Status, hold.Reference = model.StatusPending, "hold"
+			h, conn, bike := potBought(t, hold)
+			ctx := t.Context()
+			h.limit(h.sam, c.limit)
+			if c.private {
+				h.count("main")
+			}
+			refused := func(when string) {
+				t.Helper()
+				if row := h.goals(h.sam).Goals[0]; !row.PurchaseHidden || row.Purchase != "" {
+					t.Errorf("%s Sam is told of %q, hidden %v", when, row.Purchase, row.PurchaseHidden)
+				}
+				if _, err := h.GoalPurchases(ctx, h.sam, bike); !errors.Is(err, model.ErrPurchaseHidden) {
+					t.Errorf("%s Sam listing what to pick gave %v", when, err)
+				}
+				for _, purchase := range []string{"", h.purchaseOf(3000), "no such purchase"} {
+					if _, err := h.MarkGoalBought(ctx, h.sam, bike, model.GoalBoughtInput{Purchase: purchase}); !errors.Is(err, model.ErrPurchaseHidden) {
+						t.Errorf("%s Sam picking %q gave %v", when, purchase, err)
+					}
+				}
+			}
+			refused("while it is held,")
+			h.now = h.now.Add(time.Hour)
+			h.read(conn, counted("pot", 5000))
+			refused("once the bank drops it,")
+			if row := h.goals(h.alex).Goals[0]; row.PurchaseHidden || row.Purchase != "" {
+				t.Errorf("Alex is told of %q, hidden %v", row.Purchase, row.PurchaseHidden)
+			}
+
+			h.now = h.now.Add(time.Hour)
+			booked := bought(c.day, "1111", 700)
+			booked.Account = "pot"
+			h.read(conn, counted("pot", 5000, booked))
+			refused("booked,")
+			mine := h.goals(h.alex).Goals[0].Purchase
+			if mine == "" {
+				t.Fatal("the booked purchase is not tied to its goal")
+			}
+			opened, err := h.Purchase(ctx, h.alex, mine)
+			h.must(err)
+			if got := opened.Purchases; len(got) != 1 || got[0].Amount != 700 || got[0].Pending {
+				t.Errorf("tied to %+v", got)
+			}
+		})
+	}
+}
+
 func TestGoalsAPurchaseFromBeforeTheTrackingStartIsLockedOnlyForWhoIsLimited(t *testing.T) {
 	t.Parallel()
 	h, old, recent, _, tent := shopping(t)
