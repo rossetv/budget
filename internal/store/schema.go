@@ -598,12 +598,12 @@ CREATE INDEX receipts_of_parked ON receipts (parked);
 ALTER TABLE parked DROP COLUMN image;
 ALTER TABLE parked DROP COLUMN version;
 
--- A hold and the booked entry it was seen beside. The hold has no foreign key: every read deletes it and writes it anew.
+-- A hold and the booked entries that arrived while it was listed and may be what it booked as. The hold has no foreign key: every read deletes it and writes it anew.
 CREATE TABLE booked_pairs (
 	account TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
 	key     TEXT NOT NULL,
 	entry   INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
-	PRIMARY KEY (account, key)
+	PRIMARY KEY (account, key, entry)
 ) STRICT;
 `}
 
