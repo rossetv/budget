@@ -710,7 +710,10 @@ type onePurchase struct {
 	Receipts  []receiptSeen `json:"receipts"` // oldest first
 }
 
-func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
+func (t *tools) purchase(ctx context.Context, in idIn) (_ any, _ string, err error) {
+	if in.Receipt != 0 {
+		defer receiptNext(&err, skipReceipt)
+	}
 	if in.ID == "" || len(in.ID) > 200 {
 		return nil, "", badInput{"id", "id is the id of a purchase, from a list of purchases."}
 	}

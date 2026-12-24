@@ -40,7 +40,7 @@ func (t *tools) noteWrites(s *sdk.Server) {
 		compareFirst+"content is the file in base64, kind is photo (JPEG or PNG) or pdf, it may weigh at most %d MiB, and name is what tells this paper apart from the others. "+
 		"Sending the same file again is safe: it is kept once, and the answer says already_there. If no answer came, call once more; if that fails too, skip this receipt and report it. Where the purchase is full, skip this one and report it.",
 		model.MaxReceipts, receipt.MaxReceiptBytes>>20)+shared+privateToo, false, t.attachReceipt)
-	write(s, "remove_receipt", "Remove one receipt from one purchase, by the purchase's id from a list and the receipt's id from get_purchase; its other receipts stay. It cannot be undone. The answer says which was removed. Where it says there is no such receipt, look at get_purchase once: one that is not listed there is gone already, so do nothing more."+shared+privateToo, true, t.removeReceipt)
+	write(s, "remove_receipt", "Remove one receipt from one purchase, by the purchase's id from a list and the receipt's id from get_purchase; its other receipts stay. It cannot be undone. The answer says which was removed. Where it says there is no such receipt, look at get_purchase once: where it shows the purchase and does not list that receipt, it is gone already, so do nothing more. A purchase that is not found says nothing about its receipts."+shared+privateToo, true, t.removeReceipt)
 }
 
 type noteIn struct {
@@ -152,18 +152,35 @@ func seenReceipt(r model.Receipt) receiptSeen {
 	return out
 }
 
+// skipReceipt is what a caller does about a paper it cannot add or see.
+const skipReceipt = "skip this receipt and report it"
+
+var tooLargeReceipt = badInput{"content", fmt.Sprintf("The receipt is too large: at most %d MiB. Send a smaller one, or "+skipReceipt+".", receipt.MaxReceiptBytes>>20)}
+
+const sendRightFile = " Send the right file, or " + skipReceipt + "."
+
+// receiptNext adds what to do next where a receipt tool's refusal does not say it: a purchase not reached, or
+// a failure. gaveUp is how the caller ends the matter.
+func receiptNext(err *error, gaveUp string) {
+	var said withNext
+	if *err == nil || errors.As(*err, &said) {
+		return
+	}
+	switch problemOf(*err).Code {
+	case model.ProblemNotFound, model.ProblemOutOfReach:
+		*err = withNext{*err, "A pending purchase gets a new id once it is booked, so look for it again in a list; if it is not there, " + gaveUp + "."}
+	case model.ProblemInternal:
+		*err = withNext{*err, "Wait a minute and call once more; if that fails too, " + gaveUp + "."}
+	}
+}
+
 // noReceipt refuses an id that is not one of the purchase's receipts.
 var noReceipt = withNext{model.ErrNotFound, "This purchase has no receipt with that id. Look at get_purchase once for the ids it has; if the one meant is not there, it is gone, so do nothing more."}
 
-func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (any, string, error) {
+func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ string, err error) {
+	defer receiptNext(&err, skipReceipt)
 	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
-		switch problemOf(err).Code {
-		case model.ProblemNotFound, model.ProblemOutOfReach:
-			err = withNext{err, "A pending purchase gets a new id once it is booked, so look for it again in a list; if it is not there, skip this receipt and report it."}
-		case model.ProblemInternal:
-			err = withNext{err, "Wait a minute and call once more; if that fails too, skip this receipt and report it."}
-		}
 		return nil, "", err
 	}
 	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, shortened(in.Name))
@@ -213,7 +230,8 @@ type receiptAttached struct {
 	} `json:"untrusted"`
 }
 
-func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (any, string, error) {
+func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (_ any, _ string, err error) {
+	defer receiptNext(&err, skipReceipt)
 	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
 		return nil, "", err
@@ -224,11 +242,11 @@ func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (any, string, e
 	// The decoder skips line breaks, so they do not count towards the size.
 	content := len(in.Content) - strings.Count(in.Content, "\n") - strings.Count(in.Content, "\r")
 	if base64.StdEncoding.DecodedLen(content) > receipt.MaxReceiptBytes+2 {
-		return nil, "", badInput{"content", fmt.Sprintf("The receipt is too large: at most %d MiB.", receipt.MaxReceiptBytes>>20)}
+		return nil, "", tooLargeReceipt
 	}
 	sent, err := base64.StdEncoding.DecodeString(in.Content)
 	if err != nil || len(sent) == 0 {
-		return nil, "", badInput{"content", "content is the receipt file in base64."}
+		return nil, "", badInput{"content", "content is the receipt file in base64." + sendRightFile}
 	}
 	stored, err := checkedReceipt(in.Kind, sent)
 	if err != nil {
@@ -273,11 +291,11 @@ func checkedReceipt(kind string, sent []byte) ([]byte, error) {
 	case err == nil:
 		return stored, nil
 	case errors.Is(err, receipt.ErrTooLarge):
-		return nil, badInput{"content", fmt.Sprintf("The receipt is too large: at most %d MiB.", receipt.MaxReceiptBytes>>20)}
+		return nil, tooLargeReceipt
 	case errors.Is(err, receipt.ErrBadPDF):
-		return nil, badInput{"content", "The PDF is damaged or incomplete, so it was not attached."}
+		return nil, badInput{"content", "The PDF is damaged or incomplete, so it was not attached." + sendRightFile}
 	case errors.Is(err, receipt.ErrNotPicture):
-		return nil, badInput{"content", "This is not a JPEG or PNG picture, so it was not attached."}
+		return nil, badInput{"content", "This is not a JPEG or PNG picture, so it was not attached." + sendRightFile}
 	}
 	return nil, err
 }
@@ -293,7 +311,8 @@ type removeIn struct {
 	ReceiptID  int64  `json:"receipt_id" jsonschema:"the receipt's id, from get_purchase"`
 }
 
-func (t *tools) removeReceipt(ctx context.Context, in removeIn) (any, string, error) {
+func (t *tools) removeReceipt(ctx context.Context, in removeIn) (_ any, _ string, err error) {
+	defer receiptNext(&err, "report that the receipt was not removed")
 	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
 		return nil, "", err

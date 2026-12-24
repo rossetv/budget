@@ -549,3 +549,74 @@ func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
 		t.Errorf("with every link waiting it says %q", said)
 	}
 }
+
+func TestEveryReceiptRefusalSaysWhatToDoNext(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id, old := h.idOf("Corner Grocer"), h.idOf("Winter Market")
+	kept := h.keep(id, pdfOf(300), "Order")
+	alex, sam := h.claude(h.alex.Email), h.claude(h.sam.Email)
+	const (
+		lookAgain  = "look for it again in a list; if it is not there, skip this receipt and report it."
+		notRemoved = "look for it again in a list; if it is not there, report that the receipt was not removed."
+		rightFile  = " Send the right file, or skip this receipt and report it."
+		smaller    = " Send a smaller one, or skip this receipt and report it."
+		later      = "Wait a minute and call once more; if that fails too, "
+	)
+	attach := func(id string, content, kind string) map[string]any {
+		return map[string]any{"purchase_id": id, "content": content, "kind": kind}
+	}
+	calls := []struct {
+		tool string
+		in   func(id string) map[string]any
+		gone string
+	}{
+		{"create_receipt_link", func(id string) map[string]any { return map[string]any{"purchase_id": id} }, lookAgain},
+		{"attach_receipt", func(id string) map[string]any { return attach(id, b64(pdfOf(300)), "pdf") }, lookAgain},
+		{"remove_receipt", func(id string) map[string]any { return map[string]any{"purchase_id": id, "receipt_id": kept} }, notRemoved},
+		{"get_purchase", func(id string) map[string]any { return map[string]any{"id": id, "receipt": kept} }, lookAgain},
+	}
+	refused := func(cs *sdk.ClientSession, tool string, args map[string]any, next string) problem {
+		t.Helper()
+		var r refusal
+		if _, failed := call(t, cs, tool, args, &r); !failed || !strings.HasSuffix(r.Error.Message, next) {
+			t.Errorf("%s: failed %v with %q, want it to end %q", tool, failed, r.Error.Message, next)
+		}
+		return r.Error
+	}
+
+	private := h.samsOwn()
+	for _, c := range calls {
+		unknown := refused(alex, c.tool, c.in("no-such-purchase"), c.gone)
+		if unseen := refused(alex, c.tool, c.in(private), c.gone); unseen != unknown {
+			t.Errorf("%s tells an unseen purchase %+v from an unknown one %+v", c.tool, unseen, unknown)
+		}
+		past, none := refused(sam, c.tool, c.in(old), c.gone), refused(sam, c.tool, c.in("no-such-purchase"), c.gone)
+		if past != none {
+			t.Errorf("%s tells a purchase out of reach %+v from an unknown one %+v", c.tool, past, none)
+		}
+	}
+	for _, c := range []struct {
+		content, kind, next string
+	}{
+		{b64([]byte("%PDF-1.4 and then nothing")), "pdf", rightFile},
+		{b64([]byte("hello")), "photo", rightFile},
+		{"***", "photo", rightFile},
+		{b64(pdfOf(receipt.MaxReceiptBytes + 1)), "pdf", smaller},
+		{b64(pdfOf(receipt.MaxReceiptBytes + 100)), "pdf", smaller},
+	} {
+		refused(alex, "attach_receipt", attach(id, c.content, c.kind), c.next)
+	}
+
+	h.shut.Store(true)
+	h.must(h.store.Close())
+	for _, c := range calls {
+		gaveUp := "skip this receipt and report it."
+		if c.tool == "remove_receipt" {
+			gaveUp = "report that the receipt was not removed."
+		}
+		if got := refused(alex, c.tool, c.in(id), later+gaveUp); got.Code != model.ProblemInternal {
+			t.Errorf("%s with the store shut: %+v", c.tool, got)
+		}
+	}
+}
