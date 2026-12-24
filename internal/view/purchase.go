@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rossetv/budget/internal/model"
@@ -63,6 +64,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 		Locked:      b.Locked,
 		TopUp:       b.TopUp,
 		AccountHash: b.Account,
+		Receipts:    []model.Receipt{},
 	}
 	out.Way.Name = s.cards[b.Way.Last4]
 	if !faceless(b) {
@@ -75,7 +77,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 			out.ReceiptKind = a.ReceiptKind
 		}
 		for _, r := range a.Receipts {
-			out.Receipts = append(out.Receipts, s.receipt(r))
+			out.Receipts = append(out.Receipts, s.receipt(out.ID, r))
 		}
 	}
 	for _, a := range s.ledger.Accounts {
@@ -93,8 +95,9 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	return out
 }
 
-func (s *sight) receipt(r model.StoredReceipt) model.Receipt {
-	out := model.Receipt{ID: r.ID, Name: r.Name, Kind: r.Kind, Size: r.Size}
+func (s *sight) receipt(purchase string, r model.StoredReceipt) model.Receipt {
+	out := model.Receipt{ID: r.ID, Name: r.Name, Kind: r.Kind, Size: r.Size,
+		Address: "/api/purchases/" + url.PathEscape(purchase) + "/receipts/" + strconv.FormatInt(r.ID, 10)}
 	if !r.At.IsZero() {
 		out.Day = model.DateOf(r.At.In(s.at.Location()))
 	}
@@ -342,7 +345,7 @@ func otherText(text []string, name string) string {
 // plainText ignores capitals and spacing, in which a bank's name and text often differ.
 func plainText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 
-// ReceiptAddress is where a purchase's receipt photo is served; the version busts caches when it changes.
+// ReceiptAddress carries the version of a purchase's newest receipt, which ReceiptVersion reads back.
 func ReceiptAddress(id, version string) string {
 	return "/api/purchases/" + url.PathEscape(id) + "/receipt?v=" + url.QueryEscape(version)
 }

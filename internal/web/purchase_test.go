@@ -66,9 +66,9 @@ func everyRoute(t *testing.T, s *site, who, id string) []string {
 		{"GET", "", ""},
 		{"PUT", "/category", `{"categoryId":1}`},
 		{"PUT", "/note", `{"note":"mine"}`},
-		{"GET", "/receipt", ""},
-		{"PUT", "/receipt", "picture"},
-		{"DELETE", "/receipt", ""},
+		{"GET", "/receipts/1", ""},
+		{"POST", "/receipts", "picture"},
+		{"DELETE", "/receipts/1", ""},
 		{"PUT", "/excluded", `{"excluded":true}`},
 	} {
 		w := s.do(t, c.method, "/api/purchases/"+id+c.path, who, c.body)
@@ -90,6 +90,9 @@ func unknownToAll(t *testing.T, s *site, who, id string) {
 func TestAPrivatePurchaseAnswersEveryoneElseAsAnUnknownID(t *testing.T) {
 	t.Parallel()
 	s, _, recent, old := privateSite(t)
+	// Numbered 1, the one every route asks for.
+	_, _, err := s.store.AddReceipt(t.Context(), recent, model.NewReceipt{Image: []byte("%PDF-1.4 kept")})
+	must(t, err)
 
 	unknownToAll(t, s, jamie, recent)
 	unknownToAll(t, s, jamie, old)
@@ -102,6 +105,19 @@ func TestAPrivatePurchaseAnswersEveryoneElseAsAnUnknownID(t *testing.T) {
 
 	must(t, s.store.SetViewers(t.Context(), s.alex, "own", nil))
 	unknownToAll(t, s, sam, recent)
+	// A file that would be taken, so that only the refusal of the purchase can turn it away.
+	for _, who := range []string{jamie, sam} {
+		want := sendReceipt(t, s, who, "no-such-purchase", "application/pdf", "", pdfNumbered(1))
+		if w := sendReceipt(t, s, who, recent, "application/pdf", "", pdfNumbered(1)); w.Code != want.Code || w.Body.String() != want.Body.String() {
+			t.Errorf("%s sends a receipt: %d %s, unknown gets %d %s", who, w.Code, w.Body, want.Code, want.Body)
+		}
+	}
+
+	kept, err := s.store.ListReceipts(t.Context(), recent)
+	must(t, err)
+	if len(kept) != 1 || kept[0].ID != 1 {
+		t.Errorf("after the refusals the purchase holds %+v", kept)
+	}
 }
 
 func TestAPrivatePurchaseTakesACategoryNoteAndReceiptForItsOwnerAndViewers(t *testing.T) {
@@ -122,16 +138,11 @@ func TestAPrivatePurchaseTakesACategoryNoteAndReceiptForItsOwnerAndViewers(t *te
 		if w := s.do(t, "PUT", path+"/note", who, `{"note":"mine"}`); w.Code != http.StatusNoContent {
 			t.Errorf("%s note: %d %s", who, w.Code, w.Body)
 		}
-		r := request(t, "PUT", path+"/receipt", who, "")
-		r.Body = readCloser(pngOf(t, image.NewRGBA(image.Rect(0, 0, 2, 2))))
-		r.Header.Set("Content-Type", "image/png")
-		if w := s.serve(r); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), recent) {
-			t.Errorf("%s receipt: %d %s", who, w.Code, w.Body)
-		}
-		if w := s.do(t, "GET", path+"/receipt", who, ""); w.Code != http.StatusOK {
+		added := addedReceipt(t, sendReceipt(t, s, who, recent, "image/png", "", pngOf(t, image.NewRGBA(image.Rect(0, 0, 2, 2)))))
+		if w := s.do(t, "GET", added.Receipt.Address, who, ""); w.Code != http.StatusOK {
 			t.Errorf("%s reads the receipt: %d", who, w.Code)
 		}
-		if w := s.do(t, "DELETE", path+"/receipt", who, ""); w.Code != http.StatusNoContent {
+		if w := s.do(t, "DELETE", added.Receipt.Address, who, ""); w.Code != http.StatusNoContent {
 			t.Errorf("%s removes the receipt: %d", who, w.Code)
 		}
 		// Leaving out of the budget means nothing for what is not in it.

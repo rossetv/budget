@@ -3,12 +3,15 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"mime"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -75,32 +78,39 @@ func TestANoteIsSavedOnOneLineTrimmedAndLimited(t *testing.T) {
 	}
 }
 
-func TestAReceiptIsKeptAsAJPEGAndServedWithItsVersion(t *testing.T) {
+func sendReceipt(t *testing.T, s *site, who, id, kind, name string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	r := request(t, "POST", "/api/purchases/"+id+"/receipts", who, "")
+	r.Body, r.ContentLength = readCloser(body), int64(len(body))
+	r.Header.Set("Content-Type", kind)
+	if name != "" {
+		r.Header.Set("X-Receipt-Name", name)
+	}
+	return s.serve(r)
+}
+
+func addedReceipt(t *testing.T, w *httptest.ResponseRecorder) model.PurchaseReceipt {
+	t.Helper()
+	var out model.PurchaseReceipt
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	return out
+}
+
+func pdfNumbered(n int) []byte { return fmt.Appendf(nil, "%%PDF-1.4\n%d\n%%%%EOF\n", n) }
+
+func TestAReceiptIsKeptAsAJPEGAndServedWithItsTag(t *testing.T) {
 	t.Parallel()
 	s, ids := withPurchase(t, "one")
-	path := "/api/purchases/" + ids[0] + "/receipt"
-	send := func(who, kind string, body []byte) *httptest.ResponseRecorder {
-		r := request(t, "PUT", path, who, "")
-		r.Body = readCloser(body)
-		r.ContentLength = int64(len(body))
-		r.Header.Set("Content-Type", kind)
-		return s.serve(r)
-	}
-	wantProblem(t, s.do(t, "GET", path, sam, ""), http.StatusNotFound, model.ProblemNotFound)
 
-	w := send(sam, "image/png", pngOf(t, image.NewRGBA(image.Rect(0, 0, 40, 30))))
-	if w.Code != http.StatusOK {
-		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	added := addedReceipt(t, sendReceipt(t, s, sam, ids[0], "image/png", "Till%20slip", pngOf(t, image.NewRGBA(image.Rect(0, 0, 40, 30)))))
+	path := added.Receipt.Address
+	if !strings.HasPrefix(path, "/api/purchases/"+ids[0]+"/receipts/") || added.Already {
+		t.Fatalf("added %+v", added)
 	}
-	var saved model.PurchaseReceipt
-	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(saved.Receipt, path+"?v=") {
-		t.Fatalf("the address is %q", saved.Receipt)
-	}
-	if got := noteOnPage(t, s, alex, ids[0]).Receipt; got != saved.Receipt {
-		t.Errorf("the page has %q, not %q", got, saved.Receipt)
+	if added.Receipt.Name != "Till slip" || added.Receipt.Kind != "photo" || added.Receipt.Size == 0 || added.Receipt.Day == "" {
+		t.Errorf("the receipt is %+v", added.Receipt)
 	}
 
 	got := s.do(t, "GET", path, alex, "")
@@ -113,10 +123,9 @@ func TestAReceiptIsKeptAsAJPEGAndServedWithItsVersion(t *testing.T) {
 	if got.Header().Get("Cache-Control") != "private, no-cache" {
 		t.Errorf("Cache-Control is %q", got.Header().Get("Cache-Control"))
 	}
-	version, _ := url.Parse(saved.Receipt)
 	tag := got.Header().Get("ETag")
-	if tag != `"`+version.Query().Get("v")+`"` {
-		t.Errorf("the ETag %s is not the address's version", tag)
+	if tag == "" {
+		t.Fatal("no ETag")
 	}
 	r := request(t, "GET", path, sam, "")
 	r.Header.Set("If-None-Match", tag)
@@ -124,16 +133,157 @@ func TestAReceiptIsKeptAsAJPEGAndServedWithItsVersion(t *testing.T) {
 		t.Errorf("a matching tag got %d with %d bytes", again.Code, again.Body.Len())
 	}
 
-	wantProblem(t, send(sam, "text/plain", []byte("hello")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
-	wantProblem(t, send(sam, "image/png", []byte("not a picture")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
-	wantProblem(t, send(sam, "image/jpeg", bytes.Repeat([]byte{0xff}, receipt.MaxReceiptBytes+1)), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
+	wantProblem(t, sendReceipt(t, s, sam, ids[0], "text/plain", "", []byte("hello")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
+	wantProblem(t, sendReceipt(t, s, sam, ids[0], "image/png", "", []byte("not a picture")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
+	wantProblem(t, sendReceipt(t, s, sam, ids[0], "image/jpeg", "", bytes.Repeat([]byte{0xff}, receipt.MaxReceiptBytes+1)), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
 
 	if w := s.do(t, "DELETE", path, sam, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d", w.Code)
 	}
 	wantProblem(t, s.do(t, "GET", path, sam, ""), http.StatusNotFound, model.ProblemNotFound)
-	if got := noteOnPage(t, s, sam, ids[0]).Receipt; got != "" {
-		t.Errorf("the page still has %q", got)
+	wantProblem(t, s.do(t, "DELETE", path, sam, ""), http.StatusNotFound, model.ProblemNotFound)
+	if got := noteOnPage(t, s, sam, ids[0]).Receipts; len(got) != 0 {
+		t.Errorf("the page still has %+v", got)
+	}
+}
+
+func TestAReceiptIsNotReachedThroughAnotherPurchase(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one", "two")
+	added := addedReceipt(t, sendReceipt(t, s, sam, ids[0], "application/pdf", "", pdfNumbered(1)))
+	number := "/receipts/" + strconv.FormatInt(added.Receipt.ID, 10)
+
+	for _, method := range []string{"GET", "DELETE"} {
+		unknown := s.do(t, method, "/api/purchases/no-such-purchase"+number, alex, "")
+		wantProblem(t, unknown, http.StatusNotFound, model.ProblemNotFound)
+		for _, path := range []string{ids[1] + number, ids[0] + "/receipts/first"} {
+			if w := s.do(t, method, "/api/purchases/"+path, alex, ""); w.Code != unknown.Code || w.Body.String() != unknown.Body.String() {
+				t.Errorf("%s %s: %d %s", method, path, w.Code, w.Body)
+			}
+		}
+	}
+	if w := s.do(t, "GET", added.Receipt.Address, alex, ""); w.Code != http.StatusOK {
+		t.Errorf("its own purchase gets %d", w.Code)
+	}
+}
+
+func TestAReceiptSentAgainIsKeptOnceAndAnEleventhIsRefused(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one")
+	send := func(n int) *httptest.ResponseRecorder {
+		return sendReceipt(t, s, sam, ids[0], "application/pdf", "", pdfNumbered(n))
+	}
+	first := addedReceipt(t, send(0))
+	if again := addedReceipt(t, send(0)); !again.Already || again.Receipt != first.Receipt {
+		t.Errorf("sent again: %+v, first %+v", again, first)
+	}
+	for n := 1; n < model.MaxReceipts; n++ {
+		addedReceipt(t, send(n))
+	}
+	wantProblem(t, send(model.MaxReceipts), http.StatusConflict, model.ProblemReceiptsFull)
+	if again := addedReceipt(t, send(0)); !again.Already {
+		t.Errorf("sent again when full: %+v", again)
+	}
+	got := noteOnPage(t, s, sam, ids[0]).Receipts
+	if len(got) != model.MaxReceipts || got[0] != first.Receipt {
+		t.Errorf("the page has %d receipts: %+v", len(got), got)
+	}
+}
+
+func TestADownloadIsNamedAfterItsReceiptAndToldApart(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one")
+	photo := pngOf(t, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	cases := []struct {
+		header, kind string
+		body         []byte
+		name, file   string
+	}{
+		{"Slip%2F1", "application/pdf", pdfNumbered(1), "Slip/1", "Slip-1.pdf"},
+		{"slip%2F1", "application/pdf", pdfNumbered(2), "slip/1", "slip-1 2.pdf"},
+		{"Slip%5C1", "application/pdf", pdfNumbered(3), "Slip\\1", "Slip-1 3.pdf"},
+		{"Slip%2F1", "image/png", photo, "Slip/1", "Slip-1.jpg"},
+		{"Caf%C3%A9%20%22%D1%87%D0%B5%D0%BA%22", "application/pdf", pdfNumbered(4), `Café "чек"`, `Café "чек".pdf`},
+		{"", "application/pdf", pdfNumbered(5), "Receipt", "Receipt.pdf"},
+		{"%zz", "application/pdf", pdfNumbered(6), "Receipt", "Receipt 2.pdf"},
+		{"%FF", "application/pdf", pdfNumbered(7), "Receipt", "Receipt 3.pdf"},
+	}
+	var added []model.Receipt
+	for _, c := range cases {
+		got := addedReceipt(t, sendReceipt(t, s, sam, ids[0], c.kind, c.header, c.body)).Receipt
+		if got.Name != c.name {
+			t.Errorf("header %q is kept as %q, want %q", c.header, got.Name, c.name)
+		}
+		added = append(added, got)
+	}
+	fileOf := func(path string) string {
+		w := s.do(t, "GET", path, sam, "")
+		if w.Header().Get("Content-Disposition") == "" {
+			return ""
+		}
+		how, params, err := mime.ParseMediaType(w.Header().Get("Content-Disposition"))
+		if err != nil || how != "attachment" {
+			t.Fatalf("%q: %v", w.Header().Get("Content-Disposition"), err)
+		}
+		return params["filename"]
+	}
+	for i, c := range cases {
+		if got := fileOf(added[i].Address + "?download"); got != c.file {
+			t.Errorf("%q downloads as %q, want %q", c.name, got, c.file)
+		}
+	}
+	if got := fileOf(added[3].Address); got != "" {
+		t.Errorf("a photo shown is given the file name %q", got)
+	}
+}
+
+func TestAReceiptSaysWhoAddedItToEachViewer(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one")
+	if got := addedReceipt(t, sendReceipt(t, s, sam, ids[0], "application/pdf", "", pdfNumbered(1))).Receipt.By; got != "you" {
+		t.Errorf("the sender is told %q", got)
+	}
+	p, err := s.store.PersonByEmail(t.Context(), sam)
+	must(t, err)
+	for who, want := range map[string]string{sam: "you", alex: p.Name} {
+		if got := noteOnPage(t, s, who, ids[0]).Receipts; len(got) != 1 || got[0].By != want {
+			t.Errorf("%s sees %+v, want it by %q", who, got, want)
+		}
+	}
+}
+
+func TestAPurchaseWithSeveralReceiptsIsOnceInListsAndTotals(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one", "two")
+	read := func() (model.PeriodPage, model.SearchResult) {
+		var page model.PeriodPage
+		var list model.SearchResult
+		for path, v := range map[string]any{"/api/period?ago=0": &page, "/api/search": &list} {
+			w := s.do(t, "GET", path, sam, "")
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+			}
+			must(t, json.Unmarshal(w.Body.Bytes(), v))
+		}
+		for _, d := range page.Period.Days {
+			for i := range d.Purchases {
+				d.Purchases[i].Receipts = nil
+			}
+		}
+		for i := range list.Rows {
+			list.Rows[i].Receipts = nil
+		}
+		return page, list
+	}
+	page, list := read()
+	if len(list.Rows) != 2 {
+		t.Fatalf("%d purchases listed", len(list.Rows))
+	}
+	for n := range 3 {
+		addedReceipt(t, sendReceipt(t, s, sam, ids[0], "application/pdf", "", pdfNumbered(n)))
+	}
+	if after, afterList := read(); !reflect.DeepEqual(after, page) || !reflect.DeepEqual(afterList, list) {
+		t.Errorf("receipts changed more than the receipts: %+v %+v", after.Period, afterList)
 	}
 }
 
@@ -166,13 +316,14 @@ func TestAMemberPastTheLookBackReachesNoNoteReceiptOrExclusion(t *testing.T) {
 		t.Fatal("the old purchase was not stored")
 	}
 	must(t, s.store.SetNote(ctx, old, "secret"))
-	if _, err := s.store.SetReceipt(ctx, old, []byte("x")); err != nil {
-		t.Fatal(err)
-	}
+	kept, _, err := s.store.AddReceipt(ctx, old, model.NewReceipt{Image: []byte("x")})
+	must(t, err)
+	its := "/api/purchases/" + old + "/receipts/" + strconv.FormatInt(kept.ID, 10)
 
 	for _, c := range []struct{ method, path, body string }{
-		{"GET", "/api/purchases/" + old + "/receipt", ""},
-		{"DELETE", "/api/purchases/" + old + "/receipt", ""},
+		{"GET", its, ""},
+		{"POST", "/api/purchases/" + old + "/receipts", "picture"},
+		{"DELETE", its, ""},
 		{"PUT", "/api/purchases/" + old + "/note", `{"note":"mine"}`},
 		{"PUT", "/api/purchases/" + old + "/excluded", `{"excluded":true}`},
 	} {
@@ -181,7 +332,7 @@ func TestAMemberPastTheLookBackReachesNoNoteReceiptOrExclusion(t *testing.T) {
 	if note, _ := s.store.Attachments(ctx); note[[2]string{"main", entryKey(l, old)}].Note != "secret" {
 		t.Error("a refused change was kept")
 	}
-	if w := s.do(t, "GET", "/api/purchases/"+old+"/receipt", alex, ""); w.Code != http.StatusOK {
+	if w := s.do(t, "GET", its, alex, ""); w.Code != http.StatusOK {
 		t.Errorf("the admin got %d", w.Code)
 	}
 }
@@ -213,31 +364,26 @@ func pngOf(t *testing.T, img image.Image) []byte {
 func TestAPDFReceiptIsKeptAsSentAndServedOnlyAsADownload(t *testing.T) {
 	t.Parallel()
 	s, ids := withPurchase(t, "one")
-	path := "/api/purchases/" + ids[0] + "/receipt"
 	send := func(kind string, body []byte) *httptest.ResponseRecorder {
-		r := request(t, "PUT", path, sam, "")
-		r.Body = readCloser(body)
-		r.ContentLength = int64(len(body))
-		r.Header.Set("Content-Type", kind)
-		return s.serve(r)
+		return sendReceipt(t, s, sam, ids[0], kind, "", body)
 	}
 	pdf := []byte("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
 
 	wantProblem(t, send("application/pdf", []byte("PK\x03\x04word/document.xml")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
 	wantProblem(t, send("application/pdf", []byte("%PDF-1.4\nno end marker")), http.StatusUnsupportedMediaType, model.ProblemNotPicture)
 	wantProblem(t, send("application/pdf", append(append([]byte{}, pdf...), make([]byte, receipt.MaxReceiptBytes)...)), http.StatusRequestEntityTooLarge, model.ProblemTooLarge)
-	wantProblem(t, s.do(t, "GET", path, sam, ""), http.StatusNotFound, model.ProblemNotFound)
-
-	if w := send("application/pdf", pdf); w.Code != http.StatusOK {
-		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	if got := noteOnPage(t, s, sam, ids[0]).Receipts; len(got) != 0 {
+		t.Errorf("a refused file was kept: %+v", got)
 	}
+
+	path := addedReceipt(t, send("application/pdf", pdf)).Receipt.Address
 	got := s.do(t, "GET", path, sam, "")
 	if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), pdf) {
 		t.Fatalf("get: %d with %d bytes, want the PDF as sent", got.Code, got.Body.Len())
 	}
 	for name, want := range map[string]string{
 		"Content-Type":            "application/pdf",
-		"Content-Disposition":     `attachment; filename="receipt.pdf"`,
+		"Content-Disposition":     "attachment; filename=Receipt.pdf",
 		"X-Content-Type-Options":  "nosniff",
 		"Content-Security-Policy": "sandbox; default-src 'none'",
 		"Cache-Control":           "private, no-cache",
@@ -249,7 +395,7 @@ func TestAPDFReceiptIsKeptAsSentAndServedOnlyAsADownload(t *testing.T) {
 	if got.Header().Get("ETag") == "" {
 		t.Error("no ETag")
 	}
-	if n := noteOnPage(t, s, sam, ids[0]); !strings.HasPrefix(n.Receipt, path+"?v=") {
-		t.Errorf("the page has %q", n.Receipt)
+	if n := noteOnPage(t, s, sam, ids[0]); len(n.Receipts) != 1 || n.Receipts[0].Address != path {
+		t.Errorf("the page has %+v", n.Receipts)
 	}
 }

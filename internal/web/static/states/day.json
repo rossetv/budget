@@ -88,8 +88,17 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [
+              {
+                "id": 1,
+                "name": "Photo",
+                "kind": "photo",
+                "size": 184320,
+                "day": "2027-02-10",
+                "by": "you",
+                "address": "/api/purchases/539cfbb061d63aca0e7fd91584675178/receipts/1"
+              }
+            ],
             "as": "spending",
             "excluded": false
           },
@@ -118,8 +127,26 @@
             "categoryId": 0,
             "categorySet": "none",
             "note": "",
-            "receipt": "",
-            "receiptKind": "",
+            "receipts": [
+              {
+                "id": 2,
+                "name": "Card slip",
+                "kind": "photo",
+                "size": 96256,
+                "day": "2027-02-10",
+                "by": "Claude",
+                "address": "/api/purchases/14165f7942e5976b35686d5762dbfafd/receipts/2"
+              },
+              {
+                "id": 3,
+                "name": "Invoice",
+                "kind": "pdf",
+                "size": 48128,
+                "day": "2027-02-10",
+                "by": "Alex",
+                "address": "/api/purchases/14165f7942e5976b35686d5762dbfafd/receipts/3"
+              }
+            ],
             "as": "spending",
             "excluded": false
           }

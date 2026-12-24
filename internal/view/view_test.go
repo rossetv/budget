@@ -53,6 +53,7 @@ func TestAPurchaseCarriesWhatItsDetailsShow(t *testing.T) {
 		// These rows are dated past the time the stored national bank rates name a currency in: see the test below.
 		want.ID, want.Reference, want.Account = got.ID, got.Reference, "Main"
 		want.CategorySet = "none"
+		want.Receipts = []model.Receipt{}
 		want.As = model.FlowSpending
 		if want.Amount < 0 {
 			want.As = model.FlowRefund

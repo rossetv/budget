@@ -188,10 +188,10 @@ type Purchase struct {
 	// "none" even when the allowance category shows, and an own row reads its setter even when its
 	// category does not fit the flow (and so shows none).
 	CategorySet string     `json:"categorySet"`
-	Note        string     `json:"note"`        // the household's line about it; empty when none
-	Receipt     string     `json:"receipt"`     // the address of its receipt, version included; empty when none
-	ReceiptKind string     `json:"receiptKind"` // "photo" or "pdf"; empty when none or not known
-	Receipts    []Receipt  `json:"-"`           // oldest first
+	Note        string     `json:"note"`     // the household's line about it; empty when none
+	Receipt     string     `json:"-"`        // names its newest receipt's version; empty when none
+	ReceiptKind string     `json:"-"`        // of that one: "photo", "pdf", or "" when none or not known
+	Receipts    []Receipt  `json:"receipts"` // oldest first
 	Kind        Kind       `json:"kind,omitempty"`
 	As          Flow       `json:"as"`
 	Excluded    bool       `json:"excluded"`
@@ -515,30 +515,31 @@ type ConnectResponse struct {
 type ProblemCode string
 
 const (
-	ProblemBadRequest  ProblemCode = "bad-request"   // 400, with Field when one field is at fault
-	ProblemForbidden   ProblemCode = "forbidden"     // 403
-	ProblemOutOfReach  ProblemCode = "out-of-reach"  // 403, older than the look-back
-	ProblemWrongCode   ProblemCode = "wrong-code"    // 403
-	ProblemCodeLocked  ProblemCode = "code-locked"   // 403, until the app is started again
-	ProblemNotFound    ProblemCode = "not-found"     // 404
-	ProblemSetup       ProblemCode = "setup"         // 409, the site has no admin yet
-	ProblemAdminFixed  ProblemCode = "admin-fixed"   // 409, removing the admin or changing their address
-	ProblemClaimed     ProblemCode = "claimed"       // 409
-	ProblemEmailTaken  ProblemCode = "email-taken"   // 409
-	ProblemNoneCounts  ProblemCode = "none-counts"   // 409, no account ticked
-	ProblemCurrencies  ProblemCode = "currencies"    // 409, the accounts ticked are not all in one currency
-	ProblemUnusable    ProblemCode = "unusable"      // 409, an account ticked anew cannot be read
-	ProblemFuture      ProblemCode = "future"        // 400 with Field "from": a tracking start after today
-	ProblemSameDay     ProblemCode = "same-day"      // 409 with Field "first": another budget begins on that day
-	ProblemOnlyBudget  ProblemCode = "only-budget"   // 409, the only budget cannot be removed
-	ProblemNameTaken   ProblemCode = "name-taken"    // 409, another category has that name
-	ProblemUnitsFixed  ProblemCode = "units-fixed"   // 409, units typed over purchases or sales
-	ProblemTickerFixed ProblemCode = "ticker-fixed"  // 409, another ticker or currency under purchases or sales
-	ProblemShortSale   ProblemCode = "short-sale"    // 409, a ShortSaleProblem
-	ProblemNotPicture  ProblemCode = "not-a-picture" // 415
-	ProblemTooLarge    ProblemCode = "too-large"     // 413, or 400 where a holding's figures are too large to sum
-	ProblemUnavailable ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer
-	ProblemInternal    ProblemCode = "internal"      // 500
+	ProblemBadRequest   ProblemCode = "bad-request"   // 400, with Field when one field is at fault
+	ProblemForbidden    ProblemCode = "forbidden"     // 403
+	ProblemOutOfReach   ProblemCode = "out-of-reach"  // 403, older than the look-back
+	ProblemWrongCode    ProblemCode = "wrong-code"    // 403
+	ProblemCodeLocked   ProblemCode = "code-locked"   // 403, until the app is started again
+	ProblemNotFound     ProblemCode = "not-found"     // 404
+	ProblemSetup        ProblemCode = "setup"         // 409, the site has no admin yet
+	ProblemAdminFixed   ProblemCode = "admin-fixed"   // 409, removing the admin or changing their address
+	ProblemClaimed      ProblemCode = "claimed"       // 409
+	ProblemEmailTaken   ProblemCode = "email-taken"   // 409
+	ProblemNoneCounts   ProblemCode = "none-counts"   // 409, no account ticked
+	ProblemCurrencies   ProblemCode = "currencies"    // 409, the accounts ticked are not all in one currency
+	ProblemUnusable     ProblemCode = "unusable"      // 409, an account ticked anew cannot be read
+	ProblemFuture       ProblemCode = "future"        // 400 with Field "from": a tracking start after today
+	ProblemSameDay      ProblemCode = "same-day"      // 409 with Field "first": another budget begins on that day
+	ProblemOnlyBudget   ProblemCode = "only-budget"   // 409, the only budget cannot be removed
+	ProblemNameTaken    ProblemCode = "name-taken"    // 409, another category has that name
+	ProblemUnitsFixed   ProblemCode = "units-fixed"   // 409, units typed over purchases or sales
+	ProblemTickerFixed  ProblemCode = "ticker-fixed"  // 409, another ticker or currency under purchases or sales
+	ProblemShortSale    ProblemCode = "short-sale"    // 409, a ShortSaleProblem
+	ProblemNotPicture   ProblemCode = "not-a-picture" // 415
+	ProblemReceiptsFull ProblemCode = "receipts-full" // 409
+	ProblemTooLarge     ProblemCode = "too-large"     // 413, or 400 where a holding's figures are too large to sum
+	ProblemUnavailable  ProblemCode = "unavailable"   // 502, the bank or Enable Banking did not answer
+	ProblemInternal     ProblemCode = "internal"      // 500
 )
 
 // Problem is the body of every error under /api. The page does the wording. The one exception is the
@@ -575,9 +576,12 @@ type Receipt struct {
 	Size int    `json:"size"` // bytes
 	Day  Date   `json:"day"`  // the day it was added; empty when not known
 	By   string `json:"by"`   // "you", "Claude" or a person's name; empty when not known
+	// Address is where its contents are.
+	Address string `json:"address"`
 }
 
-// PurchaseReceipt answers a saved receipt photo.
+// PurchaseReceipt answers a receipt sent to a purchase.
 type PurchaseReceipt struct {
-	Receipt string `json:"receipt"`
+	Receipt Receipt `json:"receipt"`
+	Already bool    `json:"already"` // the purchase held this file, so nothing was added
 }

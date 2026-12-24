@@ -55,6 +55,7 @@ var conflicts = []struct {
 	{model.ErrNameTaken, model.ProblemNameTaken},
 	{model.ErrUnitsFixed, model.ProblemUnitsFixed},
 	{model.ErrTickerFixed, model.ProblemTickerFixed},
+	{model.ErrReceiptsFull, model.ProblemReceiptsFull},
 }
 
 // fail answers an error under /api. Only the app's own errors are logged, by their text, which holds no
