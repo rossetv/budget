@@ -1726,6 +1726,28 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a removal in doubt says Not saved alone once that is known, and goes through on Retry', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      await openGoal(page, desk);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await stub(page, 'DELETE', `/${desk.id}`, 'fail');
+      await stub(page, 'POST', '/settle', 'fail', true);
+      await press(page, '#sheet .btn.danger');
+      await marked(page, DOUBT);
+      await answered(page);
+      await page.run('budget.goals.load()');
+      await page.until(`[...document.querySelectorAll('#sheet .gl-failed')].some((mark) => mark.textContent.includes('Not saved'))`, 'Not saved');
+      expect((await count(page, '#sheet .gl-failed')) === 1, `it says ${await text(page, '#sheet')}`);
+      await press(page, RETRY);
+      await sheetGone(page);
+      expect(!(await named(dev, 'Standing desk')), 'it was not removed');
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals an amount the page itself has cut is another, and is told of when it does not go', async () => {
       const page = await goalsPage(dev);
       const washing = await named(dev, 'Washing machine');

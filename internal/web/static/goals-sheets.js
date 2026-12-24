@@ -1406,6 +1406,7 @@
         button.removeAttribute('aria-busy');
         if (away(button)) return G.say(G.unsaid(why, kind, state));
         if (why?.code === 'not-found') return gone();
+        unmark(budget.sheet);
         notSaved(why, button, () => button.click(), state);
         // Gone while this is in doubt, it may be this that removed it.
         if (state === 'unsure' || !(await loaded) || G.goal(id)) return;
