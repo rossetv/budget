@@ -117,7 +117,7 @@
       for (const purchase of day.purchases) {
         purchase.by = owner(purchase.way, purchase.by);
         purchase.note = notes[purchase.id] || '';
-        purchase.receipts = receipts[purchase.id] || [];
+        purchase.receipts = receipts[purchase.id] ??= (purchase.receipts || []).map(drawn);
         if (names[purchase.merchant]) purchase.name = names[purchase.merchant];
         sorted(purchase, page.categories || []);
       }
@@ -154,7 +154,11 @@
   const names = {};
   const notes = { a3917b72549398ecf972a71a14b236ce: 'Anniversary dinner' };
   const receipts = {};
-  let lastReceipt = 0;
+  // Past every number the samples use.
+  let lastReceipt = 100;
+  // A sample has no file behind its address, so a photo is shown as a blank slip.
+  const SLIP = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="%23f4f0e4"/></svg>';
+  const drawn = (r) => (r.kind === 'photo' ? { ...r, address: SLIP } : r);
   const own = { a5323e5fdb153b15e5444e662285b64d: 1 };
   const merchantDefault = { 'Quick Courier': 2, 'Corner Coffee': 2, 'Noodle House': 2, 'City Trams': 3 };
   function sorted(purchase, categories) {
