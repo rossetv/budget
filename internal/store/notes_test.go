@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -229,4 +230,15 @@ func TestAPurchasesReceiptsAreListedWhileAWriteIsUnderWay(t *testing.T) {
 		}
 		return nil
 	}))
+}
+
+func TestAReceiptIsStampedByTheStoresClock(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	day := time.Date(2027, 3, 4, 12, 0, 0, 0, time.UTC)
+	s.SetClock(func() time.Time { return day })
+	if r := attached(t, s, onlyEntry(t, s), "one"); !r.At.Equal(day) {
+		t.Errorf("stamped %v", r.At)
+	}
 }

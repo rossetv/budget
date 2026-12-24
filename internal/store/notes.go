@@ -119,6 +119,9 @@ func (s *Store) AddReceipt(ctx context.Context, id string, n model.NewReceipt) (
 		if err != nil {
 			return err
 		}
+		if n.At.IsZero() {
+			n.At = s.now()
+		}
 		r, already, err = addReceipt(ctx, tx, account, key, n)
 		return err
 	})
@@ -187,10 +190,6 @@ func addReceipt(ctx context.Context, tx *sql.Tx, account, key string, n model.Ne
 	if held >= model.MaxReceipts {
 		return r, false, model.ErrReceiptsFull
 	}
-	at := n.At
-	if at.IsZero() {
-		at = time.Now()
-	}
 	kind := receipt.Kind(n.Image)
 	added, err := receiptID()
 	if err != nil {
@@ -198,7 +197,7 @@ func addReceipt(ctx context.Context, tx *sql.Tx, account, key string, n model.Ne
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO receipts (id, account, key, kind, name, image, size, sent, added_at, added_by, via)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), ?)`,
-		added, account, key, kind, receiptName(n.Name, kind), n.Image, size, sent, at.UTC().Format(time.RFC3339), n.By, n.Via)
+		added, account, key, kind, receiptName(n.Name, kind), n.Image, size, sent, n.At.UTC().Format(time.RFC3339), n.By, n.Via)
 	if err != nil {
 		return r, false, err
 	}
