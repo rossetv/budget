@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -228,70 +227,6 @@ func dropSameFiles(ctx context.Context, tx *sql.Tx, account, key string) error {
 	return err
 }
 
-// The methods below know one receipt a purchase, and see the newest. None of them replaces one.
-
-func (s *Store) SetReceipt(ctx context.Context, id string, data []byte) (version string, err error) {
-	r, _, err := s.AddReceipt(ctx, id, model.NewReceipt{Image: data})
-	if err != nil {
-		return "", err
-	}
-	return strconv.FormatInt(r.ID, 10), nil
-}
-
-// ReplaceReceipt adds a receipt where the newest is the one of version was, empty for none, and gives ErrChanged
-// otherwise. replaced says there was one.
-func (s *Store) ReplaceReceipt(ctx context.Context, id, was string, data []byte) (replaced bool, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
-		account, key, err := purchaseKey(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		var newest int64
-		switch err := tx.QueryRowContext(ctx, `SELECT id FROM receipts WHERE account = ? AND key = ? ORDER BY id DESC LIMIT 1`, account, key).Scan(&newest); {
-		case errors.Is(err, sql.ErrNoRows):
-			if was != "" {
-				break
-			}
-		case err != nil:
-			return err
-		case strconv.FormatInt(newest, 10) != was:
-			return model.ErrChanged
-		default:
-			replaced = true
-		}
-		_, _, err = addReceipt(ctx, tx, account, key, model.NewReceipt{Image: data})
-		return err
-	})
-	return replaced && err == nil, err
-}
-
-// RemoveReceipt removes the newest receipt only; no error when there is none.
-func (s *Store) RemoveReceipt(ctx context.Context, id string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		account, key, err := purchaseKey(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM receipts WHERE id =
-			(SELECT id FROM receipts WHERE account = ? AND key = ? ORDER BY id DESC LIMIT 1)`, account, key)
-		return err
-	})
-}
-
-func (s *Store) Receipt(ctx context.Context, id string) (data []byte, version string, err error) {
-	account, key, err := purchaseKey(ctx, s.db, id)
-	if err != nil {
-		return nil, "", err
-	}
-	var newest int64
-	err = s.db.QueryRowContext(ctx, `SELECT image, id FROM receipts WHERE account = ? AND key = ? ORDER BY id DESC LIMIT 1`, account, key).
-		Scan(&data, &newest)
-	if err != nil {
-		return nil, "", missing(err)
-	}
-	return data, strconv.FormatInt(newest, 10), nil
-}
-
 // receiptsOf reads every purchase's receipts, by account and key, without the images: one read, not a join, so
 // that a purchase with several is never listed twice.
 func receiptsOf(ctx context.Context, q reader) (map[[2]string][]model.StoredReceipt, error) {
@@ -312,14 +247,6 @@ func receiptsOf(ctx context.Context, q reader) (map[[2]string][]model.StoredRece
 		out[k] = append(out[k], r)
 	}
 	return out, rows.Err()
-}
-
-func setReceipts(a *model.Attachment, receipts []model.StoredReceipt) {
-	if len(receipts) == 0 {
-		return
-	}
-	newest := receipts[len(receipts)-1]
-	a.Receipts, a.Receipt, a.ReceiptKind = receipts, strconv.FormatInt(newest.ID, 10), newest.Kind
 }
 
 func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment, error) {
@@ -349,7 +276,7 @@ func (s *Store) Attachments(ctx context.Context) (map[[2]string]model.Attachment
 	}
 	for k, of := range receipts {
 		a := out[k]
-		setReceipts(&a, of)
+		a.Receipts = of
 		out[k] = a
 	}
 	return out, nil

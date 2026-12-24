@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
@@ -16,53 +15,18 @@ func TestAPurchaseKeepsANoteAndAReceipt(t *testing.T) {
 	k := [2]string{e.Account, e.Key}
 
 	must(t, s.SetNote(ctx, e.ID(), "Anniversary dinner"))
-	first := get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("one")))
-	if got := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx))[k]; got.Note != "Anniversary dinner" || got.Receipt != first {
+	r := attached(t, s, e, "one")
+	if got := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx))[k]; got.Note != "Anniversary dinner" || len(got.Receipts) != 1 || got.Receipts[0].ID != r.ID {
 		t.Fatalf("attachments are %+v", got)
 	}
-	image, version, err := s.Receipt(ctx, e.ID())
-	must(t, err)
-	if !bytes.Equal(image, []byte("one")) || version != first {
-		t.Fatalf("receipt is %q %q", image, version)
-	}
+	equal(t, newestImage(t, s, e), "one")
 
 	must(t, s.SetNote(ctx, e.ID(), ""))
-	must(t, s.RemoveReceipt(ctx, e.ID()))
+	must(t, s.DeleteReceipt(ctx, e.ID(), r.ID))
 	if got := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx)); len(got) != 0 {
 		t.Fatalf("attachments left: %+v", got)
 	}
-	_, _, err = s.Receipt(ctx, e.ID())
-	wantErr(t, err, model.ErrNotFound)
-}
-
-func TestTheOneReceiptMethodsNeverReplaceAndRemoveOnlyTheNewest(t *testing.T) {
-	t.Parallel()
-	s, id := connected(t)
-	read(t, s, id, entry("shop", model.StatusBooked, 100))
-	ctx, e := t.Context(), onlyEntry(t, s)
-	newest := func(data string) string {
-		t.Helper()
-		image, version, err := s.Receipt(ctx, e.ID())
-		must(t, err)
-		equal(t, string(image), data)
-		return version
-	}
-
-	equal(t, get[bool](t)(s.ReplaceReceipt(ctx, e.ID(), "", []byte("one"))), false)
-	one := newest("one")
-	for _, was := range []string{"", "another"} {
-		replaced, err := s.ReplaceReceipt(ctx, e.ID(), was, []byte("two"))
-		wantErr(t, err, model.ErrChanged)
-		equal(t, replaced, false)
-	}
-	equal(t, get[bool](t)(s.ReplaceReceipt(ctx, e.ID(), one, []byte("two"))), true)
-	two := newest("two")
-	get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("three")))
-	equal(t, len(receiptsOn(t, s, e)), 3)
-	must(t, s.RemoveReceipt(ctx, e.ID()))
-	equal(t, newest("two"), two)
-	equal(t, len(receiptsOn(t, s, e)), 2)
-	_, err := s.ReplaceReceipt(ctx, "nope", "", []byte("x"))
+	_, _, err := s.GetReceipt(ctx, e.ID(), r.ID)
 	wantErr(t, err, model.ErrNotFound)
 }
 
@@ -71,10 +35,12 @@ func TestANoteOrReceiptForAnUnknownPurchaseIsNotFound(t *testing.T) {
 	s, _ := connected(t)
 	ctx := t.Context()
 	wantErr(t, s.SetNote(ctx, "nope", "x"), model.ErrNotFound)
-	_, err := s.SetReceipt(ctx, "nope", []byte("x"))
+	_, _, err := s.AddReceipt(ctx, "nope", model.NewReceipt{Image: []byte("x")})
 	wantErr(t, err, model.ErrNotFound)
-	wantErr(t, s.RemoveReceipt(ctx, "nope"), model.ErrNotFound)
-	_, _, err = s.Receipt(ctx, "nope")
+	_, err = s.ListReceipts(ctx, "nope")
+	wantErr(t, err, model.ErrNotFound)
+	wantErr(t, s.DeleteReceipt(ctx, "nope", 1), model.ErrNotFound)
+	_, _, err = s.GetReceipt(ctx, "nope", 1)
 	wantErr(t, err, model.ErrNotFound)
 }
 
@@ -91,7 +57,7 @@ func TestANoteAndReceiptOfAPendingPurchaseGoToItsBookedMatch(t *testing.T) {
 		}
 		if e.Amount == 100 {
 			must(t, s.SetNote(ctx, e.ID(), "kept"))
-			get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("photo")))
+			attached(t, s, e, "photo")
 		} else {
 			must(t, s.SetNote(ctx, e.ID(), "lost"))
 		}
@@ -103,14 +69,10 @@ func TestANoteAndReceiptOfAPendingPurchaseGoToItsBookedMatch(t *testing.T) {
 
 	e := onlyEntry(t, s)
 	got := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx))
-	if len(got) != 1 || got[[2]string{e.Account, "final"}].Note != "kept" || got[[2]string{e.Account, "final"}].Receipt == "" {
+	if len(got) != 1 || got[[2]string{e.Account, "final"}].Note != "kept" || len(got[[2]string{e.Account, "final"}].Receipts) != 1 {
 		t.Fatalf("attachments are %+v", got)
 	}
-	image, _, err := s.Receipt(ctx, e.ID())
-	must(t, err)
-	if string(image) != "photo" {
-		t.Fatalf("receipt is %q", image)
-	}
+	equal(t, newestImage(t, s, e), "photo")
 }
 
 func TestARenamedKeyKeepsItsNoteAndReceipt(t *testing.T) {
@@ -122,7 +84,7 @@ func TestARenamedKeyKeepsItsNoteAndReceipt(t *testing.T) {
 	read(t, s, id, first)
 	e := onlyEntry(t, s)
 	must(t, s.SetNote(ctx, e.ID(), "hello"))
-	get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("photo")))
+	attached(t, s, e, "photo")
 
 	read(t, s, id, first, entry("dup", model.StatusBooked, 200))
 
@@ -134,7 +96,7 @@ func TestARenamedKeyKeepsItsNoteAndReceipt(t *testing.T) {
 		if after.Key == e.Key {
 			t.Fatal("the entry was not re-keyed")
 		}
-		if got := att[[2]string{after.Account, after.Key}]; got.Note != "hello" || got.Receipt == "" {
+		if got := att[[2]string{after.Account, after.Key}]; got.Note != "hello" || len(got.Receipts) != 1 {
 			t.Fatalf("attachments are %+v", att)
 		}
 	}
@@ -147,7 +109,7 @@ func TestRemovingAnAccountRemovesItsNotesAndReceipts(t *testing.T) {
 	read(t, s, id, entry("shop", model.StatusBooked, 100))
 	e := onlyEntry(t, s)
 	must(t, s.SetNote(ctx, e.ID(), "hello"))
-	get[string](t)(s.SetReceipt(ctx, e.ID(), []byte("photo")))
+	attached(t, s, e, "photo")
 
 	must(t, s.Disconnect(ctx, id, nothingKept))
 	if got := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx)); len(got) != 0 {
@@ -159,7 +121,6 @@ func TestAttachmentsTellAPhotoFromAPDF(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
 	read(t, s, id, entry("one", model.StatusBooked, 100), entry("two", model.StatusBooked, 200), entry("three", model.StatusBooked, 300))
-	ctx := t.Context()
 	want := map[model.Cents]string{100: "photo", 200: "pdf", 300: ""}
 	bodies := map[model.Cents]string{100: "\xff\xd8\xff\xe0 jpeg", 200: "%PDF-1.4\n%%EOF", 300: ""}
 	got := map[model.Cents]string{}
@@ -168,13 +129,13 @@ func TestAttachmentsTellAPhotoFromAPDF(t *testing.T) {
 			continue
 		}
 		if bodies[e.Amount] != "" {
-			get[string](t)(s.SetReceipt(ctx, e.ID(), []byte(bodies[e.Amount])))
+			attached(t, s, e, bodies[e.Amount])
 		}
 	}
-	atts := get[map[[2]string]model.Attachment](t)(s.Attachments(ctx))
+	atts := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))
 	for _, e := range ledger(t, s).Entries {
 		if e.Account == main {
-			got[e.Amount] = atts[[2]string{e.Account, e.Key}].ReceiptKind
+			got[e.Amount] = kinds(atts[[2]string{e.Account, e.Key}].Receipts)
 		}
 	}
 	for amount, kind := range want {
@@ -187,23 +148,18 @@ func TestAttachmentsTellAPhotoFromAPDF(t *testing.T) {
 func TestAPDFReceiptOfAPendingPurchaseGoesToItsBookedMatch(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
-	ctx := t.Context()
 	pending := entry("", "PDNG", 100)
 	read(t, s, id, pending)
 	pdf := []byte("%PDF-1.4\n%%EOF")
-	get[string](t)(s.SetReceipt(ctx, onlyEntry(t, s).ID(), pdf))
+	attached(t, s, onlyEntry(t, s), string(pdf))
 
 	booked := pending
 	booked.Reference, booked.Status, booked.BookingDate = "final", model.StatusBooked, "2026-03-02"
 	read(t, s, id, booked)
 
 	e := onlyEntry(t, s)
-	stored, _, err := s.Receipt(ctx, e.ID())
-	must(t, err)
-	if !bytes.Equal(stored, pdf) {
-		t.Fatalf("receipt is %q", stored)
-	}
-	if got := attachmentOf(t, s, e).ReceiptKind; got != "pdf" {
+	equal(t, newestImage(t, s, e), string(pdf))
+	if got := kinds(attachmentOf(t, s, e).Receipts); got != "pdf" {
 		t.Errorf("kind is %q after booking", got)
 	}
 }
@@ -211,16 +167,15 @@ func TestAPDFReceiptOfAPendingPurchaseGoesToItsBookedMatch(t *testing.T) {
 func TestAParkedPhotoAndPDFReceiptKeepTheirKindWhenTheirPurchaseIsBooked(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
-	ctx := t.Context()
 	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"), meal("", "PDNG2", 3000, "2026-03-01", "Lunch"))
-	get[string](t)(s.SetReceipt(ctx, byAmount(t, s, 2000).ID(), []byte{0xff, 0xd8, 0xff, 0xe0, 'x'}))
-	get[string](t)(s.SetReceipt(ctx, byAmount(t, s, 3000).ID(), []byte("%PDF-1.4\n%%EOF")))
+	attached(t, s, byAmount(t, s, 2000), "\xff\xd8\xff\xe0x")
+	attached(t, s, byAmount(t, s, 3000), "%PDF-1.4\n%%EOF")
 	read(t, s, id) // both holds are dropped and parked
 	read(t, s, id, meal("a", "BOOK", 2000, "2026-03-03", "Dinner"), meal("b", "BOOK2", 3000, "2026-03-04", "Lunch"))
-	if got := attachmentOf(t, s, byAmount(t, s, 2000)).ReceiptKind; got != "photo" {
+	if got := kinds(attachmentOf(t, s, byAmount(t, s, 2000)).Receipts); got != "photo" {
 		t.Errorf("the photo's kind is %q", got)
 	}
-	if got := attachmentOf(t, s, byAmount(t, s, 3000)).ReceiptKind; got != "pdf" {
+	if got := kinds(attachmentOf(t, s, byAmount(t, s, 3000)).Receipts); got != "pdf" {
 		t.Errorf("the PDF's kind is %q", got)
 	}
 }
@@ -235,9 +190,7 @@ func TestAPrivateRowTakesANoteAndAReceiptButIsNotExcluded(t *testing.T) {
 	equal(t, ledger(t, s).Exclusions, map[[2]string]bool{{main, "shared"}: true})
 
 	must(t, s.SetNote(ctx, private.ID(), "Present"))
-	version := get[string](t)(s.SetReceipt(ctx, private.ID(), []byte("one")))
-	_, got, err := s.Receipt(ctx, private.ID())
-	must(t, err)
-	equal(t, got, version)
-	must(t, s.RemoveReceipt(ctx, private.ID()))
+	r := attached(t, s, private, "one")
+	equal(t, newestImage(t, s, private), "one")
+	must(t, s.DeleteReceipt(ctx, private.ID(), r.ID))
 }

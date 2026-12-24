@@ -189,8 +189,6 @@ type Purchase struct {
 	// category does not fit the flow (and so shows none).
 	CategorySet string     `json:"categorySet"`
 	Note        string     `json:"note"`     // the household's line about it; empty when none
-	Receipt     string     `json:"-"`        // names its newest receipt's version; empty when none
-	ReceiptKind string     `json:"-"`        // of that one: "photo", "pdf", or "" when none or not known
 	Receipts    []Receipt  `json:"receipts"` // oldest first
 	Kind        Kind       `json:"kind,omitempty"`
 	As          Flow       `json:"as"`

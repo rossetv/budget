@@ -35,6 +35,26 @@ func receiptsOn(t *testing.T, s *Store, e model.Entry) []model.StoredReceipt {
 	return get[[]model.StoredReceipt](t)(s.ListReceipts(t.Context(), e.ID()))
 }
 
+// newestImage is the image of the newest receipt on a purchase, and empty where it has none.
+func newestImage(t *testing.T, s *Store, e model.Entry) string {
+	t.Helper()
+	on := receiptsOn(t, s, e)
+	if len(on) == 0 {
+		return ""
+	}
+	_, image, err := s.GetReceipt(t.Context(), e.ID(), on[len(on)-1].ID)
+	must(t, err)
+	return string(image)
+}
+
+// kinds runs together the kinds of the receipts.
+func kinds(receipts []model.StoredReceipt) (all string) {
+	for _, r := range receipts {
+		all += r.Kind
+	}
+	return all
+}
+
 func count(t *testing.T, s *Store, query string) (n int) {
 	t.Helper()
 	must(t, s.db.QueryRowContext(t.Context(), query).Scan(&n))

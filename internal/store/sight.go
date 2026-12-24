@@ -110,7 +110,7 @@ func (s *Store) SeenEntries(ctx context.Context, person model.Person, spans []mo
 			return err
 		}
 		for i := range seen {
-			setReceipts(&seen[i].Attachment, receipts[[2]string{seen[i].Account, seen[i].Key}])
+			seen[i].Receipts = receipts[[2]string{seen[i].Account, seen[i].Key}]
 		}
 		return nil
 	})

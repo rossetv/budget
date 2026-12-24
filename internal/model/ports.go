@@ -186,15 +186,6 @@ type Store interface {
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
 	SetNote(ctx context.Context, id, text string) error
-	// SetReceipt adds a receipt and gives its version.
-	SetReceipt(ctx context.Context, id string, jpeg []byte) (version string, err error)
-	// ReplaceReceipt adds a receipt where the newest is the one of version was, empty for none, and says whether
-	// there was one. With another newest it changes nothing and gives ErrChanged.
-	ReplaceReceipt(ctx context.Context, id, was string, data []byte) (replaced bool, err error)
-	// RemoveReceipt removes a purchase's newest receipt; no error when it has none.
-	RemoveReceipt(ctx context.Context, id string) error
-	// Receipt gives a purchase's newest receipt and its version; ErrNotFound when there is none.
-	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	// Attachments gives every note and receipt, by account and entry key, without the images.
 	Attachments(ctx context.Context) (map[[2]string]Attachment, error)
 
@@ -256,9 +247,6 @@ type Store interface {
 type Attachment struct {
 	Note     string
 	Receipts []StoredReceipt // oldest first
-	Receipt  string          // of the newest
-	// ReceiptKind is "photo", "pdf", or "" when there is no receipt or its bytes are not known.
-	ReceiptKind string
 }
 
 // MaxReceipts is how many receipts a purchase can be given. One that two have become may hold more.

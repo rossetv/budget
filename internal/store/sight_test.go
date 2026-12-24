@@ -132,7 +132,7 @@ func TestSightOfARowStartsAtTheDayAskedForAndCarriesWhatWasPutOnIt(t *testing.T)
 	}
 	equal(t, days, []string{main + " 2026-06-10", main + " " + key, savings + " " + key})
 	row := got[2]
-	equal(t, row.Attachment, model.Attachment{Note: "for the trip", Receipt: "1", ReceiptKind: "pdf",
+	equal(t, row.Attachment, model.Attachment{Note: "for the trip",
 		Receipts: []model.StoredReceipt{{ID: 1, Kind: "pdf", Name: "Receipt", Size: 1}}})
 	if row.Category == nil || *row.Category != 0 || row.Excluded == nil || !*row.Excluded {
 		t.Errorf("own pick %v, left out %v", row.Category, row.Excluded)

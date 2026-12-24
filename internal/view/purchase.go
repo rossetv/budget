@@ -72,10 +72,6 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	}
 	if a, ok := s.attachments[[2]string{b.Account, b.Key}]; ok {
 		out.Note = a.Note
-		if a.Receipt != "" {
-			out.Receipt = ReceiptAddress(out.ID, a.Receipt)
-			out.ReceiptKind = a.ReceiptKind
-		}
 		for _, r := range a.Receipts {
 			out.Receipts = append(out.Receipts, s.receipt(out.ID, r))
 		}
@@ -344,17 +340,3 @@ func otherText(text []string, name string) string {
 
 // plainText ignores capitals and spacing, in which a bank's name and text often differ.
 func plainText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-
-// ReceiptAddress carries the version of a purchase's newest receipt, which ReceiptVersion reads back.
-func ReceiptAddress(id, version string) string {
-	return "/api/purchases/" + url.PathEscape(id) + "/receipt?v=" + url.QueryEscape(version)
-}
-
-// ReceiptVersion is the version in a ReceiptAddress, and empty for the empty address of no receipt.
-func ReceiptVersion(address string) string {
-	u, err := url.Parse(address)
-	if err != nil {
-		return ""
-	}
-	return u.Query().Get("v")
-}
