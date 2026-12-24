@@ -8,7 +8,7 @@
     bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   // A receipt called "Photo" needs no second word for what it is.
   const about = (r) =>
-    r.name === 'Photo' ? size(r.size) : `${r.kind === 'pdf' ? 'PDF' : 'Photo'} · ${size(r.size)}`;
+    r.name === 'Photo' && r.kind !== 'pdf' ? size(r.size) : `${r.kind === 'pdf' ? 'PDF' : 'Photo'} · ${size(r.size)}`;
   function added({ by, day: date }) {
     const when = date && day(date, { day: 'numeric', month: 'short', ...yearOf(date, localDay(Date.now())) });
     if (!by) return when ? `Added ${when}` : '';
@@ -17,7 +17,7 @@
 
   // Why a file was turned away, where the page's usual words would not do.
   function why(failure) {
-    if (failure.code === 'receipts-full') return `This purchase already holds ${MOST} receipts, the most it can.`;
+    if (failure.code === 'receipts-full') return `This purchase is full: it takes ${MOST} receipts at most.`;
     // A proxy in front of the app may refuse a large file with no code.
     if (failure.code === 'too-large' || failure.status === 413) return 'That file is too large. A receipt can be 3 MB at most.';
     if (failure.code === 'not-a-picture') return 'That file isn’t a photo or PDF we can use.';
@@ -30,7 +30,7 @@
     let list = [...(p.receipts || [])];
     let unfolded = false;
     let adding = false;
-    let redraw = null; // draws the receipt on show again
+    let redraw = null; // brings the open viewer up to date with the list
     const file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
     const box = h('.receipts');
     const row = (id) => $(`[data-receipt="${id}"]`, box);
@@ -69,7 +69,7 @@
             h(
               'span.rx-mini',
               { 'aria-hidden': 'true' },
-              r.kind === 'pdf' ? 'PDF' : h('img', { src: r.address, alt: '' }),
+              r.kind === 'pdf' ? 'PDF' : h('img', { loading: 'lazy', src: r.address, alt: '' }),
             ),
             h('span.t', h('b', r.name), h('small', about(r))),
             icons.down(),
@@ -79,6 +79,12 @@
       );
       if (list.length === 1) return box.replaceChildren(rows, file);
       rows.hidden = !unfolded;
+      // A name dropped as a repeat would make the row read as fewer receipts than it counts, so photos are counted.
+      const photo = (r) => r.name === 'Photo' && r.kind !== 'pdf';
+      const photos = list.filter(photo);
+      const names = list
+        .filter((r) => !photo(r) || r === photos[0])
+        .map((r) => (photo(r) && photos.length > 1 ? `${photos.length} photos` : r.name));
       const head = h(
         'button.catbtn',
         {
@@ -91,7 +97,7 @@
           },
         },
         h('span.caticon', catIcon('receipt')),
-        h('span.t', h('b', `${list.length} receipts`), h('small.rx-names', [...new Set(list.map((r) => r.name))].join(', '))),
+        h('span.t', h('b', `${list.length} receipts`), h('small.rx-names', names.join(', '))),
         icons.down(),
       );
       box.replaceChildren(head, rows, file);
@@ -102,6 +108,20 @@
       const ours = box.contains(document.activeElement) || document.activeElement === document.body;
       paint(fresh);
       if (ours) target()?.focus();
+    }
+
+    // It was filled from elsewhere, so the list here is old.
+    async function refill() {
+      try {
+        const { purchases } = await kit.api('GET', `/api/purchases/${encodeURIComponent(p.id)}`);
+        list = [...(purchases[0].receipts || [])];
+      } catch {
+        return; // why the file was not added has been said, and is what matters
+      }
+      unfolded = true;
+      repaint(() => addRow() || $('button', box));
+      redraw?.();
+      budget.reread();
     }
 
     file.addEventListener('change', async () => {
@@ -131,6 +151,7 @@
         const words = why(failure);
         if (words) kit.toast(`Not added. ${words}`);
         else refused(failure, 'Not added.');
+        if (failure.code === 'receipts-full') await refill();
       }
     });
 
@@ -139,6 +160,7 @@
       const panel = $('.panel', sheet);
       let at = list.findIndex((r) => r.id === opened);
       let removing = false;
+      let current;
       const sized = () => {
         // A sheet shut from elsewhere takes the viewer with it, and close is never called.
         if (!view.isConnected) return visualViewport.removeEventListener('resize', sized);
@@ -171,7 +193,7 @@
       const acts = () => foot.replaceChildren(h('.viewer-acts', download, remove));
 
       function show() {
-        const r = list[at];
+        const r = (current = list[at]);
         name.textContent = r.name;
         sub.textContent = about(r);
         who.textContent = added(r);
@@ -235,19 +257,23 @@
             refused(failure, 'Not removed.');
             return;
           }
-          kit.toast('That receipt was already removed.');
+          kit.toast('That receipt is no longer here.');
         }
         removing = false;
-        const current = list[at];
         list = list.filter((r) => r.id !== gone.id);
         repaint(() => row(opened) || $('button', box));
         budget.reread();
-        if (!view.isConnected) return;
+        // Another viewer may be open by now.
+        redraw?.();
+        if (view.isConnected) download.focus();
+      }
+
+      function renew() {
         if (!list.length) return close();
-        at = list.includes(current) ? list.indexOf(current) : Math.min(at, list.length - 1);
+        const i = list.findIndex((r) => r.id === current.id);
+        at = i < 0 ? Math.min(at, list.length - 1) : i;
         fill();
-        acts();
-        download.focus();
+        if (i < 0) unask();
       }
 
       function fill() {
@@ -309,7 +335,7 @@
       panel.inert = true;
       acts();
       fill();
-      redraw = fill;
+      redraw = renew;
       view.focus();
       visualViewport.addEventListener('resize', sized);
       sized();

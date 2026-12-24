@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -39,11 +41,13 @@ type app struct {
 	gone      int // the check from which on the person is gone; 0 for never
 	fail      error
 	broken    bool
+	what      string        // what reach says the purchase is
 	hold      chan struct{} // when set, the store waits for it to close
 	held      chan struct{} // closes once the store waits
 	kept      map[string][]file
 	next      int64
-	uncounted bool // listing fails
+	uncounted bool  // listing fails
+	unlisted  error // what listing gives instead
 }
 
 type file struct {
@@ -67,13 +71,13 @@ func newApp(t *testing.T) *app {
 
 func (a *app) set(change func()) { a.mu.Lock(); defer a.mu.Unlock(); change() }
 
-func (a *app) reach(context.Context, int64, string) error {
+func (a *app) reach(context.Context, int64, string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.checks++; a.gone > 0 && a.checks >= a.gone {
-		return model.ErrNotFound
+		return "", model.ErrNotFound
 	}
-	return nil
+	return a.what, nil
 }
 
 // AddReceipt does as the store does: the same file or the same picture once, and no more than the most.
@@ -113,6 +117,9 @@ func (a *app) ListReceipts(_ context.Context, purchase string) (all []model.Stor
 	if a.uncounted {
 		return nil, errors.New("the disk is full")
 	}
+	if a.unlisted != nil {
+		return nil, a.unlisted
+	}
 	for _, f := range a.kept[purchase] {
 		all = append(all, f.StoredReceipt)
 	}
@@ -133,7 +140,7 @@ func (a *app) count(purchase string) int {
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	way, _, err := a.links.Make(1, purchase, "Till receipt")
+	way, _, err := a.links.Make(1, purchase, a.what, "Till receipt")
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -170,10 +177,10 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	for i := range maxWaiting - 2 {
 		a.link(fmt.Sprint("another ", i))
 	}
-	if _, _, err := a.links.Make(1, "one too many", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(1, "one too many", "", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more than may wait gave %v", err)
 	}
-	if _, _, err := a.links.Make(2, "somebody else's", ""); err != nil {
+	if _, _, err := a.links.Make(2, "somebody else's", "", ""); err != nil {
 		t.Errorf("one person's links take another's place: %v", err)
 	}
 	a.set(func() { a.now = a.now.Add(Life - time.Second) })
@@ -207,13 +214,26 @@ func TestTheSameFileAgainIsThereOnceAndAnyOtherIsRefused(t *testing.T) {
 	a.want(link, pdf, http.StatusOK, there)
 	a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
 	a.want(link, "GIF89a", http.StatusNotFound, "create_receipt_link")
-	for range maxTries {
-		a.want(link, pdf, http.StatusOK, there)
-		a.want(link, other, http.StatusNotFound, "This link is unknown, used or expired.")
-	}
 	a.want(a.link("p"), pdf, http.StatusOK, there)
 	if a.count("p") != 1 {
 		t.Errorf("%d receipts", a.count("p"))
+	}
+}
+
+func TestAUsedLinkAnswersAFewRepeatsAndThenReadsNoMore(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.want(link, pdf, http.StatusOK, "")
+	for range maxTries {
+		a.want(link, pdf, http.StatusOK, `"already_there":true`)
+	}
+	checks := a.checks
+	for range 2 {
+		a.want(link, pdf, http.StatusGone, `"This link has added its file and takes no more. Stop sending to it: report that this link added it."`)
+	}
+	if a.checks != checks {
+		t.Errorf("a repeat past the last one was still looked into")
 	}
 }
 
@@ -223,8 +243,8 @@ func TestAUsedLinkNeverAddsARemovedReceiptAgain(t *testing.T) {
 	link := a.link("p")
 	a.want(link, pdf, http.StatusOK, "")
 	a.set(func() { a.kept["p"] = nil })
-	for range maxTries * 2 {
-		a.want(link, pdf, http.StatusGone, `"The file was on the purchase and has been removed since, and nothing was added. Skip this one and report it."`)
+	for range maxTries {
+		a.want(link, pdf, http.StatusGone, `"The file is no longer on this purchase, where it once was, and nothing was added. Do not add it again: skip this one and report it."`)
 	}
 	if a.count("p") != 0 {
 		t.Errorf("%d receipts", a.count("p"))
@@ -245,6 +265,15 @@ func TestAUsedLinkFindsItsFileHoweverItIsHeld(t *testing.T) {
 	a.want(again, pdf, http.StatusOK, "")
 	a.set(func() { a.kept["added again"][0].ID = 91 })
 	a.want(again, pdf, http.StatusOK, `{"purchase_id":"added again","kind":"pdf","already_there":true,"receipts":1}`)
+
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	redrawn := a.link("redrawn")
+	a.want(redrawn, picture.String(), http.StatusOK, "")
+	a.set(func() { a.kept["redrawn"][0].ID = 92 })
+	a.want(redrawn, picture.String(), http.StatusOK, `"kind":"photo"`)
 }
 
 func TestAnUploadWhoseCountFailedIsNotAddedAgain(t *testing.T) {
@@ -277,24 +306,37 @@ func TestAFullPurchaseTakesNoMoreButStillKnowsItsOwn(t *testing.T) {
 		a.want(a.link("p"), fmt.Sprintf("%%PDF-1.4\n%d\n%%%%EOF\n", i), http.StatusOK, "")
 	}
 	link := a.link("p")
-	a.want(link, pdf, http.StatusConflict, `"The purchase already holds 10 receipts, the most it can. Skip this one and report it."`)
+	a.want(link, pdf, http.StatusConflict, `"The purchase is full: it takes 10 receipts at most. Skip this one and report it."`)
 	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
 	a.want(a.link("p"), "%PDF-1.4\n3\n%%EOF\n", http.StatusOK, `"already_there":true,"receipts":10`)
 }
 
-func TestLosingSightOfThePurchaseEndsARepeatAsAnUnknownLink(t *testing.T) {
+func TestAUsedLinkThatLosesSightOfThePurchaseIsKeptAndNeverHasTheFileSentAgain(t *testing.T) {
 	t.Parallel()
+	const lost = `"This link has added its file, and can no longer look at the purchase. Do not send the file again: report that this link added it."`
 	// The check before the body and the one after it.
 	for _, from := range []int{3, 4} {
 		a := newApp(t)
 		link := a.link("p")
 		a.want(link, pdf, http.StatusOK, "")
 		a.set(func() { a.gone = from })
-		a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
+		a.want(link, pdf, http.StatusGone, lost)
 		if a.checks != from {
 			t.Errorf("%d checks, want %d", a.checks, from)
 		}
+		a.set(func() { a.gone = 0 })
+		a.want(link, pdf, http.StatusOK, `"already_there":true`)
 	}
+}
+
+// A pending purchase can be booked, and so change its id, between the file being added and counted.
+func TestAPurchaseThatGoesJustAfterTheFileIsAddedLeavesTheLinkUsed(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	link := a.link("p")
+	a.set(func() { a.unlisted = model.ErrNotFound })
+	a.want(link, pdf, http.StatusGone, "Do not send the file again")
+	a.want(link, pdf, http.StatusGone, "Do not send the file again")
 }
 
 func TestLinksThatAreDoneCountForNoLimitAndTheOldestMakesRoom(t *testing.T) {
@@ -309,12 +351,12 @@ func TestLinksThatAreDoneCountForNoLimitAndTheOldestMakesRoom(t *testing.T) {
 		a.link(fmt.Sprint(i))
 	}
 	for i := range maxLinks - maxWaiting - 2 {
-		if _, _, err := a.links.Make(int64(i+2), "p", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i+2), "p", "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a.want(first, pdf, http.StatusOK, "")
-	if _, _, err := a.links.Make(-1, "p", ""); err != nil {
+	if _, _, err := a.links.Make(-1, "p", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	a.want(first, pdf, http.StatusNotFound, "create_receipt_link")
@@ -328,11 +370,11 @@ func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	for i := range maxLinks {
-		if _, _, err := a.links.Make(int64(i), "p", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i), "p", "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := a.links.Make(-1, "p", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(-1, "p", "", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more gave %v", err)
 	}
 }
@@ -411,8 +453,8 @@ func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
 	t.Parallel()
 	spent := *errKind
 	spent.next = lastTry
-	skip := []*refusal{errFull, errRemoved}
-	for _, no := range []*refusal{errMethod, errDead, errUsed, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+	skip := []*refusal{errFull, errRemoved, errLost, errEnough}
+	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errEnough, errMoved, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
 		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && !slices.Contains(skip, no) {
 			t.Errorf("%d goes on for ever: %s", no.status, no.said())
 		}

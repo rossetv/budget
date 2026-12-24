@@ -228,7 +228,7 @@ func TestTheSameFileIsKeptOnceAlsoWhenThePurchaseIsFullAndAnEleventhIsRefused(t 
 	}
 	var r refusal
 	_, failed = call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdfOf(999)), "kind": "pdf"}, &r)
-	if !failed || r.Error.Code != ProblemTooMany || !strings.Contains(r.Error.Message, "holds 10 receipts") || !strings.Contains(r.Error.Message, "Skip this one and report it") {
+	if !failed || r.Error.Code != ProblemTooMany || !strings.Contains(r.Error.Message, "is full: it takes 10 receipts at most") || !strings.Contains(r.Error.Message, "Skip this one and report it") {
 		t.Errorf("the 11th: %v %+v", failed, r)
 	}
 	if n := len(h.held(id)); n != model.MaxReceipts {
@@ -236,7 +236,7 @@ func TestTheSameFileIsKeptOnceAlsoWhenThePurchaseIsFullAndAnEleventhIsRefused(t 
 	}
 	var made receiptLink
 	said, failed = call(t, alex, "create_receipt_link", map[string]any{"purchase_id": id}, &made)
-	if failed || made.URL == "" || made.Receipts != model.MaxReceipts || !strings.Contains(said, "already holds 10") || !strings.Contains(made.Instructions, "already holds 10") {
+	if failed || made.URL == "" || made.Receipts != model.MaxReceipts || !strings.Contains(said, "is full: it takes 10 receipts at most") || !strings.Contains(made.Instructions, "is full: it takes 10 receipts at most") {
 		t.Errorf("a link for a full purchase: %v %q %+v", failed, said, made)
 	}
 }
@@ -490,6 +490,9 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	h.must(err)
 	texts := map[string]string{"the instructions": strings.ReplaceAll(made.Instructions, token, "<token>")}
 	for _, tool := range list.Tools {
+		if tool.Name == "attach_receipt" && !strings.Contains(tool.Description, "call once more; if that fails too, look at get_purchase's receipts and, where it is not among them, skip this receipt and report it") {
+			t.Errorf("attach_receipt does not have a lost answer looked into: %s", tool.Description)
+		}
 		if tool.Name == "create_receipt_link" {
 			texts["the description"] = strings.ReplaceAll(tool.Description, "https://<host>", "https://budget.example.test")
 			if !strings.Contains(tool.Description, "First look at get_purchase's receipts") {
@@ -575,6 +578,7 @@ func TestEveryReceiptRefusalSaysWhatToDoNext(t *testing.T) {
 		{"attach_receipt", func(id string) map[string]any { return attach(id, b64(pdfOf(300)), "pdf") }, lookAgain},
 		{"remove_receipt", func(id string) map[string]any { return map[string]any{"purchase_id": id, "receipt_id": kept} }, notRemoved},
 		{"get_purchase", func(id string) map[string]any { return map[string]any{"id": id, "receipt": kept} }, lookAgain},
+		{"get_purchase", func(id string) map[string]any { return map[string]any{"id": id} }, "look for it again in a list; if it is not there, report that it could not be shown."},
 	}
 	refused := func(cs *sdk.ClientSession, tool string, args map[string]any, next string) problem {
 		t.Helper()
@@ -611,10 +615,7 @@ func TestEveryReceiptRefusalSaysWhatToDoNext(t *testing.T) {
 	h.shut.Store(true)
 	h.must(h.store.Close())
 	for _, c := range calls {
-		gaveUp := "skip this receipt and report it."
-		if c.tool == "remove_receipt" {
-			gaveUp = "report that the receipt was not removed."
-		}
+		_, gaveUp, _ := strings.Cut(c.gone, "if it is not there, ")
 		if got := refused(alex, c.tool, c.in(id), later+gaveUp); got.Code != model.ProblemInternal {
 			t.Errorf("%s with the store shut: %+v", c.tool, got)
 		}

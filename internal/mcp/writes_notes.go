@@ -38,7 +38,7 @@ func (t *tools) noteWrites(s *sdk.Server) {
 		model.MaxReceipts, int(drop.Life.Minutes()), way.Command, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide)+privateToo, false, t.createReceiptLink)
 	write(s, "attach_receipt", fmt.Sprintf("Only for a tiny receipt you already hold in base64: for any real file use create_receipt_link, as base64 in a call is slow and easily cut short. Adds it to one purchase, by its id from a list. A purchase holds up to %d and adding never replaces one. "+
 		compareFirst+"content is the file in base64, kind is photo (JPEG or PNG) or pdf, it may weigh at most %d MiB, and name is what tells this paper apart from the others. "+
-		"Sending the same file again is safe: it is kept once, and the answer says already_there. If no answer came, call once more; if that fails too, skip this receipt and report it. Where the purchase is full, skip this one and report it.",
+		"Sending the same file again is safe: it is kept once, and the answer says already_there. If no answer came, call once more; if that fails too, look at get_purchase's receipts and, where it is not among them, skip this receipt and report it. Where the purchase is full, skip this one and report it.",
 		model.MaxReceipts, receipt.MaxReceiptBytes>>20)+shared+privateToo, false, t.attachReceipt)
 	write(s, "remove_receipt", "Remove one receipt from one purchase, by the purchase's id from a list and the receipt's id from get_purchase; its other receipts stay. It cannot be undone. The answer says which was removed. Where it says there is no such receipt, look at get_purchase once: where it shows the purchase and does not list that receipt, it is gone already, so do nothing more. A purchase that is not found says nothing about its receipts."+shared+privateToo, true, t.removeReceipt)
 }
@@ -79,22 +79,31 @@ func (t *tools) reached(ctx context.Context, id string) (model.Purchase, error) 
 
 // Reach judges a purchase as the tools do for the person's own calls, for a file that arrives without them.
 func Reach(v *view.View, people func(context.Context) ([]model.Person, error)) drop.Reach {
-	return func(ctx context.Context, person int64, purchase string) error {
+	return func(ctx context.Context, person int64, purchase string) (string, error) {
 		all, err := people(ctx)
 		if err != nil {
-			return err
+			return "", err
 		}
 		i := slices.IndexFunc(all, func(p model.Person) bool { return p.ID == person })
 		if i < 0 {
-			return model.ErrNotFound
+			return "", model.ErrNotFound
 		}
 		ctx = model.WithTimeZone(ctx, model.EffectiveTimeZone(all[i].TimeZone, ctx))
-		_, err = (&tools{view: v, me: all[i]}).reached(ctx, purchase)
+		p, err := (&tools{view: v, me: all[i]}).reached(ctx, purchase)
 		if err != nil && problemOf(err).Code != model.ProblemInternal {
 			err = model.ErrNotFound
 		}
-		return err
+		return shopWhilePending(p), err
 	}
+}
+
+// shopWhilePending is what tells a link that its id now names another purchase. A pending purchase's id holds its
+// place among those of the same day and amount, which another can take after a read.
+func shopWhilePending(p model.Purchase) string {
+	if !p.Pending {
+		return ""
+	}
+	return model.MerchantKey(p.Merchant)
 }
 
 func (t *tools) setNote(ctx context.Context, in noteIn) (any, string, error) {
@@ -159,8 +168,8 @@ var tooLargeReceipt = badInput{"content", fmt.Sprintf("The receipt is too large:
 
 const sendRightFile = " Send the right file, or " + skipReceipt + "."
 
-// receiptNext adds what to do next where a receipt tool's refusal does not say it: a purchase not reached, or
-// a failure. gaveUp is how the caller ends the matter.
+// receiptNext adds what to do next where the refusal of a receipt tool or of get_purchase does not say it: a
+// purchase not reached, or a failure. gaveUp is how the caller ends the matter.
 func receiptNext(err *error, gaveUp string) {
 	var said withNext
 	if *err == nil || errors.As(*err, &said) {
@@ -183,7 +192,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ stri
 	if err != nil {
 		return nil, "", err
 	}
-	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, shortened(in.Name))
+	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, shopWhilePending(cur), shortened(in.Name))
 	if errors.Is(err, drop.ErrTooMany) {
 		return nil, "", tooMany{fmt.Sprintf("Too many receipt links are waiting for a file. Send nothing just to use one up: each ends by itself %d minutes after it was made. Wait for that and call once more; if that fails too, skip this receipt and report it.", int(drop.Life.Minutes()))}
 	}
@@ -197,7 +206,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ stri
 	held := len(cur.Receipts)
 	said, full := fmt.Sprintf("Link made; the purchase holds %s.", plural(held, "receipt")), ""
 	if held >= model.MaxReceipts {
-		said = fmt.Sprintf("The purchase already holds %d receipts, the most it can: a new file sent to this link is refused, and only one it holds already is answered as there. For a new paper, skip it and report it.", held)
+		said = fmt.Sprintf("The purchase is full: it takes %d receipts at most. A new file sent to this link is refused, and only one it holds already is answered as there. For a new paper, skip it and report it.", model.MaxReceipts)
 		full = said + " "
 	}
 	return receiptLink{
@@ -256,7 +265,7 @@ func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (_ any, _ strin
 		Image: stored, Sent: sent, Name: in.Name, By: t.me.ID, Via: model.ReceiptViaClaude,
 	})
 	if errors.Is(err, model.ErrReceiptsFull) {
-		return nil, "", tooMany{fmt.Sprintf("The purchase already holds %d receipts, the most it can. Skip this one and report it.", model.MaxReceipts)}
+		return nil, "", tooMany{fmt.Sprintf("The purchase is full: it takes %d receipts at most. Skip this one and report it.", model.MaxReceipts)}
 	}
 	if err != nil {
 		return nil, "", err

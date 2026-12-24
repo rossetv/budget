@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -193,4 +195,53 @@ func TestAPrivateRowTakesANoteAndAReceiptButIsNotExcluded(t *testing.T) {
 	r := attached(t, s, private, "one")
 	equal(t, newestImage(t, s, private), "one")
 	must(t, s.DeleteReceipt(ctx, private.ID(), r.ID))
+}
+
+func TestAReceiptsNameKeepsNoCharacterThatIsNotSeen(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	e := onlyEntry(t, s)
+	for i, c := range []struct{ name, kept string }{
+		{"Till\u202e\u200b slip", "Till slip"},
+		{"\u200b\u2066\ufeff", "Receipt"},
+		// The two joiners shape emoji and Persian words.
+		{"\U0001F469\u200d\U0001F373 \u0645\u06cc\u200c\u062e\u0631\u0645", "\U0001F469\u200d\U0001F373 \u0645\u06cc\u200c\u062e\u0631\u0645"},
+		{"\u200d \u200c\ufe0f", "Receipt"},
+	} {
+		r, _, err := s.AddReceipt(t.Context(), e.ID(), model.NewReceipt{Image: []byte{byte(i)}, Name: c.name})
+		must(t, err)
+		equal(t, r.Name, c.kept)
+	}
+}
+
+func TestAPurchasesReceiptsAreListedWhileAWriteIsUnderWay(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	ctx := t.Context()
+	e := onlyEntry(t, s)
+	attached(t, s, e, "one")
+	other, err := Open(ctx, s.dir)
+	must(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+
+	must(t, other.write(ctx, func(*sql.Tx) error {
+		got, err := s.ListReceipts(ctx, e.ID())
+		if len(got) != 1 {
+			t.Errorf("listed %+v, %v", got, err)
+		}
+		return nil
+	}))
+}
+
+func TestAReceiptIsStampedByTheStoresClock(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	day := time.Date(2027, 3, 4, 12, 0, 0, 0, time.UTC)
+	s.SetClock(func() time.Time { return day })
+	if r := attached(t, s, onlyEntry(t, s), "one"); !r.At.Equal(day) {
+		t.Errorf("stamped %v", r.At)
+	}
 }

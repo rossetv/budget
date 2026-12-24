@@ -82,16 +82,17 @@ func (s *Store) SetNote(ctx context.Context, id, text string) error {
 
 // ListReceipts gives the receipts of the purchase Entry.ID names, oldest first.
 func (s *Store) ListReceipts(ctx context.Context, id string) ([]model.StoredReceipt, error) {
-	var out []model.StoredReceipt
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		account, key, err := purchaseKey(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		out, err = list(ctx, tx, scanReceipt, `SELECT `+receiptColumns+` FROM receipts WHERE account = ? AND key = ? ORDER BY seq`, account, key)
-		return err
-	})
-	return out, err
+	// Read-only, so that it does not wait for a writer's lock; one transaction, so that the key still holds.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	account, key, err := purchaseKey(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return list(ctx, tx, scanReceipt, `SELECT `+receiptColumns+` FROM receipts WHERE account = ? AND key = ? ORDER BY seq`, account, key)
 }
 
 // GetReceipt gives one receipt of a purchase with its image; ErrNotFound for one that is not on it.
@@ -117,6 +118,9 @@ func (s *Store) AddReceipt(ctx context.Context, id string, n model.NewReceipt) (
 		account, key, err := purchaseKey(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if n.At.IsZero() {
+			n.At = s.now()
 		}
 		r, already, err = addReceipt(ctx, tx, account, key, n)
 		return err
@@ -186,10 +190,6 @@ func addReceipt(ctx context.Context, tx *sql.Tx, account, key string, n model.Ne
 	if held >= model.MaxReceipts {
 		return r, false, model.ErrReceiptsFull
 	}
-	at := n.At
-	if at.IsZero() {
-		at = time.Now()
-	}
 	kind := receipt.Kind(n.Image)
 	added, err := receiptID()
 	if err != nil {
@@ -197,7 +197,7 @@ func addReceipt(ctx context.Context, tx *sql.Tx, account, key string, n model.Ne
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO receipts (id, account, key, kind, name, image, size, sent, added_at, added_by, via)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), ?)`,
-		added, account, key, kind, receiptName(n.Name, kind), n.Image, size, sent, at.UTC().Format(time.RFC3339), n.By, n.Via)
+		added, account, key, kind, receiptName(n.Name, kind), n.Image, size, sent, n.At.UTC().Format(time.RFC3339), n.By, n.Via)
 	if err != nil {
 		return r, false, err
 	}
@@ -219,7 +219,8 @@ const maxReceiptName = 80
 // receiptName is the name kept: it goes on the page and into the name of a download.
 func receiptName(name, kind string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		// The joiners are format characters too, but emoji and some scripts are written with them.
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
 			return -1
 		}
 		return r
@@ -231,12 +232,17 @@ func receiptName(name, kind string) string {
 		name = string(runes[:maxReceiptName])
 	}
 	switch name = strings.TrimSpace(name); {
-	case name != "":
+	case strings.ContainsFunc(name, seen):
 		return name
 	case kind == receipt.KindPhoto:
 		return "Photo"
 	}
 	return "Receipt"
+}
+
+// seen says whether a character shows by itself.
+func seen(r rune) bool {
+	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Mn, r)
 }
 
 // dropSameFiles removes the later of any two same files, for a purchase that two have become. No cap holds here:

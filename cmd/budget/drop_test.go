@@ -409,7 +409,7 @@ func TestAFullPurchaseRefusesAReceiptOverALinkButKnowsItsOwn(t *testing.T) {
 		return nil
 	})
 	link, _ := s.link(sam, s.recent)
-	s.want(link, []byte(pdfFile), "", http.StatusConflict, "already holds 10 receipts")
+	s.want(link, []byte(pdfFile), "", http.StatusConflict, "is full: it takes 10 receipts at most")
 	link, _ = s.link(sam, s.recent)
 	if got := s.want(link, held(3), "", http.StatusOK, ""); !got.AlreadyThere || got.Receipts != model.MaxReceipts {
 		t.Errorf("one of its own: %s", got.body)
@@ -427,9 +427,7 @@ func TestALinkDiesWithItsMakersSightOfThePurchase(t *testing.T) {
 	if got := s.want(outOfSight, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
 		t.Errorf("past the look-back it says %s", got.body)
 	}
-	if got := s.want(used, []byte(pdfFile), "", http.StatusNotFound, newLink); got.body != unknown.body {
-		t.Errorf("sent again past the look-back it says %s", got.body)
-	}
+	s.want(used, []byte(pdfFile), "", http.StatusGone, "Do not send the file again")
 	if got := s.receipts(s.old); len(got) != 1 {
 		t.Errorf("a purchase out of sight was given a receipt: %+v", got)
 	}
@@ -576,4 +574,59 @@ func TestNoSpellingOfTheLinksPathOpensAnotherRoute(t *testing.T) {
 		}
 	}
 	s.want(link, []byte(pdfFile), "", http.StatusOK, "")
+}
+
+// pendingAt reads the account again with these shops' purchases of 7.50 today still pending.
+func (s *shopping) pendingAt(shops ...string) {
+	s.t.Helper()
+	withStore(s.t, s.dir, func(ctx context.Context, st *store.Store) error {
+		l, err := st.Ledger(ctx)
+		if err != nil {
+			return err
+		}
+		var entries []model.Entry
+		for _, shop := range shops {
+			entries = append(entries, model.Entry{Account: "main", Status: model.StatusPending, Amount: 750, Currency: "EUR", Kind: model.EntryCard,
+				BookingDate: model.DateOf(time.Now().UTC()), Creditor: model.Party{Name: shop}, Card: model.Card{Last4: "1111", Network: "visa"}})
+		}
+		return noKeys(st.SaveRead(ctx, model.Read{Connection: l.Accounts[0].Connection, At: time.Now(), Accounts: []model.AccountRead{{
+			Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen, Balance: model.Balance{Amount: 5000}, Entries: entries,
+		}}}))
+	})
+}
+
+// pending gives the id of the one pending purchase.
+func (s *shopping) pending() (id string) {
+	s.t.Helper()
+	withStore(s.t, s.dir, func(ctx context.Context, st *store.Store) error {
+		l, err := st.Ledger(ctx)
+		for _, e := range l.Entries {
+			if e.Status == model.StatusPending {
+				id = e.ID()
+			}
+		}
+		return err
+	})
+	return id
+}
+
+// A pending purchase's id holds its place among those of its day and amount, which another can take after a read.
+func TestALinkForAPendingPurchaseNeverAddsToAnotherThatTookItsID(t *testing.T) {
+	s := newShopping(t)
+	s.pendingAt("Pier Kiosk")
+	id := s.pending()
+	unmoved, _ := s.link(sam, id)
+	moved, _ := s.link(sam, id)
+	s.pendingAt("Pier Kiosk")
+	s.want(unmoved, []byte(pdfFile), "", http.StatusOK, "")
+
+	s.pendingAt("Harbour Cafe")
+	if s.pending() != id {
+		t.Fatal("the other purchase did not take the id")
+	}
+	s.want(moved, photoOf(t, 20, 20), "", http.StatusNotFound, "Find the purchase again in a list")
+	s.want(unmoved, []byte(pdfFile), "", http.StatusGone, "Do not send the file again")
+	if got := s.receipts(id); len(got) > 1 {
+		t.Errorf("the other shop's purchase was given a receipt: %+v", got)
+	}
 }

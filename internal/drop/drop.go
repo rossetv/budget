@@ -49,9 +49,10 @@ const (
 // ErrTooMany means as many links are waiting as may.
 var ErrTooMany = errors.New("too many receipt links are waiting")
 
-// Reach gives nil for a purchase that the person of this id may change now, and model.ErrNotFound when they may
-// not or are no longer one of the people.
-type Reach func(ctx context.Context, person int64, purchase string) error
+// Reach gives no error for a purchase that the person of this id may change now, and model.ErrNotFound when they
+// may not or are no longer one of the people. what differs between two purchases that surely are not one, where an
+// id can pass from one to another; it is empty where it cannot.
+type Reach func(ctx context.Context, person int64, purchase string) (what string, err error)
 
 // Store keeps the receipts, as model.Store says.
 type Store interface {
@@ -80,6 +81,7 @@ type key [sha256.Size]byte
 type link struct {
 	person   int64
 	purchase string
+	what     string // as Reach gave it when the link was made
 	name     string
 	expires  time.Time
 	tries    int
@@ -87,6 +89,7 @@ type link struct {
 	// Once the link has done its work: the model.SentHash of the file, and the receipt that holds it.
 	sent    string
 	receipt int64
+	repeats int // the uploads taken since then, at most maxTries
 }
 
 // New takes the site's address, such as https://budget.example.test.
@@ -114,8 +117,9 @@ func wayTo(site, token string) Way {
 	}
 }
 
-// Make gives a new link, which adds one receipt of this name to this purchase for this person.
-func (l *Links) Make(person int64, purchase, name string) (way Way, expires time.Time, err error) {
+// Make gives a new link, which adds one receipt of this name to this purchase for this person. what is what Reach
+// gives for the purchase now.
+func (l *Links) Make(person int64, purchase, what, name string) (way Way, expires time.Time, err error) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
@@ -147,7 +151,7 @@ func (l *Links) Make(person int64, purchase, name string) (way Way, expires time
 		delete(l.links, *done)
 	}
 	expires = now.Add(Life)
-	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, name: name, expires: expires}
+	l.links[sha256.Sum256([]byte(token))] = &link{person: person, purchase: purchase, what: what, name: name, expires: expires}
 	return wayTo(l.site, token), expires, nil
 }
 
@@ -181,9 +185,13 @@ var (
 	errMethod = &refusal{status: http.StatusMethodNotAllowed, problem: "This address takes only a POST.", next: "Send the file's bytes as the body of one POST; " + orSkip}
 	errDead   = &refusal{status: http.StatusNotFound, problem: "This link is unknown, used or expired.", next: "Ask create_receipt_link once for a new link and send the same file: one already there is answered as there. If that fails too, skip this receipt and report it."}
 	// errUsed reads as errDead, but leaves the link to answer its own file again.
-	errUsed     = &refusal{status: errDead.status, problem: errDead.problem, next: errDead.next}
-	errRemoved  = &refusal{status: http.StatusGone, problem: "The file was on the purchase and has been removed since, and nothing was added.", next: "Skip this one and report it."}
-	errFull     = &refusal{status: http.StatusConflict, problem: fmt.Sprintf("The purchase already holds %d receipts, the most it can.", model.MaxReceipts), next: "Skip this one and report it."}
+	errUsed = &refusal{status: errDead.status, problem: errDead.problem, next: errDead.next}
+	// errLost must not have the file sent over a new link, which could add a removed receipt again.
+	errLost     = &refusal{status: http.StatusGone, problem: "This link has added its file, and can no longer look at the purchase.", next: "Do not send the file again: report that this link added it."}
+	errEnough   = &refusal{status: http.StatusGone, problem: "This link has added its file and takes no more.", next: "Stop sending to it: report that this link added it."}
+	errMoved    = &refusal{status: http.StatusNotFound, problem: "This link's purchase may have changed its id, so nothing was added.", next: "Find the purchase again in a list and ask create_receipt_link once for a new link; " + orSkip}
+	errRemoved  = &refusal{status: http.StatusGone, problem: "The file is no longer on this purchase, where it once was, and nothing was added.", next: "Do not add it again: skip this one and report it."}
+	errFull     = &refusal{status: http.StatusConflict, problem: fmt.Sprintf("The purchase is full: it takes %d receipts at most.", model.MaxReceipts), next: "Skip this one and report it."}
 	errSending  = &refusal{status: http.StatusTooManyRequests, problem: "Another file is on its way to this link.", next: tryAgain, wait: 5}
 	errBusy     = &refusal{status: http.StatusServiceUnavailable, problem: "Too many files are arriving at once.", next: tryAgain, wait: 5}
 	errTooLarge = &refusal{status: http.StatusRequestEntityTooLarge,
@@ -261,11 +269,13 @@ func (l *Links) take(w http.ResponseWriter, r *http.Request) (attached, *refusal
 		return attached{}, no
 	}
 	out, err := l.receive(w, r, k, one)
-	over := errors.Is(err, errDead) || errors.Is(err, errFull)
-	spent := l.release(k, over)
+	over := errors.Is(err, errDead) || errors.Is(err, errFull) || errors.Is(err, errMoved)
+	done, spent := l.release(k, over)
 	switch {
 	case err == nil:
 		return out, nil
+	case done && errors.Is(err, errDead):
+		return attached{}, errLost
 	case !errors.As(err, &no):
 		l.log.Error("receipt link failed", "err", err)
 		no = errInside
@@ -354,7 +364,12 @@ func (l *Links) again(ctx context.Context, one link, sent []byte) (attached, err
 	if err != nil {
 		return attached{}, err
 	}
-	out := attached{PurchaseID: one.purchase, Kind: receipt.Kind(sent), AlreadyThere: true, Receipts: len(all)}
+	// What is sent may be a PNG, which is no kind a receipt is kept as.
+	kind := receipt.Kind(sent)
+	if kind != receipt.KindPDF {
+		kind = receipt.KindPhoto
+	}
+	out := attached{PurchaseID: one.purchase, Kind: kind, AlreadyThere: true, Receipts: len(all)}
 	// By id first: a file may be held as a receipt that was sent as other bytes of the same picture.
 	if i := slices.IndexFunc(all, func(r model.StoredReceipt) bool { return r.ID == one.receipt }); i >= 0 {
 		out.ReceiptID, out.Name, out.Kind = all[i].ID, all[i].Name, all[i].Kind
@@ -385,6 +400,9 @@ func (l *Links) claim(k key) (link, *refusal) {
 	switch {
 	case one == nil || !l.now().Before(one.expires):
 		return link{}, errDead
+	// Each repeat reads a whole file, so whoever holds the link gets only a few.
+	case one.sent != "" && one.repeats >= maxTries:
+		return link{}, errEnough
 	case one.sending:
 		return link{}, errSending
 	case l.running >= maxAtOnce:
@@ -392,6 +410,9 @@ func (l *Links) claim(k key) (link, *refusal) {
 	}
 	one.sending = true
 	one.tries++
+	if one.sent != "" {
+		one.repeats++
+	}
 	l.running++
 	return *one, nil
 }
@@ -405,29 +426,38 @@ func (l *Links) finish(k key, sent string, receiptID int64) {
 	}
 }
 
-// release gives the upload's place back, and says whether the link has used up its tries without doing its work.
-func (l *Links) release(k key, over bool) (spent bool) {
+// release gives the upload's place back, and says whether the link has done its work, and whether it has used up
+// its tries without doing it.
+func (l *Links) release(k key, over bool) (done, spent bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.running--
 	if one := l.links[k]; one != nil {
 		one.sending = false
-		// A link that has done its work is not held to its tries: forgotten, it would read as unknown, which has
+		// A link that has done its work is kept until it expires: forgotten, it would read as unknown, which has
 		// the file sent over a new link, and that brings back a removed receipt.
-		spent = !over && one.sent == "" && one.tries >= maxTries
-		if over || spent {
+		done = one.sent != ""
+		spent = !done && !over && one.tries >= maxTries
+		if !done && (over || spent) {
 			delete(l.links, k)
 		}
 	}
-	return spent
+	return done, spent
 }
 
 func (l *Links) reached(ctx context.Context, one link) error {
-	err := l.reach(ctx, one.person, one.purchase)
-	if errors.Is(err, model.ErrNotFound) {
+	what, err := l.reach(ctx, one.person, one.purchase)
+	switch {
+	case errors.Is(err, model.ErrNotFound):
+		return errDead
+	case err != nil:
+		return err
+	case what == one.what:
+		return nil
+	case one.sent != "":
 		return errDead
 	}
-	return err
+	return errMoved
 }
 
 func (l *Links) read(w http.ResponseWriter, r *http.Request) ([]byte, error) {

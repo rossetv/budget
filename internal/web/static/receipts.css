@@ -128,9 +128,11 @@
 }
 .viewer-top b {
   font-weight: 600;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .viewer-top small {
   font-size: 14px;
@@ -299,9 +301,17 @@
   border-radius: 17px;
   text-decoration: none;
 }
+/* Without a mouse or the room, out of sight only: a screen reader has no swipe to the next one. */
 .rx-round.turn {
   position: absolute;
   top: calc(50% - 22px);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.rx-round.turn[hidden] {
   display: none;
 }
 .turn.prev {
@@ -318,16 +328,20 @@
   cursor: default;
 }
 @media (hover: hover) and (pointer: fine) {
-  .rx-round.turn:not([hidden]) {
-    display: grid;
+  .rx-round.turn {
+    width: 44px;
+    height: 44px;
+    clip-path: none;
   }
   .rx-leaf {
     padding-inline: 72px;
   }
 }
 @container app (min-width:760px) and (min-height:560px) {
-  .rx-round.turn:not([hidden]) {
-    display: grid;
+  .rx-round.turn {
+    width: 44px;
+    height: 44px;
+    clip-path: none;
   }
   .rx-leaf {
     padding-inline: 84px;
@@ -337,5 +351,39 @@
     max-width: 100%;
     margin-inline: auto;
     box-sizing: border-box;
+  }
+}
+/* A phone on its side: the top and the foot give their height to the receipt. */
+@container app (max-height:500px) {
+  .viewer-top {
+    padding-block: 6px 0;
+  }
+  .viewer-top small {
+    display: inline-block;
+    margin-inline: 5px;
+  }
+  .rx-leaf {
+    padding-block: 6px;
+  }
+  .rx-dots {
+    padding: 2px 0 8px;
+  }
+  .viewer-foot {
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .viewer-foot p {
+    flex: 1;
+    margin: 0;
+  }
+  .viewer-acts {
+    flex: 0 1 300px;
+  }
+  .viewer-acts .btn {
+    min-height: 44px;
   }
 }

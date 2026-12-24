@@ -301,7 +301,7 @@
     const from = isSent ? `sent from ${p.account}` : !back && !isIn && several && `from ${p.account}`;
     const kind = budget.rowKind(p);
     const line = capital([kind || back || isIn, from, !kind && p.pending && 'pending'].filter(Boolean).join(', '));
-    return p.excluded ? `${line} · excluded` : line;
+    return p.excluded ? capital([line, 'excluded'].filter(Boolean).join(' · ')) : line;
   }
 
   const categoriesOf = () => view.page.categories || [];

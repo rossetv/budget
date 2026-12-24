@@ -153,8 +153,11 @@ export default async function receipts(helpers) {
         await unfold(page);
         await see(page, 'Photo');
         const arrows = () =>
-          page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.getClientRects().length).map((b) => b.getAttribute('aria-label'))`);
+          page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.getBoundingClientRect().width > 1).map((b) => b.getAttribute('aria-label'))`);
         expect((await arrows()).length === (mouse ? 2 : 0), `at ${size.width}x${size.height} the arrows are ${await arrows()}`);
+        // Out of sight on a phone, and still there for a screen reader.
+        const there = await page.run(`[...document.querySelectorAll('#sheet .turn')].filter((b) => b.checkVisibility()).length`);
+        expect(there === 2, `at ${size.width}x${size.height} a screen reader has ${there} arrows`);
         if (mouse) {
           const clear = await page.run(`(() => {
             const photo = document.querySelectorAll('#sheet .rx-leaf')[1].firstElementChild.getBoundingClientRect();
@@ -394,6 +397,79 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
+    await check('receipts a removal that lands after another receipt was opened takes it out of that viewer', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer');
+      await unfold(page);
+      const before = (await named(page)).length;
+      // Each removal waits to be let through.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.hold_ = () => (window.held_ = new Promise((done) => (window.release_ = done)));
+        window.hold_();
+        window.fetch = async (url, options) => {
+          if (options?.method === 'DELETE') await window.held_;
+          return send(url, options);
+        };
+      })()`);
+      // First with another receipt opened meanwhile, then with the one being removed, its question asked again.
+      for (const [gone, opened, left] of [['Invoice', 'Returns label', 'Returns label'], ['Delivery note', 'Delivery note', 'Card slip']]) {
+        await see(page, gone);
+        await press(page, 'Remove');
+        await press(page, 'Remove');
+        await close(page);
+        await see(page, opened);
+        if (gone === opened) await press(page, 'Remove');
+        await page.run('release_()');
+        await shows(page, left);
+        const count = before - (gone === 'Invoice' ? 1 : 2);
+        await page.until(`document.querySelectorAll('#sheet .rx-dots i').length === ${count}`, `${count} dots`);
+        const seen = await page.run(`[document.querySelectorAll('#sheet .rx-leaf').length, document.querySelector('#sheet .rx-count').textContent.split(' of ')[1],
+          !!document.querySelector('#sheet .viewer-foot p')]`);
+        expect(quoted(seen) === quoted([count, `${count}`, false]), `after ${gone} the viewer holds ${quoted(seen)}`);
+        await close(page);
+        await page.run('void hold_()');
+      }
+      await finished(page);
+    });
+
+    await check('receipts a folded list asks for none of its photos', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer');
+      const asked = `performance.getEntriesByType('resource').filter((e) => e.name.includes('/receipts/')).length`;
+      await page.settled();
+      expect((await page.run(asked)) === 0, 'a folded list loaded a receipt');
+      await unfold(page);
+      await page.until(`${asked} > 0`, 'the photo of the open list');
+      await finished(page);
+    });
+
+    await check('receipts a folded list counts the photos and calls a PDF named Photo a PDF', async () => {
+      let page = await sheetOf(dev, 'Copper Kettle Inn');
+      const [bought] = await purchasesOf(page, 'Copper Kettle Inn');
+      const statuses = await page.run(`(async () => {
+        const got = [];
+        const add = async (body) => got.push((await fetch('/api/purchases/${bought.id}/receipts', { method: 'POST', headers: { 'Content-Type': body.type, 'X-Receipt-Name': 'Photo' }, body })).status);
+        for (const width of [10, 20]) {
+          const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 60 });
+          const draw = canvas.getContext('2d');
+          draw.fillStyle = '#fff';
+          draw.fillRect(6, 8, width, 4);
+          await add(await new Promise((done) => canvas.toBlob(done, 'image/jpeg')));
+        }
+        await add(new Blob([${quoted(pdf('named'))}], { type: 'application/pdf' }));
+        return got;
+      })()`);
+      expect(statuses.every((s) => s === 200), `adding them answered ${statuses}`);
+      await finished(page);
+
+      page = await sheetOf(dev, 'Copper Kettle Inn');
+      const names = await page.run(`document.querySelector('#sheet .rx-names').textContent`);
+      expect(names === 'Order confirmation, Delivery and fees, 2 photos, Photo', `the folded row reads “${names}”`);
+      await unfold(page);
+      const about = await page.run(`${rows}.at(-1).querySelector('small').textContent`);
+      expect(about.startsWith('PDF'), `the PDF is told as “${about}”`);
+      await finished(page);
+    });
+
     await check('receipts a wrong file and one too many are refused in words', async () => {
       const page = await sheetOf(dev, 'Harbour Cafe');
       await pick(page, 'letter.pdf', 'application/pdf', 'Dear you');
@@ -410,9 +486,28 @@ export default async function receipts(helpers) {
       })()`);
       expect(statuses.every((s) => s === 200), `filling it answered ${statuses}`);
       await pick(page, 'one more.pdf', 'application/pdf', pdf('eleventh'));
-      await says(page, 'already holds 10 receipts');
+      await says(page, 'takes 10 receipts at most');
+      await page.until(`${rows}.length === 10 && !${addRow}`, 'the list as it is now, with no offer to add');
+      expect((await toastText(page)).includes('Not added'), `the message became “${await toastText(page)}”`);
       // The wrong file and the eleventh are answered as refusals, which the browser writes down.
       await finished(page, ['400', '409', '415']);
+    });
+
+    await check('receipts a Remove that finds nothing does not say who removed what', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer');
+      await unfold(page);
+      await see(page, 'Card slip');
+      // The server answers the same when it is the purchase that is gone.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) =>
+          options?.method === 'DELETE' ? new Response('{"code":"not-found"}', { status: 404 }) : send(url, options);
+      })()`);
+      await press(page, 'Remove');
+      await press(page, 'Remove');
+      await says(page, 'no longer here');
+      expect(!/already/i.test(await toastText(page)), `it reads “${await toastText(page)}”`);
+      await finished(page);
     });
   });
 }
