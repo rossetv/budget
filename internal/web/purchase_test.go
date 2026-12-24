@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"image"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,16 +60,16 @@ func privateSite(t *testing.T) (s *site, shared, recent, old string) {
 }
 
 // everyRoute asks every route that takes a purchase's id, and gives each answer's status and body.
-func everyRoute(t *testing.T, s *site, who, id string) []string {
+func everyRoute(t *testing.T, s *site, who, id, receipt string) []string {
 	t.Helper()
 	var out []string
 	for _, c := range []struct{ method, path, body string }{
 		{"GET", "", ""},
 		{"PUT", "/category", `{"categoryId":1}`},
 		{"PUT", "/note", `{"note":"mine"}`},
-		{"GET", "/receipts/1", ""},
+		{"GET", "/receipts/" + receipt, ""},
 		{"POST", "/receipts", "picture"},
-		{"DELETE", "/receipts/1", ""},
+		{"DELETE", "/receipts/" + receipt, ""},
 		{"PUT", "/excluded", `{"excluded":true}`},
 	} {
 		w := s.do(t, c.method, "/api/purchases/"+id+c.path, who, c.body)
@@ -77,9 +78,9 @@ func everyRoute(t *testing.T, s *site, who, id string) []string {
 	return out
 }
 
-func unknownToAll(t *testing.T, s *site, who, id string) {
+func unknownToAll(t *testing.T, s *site, who, id, receipt string) {
 	t.Helper()
-	want, got := everyRoute(t, s, who, "no-such-purchase"), everyRoute(t, s, who, id)
+	want, got := everyRoute(t, s, who, "no-such-purchase", receipt), everyRoute(t, s, who, id, receipt)
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("%s: %s, but an unknown id gets %s", who, got[i], want[i])
@@ -90,21 +91,21 @@ func unknownToAll(t *testing.T, s *site, who, id string) {
 func TestAPrivatePurchaseAnswersEveryoneElseAsAnUnknownID(t *testing.T) {
 	t.Parallel()
 	s, _, recent, old := privateSite(t)
-	// Numbered 1, the one every route asks for.
-	_, _, err := s.store.AddReceipt(t.Context(), recent, model.NewReceipt{Image: []byte("%PDF-1.4 kept")})
+	added, _, err := s.store.AddReceipt(t.Context(), recent, model.NewReceipt{Image: []byte("%PDF-1.4 kept")})
 	must(t, err)
+	its := strconv.FormatInt(added.ID, 10)
 
-	unknownToAll(t, s, jamie, recent)
-	unknownToAll(t, s, jamie, old)
-	unknownToAll(t, s, sam, old)
+	unknownToAll(t, s, jamie, recent, its)
+	unknownToAll(t, s, jamie, old, its)
+	unknownToAll(t, s, sam, old, its)
 	p, err := s.store.PersonByEmail(t.Context(), jamie)
 	must(t, err)
 	limit := model.LookBackMonth
 	must(t, s.store.ChangePerson(t.Context(), p.ID, model.PersonChange{LookBack: &limit}))
-	unknownToAll(t, s, jamie, recent)
+	unknownToAll(t, s, jamie, recent, its)
 
 	must(t, s.store.SetViewers(t.Context(), s.alex, "own", nil))
-	unknownToAll(t, s, sam, recent)
+	unknownToAll(t, s, sam, recent, its)
 	// A file that would be taken, so that only the refusal of the purchase can turn it away.
 	for _, who := range []string{jamie, sam} {
 		want := sendReceipt(t, s, who, "no-such-purchase", "application/pdf", "", pdfNumbered(1))
@@ -115,7 +116,7 @@ func TestAPrivatePurchaseAnswersEveryoneElseAsAnUnknownID(t *testing.T) {
 
 	kept, err := s.store.ListReceipts(t.Context(), recent)
 	must(t, err)
-	if len(kept) != 1 || kept[0].ID != 1 {
+	if len(kept) != 1 || kept[0].ID != added.ID {
 		t.Errorf("after the refusals the purchase holds %+v", kept)
 	}
 }

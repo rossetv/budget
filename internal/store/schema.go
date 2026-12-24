@@ -565,7 +565,10 @@ CREATE TABLE closes (
 -- A receipt is on a purchase (key) or waits with a parked hold. parked has no cascade, so that no receipt goes
 -- with a parked row unless it is deleted by name. size and sent are of the file as it was sent.
 CREATE TABLE receipts_new (
-	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	-- seq orders them and never leaves the store: id is what people are shown, random so that it tells nothing
+	-- of receipts they may not see, and below 2^53 so that the page can read it.
+	seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+	id       INTEGER NOT NULL UNIQUE,
 	account  TEXT NOT NULL REFERENCES accounts (hash) ON DELETE CASCADE,
 	key      TEXT,
 	parked   INTEGER REFERENCES parked (id),
@@ -580,10 +583,10 @@ CREATE TABLE receipts_new (
 	image    BLOB NOT NULL,
 	CHECK ((key IS NULL) <> (parked IS NULL))
 ) STRICT;
-INSERT INTO receipts_new (account, key, kind, name, image, size)
-	SELECT account, key, kind, 'Receipt', image, length(image) FROM receipts ORDER BY account, key;
-INSERT INTO receipts_new (account, parked, kind, name, image, size)
-	SELECT account, id, CASE WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END,
+INSERT INTO receipts_new (id, account, key, kind, name, image, size)
+	SELECT 1 + abs(random() % 9007199254740991), account, key, kind, 'Receipt', image, length(image) FROM receipts ORDER BY account, key;
+INSERT INTO receipts_new (id, account, parked, kind, name, image, size)
+	SELECT 1 + abs(random() % 9007199254740991), account, id, CASE WHEN substr(image, 1, 2) = x'ffd8' THEN 'photo' WHEN substr(image, 1, 5) = x'255044462d' THEN 'pdf' ELSE '' END,
 		'Receipt', image, length(image) FROM parked WHERE image IS NOT NULL ORDER BY id;
 -- The old images go only if the new table holds as many, of as many bytes: else all of this is rolled back.
 CREATE TABLE receipts_gate (ok INTEGER NOT NULL CHECK (ok = 1)) STRICT;

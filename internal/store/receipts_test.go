@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +274,102 @@ func TestDisconnectingABankTakesItsParkedReceiptsToo(t *testing.T) {
 	read(t, s, id)
 	must(t, s.Disconnect(t.Context(), id, nothingKept))
 	equal(t, count(t, s, `SELECT count(*) FROM receipts`), 0)
+}
+
+// unguessable fails where ids, taken in the order the receipts were added, would tell of the others.
+func unguessable(t *testing.T, ids []int64) {
+	t.Helper()
+	for i, id := range ids {
+		// The page reads an id as a JavaScript number.
+		if id < 1 || id >= 1<<53 {
+			t.Errorf("id %d is out of range", id)
+		}
+		if i > 0 && id == ids[i-1]+1 {
+			t.Errorf("the ids run on: %v", ids)
+		}
+	}
+}
+
+func TestAReceiptsIDTellsNothingOfOtherReceipts(t *testing.T) {
+	t.Parallel()
+	t.Run("added", func(t *testing.T) {
+		t.Parallel()
+		s, id := connected(t)
+		read(t, s, id, entry("shop", model.StatusBooked, 100))
+		var ids []int64
+		for i := range 10 {
+			ids = append(ids, attached(t, s, onlyEntry(t, s), fmt.Sprintf("file %d", i)).ID)
+		}
+		unguessable(t, ids)
+	})
+	t.Run("moved by the migration", func(t *testing.T) {
+		t.Parallel()
+		s := open(t, beforeReceipts(t))
+		var ids []int64
+		for _, row := range rowsOf(t, s.db, `SELECT id FROM receipts ORDER BY rowid`) {
+			id, err := strconv.ParseInt(row, 10, 64)
+			must(t, err)
+			ids = append(ids, id)
+		}
+		equal(t, len(ids), 5)
+		unguessable(t, ids)
+	})
+}
+
+// numberBackwards gives the receipts ids that fall as they were added, as chance may.
+func numberBackwards(t *testing.T, s *Store) {
+	t.Helper()
+	_, err := s.db.ExecContext(t.Context(), `UPDATE receipts SET id = 1000 - seq`)
+	must(t, err)
+}
+
+func TestReceiptsAreListedOldestFirstWhateverTheirIDs(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	read(t, s, id, entry("shop", model.StatusBooked, 100))
+	e := onlyEntry(t, s)
+	for _, name := range []string{"one", "two", "three"} {
+		_, _, err := s.AddReceipt(t.Context(), e.ID(), model.NewReceipt{Image: []byte(name), Name: name})
+		must(t, err)
+	}
+	numberBackwards(t, s)
+
+	want := []string{"one", "two", "three"}
+	equal(t, receiptNames(receiptsOn(t, s, e)), want)
+	all := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context()))
+	equal(t, receiptNames(all[[2]string{e.Account, e.Key}].Receipts), want)
+}
+
+func receiptNames(receipts []model.StoredReceipt) []string {
+	var out []string
+	for _, r := range receipts {
+		out = append(out, r.Name)
+	}
+	return out
+}
+
+func TestOfTwoSameReceiptsTheEarlierIsKeptWhateverTheirIDs(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	other := entry("shop", model.StatusBooked, 700)
+	read(t, s, id, other, meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
+	for _, p := range []struct {
+		amount model.Cents
+		name   string
+	}{{2000, "earlier"}, {700, "later"}} {
+		_, _, err := s.AddReceipt(t.Context(), byAmount(t, s, p.amount).ID(), model.NewReceipt{Image: []byte("same"), Name: p.name})
+		must(t, err)
+	}
+	booked := byAmount(t, s, 700)
+	read(t, s, id, other)
+	numberBackwards(t, s)
+
+	var claim int64
+	must(t, s.db.QueryRow(`SELECT id FROM parked`).Scan(&claim))
+	must(t, s.write(t.Context(), func(tx *sql.Tx) error {
+		return give(t.Context(), tx, claim, booked.Key, "", false)
+	}))
+	equal(t, receiptNames(receiptsOn(t, s, booked)), []string{"earlier"})
 }
 
 func TestAReceiptSentTwiceIsKeptOnceAndTheEleventhIsRefused(t *testing.T) {

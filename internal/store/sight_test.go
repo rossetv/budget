@@ -121,7 +121,7 @@ func TestSightOfARowStartsAtTheDayAskedForAndCarriesWhatWasPutOnIt(t *testing.T)
 	h := accountsHome(t)
 	const key = "2026-08-10"
 	h.exec(`INSERT INTO notes (account, key, text) VALUES (?, ?, 'for the trip')`, savings, key)
-	h.exec(`INSERT INTO receipts (account, key, image, kind, name, size) VALUES (?, ?, x'00', 'pdf', 'Receipt', 1)`, savings, key)
+	h.exec(`INSERT INTO receipts (id, account, key, image, kind, name, size) VALUES (1, ?, ?, x'00', 'pdf', 'Receipt', 1)`, savings, key)
 	h.exec(`INSERT INTO entry_categories (account, key, category) VALUES (?, ?, NULL)`, savings, key)
 	h.exec(`INSERT INTO exclusions (account, key, excluded) VALUES (?, ?, 1)`, savings, key)
 

@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
+	"math/big"
 	"strings"
 	"time"
 	"unicode"
@@ -76,7 +78,7 @@ func (s *Store) ListReceipts(ctx context.Context, id string) ([]model.StoredRece
 		if err != nil {
 			return err
 		}
-		out, err = list(ctx, tx, scanReceipt, `SELECT `+receiptColumns+` FROM receipts WHERE account = ? AND key = ? ORDER BY id`, account, key)
+		out, err = list(ctx, tx, scanReceipt, `SELECT `+receiptColumns+` FROM receipts WHERE account = ? AND key = ? ORDER BY seq`, account, key)
 		return err
 	})
 	return out, err
@@ -161,7 +163,7 @@ func addReceipt(ctx context.Context, tx *sql.Tx, account, key string, n model.Ne
 		return scanReceipt(tx.QueryRowContext(ctx, `SELECT `+receiptColumns+` FROM receipts WHERE `+where, args...).Scan)
 	}
 	// Looked for before the cap, so that sending a file again is answered as there also when the purchase is full.
-	switch r, err = find(`account = ? AND key = ? AND (sent = ? AND sent <> '' OR image = ?) ORDER BY id LIMIT 1`, account, key, sent, n.Image); {
+	switch r, err = find(`account = ? AND key = ? AND (sent = ? AND sent <> '' OR image = ?) ORDER BY seq LIMIT 1`, account, key, sent, n.Image); {
 	case err == nil:
 		return r, true, nil
 	case !errors.Is(err, sql.ErrNoRows):
@@ -179,18 +181,27 @@ func addReceipt(ctx context.Context, tx *sql.Tx, account, key string, n model.Ne
 		at = time.Now()
 	}
 	kind := receipt.Kind(n.Image)
-	res, err := tx.ExecContext(ctx, `INSERT INTO receipts (account, key, kind, name, image, size, sent, added_at, added_by, via)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), ?)`,
-		account, key, kind, receiptName(n.Name, kind), n.Image, size, sent, at.UTC().Format(time.RFC3339), n.By, n.Via)
+	added, err := receiptID()
 	if err != nil {
 		return r, false, err
 	}
-	added, err := res.LastInsertId()
+	_, err = tx.ExecContext(ctx, `INSERT INTO receipts (id, account, key, kind, name, image, size, sent, added_at, added_by, via)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), ?)`,
+		added, account, key, kind, receiptName(n.Name, kind), n.Image, size, sent, at.UTC().Format(time.RFC3339), n.By, n.Via)
 	if err != nil {
 		return r, false, err
 	}
 	r, err = find(`account = ? AND key = ? AND id = ?`, account, key, added)
 	return r, false, err
+}
+
+// receiptID draws a new receipt's id, in the range the schema's migration draws from.
+func receiptID() (int64, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1<<53-1))
+	if err != nil {
+		return 0, err
+	}
+	return n.Int64() + 1, nil
 }
 
 const maxReceiptName = 80
@@ -222,7 +233,7 @@ func receiptName(name, kind string) string {
 // nothing a person added is lost for being too many.
 func dropSameFiles(ctx context.Context, tx *sql.Tx, account, key string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM receipts WHERE account = ?1 AND key = ?2 AND EXISTS (SELECT 1 FROM receipts AS first
-		WHERE first.account = ?1 AND first.key = ?2 AND first.id < receipts.id
+		WHERE first.account = ?1 AND first.key = ?2 AND first.seq < receipts.seq
 			AND (first.image = receipts.image OR first.sent = receipts.sent AND first.sent <> ''))`, account, key)
 	return err
 }
@@ -230,7 +241,7 @@ func dropSameFiles(ctx context.Context, tx *sql.Tx, account, key string) error {
 // receiptsOf reads every purchase's receipts, by account and key, without the images: one read, not a join, so
 // that a purchase with several is never listed twice.
 func receiptsOf(ctx context.Context, q reader) (map[[2]string][]model.StoredReceipt, error) {
-	rows, err := q.QueryContext(ctx, `SELECT account, key, `+receiptColumns+` FROM receipts WHERE key IS NOT NULL ORDER BY id`)
+	rows, err := q.QueryContext(ctx, `SELECT account, key, `+receiptColumns+` FROM receipts WHERE key IS NOT NULL ORDER BY seq`)
 	if err != nil {
 		return nil, err
 	}
