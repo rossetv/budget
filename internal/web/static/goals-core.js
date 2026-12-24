@@ -186,7 +186,8 @@
       if (key) key({ ...told, loaded });
       else if (told.state === 'held') say(storedSaid(told.stored), true);
       else if (!told.again) say(unsaid(told.why, told.kind, told.state));
-      onceRead(() => tries.seen(told.token));
+      // One in doubt is told of again under the same token, and that is still to be read.
+      if (told.state !== 'unsure') onceRead(() => tries.seen(told.token));
     },
   });
   // Read a moment after it shows, which another toast can put off.

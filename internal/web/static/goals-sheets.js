@@ -1128,12 +1128,13 @@
       const turn = ++turns;
       busy(false);
       if (away(body)) return G.say(G.unsaid(why, kind, state));
-      const { what, after, make, said, paced } = last;
+      // What is told may be of the save in doubt that the last one waits for.
+      const { kind: tried, what, after, make, said, paced } = last;
       const mark = (at) => {
         // One in doubt is told of again, by when a redraw may have moved it.
         last.after = at;
         // While Retry stands, the planner's own button would save the same.
-        const retry = () => (paced && pacing() ? $('.gl-keep', body).click() : save(kind, what, at, make, { said, paced }));
+        const retry = () => (paced && pacing() ? $('.gl-keep', body).click() : save(tried, what, at, make, { said, paced }));
         failed = repeats(notSaved(why, at, retry, state), sheet.repeats);
         failed();
       };

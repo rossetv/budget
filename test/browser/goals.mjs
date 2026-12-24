@@ -1945,6 +1945,54 @@ export default async function goals(helpers) {
       await finished(page);
     });
 
+    await check('goals the end of a save in doubt is said again when the page is loaded again just as it shows', async () => {
+      const page = await goalsPage(dev);
+      await openAmount(page, await named(dev, 'Standing desk'), 'put');
+      await typeInto(page, AMOUNT, '10');
+      await stub(page, 'POST', '/moves', 'hold');
+      await stub(page, 'POST', '/settle', 'fail', true);
+      await press(page, SUBMIT);
+      await page.until('held_.length === 1', 'it to be out');
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await page.run('held_.pop().stop()');
+      await toastIs(page, 'Not confirmed · Put in');
+      await page.run('stubs_.length = 0');
+      const { loads } = page;
+      await page.run(`(() => {
+        const box = document.getElementById('toast');
+        new MutationObserver(() => box.textContent.startsWith('Not saved') && location.reload()).observe(box, { childList: true });
+        budget.goals.settle();
+      })()`);
+      await page.until(() => page.loads > loads, 'the page to load again');
+      await toastIs(page, 'Not saved · Put in');
+      await finished(page);
+    });
+
+    await check('goals a press tried again behind a save in doubt of another kind is told of by its own', async () => {
+      const page = await goalsPage(dev, computer);
+      const desk = await named(dev, 'Standing desk');
+      await openGoal(page, desk);
+      await stub(page, 'PUT', `/${desk.id}`, 'lost');
+      await stub(page, 'POST', '/settle', 'fail', true);
+      await press(page, '#sheet .gl-person', 'Sam');
+      await marked(page, DOUBT);
+      await press(page, '#sheet [data-k=pause]');
+      await marked(page, DOUBT);
+      await page.settled();
+      await press(page, RETRY);
+      await page.settled();
+      await press(page, '#sheet .shut');
+      await sheetGone(page);
+      await noteToasts(page);
+      await answered(page);
+      await page.run('budget.goals.load()');
+      await page.until(`said_.some((said) => said.startsWith('Not saved'))`, 'the pause to be said');
+      const said = await page.run('said_');
+      expect(said.includes('Not saved · Pause') && !said.includes('Not saved · Edit'), `it says ${quoted(said)}`);
+      await finished(page);
+    });
+
     await check('goals a saving typed while another save of the sheet is out is kept, and said not to be saved where it was pressed', async () => {
       const page = await goalsPage(dev, computer);
       const desk = await named(dev, 'Standing desk');
