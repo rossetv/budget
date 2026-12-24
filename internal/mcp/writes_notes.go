@@ -79,22 +79,31 @@ func (t *tools) reached(ctx context.Context, id string) (model.Purchase, error) 
 
 // Reach judges a purchase as the tools do for the person's own calls, for a file that arrives without them.
 func Reach(v *view.View, people func(context.Context) ([]model.Person, error)) drop.Reach {
-	return func(ctx context.Context, person int64, purchase string) error {
+	return func(ctx context.Context, person int64, purchase string) (string, error) {
 		all, err := people(ctx)
 		if err != nil {
-			return err
+			return "", err
 		}
 		i := slices.IndexFunc(all, func(p model.Person) bool { return p.ID == person })
 		if i < 0 {
-			return model.ErrNotFound
+			return "", model.ErrNotFound
 		}
 		ctx = model.WithTimeZone(ctx, model.EffectiveTimeZone(all[i].TimeZone, ctx))
-		_, err = (&tools{view: v, me: all[i]}).reached(ctx, purchase)
+		p, err := (&tools{view: v, me: all[i]}).reached(ctx, purchase)
 		if err != nil && problemOf(err).Code != model.ProblemInternal {
 			err = model.ErrNotFound
 		}
-		return err
+		return shopWhilePending(p), err
 	}
+}
+
+// shopWhilePending is what tells a link that its id now names another purchase. A pending purchase's id holds its
+// place among those of the same day and amount, which another can take after a read.
+func shopWhilePending(p model.Purchase) string {
+	if !p.Pending {
+		return ""
+	}
+	return model.MerchantKey(p.Merchant)
 }
 
 func (t *tools) setNote(ctx context.Context, in noteIn) (any, string, error) {
@@ -183,7 +192,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ stri
 	if err != nil {
 		return nil, "", err
 	}
-	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, shortened(in.Name))
+	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, shopWhilePending(cur), shortened(in.Name))
 	if errors.Is(err, drop.ErrTooMany) {
 		return nil, "", tooMany{fmt.Sprintf("Too many receipt links are waiting for a file. Send nothing just to use one up: each ends by itself %d minutes after it was made. Wait for that and call once more; if that fails too, skip this receipt and report it.", int(drop.Life.Minutes()))}
 	}

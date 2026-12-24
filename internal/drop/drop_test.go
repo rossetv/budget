@@ -41,6 +41,7 @@ type app struct {
 	gone      int // the check from which on the person is gone; 0 for never
 	fail      error
 	broken    bool
+	what      string        // what reach says the purchase is
 	hold      chan struct{} // when set, the store waits for it to close
 	held      chan struct{} // closes once the store waits
 	kept      map[string][]file
@@ -70,13 +71,13 @@ func newApp(t *testing.T) *app {
 
 func (a *app) set(change func()) { a.mu.Lock(); defer a.mu.Unlock(); change() }
 
-func (a *app) reach(context.Context, int64, string) error {
+func (a *app) reach(context.Context, int64, string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.checks++; a.gone > 0 && a.checks >= a.gone {
-		return model.ErrNotFound
+		return "", model.ErrNotFound
 	}
-	return nil
+	return a.what, nil
 }
 
 // AddReceipt does as the store does: the same file or the same picture once, and no more than the most.
@@ -139,7 +140,7 @@ func (a *app) count(purchase string) int {
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	way, _, err := a.links.Make(1, purchase, "Till receipt")
+	way, _, err := a.links.Make(1, purchase, a.what, "Till receipt")
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -176,10 +177,10 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	for i := range maxWaiting - 2 {
 		a.link(fmt.Sprint("another ", i))
 	}
-	if _, _, err := a.links.Make(1, "one too many", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(1, "one too many", "", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more than may wait gave %v", err)
 	}
-	if _, _, err := a.links.Make(2, "somebody else's", ""); err != nil {
+	if _, _, err := a.links.Make(2, "somebody else's", "", ""); err != nil {
 		t.Errorf("one person's links take another's place: %v", err)
 	}
 	a.set(func() { a.now = a.now.Add(Life - time.Second) })
@@ -350,12 +351,12 @@ func TestLinksThatAreDoneCountForNoLimitAndTheOldestMakesRoom(t *testing.T) {
 		a.link(fmt.Sprint(i))
 	}
 	for i := range maxLinks - maxWaiting - 2 {
-		if _, _, err := a.links.Make(int64(i+2), "p", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i+2), "p", "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a.want(first, pdf, http.StatusOK, "")
-	if _, _, err := a.links.Make(-1, "p", ""); err != nil {
+	if _, _, err := a.links.Make(-1, "p", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	a.want(first, pdf, http.StatusNotFound, "create_receipt_link")
@@ -369,11 +370,11 @@ func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	for i := range maxLinks {
-		if _, _, err := a.links.Make(int64(i), "p", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i), "p", "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := a.links.Make(-1, "p", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(-1, "p", "", ""); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more gave %v", err)
 	}
 }
@@ -453,7 +454,7 @@ func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
 	spent := *errKind
 	spent.next = lastTry
 	skip := []*refusal{errFull, errRemoved, errLost, errEnough}
-	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errEnough, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errEnough, errMoved, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
 		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && !slices.Contains(skip, no) {
 			t.Errorf("%d goes on for ever: %s", no.status, no.said())
 		}
