@@ -600,6 +600,11 @@ CREATE INDEX receipts_of_purchase ON receipts (account, key);
 CREATE INDEX receipts_of_parked ON receipts (parked);
 ALTER TABLE parked DROP COLUMN image;
 ALTER TABLE parked DROP COLUMN version;
+-- The entry of the hold's amount, under another name, that gets what is parked if no better one comes in time.
+ALTER TABLE parked ADD COLUMN booked INTEGER REFERENCES entries (id) ON DELETE SET NULL;
+-- What no purchase came for stays parked: these keep it out of the way of every read.
+CREATE INDEX parked_by_age ON parked (account, parked_at);
+CREATE INDEX parked_by_booked ON parked (booked);
 
 -- A hold and the booked entries that arrived while it was listed and may be what it booked as. The hold has no foreign key: every read deletes it and writes it anew.
 CREATE TABLE booked_pairs (

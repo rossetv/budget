@@ -298,18 +298,277 @@ func TestABookingWithTheHoldsReferenceComesBeforeARememberedTwin(t *testing.T) {
 	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "b1"))), want)
 }
 
-func TestOnlyAnExactTwinIsRememberedForAHold(t *testing.T) {
+// spent is a booked entry of the merchant, the day after pairHold.
+func spent(reference, merchant string, amount model.Cents, text string) model.Entry {
+	e := meal(reference, "BOOK", amount, "2026-03-02", text)
+	e.Creditor.Name = merchant
+	return e
+}
+
+// readAfter reads the bank so many days after noon.
+func readAfter(t *testing.T, s *Store, connection int64, days int, entries ...model.Entry) {
+	t.Helper()
+	r := readOf(t, s, connection, entries...)
+	r.At = noon.AddDate(0, 0, days)
+	must(t, noKeys(s.SaveRead(t.Context(), r)))
+}
+
+func threeOn(t *testing.T, s *Store, e model.Entry) []int64 {
+	t.Helper()
+	return []int64{attached(t, s, e, "one").ID, attached(t, s, e, "two").ID, attached(t, s, e, "three").ID}
+}
+
+func TestAHoldsReceiptsReachABookedEntryThatDiffersALittle(t *testing.T) {
+	t.Parallel()
+	for name, booked := range map[string]model.Entry{
+		"a tip":        spent("final", "Harbour Grill", 2200, "Dinner"),
+		"another text": spent("final", "Harbour Grill", 2000, "Card 0042"),
+		"another name": spent("final", "Quay Kitchen", 2000, "Dinner"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, pairHold)
+			read(t, s, id, pairHold, booked)
+			want := threeOn(t, s, holdOf(t, s))
+
+			readAfter(t, s, id, 1, booked)
+			// Alike in amount alone, it is left for a better one until the wait is over.
+			if name == "another name" {
+				equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "final"))), 0)
+				equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 3)
+			}
+			readAfter(t, s, id, 17, booked)
+			equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
+		})
+	}
+}
+
+func TestAHoldsReceiptsAreNotGuessedOntoABookedEntryThatDiffersALittle(t *testing.T) {
+	t.Parallel()
+	tipped, named := spent("tipped", "Harbour Grill", 2200, "Dinner"), spent("named", "Quay Kitchen", 2000, "Dinner")
+	otherHold := meal("", "PDNG", 2100, "2026-03-01", "Dinner")
+	for name, beside := range map[string][]model.Entry{
+		"two of its shop":                      {tipped, spent("text", "Harbour Grill", 2000, "Card 0042")},
+		"two of its amount":                    {named, spent("bread", "Corner Bakery", 2000, "Bread")},
+		"another hold of the shop is as near":  {tipped, otherHold},
+		"another hold of the amount is listed": {named, meal("", "PDNG", 2000, "2026-03-01", "Lunch")},
+		"more than the usual tip":              {spent("much", "Harbour Grill", 2700, "Dinner")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, pairHold)
+			read(t, s, id, append(beside, pairHold)...)
+			for _, h := range pendingOn(t, s, "2026-03-01") {
+				if h.Amount == pairHold.Amount && h.Text[0] == "Dinner" {
+					attached(t, s, h, "one")
+				}
+			}
+
+			readAfter(t, s, id, 1, beside...)
+			equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 1)
+			readAfter(t, s, id, 17, beside...)
+			equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 1)
+		})
+	}
+}
+
+func TestAReadOfEverythingRemembersNoEntryThatDiffersALittle(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
-	bread, tipped := bakery("bread", 2000, "2026-03-01"), meal("tipped", "BOOK", 2300, "2026-03-01", "Dinner")
-	read(t, s, id, pairHold)
-	read(t, s, id, pairHold, bread, tipped)
+	tipped := spent("tipped", "Harbour Grill", 2200, "Dinner")
+	read(t, s, id, pairHold, tipped)
 	attached(t, s, holdOf(t, s), "one")
 
-	read(t, s, id, bread, tipped)
-	equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "bread"))), 0)
-	equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "tipped"))), 0)
+	read(t, s, id, tipped)
 	equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 1)
+}
+
+func TestAnExactTwinComesBeforeOneThatDiffersALittle(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	tipped := spent("tipped", "Harbour Grill", 2200, "Dinner")
+	read(t, s, id, pairHold)
+	read(t, s, id, pairHold, tipped)
+	want := threeOn(t, s, holdOf(t, s))
+	read(t, s, id, pairHold, tipped, pairBooked)
+	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
+	want = append(want, attached(t, s, holdOf(t, s), "late").ID)
+
+	read(t, s, id, tipped, pairBooked)
+	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
+}
+
+func TestParkedReceiptsGoToTheirOwnBookingThoughAnotherOfTheAmountWaits(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	named := spent("named", "Quay Kitchen", 2000, "Lunch")
+	read(t, s, id, pairHold)
+	read(t, s, id, pairHold, named)
+	want := threeOn(t, s, holdOf(t, s))
+
+	readAfter(t, s, id, 1, named)
+	readAfter(t, s, id, 3, named, pairBooked)
+	readAfter(t, s, id, 17, named, pairBooked)
+	equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "final"))), want)
+	equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "named"))), 0)
+}
+
+func TestABookedEntryThatWasAnotherHoldsIsNotGivenAtTheEndOfTheWait(t *testing.T) {
+	t.Parallel()
+	named := spent("named", "Quay Kitchen", 2000, "Lunch")
+	elsewhere := func(merchant string) model.Entry {
+		e := meal("", "PDNG", 2000, "2026-03-01", "Lunch")
+		e.Creditor.Name = merchant
+		return e
+	}
+	for name, test := range map[string]struct {
+		other model.Entry
+		stays bool
+	}{
+		"its own, which leaves later":         {elsewhere("Quay Kitchen"), true},
+		"one that it fits no better, at once": {elsewhere("Corner Bakery"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, pairHold, test.other)
+			read(t, s, id, pairHold, test.other, named)
+			for _, h := range pendingOn(t, s, "2026-03-01") {
+				if h.Creditor.Name == "Harbour Grill" {
+					attached(t, s, h, "one")
+				}
+			}
+
+			if test.stays {
+				readAfter(t, s, id, 1, test.other, named)
+			}
+			readAfter(t, s, id, 2, named)
+			readAfter(t, s, id, 17, named)
+			equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "named"))), 0)
+			equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 1)
+		})
+	}
+}
+
+func TestAnEntryThatAHoldWhichLeftMayHaveBeenIsNotGuessedForAnother(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	first := meal("", "PDNG", 2100, "2026-03-01", "Lunch")
+	tipped := spent("tipped", "Harbour Grill", 2300, "Lunch")
+	read(t, s, id, pairHold, first)
+	read(t, s, id, pairHold, first, tipped)
+	read(t, s, id, pairHold, tipped)
+	attached(t, s, holdOf(t, s), "one")
+
+	read(t, s, id, tipped)
+	equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "tipped"))), 0)
+}
+
+func TestAReadOfEverythingEndsTheTrustInAnEntryThatDiffersALittle(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	// Its own booking, a day before the bank's date for the hold, is passed over by a read of everything.
+	tipped, own := spent("tipped", "Harbour Grill", 2200, "Dinner"), meal("own", "BOOK", 2000, "2026-02-28", "Dinner")
+	read(t, s, id, pairHold)
+	read(t, s, id, pairHold, tipped)
+	_, err := s.db.ExecContext(t.Context(), `UPDATE accounts SET catch_up = 1`)
+	must(t, err)
+	read(t, s, id, pairHold, tipped, own)
+	attached(t, s, holdOf(t, s), "one")
+
+	read(t, s, id, tipped, own)
+	equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "tipped"))), 0)
+}
+
+func TestTheEndOfTheWaitInOneAccountLeavesAnothersReceipts(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	must(t, s.Count(t.Context(), model.CountChoice{Accounts: []string{main, savings}}, nothingKept))
+	hold, named := pairHold, spent("named", "Quay Kitchen", 2000, "Dinner")
+	hold.Account, named.Account = savings, savings
+	read(t, s, id, hold)
+	read(t, s, id, hold, named)
+	var want []int64
+	for _, e := range ledger(t, s).Entries {
+		if e.Status != model.StatusBooked {
+			want = threeOn(t, s, e)
+		}
+	}
+	readAfter(t, s, id, 1, named)
+
+	late := readOf(t, s, id, named)
+	late.At = noon.AddDate(0, 0, 17)
+	both := late.Accounts
+	late.Accounts = slices.DeleteFunc(slices.Clone(both), func(a model.AccountRead) bool { return a.Account == savings })
+	must(t, noKeys(s.SaveRead(t.Context(), late)))
+	equal(t, count(t, s, `SELECT count(*) FROM receipts WHERE parked IS NOT NULL`), 3)
+	late.Accounts = slices.DeleteFunc(slices.Clone(both), func(a model.AccountRead) bool { return a.Account == main })
+	must(t, noKeys(s.SaveRead(t.Context(), late)))
+	for _, e := range ledger(t, s).Entries {
+		equal(t, receiptIDs(receiptsOn(t, s, e)), want)
+	}
+}
+
+func TestAReceiptGoesToTheNearestDayOfTwoBookingsJustAlike(t *testing.T) {
+	t.Parallel()
+	holdMon, holdTue := coffee("", "PDNG", "2026-03-02"), coffee("", "PDNG", "2026-03-03")
+	mon, tue := coffee("mon", "BOOK", "2026-03-02"), coffee("tue", "BOOK", "2026-03-03")
+	for name, last := range map[string][]model.Entry{
+		"both leave":            {tue, mon},
+		"Monday's leaves first": {tue, holdTue, mon},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, holdTue, holdMon)
+			read(t, s, id, tue, holdTue, mon, holdMon)
+			want := threeOn(t, s, pendingOn(t, s, "2026-03-02")[0])
+
+			read(t, s, id, last...)
+			equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "mon"))), want)
+		})
+	}
+}
+
+func TestAHoldWithOnlyABookingDateIsNotTheOneOfTheDayBefore(t *testing.T) {
+	t.Parallel()
+	byBank := func(day model.Date) model.Entry {
+		e := coffee("", "PDNG", day)
+		e.Raw = []byte(`{"booking_date": "` + string(day) + `"}`)
+		return e
+	}
+	holdMon, holdTue := byBank("2026-03-02"), byBank("2026-03-03")
+	mon, tue := coffee("mon", "BOOK", "2026-03-02"), coffee("tue", "BOOK", "2026-03-03")
+	for name, reads := range map[string][3][]model.Entry{
+		"booked after it leaves": {{mon, holdTue}, {mon}, {mon, tue}},
+		"booked beside it":       {{mon, holdTue}, {mon, tue, holdTue}, {mon, tue}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, id := connected(t)
+			read(t, s, id, holdMon)
+			read(t, s, id, reads[0]...)
+			want := threeOn(t, s, holdOf(t, s))
+			read(t, s, id, reads[1]...)
+			read(t, s, id, reads[2]...)
+			equal(t, receiptIDs(receiptsOn(t, s, entryKeyed(t, s, "tue"))), want)
+		})
+	}
+}
+
+func TestAHoldWithAnotherReferenceTakesNoPair(t *testing.T) {
+	t.Parallel()
+	s, id := connected(t)
+	first, second := meal("a1", "PDNG", 2000, "2026-03-01", "Dinner"), meal("b1", "PDNG", 2000, "2026-03-01", "Dinner")
+	read(t, s, id, first)
+	read(t, s, id, first, pairBooked)
+	read(t, s, id, second, pairBooked)
+	attached(t, s, holdOf(t, s), "one")
+
+	read(t, s, id, pairBooked)
+	equal(t, len(receiptsOn(t, s, entryKeyed(t, s, "final"))), 0)
 }
 
 func TestAHoldDatedAnewTakesNothingFromAnotherOfItsShopThatLeaves(t *testing.T) {

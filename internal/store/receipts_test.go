@@ -252,16 +252,38 @@ func byStatus(t *testing.T, s *Store, status string) string {
 	return ""
 }
 
-func TestParkedReceiptsGoAfterTwoWeeks(t *testing.T) {
+func TestWhatNoBookedPurchaseCameForIsKeptButLandsOnNone(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
-	read(t, s, id, meal("", "PDNG", 2000, "2026-03-01", "Dinner"))
-	attached(t, s, onlyEntry(t, s), "one")
-	attached(t, s, onlyEntry(t, s), "two")
+	hold := meal("", "PDNG", 2000, "2026-03-01", "Dinner")
+	other := meal("", "PDNG", 700, "2026-03-01", "Bread")
+	other.Creditor.Name = "Corner Bakery"
+	third := meal("", "PDNG", 900, "2026-03-01", "Fuel")
+	third.Creditor.Name = "Fuel Stop"
+	read(t, s, id, hold, other, third)
+	want := []int64{attached(t, s, byAmount(t, s, 2000), "one").ID, attached(t, s, byAmount(t, s, 2000), "two").ID}
+	must(t, s.SetNote(t.Context(), byAmount(t, s, 700).ID(), "for the picnic"))
+	must(t, s.SetPurchaseCategory(t.Context(), byAmount(t, s, 900).ID(), model.CategoryTransport))
 	read(t, s, id)
-	late := readOf(t, s, id)
-	late.At = noon.Add(15 * 24 * time.Hour)
-	must(t, noKeys(s.SaveRead(t.Context(), late)))
+	equal(t, count(t, s, `SELECT count(*) FROM parked`), 3)
+
+	// The bank's day of the later purchase is still near the hold's: only the time parked keeps them apart.
+	again, bread := meal("again", "BOOK", 2000, "2026-03-03", "Dinner"), meal("bread", "BOOK", 700, "2026-03-03", "Bread")
+	bread.Creditor.Name = "Corner Bakery"
+	readAfter(t, s, id, 15)
+	readAfter(t, s, id, 16, again, bread)
+	readAfter(t, s, id, 17, again, bread)
+	var kept []int64
+	for _, k := range rowsOf(t, s.db, `SELECT CAST(id AS TEXT) FROM receipts WHERE parked IS NOT NULL ORDER BY seq`) {
+		kept = append(kept, get[int64](t)(strconv.ParseInt(k, 10, 64)))
+	}
+	equal(t, kept, want)
+	equal(t, rowsOf(t, s.db, `SELECT coalesce(note, '') FROM parked ORDER BY id`), []string{"", "for the picnic"})
+	if got := get[map[[2]string]model.Attachment](t)(s.Attachments(t.Context())); len(got) != 0 {
+		t.Fatalf("what was set aside shows: %+v", got)
+	}
+
+	must(t, s.Disconnect(t.Context(), id, nothingKept))
 	equal(t, count(t, s, `SELECT count(*) FROM receipts`), 0)
 	equal(t, count(t, s, `SELECT count(*) FROM parked`), 0)
 }
