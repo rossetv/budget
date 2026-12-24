@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="830" viewBox="0 0 830 830" role="img" aria-label="How a receipt gets on a purchase. A person adds a photo or a PDF in the app, or Claude asks for an upload link and sends the file to it. One check asks whether the person may see the purchase, whether the same file is there already, and whether there are ten already, and tells the sender. The purchase keeps up to ten receipts. When the bank books a pending purchase, all its receipts go with it, also with a tip. When no booked purchase comes, they are kept aside."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.off{opacity:0}.play{animation:8.1s linear infinite}
+@keyframes k0{0%,12.27%{opacity:0}14.72%,18.4%{opacity:1}20.86%,100%{opacity:0}}@keyframes k1{0%,17.18%{opacity:0;stroke-dashoffset:104}17.42%{opacity:1;stroke-dashoffset:104}21.47%,27.61%{opacity:1;stroke-dashoffset:0}31.29%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,17.18%{transform:translate(508px,191px);opacity:0}17.55%{transform:translate(508px,191px);opacity:1}21.47%{transform:translate(612px,191px);opacity:1}23.93%,100%{transform:translate(612px,191px);opacity:0}}@keyframes k3{0%,21.47%{opacity:0}23.93%,26.38%{opacity:1}28.83%,100%{opacity:0}}@keyframes k4{0%,25.15%{opacity:0;stroke-dashoffset:52}25.4%{opacity:1;stroke-dashoffset:52}29.45%,35.58%{opacity:1;stroke-dashoffset:0}39.26%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,25.15%{transform:translate(709px,236px);opacity:0}25.52%{transform:translate(709px,236px);opacity:1}29.45%{transform:translate(709px,288px);opacity:1}31.9%,100%{transform:translate(709px,288px);opacity:0}}@keyframes k6{0%,29.45%{opacity:0}31.9%,39.26%{opacity:1}41.72%,100%{opacity:0}}@keyframes k7{0%,38.04%{opacity:0;stroke-dashoffset:75}38.28%{opacity:1;stroke-dashoffset:75}42.94%,49.08%{opacity:1;stroke-dashoffset:0}52.76%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,38.04%{transform:translate(397px,288px);opacity:0}38.4%{transform:translate(397px,288px);opacity:1}42.94%{transform:translate(397px,213px);opacity:1}45.4%,100%{transform:translate(397px,213px);opacity:0}}@keyframes k9{0%,42.94%{opacity:0}45.4%,51.53%{opacity:1}53.99%,100%{opacity:0}}@keyframes k10{0%,58.9%{opacity:0}61.35%,67.48%{opacity:1}69.94%,100%{opacity:0}}@keyframes k11{0%,66.26%{opacity:0;stroke-dashoffset:84}66.5%{opacity:1;stroke-dashoffset:84}72.39%,78.53%{opacity:1;stroke-dashoffset:0}82.21%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,66.26%{transform:translate(508px,729px);opacity:0}66.63%{transform:translate(508px,729px);opacity:1}72.39%{transform:translate(592px,729px);opacity:1}74.85%,100%{transform:translate(592px,729px);opacity:0}}@keyframes k13{0%,72.39%{opacity:0}74.85%,84.66%{opacity:1}87.12%,100%{opacity:0}}@keyframes k14{0%,9.2%{opacity:1}11.66%,90.8%{opacity:0}93.87%,100%{opacity:1}}@keyframes k15{0%,12.27%{opacity:0}14.72%,55.21%{opacity:1}57.67%,100%{opacity:0}}@keyframes k16{0%,58.9%{opacity:0}61.35%,88.34%{opacity:1}90.8%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="829" rx="14" class="page"/>
+<rect x="24" y="110.5" width="222" height="104" rx="10" class="shade"/>
+<rect x="24" y="109" width="222" height="104" rx="10" class="card"/>
+<rect x="36" y="146" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 151.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="76" y="149" textLength="126.5" class="f-bold c-ink">A person, in the app</text>
+<text x="76" y="165.5" textLength="125.5" class="f-small c-quiet">adds a photo or a PDF</text>
+<text x="76" y="182" textLength="103.5" class="f-small c-quiet">from the purchase</text>
+<rect x="286" y="110.5" width="222" height="104" rx="10" class="shade"/>
+<rect x="286" y="109" width="222" height="104" rx="10" class="card"/>
+<rect x="298" y="146" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(303.4 151.4) scale(0.8)" class="icon s-white"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M5.8 5.8l3.5 3.5M14.7 14.7l3.5 3.5M18.2 5.8l-3.5 3.5M9.3 14.7l-3.5 3.5"/></g>
+<text x="338" y="140.8" textLength="144.5" class="f-bold c-ink">Claude, on its daily run</text>
+<text x="338" y="157.3" textLength="132.3" class="f-small c-quiet">finds a receipt, asks for</text>
+<text x="338" y="173.8" textLength="139.9" class="f-small c-quiet">an upload link and sends</text>
+<text x="338" y="190.3" textLength="64.3" class="f-small c-quiet">the file to it</text>
+<rect x="612" y="87.5" width="194" height="150" rx="10" class="shade"/>
+<rect x="612" y="86" width="194" height="150" rx="10" class="card marked"/>
+<rect x="624" y="146" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(629.4 151.4) scale(0.8)" class="icon s-white"><path d="M20.6 3.4L3.4 10.2l6.8 3.6 3.6 6.8zM10.2 13.8l4.4-4.4"/></g>
+<text x="664" y="116" textLength="70.8" class="f-bold c-ink">Upload link</text>
+<text x="664" y="132.5" textLength="103.4" class="f-small c-quiet">Works 15 minutes,</text>
+<text x="664" y="149" textLength="93.4" class="f-small c-quiet">for one file. Sent</text>
+<text x="664" y="165.5" textLength="93.1" class="f-small c-quiet">again, that file is</text>
+<text x="664" y="182" textLength="115.3" class="f-small c-quiet">answered as already</text>
+<text x="664" y="198.5" textLength="92.9" class="f-small c-quiet">there; before, as</text>
+<text x="664" y="215" textLength="47.4" class="f-small c-quiet">an error.</text>
+<path d="M508 131L612 131" class="line"/>
+<path d="M607.2 127.4L612 131L607.2 134.6" class="line"/>
+<text x="560" y="122" text-anchor="middle" textLength="77.5" class="f-small c-quiet">asks for a link</text>
+<path d="M612 161L508 161" class="line"/>
+<path d="M512.8 157.4L508 161L512.8 164.6" class="line"/>
+<text x="560" y="152" text-anchor="middle" textLength="41.2" class="f-small c-quiet">the link</text>
+<path d="M508 191L612 191" class="line"/>
+<path d="M607.2 187.4L612 191L607.2 194.6" class="line"/>
+<text x="560" y="182" text-anchor="middle" textLength="38.8" class="f-small c-quiet">the file</text>
+<rect x="24" y="289.5" width="782" height="142" rx="10" class="shade"/>
+<rect x="24" y="288" width="782" height="142" rx="10" class="tint-blue marked"/>
+<rect x="36" y="302" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 307.4) scale(0.8)" class="icon s-white"><path d="M12 3l7.6 2.8v5.6c0 4.5-3.1 7.8-7.6 9.6-4.5-1.8-7.6-5.1-7.6-9.6V5.8zM8.6 12l2.5 2.5 4.4-4.7"/></g>
+<text x="76" y="314" textLength="183.4" class="f-bold c-ink">The check when a file arrives</text>
+<text x="76" y="330.5" textLength="417.4" class="f-small c-quiet">asks three things in this order, and always tells the sender what happened</text>
+<text x="36" y="372" textLength="219.2" class="f-bold c-ink">May this person see the purchase?</text>
+<text x="36" y="390" textLength="166.9" class="f-small c-quiet">No: nothing is added, and the</text>
+<text x="36" y="406.5" textLength="200.1" class="f-small c-quiet">purchase is answered as not found.</text>
+<path d="M282 350V416" class="line" opacity=".45"/>
+<text x="296" y="372" textLength="189.3" class="f-bold c-ink">Is the same file already there?</text>
+<text x="296" y="390" textLength="210.6" class="f-small c-quiet">Yes: it is kept once, and the sender is</text>
+<text x="296" y="406.5" textLength="94.3" class="f-small c-quiet">told it was there.</text>
+<path d="M542 350V416" class="line" opacity=".45"/>
+<text x="556" y="372" textLength="134.3" class="f-bold c-ink">Are there already 10?</text>
+<text x="556" y="390" textLength="170.9" class="f-small c-quiet">Yes: nothing is added, and the</text>
+<text x="556" y="406.5" textLength="124.4" class="f-small c-quiet">sender is told it is full.</text>
+<path d="M60 213L60 288" class="line"/>
+<path d="M56.4 283.2L60 288L63.6 283.2" class="line"/>
+<text x="72" y="254.5" textLength="94.4" class="f-small c-quiet">a photo or a PDF</text>
+<path d="M190 288L190 213" class="line"/>
+<path d="M186.4 217.8L190 213L193.6 217.8" class="line"/>
+<text x="202" y="254.5" textLength="61.9" class="f-small c-quiet">the answer</text>
+<path d="M397 288L397 213" class="line"/>
+<path d="M393.4 217.8L397 213L400.6 217.8" class="line"/>
+<text x="409" y="254.5" textLength="61.9" class="f-small c-quiet">the answer</text>
+<path d="M709 236L709 288" class="line"/>
+<path d="M705.4 283.2L709 288L712.6 283.2" class="line"/>
+<text x="721" y="266" textLength="38.8" class="f-small c-quiet">the file</text>
+<rect x="24" y="483.5" width="782" height="118" rx="10" class="shade"/>
+<rect x="24" y="482" width="782" height="118" rx="10" class="card marked"/>
+<rect x="36" y="526" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 531.4) scale(0.8)" class="icon s-white"><path d="M9.6 6.2H20M9.6 12H20M9.6 17.8H20M4 6.2l1.2 1.2L7.4 5M4 12l1.2 1.2 2.2-2.4M4 17.8L5.2 19l2.2-2.4"/></g>
+<text x="76" y="517" textLength="151.7" class="f-bold c-ink">The purchase’s receipts</text>
+<text x="76" y="535" textLength="283.5" class="f-small c-quiet">Up to 10, oldest first, each with its name, size, day</text>
+<text x="76" y="551.5" textLength="290.7" class="f-small c-quiet">and who added it. Before, a purchase held one, and</text>
+<text x="76" y="568" textLength="118.1" class="f-small c-quiet">a second replaced it.</text>
+<rect x="446" y="498" width="344" height="36" rx="8" class="tint-grey"/>
+<g transform="translate(456 507) scale(0.75)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="482" y="520.5" textLength="120.4" class="f-bold c-ink">Order confirmation</text>
+<text x="778" y="520.5" text-anchor="end" textLength="117.7" class="f-small c-quiet">48 KB · 21 Dec · Alex</text>
+<path d="M415 430L415 482" class="line"/>
+<path d="M411.4 477.2L415 482L418.6 477.2" class="line"/>
+<text x="427" y="460" textLength="141.2" class="f-small c-quiet">a file that is not there yet</text>
+<rect x="24" y="659.5" width="214" height="148" rx="10" class="shade"/>
+<rect x="24" y="658" width="214" height="148" rx="10" class="tint-blue marked"/>
+<rect x="36" y="717" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 722.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="76" y="687" textLength="66.5" class="f-bold c-ink">Kept aside</text>
+<text x="76" y="703.5" textLength="117" class="f-small c-quiet">No booked purchase</text>
+<text x="76" y="720" textLength="111.1" class="f-small c-quiet">came in 14 days. Its</text>
+<text x="76" y="736.5" textLength="95.2" class="f-small c-quiet">receipts, deleted</text>
+<text x="76" y="753" textLength="119.7" class="f-small c-quiet">before, are now kept.</text>
+<text x="76" y="769.5" textLength="131.8" class="f-small c-quiet">The app does not show</text>
+<text x="76" y="786" textLength="53.2" class="f-small c-quiet">them yet.</text>
+<rect x="322" y="659.5" width="186" height="148" rx="10" class="shade"/>
+<rect x="322" y="658" width="186" height="148" rx="10" class="card"/>
+<rect x="334" y="717" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(339.4 722.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="374" y="695.3" textLength="113.7" class="f-bold c-ink">Pending purchase</text>
+<text x="374" y="711.8" textLength="97.6" class="f-small c-quiet">The bank has not</text>
+<text x="374" y="728.3" textLength="98.8" class="f-small c-quiet">booked it yet. If it</text>
+<text x="374" y="744.8" textLength="97.3" class="f-small c-quiet">leaves the bank’s</text>
+<text x="374" y="761.3" textLength="86" class="f-small c-quiet">list, its receipts</text>
+<text x="374" y="777.8" textLength="105.5" class="f-small c-quiet">wait up to 14 days.</text>
+<rect x="592" y="659.5" width="214" height="148" rx="10" class="shade"/>
+<rect x="592" y="658" width="214" height="148" rx="10" class="card"/>
+<rect x="604" y="717" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(609.4 722.4) scale(0.8)" class="icon s-white"><path d="M5.2 12.6l4.4 4.4 9.2-9.8"/></g>
+<text x="644" y="703.5" textLength="109.6" class="f-bold c-ink">Booked purchase</text>
+<text x="644" y="720" textLength="121.3" class="f-small c-quiet">All the receipts of the</text>
+<text x="644" y="736.5" textLength="104" class="f-small c-quiet">pending one move</text>
+<text x="644" y="753" textLength="116.7" class="f-small c-quiet">here, also when a tip</text>
+<text x="644" y="769.5" textLength="120" class="f-small c-quiet">changed the amount.</text>
+<path d="M415 600L415 658" class="line"/>
+<path d="M411.4 653.2L415 658L418.6 653.2" class="line"/>
+<text x="427" y="633" textLength="130" class="f-small c-quiet">those of a pending one</text>
+<path d="M740 600L740 658" class="line"/>
+<path d="M736.4 653.2L740 658L743.6 653.2" class="line"/>
+<text x="728" y="633" text-anchor="end" textLength="126.1" class="f-small c-quiet">those of a booked one</text>
+<path d="M508 729L592 729" class="line"/>
+<path d="M587.2 725.4L592 729L587.2 732.6" class="line"/>
+<text x="550" y="720" text-anchor="middle" textLength="62.5" class="f-small c-quiet">its receipts</text>
+<path d="M322 729L238 729" class="line"/>
+<path d="M242.8 725.4L238 729L242.8 732.6" class="line"/>
+<text x="280" y="720" text-anchor="middle" textLength="62.5" class="f-small c-quiet">its receipts</text>
+<text x="550" y="747" text-anchor="middle" textLength="49.2" class="f-small c-quiet">the bank</text>
+<text x="550" y="763" text-anchor="middle" textLength="44.8" class="f-small c-quiet">books it</text>
+<text x="280" y="747" text-anchor="middle" textLength="62.8" class="f-small c-quiet">no booking</text>
+<text x="280" y="763" text-anchor="middle" textLength="37.4" class="f-small c-quiet">comes</text>
+<rect x="446" y="546" width="344" height="36" rx="8" class="tint-grey"/>
+<g transform="translate(456 555) scale(0.75)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="482" y="568.5" textLength="109.2" class="f-bold c-ink">Delivery and fees</text>
+<text x="778" y="568.5" text-anchor="end" textLength="132.8" class="f-small c-quiet">31 KB · 24 Dec · Claude</text>
+<text x="24" y="40" textLength="507.3" class="f-title c-ink">How a receipt gets on a purchase, and stays there</text>
+<g class="play" style="animation-name:k14">
+<text x="24" y="63" textLength="651.4" class="f-sub c-quiet">A person or Claude adds it, one check decides, and it follows the purchase when the bank books it.</text>
+</g>
+<g class="play off" style="animation-name:k0">
+<rect x="285" y="108" width="224" height="106" rx="11" class="ring l-grey"/>
+</g>
+<path d="M508 191L612 191" stroke-dasharray="104" class="play off hot l-blue" style="animation-name:k1"/>
+<g class="play off" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k3">
+<rect x="611" y="85" width="196" height="152" rx="11" class="ring l-blue"/>
+</g>
+<path d="M709 236L709 288" stroke-dasharray="52" class="play off hot l-blue" style="animation-name:k4"/>
+<g class="play off" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k6">
+<rect x="23" y="287" width="784" height="144" rx="11" class="ring l-blue"/>
+</g>
+<path d="M397 288L397 213" stroke-dasharray="75" class="play off hot l-blue" style="animation-name:k7"/>
+<g class="play off" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k9">
+<rect x="285" y="108" width="224" height="106" rx="11" class="ring l-grey"/>
+</g>
+<g class="play off" style="animation-name:k10">
+<rect x="321" y="657" width="188" height="150" rx="11" class="ring l-grey"/>
+</g>
+<path d="M508 729L592 729" stroke-dasharray="84" class="play off hot l-blue" style="animation-name:k11"/>
+<g class="play off" style="animation-name:k12"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play off" style="animation-name:k13">
+<rect x="591" y="657" width="216" height="150" rx="11" class="ring l-grey"/>
+</g>
+<g class="play off" style="animation-name:k15">
+<text x="24" y="63" textLength="487" class="f-sub c-blue">The answer got lost: Claude sends the same file again, and it is kept once.</text>
+</g>
+<g class="play off" style="animation-name:k16">
+<text x="24" y="63" textLength="404.6" class="f-sub c-blue">The bank books the purchase with a tip: its receipts go along.</text>
+</g>
+<rect x="714.9" y="75" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="90.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="744.9" y="277" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="292.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="714.9" y="471" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="486.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="176.9" y="647" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="186.9" y="662.2" textLength="24.2" class="f-label c-blue">new</text>
+</svg>
