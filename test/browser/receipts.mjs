@@ -354,6 +354,41 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
+    await check('receipts a removal that lands after another receipt was opened takes it out of that viewer', async () => {
+      const page = await sheetOf(dev, 'Corner Grocer');
+      await unfold(page);
+      const before = (await named(page)).length;
+      // Each removal waits to be let through.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.hold_ = () => (window.held_ = new Promise((done) => (window.release_ = done)));
+        window.hold_();
+        window.fetch = async (url, options) => {
+          if (options?.method === 'DELETE') await window.held_;
+          return send(url, options);
+        };
+      })()`);
+      // First with another receipt opened meanwhile, then with the one being removed, its question asked again.
+      for (const [gone, opened, left] of [['Invoice', 'Returns label', 'Returns label'], ['Delivery note', 'Delivery note', 'Returns label']]) {
+        await see(page, gone);
+        await press(page, 'Remove');
+        await press(page, 'Remove');
+        await close(page);
+        await see(page, opened);
+        if (gone === opened) await press(page, 'Remove');
+        await page.run('release_()');
+        await shows(page, left);
+        const count = before - (gone === 'Invoice' ? 1 : 2);
+        await page.until(`document.querySelectorAll('#sheet .rx-dots i').length === ${count}`, `${count} dots`);
+        const seen = await page.run(`[document.querySelectorAll('#sheet .rx-leaf').length, document.querySelector('#sheet .rx-count').textContent,
+          !!document.querySelector('#sheet .viewer-foot p')]`);
+        expect(quoted(seen) === quoted([count, `${count} of ${count}`, false]), `after ${gone} the viewer holds ${quoted(seen)}`);
+        await close(page);
+        await page.run('void hold_()');
+      }
+      await finished(page);
+    });
+
     await check('receipts a folded list asks for none of its photos', async () => {
       const page = await sheetOf(dev, 'Corner Grocer');
       const asked = `performance.getEntriesByType('resource').filter((e) => e.name.includes('/receipts/')).length`;

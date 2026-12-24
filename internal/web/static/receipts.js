@@ -30,7 +30,7 @@
     let list = [...(p.receipts || [])];
     let unfolded = false;
     let adding = false;
-    let redraw = null; // draws the receipt on show again
+    let redraw = null; // brings the open viewer up to date with the list
     const file = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true });
     const box = h('.receipts');
     const row = (id) => $(`[data-receipt="${id}"]`, box);
@@ -139,6 +139,7 @@
       const panel = $('.panel', sheet);
       let at = list.findIndex((r) => r.id === opened);
       let removing = false;
+      let current;
       const close = () => {
         view.remove();
         panel.inert = false;
@@ -165,7 +166,7 @@
       const acts = () => foot.replaceChildren(h('.viewer-acts', download, remove));
 
       function show() {
-        const r = list[at];
+        const r = (current = list[at]);
         name.textContent = r.name;
         sub.textContent = about(r);
         who.textContent = added(r);
@@ -230,16 +231,20 @@
           kit.toast('That receipt is no longer here.');
         }
         removing = false;
-        const current = list[at];
         list = list.filter((r) => r.id !== gone.id);
         repaint(() => row(opened) || $('button', box));
         budget.reread();
-        if (!view.isConnected) return;
+        // Another viewer may be open by now.
+        redraw?.();
+        if (view.isConnected) download.focus();
+      }
+
+      function renew() {
         if (!list.length) return close();
-        at = list.includes(current) ? list.indexOf(current) : Math.min(at, list.length - 1);
+        const i = list.findIndex((r) => r.id === current.id);
+        at = i < 0 ? Math.min(at, list.length - 1) : i;
         fill();
-        acts();
-        download.focus();
+        if (i < 0) unask();
       }
 
       function fill() {
@@ -301,7 +306,7 @@
       panel.inert = true;
       acts();
       fill();
-      redraw = fill;
+      redraw = renew;
       view.focus();
     }
 
