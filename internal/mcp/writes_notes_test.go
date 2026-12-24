@@ -490,6 +490,9 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	h.must(err)
 	texts := map[string]string{"the instructions": strings.ReplaceAll(made.Instructions, token, "<token>")}
 	for _, tool := range list.Tools {
+		if tool.Name == "attach_receipt" && !strings.Contains(tool.Description, "call once more; if that fails too, look at get_purchase's receipts and, where it is not among them, skip this receipt and report it") {
+			t.Errorf("attach_receipt does not have a lost answer looked into: %s", tool.Description)
+		}
 		if tool.Name == "create_receipt_link" {
 			texts["the description"] = strings.ReplaceAll(tool.Description, "https://<host>", "https://budget.example.test")
 			if !strings.Contains(tool.Description, "First look at get_purchase's receipts") {
