@@ -112,66 +112,69 @@ var routeAnswers = map[string]routeAnswer{
 		{kind: "account", path: "/api/accounts", body: `{"accounts":["` + devbank.Main + `","{}"],"confirm":["{}"],"was":["` + devbank.Main + `"]}`},
 		{kind: "account", path: "/api/accounts", body: `{"accounts":["` + devbank.Main + `","{}"],"confirm":[],"was":["` + devbank.Main + `"]}`},
 	}},
-	"PUT /api/tracking":                  {uncalled: noAnswer, none: "takes a day"},
-	"POST /api/tracking/preview":         {reads: []string{"/api/tracking/preview"}, body: `{"from":"2027-01-01"}`, none: "takes a day"},
-	"POST /api/budgets":                  {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/budgets", body: `{"first":"2027-03-01","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
-	"PUT /api/budgets/{first}":           {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/budgets/beginning", body: `{"first":"","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
-	"DELETE /api/budgets/{first}":        {uncalled: noAnswer, none: "a day of the household's budget"},
-	"POST /api/budgets/preview":          {reads: []string{"/api/budgets/preview"}, body: fmt.Sprintf(budgetBody, "2027-03-01"), probes: []probe{{kind: "entry", path: "/api/budgets/preview", body: `{"first":"2027-03-01","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
-	"POST /api/budgets/{first}/preview":  {reads: []string{"/api/budgets/beginning/preview"}, body: fmt.Sprintf(budgetBody, ""), probes: []probe{{kind: "entry", path: "/api/budgets/beginning/preview", body: `{"first":"","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
-	"GET /api/regular":                   {reads: []string{"/api/regular"}, none: "counted accounts only"},
-	"PUT /api/regular/{stream}/out":      {uncalled: "answers what GET /api/regular does, which is searched", probes: []probe{{kind: "entry", path: "/api/regular/{}/out"}, {kind: "payee", path: "/api/regular/{}/out"}}},
-	"DELETE /api/regular/{stream}/out":   {uncalled: "answers what GET /api/regular does, which is searched", probes: []probe{{kind: "entry", path: "/api/regular/{}/out"}, {kind: "payee", path: "/api/regular/{}/out"}}},
-	"GET /api/limits":                    {reads: []string{"/api/limits"}, none: "the household's categories"},
-	"PUT /api/limits/{category}":         {none: "the household's categories"},
-	"DELETE /api/limits/{category}":      {none: "the household's categories"},
-	"GET /api/insights":                  {reads: []string{"/api/insights", "/api/insights?range=month"}, none: "counted accounts only"},
-	"GET /api/insights/categories":       {reads: []string{"/api/insights/categories", "/api/insights/categories?range=month"}, none: "counted accounts only"},
-	"GET /api/insights/places":           {reads: []string{"/api/insights/places", "/api/insights/places?range=month"}, none: "counted accounts only"},
-	"GET /api/insights/purchases":        {reads: []string{"/api/insights/purchases?category={category}", "/api/insights/purchases?range=month&category=0"}, probes: []probe{{kind: "payee", path: "/api/insights/purchases?range=month&place={}"}}},
-	"GET /api/insights/day":              {reads: []string{"/api/insights/day?date=2027-02-10"}, none: "takes a day"},
-	"GET /api/trends":                    {reads: []string{"/api/trends", "/api/trends?by=month", "/api/trends?category={category}"}, none: "the household's categories"},
-	"GET /api/search":                    {reads: []string{"/api/search", "/api/search?page=1", "/api/search?q=e", "/api/search?q=a", "/api/search?min=1", "/api/search?person={person}", "/api/search?category={category}"}, probes: []probe{{kind: "word", path: "/api/search?q={}"}, {kind: "payee", path: "/api/search?q={}"}, {kind: "amount", path: "/api/search?q={}"}}},
-	"GET /api/rules":                     {reads: []string{"/api/rules"}, none: "the household's rules"},
-	"POST /api/rules":                    {none: "a text and a category of the household"},
-	"POST /api/rules/preview":            {reads: []string{"/api/rules/preview"}, body: ruleBody, probes: []probe{{kind: "payee", path: "/api/rules/preview", body: `{"contains":"{}","band":"any","category":1}`}}},
-	"PUT /api/rules/order":               {none: "the household's rules"},
-	"DELETE /api/rules/{id}":             {none: "the household's rules"},
-	"PUT /api/push":                      {uncalled: noAnswer, none: "this device of one's own"},
-	"DELETE /api/push":                   {uncalled: noAnswer, none: "this device of one's own"},
-	"POST /api/push/check":               {uncalled: ownAnswer, none: "this device of one's own"},
-	"POST /api/categories":               {uncalled: noAnswer, none: "the household's categories"},
-	"GET /api/categories/{id}/uses":      {reads: []string{"/api/categories/{category}/uses"}, none: "the household's categories"},
-	"PATCH /api/categories/{id}":         {uncalled: noAnswer, none: "the household's categories"},
-	"DELETE /api/categories/{id}":        {uncalled: noAnswer, none: "the household's categories"},
-	"PATCH /api/merchants":               {uncalled: noAnswer, probes: []probe{{kind: "payee", path: "/api/merchants", body: `{"merchant":"{}","name":"Probe"}`, keeps: "merchants"}}},
-	"GET /api/purchases/{id}":            {reads: []string{"/api/purchases/{entry}"}, probes: []probe{{kind: "entry", path: "/api/purchases/{}"}}},
-	"PUT /api/purchases/{id}/category":   {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/category", body: `{"categoryId":1}`}, {kind: "entry", path: "/api/purchases/{}/category", body: `{}`, bad: true}}},
-	"PUT /api/purchases/{id}/excluded":   {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/excluded", body: `{"excluded":true}`}, {kind: "entry", path: "/api/purchases/{}/excluded", body: `{}`, bad: true}}},
-	"PUT /api/purchases/{id}/note":       {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/note", body: `{"note":"` + walkerNote + `"}`}, {kind: "entry", path: "/api/purchases/{}/note", body: `{}`, bad: true}}},
-	"GET /api/purchases/{id}/receipt":    {reads: []string{"/api/purchases/{entry}/receipt"}, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipt"}}},
-	"PUT /api/purchases/{id}/receipt":    {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipt", body: "%PDF-1.4 walk"}, {kind: "entry", path: "/api/purchases/{}/receipt", body: "walk", bad: true}}},
-	"DELETE /api/purchases/{id}/receipt": {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipt"}}},
-	"GET /api/banks":                     {reads: []string{"/api/banks", "/api/banks?country=IE"}, none: "takes a country"},
-	"DELETE /api/banks/{id}":             {uncalled: noAnswer, probes: []probe{{kind: "connection", path: "/api/banks/{}"}}},
-	"POST /api/connect":                  {uncalled: "answers an address to go to", probes: []probe{{kind: "connection", path: "/api/connect", body: `{"connection":{}}`}}},
-	"GET /api/setup":                     {reads: []string{"/api/setup"}, none: "takes no id"},
-	"POST /api/setup/claim":              {uncalled: noAnswer, none: "takes the setup code"},
-	"POST /api/setup/admin":              {uncalled: noAnswer, none: "takes a name"},
-	"POST /api/setup/done":               {uncalled: noAnswer, none: "takes no id"},
-	"GET /api/accounts":                  {reads: []string{"/api/accounts"}, none: "takes no id"},
-	"GET /api/accounts/{id}":             {reads: []string{"/api/accounts/{account}"}, probes: []probe{{kind: "account", path: "/api/accounts/{}"}}},
-	"GET /api/accounts/{id}/entries":     {reads: []string{"/api/accounts/{account}/entries"}, probes: []probe{{kind: "account", path: "/api/accounts/{}/entries"}, {kind: "account", path: "/api/accounts/{}/entries?before=2027-01-20"}, {kind: "account", path: "/api/accounts/{}/entries?before=nonsense", bad: true}}},
-	"PUT /api/accounts/{id}/viewers":     {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":false}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":true}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{}`, bad: true}}},
-	"PUT /api/accounts/{id}/owner":       {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/owner", body: `{"person":1}`}, {kind: "account", path: "/api/accounts/{}/owner", body: `{}`, bad: true}}},
-	"PATCH /api/accounts/{id}":           {probes: []probe{{kind: "account", path: "/api/accounts/{}", body: `{"name":"Probe","icon":"bus"}`}, {kind: "account", path: "/api/accounts/{}", body: `{}`, bad: true}}},
-	"PATCH /api/cards/{last4}":           {probes: []probe{{kind: "card", path: "/api/cards/{}", body: `{"name":"Probe"}`}}},
-	"GET /api/currencies":                {reads: []string{"/api/currencies"}, none: "takes no id"},
-	"POST /api/assets":                   {uncalled: ownAnswer, none: "adds one's own"},
-	"PUT /api/assets/{id}":               {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}", body: `{"kind":"cash","name":"Probe","currency":"EUR","amount":100}`}, {kind: "asset", path: "/api/assets/{}", body: `{}`, bad: true}}},
-	"DELETE /api/assets/{id}":            {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
-	"PUT /api/assets/{id}/viewers":       {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}/viewers", body: `{"people":[],"was":[]}`}, {kind: "asset", path: "/api/assets/{}/viewers", body: `{}`, bad: true}}},
-	"GET /api/assets/{id}":               {reads: []string{"/api/assets/{holding}"}, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
+	"PUT /api/tracking":                 {uncalled: noAnswer, none: "takes a day"},
+	"POST /api/tracking/preview":        {reads: []string{"/api/tracking/preview"}, body: `{"from":"2027-01-01"}`, none: "takes a day"},
+	"POST /api/budgets":                 {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/budgets", body: `{"first":"2027-03-01","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
+	"PUT /api/budgets/{first}":          {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/budgets/beginning", body: `{"first":"","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
+	"DELETE /api/budgets/{first}":       {uncalled: noAnswer, none: "a day of the household's budget"},
+	"POST /api/budgets/preview":         {reads: []string{"/api/budgets/preview"}, body: fmt.Sprintf(budgetBody, "2027-03-01"), probes: []probe{{kind: "entry", path: "/api/budgets/preview", body: `{"first":"2027-03-01","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
+	"POST /api/budgets/{first}/preview": {reads: []string{"/api/budgets/beginning/preview"}, body: fmt.Sprintf(budgetBody, ""), probes: []probe{{kind: "entry", path: "/api/budgets/beginning/preview", body: `{"first":"","matched":true,"every":"weekly","day":1,"pick":"{}"}`}}},
+	"GET /api/regular":                  {reads: []string{"/api/regular"}, none: "counted accounts only"},
+	"PUT /api/regular/{stream}/out":     {uncalled: "answers what GET /api/regular does, which is searched", probes: []probe{{kind: "entry", path: "/api/regular/{}/out"}, {kind: "payee", path: "/api/regular/{}/out"}}},
+	"DELETE /api/regular/{stream}/out":  {uncalled: "answers what GET /api/regular does, which is searched", probes: []probe{{kind: "entry", path: "/api/regular/{}/out"}, {kind: "payee", path: "/api/regular/{}/out"}}},
+	"GET /api/limits":                   {reads: []string{"/api/limits"}, none: "the household's categories"},
+	"PUT /api/limits/{category}":        {none: "the household's categories"},
+	"DELETE /api/limits/{category}":     {none: "the household's categories"},
+	"GET /api/insights":                 {reads: []string{"/api/insights", "/api/insights?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/categories":      {reads: []string{"/api/insights/categories", "/api/insights/categories?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/places":          {reads: []string{"/api/insights/places", "/api/insights/places?range=month"}, none: "counted accounts only"},
+	"GET /api/insights/purchases":       {reads: []string{"/api/insights/purchases?category={category}", "/api/insights/purchases?range=month&category=0"}, probes: []probe{{kind: "payee", path: "/api/insights/purchases?range=month&place={}"}}},
+	"GET /api/insights/day":             {reads: []string{"/api/insights/day?date=2027-02-10"}, none: "takes a day"},
+	"GET /api/trends":                   {reads: []string{"/api/trends", "/api/trends?by=month", "/api/trends?category={category}"}, none: "the household's categories"},
+	"GET /api/search":                   {reads: []string{"/api/search", "/api/search?page=1", "/api/search?q=e", "/api/search?q=a", "/api/search?min=1", "/api/search?person={person}", "/api/search?category={category}"}, probes: []probe{{kind: "word", path: "/api/search?q={}"}, {kind: "payee", path: "/api/search?q={}"}, {kind: "amount", path: "/api/search?q={}"}}},
+	"GET /api/rules":                    {reads: []string{"/api/rules"}, none: "the household's rules"},
+	"POST /api/rules":                   {none: "a text and a category of the household"},
+	"POST /api/rules/preview":           {reads: []string{"/api/rules/preview"}, body: ruleBody, probes: []probe{{kind: "payee", path: "/api/rules/preview", body: `{"contains":"{}","band":"any","category":1}`}}},
+	"PUT /api/rules/order":              {none: "the household's rules"},
+	"DELETE /api/rules/{id}":            {none: "the household's rules"},
+	"PUT /api/push":                     {uncalled: noAnswer, none: "this device of one's own"},
+	"DELETE /api/push":                  {uncalled: noAnswer, none: "this device of one's own"},
+	"POST /api/push/check":              {uncalled: ownAnswer, none: "this device of one's own"},
+	"POST /api/categories":              {uncalled: noAnswer, none: "the household's categories"},
+	"GET /api/categories/{id}/uses":     {reads: []string{"/api/categories/{category}/uses"}, none: "the household's categories"},
+	"PATCH /api/categories/{id}":        {uncalled: noAnswer, none: "the household's categories"},
+	"DELETE /api/categories/{id}":       {uncalled: noAnswer, none: "the household's categories"},
+	"PATCH /api/merchants":              {uncalled: noAnswer, probes: []probe{{kind: "payee", path: "/api/merchants", body: `{"merchant":"{}","name":"Probe"}`, keeps: "merchants"}}},
+	"GET /api/purchases/{id}":           {reads: []string{"/api/purchases/{entry}"}, probes: []probe{{kind: "entry", path: "/api/purchases/{}"}}},
+	"PUT /api/purchases/{id}/category":  {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/category", body: `{"categoryId":1}`}, {kind: "entry", path: "/api/purchases/{}/category", body: `{}`, bad: true}}},
+	"PUT /api/purchases/{id}/excluded":  {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/excluded", body: `{"excluded":true}`}, {kind: "entry", path: "/api/purchases/{}/excluded", body: `{}`, bad: true}}},
+	"PUT /api/purchases/{id}/note":      {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/note", body: `{"note":"` + walkerNote + `"}`}, {kind: "entry", path: "/api/purchases/{}/note", body: `{}`, bad: true}}},
+	"POST /api/purchases/{id}/receipts": {uncalled: named, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts", body: "%PDF-1.4 walk"}, {kind: "entry", path: "/api/purchases/{}/receipts", body: "walk", bad: true}}},
+	"GET /api/purchases/{id}/receipts/{receipt}": {reads: []string{"/api/purchases/{entry}/receipts/1", "/api/purchases/{entry}/receipts/2"}, probes: []probe{
+		{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}"},
+		{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}?download"},
+	}},
+	"DELETE /api/purchases/{id}/receipts/{receipt}": {uncalled: noAnswer, probes: []probe{{kind: "entry", path: "/api/purchases/{}/receipts/{its.receipt}"}}},
+	"GET /api/banks":                 {reads: []string{"/api/banks", "/api/banks?country=IE"}, none: "takes a country"},
+	"DELETE /api/banks/{id}":         {uncalled: noAnswer, probes: []probe{{kind: "connection", path: "/api/banks/{}"}}},
+	"POST /api/connect":              {uncalled: "answers an address to go to", probes: []probe{{kind: "connection", path: "/api/connect", body: `{"connection":{}}`}}},
+	"GET /api/setup":                 {reads: []string{"/api/setup"}, none: "takes no id"},
+	"POST /api/setup/claim":          {uncalled: noAnswer, none: "takes the setup code"},
+	"POST /api/setup/admin":          {uncalled: noAnswer, none: "takes a name"},
+	"POST /api/setup/done":           {uncalled: noAnswer, none: "takes no id"},
+	"GET /api/accounts":              {reads: []string{"/api/accounts"}, none: "takes no id"},
+	"GET /api/accounts/{id}":         {reads: []string{"/api/accounts/{account}"}, probes: []probe{{kind: "account", path: "/api/accounts/{}"}}},
+	"GET /api/accounts/{id}/entries": {reads: []string{"/api/accounts/{account}/entries"}, probes: []probe{{kind: "account", path: "/api/accounts/{}/entries"}, {kind: "account", path: "/api/accounts/{}/entries?before=2027-01-20"}, {kind: "account", path: "/api/accounts/{}/entries?before=nonsense", bad: true}}},
+	"PUT /api/accounts/{id}/viewers": {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":false}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{"people":[],"was":[],"counted":false,"counts":true}`}, {kind: "account", path: "/api/accounts/{}/viewers", body: `{}`, bad: true}}},
+	"PUT /api/accounts/{id}/owner":   {uncalled: noAnswer, probes: []probe{{kind: "account", path: "/api/accounts/{}/owner", body: `{"person":1}`}, {kind: "account", path: "/api/accounts/{}/owner", body: `{}`, bad: true}}},
+	"PATCH /api/accounts/{id}":       {probes: []probe{{kind: "account", path: "/api/accounts/{}", body: `{"name":"Probe","icon":"bus"}`}, {kind: "account", path: "/api/accounts/{}", body: `{}`, bad: true}}},
+	"PATCH /api/cards/{last4}":       {probes: []probe{{kind: "card", path: "/api/cards/{}", body: `{"name":"Probe"}`}}},
+	"GET /api/currencies":            {reads: []string{"/api/currencies"}, none: "takes no id"},
+	"POST /api/assets":               {uncalled: ownAnswer, none: "adds one's own"},
+	"PUT /api/assets/{id}":           {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}", body: `{"kind":"cash","name":"Probe","currency":"EUR","amount":100}`}, {kind: "asset", path: "/api/assets/{}", body: `{}`, bad: true}}},
+	"DELETE /api/assets/{id}":        {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
+	"PUT /api/assets/{id}/viewers":   {uncalled: noAnswer, probes: []probe{{kind: "asset", path: "/api/assets/{}/viewers", body: `{"people":[],"was":[]}`}, {kind: "asset", path: "/api/assets/{}/viewers", body: `{}`, bad: true}}},
+	"GET /api/assets/{id}":           {reads: []string{"/api/assets/{holding}"}, probes: []probe{{kind: "asset", path: "/api/assets/{}"}}},
 	"POST /api/assets/{id}/moves": {probes: []probe{
 		{kind: "holding", path: "/api/assets/{}/moves", body: `{"moves":[` + walkerMove + `]}`},
 		{kind: "holding", path: "/api/assets/{}/moves", body: `{"moves":[` + walkerMove + `],"dry":true}`},
@@ -226,7 +229,7 @@ var toolAnswers = map[string]toolAnswer{
 	"get_budget":          {reads: []string{`{}`}, none: "takes nothing"},
 	"get_period":          {args: "ago", reads: []string{`{}`, `{"ago":1}`, `{"ago":2}`, `{"ago":3}`}, none: "counted accounts only"},
 	"list_purchases":      {args: "as excluded from kind mine to", reads: []string{`{}`, `{"from":"2026-01-01"}`}, none: "counted accounts only"},
-	"get_purchase":        {args: "id", reads: []string{`{"id":"{entry}"}`}, probes: []probe{toolProbe("entry", `{"id":"{}"}`)}},
+	"get_purchase":        {args: "id receipt", reads: []string{`{"id":"{entry}"}`}, probes: []probe{toolProbe("entry", `{"id":"{}"}`), toolProbe("entry", `{"id":"{}","receipt":{its.receipt}}`)}},
 	"what_is_not_counted": {reads: []string{`{}`}, none: "takes nothing"},
 	"income_totals":       {args: "from to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
 	"list_categories":     {args: "from to", reads: []string{`{"from":"2026-01-01"}`}, none: "takes days"},
@@ -273,9 +276,9 @@ var toolAnswers = map[string]toolAnswer{
 	"rename_account":               {args: "account icon name", probes: []probe{toolProbe("account", `{"account":"{}","name":"Probe","icon":"bus"}`), {kind: "account", body: `{"account":"{}","icon":"sideways"}`, bad: true}}},
 	"rename_card":                  {args: "last4 name", probes: []probe{toolProbe("card", `{"last4":"{}","name":"Probe"}`)}},
 	"set_purchase_note":            {uncalled: named, args: "note purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`)}},
-	"create_receipt_link":          {uncalled: named, args: "purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}"}`)}},
-	"attach_receipt":               {uncalled: named, args: "content kind purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2Fsaw==","kind":"pdf"}`)}},
-	"remove_receipt":               {uncalled: named, args: "purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}"}`)}},
+	"create_receipt_link":          {uncalled: named, args: "name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","name":"Probe"}`)}},
+	"attach_receipt":               {uncalled: named, args: "content kind name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2Fsaw==","kind":"pdf"}`)}},
+	"remove_receipt":               {uncalled: named, args: "purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt}}`)}},
 	"refresh_from_bank":            {none: "takes nothing"},
 	"add_asset":                    {uncalled: ownAnswer, args: "amount currency exchange kind name price symbol units", none: "adds one's own"},
 	"change_asset":                 {uncalled: named, args: "amount currency exchange id name price symbol units", probes: []probe{toolProbe("asset", `{"id":"{}","name":"Probe"}`)}},
@@ -376,6 +379,8 @@ type walk struct {
 	static  []string
 	// itsMove is, by holding, one of its purchases or sales.
 	itsMove map[string]string
+	// itsReceipt is, by purchase, the number of its receipt.
+	itsReceipt map[string]string
 	// called are the routes and tools asked, and succeeded whether each read or write worked for anyone.
 	called, succeeded map[string]bool
 }
@@ -418,7 +423,7 @@ func TestNothingPrivateReachesAnyoneElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = watch.Close() })
-	w := &walk{t: t, h: h, client: client, db: db, watch: watch, people: map[string]model.Person{}, called: map[string]bool{}, succeeded: map[string]bool{}, itsMove: map[string]string{}}
+	w := &walk{t: t, h: h, client: client, db: db, watch: watch, people: map[string]model.Person{}, called: map[string]bool{}, succeeded: map[string]bool{}, itsMove: map[string]string{}, itsReceipt: map[string]string{}}
 	for name, email := range map[string]string{"alex": alex, "sam": sam, "jamie": jamie} {
 		if w.people[name], err = h.store.PersonByEmail(ctx, email); err != nil {
 			t.Fatal(err)
@@ -692,8 +697,9 @@ func (w *walk) addPrivateThings() {
 		check(w.db.QueryRowContext(ctx, "SELECT key FROM entries WHERE account = ? ORDER BY rowid LIMIT 1", n.account).Scan(&key))
 		id := model.Entry{Account: n.account, Key: key}.ID()
 		check(h.store.SetNote(ctx, id, n.note))
-		_, err := h.store.SetReceipt(ctx, id, []byte("%PDF-1.4 receipt for "+n.note))
+		added, _, err := h.store.AddReceipt(ctx, id, model.NewReceipt{Image: []byte("%PDF-1.4 receipt for " + n.note)})
 		check(err)
+		w.itsReceipt[id] = strconv.FormatInt(added.ID, 10)
 	}
 }
 
@@ -1555,6 +1561,8 @@ func (w *walk) probe(walker, where string, p probe, others hidden, k known, ask 
 				s = strings.ReplaceAll(s, "{own.line}", url.PathEscape(k["own.line"][0]))
 			}
 			s = strings.ReplaceAll(s, "{own.holding}", k["own.holding"][0])
+			// A purchase with no receipt is asked for one that another has.
+			s = strings.ReplaceAll(s, "{its.receipt}", cmp.Or(w.itsReceipt[real], "1"))
 			// The same move for the holding and for a made-up one.
 			return strings.ReplaceAll(s, "{its.move}", w.itsMove[real])
 		}
