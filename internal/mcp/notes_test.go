@@ -48,8 +48,7 @@ func TestAMemberPastTheirLookBackGetsNeitherNoteNorReceipt(t *testing.T) {
 	h := newHome(t)
 	old := h.idOf("Winter Market")
 	h.must(h.store.SetNote(t.Context(), old, injected))
-	_, err := h.store.SetReceipt(t.Context(), old, []byte("jpeg-bytes"))
-	h.must(err)
+	h.keep(old, []byte("jpeg-bytes"), "Order")
 	sam := h.claude(h.sam.Email)
 
 	res, err := sam.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": old}})
@@ -81,8 +80,7 @@ func TestGetPurchaseCarriesTheReceiptImageOnceAndNothingWithoutOne(t *testing.T)
 	}
 
 	jpeg := []byte("\xff\xd8\xff\xe0 pretend photo \xff\xd9")
-	_, err = h.store.SetReceipt(t.Context(), id, jpeg)
-	h.must(err)
+	h.keep(id, jpeg, "Slip")
 	res, err = sam.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id}})
 	h.must(err)
 	if len(res.Content) != 3 {

@@ -233,8 +233,8 @@ type purchase struct {
 	// CategorySource says who set the category: person, claude, rule, frozen (pinned for the shop's other
 	// purchases), shop (the shop's default) or none.
 	CategorySource string    `json:"categorySource"`
-	HasReceipt     bool      `json:"hasReceipt"`  // get_purchase gives the photo itself
-	ReceiptKind    string    `json:"receiptKind"` // photo or pdf; empty when there is none or it is not known
+	HasReceipt     bool      `json:"hasReceipt"` // get_purchase lists them
+	ReceiptCount   int       `json:"receiptCount"`
 	Untrusted      strangers `json:"untrusted"`
 }
 
@@ -282,7 +282,7 @@ func purchaseOf(p model.Purchase, cur model.Currency, names map[int64]string, me
 		ID: p.ID, TransactionID: p.Reference, Date: p.Date, Time: p.Time, Amount: amount(p.Amount, cur), Rate: rateOf(p.Rate),
 		Refund: p.As == model.FlowRefund, Pending: p.Pending, Way: kinds[p.Way.Kind], Kind: string(p.Kind), As: string(p.As),
 		Excluded: p.Excluded, ExcludedBy: string(p.ExcludedBy), Locked: string(p.Locked), TopUp: p.TopUp, PaidBy: names[p.By], PaidByYou: p.By == me,
-		IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)), HasReceipt: p.Receipt != "", ReceiptKind: p.ReceiptKind,
+		IBAN: p.IBAN, CategoryID: p.CategoryID, CategorySource: string(view.SourceOf(p)), HasReceipt: len(p.Receipts) > 0, ReceiptCount: len(p.Receipts),
 		Untrusted: strangers{Shop: shortened(p.Name), BankText: shortened(p.BankText), Merchant: shortened(p.Merchant),
 			CustomName: shortened(customName(p)), Category: shortened(p.Category), Account: shortened(p.Account), Note: shortened(p.Note),
 			CardName: shortened(p.Way.Name)},

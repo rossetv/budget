@@ -50,10 +50,10 @@ type Store interface {
 	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64, source string) error
 	ClearPurchaseCategory(ctx context.Context, id string) error
 	SetNote(ctx context.Context, id, text string) error
-	SetReceipt(ctx context.Context, id string, data []byte) (string, error)
-	RemoveReceipt(ctx context.Context, id string) error
+	GetReceipt(ctx context.Context, purchase string, id int64) (model.StoredReceipt, []byte, error)
+	AddReceipt(ctx context.Context, purchase string, r model.NewReceipt) (model.StoredReceipt, bool, error)
+	DeleteReceipt(ctx context.Context, purchase string, id int64) error
 	SetExcluded(ctx context.Context, id string, excluded bool) error
-	Receipt(ctx context.Context, id string) (jpeg []byte, version string, err error)
 	RenameMerchant(ctx context.Context, merchant, custom string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
 	SetLimit(ctx context.Context, l model.CategoryLimit) error
@@ -123,7 +123,7 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra, and the pace. For the admin it also lists the budgets over time (first day, amount, rhythm, matched, pick and source). For how the week or month is going, use spending_overview.", t.budget)
 	read(s, "get_period", "One period's figures and every transaction of the shared budget in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "Every transaction of the shared budget between two days, newest first (the person's other accounts are not in it: list_account_transactions gives those): purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. When the purchase has a receipt, hasReceipt says so and receiptKind says photo or pdf: a photo comes with the answer as an image, and a PDF is embedded when small enough, else the text says it is too large to show here.", t.purchase)
+	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. hasReceipt says whether it has receipts and receiptCount how many; receipts lists each with its id, kind (photo or pdf), size in bytes, the day it was added, who added it and, under untrusted, its name. Where there is exactly one, its contents come with the answer: a photo as an image, and a PDF embedded when small enough, else the text says it is too large to show here. Where there are several, pass one's id as receipt to get its contents.", t.purchase)
 	read(s, "what_is_not_counted", "What the shared budget's figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists the accounts they may see, with id, name, currency and state, and whether each counts.", t.notCounted)
 	t.explore(s)
 	t.meRead(s)
@@ -700,12 +700,14 @@ func optionalDate(field, s string) (model.Date, error) {
 }
 
 type idIn struct {
-	ID string `json:"id" jsonschema:"the purchase's id, from a list of purchases"`
+	ID      string `json:"id" jsonschema:"the purchase's id, from a list of purchases"`
+	Receipt int64  `json:"receipt,omitempty" jsonschema:"the id of one of its receipts, to get that one's contents"`
 }
 
 type onePurchase struct {
-	Freshness freshness    `json:"freshness"`
-	Purchase  seenPurchase `json:"purchase"`
+	Freshness freshness     `json:"freshness"`
+	Purchase  seenPurchase  `json:"purchase"`
+	Receipts  []receiptSeen `json:"receipts"` // oldest first
 }
 
 func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
@@ -722,7 +724,10 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 	}
 	found := seenOf(list.Purchases[0], list.Currency, who, t.me.ID)
 	p := found.purchase
-	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: found}
+	out := onePurchase{Freshness: fresh(list.Freshness, model.TimeZone(ctx)), Purchase: found, Receipts: []receiptSeen{}}
+	for _, r := range list.Purchases[0].Receipts {
+		out.Receipts = append(out.Receipts, seenReceipt(r))
+	}
 	said := purchaseSaid(p)
 	if p.As == string(model.FlowRefund) || p.As == string(model.FlowIncome) {
 		back := p.Amount
@@ -735,20 +740,31 @@ func (t *tools) purchase(ctx context.Context, in idIn) (any, string, error) {
 		said = fmt.Sprintf("%s of %s on %s.", map[string]string{"refund": "Refund", "income": "Income"}[p.As], back, p.Date)
 	}
 	said += " " + out.Freshness.Said
-	if p.HasReceipt {
-		data, _, err := t.store.Receipt(ctx, in.ID)
-		if err != nil && !errors.Is(err, model.ErrNotFound) {
-			return nil, "", err
-		}
-		switch kind := receipt.Kind(data); {
-		case err != nil:
-		case kind == receipt.KindPhoto:
-			return withReceipt{out, data, in.ID, kind}, said, nil
-		case kind == receipt.KindPDF && len(data) <= maxEmbeddedPDF:
-			return withReceipt{out, data, in.ID, kind}, said, nil
-		case kind == receipt.KindPDF:
-			said += " The receipt is a PDF too large to show here."
-		}
+	id := in.Receipt
+	switch {
+	case id != 0:
+	case len(out.Receipts) == 1:
+		id = out.Receipts[0].ID
+	case len(out.Receipts) > 1:
+		said += fmt.Sprintf(" It has %d receipts; to see one, call again with its id as receipt.", len(out.Receipts))
+	}
+	if id == 0 {
+		return out, said, nil
+	}
+	_, data, err := t.store.GetReceipt(ctx, in.ID, id)
+	switch {
+	case errors.Is(err, model.ErrNotFound) && in.Receipt != 0:
+		return nil, "", noReceipt
+	case errors.Is(err, model.ErrNotFound):
+		return out, said, nil
+	case err != nil:
+		return nil, "", err
+	}
+	switch kind := receipt.Kind(data); {
+	case kind == receipt.KindPDF && len(data) > maxEmbeddedPDF:
+		said += " The receipt is a PDF too large to show here."
+	case kind != "":
+		return withReceipt{out, data, fmt.Sprintf("%s/%d", in.ID, id), kind}, said, nil
 	}
 	return out, said, nil
 }
@@ -760,14 +776,14 @@ const maxEmbeddedPDF = 1 << 20
 type withReceipt struct {
 	onePurchase
 	data []byte
-	id   string
+	path string // of its URI: the purchase and the receipt
 	kind string
 }
 
 // attachment is the receipt as the client takes it: a photo as an image, a PDF as an embedded resource.
 func (r withReceipt) attachment() sdk.Content {
 	if r.kind == receipt.KindPDF {
-		return &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "receipt://" + r.id, MIMEType: "application/pdf", Blob: r.data}}
+		return &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "receipt://" + r.path, MIMEType: "application/pdf", Blob: r.data}}
 	}
 	return &sdk.ImageContent{Data: r.data, MIMEType: "image/jpeg"}
 }

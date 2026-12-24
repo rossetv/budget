@@ -19,25 +19,28 @@ import (
 	"github.com/rossetv/budget/internal/view"
 )
 
-const attachedWhen = "The receipt is attached only when the answer is this app's JSON with purchase_id. JSON with error is the app's refusal, and says what to do next. " +
-	"Anything else, such as a redirect or a web page, came from something in front of the app: look with get_purchase for hasReceipt, and if it is false try once more at most, then skip this receipt and report it. "
+const attachedWhen = "The receipt is attached only when the answer is this app's JSON with purchase_id; already_there true means it was on the purchase before, which is a success too. JSON with error is the app's refusal, and says what to do next. " +
+	"If no answer came, or anything else did, such as a redirect or a web page from something in front of the app, send the same file once more, which is safe as it is kept once. If that fails too, look at get_purchase's receipts and, where it is not among them, skip this receipt and report it. "
+
+// compareFirst is how a run tells, before sending, that a paper is there already.
+const compareFirst = "First look at get_purchase's receipts: where one has the name, kind and size of the paper in hand, it is there already, so send nothing. "
 
 func (t *tools) noteWrites(s *sdk.Server) {
 	write(s, "set_purchase_note", fmt.Sprintf("Set the household's note on one purchase, by its id from a list, or clear it with an empty note. A note is one line of at most %d characters. The answer gives the note before and after.", model.MaxNote)+shared+privateToo, false, t.setNote)
 	way := drop.Example()
-	// Making a link changes nothing, but the file sent to it can replace a receipt for good with no other call to
-	// warn of it, so it is marked destructive as attach_receipt is.
-	write(s, "create_receipt_link", fmt.Sprintf("Get a one-time link to put a receipt on one purchase, by its id from a list. Use it for any real file (a photo, a PDF, a mail attachment): the file goes straight to the app, never as text through a call. "+
-		"Look at hasReceipt first (list_purchases shows it for many purchases at once, get_purchase for one) and ask for a link only where it is false, unless a receipt is to be replaced. "+
-		"Each receipt needs a link of its own; make it just before sending, as it ends after %d minutes, or once you make a newer one for the same purchase. "+
+	write(s, "create_receipt_link", fmt.Sprintf("Get a one-time link that adds one receipt, a photo or a PDF, to one purchase, by its id from a list. A purchase holds up to %d and adding never replaces one. Use it for any real file (a photo, a PDF, a mail attachment): the file goes straight to the app, never as text through a call. "+
+		compareFirst+"Give each paper a name that tells it apart from the others. "+
+		"Each file needs a link of its own; make it just before sending, as it ends after %d minutes. "+
 		"From a mail attachment, pass the url whole to the mail connector's upload tool, if it has one. From a file in your code sandbox, run the command that comes with the link, %s with the file's path for FILE. The address alone, without the header, is refused. If the command is blocked, the person adds this site's host under Settings, Capabilities, Additional allowed domains. "+
 		"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side. "+
-		"has_receipt true means the purchase has a receipt already, which a file sent to the link replaces for good: send one only if that is wanted. "+
-		"To check whether a file arrived, look at hasReceipt and receiptKind (photo or pdf) there again. "+
+		"Sending the same file again is safe: it is kept once. Where the purchase is full, skip this one and report it. "+
 		attachedWhen+"The receipt is shared by the whole household.",
-		int(drop.Life.Minutes()), way.Command, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide)+privateToo, true, t.createReceiptLink)
-	write(s, "attach_receipt", fmt.Sprintf("Only for a tiny receipt you already hold in base64: for any real file use create_receipt_link, as base64 in a call is slow and easily cut short. Attaches it to one purchase, by its id from a list, replacing the one it has. content is the file in base64, kind is photo (JPEG or PNG) or pdf, and it may weigh at most %d MiB. The answer says whether the purchase had a receipt, and of what kind, and the kind it has now.", receipt.MaxReceiptBytes>>20)+shared+privateToo, true, t.attachReceipt)
-	write(s, "remove_receipt", "Remove the receipt from one purchase, by its id from a list. The answer says whether it had one, and of what kind."+shared+privateToo, true, t.removeReceipt)
+		model.MaxReceipts, int(drop.Life.Minutes()), way.Command, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide)+privateToo, false, t.createReceiptLink)
+	write(s, "attach_receipt", fmt.Sprintf("Only for a tiny receipt you already hold in base64: for any real file use create_receipt_link, as base64 in a call is slow and easily cut short. Adds it to one purchase, by its id from a list. A purchase holds up to %d and adding never replaces one. "+
+		compareFirst+"content is the file in base64, kind is photo (JPEG or PNG) or pdf, it may weigh at most %d MiB, and name is what tells this paper apart from the others. "+
+		"Sending the same file again is safe: it is kept once, and the answer says already_there. If no answer came, call once more; if that fails too, skip this receipt and report it. Where the purchase is full, skip this one and report it.",
+		model.MaxReceipts, receipt.MaxReceiptBytes>>20)+shared+privateToo, false, t.attachReceipt)
+	write(s, "remove_receipt", "Remove one receipt from one purchase, by the purchase's id from a list and the receipt's id from get_purchase; its other receipts stay. It cannot be undone. The answer says which was removed. Where it says there is no such receipt, look at get_purchase once: one that is not listed there is gone already, so do nothing more."+shared+privateToo, true, t.removeReceipt)
 }
 
 type noteIn struct {
@@ -120,14 +123,39 @@ func (t *tools) setNote(ctx context.Context, in noteIn) (any, string, error) {
 }
 
 type receiptLink struct {
-	HasReceipt   bool   `json:"has_receipt"`  // the purchase has one now, which a file sent to the link replaces
-	ReceiptKind  string `json:"receipt_kind"` // photo or pdf; empty when none or not known
+	Receipts     int    `json:"receipts"` // how many the purchase holds now
 	URL          string `json:"url"`
 	ExpiresAt    string `json:"expires_at"`
 	Instructions string `json:"instructions"`
 }
 
-func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, error) {
+type linkIn struct {
+	PurchaseID string `json:"purchase_id" jsonschema:"the purchase's id, from a list of purchases"`
+	Name       string `json:"name,omitempty" jsonschema:"a few words that tell this paper apart from the purchase's other receipts"`
+}
+
+// receiptSeen is one receipt of a purchase. Its name was typed by a household member or by Claude.
+type receiptSeen struct {
+	ID        int64      `json:"id"`
+	Kind      string     `json:"kind"` // photo or pdf; empty when not known
+	Size      int        `json:"size"` // bytes
+	Day       model.Date `json:"day"`  // the day it was added; empty when not known
+	By        string     `json:"by"`   // "you", "Claude" or a person's name; empty when not known
+	Untrusted struct {
+		Name string `json:"name"`
+	} `json:"untrusted"`
+}
+
+func seenReceipt(r model.Receipt) receiptSeen {
+	out := receiptSeen{ID: r.ID, Kind: r.Kind, Size: r.Size, Day: r.Day, By: r.By}
+	out.Untrusted.Name = r.Name
+	return out
+}
+
+// noReceipt refuses an id that is not one of the purchase's receipts.
+var noReceipt = withNext{model.ErrNotFound, "This purchase has no receipt with that id. Look at get_purchase once for the ids it has; if the one meant is not there, it is gone, so do nothing more."}
+
+func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (any, string, error) {
 	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
 		switch problemOf(err).Code {
@@ -138,7 +166,7 @@ func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, 
 		}
 		return nil, "", err
 	}
-	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, "")
+	way, expires, err := t.links.Make(t.me.ID, in.PurchaseID, shortened(in.Name))
 	if errors.Is(err, drop.ErrTooMany) {
 		return nil, "", tooMany{fmt.Sprintf("Too many receipt links are waiting for a file. Send nothing just to use one up: each ends by itself %d minutes after it was made. Wait for that and call once more; if that fails too, skip this receipt and report it.", int(drop.Life.Minutes()))}
 	}
@@ -149,19 +177,20 @@ func (t *tools) createReceiptLink(ctx context.Context, in idOnly) (any, string, 
 	if err != nil {
 		return nil, "", err
 	}
-	said, has := "Link made; the purchase has no receipt yet.", ""
-	if cur.Receipt != "" {
-		said = "This purchase already has a receipt, which a file sent to this link replaces for good. Unless that is wanted, send nothing and go on: an unused link ends by itself."
-		has = said + " "
+	held := len(cur.Receipts)
+	said, full := fmt.Sprintf("Link made; the purchase holds %s.", plural(held, "receipt")), ""
+	if held >= model.MaxReceipts {
+		said = fmt.Sprintf("The purchase already holds %d receipts, the most it can: a new file sent to this link is refused, and only one it holds already is answered as there. For a new paper, skip it and report it.", held)
+		full = said + " "
 	}
 	return receiptLink{
-		HasReceipt: cur.Receipt != "", ReceiptKind: cur.ReceiptKind, URL: way.URL, ExpiresAt: expires.UTC().Format(time.RFC3339),
-		Instructions: has + fmt.Sprintf("Send the file as the raw body of one POST, with no form or sign-in. "+
+		Receipts: held, URL: way.URL, ExpiresAt: expires.UTC().Format(time.RFC3339),
+		Instructions: full + fmt.Sprintf("Send the file as the raw body of one POST, with no form or sign-in. "+
 			"From a mail attachment: give the url whole to the mail connector's upload tool, if it has one. "+
 			"From a file in your code sandbox: run %s with the file's path for FILE. The address alone, without the header, is refused. "+
 			"If the command is blocked, the person has to add %s under Settings, Capabilities, Additional allowed domains; with nobody there, skip this receipt and report that. "+
 			"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side: shrink a larger one first. "+
-			attachedWhen+"If no answer came, do the same.",
+			attachedWhen,
 			way.Command, u.Host, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide),
 	}, said, nil
 }
@@ -170,17 +199,18 @@ type receiptIn struct {
 	PurchaseID string `json:"purchase_id" jsonschema:"the purchase's id, from a list of purchases"`
 	Content    string `json:"content" jsonschema:"the receipt file, in base64"`
 	Kind       string `json:"kind" jsonschema:"photo (a JPEG or PNG) or pdf"`
-}
-
-type receiptState struct {
-	HadReceipt bool   `json:"hadReceipt"`
-	Kind       string `json:"kind"` // photo or pdf; empty when none or not known
+	Name       string `json:"name,omitempty" jsonschema:"a few words that tell this paper apart from the purchase's other receipts"`
 }
 
 type receiptAttached struct {
-	PurchaseID string       `json:"purchase_id"`
-	Before     receiptState `json:"before"`
-	After      receiptState `json:"after"`
+	PurchaseID   string `json:"purchase_id"`
+	ReceiptID    int64  `json:"receipt_id"`
+	Kind         string `json:"kind"`
+	AlreadyThere bool   `json:"already_there"`
+	Receipts     int    `json:"receipts"` // how many the purchase holds now
+	Untrusted    struct {
+		Name string `json:"name"`
+	} `json:"untrusted"`
 }
 
 func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (any, string, error) {
@@ -204,19 +234,22 @@ func (t *tools) attachReceipt(ctx context.Context, in receiptIn) (any, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := t.store.SetReceipt(ctx, in.PurchaseID, stored); err != nil {
+	added, already, err := t.store.AddReceipt(ctx, in.PurchaseID, model.NewReceipt{
+		Image: stored, Sent: sent, Name: in.Name, By: t.me.ID, Via: model.ReceiptViaClaude,
+	})
+	if errors.Is(err, model.ErrReceiptsFull) {
+		return nil, "", tooMany{fmt.Sprintf("The purchase already holds %d receipts, the most it can. Skip this one and report it.", model.MaxReceipts)}
+	}
+	if err != nil {
 		return nil, "", err
 	}
-	out := receiptAttached{
-		PurchaseID: in.PurchaseID,
-		Before:     receiptState{cur.Receipt != "", cur.ReceiptKind},
-		After:      receiptState{true, receipt.Kind(stored)},
+	out := receiptAttached{PurchaseID: in.PurchaseID, ReceiptID: added.ID, Kind: added.Kind, AlreadyThere: already, Receipts: len(cur.Receipts)}
+	out.Untrusted.Name = added.Name
+	if already {
+		return out, "It was on the purchase already, so nothing was added.", nil
 	}
-	said := "Receipt attached."
-	if out.Before.HadReceipt {
-		said = "Receipt attached, replacing the one it had."
-	}
-	return out, said, nil
+	out.Receipts++
+	return out, "Receipt added.", nil
 }
 
 // checkedReceipt gives the bytes to keep: a photo redrawn, a PDF as sent. A file that is the other kind than
@@ -250,25 +283,32 @@ func checkedReceipt(kind string, sent []byte) ([]byte, error) {
 }
 
 type receiptRemoved struct {
-	PurchaseID string       `json:"purchase_id"`
-	Before     receiptState `json:"before"`
+	PurchaseID string      `json:"purchase_id"`
+	Removed    receiptSeen `json:"removed"`
+	Receipts   int         `json:"receipts"` // how many the purchase holds now
 }
 
-type idOnly struct {
+type removeIn struct {
 	PurchaseID string `json:"purchase_id" jsonschema:"the purchase's id, from a list of purchases"`
+	ReceiptID  int64  `json:"receipt_id" jsonschema:"the receipt's id, from get_purchase"`
 }
 
-func (t *tools) removeReceipt(ctx context.Context, in idOnly) (any, string, error) {
+func (t *tools) removeReceipt(ctx context.Context, in removeIn) (any, string, error) {
 	cur, err := t.reached(ctx, in.PurchaseID)
 	if err != nil {
 		return nil, "", err
 	}
-	if err := t.store.RemoveReceipt(ctx, in.PurchaseID); err != nil {
+	i := slices.IndexFunc(cur.Receipts, func(r model.Receipt) bool { return r.ID == in.ReceiptID })
+	if i < 0 {
+		return nil, "", noReceipt
+	}
+	err = t.store.DeleteReceipt(ctx, in.PurchaseID, in.ReceiptID)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, "", noReceipt
+	}
+	if err != nil {
 		return nil, "", err
 	}
-	out := receiptRemoved{PurchaseID: in.PurchaseID, Before: receiptState{cur.Receipt != "", cur.ReceiptKind}}
-	if !out.Before.HadReceipt {
-		return out, "It had no receipt.", nil
-	}
+	out := receiptRemoved{PurchaseID: in.PurchaseID, Removed: seenReceipt(cur.Receipts[i]), Receipts: len(cur.Receipts) - 1}
 	return out, "Receipt removed.", nil
 }

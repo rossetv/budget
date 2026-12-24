@@ -3,8 +3,10 @@ package mcp
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"image"
 	"image/jpeg"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -24,9 +26,35 @@ type noteAnswer struct {
 	} `json:"after"`
 }
 
-type receiptAnswer struct {
-	Before receiptState `json:"before"`
-	After  receiptState `json:"after"`
+// keep puts a receipt on a purchase as the store holds it, and gives its id.
+func (h *home) keep(id string, data []byte, name string) int64 {
+	h.t.Helper()
+	r, _, err := h.store.AddReceipt(h.t.Context(), id, model.NewReceipt{Image: data, Sent: data, Name: name})
+	h.must(err)
+	return r.ID
+}
+
+// held is what the store has on a purchase, by name, oldest first.
+func (h *home) held(id string) []string {
+	h.t.Helper()
+	list, err := h.store.ListReceipts(h.t.Context(), id)
+	h.must(err)
+	names := []string{}
+	for _, r := range list {
+		names = append(names, r.Name)
+	}
+	return names
+}
+
+// shown is a get_purchase answer's parts beyond the sentence and the JSON.
+func (h *home) shown(cs *sdk.ClientSession, args map[string]any) []sdk.Content {
+	h.t.Helper()
+	res, err := cs.CallTool(h.t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: args})
+	h.must(err)
+	if res.IsError || len(res.Content) < 2 {
+		h.t.Fatalf("get_purchase: error %v, %d parts", res.IsError, len(res.Content))
+	}
+	return res.Content[2:]
 }
 
 // pdfOf is a PDF of about n bytes that passes the check.
@@ -92,12 +120,12 @@ func TestAPhotoReceiptIsRedrawnBeforeItIsKept(t *testing.T) {
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
 	sent := bigPhoto(t)
-	var out receiptAnswer
+	var out receiptAttached
 	call(t, h.claude(h.alex.Email), "attach_receipt", map[string]any{"purchase_id": id, "content": b64(sent), "kind": "photo"}, &out)
-	if out.Before.HadReceipt || out.After.Kind != "photo" {
+	if out.Kind != "photo" || out.Untrusted.Name != "Photo" || out.Receipts != 1 {
 		t.Fatalf("answer: %+v", out)
 	}
-	stored, _, err := h.store.Receipt(t.Context(), id)
+	_, stored, err := h.store.GetReceipt(t.Context(), id, out.ReceiptID)
 	h.must(err)
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(stored))
 	h.must(err)
@@ -106,22 +134,211 @@ func TestAPhotoReceiptIsRedrawnBeforeItIsKept(t *testing.T) {
 	}
 }
 
-func TestAPDFReceiptIsKeptAsSentAndReplacingTellsWhatItHad(t *testing.T) {
+func TestTwoPapersAreAddedAndToldApartAndThePurchaseIsListedOnce(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
 	alex := h.claude(h.alex.Email)
-	pdf := pdfOf(500)
-	var first, second receiptAnswer
-	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdf), "kind": "pdf"}, &first)
-	stored, _, err := h.store.Receipt(t.Context(), id)
-	h.must(err)
-	if first.After.Kind != "pdf" || !bytes.Equal(stored, pdf) {
-		t.Fatalf("first: %+v", first)
+	var first, second receiptAttached
+	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdfOf(500)), "kind": "pdf", "name": "Order"}, &first)
+	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdfOf(700)), "kind": "pdf", "name": "Fees"}, &second)
+	if second.AlreadyThere || second.ReceiptID == first.ReceiptID || second.Receipts != 2 {
+		t.Fatalf("second: %+v", second)
 	}
-	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(bigPhoto(t)), "kind": "photo"}, &second)
-	if !second.Before.HadReceipt || second.After.Kind != "photo" {
-		t.Errorf("second: %+v", second)
+
+	var one onePurchase
+	said, _ := call(t, h.claude(h.sam.Email), "get_purchase", map[string]any{"id": id}, &one)
+	if len(one.Receipts) != 2 || !one.Purchase.HasReceipt || one.Purchase.ReceiptCount != 2 || !strings.Contains(said, "2 receipts") {
+		t.Fatalf("get_purchase %q: %+v", said, one)
+	}
+	for i, want := range []struct {
+		name string
+		size int
+	}{{"Order", 500}, {"Fees", 700}} {
+		got := one.Receipts[i]
+		if got.Untrusted.Name != want.name || got.Size != want.size || got.Kind != "pdf" || got.By != "Claude" || got.Day == "" || got.ID == 0 {
+			t.Errorf("receipt %d: %+v", i, got)
+		}
+	}
+	if parts := h.shown(alex, map[string]any{"id": id}); len(parts) != 0 {
+		t.Errorf("with two receipts %d contents came unasked", len(parts))
+	}
+
+	for tool, args := range map[string]map[string]any{
+		"list_purchases": {"from": "2027-05-01"}, "find_purchases": {"text": "grocer"}, "get_period": {},
+	} {
+		var raw any
+		call(t, alex, tool, args, &raw)
+		data, err := json.Marshal(raw)
+		h.must(err)
+		if n := strings.Count(string(data), `"id":"`+id+`"`); n != 1 {
+			t.Errorf("%s lists the purchase %d times", tool, n)
+		}
+		if !strings.Contains(string(data), `"receiptCount":2`) || !strings.Contains(string(data), `"hasReceipt":true`) {
+			t.Errorf("%s does not count the receipts: %s", tool, data)
+		}
+	}
+}
+
+func TestOneReceiptsContentsComeByItsID(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Corner Grocer")
+	photo, pdf := []byte("\xff\xd8\xff\xe0 pretend photo \xff\xd9"), pdfOf(400)
+	first, second := h.keep(id, photo, "Slip"), h.keep(id, pdf, "Fees")
+	large := h.keep(id, pdfOf(maxEmbeddedPDF+1), "Catalogue")
+	sam := h.claude(h.sam.Email)
+
+	parts := h.shown(sam, map[string]any{"id": id, "receipt": second})
+	if len(parts) != 1 {
+		t.Fatalf("%d contents, want 1", len(parts))
+	}
+	if emb, ok := parts[0].(*sdk.EmbeddedResource); !ok || !bytes.Equal(emb.Resource.Blob, pdf) || emb.Resource.URI != "receipt://"+id+"/"+fmtID(second) {
+		t.Errorf("the second: %#v", parts[0])
+	}
+	parts = h.shown(sam, map[string]any{"id": id, "receipt": first})
+	if img, ok := parts[0].(*sdk.ImageContent); !ok || !bytes.Equal(img.Data, photo) {
+		t.Errorf("the first: %#v", parts[0])
+	}
+	var one onePurchase
+	said, _ := call(t, sam, "get_purchase", map[string]any{"id": id, "receipt": large}, &one)
+	if !strings.Contains(said, "too large to show here") || len(h.shown(sam, map[string]any{"id": id, "receipt": large})) != 0 {
+		t.Errorf("a large PDF: %q", said)
+	}
+}
+
+func TestTheSameFileIsKeptOnceAlsoWhenThePurchaseIsFullAndAnEleventhIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Corner Grocer")
+	alex := h.claude(h.alex.Email)
+	send := map[string]any{"purchase_id": id, "content": b64(pdfOf(300)), "kind": "pdf", "name": "Order"}
+	var first, again receiptAttached
+	call(t, alex, "attach_receipt", send, &first)
+	said, failed := call(t, alex, "attach_receipt", send, &again)
+	if failed || !again.AlreadyThere || again.ReceiptID != first.ReceiptID || again.Receipts != 1 || !strings.Contains(said, "already") {
+		t.Fatalf("again: %v %q %+v", failed, said, again)
+	}
+	for i := range model.MaxReceipts - 1 {
+		h.keep(id, pdfOf(400+i), "Paper")
+	}
+	_, failed = call(t, alex, "attach_receipt", send, &again)
+	if failed || !again.AlreadyThere || again.Receipts != model.MaxReceipts {
+		t.Errorf("again when full: %v %+v", failed, again)
+	}
+	var r refusal
+	_, failed = call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdfOf(999)), "kind": "pdf"}, &r)
+	if !failed || r.Error.Code != ProblemTooMany || !strings.Contains(r.Error.Message, "holds 10 receipts") || !strings.Contains(r.Error.Message, "Skip this one and report it") {
+		t.Errorf("the 11th: %v %+v", failed, r)
+	}
+	if n := len(h.held(id)); n != model.MaxReceipts {
+		t.Errorf("the purchase holds %d", n)
+	}
+	var made receiptLink
+	said, failed = call(t, alex, "create_receipt_link", map[string]any{"purchase_id": id}, &made)
+	if failed || made.URL == "" || made.Receipts != model.MaxReceipts || !strings.Contains(said, "already holds 10") || !strings.Contains(made.Instructions, "already holds 10") {
+		t.Errorf("a link for a full purchase: %v %q %+v", failed, said, made)
+	}
+}
+
+func TestRemovingAReceiptLeavesTheOthersAndAnIDThatIsNotThereRemovesNothing(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id := h.idOf("Corner Grocer")
+	h.keep(id, pdfOf(300), "Order")
+	fees := h.keep(id, pdfOf(400), "Fees")
+	h.keep(id, pdfOf(500), "Slip")
+	alex := h.claude(h.alex.Email)
+	var out receiptRemoved
+	call(t, alex, "remove_receipt", map[string]any{"purchase_id": id, "receipt_id": fees}, &out)
+	if out.Removed.Untrusted.Name != "Fees" || out.Removed.ID != fees || out.Receipts != 2 || !slices.Equal(h.held(id), []string{"Order", "Slip"}) {
+		t.Fatalf("answer %+v, held %v", out, h.held(id))
+	}
+	for name, args := range map[string]struct {
+		tool string
+		in   map[string]any
+	}{
+		"remove again": {"remove_receipt", map[string]any{"purchase_id": id, "receipt_id": fees}},
+		"look":         {"get_purchase", map[string]any{"id": id, "receipt": fees}},
+	} {
+		var r refusal
+		_, failed := call(t, alex, args.tool, args.in, &r)
+		if !failed || r.Error.Code != model.ProblemNotFound || !strings.Contains(r.Error.Message, "Look at get_purchase once") {
+			t.Errorf("%s: %v %+v", name, failed, r)
+		}
+	}
+	res, err := alex.CallTool(t.Context(), &sdk.CallToolParams{Name: "remove_receipt", Arguments: map[string]any{"purchase_id": id}})
+	if err == nil && !res.IsError {
+		t.Error("remove_receipt without a receipt_id was taken")
+	}
+	if n := len(h.held(id)); n != 2 {
+		t.Errorf("the purchase holds %d", n)
+	}
+}
+
+func TestAReceiptIsNotReachedThroughAnotherPurchase(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	id, other := h.idOf("Corner Grocer"), h.idOf("Harbour Bakery")
+	theirs := h.keep(id, pdfOf(300), "Order")
+	h.keep(other, pdfOf(400), "Bread")
+	h.keep(other, pdfOf(500), "Cake")
+	alex := h.claude(h.alex.Email)
+	for tool, args := range map[string]map[string]any{
+		"get_purchase":   {"id": other, "receipt": theirs},
+		"remove_receipt": {"purchase_id": other, "receipt_id": theirs},
+	} {
+		res, err := alex.CallTool(t.Context(), &sdk.CallToolParams{Name: tool, Arguments: args})
+		h.must(err)
+		if !res.IsError || len(res.Content) != 2 {
+			t.Errorf("%s: error %v, %d parts", tool, res.IsError, len(res.Content))
+		}
+	}
+	if !slices.Equal(h.held(id), []string{"Order"}) || len(h.held(other)) != 2 {
+		t.Errorf("held %v and %v", h.held(id), h.held(other))
+	}
+}
+
+func TestNoToolTellsOrChangesTheReceiptsOfAnAccountThePersonCannotSee(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	private := h.samsOwn()
+	const secret = "Surprise"
+	kept := h.keep(private, pdfOf(300), secret)
+	alex := h.claude(h.alex.Email)
+	for _, one := range []struct {
+		tool, key string
+		more      map[string]any
+	}{
+		{"get_purchase", "id", nil},
+		{"get_purchase", "id", map[string]any{"receipt": kept}},
+		{"create_receipt_link", "purchase_id", map[string]any{"name": "Order"}},
+		{"attach_receipt", "purchase_id", map[string]any{"content": b64(pdfOf(300)), "kind": "pdf"}},
+		{"attach_receipt", "purchase_id", map[string]any{"content": b64(pdfOf(600)), "kind": "pdf"}},
+		{"remove_receipt", "purchase_id", map[string]any{"receipt_id": kept}},
+	} {
+		answer := func(id string) string {
+			args := maps.Clone(one.more)
+			if args == nil {
+				args = map[string]any{}
+			}
+			args[one.key] = id
+			res, err := alex.CallTool(t.Context(), &sdk.CallToolParams{Name: one.tool, Arguments: args})
+			h.must(err)
+			if !res.IsError {
+				t.Errorf("%s %v: not refused", one.tool, one.more)
+			}
+			data, err := json.Marshal(res)
+			h.must(err)
+			return string(data)
+		}
+		hidden, never := answer(private), answer("no-such-purchase")
+		if hidden != never || strings.Contains(hidden, secret) {
+			t.Errorf("%s %v tells them apart: %s against %s", one.tool, one.more, hidden, never)
+		}
+	}
+	if !slices.Equal(h.held(private), []string{secret}) {
+		t.Errorf("held %v", h.held(private))
 	}
 }
 
@@ -147,7 +364,7 @@ func TestAReceiptThatIsNotWhatItSaysItIsIsRefusedAndNothingIsKept(t *testing.T) 
 			t.Errorf("%s: %v %+v", name, failed, r)
 		}
 	}
-	if _, _, err := h.store.Receipt(t.Context(), id); err == nil {
+	if len(h.held(id)) != 0 {
 		t.Error("a refused receipt was kept")
 	}
 }
@@ -156,30 +373,10 @@ func TestARoughlyThreeMegabyteReceiptGetsThroughTheBodyCap(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
-	var out receiptAnswer
+	var out receiptAttached
 	call(t, h.claude(h.alex.Email), "attach_receipt", map[string]any{"purchase_id": id, "content": b64(pdfOf(receipt.MaxReceiptBytes - 10)), "kind": "pdf"}, &out)
-	if out.After.Kind != "pdf" {
+	if out.Kind != "pdf" {
 		t.Errorf("answer: %+v", out)
-	}
-}
-
-func TestARemovedReceiptSaysWhetherThePurchaseHadOne(t *testing.T) {
-	t.Parallel()
-	h := newHome(t)
-	id := h.idOf("Corner Grocer")
-	alex := h.claude(h.alex.Email)
-	var none, had struct {
-		Before receiptState `json:"before"`
-	}
-	call(t, alex, "remove_receipt", map[string]any{"purchase_id": id}, &none)
-	_, err := h.store.SetReceipt(t.Context(), id, pdfOf(300))
-	h.must(err)
-	call(t, alex, "remove_receipt", map[string]any{"purchase_id": id}, &had)
-	if none.Before.HadReceipt || !had.Before.HadReceipt || had.Before.Kind != "pdf" {
-		t.Errorf("none %+v, had %+v", none, had)
-	}
-	if _, _, err := h.store.Receipt(t.Context(), id); err == nil {
-		t.Error("the receipt is still there")
 	}
 }
 
@@ -187,23 +384,15 @@ func TestGetPurchaseEmbedsASmallPDFAndNeverSendsAPDFAsAnImage(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
-	sam := h.claude(h.sam.Email)
 	pdf := pdfOf(2000)
-	_, err := h.store.SetReceipt(t.Context(), id, pdf)
-	h.must(err)
-	res, err := sam.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id}})
-	h.must(err)
-	if len(res.Content) != 3 {
-		t.Fatalf("%d parts, want 3", len(res.Content))
+	receipt := h.keep(id, pdf, "Order")
+	parts := h.shown(h.claude(h.sam.Email), map[string]any{"id": id})
+	if len(parts) != 1 {
+		t.Fatalf("%d contents, want 1", len(parts))
 	}
-	emb, ok := res.Content[2].(*sdk.EmbeddedResource)
-	if !ok || emb.Resource.MIMEType != "application/pdf" || emb.Resource.URI != "receipt://"+id || !bytes.Equal(emb.Resource.Blob, pdf) {
-		t.Fatalf("part: %#v", res.Content[2])
-	}
-	for _, c := range res.Content {
-		if _, isImage := c.(*sdk.ImageContent); isImage {
-			t.Error("a PDF was sent as an image")
-		}
+	emb, ok := parts[0].(*sdk.EmbeddedResource)
+	if !ok || emb.Resource.MIMEType != "application/pdf" || emb.Resource.URI != "receipt://"+id+"/"+fmtID(receipt) || !bytes.Equal(emb.Resource.Blob, pdf) {
+		t.Fatalf("part: %#v", parts[0])
 	}
 }
 
@@ -211,8 +400,7 @@ func TestGetPurchaseDoesNotEmbedAPDFOverAMegabyteAndSaysSo(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
-	_, err := h.store.SetReceipt(t.Context(), id, pdfOf(maxEmbeddedPDF+1))
-	h.must(err)
+	h.keep(id, pdfOf(maxEmbeddedPDF+1), "Order")
 	res, err := h.claude(h.sam.Email).CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id}})
 	h.must(err)
 	if len(res.Content) != 2 || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "too large to show here") {
@@ -224,26 +412,22 @@ func TestAReceiptOnAPurchaseOutOfReachCannotBeAttachedOrRemoved(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	old := h.idOf("Winter Market")
-	pdf := pdfOf(300)
-	_, err := h.store.SetReceipt(t.Context(), old, pdf)
-	h.must(err)
+	kept := h.keep(old, pdfOf(300), "Order")
 	sam := h.claude(h.sam.Email)
 	for name, args := range map[string]struct {
 		tool string
 		in   map[string]any
 	}{
 		"attach": {"attach_receipt", map[string]any{"purchase_id": old, "content": b64(bigPhoto(t)), "kind": "photo"}},
-		"remove": {"remove_receipt", map[string]any{"purchase_id": old}},
+		"remove": {"remove_receipt", map[string]any{"purchase_id": old, "receipt_id": kept}},
 	} {
 		var r refusal
 		_, failed := call(t, sam, args.tool, args.in, &r)
 		if !failed || (r.Error.Code != model.ProblemNotFound && r.Error.Code != model.ProblemOutOfReach) {
 			t.Errorf("%s: %v %+v", name, failed, r)
 		}
-		stored, _, err := h.store.Receipt(t.Context(), old)
-		h.must(err)
-		if !bytes.Equal(stored, pdf) {
-			t.Errorf("%s changed the stored receipt", name)
+		if !slices.Equal(h.held(old), []string{"Order"}) {
+			t.Errorf("%s changed what is kept: %v", name, h.held(old))
 		}
 	}
 }
@@ -275,9 +459,9 @@ func TestAReceiptJustUnderTheCapGetsThroughWhenItsBase64IsWrappedAndOneOverIsRef
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
 	alex := h.claude(h.alex.Email)
-	var out receiptAnswer
+	var out receiptAttached
 	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": wrapped(pdfOf(receipt.MaxReceiptBytes - 10)), "kind": "pdf"}, &out)
-	if out.After.Kind != "pdf" {
+	if out.Kind != "pdf" {
 		t.Errorf("wrapped, under the cap: %+v", out)
 	}
 	var r refusal
@@ -308,7 +492,7 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 	for _, tool := range list.Tools {
 		if tool.Name == "create_receipt_link" {
 			texts["the description"] = strings.ReplaceAll(tool.Description, "https://<host>", "https://budget.example.test")
-			if !strings.Contains(tool.Description, "Look at hasReceipt first") {
+			if !strings.Contains(tool.Description, "First look at get_purchase's receipts") {
 				t.Error("the description does not say to look for a receipt before asking for a link")
 			}
 		}
@@ -319,7 +503,8 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 			"The address alone, without the header, is refused",
 			"the url whole",
 			"attached only when the answer is this app's JSON with purchase_id",
-			"try once more at most, then skip this receipt and report it",
+			"send the same file once more",
+			"skip this receipt and report it",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s do not say %q:\n%s", name, want, text)
@@ -355,7 +540,7 @@ func TestARefusedReceiptLinkSaysWhatToDoWithNobodyToAsk(t *testing.T) {
 			ids = append(ids, e.ID())
 		}
 	}
-	for _, id := range append(slices.Repeat(ids[:1], 60), ids[1:50]...) {
+	for _, id := range ids[:50] {
 		if _, failed := call(t, sam, "create_receipt_link", map[string]any{"purchase_id": id}, &map[string]any{}); failed {
 			t.Fatal("a run of a few dozen links was refused")
 		}

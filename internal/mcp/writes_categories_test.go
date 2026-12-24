@@ -341,22 +341,6 @@ func TestSetPurchaseCategoriesAnswersWithNoShopsList(t *testing.T) {
 	}
 }
 
-func TestAPurchaseDescriptionSaysItsReceiptKind(t *testing.T) {
-	h := newHome(t)
-	id := h.idOf("Corner Grocer")
-	_, err := h.store.SetReceipt(t.Context(), id, []byte("\xff\xd8\xff\xe0 pretend photo \xff\xd9"))
-	h.must(err)
-	var out struct {
-		Purchase struct {
-			ReceiptKind string `json:"receiptKind"`
-		} `json:"purchase"`
-	}
-	call(t, h.claude(h.sam.Email), "get_purchase", map[string]any{"id": id}, &out)
-	if out.Purchase.ReceiptKind != "photo" {
-		t.Errorf("receiptKind %q", out.Purchase.ReceiptKind)
-	}
-}
-
 func TestPurchaseBeyondLookBackIsNotFoundLikeAnUnknownOne(t *testing.T) {
 	h := newHome(t)
 	cat := h.newCategory("Odds")
