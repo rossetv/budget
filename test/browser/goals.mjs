@@ -2816,6 +2816,46 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals a goal removed elsewhere closes a put in, a take out and a removal that never got there, saying so', async () => {
+      const page = await mainPage(dev);
+      const all = [
+        ['Filled', 'put', 'form.gl-amtform', SUBMIT, 'POST'],
+        ['Emptied', 'out', 'form.gl-amtform', SUBMIT, 'POST'],
+        ['Dropped', 'remove', '.btn.danger', '#sheet .btn.danger', 'DELETE'],
+      ];
+      for (const [name] of all) await addGoal(page, name, 10000);
+      await putElsewhere(page, await named(dev, 'Emptied'), 500);
+      await toGoals(page);
+      const gone = await page.run(`kit.words(new kit.Failure('not-found'))`);
+      for (const [name, key, has, button, method] of all) {
+        const goal = await named(dev, name);
+        await openGoal(page, goal);
+        await press(page, action(key));
+        await sheetWith(page, has);
+        await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+        await hush(page);
+        await stub(page, method, method === 'POST' ? '/moves' : `/${goal.id}`, 'fail');
+        await press(page, button);
+        await page.until(`document.getElementById('sheet').hidden`, `the sheet to go after ${key}`);
+        await toastIs(page, gone);
+      }
+
+      // Asked to be removed twice, the second is told that there is nothing left to remove.
+      const twice = await addGoal(page, 'Twice', 10000).then(() => named(dev, 'Twice'));
+      await page.run('budget.goals.load()');
+      await openGoal(page, twice);
+      await press(page, action('remove'));
+      await sheetWith(page, '.btn.danger');
+      await elsewhere(page, 'DELETE', `/api/goals/${twice.id}`);
+      await hush(page);
+      await press(page, '#sheet .btn.danger');
+      await sheetGone(page);
+      await toastIs(page, gone);
+      await finished(page, ['404']);
+    });
+  });
+
   // ---- the keyboard's place
 
   const focusOn = (page, selector) => page.run(`document.querySelector(${quoted(selector)}).focus()`);

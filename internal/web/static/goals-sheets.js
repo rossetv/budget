@@ -221,6 +221,14 @@
       sheet.press(kind, ask);
     });
 
+    // A save that never reached the server is not refused, so only the read says that its goal has gone.
+    async function settled(why, loaded, state) {
+      await refused(why, loaded);
+      const about = Number(form.dataset.goal);
+      if (!about || state === 'unsure' || !(await loaded) || G.goal(about)) return;
+      if (!away(form) && !sheet.state.busy) gone();
+    }
+
     function hold({ as, stored, answer, ask, plain, loaded }) {
       const words = G.storedSaid(stored, as === 'saved' ? said?.() : 0, ask[2].currency);
       // The sheet closing says enough of most saved at once; one that was in doubt, or closed before, is named.
@@ -230,7 +238,7 @@
       // Something else is in the sheet by now: it stays, over figures that are true again.
       if (as === 'other') {
         busy(sheet.state.busy);
-        return refused(null, loaded);
+        return settled(null, loaded);
       }
       busy(true);
       delete form.dataset.changed;
@@ -248,7 +256,7 @@
       const wrong = !away(form) && why?.field && form.elements.namedItem(why.field);
       if (wrong instanceof HTMLElement && wrong.type !== 'radio') shake(wrong);
       if (away(form)) return;
-      await refused(why, loaded);
+      await settled(why, loaded, state);
       drawn();
     }
     return { drawn, tell };
@@ -1390,12 +1398,14 @@
       async function stays({ state, kind, why, loaded }) {
         // Asked again, with what would go back by now.
         if (why?.code === 'changed' && (await loaded) && G.goal(id) && !away(button)) return remove(G.goal(id)).says(why, state);
-        // Removed already, by someone else.
-        if (why?.code === 'not-found') return over();
         button.disabled = false;
         button.removeAttribute('aria-busy');
-        if (away(button)) G.say(G.unsaid(why, kind, state));
-        else notSaved(why, button, () => button.click(), state);
+        if (away(button)) return G.say(G.unsaid(why, kind, state));
+        if (why?.code === 'not-found') return gone();
+        notSaved(why, button, () => button.click(), state);
+        // Gone while this is in doubt, it may be this that removed it.
+        if (state === 'unsure' || !(await loaded) || G.goal(id)) return;
+        if (!away(button) && !sheet.state.busy) gone();
       }
       budget.ask({
         heading: `Remove ${goal.name}?`,
