@@ -557,8 +557,7 @@ type GoalRules interface {
 	// SavesFrom gives the first day of the period that a rate holding from a day first counts in, NextSaving's while it is
 	// to come. A period that a changed budget closed with nothing saved is passed over.
 	SavesFrom(day Date) Date
-	// Split shares a period's budget among the goals that save in it, in the order they were added. One to come is
-	// shared, as Room is worked out, by what goals still need after the current one, while its transfer can still come.
+	// Split shares a period's budget among the goals in the order they were added, after what an awaited one before it saves.
 	Split(first Date, budget Cents) []GoalMove
 	// Goal gives a goal's figures, without History and in no one's currency but its own.
 	Goal(id int64) (GoalRow, error)

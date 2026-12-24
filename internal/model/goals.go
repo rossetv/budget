@@ -40,10 +40,8 @@ type Goal struct {
 	Bought   Date   // empty until bought
 	Removed  Date   // empty until removed; a removed goal is shown nowhere
 	Purchase string // Entry.ID of the purchase it was bought as, or empty; read only, see GoalLink
-	// PaidFrom and PaidOn are that purchase's Account.Hash and Entry.Day, kept while the bank has dropped its hold and
-	// Purchase is empty; read only.
-	PaidFrom string
-	PaidOn   Date
+	PaidFrom string // Account.Hash of that purchase's account, kept while its hold is dropped and Purchase empty; read only
+	PaidOn   Date   // Entry.Day of that purchase, kept like PaidFrom; read only
 }
 
 // GoalMoveKind is why money went into or out of a goal.

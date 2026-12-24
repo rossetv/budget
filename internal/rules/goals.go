@@ -402,8 +402,7 @@ func (r *Rules) NextSaving() (model.Date, model.Length, *model.Cents) {
 	return p.First, p.Every, &budget
 }
 
-// closedUnsaved says whether goals took nothing from a settled period though one was set to, as a change of the budgets
-// closed it once it was running.
+// closedUnsaved says whether a change of the budgets closed a period, already running, that a goal was set to save from.
 func (r *Rules) closedUnsaved(p model.SettledPeriod) bool {
 	rate := r.rateOn(p.First)
 	return !r.goals.took[p.First] && slices.ContainsFunc(r.goals.goals, func(g model.Goal) bool {

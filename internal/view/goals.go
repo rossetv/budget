@@ -1059,8 +1059,7 @@ func (v *View) MoveGoalMoney(ctx context.Context, p model.Person, id int64, in m
 }
 
 // hides says that the person may not see the goal's purchase. Its account's owner always may, and who has no limit
-// where the account is seen or gone: hidden from everybody, it would be locked for good. On an account that does not
-// count, a limit goes by the day alone, as the account's own page does.
+// where the account is seen or gone: hidden from everybody, it would be locked for good.
 func hides(m money, goal model.Goal) bool {
 	if i := slices.IndexFunc(m.accounts, func(a model.Account) bool { return a.Hash == goal.PaidFrom && !a.Counts }); i >= 0 {
 		a := m.accounts[i]
