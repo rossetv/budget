@@ -295,6 +295,14 @@
   opacity: 0.3;
   cursor: default;
 }
+@media (hover: hover) and (pointer: fine) {
+  .rx-round.turn:not([hidden]) {
+    display: grid;
+  }
+  .rx-leaf {
+    padding-inline: 72px;
+  }
+}
 @container app (min-width:760px) and (min-height:560px) {
   .rx-round.turn:not([hidden]) {
     display: grid;
