@@ -2028,6 +2028,31 @@ export default async function goals(helpers) {
   });
 
   await household('goals-usual', async (dev) => {
+    await check('goals a saving that was cut to the room is no longer said to be cut once the room is back', async () => {
+      const page = await goalsPage(dev, computer);
+      await openGoal(page, await named(dev, 'Washing machine'));
+      await typeInto(page, EACH, '100');
+      // Of a room of €145, this leaves €45.
+      await addGoal(page, 'Piano', 500000, 10000);
+      await stub(page, 'PUT', '/saving', 'fail');
+      await enter(page);
+      await marked(page);
+      await shows(page, '#sheet .gl-planner', 'Up to €45');
+      await noRetry(page);
+      await stub(page, 'PUT', '/saving', 'hold');
+      await press(page, action('pause'), 'Pause');
+      await page.until('held_.length === 1', 'the pause to be out');
+      await elsewhere(page, 'PUT', `/api/goals/${(await named(dev, 'Piano')).id}/saving`, { amount: 0 });
+      await page.run(`document.querySelector('${EACH}').focus()`);
+      await page.run('held_.pop().go()');
+      await shows(page, '#sheet .gl-facts', 'Paused');
+      const { each, share } = await planner(page);
+      expect(each === '100' && share.endsWith('of budget'), `the field holds ${each}, and beside it stands ${share}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-usual', async (dev) => {
     await check('goals a press on a goal’s sheet that another kind takes the place of is said not to be saved', async () => {
       const page = await goalsPage(dev);
       const desk = await named(dev, 'Standing desk');

@@ -534,7 +534,7 @@
       if (typed === null) return void input.dispatchEvent(new Event('input', { bubbles: true }));
       if (typed === used()) return;
       input.value = shown;
-      if (byDate) return;
+      if (byDate || typed < used()) return;
       input.dataset.cut = shown;
       part.textContent = upTo(most());
     };
