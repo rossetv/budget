@@ -102,6 +102,8 @@
   color: #fff;
   outline: 0;
   animation: rx-shade 0.22s both;
+  /* A sideways drag the page leaves to the browser can be its way back, out of the app. */
+  touch-action: pan-y pinch-zoom;
 }
 /* The viewer is dark in both modes, so its ring is the dark mode's blue. */
 .viewer :focus-visible {
@@ -167,6 +169,17 @@
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+/* At an end, a drag past it is not the reel's either, and overscroll-behavior does not keep it from the browser. */
+.rx-reel.first {
+  touch-action: pan-right pan-y pinch-zoom;
+}
+.rx-reel.last {
+  touch-action: pan-left pan-y pinch-zoom;
+}
+.rx-reel.first.last {
+  touch-action: pan-y pinch-zoom;
 }
 .rx-leaf {
   flex: none;

@@ -261,8 +261,8 @@ export default async function receipts(helpers) {
 
     // Chrome on Linux takes a sideways drag that is left to it as the way back, here to the blank page the tab
     // began on. It does so for the first drag of a page only, so each place has its own.
-    await check('receipts a swipe to the right on the dimmed part does not leave the app', async () => {
-      for (const [where, shown, x, y] of [['on the dimmed part over the sheet', false, 10, 30]]) {
+    await check('receipts a swipe to the right beside a receipt does not leave the app', async () => {
+      for (const [where, shown, x, y] of [['on the bar over a receipt', true, 100, 25], ['on the dimmed part over the sheet', false, 10, 30]]) {
         const page = await sheetOf(dev, 'City Trams');
         if (shown) {
           await unfold(page);

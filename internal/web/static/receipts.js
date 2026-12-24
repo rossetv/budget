@@ -180,6 +180,8 @@
         }
         dots.replaceChildren(...list.map((_, i) => h(`i${i === at ? '.on' : ''}`)));
         $$('.rx-leaf', reel).forEach((leaf, i) => (leaf.inert = i !== at));
+        reel.classList.toggle('first', at === 0);
+        reel.classList.toggle('last', at === list.length - 1);
       }
 
       // A question asked about one receipt must not stand over another.
