@@ -241,7 +241,7 @@ func TestAUsedLinkNeverAddsARemovedReceiptAgain(t *testing.T) {
 	a.want(link, pdf, http.StatusOK, "")
 	a.set(func() { a.kept["p"] = nil })
 	for range maxTries {
-		a.want(link, pdf, http.StatusGone, `"The file was on the purchase and has been removed since, and nothing was added. Skip this one and report it."`)
+		a.want(link, pdf, http.StatusGone, `"The file is no longer on this purchase, where it once was, and nothing was added. Do not add it again: skip this one and report it."`)
 	}
 	if a.count("p") != 0 {
 		t.Errorf("%d receipts", a.count("p"))
