@@ -223,7 +223,7 @@
 
     // A save that never reached the server is not refused, so only the read says that its goal has gone.
     async function settled(why, loaded, state) {
-      await refused(why, loaded);
+      await refused(why, loaded, state);
       const about = Number(form.dataset.goal);
       if (!about || state === 'unsure' || !(await loaded) || G.goal(about)) return;
       if (!away(form) && !sheet.state.busy) gone();
@@ -1622,9 +1622,10 @@
           if (drafts.get(place) === mine) drafts.delete(place);
           return done(form);
         },
-        async refused(failure, loaded) {
+        async refused(failure, loaded, state) {
           await loaded;
-          if (away(form)) return;
+          // A goal that is gone has no most: cutting to it would lose an amount whose save is still in doubt.
+          if (away(form) || (state === 'unsure' && !G.goal(goal.id))) return;
           if (recast(failure, code)) {
             toast(G.unsaid(failure, kind));
             return again();

@@ -2963,6 +2963,32 @@ export default async function goals(helpers) {
       expect(!(await page.run(`said_.some((said) => said.startsWith('Not saved'))`)), `it says ${quoted(await page.run('said_'))}`);
       await finished(page, ['404']);
     });
+
+    await check('goals an amount in doubt for a goal somebody else has removed stays typed, with Retry', async () => {
+      const page = await goalsPage(dev);
+      for (const which of ['put', 'out']) {
+        const name = `Lamp ${which}`;
+        const goal = await addGoal(page, name, 10000).then(() => named(dev, name));
+        await putElsewhere(page, goal, 500);
+        await page.run('budget.goals.load()');
+        await openAmount(page, goal, which);
+        await typeInto(page, AMOUNT, '3');
+        await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+        await stub(page, 'POST', '/moves', 'fail');
+        await stub(page, 'POST', '/settle', 'fail', true);
+        await press(page, SUBMIT);
+        await marked(page, DOUBT);
+        await page.settled();
+        expect(!(await page.run(`!!budget.goals.goal(${goal.id})`)), 'the page has not read that it is gone');
+        expect((await value(page, AMOUNT)) === '3', `the field holds ${await value(page, AMOUNT)}`);
+        await page.run('stubs_.length = 0');
+        await hush(page);
+        await press(page, RETRY);
+        await sheetGone(page);
+        await toastIs(page, await page.run(`kit.words(new kit.Failure('not-found'))`));
+      }
+      await finished(page, ['404']);
+    });
   });
 
   // ---- the keyboard's place
