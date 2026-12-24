@@ -259,6 +259,24 @@ export default async function receipts(helpers) {
       await finished(page);
     });
 
+    // Chrome on Linux takes a sideways drag that is left to it as the way back, here to the blank page the tab
+    // began on. It does so for the first drag of a page only, so each place has its own.
+    await check('receipts a swipe to the right on the dimmed part does not leave the app', async () => {
+      for (const [where, shown, x, y] of [['on the dimmed part over the sheet', false, 10, 30]]) {
+        const page = await sheetOf(dev, 'City Trams');
+        if (shown) {
+          await unfold(page);
+          await see(page, 'Ticket');
+        }
+        await touchDrag(page, x, y, 300, 0);
+        // Leaving takes a moment to show, and nothing tells that it will not come.
+        await new Promise((done) => setTimeout(done, 500));
+        const at = await page.run('location.protocol');
+        expect(at === 'http:', `a swipe ${where} left the app`);
+        await finished(page);
+      }
+    });
+
     await check('receipts with reduced motion nothing moves by degrees', async () => {
       const page = await open(dev.address, phone, false, (p) =>
         p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),

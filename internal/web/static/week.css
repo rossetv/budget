@@ -779,6 +779,8 @@ li.topup .buy {
   position: absolute;
   inset: 0;
   background: rgb(7 9 18/0.56);
+  /* A drag to the right across it would be the browser's way back, out of the app. */
+  touch-action: pan-y pinch-zoom;
 }
 .panel {
   position: absolute;
