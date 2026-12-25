@@ -58,6 +58,12 @@ const BAR_END = `Math.max(...[...document.querySelectorAll('.foot .bar i')].filt
 const AT_END = `budget.piggy.at === 'bar' && !budget.piggy.pet.busy &&
   Math.abs(document.querySelector('.pet').getBoundingClientRect().left + budget.piggy.pet.x - (${BAR_END})) < 2`;
 
+// What it wears on some day or other of itself.
+const WORN = [
+  'bare', 'pyjamas', 'teddies', 'christmas', 'newyear', 'valentine', 'pigday', 'clover', 'fool', 'easter', 'halloween', 'witch',
+  'winter', 'spring', 'summer', 'autumn', 'monday',
+];
+
 export default async function piggyHome(helpers) {
   const { withState, check, open, phone, finished, fits, expect, quoted } = helpers;
 
@@ -573,6 +579,22 @@ export default async function piggyHome(helpers) {
         await page.until(`(pass_(), ${AT_END})`, 'the piggy at the end of the bar');
         let under = await page.run('covered_()');
         expect(!under.length, `on the bar at ${width} it covers ${quoted(under)}`);
+        // Whatever the day has it wear, and however thin or fat it is.
+        const dressed = await page.run(`(() => {
+          const { pet } = budget.piggy;
+          const found = {};
+          for (const name of ${quoted(WORN)}) {
+            for (const build of [-1, 0, 1]) {
+              pet.wear(name);
+              Object.assign(pet.B, { x: build, v: 0 });
+              pet.paint();
+              const words = covered_();
+              if (words.length) found[name + ' ' + build] = words;
+            }
+          }
+          return found;
+        })()`);
+        expect(!Object.keys(dressed).length, `on the bar at ${width}, dressed, it covers ${quoted(dressed)}`);
         await page.run('budget.home.scrollTo(0, 600)');
         await page.until(`(pass_(), budget.piggy.pet.busy === false && budget.home.querySelector('.cap.tight') !== null)`, 'the small header');
         // Where there is no room beside the figures, it is not there at all.

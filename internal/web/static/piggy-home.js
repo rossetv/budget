@@ -1,6 +1,6 @@
 'use strict';
-// Where the piggy lives: the one place it is in, how it comes there, its moods and tricks, and the coins that
-// fly to and from it.
+// Where the piggy lives: the one place it is in, how it comes there, its moods, and the coins that fly to and
+// from it. What it does under a hand is in piggy-touch.js.
 {
   const { $, $$, h, calm, drawing, vars } = kit;
   const { view, app, cap, wide } = budget;
@@ -40,6 +40,9 @@
   let resting = ''; // where a page that slides in had it
   let ducking = 0; // until when it is on its way down
   let watched = null; // the coin it follows with its eyes
+  let free = null; // out of its place and loose on the whole app: what it stands on there
+  let costume = null; // what it is dressed up as, and until when
+  let pulled = false; // whether the page is being pulled down over its head
 
   const safe = (work) => {
     try {
@@ -61,6 +64,22 @@
   }
 
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+  // How it is built, by what may be spent: -1 when next to nothing is left for the days still to come, and 1 with a
+  // season's budget to spare. Always against the household's own budget, never by an amount.
+  function fed() {
+    const { budget: planned, first, last, now } = view.page.period;
+    const days = kit.daysBetween(first, last) + 1;
+    if (!now || !(planned > 0) || !(days > 0)) return 0;
+    const day = planned / days;
+    const extra = now.extra || 0;
+    const left = Math.max(1, kit.daysBetween(view.page.today, last) + 1);
+    const enough = (now.budgetLeft + extra) / (day * left);
+    // It starves only where the page itself says that the money runs out; while it is too soon to say, it is slim.
+    const worst = { spent: 1, 'runs-out': 1 }[now.pace?.kind] || (now.pace ? 0 : 0.35);
+    if (enough < 0.9) return -Math.min(worst, clamp((0.9 - enough) / 0.6, 0, 1));
+    return clamp(Math.log2(1 + Math.max(0, extra) / day / 7) / Math.log2(1 + 90 / 7), 0, 1);
+  }
   const textRight = (el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -135,6 +154,9 @@
 
   function put(at) {
     holder.dataset.at = at.name;
+    // Only on the bar at home is there nothing about it that a bigger play would be in the way of.
+    pet.roomy = at.name === 'bar';
+    pet.range = pet.roomy ? [HALF, at.host.clientWidth - HALF] : null;
     vars(holder, { '--y': `${at.y}px` });
     let into = at.host;
     if (at.area) {
@@ -151,7 +173,7 @@
     if (!here) return;
     holder.remove();
     room.remove();
-    here = null;
+    here = free = null;
     entering = false;
     playing = 0;
     // What was still to be done there is dropped with it.
@@ -160,7 +182,7 @@
 
   // Whether a page or a sheet hides where it stands. A page fills the app; a sheet only what is under its panel.
   function covered() {
-    if (!holder.isConnected || budget.sheet.contains(holder)) return false;
+    if (free || !holder.isConnected || budget.sheet.contains(holder)) return false;
     const page = budget.stack.at(-1)?.el;
     if (page && !page.contains(holder)) return true;
     const panel = !budget.sheet.hidden && $('.panel:not([data-leaving])', budget.sheet);
@@ -168,6 +190,102 @@
     const over = panel.getBoundingClientRect();
     const its = box.getBoundingClientRect();
     return over.left <= its.left && over.right >= its.right && over.top <= its.top && over.bottom >= its.bottom;
+  }
+
+  // ---- loose on the app, once a hand has taken it out of its place
+
+  const topOf = (el) => el.getBoundingClientRect().top - app.getBoundingClientRect().top;
+
+  // Out of its place and onto the whole app, over everything and seen just where it was.
+  function loosen() {
+    if (!free) {
+      const outer = app.getBoundingClientRect();
+      const own = holder.getBoundingClientRect();
+      pet.shift(own.left - outer.left, 0);
+      vars(holder, { '--y': `${own.top - outer.top}px` });
+      holder.dataset.at = 'loose';
+      app.append(holder);
+      room.remove();
+    }
+    free = { ground: parseFloat(holder.style.getPropertyValue('--y')), page: budget.stack.at(-1)?.el };
+    idle = 0;
+  }
+
+  // Another ground under it, while it stays where it is seen.
+  function reground(y) {
+    pet.shift(0, y - free.ground);
+    free.ground = y;
+    vars(holder, { '--y': `${y}px` });
+  }
+
+  // It has come down on something, and moves with it.
+  function standOn(el, y) {
+    reground(y);
+    free.on = el;
+    free.top = el ? topOf(el) : 0;
+  }
+
+  // Where it belongs, in the whole app: its very spot there, how far to either side it can come down, the ground, and
+  // what that moves with. null: nowhere; undefined: not known yet.
+  function aim() {
+    const at = spot();
+    if (!at) return at;
+    const outer = app.getBoundingClientRect();
+    const host = at.host.getBoundingClientRect();
+    const left = host.left - outer.left;
+    const across = at.name === 'bar' ? [left + HALF, left + host.width - HALF] : [left + at.x - 24, left + at.x + 24];
+    return { at, left, x: left + at.x, y: host.top - outer.top + at.y, across, host: at.host };
+  }
+
+  // It is standing there again, and belongs to that place.
+  function arrive({ at, left }) {
+    free = null;
+    put(at);
+    here = at;
+    pet.shift(-left, 0);
+    chase();
+    pet.next(...pet.go(at.x), pet.do(settle));
+  }
+
+  // While it is loose: it goes along with what it stands on, until the page under it is another one. True while it
+  // is still loose after that.
+  function roam() {
+    const sheet = !budget.sheet.hidden && $('.panel:not([data-leaving])', budget.sheet);
+    // Nor is it waited for where there is something it is needed for.
+    const wanted = pending && waiting > 2.5 && !('held' in holder.dataset);
+    if (calm() || sheet || wanted || budget.stack.at(-1)?.el !== free.page) {
+      leave();
+      return false;
+    }
+    if (free.on?.isConnected) {
+      const moved = topOf(free.on) - free.top;
+      if (moved) {
+        free.ground += moved;
+        free.top += moved;
+        vars(holder, { '--y': `${free.ground}px` });
+      }
+    }
+    return true;
+  }
+
+  // ---- clothes
+
+  // What it should have on: what it is dressed up as for a while, or what goes with the time and the place.
+  function dressed() {
+    if (costume && performance.now() > costume.until) costume = null;
+    return costume?.name || PiggyClothes.outfitFor(new Date(), here?.name);
+  }
+  function dressUp(name, seconds) {
+    costume = { name, until: performance.now() + seconds * 1000 };
+  }
+  // Night falls, or the fun is over: it changes, unseen if it is asleep.
+  function redress() {
+    // About to nod off, it changes for bed by itself.
+    if (!here || free || playing || entering || pet.busy || pending || idle > DOZE) return;
+    const name = dressed();
+    if (name === pet.outfit) return;
+    if (calm() || pet.mood === 'sleep' || pet.covered || here.name === 'sheet') pet.wear(name);
+    else pet.now(...pet.change(name), pet.do(settle));
   }
 
   // ---- moods
@@ -226,6 +344,10 @@
     const from = here?.name;
     put(at);
     here = at;
+    pet.wear(dressed());
+    // Coming in, it is as thin or fat as it is; only seen standing there does it grow or shrink.
+    pet.build = Math.min(view.page?.period && !view.ago ? fed() : pet.build, at.name === 'bar' ? 1 : 0.35);
+    Object.assign(pet.B, { x: pet.build, v: 0 });
     // What it threw about where it was does not come with it.
     pet.bits.splice(0).forEach((bit) => bit.el.remove());
     idle = 0;
@@ -294,11 +416,18 @@
   function follow() {
     if (!ready) return false;
     const time = performance.now();
-    if (view.page?.period && !view.ago) pet.full = filled();
+    if (view.page?.period && !view.ago) {
+      pet.full = filled();
+      // Anywhere but on the bar there is little room beside it.
+      pet.build = Math.min(fed(), here && here.name !== 'bar' ? 0.35 : 1);
+    }
     const hidden = covered();
     if (pet.covered && !hidden) pet.wake();
+    // What it does for its own amusement is over once nobody can see it.
+    if (hidden && pet.idling && pet.busy) pet.hold();
     pet.covered = hidden;
     if (view.page && view.page.state !== 'disconnected') greeted = false;
+    if (free && roam()) return false;
     // The header it stood in is growing again, so there is nothing to duck behind: it is gone at once.
     if (here?.name === 'cap' && (wide() || !cap.classList.contains('tight'))) leave();
     if (time < ducking) {
@@ -374,6 +503,26 @@
     if (follow() && pending && !entering) run();
   }
 
+  // Pulled down for fresh figures, the page takes it along, and it is drawn out long and looks up.
+  function tugged() {
+    const y = budget.pulled();
+    const able = here?.name === 'bar' && !free && !pet.busy && !playing && !entering && pet.mood === 'fine' && !calm();
+    if (y > 4 && able) {
+      pulled = true;
+      idle = 0;
+      Object.assign(pet, { face: budget.farPulled() ? 'star' : 'wow', lookAt: [0, -4] });
+      pet.pose.sq = Math.min(0.2, y / 420);
+      pet.wake();
+    } else if (pulled) {
+      pulled = false;
+      // Let go, it springs back, unless it has something to do already.
+      if (!able) return;
+      pet.rest();
+      Object.assign(pet, { face: null, lookAt: [0, 0] });
+      pet.wake();
+    }
+  }
+
   // ---- time
 
   function each(dt) {
@@ -400,10 +549,12 @@
       }
       idle += dt;
       due -= dt;
+      tugged();
       // A redraw that throws it out is put right before the next drawing.
-      if (due <= 0 || (here && !holder.isConnected)) {
+      if (due <= 0 || free || (here && !holder.isConnected)) {
         due = 0.25;
         take();
+        redress();
       }
       if (watched) {
         const a = watched.getBoundingClientRect();
@@ -413,9 +564,10 @@
         const far = Math.hypot(dx, dy) || 1;
         pet.lookAt = [(dx / far) * 3.5, (dy / far) * 4];
       }
-      if (idle > DOZE && pet.mood === 'fine' && !pet.busy && !playing && !entering && (here?.name === 'bar' || here?.name === 'cap')) {
+      if (idle > DOZE && pet.mood === 'fine' && (!pet.busy || pet.idling) && !playing && !entering && (here?.name === 'bar' || here?.name === 'cap')) {
+        const name = dressed();
         if (calm()) nod();
-        else pet.now(...pet.yawn(), pet.do(nod));
+        else pet.now(...pet.yawn(), ...(name === pet.outfit ? [] : pet.change(name)), pet.do(nod));
       }
     });
   }
@@ -443,60 +595,6 @@
     waiting = 0;
     safe(take);
   }
-
-  // Each tap brings another of its tricks.
-  let taps = 0;
-  holder.addEventListener('click', (e) => {
-    e.stopPropagation();
-    safe(() => {
-      idle = 0;
-      if (playing || entering || !here || calm()) return;
-      if (here.name === 'sheet') {
-        pet.now(
-          pet.do(() => {
-            pet.face = 'happy';
-            pet.heart(0);
-          }),
-          pet.wait(0.8),
-          pet.wait(0.05, null),
-        );
-        return;
-      }
-      if (pet.mood === 'sleep') return void pet.now(...rouse());
-      const tricks = [() => pet.love(), () => pet.flip(), () => pet.wiggle(1), () => pet.sneeze(), () => pet.dance(), () => pet.wave()];
-      pet.mood = moodOf() === 'flat' ? 'flat' : 'fine';
-      pet.now(...tricks[taps++ % tricks.length](), pet.wait(0.15), pet.do(settle));
-    });
-  });
-
-  // Stroked, it melts; and it watches a pointer that comes near.
-  let stroke = 0;
-  let lastX = null;
-  let gaze = 0;
-  addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || !here || playing || entering || pet.mood !== 'fine' || calm()) return;
-    const b = box.getBoundingClientRect();
-    const dx = e.clientX - b.left - 32;
-    const dy = e.clientY - b.top - 32;
-    const far = Math.hypot(dx, dy) || 1;
-    if (far < 26) {
-      stroke += Math.abs(e.clientX - (lastX ?? e.clientX));
-      if (stroke > 90 && !pet.busy && here.name !== 'sheet') {
-        stroke = 0;
-        idle = 0;
-        pet.now(...pet.love(), pet.do(settle));
-      }
-    } else stroke = 0;
-    lastX = e.clientX;
-    clearTimeout(gaze);
-    if (pet.busy || here.name === 'sheet') return;
-    const turn = Math.min(3.5, far / 14) / far;
-    pet.lookAt = far < 170 ? [dx * turn, dy * turn] : [0, 0];
-    pet.wake();
-    gaze = setTimeout(() => {
-      if (!pet.busy) pet.lookAt = gazeAtRest();
-    }, 1500);
-  });
 
   // With motion turned down nothing else wakes it: a touch or a key does, with no leap.
   function stir() {
@@ -607,6 +705,30 @@
       return here?.x;
     },
     coins: { toss, spit },
+    // For the hands: the piggy's own element, what may be done with it now, and the ways out of its place and back.
+    hands: {
+      holder,
+      get place() {
+        return here && holder.isConnected && !playing && !entering && !calm() ? here.name : undefined;
+      },
+      get free() {
+        return !!free;
+      },
+      settle,
+      rouse,
+      stir,
+      gazeAtRest,
+      moodOf,
+      loosen,
+      standOn,
+      aim,
+      arrive,
+      leave,
+      dressUp,
+      get ground() {
+        return free ? free.ground : holder.getBoundingClientRect().top - app.getBoundingClientRect().top;
+      },
+    },
   };
   pet.start(each);
 }
