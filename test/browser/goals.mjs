@@ -3041,8 +3041,8 @@ export default async function goals(helpers) {
       await stub(page, 'POST', '/moves', 'fail');
       await act('.gl-pour');
       await page.until(notSavedToast, 'the leftover to fail');
-      const label = await page.run(`document.querySelector('.gl-pour').getAttribute('aria-label')`);
-      expect(label === 'Retry: put €48.70 in Washing machine', `the button is called ${label}`);
+      // The toast can be up before the button is drawn again.
+      await page.until(`document.querySelector('.gl-pour')?.getAttribute('aria-label') === 'Retry: put €48.70 in Washing machine'`, 'the button to offer a Retry');
       await atFocus(page, '.gl-pour', 'the button that failed');
       await enter(page);
       await atFocus(page, card(washing), 'the goal the leftover went to');
