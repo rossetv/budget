@@ -1326,7 +1326,7 @@
   const isCovered = () => document.hidden || !budget.sheet.hidden || budget.stack.length > 0;
 
   // The rows the new figures have and the old ones had not. Both id and key must be new: a pending purchase
-  // can be booked under another id, and a renamed merchant changes the key.
+  // can be booked under another id, and a renamed merchant changes the key. Booked, it may change both.
   function newRows(before, page) {
     const [old, fresh] = [before.period, page.period];
     const comparable =
@@ -1339,6 +1339,16 @@
     const ids = new Set(rows(old).map((p) => p.id));
     const known = new Set(keysOf(old));
     const added = rows(fresh).filter((p) => !ids.has(p.id) && !known.has(keys.get(p)));
+    const stillIds = new Set(rows(fresh).map((p) => p.id));
+    const stillKeys = new Set(keysOf(fresh));
+    for (const was of rows(old)) {
+      if (!was.pending || stillIds.has(was.id) || stillKeys.has(keys.get(was))) continue;
+      // The oldest that could be it, as the list has the newest first and a booking is rarely the newer.
+      const booked = added.findLastIndex(
+        (p) => p.as === was.as && p.topUp === was.topUp && (p.name === was.name || p.amount === was.amount),
+      );
+      if (booked >= 0) added.splice(booked, 1);
+    }
     const keysWhere = (test) => added.filter(test).map((p) => keys.get(p));
     return {
       purchases: keysWhere((p) => p.as === 'spending' && !p.excluded),

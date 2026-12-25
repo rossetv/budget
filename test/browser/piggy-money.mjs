@@ -114,6 +114,42 @@ export default async function piggyMoney(helpers) {
       await finished(page);
     });
 
+    await check('piggy-money a pending purchase booked otherwise gets no second coin, and a real second one does', async () => {
+      const page = await standing(dev);
+      await answer(page, `spend_(period, { pending: true, name: 'Cafe', amount: 300 })`);
+      await page.run('play_()');
+      await coins(page);
+      const book = async (id, change) => {
+        await answer(page, `Object.assign(period.days[0].purchases[0], { id: '${id}', ${change} })`);
+        await page.run('play_()');
+        return coins(page);
+      };
+      for (const [id, change] of [
+        ['amount', 'amount: 320'],
+        ['day', 'date: kit.addDays(period.days[0].date, -1)'],
+        ['name', `name: 'Cafe Ltd'`],
+      ]) {
+        const thrown = await book(id, change);
+        expect(!thrown.length, `booked with another ${id}, it threw ${quoted(thrown)}`);
+      }
+      // Booked at another amount in the same answer as a second purchase there.
+      await answer(page, `
+        period.days[0].purchases[0].id = 'last';
+        period.days[0].purchases[0].pending = false;
+        period.days[0].purchases[0].amount = 340;
+        spend_(period, { name: 'Cafe Ltd', amount: 500 });
+      `);
+      await page.run('play_()');
+      let thrown = await coins(page);
+      expect(thrown.length === 1, `a booking and a second purchase threw ${quoted(thrown)}`);
+      await answer(page, `spend_(period, { as: 'income', topUp: true, pending: true, name: 'Allowance', amount: -9000 })`);
+      await page.run('play_()');
+      await coins(page);
+      thrown = await book('topped', 'pending: false, date: kit.addDays(period.days[0].date, -1)');
+      expect(!thrown.length, `a top-up booked on another day threw ${quoted(thrown)}`);
+      await finished(page);
+    });
+
     await check('piggy-money a new row is unseen until its coin lands, and a redraw meanwhile does not show it', async () => {
       const page = await standing(dev);
       // Read and looked at in one go, before any of the piggy's clock has run.
@@ -139,9 +175,11 @@ export default async function piggyMoney(helpers) {
         'a tap': `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`,
         'a scroll': `budget.home.dispatchEvent(new Event('scroll'))`,
         'the piggy taken over': `budget.piggy.pet.now()`,
+        'its place gone': `document.querySelector('.foot .bar').style.display = 'none'; budget.piggy.moved()`,
         'a page opened': `budget.push('goals')`,
       };
       for (const [what, cut] of Object.entries(cuts)) {
+        await page.run(`document.querySelector('.foot .bar').style.display = ''`);
         await rests(page);
         const [before, after] = await page.run(`answer_((next, period) => spend_(period)).then(async () => {
           const before = unseen_().length;
