@@ -1,2 +1,236 @@
-// How the piggy shows where money goes.
-export default async function piggyMoney() {}
+// How the piggy shows where money goes. The server's answers are changed on the way in, and the piggy's clock is
+// stepped by hand, so that nothing here waits for a scene to play out.
+
+const HELPERS = `
+  // The next answers about this period, and a bank that answers only when told to.
+  const ask_ = window.fetch;
+  const json_ = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  window.fetch = (url, options) => {
+    if (window.next_ && String(url) === '/api/period?ago=0') return Promise.resolve(json_(window.next_));
+    if (String(url) === '/api/refresh') return new Promise((done) => (window.bank_ = (body, status) => done(json_(body, status))));
+    return ask_(url, options);
+  };
+  // Every coin thrown: where it starts and ends, and which row's sum that is.
+  window.coins_ = [];
+  new MutationObserver((changes) => {
+    const app = document.querySelector('#app').getBoundingClientRect();
+    for (const coin of changes.flatMap((c) => [...c.addedNodes]).filter((n) => n.matches?.('.petcoin'))) {
+      const frames = coin.getAnimations()[0].effect.getKeyframes();
+      const [from, to] = [frames[0], frames.at(-1)].map((f) => f.transform.match(/-?[\\d.]+(?=px)/g).map((n) => Number(n) + 8.5));
+      const rowAt = ([x, y]) =>
+        [...budget.pager.querySelectorAll('.buy')].find((row) => {
+          const b = row.getBoundingClientRect();
+          return x > b.left - app.left && x < b.right - app.left && y > b.top - app.top && y < b.bottom - app.top;
+        })?.querySelector('.what').textContent;
+      window.coins_.push({ from, to, fromRow: rowAt(from), toRow: rowAt(to) });
+    }
+  }).observe(document.querySelector('#app'), { childList: true });
+  // Plays out whatever the piggy has to do, and tells what was seen of it on the way.
+  window.play_ = (steps = 900) => {
+    const { pet } = budget.piggy;
+    const seen = { faces: [], turned: 0, high: 0, left: 999 };
+    pet.each(1);
+    pet.each(0.3);
+    for (let i = 0; i < steps && pet.busy; i++) {
+      pet.tick(0.034);
+      seen.faces.push(pet.face);
+      seen.turned = Math.max(seen.turned, pet.pose.spin);
+      seen.high = Math.max(seen.high, pet.h);
+      seen.left = Math.min(seen.left, pet.x);
+    }
+    return seen;
+  };
+  // The figures as they are, changed, and read again.
+  window.answer_ = (change) => {
+    const next = JSON.parse(JSON.stringify(window.next_ || budget.view.page));
+    change(next, next.period);
+    window.next_ = next;
+    return budget.reread();
+  };
+  let made_ = 0;
+  // A new row at the head of the list, like one that is there.
+  window.spend_ = (period, extra) => {
+    const model = period.days.flatMap((d) => d.purchases).find((p) => p.as === 'spending');
+    const id = 'new' + ++made_;
+    period.days[0].purchases.unshift({ ...model, id, name: 'Shop ' + id, amount: 100 + made_, excluded: false, ...extra });
+  };
+`;
+
+// Its feet on the ground, at the end of what is left, with nothing more to do.
+const AT_REST = `(() => {
+  const { pet, at } = budget.piggy;
+  const ends = [...document.querySelectorAll('.foot .bar i')].filter((i) => i.offsetWidth > 0).map((i) => i.getBoundingClientRect().right);
+  const x = document.querySelector('.pet').getBoundingClientRect().left + pet.x;
+  return at === 'bar' && !pet.busy && pet.h === 0 && Math.abs(x - (Math.max(...ends) - 11)) < 2;
+})()`;
+
+export default async function piggyMoney(helpers) {
+  const { withState, check, open, finished, expect, quoted } = helpers;
+  // Tall enough for five rows under the figures.
+  const tall = { width: 390, height: 1100 };
+
+  async function standing(dev, before, size = tall) {
+    const page = await open(dev.address, size, false, before);
+    await page.settled();
+    await page.run(HELPERS);
+    await page.run('play_()');
+    return page;
+  }
+
+  // Read again, and the list come to rest, so that a coin's ends can be told apart.
+  const answer = (page, change) =>
+    page.run(`answer_((next, period) => { ${change} })
+      .then(() => budget.pager.getAnimations({ subtree: true }).forEach((a) => a.finish()))`);
+  const coins = (page) => page.run('coins_.splice(0)');
+  const rests = (page) => page.until(`(play_(), ${AT_REST})`, 'the piggy at rest at the end of the bar');
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('piggy-money a purchase gets a coin onto its row, seven get five, and a booked one none', async () => {
+      const page = await standing(dev);
+      expect((await coins(page)).length === 0, 'opening the app threw a coin');
+      await answer(page, `spend_(period)`);
+      await page.run('play_()');
+      let thrown = await coins(page);
+      expect(thrown.length === 1 && thrown[0].toRow?.includes('Shop new1'), `one purchase threw ${quoted(thrown)}`);
+      await rests(page);
+      // Booked under another id, it is the same purchase.
+      await answer(page, `period.days[0].purchases[0].id = 'booked'`);
+      await page.run('play_()');
+      expect((await coins(page)).length === 0, 'a booked purchase got a coin again');
+      await answer(page, `for (let i = 0; i < 7; i++) spend_(period)`);
+      await page.run('play_()');
+      thrown = await coins(page);
+      const rows = new Set(thrown.map((c) => c.toRow));
+      expect(thrown.length === 5 && rows.size === 5 && !rows.has(undefined), `seven purchases threw ${quoted(thrown)}`);
+      await rests(page);
+      await finished(page);
+    });
+
+    await check('piggy-money money back goes from its row into the slot, and a purchase meanwhile is not lost', async () => {
+      const page = await standing(dev);
+      await answer(page, `spend_(period, { as: 'refund', amount: -500, name: 'Returned' })`);
+      // While that plays, another purchase.
+      await answer(page, `spend_(period)`);
+      expect(await page.run('budget.piggy.pet.busy'), 'the refund was not being played');
+      const seen = await page.run('play_()');
+      const thrown = await coins(page);
+      expect(thrown.length === 2, `a refund and then a purchase threw ${quoted(thrown)}`);
+      expect(thrown[0].fromRow?.includes('Returned') && !thrown[0].toRow, `the money back went ${quoted(thrown[0])}`);
+      expect(thrown[1].toRow?.includes('Shop'), `the purchase went ${quoted(thrown[1])}`);
+      expect(seen.faces.includes('happy'), 'it was not pleased');
+      await rests(page);
+      await finished(page);
+    });
+
+    await check('piggy-money the top-up feeds it five coins and turns it over, after a purchase that came with it', async () => {
+      const page = await standing(dev);
+      await answer(page, `spend_(period); spend_(period, { as: 'income', topUp: true, amount: -9000 })`);
+      let seen = await page.run('play_()');
+      let thrown = await coins(page);
+      const balance = await page.run(`(() => {
+        const b = document.querySelector('.cap .big').getBoundingClientRect();
+        return [b.top, b.bottom];
+      })()`);
+      const fromBalance = (c) => c.from[1] > balance[0] && c.from[1] < balance[1];
+      expect(thrown.length === 6 && thrown[0].toRow && thrown.slice(1).every(fromBalance), `they threw ${quoted(thrown)}`);
+      expect(seen.faces.includes('star') && seen.turned > 180, `no stars or no somersault: it turned ${seen.turned}`);
+      await rests(page);
+      // One that starts a new period, where it is the only row.
+      await answer(page, `
+        const row = { ...period.days.flatMap((d) => d.purchases)[0], id: 'next', name: 'Allowance', as: 'income', topUp: true };
+        period.first = period.next;
+        period.next = kit.addDays(period.first, 7);
+        period.last = kit.addDays(period.first, 6);
+        period.spent = 0;
+        period.days = [{ date: period.first, total: 0, purchases: [{ ...row, date: period.first }] }];
+        period.now.budgetLeft = period.budget;
+        period.now.balance = period.budget + period.now.extra;
+      `);
+      seen = await page.run('play_()');
+      thrown = await coins(page);
+      expect(thrown.length === 5 && seen.turned > 180, `a new period threw ${quoted(thrown)}`);
+      await rests(page);
+      await finished(page);
+    });
+
+    await check('piggy-money no coin for what arrives behind a sheet or a page, but one for what a touch held back', async () => {
+      const page = await standing(dev);
+      await page.run(`document.querySelector('.buy').click()`);
+      await page.until(`(play_(), budget.piggy.at === 'sheet')`, 'the piggy on the sheet');
+      await answer(page, `spend_(period)`);
+      await page.run(`document.querySelector('#sheet .shut').click()`);
+      await page.until(`document.querySelector('#sheet').hidden && budget.pager.textContent.includes('Shop new1')`, 'the new row');
+      await rests(page);
+      await page.run(`budget.push('goals')`);
+      await answer(page, `spend_(period)`);
+      await page.run('budget.pop()');
+      await rests(page);
+      const thrown = await coins(page);
+      expect(thrown.length === 0, `out of sight, they threw ${quoted(thrown)}`);
+      await page.run('budget.view.held = true');
+      await answer(page, `spend_(period)`);
+      await page.run('budget.view.held = false, budget.stillAgain(), play_()');
+      expect((await coins(page)).length === 1, 'held back by a touch, it got no coin');
+      await finished(page);
+    });
+
+    await check('piggy-money scrolled, no coin while the list hides it, and one from the small header', async () => {
+      const page = await standing(dev, undefined, helpers.phone);
+      for (const [scrolled, at, count] of [[200, 'bar', 0], [500, 'cap', 1]]) {
+        await page.run(`budget.home.scrollTo(0, ${scrolled})`);
+        await page.until(`(play_(), budget.piggy.at === ${quoted(at)} && !budget.piggy.pet.busy)`, `the piggy at the ${at}`);
+        await answer(page, `spend_(period)`);
+        await page.run('play_()');
+        const thrown = await coins(page);
+        expect(thrown.length === count, `scrolled ${scrolled}, they threw ${quoted(thrown)}`);
+      }
+      await finished(page);
+      // On a computer the list lies beside the bar, not over it.
+      const computer = await standing(dev, undefined, { width: 1280, height: 800 });
+      await answer(computer, `spend_(period)`);
+      await computer.run('play_()');
+      expect((await coins(computer)).length === 1, 'on a computer a purchase got no coin');
+      await finished(computer);
+    });
+
+    await check('piggy-money while the bank is asked it trots to the far end and back, cheering only for an answer', async () => {
+      const page = await standing(dev);
+      for (const [status, cheers] of [[200, true], [500, false]]) {
+        await page.until(`!budget.view.busy`, 'the last check over');
+        await page.run(`document.querySelector('.sync').click()`);
+        const out = await page.run('play_(150)');
+        expect(out.left < 25 && (await page.run('budget.piggy.pet.busy')), `it trotted only to ${out.left}, or stopped there`);
+        await page.run(`bank_({ ...budget.view.page, nextTry: '' }, ${status})`);
+        await page.until(`!budget.view.busy`, 'the answer taken');
+        const back = await page.run('play_()');
+        expect(back.high > 5 === cheers, `answered ${status}, it jumped ${back.high} high`);
+        await rests(page);
+      }
+      await finished(page);
+    });
+
+    await check('piggy-money an answer that comes when the list hides it still ends its trot', async () => {
+      const page = await standing(dev, undefined, helpers.phone);
+      await page.run(`document.querySelector('.sync').click()`);
+      await page.run('play_(150)');
+      await page.run('budget.home.scrollTo(0, 200)');
+      await page.run(`bank_({ ...budget.view.page, nextTry: '' })`);
+      await page.until(`!budget.view.busy`, 'the answer taken');
+      await page.run('play_()');
+      expect(!(await page.run('budget.piggy.pet.busy')), 'it goes on sniffing for an answer it has had');
+      await finished(page);
+    });
+
+    await check('piggy-money with motion reduced nothing flies and it goes nowhere', async () => {
+      const page = await standing(dev, (p) =>
+        p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+      );
+      await answer(page, `spend_(period); spend_(period, { as: 'income', topUp: true })`);
+      await page.run(`document.querySelector('.sync').click()`);
+      const seen = await page.run('play_()');
+      expect((await coins(page)).length === 0, 'a coin flew');
+      expect(!seen.faces.includes('star') && seen.turned === 0 && !(seen.left < 100), `it played all the same: ${seen.left}`);
+      await finished(page);
+    });
+  });
+}

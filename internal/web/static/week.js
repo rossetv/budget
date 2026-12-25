@@ -1322,9 +1322,36 @@
     } else notYet();
   }
 
-  // A fresh answer for this period goes in where the old one was.
-  function apply(page) {
+  // Behind a page, a sheet or another tab, new rows are simply there when the person gets back.
+  const isCovered = () => document.hidden || !budget.sheet.hidden || budget.stack.length > 0;
+
+  // The rows the new figures have and the old ones had not. Both id and key must be new: a pending purchase
+  // can be booked under another id, and a renamed merchant changes the key.
+  function newRows(before, page) {
+    const [old, fresh] = [before.period, page.period];
+    const comparable =
+      old && fresh && old.every === fresh.every && fresh.first >= old.first &&
+      JSON.stringify(before.currency) === JSON.stringify(page.currency);
+    if (!comparable) return null;
+    nameKeys(old, 0);
+    nameKeys(fresh, 0);
+    const rows = (period) => period.days.flatMap((d) => d.purchases);
+    const ids = new Set(rows(old).map((p) => p.id));
+    const known = new Set(keysOf(old));
+    const added = rows(fresh).filter((p) => !ids.has(p.id) && !known.has(keys.get(p)));
+    const keysWhere = (test) => added.filter(test).map((p) => keys.get(p));
+    return {
+      purchases: keysWhere((p) => p.as === 'spending' && !p.excluded),
+      refunds: keysWhere((p) => p.as === 'refund' && !p.excluded),
+      topUp: added.some((p) => p.topUp === true),
+    };
+  }
+
+  // A fresh answer for this period goes in where the old one was. covered: how the screen stood when the
+  // answer arrived, which may be well before it is drawn.
+  function apply(page, covered = isCovered()) {
     const before = view.page;
+    const news = !covered && !view.ago && newRows(before, page);
     take(page);
     budget.forgetHouse();
     const isSame =
@@ -1342,6 +1369,7 @@
       paint(budget.stack.length > 0);
     } else if (kindOf(page) !== 'first') placeholder();
     else if (JSON.stringify(before) !== JSON.stringify(page)) notYet();
+    if (news) budget.piggy?.news?.(news);
     prefetch();
   }
 
@@ -1406,8 +1434,9 @@
   async function reread() {
     try {
       const page = await api('GET', '/api/period?ago=0');
+      const covered = isCovered();
       whenStill(() => {
-        apply(page);
+        apply(page, covered);
         askBank();
       });
     } catch {
@@ -1444,12 +1473,17 @@
       ring.dataset.s = 'busy';
       vars(ring, { opacity: 1 });
       toY(56);
+      budget.piggy?.check?.(true);
     }
     if (before.period || stuck) sayAge();
     let page;
     let failure;
+    let covered;
     const asked = api('POST', '/api/refresh').then(
-      (answer) => (page = answer),
+      (answer) => {
+        page = answer;
+        covered = isCovered();
+      },
       (e) => (failure = e),
     );
     // The ring turns long enough to be seen.
@@ -1464,6 +1498,7 @@
     } else if (isLoading || (failure && !before.period)) stuck = true;
 
     if (byPerson) {
+      budget.piggy?.check?.(false, isFresh);
       if (isFresh && before.period && before.period.first === page.period?.first) {
         tellNews(before.period, page.period, justNow ? 'the last check' : when(before.updated));
       } else if (failure) toast(words(failure));
@@ -1471,7 +1506,7 @@
       else ringOff();
       setTimeout(() => toY(0, ringOff), isFresh ? 520 : 120);
     }
-    if (page) whenStill(() => apply(page));
+    if (page) whenStill(() => apply(page, covered));
     else if (before.period) sayAge();
     else placeholder();
   }
