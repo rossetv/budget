@@ -121,15 +121,21 @@ export default async function piggyGoal(helpers) {
 
     await check('piggy-goal leaving Goals midway opens nothing and leaves the piggy at home', async () => {
       const page = await onGoals(dev);
+      // Left as the first coin sets off, with the others still to throw.
+      await page.run(`window.thrown_ = 0, new MutationObserver((changes) => {
+        for (const node of changes.flatMap((c) => [...c.addedNodes])) if (node.matches('.petcoin') && !thrown_++) budget.pop();
+      }).observe(document.querySelector('#app'), { childList: true })`);
       await reached(page);
-      await page.until(`did_.some((one) => one.startsWith('gulp'))`, 'the coins');
-      await page.run('budget.pop()');
+      await page.until(`thrown_ > 0`, 'the coins');
       // Longer than the lane, the usual wait and the second on top of it.
       await pause(2000);
       expect(!(await page.run(FULL)), 'the full price opened over the home screen');
       const all = await did(page);
       expect(!all.some((one) => one.startsWith('dance') || one.startsWith('flip bar')), `it went on at home: ${quoted(all)}`);
       await page.until(`budget.piggy.at === 'bar' && !budget.piggy.pet.busy && !document.querySelector('.petcoin')`, 'the piggy at home');
+      const [thrown, face] = await page.run('[thrown_, budget.piggy.pet.face]');
+      expect(thrown === 1 && !all.some((one) => one.startsWith('gulp bar')), `${thrown} coins, and at home it did ${quoted(all)}`);
+      expect(face !== 'star', 'it is left with stars for eyes');
       await finished(page);
     });
 

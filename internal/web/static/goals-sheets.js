@@ -2037,7 +2037,18 @@
     if (budget.piggy?.at !== 'goals' || document.hidden) return;
     const page = budget.stack.at(-1).el;
     const source = () => $('.gl-pour', page) || $('.gl-figures', page) || 'slot';
-    const confetti = (pet) => budget.piggy.at === 'goals' && pet.confetti();
+    const there = () => budget.piggy.at === 'goals';
+    const confetti = (pet) => there() && pet.confetti();
+    // One at a time, so that none is thrown once the page is left.
+    const coin = (pet, i) =>
+      pet.do(() => {
+        if (!there()) return;
+        budget.piggy.coins.toss(source(), 'slot', { up: 60, stare: i === 0 }).then(() => {
+          if (!there()) return;
+          pet.gulp();
+          pet.face = 'star';
+        });
+      });
     let over;
     budget.piggy.play((pet) => {
       if (budget.piggy.at !== 'goals') return [];
@@ -2045,8 +2056,8 @@
       over = new Promise((done) => (end = done));
       return [
         pet.wait(0.2, 'wow', [2, 3]),
-        pet.do(() => budget.piggy.coins.feed(source, 3, () => (pet.face = 'star'))),
-        pet.wait(1.25),
+        ...[0, 1, 2].flatMap((i) => [coin(pet, i), pet.wait(0.135)]),
+        pet.wait(0.845),
         // At the top of the somersault.
         pet.do(() => setTimeout(confetti, 330, pet)),
         ...pet.flip(),
