@@ -1,2 +1,247 @@
-// How evenly the app moves.
-export default async function smooth() {}
+// How evenly the app moves: what gives way to something else gets there frame by frame.
+
+// Put in before the page loads: an answer can be held back until the check lets it go.
+const HELD = `(() => {
+  const send = window.fetch;
+  let open;
+  let gate;
+  window.hold = (path) => {
+    window.held = path;
+    gate = new Promise((done) => (open = done));
+  };
+  window.release = () => {
+    window.held = '';
+    open();
+  };
+  window.fetch = async (url, options) => {
+    if (window.held && String(url).includes(window.held)) await gate;
+    return send(url, options);
+  };
+})()`;
+
+export default async function smooth({
+  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet,
+}) {
+  async function start(dev) {
+    const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
+    await page.settled();
+    // Ten times slower, so that a frame's step is small however busy the machine is.
+    await page.send('Animation.enable');
+    await page.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+    return page;
+  }
+  const rest = (page) =>
+    page.run(`document.getAnimations().forEach((a) => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish(); })`);
+  const hold = (page, path) => page.run(`window.hold(${quoted(path)})`);
+  const release = 'window.release()';
+
+  // Does `act`, then follows the top of a part frame by frame until `ready` has held for ten frames. Gives the
+  // largest step of one frame, and how far the part ends from where it began.
+  async function follow(page, part, act, ready) {
+    await page.run(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    const most = await page.run(`new Promise((done, failed) => {
+      const at = () => (${part}).getBoundingClientRect().top;
+      let last = (window.began = at());
+      let most = 0;
+      let after = 0;
+      let frames = 0;
+      const tick = () => {
+        const now = at();
+        most = Math.max(most, Math.abs(now - last));
+        last = now;
+        if (${ready}) after++;
+        if (after >= 10) done(most);
+        else if (++frames > 900) failed(new Error('never ready'));
+        else requestAnimationFrame(tick);
+      };
+      ${act};
+      requestAnimationFrame(tick);
+    })`);
+    await rest(page);
+    const way = await page.run(`Math.abs((${part}).getBoundingClientRect().top - window.began)`);
+    return { most, way };
+  }
+  function even({ most, way }, what) {
+    expect(way > 25, `${what} moved only ${Math.round(way)}px, so nothing was tried`);
+    expect(most < 20, `${what} jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
+  }
+  async function leftNothing(page, parts) {
+    const left = await page.run(`[
+      document.getAnimations().filter((a) => a.effect.getComputedTiming().endTime !== Infinity).length,
+      top_().querySelectorAll('.bones, .folding').length,
+      [...top_().querySelectorAll(${quoted(parts)})].filter((e) => e.getAttribute('style')).length,
+    ]`);
+    expect(left.join() === '0,0,0', `left behind: ${left[0]} motions, ${left[1]} placeholders or folds, ${left[2]} inline styles`);
+  }
+
+  const body = `top_().querySelector('.deck-body > *')?.parentElement`;
+  const rowNamed = (name) => `byText_('button.limits-row', ${quoted(name)}, top_())`;
+  const remove = `top_().querySelector('.limits-remove')`;
+  const offered = `!!${remove}?.offsetHeight`;
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('smooth: the Accounts placeholder gives way to the accounts without a jump', async () => {
+      const page = await start(dev);
+      await fromMenu(page, 'Your profile', 'Your profile');
+      await page.until(`!!top_().querySelector('.holds [data-go^="accounts/"]')`, 'the way to Accounts');
+      await hold(page, '/api/accounts');
+      await page.run(`top_().querySelector('.holds [data-go^="accounts/"]').click()`);
+      await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.bones')`, 'the placeholder');
+      await rest(page);
+      even(await follow(page, body, release, `!!top_().querySelector('.acc-list')`), 'the body');
+      await leftNothing(page, '.deck-body, .deck-body > *, .deck-in > *');
+      await finished(page);
+    });
+  });
+
+  async function limits(dev) {
+    const page = await start(dev);
+    await hold(page, '/api/limits');
+    await fromMenu(page, 'Limits', 'Limits');
+    await rest(page);
+    return page;
+  }
+  const rows = '.deck-body > *, .limits-list > *, .limits-removal';
+
+  await withState('limits', 'alex', async (dev) => {
+    await check('smooth: the Limits list comes in without a jump', async () => {
+      const page = await limits(dev);
+      even(await follow(page, `top_().querySelector('.limits-list').parentElement`, release, `!!top_().querySelector('.limits-row')`), 'the list');
+      await leftNothing(page, rows);
+      await finished(page);
+    });
+
+    await check('smooth: a limit set and removed moves the rows from where they stood, and focus stays', async () => {
+      const page = await limits(dev);
+      await page.run(release);
+      await page.until(`!!top_().querySelector('.limits-row')`, 'the categories');
+      const name = await page.run(`top_().querySelector('.limits-row .add').closest('button').querySelector('.name').textContent`);
+      await tap(page, 'button.limits-row', name);
+      await rest(page);
+      const plus = `top_().querySelector('.stepper button:last-child')`;
+      await page.run(`${plus}.focus()`);
+      even(await follow(page, `top_().querySelector('.limits-key')`, `${plus}.click()`, offered), 'the list, as a limit is set');
+      expect(await page.run(`document.activeElement === ${plus}`), 'the focus left the + button');
+      await leftNothing(page, rows);
+
+      await page.run(`${remove}.focus()`);
+      even(await follow(page, rowNamed(name), `${remove}.click()`, `!${remove}?.offsetHeight || !!${remove}.closest('[inert]')`), 'the row, as its limit is removed');
+      expect(!(await page.run(offered)), 'the way to remove is still there');
+      expect(await page.run(`document.activeElement === ${rowNamed(name)}`), 'the focus did not go to the category’s row');
+      await leftNothing(page, rows);
+      await finished(page);
+    });
+
+    await check('smooth: with reduced motion the Limits list is there at once', async () => {
+      const page = await limits(dev);
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const { most, way } = await follow(page, `top_().querySelector('.limits-list').parentElement`, release, `!!top_().querySelector('.limits-row')`);
+      expect(way > 100 && Math.abs(most - way) < 2, `the list took steps of ${Math.round(most)}px over ${Math.round(way)}px`);
+      await finished(page);
+    });
+  });
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('smooth: the Goals placeholder gives way to the goals by fading', async () => {
+      const page = await open(dev.address, phone, false, async (page) => {
+        await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${HELD}; window.hold('/api/goals')` });
+      });
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      await page.run(`document.querySelector('button.me').click()`);
+      await tap(page, '.menu .goals', 'Goals', 'document');
+      await page.until(`!!top_().querySelector('.gl-panel .bones')`, 'the placeholder');
+      const faded = await page.run(`new Promise((done) => {
+        new MutationObserver((_, watch) => {
+          if (top_().querySelector('.gl-panel .bones')) return;
+          watch.disconnect();
+          done([...top_().querySelector('.gl-panel').children].every((part) =>
+            part.getAnimations().some((a) => a.effect.getKeyframes()[0].opacity === '0')));
+        }).observe(top_().querySelector('.gl-panel'), { childList: true });
+        window.release();
+      })`);
+      expect(faded, 'the goals appeared at once');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('smooth: the comparison on Trends folds open as its figures arrive', async () => {
+      const page = await start(dev);
+      await hold(page, '/api/trends');
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.settled();
+      await rest(page);
+      const height = `top_().querySelector('.tr-compare').getBoundingClientRect().height`;
+      const grown = await page.run(`new Promise((done) => {
+        new MutationObserver((_, watch) => {
+          if (!top_().querySelector('.tr-compare').childElementCount) return;
+          watch.disconnect();
+          requestAnimationFrame(() => done(${height}));
+        }).observe(top_().querySelector('.tr-compare'), { childList: true });
+        window.release();
+      })`);
+      await rest(page);
+      await page.until(`!top_().querySelector('.folding')`, 'the fold to end');
+      const full = await page.run(height);
+      expect(full > 25 && grown < full / 2, `the comparison stood ${Math.round(grown)}px of ${Math.round(full)}px at once`);
+      await finished(page);
+    });
+  });
+
+  const viewers = `document.querySelectorAll('#sheet .viewer').length`;
+  async function receipt(dev) {
+    const page = await open(dev.address, phone);
+    await page.settled();
+    await openNewestPurchaseSheet(page, 'Pantry Lane');
+    return page;
+  }
+  async function see(page) {
+    await page.run(`document.querySelector('#sheet .rx-slip[data-receipt]').click()`);
+    await page.until(`!!document.querySelector('#sheet .viewer:not([inert])')`, 'the receipt over the window');
+    await rest(page);
+  }
+  // Closes and looks in the same breath: how many viewers there are, whether the panel can be used, and
+  // whether a tap in the middle of the window reaches the one leaving.
+  const shutAndLook = (page) =>
+    page.run(`(() => {
+      document.querySelector('#sheet .viewer:not([inert]) button[aria-label=Close]').click();
+      return [${viewers}, document.querySelector('#sheet .panel').inert, !!document.elementFromPoint(195, 420)?.closest('.viewer')];
+    })()`);
+  const goneAll = (page) => page.until(`!${viewers}`, 'the receipt to be gone');
+
+  await withState('receipts', '', async (dev) => {
+    await check('smooth: a receipt fades away with the sheet usable at once, and leaves nothing', async () => {
+      const page = await receipt(dev);
+      await settleSheet(page);
+      await see(page);
+      const [left, inert, caught] = await shutAndLook(page);
+      expect(left === 1, 'the receipt was gone at once');
+      expect(!inert && !caught, `while it leaves the panel is inert: ${inert}, the tap is caught: ${caught}`);
+      await goneAll(page);
+
+      await see(page);
+      await shutAndLook(page);
+      await see(page);
+      expect((await page.run(viewers)) === 1, 'another opened over the one leaving');
+      await pressKey(page, 'Escape');
+      await goneAll(page);
+      expect(!(await page.run(`document.getElementById('sheet').hidden`)), 'Escape on a receipt shut the sheet');
+
+      await see(page);
+      await shutAndLook(page);
+      await pressKey(page, 'Escape');
+      await page.until(`document.getElementById('sheet').hidden`, 'Escape to shut the sheet while the receipt left');
+      expect(!(await page.run(viewers)), 'a viewer stayed with the sheet shut');
+      await finished(page);
+    });
+
+    await check('smooth: with reduced motion a receipt is gone at once', async () => {
+      const page = await receipt(dev);
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await settleSheet(page);
+      await see(page);
+      expect((await shutAndLook(page))[0] === 0, 'the receipt stayed');
+      await finished(page);
+    });
+  });
+}
