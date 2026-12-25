@@ -192,6 +192,34 @@ export default async function piggyMoney(helpers) {
       await finished(page);
     });
 
+    await check('piggy-money after asking the bank, each new row waits for its own coin, and not for ever', async () => {
+      const page = await standing(dev);
+      // Asks, lets it trot to the far end, answers with new purchases, and tells how long each new row may wait.
+      const found = async (count) => {
+        await rests(page);
+        await page.until(`!budget.view.busy && !unseen_().length`, 'the last check over');
+        await page.run(`document.querySelector('.sync').click()`);
+        await page.run('play_(150)');
+        await page.run(`(() => {
+          const next = JSON.parse(JSON.stringify(budget.view.page));
+          for (let i = 0; i < ${count}; i++) spend_(next.period);
+          bank_({ ...next, nextTry: '' });
+        })()`);
+        await page.until(`!budget.view.busy`, 'the answer taken');
+        const waits = await page.run(`budget.pager.getAnimations({ subtree: true })
+          .filter((a) => a.effect.target.matches('li') && a.effect.getKeyframes().every((k) => k.opacity === '0'))
+          .map((a) => a.effect.getComputedTiming().endTime)`);
+        await page.run('play_()');
+        return waits.sort((a, b) => a - b);
+      };
+      const five = await found(5);
+      expect(five.length === 5, `of five new rows ${five.length} wait for their coins`);
+      expect(five[0] <= 3000 && five[4] > 3000 && five[4] <= 4500, `they may wait ${quoted(five)} ms`);
+      const one = await found(1);
+      expect(one.length === 1 && one[0] <= 3000, `one alone may wait ${quoted(one)} ms`);
+      await finished(page);
+    });
+
     await check('piggy-money a new row is unseen until its coin lands, and a redraw meanwhile does not show it', async () => {
       const page = await standing(dev);
       // Read and looked at in one go, before any of the piggy's clock has run.

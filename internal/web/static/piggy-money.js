@@ -10,11 +10,14 @@
   const HALF = 21;
   // A row each, and no more: beyond that it would be a shower.
   const MOST = 5;
-  // The longest a new row stays unseen, whatever becomes of its coin.
+  // The longest a new row stays unseen, whatever becomes of its coin: the first of them, and those in line behind it.
   const HELD = 3000;
+  const IN_LINE = 4500;
   // Seconds from one coin to the next, and from a hiccup to its landing.
   const APART = 0.36;
   const FLIGHT = 1;
+  // Milliseconds a row waits past the time its coin is due, for a coin that is late.
+  const SPARE = 500;
 
   let purchases = [];
   let refunds = [];
@@ -96,9 +99,9 @@
     const wait = ahead();
     keys.forEach((key, i) => {
       const place = first + i;
-      if (place < MOST && (wait + place * APART + FLIGHT) * 1000 < HELD && rowOf(key)) {
-        hide(key, performance.now() + HELD);
-      }
+      const due = (wait + place * APART + FLIGHT) * 1000;
+      const longest = place ? Math.min(IN_LINE, Math.max(HELD, due + SPARE)) : HELD;
+      if (place < MOST && due < longest && rowOf(key)) hide(key, performance.now() + longest);
     });
     watching ||= requestAnimationFrame(watch);
   }
