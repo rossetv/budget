@@ -351,6 +351,105 @@ export default async function home(helpers) {
     });
   });
 
+  // ---- what a refresh takes away
+
+  await withState('usual', '', async (dev) => {
+    // A home page whose answers say what window.said_ makes of them, read again by hand.
+    const listing = async (motion) => {
+      const page = await changing(
+        dev.address,
+        `Object.assign(body, { access: [], unusable: [], missing: [] }); window.said_?.(body)`,
+        { from: 'true' },
+      );
+      if (motion) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+      await page.settled();
+      return page;
+    };
+    const say = (page, change) => page.run(`window.said_ = (body) => { ${change} }; budget.reread()`);
+    const bought = `document.querySelectorAll('.list .buy[data-k]').length`;
+    const ghosts = `document.querySelectorAll('.list .ghost').length`;
+    const warned = `[...document.querySelectorAll('.notice .warn b')].map((b) => b.textContent)`;
+    const ending = (days) => `body.access = [{ bank: 'Example Bank', connection: 1, daysLeft: ${days}, ended: false }];`;
+    const lost = (name) => `body.unusable = [${quoted(name)}];`;
+    // Takes purchases from the newest end, and a day with them once it has none left, as the server would.
+    const drop = (n) => `for (let left = ${n}; left; left--) {
+      const [day] = body.period.days;
+      day.purchases.shift();
+      if (!day.purchases.length) body.period.days.shift();
+    }`;
+
+    await check('home motion a purchase that went leaves no ghost once the list settles', async () => {
+      const page = await listing();
+      const before = await page.run(bought);
+      // Within the list, which the part above it may move.
+      const place = (at) => page.run(`(() => {
+        const box = (of) => document.querySelector(of).getBoundingClientRect();
+        const [row, list] = [box('${at}'), box('.list')];
+        return [Math.round(row.x - list.x), Math.round(row.y - list.y)];
+      })()`);
+      await page.until(`!document.querySelector('.list').getAnimations({ subtree: true }).length`, 'the list to arrive');
+      const stood = await place('.list .buy');
+      await say(page, drop(1));
+      const fades = await place('.list .ghost .buy');
+      const left = await page.run(`(() => {
+        const all = [...document.querySelectorAll('.list .ghost')];
+        return all.map((g) => [g.inert, g.ariaHidden, g.querySelectorAll('[data-k]').length, !!g.querySelector('.day')]);
+      })()`);
+      expect(quoted(fades) === quoted(stood), `it stood at ${quoted(stood)} and fades at ${quoted(fades)}`);
+      // The purchase was the only one of its day, so its heading goes too.
+      const wanted = [[true, 'true', 0, true], [true, 'true', 0, false]];
+      expect(quoted(left.sort()) === quoted(wanted.sort()), `what is left of them is ${quoted(left)}`);
+      await say(page, drop(2));
+      const fading = await page.run(ghosts);
+      expect(fading && fading <= 3, `${fading} ghosts, with those of the list before`);
+      await page.until(`!${ghosts}`, 'the ghosts to go');
+      expect((await page.run(bought)) === before - 2, `of ${before} purchases ${await page.run(bought)} are listed`);
+      await finished(page);
+    });
+
+    await check('home motion a notice folds away without a jump, and the one that stays keeps focus', async () => {
+      const page = await listing();
+      await say(page, ending(3) + lost('Savings'));
+      await page.until(`!document.querySelector('.notice .folding')`, 'both notices');
+      await page.run(`window.kept_ = [...document.querySelectorAll('.notice button')].at(-1); kept_.focus()`);
+      const tops = await page.run(`new Promise((done) => {
+        const at = () => document.querySelector('.listtop').getBoundingClientRect().top;
+        const seen = [at()];
+        const look = () => {
+          seen.push(at());
+          if (document.querySelectorAll('.notice > *').length > 1) requestAnimationFrame(look);
+          else done(seen);
+        };
+        window.said_ = (body) => { ${lost('Savings')} };
+        budget.reread().then(look);
+      })`);
+      const whole = tops[0] - tops.at(-1);
+      const step = Math.max(...tops.slice(1).map((top, i) => Math.abs(top - tops[i])));
+      expect(whole > 40 && step < whole * 0.75, `the list went up ${whole}, ${step} of it in one frame`);
+      await say(page, lost('Holiday'));
+      const stays = await page.run(`[document.activeElement === kept_, kept_.isConnected]`);
+      expect(quoted(stays) === quoted([true, true]), `focused and there: ${quoted(stays)}`);
+      const said = await page.run(warned);
+      expect(said.length === 1 && said[0].startsWith('Holiday'), `the notices read ${quoted(said)}`);
+      await say(page, ending(1) + lost('Holiday'));
+      await page.until(`!document.querySelector('.notice .folding')`, 'the notice that came');
+      const back = await page.run(warned);
+      expect(back.length === 2 && back[0].includes('tomorrow'), `the notices read ${quoted(back)}`);
+      await finished(page);
+    });
+
+    await check('home motion reduced, what goes is gone at once', async () => {
+      const page = await listing('reduce');
+      await say(page, ending(3));
+      await say(page, drop(1));
+      const left = await page.run(
+        `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done([${ghosts}, document.querySelector('.notice').children.length]))))`,
+      );
+      expect(quoted(left) === quoted([0, 0]), `still there, ghosts and notices: ${quoted(left)}`);
+      await finished(page);
+    });
+  });
+
   // ---- the names people give their accounts and cards
 
   await withState('several-accounts', '', async (dev) => {

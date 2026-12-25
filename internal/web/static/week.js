@@ -2,7 +2,7 @@
 // The budget's period, a day, a week or a month: the coloured part with the balance, the list of purchases,
 // earlier periods and asking for fresh figures.
 {
-  const { $, $$, h, vars, icons, calm, wait, move, spring, POP, money, addDays, daysBetween } = kit;
+  const { $, $$, h, vars, icons, calm, wait, move, fold, spring, POP, money, addDays, daysBetween } = kit;
   const { day, weekday, yearOf, clock, localDay, setZone, both, capital, face, api, words, toast, periodOf, sky } = kit;
 
   // ---- the parts of the page
@@ -693,60 +693,91 @@
       ? []
       : [
           ...page.access.map((bank) => {
+            const named = (box) => [`${bank.connection} ${box.classList.contains('lean') ? 'lean' : 'full'}`, box];
             if (bank.ended && bank.counts && isOld()) {
-              return h(
-                '.warn',
-                h('.small', icons.link()),
-                h('div', h('h2', `${capital(bank.bank)} needs reconnecting`), h('p', reconnectWords())),
-                isAdmin && reconnect(`Reconnect ${bank.bank}`, bank.connection),
+              return named(
+                h(
+                  '.warn',
+                  h('.small', icons.link()),
+                  h('div', h('h2', `${capital(bank.bank)} needs reconnecting`), h('p', reconnectWords())),
+                  isAdmin && reconnect(`Reconnect ${bank.bank}`, bank.connection),
+                ),
               );
             }
             if (!isAdmin) return null;
             const again = 'Approving it again takes about a minute';
             if (bank.ended) {
-              return lean(
-                `${capital(bank.bank)} needs reconnecting`,
-                again,
-                reconnect('Reconnect', bank.connection),
+              return named(
+                lean(`${capital(bank.bank)} needs reconnecting`, again, reconnect('Reconnect', bank.connection)),
               );
             }
             const n = bank.daysLeft;
             const ends = n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
             const which = speaksOf(bank.bank) ? ` to ${bank.bank}` : '';
-            return lean(`Access${which} ends ${ends}`, again, reconnect('Renew', bank.connection));
+            return named(lean(`Access${which} ends ${ends}`, again, reconnect('Renew', bank.connection)));
           }),
           isAdmin &&
-            page.unusable.length > 0 &&
-            lean(
-              `${both(page.unusable)} can’t be read any more`,
-              'Choose again which accounts count',
-              h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Choose')),
-            ),
+            page.unusable.length > 0 && [
+              'unusable',
+              lean(
+                `${both(page.unusable)} can’t be read any more`,
+                'Choose again which accounts count',
+                h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Choose')),
+              ),
+            ],
           // The bank may refuse an account, or never give its balance, so nobody is promised it comes;
           // the admin, who can act on it, is led to the accounts.
-          missing.length > 0 &&
+          missing.length > 0 && [
+            'missing',
             lean(
               `${both(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} in these figures${isAdmin ? ' yet' : ''}`,
               isAdmin && 'Settings, under Banks, shows each account',
               isAdmin &&
                 h('button.btn.main', { onclick: () => budget.push('settings') }, h('span', 'Open Banks')),
             ),
+          ],
         ].filter(Boolean);
-    notice.replaceChildren(...boxes);
-    if (still) return;
-    boxes.forEach((box, i) =>
-      move(
-        box,
-        [
-          { opacity: 0, transform: 'translateY(16px) scale(.97)' },
-          { opacity: 1, transform: 'none' },
-        ],
-        {
-          duration: 600,
-          delay: 120 + i * 60,
-        },
-      ),
-    );
+    post(boxes, still);
+  }
+
+  // Each box has its own wrapper, so that one can open or close while the others stay as they are.
+  function post(boxes, still) {
+    const standing = new Map([...notice.children].map((wrap) => [wrap.name, wrap]));
+    let after = null;
+    // From the last, so that a new one goes in before those that stay, and none of them is moved.
+    for (const [name, box] of boxes.reverse()) {
+      let wrap = standing.get(name);
+      standing.delete(name);
+      if (!wrap) {
+        wrap = h('div', box);
+        wrap.name = name;
+        notice.insertBefore(wrap, after);
+        if (!still) {
+          wrap.hidden = true;
+          fold(wrap, true);
+        }
+      } else {
+        reword(wrap.firstChild, box);
+        if (wrap.inert) fold(wrap, true);
+      }
+      after = wrap;
+    }
+    for (const wrap of standing.values()) {
+      if (still) wrap.remove();
+      else if (!wrap.inert) fold(wrap, false).then((closed) => closed && wrap.remove());
+    }
+  }
+
+  // Puts the new words into a box already there, so that its button keeps the focus.
+  function reword(old, fresh) {
+    const [had, has] = [[...old.childNodes], [...fresh.childNodes]];
+    if (had.length !== has.length || had.some((node, i) => node.nodeName !== has[i].nodeName)) {
+      return old.replaceChildren(...has);
+    }
+    had.forEach((node, i) => {
+      if (node.nodeType === Node.ELEMENT_NODE) reword(node, has[i]);
+      else if (node.nodeValue !== has[i].nodeValue) node.nodeValue = has[i].nodeValue;
+    });
   }
   const reconnectWords = () =>
     me().admin
@@ -1065,7 +1096,14 @@
   function relist() {
     const now = pager.firstElementChild;
     if (!view.ago && now?.ago === 0 && now.made === madeOf()) return;
-    const old = new Map($$('[data-k]', pager).map((e) => [e.dataset.k, e.getBoundingClientRect().top]));
+    // A purchase's box is its list item's: the row in it reaches further out on each side.
+    const old = new Map(
+      $$('[data-k]', pager).map((e) => {
+        const el = e.closest('li') || e;
+        // The row's own top counts a glide it is still on.
+        return [e.dataset.k, { el, top: e.getBoundingClientRect().top, box: el.getBoundingClientRect() }];
+      }),
+    );
     const focused = pager.contains(document.activeElement) && document.activeElement.dataset.k;
     // Someone reading further down keeps what they are reading where it is.
     const edgeOfView = home.getBoundingClientRect().top + BAR;
@@ -1074,13 +1112,15 @@
     pager.replaceChildren(list);
     const rows = $$('[data-k]', list);
     if (isDeep) {
-      const anchor = rows.find((e) => e.matches('.buy') && old.get(e.dataset.k) >= edgeOfView);
-      if (anchor) home.scrollTop += anchor.getBoundingClientRect().top - old.get(anchor.dataset.k);
+      const anchor = rows.find((e) => e.matches('.buy') && old.get(e.dataset.k)?.top >= edgeOfView);
+      if (anchor) home.scrollTop += anchor.getBoundingClientRect().top - old.get(anchor.dataset.k).top;
     }
     if (focused) rows.find((e) => e.dataset.k === focused)?.focus({ preventScroll: true });
     if (!old.size) return;
+    const kept = new Set(rows.map((e) => e.dataset.k));
+    for (const [k, gone] of old) if (!kept.has(k)) fadeAway(list, gone.el, gone.box);
     for (const e of rows) {
-      const top = old.get(e.dataset.k);
+      const top = old.get(e.dataset.k)?.top;
       const by = top - e.getBoundingClientRect().top;
       if (top === undefined) {
         move(
@@ -1096,6 +1136,16 @@
         move(e, [{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 650 });
       }
     }
+  }
+
+  // What is gone fades where it was while the rest closes up. It is inside the list, so it goes with it.
+  function fadeAway(list, el, { top, left, width }) {
+    const at = list.getBoundingClientRect();
+    delete (el.matches('li') ? el.firstElementChild : el).dataset.k;
+    const ghost = h(el.matches('li') ? 'ul.ghost' : 'div.ghost', { 'aria-hidden': 'true', inert: true }, el);
+    vars(ghost, { top: `${top - at.top}px`, left: `${left - at.left}px`, width: `${width}px` });
+    list.append(ghost);
+    move(ghost, [{ opacity: 1 }, { opacity: 0 }], { duration: 650, fill: 'both' }).onfinish = () => ghost.remove();
   }
 
   function enter() {
