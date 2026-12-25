@@ -273,7 +273,9 @@
         this.frame = requestAnimationFrame(this.step);
         return;
       }
-      const rest = Math.max(0, Math.min(AMBIENT, this.blink, this.fidget));
+      // A fidget that is not being counted down would otherwise stay due, and every frame be asked for.
+      const due = this.idles && !calm() ? this.fidget : AMBIENT;
+      const rest = Math.max(0, Math.min(AMBIENT, this.blink, due));
       this.timer = setTimeout(() => {
         this.timer = 0;
         this.frame = requestAnimationFrame(this.step);
@@ -309,6 +311,10 @@
 
     get busy() {
       return !!this.act || this.queue.length > 0;
+    }
+
+    get idles() {
+      return !this.busy && this.mood === 'fine' && !this.perch;
     }
 
     // How high its feet are while it looks over the edge.
@@ -799,7 +805,7 @@
       this.play(dt);
       if (!this.busy) {
         this.head = 0;
-        if (this.mood === 'fine' && !this.perch) this.idle(dt);
+        if (this.idles) this.idle(dt);
       }
       const restless = this.settle(dt);
       this.blink -= dt;
@@ -881,8 +887,9 @@
     // With motion turned down: standing where it is, with the face of its mood, and nothing moving.
     hold() {
       if (this.busy) {
-        this.queue = [];
-        this.act = null;
+        // What was under way ends at once, so that what it was to do is still done and whoever waits hears of it.
+        // Bounded, for acts that keep adding more: the rest follows at the next step.
+        for (let i = 0; i < 100 && this.busy; i++) this.play(Infinity);
         this.face = null;
         this.lookAt = [0, 0];
       }

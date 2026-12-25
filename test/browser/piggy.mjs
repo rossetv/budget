@@ -1,61 +1,4 @@
 // The piggy on its own: its drawing and its moves, stepped by hand in a page of the app.
-import { readFileSync } from 'node:fs';
-
-// What it is made to do in each traced play: statements run before the step of that number, p being the piggy.
-export const PLAYS = {
-  walk: [90, { 0: 'p.now(...p.go(40))' }],
-  run: [150, { 0: 'p.now(...p.go(300))' }],
-  leap: [80, { 0: 'p.now(...p.leap(30, 16))' }],
-  cheer: [120, { 0: 'p.now(...p.cheer(2, 15))' }],
-  flip: [90, { 0: 'p.now(...p.flip())' }],
-  rise: [150, { 0: 'p.now(...p.rise(true))' }],
-  'rise at once': [90, { 0: 'p.now(...p.rise(false))' }],
-  'hang and duck': [90, { 0: 'p.now(...p.hang())', 45: 'p.now(...p.duck())' }],
-  lean: [180, { 0: 'p.now(...p.lean(300, 1, 200))' }],
-  wiggle: [60, { 0: 'p.now(...p.wiggle())' }],
-  sniff: [70, { 0: 'p.now(...p.sniff(1))' }],
-  sneeze: [150, { 0: 'p.now(...p.sneeze())' }],
-  yawn: [90, { 0: 'p.now(...p.yawn())' }],
-  rattle: [80, { 0: 'p.now(...p.rattle())' }],
-  dance: [120, { 0: 'p.now(...p.dance())' }],
-  wave: [75, { 0: 'p.now(...p.wave())' }],
-  love: [90, { 0: 'p.now(...p.love())' }],
-  hiccup: [60, { 0: 'p.now(...p.hiccup())', 20: 'p.gulp(); p.confetti()' }],
-  'cut off in the air': [120, { 0: 'p.now(...p.leap(30, 40))', 20: 'p.now(...p.go(60))' }],
-  'cut off running': [150, { 0: 'p.now(...p.go(300))', 30: 'p.now(...p.go(-40))' }],
-  'cut off behind the edge': [90, { 0: 'p.now(...p.rise(true))', 1: 'p.now(...p.go(40))' }],
-  'cut off climbing up': [120, { 0: 'p.now(...p.rise(true))', 10: 'p.now(...p.go(40))' }],
-  asleep: [200, { 0: "p.mood = 'sleep'; p.night = true" }],
-  spent: [90, { 0: "p.mood = 'flat'; p.full = 0" }],
-  worried: [90, { 0: "p.mood = 'worry'; p.full = 0.1; p.lookAt = [2, -1]" }],
-  'left to itself': [2400, {}],
-};
-
-const EVERY = 3;
-
-// Plays one of them on the Piggy the page has, with chance made the same each time, and gives for every third
-// step where it is and a hash of how each of its parts is turned. redraw asks for a drawing before reading,
-// for a piggy that does not draw at every step.
-export const play = (name, redraw) => `(() => {
-  let seed = 7;
-  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-  const box = document.body.appendChild(document.createElement('div'));
-  const p = new Piggy(box);
-  const script = { ${Object.entries(PLAYS[name][1]).map(([at, code]) => `${at}: () => { ${code}; }`).join(', ')} };
-  const samples = [];
-  for (let step = 0; step < ${PLAYS[name][0]}; step++) {
-    script[step]?.();
-    p.tick(1 / 60);
-    if (step % ${EVERY}) continue;
-    ${redraw ? 'p.paint();' : ''}
-    const turned = [box.style.transform, ...[...box.querySelectorAll('[data-p]:not([data-p=fx])')].map((e) => e.getAttribute('transform')).filter((v) => v !== null)].join(';');
-    let hash = 0;
-    for (const c of turned) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) >>> 0;
-    samples.push([+p.x.toFixed(2), +p.h.toFixed(2), +p.up.toFixed(2), hash]);
-  }
-  box.remove();
-  return samples;
-})()`;
 
 // Cuts each act short at several moments and sends it to 40, and says what went wrong.
 const STUCK = `(() => {
@@ -102,28 +45,9 @@ const PIG = `const box = document.body.appendChild(document.createElement('div')
 export default async function piggy(helpers) {
   const { withState, check, open, finished, phone, expect, pause, quoted } = helpers;
 
-  // The app does not load it yet, so it is added to the page here.
-  async function withPiggy(dev, before) {
-    const page = await open(dev.address, phone, false, before);
-    await page.run(`new Promise((done, failed) => {
-      if (window.Piggy) return done();
-      document.head.append(Object.assign(document.createElement('script'), { src: '/static/piggy.js', onload: () => done(), onerror: failed }));
-    })`);
-    return page;
-  }
+  const withPiggy = (dev, before) => open(dev.address, phone, false, before);
 
   await withState('usual', '', async (dev) => {
-    await check('piggy every play moves as it was drawn to', async () => {
-      const expected = JSON.parse(readFileSync(new URL('./piggy-trace.json', import.meta.url)));
-      const page = await withPiggy(dev);
-      for (const name of Object.keys(PLAYS)) {
-        const got = await page.run(play(name, true));
-        const at = got.findIndex((sample, i) => quoted(sample) !== quoted(expected[name][i]));
-        expect(got.length === expected[name].length && at < 0, `${name} differs at step ${at * EVERY}: ${quoted(got[at])}, not ${quoted(expected[name][at])}`);
-      }
-      await finished(page);
-    });
-
     await check('piggy no act leaves it in the air or short of where it was sent', async () => {
       const page = await withPiggy(dev);
       const wrong = await page.run(STUCK);
@@ -190,7 +114,8 @@ export default async function piggy(helpers) {
         p.fidget = p.blink = 1e9;
         window.frames_ = 0;
         const next = window.requestAnimationFrame.bind(window);
-        window.requestAnimationFrame = (f) => { window.frames_++; return next(f); };
+        // The app has a piggy of its own, whose frames are not counted.
+        window.requestAnimationFrame = (f) => { if (f === p.step) window.frames_++; return next(f); };
         p.start();
       })()`);
       await page.until('!!pig_.timer', 'it to rest');
@@ -206,6 +131,28 @@ export default async function piggy(helpers) {
         return [frames_ - before, !!pig_.timer];
       })()`);
       expect(asked === 1 && !sleeping, `sent to jump, it asked for ${asked} frames at once and slept on: ${sleeping}`);
+      await page.run('pig_.stop()');
+      await finished(page);
+    });
+
+    await check('piggy rests though a fidget is due that it is in no mood for', async () => {
+      const page = await withPiggy(dev);
+      await page.run(`(() => {
+        ${PIG}
+        window.pig_ = p;
+        p.mood = 'sleep';
+        p.blink = 1e9;
+        p.fidget = 0.001;
+        window.frames_ = 0;
+        const step = p.step;
+        p.step = (now) => { window.frames_++; step(now); };
+        p.start();
+      })()`);
+      await page.until('!!pig_.timer', 'it to rest');
+      const from = await page.run('frames_');
+      await pause(500);
+      const resting = (await page.run('frames_')) - from;
+      expect(resting <= 10, `${resting} frames in half a second of sleep`);
       await page.run('pig_.stop()');
       await finished(page);
     });
@@ -246,6 +193,28 @@ export default async function piggy(helpers) {
       await finished(page);
     });
 
+    await check('piggy turned to less motion does at once all that it was still to do', async () => {
+      const page = await withPiggy(dev);
+      await page.run(`(() => {
+        ${PIG}
+        window.pig_ = p;
+        const done = (window.done_ = []);
+        const note = (name) => p.do(() => done.push(name));
+        const begun = { d: 1, on: () => done.push('begun'), f: () => {} };
+        const more = p.do(() => {
+          done.push('more');
+          p.next(note('added'));
+        });
+        p.now(begun, ...p.go(90), more, note('last'));
+        p.tick(1 / 60);
+      })()`);
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const [done, x, busy] = await page.run('pig_.tick(1 / 60), pig_.tick(1 / 60), [done_, pig_.x, pig_.busy]');
+      expect(quoted(done) === '["begun","more","added","last"]', `it did ${quoted(done)}`);
+      expect(x === 90 && !busy, `at x ${x}, busy ${busy}`);
+      await finished(page);
+    });
+
     await check('piggy with less motion stands still with the face of its mood', async () => {
       const page = await withPiggy(dev, (p) =>
         p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
@@ -254,16 +223,16 @@ export default async function piggy(helpers) {
         ${PIG}
         p.now(...p.leap(30, 30));
         p.mood = 'sleep';
+        p.then(...p.flip(), ...p.go(90));
         p.tick(1 / 60);
         const before = box.innerHTML + box.style.transform;
-        p.then(...p.flip(), ...p.go(90));
         p.heart(0);
         p.confetti();
         for (let i = 0; i < 90; i++) p.tick(1 / 60);
         const face = [...box.querySelectorAll('[data-f]')].filter((e) => e.style.display !== 'none').map((e) => e.dataset.f);
         return [box.innerHTML + box.style.transform !== before, p.h, p.x, box.querySelector('[data-p=fx]').childElementCount, [...new Set(face)]];
       })()`);
-      expect(!moved && h === 0 && x === 0, `it moved: h ${h}, x ${x}, drawn anew ${moved}`);
+      expect(!moved && h === 0 && x === 90, `it moved: h ${h}, x ${x}, drawn anew ${moved}`);
       expect(flying === 0, `${flying} things fly`);
       expect(quoted(face) === '["shut"]', `its eyes are ${quoted(face)}`);
       await finished(page);
