@@ -916,7 +916,8 @@
         // Bounded, for acts that keep adding more: the rest follows at the next step.
         for (let i = 0; i < 100 && this.busy; i++) this.play(Infinity);
         this.face = null;
-        this.lookAt = [0, 0];
+        // Over an edge, its eyes are left where its last act put them.
+        if (!this.perch) this.lookAt = [0, 0];
       }
       this.rest();
       if (!this.perch) Object.assign(this, { h: 0, clip: false });

@@ -208,6 +208,62 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home over an open purchase it looks down at the sheet for as long as it hangs there', async () => {
+      const page = await standing(dev);
+      // The pointer's eyes come back on a timer, which is kept here to be run at will.
+      await page.run(`(() => {
+        const real = window.setTimeout;
+        window.setTimeout = (work, ms) => {
+          if (ms === 1500) window.gaze_ = work;
+          return real(work, ms);
+        };
+        const b = body_();
+        document.body.dispatchEvent(new PointerEvent('pointermove',
+          { bubbles: true, pointerType: 'mouse', clientX: b.left - 40, clientY: b.top }));
+        document.querySelector('.buy').click();
+      })()`);
+      await stands(page, 'sheet', '#sheet .panel');
+      const down = async (when) => {
+        const look = await page.run(`(() => {
+          const { pet } = budget.piggy;
+          for (let i = 0; i < 30; i++) {
+            if (i % 8 === 0) pet.each(0.3);
+            pet.tick(0.034);
+          }
+          return pet.lookAt.join();
+        })()`);
+        expect(look === '1,4', `${when} it looks at ${look}`);
+      };
+      await down('climbed up');
+      await page.run('gaze_()');
+      await down('after the pointer');
+      await page.run(`document.querySelector('.pet').click(), pass_()`);
+      await down('after a tap');
+      await page.run(`(async () => {
+        const thrown = budget.piggy.coins.toss([20, 20], 'slot', { stare: true });
+        budget.piggy.pet.each(0.01);
+        await thrown;
+      })()`);
+      await down('after a watched coin');
+      await page.run(`budget.piggy.play((pet) => [pet.wait(0.1, null, [0, 0])]), pass_()`);
+      await down('after a scene');
+      // Motion turned down while it is still on its way up.
+      await page.run(`document.querySelector('#sheet .shut').click()`);
+      await stands(page, 'bar', '.foot');
+      await page.run(`document.querySelector('.buy').click()`);
+      await page.until(`!!document.querySelector('.pet').closest('#sheet') && budget.piggy.pet.busy`, 'it on its way up');
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await page.run('budget.piggy.pet.tick(0.034)');
+      await down('with motion turned down on the way');
+      // And turned down from the start.
+      await page.run(`document.querySelector('#sheet .shut').click()`);
+      await stands(page, 'bar', '.foot');
+      await page.run(`document.querySelector('.buy').click()`);
+      await stands(page, 'sheet', '#sheet .panel');
+      await down('with motion turned down');
+      await finished(page);
+    });
+
     await check('piggy-home it goes on after a scene whose act throws', async () => {
       const page = await standing(dev);
       await page.run(`budget.piggy.play((pet) => [pet.do(() => { throw new Error('boom'); }), pet.wait(9)]), pass_()`);

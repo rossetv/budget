@@ -171,6 +171,9 @@
 
   // ---- moods
 
+  // Where its eyes rest: hanging over a sheet's edge, down at what is on it.
+  const gazeAtRest = () => (here?.name === 'sheet' ? [1, 4] : [0, 0]);
+
   const late = () => {
     const hour = new Date().getHours();
     return hour >= 22 || hour < 7;
@@ -185,7 +188,7 @@
 
   function settle() {
     const mood = moodOf();
-    Object.assign(pet, { face: null, night: false, lookAt: [0, 0] });
+    Object.assign(pet, { face: null, night: false, lookAt: gazeAtRest() });
     // Before it worries, it shakes itself to hear what is left.
     if (mood === 'worry' && felt !== 'worry' && !calm()) {
       felt = mood;
@@ -239,7 +242,7 @@
     }
     const done = pet.do(() => arrived(false));
     if (at.name === 'sheet') {
-      pet.now(...pet.hang(), pet.wait(0.35, null, [0, 0]), pet.wait(0.1, null, [1, 4]), done);
+      pet.now(...pet.hang(), pet.wait(0.35, null, [0, 0]), pet.wait(0.1, null, gazeAtRest()), done);
     } else if (at.name === 'notice') {
       pet.now(...pet.lean(at.area[2], 1, at.x), pet.wait(0.5, null, [0, 0]), ...pet.yawn(), done);
     } else if (at.name === 'bar' && first) {
@@ -468,7 +471,7 @@
     pet.lookAt = far < 170 ? [dx * turn, dy * turn] : [0, 0];
     pet.wake();
     gaze = setTimeout(() => {
-      if (!pet.busy) pet.lookAt = [0, 0];
+      if (!pet.busy) pet.lookAt = gazeAtRest();
     }, 1500);
   });
 
@@ -540,7 +543,7 @@
       coin.remove();
       if (watched !== coin) return;
       watched = null;
-      pet.lookAt = [0, 0];
+      pet.lookAt = gazeAtRest();
       pet.wake();
     };
     return coin.animate(frames, { duration: time * 1000, fill: 'both' }).finished.then(gone, gone);
