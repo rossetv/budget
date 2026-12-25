@@ -262,8 +262,10 @@
 
   addEventListener('keydown', (e) => {
     const menu = budget.openMenu();
+    // A sheet on its way out leaves the keys to the page.
+    const up = !!$('.panel:not([data-leaving])', sheet);
     if (e.key === 'Escape') {
-      if (!sheet.hidden) {
+      if (up) {
         // A receipt on show, then an open category list fold away before the sheet does; the
         // title and note fields end their own edit and stop the key before it gets here.
         const full = $('.viewer .rx-close', sheet);
@@ -288,9 +290,9 @@
       const by = e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1;
       items.at((at + by) % items.length).focus();
     } else if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      if (stack.length || !sheet.hidden || menu || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (stack.length || up || menu || e.altKey || e.metaKey || e.ctrlKey) return;
       budget.turn(view.ago + (e.key === 'ArrowLeft' ? 1 : -1));
-    } else if (e.key === 'Tab' && !sheet.hidden) {
+    } else if (e.key === 'Tab' && up) {
       // The focus goes round inside the sheet, over the controls that are really there.
       const items = $$(canFocus, sheet).filter(reachable);
       const at = items.indexOf(document.activeElement);
