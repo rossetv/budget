@@ -807,7 +807,7 @@ li.topup .buy {
   position: absolute;
   inset: auto 0 0;
   padding: 10px 24px 0;
-  max-height: calc(100% - 12px);
+  max-height: calc(100% - 48px);
   display: flex;
   flex-direction: column;
   touch-action: pan-y;
@@ -1384,7 +1384,7 @@ button.row:hover > svg {
     width: 440px;
     translate: -50% -50%;
     padding: 26px 28px 0;
-    max-height: calc(100% - 40px);
+    max-height: calc(100% - 96px);
   }
   .sheet-body {
     padding-bottom: 26px;
