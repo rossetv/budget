@@ -492,6 +492,8 @@ export default async function piggyHome(helpers) {
         const thrown = coins.toss([20, 20], 'slot', { stare: true });
         pet.each(0.01);
         const watching = pet.lookAt.join();
+        // A picture with no name, which a screen reader is to pass over.
+        if (document.querySelector('.petcoin').getAttribute('aria-hidden') !== 'true') throw new Error('the coin is read out');
         await thrown;
         return [watching, pet.lookAt.join()];
       })()`);

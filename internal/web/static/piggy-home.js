@@ -566,7 +566,7 @@
     const rise = Math.max(up, up - dy);
     const time = Math.sqrt((2 * rise) / g) + Math.sqrt((2 * (rise + dy)) / g);
     const speed = Math.sqrt(2 * g * rise);
-    const coin = h('i.petcoin', coinArt());
+    const coin = h('i.petcoin', { 'aria-hidden': 'true' }, coinArt());
     app.append(coin);
     if (stare) watched = coin;
     const frames = Array.from({ length: 29 }, (_, i) => {
