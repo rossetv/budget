@@ -105,9 +105,7 @@
     const part = $$('i', column).find((el) => el.offsetHeight > 1);
     const top = part ? part.getBoundingClientRect().top : column.getBoundingClientRect().bottom;
     const across = column.getBoundingClientRect();
-    // Week and Month differ in how many columns they have.
-    const range = $('.ip-cols', bars).style.getPropertyValue('--n');
-    return { name: 'trends', host: bars, page, range, x: across.left + across.width / 2 - outer.left, y: top - outer.top };
+    return { name: 'trends', host: bars, page, x: across.left + across.width / 2 - outer.left, y: top - outer.top };
   }
 
   // Where it belongs now: what it stands in, the middle of its feet and the height of the ground. null: nowhere;
@@ -325,11 +323,8 @@
       // It stays where it is, which is no longer the place once a page has come over it.
       return !!here && here.page === budget.stack.at(-1)?.el;
     }
-    // The columns of another range are another place, though they stand in the same chart.
-    const swapped = here?.name === 'trends' && at.name === 'trends' && here.range !== at.range && !calm();
     // A host drawn anew is still the same place: it is put back there, whatever it was doing.
-    const same =
-      here?.host && !swapped && here.name === at.name && here.page === at.page && (at.host === here.host || !here.host.isConnected);
+    const same = here?.host && here.name === at.name && here.page === at.page && (at.host === here.host || !here.host.isConnected);
     if (same) {
       const moved = Math.abs(at.x - here.x) > 0.5 || Math.abs(at.y - here.y) > 0.5 || String(at.area) !== String(here.area);
       if (moved || at.host !== here.host || !holder.isConnected) put(at);
@@ -365,9 +360,8 @@
         return false;
       }
     }
-    // In sight on the home screen or a chart, it goes down behind the bar before it turns up elsewhere.
-    const seen =
-      here?.host && holder.isConnected && (swapped || (!at.page && ['bar', 'cap'].includes(here.name) && at.name !== 'cap'));
+    // In sight on the home screen, it goes down behind the bar before it turns up elsewhere.
+    const seen = here?.host && holder.isConnected && !at.page && ['bar', 'cap'].includes(here.name) && at.name !== 'cap';
     if (seen && !calm()) {
       ducking = time + 150;
       entering = false;

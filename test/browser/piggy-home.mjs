@@ -172,10 +172,6 @@ export default async function piggyHome(helpers) {
           await page.until(`(pass_(), !budget.piggy.pet.busy && ${over})`, 'the piggy on the tall column');
           const under = await page.run('covered_()');
           expect(!under.length, `on a tall column it covers ${quoted(under)}`);
-          // For the other range's column, it goes down behind the one it is on and comes up on the new one.
-          await page.run(`[...top_().querySelectorAll('.segment button')].find((b) => b.textContent === 'Month').click()`);
-          await page.until('(pass_(), budget.piggy.pet.h < -30)', 'the piggy gone down');
-          await stands(page, name, host);
         }
         await page.run('budget.pop()');
         await stands(page, 'bar', '.foot');
