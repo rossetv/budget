@@ -19,11 +19,14 @@ const STUCK = `(() => {
       p.now(...act(p));
       let last = 0, held = 0, steps = 0, sent = false;
       for (; p.busy && steps < 900; steps++) {
+        const spin = p.pose.spin;
         if (steps === cut) {
           p.now(...p.go(40));
           sent = true;
         }
         p.tick(1 / 60);
+        // Upside down, it turns the rest of the way as it falls, and is not upright at once.
+        if (Math.abs(((p.pose.spin - spin + 540) % 360) - 180) > 60) wrong.push(name + ' cut at ' + cut + ': turns over in one step');
         held = p.h > 0.5 && Math.abs(p.h - last) < 0.001 ? held + 1 : 0;
         last = p.h;
         if (held === 4) wrong.push(name + ' cut at ' + cut + ': hangs in the air at ' + p.h.toFixed(1));

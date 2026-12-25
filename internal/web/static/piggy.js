@@ -293,9 +293,12 @@
 
     now(...acts) {
       this.wake();
+      const { spin } = this.pose;
       this.queue = [...this.ground(), ...acts];
       this.act = null;
       this.rest();
+      // In the air it stays turned as it is, for the fall to turn it upright.
+      if (this.h >= 0.01 && !this.perch) this.pose.spin = spin;
       this.up = 0;
       return this;
     }
@@ -353,8 +356,11 @@
         return [this.do(() => Object.assign(this, { h: 0, clip: false }))];
       }
       const d = (speed + Math.sqrt(speed * speed + 2 * GRAVITY * h)) / GRAVITY;
+      const { spin } = this.pose;
+      const upright = Math.round(spin / 360) * 360;
       const fall = (u) => {
         const t = u * d;
+        this.pose.spin = u >= 1 ? 0 : spin + (upright - spin) * u;
         this.h = u >= 1 ? 0 : Math.max(0, h + speed * t - (GRAVITY * t * t) / 2);
         if (u >= 1) this.land(8);
       };
