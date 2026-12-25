@@ -2042,6 +2042,12 @@
     const source = () => $('.gl-pour', page) || $('.gl-figures', page) || 'slot';
     const there = () => budget.piggy.at === 'goals';
     const confetti = (pet) => there() && pet.confetti();
+    // A coin still in the air when the page is left ends there, not over the next one.
+    const keepTo = (thrown) => {
+      if (!thrown?.isConnected) return;
+      if (budget.stack.at(-1)?.el === page) requestAnimationFrame(() => keepTo(thrown));
+      else thrown.getAnimations()[0]?.finish();
+    };
     // One at a time, so that none is thrown once the page is left.
     const coin = (pet, i) =>
       pet.do(() => {
@@ -2051,6 +2057,7 @@
           pet.gulp();
           pet.face = 'star';
         });
+        keepTo($$('.petcoin', budget.app).at(-1));
       });
     let over;
     budget.piggy.play((pet) => {
