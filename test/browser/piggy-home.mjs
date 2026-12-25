@@ -348,6 +348,29 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home dozing, it wakes before it walks to where the figures put it', async () => {
+      const page = await standing(dev);
+      await page.run('budget.piggy.pet.each(29), pass_()');
+      expect((await page.run('pig_().mood')) === 'sleep', 'left alone it does not doze');
+      const from = await page.run('pig_().x');
+      await figures(page, 'next.period.spent += n.budgetLeft / 2; n.balance -= n.budgetLeft / 2; n.budgetLeft /= 2');
+      // Every step of the way is looked at: not one of them is taken asleep.
+      const [asleep, to] = await page.run(`(() => {
+        const { pet } = budget.piggy;
+        let asleep = 0;
+        for (let i = 0; i < 400; i++) {
+          if (i % 8 === 0) pet.each(0.3);
+          const x = pet.x;
+          pet.tick(0.034);
+          if (pet.x !== x && pet.mood === 'sleep') asleep++;
+        }
+        return [asleep, pet.x];
+      })()`);
+      expect(to < from - 5, `it did not walk: from ${from} to ${to}`);
+      expect(asleep === 0, `it took ${asleep} steps asleep`);
+      await finished(page);
+    });
+
     await check('piggy-home standing, it covers no word at 320 and 390, on the bar or in the small header', async () => {
       for (const width of [320, 390]) {
         const page = await standing(dev, { width, height: 700 });
@@ -390,6 +413,19 @@ export default async function piggyHome(helpers) {
       await page.until(`budget.piggy.at === 'sheet'`, 'the piggy on the sheet');
       const state = await page.run('pig_()');
       expect(!state.busy && state.h < 0, `on the sheet it is ${quoted(state)}`);
+      await page.run(`document.querySelector('#sheet .shut').click()`);
+      await stands(page, 'bar', '.foot');
+      for (const touch of [
+        `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 500 }))`,
+        `document.querySelector('.pet').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`,
+        `document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Shift' }))`,
+      ]) {
+        await figures(page, 'n.pace = { ...n.pace, kind: "ok" }');
+        await page.run('budget.piggy.pet.each(29), pass_()');
+        expect((await page.run('pig_().mood')) === 'sleep', 'left alone it does not doze');
+        const after = await page.run(`(${touch}, pig_())`);
+        expect(after.mood === 'fine' && !after.busy && after.h === 0, `after ${touch} it is ${quoted(after)}`);
+      }
       await finished(page);
     });
   });

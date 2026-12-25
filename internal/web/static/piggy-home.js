@@ -290,8 +290,12 @@
         pet.wake();
       } else if (!playing && !entering && !pet.busy && Math.abs(pet.x - at.x) > 1.5) {
         // The bar says where it will end up, so one walk does; elsewhere it is waited for.
-        if (at.name === 'bar' || time - still > 100) pet.now(...pet.go(at.x));
-        else chase();
+        if (at.name !== 'bar' && time - still <= 100) chase();
+        else if (pet.mood === 'sleep' && moodOf() !== 'sleep') {
+          // Dozing, it wakes before it goes anywhere.
+          idle = 0;
+          pet.now(...rouse(), ...pet.go(at.x));
+        } else pet.now(...pet.go(at.x));
       }
       if (!playing && !entering && moodOf() !== felt) settle();
       return true;
@@ -453,12 +457,18 @@
     }, 1500);
   });
 
+  // With motion turned down nothing else wakes it: a touch or a key does, with no leap.
+  function stir() {
+    idle = 0;
+    if (calm() && here && pet.mood === 'sleep' && moodOf() !== 'sleep') settle();
+  }
+
   // Any touch wakes it, and it glances at where the page was touched.
   addEventListener(
     'pointerdown',
     (e) => {
       safe(() => {
-        idle = 0;
+        stir();
         if (holder.contains(e.target) || playing || entering || pet.busy || !here || here.name === 'sheet' || calm()) return;
         if (pet.mood === 'sleep') {
           if (moodOf() !== 'sleep') pet.now(...rouse());
@@ -473,7 +483,7 @@
     },
     true,
   );
-  addEventListener('keydown', () => (idle = 0), true);
+  addEventListener('keydown', () => safe(stir), true);
 
   // ---- coins
 
