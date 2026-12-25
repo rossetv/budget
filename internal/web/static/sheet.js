@@ -198,6 +198,7 @@
       ),
     );
     panel.focus({ preventScroll: true });
+    budget.piggy?.moved();
   }
 
   // Takes everything from wherever it is now back to where it came from, fast at first: the opening played
@@ -246,6 +247,7 @@
     // The page answers at once; the sheet on its way out takes no tap.
     sheet.style.pointerEvents = 'none';
     hold(false);
+    budget.piggy?.moved();
     // The row the sheet goes back into is still not seen, but can be tapped.
     if (back?.classList.contains('lifted')) Object.assign(back.style, { visibility: 'visible', opacity: '0' });
     const end = () => {

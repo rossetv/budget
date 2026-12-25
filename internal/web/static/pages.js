@@ -77,6 +77,7 @@
     p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 230);
     arrive(p);
     el.focus({ preventScroll: true });
+    budget.piggy?.moved();
   }
   function arrive(p) {
     $$('.in>*', p.el)
@@ -103,6 +104,7 @@
     p.el.inert = true;
     p.under.inert = false;
     if (!stack.length) pill.inert = false;
+    budget.piggy?.moved();
     const end = () => {
       p.el.remove();
       p.veil.remove();
