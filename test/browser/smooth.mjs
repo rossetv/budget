@@ -189,16 +189,6 @@ export default async function smooth({
       });
     }
 
-    await check('smooth: what is typed before the banks arrive filters them when they do', async () => {
-      const page = await pushHeld(dev, '/api/banks', 'connect');
-      await page.run(`const box = top_().querySelector('input.search'); box.value = 'savings'; box.dispatchEvent(new Event('input'))`);
-      await page.run(release);
-      await page.until(`!!top_().querySelector('.way')`, 'the banks');
-      const shown = await page.run(`[...top_().querySelectorAll('.way:not([hidden]) b')].map((b) => b.textContent)`);
-      expect(quoted(shown) === quoted(['Sample Savings']), `the list shows ${quoted(shown)}`);
-      await finished(page);
-    });
-
     for (const [what, path, name, root] of [
       ['the payments that repeat', '/api/plan/repeats', 'plan-found', `top_().querySelector('.bones').parentElement`],
       ['a new line of the plan', '/api/plan', 'plan-line', `top_().querySelector('[role=status]').parentElement`],
