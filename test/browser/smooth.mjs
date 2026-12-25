@@ -124,7 +124,8 @@ export default async function smooth({
       expect(await page.run(`document.activeElement === ${plus}`), 'the focus left the + button');
       await leftNothing(page, rows);
 
-      await page.run(`${remove}.focus()`);
+      await page.run(`${remove}.focus(); ${plus}.click()`);
+      expect(await page.run(`document.activeElement === ${remove}`), 'a redraw took the focus from the way to remove');
       even(await follow(page, rowNamed(name), `${remove}.click()`, `!${remove}?.offsetHeight || !!${remove}.closest('[inert]')`), 'the row, as its limit is removed');
       expect(!(await page.run(offered)), 'the way to remove is still there');
       expect(await page.run(`document.activeElement === ${rowNamed(name)}`), 'the focus did not go to the category’s row');
@@ -135,8 +136,16 @@ export default async function smooth({
     await check('smooth: with reduced motion the Limits list is there at once', async () => {
       const page = await limits(dev);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      const { most, way } = await follow(page, `top_().querySelector('.limits-list').parentElement`, release, `!!top_().querySelector('.limits-row')`);
-      expect(way > 100 && Math.abs(most - way) < 2, `the list took steps of ${Math.round(most)}px over ${Math.round(way)}px`);
+      // Looked at the moment the rows are put in, before any frame.
+      const moving = await page.run(`new Promise((done) => {
+        new MutationObserver((_, watch) => {
+          if (!top_().querySelector('.limits-row')) return;
+          watch.disconnect();
+          done(top_().getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).length);
+        }).observe(top_().querySelector('.limits-list'), { childList: true });
+        window.release();
+      })`);
+      expect(moving === 0, `${moving} parts were set moving`);
       await finished(page);
     });
   });

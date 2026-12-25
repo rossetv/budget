@@ -233,6 +233,8 @@
     function redraw(first) {
       const held = removal.contains(document.activeElement);
       drawCard();
+      // Drawing the card again moves the button, which takes the focus from it.
+      if (held && rowOf(sel)) removal.firstElementChild.focus({ preventScroll: true });
       list.replaceChildren(
         h(
           '.limits-key',
