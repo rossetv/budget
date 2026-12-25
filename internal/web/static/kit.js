@@ -296,6 +296,31 @@
     );
   }
 
+  // Lets change redraw parts of a page: what stays glides from where it stood, and what is new fades in. parts()
+  // gives them before and after; one drawn again is known by its data-key.
+  const glides = new WeakMap();
+  function swap(parts, change) {
+    if (calm()) return change();
+    const known = (el) => el.dataset.key ?? el;
+    const stood = new Map(parts().map((el) => [known(el), el.getBoundingClientRect().top]));
+    change();
+    const now = parts();
+    for (const el of now) glides.get(el)?.cancel();
+    // All are measured before any is moved.
+    const shifts = new Map(now.map((el) => [el, stood.get(known(el)) - el.getBoundingClientRect().top]));
+    for (const [el, shift] of shifts) {
+      if (!stood.has(known(el))) {
+        // Late, so that the glide is mostly over before it shows and it is not seen across what grew.
+        move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 120, easing: 'ease-out' });
+        continue;
+      }
+      // A part inside another that glides is carried by it.
+      const outer = now.find((one) => one !== el && one.contains(el) && shifts.get(one));
+      const y = shift - (outer ? shifts.get(outer) : 0);
+      if (Math.abs(y) >= 1) glides.set(el, move(el, [{ transform: `translateY(${y}px)` }, { transform: 'none' }]));
+    }
+  }
+
   // Moves x to its target, starting at velocity v, and gives a function that stops it.
   function spring(x, to, v, set, end, stiffness = 300) {
     if (calm()) {
@@ -1033,6 +1058,7 @@
     wait,
     move,
     fold,
+    swap,
     spring,
     POP,
     EASE,

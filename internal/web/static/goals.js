@@ -755,7 +755,9 @@
     }
     const filled = !!$('[data-full]', page.panel);
     const buttons = buttonsNow();
-    draw(first);
+    // The goals take the place of the bones by fading in, and the panel glides if the figures above it grow.
+    if ($('.bones', page.panel)) kit.swap(() => [page.panel, ...page.panel.children], () => draw(first));
+    else draw(first);
     const time = performance.now();
     stood = stood.filter((one) => time - one.time < UNSEEN);
     if (buttons.length) stood.push({ time, buttons });
