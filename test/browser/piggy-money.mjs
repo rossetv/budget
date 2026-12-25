@@ -67,7 +67,9 @@ const AT_REST = `(() => {
   const { pet, at } = budget.piggy;
   const ends = [...document.querySelectorAll('.foot .bar i')].filter((i) => i.offsetWidth > 0).map((i) => i.getBoundingClientRect().right);
   const x = document.querySelector('.pet').getBoundingClientRect().left + pet.x;
-  return at === 'bar' && !pet.busy && pet.h === 0 && Math.abs(x - (Math.max(...ends) - 11)) < 2;
+  const bar = document.querySelector('.foot .bar').getBoundingClientRect();
+  // Its own half-width keeps it on a full bar.
+  return at === 'bar' && !pet.busy && pet.h === 0 && Math.abs(x - Math.min(Math.max(...ends) - 11, bar.left + bar.width - 21)) < 2;
 })()`;
 
 export default async function piggyMoney(helpers) {
@@ -255,8 +257,8 @@ export default async function piggyMoney(helpers) {
       for (const [status, cheers] of [[200, true], [500, false]]) {
         await page.until(`!budget.view.busy`, 'the last check over');
         await page.run(`document.querySelector('.sync').click()`);
-        const out = await page.run('play_(150)');
-        expect(out.left < 25 && (await page.run('budget.piggy.pet.busy')), `it trotted only to ${out.left}, or stopped there`);
+        const [left, busy] = await page.run('[play_(150).left, budget.piggy.pet.busy]');
+        expect(left < 25 && busy, `it trotted only to ${left}, or stopped there`);
         await page.run(`bank_({ ...budget.view.page, nextTry: '' }, ${status})`);
         await page.until(`!budget.view.busy`, 'the answer taken');
         const back = await page.run('play_()');
@@ -273,8 +275,8 @@ export default async function piggyMoney(helpers) {
       await page.run('budget.home.scrollTo(0, 200)');
       await page.run(`bank_({ ...budget.view.page, nextTry: '' })`);
       await page.until(`!budget.view.busy`, 'the answer taken');
-      await page.run('play_()');
-      expect(!(await page.run('budget.piggy.pet.busy')), 'it goes on sniffing for an answer it has had');
+      const busy = await page.run('play_(), budget.piggy.pet.busy');
+      expect(!busy, 'it goes on sniffing for an answer it has had');
       await finished(page);
     });
 
