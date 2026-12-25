@@ -1104,7 +1104,10 @@
       if (wears.cape) {
         // It hangs behind, and streams out as it goes.
         const goes = clamp(this.V.x, -1, 1);
-        set(cape[0], 'transform', `translate(${num(-goes * 15 * this.girth)} 0) scale(${num(this.girth * (1 - Math.abs(goes) * 0.38))} 1) skewX(${num(clamp(this.E.x * 0.35, -14, 14) + goes * 12)})`);
+        const beats = this.up > 0.5 || Math.abs(goes) > 0.3 ? 1 - 0.3 * Math.abs(Math.sin(this.t * 34)) : 1;
+        // Wings sit on its back, and stand up over it from the side.
+        if (wears.cape === 'wings') set(cape[0], 'transform', `translate(${num(-goes * 9)} ${num(this.crest - Math.abs(goes) * 10)}) scale(${num((this.girth * (1 - Math.abs(goes) * 0.62)) * beats)} 1)`);
+        else set(cape[0], 'transform', `translate(${num(-goes * (wears.cape === 'pack' ? 15 : 24) * this.girth)} 0) scale(${num(this.girth * (1 - Math.abs(goes) * 0.38))} 1) skewX(${num(clamp(this.E.x * 0.35, -14, 14) - (wears.cape === 'pack' ? 0 : goes * 27))})`);
       }
       if (wears.wrap) {
         const hood = wears.wrap.cut === 'hood';
@@ -1294,6 +1297,8 @@
         show(el, seen > 0.06);
         if (seen > 0.06) set(el, 'transform', `translate(${num(side * (15 + fat * 3.5 - thin * 3.5) + front * 0.7 + dx)} ${num(-15.5 + raised + nod * 0.7)}) scale(${num(Math.min(1, seen) * (1 + fat * 0.35 - thin * 0.45))} ${num(1 + fat * 0.3 - thin * 0.4)})`);
       }
+      // The body draws in below the snout, and more so on a thin one: the mouth stays on the face.
+      const hungry = thin;
       const nose0 = this.N.x;
       const [dx, seen] = this.round(0, 24);
       for (const part of [snout[0], mouth[0]]) show(part, seen > 0.05);
@@ -1302,7 +1307,7 @@
         set(snout[0], 'transform', `translate(${num(front * 1.35 + dx)} ${num(-17 + raised + nod * 1.2)}) scale(${num((1 + nose0) * thin)} ${num(1 + nose0 * 1.3)})`);
         set(nose[0], 'transform', `translate(${num(turn * 0.9 + look.x * 0.12)} 0)`);
         const bite = this.face === 'chew' ? 0.55 + 0.5 * Math.abs(Math.sin(this.t * 15)) : 1;
-        set(mouth[0], 'transform', `translate(${num(front * 1.05 + dx * 0.85)} ${num(-9.6 + raised + nod)}) scale(${num(Math.max(0.2, seen))} ${num(bite)})`);
+        set(mouth[0], 'transform', `translate(${num(front * 1.05 + dx * (0.68 - hungry * 0.14))} ${num(-9.6 + raised + nod - far * hungry * 1.6)}) scale(${num(Math.max(0.2, seen))} ${num(bite)})`);
       }
       const about = Math.cos(this.turned);
       set(slot[0], 'transform', `translate(${num(turn * 1.5)} ${num(this.crest)}) rotate(${num(turn * 2.5)} 0 -20) scale(${num(Math.max(0.35, Math.abs(about)))} 1)`);

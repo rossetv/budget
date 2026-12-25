@@ -254,8 +254,8 @@
           <g data-p="cheek" data-s="-1">${oval(0, 0, 5, 3.4, url('c'))}</g><g data-p="cheek" data-s="1">${oval(0, 0, 5, 3.4, url('c'))}</g>
           ${eye(-1, url('y'))}${eye(1, url('y'))}
           ${mouth()}
-          ${snout(url('s'), url('n'))}
           <g clip-path="${url('w')}"><g data-p="specs"></g></g>
+          ${snout(url('s'), url('n'))}
           ${shades()}
           <g data-p="hat"></g>
           ${nightcap(url('h'))}

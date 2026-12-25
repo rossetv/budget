@@ -591,4 +591,20 @@
       if (!pet.busy) pet.lookAt = hands.gazeAtRest();
     }, 1500);
   });
+
+  // ---- the page rushing by: a wind in its ears, which lifts its hat if it is strong
+
+  let rushed = [0, 0]; // where the page was, and when
+  home.addEventListener('scroll', (e) => {
+    const [top, then] = rushed;
+    rushed = [home.scrollTop, e.timeStamp];
+    const wind = (home.scrollTop - top) / Math.max(16, e.timeStamp - then);
+    // Slower than half a pixel a millisecond is no wind, and neither is a jump to another place.
+    if (Math.abs(wind) < 0.5 || e.timeStamp - then > 120 || !hands.place || calm()) return;
+    const blows = clamp(wind, -4, 4);
+    pet.EV.v += blows * 26;
+    pet.W.v += blows * 34;
+    if (blows > 2.4 && pet.wears.hat && pet.hatH === 0) pet.hatV = Math.max(pet.hatV, blows * 24);
+    pet.wake();
+  }, { passive: true });
 }

@@ -3,8 +3,22 @@
 ![Six pages on a phone: the menu, Accounts, Limits, Regular payments, Search and Category rules](tour.svg)
 
 Home, Trends and Plan are pictured in the [README](../README.md). Pull down on Home to ask the bank for fresh
-figures. The piggy stands at the end of what is left and shows money come and go; tap it for a trick. It has no
-setting.
+figures. The piggy stands at the end of what is left and shows money come and go. It has no setting.
+
+It can be played with, and nothing you do to it changes a figure:
+
+| Do this | and it |
+|---|---|
+| tap it | answers by where: snout, ears, tail, feet, slot, hat. Many taps in a row wear it out |
+| stroke it | melts |
+| hold it down, then let go | stores up a jump |
+| drag it, or throw it | hangs from your finger, or bounces off the walls, lands on whatever is there and climbs home |
+| hold a finger on the coloured part | runs after it; with a mouse, coming near is enough |
+| tap the coloured part twice | gets something to eat |
+| tap the balance | knocks it with its head |
+
+It dresses for the hour, the day and the page. It is thin when the app says the money runs out before new money
+comes, and the fatter the more there is beside the budget. With reduced motion set on the device, it stands still.
 
 | To | Do this |
 |---|---|
