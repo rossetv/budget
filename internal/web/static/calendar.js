@@ -660,8 +660,8 @@
     leaving?.remove();
     shut = close;
     draw();
-    // Within an open sheet, which keeps the keys to itself.
-    ($('#sheet:not([hidden])') || app).append(layer);
+    // Within the sheet of its field, which keeps the keys to itself.
+    (field.closest('#sheet') || app).append(layer);
     place();
     field.setAttribute('aria-expanded', 'true');
     addEventListener('keydown', escape, true);

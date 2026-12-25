@@ -1,5 +1,5 @@
 // How soon the app answers a touch.
-export default async function quick({ withState, check, open, finished, phone, expect, pause, quoted, openPurchaseSheet, titleOf }) {
+export default async function quick({ withState, check, open, finished, phone, expect, pause, quoted, openPurchaseSheet, titleOf, inSettings, tap }) {
   // Everything here happens in one turn of the page, so the sheet is still on its way out whatever the machine
   // is doing. hit is what a finger on the middle of an element would reach.
   const HIT = `
@@ -105,6 +105,25 @@ export default async function quick({ withState, check, open, finished, phone, e
       expect(await page.run(`!!document.querySelector('.buy.lifted')`), 'the list was drawn again under the sheet');
       await page.run(`document.querySelector('#sheet button.shut').click()`);
       await page.until(`!!row_('Supper')`, 'the new name once no sheet covers the list');
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('quick a calendar opened on the page while a sheet is closing stays', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await inSettings(page);
+      await tap(page, 'button.row', 'Tracking');
+      const FIELD = `top_().querySelector('button[name=from]')`;
+      await page.until(`!!${FIELD}`, 'the field');
+      await page.run(`(() => {
+        budget.raise([kit.h('h2#sheet-title', 'Question')]);
+        document.querySelector('#sheet button.shut').click();
+        ${FIELD}.click();
+      })()`);
+      await gone(page);
+      expect(await page.run(`!!document.querySelector('.cal-card')?.getClientRects().length`), 'the calendar went with the sheet');
       await finished(page);
     });
   });
