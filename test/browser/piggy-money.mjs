@@ -25,6 +25,12 @@ const HELPERS = `
       window.coins_.push({ from, to, fromRow: rowAt(from), toRow: rowAt(to) });
     }
   }).observe(document.querySelector('#app'), { childList: true });
+  // The rows that are drawn unseen.
+  window.unseen_ = () =>
+    [...budget.pager.querySelectorAll('li')]
+      .filter((li) => li.getAnimations().some((a) => a.effect.getKeyframes().every((k) => k.opacity === '0')))
+      .map((li) => li.querySelector('.what > *').textContent);
+  window.frames_ = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   // Plays out whatever the piggy has to do, and tells what was seen of it on the way.
   window.play_ = (steps = 900) => {
     const { pet } = budget.piggy;
@@ -103,6 +109,57 @@ export default async function piggyMoney(helpers) {
       const rows = new Set(thrown.map((c) => c.toRow));
       expect(thrown.length === 5 && rows.size === 5 && !rows.has(undefined), `seven purchases threw ${quoted(thrown)}`);
       await rests(page);
+      await finished(page);
+    });
+
+    await check('piggy-money a new row is unseen until its coin lands, and a redraw meanwhile does not show it', async () => {
+      const page = await standing(dev);
+      // Read and looked at in one go, before any of the piggy's clock has run.
+      const look = (change) => page.run(`answer_((next, period) => { ${change} }).then(() => unseen_())`);
+      let unseen = await look(`spend_(period); spend_(period)`);
+      expect(unseen.length === 2, `drawn, the unseen rows were ${quoted(unseen)}`);
+      const longest = await page.run(`Math.max(...budget.pager.getAnimations({ subtree: true })
+        .filter((a) => a.effect.target.matches('li')).map((a) => a.effect.getComputedTiming().endTime))`);
+      expect(longest <= 3000, `a row may stay unseen for ${longest} ms`);
+      unseen = await look(`period.days[0].purchases.at(-1).name = 'Renamed'`);
+      expect(unseen.length === 2, `drawn again, the unseen rows were ${quoted(unseen)}`);
+      // The coins are thrown, and each lands in its turn.
+      await page.run(`play_(), Promise.all(document.getAnimations()
+        .filter((a) => a.effect.target.matches('.petcoin')).map((a) => (a.finish(), a.finished))).then(frames_)`);
+      unseen = await page.run('unseen_()');
+      expect(!unseen.length, `their coins landed, and these are unseen: ${quoted(unseen)}`);
+      await finished(page);
+    });
+
+    await check('piggy-money a new row shows at once when its coin is not going to come', async () => {
+      const page = await standing(dev);
+      const cuts = {
+        'a tap': `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`,
+        'a scroll': `budget.home.dispatchEvent(new Event('scroll'))`,
+        'the piggy taken over': `budget.piggy.pet.now()`,
+        'a page opened': `budget.push('goals')`,
+      };
+      for (const [what, cut] of Object.entries(cuts)) {
+        await rests(page);
+        const [before, after] = await page.run(`answer_((next, period) => spend_(period)).then(async () => {
+          const before = unseen_().length;
+          ${cut};
+          await frames_();
+          return [before, unseen_().length];
+        })`);
+        expect(before === 1 && after === 0, `${what}: ${before} unseen before it and ${after} after`);
+      }
+      await page.run('budget.pop()');
+      await rests(page);
+      const seven = await page.run(`answer_((next, period) => { for (let i = 0; i < 7; i++) spend_(period); }).then(() => unseen_())`);
+      expect(seven.length === 5, `of seven new rows ${seven.length} wait unseen`);
+      // Behind a check that has yet to be answered, a coin would be too long in coming.
+      await rests(page);
+      await page.until('!unseen_().length', 'the five seen');
+      await page.run(`document.querySelector('.sync').click()`);
+      await page.run('play_(150)');
+      const late = await page.run(`answer_((next, period) => spend_(period)).then(() => unseen_())`);
+      expect(!late.length, `waiting on the bank, it holds ${quoted(late)}`);
       await finished(page);
     });
 

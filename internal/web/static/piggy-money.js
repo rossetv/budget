@@ -2,7 +2,7 @@
 // What the piggy does about money on the home screen: a coin for each new purchase and refund, a party for the
 // top-up, and a trot along the bar while the bank is asked.
 {
-  const { $, $$, calm } = kit;
+  const { $, $$, calm, move, POP } = kit;
   const { app, cap, pager } = budget;
   const { pet, play, coins } = budget.piggy;
 
@@ -10,6 +10,11 @@
   const HALF = 21;
   // A row each, and no more: beyond that it would be a shower.
   const MOST = 5;
+  // The longest a new row stays unseen, whatever becomes of its coin.
+  const HELD = 3000;
+  // Seconds from one coin to the next, and from a hiccup to its landing.
+  const APART = 0.36;
+  const FLIGHT = 1;
 
   let purchases = [];
   let refunds = [];
@@ -17,19 +22,89 @@
   // Asking the bank: null, 'asked', 'out' once it has set off, then 'found' or 'failed'.
   let walk = null;
   let last = null; // the act that closes the scene it was given
+  let back = false; // whether that scene is the trot back
+  const held = new Map(); // by key, the rows that wait unseen for their coins
+  let watching = 0;
 
   // Scrolled a little, the list covers the bar before the piggy has moved up to the small header.
   const behindList = () =>
     budget.piggy.at === 'bar' &&
     !budget.wide() &&
-    $('.pet', budget.home).getBoundingClientRect().top - 30 > $('.paper', budget.home).getBoundingClientRect().top;
+    $('.pet', budget.home)?.getBoundingClientRect().top - 30 > $('.paper', budget.home).getBoundingClientRect().top;
   const atHome = () =>
     ['bar', 'cap'].includes(budget.piggy.at) && budget.sheet.hidden && !budget.stack.length && !behindList();
   const waiting = () => purchases.length > 0 || refunds.length > 0 || topUp;
   // Its closing act is gone from the queue once something else has taken the piggy over.
   const running = () => !!last && (pet.act === last || pet.queue.includes(last));
 
+  // Drawn unseen and no more: the row is still there to be read and tapped, and the animation ends by itself.
+  function hide(key, until) {
+    const row = $$('.buy', pager).find((el) => el.dataset.k === key);
+    if (!row) return held.delete(key);
+    const time = until - performance.now();
+    const animation = row.closest('li').animate([{ opacity: 0 }, { opacity: 0 }], { duration: Math.max(0, time) });
+    animation.onfinish = () => held.delete(key);
+    held.set(key, { until, animation });
+  }
+
+  function show(key) {
+    held.get(key)?.animation.cancel();
+    held.delete(key);
+  }
+  const showAll = () => [...held.keys()].forEach(show);
+
+  // Its coin has landed.
+  function reveal(key) {
+    if (!held.has(key)) return;
+    const row = held.get(key).animation.effect.target;
+    show(key);
+    move(row, [{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: POP });
+  }
+
+  // While rows are held, anything that keeps their coins from coming shows them.
+  function watch() {
+    watching = 0;
+    if (!held.size) return;
+    if (calm() || !atHome() || (last && !running())) showAll();
+    else watching = requestAnimationFrame(watch);
+  }
+
+  // A list drawn afresh has new rows, which are held for what is left of their time.
+  new MutationObserver(() => {
+    for (const [key, { until, animation }] of held) {
+      if (animation.effect.target.isConnected && pager.contains(animation.effect.target)) continue;
+      animation.cancel();
+      hide(key, until);
+    }
+  }).observe(pager, { childList: true });
+  // Someone who does anything is not kept from a row.
+  for (const type of ['pointerdown', 'keydown', 'scroll', 'visibilitychange']) {
+    addEventListener(type, showAll, { capture: true, passive: true });
+  }
+
+  // How long until a scene asked for now would start, in seconds.
+  function ahead() {
+    if (budget.piggy.entering) return Infinity;
+    if (!running()) return 0;
+    // The trot back takes as long as it has to go, and no longer than a long walk does.
+    return back ? Math.min(1.7, Math.abs(budget.piggy.x - pet.x) / 165) : Infinity;
+  }
+
+  // Holds back the rows whose coins will be there in time; first is the place of the first in the queue.
+  function hold(keys, first) {
+    if (!atHome()) return;
+    const wait = ahead();
+    keys.forEach((key, i) => {
+      const place = first + i;
+      if (place < MOST && (wait + place * APART + FLIGHT) * 1000 < HELD && rowOf(key)) {
+        hide(key, performance.now() + HELD);
+      }
+    });
+    watching ||= requestAnimationFrame(watch);
+  }
+
   function drop() {
+    showAll();
     purchases = [];
     refunds = [];
     topUp = false;
@@ -53,7 +128,8 @@
       ...pet.hiccup(),
       pet.do(() => {
         const row = atHome() && rowOf(key);
-        if (row) coins.spit(row);
+        if (row) coins.spit(row).then(() => reveal(key));
+        else show(key);
       }),
       pet.wait(i < keys.length - 1 ? 0.25 : 0.62),
     ]);
@@ -134,9 +210,10 @@
       return [];
     }
     Object.assign(pet, { mood: 'fine', night: false, face: null, lookAt: [0, 0] });
+    back = walk === 'found' || walk === 'failed';
     let acts;
     if (walk === 'asked' && budget.piggy.at === 'bar') acts = trotOut();
-    else if (walk === 'found' || walk === 'failed') acts = trotBack();
+    else if (back) acts = trotBack();
     else {
       // No bar to trot along.
       if (walk === 'asked') walk = null;
@@ -149,13 +226,14 @@
     return [...acts, last];
   }
 
-  // The app's own work goes on whatever goes wrong here.
+  // The app's own work goes on whatever goes wrong here, and no row stays unseen.
   const safely =
     (work) =>
     (...args) => {
       try {
         work(...args);
       } catch (error) {
+        showAll();
         console.error(error);
       }
     };
@@ -164,6 +242,7 @@
     // New rows, by their keys in the list.
     news: safely((fresh) => {
       if (calm()) return;
+      hold(fresh.purchases, purchases.length);
       purchases.push(...fresh.purchases);
       refunds.push(...fresh.refunds);
       topUp ||= fresh.topUp;
