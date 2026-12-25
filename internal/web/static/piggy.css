@@ -1,0 +1,48 @@
+/* Where the piggy stands. It draws itself; this gives it its places. */
+.pet {
+  position: absolute;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 6;
+  color: #fff;
+}
+.pet[data-at='trends'],
+.pet[data-at='notice'] {
+  color: var(--mute);
+}
+/* It comes in round the right edge, which must not make the page wider. */
+.hero {
+  overflow-x: clip;
+}
+.hero .foot {
+  position: relative;
+  display: flow-root;
+}
+.panel > .pet {
+  position: absolute;
+}
+.notice > div {
+  position: relative;
+}
+.pet-room {
+  position: absolute;
+  overflow-x: clip;
+  pointer-events: none;
+}
+.gl-sun {
+  position: relative;
+}
+.petcoin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 9;
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgb(8 12 30 / 0.25));
+}
+.petcoin svg {
+  display: block;
+}

@@ -1,0 +1,510 @@
+'use strict';
+// Where the piggy lives: the one place it is in, how it comes there, its moods and tricks, and the coins that
+// fly to and from it.
+{
+  const { $, $$, h, calm, wait, drawing } = kit;
+  const { view, app, cap, wide } = budget;
+
+  // Half its width, which keeps it on the bar it stands on.
+  const HALF = 21;
+  // Seconds untouched before it yawns and sleeps.
+  const DOZE = 28;
+  const coinArt = drawing(`<svg viewBox="-6 -6 12 12" width="17" height="17">${Piggy.COIN}</svg>`);
+
+  // In a shadow tree, so that what it throws about is no change to the sheet or page it stands in.
+  const holder = h('.pet', { 'aria-hidden': 'true' });
+  const box = document.createElement('div');
+  holder.attachShadow({ mode: 'open' }).append(box);
+  const pet = new Piggy(box);
+  // On the reconnect card it is cut off at the card's edge, to come round it.
+  const room = h('.pet-room');
+
+  let here = null; // the place it is in
+  let ready = false; // the page's own entrance comes first
+  let waited = 0;
+  let entering = false;
+  let met = false; // whether it has come in once
+  let playing = 0; // the scene under way
+  let turns = 0;
+  let pending = null; // a scene that waits for it to have come in
+  let felt = 'fine'; // the mood the figures last gave it
+  let idle = 0;
+  let due = 0; // seconds until the next look at the page
+  let looking = 0; // the frame asked for, while it looks every frame
+  let until = 0;
+  let still = 0; // since when its place has not moved
+  let resting = ''; // where a page that slides in had it
+  let ducking = 0; // until when it is on its way down
+  let watched = null; // the coin it follows with its eyes
+
+  const safe = (work) => {
+    try {
+      work();
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  // ---- the places
+
+  // The share of the bar that is filled, which is where what is left ends, or what was spent.
+  function filled() {
+    const ends = $$('.foot .bar i', budget.home).map((part) => {
+      const size = parseFloat(part.style.getPropertyValue('--v')) || 0;
+      return size > 0 ? (parseFloat(part.style.getPropertyValue('--l')) || 0) + size : 0;
+    });
+    return Math.min(100, Math.max(0, ...ends)) / 100;
+  }
+
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+  const textRight = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().right;
+  };
+
+  function sheetSpot() {
+    const panel = !budget.sheet.hidden && $('.panel:not([data-leaving])', budget.sheet);
+    if (!panel) return null;
+    const sun = panel.classList.contains('gl-done') && $('.gl-sun', panel);
+    if (sun) {
+      const ground = $('.ground', sun);
+      if (!ground) return null;
+      const outer = sun.getBoundingClientRect();
+      return { name: 'sun', host: sun, x: sun.clientWidth / 2, y: ground.getBoundingClientRect().top - outer.top };
+    }
+    // Only a purchase has fields to change.
+    return $('.edits', panel) ? { name: 'sheet', host: panel, x: 58, y: 1 } : null;
+  }
+
+  function pageSpot(page) {
+    const total = $('.gl-figures .gl-total', page);
+    if (total) {
+      const host = total.parentElement;
+      const outer = host.getBoundingClientRect();
+      const bar = total.getBoundingClientRect();
+      const end = $('i', total).getBoundingClientRect().right - bar.left;
+      const x = bar.left - outer.left + clamp(end - 12, HALF, bar.width - HALF);
+      return { name: 'goals', host, page, x, y: bar.top - outer.top };
+    }
+    const bars = $('.ip-bars', page);
+    const column = bars && $('.ip-current', bars);
+    if (!column) return undefined;
+    const outer = bars.getBoundingClientRect();
+    const part = $$('i', column).find((el) => el.offsetHeight > 1);
+    const top = part ? part.getBoundingClientRect().top : column.getBoundingClientRect().bottom;
+    const across = column.getBoundingClientRect();
+    return { name: 'trends', host: bars, page, x: across.left + across.width / 2 - outer.left, y: top - outer.top };
+  }
+
+  // Where it belongs now: what it stands in, the middle of its feet and the height of the ground. null: nowhere;
+  // undefined: it stays where it is.
+  function spot() {
+    const sheet = sheetSpot();
+    if (sheet) return sheet;
+    if (budget.stack.length) return pageSpot(budget.stack.at(-1).el);
+    const foot = $('.foot', budget.home);
+    if (!view.page?.period || foot.hidden) return null;
+    // An earlier period is drawn with nothing spent until its answer is here.
+    if (view.ago && !budget.periodAt(view.ago)) return undefined;
+    if (cap.classList.contains('tight') && !wide()) {
+      const outer = cap.getBoundingClientRect();
+      const words = Math.max(textRight($('h1', cap)), textRight($('.big', cap))) - outer.left;
+      const low = words + 30;
+      const high = $('.acct', cap).getBoundingClientRect().left - outer.left - 36;
+      if (low > high) return null;
+      return { name: 'cap', host: cap, x: clamp(cap.clientWidth / 2 + 26, low, high), y: 67 };
+    }
+    const card = view.page.state === 'disconnected' && !view.ago && $('.notice > div:not([inert]) > .warn:not(.lean)', budget.home);
+    const wrap = card?.parentElement;
+    if (wrap && !wrap.hidden) {
+      // A card still opening is waited for.
+      if (wrap.classList.contains('folding')) return undefined;
+      const area = [card.offsetLeft, card.offsetTop, card.offsetWidth, card.offsetHeight];
+      return { name: 'notice', host: wrap, area, x: card.offsetWidth - 52, y: 74 };
+    }
+    const bar = $('.bar', foot);
+    const width = bar.clientWidth;
+    if (!width) return null;
+    return { name: 'bar', host: foot, x: clamp(width * filled() - 11, HALF, width - HALF), y: bar.offsetTop };
+  }
+
+  function put(at) {
+    holder.dataset.at = at.name;
+    holder.style.top = `${at.y}px`;
+    let into = at.host;
+    if (at.area) {
+      const [left, top, width, height] = at.area;
+      Object.assign(room.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      if (room.parentNode !== at.host) at.host.append(room);
+      into = room;
+    }
+    if (holder.parentNode !== into) into.append(holder);
+    if (!at.area) room.remove();
+  }
+
+  function leave() {
+    holder.remove();
+    room.remove();
+    here = null;
+    entering = false;
+    playing = 0;
+  }
+
+  // ---- moods
+
+  const late = () => {
+    const hour = new Date().getHours();
+    return hour >= 22 || hour < 7;
+  };
+  const atHome = () => here && ['bar', 'cap', 'notice'].includes(here.name);
+
+  function moodOf() {
+    if (!atHome() || view.ago) return 'fine';
+    if (view.page.state === 'disconnected') return 'sleep';
+    return { spent: 'flat', 'runs-out': 'worry' }[view.page.period?.now?.pace?.kind] || 'fine';
+  }
+
+  function settle() {
+    const mood = moodOf();
+    Object.assign(pet, { face: null, night: false, lookAt: [0, 0] });
+    // Before it worries, it shakes itself to hear what is left.
+    if (mood === 'worry' && felt !== 'worry' && !calm()) {
+      felt = mood;
+      pet.mood = 'fine';
+      pet.next(...pet.rattle(), pet.do(settle));
+      return;
+    }
+    felt = mood;
+    pet.mood = mood;
+    pet.night = mood === 'sleep' && late();
+    pet.wake();
+  }
+
+  function nod() {
+    Object.assign(pet, { face: null, mood: 'sleep', night: late() });
+    pet.wake();
+  }
+
+  const rouse = () => {
+    Object.assign(pet, { night: false, mood: 'fine' });
+    return [...pet.leap(0, 6), pet.wait(0.35, 'wow'), pet.wait(0.05, null), pet.do(settle)];
+  };
+
+  // ---- coming in
+
+  function arrived(wave) {
+    entering = false;
+    settle();
+    if (pending) run();
+    else if (wave && pet.mood === 'fine') pet.next(...pet.wave());
+  }
+
+  function enter(at) {
+    const from = here?.name;
+    put(at);
+    here = at;
+    idle = 0;
+    playing = 0;
+    Object.assign(pet, { x: at.x, h: 0, vh: 0, perch: false, clip: false, mood: 'fine', night: false, face: null });
+    entering = !calm();
+    const first = !met;
+    met = true;
+    if (calm()) {
+      pet.now();
+      settle();
+      if (at.name === 'sheet') Object.assign(pet, { clip: true, perch: true, h: pet.peek });
+      pending = null;
+      return;
+    }
+    const done = pet.do(() => arrived(false));
+    if (at.name === 'sheet') {
+      pet.now(...pet.hang(), pet.wait(0.35, null, [0, 0]), pet.wait(0.1, null, [1, 4]), done);
+    } else if (at.name === 'notice') {
+      pet.now(...pet.lean(at.area[2], 1, at.x), pet.wait(0.5, null, [0, 0]), ...pet.yawn(), done);
+    } else if (at.name === 'bar' && first) {
+      const foot = at.host.getBoundingClientRect();
+      const edge = at.host.closest('.hero').getBoundingClientRect().right - foot.left;
+      const walk = pet.do(() => pet.next(...pet.go(here.x), pet.do(() => arrived(true))));
+      pet.now(...pet.lean(edge, 1, $('.bar', at.host).clientWidth - HALF), walk);
+    } else if (at.name === 'bar' || at.name === 'cap') {
+      // From a page that has gone, it is here as if it had stayed.
+      if (from === 'goals' || from === 'trends') {
+        pet.now();
+        arrived(false);
+      } else pet.now(...pet.rise(false), done);
+    } else pet.now(...pet.rise(true), done);
+  }
+
+  // Looks every frame until the place has been still for a while.
+  function chase() {
+    until = performance.now() + 300;
+    looking ||= requestAnimationFrame(look);
+  }
+  function look() {
+    looking = 0;
+    safe(follow);
+    if (performance.now() < until) looking = requestAnimationFrame(look);
+  }
+
+  function follow() {
+    if (!ready) return;
+    const time = performance.now();
+    if (view.page?.period && !view.ago) pet.full = filled();
+    // Reduced motion drops what was under way.
+    if (calm()) {
+      entering = false;
+      playing = 0;
+      pending = null;
+    }
+    if (time < ducking) return chase();
+    const at = spot();
+    if (at === null) return leave();
+    if (!at) {
+      if (!holder.isConnected) leave();
+      return;
+    }
+    if (here && at.host === here.host && holder.isConnected) {
+      const moved = Math.abs(at.x - here.x) > 0.5 || Math.abs(at.y - here.y) > 0.5 || String(at.area) !== String(here.area);
+      if (moved) {
+        put(at);
+        still = time;
+        chase();
+      }
+      here = at;
+      if (calm()) {
+        if (pet.x !== at.x) pet.x = at.x;
+        if (at.name === 'sheet') Object.assign(pet, { clip: true, perch: true, h: pet.peek });
+        pet.wake();
+      } else if (!playing && !entering && !pet.busy && Math.abs(pet.x - at.x) > 1.5) {
+        // The bar says where it will end up, so one walk does; elsewhere it is waited for.
+        if (at.name === 'bar' || time - still > 100) pet.now(...pet.go(at.x));
+        else chase();
+      }
+      if (!playing && !entering && moodOf() !== felt) settle();
+      return;
+    }
+    // A page slides over, and it comes out there only once the page has come to rest.
+    if (at.page) {
+      const now = JSON.stringify([at.page.getBoundingClientRect().left, Math.round(at.x), Math.round(at.y)]);
+      if (now !== resting) {
+        resting = now;
+        still = time;
+      }
+      if (time - still < 130) return chase();
+    }
+    // In sight on the home screen, it goes down behind the bar before it turns up elsewhere.
+    const seen = here?.host && holder.isConnected && !at.page && ['bar', 'cap'].includes(here.name) && at.name !== 'cap';
+    if (seen && !calm()) {
+      ducking = time + 150;
+      entering = false;
+      playing = 0;
+      pet.now(...pet.duck());
+      here = { ...here, host: null };
+      return chase();
+    }
+    enter(at);
+    chase();
+  }
+
+  // ---- time
+
+  function each(dt) {
+    safe(() => {
+      if (!ready) {
+        if (view.page?.period) ready = (waited += dt) >= 0.9;
+        return;
+      }
+      idle += dt;
+      due -= dt;
+      if (due <= 0) {
+        due = 0.25;
+        follow();
+      }
+      if (watched) {
+        const a = watched.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        const dx = a.left - b.left - 32;
+        const dy = a.top - b.top - 32;
+        const far = Math.hypot(dx, dy) || 1;
+        pet.lookAt = [(dx / far) * 3.5, (dy / far) * 4];
+      }
+      if (idle > DOZE && pet.mood === 'fine' && !pet.busy && !playing && !entering && (here?.name === 'bar' || here?.name === 'cap')) {
+        if (calm()) nod();
+        else pet.now(...pet.yawn(), pet.do(nod));
+      }
+    });
+  }
+
+  // ---- scenes and tricks
+
+  function run() {
+    const scene = pending;
+    pending = null;
+    if (calm()) return settle();
+    const turn = (playing = ++turns);
+    idle = 0;
+    const over = pet.do(() => {
+      if (playing !== turn) return;
+      playing = 0;
+      settle();
+      chase();
+    });
+    safe(() => pet.now(...scene(pet), over));
+  }
+
+  // Plays a scene, given as what makes its acts, once the piggy has come in.
+  function play(scene) {
+    pending = scene;
+    if (here && !entering) safe(run);
+  }
+
+  // Each tap brings another of its tricks.
+  let taps = 0;
+  holder.addEventListener('click', (e) => {
+    e.stopPropagation();
+    safe(() => {
+      idle = 0;
+      if (playing || entering || !here || calm()) return;
+      if (here.name === 'sheet') {
+        pet.now(
+          pet.do(() => {
+            pet.face = 'happy';
+            pet.heart(0);
+          }),
+          pet.wait(0.8),
+          pet.wait(0.05, null),
+        );
+        return;
+      }
+      if (pet.mood === 'sleep') return void pet.now(...rouse());
+      const tricks = [() => pet.love(), () => pet.flip(), () => pet.wiggle(1), () => pet.sneeze(), () => pet.dance(), () => pet.wave()];
+      pet.mood = moodOf() === 'flat' ? 'flat' : 'fine';
+      pet.now(...tricks[taps++ % tricks.length](), pet.wait(0.15), pet.do(settle));
+    });
+  });
+
+  // Stroked, it melts; and it watches a pointer that comes near.
+  let stroke = 0;
+  let lastX = null;
+  let gaze = 0;
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !here || playing || entering || pet.mood !== 'fine' || calm()) return;
+    const b = box.getBoundingClientRect();
+    const dx = e.clientX - b.left - 32;
+    const dy = e.clientY - b.top - 32;
+    const far = Math.hypot(dx, dy) || 1;
+    if (far < 26) {
+      stroke += Math.abs(e.clientX - (lastX ?? e.clientX));
+      if (stroke > 90 && !pet.busy && here.name !== 'sheet') {
+        stroke = 0;
+        idle = 0;
+        pet.now(...pet.love(), pet.do(settle));
+      }
+    } else stroke = 0;
+    lastX = e.clientX;
+    clearTimeout(gaze);
+    if (pet.busy || here.name === 'sheet') return;
+    const turn = Math.min(3.5, far / 14) / far;
+    pet.lookAt = far < 170 ? [dx * turn, dy * turn] : [0, 0];
+    pet.wake();
+    gaze = setTimeout(() => {
+      if (!pet.busy) pet.lookAt = [0, 0];
+    }, 1500);
+  });
+
+  // Any touch wakes it, and it glances at where the page was touched.
+  addEventListener(
+    'pointerdown',
+    (e) => {
+      safe(() => {
+        idle = 0;
+        if (holder.contains(e.target) || playing || entering || pet.busy || !here || here.name === 'sheet' || calm()) return;
+        if (pet.mood === 'sleep') {
+          if (moodOf() !== 'sleep') pet.now(...rouse());
+          return;
+        }
+        const b = box.getBoundingClientRect();
+        const dx = e.clientX - b.left - 32;
+        const dy = e.clientY - b.top - 30;
+        const far = Math.hypot(dx, dy) || 1;
+        pet.then(pet.wait(0.7, null, [(dx / far) * 3.5, (dy / far) * 3.5]), pet.wait(0.1, null, [0, 0]));
+      });
+    },
+    true,
+  );
+  addEventListener('keydown', () => (idle = 0), true);
+
+  // ---- coins
+
+  // Its slot, or a point, or the middle of an element, all measured in the app.
+  function point(of) {
+    if (Array.isArray(of)) return of;
+    const outer = app.getBoundingClientRect();
+    const inner = (of === 'slot' ? box : of).getBoundingClientRect();
+    if (of === 'slot') return [inner.left - outer.left + 32, inner.top - outer.top + 17];
+    return [inner.left - outer.left + inner.width / 2, inner.top - outer.top + inner.height / 2];
+  }
+
+  // One coin thrown from one thing to another, turning, under gravity. With stare, the piggy watches it.
+  function toss(from, to, { up = 70, stare = false } = {}) {
+    if (calm()) return Promise.resolve();
+    const [x0, y0] = point(from);
+    const [x1, y1] = point(to);
+    const dy = y1 - y0;
+    const g = 1500;
+    const rise = Math.max(up, up - dy);
+    const time = Math.sqrt((2 * rise) / g) + Math.sqrt((2 * (rise + dy)) / g);
+    const speed = Math.sqrt(2 * g * rise);
+    const coin = h('i.petcoin', coinArt());
+    app.append(coin);
+    if (stare) watched = coin;
+    const frames = Array.from({ length: 29 }, (_, i) => {
+      const t = (i / 28) * time;
+      const x = x0 + ((x1 - x0) * i) / 28 - 8.5;
+      const y = y0 - speed * t + (g * t * t) / 2 - 8.5;
+      return { transform: `translate(${x}px,${y}px) scaleX(${Math.max(0.14, Math.abs(Math.cos(t * 13))).toFixed(3)})` };
+    });
+    const gone = () => {
+      coin.remove();
+      if (watched === coin) watched = null;
+    };
+    return coin.animate(frames, { duration: time * 1000, fill: 'both' }).finished.then(gone, gone);
+  }
+
+  // Coins into its slot, one after the other. from(i) says where each starts; each(i) is told as it lands.
+  const feed = (from, count, each) =>
+    Array.from({ length: count }, (_, i) =>
+      wait(i * 135)
+        .then(() => toss(from(i), 'slot', { up: 60, stare: i === 0 }))
+        .then(() => {
+          pet.gulp();
+          each?.(i);
+        }),
+    );
+
+  // The coin it gives up lands on the purchase in the list.
+  function spit(row) {
+    if (calm()) return Promise.resolve();
+    return toss('slot', $('.sum', row) || row, { up: 34, stare: true }).then(() => {
+      row.animate([{ background: 'var(--tint)' }, { background: 'transparent' }], { duration: 1100 });
+    });
+  }
+
+  budget.piggy = {
+    pet,
+    play,
+    // Something under it may have moved.
+    moved: () =>
+      safe(() => {
+        if (!ready) return;
+        chase();
+        pet.wake();
+      }),
+    get at() {
+      return here?.name;
+    },
+    coins: { toss, feed, spit },
+  };
+  pet.start(each);
+}

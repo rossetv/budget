@@ -493,7 +493,8 @@
   function scrolled() {
     const p = wide() ? 0 : Math.min(1, Math.max(0, home.scrollTop / collapse));
     vars(cap, { '--p': p.toFixed(4) });
-    cap.classList.toggle('tight', p >= 1);
+    const was = cap.classList.contains('tight');
+    if (cap.classList.toggle('tight', p >= 1) !== was) window.budget?.piggy?.moved();
   }
   function fit() {
     collapse = Math.max(1, hero.offsetHeight - 28 - BAR);
@@ -638,6 +639,7 @@
     if (!still && Math.abs(moved) > 1 && !wide()) {
       move(paper, [{ transform: `translateY(${moved}px)` }, { transform: 'none' }], { duration: 550 });
     }
+    budget.piggy?.moved();
   }
 
   function sayAge(still) {
@@ -754,11 +756,11 @@
         notice.insertBefore(wrap, after);
         if (!still) {
           wrap.hidden = true;
-          fold(wrap, true);
+          fold(wrap, true).then(() => budget.piggy?.moved());
         }
       } else {
         reword(wrap.firstChild, box);
-        if (wrap.inert) fold(wrap, true);
+        if (wrap.inert) fold(wrap, true).then(() => budget.piggy?.moved());
       }
       after = wrap;
     }

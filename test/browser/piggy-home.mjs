@@ -1,2 +1,234 @@
-// Where the piggy lives on the home screen and the pages.
-export default async function piggyHome() {}
+// Where the piggy lives on the home screen and the pages. Its clock is stepped by hand where that will do, so
+// that nothing here waits for a whole play or for half a minute.
+
+// In the page: the piggy's state, its box's edges, time passed at once, and what it stands in front of.
+const HELPERS = `
+  window.pig_ = () => {
+    const { pet, at } = budget.piggy;
+    return { at, x: pet.x, h: pet.h, busy: pet.busy, mood: pet.mood, night: pet.night, n: document.querySelectorAll('.pet').length };
+  };
+  // Long enough for its entrance, or whatever else it is doing, to be over.
+  window.pass_ = () => {
+    const { pet } = budget.piggy;
+    pet.each(1);
+    pet.each(0.3);
+    for (let i = 0; i < 300 && pet.busy; i++) pet.tick(0.034);
+    return true;
+  };
+  window.body_ = () => document.querySelector('.pet').shadowRoot.querySelector('[data-p=root]').getBoundingClientRect();
+  // Every piece of text on show that the standing piggy lies over.
+  window.covered_ = () => {
+    const a = body_();
+    const found = [];
+    const walk = document.createTreeWalker(document.querySelector('#app'), NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const el = node.parentElement;
+      if (!node.data.trim() || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const b of range.getClientRects()) {
+        const left = Math.max(a.left, b.left), right = Math.min(a.right, b.right);
+        const top = Math.max(a.top, b.top), bottom = Math.min(a.bottom, b.bottom);
+        if (right - left < 1 || bottom - top < 1) continue;
+        // Only what would be seen there without it: not a digit rolled out of sight, nor what lies under a card.
+        const seen = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2).find((e) => !e.matches('.pet'));
+        if (seen && el.contains(seen)) found.push(node.data);
+      }
+    }
+    return found;
+  };
+  // Frames it spends off the ground without moving.
+  window.hung_ = { run: 0, worst: 0 };
+  let before_ = 0;
+  const watch_ = () => {
+    requestAnimationFrame(watch_);
+    const { h } = budget.piggy.pet;
+    hung_.run = h > 0.5 && Math.abs(h - before_) < 0.03 ? hung_.run + 1 : 0;
+    hung_.worst = Math.max(hung_.worst, hung_.run);
+    before_ = h;
+  };
+  requestAnimationFrame(watch_);
+`;
+
+// Where its feet should be on the screen: a little inside the end of the filled part of the bar.
+const BAR_END = `Math.max(...[...document.querySelectorAll('.foot .bar i')].filter((i) => i.offsetWidth > 0)
+  .map((i) => i.getBoundingClientRect().right)) - 11`;
+const AT_END = `budget.piggy.at === 'bar' && !budget.piggy.pet.busy &&
+  Math.abs(document.querySelector('.pet').getBoundingClientRect().left + budget.piggy.pet.x - (${BAR_END})) < 2`;
+
+export default async function piggyHome(helpers) {
+  const { withState, check, open, phone, finished, fits, expect, quoted } = helpers;
+
+  // A page with the piggy come in and standing.
+  async function standing(dev, size = phone, before) {
+    const page = await open(dev.address, size, false, before);
+    await page.settled();
+    await page.run(HELPERS);
+    await page.run('pass_()');
+    return page;
+  }
+
+  // Waits until it stands in the place, then says what is wrong with there being one piggy in it.
+  async function stands(page, at, host) {
+    await page.until(`(pass_(), budget.piggy.at === ${quoted(at)} && !budget.piggy.pet.busy)`, `the piggy at ${at}`);
+    const state = await page.run('pig_()');
+    expect(state.n === 1, `there are ${state.n} piggies at ${at}`);
+    expect(await page.run(`!!document.querySelector(${quoted(host)}).querySelector('.pet')`), `it is not in ${host} at ${at}`);
+  }
+
+  // The figures as they are, changed, and drawn as a fresh answer.
+  const figures = (page, change) =>
+    page.run(`(() => { const next = JSON.parse(JSON.stringify(budget.view.page)); const n = next.period.now; ${change}; budget.apply(next); })()`);
+
+  await withState('goals-usual', '', async (dev) => {
+    await check('piggy-home it comes in without widening the page, and follows the end of what is left', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(HELPERS);
+      const widest = await page.run(`(() => {
+        const { pet } = budget.piggy;
+        pet.each(1);
+        pet.each(0.3);
+        let widest = 0;
+        for (let i = 0; i < 300 && pet.busy; i++) {
+          pet.tick(0.034);
+          widest = Math.max(widest, document.documentElement.scrollWidth - innerWidth, budget.home.scrollWidth - budget.home.clientWidth);
+        }
+        return widest;
+      })()`);
+      expect(widest <= 0, `coming in made the page ${widest} pixels wider`);
+      await page.until(`(pass_(), ${AT_END})`, 'the piggy at the end of the bar');
+      const first = await page.run('pig_().x');
+      await figures(page, 'next.period.spent += n.budgetLeft / 2; n.balance -= n.budgetLeft / 2; n.budgetLeft /= 2');
+      await page.until(`(pass_(), budget.piggy.pet.x < ${first} - 5 && ${AT_END})`, 'the piggy at the new end of the bar');
+      expect(await page.run(`document.querySelector('.pet').getAttribute('aria-hidden') === 'true'`), 'a screen reader is told of it');
+      const stops = `document.querySelector('.pet').shadowRoot.querySelectorAll('button, a, input, [tabindex]').length`;
+      expect((await page.run(stops)) === 0, 'it takes a tab stop');
+      // The square around it lets the pointer through; its own shape takes it.
+      const hits = await page.run(`(() => {
+        const a = body_();
+        const b = document.querySelector('.pet').shadowRoot.querySelector('svg').getBoundingClientRect();
+        const is = (x, y) => document.elementFromPoint(x, y) === document.querySelector('.pet');
+        return [is(b.left + 2, b.top + 2), is(b.right - 2, b.top + 2), is(a.left + a.width / 2, a.top + a.height / 2)];
+      })()`);
+      expect(quoted(hits) === quoted([false, false, true]), `the pointer reaches ${quoted(hits)}`);
+      await fits(page);
+      await finished(page);
+    });
+
+    await check('piggy-home there is one piggy, landed, wherever the person goes, however fast', async () => {
+      const page = await standing(dev);
+      await page.run('budget.home.scrollTo(0, 600)');
+      await stands(page, 'cap', '.cap');
+      await page.run('budget.home.scrollTo(0, 0)');
+      await stands(page, 'bar', '.foot');
+      await page.run(`document.querySelector('.buy').click()`);
+      await stands(page, 'sheet', '#sheet .panel');
+      await page.run(`document.querySelector('#sheet .shut').click()`);
+      await stands(page, 'bar', '.foot');
+      // Closed again while it is still climbing up.
+      await page.run(`new Promise((done) => {
+        document.querySelector('.buy').click();
+        setTimeout(() => { document.querySelector('#sheet .shut').click(); done(); }, 200);
+      })`);
+      await stands(page, 'bar', '.foot');
+      await page.until(`document.querySelector('#sheet').hidden`, 'the sheet gone');
+      for (const [name, host] of [['goals', '.gl-figures'], ['trends', '.ip-bars']]) {
+        await page.run(`budget.push(${quoted(name)})`);
+        await stands(page, name, host);
+        await page.run('budget.pop()');
+        await stands(page, 'bar', '.foot');
+      }
+      // A page pushed while it is in mid-jump, and popped at once.
+      await page.run(`void budget.piggy.pet.now(...budget.piggy.pet.leap(0, 40))`);
+      await page.until('budget.piggy.pet.h > 10', 'the piggy in the air');
+      await page.run(`budget.push('goals')`);
+      await stands(page, 'goals', '.gl-figures');
+      await page.run('budget.pop()');
+      await stands(page, 'bar', '.foot');
+      await page.until(AT_END, 'the piggy back at the end of the bar');
+      const end = await page.run('pig_()');
+      expect(end.h === 0, `it is left ${end.h} off the ground`);
+      expect((await page.run('hung_.worst')) < 10, 'it hung in the air');
+      await finished(page);
+    });
+
+    await check('piggy-home it wears the mood of the figures, sleeps when left alone and wakes to a touch', async () => {
+      const page = await standing(dev);
+      await page.run('budget.piggy.pet.each(29), pass_()');
+      let state = await page.run('pig_()');
+      expect(state.mood === 'sleep', `left alone by day it is ${state.mood}`);
+      await page.run(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 500 })), pass_()`);
+      state = await page.run('pig_()');
+      expect(state.mood === 'fine', `touched, it is ${state.mood}`);
+      await page.run('Date.prototype.getHours = () => 23, budget.piggy.pet.each(29), pass_()');
+      state = await page.run('pig_()');
+      expect(state.mood === 'sleep' && state.night, 'at night it sleeps without its nightcap');
+      for (const [kind, mood] of [['runs-out', 'worry'], ['spent', 'flat']]) {
+        await figures(page, `n.pace = { ...n.pace, kind: ${quoted(kind)}, runsOut: next.period.last, daysBefore: 1 }`);
+        await page.until(`(pass_(), budget.piggy.pet.mood === ${quoted(mood)})`, `the piggy ${mood}`);
+      }
+      await finished(page);
+    });
+
+    await check('piggy-home standing, it covers no word at 320 and 390, on the bar or in the small header', async () => {
+      for (const width of [320, 390]) {
+        const page = await standing(dev, { width, height: 700 });
+        await figures(page, 'n.balance = -123456789');
+        await page.until(`(pass_(), ${AT_END})`, 'the piggy at the end of the bar');
+        let under = await page.run('covered_()');
+        expect(!under.length, `on the bar at ${width} it covers ${quoted(under)}`);
+        await page.run('budget.home.scrollTo(0, 600)');
+        await page.until(`(pass_(), budget.piggy.pet.busy === false && budget.home.querySelector('.cap.tight') !== null)`, 'the small header');
+        // Where there is no room beside the figures, it is not there at all.
+        if (await page.run('!!budget.piggy.at')) {
+          await stands(page, 'cap', '.cap');
+          // The list runs under the header, so only the header's own words count.
+          under = await page.run(`covered_().filter((text) => document.querySelector('.cap').textContent.includes(text))`);
+          expect(!under.length, `in the header at ${width} it covers ${quoted(under)}`);
+        }
+        await finished(page);
+      }
+    });
+
+    await check('piggy-home at an earlier period it stands content at the end of what was spent', async () => {
+      const page = await standing(dev);
+      await figures(page, `n.pace = { ...n.pace, kind: 'spent' }`);
+      await page.run('budget.turn(1)');
+      await page.until(`!!budget.periodAt(1)`, 'the earlier period');
+      await page.until(`(pass_(), budget.piggy.pet.mood === 'fine' && (!budget.piggy.at || (${AT_END})))`, 'the piggy at the end of what was spent');
+      expect((await page.run('!!budget.piggy.at')) === (await page.run(`!budget.home.querySelector('.foot').hidden`)), 'there is a piggy without a bar');
+      await finished(page);
+    });
+
+    await check('piggy-home with motion turned down it stands still in its places', async () => {
+      const calm = (page) =>
+        page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const page = await standing(dev, phone, calm);
+      await page.until(AT_END, 'the piggy at the end of the bar');
+      await figures(page, 'n.budgetLeft /= 2; n.pace = { ...n.pace, kind: "spent" }');
+      await page.until(`(pass_(), ${AT_END} && budget.piggy.pet.mood === 'flat')`, 'the piggy lying at the new end');
+      await page.run(`document.querySelector('.pet').click()`);
+      await page.run(`document.querySelector('.buy').click()`);
+      await page.until(`budget.piggy.at === 'sheet'`, 'the piggy on the sheet');
+      const state = await page.run('pig_()');
+      expect(!state.busy && state.h < 0, `on the sheet it is ${quoted(state)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('disconnected-admin', '', async (dev) => {
+    await check('piggy-home it sleeps on the card that asks to reconnect, and leaves it as the card folds away', async () => {
+      const page = await standing(dev);
+      await stands(page, 'notice', '.notice');
+      expect((await page.run('pig_().mood')) === 'sleep', 'it is awake on the card');
+      const under = await page.run('covered_()');
+      expect(!under.length, `on the card it covers ${quoted(under)}`);
+      await figures(page, `next.state = 'live'; next.access = []`);
+      await page.until(`budget.piggy.at === 'bar'`, 'the piggy off the folding card');
+      expect((await page.run('pig_().n')) === 1, 'there is more than one piggy');
+      await stands(page, 'bar', '.foot');
+      await finished(page);
+    });
+  });
+}
