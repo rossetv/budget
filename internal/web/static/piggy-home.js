@@ -502,6 +502,10 @@
     get at() {
       return here?.name;
     },
+    // Still on its way in, when a scene has to wait for it.
+    get entering() {
+      return entering;
+    },
     // Where it belongs in that place, which new figures move.
     get x() {
       return here?.x;
