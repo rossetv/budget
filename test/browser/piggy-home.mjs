@@ -20,6 +20,8 @@ const HELPERS = `
   window.covered_ = () => {
     const a = body_();
     const found = [];
+    // Text that lets the pointer through cannot be asked for by a point.
+    for (const el of document.querySelectorAll('.gl-figures')) el.style.pointerEvents = 'auto';
     const walk = document.createTreeWalker(document.querySelector('#app'), NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const el = node.parentElement;
@@ -136,6 +138,24 @@ export default async function piggyHome(helpers) {
       for (const [name, host] of [['goals', '.gl-figures'], ['trends', '.ip-bars']]) {
         await page.run(`budget.push(${quoted(name)})`);
         await stands(page, name, host);
+        // Once the page has come to rest, and the bar or column it stands on with it.
+        await page.until(`(pass_(), !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity) && !budget.piggy.pet.busy)`, `${name} at rest`);
+        await page.until(`(pass_(), !covered_().length)`, `the piggy clear of the words on ${name}`);
+        // A column as tall as the chart must still leave the heading above it clear.
+        if (name === 'trends') {
+          // Under the figure at the heading's end, the last column is the one that could reach it.
+          await page.run(`(() => {
+            const last = top_().querySelector('.ip-cols').lastElementChild;
+            top_().querySelector('.ip-bar.ip-current').classList.remove('ip-current');
+            last.classList.add('ip-current');
+            last.style.setProperty('--b', '132px');
+            budget.piggy.moved();
+          })()`);
+          const over = `body_().right > top_().querySelector('.ip-current.ip-bar').getBoundingClientRect().right`;
+          await page.until(`(pass_(), !budget.piggy.pet.busy && ${over})`, 'the piggy on the tall column');
+          const under = await page.run('covered_()');
+          expect(!under.length, `on a tall column it covers ${quoted(under)}`);
+        }
         await page.run('budget.pop()');
         await stands(page, 'bar', '.foot');
       }

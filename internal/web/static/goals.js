@@ -697,6 +697,7 @@
     }
     // Measured before a scroll under way has moved anything.
     if (was.size) glide(was);
+    budget.piggy?.moved();
   }
 
   const loading = () =>
