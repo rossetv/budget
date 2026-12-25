@@ -172,6 +172,26 @@ export default async function piggyMoney(helpers) {
       await finished(page);
     });
 
+    await check('piggy-money a pending purchase left behind in the old week takes no coin from the new one', async () => {
+      const page = await standing(dev);
+      await answer(page, `spend_(period, { pending: true, name: 'Cafe', amount: 300 })`);
+      await page.run('play_()');
+      await coins(page);
+      await rests(page);
+      await answer(page, `
+        const model = period.days.flatMap((d) => d.purchases).find((p) => p.name === 'Cafe');
+        period.first = period.next;
+        period.next = kit.addDays(period.first, 7);
+        period.last = kit.addDays(period.first, 6);
+        period.days = [{ date: period.first, total: 450,
+          purchases: [{ ...model, id: 'again', date: period.first, amount: 450, pending: false }] }];
+      `);
+      await page.run('play_()');
+      const thrown = await coins(page);
+      expect(thrown.length === 1 && thrown[0].toRow?.includes('Cafe'), `the new week's purchase threw ${quoted(thrown)}`);
+      await finished(page);
+    });
+
     await check('piggy-money a new row is unseen until its coin lands, and a redraw meanwhile does not show it', async () => {
       const page = await standing(dev);
       // Read and looked at in one go, before any of the piggy's clock has run.

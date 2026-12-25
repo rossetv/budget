@@ -1342,7 +1342,8 @@
     const stillIds = new Set(rows(fresh).map((p) => p.id));
     const stillKeys = new Set(keysOf(fresh));
     for (const was of rows(old)) {
-      if (!was.pending || stillIds.has(was.id) || stillKeys.has(keys.get(was))) continue;
+      // One from before a new period is gone with its period, and its booking is not looked for.
+      if (!was.pending || was.date < fresh.first || stillIds.has(was.id) || stillKeys.has(keys.get(was))) continue;
       // The oldest that could be it, as the list has the newest first and a booking is rarely the newer.
       const booked = added.findLastIndex(
         (p) => p.as === was.as && p.topUp === was.topUp && (p.name === was.name || p.amount === was.amount),
