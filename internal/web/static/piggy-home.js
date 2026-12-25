@@ -26,6 +26,7 @@
   let waited = 0;
   let entering = false;
   let met = false; // whether it has come in once
+  let greeted = false; // whether it has come onto the card that asks to reconnect, for as long as that is asked
   let playing = 0; // the scene under way
   let turns = 0;
   let pending = null; // a scene that waits for it to have come in
@@ -241,6 +242,17 @@
       pet.paint();
       return;
     }
+    if (at.name === 'notice') {
+      // Seen there once, it is simply there again, asleep.
+      if (greeted) {
+        entering = false;
+        pet.now();
+        settle();
+        pet.hold();
+        return;
+      }
+      greeted = true;
+    }
     const done = pet.do(() => arrived(false));
     const comeIn = (...acts) => {
       pet.now(...acts);
@@ -286,6 +298,7 @@
     const hidden = covered();
     if (pet.covered && !hidden) pet.wake();
     pet.covered = hidden;
+    if (view.page && view.page.state !== 'disconnected') greeted = false;
     if (time < ducking) {
       chase();
       return false;

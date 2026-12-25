@@ -635,10 +635,23 @@ export default async function piggyHome(helpers) {
       expect((await page.run('pig_().mood')) === 'sleep', 'it is awake on the card');
       const under = await page.run('covered_()');
       expect(!under.length, `on the card it covers ${quoted(under)}`);
+      // Scrolled away and back, it is there asleep as it was left, with no second entrance.
+      await page.run('budget.home.scrollTo(0, 600)');
+      await stands(page, 'cap', '.cap');
+      const inCard = `!!document.querySelector('.pet').closest('.notice')`;
+      await page.run('budget.home.scrollTo(0, 0)');
+      const back = await page.until(`${inCard} && [budget.piggy.pet.busy, budget.piggy.pet.mood, budget.piggy.pet.face]`, 'it back on the card');
+      expect(quoted(back) === quoted([false, 'sleep', null]), `back on the card it is ${quoted(back)}`);
+      await page.run('window.access_ = budget.view.page.access');
       await figures(page, `next.state = 'live'; next.access = []`);
       await page.until(`budget.piggy.at === 'bar'`, 'the piggy off the folding card');
       expect((await page.run('pig_().n')) === 1, 'there is more than one piggy');
       await stands(page, 'bar', '.foot');
+      // Asked to reconnect anew, the card is greeted as a new one.
+      await figures(page, `next.state = 'disconnected'; next.access = window.access_`);
+      await page.until(inCard, 'it on the new card');
+      expect(await page.run('budget.piggy.pet.busy'), 'it did not come onto the new card');
+      await stands(page, 'notice', '.notice');
       await finished(page);
     });
   });
