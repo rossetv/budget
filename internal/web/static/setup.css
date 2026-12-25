@@ -313,6 +313,22 @@ input[type='text'].typed {
 .brand p.wrong:empty {
   display: none;
 }
+/* the icon beside the name; the ring keeps its blue apart from the screen's */
+.logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  font:
+    600 28px var(--head);
+}
+.logo img {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  box-shadow: 0 0 0 1px rgb(255 255 255/0.35);
+}
 .brand .full h1 {
   font-size: 30px;
   line-height: 1.14;

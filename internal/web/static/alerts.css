@@ -62,14 +62,9 @@
 }
 .alerts-icon {
   flex: none;
-  display: grid;
-  place-items: center;
   width: 36px;
   height: 36px;
   border-radius: 9px;
-  background: #1d3fd1;
-  color: #fff;
-  font-weight: 700;
 }
 .alerts-note {
   flex: 1;
