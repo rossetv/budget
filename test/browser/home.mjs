@@ -27,6 +27,9 @@ export default async function home(helpers) {
       await page.run(`document.querySelector('#sheet .shut').focus()`);
       await holdKey(page, 'Enter', 1500);
       expect(!(await sheetOpen(page)), 'the purchase closed is open again');
+      await openNewestPurchaseSheet(page, 'City Trams');
+      const pulls = await page.run(`(document.querySelector('#sheet .shut').click(), [budget.canPull(), document.getElementById('sheet').hidden])`);
+      expect(quoted(pulls) === quoted([true, false]), `as the sheet closes, [a pull is taken, the sheet is gone] is ${quoted(pulls)}`);
       await finished(page);
     });
   });

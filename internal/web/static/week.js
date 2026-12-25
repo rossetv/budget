@@ -1713,7 +1713,8 @@
   }
   const canPull = () =>
     !budget.stack.length &&
-    budget.sheet.hidden &&
+    // A sheet on its way out leaves the page already usable.
+    (budget.sheet.hidden || !$('.panel:not([data-leaving])', budget.sheet)) &&
     !view.busy &&
     !view.ago &&
     (view.page?.state === 'live' ||
