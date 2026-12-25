@@ -202,6 +202,8 @@
       Object.assign(this, {
         // where it is and how it is
         x: 0, h: 0, up: 0, vx: 0, vh: 0, t: 0, head: 0, full: 0.6, mood: 'fine', face: null, clip: false, perch: false, night: false,
+        // set while something lies over it
+        covered: false,
         // squash, turn of the head, plumpness, ears' lean and lift, tail, nose, nightcap's bobble, lying down
         S: at(), T: at(), F: at(0.6), E: at(), EV: at(), W: at(), N: at(), P: at(), H: at(),
         L: { x: 0, y: 0 },
@@ -275,7 +277,7 @@
       }
       // A fidget that is not being counted down would otherwise stay due, and every frame be asked for.
       const due = this.idles && !calm() ? this.fidget : AMBIENT;
-      const rest = Math.max(0, Math.min(AMBIENT, this.blink, due));
+      const rest = this.unseen ? 0.25 : Math.max(0, Math.min(AMBIENT, this.blink, due));
       this.timer = setTimeout(() => {
         this.timer = 0;
         this.frame = requestAnimationFrame(this.step);
@@ -311,6 +313,11 @@
 
     get busy() {
       return !!this.act || this.queue.length > 0;
+    }
+
+    // Nothing of it can be seen, and nothing it was sent to do is under way.
+    get unseen() {
+      return this.covered && !this.busy && this.bits.length === 0;
     }
 
     get idles() {
@@ -799,6 +806,10 @@
 
     // Moves everything on by dt seconds, and draws it: at every step while something moves, less often while not.
     tick(dt) {
+      if (this.unseen) {
+        this.moved = false;
+        return;
+      }
       if (calm()) return this.hold();
       dt = clamp(dt, 0.001, 0.034);
       this.t += dt;

@@ -371,6 +371,43 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home under a page or a sheet it is not drawn, and is again once that goes', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => {
+        const { pet } = budget.piggy;
+        const paint = pet.paint.bind(pet);
+        window.drawn_ = 0;
+        pet.paint = () => { drawn_++; paint(); };
+      })()`);
+      // Two seconds of standing there, looked for and stepped.
+      const drawn = () =>
+        page.run(`(() => {
+          const { pet } = budget.piggy;
+          pet.each(0.3);
+          const from = drawn_;
+          for (let i = 0; i < 60; i++) pet.tick(0.034);
+          return drawn_ - from;
+        })()`);
+      expect((await drawn()) > 10, 'it is not drawn on the bar');
+      for (const [open, shut] of [
+        [`budget.push('accounts')`, `budget.pop()`],
+        // A sheet with no place for it, as tall as the screen.
+        [`budget.raise([document.createElement('h2')])`, `budget.shut()`],
+      ]) {
+        await page.run(open);
+        await page.run(`document.querySelector('#sheet .panel')?.style.setProperty('height', '100%')`);
+        await page.until(`!document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity)`, 'it open');
+        const under = await drawn();
+        expect(under === 0, `after ${open} it is drawn ${under} times`);
+        // Nor does it ask for every frame: it looks a few times a second.
+        await page.until('!!budget.piggy.pet.timer && !budget.piggy.pet.moved', 'it to rest under there');
+        await page.run(shut);
+        await stands(page, 'bar', '.foot');
+        expect((await drawn()) > 10, `after ${shut} it is no longer drawn`);
+      }
+      await finished(page);
+    });
+
     await check('piggy-home standing, it covers no word at 320 and 390, on the bar or in the small header', async () => {
       for (const width of [320, 390]) {
         const page = await standing(dev, { width, height: 700 });

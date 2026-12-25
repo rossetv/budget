@@ -157,6 +157,18 @@
     pet.now();
   }
 
+  // Whether a page or a sheet hides where it stands. A page fills the app; a sheet only what is under its panel.
+  function covered() {
+    if (!holder.isConnected || budget.sheet.contains(holder)) return false;
+    const page = budget.stack.at(-1)?.el;
+    if (page && !page.contains(holder)) return true;
+    const panel = !budget.sheet.hidden && $('.panel:not([data-leaving])', budget.sheet);
+    if (!panel) return false;
+    const over = panel.getBoundingClientRect();
+    const its = box.getBoundingClientRect();
+    return over.left <= its.left && over.right >= its.right && over.top <= its.top && over.bottom >= its.bottom;
+  }
+
   // ---- moods
 
   const late = () => {
@@ -260,6 +272,9 @@
     if (!ready) return false;
     const time = performance.now();
     if (view.page?.period && !view.ago) pet.full = filled();
+    const hidden = covered();
+    if (pet.covered && !hidden) pet.wake();
+    pet.covered = hidden;
     if (time < ducking) {
       chase();
       return false;
