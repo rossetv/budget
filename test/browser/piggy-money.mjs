@@ -259,9 +259,9 @@ export default async function piggyMoney(helpers) {
       };
       const five = await found(5);
       expect(five.length === 5, `of five new rows ${five.length} wait for their coins`);
-      expect(five[4] <= 3000, `they may wait ${quoted(five)} ms`);
+      expect(five[4] <= 3500, `they may wait ${quoted(five)} ms`);
       const one = await found(1);
-      expect(one.length === 1 && one[0] <= 3000, `one alone may wait ${quoted(one)} ms`);
+      expect(one.length === 1 && one[0] <= 3500, `one alone may wait ${quoted(one)} ms`);
       await finished(page);
     });
 
@@ -273,7 +273,7 @@ export default async function piggyMoney(helpers) {
       expect(unseen.length === 2, `drawn, the unseen rows were ${quoted(unseen)}`);
       const longest = await page.run(`Math.max(...budget.pager.getAnimations({ subtree: true })
         .filter((a) => a.effect.target.matches('li')).map((a) => a.effect.getComputedTiming().endTime))`);
-      expect(longest <= 3000, `a row may stay unseen for ${longest} ms`);
+      expect(longest <= 3500, `a row may stay unseen for ${longest} ms`);
       unseen = await look(`period.days[0].purchases.at(-1).name = 'Renamed'`);
       expect(unseen.length === 2, `drawn again, the unseen rows were ${quoted(unseen)}`);
       // The coins are thrown, and each lands in its turn.

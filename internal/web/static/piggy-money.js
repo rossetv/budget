@@ -11,7 +11,7 @@
   // A row each, and no more: beyond that it would be a shower.
   const MOST = 5;
   // The longest a new row stays unseen, whatever becomes of its coin: the last of five is due well within it.
-  const HELD = 3000;
+  const HELD = 3500;
 
   let purchases = [];
   let refunds = [];
