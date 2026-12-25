@@ -227,14 +227,25 @@
     function draw() {
       const first = !list.querySelector('.limits-row');
       const parts = () => [body, ...list.children, ...(first ? card.children : [])];
-      budget.keepFocus([card, list], chosenRow, () => swap(parts, () => redraw(first)));
+      budget.keepFocus([card, list], chosenRow, () => {
+        swap(parts, () => redraw(first), card.closest('.deck-card'));
+        const offer = !!rowOf(sel);
+        // Folded only now, so that the card's edge has been sent to where it ends up.
+        if (!first && offer !== offered) {
+          removal.hidden = !offered;
+          fold(removal, offer);
+        }
+        offered = offer;
+      });
     }
 
     function redraw(first) {
       const held = removal.contains(document.activeElement);
       drawCard();
-      // Drawing the card again moves the button, which takes the focus from it.
-      if (held && rowOf(sel)) removal.firstElementChild.focus({ preventScroll: true });
+      // A fold still under way would be measured part way.
+      removal.getAnimations().forEach((motion) => motion.cancel());
+      removal.classList.remove('folding');
+      removal.hidden = !rowOf(sel);
       list.replaceChildren(
         h(
           '.limits-key',
@@ -246,14 +257,8 @@
         ...page.rows.map(drawRow),
         ...page.unset.map(drawUnset),
       );
-      const offer = !!rowOf(sel);
-      if (first) removal.hidden = !offer;
-      else if (offer !== offered) {
-        fold(removal, offer);
-        // What folds away takes no focus.
-        if (held && !offer) chosenRow().focus({ preventScroll: true });
-      }
-      offered = offer;
+      // Drawing the card again moves the button, which takes the focus from it; one going away passes it on.
+      if (held) (rowOf(sel) ? removal.firstElementChild : chosenRow()).focus({ preventScroll: true });
     }
 
     async function load() {

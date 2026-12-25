@@ -216,7 +216,7 @@
       };
       // Only what takes the place of the bones comes in moving; the card's heading stays as it was.
       if (shown) fill();
-      else kit.swap(() => [body, ...body.children, ...[...card.children].slice(1)], fill);
+      else kit.swap(() => [body, ...body.children, ...[...card.children].slice(1)], fill, card.closest('.deck-card'));
       shown = true;
       p.el.scrollTop = scrollTop;
       if (focused) body.querySelector(`[data-go="${focused}"]`)?.focus({ preventScroll: true });

@@ -297,15 +297,20 @@
   }
 
   // Lets change redraw parts of a page: what stays glides from where it stood, and what is new fades in. parts()
-  // gives them before and after; one drawn again is known by its data-key.
+  // gives them before and after; one drawn again is known by its data-key. A box that holds some of what changes,
+  // such as a card, has its lower edge travel to where it ends up, and what follows it goes along.
   const glides = new WeakMap();
-  function swap(parts, change) {
+  function swap(parts, change, box) {
     if (calm()) return change();
+    const tall = box?.getBoundingClientRect().height;
     const known = (el) => el.dataset.key ?? el;
     const stood = new Map(parts().map((el) => [known(el), el.getBoundingClientRect().top]));
     change();
     const now = parts();
-    for (const el of now) glides.get(el)?.cancel();
+    for (const el of [box, ...now]) glides.get(el)?.cancel();
+    const height = box?.getBoundingClientRect().height;
+    // Before the parts are measured, so that they are measured where the box's old height holds them.
+    if (Math.abs(height - tall) >= 1) glides.set(box, move(box, [{ height: `${tall}px` }, { height: `${height}px` }]));
     // All are measured before any is moved.
     const shifts = new Map(now.map((el) => [el, stood.get(known(el)) - el.getBoundingClientRect().top]));
     for (const [el, shift] of shifts) {

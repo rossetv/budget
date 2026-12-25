@@ -20,7 +20,7 @@ const HELD = `(() => {
 })()`;
 
 export default async function smooth({
-  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet,
+  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, failRequests,
 }) {
   async function start(dev) {
     const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
@@ -36,21 +36,31 @@ export default async function smooth({
   const release = 'window.release()';
 
   // Does `act`, then follows the top of a part frame by frame until `ready` has held for ten frames. Gives the
-  // largest step of one frame, and how far the part ends from where it began.
+  // largest step of one frame, and how far the part ends from where it began; the same of the blue card's lower
+  // edge, and how far the room under the card ever strayed from what it was.
   async function follow(page, part, act, ready) {
     await page.run(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
-    const most = await page.run(`new Promise((done, failed) => {
+    const [most, edge, gap] = await page.run(`new Promise((done, failed) => {
       const at = () => (${part}).getBoundingClientRect().top;
+      const low = () => top_().querySelector('.deck-card').getBoundingClientRect().bottom;
+      const room = () => top_().querySelector('.deck-body').getBoundingClientRect().top - low();
       let last = (window.began = at());
+      let lowest = (window.beganLow = low());
+      const stood = room();
       let most = 0;
+      let edge = 0;
+      let gap = 0;
       let after = 0;
       let frames = 0;
       const tick = () => {
         const now = at();
         most = Math.max(most, Math.abs(now - last));
         last = now;
+        edge = Math.max(edge, Math.abs(low() - lowest));
+        lowest = low();
+        gap = Math.max(gap, Math.abs(room() - stood));
         if (${ready}) after++;
-        if (after >= 10) done(most);
+        if (after >= 10) done([most, edge, gap]);
         else if (++frames > 900) failed(new Error('never ready'));
         else requestAnimationFrame(tick);
       };
@@ -59,11 +69,15 @@ export default async function smooth({
     })`);
     await rest(page);
     const way = await page.run(`Math.abs((${part}).getBoundingClientRect().top - window.began)`);
-    return { most, way };
+    const edgeWay = await page.run(`Math.abs(top_().querySelector('.deck-card').getBoundingClientRect().bottom - window.beganLow)`);
+    return { most, way, edge, edgeWay, gap };
   }
-  function even({ most, way }, what) {
+  function even({ most, way, edge, edgeWay, gap }, what) {
     expect(way > 25, `${what} moved only ${Math.round(way)}px, so nothing was tried`);
     expect(most < 20, `${what} jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
+    expect(edgeWay > 25, `the card under ${what} changed by only ${Math.round(edgeWay)}px, so nothing was tried`);
+    expect(edge < 20, `the card under ${what} jumped ${Math.round(edge)}px of ${Math.round(edgeWay)}px in one frame`);
+    expect(gap < 2, `the card and ${what} came ${Math.round(gap)}px apart or together`);
   }
   async function leftNothing(page, parts) {
     const left = await page.run(`[
@@ -89,7 +103,7 @@ export default async function smooth({
       await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.bones')`, 'the placeholder');
       await rest(page);
       even(await follow(page, body, release, `!!top_().querySelector('.acc-list')`), 'the body');
-      await leftNothing(page, '.deck-body, .deck-body > *, .deck-in > *');
+      await leftNothing(page, '.deck-card, .deck-body, .deck-body > *, .deck-in > *');
       await finished(page);
     });
   });
@@ -101,7 +115,7 @@ export default async function smooth({
     await rest(page);
     return page;
   }
-  const rows = '.deck-body > *, .limits-list > *, .limits-removal';
+  const rows = '.deck-card, .deck-body > *, .limits-list > *, .limits-removal';
 
   await withState('limits', 'alex', async (dev) => {
     await check('smooth: the Limits list comes in without a jump', async () => {
@@ -129,6 +143,25 @@ export default async function smooth({
       even(await follow(page, rowNamed(name), `${remove}.click()`, `!${remove}?.offsetHeight || !!${remove}.closest('[inert]')`), 'the row, as its limit is removed');
       expect(!(await page.run(offered)), 'the way to remove is still there');
       expect(await page.run(`document.activeElement === ${rowNamed(name)}`), 'the focus did not go to the category’s row');
+      await leftNothing(page, rows);
+      await finished(page);
+    });
+
+    await check('smooth: a Limits card that gains or loses a line moves its lower edge, also in mid-glide', async () => {
+      const page = await limits(dev);
+      await page.run(release);
+      await page.until(`!!top_().querySelector('.limits-row')`, 'the categories');
+      await rest(page);
+      const id = await page.run(`top_().querySelector('.limits-row[aria-pressed="true"]').dataset.key`);
+      await failRequests(page, 'PUT', `/api/limits/${id}`);
+      const raise = `top_().querySelector('.stepper button:last-child').click()`;
+      const refused = `!!top_().querySelector('.limits-wrong')`;
+      const key = `top_().querySelector('.limits-key')`;
+      even(await follow(page, key, raise, refused), 'the list, as the card says why');
+      await follow(page, key, raise, refused);
+      // Raised again, the note goes, and is back before the edge has arrived.
+      const again = await follow(page, key, raise, refused);
+      expect(again.edge < 20 && again.gap < 2, `in mid-glide the edge jumped ${Math.round(again.edge)}px, the room under it changed by ${Math.round(again.gap)}px`);
       await leftNothing(page, rows);
       await finished(page);
     });
