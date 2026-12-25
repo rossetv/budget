@@ -586,6 +586,22 @@ export default async function piggyHome(helpers) {
       }
     });
 
+    await check('piggy-home as the small header grows again it is out of it at once', async () => {
+      const page = await standing(dev);
+      await page.run('budget.home.scrollTo(0, 600)');
+      await stands(page, 'cap', '.cap');
+      // Looked at in the same breath as the header lets go of its small shape.
+      const [tight, inIt] = await page.run(`(() => {
+        budget.home.scrollTo(0, 0);
+        budget.home.dispatchEvent(new Event('scroll'));
+        budget.piggy.at;
+        return [!!budget.home.querySelector('.cap.tight'), !!budget.home.querySelector('.cap .pet')];
+      })()`);
+      expect(!tight && !inIt, `the header is ${tight ? 'still small' : 'growing'} and it is ${inIt ? 'still in it' : 'gone'}`);
+      await stands(page, 'bar', '.foot');
+      await finished(page);
+    });
+
     await check('piggy-home at an earlier period it stands content at the end of what was spent', async () => {
       const page = await standing(dev);
       await figures(page, `n.pace = { ...n.pace, kind: 'spent' }`);

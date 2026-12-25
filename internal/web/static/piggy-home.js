@@ -299,6 +299,8 @@
     if (pet.covered && !hidden) pet.wake();
     pet.covered = hidden;
     if (view.page && view.page.state !== 'disconnected') greeted = false;
+    // The header it stood in is growing again, so there is nothing to duck behind: it is gone at once.
+    if (here?.name === 'cap' && (wide() || !cap.classList.contains('tight'))) leave();
     if (time < ducking) {
       chase();
       return false;
