@@ -208,6 +208,14 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home it goes on after a scene whose act throws', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.piggy.play((pet) => [pet.do(() => { throw new Error('boom'); }), pet.wait(9)]), pass_()`);
+      await figures(page, 'next.period.spent += n.budgetLeft / 2; n.balance -= n.budgetLeft / 2; n.budgetLeft /= 2');
+      await page.until(`(pass_(), ${AT_END})`, 'the piggy at the new end of the bar');
+      await finished(page, ['boom']);
+    });
+
     await check('piggy-home standing, it covers no word at 320 and 390, on the bar or in the small header', async () => {
       for (const width of [320, 390]) {
         const page = await standing(dev, { width, height: 700 });

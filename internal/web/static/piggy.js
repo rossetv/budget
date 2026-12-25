@@ -829,21 +829,35 @@
       const h = this.h + this.up;
       let left = dt;
       for (let guard = 0; guard < 14 && this.busy; guard++) {
-        if (!this.act) {
-          const act = this.queue.shift();
-          this.act = { act, t: 0 };
-          act.on?.();
-          if (!this.act) continue;
+        try {
+          if (!this.act) {
+            const act = this.queue.shift();
+            this.act = { act, t: 0 };
+            act.on?.();
+            if (!this.act) continue;
+          }
+          const current = this.act;
+          current.t += left;
+          current.act.f?.(clamp(current.t / current.act.d, 0, 1));
+          if (current.t < current.act.d) break;
+          left = current.t - current.act.d;
+          if (this.act === current) this.act = null;
+        } catch (error) {
+          console.error(error);
+          this.drop();
         }
-        const current = this.act;
-        current.t += left;
-        current.act.f?.(clamp(current.t / current.act.d, 0, 1));
-        if (current.t < current.act.d) break;
-        left = current.t - current.act.d;
-        if (this.act === current) this.act = null;
       }
       this.vx = (this.x - x) / dt;
       this.vh = (this.h + this.up - h) / dt;
+    }
+
+    // After an act has failed: what was to come is dropped, and it stands on the ground again.
+    drop() {
+      this.act = null;
+      this.queue = [];
+      this.rest();
+      Object.assign(this, { up: 0, face: null, lookAt: [0, 0] });
+      if (!this.perch) Object.assign(this, { h: 0, vh: 0, clip: false });
     }
 
     get low() {

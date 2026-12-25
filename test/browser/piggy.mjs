@@ -55,6 +55,29 @@ export default async function piggy(helpers) {
       await finished(page);
     });
 
+    await check('piggy drops an act that throws, lands, and goes on', async () => {
+      const page = await withPiggy(dev);
+      for (const half of ['on', 'f']) {
+        const [h, up, busy, after, ran] = await page.run(`(() => {
+          ${PIG}
+          let after = false, ran = false;
+          p.now(...p.leap(0, 30), p.do(() => (after = true)));
+          for (let i = 0; i < 12; i++) p.tick(1 / 60);
+          p.next({ d: 1, ${half}: () => { throw new Error('boom'); } });
+          p.act = null;
+          p.tick(1 / 60);
+          const landed = [p.h, p.up, p.busy, after];
+          p.now(p.do(() => (ran = true)));
+          p.tick(1 / 60);
+          return [...landed, ran];
+        })()`);
+        expect(h === 0 && up === 0, `thrown by ${half}, it is left ${h} off the ground`);
+        expect(!busy && !after, `thrown by ${half}, what was queued stays: busy ${busy}, ran ${after}`);
+        expect(ran, `thrown by ${half}, it does nothing more`);
+      }
+      await finished(page, ['boom']);
+    });
+
     await check('piggy draws seldom while it only breathes, and at every step once anything moves', async () => {
       const page = await withPiggy(dev);
       const [still, moving, moves, blinking] = await page.run(`(() => {

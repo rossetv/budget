@@ -313,6 +313,12 @@
         if (view.page?.period) ready = (waited += dt) >= 0.9;
         return;
       }
+      // An act that failed takes with it the ones that would have said the scene or the entrance was over.
+      if (!pet.busy && entering) arrived(false);
+      else if (!pet.busy && playing) {
+        playing = 0;
+        settle();
+      }
       idle += dt;
       due -= dt;
       if (due <= 0) {
