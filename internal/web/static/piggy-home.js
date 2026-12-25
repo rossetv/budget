@@ -238,25 +238,32 @@
       settle();
       if (at.name === 'sheet') Object.assign(pet, { clip: true, perch: true, h: pet.peek });
       pending = null;
+      pet.paint();
       return;
     }
     const done = pet.do(() => arrived(false));
+    const comeIn = (...acts) => {
+      pet.now(...acts);
+      // The first act only puts it where it starts from: done at once, so that it is never seen standing there first.
+      acts[0].on();
+    };
     if (at.name === 'sheet') {
-      pet.now(...pet.hang(), pet.wait(0.35, null, [0, 0]), pet.wait(0.1, null, gazeAtRest()), done);
+      comeIn(...pet.hang(), pet.wait(0.35, null, [0, 0]), pet.wait(0.1, null, gazeAtRest()), done);
     } else if (at.name === 'notice') {
-      pet.now(...pet.lean(at.area[2], 1, at.x), pet.wait(0.5, null, [0, 0]), ...pet.yawn(), done);
+      comeIn(...pet.lean(at.area[2], 1, at.x), pet.wait(0.5, null, [0, 0]), ...pet.yawn(), done);
     } else if (at.name === 'bar' && first) {
       const foot = at.host.getBoundingClientRect();
       const edge = at.host.closest('.hero').getBoundingClientRect().right - foot.left;
       const walk = pet.do(() => pet.next(...pet.go(here.x), pet.do(() => arrived(true))));
-      pet.now(...pet.lean(edge, 1, $('.bar', at.host).clientWidth - HALF), walk);
+      comeIn(...pet.lean(edge, 1, $('.bar', at.host).clientWidth - HALF), walk);
     } else if (at.name === 'bar' || at.name === 'cap') {
       // From a page that has gone, it is here as if it had stayed.
       if (from === 'goals' || from === 'trends') {
         pet.now();
         arrived(false);
-      } else pet.now(...pet.rise(false), done);
-    } else pet.now(...pet.rise(true), done);
+      } else comeIn(...pet.rise(false), done);
+    } else comeIn(...pet.rise(true), done);
+    pet.paint();
   }
 
   // Looks every frame until the place has been still for a while.

@@ -326,6 +326,50 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home in a new place it is out of sight until it comes in', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(HELPERS);
+      // How it is drawn the moment it is put in another place, which is what the next picture shows.
+      await page.run(`(() => {
+        window.seen_ = [];
+        let last;
+        const see = () => {
+          const pet = document.querySelector('.pet');
+          if (!pet || pet.dataset.at === last) return;
+          last = pet.dataset.at;
+          const drawn = pet.shadowRoot;
+          const down = Number(/translate\\([^ ]+ ([^)]+)\\)/.exec(drawn.querySelector('[data-p=root]').getAttribute('transform'))?.[1]);
+          const behind = !!drawn.querySelector('[clip-path]') && down > 30;
+          // Round the edge, most of it is still past it.
+          const body = body_();
+          const beyond = body.left > pet.closest('.hero, .pet-room')?.getBoundingClientRect().right - body.width / 2;
+          seen_.push([last, behind || beyond]);
+        };
+        new MutationObserver(see).observe(document.body, { childList: true, subtree: true });
+      })()`);
+      // Waited for without passing time, which would have it come in before it is looked at.
+      const arrives = async (count, at, host) => {
+        await page.until(`seen_.length >= ${count}`, `the piggy moved to ${at}`);
+        await stands(page, at, host);
+      };
+      await arrives(1, 'bar', '.foot');
+      for (const [i, [go, at, host]] of [
+        [`document.querySelector('.buy').click()`, 'sheet', '#sheet .panel'],
+        [`document.querySelector('#sheet .shut').click()`, 'bar', '.foot'],
+        [`budget.home.scrollTo(0, 600)`, 'cap', '.cap'],
+        [`budget.home.scrollTo(0, 0)`, 'bar', '.foot'],
+        [`budget.push('goals')`, 'goals', '.gl-figures'],
+      ].entries()) {
+        await page.run(go);
+        await arrives(i + 2, at, host);
+      }
+      const seen = await page.run('seen_');
+      const places = ['bar', 'sheet', 'bar', 'cap', 'bar', 'goals'];
+      expect(quoted(seen) === quoted(places.map((at) => [at, true])), `in its new places it was out of sight: ${quoted(seen)}`);
+      await finished(page);
+    });
+
     await check('piggy-home it goes on after a scene whose act throws', async () => {
       const page = await standing(dev);
       await page.run(`budget.piggy.play((pet) => [pet.do(() => { throw new Error('boom'); }), pet.wait(9)]), pass_()`);
@@ -564,7 +608,10 @@ export default async function piggyHome(helpers) {
       await figures(page, 'n.budgetLeft /= 2; n.pace = { ...n.pace, kind: "spent" }');
       await page.until(`(pass_(), ${AT_END} && budget.piggy.pet.mood === 'flat')`, 'the piggy lying at the new end');
       await page.run(`document.querySelector('.pet').click()`);
-      await page.run(`document.querySelector('.buy').click()`);
+      // Read in the same breath as it is moved: what the next picture shows.
+      const drawn = await page.run(`(document.querySelector('.buy').click(), budget.piggy.at,
+        document.querySelector('.pet').shadowRoot.querySelector('[data-p=root]').getAttribute('transform'))`);
+      expect(drawn.startsWith('translate(0 15'), `moved to the sheet, it is first drawn as ${drawn}`);
       await page.until(`budget.piggy.at === 'sheet'`, 'the piggy on the sheet');
       const state = await page.run('pig_()');
       expect(!state.busy && state.h < 0, `on the sheet it is ${quoted(state)}`);
