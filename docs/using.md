@@ -17,8 +17,10 @@ It can be played with, and nothing you do to it changes a figure:
 | tap the coloured part twice | gets something to eat |
 | tap the balance | knocks it with its head |
 
-It dresses for the hour, the day and the page. It is thin when the app says the money runs out before new money
-comes, and the fatter the more there is beside the budget. With reduced motion set on the device, it stands still.
+It dresses for the hour, the day and the page, and keeps the feasts of Ireland, each for a week or longer: New Year,
+St Brigid's Day, St Valentine's, St Patrick's, Easter, Bealtaine, Bloomsday, Lughnasa, Halloween and Christmas. It is
+thin when the app says the money runs out before new money comes, and the fatter the more there is beside the budget.
+With reduced motion set on the device, it stands still.
 
 | To | Do this |
 |---|---|

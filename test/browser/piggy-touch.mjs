@@ -313,6 +313,158 @@ export default async function piggyTouch(helpers) {
       await finished(page);
     });
 
+    await check('piggy-touch let go at the very bottom of the screen it lands on the floor of the app', async () => {
+      const page = await standing(dev);
+      const { x, y } = await page.run('pig_()');
+      await carry(page, 60 - x, phone.height - 2 - (y - 20));
+      await page.run('pass_(0.5)');
+      const floor = await page.run(`document.querySelector('#app').getBoundingClientRect().bottom - 4`);
+      const held = await page.run('pig_()');
+      expect(held.loose && held.y < floor + 3, `held at the bottom, its feet are at ${held.y}, and the floor at ${floor}`);
+      await pause(120);
+      await touch(page, 'touchEnd');
+      await page.run('pass_(1.5)');
+      const fell = await page.run('pig_()');
+      expect(fell.y < floor + 3, `let go there, it is at ${fell.y}, and the floor at ${floor}`);
+      await home(page, 'from the very bottom');
+      await finished(page);
+    });
+
+    await check('piggy-touch a second finger does not leave it led for ever, nor the page stuck', async () => {
+      const page = await standing(dev);
+      const { y } = await page.run('pig_()');
+      await touch(page, 'touchStart', 90, y - 50);
+      await page.until('budget.piggy.led === true', 'it to be led');
+      const two = [{ x: 90, y: y - 50, id: 1 }, { x: 200, y: 600, id: 2 }];
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: two });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.until('!budget.piggy.led', 'it to be let go');
+      await home(page, 'after two fingers');
+      await finished(page);
+    });
+
+    await check('piggy-touch on its way home nothing keeps it from getting there', async () => {
+      const page = await standing(dev);
+      const { y } = await page.run('pig_()');
+      await carry(page, -150, 420);
+      await pause(120);
+      await touch(page, 'touchEnd');
+      await page.run('pass_(1.6)');
+      expect(await page.run('pig_().loose'), 'it is home already');
+      const [bx, by] = await page.run(`(() => { const b = document.querySelector('.cap .big .num').getBoundingClientRect(); return [b.left + 50, b.top + b.height / 2]; })()`);
+      for (const [at, high] of [[bx, by], [bx, by], [200, y - 12], [200, y - 12]]) {
+        await touch(page, 'touchStart', at, high);
+        await touch(page, 'touchEnd');
+      }
+      await page.run(`[...'oink'].forEach((key) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })))`);
+      await touch(page, 'touchStart', 90, y - 50);
+      await pause(400);
+      expect(!(await page.run('budget.piggy.led')), 'loose, it can be led');
+      await touch(page, 'touchEnd');
+      expect(!(await page.run(`told_.some((name) => ['munch', 'bump', 'oink'].includes(name))`)), `loose, it plays: ${await page.run('told_')}`);
+      await home(page, 'whatever was tapped meanwhile');
+      await finished(page);
+    });
+
+    await check('piggy-touch on its back far below the bar it gets up where it lies, and it lands but once', async () => {
+      const page = await standing(dev);
+      const wrong = await page.run(`(() => {
+        const wrong = [];
+        const box = document.body.appendChild(document.createElement('div'));
+        for (let i = 0; i < 120; i++) {
+          const p = new Piggy(box);
+          p.fidget = p.blink = 1e9;
+          let landed = 0;
+          p.h = 40;
+          p.x = 0;
+          p.seize(...p.thrown(300 + i * 9, 200 + i * 3, { walls: [-150, 150], floor: (x, h, was) => (h <= -300 && was >= -300.5 ? -300 : null), then: () => (landed++, []) }));
+          let highest = -1e9, down = false;
+          // Steps as uneven as those of a real screen.
+          for (let k = 0; k < 900 && p.busy; k++) {
+            p.tick(0.0111 + ((k * 7919 + i * 104729) % 97) / 14000);
+            if (Math.abs(p.pose.spin) > 100 && p.under === -300 && p.queue.length && !p.up) down = true;
+            if (down) highest = Math.max(highest, p.h);
+          }
+          if (landed !== 1) wrong.push('throw ' + i + ' lands ' + landed + ' times');
+          if (highest > -240) wrong.push('throw ' + i + ' gets up at ' + highest);
+        }
+        box.remove();
+        return wrong;
+      })()`);
+      expect(!wrong.length, wrong.slice(0, 5).join('\n'));
+      await finished(page);
+    });
+
+    await check('piggy-touch a hat lost on the way is on again when it is fetched, and food left behind is forgotten', async () => {
+      const page = await standing(dev, { outfit: 'winter' });
+      await carry(page, -120, 300);
+      await touch(page, 'touchEnd');
+      await page.run('budget.piggy.pet.loseHat(300, 300)');
+      expect(await page.run('budget.piggy.pet.lost'), 'it has its hat on');
+      await page.run(`budget.push('goals')`);
+      await page.until(`(pass_(0.4), budget.piggy.at === 'goals')`, 'it on the goals');
+      expect(!(await page.run('budget.piggy.pet.lost')), 'on the goals it is still without its hat');
+      await page.run('budget.pop()');
+      await home(page, 'from the goals');
+      // Six acorns fall, and it is called away before it has eaten one.
+      const { y } = await page.run('pig_()');
+      await page.until(`!!document.elementFromPoint(200, ${y - 40})?.closest('.hero')`, 'home on top');
+      for (let i = 0; i < 12; i++) {
+        await touch(page, 'touchStart', 60 + (i >> 1) * 12, y - 40);
+        await touch(page, 'touchEnd');
+      }
+      await page.run(`budget.push('goals')`);
+      await page.until(`(pass_(0.4), budget.piggy.at === 'goals')`, 'it on the goals');
+      await page.run('budget.pop()');
+      await home(page, 'from the goals, unfed');
+      // The page that has gone may still be sliding away over it.
+      await page.until(`!!document.elementFromPoint(200, ${y - 40})?.closest('.hero')`, 'home on top');
+      await page.run('told_.length = 0');
+      await pause(400);
+      for (let i = 0; i < 2; i++) {
+        await touch(page, 'touchStart', 200, y - 40);
+        await touch(page, 'touchEnd');
+      }
+      await page.until(`(pass_(3), told_.includes('munch'))`, 'it to eat');
+      await home(page, 'after its meal');
+      expect((await page.run(`told_.filter((name) => name === 'munch').length`)) === 1, `one acorn makes it ${quoted(await page.run('told_'))}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch however fast it is tapped over a sheet, it hangs there in the end', async () => {
+      const page = await standing(dev);
+      await page.run(`document.querySelector('.buy').click()`);
+      await page.until(`(pass_(1), budget.piggy.at === 'sheet' && budget.piggy.pet.perch && !budget.piggy.pet.busy)`, 'it on the sheet');
+      for (let i = 0; i < 9; i++) await page.run(`(document.querySelector('.pet').click(), pass_(0.13))`);
+      await page.run('pass_(6)');
+      const over = await page.run('[budget.piggy.pet.perch, budget.piggy.pet.clip, Math.abs(budget.piggy.pet.h - budget.piggy.pet.peek) < 3]');
+      expect(quoted(over) === quoted([true, true, true]), `after nine taps, perched, clipped and at its height: ${quoted(over)}`);
+      await finished(page);
+    });
+
+    await check('piggy-touch every hat can be knocked up, the nightcap too, and the wind of the page does it as well', async () => {
+      const page = await standing(dev, { outfit: 'pyjamas' });
+      const up = await page.run(`(() => { tap_(0, 46); let high = 0; for (let i = 0; i < 60; i++) (budget.piggy.pet.tick(1 / 60), (high = Math.max(high, budget.piggy.pet.hatH))); return high; })()`);
+      expect(up > 25, `tapped, its nightcap goes ${up} pixels up`);
+      await page.run('pass_()');
+      const blown = await page.run(`(() => {
+        const { pet } = budget.piggy;
+        const at = performance.now();
+        for (const [top, t] of [[0, 0], [60, 16], [120, 32]]) {
+          Object.defineProperty(budget.home, 'scrollTop', { configurable: true, get: () => top, set() {} });
+          const e = new Event('scroll');
+          Object.defineProperty(e, 'timeStamp', { value: at + t });
+          budget.home.dispatchEvent(e);
+        }
+        delete budget.home.scrollTop;
+        let high = 0;
+        for (let i = 0; i < 30; i++) (pet.tick(1 / 60), (high = Math.max(high, pet.hatH)));
+        return high;
+      })()`);
+      expect(blown > 1 && blown < 12, `the page rushing by lifts it ${blown} pixels`);
+      await finished(page);
+    });
+
     // ---- how it is built and dressed
 
     await check('piggy-touch it is starved when the money runs out and fat when there is plenty, by the budget and not by the amount', async () => {
@@ -347,21 +499,52 @@ export default async function piggyTouch(helpers) {
     await check('piggy-touch it dresses for the hour, the day and the page', async () => {
       const page = await open(dev.address, phone);
       const wrong = await page.run(`(() => {
-        const { outfitFor, isEaster, OUTFITS, COSTUMES, HATS, SPECS, CAPES } = PiggyClothes;
+        const { outfitFor, feastOn, isEaster, OUTFITS, COSTUMES, HATS, SPECS, CAPES } = PiggyClothes;
         const wrong = [];
         for (const [when, place, want] of [
           ['2027-06-16T23:00', 'bar', 'teddies'], ['2027-06-17T06:59', 'cap', 'pyjamas'], ['2027-12-25T23:30', 'bar', 'pyjamas'],
-          ['2027-06-16T12:00', 'bar', 'bare'], ['2027-06-16T12:00', 'goals', 'builder'], ['2027-06-16T12:00', 'trends', 'sleuth'],
-          ['2027-06-16T12:00', 'sheet', 'reader'], ['2027-06-14T09:00', 'bar', 'monday'], ['2027-06-14T13:00', 'bar', 'bare'],
+          ['2027-06-23T12:00', 'bar', 'bare'], ['2027-06-23T12:00', 'goals', 'builder'], ['2027-06-23T12:00', 'trends', 'sleuth'],
+          ['2027-06-23T12:00', 'sheet', 'reader'], ['2027-12-25T23:30', 'sheet', 'reader'], ['2027-06-21T09:00', 'bar', 'monday'],
+          ['2027-06-21T13:00', 'bar', 'bare'],
           ['2027-01-09T12:00', 'bar', 'winter'], ['2027-04-10T12:00', 'bar', 'spring'], ['2027-07-10T12:00', 'bar', 'summer'],
-          ['2027-10-09T12:00', 'bar', 'autumn'], ['2027-12-25T12:00', 'goals', 'christmas'], ['2027-12-31T12:00', 'bar', 'newyear'],
-          ['2028-01-01T12:00', 'bar', 'newyear'], ['2027-02-14T12:00', 'bar', 'valentine'], ['2027-10-31T12:00', 'bar', 'halloween'],
-          ['2027-03-28T12:00', 'bar', 'easter'], ['2027-03-29T12:00', 'bar', 'easter'], ['2027-03-30T12:00', 'bar', 'bare'],
+          ['2027-10-09T12:00', 'bar', 'autumn'], ['2027-12-25T12:00', 'goals', 'christmas'], ['2027-12-25T12:00', 'sheet', 'christmas'],
+          ['2027-12-24T12:00', 'bar', 'reindeer'], ['2027-12-31T12:00', 'bar', 'newyear'], ['2028-01-01T12:00', 'bar', 'newyear'],
+          ['2028-01-06T12:00', 'bar', 'grand'], ['2027-02-01T12:00', 'bar', 'brigid'], ['2027-02-14T12:00', 'bar', 'valentine'],
+          ['2027-03-16T12:00', 'bar', 'aran'], ['2027-03-17T12:00', 'bar', 'clover'], ['2027-05-03T12:00', 'bar', 'bealtaine'],
+          ['2027-06-16T12:00', 'trends', 'bloomsday'], ['2027-08-02T12:00', 'bar', 'lughnasa'], ['2027-10-31T12:00', 'bar', 'halloween'],
+          ['2027-11-01T12:00', 'bar', 'halloween'], ['2027-11-02T12:00', 'bar', 'bare'], ['2027-03-26T12:00', 'bar', 'easter'],
+          ['2027-03-27T12:00', 'bar', 'chick'], ['2027-03-28T12:00', 'bar', 'easter'], ['2027-03-30T12:00', 'bar', 'bare'],
         ]) {
           const got = outfitFor(new Date(when), place);
           if (got !== want) wrong.push(when + ' at ' + place + ': ' + got + ', not ' + want);
         }
         for (const day of ['2024-03-31', '2025-04-20', '2026-04-05', '2038-04-25']) if (!isEaster(new Date(day + 'T12:00'))) wrong.push(day + ' is no Easter');
+        // Every feast lasts a week or longer, takes in the bank holiday that goes with it, and is dressed for on each of its days.
+        const at = (y, m, d) => feastOn(new Date(y, m - 1, d, 12));
+        const monday = (y, m, last) => {
+          const days = Array.from({ length: 31 }, (_, i) => new Date(y, m - 1, i + 1)).filter((d) => d.getMonth() === m - 1 && d.getDay() === 1);
+          return days.at(last ? -1 : 0).getDate();
+        };
+        const themes = {
+          newyear: 'newyear', grand: 'newyear', brigid: 'brigid', valentine: 'valentine', clover: 'patrick', aran: 'patrick', easter: 'easter',
+          chick: 'easter', bealtaine: 'bealtaine', bloomsday: 'bloomsday', lughnasa: 'lughnasa', halloween: 'halloween', witch: 'halloween',
+          christmas: 'christmas', reindeer: 'christmas',
+        };
+        for (let year = 2024; year < 2064; year++) {
+          const runs = [];
+          for (let day = new Date(year, 1, 1, 12); day < new Date(year + 1, 1, 1, 12); day.setDate(day.getDate() + 1)) {
+            const theme = themes[feastOn(day)];
+            if (theme && !OUTFITS[feastOn(day)]) wrong.push('no such outfit: ' + feastOn(day));
+            if (runs.at(-1)?.theme === theme) runs.at(-1).days++;
+            else runs.push({ theme, days: 1 });
+          }
+          const feasts = runs.filter(({ theme }) => theme);
+          if (new Set(feasts.map(({ theme }) => theme)).size !== 10 || feasts.length !== 10) wrong.push(year + ' has the feasts ' + feasts.map(({ theme }) => theme));
+          for (const { theme, days } of feasts) if (days < 7) wrong.push(theme + ' of ' + year + ' lasts ' + days + ' days');
+          for (const [m, last, want] of [[2, false, 'brigid'], [5, false, 'bealtaine'], [8, false, 'lughnasa'], [10, true, 'halloween']]) {
+            if (themes[at(year, m, monday(year, m, last))] !== want) wrong.push('the bank holiday of ' + m + '/' + year + ' is no ' + want);
+          }
+        }
         for (const name of COSTUMES) if (!OUTFITS[name]) wrong.push('no such costume: ' + name);
         const p = new Piggy(document.body.appendChild(document.createElement('div')));
         for (const [name, wears] of Object.entries(OUTFITS)) {

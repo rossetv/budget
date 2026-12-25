@@ -60,8 +60,8 @@ const AT_END = `budget.piggy.at === 'bar' && !budget.piggy.pet.busy &&
 
 // What it wears on some day or other of itself.
 const WORN = [
-  'bare', 'pyjamas', 'teddies', 'christmas', 'newyear', 'valentine', 'pigday', 'clover', 'fool', 'easter', 'halloween', 'witch',
-  'winter', 'spring', 'summer', 'autumn', 'monday',
+  'bare', 'pyjamas', 'teddies', 'winter', 'spring', 'summer', 'autumn', 'monday', 'newyear', 'grand', 'brigid', 'valentine', 'clover',
+  'aran', 'easter', 'chick', 'bealtaine', 'bloomsday', 'lughnasa', 'halloween', 'witch', 'christmas', 'reindeer', 'pigday', 'fool',
 ];
 
 export default async function piggyHome(helpers) {

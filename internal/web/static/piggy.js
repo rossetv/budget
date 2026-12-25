@@ -1175,7 +1175,7 @@
     // Knocks its hat up by that speed.
     tip(speed) {
       // Not one that is up there already: a shower of coins would keep it there.
-      if (this.lost || this.hatH > 6 || !(HATS_(this.wears) || this.night)) return false;
+      if (this.lost || this.hatH > 6 || !(this.wears.hat || this.night)) return false;
       this.hatV = Math.max(this.hatV, speed);
       this.hatH = Math.max(this.hatH, 0.01);
       this.wake();

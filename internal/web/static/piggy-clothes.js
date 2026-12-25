@@ -9,6 +9,13 @@
   const star = (x, y, size, colour) => shape(FIVE, colour, `transform="translate(${x} ${y}) scale(${size})"`);
   const flower = (x, y, size, colour, heart = '#ffd166') =>
     `<g transform="translate(${x} ${y}) scale(${size})">${[0, 72, 144, 216, 288].map((a) => oval(0, -2.3, 1.7, 2.1, colour, `transform="rotate(${a})"`)).join('')}${oval(0, 0, 1.3, 1.3, heart)}</g>`;
+  const shamrock = (x, y, size, colour, tilt = 0) =>
+    `<g transform="translate(${x} ${y}) rotate(${tilt}) scale(${size})">${oval(-1.8, 0, 1.8, 1.7, colour)}${oval(1.8, 0, 1.8, 1.7, colour)}${oval(0, -2.2, 1.8, 1.8, colour)}${line('M0 0Q.4 2.200 1.300 3.300', 0.9, colour)}</g>`;
+  // An ear of wheat, from its foot up.
+  const wheat = (x, y, tilt) =>
+    `<g transform="translate(${x} ${y}) rotate(${tilt})">${line('M0 2V-9', 1, '#d99a2b')}${[-3.500, -6, -8.500].map((at) => oval(-1.4, at, 1.1, 1.8, '#ffd257', `transform="rotate(-24 -1.400 ${at})"`) + oval(1.4, at, 1.1, 1.8, '#f0b93a', `transform="rotate(24 1.400 ${at})"`)).join('')}${oval(0, -11, 1.2, 2, '#ffd257')}</g>`;
+  const snowdrop = (x, y, tilt) =>
+    `<g transform="translate(${x} ${y}) rotate(${tilt})">${line('M0-3Q.3-1 0 .5', 1, '#4aa564')}${shape('M0 0C-4.200 1-4 5.500-2.600 7-1 6 0 3 0 0ZM0 0C4.200 1 4 5.500 2.600 7 1 6 0 3 0 0Z', '#fff')}${shape('M0 0C-1.900 2-1.800 6 0 7.500 1.800 6 1.900 2 0 0Z', '#e6f3ff')}${oval(0, 0.4, 1.4, 1.1, '#7cc48f')}</g>`;
   const brim = (rx, ry, fill, edge) => oval(0, 1.4, rx, ry, edge) + oval(0, 0.5, rx, ry, fill);
 
   const HATS = {
@@ -57,7 +64,35 @@
       ${brim(17, 3.700, '#2f9e5b', '#1d6f3e')}
       <path d="M-10 .6-9-13Q0-15.500 9-13L10 .6Q0 3.300-10 .6Z" fill="#3cb56b"/>${oval(0, -13.2, 9, 1.8, '#63cf8c')}
       ${line('M-9.900-1.200Q0 1.500 9.900-1.200', 3.4, '#1d5f38')}<rect x="-2.900" y="-1.900" width="5.800" height="4.600" rx=".9" fill="none" stroke="#ffd166" stroke-width="1.400"/>
-      <g transform="translate(6.500 -8.500) rotate(14)">${oval(-1.7, 0, 1.7, 1.6, '#c9f5d7')}${oval(1.7, 0, 1.7, 1.6, '#c9f5d7')}${oval(0, -2, 1.7, 1.7, '#c9f5d7')}${line('M0 0Q.4 2 1.200 3', 0.8, '#c9f5d7')}</g>`,
+      ${shamrock(6.5, -8.500, 0.95, '#c9f5d7', 14)}`,
+    flatcap: `
+      <path d="M-15.500 1.500C-18-6-9-11.500 1-11.500 12-11.500 18.500-6 16 1.200Q0-3.200-15.500 1.500Z" fill="#8f8468"/>
+      ${line('M-11-6-7.500-9 -4-5.500 -.5-9 3-5.500 6.500-9 10-5.500 12.500-7.500M-13-2 -9.500-4.500 -6-2 -2.500-5 1-2.300 4.500-5 8-2 11.500-4.500 14-2.500', 0.9, '#6d634b', 'opacity=".6"')}
+      <path d="M-15 1Q0-4.500 15 1 12.500 5.500 0 4.900-12.500 5.500-15 1Z" fill="#746a50"/>${line('M-15 1Q0-4.500 15 1', 1.1, '#554d38')}${oval(1, -11.4, 1.7, 0.9, '#6d634b')}
+      ${shamrock(9.500, -4.200, 1.15, '#3cb56b', 10)}`,
+    snowdrops: `
+      ${line('M-14.500 2.500Q-8-4.500 0-4.800T14.500 2.500', 1.8, '#4aa564')}${shape('M-9-3Q-12-9-7.500-10.500-6-6-9-3ZM9-3Q12-9 7.500-10.500 6-6 9-3ZM-2.500-5Q-4.500-11 0-12.500 4.500-11 2.500-5Z', '#5fbf7a')}
+      ${snowdrop(-12.3, 0.5, 14)}${snowdrop(-6.3, -4, 8)}${snowdrop(0, -5.400, 0)}${snowdrop(6.3, -4, -8)}${snowdrop(12.3, 0.5, -14)}`,
+    gorse: `
+      ${line('M-14.500 3Q-8-4 0-4.300T14.500 3', 1.8, '#3f8f52')}${shape('M-9-2Q-13-6.500-9.500-8-6.500-5-9-2ZM9-2Q13-6.500 9.500-8 6.500-5 9-2Z', '#57ad6b')}
+      ${line('M-14.500 3Q-20 6-19 12M-14.500 3Q-17 6-16 10.500', 1.8, '#ff9f43')}${line('M14.500 3Q20 6 19 12M14.500 3Q17 6 16 10.500', 1.8, '#ffd23f')}
+      ${flower(-12.5, 1.2, 1.15, '#ffd23f', '#f08c1a')}${flower(-7.3, -2.8, 0.95, '#fff', '#ffc2d3')}${flower(-1.8, -5, 1.35, '#ffe066', '#f08c1a')}${flower(4.3, -4.3, 0.95, '#fff', '#ffc2d3')}${flower(8.6, -1.8, 1.2, '#ffd23f', '#f08c1a')}${flower(13.2, 2, 0.9, '#fff', '#ffc2d3')}`,
+    boater: `
+      ${brim(19, 3.900, '#f8e3ab', '#cfa14f')}
+      <path d="M-10.500 .4-10.200-9Q0-11.300 10.200-9L10.500 .4Q0 3.200-10.500 .4Z" fill="#fbeabc"/>${oval(0, -9.1, 10.2, 1.8, '#fff4d6')}
+      ${line('M-10.300-1.700Q0 1.100 10.300-1.700', 4, '#2440b8')}${line('M-10.300-1.700Q0 1.100 10.300-1.700', 1.1, '#fff')}${line('M-9.500-6Q0-3.800 9.500-6M-15 1Q-13 2.400-10 2.900M15 1Q13 2.400 10 2.900', 0.7, '#d9b468', 'opacity=".8"')}`,
+    harvest: `
+      ${wheat(-11.500, 0, -40)}${wheat(-6.5, -2, -21)}${wheat(6.5, -2, 21)}${wheat(11.500, 0, 40)}${wheat(0, -3, 0)}
+      ${line('M-14.500 3Q0-6 14.500 3', 2.4, '#b9782a')}${flower(-7.5, -1, 1.1, '#ef4b5f', '#3a1420')}${flower(7.5, -1, 1.1, '#ef4b5f', '#3a1420')}
+      ${oval(-2.6, -2.3, 1.7, 1.7, '#3b4fa8')}${oval(2.6, -2.3, 1.7, 1.7, '#3b4fa8')}${oval(0, -4.2, 1.8, 1.8, '#4f66c9')}${oval(-0.5, -4.8, 0.5, 0.5, '#fff', 'opacity=".7"')}`,
+    antlers: `
+      ${line('M-6.500-.5C-7-7-9.500-11-14.500-16M-7.300-6.500Q-12-7.500-16-5.500M-10-11.500Q-9.500-15.500-7-18', 2.7, '#8a5a34')}${line('M6.500-.5C7-7 9.500-11 14.500-16M7.300-6.500Q12-7.500 16-5.500M10-11.500Q9.500-15.500 7-18', 2.7, '#8a5a34')}
+      ${line('M-7.200-3Q-8-8-11.500-12.300M7.200-3Q6.800-8 10-12.300', 0.8, '#c79467', 'opacity=".9"')}${line('M-14.500 3Q0-5.500 14.500 3', 2.8, '#c2263f')}
+      ${shape('M-1-1.500Q-3-6-9-4.500-7.500 .5-1-1.500ZM1-1.500Q3-6 9-4.500 7.500 .5 1-1.500Z', '#3c9a62')}${oval(-1.6, -1.6, 1.7, 1.7, '#ef4b5f')}${oval(1.6, -1.6, 1.7, 1.7, '#ef4b5f')}${oval(0, -4, 1.7, 1.7, '#ff6b7d')}`,
+    shell: `
+      <path d="M-14.500 1.500C-16-10-7.500-17 0-17S16-10 14.500 1.500L11-2.300 7.300 2.200 3.600-2.600 0 1.900-3.600-2.600-7.300 2.200-11-2.300Z" fill="#fffaf0"/>
+      <path d="M9.500-12.700C13.500-9 15.300-4 14.500 1.500L11-2.300 8.600.6Q12-6 9.500-12.700Z" fill="#f0dfc4"/>${line('M-9.500-7Q-7.500-12.500-2.500-14', 1.5, '#fff')}
+      ${oval(-4, -7, 0.9, 0.8, '#e6cfa8')}${oval(3.5, -11, 0.8, 0.7, '#e6cfa8')}${oval(5.5, -5, 1, 0.9, '#e6cfa8')}${oval(-8.5, -4, 0.7, 0.6, '#e6cfa8')}`,
     crown: `
       <path d="M-12 2-14-10-7-4.500 0-13 7-4.500 14-10 12 2Q0-1.500-12 2Z" fill="#ffd257"/>
       <path d="M-12 2-12.600-1.500Q0-5 12.600-1.500L12 2Q0-1.500-12 2Z" fill="#e8a92e"/>
@@ -109,6 +144,7 @@
     patch: `${line('M-17.500-5.500Q-3-9.500 16.500-4.500', 1.4, '#1d1825')}<path d="M2.700-5.500Q8.700-7.700 14.600-5 15.500 5.500 8.700 6 2 5.500 2.700-5.500Z" fill="#1d1825"/>${line('M5-3.700Q8-4.700 11-4', 1, '#fff', 'opacity=".35"')}`,
     monocle: `${oval(8.7, 0, 6.8, 6.6, '#fff', 'fill-opacity=".2" stroke="#e8a92e" stroke-width="1.500"')}${line('M14.500 3.500Q17.500 9 14 15', 0.8, '#e8a92e')}${line('M5-2.700Q6.200-4.300 8-4.700', 1.1, '#fff', 'opacity=".85"')}`,
     mask: `<path fill-rule="evenodd" d="M-18.500-6Q-9-9.500 0-5.500 9-9.500 18.500-6 19 5 9.500 7.200 3.500 7 0 2.800-3.500 7-9.500 7.200-19 5-18.500-6ZM-13.900 0a5.200 5.200 0 1 0 10.400 0a5.200 5.200 0 1 0-10.400 0ZM3.500 0a5.200 5.200 0 1 0 10.400 0a5.200 5.200 0 1 0-10.400 0Z" fill="#2440b8"/>`,
+    joyce: `${lens(-8.7, '#2c2838')}${lens(8.7, '#2c2838')}${line('M-2.200-1Q0-2.600 2.200-1M-15.200-1-18-2M15.200-1 18-2', 1, '#2c2838')}${shape('M0 9.600C-2 8.400-6 8.400-9 10.700-5 12-2 11.800 0 10.700 2 11.800 5 12 9 10.700 6 8.400 2 8.400 0 9.600Z', '#5a3a26')}`,
     tash: `${lens(-8.7, '#1d1825')}${lens(8.7, '#1d1825')}${line('M-2.200-1Q0-2.600 2.200-1', 1.6, '#1d1825')}${line('M-14.500-8.300Q-9-11.500-4-8.300M14.500-8.300Q9-11.500 4-8.300', 2.4, '#3a2417')}
       <path d="M0 9.500C-3 7.500-9 8.500-12 6-11 12-4 14 0 11.300 4 14 11 12 12 6 9 8.500 3 7.500 0 9.500Z" fill="#3a2417"/>`,
   };
@@ -117,6 +153,9 @@
     bow: (colour, dark) => `${shape('M0 0C-3-4-8-4.500-8.500-3.500S-9 3-8.500 4-3 4 0 0ZM0 0C3-4 8-4.500 8.500-3.500S9 3 8.500 4 3 4 0 0Z', colour)}${line('M-7-1.800-3.500-.4M7-1.800 3.500-.4', 0.8, dark)}<rect x="-2" y="-2.200" width="4" height="4.400" rx="1.300" fill="${dark}"/>`,
     kerchief: `${shape('M-10.500-4Q0 .8 10.500-4 7 2.500 0 5.500-7 2.500-10.500-4Z', '#e8364f')}${oval(-4, -0.5, 0.75, 0.75, '#fff')}${oval(0, 2.7, 0.75, 0.75, '#fff')}${oval(4, -0.5, 0.75, 0.75, '#fff')}${oval(0, 0.2, 0.7, 0.7, '#fff')}`,
     tie: `${shape('M-2.500-3.500H2.500L1.500-.6 3.300 3.500 0 5.800-3.300 3.500-1.500-.6Z', '#4f73ff')}${line('M-1.700 1 1.700-.6M-2.300 3.600 2.500 1.400', 1, '#fff', 'opacity=".8"')}${line('M-2.200-.6H2.200', 0.9, '#2a49c4')}`,
+    // Woven of rushes, on the eve of her day.
+    cross: `<g transform="translate(0 1.600) scale(.780)">${line('M0 0V-6.800M0 0H6.800M0 0V6.800M0 0H-6.800', 3, '#a9862f')}${line('M-.700-6.500V0M.800-6.500V0M6.500-.700H0M6.500.800H0M.700 6.500V0M-.800 6.500V0M-6.500.700H0M-6.500-.800H0', 0.9, '#e6cb74')}
+      <path d="M0-3.400 3.400 0 0 3.400-3.400 0Z" fill="#c9a24a"/><path d="M0-1.700 1.700 0 0 1.700-1.700 0Z" fill="#f2dd92"/>${line('M-1.800-5.500H1.800M5.500-1.800V1.800M-1.800 5.500H1.800M-5.500-1.800V1.800', 0.9, '#7d6120')}</g>`,
     bell: `${oval(0, 1, 3.3, 3.2, '#ffd166')}${oval(-1, 0, 0.9, 0.9, '#fff3c4')}${line('M-2.800 1.500H2.800', 0.8, '#b57b13')}${oval(0, 3, 0.9, 0.8, '#8a5c0c')}`,
   };
 
@@ -126,6 +165,7 @@
     ${line('M-22-19Q-25-9-24.500-1M22-19Q25-9 24.500-1', 1.5, inner, 'opacity=".7"')}`;
   const CAPES = {
     red: cloak('#e8364f', '#a81e34'),
+    green: `${cloak('#2f8f5b', '#1c6b40')}${line('M-27.300-.6C-19 2.300 19 2.300 27.300-.6', 1.6, '#ffd166')}`,
     purple: cloak('#5a35b8', '#3c2087'),
     black: cloak('#2c2540', '#e8364f'),
     royal: `${cloak('#c2263f', '#8d1428')}${line('M-27.300-.8C-19 2.200 19 2.200 27.300-.8', 4, '#fff')}${[-22, -14, -6, 2, 10, 18].map((x) => oval(x + 2, 1, 0.7, 1.1, '#2c2540')).join('')}`,
@@ -144,6 +184,16 @@
       12, 22, plain('#d5304a', 12, 22), line('M0 5 3 2 6 5 9 2 12 5', 1.7, '#fff'), line('M0 8.700 3 5.700 6 8.700 9 5.700 12 8.700', 1, '#7fd3a0'),
       shape('M6 11 9.500 17.500H2.500Z', '#3c9a62'), oval(0, 14.5, 0.9, 0.9, '#fff'), oval(12, 14.5, 0.9, 0.9, '#fff'), oval(6, 20, 0.8, 0.8, '#fff'), oval(6, 10.9, 0.8, 0.8, '#ffe08a'),
     ),
+    fir: tile(
+      14, 20, plain('#23744a', 14, 20), line('M0 3H14M0 17H14', 1.2, '#fff'), line('M0 10 3.500 6.500 7 10 10.500 6.500 14 10 10.500 13.500 7 10 3.500 13.500Z', 1.1, '#ffd9de'),
+      oval(3.5, 10, 1, 1, '#ef4b5f'), oval(10.5, 10, 1, 1, '#ef4b5f'),
+    ),
+    aran: tile(
+      14, 9, plain('#f7efdb', 14, 9), line('M1.500 0Q5.500 2.250 1.500 4.500T1.500 9M5 0Q1 2.250 5 4.500T5 9', 1.2, '#d9c9a0'), line('M8 0V9M13 0V9', 0.8, '#e6d9b8'),
+      line('M10.500 0 12 2.250 10.500 4.500 9 2.250ZM10.500 4.500 12 6.750 10.500 9 9 6.750Z', 0.8, '#d9c9a0'),
+    ),
+    shamrock: tile(14, 14, plain('#2f9e5b', 14, 14), shamrock(4, 5, 0.95, '#a5ebbd', -8), shamrock(11, 12, 0.8, '#6fd394', 12)),
+    chick: tile(11, 10, plain('#ffd93f', 11, 10), line('M2 2.500Q3.500 4.500 5 2.500M7.500 7.500Q9 9.500 10.500 7.500', 1, '#f0b324')),
     beach: tile(18, 16, plain('#12a594', 18, 16), flower(4.5, 4.5, 1.05, '#fff'), flower(13.5, 12, 1.05, '#ffb347', '#fff3c4'), shape('M11 4Q14 1 16 3.500 13.500 6 11 4ZM1.500 12Q4 9 6.500 11.500 4 14 1.500 12Z', '#7fe0b8')),
     stripes: tile(8, 7, plain('#fff', 8, 7), '<rect width="8" height="3.200" fill="#2b3f86"/>'),
     bee: tile(10, 11, plain('#ffd23f', 10, 11), '<rect width="10" height="5" fill="#33293a"/>'),
@@ -167,12 +217,20 @@
     pyjamas: { hat: 'nightcap', wrap: suit('night', '#fff'), sleeves: '#a893f2' },
     teddies: { hat: 'nightcap', wrap: suit('teddy', '#ffb95e'), sleeves: '#ffe9c7' },
     christmas: { hat: 'santa', wrap: jumper('snow', '#fff'), sleeves: '#d5304a' },
+    reindeer: { hat: 'antlers', wrap: jumper('fir', '#fff'), sleeves: '#23744a', neck: NECKS.bell },
     newyear: { hat: 'party', neck: NECKS.bow('#ffd166', '#e09a1c') },
+    brigid: { hat: 'snowdrops', cape: 'green', neck: NECKS.cross },
     valentine: { specs: 'hearts', neck: NECKS.bow('#ff3f6f', '#c2184a') },
     pigday: { hat: 'crown', cape: 'royal' },
-    clover: { hat: 'clover', neck: NECKS.bow('#3cb56b', '#1d6f3e') },
+    // Green, white and orange.
+    clover: { hat: 'clover', wrap: jumper('shamrock', '#fff', 2.6), sleeves: '#2f9e5b', neck: NECKS.bow('#ff9430', '#d96c0c') },
+    aran: { hat: 'flatcap', wrap: jumper('aran', '#fffaf0', 3.6), sleeves: '#f7efdb' },
     fool: { specs: 'tash' },
     easter: { hat: 'bunny', neck: NECKS.bow('#8fb0ff', '#4f73ff') },
+    chick: { hat: 'shell', wrap: suit('chick', '#fff3b8', 2.4), sleeves: '#ffd93f' },
+    bealtaine: { hat: 'gorse', neck: NECKS.bow('#ffd23f', '#e09a1c') },
+    bloomsday: { hat: 'boater', specs: 'joyce', neck: NECKS.bow('#2440b8', '#152a80') },
+    lughnasa: { hat: 'harvest', neck: NECKS.kerchief },
     halloween: { hat: 'pumpkin', wrap: suit('pumpkin', '#c9590c', 1.6), sleeves: '#ff8b2e' },
     witch: { hat: 'witch', cape: 'black' },
     winter: { hat: 'bobble', wrap: scarf('#2fae9b', ends('#2fae9b', '#f4fffb')) },
@@ -207,28 +265,59 @@
     const n = d + e - 7 * m + 114;
     return new Date(year, Math.floor(n / 31) - 1, (n % 31) + 1);
   }
-  const isEaster = (day) => {
-    const from = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-    return Math.abs(Math.round((from - easter(day.getFullYear())) / 864e5)) < 2;
-  };
+  // How many days it is after Easter Sunday, or before it if less than 0.
+  const sinceEaster = (day) =>
+    Math.round((new Date(day.getFullYear(), day.getMonth(), day.getDate()) - easter(day.getFullYear())) / 864e5);
+  // From Palm Sunday to Easter Monday.
+  const isEaster = (day) => sinceEaster(day) >= -7 && sinceEaster(day) <= 1;
 
-  // By month and day.
-  const FEASTS = {
-    '1-1': 'newyear', '2-14': 'valentine', '3-1': 'pigday', '3-17': 'clover', '4-1': 'fool', '10-30': 'witch', '10-31': 'halloween',
-    '12-24': 'christmas', '12-25': 'christmas', '12-26': 'christmas', '12-31': 'newyear',
-  };
+  // What Ireland keeps, each for a week or longer: from its first day to its last, as month and day, and what it wears
+  // for it, turn about. The first of two is worn on odd days, as the great days are: the 17th, the 31st and the 25th.
+  const FEASTS = [
+    // Until Nollaig na mBan, the last day of Christmas.
+    [101, 106, 'newyear', 'grand'],
+    // Imbolc: St Brigid's Day and the bank holiday for it.
+    [201, 207, 'brigid'],
+    [208, 214, 'valentine'],
+    // St Patrick's Day, with the festival around it.
+    [311, 318, 'clover', 'aran'],
+    // Bealtaine, the first of summer, and its bank holiday.
+    [501, 507, 'bealtaine'],
+    // Up to Bloomsday, the 16th, and the day after it.
+    [611, 617, 'bloomsday'],
+    // Lughnasa, the first of the harvest, and its bank holiday.
+    [801, 807, 'lughnasa'],
+    // Oíche Shamhna, with the bank holiday before it and Samhain after.
+    [1025, 1101, 'halloween', 'witch'],
+    // From the day the tree is put up.
+    [1208, 1228, 'christmas', 'reindeer'],
+    [1229, 1231, 'newyear', 'grand'],
+  ];
+  // Two jokes, which are good for a day.
+  const JOKES = { 301: 'pigday', 401: 'fool' };
+  function feastOn(day) {
+    const date = (day.getMonth() + 1) * 100 + day.getDate();
+    const feast = FEASTS.find(([from, to]) => date >= from && date <= to);
+    if (feast) {
+      const [, , ...worn] = feast;
+      return worn[(day.getDate() + 1) % worn.length];
+    }
+    if (isEaster(day)) return sinceEaster(day) % 2 ? 'chick' : 'easter';
+    return JOKES[date];
+  }
+
   // By month, at the weekend, north of the equator.
   const SEASONS = 'winter winter spring spring spring summer summer summer autumn autumn autumn winter'.split(' ');
   const isLate = (day) => day.getHours() >= 22 || day.getHours() < 7;
 
-  // What it wears at a time, in a place: for bed at night, for a feast on its day, for the work of the page it is on,
-  // for the weather at the weekend, and a tie on a Monday morning. On any other day it is a plain piggy.
+  // What it wears at a time, in a place: for bed at night, for a feast while it lasts, for the work of the page it is
+  // on, for the weather at the weekend, and a tie on a Monday morning. On any other day it is a plain piggy.
   function outfitFor(day, place) {
-    // Little of it is seen over the edge of a sheet, or fits in the small header.
+    const feast = !isLate(day) && feastOn(day);
+    if (feast) return feast;
+    // It reads what is on the sheet, whatever the hour.
     if (place === 'sheet') return 'reader';
     if (isLate(day)) return day.getDate() % 2 ? 'pyjamas' : 'teddies';
-    const feast = isEaster(day) ? 'easter' : FEASTS[`${day.getMonth() + 1}-${day.getDate()}`];
-    if (feast) return feast;
     if (place === 'goals') return 'builder';
     if (place === 'trends') return 'sleuth';
     if (place === 'sun') return 'newyear';
@@ -237,5 +326,5 @@
     return week === 1 && day.getHours() < 12 ? 'monday' : 'bare';
   }
 
-  window.PiggyClothes = { HATS, SPECS, CAPES, OUTFITS, COSTUMES, outfitFor, isEaster, isLate };
+  window.PiggyClothes = { HATS, SPECS, CAPES, OUTFITS, COSTUMES, outfitFor, feastOn, isEaster, isLate };
 }

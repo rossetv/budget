@@ -344,6 +344,8 @@
     const from = here?.name;
     put(at);
     here = at;
+    // A hat it lost on the way here is on again.
+    Object.assign(pet, { lost: false, hatH: 0, hatV: 0 });
     pet.wear(dressed());
     // Coming in, it is as thin or fat as it is; only seen standing there does it grow or shrink.
     pet.build = Math.min(view.page?.period && !view.ago ? fed() : pet.build, at.name === 'bar' ? 1 : 0.35);

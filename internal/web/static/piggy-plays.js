@@ -7,6 +7,8 @@
   const TAU = Math.PI * 2;
 
   const mix = (from, to, u) => from + (to - from) * u;
+  // An act that is over by its own reckoning ends a hair before now, so that no rounding brings it round again.
+  const TINY = 1e-6;
   // How far into its part from a to b a play is, 0 to 1.
   const part = (u, a, b) => clamp((u - a) / (b - a), 0, 1);
   // Up to 1 within the first bit, and down to 0 within the last.
@@ -976,7 +978,7 @@
           rested = step(Math.min(dt, 0.012));
           if (!rested) continue;
           // Ends here: the time it took is now the time it takes.
-          act.d = t;
+          act.d = t - TINY;
           const lies = ((spin % 360) + 360) % 360;
           this.rest();
           this.next(...this.upright(lies), this.do(() => this.next(...then(hard))));
@@ -1036,15 +1038,17 @@
           this.pose.legs = [[0, kick, kick * 5], [0, -kick, kick * 5], [0, -kick, -kick * 5], [0, kick, -kick * 5]];
         },
       };
+      let from = 0; // it may lie on something above or below its own ground
       const rolls = this.act_(
         0.36,
         'squint',
         (u) => {
           this.pose.spin = over * (1 - smooth(u));
           this.pose.ears = 62 * (1 - u);
-          this.h = u >= 1 ? 0 : 11 * Math.sin(Math.PI * u);
+          this.h = u >= 1 ? from : from + 11 * Math.sin(Math.PI * u);
           if (u >= 1) this.land(6);
         },
+        () => (from = this.h),
       );
       return struggles ? [kicks, rolls] : [rolls];
     },
@@ -1075,7 +1079,7 @@
         if (dt <= 0) return;
         const goal = target();
         if (!goal && h === 0) {
-          act.d = t;
+          act.d = t - TINY;
           this.rest();
           return;
         }
