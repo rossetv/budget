@@ -142,6 +142,8 @@ export default async function piggyGoal(helpers) {
       const [thrown, face] = await page.run('[thrown_, budget.piggy.pet.face]');
       expect(thrown === 1 && !all.some((one) => one.startsWith('gulp bar')), `${thrown} coins, and at home it did ${quoted(all)}`);
       expect(face !== 'star', 'it is left with stars for eyes');
+      await page.run(`budget.push('goals')`);
+      await page.until(FULL, 'the full price on Goals opened again');
       await finished(page);
     });
 
