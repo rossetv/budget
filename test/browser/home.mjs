@@ -381,6 +381,8 @@ export default async function home(helpers) {
     await check('home motion a purchase that went leaves no ghost once the list settles', async () => {
       const page = await listing();
       const before = await page.run(bought);
+      // The later in the day it is, the more purchases today has.
+      const today = await page.run(`budget.view.page.period.days[0].purchases.length`);
       // Within the list, which the part above it may move.
       const place = (at) => page.run(`(() => {
         const box = (of) => document.querySelector(of).getBoundingClientRect();
@@ -389,21 +391,21 @@ export default async function home(helpers) {
       })()`);
       await page.until(`!document.querySelector('.list').getAnimations({ subtree: true }).length`, 'the list to arrive');
       const stood = await place('.list .buy');
-      await say(page, drop(1));
+      await say(page, drop(today));
       const fades = await place('.list .ghost .buy');
       const left = await page.run(`(() => {
         const all = [...document.querySelectorAll('.list .ghost')];
         return all.map((g) => [g.inert, g.ariaHidden, g.querySelectorAll('[data-k]').length, !!g.querySelector('.day')]);
       })()`);
       expect(quoted(fades) === quoted(stood), `it stood at ${quoted(stood)} and fades at ${quoted(fades)}`);
-      // The purchase was the only one of its day, so its heading goes too.
-      const wanted = [[true, 'true', 0, true], [true, 'true', 0, false]];
+      // They were all of their day, so its heading goes too.
+      const wanted = [[true, 'true', 0, true], ...Array(today).fill([true, 'true', 0, false])];
       expect(quoted(left.sort()) === quoted(wanted.sort()), `what is left of them is ${quoted(left)}`);
-      await say(page, drop(2));
+      await say(page, drop(today + 1));
       const fading = await page.run(ghosts);
-      expect(fading && fading <= 3, `${fading} ghosts, with those of the list before`);
+      expect(fading && fading <= today + 2, `${fading} ghosts, with those of the list before`);
       await page.until(`!${ghosts}`, 'the ghosts to go');
-      expect((await page.run(bought)) === before - 2, `of ${before} purchases ${await page.run(bought)} are listed`);
+      expect((await page.run(bought)) === before - today - 1, `of ${before} purchases ${await page.run(bought)} are listed`);
       await finished(page);
     });
 
