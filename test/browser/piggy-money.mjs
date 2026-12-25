@@ -150,6 +150,28 @@ export default async function piggyMoney(helpers) {
       await finished(page);
     });
 
+    await check('piggy-money a purchase that finds it nowhere gets no coin later, and one before it is in gets its coin', async () => {
+      const page = await standing(dev);
+      const bar = (display) => page.run(`document.querySelector('.foot .bar').style.display = '${display}'`);
+      await bar('none');
+      await answer(page, `spend_(period)`);
+      expect(!(await page.run('unseen_().length')), 'a row waits unseen for a piggy with no place');
+      await bar('');
+      await answer(page, `spend_(period)`);
+      await page.run('play_()');
+      const thrown = await coins(page);
+      expect(thrown.length === 1 && thrown[0].toRow?.includes('Shop new2'), `back in its place, it threw ${quoted(thrown)}`);
+      // It is on its way in again.
+      await bar('none');
+      await page.run('budget.piggy.moved(), budget.piggy.at');
+      await bar('');
+      expect(await page.run('budget.piggy.at === "bar" && budget.piggy.entering'), 'it was not on its way in');
+      await answer(page, `spend_(period)`);
+      await page.run('play_()');
+      expect((await coins(page)).length === 1, 'a purchase that came while it was on its way in got no coin');
+      await finished(page);
+    });
+
     await check('piggy-money a new row is unseen until its coin lands, and a redraw meanwhile does not show it', async () => {
       const page = await standing(dev);
       // Read and looked at in one go, before any of the piggy's clock has run.
