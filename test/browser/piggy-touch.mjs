@@ -122,12 +122,16 @@ export default async function piggyTouch(helpers) {
     await check('piggy-touch thrown hard it bounces off the wall, loses its hat, and has it on again at home', async () => {
       const page = await standing(dev, { outfit: 'winter' });
       const { x, y } = await page.run('pig_()');
-      await touch(page, 'touchStart', x, y - 20);
-      for (let i = 1; i <= 5; i++) {
-        await touch(page, 'touchMove', x - i * 62, y - 20 - i * 20);
-        await pause(8);
-      }
-      await touch(page, 'touchEnd');
+      // Each touch says when it was, so that a slow machine throws it as hard as a quick one.
+      const start = Date.now() / 1000;
+      const flick = (type, i) =>
+        page.send('Input.dispatchTouchEvent', {
+          type, timestamp: start + i * 0.016,
+          touchPoints: type === 'touchEnd' ? [] : [{ x: x - i * 62, y: y - 20 - i * 20, id: 1 }],
+        });
+      await flick('touchStart', 0);
+      for (let i = 1; i <= 5; i++) await flick('touchMove', i);
+      await flick('touchEnd', 6);
       const flight = await page.run(`(() => {
         const { pet } = budget.piggy;
         let [low, high, bare] = [1e9, -1e9, false];
