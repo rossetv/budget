@@ -10,14 +10,8 @@
   const HALF = 21;
   // A row each, and no more: beyond that it would be a shower.
   const MOST = 5;
-  // The longest a new row stays unseen, whatever becomes of its coin: the first of them, and those in line behind it.
+  // The longest a new row stays unseen, whatever becomes of its coin: the last of five is due well within it.
   const HELD = 3000;
-  const IN_LINE = 4500;
-  // Seconds from one coin to the next, and from a hiccup to its landing.
-  const APART = 0.36;
-  const FLIGHT = 1;
-  // Milliseconds a row waits past the time its coin is due, for a coin that is late.
-  const SPARE = 500;
 
   let purchases = [];
   let refunds = [];
@@ -85,24 +79,11 @@
     addEventListener(type, showAll, { capture: true, passive: true });
   }
 
-  // How long until a scene asked for now would start, in seconds.
-  function ahead() {
-    if (budget.piggy.entering) return Infinity;
-    if (!running()) return 0;
-    // The trot back takes as long as it has to go, and no longer than a long walk does.
-    return back ? Math.min(1.7, Math.abs(budget.piggy.x - pet.x) / 165) : Infinity;
-  }
-
-  // Holds back the rows whose coins will be there in time; first is the place of the first in the queue.
+  // Holds back the rows whose coins are on their way, unless a scene under way would keep them waiting; first is
+  // the place of the first in the queue.
   function hold(keys, first) {
-    if (!atHome()) return;
-    const wait = ahead();
-    keys.forEach((key, i) => {
-      const place = first + i;
-      const due = (wait + place * APART + FLIGHT) * 1000;
-      const longest = place ? Math.min(IN_LINE, Math.max(HELD, due + SPARE)) : HELD;
-      if (place < MOST && due < longest && rowOf(key)) hide(key, performance.now() + longest);
-    });
+    if (!atHome() || budget.piggy.entering || (running() && !back)) return;
+    keys.slice(0, Math.max(0, MOST - first)).forEach((key) => hide(key, performance.now() + HELD));
     watching ||= requestAnimationFrame(watch);
   }
 
@@ -119,7 +100,10 @@
     const row = $$('.buy', pager).find((el) => el.dataset.k === key);
     if (!row) return null;
     const { top, bottom, height } = row.getBoundingClientRect();
-    const clear = height > 0 && top >= cap.getBoundingClientRect().bottom && bottom <= app.getBoundingClientRect().bottom;
+    // Where it comes to rest once the page, pulled down for fresh figures, is let go.
+    const y = budget.pulled();
+    const clear =
+      height > 0 && top - y >= cap.getBoundingClientRect().bottom && bottom - y <= app.getBoundingClientRect().bottom;
     return clear ? row : null;
   }
 
@@ -158,7 +142,8 @@
     return [big.left - outer.left + big.width / 2 - 60 + i * 28, big.top - outer.top + big.height * 0.6];
   }
 
-  function toppedUp() {
+  // Away at the far end of the bar, it eats where it stands and walks back after.
+  function toppedUp(away) {
     const feed = Array.from({ length: 5 }, (_, i) => [
       pet.do(() => atHome() && coins.toss(balance(i), 'slot', { up: 60, stare: i === 0 }).then(gulp)),
       pet.wait(0.135),
@@ -174,7 +159,9 @@
             ...pet.wiggle(),
           ]
         : [pet.do(() => (pet.face = 'happy')), ...pet.wiggle()];
-    return [pet.wait(0.15, 'wow'), toEnd(), pet.do(() => (pet.face = 'star')), ...feed, pet.wait(0.5), ...party, pet.wait(0.2)];
+    const star = pet.do(() => (pet.face = 'star'));
+    const meal = [star, ...feed, pet.wait(0.5)];
+    return [pet.wait(0.15, 'wow'), ...(away ? [...meal, toEnd()] : [toEnd(), ...meal]), ...party, pet.wait(0.2)];
   }
 
   function trotOut() {
@@ -187,14 +174,14 @@
   function trotBack() {
     const found = walk === 'found';
     walk = null;
-    // With news to tell, that comes instead of the little cheer.
+    // News that came on the way is told instead of the little cheer.
     const cheer = pet.do(() => {
       if (found && !waiting()) pet.next(pet.do(() => (pet.face = 'happy')), ...pet.cheer(1, 11), pet.wait(0.4));
     });
     return [toEnd(), cheer];
   }
 
-  function news() {
+  function news(away) {
     const bought = purchases.splice(0).slice(0, MOST);
     const returned = refunds.splice(0).slice(0, MOST);
     const party = topUp;
@@ -202,7 +189,7 @@
     return [
       ...(bought.length ? spending(bought) : []),
       ...(returned.length ? refunded(returned) : []),
-      ...(party ? toppedUp() : []),
+      ...(party ? toppedUp(away) : []),
     ];
   }
 
@@ -213,14 +200,15 @@
       return [];
     }
     Object.assign(pet, { mood: 'fine', night: false, face: null, lookAt: [0, 0] });
-    back = walk === 'found' || walk === 'failed';
+    const away = (back && running()) || walk === 'found' || walk === 'failed';
+    // With news to tell, that comes instead of the trot back.
+    back = !waiting() && (walk === 'found' || walk === 'failed');
     let acts;
     if (walk === 'asked' && budget.piggy.at === 'bar') acts = trotOut();
     else if (back) acts = trotBack();
     else {
-      // No bar to trot along.
-      if (walk === 'asked') walk = null;
-      acts = news();
+      walk = null;
+      acts = news(away);
     }
     last = pet.do(() => {
       last = null;
@@ -251,8 +239,8 @@
       purchases.push(...fresh.purchases);
       refunds.push(...fresh.refunds);
       topUp ||= fresh.topUp;
-      // A scene under way takes them up as it ends.
-      if (waiting() && !running()) play(scene);
+      // A scene under way takes them up as it ends; the trot back gives way to them at once.
+      if (waiting() && (!running() || back)) play(scene);
     }),
     // The bank is being asked, and then has answered.
     check: safely((asking, found) => {

@@ -92,6 +92,20 @@ export default async function piggyMoney(helpers) {
   const coins = (page) => page.run('coins_.splice(0)');
   const rests = (page) => page.until(`(play_(), ${AT_REST})`, 'the piggy at rest at the end of the bar');
 
+  // Asks the bank, lets it trot to the far end, and answers with the figures changed.
+  async function asked(page, change) {
+    await page.until(`!budget.view.busy && !unseen_().length`, 'the last check over');
+    await page.run(`document.querySelector('.sync').click()`);
+    await page.run('play_(150)');
+    await page.run(`(() => {
+      const next = JSON.parse(JSON.stringify(budget.view.page));
+      const period = next.period;
+      ${change};
+      bank_({ ...next, nextTry: '' });
+    })()`);
+    await page.until(`!budget.view.busy`, 'the answer taken');
+  }
+
   await withState('goals-usual', '', async (dev) => {
     await check('piggy-money a purchase gets a coin onto its row, seven get five, and a booked one none', async () => {
       const page = await standing(dev);
@@ -194,18 +208,10 @@ export default async function piggyMoney(helpers) {
 
     await check('piggy-money after asking the bank, each new row waits for its own coin, and not for ever', async () => {
       const page = await standing(dev);
-      // Asks, lets it trot to the far end, answers with new purchases, and tells how long each new row may wait.
+      // Tells how long each new row may wait.
       const found = async (count) => {
         await rests(page);
-        await page.until(`!budget.view.busy && !unseen_().length`, 'the last check over');
-        await page.run(`document.querySelector('.sync').click()`);
-        await page.run('play_(150)');
-        await page.run(`(() => {
-          const next = JSON.parse(JSON.stringify(budget.view.page));
-          for (let i = 0; i < ${count}; i++) spend_(next.period);
-          bank_({ ...next, nextTry: '' });
-        })()`);
-        await page.until(`!budget.view.busy`, 'the answer taken');
+        await asked(page, `for (let i = 0; i < ${count}; i++) spend_(period)`);
         const waits = await page.run(`budget.pager.getAnimations({ subtree: true })
           .filter((a) => a.effect.target.matches('li') && a.effect.getKeyframes().every((k) => k.opacity === '0'))
           .map((a) => a.effect.getComputedTiming().endTime)`);
@@ -214,7 +220,7 @@ export default async function piggyMoney(helpers) {
       };
       const five = await found(5);
       expect(five.length === 5, `of five new rows ${five.length} wait for their coins`);
-      expect(five[0] <= 3000 && five[4] > 3000 && five[4] <= 4500, `they may wait ${quoted(five)} ms`);
+      expect(five[4] <= 3000, `they may wait ${quoted(five)} ms`);
       const one = await found(1);
       expect(one.length === 1 && one[0] <= 3000, `one alone may wait ${quoted(one)} ms`);
       await finished(page);
@@ -373,6 +379,55 @@ export default async function piggyMoney(helpers) {
         expect(back.high > 5 === cheers, `answered ${status}, it jumped ${back.high} high`);
         await rests(page);
       }
+      await finished(page);
+    });
+
+    await check('piggy-money what the bank brings is played from the far end, and then it walks back', async () => {
+      const page = await standing(dev);
+      // For each, the end of the first coin that is at the piggy.
+      for (const [what, change, end] of [
+        ['a purchase', `spend_(period)`, 'from'],
+        ['money back', `spend_(period, { as: 'refund', amount: -500 })`, 'to'],
+        ['the top-up', `spend_(period, { as: 'income', topUp: true, amount: -9000 })`, 'to'],
+      ]) {
+        await rests(page);
+        await coins(page);
+        await asked(page, change);
+        await page.run('play_()');
+        const [first] = await coins(page);
+        expect(first?.[end][0] < 120, `for ${what} the first coin met it at ${quoted(first?.[end])}`);
+      }
+      await rests(page);
+      await finished(page);
+    });
+
+    await check('piggy-money after a pull on a phone, four new rows each wait for a coin that lands on them', async () => {
+      const page = await standing(dev, undefined, helpers.phone);
+      // The list is still pulled down when the answer is drawn and the first coins are thrown.
+      await page.run(`document.querySelector('.sync').click()`);
+      await page.run('play_(150)');
+      await page.until('budget.pulled() > 50', 'the page pulled down');
+      const unseen = await page.run(`(async () => {
+        const next = JSON.parse(JSON.stringify(budget.view.page));
+        for (let i = 0; i < 4; i++) spend_(next.period);
+        bank_({ ...next, nextTry: '' });
+        while (budget.view.busy) await new Promise((done) => setTimeout(done, 10));
+        const unseen = unseen_().length;
+        play_();
+        return unseen;
+      })()`);
+      expect(unseen === 4, `of four new rows ${unseen} wait unseen`);
+      const thrown = await coins(page);
+      await page.until('budget.pulled() === 0', 'the page let go');
+      const rows = await page.run(`(() => {
+        const app = document.querySelector('#app').getBoundingClientRect();
+        return [...budget.pager.querySelectorAll('.buy .sum')].slice(0, 4).map((sum) => {
+          const b = sum.getBoundingClientRect();
+          return b.top + b.height / 2 - app.top;
+        });
+      })()`);
+      const off = rows.map((y) => Math.min(...thrown.map((c) => Math.abs(c.to[1] - y))));
+      expect(thrown.length === 4 && off.every((d) => d < 5), `${thrown.length} coins land ${quoted(off)} off their rows`);
       await finished(page);
     });
 

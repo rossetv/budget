@@ -532,7 +532,9 @@
   function toss(from, to, { up = 70, stare = false } = {}) {
     if (calm() || !placed()) return Promise.resolve();
     const [x0, y0] = point(from);
-    const [x1, y1] = point(to);
+    let [x1, y1] = point(to);
+    // What it flies to comes back up as a page pulled down for fresh figures is let go.
+    if (!Array.isArray(to)) y1 -= budget.pulled();
     const dy = y1 - y0;
     const g = 1500;
     const rise = Math.max(up, up - dy);
