@@ -43,8 +43,11 @@
         );
         return;
       }
-      if (!show) show = draw();
-      show();
+      if (show) return show();
+      kit.swap(() => [...body.children], () => {
+        show = draw();
+        show();
+      });
     }
 
     function bones() {

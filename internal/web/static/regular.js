@@ -98,6 +98,7 @@
     }
 
     function draw(next, focus) {
+      const first = !page;
       page = next;
       const coming = page.comingSum;
       const by = budget.beforeDay(page.last);
@@ -113,29 +114,34 @@
         coming > 0
           ? `Of the ${money(page.left)} left, ${money(coming)} is already promised to ${counted} regular ${counted === 1 ? 'payment' : 'payments'} ${by}.`
           : `Of the ${money(page.left)} left, nothing else is promised ${by}.`;
-      if (none) {
-        figure.replaceChildren(
-          h('p', `There is no budget for this period${coming > 0 ? `, and ${money(coming)} is still to come ${by}` : ''}.`),
+      const fill = () => {
+        if (none) {
+          figure.replaceChildren(
+            h('p', `There is no budget for this period${coming > 0 ? `, and ${money(coming)} is still to come ${by}` : ''}.`),
+          );
+          wide.hidden = true;
+        } else {
+          figure.replaceChildren(
+            h('span.fig', money(page.free)),
+            h('p', h('span.reg-phone', phone), h('span.reg-wide-text', promise)),
+          );
+          paintWide();
+        }
+        const any = page.coming.length || page.later.length || page.stopped.length;
+        body.replaceChildren(
+          h('p.reg-note', 'Found by the same payment to the same place three times. Tap one that isn’t regular to leave it out.'),
+          ...(any
+            ? [
+                group('Still to come this period', page.coming, page.comingSum, true),
+                // A payment that looks stopped is not counted, so it sits with the later ones and says so.
+                group('Later', [...page.later, ...page.stopped], page.laterSum),
+              ].filter(Boolean)
+            : [h('.none', h('h3', 'No regular payments yet'), 'They show up once a payment has come three times.')]),
         );
-        wide.hidden = true;
-      } else {
-        figure.replaceChildren(
-          h('span.fig', money(page.free)),
-          h('p', h('span.reg-phone', phone), h('span.reg-wide-text', promise)),
-        );
-        paintWide();
-      }
-      const any = page.coming.length || page.later.length || page.stopped.length;
-      body.replaceChildren(
-        h('p.reg-note', 'Found by the same payment to the same place three times. Tap one that isn’t regular to leave it out.'),
-        ...(any
-          ? [
-              group('Still to come this period', page.coming, page.comingSum, true),
-              // A payment that looks stopped is not counted, so it sits with the later ones and says so.
-              group('Later', [...page.later, ...page.stopped], page.laterSum),
-            ].filter(Boolean)
-          : [h('.none', h('h3', 'No regular payments yet'), 'They show up once a payment has come three times.')]),
-      );
+      };
+      // Only what takes the place of the note comes in moving; the card's heading stays as it was.
+      if (first) kit.swap(() => [body.parentElement, ...body.children, ...figure.children, ...legend.children], fill, figure.closest('.deck-card'));
+      else fill();
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     }
 

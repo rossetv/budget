@@ -20,7 +20,7 @@ const HELD = `(() => {
 })()`;
 
 export default async function smooth({
-  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, failRequests,
+  withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, failRequests, asJson,
 }) {
   async function start(dev) {
     const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
@@ -88,7 +88,59 @@ export default async function smooth({
     expect(left.join() === '0,0,0', `left behind: ${left[0]} motions, ${left[1]} placeholders or folds, ${left[2]} inline styles`);
   }
 
+  // Lets the answer come as something is drawn into `root`, and tells whether every part of it starts unseen.
+  const fadesIn = (page, root) =>
+    page.run(`new Promise((done) => {
+      const into = ${root};
+      new MutationObserver((_, watch) => {
+        if (into.querySelector('.bones') || into.querySelector(':scope > p[role=status]')) return;
+        watch.disconnect();
+        done([...into.children].every((part) => part.getAnimations().some((a) => a.effect.getKeyframes()[0].opacity === '0')));
+      }).observe(into, { childList: true });
+      window.release();
+    })`);
+  // The largest step of one frame a part takes as the answer comes, and how far it goes in all.
+  const step = (page, part) =>
+    page.run(`new Promise((done) => {
+      const at = () => (${part}).getBoundingClientRect().top;
+      const from = at();
+      let last = from;
+      let most = 0;
+      let frames = 0;
+      const tick = () => {
+        most = Math.max(most, Math.abs(at() - last));
+        last = at();
+        if (!top_().querySelector('.bones') && !document.getAnimations().some((a) => a.effect.getComputedTiming().endTime !== Infinity && a.playState === 'running')) done([most, Math.abs(at() - from)]);
+        else if (++frames > 900) done([Infinity, 0]);
+        else requestAnimationFrame(tick);
+      };
+      window.release();
+      requestAnimationFrame(tick);
+    })`);
+  async function pushHeld(dev, path, name, id) {
+    const page = await start(dev);
+    await hold(page, path);
+    await page.run(`budget.push(${quoted(name)}${id ? `, ${quoted(id)}` : ''})`);
+    await page.until(`!!top_().querySelector('.bones, .deck-body, [role=status]')`, 'the placeholder');
+    await rest(page);
+    return page;
+  }
+
   const body = `top_().querySelector('.deck-body > *')?.parentElement`;
+  const drawn = '.deck-card, .deck-body, .deck-body > *, .deck-in > *';
+  const running = `document.getAnimations().filter((a) => a.effect.getComputedTiming().endTime !== Infinity).length`;
+
+  // Opens a page from the menu with its answer held, and checks how what takes the place of the bones comes in.
+  async function fromHeld(dev, name, path, waiting, ready) {
+    const page = await start(dev);
+    await hold(page, path);
+    await fromMenu(page, name, name);
+    await page.until(`heading_() === ${quoted(name)} && ${waiting}`, 'the placeholder');
+    await rest(page);
+    even(await follow(page, body, release, ready), 'the body');
+    await leftNothing(page, drawn);
+    return page;
+  }
   const rowNamed = (name) => `byText_('button.limits-row', ${quoted(name)}, top_())`;
   const remove = `top_().querySelector('.limits-remove')`;
   const offered = `!!${remove}?.offsetHeight`;
@@ -103,7 +155,71 @@ export default async function smooth({
       await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.bones')`, 'the placeholder');
       await rest(page);
       even(await follow(page, body, release, `!!top_().querySelector('.acc-list')`), 'the body');
-      await leftNothing(page, '.deck-card, .deck-body, .deck-body > *, .deck-in > *');
+      await leftNothing(page, drawn);
+      await finished(page);
+    });
+
+    await check('smooth: the Plan placeholder gives way to the plan without a jump', async () => {
+      const page = await fromHeld(dev, 'Plan', '/api/plan', `!!top_().querySelector('.bones')`, `!top_().querySelector('.bones')`);
+      await finished(page);
+    });
+  });
+
+  await withState('several-accounts', '', async (dev) => {
+    await check('smooth: the page of one asset comes in without a jump', async () => {
+      const probe = await start(dev);
+      const id = (await asJson(probe, '/api/accounts')).assets[0].id;
+      await probe.close();
+      const page = await pushHeld(dev, '/api/accounts', 'asset', id);
+      even(await follow(page, body, release, `!top_().querySelector('.bones')`), 'the body');
+      await leftNothing(page, drawn);
+      await finished(page);
+    });
+
+    for (const [what, path, name, part] of [
+      ['adding an asset', '/api/currencies', 'add-asset', `top_().querySelector('form > button.btn.main')`],
+      ['connecting a bank', '/api/banks', 'connect', `top_().querySelector('form > button.btn.main')`],
+    ]) {
+      await check(`smooth: the button under the placeholder for ${what} glides to its place`, async () => {
+        const page = await pushHeld(dev, path, name);
+        const [most, way] = await step(page, part);
+        expect(way > 25, `the button moved only ${Math.round(way)}px, so nothing was tried`);
+        expect(most < 20, `the button jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
+        await finished(page);
+      });
+    }
+
+    for (const [what, path, name, root] of [
+      ['the payments that repeat', '/api/plan/repeats', 'plan-found', `top_().querySelector('.bones').parentElement`],
+      ['a new line of the plan', '/api/plan', 'plan-line', `top_().querySelector('[role=status]').parentElement`],
+      ['the key for share prices', '/api/price-key', 'share-prices', `top_().querySelector('.bones').parentElement`],
+    ]) {
+      await check(`smooth: ${what} fade in over the placeholder`, async () => {
+        const page = await pushHeld(dev, path, name);
+        expect(await fadesIn(page, root), 'they appeared at once');
+        await finished(page);
+      });
+    }
+  });
+
+  await withState('regular', '', async (dev) => {
+    await check('smooth: Regular payments come in without a jump, and a redraw after that does not glide', async () => {
+      const page = await fromHeld(dev, 'Regular payments', '/api/regular', `!!top_().querySelector('.reg-note')`, `!!top_().querySelector('button.reg')`);
+      const moving = await page.run(`new Promise((done) => {
+        new MutationObserver((_, watch) => {
+          watch.disconnect();
+          done(top_().getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).length);
+        }).observe(top_().querySelector('.regular'), { childList: true });
+        top_().querySelector('button.reg').click();
+      })`);
+      expect(moving === 0, `${moving} parts were set moving`);
+      await finished(page);
+    });
+  });
+
+  await withState('rules', '', async (dev) => {
+    await check('smooth: the Category rules form comes in without a jump', async () => {
+      const page = await fromHeld(dev, 'Category rules', '/api/rules', `!!top_().querySelector('.rl-form .fine')`, `!!top_().querySelector('.rl-new')`);
       await finished(page);
     });
   });

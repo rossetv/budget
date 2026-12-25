@@ -366,9 +366,12 @@
         );
         return;
       }
-      buildForm();
-      body.replaceChildren(previewHost, h('section.rl-rules', listHead, list, empty));
-      drawRules();
+      // Only what takes the place of the waiting words comes in moving; the card's heading stays as it was.
+      kit.swap(() => [body.parentElement, ...body.children, ...formHost.children], () => {
+        buildForm();
+        body.replaceChildren(previewHost, h('section.rl-rules', listHead, list, empty));
+        drawRules();
+      }, formHost.closest('.deck-card'));
     }
     load();
 
