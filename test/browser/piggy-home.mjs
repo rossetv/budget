@@ -64,6 +64,23 @@ const WORN = [
   'aran', 'easter', 'chick', 'bealtaine', 'bloomsday', 'lughnasa', 'halloween', 'witch', 'christmas', 'reindeer', 'pigday', 'fool',
 ];
 
+// The words it covers where it stands, by what it wears and how thin or fat it is.
+const DRESSED = `(() => {
+  const { pet } = budget.piggy;
+  const was = [pet.outfit, pet.B.x];
+  const dress = (name, build) => (pet.wear(name), Object.assign(pet.B, { x: build, v: 0 }), pet.paint());
+  const found = {};
+  for (const name of ${JSON.stringify(WORN)}) {
+    for (const build of [-1, 0, 1]) {
+      dress(name, build);
+      const words = covered_();
+      if (words.length) found[name + ' ' + build] = words;
+    }
+  }
+  dress(...was);
+  return found;
+})()`;
+
 export default async function piggyHome(helpers) {
   const { withState, check, open, phone, finished, fits, expect, quoted } = helpers;
 
@@ -164,6 +181,8 @@ export default async function piggyHome(helpers) {
         // Once the page has come to rest, and the bar or column it stands on with it.
         await page.until(`(pass_(), !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity) && !budget.piggy.pet.busy)`, `${name} at rest`);
         await page.until(`(pass_(), !covered_().length)`, `the piggy clear of the words on ${name}`);
+        let dressed = await page.run(DRESSED);
+        expect(!Object.keys(dressed).length, `on ${name}, dressed, it covers ${quoted(dressed)}`);
         // A column as tall as the chart must still leave the heading above it clear.
         if (name === 'trends') {
           // Under the figure at the heading's end, the last column is the one that could reach it.
@@ -178,6 +197,8 @@ export default async function piggyHome(helpers) {
           await page.until(`(pass_(), !budget.piggy.pet.busy && ${over})`, 'the piggy on the tall column');
           const under = await page.run('covered_()');
           expect(!under.length, `on a tall column it covers ${quoted(under)}`);
+          dressed = await page.run(DRESSED);
+          expect(!Object.keys(dressed).length, `on a tall column, dressed, it covers ${quoted(dressed)}`);
         }
         await page.run('budget.pop()');
         await stands(page, 'bar', '.foot');
@@ -580,20 +601,7 @@ export default async function piggyHome(helpers) {
         let under = await page.run('covered_()');
         expect(!under.length, `on the bar at ${width} it covers ${quoted(under)}`);
         // Whatever the day has it wear, and however thin or fat it is.
-        const dressed = await page.run(`(() => {
-          const { pet } = budget.piggy;
-          const found = {};
-          for (const name of ${quoted(WORN)}) {
-            for (const build of [-1, 0, 1]) {
-              pet.wear(name);
-              Object.assign(pet.B, { x: build, v: 0 });
-              pet.paint();
-              const words = covered_();
-              if (words.length) found[name + ' ' + build] = words;
-            }
-          }
-          return found;
-        })()`);
+        const dressed = await page.run(DRESSED);
         expect(!Object.keys(dressed).length, `on the bar at ${width}, dressed, it covers ${quoted(dressed)}`);
         await page.run('budget.home.scrollTo(0, 600)');
         await page.until(`(pass_(), budget.piggy.pet.busy === false && budget.home.querySelector('.cap.tight') !== null)`, 'the small header');

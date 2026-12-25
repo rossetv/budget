@@ -363,7 +363,8 @@
           this.x = x0 + dx * u;
           if (this.h >= 0 || u > 0.6) this.clip = false;
           this.pose.roll = Math.sign(dx) * (u - 0.5) * Math.min(18, Math.abs(dx) * 0.4);
-          this.pose.spin = turns * 360 * smooth(clamp((u - 0.06) / 0.88, 0, 1));
+          // Within one turn, so that however often it goes round it is upright at 0.
+          this.pose.spin = (turns * 360 * smooth(clamp((u - 0.06) / 0.88, 0, 1))) % 360;
           this.pose.legs = [[-3 * tuck, -2.5 * tuck], [3 * tuck, -2.5 * tuck], [-4 * tuck, -1.5 * tuck], [4 * tuck, -1.5 * tuck]];
         },
       };

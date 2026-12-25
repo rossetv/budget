@@ -122,7 +122,8 @@
 .ip-bars {
   position: relative;
   height: 132px;
-  margin-top: 48px;
+  /* clear of a piggy in a tall hat on the highest column */
+  margin-top: 60px;
 }
 .ip-budget {
   position: absolute;
