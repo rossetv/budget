@@ -418,10 +418,11 @@ export default async function piggyHome(helpers) {
 
     // A scene that notes where the piggy was when it was asked to play it.
     const SCENE = `window.began_ = [];
-      budget.piggy.play((pet) => {
+      window.dropped_ = 0;
+      budget.piggy.play(Object.assign((pet) => {
         began_.push([budget.piggy.at, budget.piggy.entering]);
         return [pet.wait(0.1)];
-      })`;
+      }, { dropped: () => dropped_++ }))`;
 
     await check('piggy-home a scene waits for the piggy to have come in where it now belongs', async () => {
       const page = await standing(dev);
@@ -469,6 +470,8 @@ export default async function piggyHome(helpers) {
         await stands(page, 'bar', '.foot');
         const began = await page.run('began_.length');
         expect(began === plays, `after ${seconds} s it played ${began} times`);
+        const told = await page.run('dropped_');
+        expect(told === 1 - plays, `after ${seconds} s it was told ${told} times that it was dropped`);
       }
       // What plays on until another scene takes over ends with the one that was dropped.
       await page.run(`budget.piggy.play((pet) => {

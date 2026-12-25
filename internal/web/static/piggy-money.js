@@ -216,6 +216,7 @@
     });
     return [...acts, last];
   }
+  scene.dropped = drop;
 
   // The app's own work goes on whatever goes wrong here, and no row stays unseen.
   const safely =
@@ -233,6 +234,11 @@
     // New rows, by their keys in the list.
     news: safely((fresh) => {
       if (calm()) return;
+      // Something else took over the scene under way: what it had yet to tell has been seen since.
+      if (last && !running()) {
+        last = null;
+        drop();
+      }
       hold(fresh.purchases, purchases.length);
       // With no place, no scene will come for them, and they will have been seen before the next one.
       if (budget.piggy.x === undefined) return drop();

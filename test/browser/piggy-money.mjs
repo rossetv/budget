@@ -183,6 +183,33 @@ export default async function piggyMoney(helpers) {
       await answer(page, `spend_(period)`);
       await page.run('play_()');
       expect((await coins(page)).length === 1, 'a purchase that came while it was on its way in got no coin');
+      await rests(page);
+      // Neither what was waiting when its place went, nor what it had yet to tell when it was taken over, comes later.
+      for (const [what, cut] of [
+        ['its place gone as it came in', async () => {
+          await bar('none');
+          await page.run('budget.piggy.moved(), budget.piggy.at');
+          await bar('');
+          await page.run('budget.piggy.at');
+          await answer(page, `spend_(period)`);
+          await bar('none');
+          await page.run('budget.piggy.moved(), budget.piggy.at');
+          await bar('');
+        }],
+        ['taken over', async () => {
+          await answer(page, `spend_(period)`);
+          await answer(page, `spend_(period)`);
+          await page.run('void budget.piggy.pet.now()');
+        }],
+      ]) {
+        await rests(page);
+        await cut();
+        await coins(page);
+        await answer(page, `spend_(period)`);
+        await page.run('play_()');
+        const late = await coins(page);
+        expect(late.length === 1, `${what}, the next purchase threw ${quoted(late)}`);
+      }
       await finished(page);
     });
 

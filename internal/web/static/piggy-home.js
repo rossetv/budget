@@ -41,6 +41,13 @@
   let ducking = 0; // until when it is on its way down
   let watched = null; // the coin it follows with its eyes
 
+  // Puts another scene, or none, in the place of the one that waits, and tells that one it will not be played.
+  function unwait(next = null) {
+    const gone = pending;
+    pending = next;
+    if (gone !== next) gone?.dropped?.();
+  }
+
   const safe = (work) => {
     try {
       work();
@@ -238,7 +245,7 @@
       pet.now();
       settle();
       if (at.name === 'sheet') Object.assign(pet, { clip: true, perch: true, h: pet.peek });
-      pending = null;
+      unwait();
       pet.paint();
       return;
     }
@@ -307,7 +314,7 @@
     }
     const at = spot();
     if (at === null) {
-      pending = null;
+      unwait();
       leave();
       return false;
     }
@@ -389,7 +396,7 @@
         settle();
       }
       if (pending && (waiting += dt) > PATIENCE) {
-        pending = null;
+        unwait();
         // The one it was to take over from is done with too: some play on until another does.
         if (playing) {
           playing = 0;
@@ -425,7 +432,10 @@
   function run() {
     const scene = pending;
     pending = null;
-    if (calm()) return settle();
+    if (calm()) {
+      scene.dropped?.();
+      return settle();
+    }
     const turn = (playing = ++turns);
     idle = 0;
     const over = pet.do(() => {
@@ -437,9 +447,10 @@
     safe(() => pet.now(...scene(pet), over));
   }
 
-  // Plays a scene, given as what makes its acts, once the piggy has come in.
+  // Plays a scene, given as what makes its acts, once the piggy has come in. Its dropped(), if it has one, is
+  // called should it never be played.
   function play(scene) {
-    pending = scene;
+    unwait(scene);
     waiting = 0;
     safe(take);
   }
