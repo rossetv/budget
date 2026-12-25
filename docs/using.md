@@ -3,7 +3,8 @@
 ![Six pages on a phone: the menu, Accounts, Limits, Regular payments, Search and Category rules](tour.svg)
 
 Home, Trends and Plan are pictured in the [README](../README.md). Pull down on Home to ask the bank for fresh
-figures.
+figures. The piggy stands at the end of what is left and shows money come and go; tap it for a trick. It has no
+setting.
 
 | To | Do this |
 |---|---|
