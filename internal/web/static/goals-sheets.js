@@ -305,13 +305,16 @@
   );
 
   // A sheet raised over another has nothing on the page to give the focus back to, so what opened the first is kept.
+  let openers = 0; // one that waited for an earlier sheet is out of date
   function raise(title, body) {
     G.settle();
-    const opener = budget.sheet.hidden && document.activeElement?.dataset.key;
+    // A sheet on its way out covers the page no more.
+    const opener = (budget.sheet.hidden || $('[data-leaving]', budget.sheet)) && document.activeElement?.dataset.key;
     budget.raise([title, body], { cls: 'gl-sheet' });
     if (!opener) return;
+    const turn = ++openers;
     afterSheet(() => {
-      if (document.activeElement === document.body) {
+      if (turn === openers && document.activeElement === document.body) {
         $(`[data-key="${opener}"]`, budget.stack.at(-1)?.el)?.focus({ preventScroll: true });
       }
     });
