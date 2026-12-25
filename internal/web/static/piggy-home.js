@@ -5,6 +5,8 @@
   const { $, $$, h, calm, wait, drawing } = kit;
   const { view, app, cap, wide } = budget;
 
+  // Seconds a scene waits for the piggy to be somewhere it can play it; a first entrance takes about four.
+  const PATIENCE = 6;
   // Half its width, which keeps it on the bar it stands on.
   const HALF = 21;
   // Seconds untouched before it yawns and sleeps.
@@ -27,6 +29,7 @@
   let playing = 0; // the scene under way
   let turns = 0;
   let pending = null; // a scene that waits for it to have come in
+  let waiting = 0; // for how many seconds
   let felt = 'fine'; // the mood the figures last gave it
   let idle = 0;
   let due = 0; // seconds until the next look at the page
@@ -199,7 +202,7 @@
   function arrived(wave) {
     entering = false;
     settle();
-    if (pending) run();
+    if (pending) take();
     else if (wave && pet.mood === 'fine') pet.next(...pet.wave());
   }
 
@@ -248,20 +251,29 @@
   }
   function look() {
     looking = 0;
-    safe(follow);
+    safe(take);
     if (performance.now() < until) looking = requestAnimationFrame(look);
   }
 
+  // Brings it to where it belongs. True once it is there.
   function follow() {
-    if (!ready) return;
+    if (!ready) return false;
     const time = performance.now();
     if (view.page?.period && !view.ago) pet.full = filled();
-    if (time < ducking) return chase();
+    if (time < ducking) {
+      chase();
+      return false;
+    }
     const at = spot();
-    if (at === null) return leave();
+    if (at === null) {
+      pending = null;
+      leave();
+      return false;
+    }
     if (!at) {
       if (!holder.isConnected) leave();
-      return;
+      // It stays where it is, which is no longer the place once a page has come over it.
+      return !!here && here.page === budget.stack.at(-1)?.el;
     }
     // A host drawn anew is still the same place: it is put back there, whatever it was doing.
     const same = here?.host && here.name === at.name && here.page === at.page && (at.host === here.host || !here.host.isConnected);
@@ -282,7 +294,7 @@
         else chase();
       }
       if (!playing && !entering && moodOf() !== felt) settle();
-      return;
+      return true;
     }
     // A page slides over, and it comes out there only once the page has come to rest.
     if (at.page) {
@@ -291,7 +303,10 @@
         resting = now;
         still = time;
       }
-      if (time - still < 130) return chase();
+      if (time - still < 130) {
+        chase();
+        return false;
+      }
     }
     // In sight on the home screen, it goes down behind the bar before it turns up elsewhere.
     const seen = here?.host && holder.isConnected && !at.page && ['bar', 'cap'].includes(here.name) && at.name !== 'cap';
@@ -301,10 +316,17 @@
       playing = 0;
       pet.now(...pet.duck());
       here = { ...here, host: null };
-      return chase();
+      chase();
+      return false;
     }
     enter(at);
     chase();
+    return true;
+  }
+
+  // Plays the waiting scene, if the piggy is where it belongs and has come in.
+  function take() {
+    if (follow() && pending && !entering) run();
   }
 
   // ---- time
@@ -321,12 +343,13 @@
         playing = 0;
         settle();
       }
+      if (pending && (waiting += dt) > PATIENCE) pending = null;
       idle += dt;
       due -= dt;
       // A redraw that throws it out is put right before the next drawing.
       if (due <= 0 || (here && !holder.isConnected)) {
         due = 0.25;
-        follow();
+        take();
       }
       if (watched) {
         const a = watched.getBoundingClientRect();
@@ -363,7 +386,8 @@
   // Plays a scene, given as what makes its acts, once the piggy has come in.
   function play(scene) {
     pending = scene;
-    if (here && !entering) safe(run);
+    waiting = 0;
+    safe(take);
   }
 
   // Each tap brings another of its tricks.
@@ -508,8 +532,11 @@
         chase();
         pet.wake();
       }),
+    // Where it is now: nothing while it is on its way somewhere else.
     get at() {
-      return here?.name;
+      let there = false;
+      safe(() => (there = follow()));
+      return there ? here?.name : undefined;
     },
     // Still on its way in, when a scene has to wait for it.
     get entering() {

@@ -254,6 +254,63 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    // A scene that notes where the piggy was when it was asked to play it.
+    const SCENE = `window.began_ = [];
+      budget.piggy.play((pet) => {
+        began_.push([budget.piggy.at, budget.piggy.entering]);
+        return [pet.wait(0.1)];
+      })`;
+
+    await check('piggy-home a scene waits for the piggy to have come in where it now belongs', async () => {
+      const page = await standing(dev);
+      for (const [go, at] of [
+        [`document.querySelector('.buy').click()`, 'sheet'],
+        [`document.querySelector('#sheet .shut').click()`, 'bar'],
+        [`budget.push('goals')`, 'goals'],
+        [`budget.pop()`, 'bar'],
+      ]) {
+        // Asked in the same breath, before the piggy has been told to look.
+        const [now, early] = await page.run(`(() => {
+          ${go};
+          const now = budget.piggy.at;
+          ${SCENE};
+          return [now, began_.length && began_[0]];
+        })()`);
+        expect(now === null || now === at, `after ${go} it says it is at ${now}`);
+        expect(!early || (early[0] === at && !early[1]), `the scene began at ${early}`);
+        // Its acts are hurried, not its wait: that runs on the real clock, as the page it waits for does.
+        await page.until(`(() => {
+          for (let i = 0; i < 300 && budget.piggy.pet.busy && !began_.length; i++) budget.piggy.pet.tick(0.034);
+          return began_.length;
+        })()`, `the scene at ${at}`);
+        const began = await page.run('began_');
+        expect(quoted(began) === quoted([[at, false]]), `after ${go} the scene began ${quoted(began)}`);
+        await stands(page, at, { sheet: '#sheet .panel', bar: '.foot', goals: '.gl-figures' }[at]);
+      }
+      await finished(page);
+    });
+
+    await check('piggy-home a scene with no place to play, or kept waiting, is dropped', async () => {
+      const page = await standing(dev);
+      await page.run(`budget.home.querySelector('.foot').hidden = true`);
+      await page.run(`${SCENE}, budget.home.querySelector('.foot').hidden = false`);
+      await stands(page, 'bar', '.foot');
+      expect((await page.run('began_.length')) === 0, 'a scene with nowhere to play was kept');
+      // A page with no place for it: a short wait is sat out, a long one is not.
+      for (const [seconds, plays] of [[1, 1], [8, 0]]) {
+        await page.run(`budget.push('accounts')`);
+        await page.run(SCENE);
+        expect((await page.run('budget.piggy.at')) === undefined, 'it says it is on a page it is not on');
+        await page.run(`for (let i = 0; i < ${seconds} * 10; i++) budget.piggy.pet.each(0.1)`);
+        expect((await page.run('began_.length')) === 0, 'it played under a page');
+        await page.run('budget.pop()');
+        await stands(page, 'bar', '.foot');
+        const began = await page.run('began_.length');
+        expect(began === plays, `after ${seconds} s it played ${began} times`);
+      }
+      await finished(page);
+    });
+
     await check('piggy-home standing, it covers no word at 320 and 390, on the bar or in the small header', async () => {
       for (const width of [320, 390]) {
         const page = await standing(dev, { width, height: 700 });
