@@ -1,4 +1,4 @@
-# budget
+# <img src="docs/icon.svg" width="36" height="36" alt="" align="top"> Budget
 
 ![Sam pays €22.35 at Corner Grocer; the bank lists it and budget reads the list, read-only; budget takes it off the week, €182.53 left of €365; every phone shows what is left, an alert comes if you are overspending, and Claude answers when you ask](docs/how-it-works.svg)
 
