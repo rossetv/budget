@@ -1333,6 +1333,17 @@
       old && fresh && old.every === fresh.every && fresh.first >= old.first &&
       JSON.stringify(before.currency) === JSON.stringify(page.currency);
     if (!comparable) return null;
+    const added = arrived(old, fresh);
+    const keysWhere = (test) => added.filter(test).map((p) => keys.get(p));
+    return {
+      purchases: keysWhere((p) => p.as === 'spending' && !p.excluded),
+      refunds: keysWhere((p) => p.as === 'refund' && !p.excluded),
+      topUp: added.some((p) => p.topUp === true),
+    };
+  }
+
+  // The rows that are in fresh and were not in old under any guise, newest first.
+  function arrived(old, fresh) {
     nameKeys(old, 0);
     nameKeys(fresh, 0);
     const rows = (period) => period.days.flatMap((d) => d.purchases);
@@ -1350,12 +1361,7 @@
       );
       if (booked >= 0) added.splice(booked, 1);
     }
-    const keysWhere = (test) => added.filter(test).map((p) => keys.get(p));
-    return {
-      purchases: keysWhere((p) => p.as === 'spending' && !p.excluded),
-      refunds: keysWhere((p) => p.as === 'refund' && !p.excluded),
-      topUp: added.some((p) => p.topUp === true),
-    };
+    return added;
   }
 
   // A fresh answer for this period goes in where the old one was. covered: how the screen stood when the
@@ -1530,10 +1536,7 @@
   }
 
   function tellNews(old, fresh, since) {
-    nameKeys(old);
-    nameKeys(fresh);
-    const known = new Set(keysOf(old));
-    const news = fresh.days.flatMap((d) => d.purchases).filter((p) => !known.has(keys.get(p)));
+    const news = arrived(old, fresh);
     if (news.length > 1) toast(`${news.length} new purchases`, true);
     else if (!news.length) toast(`Nothing new since ${since}`, true);
     else if (news[0].as === 'refund') toast(`Refund, ${cash(-news[0].amount)}`, true);
