@@ -267,7 +267,8 @@
   function look() {
     looking = 0;
     safe(take);
-    if (performance.now() < until) looking = requestAnimationFrame(look);
+    // Looking may have booked the next frame already.
+    if (performance.now() < until) looking ||= requestAnimationFrame(look);
   }
 
   // Brings it to where it belongs. True once it is there.

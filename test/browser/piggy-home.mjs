@@ -296,6 +296,36 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home following a place that moves, it asks for one frame at a time', async () => {
+      const page = await standing(dev);
+      // The most looks taken in one frame. Past a few they are dropped, so that a runaway cannot hang the check.
+      await page.run(`(() => {
+        const real = window.requestAnimationFrame.bind(window);
+        window.most_ = 0;
+        let at = 0, taken = 0;
+        window.requestAnimationFrame = (work) =>
+          real(work.name !== 'look' ? work : (time) => {
+            taken = time === at ? taken + 1 : 1;
+            at = time;
+            most_ = Math.max(most_, taken);
+            if (taken < 8) work(time);
+          });
+      })()`);
+      for (const [go, at] of [
+        [`budget.push('goals')`, 'goals'],
+        [`budget.pop()`, 'bar'],
+        [`document.querySelector('.buy').click()`, 'sheet'],
+        [`document.querySelector('#sheet .shut').click()`, 'bar'],
+        [`budget.home.scrollTo({ top: 600, behavior: 'smooth' })`, 'cap'],
+      ]) {
+        await page.run(go);
+        await page.until(`(pass_(), budget.piggy.at === ${quoted(at)})`, `the piggy at ${at}`);
+        const most = await page.run('most_');
+        expect(most === 1, `after ${go} it looked ${most} times in one frame`);
+      }
+      await finished(page);
+    });
+
     await check('piggy-home it goes on after a scene whose act throws', async () => {
       const page = await standing(dev);
       await page.run(`budget.piggy.play((pet) => [pet.do(() => { throw new Error('boom'); }), pet.wait(9)]), pass_()`);
