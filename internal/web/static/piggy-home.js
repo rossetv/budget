@@ -343,7 +343,16 @@
         playing = 0;
         settle();
       }
-      if (pending && (waiting += dt) > PATIENCE) pending = null;
+      if (pending && (waiting += dt) > PATIENCE) {
+        pending = null;
+        // The one it was to take over from is done with too: some play on until another does.
+        if (playing) {
+          playing = 0;
+          pet.now();
+          settle();
+          chase();
+        }
+      }
       idle += dt;
       due -= dt;
       // A redraw that throws it out is put right before the next drawing.

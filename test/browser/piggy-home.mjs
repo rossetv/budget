@@ -308,6 +308,15 @@ export default async function piggyHome(helpers) {
         const began = await page.run('began_.length');
         expect(began === plays, `after ${seconds} s it played ${began} times`);
       }
+      // What plays on until another scene takes over ends with the one that was dropped.
+      await page.run(`budget.piggy.play((pet) => {
+        const again = pet.do(() => pet.next(pet.wait(0.5), again));
+        return [again];
+      })`);
+      await page.run(`budget.push('accounts'), ${SCENE}, pass_()`);
+      await page.run(`for (let i = 0; i < 80; i++) budget.piggy.pet.each(0.1)`);
+      await page.run('budget.pop()');
+      await stands(page, 'bar', '.foot');
       await finished(page);
     });
 
