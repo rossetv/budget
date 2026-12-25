@@ -2017,7 +2017,8 @@ try {
     await check('deleting a category says which rules go with it', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
-      await page.run(`document.querySelector('.list button.buy').click()`);
+      // Money in has categories of its own, and it is the first row for part of the day.
+      await page.run(`[...document.querySelectorAll('.list button.buy')].find((row) => !row.textContent.includes('money in')).click()`);
       await settleSheet(page);
       await openList(page);
       await openPictures(page, 'Eating out');
