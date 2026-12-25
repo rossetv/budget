@@ -22,8 +22,8 @@ const HELD = `(() => {
 export default async function smooth({
   withState, check, open, finished, expect, tap, quoted, fromMenu, phone, pressKey, openNewestPurchaseSheet, settleSheet, failRequests, asJson,
 }) {
-  async function start(dev) {
-    const page = await open(dev.address, phone, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
+  async function start(dev, size = phone) {
+    const page = await open(dev.address, size, false, (page) => page.send('Page.addScriptToEvaluateOnNewDocument', { source: HELD }));
     await page.settled();
     // Ten times slower, so that a frame's step is small however busy the machine is.
     await page.send('Animation.enable');
@@ -100,7 +100,7 @@ export default async function smooth({
       window.release();
     })`);
   // The largest step of one frame a part takes as the answer comes, and how far it goes in all.
-  const step = (page, part) =>
+  const step = (page, part, ready = `!top_().querySelector('.bones')`) =>
     page.run(`new Promise((done) => {
       const at = () => (${part}).getBoundingClientRect().top;
       const from = at();
@@ -110,15 +110,15 @@ export default async function smooth({
       const tick = () => {
         most = Math.max(most, Math.abs(at() - last));
         last = at();
-        if (!top_().querySelector('.bones') && !document.getAnimations().some((a) => a.effect.getComputedTiming().endTime !== Infinity && a.playState === 'running')) done([most, Math.abs(at() - from)]);
+        if (${ready} && !document.getAnimations().some((a) => a.effect.getComputedTiming().endTime !== Infinity && a.playState === 'running')) done([most, Math.abs(at() - from)]);
         else if (++frames > 900) done([Infinity, 0]);
         else requestAnimationFrame(tick);
       };
       window.release();
       requestAnimationFrame(tick);
     })`);
-  async function pushHeld(dev, path, name, id) {
-    const page = await start(dev);
+  async function pushHeld(dev, path, name, id, size) {
+    const page = await start(dev, size);
     await hold(page, path);
     await page.run(`budget.push(${quoted(name)}${id ? `, ${quoted(id)}` : ''})`);
     await page.until(`!!top_().querySelector('.bones, .deck-body, [role=status]')`, 'the placeholder');
@@ -213,6 +213,14 @@ export default async function smooth({
         top_().querySelector('button.reg').click();
       })`);
       expect(moving === 0, `${moving} parts were set moving`);
+      await finished(page);
+    });
+
+    await check('smooth: on a computer the bar of Regular payments glides to its place', async () => {
+      const page = await pushHeld(dev, '/api/regular', 'regular', undefined, { width: 1280, height: 800 });
+      const [most, way] = await step(page, `top_().querySelector('.reg-wide')`, `top_().querySelector('button.reg')`);
+      expect(way > 60, `the bar moved only ${Math.round(way)}px, so nothing was tried`);
+      expect(most < way / 2, `the bar jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
       await finished(page);
     });
   });

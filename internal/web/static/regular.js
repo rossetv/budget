@@ -140,7 +140,7 @@
         );
       };
       // Only what takes the place of the note comes in moving; the card's heading stays as it was.
-      if (first) kit.swap(() => [body.parentElement, ...body.children, ...figure.children, ...legend.children], fill, figure.closest('.deck-card'));
+      if (first) kit.swap(() => [body.parentElement, ...body.children, ...figure.children, wide, ...legend.children], fill, figure.closest('.deck-card'));
       else fill();
       if (focus) body.querySelector(`[data-stream="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     }
