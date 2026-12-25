@@ -396,6 +396,12 @@ export default async function piggyMoney(helpers) {
         const thrown = await coins(page);
         expect(thrown.length === count, `scrolled ${scrolled}, they threw ${quoted(thrown)}`);
       }
+      // A row below the foot of the screen: nothing to cough a coin onto.
+      await page.run('budget.home.scrollTo(0, 0)');
+      await rests(page);
+      await answer(page, `spend_(period); period.days.at(-1).purchases.push(period.days[0].purchases.shift())`);
+      const seen = await page.run('play_()');
+      expect((await coins(page)).length === 0 && !seen.faces.includes('wow'), 'it hiccuped for a row out of sight');
       await finished(page);
       // On a computer the list lies beside the bar, not over it.
       const computer = await standing(dev, undefined, { width: 1280, height: 800 });
