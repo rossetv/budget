@@ -1368,11 +1368,18 @@
       kindOf(page) === kindOf(before) &&
       page.period?.first === before.period?.first &&
       JSON.stringify(page.currency) === JSON.stringify(before.currency);
-    if (!isSame || view.ago > page.oldest) {
+    const changed = !isSame || view.ago > page.oldest;
+    if (changed) {
       stuck = false;
       earlierPeriods.clear();
-      show();
-    } else if (page.period) {
+    }
+    // A header already on show stays: its figures roll to the new ones, with no entrance to play over.
+    if (changed && !(kindOf(before) === 'period' && kindOf(page) === 'period')) show();
+    else if (page.period) {
+      if (changed) {
+        view.settle?.();
+        view.ago = 0;
+      }
       const { ago } = view;
       if (!ago) relist();
       else if (JSON.stringify(before.people) !== JSON.stringify(page.people)) relist();

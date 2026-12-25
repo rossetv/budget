@@ -264,6 +264,38 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home a new week does not take away what it stands on', async () => {
+      const page = await standing(dev);
+      const newWeek = `next.period.first = next.period.next; next.period.next = kit.addDays(next.period.first, 7);
+        next.period.last = kit.addDays(next.period.first, 6); next.period.spent = 0; next.period.days = [];
+        n.budgetLeft = next.period.budget; n.balance = n.budgetLeft + n.extra`;
+      // How solid the bar and the figures under it are, the moment the new figures are drawn.
+      const solid = () =>
+        page.run(`['.foot .bar', '.split'].map((part) => {
+          let opacity = 1;
+          for (let el = budget.home.querySelector(part); el; el = el.parentElement) opacity *= getComputedStyle(el).opacity;
+          return opacity;
+        }).join()`);
+      // The first entrance, over in its own time, is not the one looked at.
+      const rest = () => page.until(`!document.getAnimations().some((a) => a.playState === 'running' &&
+        a.effect.getComputedTiming().endTime !== Infinity)`, 'the page at rest');
+      await rest();
+      await figures(page, newWeek);
+      let seen = await solid();
+      expect(seen === '1,1', `with a new week the bar and figures are at ${seen}`);
+      await stands(page, 'bar', '.foot');
+      // From a look at an earlier week too.
+      await page.run('budget.turn(1)');
+      await page.until(`(pass_(), !!budget.periodAt(1) && !budget.view.settle)`, 'the earlier week');
+      await rest();
+      await figures(page, newWeek);
+      seen = await solid();
+      expect(seen === '1,1', `from an earlier week they are at ${seen}`);
+      expect((await page.run('budget.view.ago')) === 0, 'it stayed on the earlier week');
+      await stands(page, 'bar', '.foot');
+      await finished(page);
+    });
+
     await check('piggy-home it goes on after a scene whose act throws', async () => {
       const page = await standing(dev);
       await page.run(`budget.piggy.play((pet) => [pet.do(() => { throw new Error('boom'); }), pet.wait(9)]), pass_()`);
