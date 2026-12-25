@@ -103,6 +103,8 @@
         );
         chart.removeAttribute('aria-busy');
         note.hidden = true;
+        // A fold still under way would show it again.
+        note.textContent = '';
       }
     }
 

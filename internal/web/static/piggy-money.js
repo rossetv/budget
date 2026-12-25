@@ -11,7 +11,7 @@
   // A row each, and no more: beyond that it would be a shower.
   const MOST = 5;
   // The longest a new row stays unseen, whatever becomes of its coin: the last of five is due well within it.
-  const HELD = 3000;
+  const HELD = 3500;
 
   let purchases = [];
   let refunds = [];
@@ -111,13 +111,14 @@
   const toEnd = () => pet.do(() => atHome() && pet.next(...pet.go(budget.piggy.x)));
 
   function spending(keys) {
+    const spit = (key) => {
+      const row = atHome() && rowOf(key);
+      if (row) coins.spit(row).then(() => reveal(key));
+      else show(key);
+    };
     const each = keys.flatMap((key, i) => [
-      ...pet.hiccup(),
-      pet.do(() => {
-        const row = atHome() && rowOf(key);
-        if (row) coins.spit(row).then(() => reveal(key));
-        else show(key);
-      }),
+      // With its row out of sight there is no coin, so no hiccup either.
+      pet.do(() => (atHome() && rowOf(key) ? pet.next(...pet.hiccup(), pet.do(() => spit(key))) : show(key))),
       pet.wait(i < keys.length - 1 ? 0.25 : 0.62),
     ]);
     return [...each, pet.wait(0.25, 'open', [0, 0]), toEnd()];
@@ -216,6 +217,7 @@
     });
     return [...acts, last];
   }
+  scene.dropped = drop;
 
   // The app's own work goes on whatever goes wrong here, and no row stays unseen.
   const safely =
@@ -233,9 +235,12 @@
     // New rows, by their keys in the list.
     news: safely((fresh) => {
       if (calm()) return;
+      // Something else took over the scene under way: what it had yet to tell has been seen since.
+      if (last && !running()) {
+        last = null;
+        drop();
+      }
       hold(fresh.purchases, purchases.length);
-      // With no place, no scene will come for them, and they will have been seen before the next one.
-      if (budget.piggy.x === undefined) return drop();
       purchases.push(...fresh.purchases);
       refunds.push(...fresh.refunds);
       topUp ||= fresh.topUp;

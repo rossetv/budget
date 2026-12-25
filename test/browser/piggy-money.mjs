@@ -183,6 +183,45 @@ export default async function piggyMoney(helpers) {
       await answer(page, `spend_(period)`);
       await page.run('play_()');
       expect((await coins(page)).length === 1, 'a purchase that came while it was on its way in got no coin');
+      await rests(page);
+      // Neither what was waiting when its place went, nor what it had yet to tell when it was taken over, comes later.
+      for (const [what, cut] of [
+        ['its place gone as it came in', async () => {
+          await bar('none');
+          await page.run('budget.piggy.moved(), budget.piggy.at');
+          await bar('');
+          await page.run('budget.piggy.at');
+          await answer(page, `spend_(period)`);
+          await bar('none');
+          await page.run('budget.piggy.moved(), budget.piggy.at');
+          await bar('');
+        }],
+        ['taken over', async () => {
+          await answer(page, `spend_(period)`);
+          await answer(page, `spend_(period)`);
+          await page.run('void budget.piggy.pet.now()');
+        }],
+      ]) {
+        await rests(page);
+        await cut();
+        await coins(page);
+        await answer(page, `spend_(period)`);
+        await page.run('play_()');
+        const late = await coins(page);
+        expect(late.length === 1, `${what}, the next purchase threw ${quoted(late)}`);
+      }
+      // As the app opens, before the piggy first comes: its coin waits for it.
+      const early = await open(dev.address, tall);
+      await early.settled();
+      await early.run(HELPERS);
+      await early.run('void budget.piggy.pet.stop()');
+      expect(await early.run('budget.piggy.x === undefined'), 'the piggy was there already');
+      await answer(early, `spend_(period)`);
+      await early.run('play_()');
+      await early.run('play_()');
+      const first = await coins(early);
+      expect(first.length === 1, `before the piggy first came, a purchase threw ${quoted(first)}`);
+      await finished(early);
       await finished(page);
     });
 
@@ -220,9 +259,9 @@ export default async function piggyMoney(helpers) {
       };
       const five = await found(5);
       expect(five.length === 5, `of five new rows ${five.length} wait for their coins`);
-      expect(five[4] <= 3000, `they may wait ${quoted(five)} ms`);
+      expect(five[4] <= 3500, `they may wait ${quoted(five)} ms`);
       const one = await found(1);
-      expect(one.length === 1 && one[0] <= 3000, `one alone may wait ${quoted(one)} ms`);
+      expect(one.length === 1 && one[0] <= 3500, `one alone may wait ${quoted(one)} ms`);
       await finished(page);
     });
 
@@ -234,7 +273,7 @@ export default async function piggyMoney(helpers) {
       expect(unseen.length === 2, `drawn, the unseen rows were ${quoted(unseen)}`);
       const longest = await page.run(`Math.max(...budget.pager.getAnimations({ subtree: true })
         .filter((a) => a.effect.target.matches('li')).map((a) => a.effect.getComputedTiming().endTime))`);
-      expect(longest <= 3000, `a row may stay unseen for ${longest} ms`);
+      expect(longest <= 3500, `a row may stay unseen for ${longest} ms`);
       unseen = await look(`period.days[0].purchases.at(-1).name = 'Renamed'`);
       expect(unseen.length === 2, `drawn again, the unseen rows were ${quoted(unseen)}`);
       // The coins are thrown, and each lands in its turn.
@@ -357,6 +396,12 @@ export default async function piggyMoney(helpers) {
         const thrown = await coins(page);
         expect(thrown.length === count, `scrolled ${scrolled}, they threw ${quoted(thrown)}`);
       }
+      // A row below the foot of the screen: nothing to cough a coin onto.
+      await page.run('budget.home.scrollTo(0, 0)');
+      await rests(page);
+      await answer(page, `spend_(period); period.days.at(-1).purchases.push(period.days[0].purchases.shift())`);
+      const seen = await page.run('play_()');
+      expect((await coins(page)).length === 0 && !seen.faces.includes('wow'), 'it hiccuped for a row out of sight');
       await finished(page);
       // On a computer the list lies beside the bar, not over it.
       const computer = await standing(dev, undefined, { width: 1280, height: 800 });

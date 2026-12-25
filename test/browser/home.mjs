@@ -27,6 +27,9 @@ export default async function home(helpers) {
       await page.run(`document.querySelector('#sheet .shut').focus()`);
       await holdKey(page, 'Enter', 1500);
       expect(!(await sheetOpen(page)), 'the purchase closed is open again');
+      await openNewestPurchaseSheet(page, 'City Trams');
+      const pulls = await page.run(`(document.querySelector('#sheet .shut').click(), [budget.canPull(), document.getElementById('sheet').hidden])`);
+      expect(quoted(pulls) === quoted([true, false]), `as the sheet closes, [a pull is taken, the sheet is gone] is ${quoted(pulls)}`);
       await finished(page);
     });
   });
@@ -221,6 +224,8 @@ export default async function home(helpers) {
       await before.until(`document.querySelector('.week').dataset.tone === 'past' && !document.querySelector('.week.wait')`, 'last week');
       const spent = await before.run(share(0));
       expect(spent === 100, `what was spent fills ${spent}% of the bar`);
+      await before.run(`document.querySelector('#home').scrollTop = 999`);
+      await before.until(`!document.querySelector('.cap h1').getAnimations().length && document.querySelector('.cap.tight h1').getBoundingClientRect().bottom < 35`, 'the title clear of the amount');
       await finished(before);
     });
 

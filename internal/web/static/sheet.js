@@ -241,8 +241,11 @@
     $('.viewer', sheet)?.remove();
     const back = from;
     const panel = $('.panel', sheet);
+    // Keys pressed while it leaves are for the page.
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
     // Still on the page while it leaves, where nothing put on it will be seen.
     panel.dataset.leaving = '';
+    panel.inert = true;
     const leaving = leave(panel);
     // The page answers at once; the sheet on its way out takes no tap.
     sheet.style.pointerEvents = 'none';

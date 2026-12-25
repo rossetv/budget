@@ -123,21 +123,26 @@ func TestBothPagesHaveATabIcon(t *testing.T) {
 }
 
 // An iPhone asks for the Home Screen icon without the sign-in, so an address there would be refused.
-func TestThePageCarriesItsHomeScreenIcon(t *testing.T) {
+func TestBothPagesCarryTheHomeScreenIcon(t *testing.T) {
 	t.Parallel()
-	s := household(t)
-	s.setUp(t)
-	w := s.do(t, "GET", "/", sam, "")
-	_, rest, _ := strings.Cut(w.Body.String(), `<link rel="apple-touch-icon" href="data:image/png;base64,`)
-	encoded, _, _ := strings.Cut(rest, `"`)
-	body, err := base64.StdEncoding.DecodeString(encoded)
-	must(t, err)
-	icon, err := png.DecodeConfig(bytes.NewReader(body))
-	if err != nil || icon.Width != 180 || icon.Height != 180 {
-		t.Errorf("the icon is %dx%d: %v", icon.Width, icon.Height, err)
-	}
-	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' blob: data:;") {
-		t.Errorf("the policy %q refuses the icon", csp)
+	app := household(t)
+	app.setUp(t)
+	for _, page := range []struct {
+		s           *site
+		path, email string
+	}{{app, "/", sam}, {newSite(t), "/setup", stranger}} {
+		w := page.s.do(t, "GET", page.path, page.email, "")
+		_, rest, _ := strings.Cut(w.Body.String(), `<link rel="apple-touch-icon" href="data:image/png;base64,`)
+		encoded, _, _ := strings.Cut(rest, `"`)
+		body, err := base64.StdEncoding.DecodeString(encoded)
+		must(t, err)
+		icon, err := png.DecodeConfig(bytes.NewReader(body))
+		if err != nil || icon.Width != 180 || icon.Height != 180 {
+			t.Errorf("%s: the icon is %dx%d: %v", page.path, icon.Width, icon.Height, err)
+		}
+		if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' blob: data:;") {
+			t.Errorf("%s: the policy %q refuses the icon", page.path, csp)
+		}
 	}
 }
 

@@ -742,6 +742,11 @@
       owed = true;
       return;
     }
+    // One left over from an earlier visit may no longer be so.
+    toCelebrate = toCelebrate.filter(({ id, kind }) => {
+      const g = G.goal(id);
+      return g && (kind === 'done' ? g.state === 'done' : !isDone(g) && g.saved >= g.price / 2);
+    });
     // While the lane fills, so that the full price is not kept waiting for it.
     for (const one of toCelebrate) if (one.kind === 'done') one.cheered ??= budget.goalSheets.cheerOn();
     // Lanes not yet on show grow from today.
@@ -771,6 +776,8 @@
       setTimeout(async () => {
         await cheered?.();
         if (budget.stack.at(-1) === mine) budget.goalSheets.celebrate(id, kind);
+        // Left before it could be shown: kept for the next time Goals is drawn.
+        else toCelebrate.push({ id, kind });
       }, wait);
     }
   }
@@ -815,13 +822,14 @@
     page = { p, title, sub, figures: hero, panel };
     p.again = G.read;
     chosen = null;
-    toCelebrate = [];
     forget();
     new ResizeObserver(() => page.figures === hero && fit()).observe(root);
     if (G.data()) {
       // What was last read is shown at once, and read again behind it. It is drawn once it is on the page.
       queueMicrotask(() => {
-        draw(true);
+        // A read that finds nothing new tells nobody, so what is still to be shown is seen to here.
+        if (toCelebrate.length) show();
+        else draw(true);
         G.read();
       });
     } else firstRead();

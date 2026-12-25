@@ -44,6 +44,13 @@
   let costume = null; // what it is dressed up as, and until when
   let pulled = false; // whether the page is being pulled down over its head
 
+  // Puts another scene, or none, in the place of the one that waits, and tells that one it will not be played.
+  function unwait(next = null) {
+    const gone = pending;
+    pending = next;
+    if (gone !== next) gone?.dropped?.();
+  }
+
   const safe = (work) => {
     try {
       work();
@@ -362,7 +369,7 @@
       pet.now();
       settle();
       if (at.name === 'sheet') Object.assign(pet, { clip: true, perch: true, h: pet.peek });
-      pending = null;
+      unwait();
       pet.paint();
       return;
     }
@@ -438,7 +445,7 @@
     }
     const at = spot();
     if (at === null) {
-      pending = null;
+      unwait();
       leave();
       return false;
     }
@@ -540,7 +547,7 @@
         settle();
       }
       if (pending && (waiting += dt) > PATIENCE) {
-        pending = null;
+        unwait();
         // The one it was to take over from is done with too: some play on until another does.
         if (playing) {
           playing = 0;
@@ -579,7 +586,10 @@
   function run() {
     const scene = pending;
     pending = null;
-    if (calm()) return settle();
+    if (calm()) {
+      scene.dropped?.();
+      return settle();
+    }
     const turn = (playing = ++turns);
     idle = 0;
     const over = pet.do(() => {
@@ -591,9 +601,10 @@
     safe(() => pet.now(...scene(pet), over));
   }
 
-  // Plays a scene, given as what makes its acts, once the piggy has come in.
+  // Plays a scene, given as what makes its acts, once the piggy has come in. Its dropped(), if it has one, is
+  // called should it never be played.
   function play(scene) {
-    pending = scene;
+    unwait(scene);
     waiting = 0;
     safe(take);
   }
@@ -655,7 +666,7 @@
     const rise = Math.max(up, up - dy);
     const time = Math.sqrt((2 * rise) / g) + Math.sqrt((2 * (rise + dy)) / g);
     const speed = Math.sqrt(2 * g * rise);
-    const coin = h('i.petcoin', coinArt());
+    const coin = h('i.petcoin', { 'aria-hidden': 'true' }, coinArt());
     app.append(coin);
     if (stare) watched = coin;
     const frames = Array.from({ length: 29 }, (_, i) => {

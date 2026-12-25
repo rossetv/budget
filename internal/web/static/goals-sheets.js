@@ -305,13 +305,16 @@
   );
 
   // A sheet raised over another has nothing on the page to give the focus back to, so what opened the first is kept.
+  let openers = 0; // one that waited for an earlier sheet is out of date
   function raise(title, body) {
     G.settle();
-    const opener = budget.sheet.hidden && document.activeElement?.dataset.key;
+    // A sheet on its way out covers the page no more.
+    const opener = (budget.sheet.hidden || $('[data-leaving]', budget.sheet)) && document.activeElement?.dataset.key;
     budget.raise([title, body], { cls: 'gl-sheet' });
     if (!opener) return;
+    const turn = ++openers;
     afterSheet(() => {
-      if (document.activeElement === document.body) {
+      if (turn === openers && document.activeElement === document.body) {
         $(`[data-key="${opener}"]`, budget.stack.at(-1)?.el)?.focus({ preventScroll: true });
       }
     });
@@ -2039,6 +2042,12 @@
     const source = () => $('.gl-pour', page) || $('.gl-figures', page) || 'slot';
     const there = () => budget.piggy.at === 'goals';
     const confetti = (pet) => there() && pet.confetti();
+    // A coin still in the air when the page is left ends there, not over the next one.
+    const keepTo = (thrown) => {
+      if (!thrown?.isConnected) return;
+      if (budget.stack.at(-1)?.el === page) requestAnimationFrame(() => keepTo(thrown));
+      else thrown.getAnimations()[0]?.finish();
+    };
     // One at a time, so that none is thrown once the page is left.
     const coin = (pet, i) =>
       pet.do(() => {
@@ -2048,6 +2057,7 @@
           pet.gulp();
           pet.face = 'star';
         });
+        keepTo($$('.petcoin', budget.app).at(-1));
       });
     let over;
     budget.piggy.play((pet) => {
