@@ -7,6 +7,22 @@
   height: 0;
   z-index: 6;
   color: #fff;
+  cursor: grab;
+  /* a finger on it picks it up, where it would otherwise scroll the page */
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.pet[data-at='sheet'],
+.pet[data-at='sun'] {
+  cursor: pointer;
+  touch-action: auto;
+}
+/* loose on the whole app, over everything on it */
+.pet[data-at='loose'] {
+  z-index: 9;
+}
+.pet[data-held] {
+  cursor: grabbing;
 }
 .pet[data-at='trends'],
 .pet[data-at='notice'] {
