@@ -2,7 +2,7 @@
 // Where the piggy lives: the one place it is in, how it comes there, its moods and tricks, and the coins that
 // fly to and from it.
 {
-  const { $, $$, h, calm, wait, drawing } = kit;
+  const { $, $$, h, calm, wait, drawing, vars } = kit;
   const { view, app, cap, wide } = budget;
 
   // Seconds a scene waits for the piggy to be somewhere it can play it; a first entrance takes about four.
@@ -134,11 +134,11 @@
 
   function put(at) {
     holder.dataset.at = at.name;
-    holder.style.top = `${at.y}px`;
+    vars(holder, { '--y': `${at.y}px` });
     let into = at.host;
     if (at.area) {
       const [left, top, width, height] = at.area;
-      Object.assign(room.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      vars(room, { '--l': `${left}px`, '--t': `${top}px`, '--w': `${width}px`, '--h': `${height}px` });
       if (room.parentNode !== at.host) at.host.append(room);
       into = room;
     }

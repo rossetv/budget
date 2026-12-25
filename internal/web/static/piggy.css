@@ -2,6 +2,7 @@
 .pet {
   position: absolute;
   left: 0;
+  top: var(--y);
   width: 0;
   height: 0;
   z-index: 6;
@@ -27,6 +28,10 @@
 }
 .pet-room {
   position: absolute;
+  left: var(--l);
+  top: var(--t);
+  width: var(--w);
+  height: var(--h);
   overflow-x: clip;
   pointer-events: none;
 }
