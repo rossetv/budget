@@ -26,6 +26,8 @@
     if (e.target.closest('.dim')) return;
     // A slider takes the whole of its drag, however far it drifts.
     if (e.target.closest('input[type=range]')) return;
+    // The piggy is picked up, not what it stands on; over a sheet's edge it is part of the sheet.
+    if (e.target.closest('.pet') && !e.target.closest('.panel')) return;
     // The calendar lies over the sheet it was opened from.
     if (e.target.closest('.cal')) return;
     const isMouse = e.pointerType === 'mouse';
@@ -101,6 +103,8 @@
 
   addEventListener('pointermove', (e) => {
     if (!press || e.pointerId !== press.id) return;
+    // A finger the piggy runs after leads it, and moves nothing else.
+    if (budget.piggy?.led) return (press = null);
     const dx = e.clientX - press.x;
     const dy = e.clientY - press.y;
     press.seen.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
@@ -182,7 +186,7 @@
   home.addEventListener(
     'touchstart',
     (e) => {
-      startY = budget.canPull() && e.touches.length === 1 ? e.touches[0].clientY : null;
+      startY = budget.canPull() && e.touches.length === 1 && !e.target.closest('.pet') ? e.touches[0].clientY : null;
       startX = e.touches[0].clientX;
       isPulling = false;
     },
@@ -191,6 +195,8 @@
   home.addEventListener(
     'touchmove',
     (e) => {
+      if (budget.piggy?.led && e.cancelable) e.preventDefault();
+      if (budget.piggy?.led) startY = null;
       if (startY === null) return;
       const down = e.touches[0].clientY - startY;
       const aside = Math.abs(e.touches[0].clientX - startX);

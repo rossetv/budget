@@ -8,6 +8,17 @@ const STUCK = `(() => {
     cheer: (p) => p.cheer(), wiggle: (p) => p.wiggle(), sniff: (p) => p.sniff(1), sneeze: (p) => p.sneeze(),
     yawn: (p) => p.yawn(), rattle: (p) => p.rattle(), dance: (p) => p.dance(), wave: (p) => p.wave(),
     love: (p) => p.love(), hiccup: (p) => p.hiccup(),
+    trot: (p) => p.go(90), walk: (p) => p.go(60, 46), 'big leap': (p) => p.leap(40, 90, 0, 1),
+    clamber: (p) => ((p.h = -110), p.clamber(30, -110)), charge: (p) => [{ ...p.charge()[0], d: 1 }], release: (p) => ((p.charged = 1), p.release(84)),
+    bump: (p) => p.bump(50, () => 0), thrown: (p) => ((p.h = 200), p.thrown(900, 500, { walls: [-150, 150], floor: (x, h, was) => (h <= 0 && was >= 0 ? 0 : null), then: () => [] })),
+    'thrown hard': (p) => (p.wear('cowboy'), (p.h = 90), p.thrown(-2400, 900, { walls: [-150, 150], floor: (x, h) => (h <= 0 ? 0 : null), then: (hard) => p.dazed(hard) })),
+    pursue: (p) => { let left = 200; return p.pursue(() => (left-- > 0 ? [left > 90 ? 120 : -80, left % 60] : null), [-150, 150], { reach: 60 }); },
+    change: (p) => p.change('pirate'), doff: (p) => (p.wear('witch'), p.doff()), football: (p) => ((p.range = [-60, 200]), p.football()),
+    stroll: (p) => ((p.range = [-60, 200]), p.stroll()), rumble: (p) => ((p.build = -1), p.rumble()), jiggle: (p) => ((p.build = 1), p.jiggle()),
+    ...Object.fromEntries(
+      ['blep', 'wink', 'stretch', 'pirouette', 'twirl', 'peekaboo', 'juggle', 'gum', 'butterfly', 'sing', 'cool', 'sit', 'scratch',
+        'boop', 'chaseTail', 'tap', 'huff', 'dazed', 'shakeOff', 'faint', 'oink', 'rain', 'munch', 'burp', 'flip', 'giggle'].map((name) => [name, (p) => p[name](1)]),
+    ),
   };
   const wrong = [];
   const box = document.body.appendChild(document.createElement('div'));
@@ -55,6 +66,40 @@ export default async function piggy(helpers) {
       const page = await withPiggy(dev);
       const wrong = await page.run(STUCK);
       expect(wrong.length === 0, wrong.join('\n'));
+      await finished(page);
+    });
+
+    await check('piggy walks, trots and runs on hooves that stay where they are put down, facing where it goes', async () => {
+      const page = await withPiggy(dev);
+      const slips = await page.run(`(() => {
+        ${PIG}
+        const slips = {};
+        for (const [name, to, pace] of [['walk', 200, 46], ['trot', 280], ['run', 700], ['run', 0], ['walk', -200, 46]]) {
+          p.fidget = 1e9;
+          const dir = Math.sign(to - p.x);
+          p.now(...p.go(to, pace));
+          let before = null, down = 0;
+          while (p.busy) {
+            p.tick(1 / 120);
+            const { act } = p;
+            const steady = act && act.t > act.act.d * 0.35 && act.t < act.act.d * 0.65;
+            const now = p.pose.legs.map(([x, y]) => [p.x + x + p.pose.sway, y]);
+            if (steady && before) {
+              now.forEach(([x, y], i) => {
+                if (y !== 0 || before[i][1] !== 0) return;
+                down++;
+                slips[name] = Math.max(slips[name] || 0, Math.abs(x - before[i][0]));
+              });
+              if (Math.sign(p.turned) !== dir || Math.abs(p.turned) < 0.8) slips['turned the wrong way in a ' + name] = 9;
+            }
+            before = now;
+          }
+          if (!down) slips['no hoof down in a ' + name] = 9;
+        }
+        return slips;
+      })()`);
+      // In a step of a 120th of a second, at a walk it makes 0.4 pixels and at a run 3.
+      for (const [what, slip] of Object.entries(slips)) expect(slip < 0.15, `${what}: a hoof on the ground slips ${slip}`);
       await finished(page);
     });
 
@@ -115,7 +160,10 @@ export default async function piggy(helpers) {
         const same = new Set();
         for (let step = 0; step < 600; step++) {
           if (step === 100) p.now(...p.go(80), ...p.dance());
+          if (step === 250) p.wear('pirate');
+          if (step === 300) p.build = -1;
           if (step === 400) p.mood = 'sleep';
+          if (step === 500) p.wear('pyjamas');
           p.tick(1 / 60);
           const first = new Map();
           for (const r of seen.takeRecords()) {
