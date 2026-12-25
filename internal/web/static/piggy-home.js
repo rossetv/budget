@@ -207,6 +207,8 @@
     const from = here?.name;
     put(at);
     here = at;
+    // What it threw about where it was does not come with it.
+    pet.bits.splice(0).forEach((bit) => bit.el.remove());
     idle = 0;
     playing = 0;
     Object.assign(pet, { x: at.x, h: 0, vh: 0, perch: false, clip: false, mood: 'fine', night: false, face: null });
@@ -499,6 +501,10 @@
       }),
     get at() {
       return here?.name;
+    },
+    // Where it belongs in that place, which new figures move.
+    get x() {
+      return here?.x;
     },
     coins: { toss, feed, spit },
   };
