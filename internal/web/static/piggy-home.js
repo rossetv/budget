@@ -477,9 +477,15 @@
     return [inner.left - outer.left + inner.width / 2, inner.top - outer.top + inner.height / 2];
   }
 
+  // Whether it has a place for coins to fly to and from. A redraw may just have thrown it out of it.
+  function placed() {
+    if (here && !holder.isConnected) safe(follow);
+    return !!here && holder.isConnected;
+  }
+
   // One coin thrown from one thing to another, turning, under gravity. With stare, the piggy watches it.
   function toss(from, to, { up = 70, stare = false } = {}) {
-    if (calm()) return Promise.resolve();
+    if (calm() || !placed()) return Promise.resolve();
     const [x0, y0] = point(from);
     const [x1, y1] = point(to);
     const dy = y1 - y0;
@@ -498,14 +504,18 @@
     });
     const gone = () => {
       coin.remove();
-      if (watched === coin) watched = null;
+      if (watched !== coin) return;
+      watched = null;
+      pet.lookAt = [0, 0];
+      pet.wake();
     };
     return coin.animate(frames, { duration: time * 1000, fill: 'both' }).finished.then(gone, gone);
   }
 
-  // Coins into its slot, one after the other. from(i) says where each starts; each(i) is told as it lands.
-  const feed = (from, count, each) =>
-    Array.from({ length: count }, (_, i) =>
+  // Coins into its slot, one after the other. from(i) says where each starts; each(i) is told as it lands. Gives a
+  // promise for each coin; awaited as it is, the list is waited for until all have landed.
+  function feed(from, count, each) {
+    const coins = Array.from({ length: placed() ? count : 0 }, (_, i) =>
       wait(i * 135)
         .then(() => toss(from(i), 'slot', { up: 60, stare: i === 0 }))
         .then(() => {
@@ -513,10 +523,12 @@
           each?.(i);
         }),
     );
+    return Object.assign(coins, { then: (done, failed) => Promise.all(coins).then(() => done(), failed) });
+  }
 
   // The coin it gives up lands on the purchase in the list.
   function spit(row) {
-    if (calm()) return Promise.resolve();
+    if (calm() || !placed()) return Promise.resolve();
     return toss('slot', $('.sum', row) || row, { up: 34, stare: true }).then(() => {
       row.animate([{ background: 'var(--tint)' }, { background: 'transparent' }], { duration: 1100 });
     });
