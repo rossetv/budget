@@ -29,11 +29,19 @@
 .cap.tight .capbg {
   opacity: 1;
 }
+/* With no age line under it the title sits lower, though not in the small header, where the amount is.
+   The drop eases by itself, so that the title keeps up with the scroll. */
+@property --drop {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 .cap h1 {
-  transition: translate 0.5s var(--soft);
+  transition: --drop 0.5s var(--soft);
+  translate: 0 calc(var(--drop) * (1 - var(--p)));
 }
 .cap.bare h1 {
-  translate: 0 12px;
+  --drop: 12px;
 }
 .cap h1 {
   position: absolute;

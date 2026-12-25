@@ -221,6 +221,8 @@ export default async function home(helpers) {
       await before.until(`document.querySelector('.week').dataset.tone === 'past' && !document.querySelector('.week.wait')`, 'last week');
       const spent = await before.run(share(0));
       expect(spent === 100, `what was spent fills ${spent}% of the bar`);
+      await before.run(`document.querySelector('#home').scrollTop = 999`);
+      await before.until(`!document.querySelector('.cap h1').getAnimations().length && document.querySelector('.cap.tight h1').getBoundingClientRect().bottom < 35`, 'the title clear of the amount');
       await finished(before);
     });
 
