@@ -1946,13 +1946,14 @@
       placeholder: 'Search banks',
       autocomplete: 'off',
       'aria-label': 'Search banks',
-      oninput: () => {
-        const wanted = search.value.trim().toLowerCase();
-        for (const row of $$('.way', list)) row.hidden = !row.textContent.toLowerCase().includes(wanted);
-      },
+      oninput: () => sift(),
       onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
     });
     const list = h('div');
+    const sift = () => {
+      const wanted = search.value.trim().toLowerCase();
+      for (const row of $$('.way', list)) row.hidden = !row.textContent.toLowerCase().includes(wanted);
+    };
     const go = h('button.btn.main.wide', { type: 'submit', disabled: true }, h('span', 'Choose a bank'));
     const form = h('form', { novalidate: true }, countries, search, list, go);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'region' });
@@ -2011,7 +2012,9 @@
         // The first answer puts the country's field above the search, which glides down with the button.
         if (first) kit.swap(() => [...countries.children, search, go], fill);
         else fill();
-        $$('.way', list).forEach((row, i) =>
+        // Something may have been typed before the banks arrived.
+        sift();
+        $$('.way:not([hidden])', list).forEach((row, i) =>
           move(
             row,
             [
