@@ -22,6 +22,8 @@ St Brigid's Day, St Valentine's, St Patrick's, Easter, Bealtaine, Bloomsday, Lug
 thin when the app says the money runs out before new money comes, and the fatter the more there is beside the budget.
 With reduced motion set on the device, it stands still.
 
+![The piggy thin and fat, dressed for each feast of Ireland and for other days, and held, thrown, climbing, eating and lying on its back](piggy.webp)
+
 | To | Do this |
 |---|---|
 | sort a purchase | open it and pick a category; the shop's next purchases follow |
