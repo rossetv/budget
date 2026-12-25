@@ -326,7 +326,7 @@
   height: 14px;
   border-radius: 7px;
   background: rgb(255 255 255/0.2);
-  margin: 18px 0 16px;
+  margin: 54px 0 16px;
   overflow: hidden;
 }
 .bar i {
@@ -515,6 +515,14 @@
 }
 .list li {
   position: relative;
+}
+.list .ghost {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+}
+.list .ghost > .day {
+  position: static;
 }
 .list li + li:before {
   content: '';
@@ -724,6 +732,19 @@ li.topup .buy {
   display: block;
   font-weight: 600;
 }
+/* A wrapper holds its box's margins, so that its height is all the room the box takes. Between two boxes
+   there is one gap, and only the last one standing has room below. */
+.notice > div:not([hidden]) {
+  display: flow-root;
+}
+.notice > div:has(~ div:not([inert])) > .warn {
+  margin-bottom: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice .warn {
+    transition: margin-bottom 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
 
 /* waiting for the first answer */
 .wait .big .num,
@@ -786,7 +807,7 @@ li.topup .buy {
   position: absolute;
   inset: auto 0 0;
   padding: 10px 24px 0;
-  max-height: calc(100% - 12px);
+  max-height: calc(100% - 48px);
   display: flex;
   flex-direction: column;
   touch-action: pan-y;
@@ -1363,7 +1384,7 @@ button.row:hover > svg {
     width: 440px;
     translate: -50% -50%;
     padding: 26px 28px 0;
-    max-height: calc(100% - 40px);
+    max-height: calc(100% - 96px);
   }
   .sheet-body {
     padding-bottom: 26px;

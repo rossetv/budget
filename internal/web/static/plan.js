@@ -415,13 +415,18 @@
     function draw(month, repeats) {
       kept = { month, repeats };
       const next = card(month);
-      head.replaceChildren(...next.head);
-      figure.replaceChildren(...next.figure);
-      foot.hidden = !next.foot;
-      foot.replaceChildren(...(next.foot || []));
       const { scrollTop } = p.el;
       const focus = list.contains(document.activeElement) && document.activeElement.dataset.key;
-      list.replaceChildren(...body(month, repeats, openSees).flat(2).filter(Boolean));
+      const fill = () => {
+        head.replaceChildren(...next.head);
+        figure.replaceChildren(...next.figure);
+        foot.hidden = !next.foot;
+        foot.replaceChildren(...(next.foot || []));
+        list.replaceChildren(...body(month, repeats, openSees).flat(2).filter(Boolean));
+      };
+      // Only what takes the place of the bones comes in moving; the card's heading stays as it was.
+      if (shown) fill();
+      else kit.swap(() => [list.parentElement, ...list.children, ...figure.children, ...foot.children], fill, head.closest('.deck-card'));
       p.el.scrollTop = scrollTop;
       if (focus) {
         // A line that has been ticked off has no button for it any more.
@@ -524,7 +529,10 @@
 
     function load() {
       list.replaceChildren(...bones());
-      read('/api/plan/repeats').then(draw, (failure) => list.replaceChildren(didNotLoad(failure, load)));
+      read('/api/plan/repeats').then(
+        (repeats) => kit.swap(() => [...list.children], () => draw(repeats)),
+        (failure) => list.replaceChildren(didNotLoad(failure, load)),
+      );
     }
 
     load();

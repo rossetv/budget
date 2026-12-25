@@ -697,6 +697,7 @@
     }
     // Measured before a scroll under way has moved anything.
     if (was.size) glide(was);
+    budget.piggy?.moved();
   }
 
   const loading = () =>
@@ -741,6 +742,8 @@
       owed = true;
       return;
     }
+    // While the lane fills, so that the full price is not kept waiting for it.
+    for (const one of toCelebrate) if (one.kind === 'done') one.cheered ??= budget.goalSheets.cheerOn();
     // Lanes not yet on show grow from today.
     const first = !shown.lanes.size && !shown.saved.size;
     const filling = first || calm() ? [] : fillUp();
@@ -755,15 +758,20 @@
     }
     const filled = !!$('[data-full]', page.panel);
     const buttons = buttonsNow();
-    draw(first);
+    // The goals take the place of the bones by fading in, and the panel glides if the figures above it grow.
+    if ($('.bones', page.panel)) kit.swap(() => [page.panel, ...page.panel.children], () => draw(first));
+    else draw(first);
     const time = performance.now();
     stood = stood.filter((one) => time - one.time < UNSEEN);
     if (buttons.length) stood.push({ time, buttons });
     // After the lane has moved, so that it is seen. Not over another page, should this one be left by then.
     const mine = page.p;
-    for (const { id, kind } of toCelebrate.splice(0)) {
+    for (const { id, kind, cheered } of toCelebrate.splice(0)) {
       const wait = kind === 'half' ? 700 : filled ? 600 : 1400;
-      setTimeout(() => budget.stack.at(-1) === mine && budget.goalSheets.celebrate(id, kind), wait);
+      setTimeout(async () => {
+        await cheered?.();
+        if (budget.stack.at(-1) === mine) budget.goalSheets.celebrate(id, kind);
+      }, wait);
     }
   }
 

@@ -68,6 +68,8 @@
       chart.classList.remove('crowded');
       chart.replaceChildren(h('.tr-plot.waiting', h('p', 'Loading…')));
       note.hidden = true;
+      // A fold still under way would show it again.
+      note.textContent = '';
       compare.removeAttribute('aria-live');
       compare.replaceChildren();
     }
@@ -221,10 +223,17 @@
     }
 
     function draw() {
+      // Nothing to compare yet means the figures are only now arriving.
+      const arriving = !compare.childElementCount;
       drawChips();
       drawChart();
       compare.removeAttribute('aria-live');
       drawCompare();
+      if (!arriving) return;
+      for (const part of [note, compare]) {
+        part.hidden = true;
+        kit.fold(part, true);
+      }
     }
 
     // The two parts load apart, so that one that fails leaves the other working.

@@ -410,7 +410,7 @@
         cash: cashPart(currency, rated, say),
         other: otherPart(currency),
       };
-      draw();
+      kit.swap(() => [...form.children, ...holder.children], draw);
     }
     load();
     return budget.page('Add something you own', form);
@@ -675,6 +675,7 @@
         }
         if (mine !== reading) return;
       }
+      const first = !asset;
       // With nothing to show a figure of, there is no card.
       screen.querySelector('.deck-card').hidden = !found;
       // Nor, on a computer, the column the card stands in.
@@ -689,15 +690,21 @@
         body.replaceChildren(h('.none', h('h3', 'This is no longer here'), 'It was removed, or isn’t shared with you any more.'));
         return;
       }
-      asset = found;
-      currency = page.currency;
-      on = page.prices === 'on';
-      card();
-      if (asset.kind === 'shares') screen.classList.add('sh');
-      if (history) holding.draw(history);
-      else if (without) holding.failed(without, load);
-      if (controls?.shape !== shape()) build();
-      controls.refresh();
+      const fill = () => {
+        asset = found;
+        currency = page.currency;
+        on = page.prices === 'on';
+        card();
+        if (asset.kind === 'shares') screen.classList.add('sh');
+        if (history) holding.draw(history);
+        else if (without) holding.failed(without, load);
+        if (controls?.shape !== shape()) build();
+        controls.refresh();
+      };
+      if (!first) return fill();
+      // The card's figures stand empty until now: left out of the first count, they fade in.
+      const parts = () => [body.parentElement, ...body.children, ...holding.foot.children, ...(asset ? [what, figure, line] : [])];
+      kit.swap(parts, fill, screen.querySelector('.deck-card'));
     }
     p.again = load;
     load();

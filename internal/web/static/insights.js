@@ -299,6 +299,7 @@
       if (first) drop();
       drawBars(d, fresh);
       drawWhere(d);
+      budget.piggy?.moved();
     }
 
     function fail(failure, range) {

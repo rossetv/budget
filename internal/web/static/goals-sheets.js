@@ -3,7 +3,7 @@
 // full price.
 //
 // budget.goalSheets
-//   add()  open(id)  putIn(id)  takeOut(id)  celebrate(id, 'half' | 'done')
+//   add()  open(id)  putIn(id)  takeOut(id)  celebrate(id, 'half' | 'done')  cheerOn()
 {
   const { $, $$, h, vars, icons, catIcon, drawing, wait, toast, shake, face, cash, parseAmount, writeNumber, currencySymbol } = kit;
   const { day, daysBetween, field, choices, didNotLoad } = kit;
@@ -2028,11 +2028,67 @@
     }
   }
 
+  // ---- the piggy, for a goal reached
+  // A scene can be run later than asked for, after the piggy has moved, so each looks at where it is first.
+
+  // Coins into its slot and a somersault on the goals bar, before the full price opens. Returns a wait for the end
+  // of them, or nothing where there is no piggy there to do them.
+  function cheerOn() {
+    if (budget.piggy?.at !== 'goals' || document.hidden) return;
+    const page = budget.stack.at(-1).el;
+    const source = () => $('.gl-pour', page) || $('.gl-figures', page) || 'slot';
+    const there = () => budget.piggy.at === 'goals';
+    const confetti = (pet) => there() && pet.confetti();
+    // One at a time, so that none is thrown once the page is left.
+    const coin = (pet, i) =>
+      pet.do(() => {
+        if (!there()) return;
+        budget.piggy.coins.toss(source(), 'slot', { up: 60, stare: i === 0 }).then(() => {
+          if (!there()) return;
+          pet.gulp();
+          pet.face = 'star';
+        });
+      });
+    let over;
+    budget.piggy.play((pet) => {
+      if (budget.piggy.at !== 'goals') return [];
+      let end;
+      over = new Promise((done) => (end = done));
+      return [
+        pet.wait(0.2, 'wow', [2, 3]),
+        ...[0, 1, 2].flatMap((i) => [coin(pet, i), pet.wait(0.135)]),
+        pet.wait(0.845),
+        // At the top of the somersault.
+        pet.do(() => setTimeout(confetti, 330, pet)),
+        ...pet.flip(),
+        pet.do(end),
+      ];
+    });
+    // Never held up by more than a second, whatever becomes of the piggy.
+    return () => over && Promise.race([over, wait(1000)]);
+  }
+
+  // Its dance under the sun: the piggy waits with it until it has climbed up there.
+  function dance() {
+    budget.piggy?.play((pet) => {
+      if (budget.piggy.at !== 'sun') return [];
+      const confetti = pet.do(() => {
+        pet.confetti();
+        pet.face = 'happy';
+      });
+      return [confetti, ...pet.dance(), confetti, ...pet.cheer(2, 16), ...pet.love()];
+    });
+  }
+
   function celebrate(id, kind) {
     afterSheet(async () => {
       const goal = G.goal(id);
       if (!goal) return;
-      if (kind !== 'half') return fullPrice(goal);
+      if (kind !== 'half') {
+        fullPrice(goal);
+        dance();
+        return;
+      }
       const card = $(`.gl-card[data-goal="${id}"]`);
       if (card) await clearOfToast(card);
       // Another sheet can have been opened meanwhile.
@@ -2040,5 +2096,5 @@
     });
   }
 
-  budget.goalSheets = { add, open, putIn, takeOut, celebrate };
+  budget.goalSheets = { add, open, putIn, takeOut, celebrate, cheerOn };
 }

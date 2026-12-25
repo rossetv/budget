@@ -1,7 +1,7 @@
 'use strict';
 // Limits: what each spending category may take, shared by the household, each for a week or a month.
 {
-  const { h, vars, api, words, wholeCash, day, weekday, ordinal, toast } = kit;
+  const { h, vars, api, words, wholeCash, day, weekday, ordinal, toast, fold, swap } = kit;
 
   const STEP = 10; // whole units of the currency
   const SAVE_AFTER = 500;
@@ -26,6 +26,13 @@
     const card = h('.limits-card');
     const list = h('.limits-list');
     const body = h('div', list);
+    // Kept from one drawing to the next, so that it can fold in and out.
+    const removal = h(
+      '.limits-removal',
+      { hidden: true },
+      h('button.limits-remove', { type: 'button', 'data-go': 'limits-remove/', onclick: () => remove() }, 'Remove this limit'),
+    );
+    let offered = false;
 
     const draftOf = () => drafts.get(sel);
     const rowOf = (id) => page.rows.find((row) => row.category === id);
@@ -147,7 +154,7 @@
             ? `On course to land right on the limit by ${endOf(row)}.`
             : `At this pace, about ${wholeMoney(gap)} ${row.over ? 'over' : 'to spare'} by ${endOf(row)}.`;
       const pick = (choice, label) =>
-        h('button', { type: 'button', 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
+        h('button', { type: 'button', 'data-go': `limits-every/${choice}`, 'aria-pressed': String(now.every === choice), onclick: () => every(choice) }, label);
       const output = h('output', { 'aria-live': 'polite' }, set ? money(now.amount) : 'None');
       const flags = wrong.has(sel) ? [h('small.limits-wrong', { role: 'alert' }, wrong.get(sel))] : [];
       card.replaceChildren(
@@ -160,16 +167,17 @@
             '.stepper',
             h('button', {
               type: 'button',
+              'data-go': 'limits-lower/',
               'aria-label': `Lower the limit by ${STEP}`,
               disabled: now.amount <= STEP * unit(page),
               onclick: () => nudge(-1),
             }, '−'),
             output,
-            h('button', { type: 'button', 'aria-label': `Raise the limit by ${STEP}`, onclick: () => nudge(1) }, '+'),
+            h('button', { type: 'button', 'data-go': 'limits-raise/', 'aria-label': `Raise the limit by ${STEP}`, onclick: () => nudge(1) }, '+'),
           ),
           ...flags,
           h('p.limits-note', 'Limits sit inside the budget, never on top of it.'),
-          row && h('button.limits-remove', { type: 'button', onclick: remove }, 'Remove this limit'),
+          removal,
         ),
       );
     }
@@ -184,7 +192,7 @@
       );
       return h(
         'button.limits-row',
-        { type: 'button', 'aria-pressed': String(row.category === sel), onclick: () => pick(row.category) },
+        { type: 'button', 'data-key': row.category, 'data-go': `limits-row/${row.category}`, 'aria-pressed': String(row.category === sel), onclick: () => pick(row.category) },
         h(
           '.top',
           h('b.name', row.name),
@@ -202,7 +210,7 @@
     const drawUnset = (category) =>
       h(
         'button.limits-row',
-        { type: 'button', 'aria-pressed': String(category.id === sel), onclick: () => pick(category.id) },
+        { type: 'button', 'data-key': category.id, 'data-go': `limits-row/${category.id}`, 'aria-pressed': String(category.id === sel), onclick: () => pick(category.id) },
         h('.top', h('b.name', category.name), h('span.left.add', 'Set a limit')),
         h('.sub', h('span', category.spent > 0 ? `${money(category.spent)} spent this month` : 'Nothing spent this month')),
       );
@@ -214,11 +222,34 @@
       draw();
     }
 
+    const chosenRow = () => list.querySelector('[aria-pressed="true"]');
+
     function draw() {
+      const first = !list.querySelector('.limits-row');
+      const parts = () => [body, ...list.children, ...(first ? card.children : [])];
+      budget.keepFocus([card, list], chosenRow, () => {
+        swap(parts, () => redraw(first), card.closest('.deck-card'));
+        const offer = !!rowOf(sel);
+        // Folded only now, so that the card's edge has been sent to where it ends up.
+        if (!first && offer !== offered) {
+          removal.hidden = !offered;
+          fold(removal, offer);
+        }
+        offered = offer;
+      });
+    }
+
+    function redraw(first) {
+      const held = removal.contains(document.activeElement);
       drawCard();
+      // A fold still under way would be measured part way.
+      removal.getAnimations().forEach((motion) => motion.cancel());
+      removal.classList.remove('folding');
+      removal.hidden = !rowOf(sel);
       list.replaceChildren(
         h(
           '.limits-key',
+          { 'data-key': 'key' },
           h('span', h('i.tick'), 'even pace today'),
           h('span', h('i.swatch.caution'), '80% or more'),
           h('span', h('i.swatch.problem'), 'over'),
@@ -226,6 +257,8 @@
         ...page.rows.map(drawRow),
         ...page.unset.map(drawUnset),
       );
+      // Drawing the card again moves the button, which takes the focus from it; one going away passes it on.
+      if (held) (rowOf(sel) ? removal.firstElementChild : chosenRow()).focus({ preventScroll: true });
     }
 
     async function load() {

@@ -76,6 +76,7 @@
     }
     grown = !!row;
     sheet.hidden = false;
+    sheet.style.pointerEvents = '';
     hold(true);
     unwatch();
     const syncBody = () => body.classList.toggle('scrolls', body.scrollHeight > body.clientHeight + 1);
@@ -197,6 +198,7 @@
       ),
     );
     panel.focus({ preventScroll: true });
+    budget.piggy?.moved();
   }
 
   // Takes everything from wherever it is now back to where it came from, fast at first: the opening played
@@ -242,6 +244,12 @@
     // Still on the page while it leaves, where nothing put on it will be seen.
     panel.dataset.leaving = '';
     const leaving = leave(panel);
+    // The page answers at once; the sheet on its way out takes no tap.
+    sheet.style.pointerEvents = 'none';
+    hold(false);
+    budget.piggy?.moved();
+    // The row the sheet goes back into is still not seen, but can be tapped.
+    if (back?.classList.contains('lifted')) Object.assign(back.style, { visibility: 'visible', opacity: '0' });
     const end = () => {
       // The time limit of an earlier close must not end a later one.
       if (closing !== end) return;
@@ -252,9 +260,9 @@
       motions.forEach((motion) => motion.cancel());
       motions = [];
       $$('.sunk').forEach((el) => el.classList.remove('sunk'));
-      hold(false);
       if (back?.classList.contains('lifted')) {
         back.classList.remove('lifted');
+        back.style.visibility = back.style.opacity = '';
         $$('small', back).forEach((e) =>
           move(e, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }),
         );
@@ -263,13 +271,26 @@
       // it was.
       const go = back?.dataset.go;
       const again = back?.isConnected ? back : go && under().querySelector(`[data-go="${go}"]`);
-      (shows(again) ? again : nearby())?.focus({ preventScroll: true });
-      budget.stillAgain();
+      // Focus moved elsewhere meanwhile stays there.
+      if (document.activeElement === document.body) (shows(again) ? again : nearby())?.focus({ preventScroll: true });
+      // Later, so that a sheet which ended this one is up first and the row it grows from is not drawn again.
+      queueMicrotask(() => budget.stillAgain());
     };
     closing = end;
     Promise.allSettled(leaving.map((motion) => motion.finished)).then(end);
     setTimeout(end, 700);
   }
+
+  // The second press of a double one on Close or the shade must not reach what lies under the leaving sheet.
+  addEventListener(
+    'click',
+    (e) => {
+      if (!closing || e.detail < 2) return;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true,
+  );
 
   // What is hidden takes no focus.
   const shows = (el) => !!el?.getClientRects().length;
@@ -318,7 +339,7 @@
 
   // Without a row it may take the place of an open sheet; a second tap on a row does nothing.
   function details(p, row, currency) {
-    if (!sheet.hidden && (row || closing)) return;
+    if (row && !sheet.hidden && !closing) return;
     const person = buyer(p.by);
     const year = p.date.slice(0, 4) === view.page.today.slice(0, 4) ? {} : { year: 'numeric' };
     const date = day(p.date, { weekday: 'short', day: 'numeric', month: 'short', ...year });
@@ -942,8 +963,10 @@
   // since, and the sheet and the screen under it are those it was tapped on.
   function latestTap() {
     const turn = ++asked;
-    const [panel, screen, shuts] = [$('.panel', sheet), budget.stack.at(-1), closes];
-    return () => turn === asked && closes === shuts && $('.panel', sheet) === panel && budget.stack.at(-1) === screen;
+    // A panel on its way out counts as none, as it will be by the time the answer comes.
+    const up = () => $('.panel:not([data-leaving])', sheet);
+    const [panel, screen, shuts] = [up(), budget.stack.at(-1), closes];
+    return () => turn === asked && closes === shuts && up() === panel && budget.stack.at(-1) === screen;
   }
 
   // For a list that knows only the purchase's id.

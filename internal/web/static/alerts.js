@@ -182,7 +182,7 @@
       const title = typeof kind.title === 'function' ? kind.title(money) : kind.title;
       return h(
         '.alerts-push',
-        h('span.alerts-icon', { 'aria-hidden': 'true' }, '€'),
+        h('img.alerts-icon', { src: '/static/icon-192.png', alt: '' }),
         h(
           '.alerts-note',
           h('.alerts-from', h('span', 'budget'), h('span', kind.when)),

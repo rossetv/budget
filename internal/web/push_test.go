@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +67,58 @@ func TestTheWorkerAndManifestAreServedWithTheirHeaders(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || m["display"] != "standalone" {
 		t.Errorf("manifest body %q", w.Body.String())
 	}
-	if w := s.do(t, "GET", "/static/icon-192.png", sam, ""); w.Header().Get("Content-Type") != "image/png" {
-		t.Errorf("icon type %q", w.Header().Get("Content-Type"))
-	}
 	for _, p := range []string{"/sw.js", "/manifest.webmanifest"} {
 		wantEmptyForbidden(t, s.do(t, "GET", p, stranger, ""))
+	}
+}
+
+// wantIcon fetches an icon as this person and checks that it is a square PNG, of this size if one is given.
+func wantIcon(t *testing.T, s *site, path, email, size string) {
+	t.Helper()
+	w := s.do(t, "GET", path, email, "")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("%s answered %d %q", path, w.Code, w.Header().Get("Content-Type"))
+		return
+	}
+	icon, err := png.DecodeConfig(w.Body)
+	got := fmt.Sprintf("%dx%d", icon.Width, icon.Height)
+	if err != nil || icon.Width != icon.Height || size != "" && got != size {
+		t.Errorf("%s is %s, want %s: %v", path, got, size, err)
+	}
+}
+
+// Before the site is claimed the setup page is open to whoever reaches it, and so are its icons.
+func TestEveryInstalledIconIsServedAtItsSize(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	var m struct {
+		Icons []struct{ Src, Sizes string }
+	}
+	must(t, json.Unmarshal(s.do(t, "GET", "/manifest.webmanifest", stranger, "").Body.Bytes(), &m))
+	if len(m.Icons) == 0 {
+		t.Fatal("the manifest lists no icon")
+	}
+	for _, i := range m.Icons {
+		wantIcon(t, s, i.Src, stranger, i.Sizes)
+	}
+}
+
+func TestBothPagesHaveATabIcon(t *testing.T) {
+	t.Parallel()
+	app := household(t)
+	app.setUp(t)
+	link := regexp.MustCompile(`<link rel="icon"[^>]* href="([^"]+)"`)
+	for _, page := range []struct {
+		s           *site
+		path, email string
+	}{{app, "/", sam}, {newSite(t), "/setup", stranger}} {
+		body := page.s.do(t, "GET", page.path, page.email, "").Body.String()
+		found := link.FindStringSubmatch(body)
+		if found == nil {
+			t.Errorf("%s has no tab icon", page.path)
+			continue
+		}
+		wantIcon(t, page.s, found[1], page.email, "")
 	}
 }
 

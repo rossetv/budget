@@ -77,6 +77,7 @@
     p.stop = spring(p.x, 0, 0, (x) => place(p, x), null, 230);
     arrive(p);
     el.focus({ preventScroll: true });
+    budget.piggy?.moved();
   }
   function arrive(p) {
     $$('.in>*', p.el)
@@ -103,6 +104,7 @@
     p.el.inert = true;
     p.under.inert = false;
     if (!stack.length) pill.inert = false;
+    budget.piggy?.moved();
     const end = () => {
       p.el.remove();
       p.veil.remove();
@@ -1974,35 +1976,41 @@
         if (wanted !== country) return;
         const better = kit.bankCountry(answer.countries, wanted);
         if (better !== wanted) return load(better);
-        countries.replaceChildren(
-          kit.field(
-            'Country',
-            kit.select(
-              { name: 'country', onchange: (e) => load(e.target.value) },
-              [
-                ...(wanted ? [] : [['', 'Choose a country']]),
-                ...answer.countries
-                  .map((code) => [code, named.of(code)])
-                  .sort((a, b) => a[1].localeCompare(b[1])),
-              ],
-              wanted,
+        const first = !countries.firstChild;
+        const fill = () => {
+          countries.replaceChildren(
+            kit.field(
+              'Country',
+              kit.select(
+                { name: 'country', onchange: (e) => load(e.target.value) },
+                [
+                  ...(wanted ? [] : [['', 'Choose a country']]),
+                  ...answer.countries
+                    .map((code) => [code, named.of(code)])
+                    .sort((a, b) => a[1].localeCompare(b[1])),
+                ],
+                wanted,
+              ),
             ),
-          ),
-        );
-        if (!wanted) return list.replaceChildren();
-        list.replaceChildren(
-          answer.banks.length
-            ? choices(
-                'bank',
-                answer.banks.map((one) => ({
-                  value: one.name,
-                  title: one.name,
-                  hint: `Access lasts up to ${one.days} days`,
-                  lead: tile(one.name),
-                })),
-              )
-            : h('.none', h('h3', 'No banks here'), 'Enable Banking lists none for this country.'),
-        );
+          );
+          if (!wanted) return list.replaceChildren();
+          list.replaceChildren(
+            answer.banks.length
+              ? choices(
+                  'bank',
+                  answer.banks.map((one) => ({
+                    value: one.name,
+                    title: one.name,
+                    hint: `Access lasts up to ${one.days} days`,
+                    lead: tile(one.name),
+                  })),
+                )
+              : h('.none', h('h3', 'No banks here'), 'Enable Banking lists none for this country.'),
+          );
+        };
+        // The first answer puts the country's field above the search, which glides down with the button.
+        if (first) kit.swap(() => [...countries.children, search, go], fill);
+        else fill();
         $$('.way', list).forEach((row, i) =>
           move(
             row,

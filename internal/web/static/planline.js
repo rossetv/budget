@@ -513,12 +513,14 @@
         if (p.id && !line) throw Object.assign(new Error(), { code: 'not-found' });
         if (line) heading.textContent = line.name;
         const month = line && monthTimes(p, { plan, line });
-        body.replaceChildren(
-          ...[
-            formFor(p, plan, accounts, line),
-            month?.el,
-            line && h('button.acc-remove', { type: 'button', onclick: () => remove(p, line) }, 'Take it out of the plan'),
-          ].filter(Boolean),
+        kit.swap(() => [...body.children], () =>
+          body.replaceChildren(
+            ...[
+              formFor(p, plan, accounts, line),
+              month?.el,
+              line && h('button.acc-remove', { type: 'button', onclick: () => remove(p, line) }, 'Take it out of the plan'),
+            ].filter(Boolean),
+          ),
         );
         // What was typed stays: only this month's times are read again.
         p.again = month

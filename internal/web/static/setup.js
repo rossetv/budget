@@ -314,6 +314,7 @@
     const full = h(
       'form.full',
       { novalidate: true, onsubmit: send, oninput: changed },
+      h('.logo', h('img', { src: '/static/icon-192.png', alt: '' }), h('span', 'Budget')),
       h('.art', art),
       h('h1', 'Set up your budget'),
       h('p', 'Enter the setup code from the app’s log on your server.'),
