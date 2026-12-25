@@ -118,6 +118,23 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
+    await check('piggy-home its place can go while it is still coming in, and it comes again', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      await page.run(HELPERS);
+      await page.run(`(() => {
+        const { pet } = budget.piggy;
+        pet.each(1);
+        pet.each(0.3);
+        budget.home.querySelector('.foot').hidden = true;
+        pet.each(0.3);
+        for (let i = 0; i < 300 && pet.busy; i++) pet.tick(0.034);
+      })()`);
+      await page.run(`budget.home.querySelector('.foot').hidden = false`);
+      await stands(page, 'bar', '.foot');
+      await finished(page);
+    });
+
     await check('piggy-home there is one piggy, landed, wherever the person goes, however fast', async () => {
       const page = await standing(dev);
       await page.run('budget.home.scrollTo(0, 600)');

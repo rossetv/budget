@@ -144,11 +144,14 @@
   }
 
   function leave() {
+    if (!here) return;
     holder.remove();
     room.remove();
     here = null;
     entering = false;
     playing = 0;
+    // What was still to be done there is dropped with it.
+    pet.now();
   }
 
   // ---- moods
@@ -251,12 +254,6 @@
     if (!ready) return;
     const time = performance.now();
     if (view.page?.period && !view.ago) pet.full = filled();
-    // Reduced motion drops what was under way.
-    if (calm()) {
-      entering = false;
-      playing = 0;
-      pending = null;
-    }
     if (time < ducking) return chase();
     const at = spot();
     if (at === null) return leave();
@@ -274,7 +271,6 @@
       here = at;
       if (calm()) {
         if (pet.x !== at.x) pet.x = at.x;
-        if (at.name === 'sheet') Object.assign(pet, { clip: true, perch: true, h: pet.peek });
         pet.wake();
       } else if (!playing && !entering && !pet.busy && Math.abs(pet.x - at.x) > 1.5) {
         // The bar says where it will end up, so one walk does; elsewhere it is waited for.
