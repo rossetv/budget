@@ -240,8 +240,6 @@
         drop();
       }
       hold(fresh.purchases, purchases.length);
-      // With no place, no scene will come for them, and they will have been seen before the next one.
-      if (budget.piggy.x === undefined) return drop();
       purchases.push(...fresh.purchases);
       refunds.push(...fresh.refunds);
       topUp ||= fresh.topUp;

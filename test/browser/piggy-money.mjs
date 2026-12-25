@@ -210,6 +210,18 @@ export default async function piggyMoney(helpers) {
         const late = await coins(page);
         expect(late.length === 1, `${what}, the next purchase threw ${quoted(late)}`);
       }
+      // As the app opens, before the piggy first comes: its coin waits for it.
+      const early = await open(dev.address, tall);
+      await early.settled();
+      await early.run(HELPERS);
+      await early.run('void budget.piggy.pet.stop()');
+      expect(await early.run('budget.piggy.x === undefined'), 'the piggy was there already');
+      await answer(early, `spend_(period)`);
+      await early.run('play_()');
+      await early.run('play_()');
+      const first = await coins(early);
+      expect(first.length === 1, `before the piggy first came, a purchase threw ${quoted(first)}`);
+      await finished(early);
       await finished(page);
     });
 
