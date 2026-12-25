@@ -263,10 +263,12 @@
       if (!holder.isConnected) leave();
       return;
     }
-    if (here && at.host === here.host && holder.isConnected) {
+    // A host drawn anew is still the same place: it is put back there, whatever it was doing.
+    const same = here?.host && here.name === at.name && here.page === at.page && (at.host === here.host || !here.host.isConnected);
+    if (same) {
       const moved = Math.abs(at.x - here.x) > 0.5 || Math.abs(at.y - here.y) > 0.5 || String(at.area) !== String(here.area);
+      if (moved || at.host !== here.host || !holder.isConnected) put(at);
       if (moved) {
-        put(at);
         still = time;
         chase();
       }
@@ -321,7 +323,8 @@
       }
       idle += dt;
       due -= dt;
-      if (due <= 0) {
+      // A redraw that throws it out is put right before the next drawing.
+      if (due <= 0 || (here && !holder.isConnected)) {
         due = 0.25;
         follow();
       }

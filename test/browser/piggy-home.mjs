@@ -216,6 +216,44 @@ export default async function piggyHome(helpers) {
       await finished(page, ['boom']);
     });
 
+    await check('piggy-home a place drawn anew is the same place, and the scene there goes on', async () => {
+      const page = await standing(dev);
+      // What a redraw does: the host's content, or the host itself, gives way to a new one without the piggy.
+      const redraw = (host, whole) =>
+        page.run(`(() => {
+          const host = document.querySelector(${quoted(host)});
+          const fresh = () => [...host.children].filter((e) => !e.matches('.pet')).map((e) => e.cloneNode(true));
+          if (${whole}) {
+            const next = host.cloneNode(false);
+            next.append(...fresh());
+            host.replaceWith(next);
+          } else host.replaceChildren(...fresh());
+        })()`);
+      for (const [at, host, whole, go] of [
+        ['goals', '.gl-figures', false, `budget.push('goals')`],
+        ['goals', '.gl-figures', true, null],
+        ['trends', '.ip-bars', true, `budget.pop(), budget.push('trends')`],
+        ['sheet', '#sheet .panel', true, `budget.pop(), document.querySelector('.buy').click()`],
+      ]) {
+        if (go) await page.run(go);
+        await stands(page, at, host);
+        await page.run(`budget.piggy.play((pet) => [pet.wait(5), pet.do(() => (window.over_ = true))])`);
+        await page.run(`window.over_ = false, budget.piggy.pet.each(0.1), budget.piggy.pet.tick(0.03), (window.act_ = budget.piggy.pet.act)`);
+        await redraw(host, whole);
+        const [same, h] = await page.run(`(() => {
+          const { pet } = budget.piggy;
+          pet.each(0.3);
+          pet.tick(0.03);
+          return [!!pet.act && pet.act === act_, pet.h];
+        })()`);
+        expect(same, `the ${at} scene was dropped by the redraw`);
+        expect(at === 'sheet' || h === 0, `at ${at} it came in again, ${h} off the ground`);
+        await stands(page, at, host);
+        expect(await page.run('over_'), `the ${at} scene never ended`);
+      }
+      await finished(page);
+    });
+
     await check('piggy-home standing, it covers no word at 320 and 390, on the bar or in the small header', async () => {
       for (const width of [320, 390]) {
         const page = await standing(dev, { width, height: 700 });
