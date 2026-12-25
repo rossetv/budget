@@ -277,7 +277,8 @@
       }
       // A fidget that is not being counted down would otherwise stay due, and every frame be asked for.
       const due = this.idles && !calm() ? this.fidget : AMBIENT;
-      const rest = this.unseen ? 0.25 : Math.max(0, Math.min(AMBIENT, this.blink, due));
+      // With motion turned down it only has to be drawn soon after it was woken.
+      const rest = this.unseen || (calm() && !this.moved) ? 0.25 : Math.max(0, Math.min(AMBIENT, this.blink, due));
       this.timer = setTimeout(() => {
         this.timer = 0;
         this.frame = requestAnimationFrame(this.step);
@@ -928,6 +929,7 @@
       this.rest();
       if (!this.perch) Object.assign(this, { h: 0, clip: false });
       Object.assign(this, { up: 0, vx: 0, vh: 0, blink: 1.5, flick: 0 });
+      this.moved = false;
       for (const b of this.bits) b.el.remove();
       this.bits = [];
       for (const [s, to] of this.springs()) Object.assign(s, { x: to, v: 0 });

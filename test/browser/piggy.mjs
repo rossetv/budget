@@ -179,6 +179,13 @@ export default async function piggy(helpers) {
       await pause(500);
       const resting = (await page.run('frames_')) - from;
       expect(resting <= 10, `${resting} frames in half a second of sleep`);
+      // With motion turned down nothing moves, so it looks in still less often.
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await pause(300);
+      const calmFrom = await page.run('frames_');
+      await pause(900);
+      const still = (await page.run('frames_')) - calmFrom;
+      expect(still <= 5, `${still} frames in 0.9 s with motion turned down`);
       await page.run('pig_.stop()');
       await finished(page);
     });
