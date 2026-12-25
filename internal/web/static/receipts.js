@@ -1,7 +1,7 @@
 'use strict';
 // The receipts part of a purchase's sheet, and one receipt shown over the whole app window.
 {
-  const { $, $$, h, icons, catIcon, fold, calm, day, yearOf, localDay } = kit;
+  const { $, $$, h, icons, catIcon, fold, calm, move, day, yearOf, localDay } = kit;
   const MOST = 10;
 
   const size = (bytes) =>
@@ -168,10 +168,16 @@
       };
       const close = () => {
         visualViewport.removeEventListener('resize', sized);
-        view.remove();
+        // On its way out it takes no tap or key, and Escape no longer finds it.
+        view.inert = true;
+        $('.rx-close', view).classList.remove('rx-close');
+        name.removeAttribute('id');
         panel.inert = false;
         redraw = null;
         (row(opened) || $('button', box))?.focus();
+        if (calm()) return view.remove();
+        const shade = [{ opacity: getComputedStyle(view).opacity }, { opacity: 0 }];
+        move(view, shade, { duration: 220, easing: 'ease', fill: 'forwards' }).finished.then(() => view.remove());
       };
       const go = (by) =>
         reel.scrollTo({ left: (at + by) * reel.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
@@ -331,6 +337,8 @@
         dots,
         foot,
       );
+      // One still fading away goes now.
+      $('.viewer', sheet)?.remove();
       sheet.append(view);
       panel.inert = true;
       acts();
