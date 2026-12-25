@@ -12,6 +12,14 @@ const HELPERS = `
         return own(...of);
       };
     }
+    // The somersault as it is seen: the scene that holds it is made long before.
+    const tick = pet.tick.bind(pet);
+    let over = false;
+    pet.tick = (dt) => {
+      tick(dt);
+      if (!over && pet.pose.spin > 180) did_.push('somersault ' + document.querySelector('.pet')?.dataset.at);
+      over = pet.pose.spin > 180;
+    };
   };
   // Its clock run on, so that nothing waits for a whole climb or dance.
   window.hurry_ = () => {
@@ -65,13 +73,13 @@ export default async function piggyGoal(helpers) {
       await reached(page);
       await page.until(FULL, 'the full price');
       const before = await did(page);
-      const bar = ['gulp goals', 'gulp goals', 'gulp goals', 'flip goals', 'confetti goals'];
+      const bar = ['gulp goals', 'gulp goals', 'gulp goals', 'somersault goals', 'confetti goals'];
       expect(bar.every((one) => before.includes(one)), `before the full price it did ${quoted(before)}`);
       expect(!before.some((one) => one.startsWith('rise goals')), `it climbed up anew on the goals page: ${quoted(before)}`);
       await page.until(`(hurry_(), did_.some((one) => one.startsWith('heart sun')))`, 'hearts under the sun');
       const after = (await did(page)).slice(before.length);
       expect(after.some((one) => one.startsWith('dance sun')), `on the full price it did ${quoted(after)}`);
-      expect(!after.some((one) => /^(flip|gulp|dance goals)/.test(one)), `the bar's scene played on the full price: ${quoted(after)}`);
+      expect(!after.some((one) => /^(flip|somersault|gulp|dance goals)/.test(one)), `the bar's scene played on the full price: ${quoted(after)}`);
       const blocked = await page.run(`[...document.querySelectorAll('.gl-win button, #sheet .shut')].filter((b) => {
         const r = b.getBoundingClientRect();
         return !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
@@ -132,7 +140,7 @@ export default async function piggyGoal(helpers) {
       await reached(still);
       await still.until(FULL, 'the full price with motion turned down');
       const all = await did(still);
-      expect(!all.some((one) => /^(gulp|flip|dance)/.test(one)), `with motion turned down it did ${quoted(all)}`);
+      expect(!all.some((one) => /^(gulp|flip|somersault|dance)/.test(one)), `with motion turned down it did ${quoted(all)}`);
       await finished(still);
       const stopped = await onGoals(dev);
       await stopped.run('void (budget.piggy.pet.tick = () => {})');
