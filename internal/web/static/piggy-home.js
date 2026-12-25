@@ -2,7 +2,7 @@
 // Where the piggy lives: the one place it is in, how it comes there, its moods and tricks, and the coins that
 // fly to and from it.
 {
-  const { $, $$, h, calm, wait, drawing, vars } = kit;
+  const { $, $$, h, calm, drawing, vars } = kit;
   const { view, app, cap, wide } = budget;
 
   // Seconds a scene waits for the piggy to be somewhere it can play it; a first entrance takes about four.
@@ -557,20 +557,6 @@
     return coin.animate(frames, { duration: time * 1000, fill: 'both' }).finished.then(gone, gone);
   }
 
-  // Coins into its slot, one after the other. from(i) says where each starts; each(i) is told as it lands. Gives a
-  // promise for each coin; awaited as it is, the list is waited for until all have landed.
-  function feed(from, count, each) {
-    const coins = Array.from({ length: placed() ? count : 0 }, (_, i) =>
-      wait(i * 135)
-        .then(() => toss(from(i), 'slot', { up: 60, stare: i === 0 }))
-        .then(() => {
-          pet.gulp();
-          each?.(i);
-        }),
-    );
-    return Object.assign(coins, { then: (done, failed) => Promise.all(coins).then(() => done(), failed) });
-  }
-
   // The coin it gives up lands on the purchase in the list.
   function spit(row) {
     if (calm() || !placed()) return Promise.resolve();
@@ -603,7 +589,7 @@
     get x() {
       return here?.x;
     },
-    coins: { toss, feed, spit },
+    coins: { toss, spit },
   };
   pet.start(each);
 }

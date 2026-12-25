@@ -482,19 +482,16 @@ export default async function piggyHome(helpers) {
       await finished(page);
     });
 
-    await check('piggy-home its coins say when they have all landed, and its eyes come back', async () => {
+    await check('piggy-home its eyes follow a coin and come back, and no coin flies without it', async () => {
       const page = await standing(dev);
-      const [landed, watching, after] = await page.run(`(async () => {
+      const [watching, after] = await page.run(`(async () => {
         const { pet, coins } = budget.piggy;
-        const landed = [];
-        await coins.feed(() => [20, 20], 3, (i) => landed.push(i));
         const thrown = coins.toss([20, 20], 'slot', { stare: true });
         pet.each(0.01);
         const watching = pet.lookAt.join();
         await thrown;
-        return [landed.length, watching, pet.lookAt.join()];
+        return [watching, pet.lookAt.join()];
       })()`);
-      expect(landed === 3, `the wait was over with ${landed} of 3 coins landed`);
       expect(watching !== '0,0' && after === '0,0', `its eyes were at ${watching}, and are left at ${after}`);
       // With no piggy to fly to or from, nothing is thrown and nothing keeps the caller waiting.
       const flying = await page.run(`(() => {
@@ -502,7 +499,6 @@ export default async function piggyHome(helpers) {
         budget.home.querySelector('.foot').hidden = true;
         budget.piggy.pet.each(0.3);
         coins.toss([20, 20], 'slot');
-        coins.feed(() => [20, 20], 2);
         coins.spit(budget.home.querySelector('.buy'));
         return new Promise((done) => setTimeout(() => done(document.querySelectorAll('.petcoin').length), 300));
       })()`);
