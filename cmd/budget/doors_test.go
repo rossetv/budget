@@ -180,3 +180,23 @@ func TestAReceiptSocketLeftBehindIsReplacedAndAnyUserMayWriteToIt(t *testing.T) 
 		t.Errorf("the socket is %v, %v", info, err)
 	}
 }
+
+func TestACopyThatStopsLeavesTheNewCopysSocket(t *testing.T) {
+	t.Parallel()
+	socket := socketPath(t)
+	old, err := listenSocket(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := listenSocket(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = next.Close() }()
+	_ = old.Close()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatalf("the new copy cannot be reached: %v", err)
+	}
+	_ = conn.Close()
+}
