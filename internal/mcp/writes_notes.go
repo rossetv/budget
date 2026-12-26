@@ -40,6 +40,7 @@ func (t *tools) noteWrites(s *sdk.Server) {
 		"From a mail attachment, give purchase_id and name, and pass the url whole to the mail connector's upload tool, if it has one; that link ends after %d minutes. "+
 		"From a file in your code sandbox, first run wc -c <FILE and sha256sum FILE and give both as size_bytes and sha256: that link takes only that file, once, ends after %d minutes and comes with the command to run, %s with the file's path for FILE. The address alone, without the header, is refused. If the command is blocked, the person adds the address's host under Settings, Capabilities, Additional allowed domains. "+
 		"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side. "+
+		"A larger photo from a mail may be made smaller by the mail connector, so hand it over. "+
 		"Where the purchase is full, skip this one and report it. "+
 		"With a mail attachment: "+attachedWhen+"With a command: "+publicAttachedWhen+"The receipt is shared by the whole household.",
 		model.MaxReceipts, int(drop.AppLife.Minutes()), int(drop.PublicLife.Minutes()), way.Command, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide)+privateToo, false, t.createReceiptLink)

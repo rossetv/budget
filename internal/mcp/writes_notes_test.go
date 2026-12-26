@@ -543,6 +543,9 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 			if !strings.Contains(tool.Description, "First look at get_purchase's receipts") {
 				t.Error("the description does not say to look for a receipt before asking for a link")
 			}
+			if !strings.Contains(tool.Description, "may be made smaller by the mail connector") {
+				t.Errorf("the description has Claude skip a large mail photo: %s", tool.Description)
+			}
 		}
 	}
 	for name, text := range texts {
