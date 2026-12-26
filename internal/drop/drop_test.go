@@ -403,6 +403,16 @@ func TestASlowSenderSoonGivesItsPlaceBack(t *testing.T) {
 	a.want(slow, pdf, http.StatusOK, "")
 }
 
+func TestFreeBlocksAreCountedInTheFragmentSizeWhereThereIsOne(t *testing.T) {
+	t.Parallel()
+	if got := blockSize(4<<10, 1<<20); got != 4<<10 {
+		t.Errorf("with a fragment size %d", got)
+	}
+	if got := blockSize(0, 4<<10); got != 4<<10 {
+		t.Errorf("with none %d", got)
+	}
+}
+
 func TestTheSizeDeclaredGivesASlowSenderItsTime(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
