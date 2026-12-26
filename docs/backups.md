@@ -24,7 +24,8 @@ one purchase, and about 450 MiB with the 14 daily copies.
 
 An older image refuses a newer database. Before an update changes the database, such as the one that lets a purchase
 hold several receipts, the app saves the old one as `backups/budget-version-N.db`. The only way back is to restore
-that copy and start the older image; what was added since is not in it.
+that copy and start the older image; what was added since is not in it. Once there are 14 daily copies, such a copy
+older than all of them is removed, unless it is the newest one.
 
 ## Replace a lost admin address
 

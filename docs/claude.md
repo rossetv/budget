@@ -19,9 +19,10 @@ Claude sees what you see in the app, and no more. What it reads goes to your own
   then, Claude needs one from you.
 - It can rename your own accounts and pick their icons, and name cards for the admin.
 - It can add receipts to a purchase, look at each one and remove one. A purchase holds up to 10, and adding never
-  replaces one. A PDF over 1 MiB is not shown to it.
+  replaces one. It gets a receipt's contents only when it asks for that one. A PDF over 1 MiB is not shown to it.
 - It sends each receipt over its own one-time link, which [your server must let in](install.md#1-make-the-three-doors).
-  To send a file from its sandbox, add your site's host in Claude under Settings, Capabilities, Additional allowed domains.
+  To send a file from its sandbox, add your site's host (with `BUDGET_UPLOAD_URL` set, that address's host) in Claude
+  under Settings, Capabilities, Additional allowed domains.
 - With [another app listed](install.md#2-fill-in-the-settings), it can copy a receipt there, over a one-time link that
   app gave it. The file goes from app to app, not through Claude. You may set this to "always allow" where every app
   listed is your own, with one limit to know: the app a link leads to checks it, but not whose account there made it.

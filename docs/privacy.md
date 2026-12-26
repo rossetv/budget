@@ -22,9 +22,15 @@ after its file.
 A note or receipt that found no booked purchase stays in the database and in its daily copies, where the app neither
 shows it nor lets you remove it.
 
-Whoever holds a link Claude made for a receipt can add one file to that purchase, for 15 minutes. They learn the
-purchase's id, how many receipts it holds, and the id, name and kind of the one that holds their file, and nothing
-else.
+Claude makes two kinds of receipt link:
+
+| Link | Made for | Takes | Sending must start within |
+|---|---|---|---|
+| public | a file in Claude's sandbox | that exact file (its size and SHA-256), once | 5 minutes |
+| for another app | a file that app holds, such as a mail attachment | one receipt, whatever the file; the same one again is answered "already there" | 15 minutes |
+
+Whoever holds one learns the purchase's id, how many receipts it holds, and the id, name and kind of the one that
+holds their file, and nothing else.
 
 With `BUDGET_HANDOVER` set ([Install](install.md#2-fill-in-the-settings)), a receipt can leave budget for the apps on
 that list. Claude copies it there on your word, over a one-time link the other app gave out, and budget does this for

@@ -50,6 +50,36 @@ Each entry is what that app's one-time links begin with, `=`, and the address on
 file instead; separate several with commas. Budget must reach that address directly, and the app there must accept
 a `POST /drop` as budget's [contract](contract.md) describes it.
 
+### Doors of their own for receipt links
+
+Optional. Without them both [kinds of receipt link](privacy.md) arrive at `/drop` on your site.
+
+| Setting | What it does |
+|---|---|
+| `BUDGET_PUBLIC_DOOR` | a socket that takes public links alone: `unix:/door/public.sock` |
+| `BUDGET_APPS_DOOR` | one IP address and port, never `0.0.0.0`, that takes links for other apps alone, such as `192.0.2.10:8082`. With it set, `/drop` on your site takes public links only |
+| `BUDGET_UPLOAD_URL` | where a public link points, such as `https://drop.example.test/budget`, lower case, no slash at the end |
+
+For a public host of its own, make the socket's folder for budget and your proxy alone (101 is the group of the
+official nginx image):
+
+```
+sudo install -d -o 65532 -g 101 -m 0710 /srv/budget-door
+```
+
+Mount it at `/door` in both containers, set the first and last settings, and let `drop.example.test`, with no
+Access in front and with a rate limit, send its one path to the door's `/drop`:
+
+```
+location = /budget {
+    client_max_body_size 3m;
+    proxy_pass http://unix:/door/public.sock:/drop;
+}
+```
+
+Set `BUDGET_APPS_DOOR` only when every app that sends over a link for another app can reach that address on a
+network you share with it, and sends its `POST /drop` there.
+
 ## 3. Add the bank key
 
 Give the Enable Banking private key to the app's user, 65532, and nobody else:
