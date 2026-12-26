@@ -60,8 +60,9 @@ const (
 	forAnew   = "send the same file"
 )
 
-// The cases every door of this kind is held to.
-func TestTheStandardOfAnUploadLink(t *testing.T) {
+// What a link takes and refuses, what counts as one of its tries, what it holds while a file arrives, and what
+// its log lines say.
+func TestWhatAnUploadLinkTakesRefusesAndLogs(t *testing.T) {
 	t.Parallel()
 	for name, check := range map[string]func(*testing.T, *app){
 		"bound size": func(t *testing.T, a *app) {
