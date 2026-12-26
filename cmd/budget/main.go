@@ -97,12 +97,58 @@ func start(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return errors.Join(err, site.Close())
 	}
-	return serve(ctx, c, dataFolder, site, well, log)
+	public, apps, err := doors(c)
+	if err != nil {
+		return errors.Join(err, site.Close(), well.Close())
+	}
+	return serve(ctx, c, dataFolder, site, well, public, apps, log)
 }
 
-// serve runs the app on these listeners until ctx is done, and closes them.
-func serve(ctx context.Context, c config.Config, dir string, site, well net.Listener, log *slog.Logger) (err error) {
-	defer func() { _ = site.Close(); _ = well.Close() }()
+// doors opens the receipt links' own doors, each nil where not set.
+func doors(c config.Config) (public, apps net.Listener, err error) {
+	if c.PublicDoor != "" {
+		if public, err = listenSocket(c.PublicDoor); err != nil {
+			return nil, nil, err
+		}
+	}
+	if c.AppsDoor != "" {
+		if apps, err = net.Listen("tcp", c.AppsDoor); err != nil {
+			if public != nil {
+				_ = public.Close()
+			}
+			return nil, nil, err
+		}
+	}
+	return public, apps, nil
+}
+
+// listenSocket listens on a unix socket that any user may write to: the mode of its folder is the lock.
+func listenSocket(path string) (net.Listener, error) {
+	// One left by a run that was cut off would keep this one from listening.
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o666); err != nil {
+		return nil, errors.Join(err, l.Close())
+	}
+	return l, nil
+}
+
+// serve runs the app on these listeners until ctx is done, and closes them. public and apps may be nil.
+func serve(ctx context.Context, c config.Config, dir string, site, well, public, apps net.Listener, log *slog.Logger) (err error) {
+	defer func() {
+		for _, l := range []net.Listener{site, well, public, apps} {
+			if l != nil {
+				_ = l.Close()
+			}
+		}
+	}()
 	s, err := store.Open(ctx, dir)
 	if err != nil {
 		return err
@@ -140,7 +186,7 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 		return err
 	}
 	mux := http.NewServeMux()
-	links := drop.New(c.Site, mcp.Reach(v, s.People), s, log)
+	links := drop.New(drop.Address{Site: c.Site, Upload: c.UploadURL, AppsDoor: apps != nil, Data: dir}, mcp.Reach(v, s.People), s, log)
 	var copies *handover.Client
 	if c.Handover != nil {
 		copies = handover.New(c.Handover)
@@ -162,9 +208,17 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	go func() { quotes.Run(background); running <- struct{}{} }()
 	go func() { backUp(background, s, log); running <- struct{}{} }()
 	go func() { keepGoalsPinned(background, s, pinEvery, log); running <- struct{}{} }()
-	served := make(chan error, 2)
-	go func() { served <- server.Serve(site) }()
-	go func() { served <- healthServer.Serve(well) }()
+	servers, listeners := []*http.Server{server, healthServer}, []net.Listener{site, well}
+	if public != nil {
+		servers, listeners = append(servers, web.NewServer("", links.PublicDoor(), log)), append(listeners, public)
+	}
+	if apps != nil {
+		servers, listeners = append(servers, web.NewServer("", links.AppsDoor(), log)), append(listeners, apps)
+	}
+	served := make(chan error, len(servers))
+	for i, one := range servers {
+		go func() { served <- one.Serve(listeners[i]) }()
+	}
 	log.Info("serving", "site", c.Site)
 
 	select {
@@ -174,11 +228,10 @@ func serve(ctx context.Context, c config.Config, dir string, site, well net.List
 	}
 	closing, done := context.WithTimeout(context.Background(), shutdownWait)
 	defer done()
-	if server.Shutdown(closing) != nil {
-		_ = server.Close()
-	}
-	if healthServer.Shutdown(closing) != nil {
-		_ = healthServer.Close()
+	for _, one := range servers {
+		if one.Shutdown(closing) != nil {
+			_ = one.Close()
+		}
 	}
 	stopBackground()
 	for range cap(running) {

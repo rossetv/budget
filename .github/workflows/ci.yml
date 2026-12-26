@@ -87,6 +87,18 @@ jobs:
 
       - run: go test -p 4 ./...
 
+      - name: Opening pictures works in a small container
+        # The test runs in a small container. The image is the one the app ships in.
+        run: |
+          set -o pipefail
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/receipt.test" ./internal/receipt
+          image="$(sed -n 's/^FROM \(gcr\.io\/distroless[^ ]*\).*/\1/p' Dockerfile)"
+          test=TestPicturesSentTogetherStayWithinMemory
+          docker run --rm --memory 256m --memory-swap 256m \
+            -v "$RUNNER_TEMP/receipt.test:/receipt.test:ro" \
+            --entrypoint /receipt.test "$image" -test.v -test.run "^$test\$" |
+            tee /dev/stderr | grep -e "--- PASS: $test"
+
   lint:
     name: Lint (gofmt, go vet, golangci-lint)
     if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'

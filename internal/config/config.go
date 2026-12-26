@@ -5,8 +5,10 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -22,6 +24,8 @@ var (
 	teamForm        = regexp.MustCompile(`^([a-z0-9-]+\.)+cloudflareaccess\.com$`)
 	audienceForm    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	applicationForm = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+	// It goes into a command a shell reads, between single quotes.
+	uploadForm = regexp.MustCompile(`^https://[a-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_.~-]+)+$`)
 )
 
 type Config struct {
@@ -31,6 +35,11 @@ type Config struct {
 	BankApplication string
 	BankKey         *rsa.PrivateKey
 	Handover        map[string]string // the other apps a receipt may be copied to, as handover.Parse gives them; nil for none
+
+	// The receipt links' own doors and address, each empty where not set.
+	PublicDoor string // the path of the socket that takes public links
+	AppsDoor   string // the address and port that takes the other apps' links
+	UploadURL  string // where a public link points, such as https://drop.example.test/budget
 }
 
 // Load gives an error that names everything missing or wrong, one to a line, and never a value.
@@ -87,6 +96,28 @@ func load(getenv func(string) string, keyPath string) (Config, error) {
 			problems = append(problems, fmt.Errorf("BUDGET_HANDOVER is wrong: it is %w", err))
 		}
 		c.Handover = to
+	}
+
+	if door := getenv("BUDGET_PUBLIC_DOOR"); door != "" {
+		socket, ok := strings.CutPrefix(door, "unix:")
+		if !ok || !filepath.IsAbs(socket) {
+			problems = append(problems, errors.New("BUDGET_PUBLIC_DOOR is wrong: it must be unix: and the path of a socket, such as unix:/door/public.sock"))
+		}
+		c.PublicDoor = socket
+	}
+	if door := getenv("BUDGET_APPS_DOOR"); door != "" {
+		// Never every address: only the network the other apps are on reaches this door.
+		at, err := netip.ParseAddrPort(door)
+		if err != nil || at.Addr().IsUnspecified() || at.Port() == 0 {
+			problems = append(problems, errors.New("BUDGET_APPS_DOOR is wrong: it must be one IP address and a port, such as 192.0.2.10:8082"))
+		}
+		c.AppsDoor = door
+	}
+	if address := getenv("BUDGET_UPLOAD_URL"); address != "" {
+		if !uploadForm.MatchString(address) {
+			problems = append(problems, errors.New("BUDGET_UPLOAD_URL is wrong: it must be an address in lower case, such as https://drop.example.test/budget, with no slash at the end"))
+		}
+		c.UploadURL = address
 	}
 
 	key, err := readKey(keyPath)

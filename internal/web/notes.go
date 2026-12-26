@@ -18,6 +18,8 @@ import (
 	"github.com/rossetv/budget/internal/view"
 )
 
+const problemTooCostly model.ProblemCode = "too-costly" // 413
+
 // seen is the purchase the request names, refused when the person may not see it or it does not exist, as the
 // category change does.
 func (s *server) seen(r *http.Request, me model.Person) (model.PurchaseList, error) {
@@ -171,7 +173,7 @@ func (s *server) addReceipt(w http.ResponseWriter, r *http.Request, me model.Per
 	if isPDF {
 		err = receipt.CheckPDF(sent)
 	} else {
-		stored, err = receipt.Redraw(sent)
+		stored, err = receipt.RedrawContext(r.Context(), sent)
 	}
 	if err != nil {
 		return receiptProblem(err)
@@ -236,6 +238,8 @@ func receiptProblem(err error) error {
 	switch {
 	case errors.Is(err, receipt.ErrTooLarge):
 		return errTooLarge
+	case errors.Is(err, receipt.ErrTooCostly):
+		return problemOf(http.StatusRequestEntityTooLarge, problemTooCostly, "")
 	case errors.Is(err, receipt.ErrNotPicture), errors.Is(err, receipt.ErrBadPDF):
 		return errNotPicture
 	}

@@ -177,6 +177,30 @@ func TestABankKeyFileThatIsNoRSAPrivateKeyIsRefusedWithoutShowingIt(t *testing.T
 	}
 }
 
+func TestTheReceiptDoorsAreOptionalAndAWrongOneStopsTheApp(t *testing.T) {
+	t.Parallel()
+	path := keyFile(t, pkcs8(rsaKey))
+	if c, err := load(env(nil), path); err != nil || c.PublicDoor != "" || c.AppsDoor != "" || c.UploadURL != "" {
+		t.Errorf("unset: %+v, %v", c, err)
+	}
+	c, err := load(env(map[string]string{"BUDGET_PUBLIC_DOOR": "unix:/door/public.sock", "BUDGET_APPS_DOOR": "192.0.2.10:8082", "BUDGET_UPLOAD_URL": "https://drop.example.test/budget"}), path)
+	if err != nil || c.PublicDoor != "/door/public.sock" || c.AppsDoor != "192.0.2.10:8082" || c.UploadURL != "https://drop.example.test/budget" {
+		t.Errorf("set: %+v, %v", c, err)
+	}
+	for name, values := range map[string][]string{
+		"BUDGET_PUBLIC_DOOR": {"/door/public.sock", "unix:public.sock", "192.0.2.10:8082"},
+		"BUDGET_APPS_DOOR":   {":8082", "0.0.0.0:8082", "[::]:8082", "gateway:8082", "192.0.2.10", "192.0.2.10:0"},
+		"BUDGET_UPLOAD_URL": {"http://drop.example.test/budget", "https://drop.example.test", "https://drop.example.test/budget/",
+			"https://drop.example.test/budget#", "https://drop.example.test/budget?a=b", "https://drop.example.test/it's"},
+	} {
+		for _, value := range values {
+			if _, err := load(env(map[string]string{name: value}), path); err == nil || !strings.HasPrefix(err.Error(), name+" ") {
+				t.Errorf("%s=%q: %v", name, value, err)
+			}
+		}
+	}
+}
+
 func TestTheListOfAppsAReceiptMayBeCopiedToIsOptionalAndAWrongOneStopsTheApp(t *testing.T) {
 	t.Parallel()
 	path := keyFile(t, pkcs8(rsaKey))

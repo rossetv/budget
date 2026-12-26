@@ -92,7 +92,10 @@ type app struct {
 }
 
 // startApp serves the app on free ports with this data folder.
-func startApp(t *testing.T, dir string) *app {
+func startApp(t *testing.T, dir string) *app { return startWith(t, dir, "", nil, nil) }
+
+// startWith is startApp with the receipt links' own doors, each nil for none, and the address they point to.
+func startWith(t *testing.T, dir, upload string, public, apps net.Listener) *app {
 	t.Helper()
 	site, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -105,11 +108,13 @@ func startApp(t *testing.T, dir string) *app {
 	a := &app{site: "http://" + site.Addr().String(), health: "http://" + well.Addr().String() + "/health", log: &lockedBuffer{}}
 	c := config.Config{
 		Site: "https://budget.example.test", Team: team, Audiences: audiences,
-		BankApplication: "00000000-0000-4000-8000-000000000001", BankKey: bankKey(),
+		BankApplication: "00000000-0000-4000-8000-000000000001", BankKey: bankKey(), UploadURL: upload,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
-	go func() { ended <- serve(ctx, c, dir, site, well, slog.New(slog.NewTextHandler(a.log, nil))) }()
+	go func() {
+		ended <- serve(ctx, c, dir, site, well, public, apps, slog.New(slog.NewTextHandler(a.log, nil)))
+	}()
 	var once sync.Once
 	var result error
 	a.stop = func() error {

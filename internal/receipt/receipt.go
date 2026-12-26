@@ -2,12 +2,14 @@ package receipt
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
+	"runtime/debug"
 )
 
 // The ways a receipt is refused, each a reason a person can read.
@@ -15,6 +17,7 @@ var (
 	ErrTooLarge   = errors.New("the receipt is too large")
 	ErrNotPicture = errors.New("the receipt is not a picture or a PDF")
 	ErrBadPDF     = errors.New("the PDF is damaged")
+	ErrTooCostly  = errors.New("the picture takes too much memory to open")
 )
 
 // The kinds of receipt, told by the first bytes of what is stored.
@@ -39,8 +42,14 @@ var receiptSlot = make(chan struct{}, 1)
 
 // Redraw takes a JPEG or a PNG, told by its content, and draws it again as a JPEG whose longer side is
 // at most receiptSide, never enlarged and never cropped. Transparency turns white and metadata is dropped.
-// The size is read before the pixels, so a small file claiming a huge picture is refused unread.
+// The header is read before the pixels, so a picture claiming too many of them, or one that would take too
+// much memory to open, is refused unread.
 func Redraw(sent []byte) ([]byte, error) {
+	return RedrawContext(context.Background(), sent)
+}
+
+// RedrawContext is Redraw, giving up with the context's error if it ends while another picture is being drawn.
+func RedrawContext(ctx context.Context, sent []byte) ([]byte, error) {
 	if len(sent) > MaxReceiptBytes {
 		return nil, ErrTooLarge
 	}
@@ -66,20 +75,30 @@ func Redraw(sent []byte) ([]byte, error) {
 		return nil, ErrNotPicture
 	}
 
-	receiptSlot <- struct{}{}
+	cost, ok := decodeCost(sent, size)
+	switch {
+	case !ok:
+		return nil, ErrNotPicture
+	case cost > maxDecodeBytes:
+		return nil, ErrTooCostly
+	}
+
+	select {
+	case receiptSlot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	defer func() { <-receiptSlot }()
+	// What earlier pictures left behind must be gone first, or two of them add up past the memory there is.
+	debug.FreeOSMemory()
 
 	picture, err := decode(bytes.NewReader(sent))
 	if err != nil {
 		return nil, ErrNotPicture
 	}
-	b := picture.Bounds()
-	flat := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
-	draw.Draw(flat, flat.Bounds(), picture, b.Min, draw.Over)
 
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, fitWithin(flat, receiptSide), &jpeg.Options{Quality: receiptQuality}); err != nil {
+	if err := jpeg.Encode(&out, shrink(picture, receiptSide), &jpeg.Options{Quality: receiptQuality}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
@@ -113,26 +132,31 @@ func countScans(b []byte) int {
 	return scans
 }
 
-// fitWithin shrinks src, each new pixel the average of the pixels it covers, until its longer side is at most
-// limit; a smaller picture is returned as it is.
-func fitWithin(src *image.RGBA, limit int) *image.RGBA {
-	w, h := src.Bounds().Dx(), src.Bounds().Dy()
-	if max(w, h) <= limit {
-		return src
+// shrink draws src on white until its longer side is at most limit, each new pixel the average of the pixels
+// it covers; a smaller picture keeps its size. It draws a few rows at a time, so no full-size copy is made.
+func shrink(src image.Image, limit int) *image.RGBA {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	nw, nh := w, h
+	if max(w, h) > limit {
+		nw, nh = max(1, w*limit/max(w, h)), max(1, h*limit/max(w, h))
 	}
-	nw, nh := max(1, w*limit/max(w, h)), max(1, h*limit/max(w, h))
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	rows := image.NewRGBA(image.Rect(0, 0, w, h/nh+1))
 	span := func(i, from, to int) (int, int) {
 		first, last := i*from/to, (i+1)*from/to
 		return first, max(last, first+1)
 	}
 	for y := range nh {
 		y0, y1 := span(y, h, nh)
+		band := image.Rect(0, 0, w, y1-y0)
+		draw.Draw(rows, band, image.White, image.Point{}, draw.Src)
+		draw.Draw(rows, band, src, image.Pt(b.Min.X, b.Min.Y+y0), draw.Over)
 		for x := range nw {
 			x0, x1 := span(x, w, nw)
 			var sum [4]int
-			for sy := y0; sy < y1; sy++ {
-				row := src.Pix[sy*src.Stride+x0*4 : sy*src.Stride+x1*4]
+			for sy := range y1 - y0 {
+				row := rows.Pix[sy*rows.Stride+x0*4 : sy*rows.Stride+x1*4]
 				for i := 0; i < len(row); i += 4 {
 					sum[0] += int(row[i])
 					sum[1] += int(row[i+1])
@@ -163,10 +187,15 @@ func Kind(b []byte) string {
 
 // Checked gives the bytes to keep of a file whose kind its own bytes tell: a photo redrawn, a PDF as sent.
 func Checked(sent []byte) ([]byte, error) {
+	return CheckedContext(context.Background(), sent)
+}
+
+// CheckedContext is Checked, with RedrawContext's way of giving up the wait.
+func CheckedContext(ctx context.Context, sent []byte) ([]byte, error) {
 	if Kind(sent) == KindPDF {
 		return sent, CheckPDF(sent)
 	}
-	return Redraw(sent)
+	return RedrawContext(ctx, sent)
 }
 
 // CheckPDF accepts a PDF that starts with its header and ends with its end marker within the last kilobyte,

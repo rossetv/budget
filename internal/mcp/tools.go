@@ -128,7 +128,7 @@ func (t *tools) register(s *sdk.Server) {
 	read(s, "get_budget", "The budget now (amounts in this person's own currency, each with the account's own beside it as inAccount when they differ; rate says the rate and its day): the balance and how old it is, the current period, its budget, what is left of it, the extra (the balance beyond what is left of the budget and what is saved in goals), and the pace. With goals, also what is saved in them (saved), what they took from this period's budget (saving) and what can be spent of the next one (nextBudget). For the admin it also lists the budgets over time (first day, whole amount before what goals save, rhythm, matched, pick and source). For how the week or month is going, use spending_overview.", t.budget)
 	read(s, "get_period", "One period's figures and every transaction of the shared budget in it, by day (excluded ones are listed, and are in no total); amounts are in this person's currency with the account's own in inAccount when they differ, at the rate given. ago 0 is the current period, 1 the one before, and so on.", t.period)
 	read(s, "list_purchases", "Every transaction of the shared budget between two days, newest first (the person's other accounts are not in it: list_account_transactions gives those): purchases, refunds, income, and the rows the figures leave out (each says its kind, as, excluded and excludedBy). The total adds up only what counts as spending, refunds included; each amount is in this person's currency with the account's own in inAccount when they differ, at its own rate. Use it for a month or any stretch of days.", t.purchases)
-	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. hasReceipt says whether it has receipts and receiptCount how many; receipts lists each with its id, kind (photo or pdf), size in bytes, the day it was added, who added it and, under untrusted, its name. Where there is exactly one, its contents come with the answer: a photo as an image, and a PDF embedded when small enough, else the text says it is too large to show here. Where there are several, pass one's id as receipt to get its contents.", t.purchase)
+	read(s, "get_purchase", "Everything about one transaction, by its id from a list: its kind, what it counts as (spending, refund or income), whether it is excluded and by whom, whether it is the period's budget top-up, who paid, how, the original currency, the other side's IBAN, the transaction id, its category and where the category came from (categorySource: person chose it, claude chose it, rule a category rule put it, frozen pinned for the shop's other purchases, shop the shop's default, none uncategorised), its note, and the bank's own name for the shop when a custom name is shown. One with private true is on an account (accountId) that does not count, so it is in no budget figure. hasReceipt says whether it has receipts and receiptCount how many; receipts lists each with its id, kind (photo or pdf), size in bytes, the day it was added, who added it and, under untrusted, its name. No receipt's contents come unasked: pass one's id as receipt to get them, a photo as an image, and a PDF embedded when small enough, else the text says it is too large to show here.", t.purchase)
 	read(s, "what_is_not_counted", "What the shared budget's figures leave out: accounts not in them yet, and the transactions that count in no total. For the admin it also lists the accounts they may see, with id, name, currency and state, and whether each counts.", t.notCounted)
 	t.explore(s)
 	t.meRead(s)
@@ -755,7 +755,7 @@ func optionalDate(field, s string) (model.Date, error) {
 
 type idIn struct {
 	ID      string `json:"id" jsonschema:"the purchase's id, from a list of purchases"`
-	Receipt int64  `json:"receipt,omitempty" jsonschema:"the id of one of its receipts, to get that one's contents"`
+	Receipt int64  `json:"receipt,omitempty" jsonschema:"the id of one of its receipts, to get that one's contents; without it none is sent"`
 }
 
 type onePurchase struct {
@@ -799,23 +799,18 @@ func (t *tools) purchase(ctx context.Context, in idIn) (_ any, _ string, err err
 		said = fmt.Sprintf("%s of %s on %s.", map[string]string{"refund": "Refund", "income": "Income"}[p.As], back, p.Date)
 	}
 	said += " " + out.Freshness.Said
+	// A receipt's contents go only to who asks for that one.
 	id := in.Receipt
-	switch {
-	case id != 0:
-	case len(out.Receipts) == 1:
-		id = out.Receipts[0].ID
-	case len(out.Receipts) > 1:
-		said += fmt.Sprintf(" It has %d receipts; to see one, call again with its id as receipt.", len(out.Receipts))
-	}
 	if id == 0 {
+		if len(out.Receipts) > 0 {
+			said += fmt.Sprintf(" It has %s; to see one, call again with its id as receipt.", plural(len(out.Receipts), "receipt"))
+		}
 		return out, said, nil
 	}
 	_, data, err := t.store.GetReceipt(ctx, in.ID, id)
 	switch {
-	case errors.Is(err, model.ErrNotFound) && in.Receipt != 0:
-		return nil, "", noReceipt
 	case errors.Is(err, model.ErrNotFound):
-		return out, said, nil
+		return nil, "", noReceipt
 	case err != nil:
 		return nil, "", err
 	}
