@@ -6,8 +6,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 )
@@ -140,7 +142,7 @@ func TestAnUpdateKeepsACopyOfTheOldFormFirstAndNotWhenThereIsNothingToUpdate(t *
 	if have != len(versions) {
 		t.Errorf("the copy was at version %d", have)
 	}
-	// it is not one of the daily ones, so it is never thinned out
+	// it is the newest copy from before an update, so the daily ones do not push it out
 	first := model.Date("2026-03-01")
 	for i := range 20 {
 		must(t, s.Backup(t.Context(), first.AddDays(i)))
@@ -148,6 +150,73 @@ func TestAnUpdateKeepsACopyOfTheOldFormFirstAndNotWhenThereIsNothingToUpdate(t *
 	if _, err := os.Stat(name); err != nil {
 		t.Errorf("the copy was thinned out: %v", err)
 	}
+}
+
+// expire makes a folder of copies, each written the given number of days after a fixed instant, has
+// the app thin it out, and returns what is left. The daily copies are written on days 1 to dailies.
+func expire(t *testing.T, dailies int, others map[string]int) []string {
+	t.Helper()
+	s := open(t, t.TempDir())
+	folder := filepath.Join(s.dir, backupFolder)
+	must(t, os.Mkdir(folder, 0o700))
+	start := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	written := func(name string, day int) {
+		at := start.AddDate(0, 0, day)
+		must(t, os.Chtimes(filepath.Join(folder, name), at, at))
+	}
+	first := model.Date("2026-03-02")
+	for i := range dailies {
+		name := backupName(first.AddDays(i))
+		must(t, os.WriteFile(filepath.Join(folder, name), nil, 0o600))
+		written(name, i+1)
+	}
+	for name, day := range others {
+		if strings.HasSuffix(name, "/") {
+			must(t, os.Mkdir(filepath.Join(folder, name), 0o700))
+		} else {
+			must(t, os.WriteFile(filepath.Join(folder, name), nil, 0o600))
+		}
+		written(name, day)
+	}
+	// that day's copy is there, so this only thins out
+	must(t, s.Backup(t.Context(), first.AddDays(dailies-1)))
+	return slices.DeleteFunc(backups(t, s), func(name string) bool {
+		_, other := others[name]
+		_, folder := others[name+"/"]
+		return !other && !folder
+	})
+}
+
+func TestACopyFromBeforeAnUpdateGoesOnceOlderThanTheOldestDailyCopyKept(t *testing.T) {
+	t.Parallel()
+	// 15 daily copies, so the oldest one kept is from day 2
+	left := expire(t, 15, map[string]int{
+		"budget-version-1.db":     -30,
+		"budget-version-2.db":     1,
+		"budget-version-3.db":     3,
+		"budget-version-4.db":     4,
+		"budget-version-05.db":    -30,
+		"budget-version-6.db.old": -30,
+		"budget-version-7.db/":    -30,
+		"budget-version-own.db":   -30,
+	})
+	equal(t, left, []string{
+		"budget-version-05.db", "budget-version-3.db", "budget-version-4.db", "budget-version-6.db.old",
+		"budget-version-7.db", "budget-version-own.db",
+	})
+}
+
+func TestTheNewestCopyFromBeforeAnUpdateStaysHoweverOld(t *testing.T) {
+	t.Parallel()
+	// newest by the file's time, which after a copy was put back need not be the highest version
+	left := expire(t, 14, map[string]int{"budget-version-4.db": -10, "budget-version-9.db": -40})
+	equal(t, left, []string{"budget-version-4.db"})
+}
+
+func TestNoCopyFromBeforeAnUpdateGoesWhileThereAreFewerThanFourteenDailyCopies(t *testing.T) {
+	t.Parallel()
+	left := expire(t, 13, map[string]int{"budget-version-1.db": -40, "budget-version-2.db": -30})
+	equal(t, left, []string{"budget-version-1.db", "budget-version-2.db"})
 }
 
 func TestAnUpdateThatCannotBeCopiedDoesNotStart(t *testing.T) {
