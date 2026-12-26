@@ -759,7 +759,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
 - Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
   draws it as a 512 pixel square JPEG first, which also turns a phone's own formats into one the server reads.
 - A purchase takes at most 10 receipts. The same file, by its bytes as sent or as stored, is kept once on a purchase, and sending it again is not an error, also when the purchase is full. A name is at most 80 characters; with none it is `Photo` or `Receipt`.
-- A receipt, from the page, over a link or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. A picture whose header says that opening it would hold more than 120 MB is refused unopened. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
+- A receipt, from the page, over a link or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. A picture whose header says that opening it would hold more than 120 MB is refused unopened. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG, the way up its EXIF orientation says; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.
 - A way unticked on a member's page goes to the admin. On the admin's own page a tick takes it from
   its owner, and taking one away works only with exactly one member, who gets it.
 

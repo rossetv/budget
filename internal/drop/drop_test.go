@@ -1,11 +1,13 @@
 package drop
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"log/slog"
@@ -200,6 +202,31 @@ func TestTwoLinksForOnePurchaseAreOpenSideBySide(t *testing.T) {
 	older, newer := a.link("p"), a.link("p")
 	a.want(older, pdf, http.StatusOK, `"receipts":1`)
 	a.want(newer, other, http.StatusOK, `"receipts":2`)
+}
+
+// sideways is a 64x48 JPEG whose EXIF orientation says to show it 48x64.
+func sideways(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 64, 48)), nil); err != nil {
+		t.Fatal(err)
+	}
+	exif := "\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+	return b.String()[:2] + exif + b.String()[2:]
+}
+
+func TestASidewaysPhotoIsKeptUprightAndOnce(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	photo := sideways(t)
+	a.want(a.link("p"), photo, http.StatusOK, `"already_there":false`)
+	a.want(a.link("p"), photo, http.StatusOK, `"already_there":true`)
+	if a.count("p") != 1 {
+		t.Fatalf("%d receipts", a.count("p"))
+	}
+	if size, err := jpeg.DecodeConfig(strings.NewReader(a.kept["p"][0].image)); err != nil || size.Width != 48 || size.Height != 64 {
+		t.Errorf("kept %dx%d, %v", size.Width, size.Height, err)
+	}
 }
 
 func TestTheSameFileAgainIsThereOnceAndAnyOtherIsRefused(t *testing.T) {
@@ -400,6 +427,43 @@ func TestASlowSenderSoonGivesItsPlaceBack(t *testing.T) {
 	}
 	a.links.readWait = 10 * time.Second
 	a.want(slow, pdf, http.StatusOK, "")
+}
+
+func TestFreeBlocksAreCountedInTheFragmentSizeWhereThereIsOne(t *testing.T) {
+	t.Parallel()
+	if got := blockSize(4<<10, 1<<20); got != 4<<10 {
+		t.Errorf("with a fragment size %d", got)
+	}
+	if got := blockSize(0, 4<<10); got != 4<<10 {
+		t.Errorf("with none %d", got)
+	}
+}
+
+func TestTheSizeDeclaredGivesASlowSenderItsTime(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	// Nearly none of its own, so that the size alone, a second for these bytes, gives the time.
+	a.links.readWait = 10 * time.Millisecond
+	file := "%PDF-1.4\n" + strings.Repeat(" ", leastRate-15) + "%%EOF\n"
+	conn, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	_, _ = fmt.Fprintf(conn, "POST /drop HTTP/1.1\r\nHost: x\r\nX-Upload-Token: %s\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n",
+		strings.TrimPrefix(a.link("p"), "/drop#"), len(file))
+	answer := bufio.NewReader(conn)
+	// The server says to go on when it begins to read, so the pause falls inside the time it gives.
+	if line, err := answer.ReadString('\n'); !strings.HasPrefix(line, "HTTP/1.1 100 ") {
+		t.Fatalf("got %q, %v", line, err)
+	}
+	_, _ = answer.ReadString('\n')
+	time.Sleep(200 * time.Millisecond)
+	_, _ = io.WriteString(conn, file)
+	if line, err := answer.ReadString('\n'); !strings.HasPrefix(line, "HTTP/1.1 200 ") {
+		t.Errorf("the slow sender got %q, %v", line, err)
+	}
 }
 
 func TestWhileOneFileIsTakenAnotherWaitsAndThenFindsTheLinkUsed(t *testing.T) {

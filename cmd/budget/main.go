@@ -124,16 +124,18 @@ func doors(c config.Config) (public, apps net.Listener, err error) {
 
 // listenSocket listens on a unix socket that any user may write to: the mode of its folder is the lock.
 func listenSocket(path string) (net.Listener, error) {
-	// One left by a run that was cut off would keep this one from listening.
+	// One left by an earlier run would keep this one from listening.
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSocket != 0 {
 		if err := os.Remove(path); err != nil {
 			return nil, err
 		}
 	}
-	l, err := net.Listen("unix", path)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
+	// Closing would remove whatever is at the path by then, which may be a newer copy's socket.
+	l.SetUnlinkOnClose(false)
 	if err := os.Chmod(path, 0o666); err != nil {
 		return nil, errors.Join(err, l.Close())
 	}

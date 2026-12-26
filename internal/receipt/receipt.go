@@ -3,6 +3,7 @@ package receipt
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/draw"
@@ -41,7 +42,8 @@ const (
 var receiptSlot = make(chan struct{}, 1)
 
 // Redraw takes a JPEG or a PNG, told by its content, and draws it again as a JPEG whose longer side is
-// at most receiptSide, never enlarged and never cropped. Transparency turns white and metadata is dropped.
+// at most receiptSide, never enlarged and never cropped. A JPEG comes out the way up its EXIF orientation says.
+// Transparency turns white and metadata is dropped.
 // The header is read before the pixels, so a picture claiming too many of them, or one that would take too
 // much memory to open, is refused unread.
 func Redraw(sent []byte) ([]byte, error) {
@@ -98,10 +100,95 @@ func RedrawContext(ctx context.Context, sent []byte) ([]byte, error) {
 	}
 
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, shrink(picture, receiptSide), &jpeg.Options{Quality: receiptQuality}); err != nil {
+	if err := jpeg.Encode(&out, shrink(picture, receiptSide, orientation(sent)), &jpeg.Options{Quality: receiptQuality}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// orientation reads which way up a JPEG is to be shown from its EXIF block: 1 to 8, and 1, as it is stored,
+// where there is no block or it cannot be read.
+func orientation(b []byte) int {
+	if !bytes.HasPrefix(b, []byte("\xff\xd8")) {
+		return 1
+	}
+	for i := 2; i+3 < len(b); {
+		m := b[i+1]
+		switch {
+		case b[i] != 0xff || m == 0xff:
+			i++
+		case m == 0x00 || m == 0x01 || (m >= 0xd0 && m <= 0xd8):
+			i += 2
+		case m == 0xd9 || m == 0xda:
+			return 1
+		default:
+			n := int(binary.BigEndian.Uint16(b[i+2:]))
+			if n < 2 || n > len(b)-i-2 {
+				return 1
+			}
+			if tiff, ok := bytes.CutPrefix(b[i+4:i+2+n], []byte("Exif\x00\x00")); ok && m == 0xe1 {
+				return tiffOrientation(tiff)
+			}
+			i += 2 + n
+		}
+	}
+	return 1
+}
+
+// tiffOrientation looks for the orientation in the first directory of an EXIF block, and nowhere else.
+func tiffOrientation(t []byte) int {
+	var order binary.ByteOrder = binary.LittleEndian
+	switch {
+	case bytes.HasPrefix(t, []byte("II*\x00")):
+	case bytes.HasPrefix(t, []byte("MM\x00*")):
+		order = binary.BigEndian
+	default:
+		return 1
+	}
+	if len(t) < 8 {
+		return 1
+	}
+	at := uint64(order.Uint32(t[4:]))
+	if at < 8 || at+2 > uint64(len(t)) {
+		return 1
+	}
+	entries := t[at+2:]
+	for range order.Uint16(t[at:]) {
+		if len(entries) < 12 {
+			return 1
+		}
+		if order.Uint16(entries) == 0x0112 {
+			value := int(order.Uint16(entries[8:]))
+			if order.Uint16(entries[2:]) != 3 || order.Uint32(entries[4:]) != 1 || value < 1 || value > 8 {
+				return 1
+			}
+			return value
+		}
+		entries = entries[12:]
+	}
+	return 1
+}
+
+// upright says where the pixel at x, y of a picture w by h goes when it is turned or mirrored to be shown as
+// its orientation says. From 5 on, width and height change places.
+func upright(orientation, x, y, w, h int) (int, int) {
+	switch orientation {
+	case 2:
+		return w - 1 - x, y
+	case 3:
+		return w - 1 - x, h - 1 - y
+	case 4:
+		return x, h - 1 - y
+	case 5:
+		return y, x
+	case 6:
+		return h - 1 - y, x
+	case 7:
+		return h - 1 - y, w - 1 - x
+	case 8:
+		return y, w - 1 - x
+	}
+	return x, y
 }
 
 // countScans counts the scan headers of a JPEG by walking its marker segments. The decoder walks every block
@@ -133,15 +220,20 @@ func countScans(b []byte) int {
 }
 
 // shrink draws src on white until its longer side is at most limit, each new pixel the average of the pixels
-// it covers; a smaller picture keeps its size. It draws a few rows at a time, so no full-size copy is made.
-func shrink(src image.Image, limit int) *image.RGBA {
+// it covers; a smaller picture keeps its size. Each pixel is put straight where the orientation has it. It draws
+// a few rows at a time, so no full-size copy is made, nor a second small one to turn.
+func shrink(src image.Image, limit, orientation int) *image.RGBA {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	nw, nh := w, h
 	if max(w, h) > limit {
 		nw, nh = max(1, w*limit/max(w, h)), max(1, h*limit/max(w, h))
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	size := image.Rect(0, 0, nw, nh)
+	if orientation >= 5 {
+		size = image.Rect(0, 0, nh, nw)
+	}
+	dst := image.NewRGBA(size)
 	rows := image.NewRGBA(image.Rect(0, 0, w, h/nh+1))
 	span := func(i, from, to int) (int, int) {
 		first, last := i*from/to, (i+1)*from/to
@@ -165,7 +257,7 @@ func shrink(src image.Image, limit int) *image.RGBA {
 				}
 			}
 			n := (y1 - y0) * (x1 - x0)
-			at := y*dst.Stride + x*4
+			at := dst.PixOffset(upright(orientation, x, y, nw, nh))
 			for c := range sum {
 				dst.Pix[at+c] = uint8(sum[c] / n)
 			}

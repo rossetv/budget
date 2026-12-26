@@ -152,7 +152,15 @@ func free(folder string) (int64, error) {
 	if err := syscall.Statfs(folder, &disk); err != nil {
 		return 0, err
 	}
-	return int64(disk.Bavail) * int64(disk.Bsize), nil //nolint:unconvert // Bsize is narrower on some systems
+	return int64(disk.Bavail) * blockSize(fragmentSize(&disk), int64(disk.Bsize)), nil //nolint:unconvert // Bsize is narrower on some systems
+}
+
+// blockSize is what free blocks are counted in: some file systems, FUSE shares among them, have a Bsize far larger.
+func blockSize(frsize, bsize int64) int64 {
+	if frsize > 0 {
+		return frsize
+	}
+	return bsize
 }
 
 // Way is one link and how to send a file over it.
