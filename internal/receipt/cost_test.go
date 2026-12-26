@@ -230,6 +230,21 @@ func TestPicturesThatTakeTooMuchMemoryToOpenAreRefused(t *testing.T) {
 	}
 }
 
+func TestTheCostIsNoLessThanThePlanesTheDecoderHolds(t *testing.T) {
+	// The first plane sampled less than the others.
+	p := jpegPicture{w: 64, h: 64, sampling: []byte{0x11, 0x22, 0x22}}
+	sent := p.bytes()
+	got, err := jpeg.Decode(bytes.NewReader(sent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := got.(*image.YCbCr)
+	held := len(img.Y) + len(img.Cb) + len(img.Cr)
+	if cost, ok := jpegCost(sent, p.w, p.h); !ok || cost < held {
+		t.Errorf("counted %d bytes, the decoder holds %d", cost, held)
+	}
+}
+
 func TestAColourMarkerAfterTheScanCountsAsOneBeforeIt(t *testing.T) {
 	adobe := []byte("\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00")
 	// The last JFIF or plain APP0 marker decides, so this one takes back the JFIF one ahead of the frame.

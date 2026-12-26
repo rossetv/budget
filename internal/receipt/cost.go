@@ -130,11 +130,11 @@ func frameCost(frame []byte, width, height int, progressive, notJFIF, adobeUntra
 	}
 	planes := coefficients
 	if n > 1 {
-		// Where the sampling is not a usual one, the decoder gives both colour planes the full size.
+		// Where the sampling is not a usual one, the decoder gives all three colour planes the full size.
 		usual := h[1] == h[2] && v[1] == v[2] && h[0] == maxH && v[0] == maxV &&
 			maxV/v[1] <= 2
 		if !usual {
-			planes = unit * (h[0]*v[0] + 2*maxH*maxV)
+			planes = unit * 3 * maxH * maxV
 			if n == 4 {
 				planes += unit * h[3] * v[3]
 			}
