@@ -1,6 +1,7 @@
 package drop
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -400,6 +401,33 @@ func TestASlowSenderSoonGivesItsPlaceBack(t *testing.T) {
 	}
 	a.links.readWait = 10 * time.Second
 	a.want(slow, pdf, http.StatusOK, "")
+}
+
+func TestTheSizeDeclaredGivesASlowSenderItsTime(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	// Nearly none of its own, so that the size alone, a second for these bytes, gives the time.
+	a.links.readWait = 10 * time.Millisecond
+	file := "%PDF-1.4\n" + strings.Repeat(" ", leastRate-15) + "%%EOF\n"
+	conn, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	_, _ = fmt.Fprintf(conn, "POST /drop HTTP/1.1\r\nHost: x\r\nX-Upload-Token: %s\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n",
+		strings.TrimPrefix(a.link("p"), "/drop#"), len(file))
+	answer := bufio.NewReader(conn)
+	// The server says to go on when it begins to read, so the pause falls inside the time it gives.
+	if line, err := answer.ReadString('\n'); !strings.HasPrefix(line, "HTTP/1.1 100 ") {
+		t.Fatalf("got %q, %v", line, err)
+	}
+	_, _ = answer.ReadString('\n')
+	time.Sleep(200 * time.Millisecond)
+	_, _ = io.WriteString(conn, file)
+	if line, err := answer.ReadString('\n'); !strings.HasPrefix(line, "HTTP/1.1 200 ") {
+		t.Errorf("the slow sender got %q, %v", line, err)
+	}
 }
 
 func TestWhileOneFileIsTakenAnotherWaitsAndThenFindsTheLinkUsed(t *testing.T) {
