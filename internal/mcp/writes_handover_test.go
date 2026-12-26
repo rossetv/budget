@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -71,6 +73,9 @@ func TestAReceiptsStoredFileGoesToTheLinksAppUnderItsName(t *testing.T) {
 	res, refused := h.copied(cs, id, kept, otherApp+dropCode)
 	if refused || name != "Oven-warranty.pdf" || since != "2027-01-02T08:30:00Z" || string(got) != string(file) || !strings.Contains(res, "document") {
 		t.Fatalf("refused %v, name %q, since %q, %d bytes: %s", refused, name, since, len(got), res)
+	}
+	if sum := sha256.Sum256(got); !strings.Contains(res, `"sha256":"`+hex.EncodeToString(sum[:])+`"`) && !strings.Contains(res, `\"sha256\":\"`+hex.EncodeToString(sum[:])) {
+		t.Errorf("the answer does not give the fingerprint of the bytes sent: %s", res)
 	}
 	if strings.Contains(res, dropCode) || strings.Contains(h.log.String(), dropCode) {
 		t.Error("the link's code is shown or logged")

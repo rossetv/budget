@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
@@ -25,7 +27,7 @@ func (t *tools) handoverWrites(s *sdk.Server) {
 		Name: "copy_receipt_to_app",
 		Description: "Copy one receipt's stored file into another of the person's apps, by the purchase's id from a list, the receipt's id from get_purchase, and a one-time link that the other app's own tool gave out for taking one file. " +
 			"The link begins with " + strings.Join(t.handover.Prefixes(), " or ") + ". The file goes from app to app and never through you. The receipt stays here. " +
-			"An app that will send the file on to someone asks the person itself. " +
+			"An app that will send the file on to someone asks the person itself. The answer's sha256 is of the bytes sent, for a tool there that asks for it. " +
 			"Where the result is unclear, never copy again without first looking in the other app: the file may be there already." +
 			" A receipt of a purchase with private true can be copied by those who see that account.",
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: false, IdempotentHint: false, DestructiveHint: &no, OpenWorldHint: &open},
@@ -41,6 +43,7 @@ type copyIn struct {
 type receiptCopied struct {
 	PurchaseID string `json:"purchase_id"`
 	ReceiptID  int64  `json:"receipt_id"`
+	SHA256     string `json:"sha256"` // of the bytes sent, in lower-case hex
 	Untrusted  struct {
 		Name   string `json:"name"`
 		Answer string `json:"answer"` // the other app's own words
@@ -120,7 +123,8 @@ func (t *tools) copyReceipt(ctx context.Context, in copyIn) (_ any, _ string, er
 		}
 		return nil, "", notTaken{said, shortened(reason)}
 	}
-	out := receiptCopied{PurchaseID: in.PurchaseID, ReceiptID: in.ReceiptID}
+	sum := sha256.Sum256(file)
+	out := receiptCopied{PurchaseID: in.PurchaseID, ReceiptID: in.ReceiptID, SHA256: hex.EncodeToString(sum[:])}
 	out.Untrusted.Name, out.Untrusted.Answer = name, shortened(answer)
 	return out, "Copied: the other app took the file.", nil
 }
