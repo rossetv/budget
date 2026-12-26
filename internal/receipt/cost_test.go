@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -229,6 +230,30 @@ func TestPicturesThatTakeTooMuchMemoryToOpenAreRefused(t *testing.T) {
 	}
 }
 
+func TestAColourMarkerAfterTheScanCountsAsOneBeforeIt(t *testing.T) {
+	adobe := []byte("\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00")
+	// The last JFIF or plain APP0 marker decides, so this one takes back the JFIF one ahead of the frame.
+	jfif := []byte("\xff\xe0\x00\x07JFIF\x00")
+	plain := []byte("\xff\xe0\x00\x07JFXX\x00")
+	p := jpegPicture{w: 3200, h: 2400, sampling: full444, progressive: true}
+	withJFIF := p
+	withJFIF.app14, withJFIF.beforeFrame = []byte{0}, jfif
+	after := func(sent, marker []byte) []byte {
+		return slices.Concat(sent[:len(sent)-2], marker, []byte{0xff, 0xd9})
+	}
+	before := p
+	before.beforeFrame = adobe
+	for name, sent := range map[string][]byte{
+		"Adobe before": before.bytes(),
+		"Adobe after":  after(p.bytes(), adobe),
+		"APP0 after":   after(withJFIF.bytes(), plain),
+	} {
+		if _, err := Redraw(sent); !errors.Is(err, ErrTooCostly) {
+			t.Errorf("%s: got %v, want ErrTooCostly", name, err)
+		}
+	}
+}
+
 func TestTheWaitForAPictureEndsWithTheContext(t *testing.T) {
 	receiptSlot <- struct{}{}
 	defer func() { <-receiptSlot }()
@@ -243,7 +268,7 @@ func TestTheWaitForAPictureEndsWithTheContext(t *testing.T) {
 	}
 }
 
-// CI runs this one alone in a container with as much memory as the app has.
+// CI runs this one alone in a small container.
 func TestPicturesSentTogetherStayWithinMemory(t *testing.T) {
 	var costly, ordinary [][]byte
 	for _, sent := range costlyPictures() {

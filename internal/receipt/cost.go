@@ -1,6 +1,7 @@
 package receipt
 
 import (
+	"bytes"
 	"encoding/binary"
 	"image"
 	"image/color" //nolint:misspell // standard library package name
@@ -50,7 +51,7 @@ func pngCost(b []byte, size image.Config) (int, bool) {
 }
 
 // jpegCost walks the marker segments up to the first scan the same way jpeg.Decode does, so that both see the
-// same frame header.
+// same frame header. Of what follows it looks only for the markers that bear on the cost.
 func jpegCost(b []byte, width, height int) (int, bool) {
 	var frame []byte
 	var progressive, jfif, adobeUntransformed bool
@@ -85,7 +86,10 @@ func jpegCost(b []byte, width, height int) (int, bool) {
 		i += n
 		switch {
 		case m == 0xda:
-			return frameCost(frame, width, height, progressive, !jfif, adobeUntransformed)
+			// The decoder reads markers to the end of the file, and a JFIF or Adobe one there can make it take
+			// the second copy, so that is counted wherever either may follow.
+			late := bytes.Contains(b[i:], []byte{0xff, 0xe0}) || bytes.Contains(b[i:], []byte{0xff, 0xee})
+			return frameCost(frame, width, height, progressive, !jfif, adobeUntransformed, late)
 		case m >= 0xc0 && m <= 0xc2:
 			frame, progressive = segment, m == 0xc2
 		case m == 0xe0 && n >= 5:
@@ -98,7 +102,7 @@ func jpegCost(b []byte, width, height int) (int, bool) {
 
 // frameCost adds up what the frame header asks for: a plane for each component by its sampling, four bytes for
 // each coefficient a progressive picture keeps between scans, and the second copy a CMYK or RGB picture needs.
-func frameCost(frame []byte, width, height int, progressive, notJFIF, adobeUntransformed bool) (int, bool) {
+func frameCost(frame []byte, width, height int, progressive, notJFIF, adobeUntransformed, late bool) (int, bool) {
 	n := (len(frame) - 6) / 3
 	if (n != 1 && n != 3 && n != 4) || len(frame) != 6+3*n {
 		return 0, false
@@ -140,7 +144,7 @@ func frameCost(frame []byte, width, height int, progressive, notJFIF, adobeUntra
 	if progressive {
 		cost += 4 * coefficients
 	}
-	rgb := n == 3 && notJFIF && (adobeUntransformed || (frame[6] == 'R' && frame[9] == 'G' && frame[12] == 'B'))
+	rgb := n == 3 && (late || notJFIF && (adobeUntransformed || (frame[6] == 'R' && frame[9] == 'G' && frame[12] == 'B')))
 	if n == 4 || rgb {
 		cost += 4 * width * height
 	}
