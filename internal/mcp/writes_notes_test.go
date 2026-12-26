@@ -511,6 +511,13 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 			t.Errorf("a link for another app does not say %q: %s", want, forApps.Instructions)
 		}
 	}
+	// A mail connector may make a photo smaller itself; only a file in the sandbox is Claude's to shrink.
+	if got := forApps.Instructions; !strings.Contains(got, "all the same") || strings.Contains(got, "shrink a larger one first") {
+		t.Errorf("a link for another app has Claude skip or shrink a large photo: %s", got)
+	}
+	if !strings.Contains(made.Instructions, "shrink a larger one first") {
+		t.Errorf("a link for a file in the sandbox does not say to shrink a larger one: %s", made.Instructions)
+	}
 	for name, args := range map[string]map[string]any{
 		"the size alone":    {"size_bytes": 5},
 		"the SHA-256 alone": {"sha256": hex.EncodeToString(sum[:])},

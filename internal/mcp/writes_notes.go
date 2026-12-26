@@ -245,7 +245,9 @@ func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ stri
 	how := "From a mail attachment: give the url whole to the mail connector's upload tool, if it has one. " +
 		"This link has no command. For a file in your code sandbox: run wc -c <FILE and sha256sum FILE there, and call create_receipt_link again with size_bytes and sha256. "
 	whenAttached := attachedWhen
+	larger := "hand a larger mail attachment over all the same, as the connector may make it smaller, and where it is refused, skip it and report it"
 	if file != nil {
+		larger = "shrink a larger one first"
 		how = fmt.Sprintf("From the file in your code sandbox: run %s with the file's path for FILE, before expires_at. The link takes exactly that file, once. The address alone, without the header, is refused. "+
 			"If the command is blocked, the person has to add %s under Settings, Capabilities, Additional allowed domains; with nobody there, skip this receipt and report that. ", way.Command, u.Host)
 		whenAttached = publicAttachedWhen
@@ -253,8 +255,8 @@ func (t *tools) createReceiptLink(ctx context.Context, in linkIn) (_ any, _ stri
 	return receiptLink{
 		Receipts: held, URL: way.URL, ExpiresAt: expires.UTC().Format(time.RFC3339),
 		Instructions: full + fmt.Sprintf("Send the file as the raw body of one POST, with no form or sign-in. %s"+
-			"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side: shrink a larger one first. %s",
-			how, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide, whenAttached),
+			"It takes a JPEG, PNG or PDF of at most %d MiB, a picture at most %d pixels a side: %s. %s",
+			how, receipt.MaxReceiptBytes>>20, receipt.MaxReceiptSide, larger, whenAttached),
 	}, said, nil
 }
 
