@@ -138,6 +138,35 @@ func TestAPhotoReceiptIsRedrawnBeforeItIsKept(t *testing.T) {
 	}
 }
 
+func TestASidewaysPhotoIsAttachedUprightAndOneAlreadyKeptSidewaysIsNotAddedAgain(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	alex := h.claude(h.alex.Email)
+	var b bytes.Buffer
+	h.must(jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 64, 48)), nil))
+	// EXIF orientation 6: to be shown 48x64.
+	exif := "\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+	sent := slices.Concat(b.Bytes()[:2], []byte(exif), b.Bytes()[2:])
+
+	id := h.idOf("Corner Grocer")
+	var out receiptAttached
+	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(sent), "kind": "photo"}, &out)
+	_, stored, err := h.store.GetReceipt(t.Context(), id, out.ReceiptID)
+	h.must(err)
+	if size, err := jpeg.DecodeConfig(bytes.NewReader(stored)); err != nil || size.Width != 48 || size.Height != 64 {
+		t.Errorf("kept %dx%d, %v", size.Width, size.Height, err)
+	}
+
+	// One kept as it was drawn before: not turned, so only the file as sent tells that it is the same.
+	h.must(h.store.DeleteReceipt(t.Context(), id, out.ReceiptID))
+	_, _, err = h.store.AddReceipt(t.Context(), id, model.NewReceipt{Image: b.Bytes(), Sent: sent})
+	h.must(err)
+	call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(sent), "kind": "photo"}, &out)
+	if !out.AlreadyThere || out.Receipts != 1 {
+		t.Errorf("sent again: %+v", out)
+	}
+}
+
 func TestTwoPapersAreAddedAndToldApartAndThePurchaseIsListedOnce(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)

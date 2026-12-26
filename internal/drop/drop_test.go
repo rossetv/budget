@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"log/slog"
@@ -201,6 +202,31 @@ func TestTwoLinksForOnePurchaseAreOpenSideBySide(t *testing.T) {
 	older, newer := a.link("p"), a.link("p")
 	a.want(older, pdf, http.StatusOK, `"receipts":1`)
 	a.want(newer, other, http.StatusOK, `"receipts":2`)
+}
+
+// sideways is a 64x48 JPEG whose EXIF orientation says to show it 48x64.
+func sideways(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 64, 48)), nil); err != nil {
+		t.Fatal(err)
+	}
+	exif := "\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+	return b.String()[:2] + exif + b.String()[2:]
+}
+
+func TestASidewaysPhotoIsKeptUprightAndOnce(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	photo := sideways(t)
+	a.want(a.link("p"), photo, http.StatusOK, `"already_there":false`)
+	a.want(a.link("p"), photo, http.StatusOK, `"already_there":true`)
+	if a.count("p") != 1 {
+		t.Fatalf("%d receipts", a.count("p"))
+	}
+	if size, err := jpeg.DecodeConfig(strings.NewReader(a.kept["p"][0].image)); err != nil || size.Width != 48 || size.Height != 64 {
+		t.Errorf("kept %dx%d, %v", size.Width, size.Height, err)
+	}
 }
 
 func TestTheSameFileAgainIsThereOnceAndAnyOtherIsRefused(t *testing.T) {
