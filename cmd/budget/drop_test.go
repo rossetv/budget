@@ -240,7 +240,7 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 	if ends, err := time.Parse(time.RFC3339, made.ExpiresAt); err != nil || time.Until(ends) > 15*time.Minute || time.Until(ends) < 14*time.Minute {
 		t.Errorf("it expires at %q", made.ExpiresAt)
 	}
-	if !strings.Contains(made.Instructions, "-H 'X-Upload-Token: "+s.tokens[0]+"' --data-binary @FILE 'https://budget.example.test/drop' ") || !strings.Contains(made.Instructions, "add budget.example.test under") {
+	if !strings.Contains(made.Instructions, "give the url whole to the mail connector's upload tool") {
 		t.Errorf("made: %+v", made)
 	}
 	got := s.want(first, []byte(pdfFile), "", http.StatusOK, "")
@@ -278,7 +278,7 @@ func TestAReceiptGoesOverALinkToItsPurchaseOnceAndTheLogHoldsNoLink(t *testing.T
 		s.raw("POST " + address + " HTTP/1.1\r\nHost: x\r\nX-Upload-Token: " + misspelt + "\x01\r\nX Upload Token " + misspelt + "\r\n\r\n")
 	}
 	log := s.log.String()
-	if !strings.Contains(log, `msg="receipt link" method=POST status=200`) || !strings.Contains(log, "path=/drop/{token}") {
+	if !strings.Contains(log, `outcome=stored`) || !strings.Contains(log, "path=/drop/{token}") {
 		t.Errorf("the uploads are not in the log:\n%s", log)
 	}
 	for _, token := range s.tokens {

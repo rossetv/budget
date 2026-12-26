@@ -59,7 +59,7 @@ func newApp(t *testing.T) *app {
 	t.Helper()
 	a := &app{t: t, now: time.Now(), kept: map[string][]file{}, log: &bytes.Buffer{}}
 	log := slog.New(slog.NewTextHandler(a.log, nil))
-	a.links = New("", a.reach, a, log)
+	a.links = New(Address{}, a.reach, a, log)
 	a.links.now = func() time.Time { a.mu.Lock(); defer a.mu.Unlock(); return a.now }
 	srv := httptest.NewUnstartedServer(a.links)
 	srv.Config = web.NewServer("", a.links, log)
@@ -140,7 +140,7 @@ func (a *app) count(purchase string) int {
 
 func (a *app) link(purchase string) string {
 	a.t.Helper()
-	way, _, err := a.links.Make(1, purchase, a.what, "Till receipt")
+	way, _, err := a.links.Make(1, purchase, a.what, "Till receipt", nil)
 	if err != nil {
 		a.t.Fatal(err)
 	}
@@ -177,13 +177,13 @@ func TestALinkEndsAfterItsLifeAndMakesRoomForAnother(t *testing.T) {
 	for i := range maxWaiting - 2 {
 		a.link(fmt.Sprint("another ", i))
 	}
-	if _, _, err := a.links.Make(1, "one too many", "", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(1, "one too many", "", "", nil); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more than may wait gave %v", err)
 	}
-	if _, _, err := a.links.Make(2, "somebody else's", "", ""); err != nil {
+	if _, _, err := a.links.Make(2, "somebody else's", "", "", nil); err != nil {
 		t.Errorf("one person's links take another's place: %v", err)
 	}
-	a.set(func() { a.now = a.now.Add(Life - time.Second) })
+	a.set(func() { a.now = a.now.Add(AppLife - time.Second) })
 	a.want(inTime, pdf, http.StatusOK, `"kind":"pdf"`)
 	a.set(func() { a.now = a.now.Add(time.Second) })
 	a.want(late, pdf, http.StatusNotFound, "create_receipt_link")
@@ -249,7 +249,7 @@ func TestAUsedLinkNeverAddsARemovedReceiptAgain(t *testing.T) {
 	if a.count("p") != 0 {
 		t.Errorf("%d receipts", a.count("p"))
 	}
-	a.set(func() { a.now = a.now.Add(Life) })
+	a.set(func() { a.now = a.now.Add(AppLife) })
 	a.want(link, pdf, http.StatusNotFound, "create_receipt_link")
 }
 
@@ -351,12 +351,12 @@ func TestLinksThatAreDoneCountForNoLimitAndTheOldestMakesRoom(t *testing.T) {
 		a.link(fmt.Sprint(i))
 	}
 	for i := range maxLinks - maxWaiting - 2 {
-		if _, _, err := a.links.Make(int64(i+2), "p", "", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i+2), "p", "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a.want(first, pdf, http.StatusOK, "")
-	if _, _, err := a.links.Make(-1, "p", "", ""); err != nil {
+	if _, _, err := a.links.Make(-1, "p", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	a.want(first, pdf, http.StatusNotFound, "create_receipt_link")
@@ -370,11 +370,11 @@ func TestThereIsABoundOnAllLinksTogether(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	for i := range maxLinks {
-		if _, _, err := a.links.Make(int64(i), "p", "", ""); err != nil {
+		if _, _, err := a.links.Make(int64(i), "p", "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := a.links.Make(-1, "p", "", ""); !errors.Is(err, ErrTooMany) {
+	if _, _, err := a.links.Make(-1, "p", "", "", nil); !errors.Is(err, ErrTooMany) {
 		t.Errorf("one more gave %v", err)
 	}
 }
@@ -417,7 +417,7 @@ func TestWhileOneFileIsTakenAnotherWaitsAndThenFindsTheLinkUsed(t *testing.T) {
 	a.links.mu.Lock()
 	a.links.running = maxAtOnce
 	a.links.mu.Unlock()
-	if wait := a.want(a.link("q"), pdf, http.StatusServiceUnavailable, "Wait 5 seconds, then try the same link again"); wait != "5" {
+	if wait := a.want(a.link("q"), pdf, http.StatusServiceUnavailable, "Wait 10 seconds, then try the same link again"); wait != "10" {
 		t.Errorf("with every place taken Retry-After is %q", wait)
 	}
 	close(hold)
@@ -454,7 +454,11 @@ func TestEveryRefusalHasAnEndForASenderWithNobodyToAsk(t *testing.T) {
 	spent := *errKind
 	spent.next = lastTry
 	skip := []*refusal{errFull, errRemoved, errLost, errEnough}
-	for _, no := range []*refusal{errMethod, errDead, errUsed, errLost, errEnough, errMoved, errRemoved, errFull, errSending, errBusy, errTooLarge, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent} {
+	all := []*refusal{errMethod, errDead, errGone, errUsed, errLost, errEnough, errMoved, errRemoved, errFull, errSending, errBusy, errNoRoom, errWrongSize, errWrongFile, errTooLarge, errTooCostly, errKind, errForm, errEmpty, errSlow, errBroken, errInside, &spent}
+	for _, no := range []*refusal{errDead, errTooLarge, errTooCostly, errKind, errForm} {
+		all = append(all, overPublic(no))
+	}
+	for _, no := range all {
 		if !strings.HasSuffix(no.said(), "skip this receipt and report it.") && !slices.Contains(skip, no) {
 			t.Errorf("%d goes on for ever: %s", no.status, no.said())
 		}
@@ -470,7 +474,10 @@ func TestWhatSendersRelyOnDoesNotMove(t *testing.T) {
 	for no, want := range map[*refusal]string{
 		errTooLarge: "The file is too large: at most 3 MiB, and a picture at most 3200 pixels a side. Send a smaller copy to the same link, or skip this receipt and report it.",
 		errSending:  "Another file is on its way to this link. Wait 5 seconds, then try the same link again, three times at most; if that fails too, skip this receipt and report it.",
-		errBusy:     "Too many files are arriving at once. Wait 5 seconds, then try the same link again, three times at most; if that fails too, skip this receipt and report it.",
+		errBusy:     "Too many files are arriving at once. Wait 10 seconds, then try the same link again, three times at most; if that fails too, skip this receipt and report it.",
+
+		errTooCostly:             "Opening this picture would take too much memory. Send a smaller copy to the same link, or skip this receipt and report it.",
+		overPublic(errTooCostly): "Opening this picture would take too much memory. Make a smaller copy and ask create_receipt_link once for a new link with its size and SHA-256, or skip this receipt and report it.",
 	} {
 		if no.said() != want {
 			t.Errorf("%d says %q", no.status, no.said())
@@ -479,11 +486,12 @@ func TestWhatSendersRelyOnDoesNotMove(t *testing.T) {
 	if errTooLarge.status != 413 || errSending.status != 429 || errBusy.status != 503 {
 		t.Error("a status moved")
 	}
-	way := wayTo("https://budget.example.test", "t")
+	way := wayTo("https://budget.example.test/drop", "t")
 	if way.URL != "https://budget.example.test/drop#t" || !strings.Contains(way.Command, "-X POST -H 'X-Upload-Token: t' --data-binary @FILE 'https://budget.example.test/drop'") {
 		t.Errorf("a link is %+v", way)
 	}
-	if Life != 15*time.Minute || maxWaiting != 50 || maxLinks != 200 || maxTries != 5 || maxAtOnce != 8 || readWait != 30*time.Second || receipt.MaxReceiptBytes != 3<<20 {
+	if AppLife != 15*time.Minute || PublicLife != 5*time.Minute || maxWaiting != 50 || maxLinks != 200 || maxTries != 5 || maxAtOnce != 8 || maxForOne != 4 ||
+		readWait != 30*time.Second || leastRate != 256<<10 || receipt.MaxReceiptBytes != 3<<20 {
 		t.Error("a limit moved")
 	}
 }

@@ -2,8 +2,12 @@ package mcp
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"hash/crc32"
 	"image"
 	"image/jpeg"
 	"maps"
@@ -364,6 +368,16 @@ func TestAReceiptThatIsNotWhatItSaysItIsIsRefusedAndNothingIsKept(t *testing.T) 
 			t.Errorf("%s: %v %+v", name, failed, r)
 		}
 	}
+	// The start of a PNG of 3200 x 3200, 16 bits, four channels, interlaced.
+	head := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32([]byte("IHDR"), 3200), 3200)
+	head = append(head, 16, 6, 0, 0, 1)
+	costly := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), head...)
+	costly = binary.BigEndian.AppendUint32(costly, crc32.ChecksumIEEE(head))
+	var r refusal
+	const said = "Opening this picture would take too much memory. Send a smaller copy, or skip this receipt and report it."
+	if _, failed := call(t, alex, "attach_receipt", map[string]any{"purchase_id": id, "content": b64(costly), "kind": "photo"}, &r); !failed || r.Error.Message != said {
+		t.Errorf("a picture that costs too much to open: %v %+v", failed, r)
+	}
 	if len(h.held(id)) != 0 {
 		t.Error("a refused receipt was kept")
 	}
@@ -386,7 +400,7 @@ func TestGetPurchaseEmbedsASmallPDFAndNeverSendsAPDFAsAnImage(t *testing.T) {
 	id := h.idOf("Corner Grocer")
 	pdf := pdfOf(2000)
 	receipt := h.keep(id, pdf, "Order")
-	parts := h.shown(h.claude(h.sam.Email), map[string]any{"id": id})
+	parts := h.shown(h.claude(h.sam.Email), map[string]any{"id": id, "receipt": receipt})
 	if len(parts) != 1 {
 		t.Fatalf("%d contents, want 1", len(parts))
 	}
@@ -400,8 +414,8 @@ func TestGetPurchaseDoesNotEmbedAPDFOverAMegabyteAndSaysSo(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
-	h.keep(id, pdfOf(maxEmbeddedPDF+1), "Order")
-	res, err := h.claude(h.sam.Email).CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id}})
+	large := h.keep(id, pdfOf(maxEmbeddedPDF+1), "Order")
+	res, err := h.claude(h.sam.Email).CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id, "receipt": large}})
 	h.must(err)
 	if len(res.Content) != 2 || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "too large to show here") {
 		t.Errorf("%d parts, text %q", len(res.Content), res.Content[0].(*sdk.TextContent).Text)
@@ -479,12 +493,36 @@ type madeLink struct {
 func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
-	var made madeLink
+	var made, forApps madeLink
 	alex := h.claude(h.alex.Email)
-	call(t, alex, "create_receipt_link", map[string]any{"purchase_id": h.idOf("Corner Grocer")}, &made)
+	file := pdfOf(300)
+	sum := sha256.Sum256(file)
+	call(t, alex, "create_receipt_link", map[string]any{"purchase_id": h.idOf("Corner Grocer"), "size_bytes": len(file), "sha256": hex.EncodeToString(sum[:])}, &made)
 	_, token, ok := strings.Cut(made.URL, "#")
 	if !ok {
 		t.Fatalf("the link is %q", made.URL)
+	}
+	call(t, alex, "create_receipt_link", map[string]any{"purchase_id": h.idOf("Corner Grocer")}, &forApps)
+	if strings.Contains(forApps.Instructions, "curl") {
+		t.Errorf("a link for another app comes with a command: %s", forApps.Instructions)
+	}
+	for _, want := range []string{"give the url whole to the mail connector's upload tool", "size_bytes and sha256", "send the same file once more", "skip this receipt and report it"} {
+		if !strings.Contains(forApps.Instructions, want) {
+			t.Errorf("a link for another app does not say %q: %s", want, forApps.Instructions)
+		}
+	}
+	for name, args := range map[string]map[string]any{
+		"the size alone":    {"size_bytes": 5},
+		"the SHA-256 alone": {"sha256": hex.EncodeToString(sum[:])},
+		"no SHA-256":        {"size_bytes": 5, "sha256": "abc"},
+		"too large":         {"size_bytes": receipt.MaxReceiptBytes + 1, "sha256": hex.EncodeToString(sum[:])},
+		"a negative size":   {"size_bytes": -1, "sha256": hex.EncodeToString(sum[:])},
+	} {
+		args["purchase_id"] = h.idOf("Corner Grocer")
+		var r refusal
+		if _, failed := call(t, alex, "create_receipt_link", args, &r); !failed || !strings.HasPrefix(r.Error.Message, "No link was made") {
+			t.Errorf("%s: %v %+v", name, failed, r)
+		}
 	}
 	list, err := alex.ListTools(t.Context(), nil)
 	h.must(err)
@@ -504,9 +542,8 @@ func TestAReceiptLinksCommandShowsWhatAnsweredItAndWhichAnswerMeansAttached(t *t
 		for _, want := range []string{
 			`curl -sS --fail-with-body -w '\n%{http_code}\n' -X POST -H 'X-Upload-Token: <token>' --data-binary @FILE 'https://budget.example.test/drop'`,
 			"The address alone, without the header, is refused",
-			"the url whole",
 			"attached only when the answer is this app's JSON with purchase_id",
-			"send the same file once more",
+			"once more to the same link",
 			"skip this receipt and report it",
 		} {
 			if !strings.Contains(text, want) {

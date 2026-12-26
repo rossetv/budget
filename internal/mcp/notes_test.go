@@ -68,7 +68,7 @@ func TestAMemberPastTheirLookBackGetsNeitherNoteNorReceipt(t *testing.T) {
 	}
 }
 
-func TestGetPurchaseCarriesTheReceiptImageOnceAndNothingWithoutOne(t *testing.T) {
+func TestGetPurchaseCarriesTheReceiptImageOnceAndOnlyWhenItIsNamed(t *testing.T) {
 	h := newHome(t)
 	id := h.idOf("Corner Grocer")
 	sam := h.claude(h.sam.Email)
@@ -80,8 +80,13 @@ func TestGetPurchaseCarriesTheReceiptImageOnceAndNothingWithoutOne(t *testing.T)
 	}
 
 	jpeg := []byte("\xff\xd8\xff\xe0 pretend photo \xff\xd9")
-	h.keep(id, jpeg, "Slip")
+	slip := h.keep(id, jpeg, "Slip")
 	res, err = sam.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id}})
+	h.must(err)
+	if len(res.Content) != 2 {
+		t.Fatalf("a receipt nobody named came along: %d parts", len(res.Content))
+	}
+	res, err = sam.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purchase", Arguments: map[string]any{"id": id, "receipt": slip}})
 	h.must(err)
 	if len(res.Content) != 3 {
 		t.Fatalf("with a receipt there are %d parts, want 3", len(res.Content))

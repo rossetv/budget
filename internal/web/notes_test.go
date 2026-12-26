@@ -3,8 +3,10 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -103,6 +105,17 @@ func addedReceipt(t *testing.T, w *httptest.ResponseRecorder) model.PurchaseRece
 }
 
 func pdfNumbered(n int) []byte { return fmt.Appendf(nil, "%%PDF-1.4\n%d\n%%%%EOF\n", n) }
+
+func TestAPictureReceiptThatWouldTakeTooMuchMemoryIsRefusedAsSuch(t *testing.T) {
+	t.Parallel()
+	s, ids := withPurchase(t, "one")
+	// The start of a PNG of 3200 x 3200, 16 bits, four channels, interlaced.
+	head := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32([]byte("IHDR"), 3200), 3200)
+	head = append(head, 16, 6, 0, 0, 1)
+	sent := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), head...)
+	sent = binary.BigEndian.AppendUint32(sent, crc32.ChecksumIEEE(head))
+	wantProblem(t, sendReceipt(t, s, sam, ids[0], "image/png", "", sent), http.StatusRequestEntityTooLarge, "too-costly")
+}
 
 func TestAReceiptIsKeptAsAJPEGAndServedWithItsTag(t *testing.T) {
 	t.Parallel()
