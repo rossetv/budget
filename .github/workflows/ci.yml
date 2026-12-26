@@ -87,8 +87,8 @@ jobs:
 
       - run: go test -p 4 ./...
 
-      - name: Opening pictures stays within the app's memory
-        # The app runs with this much and no swap. The image is the one the app ships in.
+      - name: Opening pictures works in a small container
+        # The test runs in a small container. The image is the one the app ships in.
         run: |
           set -o pipefail
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/receipt.test" ./internal/receipt
