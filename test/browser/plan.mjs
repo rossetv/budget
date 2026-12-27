@@ -92,10 +92,10 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
-    await check('plan asks whether a payment paid a line, and Yes keeps it', async () => {
+    await check('plan asks whether a payment paid a line, and keeps the answer', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
-      const line = { name: 'Broadband', amount: 100, currency: 'EUR', varies: true, every: 'month', monthday: 2, section: 'Home' };
+      const line = { name: 'Broadband', amount: 100, currency: 'EUR', varies: true, every: 'once', start: '2027-01-01' };
       await added(page, [line]);
       const mine = async () => (await asJson(page, '/api/plan')).lines.find((l) => l.name === line.name);
       const { id } = await mine();
@@ -104,19 +104,19 @@ export default async function plan(helpers) {
       for (const { id: account } of (await asJson(page, '/api/accounts')).accounts) {
         const [status, answer] = await ask(page, 'PUT', `/api/plan/lines/${id}`, { ...line, account });
         expect(status === 204, `the line was refused: ${answer}`);
-        const [, payments] = await ask(page, 'GET', `/api/plan/lines/${id}/payments?due=2027-02-02`);
+        const [, payments] = await ask(page, 'GET', `/api/plan/lines/${id}/payments?due=2027-01-31`);
         const free = JSON.parse(payments).find((p) => !p.ticks_off);
         if (!free) continue;
         await ask(page, 'PUT', `/api/plan/lines/${id}`, { ...line, account, amount: Math.round(free.amount * 1.1) });
-        found = (await mine()).times[0].maybe;
+        found = (await mine()).late_before?.[0].maybe;
         if (found) break;
       }
       expect(found, 'no account has a payment to ask about');
       await openPlan(page);
-      await says(page, `Was it ${found.name}, `);
+      await says(page, `Paid to ${found.name}, `);
       const row = `top_().querySelector('[data-key="yes/${id}"]').closest('.reg')`;
       const said = await page.run(`${row}.innerText`);
-      expect(!said.includes('Late') && !said.includes('Due '), `the row reads ${quoted(said)}`);
+      expect(!said.includes('Not paid'), `the row reads ${quoted(said)}`);
       await fits(page);
       await page.run(`${row}.scrollIntoView({ block: 'center' })`);
       await snap(page, 'plan-asks');
@@ -125,9 +125,19 @@ export default async function plan(helpers) {
       await page.settled();
       await snap(page, 'plan-line-asks');
       await back(page, 'Plan');
-      await page.run(`top_().querySelector('[data-key="yes/${id}"]').click()`);
+      const press = (which) => page.run(`top_().querySelector('[data-key="${which}/${id}"]').click()`);
+      await press('no');
+      await page.until(`!top_().querySelector('[data-key="yes/${id}"]')`, 'the no to be kept');
+      await says(page, 'Not paid, January');
+      const [not] = (await mine()).late_before;
+      expect(not.state === 'late' && !not.maybe, `the time is ${JSON.stringify(not)}`);
+      // Taken back, it is asked again.
+      await ask(page, 'PUT', `/api/plan/lines/${id}/tick`, { due: not.due, paid: null });
+      await page.run(`budget.reread()`);
+      await page.until(`!!top_().querySelector('[data-key="yes/${id}"]')`, 'the question again');
+      await press('yes');
       await page.until(`!top_().querySelector('[data-key="yes/${id}"]')`, 'the answer to be kept');
-      const [time] = (await mine()).times;
+      const time = (await mine()).ticked_before;
       expect(time.state === 'paid' && time.by === 'hand' && time.day === found.day, `the time is ${JSON.stringify(time)}`);
       await finished(page);
     });

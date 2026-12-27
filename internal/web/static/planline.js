@@ -386,17 +386,24 @@
       }
       if (t.by === 'hand') return [line.incoming ? 'Not arrived, as you said' : 'Not paid, as you said'];
       if (t.maybe) {
-        const yes = h(
-          'button.btn',
-          {
-            type: 'button',
-            'data-k': `yes ${t.due}`,
-            'aria-label': `Yes, it was ${t.maybe.name}: ${dueName(t)}`,
-            onclick: () => tick(t, { paid: true, payment: t.maybe.id }),
-          },
-          h('span', 'Yes'),
-        );
-        return [h('span.plan-ask', h('small', `Was it ${t.maybe.name}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`), yes)];
+        const reply = (text, body) =>
+          h(
+            'button.btn',
+            {
+              type: 'button',
+              'data-k': `${text.toLowerCase()} ${t.due}`,
+              'aria-label': `${text}, ${line.incoming ? 'from' : 'to'} ${t.maybe.name}: ${dueName(t)}`,
+              onclick: () => tick(t, body),
+            },
+            h('span', text),
+          );
+        return [
+          h(
+            'span.plan-ask',
+            h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${t.maybe.name}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`),
+            h('span.plan-answers', reply('Yes', { paid: true, payment: t.maybe.id }), reply('No', { paid: false })),
+          ),
+        ];
       }
       if (t.state === 'late') return ['Late'];
       if (t.state === 'unknown') {

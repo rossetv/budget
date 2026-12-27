@@ -98,7 +98,7 @@
 .plan-meta .flag {
   padding-inline: 7px;
 }
-/* A payment that may have paid the line, asked about. The button stands over the row's own press. */
+/* A payment that may have paid the line, asked about. The buttons stand over the row's own press. */
 .plan-ask {
   display: flex;
   flex-wrap: wrap;
@@ -110,6 +110,10 @@
   width: auto;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+.plan-answers {
+  display: flex;
+  gap: 8px;
 }
 .plan-ask .btn {
   position: relative;

@@ -141,14 +141,14 @@
     budget.reread();
   }
 
-  // Says that the payment a time was asked about is the one, through the same call as picking it.
-  async function itWas(button, line, t) {
-    if (button.classList.contains('on')) return;
-    button.classList.add('on');
+  // Answers whether the payment a time was asked about is the one: yes is the same call as picking it.
+  async function answer(buttons, line, t, was) {
+    if (buttons.classList.contains('on')) return;
+    buttons.classList.add('on');
     try {
-      await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: true, payment: t.maybe.id });
+      await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: was, ...(was && { payment: t.maybe.id }) });
     } catch (failure) {
-      button.classList.remove('on');
+      buttons.classList.remove('on');
       toast(`Not kept. ${words(failure)}`);
       return;
     }
@@ -177,26 +177,28 @@
     // Where a line is ticked off by hand, its box stands in the place of the drawing.
     const mark = tick || (ticked && h('span.plan-tick.on', { 'aria-hidden': 'true' }, h('span.tickbox', icons.tick())));
     const asked = [...(line.late_before || []), ...line.times].find((t) => t.maybe);
-    const yes =
-      asked &&
-      month.mine &&
+    const reply = (text, was, label) =>
       h(
         'button.btn',
         {
           type: 'button',
-          'data-key': `yes/${line.id}`,
-          'aria-label': `Yes, ${line.name} was paid to ${asked.maybe.name}`,
-          onclick: (e) => itWas(e.currentTarget, line, asked),
+          'data-key': `${text.toLowerCase()}/${line.id}`,
+          'aria-label': `${text}, ${line.name} ${label} ${line.incoming ? 'from' : 'to'} ${asked.maybe.name}`,
+          onclick: (e) => answer(e.currentTarget.parentElement, line, asked, was),
         },
-        h('span', 'Yes'),
+        h('span', text),
       );
     const question =
       asked &&
-      h('span.plan-ask', h('small', `Was it ${asked.maybe.name}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`), yes);
+      h(
+        'span.plan-ask',
+        h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${asked.maybe.name}, ${inTheirs(line, month, asked.maybe.amount_now, asked.maybe.amount)}?`),
+        h('span.plan-answers', reply('Yes', true, line.incoming ? 'arrived' : 'was paid'), reply('No', false, line.incoming ? 'did not arrive' : 'was not paid')),
+      );
     const reason = why(line, month);
     const go = { type: 'button', 'data-go': `plan-line/${line.id}`, 'data-key': `plan-line/${line.id}`, onclick: () => budget.push('plan-line', line.id) };
     // A row that holds a button of its own cannot be one, so its name is the button, stretched over the row.
-    const holds = tick || yes;
+    const holds = tick || asked;
     const name = (tag) => (holds ? h('button.plan-open', go, line.name) : h(tag, line.name));
     const box = (selector, ...parts) =>
       month.mine && !holds ? h(`button${selector}`, go, parts) : h(`div${selector}`, parts);
