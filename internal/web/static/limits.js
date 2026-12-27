@@ -334,8 +334,9 @@
       const put = (limit, currency = page.currency.code) => ({ amount: limit.amount, every: limit.every, currency });
 
       function remove() {
-        const before = { amount: row.limit, every: row.every };
-        const currency = page.currency.code;
+        // The figure shown is rounded, so what is stored is what goes back.
+        const before = { amount: row.own ? row.own.limit : row.limit, every: row.every };
+        const currency = row.own ? page.rate.from.code : page.currency.code;
         send('DELETE', undefined, () =>
           toast(`${c.name} has no limit now`, true, {
             label: 'Undo',
@@ -376,7 +377,7 @@
         if (save.disabled || form.inert) return;
         const limit = { amount: amount(), every };
         document.activeElement?.blur();
-        send('PUT', put(limit), () => toast(`${c.name}: ${money(limit.amount)} ${per[limit.every]}`, true));
+        send('PUT', put(limit), () => toast(`${c.name}: ${money(rowOf(id).limit)} ${per[limit.every]}`, true));
       });
       show();
       if (said) {

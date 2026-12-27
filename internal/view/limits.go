@@ -170,18 +170,22 @@ func (s goalSight) usualSpending(counted []model.Spending, today model.Date, per
 }
 
 // SetLimit keeps a category's limit, typed in the person's currency, in the account's. A figure left as it was
-// shown stays as it is stored.
+// shown stays as it is stored, and one sent in the account's currency is taken as it is.
 func (v *View) SetLimit(ctx context.Context, p model.Person, category int64, in model.LimitInput) error {
 	s, err := v.goalSight(ctx, p)
 	if err != nil {
 		return err
 	}
-	if err := s.readsAs(in.Currency); err != nil {
-		return err
-	}
-	own, err := s.typed("amount", in.Amount)
-	if err != nil {
-		return err
+	// A removed limit is put back by its stored figure, which the person's currency cannot always tell.
+	stored := s.conv.active() && in.Currency == s.own.Code
+	own := in.Amount
+	if !stored {
+		if err := s.readsAs(in.Currency); err != nil {
+			return err
+		}
+		if own, err = s.typed("amount", in.Amount); err != nil {
+			return err
+		}
 	}
 	all, err := v.store.Limits(ctx)
 	if err != nil {
@@ -189,7 +193,7 @@ func (v *View) SetLimit(ctx context.Context, p model.Person, category int64, in 
 	}
 	for _, l := range all {
 		// Sent back as it was shown, it is still the limit it was.
-		if l.Category == category && in.Amount == s.conv.told(l.Amount) {
+		if !stored && l.Category == category && in.Amount == s.conv.told(l.Amount) {
 			own = l.Amount
 		}
 	}

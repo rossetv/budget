@@ -372,7 +372,13 @@ func TestALimitTypedInThePersonsCurrencyIsKeptInTheAccounts(t *testing.T) {
 	if got := stored(); got != 7080 {
 		t.Errorf("59.00 pounds stored as %d, want 7080", got)
 	}
-	if err := set(100, "EUR"); !errors.Is(err, model.ErrChanged) {
+	// The account's own currency is taken as it stands, as for a limit put back after it was removed.
+	h.must(h.store.RemoveLimit(t.Context(), model.CategoryEatingOut))
+	h.must(set(9, "EUR"))
+	if got := stored(); got != 9 {
+		t.Errorf("sent in the account's currency, stored %d", got)
+	}
+	if err := set(100, "USD"); !errors.Is(err, model.ErrChanged) {
 		t.Errorf("typed in another currency: %v", err)
 	}
 }

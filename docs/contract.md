@@ -370,7 +370,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
 - `RuleDraft` is `{contains, band, amount, currency?, category, past}`, and `id` in a preview.
 - A limit and a rule's amount are typed in the person's currency and kept in the account's, by the rules of a
   goal's: `currency` is the code it was typed in, 409 `changed` if it would now be read in another, and a figure
-  sent back as it was shown stays as stored.
+  sent back as it was shown stays as stored. A limit may also be sent in the account's currency, and is then
+  taken as it is.
 - Where one of the account's cents is worth two or more of the smallest unit of the person's currency, a
   translated `limit`, `left` and rule `amount` are told to the nearest ten (hundred for a cent worth more than
   ten), unless that would make them nothing. The other amounts are not rounded.
