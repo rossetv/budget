@@ -1541,8 +1541,21 @@
         choice = chosen;
         form.requestSubmit();
       };
+      // Moved later, the only budget leaves the weeks it had with none, unless it stays on for them.
+      if (entries.length === 1 && draft.first > entry.first && draft.first > view.page.trackFrom && outlook.span?.from < draft.first) {
+        return budget.ask({
+          heading: `What about earlier ${entry.every}s?`,
+          yes: `Keep it for earlier ${entry.every}s`,
+          no: `No budget before ${shortDay(draft.first)}`,
+          plain: true,
+          act: async () => go('keep'),
+          other: () => go('all'),
+        });
+      }
+      // Saved with no question, it is the note that says what changes.
+      const quietly = (chosen) => (heard === told ? go(chosen) : hold());
       const current = view.page.period;
-      if (!current || !outlook.span || outlook.span.from >= periodStart()) return go('all');
+      if (!current || !outlook.span || outlook.span.from >= periodStart()) return quietly('all');
       // A new start that “From …” could not keep, being before this period or the only change, is saved as
       // written, as the note above Save says.
       const dateAlone =
@@ -1552,7 +1565,7 @@
           : draft.amount === entry.amount &&
             draft.every === entry.every &&
             (draft.every === 'day' || draft.day === entry.day));
-      if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return go('all');
+      if (draft.first !== entry.first && (dateAlone || draft.first < periodStart())) return quietly('all');
       const { first: begins } = fromNow();
       // Begun after the next budget does, it would cut that one short and leave this one as it is.
       if (entry.last && begins > entry.last) {
@@ -1561,7 +1574,7 @@
       }
       const seen = outlook.changes - outlook.hidden;
       // Every earlier week it would change is hidden, so they are left as they are.
-      if (outlook.hidden && seen <= 1 && !(outlook.span.to < periodStart())) return go('now');
+      if (outlook.hidden && seen <= 1 && !(outlook.span.to < periodStart())) return quietly('now');
       const from =
         begins === periodStart()
           ? `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`
@@ -1585,7 +1598,8 @@
           explain(new kit.Failure('bad-request', 'amount'), form);
           return false;
         }
-        if (choice || !reachesBack()) return true;
+        if (choice) return true;
+        if (!reachesBack()) return heard === told || hold();
         decide();
         return false;
       },
@@ -1595,7 +1609,7 @@
         // A preview still to come would be of the budgets as they were.
         clearTimeout(timer);
         asked++;
-        if (isNew) return api('POST', '/api/budgets', change());
+        if (isNew || chosen === 'keep') return api('POST', '/api/budgets', change());
         if (chosen !== 'now') return api('PUT', `/api/budgets/${p.id}`, change());
         const added = fromNow();
         // Where this budget began on that very day, it is the one to change.
@@ -1614,12 +1628,32 @@
     let asked = 0;
     let timer;
     let told = '';
+    // The values the note has answered, and those a press of Save is waiting for it to answer.
+    let heard = '';
+    let waiting = '';
+    function hold() {
+      const mine = asked;
+      const values = told;
+      waiting = values;
+      // A preview with no answer must not keep the budget from being saved.
+      setTimeout(() => {
+        if (mine !== asked || waiting !== values) return;
+        heard = values;
+        waiting = '';
+        note.replaceChildren(UNCHECKED);
+        note.hidden = false;
+      }, 8000);
+      return false;
+    }
     function preview() {
       clearTimeout(timer);
       const mine = ++asked;
       // What the note says is of other values.
       const values = JSON.stringify(change());
-      if (values !== told) note.hidden = true;
+      if (values !== told) {
+        note.hidden = true;
+        heard = waiting = '';
+      }
       told = values;
       if (!complete() || (!isNew && !isChanged())) {
         note.hidden = true;
@@ -1641,8 +1675,16 @@
               { opacity: 1, transform: 'none' },
             ]);
           }
+          const pressed = waiting === values;
+          heard = values;
+          waiting = '';
+          if (!pressed || top() !== p) return;
+          if (note.hidden) form.requestSubmit();
+          else note.scrollIntoView({ block: 'nearest', behavior: kit.calm() ? 'auto' : 'smooth' });
         } catch (failure) {
           if (mine !== asked) return;
+          heard = values;
+          waiting = '';
           note.hidden = failure.code === 'same-day';
           if (failure.code === 'same-day') refuse(failure, form);
           else note.replaceChildren(UNCHECKED);

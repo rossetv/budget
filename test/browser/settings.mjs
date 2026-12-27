@@ -7,6 +7,8 @@ export default async function settings({
   const sheetText = (page) => page.run(`document.querySelector('#sheet .ask')?.textContent || ''`);
   const screenText = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
   const save = (page) => page.run(`top_().querySelector('button.save').click()`);
+  // A press before the note is up only brings it, so a person reads it first.
+  const noted = (page) => page.until(`!!top_().querySelector('.note:not([hidden])')`, 'what the change would do');
 
   // Set by hand from the beginning, so that every past week has the same amount.
   async function byHand(page) {
@@ -94,6 +96,10 @@ export default async function settings({
       await openBudgets(page);
       await openCurrent(page);
       await type(page, 'input[name=amount]', '300');
+      // Pressed at once, it shows what it would change before anything is saved.
+      await save(page);
+      await noted(page);
+      expect((await stored(page)).length === 1, 'saved before the note was up');
       await save(page);
       // No earlier week can be seen, so nothing is asked.
       await saved(page);
@@ -141,6 +147,7 @@ export default async function settings({
       await openBudgets(page);
       await openCurrent(page);
       await pickDay(page, 'button[name=first]', '2026-09-28');
+      await noted(page);
       await save(page);
       await saved(page);
       const week = (await periods(page)).find((one) => one.first === '2026-09-28');
@@ -160,6 +167,7 @@ export default async function settings({
         await openCurrent(page);
         const before = await stored(page);
         await pickDay(page, 'button[name=first]', to);
+        await noted(page);
         await save(page);
         await saved(page);
         const after = await stored(page);
@@ -168,7 +176,6 @@ export default async function settings({
       });
     }, today);
   }
-  await movesStart('settings a later start given to a budget from the beginning is kept', '2026-12-30', (page) => put(page, '', 40000), '2026-11-01');
   await movesStart(
     'settings an earlier start given to a monthly budget is kept',
     '2026-12-02',
@@ -190,6 +197,162 @@ export default async function settings({
     },
     '2026-12-01',
   );
+
+  // Wednesday 14 October. The only budget, from the beginning, is given a start in an earlier week.
+  async function movedLater(name, after) {
+    await withState('usual', '', async (dev) => {
+      await check(name, async () => {
+        const page = await open(dev.address, phone);
+        await byHand(page);
+        await openBudgets(page);
+        await openCurrent(page);
+        const before = await stored(page);
+        await pickDay(page, 'button[name=first]', '2026-10-04');
+        await save(page);
+        const offered = await answers(page);
+        expect(offered.join('|') === 'Keep it for earlier weeks|No budget before 4 Oct', `the answers are ${offered}`);
+        await after(page, before);
+        await finished(page, ['status of 404']);
+      });
+    }, '2026-10-14');
+  }
+  const weekBefore = async (page) => (await periods(page)).find((week) => week.first === '2026-09-27');
+  await movedLater('settings a later start on the only budget can keep it for the earlier weeks', async (page, before) => {
+    await snap(page, 'budget-later-start');
+    await tap(page, 'button.main', 'Keep it for earlier weeks', 'document');
+    await saved(page);
+    const after = await stored(page);
+    expect(after.length === 2 && after.some((entry) => entry.first === '2026-10-04' && entry.amount === 40000), `stored ${quoted(after)}`);
+    const kept = after.find((entry) => !entry.first);
+    expect(kept && ['amount', 'every', 'day'].every((key) => kept[key] === before[0][key]), `the earlier budget is ${quoted(kept)}`);
+    expect((await weekBefore(page))?.budget === 40000, `the week of 27 September has ${quoted(await weekBefore(page))}`);
+  });
+  await movedLater('settings a later start on the only budget can leave the earlier weeks without one', async (page) => {
+    await tap(page, 'button.keep', 'No budget before 4 Oct', 'document');
+    await saved(page);
+    const after = await stored(page);
+    expect(after.length === 1 && after[0].first === '2026-10-04', `stored ${quoted(after)}`);
+    expect((await weekBefore(page))?.budget === null, `the week of 27 September has ${quoted(await weekBefore(page))}`);
+  });
+  await movedLater('settings a later start on the only budget changes nothing when the question is left', async (page, before) => {
+    await page.run(`document.querySelector('#sheet button.shut').click()`);
+    await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
+    expect(quoted(await stored(page)) === quoted(before), `stored ${quoted(await stored(page))}`);
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('settings keeping a matched budget for the earlier weeks leaves their amounts', async () => {
+      const page = await open(dev.address, phone);
+      await openBudgets(page);
+      await page.run(`top_().querySelector('button.row.current').click()`);
+      await page.until(`!!top_().querySelector('#matched')`, 'the matched budget');
+      const from = await dayFrom(page, -21);
+      const past = async () => (await periods(page)).filter((week) => week.last < from).map((week) => `${week.first} ${week.budget}`);
+      const before = await past();
+      expect(before.some((week) => !week.endsWith(' null')), `no earlier week has a budget: ${before}`);
+      await pickDay(page, 'button[name=first]', from);
+      await save(page);
+      await tap(page, 'button.main', 'Keep it for earlier weeks', 'document');
+      await saved(page);
+      expect((await stored(page)).length === 2, `stored ${quoted(await stored(page))}`);
+      // The week the new start falls in is cut short, and so joins the earlier ones.
+      const after = await past();
+      expect(before.every((week) => after.includes(week)), `the earlier weeks were ${before}, now ${after}`);
+      await finished(page, ['status of 404', 'status of 409']);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('settings a later start on a monthly budget names the earlier months', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 90000);
+      const monthly = { first: '', matched: false, pick: '', amount: 90000, every: 'month', day: 1 };
+      const [status, text] = await ask(page, 'PUT', '/api/budgets/beginning', monthly);
+      expect(status === 204, `saving the budget answered ${status} ${text}`);
+      await openBudgets(page);
+      await openCurrent(page);
+      await pickDay(page, 'button[name=first]', '2026-09-01');
+      await save(page);
+      const [yes] = await answers(page);
+      expect(yes === 'Keep it for earlier months', `the button reads ${yes}`);
+      await finished(page);
+    });
+  }, '2026-10-14');
+
+  await withState('usual', '', async (dev) => {
+    await check('settings Add pressed before the note is up shows it, and a second press adds', async () => {
+      const page = await open(dev.address, phone);
+      await openBudgets(page);
+      const before = await stored(page);
+      await tap(page, 'button', 'Add a budget');
+      await page.until(`heading_() === 'New budget'`, 'the new budget');
+      // Typed and pressed in one go, before the server can have said anything.
+      await page.run(`(() => {
+        const amount = top_().querySelector('input[name=amount]');
+        amount.value = '300';
+        amount.dispatchEvent(new Event('input', { bubbles: true }));
+        top_().querySelector('button.save').click();
+      })()`);
+      await noted(page);
+      expect(quoted(await stored(page)) === quoted(before), 'added before the note was up');
+      await save(page);
+      await saved(page);
+      expect((await stored(page)).length === before.length + 1, `stored ${quoted(await stored(page))}`);
+      await finished(page, ['status of 404']);
+    });
+  });
+
+  // A preview that fails, and one that is never answered, the wait cut short.
+  for (const [name, preview] of [
+    ['fails', `Promise.reject(new TypeError('gone'))`],
+    ['is never answered', `new Promise(() => {})`],
+  ]) {
+    await withState('usual', '', async (dev) => {
+      await check(`settings a budget can still be added when its preview ${name}`, async () => {
+        const page = await open(dev.address, phone);
+        await openBudgets(page);
+        const before = await stored(page);
+        await tap(page, 'button', 'Add a budget');
+        await page.until(`heading_() === 'New budget'`, 'the new budget');
+        await page.run(`(() => {
+          const send = window.fetch;
+          window.fetch = (url, options) => (String(url).endsWith('/preview') ? ${preview} : send(url, options));
+          const later = window.setTimeout;
+          window.setTimeout = (run, ms, ...rest) => later(run, ms === 8000 ? 500 : ms, ...rest);
+          const amount = top_().querySelector('input[name=amount]');
+          amount.value = '300';
+          amount.dispatchEvent(new Event('input', { bubbles: true }));
+          top_().querySelector('button.save').click();
+        })()`);
+        await page.until(`/Couldn’t check what this changes/.test(top_().innerText)`, 'the words that it cannot be checked');
+        expect(quoted(await stored(page)) === quoted(before), 'added before anything was said');
+        await save(page);
+        await saved(page);
+        expect((await stored(page)).length === before.length + 1, `stored ${quoted(await stored(page))}`);
+        await finished(page, ['status of 404']);
+      });
+    });
+  }
+
+  await withState('usual', '', async (dev) => {
+    await check('settings Save with nothing for the note to say saves at the first press', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 40000);
+      await put(page, '2026-11-02', 50000);
+      await openBudgets(page);
+      await tap(page, 'button.row', '€500 a week');
+      await page.until(`!!top_().querySelector('input[name=amount]')`, 'the later budget');
+      await page.run(`(() => {
+        const amount = top_().querySelector('input[name=amount]');
+        amount.value = '600';
+        amount.dispatchEvent(new Event('input', { bubbles: true }));
+        top_().querySelector('button.save').click();
+      })()`);
+      await saved(page);
+      expect((await stored(page)).some((entry) => entry.amount === 60000), `stored ${quoted(await stored(page))}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
 
   await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {

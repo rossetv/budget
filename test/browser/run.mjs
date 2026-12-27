@@ -2778,6 +2778,7 @@ try {
       await page.until(`!!top_().querySelector('input[name=every]')`, 'the fields by hand');
       expect(await page.run(`top_().querySelector('input[name=every]:checked').value`) === 'week', 'it does not start on weeks');
       await type(page, 'input[name=amount]', '400');
+      await page.until(`!!top_().querySelector('.note:not([hidden])')`, 'what the change would do');
       await page.run(`top_().querySelector('button.save').click()`);
       await page.until(`heading_() === 'Budgets'`, 'the list again');
       const after = await periods(page);
