@@ -20,11 +20,37 @@
 .reg {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 14px;
+  width: 100%;
   min-height: 68px;
   padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  transition: opacity 0.2s;
 }
-.reg + .reg {
+.reg:disabled {
+  opacity: 0.6;
+}
+.reg-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--blue);
+}
+/* A regular payment's row is not pressed: only the tick on it is. */
+.regular .reg {
+  gap: 6px;
+  border-bottom: 0;
+}
+.regular .reg + .reg {
   border-top: 1px solid var(--line);
 }
 /* Counted or not is a tick, which says by itself how to take it back. */
@@ -135,6 +161,14 @@
 }
 .reg-legend.tight {
   font-size: 13px;
+}
+@media (max-width: 380px) {
+  .reg-legend.tight {
+    font-size: 12px;
+  }
+  .reg-legend.tight div {
+    gap: 6px;
+  }
 }
 .regular-fig .fig {
   white-space: nowrap;
