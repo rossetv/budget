@@ -299,6 +299,47 @@ export default async function back({
       expect(!(await sheetOpen(page)), 'a question is up over what was saved');
       await finished(page);
     });
+
+    await check('back a rule being saved is not offered for discarding, and a tapped alert follows it', async () => {
+      const page = await opened(dev);
+      await push(page, ['rules']);
+      await page.until(`!!top_().querySelector('#rule-contains')`, 'the form');
+      await type(page, '#rule-contains', 'no purchase has this');
+      await hold(page, 'POST', '/api/rules');
+      await page.run(`top_().querySelector('form.rl-new').requestSubmit()`);
+      await page.until('!!window.held_', 'the save to be out');
+      await goBack(page);
+      await pause(300);
+      expect(!(await sheetOpen(page)), 'it asks during the save');
+      await shows(page, 'rules');
+      await tapAlert(page, '/#/regular');
+      await pause(300);
+      expect(!(await sheetOpen(page)), 'it asks during the save');
+      await page.run('held_()');
+      await shows(page, 'regular');
+      await finished(page);
+    });
+  });
+
+  await withState('several-no-key', '', async (dev) => {
+    await check('back a key being tried is not offered for discarding', async () => {
+      const page = await opened(dev);
+      await push(page, ['settings'], ['share-prices']);
+      await page.until(`!!top_().querySelector('#price-key')`, 'the form');
+      await type(page, '#price-key', 'example');
+      await hold(page, 'PUT', '/api/price-key');
+      await page.run(`top_().querySelector('form.pk-form').requestSubmit()`);
+      await page.until('!!window.held_', 'the key to be out');
+      await goBack(page);
+      await pause(300);
+      expect(!(await sheetOpen(page)), 'it asks while the key is tried');
+      await shows(page, 'settings/share-prices');
+      await page.run('held_()');
+      await page.until(`top_().querySelector('#price-key').value === ''`, 'the key to be saved');
+      await goBack(page);
+      await shows(page, 'settings');
+      await finished(page);
+    });
   });
 
   await withState('several-accounts', '', async (dev) => {

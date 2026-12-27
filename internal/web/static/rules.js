@@ -10,7 +10,7 @@
     category: 'Choose a category.',
   };
 
-  budget.register('rules', () => {
+  budget.register('rules', (p) => {
     let page = null;
     const formHost = h('.rl-form', h('p.fine', 'Loading…'));
     const body = h('.rl', h('p.hint', 'Loading…'));
@@ -238,9 +238,12 @@
         const missing = !d.contains ? 'contains' : !d.category ? 'category' : state.band !== 'any' && !d.amount ? 'amount' : '';
         if (missing) return tell(new Failure('bad-request', missing), form);
         save.disabled = true;
+        p.isSaving = Date.now();
         try {
           const made = await api('POST', '/api/rules', d);
           delete form.dataset.changed;
+          p.isSaving = false;
+          budget.saveDone();
           page.rules = made.rules;
           clearTimeout(timer);
           drafted++;
@@ -256,6 +259,8 @@
             ? `Rule saved. ${plural(made.preview.change, 'past purchase', 'past purchases')}${seen()} changed.`
             : 'Rule saved.', true);
         } catch (failure) {
+          p.isSaving = false;
+          budget.saveFailed();
           tell(failure, form);
           // The rule may have been saved before applying it failed: show the list as it is.
           await reload();

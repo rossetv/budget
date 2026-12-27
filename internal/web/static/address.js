@@ -162,6 +162,11 @@
     if (!held?.asked) held = null;
   }
 
+  // For a page that stays once its save is through: a visit that waited for the save goes on.
+  function saveDone() {
+    if (held && !held.asked) visit(held.path);
+  }
+
   // Goes to the pages of an address, keeping those that are open already. otherwise is where to go when one of
   // them is not there for this person; without it, nothing opens.
   async function visit(path, { atOnce = false, otherwise = [] } = {}) {
@@ -252,5 +257,5 @@
     if ($('form[data-changed]', app) || typing?.isConnected) e.preventDefault();
   });
 
-  Object.assign(budget, { follow, arrive, saveFailed });
+  Object.assign(budget, { follow, arrive, saveDone, saveFailed });
 }
