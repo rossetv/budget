@@ -365,6 +365,20 @@ func TestTrendAveragesOnlyWholePeriodsOfTheCurrentRhythm(t *testing.T) {
 	onlyItsOwnRhythm(t, one, all)
 }
 
+func TestTrendABarOfAnotherRhythmIsStillHeldAgainstItsOwnBudget(t *testing.T) {
+	t.Parallel()
+	// 500 a month, with 800 spent in February and 300 in March, then 400 a week.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-02-01", "1111", 80000), bought("2027-03-01", "1111", 30000),
+		bought("2027-04-05", "1111", 100))
+	h.budgets(monthlyFrom("", 50000), weeklyFrom("2027-04-05", 40000))
+	bars := h.trends(h.alex, model.TrendWeek, 0).Bars
+	for i, want := range []model.Cents{30000, -20000} {
+		if b := bars[i]; b.Every != model.Monthly || b.Compare.Against == nil || *b.Compare.Against != 50000 || b.Compare.Diff != want {
+			t.Errorf("%s by the %s against its budget: %+v", b.First, b.Every, b.Compare)
+		}
+	}
+}
+
 func TestTrendABarOfAnEarlierWeeklyRhythmIsNotHeldAgainstMonths(t *testing.T) {
 	t.Parallel()
 	// 200 every week in February, then 800 a month from March.
@@ -379,24 +393,28 @@ func TestTrendABarOfAnEarlierWeeklyRhythmIsNotHeldAgainstMonths(t *testing.T) {
 	onlyItsOwnRhythm(t, h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars, h.trends(h.alex, model.TrendWeek, 0).Bars)
 }
 
-// onlyItsOwnRhythm wants a comparison for no bar of another rhythm than the newest's, and for some of its own.
-func onlyItsOwnRhythm(t *testing.T, views ...[]model.TrendBar) {
+// onlyItsOwnRhythm wants no comparison with an average for a bar of another rhythm than the newest's: no
+// average for one category, and no categories behind all spending.
+func onlyItsOwnRhythm(t *testing.T, one, all []model.TrendBar) {
 	t.Helper()
-	for _, bars := range views {
-		now, other, compared := bars[len(bars)-1].Every, 0, 0
-		for _, b := range bars {
-			switch {
-			case b.Every != now:
-				other++
-				if b.Compare.Against != nil || len(b.Compare.Top) != 0 {
-					t.Errorf("%s by the %s is compared: %+v", b.First, b.Every, b.Compare)
-				}
-			case b.Compare.Against != nil:
-				compared++
+	now, other, compared := one[len(one)-1].Every, 0, 0
+	for _, b := range one {
+		switch {
+		case b.Every != now:
+			other++
+			if b.Compare.Against != nil {
+				t.Errorf("%s by the %s is compared: %+v", b.First, b.Every, b.Compare)
 			}
+		case b.Compare.Against != nil:
+			compared++
 		}
-		if other == 0 || compared == 0 {
-			t.Errorf("%d bars of another rhythm, %d compared", other, compared)
+	}
+	for _, b := range all {
+		if b.Every != now && len(b.Compare.Top) != 0 {
+			t.Errorf("%s by the %s is ranked: %+v", b.First, b.Every, b.Compare)
 		}
+	}
+	if other == 0 || compared == 0 {
+		t.Errorf("%d bars of another rhythm, %d compared", other, compared)
 	}
 }
