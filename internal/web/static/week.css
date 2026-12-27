@@ -804,7 +804,7 @@ li.topup .buy {
   /* Typing in it scrolls to the caret, which must not move the sheet itself. */
   overflow: clip;
 }
-.dim {
+#sheet .dim {
   position: absolute;
   inset: 0;
   background: rgb(7 9 18/0.56);
@@ -1472,6 +1472,10 @@ button.row:hover > svg {
 }
 .btn.wide.keep {
   margin-top: 10px;
+}
+/* The sheet's own motion holds the button at full strength, so its words are what fades. */
+#sheet .btn:is(.danger, .keep):disabled > span {
+  opacity: 0.5;
 }
 .hint.under {
   margin: -6px 0 14px;

@@ -1014,26 +1014,39 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails.
-  function ask({ heading, body, yes, no, act }) {
-    const go = h('button.btn.wide.danger', h('span', yes));
+  // act returns a promise; the sheet stays open, and says why, when that fails. doing is what the button says
+  // meanwhile: with it, a failure is said in the sheet, where no message lies over the answers.
+  function ask({ heading, body, yes, no, doing, act }) {
+    const label = h('span', yes);
+    const go = h('button.btn.wide.danger', label);
+    const keep = h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no));
+    const said = h('p.wrong.ask-wrong', { role: 'alert', hidden: true });
     go.addEventListener('click', async () => {
       go.disabled = true;
+      if (doing) {
+        label.textContent = doing;
+        keep.disabled = true;
+        said.hidden = true;
+      }
       try {
         await act();
         // It may have been closed meanwhile, and another sheet opened.
         if (go.isConnected && !go.closest('[data-leaving]')) shut();
       } catch (failure) {
-        go.disabled = false;
-        kit.toast(kit.words(failure));
+        go.disabled = keep.disabled = false;
+        label.textContent = yes;
+        if (!doing || !go.isConnected) return kit.toast(kit.words(failure));
+        said.textContent = kit.words(failure);
+        said.hidden = false;
       }
     });
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),
         h('p.ask', body),
+        said,
         go,
-        h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
+        keep,
       ],
       { role: 'alertdialog' },
     );
