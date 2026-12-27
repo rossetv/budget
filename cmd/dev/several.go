@@ -46,7 +46,15 @@ func (h *household) several(ctx context.Context, what several) error {
 	if !what.plan {
 		return nil
 	}
-	_, err = h.store.AddPlanLines(ctx, admin, planLines())
+	return h.addPlan(ctx, admin)
+}
+
+// addPlan makes Alex's plan as of two months back: a line is not late for a day before it was made.
+func (h *household) addPlan(ctx context.Context, admin model.Person) error {
+	now := h.clock.now()
+	h.clock.set(h.start.AddDate(0, -2, 0))
+	_, err := h.store.AddPlanLines(ctx, admin, planLines())
+	h.clock.set(now)
 	return err
 }
 
@@ -65,7 +73,7 @@ func severalStale(ctx context.Context, h *household) error {
 	if err := h.keepByHand(ctx, admin, true, h.start.AddDate(0, 0, -7)); err != nil {
 		return err
 	}
-	if _, err := h.store.AddPlanLines(ctx, admin, planLines()); err != nil {
+	if err := h.addPlan(ctx, admin); err != nil {
 		return err
 	}
 	h.noPrices.Store(true)
