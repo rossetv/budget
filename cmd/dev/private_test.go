@@ -290,7 +290,7 @@ var toolAnswers = map[string]toolAnswer{
 	"set_regular_payment_left_out": {uncalled: named, args: "left_out stream", probes: []probe{toolProbe("entry", `{"stream":"{}","left_out":true}`), toolProbe("payee", `{"stream":"{}","left_out":true}`)}},
 	"rename_account":               {args: "account icon name", probes: []probe{toolProbe("account", `{"account":"{}","name":"Probe","icon":"bus"}`), {kind: "account", body: `{"account":"{}","icon":"sideways"}`, bad: true}}},
 	"rename_card":                  {args: "last4 name", probes: []probe{toolProbe("card", `{"last4":"{}","name":"Probe"}`)}},
-	"set_purchase_note":            {uncalled: named, args: "note purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`)}},
+	"set_purchase_note":            {uncalled: named, args: "note purchase_id was", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`"}`), toolProbe("entry", `{"purchase_id":"{}","note":"`+walkerNote+`","was":"Another"}`)}},
 	"create_receipt_link":          {uncalled: named, args: "name purchase_id sha256 size_bytes", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","name":"Probe"}`), toolProbe("entry", `{"purchase_id":"{}","name":"Probe","size_bytes":10,"sha256":"`+strings.Repeat("a", 64)+`"}`)}},
 	"attach_receipt":               {uncalled: named, args: "content kind name purchase_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","content":"JVBERi0xLjQgd2FsayAlJUVPRg==","kind":"pdf"}`)}},
 	"remove_receipt":               {uncalled: named, args: "purchase_id receipt_id", probes: []probe{toolProbe("entry", `{"purchase_id":"{}","receipt_id":{its.receipt}}`), toolProbe("receipt", `{"purchase_id":"{own.entry}","receipt_id":{}}`)}},
@@ -299,7 +299,7 @@ var toolAnswers = map[string]toolAnswer{
 	"list_goals":                   {reads: []string{`{}`}, none: "takes nothing"},
 	"suggest_goal_plan":            {args: "amount name price target", reads: []string{`{"name":"Walk","price":"100.00"}`}, none: "a name and figures"},
 	"add_goal":                     {args: "category name note owners price put_in saving target token", none: "the household's categories and people"},
-	"change_goal":                  {args: "category id name note owners price target was", none: "the household's goals"},
+	"change_goal":                  {args: "category id name note owners price saved target was", none: "the household's goals"},
 	"set_goal_saving":              {args: "amount id paused resume saving target was", none: "the household's goals"},
 	"move_goal_money":              {args: "amount id kind token", none: "the household's goals"},
 	"mark_goal_bought":             {args: "id no_purchase purchase state was", probes: []probe{toolProbe("entry", `{"id":1,"purchase":"{}","was":{"state":"no-plan"}}`), toolProbe("entry", `{"id":1,"no_purchase":true,"was":{"state":"no-plan","purchase":"{}"}}`)}},
@@ -1573,6 +1573,8 @@ func (w *walk) goalWrites(walker string, tool func(string, string, ...any) answe
 	tool("change_goal", `{"id":%d,"name":"Paddle %s","was":{"name":"Kayak %[2]s"}}`, id, walker)
 	tool("set_goal_saving", `{"id":%d,"amount":"1.00","was":{"saving":"0.00"}}`, id)
 	tool("move_goal_money", `{"id":%d,"kind":"put-in","amount":"2.00","token":"move-%s-of-a-made-up-save"}`, id, walker)
+	// Refused where money was put in, as it holds another amount.
+	tool("change_goal", `{"id":%d,"price":"1.00","was":{"price":"100.00","saved":"9.00"}}`, id)
 	tool("mark_goal_bought", `{"id":%d}`, id)
 	tool("mark_goal_bought", `{"id":%d,"no_purchase":true,"was":{"state":"saving"}}`, id)
 	tool("remove_goal", `{"id":%d,"was":{"saved":"0.00"}}`, id)
