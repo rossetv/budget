@@ -1435,7 +1435,11 @@
     function fromNow() {
       const start = periodStart();
       const base = draft.first > start ? draft.first : start;
-      if (draft.matched) return { ...change(), first: base };
+      if (draft.matched) {
+        // A week begun before the transfer's day would have its amount, and the next one would have it again.
+        const t = !(draft.first > start) && transfer();
+        return { ...change(), first: t ? nearest(base, t.every, t.day, 1) : base };
+      }
       // A day left alone stays as stored: the 31st is not the 28th its first day happens to be.
       const kept = draft.first === entry.first && draft.every === entry.every && (draft.first || draft.day === entry.day);
       const on = draft.every === 'day' ? 0 : kept ? entry.day : dayFor();
@@ -1460,10 +1464,15 @@
       };
       const current = view.page.period;
       if (!current || !outlook.span || outlook.span.from >= periodStart()) return go('all');
+      const { first: begins } = fromNow();
+      // Begun after the next budget does, it would cut that one short and leave this one as it is.
+      if (entry.last && begins > entry.last) {
+        const next = day(addDays(entry.last, 1), { weekday: 'short', day: 'numeric', month: 'short' });
+        return beside(form.elements.day || first, `The next budget begins first, on ${next}.`);
+      }
       const seen = outlook.changes - outlook.hidden;
       // Every earlier week it would change is hidden, so they are left as they are.
-      if (seen <= 1) return go('now');
-      const { first: begins } = fromNow();
+      if (outlook.hidden && seen <= 1) return go('now');
       const from =
         begins === periodStart()
           ? `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`
@@ -1471,7 +1480,7 @@
       budget.ask({
         heading: `Change earlier ${current.every}s too?`,
         yes: from,
-        no: `All ${seen} ${outlook.length || 'period'}s too`,
+        no: seen === 1 ? `That ${outlook.length || 'period'} too` : `All ${seen} ${outlook.length || 'period'}s too`,
         plain: true,
         act: async () => go('now'),
         other: () => go('all'),

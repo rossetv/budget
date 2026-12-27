@@ -126,6 +126,72 @@ export default async function settings({
     });
   });
 
+  const put = async (page, first, amount, day = 1) => {
+    const budget = { first, matched: false, pick: '', amount, every: 'week', day };
+    const [status, text] = await ask(page, first ? 'POST' : 'PUT', first ? '/api/budgets' : '/api/budgets/beginning', budget);
+    expect(status === 204, `saving the budget answered ${status} ${text}`);
+  };
+
+  // The day is a Wednesday.
+  await withState('usual', '', async (dev) => {
+    await check('settings a start moved by one week can change that week', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 30000);
+      await put(page, '2026-10-05', 40000);
+      await openBudgets(page);
+      await openCurrent(page);
+      await pickDay(page, 'button[name=first]', '2026-09-28');
+      await save(page);
+      const [, no] = await answers(page);
+      expect(no === 'That week too', `the second button reads ${no}`);
+      await tap(page, 'button.keep', no, 'document');
+      await saved(page);
+      const week = (await periods(page)).find((one) => one.first === '2026-09-28');
+      expect(week?.budget === 40000, `the week of 28 September has ${week?.budget}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
+
+  await withState('usual', '', async (dev) => {
+    await check('settings a budget from now on does not begin after the one planned next', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 40000);
+      await put(page, '2026-10-26', 50000);
+      await openBudgets(page);
+      await openCurrent(page);
+      const before = await stored(page);
+      await page.run(`top_().querySelector('input[name=every][value=month]').click()`);
+      await type(page, 'input[name=amount]', '1600');
+      await save(page);
+      await page.until(`!!top_().querySelector('.wrong') || !document.getElementById('sheet').hidden`, 'an answer');
+      const said = await page.run(`top_().querySelector('.wrong')?.textContent || ''`);
+      expect(/^The next budget begins first, on Mon,? 26 Oct\.$/.test(said), `it says ${quoted(said)}`);
+      expect(quoted(await stored(page)) === quoted(before), 'something was saved');
+      await finished(page);
+    });
+  }, '2026-10-14');
+
+  await withState('usual', '', async (dev) => {
+    await check('settings matching from now on begins on the day the transfer comes', async () => {
+      const page = await open(dev.address, phone);
+      const { budget } = await asJson(page, '/api/settings');
+      const transfer = budget.transfers.find((one) => one.inUse || one.choice);
+      // Weeks that begin three days off the transfer's.
+      await put(page, '', 40000, (transfer.day + 2) % 7 + 1);
+      await openBudgets(page);
+      await openCurrent(page);
+      await page.run(`top_().querySelector('#matched').click()`);
+      await save(page);
+      const [yes] = await answers(page);
+      expect(/^From \w{3},? \d+ \w+$/.test(yes), `the button reads ${yes}`);
+      await tap(page, 'button.main', yes, 'document');
+      await saved(page);
+      const matched = (await periods(page)).filter((one) => one.budget === transfer.amount);
+      expect(matched.every((one) => weekday(one.first) === transfer.day), `weeks with the transfer’s amount: ${quoted(matched)}`);
+      await finished(page, ['status of 404', 'status of 409']);
+    });
+  }, '2026-10-14');
+
   await withState('usual', '', async (dev) => {
     await check('settings the whole budget changes when every week is chosen', async () => {
       const page = await open(dev.address, phone);
