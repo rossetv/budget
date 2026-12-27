@@ -141,11 +141,17 @@ export default async function back({
     });
 
     await check('back an id in an address is escaped', async () => {
-      for (const [address, path] of [['#/settings/cards:%22', 'settings'], ['#/trends:%22', 'trends:"']]) {
+      const first = await opened(dev);
+      const account = (await asJson(first, '/api/accounts')).accounts[0].id;
+      await finished(first);
+      // Who sees opens by its row, which is looked for by the id in the address.
+      const under = `accounts/account:${account}`;
+      for (const [address, ...paths] of [[`#/${under}/sees:%22`, under, 'accounts', ''], ['#/trends:%22', 'trends:"', '']]) {
         const page = await opened(dev, address);
-        await shows(page, path);
-        await goBack(page);
-        await shows(page, '');
+        for (const [i, path] of paths.entries()) {
+          if (i) await goBack(page);
+          await shows(page, path);
+        }
         await finished(page);
       }
     });

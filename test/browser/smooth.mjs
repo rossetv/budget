@@ -172,10 +172,13 @@ export default async function smooth({
 
     for (const [what, path, name, part] of [
       ['adding an asset', '/api/currencies', 'add-asset', `top_().querySelector('form > button.btn.main')`],
-      ['connecting a bank', '/api/banks', 'connect', `top_().querySelector('form > button.btn.main')`],
+      ['connecting a bank', '/api/banks', 'connect', `top_().querySelector('form > .foot > button.btn.main')`],
     ]) {
       await check(`smooth: the button under the placeholder for ${what} glides to its place`, async () => {
         const page = await pushHeld(dev, path, name);
+        // The page may show a first placeholder, with no button yet, while the household is read.
+        await page.until(`!!(${part})`, 'the button');
+        await rest(page);
         const [most, way] = await step(page, part);
         expect(way > 25, `the button moved only ${Math.round(way)}px, so nothing was tried`);
         expect(most < 20, `the button jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
