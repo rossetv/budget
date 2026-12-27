@@ -183,7 +183,7 @@ func (a Account) Tail() string {
 // Ending is the tail of an IBAN or of a card or account number, and empty for a bank's own id, which nobody
 // knows an account by. It is all of a number that may be shown.
 func (a Account) Ending() string {
-	if a.IBAN == "" && strings.Trim(a.OtherID, "0123456789Xx* ") != "" {
+	if a.IBAN == "" && strings.Trim(a.OtherID, "0123456789Xx*- ") != "" {
 		return ""
 	}
 	return a.Tail()
