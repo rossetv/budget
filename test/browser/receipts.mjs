@@ -737,6 +737,25 @@ export default async function receipts(helpers) {
       }
     });
 
+    await check('receipts a file of a purchase no longer in sight stays, and is offered by the shop’s name', async () => {
+      await left('out of sight');
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `{
+            const real = window.fetch;
+            window.fetch = async (url, options) =>
+              options?.method === 'POST' ? new Response('{"code":"out-of-reach"}', { status: 403 }) : real(url, options);
+          }`,
+        }),
+      );
+      await offered(page);
+      await waitsOnDevice(page, 1);
+      await answer(page, 'Discard');
+      await shut(page);
+      await waitsOnDevice(page, 0);
+      await finished(page);
+    });
+
     await check('receipts a file of a pending purchase that booked meanwhile shows on the booked one', async () => {
       const old = 'f'.repeat(32);
       let page = await opened();

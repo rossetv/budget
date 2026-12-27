@@ -119,7 +119,7 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }
 
-  // A file whose purchase is not found may be the only copy, so it is handed to the person. Never over a sheet that
+  // A file whose purchase is out of reach may be the only copy, so it is handed to the person. Never over a sheet that
   // is up: it comes once that has closed.
   function offer() {
     const u = [...uploads].find((u) => u.lost && !u.offered);
@@ -171,15 +171,8 @@
         if (failure.code === 'receipts-full') await partFor(u)?.refill();
         return;
       }
-      if (failure.code === 'out-of-reach') {
-        drop(u);
-        partFor(u)?.draw();
-        tell(`The receipt for ${u.merchant} is not added. It was removed, or isn’t shared with you any more.`);
-        budget.reread();
-        return;
-      }
-      // A server restarted since a pending purchase booked no longer knows its old id.
-      if (failure.code === 'not-found') {
+      // Gone from sight, or a pending purchase that booked before the server restarted, which forgets its old id.
+      if (['not-found', 'out-of-reach'].includes(failure.code)) {
         u.saved ||= await save(u);
         Object.assign(u, { failure, lost: true });
         holdPage();

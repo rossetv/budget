@@ -23,7 +23,7 @@ after its file.
 
 A receipt that got no answer waits on your device, with the shop's name, and shows only to you in the app. It is
 deleted there once added, saved by you or discarded, or when the app is next open after 14 days. Where its purchase is
-not found, the app offers it to you to save.
+not found, or no longer yours to see, the app offers it to you to save.
 
 A note or receipt that found no booked purchase stays in the database and in its daily copies, where the app neither
 shows it nor lets you remove it.
