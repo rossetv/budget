@@ -718,6 +718,7 @@
   // Rows of money that never changed hands.
   const NEVER = ['cancelled', 'declined', 'scheduled', 'check', 'other'];
   function entryRow(entry, currency, severalCards, { counts, worth_in: into }) {
+    entry.into = into;
     const row = budget.row(entry, { currency });
     const button = row.querySelector('button');
     button.dataset.go = `entry/${entry.id}`;
@@ -732,19 +733,7 @@
         ? entry.plan_line === entry.name ? 'In your plan' : `${entry.plan_line}, in your plan`
         : entry.as === 'income' && 'Money in';
     if (line) button.querySelector('.what small').textContent = line;
-    const figure = button.querySelector('.sum em');
-    figure.classList.remove('back');
-    // The person's own currency first, as everywhere here; the bank's amount under it.
-    if (entry.worth != null && into && into.code !== (entry.currency || currency).code) {
-      const own = figure.textContent;
-      const sign = own.startsWith('+') ? '+' : '';
-      // Paid in the person's own currency: what was paid, as the row has it, not the bank's amount converted back.
-      const paid = entry.original?.currency === into.code && entry.original.amount && button.querySelector('.sum small');
-      if (paid) figure.replaceChildren(sign, ...paid.childNodes);
-      else figure.textContent = `${sign}${cash(Math.abs(entry.worth), into)}`;
-      button.querySelector('.sum small')?.remove();
-      figure.after(h('small', own.replace(/^\+/, '')));
-    }
+    button.querySelector('.sum em').classList.remove('back');
     // What is in no sum of the budget is nothing to grey out or strike through here, where money did move: a move,
     // and all of an account that does not count.
     if (moved || (!counts && !NEVER.includes(entry.kind))) row.classList.remove('off');

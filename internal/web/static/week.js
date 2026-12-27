@@ -920,7 +920,18 @@
   function amounts(p, listed) {
     // An amount with no rate to the answer's currency stays in its own, which it names.
     const own = p.currency || listed;
-    if (own) return { big: kit.cash(Math.abs(p.amount), own), small: p.original && paidAs(p.original) };
+    if (own) {
+      // An account's statement also says what a row is worth in the person's own currency, which then leads.
+      const into = p.into;
+      if (into && into.code !== own.code && p.kind !== 'foreign') {
+        const asPaid = p.original?.currency === into.code && p.original.amount;
+        if (asPaid || p.worth != null) {
+          const big = asPaid ? paidAs(p.original) : kit.cash(Math.abs(p.worth), into);
+          return { big, small: kit.cash(Math.abs(p.amount), own) };
+        }
+      }
+      return { big: kit.cash(Math.abs(p.amount), own), small: p.original && paidAs(p.original) };
+    }
     const ago = agoOf.get(p);
     const { rate, currency } = answerAt(ago);
     const asPaid =

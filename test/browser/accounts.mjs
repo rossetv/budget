@@ -1056,7 +1056,7 @@ export default async function accounts({
   });
 
   await withState('several-accounts', '', (dev) =>
-    check('accounts a payment made in one’s own currency shows what was paid', async () => {
+    check('accounts a payment made in one’s own currency shows what was paid, on its row and its sheet', async () => {
       const page = await open(dev.address, phone);
       await openAccounts(page);
       await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
@@ -1064,14 +1064,27 @@ export default async function accounts({
         // The account's page and its statement, shown as to a person who counts in tenge.
         if (!String(url).startsWith('/api/accounts/')) return answer;
         const data = await answer.json();
-        if (data.entries) data.entries = [{ ...data.entries[0], signed: -700, amount: 700, kind: 'purchase', worth: 3239, original: { currency: 'KZT', amount: '5000' } }];
+        const row = { signed: -700, amount: 700, kind: 'purchase', currency: undefined };
+        if (data.entries) data.entries = [
+          { ...data.entries[0], ...row, worth: 3239, original: { currency: 'KZT', amount: '5000', approximate: true } },
+          { ...data.entries[1], ...row, worth: 9000, original: undefined },
+        ];
         else data.worth_in = { code: 'KZT', decimals: 0 };
         return new Response(JSON.stringify(data), answer);
       }; }`);
       await openAccount(page, 'Budget');
-      await page.until(`!!top_().querySelector('.sum em')`, 'the row');
-      const [big, small] = await page.run(`[top_().querySelector('.sum em').textContent, top_().querySelector('.sum small')?.textContent]`);
-      expect(big.includes('5,000') && !big.includes('3,239') && small?.includes('7.00'), `the row reads ${big} over ${small}`);
+      await page.until(`!!top_().querySelector('.sum em')`, 'the rows');
+      for (const [at, large, never] of [[0, '~₸5,000', '3,239'], [1, '₸9,000', '']]) {
+        const [big, small] = await page.run(`(() => { const sum = top_().querySelectorAll('.sum')[${at}]; return [sum.querySelector('em').textContent, sum.querySelector('small')?.textContent]; })()`);
+        expect(big === large && small === '€7.00', `row ${at} reads ${big} over ${small}`);
+        await page.run(`top_().querySelectorAll('button.buy')[${at}].click()`);
+        await page.until(`!!document.querySelector('#sheet .paid')`, 'the sheet');
+        await page.settled();
+        const [paid, under] = await page.run(`[document.querySelector('#sheet .paid').textContent, document.querySelector('#sheet p.orig:not(.kindline)')?.textContent]`);
+        expect(paid === large && under === '€7.00', `the sheet of row ${at} reads ${paid} over ${under}`);
+        await page.run('budget.shut()');
+        await page.until(`document.getElementById('sheet').hidden`, 'the sheet gone');
+      }
       await finished(page);
     }),
   );
