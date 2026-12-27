@@ -577,3 +577,29 @@ func TestEachTimeTakesFromItsOwnWindowAndThePickedPayment(t *testing.T) {
 		slices.Reverse(payments)
 	}
 }
+
+func TestAWholeNameBeatsPartOfOneHoweverNearTheAmount(t *testing.T) {
+	t.Parallel()
+	car, home := monthly5("car", "Car insurance", 5000), monthly5("home", "Home insurance", 4500)
+	p := Plan{Lines: []Line{car, home}, Accounts: readAccount(out("p", "2027-03-05", 5000, "example home insurance")), Today: "2027-03-30"}
+	want := []string{"03-05 late", "03-05 paid p 5000 over=500 bank"}
+	if got := told(p.Match("2027-03-01", "2027-03-31")); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestANumberInALinesNameIsNotNeededInThePayment(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		line, payment string
+		want          bool
+	}{
+		"a year beside the words":    {"Council tax 2027", "example council tax", true},
+		"a number that is all of it": {"2027", "example 2027", true},
+		"and is missing":             {"2027", "example", false},
+	} {
+		if got := monthly5("l", c.line, 15000).Fits("a", out("p", "2027-03-05", 16000, c.payment)); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
