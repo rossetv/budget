@@ -152,3 +152,20 @@ func TestAGoalBoughtWithAPendingPurchaseNamesItAsThePageDoes(t *testing.T) {
 	bought(t, s, hold)
 	tiedTo(t, s, hold)
 }
+
+func TestAReferenceTheBankSharesLeadsNowhere(t *testing.T) {
+	t.Parallel()
+	old := []model.Entry{dinner("CARD", "BOOK", 500, "2026-02-27"), at("Corner Grocer", dinner("CARD", "BOOK", 600, "2026-02-28"))}
+	s, id := connected(t)
+	read(t, s, id, append(old, dinner("CARD", "PDNG", 2000, "2026-03-01"))...)
+	hold := idsOf(t, s, "PDNG")[0]
+	must(t, s.SetNote(t.Context(), hold, "birthday"))
+	other := at("Zebra Shop", dinner("CARD", "BOOK", 9900, "2026-03-02"))
+	read(t, s, id, append(old, other)...)
+	if got := s.Followed(hold); got != hold {
+		t.Errorf("followed to %q", got)
+	}
+	if note := noteOf(t, s, 9900, "2026-03-02"); note != "" {
+		t.Errorf("the other shop's purchase has the note %q", note)
+	}
+}

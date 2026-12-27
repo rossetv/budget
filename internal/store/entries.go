@@ -566,7 +566,7 @@ func successionOf(ctx context.Context, tx *sql.Tx, a model.Account, holds, entri
 		if pending[t.key] != "" {
 			return h.same(t.purchase) && absDays(h.day.DaysTo(t.day)) <= looseDays
 		}
-		return h.sharesReference(t.purchase) || couldBook(h, t.purchase, whole)
+		return t.byReference(h) || couldBook(h, t.purchase, whole)
 	}
 
 	holdsFit, referred := map[string]int{}, map[string]int{}
@@ -575,7 +575,7 @@ func successionOf(ctx context.Context, tx *sql.Tx, a model.Account, holds, entri
 			if fits(h, t) {
 				holdsFit[t.key]++
 			}
-			if h.sharesReference(t.purchase) {
+			if t.byReference(h) {
 				referred[t.key]++
 			}
 		}
@@ -592,7 +592,7 @@ func successionOf(ctx context.Context, tx *sql.Tx, a model.Account, holds, entri
 			if fits(h, t) {
 				all = append(all, t.key)
 			}
-			if h.sharesReference(t.purchase) {
+			if t.byReference(h) {
 				byReference = append(byReference, t.key)
 			}
 		}
