@@ -241,6 +241,12 @@ export default async function regular({ withState, check, open, finished, fits, 
     await snap(page, 'regular-offer');
     await page.run(`top_().querySelector('.acc-picked button').click()`);
     await page.until(`heading_() === 'Payments that repeat' && top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+    await page.settled();
+    const bar = await page.run(`(() => {
+      const [back, title] = [top_().querySelector('.backto span'), top_().querySelector('.lead h1')];
+      return { back: back.textContent, cut: back.scrollWidth > back.clientWidth, lines: Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)) };
+    })()`);
+    expect(bar.back === 'Back' && !bar.cut && bar.lines === 1, `the bar reads ${quoted(bar)}`);
     await finished(page);
   }));
 
@@ -270,6 +276,27 @@ export default async function regular({ withState, check, open, finished, fits, 
     await snap(page, 'regular-like-row');
     await page.run(`top_().querySelector('.row.add').click()`);
     await page.until(`heading_() === 'Payments that repeat'`, 'the payments that repeat');
+    await finished(page);
+  }));
+
+  await withState('several-no-plan', '', (dev) => check('regular payments with none to show and nothing to offer says only that', async () => {
+    const page = await open(dev.address, small, false, (p) =>
+      p.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const real = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await real(...args);
+            const address = String(args[0]?.url || args[0]);
+            if (address === '/api/plan/repeats') return new Response('[]', answer);
+            if (!address.endsWith('/api/regular')) return answer;
+            return new Response(JSON.stringify({ ...(await answer.json()), coming: [], later: [], stopped: [] }), answer);
+          };
+        })()`,
+      }));
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('.none')`, 'the page');
+    const said = await page.run(`top_().querySelector('.none').innerText.trim()`);
+    expect(said === 'No regular payments yet', `it says ${quoted(said)}`);
     await finished(page);
   }));
 

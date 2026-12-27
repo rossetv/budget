@@ -340,7 +340,7 @@ export default async function plan(helpers) {
     await check('plan from what repeats is sorted into sections and what is left over follows', async () => {
       const page = await open(dev.address, phone);
       await openPlan(page);
-      await tap(page, 'button', 'Add all 9');
+      await tap(page, 'button', 'Add 9');
       await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
       const read = () => asJson(page, '/api/plan');
       const change = async (name, fields) => {
@@ -508,7 +508,7 @@ export default async function plan(helpers) {
     await holding(page, 'POST', '/api/plan/lines');
     await tap(page, 'button', 'Look');
     await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
-    await tap(page, 'button', 'Add all 9');
+    await tap(page, 'button', 'Add 9');
     return page;
   };
 
@@ -548,7 +548,7 @@ export default async function plan(helpers) {
       })()`);
       await comeBack(page);
       await page.until(`window.asked_`, 'the plan to be read again');
-      await tap(page, 'button', 'Add all 9');
+      await tap(page, 'button', 'Add 9');
       await page.run('answerReads_()');
       await page.until(`window.answered_`, 'the read to be answered');
       await page.settled();
@@ -601,7 +601,7 @@ export default async function plan(helpers) {
           return real(address, options);
         };
       })()`);
-      await tap(page, 'button', 'Add all 9');
+      await tap(page, 'button', 'Add 9');
       await page.until(`window.asked_`, 'the plan to be read again');
       // Long enough for a page that does not wait to have gone.
       await new Promise((done) => setTimeout(done, 900));
@@ -633,7 +633,7 @@ export default async function plan(helpers) {
       await openPlan(page);
       await losing(page);
       await page.run('window.cut_ = true');
-      await tap(page, 'button', 'Add all 9');
+      await tap(page, 'button', 'Add 9');
       await page.until(`top_().innerText.includes('This didn’t load')`, 'the page to say it could not be read again');
       expect(!(await page.run(canAdd)), 'the lines can be added again, unread');
       await page.run('window.cut_ = false');
@@ -709,7 +709,7 @@ export default async function plan(helpers) {
       await says(page, '8 repeating payments not in your plan');
       await tap(page, 'button', 'Look');
       await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
-      await says(page, 'like Cloud space in your plan', 'Add all 8');
+      await says(page, 'like Cloud space in your plan', 'Add 8');
       const box = `[...top_().querySelectorAll('.way')].find((w) => w.textContent.includes('like Cloud space')).querySelector('input')`;
       expect(!(await page.run(`${box}.checked`)), 'it is ticked');
       await snap(page, 'plan-found-like');
@@ -844,7 +844,7 @@ export default async function plan(helpers) {
       );
       await openPlan(page);
       await says(page, 'rate of 1 Feb');
-      await tap(page, 'button', 'Add all 9');
+      await tap(page, 'button', 'Add 9');
       await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
       await finished(page);
     });
@@ -854,7 +854,7 @@ export default async function plan(helpers) {
     await check('plan offers a move between own accounts unticked and leaves it out of the counts', async () => {
       const page = await open(dev.address, phone);
       await openPlan(page);
-      await says(page, '9 repeating payments', 'between your accounts', 'Add all 9');
+      await says(page, '9 repeating payments', 'between your accounts', 'Add 9');
       const unticked = () =>
         page.run(`[...top_().querySelectorAll('.way input')].filter((i) => !i.checked).map((i) => i.closest('.way').querySelector('b').textContent)`);
       expect(quoted(await unticked()) === quoted(['To Main account']), `unticked are ${quoted(await unticked())}`);
@@ -864,7 +864,7 @@ export default async function plan(helpers) {
       await says(page, 'Add all 10');
       await move();
       await snap(page, 'plan-own-move');
-      await tap(page, 'button', 'Add all 9');
+      await tap(page, 'button', 'Add 9');
       await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
       expect((await asJson(page, '/api/plan')).lines.length === 9, 'the move was added too');
       expect(!(await page.run(`top_().textContent.includes('not in your plan')`)), 'the move is counted as missing from the plan');

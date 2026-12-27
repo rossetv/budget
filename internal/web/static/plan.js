@@ -457,9 +457,8 @@
     let adding = false;
     const say = () => {
       const n = picked().length;
-      const all = n === repeats.length || (n > 0 && n === count && !picked().some(unticked));
       for (const button of buttons) {
-        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : all && n > 1 ? `Add all ${n}` : `Add ${n}`;
+        button.firstChild.textContent = repeats.length === 1 ? 'Add it' : n > 1 && n === repeats.length ? `Add all ${n}` : `Add ${n}`;
         button.disabled = adding || !n;
       }
     };
@@ -696,6 +695,8 @@
     }
 
     load();
-    return budget.page('Payments that repeat', list);
+    // The name of Regular payments leaves the title no room on the narrowest phones.
+    const long = budget.stack[budget.stack.indexOf(p) - 1]?.title === 'Regular payments';
+    return budget.page('Payments that repeat', list, null, long ? 'Back' : undefined);
   });
 }

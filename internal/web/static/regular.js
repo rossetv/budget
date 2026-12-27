@@ -157,7 +157,7 @@
                 // In no sum, since nothing says it comes again.
                 group('Stopped?', page.stopped),
               ].filter(Boolean)
-            : [offered ? offer(offered) : h('.none', h('h3', 'No regular payments yet'), 'They show up once a payment has come three times.')]),
+            : [offered ? offer(offered) : h('.none', h('h3', 'No regular payments yet'))]),
         );
       };
       const moving = () => [body.parentElement, ...body.querySelectorAll('.reg-head, .reg, .none, .acc-picked, .row'), ...figure.children, wide, ...legend.children];

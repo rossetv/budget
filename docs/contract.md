@@ -435,7 +435,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   for money in), as the account's list has it, and a `maybe` by the account alone. A `Repeat` has that as its `title`,
   which the page shows; its `name`, which a line made of it takes and Claude is given, stays the bank's words, as those
   a plan is shared with read line names and may not see the account. A name the person gave the payee stays.
-- A `Repeat` that no line covers has `like`, the name of a line that may already be that payment. Only a line that
+- A `Repeat` that no line covers may have `like`, the name of a line that may already be that payment. Only a line that
   covers no repeat of its own, nor takes one as parts, and is not a one-off or yearly is named: one of its
   direction and currency which is in its account and tells its payee apart by name or taught words though the amount
   is another, or else one of its amount and rhythm on another account, on its day or within 3 days. A line is named
