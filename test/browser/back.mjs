@@ -342,6 +342,29 @@ export default async function back({
     });
   });
 
+  await withState('disconnected-unread-admin', '', async (dev) => {
+    await check('back Reconnect works again when the page is not left after all', async () => {
+      const page = await open(dev.address, phone);
+      await page.until(`!!byText_('button', 'Reconnect')`, 'the Reconnect button');
+      // As when the browser asks whether to leave and is told no: the question is raised, and the page stays.
+      await page.run(`(() => {
+        addEventListener('beforeunload', (e) => e.preventDefault());
+        const send = window.fetch;
+        window.fetch = async (url, options) =>
+          String(url).endsWith('/api/connect')
+            ? new Response(JSON.stringify({ url: '#stays' }), { headers: { 'Content-Type': 'application/json' } })
+            : send(url, options);
+        window.button_ = byText_('button', 'Reconnect');
+        button_.click();
+      })()`);
+      await page.until(`location.hash === '#stays' || button_.disabled`, 'the way to the bank');
+      await pause(300);
+      await page.run(`dispatchEvent(new Event('beforeunload', { cancelable: true }))`);
+      await page.until(`!button_.disabled`, 'the button to work again');
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('back a page that works on the one under it is there again too', async () => {
       const page = await opened(dev);

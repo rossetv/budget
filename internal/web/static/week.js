@@ -1553,6 +1553,9 @@
     button.disabled = true;
     try {
       const { url } = await api('POST', '/api/connect', { connection, country, name });
+      // The browser may ask whether to leave; told no, this page stays and the button must work again. No time
+      // runs while it asks.
+      addEventListener('beforeunload', (e) => e.defaultPrevented && setTimeout(() => (button.disabled = false), 500), { once: true });
       location.assign(url);
     } catch (failure) {
       button.disabled = false;
