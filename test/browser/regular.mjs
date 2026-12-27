@@ -220,6 +220,30 @@ export default async function regular({ withState, check, open, finished, fits, 
     });
   }, DAY);
 
+  await withState('several-no-plan', '', (dev) => check('regular payments with none to show leads to what the plan offers', async () => {
+    const page = await open(dev.address, small, false, (p) =>
+      p.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => {
+          const real = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await real(...args);
+            if (!String(args[0]?.url || args[0]).endsWith('/api/regular')) return answer;
+            return new Response(JSON.stringify({ ...(await answer.json()), coming: [], later: [], stopped: [] }), answer);
+          };
+        })()`,
+      }));
+    await fromMenu(page, 'Regular payments', 'Regular payments');
+    await page.until(`!!top_().querySelector('.acc-picked')`, 'the offer');
+    await page.settled();
+    const said = await page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
+    expect(said.includes('9 repeating payments not in your plan') && !said.includes('No regular payments'), `it says ${quoted(said)}`);
+    await fits(page);
+    await snap(page, 'regular-offer');
+    await page.run(`top_().querySelector('.acc-picked button').click()`);
+    await page.until(`heading_() === 'Payments that repeat' && top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+    await finished(page);
+  }));
+
   // With no budget all the money is outside one, and the figure is still there.
   await withState('no-budget', 'sam', (dev) => check('regular payments with no budget gives the balance less what is to come', async () => {
     const page = await open(dev.address, small);
