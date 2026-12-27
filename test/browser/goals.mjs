@@ -2746,6 +2746,45 @@ export default async function goals(helpers) {
     });
   });
 
+  // As the server would answer with this rate and these figures, where a round figure stands for the same cents.
+  async function putInAll(page, dev, rate, extra, price, saved) {
+    const goal = (await server(dev)).goals.find((g) => g.state !== 'bought' && !g.saved);
+    // Made here, as the page is handed a function's words and nothing this file holds.
+    const answered = new Function('body', `
+      body.rate.rate = ${rate};
+      body.extra = ${extra};
+      Object.assign(body.goals.find((g) => g.id === ${goal.id}), { price: ${price}, saved: ${saved} });
+    `);
+    await stub(page, 'GET', '/api/goals', answered, true);
+    await page.run('budget.goals.load()');
+    await openAmount(page, goal, 'put');
+    await press(page, '#sheet .gl-chip', 'All');
+  }
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals All on Put in sends the whole rest, not the round figure it reads as', async () => {
+      const page = await goalsPage(dev);
+      // A cent worth 1.08 of what is shown: 291 reads 290, which is the rest of a price that a cent may be short of.
+      await putInAll(page, dev, 108, 100000, 1000, 709);
+      await stub(page, 'POST', '/moves', 'fail');
+      await press(page, SUBMIT);
+      await page.until(`!!document.querySelector('#sheet .gl-failed')`, 'the save to be out');
+      const sent = (await writes(page)).at(-1)[2];
+      expect(sent.amount === 291, `it sent ${sent.amount}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
+    await check('goals putting all of Extra in leaves nothing of it in tenge', async () => {
+      const page = await goalsPage(dev);
+      await putInAll(page, dev, 500, 274461, 900000, 0);
+      const said = await text(page, '#sheet .gl-flow');
+      expect(said === 'Extra ₸274,460 → ₸0', `it reads ${said}`);
+      await finished(page);
+    });
+  });
+
   await household('goals-kzt', async (dev) => {
     await check('goals a price and a weekly amount typed in tenge read back as typed, and left alone are sent as shown', async () => {
       const page = await goalsPage(dev);

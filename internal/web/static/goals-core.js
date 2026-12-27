@@ -321,7 +321,8 @@
     return rounded(own, num, den);
   }
   // What a lower price gives back, worked out in the budget's cents as the server does.
-  const givenBack = (goal, price) => Math.max(0, goal.own ? shown(goal.own.saved - typed(price)) : goal.saved - price);
+  const givenBack = (goal, price) =>
+    price === goal.saved ? 0 : Math.max(0, goal.own ? shown(goal.own.saved - typed(price)) : goal.saved - price);
   function typed(amount) {
     if (!data.own) return amount;
     const [num, den] = ratio();

@@ -1648,7 +1648,8 @@
         const v = read(input);
         if (v > 0 && v === Math.min(asked, cap())) {
           drafts.set(place, mine);
-          return ['POST', `/${goal.id}/moves`, { kind, amount: v, currency: code }];
+          // The most is sent as it is, or the round figure it reads as could leave a cent behind.
+          return ['POST', `/${goal.id}/moves`, { kind, amount: v === cap() ? exact() : v, currency: code }];
         }
         // There is less by now than the button says, or as much again: it says what it would do before doing it.
         if (asked > 0) {
@@ -1713,7 +1714,7 @@
           vars(h('i'), { '--v': before }),
           vars(h('i.add'), { '--l': `${before * 100}%`, '--v': after - before }),
         );
-        return [meter, h('.gl-prevline', finishAfter(now, v, after)), flow('Extra', data().extra, -v, '.gl-dotted')];
+        return [meter, h('.gl-prevline', finishAfter(now, v, after)), flow('Extra', G.even(data().extra), -v, '.gl-dotted')];
       },
     });
   }
@@ -1998,7 +1999,8 @@
     async function load() {
       box.replaceChildren(h('p.hint', { role: 'status' }, 'Looking…'));
       try {
-        [list, week] = await Promise.all([G.get(`/${id}/purchases`), G.week()]);
+        // Without the week only the line on Extra is missing.
+        [list, week] = await Promise.all([G.get(`/${id}/purchases`), G.week().catch(() => null)]);
         draw();
         repaint();
       } catch (failure) {
