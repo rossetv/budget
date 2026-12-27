@@ -1767,16 +1767,17 @@
 
     // The transfer that is the budget, or would be once saved.
     function found() {
-      const shown = transfer() || (entry?.matched && entry.amount !== null && draft.pick === (entry.pick || usual) ? { ...entry, from: entry.source, last: '' } : null);
-      // The amount the budget had reads as it does in the list.
-      const had = past?.matched && shown?.amount === past.amount && draft.pick === (past.pick || usual);
+      const kept = entry?.matched && entry.amount !== null && draft.pick === (entry.pick || usual) && { ...entry, from: entry.source, last: '' };
+      // An earlier budget had its own amount, not what the transfer brings now, and reads as it does in the list.
+      const had = entry?.phase === 'earlier' && kept;
+      const shown = had || transfer() || kept;
       return shown
         ? h(
             '.found',
             h(
               'b',
-              had ? earlierCash(past) : shownCash(shown.amount, currency),
-              had ? bankFigure(past.amount, past.currency, past.rate) : bankCash(shown.amount, currency),
+              had ? earlierCash(entry) : shownCash(shown.amount, currency),
+              had ? past && bankFigure(past.amount, past.currency, past.rate) : bankCash(shown.amount, currency),
             ),
             h('span', [rhythm(shown), shown.from && `, from ${shown.from}`]),
             shown.last &&
