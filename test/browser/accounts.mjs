@@ -1,7 +1,7 @@
 // The Accounts page, one account and who sees it.
 export default async function accounts({
   withState, everyLook, check, open, finished, expect, tap, snap, fits, asJson, failRequests, toastText,
-  quoted, backWord, inProfile, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type, pressKey,
+  quoted, backWord, inProfile, fromMenu, ask, printsMissing, zeroMoney, sheetOpen, phone, browser, type, pressKey,
 }) {
   const groups = (page) =>
     page.run(`[...top_().querySelectorAll('.acc-list .reg-head h2')].map((h) => h.textContent)`);
@@ -9,17 +9,15 @@ export default async function accounts({
     page.run(`[...top_().querySelectorAll('.acc-list button.reg')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())`);
   const text = (page) => page.run(`top_().innerText.replace(/\\s+/g, ' ')`);
   const list = (page) => page.until(`!!top_().querySelector('.acc-list button.reg')`, 'the accounts');
-  const way = (to) => `top_().querySelector('.holds [data-go^="${to}"]')`;
-  const total = (page) => page.run(`top_().querySelector('.holds-sum').textContent`);
+  const cardsLine = `top_().querySelector('[data-go="cards/"]')`;
+  const picked = (page) => page.run(`top_().querySelector('.coin :checked').value`);
   async function openProfile(page) {
     await inProfile(page);
-    await page.until(`heading_() === 'Your profile' && !!${way('accounts/')}`, 'the way to Accounts');
+    await page.until(`heading_() === 'Your profile' && !!top_().querySelector('.coin')`, 'the profile');
     await page.settled();
   }
   async function openAccounts(page) {
-    await openProfile(page);
-    await page.run(`${way('accounts/')}.click()`);
-    await page.until(`heading_() === 'Accounts'`, 'Accounts');
+    await fromMenu(page, 'Accounts', 'Accounts');
     await list(page);
     await page.settled();
   }
@@ -279,44 +277,38 @@ export default async function accounts({
   await withState('several-accounts', '', (dev) =>
     check('accounts say that the page did not load and try again', async () => {
       const page = await open(dev.address, phone);
-      await openProfile(page);
+      await page.settled();
       await page.run(`(() => {
         const send = window.fetch;
         let failed = false;
         window.fetch = (url, options) =>
           !failed && String(url).endsWith('/api/accounts') ? ((failed = true), Promise.reject(new TypeError('gone'))) : send(url, options);
       })()`);
-      await page.run(`${way('accounts/')}.click()`);
+      await fromMenu(page, 'Accounts', 'Accounts');
       await tap(page, '.none button', 'Try again');
       await list(page);
       await finished(page);
     }),
   );
 
-  // ---- the way in, on one's own profile
+  // ---- the currency picked on one's own profile, and the cards from the foot of Accounts
 
-  await everyLook('accounts are on the profile with the cards, and follow the currency picked there', 'several-accounts', '', async (dev, size, dark) => {
+  await everyLook('accounts are in the menu, and follow the currency picked on the profile', 'several-accounts', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
-    await openProfile(page);
-    expect((await total(page)) === '€15,476.13', `the total reads ${await total(page)}`);
-    await fits(page);
-    await snap(page, 'profile-accounts');
-    for (const [code, sign] of [['KZT', /^₸[\d,]+$/], ['USD', /^\$[\d,]+\.\d\d$/], ['EUR', /^€15,476\.13$/]]) {
+    await openAccounts(page);
+    expect(await backWord(page) === 'Home', `Accounts leads back to ${await backWord(page)}`);
+    await back(page);
+    await page.until(`!document.querySelector('#app > .screen.over')`, 'home');
+    for (const [code, sign] of [['KZT', '₸'], ['USD', '$'], ['EUR', '€']]) {
+      await openProfile(page);
       await tap(page, 'label.coin', code);
-      await page.until(`${sign}.test(top_().querySelector('.holds-sum').textContent)`, `the total in ${code}`);
       await page.settled();
       expect((await asJson(page, '/api/accounts')).currency.code === code, `${code} was not saved`);
-      const said = await total(page);
       await fits(page);
-      if (code === 'KZT') await snap(page, 'profile-accounts-tenge');
-      await page.run(`${way('accounts/')}.click()`);
-      await page.until(`heading_() === 'Accounts'`, 'Accounts');
-      await list(page);
-      await page.settled();
-      expect((await backWord(page)) === 'Your profile', `Accounts leads back to ${await backWord(page)}`);
+      await back(page);
+      await openAccounts(page);
       const card = await page.run(`top_().querySelector('.deck-card').innerText`);
-      expect(card.includes(said), `Accounts says ${card} where the profile says ${said}`);
-      expect(code === 'EUR' || !card.includes('€'), `the card still has euros: ${card}`);
+      expect(card.includes(sign) && (code === 'EUR' || !card.includes('€')), `in ${code} the card reads ${card}`);
       await fits(page);
       const credit = (await rows(page)).find((r) => r.startsWith('Credit card'));
       expect(credit.includes({ KZT: '₸0', USD: '$0.00', EUR: '€0.00' }[code]), `in ${code} the credit card reads ${credit}`);
@@ -327,106 +319,72 @@ export default async function accounts({
       await back(page);
       await page.until(`heading_() === 'Accounts'`, 'Accounts');
       await back(page);
-      await page.until(`heading_() === 'Your profile'`, 'the profile');
-      await page.settled();
+      await page.until(`!document.querySelector('#app > .screen.over')`, 'home');
     }
     await finished(page);
   });
 
   await withState('several-accounts', '', async (dev) => {
-    await check('accounts total ends in the last of a few quick picks, and the home page with it', async () => {
+    await check('accounts and home end in the last of a few quick picks', async () => {
       const page = await open(dev.address, phone);
       await openProfile(page);
       await page.run(`['KZT', 'GBP', 'USD'].forEach((code) => top_().querySelector('input[value=' + code + ']').click())`);
-      await page.until(`top_().querySelector('.holds-sum').textContent.startsWith('$')`, 'the total in dollars');
-      await page.settled();
-      expect((await total(page)).startsWith('$'), `the total settled on ${await total(page)}`);
-      expect(await page.run(`top_().querySelector('input[value=USD]').checked`), 'another currency is ticked');
-      await back(page);
       await page.until(`/^(US)?\\$/.test(document.querySelector('.big').getAttribute('aria-label'))`, 'the balance in dollars');
+      await page.settled();
+      expect(await picked(page) === 'USD', 'another currency is ticked');
       await finished(page);
     });
 
     await check('accounts keep the currency there was when a pick is not saved', async () => {
       const page = await open(dev.address, phone);
       await openProfile(page);
-      const before = await total(page);
       await page.run(`(() => {
         const send = window.fetch;
         window.fetch = (url, options) =>
           options?.method === 'PATCH' ? Promise.reject(new TypeError('gone')) : send(url, options);
       })()`);
-      const was = await page.run(`top_().querySelector('.coin :checked').value`);
+      const was = await picked(page);
       await tap(page, 'label.coin', 'KZT');
       await page.until(`top_().querySelector('.coin :checked').value === ${quoted(was)}`, 'the pick to be put back');
-      await page.until(`!top_().querySelector('.holds-sum.dim')`, 'the total');
-      expect((await total(page)) === before, `the total reads ${await total(page)}, not ${before}`);
       await finished(page);
     });
 
-    await check('accounts keep a name being typed when the currency changes', async () => {
+    await check('accounts keep a name being typed when the currency changes, and save it', async () => {
       const page = await open(dev.address, phone);
       await openProfile(page);
-      await type(page, 'input[name=name]', 'Alexandra');
+      await page.run(`top_().querySelector('[aria-label="Change your name"]').click()`);
+      await type(page, 'input.titleedit', 'Alexandra');
       await tap(page, 'label.coin', 'GBP');
-      await page.until(`top_().querySelector('.holds-sum').textContent.startsWith('£')`, 'the total in pounds');
+      await page.until(`top_().innerText.includes('Alexandra') && top_().querySelector('.coin :checked').value === 'GBP'`, 'both');
       await page.settled();
-      expect((await page.run(`top_().querySelector('input[name=name]').value`)) === 'Alexandra', 'the name typed is gone');
-      expect(!(await page.run(`top_().querySelector('button.save').disabled`)), 'the name can’t be saved');
+      expect((await asJson(page, '/api/profile')).person.name === 'Alexandra', 'the name typed is gone');
       await finished(page);
     });
 
-    await check('accounts keep a card ticked while the pages are read again after a pick', async () => {
+    await check('accounts end in the line of one’s cards, which follows what is ticked', async () => {
       const page = await open(dev.address, phone);
-      await openProfile(page);
-      // The figures the pick asks for are kept back until the cards are open.
-      await page.run(`(() => {
-        const send = window.fetch;
-        window.held = new Promise((go) => (window.letGo = go));
-        window.fetch = async (url, options) => {
-          if (!String(url).endsWith('/api/settings')) return send(url, options);
-          await window.held;
-          const answer = await send(url, options);
-          setTimeout(() => (window.read = true), 300);
-          return answer;
-        };
-      })()`);
-      await tap(page, 'label.coin', 'USD');
-      await page.until(`top_().querySelector('.holds-sum').textContent.startsWith('$')`, 'the total in dollars');
-      await page.run(`${way('cards/')}.click()`);
-      await page.until(`heading_() === 'Your cards'`, 'the cards');
-      await page.run(`window.letGo()`);
-      await page.until(`window.read`, 'Settings read again');
+      await openAccounts(page);
+      const line = () => page.run(`${cardsLine}.innerText.replace(/\\s+/g, ' ')`);
+      await page.until(`/Ending|No cards/.test(${cardsLine}.innerText)`, 'the line of cards');
+      const before = await line();
+      await page.run(`${cardsLine}.click()`);
+      await page.until(`heading_() === 'Your cards' && !!top_().querySelector('label.way input:not(:checked)')`, 'the cards');
+      expect((await backWord(page)) === 'Accounts', `the cards lead back to ${await backWord(page)}`);
       await page.run(`top_().querySelector('label.way input:not(:checked)').click()`);
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) h2')`, 'the question');
+      await tap(page, '#sheet button', 'Move it', 'document');
       await back(page);
-      await page.until(`heading_() === 'Your profile'`, 'the profile');
-      expect(/2222/.test(await page.run(`${way('cards/')}.innerText`)), 'the card ticked is not on the profile');
-      expect(!(await page.run(`top_().querySelector('button.save').disabled`)), 'the card ticked can’t be saved');
-      await finished(page);
-    });
-
-    await check('accounts and the cards lead back to the profile, whose cards follow what is ticked', async () => {
-      const page = await open(dev.address, phone);
-      await openProfile(page);
-      const cards = () => page.run(`${way('cards/')}.innerText.replace(/\\s+/g, ' ')`);
-      const before = await cards();
-      await page.run(`${way('cards/')}.click()`);
-      await page.until(`heading_() === 'Your cards'`, 'the cards');
-      expect((await backWord(page)) === 'Your profile', `the cards lead back to ${await backWord(page)}`);
-      await page.run(`top_().querySelector('label.way input:not(:checked)').click()`);
-      await back(page);
-      await page.until(`heading_() === 'Your profile'`, 'the profile');
-      expect((await cards()) !== before, `the row still reads ${before}`);
+      await page.until(`heading_() === 'Accounts'`, 'Accounts');
+      await page.until(`${cardsLine}.innerText.replace(/\\s+/g, ' ') !== ${quoted(before)}`, 'the line to change');
       await finished(page);
     });
   });
 
   await withState('several-accounts', 'sam', (dev) =>
-    check('accounts of a member are beside cards that do not open', async () => {
+    check('accounts of a member end in the line of their cards', async () => {
       const page = await open(dev.address, phone);
-      await openProfile(page);
-      expect(/Cards\s+Ending 2222/.test(await text(page)), `the profile reads ${await text(page)}`);
-      expect(!(await page.run(`!!${way('cards/')}`)), 'a member is offered the choice of cards');
+      await openAccounts(page);
+      await page.until(`/Ending 2222/.test(${cardsLine}.innerText)`, 'the line of cards');
       await finished(page);
     }),
   );

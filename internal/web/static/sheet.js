@@ -1028,8 +1028,8 @@
   // ---- a question, before something that cannot be taken back
 
   // act returns a promise; the sheet stays open, and says why, when that fails.
-  function ask({ heading, body, yes, no, act }) {
-    const go = h('button.btn.wide.danger', h('span', yes));
+  function ask({ heading, body, yes, no, act, plain }) {
+    const go = h(`button.btn.wide.${plain ? 'main' : 'danger'}`, h('span', yes));
     const why = h('p.wrong', { role: 'alert', hidden: true });
     // It may have been closed meanwhile, and another sheet opened.
     const isOpen = () => go.isConnected && !go.closest('[data-leaving]');
@@ -1050,7 +1050,7 @@
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),
-        body && h('p.ask', body),
+        body && (body.nodeType ? body : h('p.ask', body)),
         why,
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),

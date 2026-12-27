@@ -1933,3 +1933,16 @@ func TestGoalsWhatMayBePickedCarriesTheNamesGivenToItsAccountAndCard(t *testing.
 		}
 	}
 }
+
+func TestGoalsANameHoldsOnlyWhatShows(t *testing.T) {
+	t.Parallel()
+	h := goalHome(t)
+	for _, name := range []string{"\u200b", "\u202e", "\u3164 \u200d"} {
+		_, err := h.AddGoal(t.Context(), h.alex, thing(name, 100))
+		refusedField(t, err, "name")
+	}
+	want := "Canoe \U0001f468\u200d\U0001f373"
+	if got := h.add(h.alex, thing("\u202e"+want+"\u2069", 100)).Name; got != want {
+		t.Errorf("the goal is called %q, want %q", got, want)
+	}
+}

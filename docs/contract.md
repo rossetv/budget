@@ -60,11 +60,11 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `GET /api/insights/day?date=2027-03-03` | site | person | | `InsightsDay`; 400 `bad-request` with field `date` for anything but a real day; 404 for a day after the current week or before tracking begins |
 | `POST /api/refresh` | site | person | | `PeriodPage` of the current period, once the read is over or, after 90 seconds, as it stands while the read goes on |
 | `GET /api/profile` | site | person | | `Profile`, and `pushKey`: the public half of the alert key, which the browser subscribes with |
-| `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake` |
+| `PATCH /api/people/{id}` | site | admin; a person for their own `name` and `currency` only | `PersonChange` | 204; 400 `bad-request` with field `currency` for a code that is not one of `OwnCurrencies` or the account's own. Choosing a currency other than the account's calls `Rates.Wake`. 409 `card-taken` for a way of paying another member holds, without `move` |
 | `GET /api/people/{id}/picture` | site | person | | JPEG |
 | `PUT /api/people/{id}/picture` | site | admin, or the person | JPEG or PNG | 204 |
 | `DELETE /api/people/{id}/picture` | site | admin, or the person | | 204 |
-| `POST /api/people` | site | admin | `NewPerson` | 204 |
+| `POST /api/people` | site | admin | `NewPerson` | 204; 409 `card-taken` for a card a member holds, without `move` |
 | `DELETE /api/people/{id}` | site | admin | | 204 |
 | `GET /api/settings` | site | admin | | `Settings` |
 | `PATCH /api/settings` | site | admin | `SettingsChange` | 204 |
@@ -79,7 +79,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PATCH /api/categories/{id}` | site | person | `CategoryInput` | 204; 400 as for `POST`; 404; 409 `name-taken` |
 | `GET /api/categories/{id}/uses` | site | person | | `CategoryUses`: the purchases in it that the person may see (`limited` when their look-back may hide more), whether it has a limit, and its number of rules; 404 |
 | `DELETE /api/categories/{id}` | site | person | | 204; 404. Purchases and merchants that had it become uncategorised, and goals lose it; its limit and its rules go |
-| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name` |
+| `PATCH /api/merchants` | site | person | `MerchantRename` | 204; 400 with field `merchant` or `name`; 404 for a shop or payer in no row the person may see, on the budget's list or an account's statement |
 | `PUT /api/purchases/{id}/category` | site | person | `PurchaseCategoryChange` | 200, the `Purchase` as it now stands; 400 with field `categoryId` for a missing one, 0 being uncategorised; 403 `out-of-reach` and 404 as `Period` |
 | `PUT /api/purchases/{id}/note` | site | person | `PurchaseNote` | 204; 400 with field `note` when missing or over 200 characters; 403 and 404 as above |
 | `GET /api/purchases/{id}` | site | person | | `PurchaseList` of that one purchase; 403 and 404 as above |
@@ -190,7 +190,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - Changes are refused when they come from another site (`http.CrossOriginProtection`). The two
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
-- The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a photo or a PDF, reached only through its own purchase.
+- The purchase paths are open to every person, for a purchase within their look-back. The note is one line, without control or format characters (the joiners, the marks U+200E and U+200F, U+06DD and the tag characters U+E0020 to U+E007F stay); a receipt is a photo or a PDF, reached only through its own purchase.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.
@@ -676,6 +676,12 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   each once, newest first, at most 50. Searching matches digits or any of `shops`.
 - A way that is not listed still belongs to its person. A `PersonChange.pays` never changes the owner of a way
   it does not name, so saving a list does not untick what the list did not show.
+- A way of paying a member holds goes to another member only with `move`, a field of `NewPerson` and of `PersonChange`
+  (it covers every way in `pays`). Without it nothing of the request is saved and the answer is 409
+  `CardTakenProblem`: `{"code": "card-taken", "field": "", "holder": "Sam", "last4": "2222"}`. It names the first
+  such way only, its `last4` empty when it is no card. A way
+  nobody holds and one the new owner already holds need no `move`, nor does one the person being changed gives up
+  to the admin; one a third member holds does, also on its way to the admin.
 
 ## Each person's currency
 
@@ -756,7 +762,8 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   otherwise to `/`.
 - The setup code is eight characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`. Case, spaces and dashes do not matter.
   The fifth wrong one locks it.
-- Names are 1 to 30 characters. A picture is at most 1 MB and 1024 pixels a side; the page
+- Names are 1 to 30 characters, at least one of them visible; a goal's takes 40. Text-direction overrides,
+  embeddings and isolates (U+202A to U+202E, U+2066 to U+2069) are dropped from a name. A picture is at most 1 MB and 1024 pixels a side; the page
   draws it as a 512 pixel square JPEG first, which also turns a phone's own formats into one the server reads.
 - A purchase takes at most 10 receipts. The same file, by its bytes as sent or as stored, is kept once on a purchase, and sending it again is not an error, also when the purchase is full. A name is at most 80 characters; with none it is `Photo` or `Receipt`.
 - A receipt, from the page, over a link or from Claude's `attach_receipt`, is at most 3 MiB: a JPEG or PNG of up to 3200 pixels a side, or a PDF. A picture whose header says that opening it would hold more than 120 MB is refused unopened. The page shrinks a photo first and the server redraws it to fit 1600 pixels as a JPEG, the way up its EXIF orientation says; a PDF is kept as sent, once it starts and ends like one. It is kept in the database, so every receipt is in every daily copy: receipts grow the database and the copies.

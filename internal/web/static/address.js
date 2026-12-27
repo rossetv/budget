@@ -49,6 +49,8 @@
     add: forAdmin(always),
     'share-prices': forAdmin(always),
     person: forAdmin(({ people }, id) => has(people, id)),
+    // One's own have no id; anyone's by id are the admin's to choose.
+    cards: async (id) => id === undefined || CHECKS.person(id),
     bank: forAdmin(({ banks }, id) => has(banks, id)),
     budget: forAdmin(({ budgets }, id) => id === 'new' || budgets.entries.some((one) => (one.first || 'beginning') === id)),
     account: async (id) => !!(await api('GET', `/api/accounts/${encodeURIComponent(id)}`)),
@@ -57,7 +59,7 @@
     'plan-line': async (id) => id === undefined || has((await api('GET', '/api/plan')).lines, id),
   };
   // These work on what the page under them holds, so they open by their row there, once it is drawn.
-  const FROM_PARENT = ['cards', 'sees', 'whose'];
+  const FROM_PARENT = ['sees', 'whose'];
 
   async function mayOpen({ name, id }, i) {
     if (!Object.hasOwn(views, name) || (!i && FROM_PARENT.includes(name))) return false;

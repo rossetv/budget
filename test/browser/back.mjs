@@ -407,13 +407,13 @@ export default async function back({
 
   await withState('several-accounts', 'sam', async (dev) => {
     await check('back a member at the address of the admin’s pages, or of an account not theirs to see, gets Home', async () => {
-      for (const address of ['#/settings', '#/settings/budgets', '#/settings/person:1', '#/accounts/account:0000beef']) {
+      for (const address of ['#/settings', '#/settings/budgets', '#/settings/person:1', '#/cards:1', '#/accounts/account:0000beef']) {
         const page = await opened(dev, address);
         await shows(page, '');
         await finished(page, ['404', '403']);
       }
-      const page = await opened(dev, '#/profile/accounts');
-      await shows(page, 'profile/accounts');
+      const page = await opened(dev, '#/accounts/cards');
+      await shows(page, 'accounts/cards');
       await finished(page);
     });
   });

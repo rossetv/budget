@@ -2,7 +2,7 @@
 export default async function receipts(helpers) {
   const {
     withState, check, open, finished, phone, computer, fits, expect, snap, quoted, asJson, pressKey, touchDrag, settleSheet,
-    openNewestPurchaseSheet, sheetOpen, holdsOpen, purchasesOf, toastText, inProfile,
+    openNewestPurchaseSheet, sheetOpen, holdsOpen, purchasesOf, toastText, fromMenu,
   } = helpers;
 
   const small = { width: 360, height: 640 };
@@ -228,10 +228,7 @@ export default async function receipts(helpers) {
     await check('receipts a swipe in a sheet over an account’s page does not drag that page', async () => {
       const page = await open(dev.address, phone);
       await page.settled();
-      await inProfile(page);
-      await page.until(`!!top_().querySelector('.holds [data-go^="accounts/"]')`, 'the way to Accounts');
-      await page.settled();
-      await page.run(`top_().querySelector('.holds [data-go^="accounts/"]').click()`);
+      await fromMenu(page, 'Accounts', 'Accounts');
       await page.until(`heading_() === 'Accounts' && !!top_().querySelector('.acc-list button.reg')`, 'Accounts');
       await page.settled();
       await page.run(`byText_('.acc-list button.reg', 'Current').click()`);

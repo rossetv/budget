@@ -34,7 +34,7 @@
         })));
     mine.then(
       (answer) => {
-        if (asked !== mine) return;
+        if (asked !== mine || unsaved) return;
         house = answer;
         freshen();
       },
@@ -171,40 +171,29 @@
 
   // ---- what a page holds
 
-  const page = (title, parts, action, back = backTo()) =>
-    h(
-      '.in',
-      h('.lead', h('button.backto', { onclick: () => leave() }, icons.arrow(), back), action),
+  // The bar over every page: at the left the way back, which names where it goes, the title in the middle and
+  // what the page saves with, if anything, at the right. It stays while the page scrolls.
+  function bar(title, action, back = backTo()) {
+    if (drawing) drawing.title = title;
+    return h(
+      '.lead',
+      h('button.backto', { onclick: () => leave() }, icons.arrow(), h('span', back)),
       h('h1', title),
-      parts,
+      h('.lead-end', action),
     );
-  // The pages that Settings leads to say where they lead back to.
+  }
+  const page = (title, parts, action, back) => h('.in', bar(title, action, back), parts);
   // It reads the page being drawn, which may not be the one on top: a form can be open above it.
   let drawing = null;
   function backTo() {
-    const under = stack[stack.indexOf(drawing) - 1];
-    if (under?.name === 'settings') return 'Settings';
-    if (under?.name === 'budgets') return 'Budgets';
-    if (under?.name === 'accounts') return 'Accounts';
-    if (under?.name === 'plan') return 'Plan';
-    if (under?.name === 'profile') return 'Your profile';
-    // The person's page and one account's page keep what they show in p.who.
-    return under?.name === 'person' || under?.name === 'account' ? under.who?.name || 'Back' : 'Back';
+    const under = stack[(drawing ? stack.indexOf(drawing) : stack.length - 1) - 1];
+    // One account's page keeps what it shows in who, as its title is drawn once that is read.
+    return under ? under.who?.name || under.title || 'Back' : 'Home';
   }
   // A screen of its own: the blue card (the figure it is about) over its body, which on a computer
   // stand side by side as the home screen does. card and body are nodes or lists of nodes.
   function screen({ title, card, body }) {
-    const first = stack.indexOf(drawing) < 1;
-    return h(
-      '.in.deck',
-      h(
-        '.lead',
-        h('button.backto', { onclick: () => leave() }, icons.arrow(), first ? 'Home' : backTo()),
-        h('h1', title),
-      ),
-      h('header.deck-card', kit.sky(), h('.deck-in', card)),
-      h('.deck-body', body),
-    );
+    return h('.in.deck', bar(title), h('header.deck-card', kit.sky(), h('.deck-in', card)), h('.deck-body', body));
   }
   // Puts a screen at a name that push() opens; build(p) returns screen({ title, card, body }).
   function register(name, build) {
@@ -216,6 +205,7 @@
 
   // A screen that holds no part of Settings is drawn at once, without waiting for it to be read.
   const own = new Set();
+  const NAMED = { profile: 'Your profile', cards: 'Your cards' };
   function fill(p) {
     if (!house && !own.has(p.name)) {
       const bones = [70, 52, 64].map((width) =>
@@ -225,7 +215,9 @@
           h('span', vars(h('i.bone'), { display: 'block', height: '15px', width: `${width}%` })),
         ),
       );
-      p.el.replaceChildren(page(p.name === 'profile' ? 'Your profile' : 'Settings', bones));
+      drawing = p;
+      p.el.replaceChildren(page(NAMED[p.name] || 'Settings', bones));
+      drawing = null;
       askHouse().catch((failure) => {
         const again = () => {
           fill(p);
@@ -237,7 +229,9 @@
           words(failure),
           h('button.btn', { onclick: again }, h('span', 'Try again')),
         );
-        p.el.replaceChildren(page(p.name === 'profile' ? 'Your profile' : 'Settings', body));
+        drawing = p;
+        p.el.replaceChildren(page(NAMED[p.name] || 'Settings', body));
+        drawing = null;
       });
       p.waits = true;
       return;
@@ -262,25 +256,28 @@
         fill(p);
         arrive(p);
       } else if (
-        p.name === 'settings' ||
-        p.name === 'budgets' ||
-        ((p.name === 'person' || p.name === 'profile') &&
-          !p.picking &&
-          stack[i + 1]?.name !== 'cards' &&
-          !$('form[data-changed]', p.el))
-      ) {
-        const { scrollTop } = p.el;
-        const focused = p.el.contains(document.activeElement) && document.activeElement.dataset.go;
-        fill(p);
-        p.el.scrollTop = scrollTop;
-        if (focused) $(`[data-go="${focused}"]`, p.el)?.focus({ preventScroll: true });
-      }
+        ['settings', 'budgets'].includes(p.name) ||
+        // One's own cards stay where they are while they are being ticked.
+        (p.name === 'cards' && (p !== top() || !me().admin)) ||
+        (['person', 'profile'].includes(p.name) && !$('.titleedit', p.el))
+      )
+        redraw(p);
     }
+  }
+  // Draws a page again where it stands: scrolled as it was, with the focus on the same control.
+  function redraw(p) {
+    const { scrollTop } = p.el;
+    const focused = p.el.contains(document.activeElement) && document.activeElement.dataset.go;
+    fill(p);
+    p.el.scrollTop = scrollTop;
+    if (focused) $(`[data-go="${focused}"]`, p.el)?.focus({ preventScroll: true });
   }
 
   // ---- ways of paying
 
   const isCard = (way) => way.kind === 'card';
+  // An older one has no kind.
+  const isCardLike = (way) => !way.kind || isCard(way);
   const keyOf = (way) => `${way.kind}/${way.last4}`;
   const ownedBy = (id) => house.ways.filter((way) => way.person === id);
   function nameOf(way) {
@@ -330,83 +327,52 @@
     if (date === view.page.today) return 'today';
     return date === addDays(view.page.today, -1) ? 'yesterday' : longDay(date);
   }
-  const lastUsed = (way) =>
-    way.lastUsed
-      ? `Last used ${lastDay(way.lastUsed)}${way.lastShop ? ` at ${way.lastShop}` : ''}`
-      : 'Not used yet';
+  const lastUsed = (way) => `Last used ${lastDay(way.lastUsed)}${way.lastShop ? ` at ${way.lastShop}` : ''}`;
   const recent = (a, b) => isCard(b) - isCard(a) || (b.lastUsed || '').localeCompare(a.lastUsed || '');
 
-  // Each way of paying has one owner. A tick gives it to this person; taking the tick away gives it back,
-  // or to the admin, or from the admin to the only other person. The ticks are a draft until the person's
-  // page is saved.
-  function owning(p, who) {
-    const { draft } = p;
-    const admin = house.people.find((person) => person.admin);
-    const members = house.people.filter((person) => !person.admin);
-    const person = (id) => house.people.find((one) => one.id === id) || admin;
-    for (const way of house.ways) draft.owners.set(keyOf(way), way.person);
+  // ---- one thing about a person, saved as it is changed
 
-    const usual = who.admin ? (members.length === 1 ? members[0] : null) : admin;
-    const unlisted = house.olderWays?.length || 0;
-    const older = unlisted ? ` ${unlisted} older ${unlisted === 1 ? 'card isn’t' : 'cards aren’t'} listed.` : '';
-    return {
-      admin: admin.id,
-      ways: () => [...house.ways, ...draft.added],
-      ticked: (way) => draft.owners.get(keyOf(way)) === who.id,
-      instead: (way) =>
-        way.person !== who.id
-          ? person(way.person)
-          : !who.admin
-            ? admin
-            : members.length === 1
-              ? members[0]
-              : null,
-      about:
-        (usual
-          ? members.length > 1 && !who.admin
-            ? `Whatever nobody has ticked is ${usual.name}’s.`
-            : `Everything else is ${usual.name}’s.`
-          : members.length
-            ? 'To give one away, tick it on that person’s page.'
-            : '') + older,
-    };
+  const personOf = (id) => house.people.find((one) => one.id === Number(id));
+  let unsaved = 0; // the saves not answered yet
+  let line = Promise.resolve();
+  // Quick changes are saved in turn, and the pages read again after the last. One that fails says so, unless
+  // told to be quiet or it is a card to ask about, and is thrown on, so that what it changed is put back.
+  function save(send, quiet) {
+    unsaved++;
+    const saved = line.then(send);
+    line = saved.then(
+      () => settle(),
+      (failure) => {
+        if (!quiet && failure.code !== 'card-taken') toast(`Not saved. ${words(failure)}`);
+        settle();
+      },
+    );
+    return saved;
+  }
+  function settle() {
+    if (!--unsaved) readAgain();
+  }
+  const saveOf = (who, change) =>
+    save(() => api('PATCH', `/api/people/${who.id}`, change)).then(() => {
+      const { pays, move, ...own } = change;
+      for (const one of [who, personOf(who.id)]) if (one) Object.assign(one, own);
+    });
+  // Of quick changes to one thing, only the last puts the page back if it fails: to what the server last took.
+  const turns = new Map();
+  function newest(key) {
+    const turn = (turns.get(key) || 0) + 1;
+    turns.set(key, turn);
+    return () => turns.get(key) === turn;
   }
 
-  // What is ticked for this person, and the way to the page that changes it.
-  function waysField(p, who) {
-    const { rules } = p;
-    const list = h('div');
-    p.drawWays = () => {
-      const mine = rules.ways().filter(rules.ticked).sort(recent);
-      list.replaceChildren(
-        ...(mine.length
-          ? mine.map((way) =>
-              h(
-                '.row',
-                mini(way, who),
-                h(
-                  'span.t',
-                  h('b', nameOf(way)),
-                  way.name && h('span.hint', bankNameOf(way)),
-                  h('span.hint', lastUsed(way)),
-                ),
-              ),
-            )
-          : [h('p.hint.empty', 'Nothing is ticked yet')]),
-      );
-    };
-    p.drawWays();
-    return h(
-      '.field',
-      h('b', 'Pays with'),
-      rules.about && h('span.hint', rules.about),
-      list,
-      h(
-        'button.btn.soft.wide',
-        { type: 'button', 'data-go': `cards/${who.id}`, onclick: () => push('cards', who.id) },
-        h('span', 'Choose cards'),
-      ),
-    );
+  // Each way of paying has one owner. A tick gives it to this person; taking the tick away gives it back to
+  // whose it was, or to the admin, or from the admin to the only other person.
+  function instead(p, way, who) {
+    const was = p.was.get(keyOf(way)) ?? way.person;
+    if (was !== who.id) return personOf(was);
+    const members = house.people.filter((person) => !person.admin);
+    if (!who.admin) return house.people.find((person) => person.admin);
+    return members.length === 1 ? members[0] : null;
   }
 
   const SEARCH = kit.drawing(
@@ -421,16 +387,45 @@
     return [text.slice(0, at), h('mark.hit', text.slice(at, at + wanted.length)), text.slice(at + wanted.length)];
   }
 
-  // Many cards on a page of their own: ticked ones first, then the most recently used, with a search.
+  const whoseCards = (who) => (who.id === view.page.me ? 'Your cards' : `${who.name}’s cards`);
+
+  // A member sees which cards are theirs; the admin chooses.
+  function ownCards(who) {
+    const mine = ownedBy(who.id).sort(recent);
+    if (!mine.length) return page('Your cards', h('.none', h('h3', 'No cards yet')));
+    return page(
+      'Your cards',
+      h(
+        '.ways',
+        mine.map((way) =>
+          h(
+            '.row',
+            mini(way, who),
+            h(
+              'span.t',
+              h('b', nameOf(way)),
+              way.name && h('span.hint', bankNameOf(way)),
+              way.lastUsed && h('span.hint', lastUsed(way)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Many cards on a page of their own: ticked ones first, then the most recently used, with a search. A tick
+  // is saved at once.
   function cardsPage(p) {
-    const parent = stack.at(-2);
-    const { who, rules, draft } = parent;
+    const who = p.id ? personOf(p.id) : personOf(view.page.me);
+    if (!me().admin) return ownCards(who);
+    const others = house.people.filter((one) => one !== who && !one.admin);
+    p.was = new Map(house.ways.map((way) => [keyOf(way), way.person]));
+    p.added = [];
+    // A card just added is kept here too, until Settings read again holds it.
+    const ways = () => [...house.ways, ...p.added.filter((one) => !house.ways.some((way) => keyOf(way) === keyOf(one)))];
+    const isTheirs = (way) => way.person === who.id;
     // Where a card stands is settled when the page opens, so that a tick does not make it jump.
-    const first = new Set(rules.ways().filter(rules.ticked).map(keyOf));
-    const count = () => rules.ways().filter((way) => isCard(way) && rules.ticked(way)).length;
-    const done = h('button.btn.main.wide', { type: 'button', onclick: () => leave() });
-    const total = () =>
-      done.replaceChildren(h('span', ['Done', count() ? `, ${count()} ${count() === 1 ? 'card' : 'cards'}` : '']));
+    const first = new Set(ways().filter(isTheirs).map(keyOf));
     const search = h('input.search', {
       type: 'text',
       placeholder: 'Last four digits or a shop',
@@ -464,12 +459,11 @@
                 // The server takes this for no name too.
                 const name = typed === `Card ${way.last4}` ? '' : typed;
                 await api('PATCH', `/api/cards/${way.last4}`, { name });
-                for (const one of [way, ...rules.ways(), ...(house.olderWays || [])])
+                for (const one of [way, ...ways(), ...(house.olderWays || [])])
                   if (isCard(one) && one.last4 === way.last4) one.name = name;
                 // The row may grow, and a press further down must not miss for it.
                 await kit.released();
                 show();
-                parent.drawWays();
                 readAgain();
               },
               back: () => $(`[data-way="${keyOf(way)}"] button.pencil`, list),
@@ -479,34 +473,79 @@
       );
     }
 
+    // A card that is another member's is asked about first, as what it paid for goes with it.
+    function askToMove(way, from, to, act) {
+      const card = isCard(way);
+      budget.ask({
+        heading: `Move ${card ? way.last4 : nameOf(way).toLowerCase()} to ${to.id === view.page.me ? 'you' : to.name}?`,
+        body: card ? 'Its purchases move too.' : 'What they paid for moves too.',
+        yes: card ? 'Move it' : 'Move them',
+        no: `Keep ${card ? 'it' : 'them'} ${from}’s`,
+        plain: true,
+        act,
+      });
+    }
+
     function row(way, wanted) {
-      const other = rules.instead(way);
       const key = keyOf(way);
-      const isOn = draft.owners.get(key) === who.id;
+      const person = () => personOf(way.person);
+      const other = isTheirs(way) ? instead(p, way, who) : person();
       // The row holds the pencil too, so the box says which part of it names it.
       const about = `way-${key}`;
-      const input = h('input', { type: 'checkbox', checked: isOn, disabled: !other, 'aria-labelledby': about });
-      const card = h('span.holder', mini(way, isOn ? who : other));
-      input.addEventListener('change', () => {
-        const owner = input.checked ? who : other;
-        draft.owners.set(key, owner.id);
-        card.replaceChildren(mini(way, owner));
+      const input = other && h('input', { type: 'checkbox', checked: isTheirs(way), 'aria-labelledby': about });
+      const card = h('span.holder', mini(way, person()));
+      const found = wanted && way.shops?.find((shop) => plain(shop).includes(wanted));
+      const used = way.lastUsed ? capital(lastDay(way.lastUsed)) : way.older ? 'Used before tracking began' : 'Not used yet';
+      const detail = h('span.hint');
+      const sayWhose = () => {
+        const owner = person();
+        const theirs = owner.id !== who.id && !owner.admin && `${owner.name}’s`;
+        detail.replaceChildren(...[theirs && h('b.whose', theirs), way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used].flat().filter(Boolean));
+      };
+      sayWhose();
+      // Settings may have been read again since the row was drawn, so what becomes of a way goes into every entry of it.
+      const entries = () => [way, ...house.ways, ...p.added].filter((one) => keyOf(one) === key);
+      const set = (what) => entries().forEach((one) => Object.assign(one, what));
+      function put(id) {
+        set({ person: id });
+        // A row drawn over since is not the one on screen.
+        if (!input.isConnected) return draw();
+        input.checked = isTheirs(way);
+        card.replaceChildren(mini(way, personOf(id)));
+        sayWhose();
+      }
+      // agreed: the person has said yes to taking it from another member.
+      async function give(owner, agreed) {
+        set({ kept: entries().find((one) => one.kept !== undefined)?.kept ?? way.person });
+        const last = newest(key);
+        put(owner.id);
         move(
           card,
           [{ transform: 'none' }, { transform: 'scale(1.08) rotate(-2deg)', offset: 0.3 }, { transform: 'none' }],
           { duration: 450 },
         );
-        total();
-        parent.drawWays();
-        parent.changed();
+        try {
+          await saveOf(who, { pays: [{ kind: way.kind, last4: way.last4, person: owner.id }], ...(agreed && { move: true }) });
+          set({ kept: owner.id });
+        } catch (failure) {
+          if (!last()) return;
+          if (failure.code !== 'card-taken') return put(way.kept);
+          const { holder } = failure.problem;
+          set({ kept: house.people.find((one) => one.name === holder)?.id ?? way.kept });
+          put(way.kept);
+          const named = isCard(way) ? words(failure) : `${nameOf(way)} ${way.kind === 'other' ? 'is' : 'are'} ${holder}’s.`;
+          if (top() !== p) return toast(`Not saved. ${named}`);
+          askToMove(way, holder, owner, async () => void give(owner, true));
+        }
+      }
+      input?.addEventListener('change', () => {
+        const owner = person();
+        const to = input.checked ? who : instead(p, way, who);
+        // From the admin, and back to the admin, nothing is asked.
+        if (owner.admin || (!input.checked && to.admin)) return give(to);
+        input.checked = !input.checked;
+        askToMove(way, owner.name, to, async () => void give(to, true));
       });
-      const found = wanted && way.shops?.find((shop) => plain(shop).includes(wanted));
-      const owner = way.older && house.people.find((one) => one.id === way.person);
-      const used = way.lastUsed
-        ? capital(lastDay(way.lastUsed))
-        : way.older
-          ? `Used before tracking began${owner && owner.id !== who.id ? `. It is ${owner.name}’s and will move to ${who.name}` : ''}`
-          : 'Not used yet';
       const name = h('b');
       const bankName = h('span.hint');
       const rename = isCard(way) && pencil(way, name, show);
@@ -523,17 +562,14 @@
         'span.t',
         { id: about },
         name,
-        h(
-          'span.hint',
-          way.lastShop ? [`${used}, `, marked(way.lastShop, wanted)] : used,
-        ),
+        detail,
         found && found !== way.lastShop && h('span.hint', ['Also used at ', marked(found, wanted)]),
       );
       show();
       // A press that began on the pencil or in the field and ended elsewhere on the row is no tick.
       let from = null;
       return h(
-        `label.way.plain${other ? '' : '.off'}`,
+        `${input ? 'label' : 'div'}.way.plain${input ? '' : '.fixed'}`,
         {
           'data-way': key,
           onpointerdown: (e) => (from = e.target.closest('button.pencil, .titleedit')),
@@ -544,13 +580,13 @@
         card,
         text,
         rename,
-        h('span.tickbox.square', icons.tick()),
+        input && h('span.tickbox.square', icons.tick()),
       );
     }
 
     function draw() {
       const wanted = plain(search.value.trim());
-      const all = rules.ways().sort(recent);
+      const all = ways().sort(recent);
       const shown = wanted
         ? all.filter(
             (way) =>
@@ -562,7 +598,7 @@
       // A row with a name half typed or not saved stays as it is, whatever is searched for.
       const editing = new Map(
         $$('.titleedit', list).map((field) => {
-          const held = field.closest('label.way');
+          const held = field.closest('.way');
           return [held.dataset.way, held];
         }),
       );
@@ -584,15 +620,26 @@
         ...(wanted
           ? [matching(), group('', held)]
           : [
-              group('Ticked', cards.filter(on)),
+              group(who.admin && others.length > 1 ? 'Yours' : 'Ticked', [...cards.filter(on), ...shown.filter((way) => !isCard(way) && on(way))]),
+              toGive(),
               group('Used most recently', cards.filter((way) => !on(way))),
-              group('', shown.filter((way) => !isCard(way))),
+              group('', shown.filter((way) => !isCard(way) && !on(way))),
             ]
         )
           .flat(2)
           .filter(Boolean),
       );
     }
+
+    // What nobody has ticked is the admin's, so with several others it can only be taken on their pages.
+    const toGive = () =>
+      who.admin &&
+      others.length > 1 &&
+      others.map((one) => {
+        const go = goRow('cards', one.id, face(one), `Give a card to ${one.name}`, []);
+        go.classList.add('give');
+        return go;
+      });
 
     // A card can be given before it has ever been used.
     function newCard() {
@@ -616,15 +663,15 @@
           lastUsed: '',
           lastShop: '',
           shops: [],
-          person: before?.person || rules.admin,
+          person: before?.person || house.people.find((one) => one.admin).id,
           older: Boolean(before),
         };
         digits.value = '';
         let there = $(`[data-way="${keyOf(way)}"]`, list);
         if (!there) {
-          if (!rules.ways().some((one) => keyOf(one) === keyOf(way))) {
-            draft.owners.set(keyOf(way), way.person);
-            draft.added.push(way);
+          if (!ways().some((one) => keyOf(one) === keyOf(way))) {
+            p.was.set(keyOf(way), way.person);
+            p.added.push(way);
           }
           // A search may hide it: the whole list shows, so that its tick can be seen.
           search.value = '';
@@ -647,49 +694,47 @@
     }
 
     draw();
-    total();
     const older = house.olderWays?.length || 0;
-    return page(
-      `${parent.name === 'profile' ? 'Your' : `${who.name}’s`} cards`,
-      [
-        h('.searchbox', search, SEARCH()),
-        list,
-        !who.admin && newCard(),
-        older > 0 &&
-          house.trackFrom &&
-          h(
-            '.note',
-            `${older} older ${older === 1 ? 'card is' : 'cards are'} not listed: nobody used ${older === 1 ? 'it' : 'them'} since ${longDay(house.trackFrom)}, when tracking starts.`,
-          ),
-        h('.foot', done),
-      ],
-      null,
-      parent.name === 'profile' ? 'Your profile' : who.name,
-    );
+    return page(whoseCards(who), [
+      h('.searchbox', search, SEARCH()),
+      list,
+      !who.admin && newCard(),
+      older > 0 &&
+        house.trackFrom &&
+        h('p.hint.after', `${older} older ${older === 1 ? 'card' : 'cards'}, unused since ${longDay(house.trackFrom)}, ${older === 1 ? 'is' : 'are'} not listed.`),
+    ]);
   }
 
-  // The cards of the person signed in, under their accounts. Only the admin can choose them.
-  function cardsRow(p, who) {
-    const hint = h('span.hint');
-    const drawn = h('span.cards-tile');
-    p.drawWays = () => {
-      const mine = (p.rules ? p.rules.ways().filter(p.rules.ticked) : ownedBy(who.id)).sort(recent);
-      const cards = mine.filter(isCard);
-      const others = p.rules ? [] : mine.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase());
-      const ending = cards.length && cardsSaid(cards, () => 'Ending');
-      hint.textContent = capital([ending, ...others].filter(Boolean).join(', ')) || 'No cards yet';
-      drawn.replaceChildren(...(cards.length ? cards.slice(0, 2) : [{ kind: 'card' }]).map((way) => mini(way, who)));
-    };
-    p.drawWays();
-    const parts = [drawn, h('span.t', h('b', 'Cards'), hint)];
-    if (!p.rules) return h('.row', parts);
-    return h(
-      'button.row',
-      { type: 'button', 'data-go': `cards/${who.id}`, onclick: () => push('cards', who.id) },
-      parts,
-      icons.arrow(),
+  const cardsHint = (mine) => {
+    const cards = mine.filter(isCard);
+    const rest = mine.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase());
+    return capital([cards.length && cardsSaid(cards, () => 'Ending'), ...rest].filter(Boolean).join(', ')) || 'No cards yet';
+  };
+  // The first two cards, one over the other.
+  const pile = (mine, who) => {
+    const cards = mine.filter(isCard);
+    return h('span.cards-tile', (cards.length ? cards.slice(0, 2) : [{ kind: 'card' }]).map((way) => mini(way, who)));
+  };
+
+  // One's own cards, as the last line of Accounts.
+  budget.cardsLine = () => {
+    const name = h('small', '\u00a0');
+    const line = h(
+      'button.reg',
+      { type: 'button', 'data-go': 'cards/', onclick: () => budget.push('cards') },
+      h('span.cards-tile'),
+      h('span.reg-text', h('span.reg-name', 'Your cards'), name),
     );
-  }
+    const show = () => {
+      const who = personOf(view.page.me);
+      const mine = ownedBy(who.id).sort(recent);
+      name.textContent = cardsHint(mine);
+      line.firstChild.replaceWith(pile(mine, who));
+    };
+    if (house) show();
+    askHouse().then(show, () => {});
+    return line;
+  };
 
   // ---- one person
 
@@ -710,6 +755,7 @@
               vars(box, { '--i': i });
               onpick(value);
             },
+            'data-go': `${name}/${value}`,
           }),
           h('span', label),
           !across && icons.tick(),
@@ -720,8 +766,7 @@
   }
 
   function faceParts(p, who) {
-    const { draft } = p;
-    const picture = draft.picture === undefined ? who.picture : draft.picture?.address;
+    const picture = p.picture === undefined ? who.picture : p.picture?.address;
     const file = h('input', {
       type: 'file',
       accept: 'image/*',
@@ -740,8 +785,7 @@
         h('span.halo'),
         h('span.cam', icons.camera()),
       ),
-      picture &&
-        h('button.quiet', { type: 'button', onclick: () => newFace(p, who, null) }, 'Remove picture'),
+      picture && h('button.quiet', { type: 'button', onclick: () => dropFace(p, who) }, 'Remove picture'),
       file,
     ];
   }
@@ -751,25 +795,43 @@
     if (!file) return;
     try {
       const blob = await shrink(file);
-      newFace(p, who, { blob, address: URL.createObjectURL(blob) });
+      const picture = { address: URL.createObjectURL(blob) };
+      newFace(p, who, picture);
+      const last = newest(`picture/${who.id}`);
+      save(() => api('PUT', `/api/people/${who.id}/picture`, blob)).then(
+        () => (p.keptPicture = picture),
+        () => last() && newFace(p, who, p.keptPicture),
+      );
     } catch (failure) {
       toast(words(failure));
     } finally {
       input.value = '';
     }
   }
+  const dropFace = (p, who) =>
+    budget.ask({
+      heading: who.id === view.page.me ? 'Remove your picture?' : `Remove ${who.name}’s picture?`,
+      yes: 'Remove picture',
+      no: 'Keep it',
+      act: async () => {
+        newest(`picture/${who.id}`);
+        // The question says what went wrong itself.
+        await save(() => api('DELETE', `/api/people/${who.id}/picture`), true);
+        p.keptPicture = null;
+        newFace(p, who, null);
+      },
+    });
 
   function dropPicture(p) {
-    if (p.draft?.picture) URL.revokeObjectURL(p.draft.picture.address);
+    if (p.picture) URL.revokeObjectURL(p.picture.address);
   }
 
+  // The new picture over the old one, which fades. undefined is the one the server has.
   function newFace(p, who, picture) {
     const box = $('.pic', p.el);
     const hadFocus = box.contains(document.activeElement);
     const was = $('.av', box);
-    dropPicture(p);
-    // Removing a picture that was never saved leaves things as they were.
-    p.draft.picture = picture || (who.picture ? null : undefined);
+    p.picture = picture;
     box.replaceChildren(...faceParts(p, who).filter(Boolean));
     const button = $('.face', box);
     const now = $('.av', button);
@@ -792,15 +854,10 @@
           { opacity: 0.9, transform: 'scale(1)' },
           { opacity: 0, transform: 'scale(1.45)' },
         ],
-        {
-          duration: 800,
-          easing: 'ease-out',
-          delay: 120,
-        },
+        { duration: 800, easing: 'ease-out', delay: 120 },
       );
     }
     if (hadFocus) button.focus({ preventScroll: true });
-    p.changed();
   }
 
   const accountCode = () => house.accountCurrency?.code || house.budget?.currency.code || '';
@@ -809,7 +866,6 @@
 
   // What a person sees amounts in. The account's own currency is first, and always there to go back to.
   function currencyField(who, onpick) {
-    const self = !!onpick;
     const account = accountCode();
     const codes = [...new Set([account, ...OWN])].filter(Boolean);
     const named = new Intl.DisplayNames(['en-IE'], { type: 'currency' });
@@ -834,17 +890,18 @@
         );
       }),
     );
-    const note = h('.note', { 'aria-live': 'polite' });
-    const plural = (code) =>
-      new Intl.NumberFormat('en-IE', { style: 'currency', currency: code, currencyDisplay: 'name' })
-        .formatToParts(2)
-        .find((part) => part.type === 'currency').value;
+    const note = h('p.hint.rate', { 'aria-live': 'polite' });
     const paint = () => {
       const chosen = list.querySelector(':checked')?.value;
       note.hidden = !account || !chosen || chosen === account;
       if (note.hidden) return;
-      const line = self && (house.rate || view.page.rate);
-      const rate = line?.to.code === chosen && !line.why && line.rate;
+      const line = who.id === view.page.me && (house.rate || view.page.rate);
+      const known = line?.to.code === chosen && line;
+      const rate = !known.why && known.rate;
+      const many = (code) =>
+        new Intl.NumberFormat('en-IE', { style: 'currency', currency: code, currencyDisplay: 'name' })
+          .formatToParts(2)
+          .find((part) => part.type === 'currency').value;
       const one = (code, n) =>
         new Intl.NumberFormat('en-IE', {
           style: 'currency',
@@ -853,7 +910,12 @@
           maximumFractionDigits: n >= 100 ? 0 : 2,
           minimumFractionDigits: n >= 100 ? 0 : 2,
         }).format(n);
-      note.textContent = `Translated from ${plural(account)} at the day’s rate. ${self ? 'Only you see' : `Only ${who.name} sees`} it this way.${rate ? ` ${one(account, 1).replace(/\.00$/, '')} is ${one(chosen, rate)} today.` : ''}`;
+      note.textContent = known.why
+        ? `No rate for ${many(chosen)} yet, so amounts stay in ${many(account)}`
+        : rate
+          ? `${one(account, 1).replace(/\.00$/, '')} is ${one(chosen, rate)} today`
+          : '';
+      note.hidden = !note.textContent;
     };
     const show = (code) => {
       for (const input of list.querySelectorAll('input')) input.checked = input.value === code;
@@ -861,137 +923,151 @@
     };
     list.addEventListener('change', (e) => {
       paint();
-      onpick?.(e.target.value, show);
+      onpick(e.target.value, show);
     });
     paint();
-    return h('.field', h('b', 'Show amounts in'), list, note);
+    return h('.field.plain', h('h2.sec', 'Show amounts in'), list, note);
   }
 
-  // A currency picked on one's own profile is saved at once, so that every page is in it. Quick picks are
-  // saved in turn, and the pages read again after the last.
-  function pickCurrency(p, who, code, show) {
-    p.picking = (p.picking || 0) + 1;
-    p.dimTotal();
-    p.picked = (p.picked || Promise.resolve()).then(async () => {
-      try {
-        const currency = code === accountCode() ? '' : code;
-        await api('PATCH', `/api/people/${who.id}`, { currency });
-        who.currency = currency;
-        house.rate = null;
-        forgetHouse();
-      } catch (failure) {
-        toast(`Not saved. ${words(failure)}`);
-      }
-      if (--p.picking) return;
-      show(who.currency || accountCode());
-      p.again();
-      budget.reread();
-    });
+  function pickCurrency(who, code, show) {
+    const currency = code === accountCode() ? '' : code;
+    const last = newest(`currency/${who.id}`);
+    saveOf(who, { currency }).catch(() => last() && show((personOf(who.id) || who).currency || accountCode()));
   }
+
+  // One line of a person that is changed where it stands. what is what the keyboard is for; check gives what is
+  // wrong with what was typed, or nothing.
+  function editRow({ title, value, label, what, check, aside, save: send }) {
+    const holder = h('span.hint.value', value);
+    const pencil = h(
+      'button.pencil',
+      {
+        type: 'button',
+        'data-go': `edit/${title}`,
+        'aria-label': label,
+        onclick: () => {
+          // The field takes this text's place and gives it back, so a new value is written into it.
+          const text = holder.firstChild;
+          kit.editInPlace({
+            holder,
+            value: text.textContent,
+            own: '',
+            label: title,
+            what,
+            check,
+            aside,
+            save: async (typed) => {
+              text.textContent = await send(typed);
+            },
+            back: () => $(`[data-go="edit/${title}"]`, top()?.el),
+          });
+        },
+      },
+      icons.pencil(),
+    );
+    return h('.row.edit', h('span.t', h('b', title), holder), pencil);
+  }
+  // At least one character that can be seen.
+  const seen = (text) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text);
 
   // self: the profile of the person signed in. Otherwise the admin's page about someone, from Settings.
   function person(p, who, self) {
-    const isAdmin = me().admin;
+    if (!who) return page('Settings', h('.none', h('h3', 'They are no longer here')));
     const canMove = !self && !who.admin;
-    p.who = who;
-    p.draft = { picture: undefined, owners: new Map(), added: [] };
-    if (isAdmin) p.rules = owning(p, who);
-    const name = h('input', {
-      type: 'text',
-      id: 'name',
-      name: 'name',
-      maxlength: 30,
-      autocomplete: 'off',
-      value: who.name,
-    });
-    const email = h('input', {
-      type: 'email',
-      name: 'email',
-      value: who.email,
-      autocomplete: 'off',
-      autocapitalize: 'off',
-      spellcheck: 'false',
-    });
-
-    // Only what differs from what the server has.
-    const change = () => {
-      const all = {};
-      if (name.value.trim() !== who.name) all.name = name.value.trim();
-      if (canMove && email.value.trim().toLowerCase() !== who.email) all.email = email.value.trim();
-      const lookBack = form.elements.lookBack?.value;
-      if (lookBack && lookBack !== who.lookBack) all.lookBack = lookBack;
-      const money = !self && form.elements.currency?.value;
-      if (money && money !== (who.currency || accountCode())) all.currency = money === accountCode() ? '' : money;
-      const pays = (isAdmin ? [...house.ways, ...p.draft.added] : [])
-        .filter((way) => p.draft.owners.has(keyOf(way)) && p.draft.owners.get(keyOf(way)) !== way.person)
-        .map((way) => ({ kind: way.kind, last4: way.last4, person: p.draft.owners.get(keyOf(way)) }));
-      if (pays.length) all.pays = pays;
-      return all;
+    const mine = ownedBy(who.id).sort(recent);
+    const keep = (field, read = (typed) => typed) => async (typed) => {
+      const value = read(typed);
+      await saveOf(who, { [field]: value });
+      await kit.released();
+      // Drawn again for the new value, unless another line is being typed in, which would be lost.
+      if ($$('.titleedit', p.el).length < 2) redraw(p);
+      return value;
     };
-    const act = saveButton();
-    p.changed = () => marks(form, act, p.draft.picture !== undefined || Object.keys(change()).length > 0);
-
-    const form = saving(p, act, {
-      check: () => {
-        if (!name.value.trim()) shake(name);
-        return !!name.value.trim();
-      },
-      save: async () => {
-        const all = change();
-        if (Object.keys(all).length) {
-          await api('PATCH', `/api/people/${who.id}`, all);
-          // If the picture fails now, only the picture is left to save.
-          for (const way of all.pays || []) {
-            const known = [...house.ways, ...p.draft.added].find((one) => keyOf(one) === keyOf(way));
-            known.person = way.person;
-          }
-          delete all.pays;
-          Object.assign(who, all, all.email && { email: all.email.toLowerCase() });
-        }
-        const { picture } = p.draft;
-        const path = `/api/people/${who.id}/picture`;
-        if (picture) await api('PUT', path, picture.blob);
-        else if (picture === null) await api('DELETE', path);
-      },
-    });
-    form.append(
-      ...[
-        h('.row', h('label.t', { for: 'name' }, h('b', 'Name')), name),
-        canMove &&
-          kit.field('Email address', email, 'A new address must be allowed in Cloudflare Access too'),
-        !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
-        self && currencyField(who, (code, show) => pickCurrency(p, who, code, show)),
-        goRow('zone', who.id, null, 'Time zone', [zoneHint(who)]),
-        !self && waysField(p, who),
-        !self &&
-          h(
-            '.field',
-            h('b', 'Can look back'),
-            h('span.hint', periodOf(length()).hidden),
-            segments('lookBack', lookBacks(length()), who.lookBack, p.changed, 'Can look back'),
-          ),
-        !self && currencyField(who),
-      ]
-        .flat(2)
-        .filter(Boolean),
-    );
-    return page(
-      self ? 'Your profile' : who.name,
-      [
-        h('.pic', faceParts(p, who)),
-        self && h('.holds', budget.accountsRow(p), cardsRow(p, who)),
-        form,
-        self && budget.alerts?.(),
-        canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
-      ],
-      act,
-    );
+    const cards = goRow('cards', who.id, null, 'Cards', [cardsHint(mine)]);
+    cards.lastChild.before(pile(mine, who));
+    const rows = [
+      editRow({
+        title: 'Name',
+        value: who.name,
+        label: self ? 'Change your name' : `Change ${who.name}’s name`,
+        what: { maxlength: 30 },
+        check: (typed) => !seen(typed) && words(new kit.Failure('bad-request', 'name')),
+        save: keep('name'),
+      }),
+      canMove &&
+        editRow({
+          title: 'Email address',
+          value: who.email,
+          label: `Change ${who.name}’s email address`,
+          what: { type: 'email', maxlength: 254, autocapitalize: 'off', spellcheck: 'false' },
+          check: (typed) => !/^\S+@\S+\.\S+$/.test(typed) && words(new kit.Failure('bad-request', 'email')),
+          aside: 'Allow it in Cloudflare Access too',
+          save: keep('email', (typed) => typed.toLowerCase()),
+        }),
+      !self && who.admin && h('.row', h('span.t', h('b', 'Email address'), h('span.hint.any', who.email))),
+      !self && cards,
+      goRow('zone', who.id, null, 'Time zone', [zoneHint(who)]),
+    ];
+    const looks = lookBacks(length());
+    const lookBack =
+      !self &&
+      segments(
+        'lookBack',
+        looks,
+        who.lookBack,
+        (value) => {
+          const last = newest(`lookBack/${who.id}`);
+          saveOf(who, { lookBack: value }).catch(() => {
+            if (!last()) return;
+            const at = looks.findIndex(([key]) => key === (personOf(who.id) || who).lookBack);
+            $$('input', lookBack)[at].checked = true;
+            vars(lookBack, { '--i': at });
+          });
+        },
+        'Can look back',
+      );
+    // Kept over a redraw, as it asks the browser how things stand.
+    if (self) p.alerts ??= budget.alerts?.();
+    return page(self ? 'Your profile' : who.name, [
+      h('.pic', faceParts(p, who)),
+      h('div', rows),
+      lookBack && h('.field.plain', h('h2.sec', 'Can look back'), lookBack),
+      currencyField(who, (code, show) => pickCurrency(who, code, show)),
+      self && p.alerts,
+      canMove && h('button.quiet.leave', { onclick: () => remove(who) }, `Remove ${who.name}`),
+    ]);
   }
 
+  // Only what goes with this person: their cards and accounts are known here, and what is private to them is not.
   function remove(who) {
+    const ways = ownedBy(who.id);
+    const older = (house.olderWays || []).filter((way) => way.person === who.id);
+    const cards = [...ways.filter(isCard).sort(recent), ...older];
+    const held = [
+      cards.length > 0 && cardsSaid(cards, (n) => (n > 1 ? 'Cards' : 'Card')),
+      ...ways.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase()),
+    ].filter(Boolean);
+    const one = held.length === 1 && (cards.length === 1 || held[0] === 'everything else');
+    // One that a renewal left out loses what was written on it, as one that does not count.
+    const accounts = house.banks
+      .flatMap((bank) => [...bank.accounts, ...(bank.gone || []).map((account) => ({ ...account, counts: false }))])
+      .filter((account) => account.owner === who.id);
+    const lines = [
+      [icons.calendar(), 'Their plan and what they keep by hand are deleted'],
+      held.length > 0 && [icons.check(), `${capital(both(held))} ${one ? 'becomes' : 'become'} yours`],
+      ...[true, false].map((counts) => {
+        const some = accounts.filter((account) => account.counts === counts);
+        const [come, their] = some.length > 1 ? [`${some.length} accounts come`, 'their'] : ['An account comes', 'its'];
+        return some.length > 0 && [
+          icons.between(),
+          `${come} back to you${counts ? '' : `, without ${their} notes, receipts and categories`}`,
+          both(some.map((account) => account.name)),
+        ];
+      }),
+    ];
     budget.ask({
       heading: `Remove ${who.name}?`,
-      body: `${who.name} can’t open this page any more, and what they paid with becomes yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.`,
+      body: h('ul.losses', lines.filter(Boolean).map(([icon, text, names]) => h('li', icon, h('span', text, names && h('span.hint.any', names))))),
       yes: `Remove ${who.name}`,
       no: `Keep ${who.name}`,
       act: async () => {
@@ -1123,7 +1199,7 @@
     const another = goRow('connect', null, h('span.av.plus', icons.plus()), 'Connect another bank', []);
     another.classList.add('add');
     return page('Settings', [
-      h('h2.sec.one', 'Budget'),
+      h('h2.sec', 'Budget'),
       h(
         'div',
         goRow('budgets', null, null, current && current.amount !== null ? entryTitle(current) : budgetTitle(), [
@@ -1147,7 +1223,7 @@
         'div',
         people.map((who) =>
           goRow('person', who.id, face(who), who.name, [
-            who.admin && people.length > 1 ? 'Everything nobody else has ticked' : waysOf(who.id),
+            who.admin && people.length > 1 ? 'Every other card' : waysOf(who.id),
             canSee(who.lookBack),
           ]),
         ),
@@ -1166,19 +1242,6 @@
 
   const place_ = (zone) => zone.replaceAll('_', ' ');
   const zoneHint = (who) => (who.timeZone ? place_(who.timeZone) : `Automatic (${place_(kit.browserZone())})`);
-
-  // A page with one list to pick from.
-  function pickPage(p, { title, hint, name, items, chosen, above, save }) {
-    const formId = `save-${p.name}-${p.id ?? ''}`;
-    const act = saveButton('Save', formId);
-    const form = saving(p, act, {
-      id: formId,
-      save: () => save(form.elements[name].value),
-    });
-    p.changed = () => marks(form, act, form.elements[name].value !== chosen);
-    form.append(...[above, choices(name, items, chosen)].filter(Boolean));
-    return page(title, [h('p.hint.under', hint), form], act);
-  }
 
   // ---- when tracking starts
 
@@ -1708,7 +1771,7 @@
     );
     swap(true);
     if (isNew || isChanged()) p.changed();
-    return page(isNew ? 'New budget' : entryTitle(entry), [form, !isNew && h('div', remove)], act);
+    return page(isNew ? 'New budget' : 'Budget', [form, !isNew && h('div', remove)], act);
   }
 
   function removeBudget(entry, button) {
@@ -2067,7 +2130,7 @@
   }
 
   function zone(p) {
-    const who = house.people.find((one) => one.id === Number(p.id));
+    const who = personOf(p.id);
     const now = who.timeZone || '';
     const auto = kit.browserZone();
     const zones = kit.timeZones(now).filter(Boolean);
@@ -2083,28 +2146,55 @@
       },
       onkeydown: (e) => e.key === 'Enter' && e.preventDefault(),
     });
-    return pickPage(p, {
-      title: 'Time zone',
-      hint: periodOf(length()).begins,
-      name: 'timeZone',
-      chosen: now,
-      items: [
+    const list = choices(
+      'timeZone',
+      [
         { value: '', title: `Automatic (${place_(auto)})`, hint: 'Follows the time zone of the device you use' },
-        ...zones.map((one) => ({ value: one, title: place_(one) })),
-      ],
-      above: search,
-      save: (value) => api('PATCH', `/api/people/${who.id}`, { timeZone: value }),
+        // The one chosen is at hand, not in the middle of four hundred.
+        ...(now ? [now] : []),
+        ...zones.filter((one) => one !== now),
+      ].map((one) => (typeof one === 'string' ? { value: one, title: place_(one) } : one)),
+      now,
+    );
+    list.addEventListener('change', (e) => {
+      const last = newest(`timeZone/${who.id}`);
+      saveOf(who, { timeZone: e.target.value }).catch(() => {
+        if (!last()) return;
+        const kept = (personOf(who.id) || who).timeZone || '';
+        $$('input', list).find((input) => input.value === kept).checked = true;
+      });
     });
+    return page('Time zone', [h('p.hint.under', periodOf(length()).begins), search, list]);
   }
 
   function add(p) {
+    let agreed = '';
     const form = kit.personForm(async (body) => {
+      const way = [...house.ways, ...(house.olderWays || [])].find((one) => isCardLike(one) && one.last4 === body.last4);
+      const owner = way && personOf(way.person);
+      const ask = (holder) => {
+        budget.ask({
+          heading: `Move ${body.last4} to ${body.name}?`,
+          body: 'Its purchases move too.',
+          yes: 'Move it',
+          no: `Keep it ${holder}’s`,
+          plain: true,
+          act: async () => {
+            agreed = body.last4;
+            form.requestSubmit();
+          },
+        });
+        throw Object.assign(new Error(), { quiet: true });
+      };
+      const move = agreed !== '' && agreed === body.last4;
+      if (owner && !owner.admin && !move) ask(owner.name);
       p.isSaving = Date.now();
       try {
-        await api('POST', '/api/people', body);
+        await api('POST', '/api/people', { ...body, ...(move && { move }) });
       } catch (failure) {
         budget.saveFailed();
-        throw failure;
+        if (failure.code !== 'card-taken') throw failure;
+        ask(failure.problem.holder);
       } finally {
         p.isSaving = false;
       }
@@ -2115,16 +2205,9 @@
 
   const VIEWS = {
     profile: (p) =>
-      person(
-        p,
-        house.people.find((one) => one.id === view.page.me),
-        true,
-      ),
+      person(p, personOf(view.page.me), true),
     person: (p) =>
-      person(
-        p,
-        house.people.find((one) => one.id === p.id),
-      ),
+      person(p, personOf(p.id)),
     settings,
     budgets: budgetsPage,
     budget: budgetPage,
@@ -2137,5 +2220,5 @@
   };
 
   Object.assign(budget, { stack, push, pop, leave, place, askHouse, forgetHouse, screen, register, views: VIEWS });
-  Object.assign(budget, { page, saveButton, marks, saving, goRow, segments });
+  Object.assign(budget, { bar, page, saveButton, marks, saving, goRow, segments });
 }

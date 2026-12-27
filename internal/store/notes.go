@@ -8,7 +8,6 @@ import (
 	"math/big"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/receipt"
@@ -218,13 +217,7 @@ const maxReceiptName = 80
 
 // receiptName is the name kept: it goes on the page and into the name of a download.
 func receiptName(name, kind string) string {
-	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		// The joiners are format characters too, but emoji and some scripts are written with them.
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
-			return -1
-		}
-		return r
-	}, name))
+	name = strings.TrimSpace(model.Unformatted(name))
 	if n := len(name) - len(".pdf"); kind == receipt.KindPDF && n >= 0 && strings.EqualFold(name[n:], ".pdf") {
 		name = name[:n]
 	}
@@ -232,17 +225,12 @@ func receiptName(name, kind string) string {
 		name = string(runes[:maxReceiptName])
 	}
 	switch name = strings.TrimSpace(name); {
-	case strings.ContainsFunc(name, seen):
+	case strings.ContainsFunc(name, model.Seen):
 		return name
 	case kind == receipt.KindPhoto:
 		return "Photo"
 	}
 	return "Receipt"
-}
-
-// seen says whether a character shows by itself.
-func seen(r rune) bool {
-	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Mn, r)
 }
 
 // dropSameFiles removes the later of any two same files, for a purchase that two have become. No cap holds here:
