@@ -12,7 +12,7 @@ import (
 )
 
 func (t *tools) regularReads(s *sdk.Server) {
-	read(s, "list_regular_payments", "The regular payments found in the spending: each with its stream id, name, cadence (weekly or monthly), day (the weekday, or the day of the month), next expected date, usual amount, flag (up or down with previous, the price before; stopped when not seen when due), directDebit and leftOut. Split into coming (still to come this period, with their total), later, and stopped, with free: what is free to spend once the coming ones are paid, which is what is left of the budget and the extra less their total, below 0 by what is short, or null when there is no budget. Left-out payments are listed but in no total.", t.regular)
+	read(s, "list_regular_payments", "The regular payments found in the spending: each with its stream id, name, cadence (weekly or monthly), day (the weekday, or the day of the month), next expected date, usual amount, flag (up or down with previous, the price before; stopped when not seen when due), directDebit and leftOut. Split into coming (still to come this period, with their total), later, and stopped, with free: what is free to spend once the coming ones are paid, which is what is left of the budget and the extra less their total, below 0 by what is short, also with no budget or one not yet arrived, and null while there is no balance. Left-out payments are listed but in no total.", t.regular)
 }
 
 type regularPayment struct {
@@ -38,7 +38,7 @@ type regularList struct {
 	Later       []regularPayment `json:"later"`
 	LaterTotal  money            `json:"laterTotal"`
 	Stopped     []regularPayment `json:"stopped"`
-	Free        *money           `json:"free"` // null with no budget
+	Free        *money           `json:"free"` // null with no balance
 }
 
 func (t *tools) regular(ctx context.Context, _ struct{}) (any, string, error) {

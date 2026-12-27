@@ -62,15 +62,15 @@ func free(p model.RegularPage) model.Cents {
 	return *p.Free
 }
 
-func TestWithNoBudgetThereIsNoFreeToSpendFigure(t *testing.T) {
+func TestWithNoBudgetAllOfTheBalanceIsFreeButWhatIsToCome(t *testing.T) {
 	t.Parallel()
 	rows := subscription("StreamBox", "08", 1199, "01", "02", "03", "04")
 	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 100000, rows...)
 	page := h.regular(h.alex)
-	if page.Free != nil || page.Left != nil || len(page.Coming) != 1 {
-		t.Errorf("free %v, left %v, coming %d", page.Free, page.Left, len(page.Coming))
+	if free(page) != 100000-1199 || page.Left != nil || len(page.Coming) != 1 {
+		t.Errorf("free %d, left %v, coming %d", free(page), page.Left, len(page.Coming))
 	}
-	if got := asJSON(t, page); !contains(got, `"free":null`) {
+	if got := asJSON(t, page); !contains(got, `"left":null`) {
 		t.Errorf("sent %s", got)
 	}
 }

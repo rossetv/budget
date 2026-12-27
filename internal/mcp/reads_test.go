@@ -3,6 +3,7 @@ package mcp
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
@@ -69,7 +70,7 @@ func TestARegularPaymentIsListedWithItsStreamCadenceAndNextDay(t *testing.T) {
 	}
 }
 
-func TestWithNoBudgetThereIsNoFreeToSpendToSay(t *testing.T) {
+func TestWithNoBudgetWhatIsFreeToSpendIsSaidToo(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	h.payRent()
@@ -79,7 +80,8 @@ func TestWithNoBudgetThereIsNoFreeToSpendToSay(t *testing.T) {
 	if failed {
 		t.Fatal(said)
 	}
-	if got.Free != nil || strings.Contains(said, "once they are paid") {
+	// 500 less the rent of 850 still to come.
+	if got.Free == nil || got.Free.Amount != "-350.00" || !strings.Contains(said, "short by EUR 350.00 once they are paid") {
 		t.Errorf("free %+v, said %q", got.Free, said)
 	}
 }
@@ -345,5 +347,25 @@ func TestClaudesFreeToSpendCountsTheExtraAndSaysHowMuchIsShort(t *testing.T) {
 				t.Errorf("free %+v, said %q", got.Free, said)
 			}
 		})
+	}
+}
+
+func TestClaudeIsToldWhatIsPendingAtABookedBalance(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	held := shop(bought("2027-05-04", "1111", 1840), "Corner Grocer")
+	held.Status = model.StatusPending
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	h.must(noKeys(h.store.SaveRead(t.Context(), model.Read{Connection: l.Connections[0].ID, At: noon.Add(-time.Minute), Accounts: []model.AccountRead{{
+		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen,
+		Balance: model.Balance{Amount: 50000, Booked: true}, Entries: []model.Entry{held},
+	}}})))
+	var got struct {
+		Pending *money `json:"pending"`
+	}
+	said, failed := call(t, h.claude("alex@example.com"), "get_budget", nil, &got)
+	if failed || got.Pending == nil || got.Pending.Amount != "18.40" || !strings.Contains(said, "EUR 18.40 is still pending") {
+		t.Errorf("pending %+v, said %q", got.Pending, said)
 	}
 }

@@ -602,14 +602,19 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   budget that holds them are worked out again whenever that budget is changed, or saved as it is: so are the
   single days without a budget that an update from before the list leaves, and they become its periods. A run of
   them has no `amount`, whichever transfer is known now.
-- `Now.BudgetLeft`, `Now.Extra` and `Now.Saved` add up to `Balance`. What is left is never more than the balance
-  less what is saved, so Extra is below zero only when the balance is short of it. A period's `Budget` is given
+- `Now.BudgetLeft`, `Now.Extra`, `Now.Saved` and `Now.Pending` add up to `Balance`. `Pending` is the spending still
+  pending on the accounts whose bank gives only a booked balance, which has not yet taken it off; own transfers and
+  money in are no part of it. What is left is never more than the balance less the last two, so Extra is below zero
+  only when the balance is short of them. In another currency each figure is translated on its own and Extra is what
+  the others leave of the balance, or `BudgetLeft` is where there is no Extra. A period's `Budget` is given
   less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole. A budget
   lowered below what a period saved leaves `Saving` as it was, and `Budget` at zero; one removed leaves it too,
   and no `Budget`. What is left goes by the whole budget less `Saving`, so that a refund gives back nothing that
   was saved.
 - `RegularPage.Free`, what is free to spend, is `Now.BudgetLeft` plus `Now.Extra` less `ComingSum`, each in the
-  shown currency: the page's own sum of them. Below zero it is what is short; null with no budget.
+  shown currency: the page's own sum of them. Below zero it is what is short. With no budget, or one awaited, it is
+  the balance less `Saved`, `Pending` and `ComingSum`; null only while there is no balance. `Left` is null with no
+  budget.
 - The update turns the old budget into one `BudgetItem` whose `First` is the day after the last kept period, or
   empty when none was kept. The kept periods stay.
 - `Rules.Plan` is the only place that works out an edit, and `Rules.Outlook` what it would do, which is what

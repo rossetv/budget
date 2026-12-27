@@ -117,7 +117,7 @@ type PeriodSum struct {
 	Saving Cents `json:"saving,omitempty"`
 }
 
-// Now is the state of the balance. BudgetLeft, Extra and Saved always add up to Balance.
+// Now is the state of the balance. BudgetLeft, Extra, Saved and Pending always add up to Balance.
 type Now struct {
 	Balance    Cents `json:"balance"` // of all the accounts in the figures
 	Booked     bool  `json:"booked"`  // a bank gives only the booked balance
@@ -128,6 +128,9 @@ type Now struct {
 	Expected *Expected `json:"expected,omitempty"`
 	// Saved is the money marked for goals.
 	Saved Cents `json:"saved,omitempty"`
+	// Pending is spending still pending at the banks that give only a booked balance, which has not yet taken it
+	// off: it is in Balance and not to spend.
+	Pending Cents `json:"pending,omitempty"`
 	// NextBudget is what can be spent of the next period's budget, only while goals make it differ from this one's.
 	NextBudget *Cents `json:"nextBudget,omitempty"`
 	// GoalsWaiting says that a leftover or a goal Extra could pay for waits. It depends on who is looking.

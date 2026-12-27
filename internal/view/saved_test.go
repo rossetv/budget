@@ -188,3 +188,72 @@ func TestTrendsCountsTheWeeksToComeAtWhatGoalsWillLeave(t *testing.T) {
 		t.Errorf("May has %v over time and %v on the card", line, month.Hero.Budget)
 	}
 }
+
+func TestTheShownPartsOfTheBalanceAddUpToItInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	h := savingHome(t, bought("2027-05-03", "1111", 6000))
+	h.goal(90000, 2503, "2027-05-03", 40007)
+	h.currency(h.alex, "KZT")
+	// Rates enough for the parts, rounded one by one, to miss the balance.
+	for _, rate := range []float64{500.49, 500.91, 501.61, 520} {
+		h.with(fakeRates{"2027-05-04": rate})
+		page := h.period(h.alex, 0).Period
+		now := page.Now
+		if now.BudgetLeft+now.Extra+now.Saved+now.Pending != now.Balance {
+			t.Errorf("at %v: %d+%d+%d+%d is not %d", rate, now.BudgetLeft, now.Extra, now.Saved, now.Pending, now.Balance)
+		}
+		if got, want := free(h.regular(h.alex)), now.BudgetLeft+now.Extra; got != want {
+			t.Errorf("at %v: free %d, the page says %d", rate, got, want)
+		}
+	}
+}
+
+func TestNoExtraIsShownWhereThereIsNoneInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	// The balance is less than what is left of the budget once goals are taken off, so all of it is that.
+	h := savingHome(t)
+	h.read(h.connection(), counted("main", 10007))
+	h.goal(90000, 0, "2027-05-03", 3003)
+	h.currency(h.alex, "KZT")
+	for _, rate := range []float64{500.35, 501.05, 539.27, 539.97} {
+		h.with(fakeRates{"2027-05-04": rate})
+		now := h.period(h.alex, 0).Period.Now
+		if now.Extra != 0 || now.BudgetLeft+now.Saved != now.Balance {
+			t.Errorf("at %v: %+v", rate, now)
+		}
+	}
+}
+
+// A bank that gives only its booked balance has not yet taken off what is pending.
+func TestWhatIsPendingAtABookedBalanceIsNotFreeToSpend(t *testing.T) {
+	t.Parallel()
+	pending := func(e model.Entry) model.Entry { e.Status = model.StatusPending; return e }
+	moneyIn := pending(bought("2027-05-04", "1111", 700))
+	moneyIn.Credit, moneyIn.Card, moneyIn.Kind = true, model.Card{}, model.EntryTransfer
+	for _, c := range []struct {
+		name    string
+		booked  bool
+		pending model.Cents
+	}{
+		{"booked", true, 1840},
+		{"available", false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := savingHome(t)
+			read := counted("main", 100000, pending(bought("2027-05-03", "1111", 1840)), moneyIn)
+			read.Balance.Booked = c.booked
+			h.read(h.connection(), read)
+			now := h.period(h.alex, 0).Period.Now
+			if now.Pending != c.pending || now.BudgetLeft != 20000-1840 || now.Extra != 100000-c.pending-now.BudgetLeft {
+				t.Errorf("%+v", now)
+			}
+			if got := free(h.regular(h.alex)); got != 100000-c.pending {
+				t.Errorf("free %d", got)
+			}
+			if got := h.goals(h.alex).Extra; got != now.Extra {
+				t.Errorf("Goals shows Extra %d, Home %d", got, now.Extra)
+			}
+		})
+	}
+}

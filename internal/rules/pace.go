@@ -27,7 +27,7 @@ func (b Bills) by(day model.Date) model.Cents {
 
 // PaceWith is the current period's pace once its regular payments are known, from the figures Now and Period give.
 func PaceWith(today model.Date, p model.PeriodSum, now model.Now, bills Bills) *model.Pace {
-	now.Balance -= now.Saved // what goals hold is not to spend
+	now.Balance -= now.Saved + now.Pending // neither what goals hold nor what is pending is to spend
 	return paceOf(today, p, now, bills)
 }
 
