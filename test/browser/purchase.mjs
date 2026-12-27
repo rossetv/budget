@@ -586,4 +586,48 @@ export default async function purchase({
     expect(below < 1, `the list reaches ${below} px below the box`);
     await finished(page);
   });
+
+  await alone('the categories of a purchase with none open at their top', async (dev) => {
+    const page = await open(dev.address, { width: 360, height: 640 });
+    await page.settled();
+    await page.run(`for (const d of budget.view.page.period.days) for (const p of d.purchases) Object.assign(p, { category: '', categoryId: 0 })`);
+    await openPurchaseSheet(page, 'Corner Grocer');
+    await openList(page);
+    const [at, more] = await page.run(`(() => {
+      const list = document.querySelector('#sheet .catlist');
+      return [list.scrollTop, list.scrollHeight - list.clientHeight];
+    })()`);
+    expect(more > 0, 'the list is too short to show anything');
+    expect(at === 0, `the list opens ${at} px down`);
+    await finished(page);
+  });
+
+  await alone('Enter in the search picks the exact or the only match, and adds only where none matches', async (dev) => {
+    const first = await up(dev);
+    expect((await ask(first, 'POST', '/api/categories', { name: 'Travel abroad', icon: 'tag' }))[0] < 300, 'the category was not made');
+    await finished(first);
+    const page = await up(dev, 'Corner Grocer');
+    const enter = async (words) => {
+      await setField(page, '#sheet .catpick .search', words);
+      await pause(400);
+      await pressKey(page, 'Enter');
+      await pause(900);
+    };
+    const folded = () => page.run(`document.querySelector('#sheet .catpick').hidden`);
+    const stored = async () => (await named(page, 'Corner Grocer')).category;
+    const before = await stored();
+    await openList(page);
+    await enter('tra');
+    expect(!(await folded()) && (await stored()) === before, 'one of several matches was picked');
+    expect((await value(page, '#sheet input.catname')) === undefined, 'a new category is offered over matches');
+    await enter('travel');
+    expect((await folded()) && (await stored()) === 'Travel', `the exact match was not picked: ${await stored()}`);
+    await openList(page);
+    await enter('groc');
+    expect((await folded()) && (await stored()) === 'Groceries', `the only match was not picked: ${await stored()}`);
+    await openList(page);
+    await enter('Gardening');
+    expect((await value(page, '#sheet input.catname')) === 'Gardening', 'no category is offered where none matches');
+    await finished(page);
+  });
 }

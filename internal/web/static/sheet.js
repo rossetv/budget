@@ -820,12 +820,22 @@
         if (!search.value.trim()) dropNew();
         glide(draw);
       },
+      // Picks the exact match or the only one, and adds only where nothing matches.
       onkeydown: (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        if (!editor) $('.catadd', list)?.click();
+        const wanted = search.value.trim().toLowerCase();
+        const found = wanted ? matching(wanted) : [];
+        const pick = found.find((c) => c.name.toLowerCase() === wanted) || (found.length === 1 && found[0]);
+        if (pick) choose(pick.id);
+        else if (!found.length && !editor) $('.catadd', list)?.click();
       },
     });
+    // The categories this purchase may be given whose names hold the words searched for.
+    const matching = (wanted) =>
+      [...categoriesOf().filter((c) => !!c.income === income), { id: 0, name: 'Uncategorised' }].filter((c) =>
+        c.name.toLowerCase().includes(wanted),
+      );
     const list = h('.ways.catlist', {
       role: 'radiogroup',
       'aria-label': 'Category',
@@ -1200,12 +1210,10 @@
       opened = [];
       const typed = search.value.trim();
       const wanted = typed.toLowerCase();
-      const mine = categoriesOf().filter((c) => !!c.income === income);
-      const rows = mine.filter((c) => c.name.toLowerCase().includes(wanted)).map((c) => categoryRow(c, wanted));
+      const rows = matching(wanted).map((c) =>
+        c.id ? categoryRow(c, wanted) : h('.catrow', option(0, icons.uncat(), c.name, !state.categoryId, wanted)),
+      );
       const adding = drafts.get(newKey());
-      if ('uncategorised'.includes(wanted)) {
-        rows.push(h('.catrow', option(0, icons.uncat(), 'Uncategorised', !state.categoryId, wanted)));
-      }
       const same = categoriesOf().find((c) => c.name.toLowerCase() === wanted);
       if (same && !!same.income !== income) {
         rows.push(h('p.catempty', `“${same.name}” is ${income ? 'a spending' : 'an income'} category.`));
@@ -1250,7 +1258,8 @@
     async function choose(categoryId) {
       if (busy) return;
       dropNew();
-      const inList = list.contains(document.activeElement);
+      // The search is folded away with the list, so focus there goes back to the button too.
+      const inList = picker.contains(document.activeElement);
       busy = true;
       list.setAttribute('aria-busy', 'true');
       $$('input', list).forEach((i) => (i.disabled = true));
@@ -1311,7 +1320,8 @@
 
     // Shows the chosen option in the list alone: scrollIntoView would also move the outer sheet body.
     function reveal() {
-      const on = $('label:has(:checked)', list);
+      // With nothing chosen the list opens at its top, though Uncategorised, at its end, is ticked.
+      const on = state.categoryId && $('label:has(:checked)', list);
       list.scrollTop = 0;
       if (!on) return;
       const box = list.getBoundingClientRect();
