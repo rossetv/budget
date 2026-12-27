@@ -1031,7 +1031,7 @@
     raise(
       [
         h('h2', { id: 'sheet-title' }, heading),
-        h('p.ask', body),
+        body && h('p.ask', body),
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
       ],

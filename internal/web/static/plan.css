@@ -216,6 +216,9 @@ button.plan-tick:active .tickbox {
 button.plan-tick.on path {
   animation: ink 0.35s 0.05s var(--ease) both;
 }
+.deck-fig.plan-figure:empty {
+  margin: 9px 0;
+}
 /* A plan with nothing in it: the card says what was found, and starts from it. */
 .deck-fig .plan-say {
   margin: 0;

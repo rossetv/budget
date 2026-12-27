@@ -265,11 +265,7 @@
       if (gone) options.unshift([GONE, 'The one it has, which you can’t see']);
       options.push(['', 'None: I tick it off myself']);
       const hint =
-        d.account === GONE
-          ? 'The account it went through can’t be seen any more. Pick another, or tick it off yourself.'
-          : d.account
-            ? 'Ticked off when the bank shows it.'
-            : null;
+        d.account === GONE && 'The account it went through can’t be seen any more. Pick another, or tick it off yourself.';
       const pick = (e) => {
         const was = currency();
         // Only a typed figure takes its currency along; what is typed later is in the one the label names.
@@ -500,7 +496,6 @@
     function askToTake(t, x) {
       budget.ask({
         heading: `Take it from ${x.ticks_off}?`,
-        body: `${x.ticks_off} will be unpaid.`,
         yes: `Use it for ${line.name}`,
         no: `Leave it with ${x.ticks_off}`,
         act: async () => {

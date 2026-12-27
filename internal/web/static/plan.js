@@ -331,13 +331,13 @@
       const say = !month.mine
         ? 'There is nothing in it yet'
         : !n
-          ? 'What comes in, what goes out, what’s left'
+          ? null
           : n === 1
             ? '1 payment repeats in your accounts'
             : `${n} payments repeat in your accounts`;
       return {
         head: [h('b', month.mine ? 'No plan yet' : `${nameOf(month.owner)}’s plan`), h('small', whose)],
-        figure: [h('p.plan-say', say)],
+        figure: say ? [h('p.plan-say', say)] : [],
         foot: month.mine ? [h('.plan-starts', n > 0 && found.button('white'), fresh(n ? '.clear' : '.white', n ? 'Start from nothing' : 'Add to your plan'))] : null,
       };
     }
