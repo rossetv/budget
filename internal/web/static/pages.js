@@ -1105,6 +1105,7 @@
       const focused = document.activeElement;
       // The way back stays live, so a save with no answer does not hold the person here.
       const shutOff = (on) => {
+        p.el.firstElementChild.toggleAttribute('data-saving', on);
         for (const part of p.el.firstElementChild.children) part.inert = on && !part.matches('.lead');
       };
       button.disabled = true;

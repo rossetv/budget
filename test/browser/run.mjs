@@ -3119,7 +3119,7 @@ try {
       await goBack();
       await page.settled();
       expect((await page.run(`heading_()`)) === 'Sam’s cards' && !(await sheetOpen(page)), 'leaving did not simply stay on the page');
-      expect(await page.run(`!top_().querySelector('.in[inert], .backto:disabled')`), 'the page stayed busy');
+      expect(await page.run(`!top_().querySelector('.in[inert], .in[data-saving], .backto:disabled')`), 'the page stayed busy');
       for (const wanted of ['zzzz', '']) {
         await type(page, 'input.search', wanted);
         expect((await page.run(`${nameField(digits)}?.value`)) === 'Not kept', `searching “${wanted}” dropped what was typed`);
