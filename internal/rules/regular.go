@@ -16,6 +16,7 @@ const missedBeforeDropped = 3
 
 // Purchase is one payment out that counts as spending, in the currency of its account.
 type Purchase struct {
+	ID          string // the entry's, where the caller needs to tell one in Taken from another
 	Key         string // the merchant, in a form that compares
 	Name        string // as shown
 	Day         model.Date
@@ -66,7 +67,8 @@ func FindRegular(purchases []Purchase, today model.Date, secret []byte) []Regula
 // listed with a later date is paid already. A payment out to one place, of one amount,
 // that comes weekly on one weekday or monthly on one day at least three times is regular. Another amount where the
 // usual one did not come that cycle is the same payment at a new price: on its exact day, or else within the days'
-// allowance when nothing else there since the last payment could be it.
+// allowance, once that is over without the usual one and when nothing else there since the last payment could be it.
+// An excluded purchase is never a new price.
 // Each one's ID is keyed with secret, so that a member cannot try dates against it.
 func FindRegularUntil(purchases []Purchase, today, until model.Date, secret []byte) []Regular {
 	byKey := map[string][]Purchase{}
@@ -123,7 +125,7 @@ func regularsOf(key string, all []Purchase, today model.Date, secret []byte) []R
 	}
 	var streams []found
 	for r, starts := range since {
-		for _, l := range readLines(r, starts, regular, all) {
+		for _, l := range readLines(r, starts, regular, all, today) {
 			g, ok := l.regular(key, r, today)
 			streams = append(streams, found{l, r, g, ok})
 		}
@@ -154,10 +156,11 @@ func cadenceOf(r model.Rhythm) model.Cadence {
 
 // readLines goes through the purchases that fit a rhythm, one cycle at a time. regular are the amounts that come
 // regularly in any rhythm.
-func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[model.Cents]bool, all []Purchase) []*line {
-	bySlot := map[model.Date][]Purchase{}
+func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[model.Cents]bool, all []Purchase, today model.Date) []*line {
+	bySlot := map[model.Date][]*Purchase{}
 	var slots []model.Date
-	for _, p := range all {
+	for i := range all {
+		p := &all[i]
 		if s, ok := slotOf(r, p.Day); ok {
 			if bySlot[s] == nil {
 				slots = append(slots, s)
@@ -169,33 +172,35 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[mo
 	var lines []*line
 	for _, slot := range slots {
 		paid := map[*line]bool{}
-		var left []Purchase
+		var left []*Purchase
 		for _, p := range bySlot[slot] {
 			if l := holding(lines, p.Amount); l != nil {
-				l.pay(slot, p, false)
+				l.pay(slot, *p, false)
 				paid[l] = true
 			} else {
 				left = append(left, p)
 			}
 		}
 		// One on the exact day is the likeliest new price, so it is taken first.
-		slices.SortStableFunc(left, func(a, b Purchase) int { return cmp.Compare(boolInt(a.Day != slot), boolInt(b.Day != slot)) })
+		slices.SortStableFunc(left, func(a, b *Purchase) int { return cmp.Compare(boolInt(a.Day != slot), boolInt(b.Day != slot)) })
 		for _, p := range left {
 			if l := holding(lines, p.Amount); l != nil { // another payment of an amount a line just took
-				l.pay(slot, p, false)
+				l.pay(slot, *p, false)
 				continue
 			}
 			_, ownRhythm := starts[p.Amount]
 			i := slices.IndexFunc(lines, func(l *line) bool { return !paid[l] })
-			if i >= 0 && (p.Day == slot || (ownRhythm || !regular[p.Amount]) &&
-				!anotherSince(all, p, lines, regular, lines[i].day, slot.AddDays(shift(r.Every)))) {
+			// Off its day, one is a new price only once the usual payment can no longer come.
+			until := slot.AddDays(shift(r.Every))
+			if i >= 0 && !p.Excluded && (p.Day == slot || until < today && (ownRhythm || !regular[p.Amount]) &&
+				!anotherSince(all, p, lines, regular, lines[i].day, until)) {
 				l := lines[i]
 				l.previous, l.previousDay, l.amount = l.amount, l.day, p.Amount
-				l.pay(slot, p, true)
+				l.pay(slot, *p, true)
 				paid[l] = true
 			} else if s, ok := starts[p.Amount]; ok && p.Day >= s {
 				l := &line{amount: p.Amount, first: p.Amount, firstDay: p.Day}
-				l.pay(slot, p, false)
+				l.pay(slot, *p, false)
 				lines = append(lines, l)
 				paid[l] = true
 			}
@@ -206,10 +211,14 @@ func readLines(r model.Rhythm, starts map[model.Cents]model.Date, regular map[mo
 
 // anotherSince says whether there is, after after and up to until, a purchase other than p that no regular payment
 // accounts for: at a place bought from like that, p is as likely to be one more of them as a new price.
-func anotherSince(all []Purchase, p Purchase, lines []*line, regular map[model.Cents]bool, after, until model.Date) bool {
-	return slices.ContainsFunc(all, func(q Purchase) bool {
-		return q != p && q.Day > after && q.Day <= until && !regular[q.Amount] && holding(lines, q.Amount) == nil
-	})
+func anotherSince(all []Purchase, p *Purchase, lines []*line, regular map[model.Cents]bool, after, until model.Date) bool {
+	for i := range all {
+		// Told apart by place: two purchases alike in everything are still two.
+		if q := &all[i]; q != p && q.Day > after && q.Day <= until && !regular[q.Amount] && holding(lines, q.Amount) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func boolInt(b bool) int {
