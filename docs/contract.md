@@ -128,7 +128,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `PUT /api/plan/lines/{id}` | site | the maker | `PlanLine` | 204; 404; 409 as for `POST` |
 | `DELETE /api/plan/lines/{id}` | site | the maker | | 204; 404 |
 | `GET /api/plan/lines/{id}/payments?due=…` | site | the maker | | the `PlanPayment`s that can be picked for that due time; 400 with field `due` for a day the line does not fall due on; 404 |
-| `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with `paid` true and no `amount`; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
+| `PUT /api/plan/lines/{id}/tick` | site | the maker | `{due, paid, amount, payment}` | 204; `paid` left out takes back what was said; `payment` is one of the list above, with no `amount`: with `paid` true the one that paid, with `paid` false one that did not, after whose day another still ticks the time off; 400 with field `due`, `paid` or `amount` (the last two only beside a `payment`); 409 with a sentence for an `amount` of 0 or less, one too large or one sent without `paid` true; 404 |
 | `PUT /api/plan/viewers` | site | the maker | `{"people": [ids], "was": [ids]}` | 204; 400 with field `people` or `was`; 404 for an unknown person or oneself; 409 `changed` |
 | `GET /api/plan/repeats` | site | person | | `Repeat`s: what repeats in the accounts the person may see and no line of theirs covers |
 | `GET /api/goals` | site | person | | `GoalsPage` |

@@ -37,7 +37,7 @@ func (p Plan) Late() []Overdue {
 // knownTo is the last day of which it can be said that the time was not paid: the account's last read, unless
 // it is the person who says so.
 func (p Plan) knownTo(l Line, due model.Date) model.Date {
-	said := slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Due == due })
+	said := slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Due == due && (t.Paid || t.Day == "") })
 	if l.Account == "" || l.ByHand || said {
 		return p.Today
 	}

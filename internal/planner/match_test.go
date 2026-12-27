@@ -750,3 +750,27 @@ func TestADayFromBeforeItsLineWasMadeTakesNoQuestionFromAnother(t *testing.T) {
 		t.Errorf("a one-off: got %q", got)
 	}
 }
+
+func TestANoToOnePaymentLeavesALaterOneToPayTheTime(t *testing.T) {
+	t.Parallel()
+	broadband := monthly5("broadband", "Broadband", 5200)
+	broadband.Varies = true
+	refused := out("p", "2027-03-06", 5800, "northwind")
+	no := []Tick{{Line: "broadband", Due: "2027-03-05", Day: "2027-03-06"}}
+	for name, c := range map[string]struct {
+		later Payment
+		ticks []Tick
+		want  string
+	}{
+		"one that names the line":   {out("q", "2027-03-12", 5200, "example broadband"), no, "03-05 paid q 5200 bank"},
+		"one of about the amount":   {out("q", "2027-03-12", 5600, "northwind"), no, "03-05 due maybe=q"},
+		"none of an earlier day":    {out("q", "2027-03-04", 5200, "example broadband"), no, "03-05 late hand"},
+		"not paid, with no payment": {out("q", "2027-03-12", 5200, "example broadband"), []Tick{{Line: "broadband", Due: "2027-03-05"}}, "03-05 late"},
+	} {
+		p := Plan{Lines: []Line{broadband}, Accounts: readAccount(refused, c.later), Ticks: c.ticks, Today: "2027-03-30"}
+		want := strings.TrimSuffix(c.want, " hand")
+		if got := told(p.Match("2027-03-01", "2027-03-31"))[0]; got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}

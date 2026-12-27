@@ -1116,3 +1116,47 @@ func TestPlanARepeatingTimeOfLastMonthTickedByHandCanStillBeUnticked(t *testing.
 		t.Errorf("15 days on: %+v", got)
 	}
 }
+
+func TestPlanAfterNoTheBillIsStillPaidByTheRightPayment(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2027-04-06", 5800, model.Party{Name: "Northwind"}),
+		paidOut("main", "2", "2027-04-04", 4100, model.Party{Name: "Bluebell Society"}),
+		paidOut("main", "3", "2027-04-12", 5200, model.Party{Name: "Example Broadband"}))
+	line := monthlyLine("Broadband", "main", 5, 5200)
+	line.Varies = true
+	id := h.planLines(h.alex, line)[0]
+	// The page's No keeps the day of the payment it refused.
+	no := false
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &no, nil, "", "2027-04-06"))
+	month := h.planOf(h.alex, h.alex)
+	got := month.Lines[0].Times[0]
+	if got.State != "paid" || got.Amount == nil || *got.Amount != 5200 || got.By == nil || *got.By != "bank" || month.ToPay != 0 {
+		t.Errorf("got %+v, to pay %d", got, month.ToPay)
+	}
+	late, err := h.LatePlanLines(t.Context(), h.alex)
+	h.must(err)
+	if len(late) != 0 {
+		t.Errorf("alerts: %+v", late)
+	}
+	// One dated before the refused one can still be picked.
+	payments, err := h.PlanPayments(t.Context(), h.alex, id, "2027-04-05")
+	h.must(err)
+	if !slices.ContainsFunc(payments, func(p model.PlanPayment) bool { return p.Day == "2027-04-04" }) {
+		t.Errorf("to pick: %+v", payments)
+	}
+}
+
+func TestPlanASecondPaymentAfterNoIsAskedAboutAsTheFirstWas(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2027-04-06", 5800, model.Party{Name: "Northwind"}),
+		paidOut("main", "2", "2027-04-12", 5600, model.Party{Name: "Bluebell Society"}))
+	line := monthlyLine("Broadband", "main", 5, 5200)
+	line.Varies = true
+	id := h.planLines(h.alex, line)[0]
+	no := false
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-04-05", &no, nil, "", "2027-04-06"))
+	// Marked as by hand, the page would say it was not paid and ask nothing.
+	if got := h.planOf(h.alex, h.alex).Lines[0].Times[0]; got.State != "due" || got.By != nil || got.Maybe == nil || got.Maybe.Day != "2027-04-12" {
+		t.Errorf("got %+v %+v", got, got.Maybe)
+	}
+}

@@ -423,7 +423,7 @@ func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner
 	}
 	by := string(t.By)
 	// Said "not paid" by hand: the page offers to take that back.
-	if slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool { return k.Line == line.ID && k.Due == t.Due && !k.Paid }) {
+	if t.State != planner.StatePaid && t.Maybe == nil && slices.ContainsFunc(f.plan.Ticks, func(k planner.Tick) bool { return k.Line == line.ID && k.Due == t.Due && !k.Paid }) {
 		by = string(planner.ByHand)
 	}
 	if by != "" {

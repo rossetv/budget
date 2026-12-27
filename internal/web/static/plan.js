@@ -146,7 +146,8 @@
     if (buttons.classList.contains('on')) return;
     buttons.classList.add('on');
     try {
-      await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: was, ...(was && { payment: t.maybe.id }) });
+      // With paid false, the payment is kept as the one it was not: a later one may still pay.
+      await api('PUT', `/api/plan/lines/${line.id}/tick`, { due: t.due, paid: was, payment: t.maybe.id });
     } catch (failure) {
       buttons.classList.remove('on');
       toast(`Not kept. ${words(failure)}`);

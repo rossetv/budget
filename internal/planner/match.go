@@ -33,12 +33,17 @@ type Tick struct {
 	Due    model.Date
 	Paid   bool
 	Amount *model.Cents // the real amount, nil when none was given
-	Day    model.Date   // of the payment the amount was picked from, or empty
+	// Day is that of the payment the amount was picked from, or, on one not paid, of the payment said not to be
+	// the one; else empty.
+	Day model.Date
 	// Made is the currency Amount was given in, empty when that is the line's. InLine is then its worth in the
 	// line's currency, nil without a rate.
 	Made   string
 	InLine *model.Cents
 }
+
+// refused says that the tick turned down a payment, and that one of this day is a later one.
+func (t Tick) refused(day model.Date) bool { return !t.Paid && t.Day != "" && day > t.Day }
 
 // Plan is a person's lines with everything that says what became of them.
 type Plan struct {
@@ -345,7 +350,8 @@ func (p Plan) Match(from, to model.Date) [][]Time {
 		return words, words != noWords || pay.Day == s.tick.Day || !spokenFor(account, pay)
 	})
 	p.share(slots, byDay, used, func(s *slot, account string, pay Payment) (int, bool) {
-		if s.tick != nil && (!s.tick.Paid || s.tick.Amount != nil) || p.Lines[s.line].ByHand {
+		// What refused one payment says nothing of a later one.
+		if s.tick != nil && (s.tick.Amount != nil || !s.tick.Paid && !s.tick.refused(pay.Day)) || p.Lines[s.line].ByHand {
 			return noWords, false
 		}
 		words, ok := p.Lines[s.line].fit(account, pay, wordingOf(s.line))
@@ -379,7 +385,7 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 			return is
 		}
 		l := p.Lines[i]
-		is := l.Words != "" || slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Day != "" }) ||
+		is := l.Words != "" || slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Paid && t.Day != "" }) ||
 			slices.ContainsFunc(byDay[l.Account], func(pay *Payment) bool {
 				if amount := abs(pay.Amount); !l.takes(l.Account, *pay) || 2*amount < l.Amount || amount > 2*l.Amount {
 					return false
@@ -398,7 +404,7 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 		l := p.Lines[s.line]
 		// A day from before its line was made is never late, so it must not take the question from one that is. A
 		// one-off is often added after its day, to find out.
-		if s.payment != nil || s.tick != nil || l.ByHand || s.due < l.Created && l.Every != model.EveryOnce ||
+		if s.payment != nil || s.tick != nil && (s.tick.Paid || s.tick.Day == "") || l.ByHand || s.due < l.Created && l.Every != model.EveryOnce ||
 			p.unpaid(l, s) != StateLate || knows(s.line) {
 			continue
 		}
@@ -412,7 +418,7 @@ func (p Plan) ask(slots []*slot, byDay map[string][]*Payment, used map[paymentKe
 		}
 		for _, pay := range between(byDay[l.Account], from, to) {
 			off := abs(abs(pay.Amount) - l.Amount)
-			if pay.NotOffered || used[paymentKey{l.Account, pay.ID}] || !l.takes(l.Account, *pay) || 100*off > percent*l.Amount ||
+			if s.tick != nil && !s.tick.refused(pay.Day) || pay.NotOffered || used[paymentKey{l.Account, pay.ID}] || !l.takes(l.Account, *pay) || 100*off > percent*l.Amount ||
 				spokenFor(l.Account, *pay) {
 				continue
 			}
@@ -562,7 +568,8 @@ func (p Plan) time(s *slot) Time {
 	if s.payment != nil {
 		t.Day, t.Payment, amount = s.payment.Day, s.payment.ID, abs(s.payment.Amount)
 	}
-	if s.tick != nil {
+	// One refused and then paid by a later payment is the bank's finding.
+	if s.tick != nil && s.tick.Paid {
 		t.By = ByHand
 		switch {
 		case s.tick.Made == "":
@@ -589,7 +596,7 @@ func (p Plan) unpaid(l Line, s *slot) State {
 		return StateDue
 	}
 	// What the person said, or has to say, does not wait for a bank.
-	if l.ByHand || l.Account == "" || s.tick != nil {
+	if l.ByHand || l.Account == "" || s.tick != nil && s.tick.Day == "" {
 		return StateLate
 	}
 	// Nothing is known of an account that cannot be seen: it has never been read, as far as this goes.

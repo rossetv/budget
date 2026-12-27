@@ -409,7 +409,7 @@
           h(
             'span.plan-ask',
             h('small', `${line.incoming ? 'Arrived from' : 'Paid to'} ${t.maybe.name}, ${theirs(t.maybe.amount_now) || money(t.maybe.amount)}?`),
-            h('span.plan-answers', reply('Yes', { paid: true, payment: t.maybe.id }), reply('No', { paid: false })),
+            h('span.plan-answers', reply('Yes', { paid: true, payment: t.maybe.id }), reply('No', { paid: false, payment: t.maybe.id })),
           ),
         ];
       }
