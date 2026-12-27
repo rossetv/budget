@@ -33,6 +33,32 @@
     if (!budget.stack.length) pill.inert = on;
   }
 
+  // Where a sheet that grows out of a row starts: its slab over the row, and its picture, name and amount where
+  // the row has them.
+  function overRow(row, panel) {
+    const start = row.getBoundingClientRect();
+    const end = panel.getBoundingClientRect();
+    const frames = new Map();
+    frames.set($('.slab', panel), {
+      inset: `${start.top - end.top}px ${end.right - start.right}px ${end.bottom - start.bottom}px ${start.left - end.left}px`,
+      borderRadius: '16px',
+      boxShadow: '0 0 0 rgb(5 8 25/0)',
+    });
+    const size = (e) => parseFloat(getComputedStyle(e).fontSize);
+    for (const [selector, source, sized] of [['.who .av', '.av'], ['h2', 'b', true], ['.paid', 'em', true]]) {
+      const el = $(selector, panel);
+      const mark = $(source, row);
+      if (!el || !mark) continue;
+      const to = el.getBoundingClientRect();
+      const at = mark.getBoundingClientRect();
+      const x = at.left - to.left;
+      const y = at.top + at.height / 2 - to.top - to.height / 2;
+      const scale = sized ? size(mark) / size(el) : 1;
+      frames.set(el, { transformOrigin: '0 50%', transform: `translate(${x}px,${y}px) scale(${scale})` });
+    }
+    return frames;
+  }
+
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
   // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
   // step says that it takes over the sheet that is up: 1 leads on, -1 leads back. The sheet then stays where it is
@@ -68,8 +94,6 @@
       body,
     );
     if (cls) panel.classList.add(...cls.split(' '));
-    const spots = row && ['.av', 'b', 'em'].map((s) => $(s, row)?.getBoundingClientRect());
-    const start = row?.getBoundingClientRect();
     if (swap) {
       $('.viewer', sheet)?.remove();
       $('.panel', sheet).replaceWith(panel);
@@ -122,6 +146,7 @@
     const base = { fill: 'both', easing: EASE, duration: 520 };
     const end = panel.getBoundingClientRect();
     const low = parseFloat(getComputedStyle(slab).bottom); // how far below the panel its slab reaches
+    const origin = row && overRow(row, panel);
     const open = (motion) => {
       motions.push(motion);
       return motion;
@@ -131,15 +156,8 @@
     open(
       move(
         slab,
-        start
-          ? [
-              {
-                inset: `${start.top - end.top}px ${end.right - start.right}px ${end.bottom - start.bottom}px ${start.left - end.left}px`,
-                borderRadius: '16px',
-                boxShadow: '0 0 0 rgb(5 8 25/0)',
-              },
-              {},
-            ]
+        origin
+          ? [origin.get(slab), {}]
           : still
             ? isWide
               ? [{ top: `${was.top - end.top}px`, bottom: `${low + end.bottom - was.bottom}px` }, { top: '0px', bottom: `${low}px` }]
@@ -160,30 +178,9 @@
     }
     if (row) {
       row.classList.add('lifted');
-      [
-        ['.who .av', null],
-        ['h2', 'b'],
-        ['.paid', 'em'],
-      ].forEach(([selector, source], i) => {
-        const el = $(selector, panel);
-        if (!el || !spots[i]) return;
-        const to = el.getBoundingClientRect();
-        const at = spots[i];
-        const size = (e) => parseFloat(getComputedStyle(e).fontSize);
-        const scale = source ? size($(source, row)) / size(el) : 1;
-        const x = at.left - to.left;
-        const y = at.top + at.height / 2 - to.top - to.height / 2;
-        motions.push(
-          move(
-            el,
-            [
-              { transformOrigin: '0 50%', transform: `translate(${x}px,${y}px) scale(${scale})` },
-              { transformOrigin: '0 50%', transform: 'none' },
-            ],
-            base,
-          ),
-        );
-      });
+      for (const [el, first] of origin) {
+        if (el !== slab) motions.push(move(el, [first, { transformOrigin: '0 50%', transform: 'none' }], base));
+      }
       motions.push(
         move(
           $('.who', panel),
@@ -247,9 +244,12 @@
       returning.push([motion, el, Object.fromEntries(Object.keys(first).map((name) => [name, style[name]])), first]);
     }
     panel.style.transform = '';
-    const leaving = returning.map(([motion, el, now, first]) => {
-      // Cancelled only now that all are read: two motions of one property are drawn by the page's own thread.
-      motion.cancel();
+    // Cancelled only now that all are read: two motions of one property are drawn by the page's own thread.
+    for (const [motion] of returning) motion.cancel();
+    // Measured again, with nothing moved: a change of the sheet's height has moved it off the row.
+    const anew = grown && onScreen(from) ? overRow(from, panel) : null;
+    const leaving = returning.map(([, el, now, opened]) => {
+      const first = anew?.get(el) || opened;
       // What fades out inside the sheet goes sooner, or it shows over the list while the sheet shrinks.
       return move(el, [now, first], panel.contains(el) && first.opacity === '0' ? { ...base, duration: 140 } : base);
     });
@@ -350,6 +350,11 @@
 
   // What is hidden takes no focus.
   const shows = (el) => !!el?.getClientRects().length;
+  function onScreen(el) {
+    if (!shows(el)) return false;
+    const { top, bottom } = el.getBoundingClientRect();
+    return bottom > 0 && top < innerHeight;
+  }
   function nearby() {
     for (const el of around) {
       // A part that did not load names what stands in for it.

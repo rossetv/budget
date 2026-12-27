@@ -1,7 +1,7 @@
 // The purchase's sheet: what is typed there is never lost, and a change says what else it changes.
 export default async function purchase({
   withState, check, open, finished, phone, expect, quoted, asJson, ask,
-  openPurchaseSheet, setField, pressKey, pause, sheetOpen,
+  openPurchaseSheet, setField, pressKey, pause, sheetOpen, computer,
 }) {
   const NOTE = '#sheet textarea.notefield';
   const value = (page, selector) => page.run(`document.querySelector(${quoted(selector)})?.value`);
@@ -547,5 +547,26 @@ export default async function purchase({
       // The made-up purchase is one the server does not have.
       await finished(page, ['404']);
     });
+  });
+
+  await alone('a sheet whose height changed closes onto its row', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await setField(page, NOTE, 'Milk\nBread\nEggs\nTea');
+    await pressKey(page, 'Enter');
+    await pause(800);
+    const [top, bottom] = await page.run(`(() => {
+      const row = document.querySelector('button.buy.lifted');
+      document.querySelector('#sheet button.shut').click();
+      // Each motion is held at its last frame.
+      for (const motion of document.getAnimations()) {
+        const end = motion.effect.getComputedTiming().endTime;
+        if (Number.isFinite(end)) motion.pause(), (motion.currentTime = end);
+      }
+      const slab = document.querySelector('#sheet .slab').getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      return [slab.top - at.top, slab.bottom - at.bottom];
+    })()`);
+    expect(Math.abs(top) < 1 && Math.abs(bottom) < 1, `it ends ${top} px and ${bottom} px off its row`);
+    await finished(page);
   });
 }
