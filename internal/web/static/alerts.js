@@ -143,6 +143,7 @@
     let busy = false;
     let checking = false;
     let broken = '';
+    let unchecked = false; // nothing is known of what the server holds, so nothing may be changed
 
     const money = (amount) => budget.cash(amount, true);
     // A payment's price keeps its cents, as the alert itself does.
@@ -204,6 +205,7 @@
     );
     const all = h('button.btn.main.alerts-on', { type: 'button', 'data-key': 'on', onclick: () => choose(DEFAULT) }, h('span', 'Switch alerts on'));
     const stop = h('button.quiet.alerts-stop', { type: 'button', 'data-key': 'stop', onclick: () => choose([]) }, `Stop alerts on this ${phone}`);
+    const again = h('button.btn.alerts-again', { type: 'button', 'data-key': 'again', onclick: () => check() }, h('span', 'Try again'));
     const heading = h('h2.sec', `Alerts on this ${phone}`);
     const how = h('h2.sec', { 'data-key': 'how' }, 'What they look like');
     const privately = h('p.hint.alerts-private', { 'data-key': 'private' }, 'Sent through Apple’s, Google’s, Microsoft’s or Mozilla’s notification service, encrypted so they cannot read it.');
@@ -217,16 +219,18 @@
       const on = want.length > 0;
       const parts = block
         ? [heading, blocks[block]()]
-        : [
-            heading,
-            broken && h('p.wrong.alerts-wrong', { role: 'alert' }, broken),
-            !on && !checking && all,
-            rows,
-            on && stop,
-            on && how,
-            on && KINDS.filter((kind) => want.includes(kind.id)).map(preview),
-            privately,
-          ];
+        : unchecked
+          ? [heading, h('p.wrong.alerts-wrong', { role: 'alert' }, 'Alerts could not be checked just now.'), again]
+          : [
+              heading,
+              broken && h('p.wrong.alerts-wrong', { role: 'alert' }, broken),
+              !on && !checking && all,
+              rows,
+              on && stop,
+              on && how,
+              on && KINDS.filter((kind) => want.includes(kind.id)).map(preview),
+              privately,
+            ];
       const change = () => holder.replaceChildren(...parts.flat().filter(Boolean));
       const same = holder.contains(rows) && holder.contains(document.activeElement) && document.activeElement;
       if (holder.isConnected && holder.children.length) kit.swap(() => [...holder.children], change);
@@ -280,20 +284,23 @@
       }
     }
 
-    checking = !blocked();
-    draw();
-    if (checking) {
+    function check() {
+      checking = true;
+      unchecked = false;
+      draw();
       current()
         .then((answer) => {
           now = answer;
           want = now.kinds;
         })
-        .catch(() => (broken = 'Alerts could not be checked just now.'))
+        .catch(() => (unchecked = true))
         .then(() => {
           checking = false;
           draw();
         });
     }
+    if (blocked()) draw();
+    else check();
     return holder;
   };
 
