@@ -385,7 +385,7 @@ func (t *tools) noChange(page model.InsightsCategories) string {
 	case currentOnly:
 		return " There is no change or weekly trend: this person can look back at " + words + "."
 	case !page.ChangeByLookBack || len(page.Categories) == 0 ||
-		slices.ContainsFunc(page.Categories, func(c model.InsightsCategoryRow) bool { return c.Change != nil || c.New }):
+		slices.ContainsFunc(page.Categories, func(c model.InsightsCategoryRow) bool { return c.Change != nil }):
 		return ""
 	}
 	last := "last " + string(page.Range)
