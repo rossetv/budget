@@ -242,7 +242,7 @@ func TestWhatIsPendingAtABookedBalanceIsNotFreeToSpend(t *testing.T) {
 			t.Parallel()
 			h := savingHome(t)
 			read := counted("main", 100000, pending(bought("2027-05-03", "1111", 1840)), moneyIn)
-			read.Balance.Booked = c.booked
+			read.Booked = c.booked
 			h.read(h.connection(), read)
 			now := h.period(h.alex, 0).Period.Now
 			if now.Pending != c.pending || now.BudgetLeft != 20000-1840 || now.Extra != 100000-c.pending-now.BudgetLeft {
@@ -265,7 +265,7 @@ func TestNoExtraIsMadeOfRoundingWithSomethingPendingInAnotherCurrency(t *testing
 	held := bought("2027-05-03", "1111", 20013)
 	held.Status = model.StatusPending
 	read := counted("main", 23016, held)
-	read.Balance.Booked = true
+	read.Booked = true
 	h.read(h.connection(), read)
 	h.goal(90000, 0, "2027-05-03", 3003)
 	h.currency(h.alex, "KZT")
