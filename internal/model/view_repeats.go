@@ -18,6 +18,8 @@ type Repeat struct {
 	Words     string        `json:"words"`    // the merchant key, which a line keeps to find later payments
 	// Own says that the payments move money between two accounts of one person, which only money out is offered for.
 	Own bool `json:"own"`
+	// Like is the name of the plan's line that may already be this payment, or empty.
+	Like string `json:"like,omitempty"`
 }
 
 // RepeatAccount is the account the payments of a Repeat are in.

@@ -699,6 +699,31 @@ export default async function plan(helpers) {
     });
   });
 
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan offers a payment like one of its lines unticked, says so and does not count it', async () => {
+      const page = await open(dev.address, { width: 360, height: 640 });
+      await page.until(`!!document.querySelector('button.me')`, 'the page');
+      const like = (await asJson(page, '/api/plan/repeats')).find((r) => !r.own && !r.incoming && r.every === 'month');
+      await added(page, [{ name: 'Cloud space', amount: like.amount, currency: like.currency, every: like.every, monthday: like.monthday, by_hand: true }]);
+      await openPlan(page);
+      await says(page, '8 repeating payments not in your plan');
+      await tap(page, 'button', 'Look');
+      await page.until(`top_().querySelectorAll('.way input').length === 10`, 'the payments that repeat');
+      await says(page, 'like Cloud space in your plan', 'Add all 8');
+      const box = `[...top_().querySelectorAll('.way')].find((w) => w.textContent.includes('like Cloud space')).querySelector('input')`;
+      expect(!(await page.run(`${box}.checked`)), 'it is ticked');
+      await snap(page, 'plan-found-like');
+      await fits(page);
+      // Ticked all the same, it is added like any other.
+      await page.run(`${box}.click()`);
+      await says(page, 'Add 9');
+      await tap(page, 'button', 'Add 9');
+      await page.until(`heading_() === 'Plan' && !top_().textContent.includes('not in your plan')`, 'the plan, with nothing left to offer');
+      expect((await asJson(page, '/api/plan')).lines.length === 10, 'they were not all added');
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
       // A line paid over its plan, by an amount the server gives in the person's currency.

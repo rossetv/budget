@@ -107,6 +107,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		inParts[r] = slices.ContainsFunc(g.Taken[max(0, len(g.Taken)-2):], func(paid rules.Purchase) bool { return parts[paid.ID] })
 	}
 	out = slices.DeleteFunc(uncovered(out, plan.stored.Lines), func(r model.Repeat) bool { return inParts[r] })
+	lookalikes(out, plan.stored.Lines)
 	_, convert, old, failed := s.planConverter(ctx, plan.stored.Lines, today)
 	for i := range out {
 		if out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency); out[i].AmountNow != nil {
@@ -123,6 +124,45 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Account.ID, b.Account.ID))
 	})
 	return out, failed()
+}
+
+// lookalikeDays is how far from a line's day a payment may come and still look like the line's own.
+const lookalikeDays = 3
+
+// lookalikes names on the repeats, none of which a line covers, the line that may already be the payment: one on
+// another account with the same amount and rhythm on about its day. A line answers for one repeat, the nearest day
+// first. Nothing is left out for it, since it cannot be told.
+func lookalikes(repeats []model.Repeat, lines []model.PlanLine) {
+	type pair struct{ line, repeat, days int }
+	var pairs []pair
+	for i, l := range lines {
+		for j, r := range repeats {
+			if r.Own || l.Incoming != r.Incoming || l.Currency != r.Currency || l.Every != r.Every {
+				continue
+			}
+			days := daysApart(l, r)
+			if l.Account != r.Account.ID && l.Amount == r.Amount && days <= lookalikeDays {
+				pairs = append(pairs, pair{i, j, days})
+			}
+		}
+	}
+	slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(a.days, b.days) })
+	used := map[int]bool{}
+	for _, x := range pairs {
+		if !used[x.line] && repeats[x.repeat].Like == "" {
+			used[x.line], repeats[x.repeat].Like = true, lines[x.line].Name
+		}
+	}
+}
+
+// daysApart counts the days between a line's and a repeat's, round the week or the month.
+func daysApart(l model.PlanLine, r model.Repeat) int {
+	a, b, round := l.Monthday, r.Monthday, 31
+	if l.Every == model.EveryWeek {
+		a, b, round = l.Weekday, r.Weekday, 7
+	}
+	d := max(a-b, b-a)
+	return min(d, round-d)
 }
 
 // movesOfOnesOwn gives, by id, the entries that move money between two accounts of one person. owner has whose each of the

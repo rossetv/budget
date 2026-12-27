@@ -303,3 +303,50 @@ func TestRepeatsLeaveOutTheUnevenPartsThatALineTakes(t *testing.T) {
 		t.Errorf("offered %v", got)
 	}
 }
+
+// liked writes each repeat as its payee's words, amount and the line it looks like.
+func (h *home) liked(p model.Person) []string {
+	h.t.Helper()
+	var out []string
+	for _, r := range h.repeats(p) {
+		out = append(out, fmt.Sprintf("%s %d like=%s", r.Words, r.Amount, r.Like))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestRepeatsSayWhichLineOnAnotherAccountMayBeThePayment(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, nil, slices.Concat(
+		repeating("own", "Sample Store", 2999, false, "2026-09-28", "2026-10-28", "2026-11-28"),
+		// Three days on, over the month's end.
+		repeating("own", "Sample Water", 4000, false, "2026-10-02", "2026-11-02", "2026-12-02"),
+		repeating("own", "Sample Far", 5000, false, "2026-10-05", "2026-11-05", "2026-12-05"),
+		repeating("own", "Sample Near", 1500, false, "2026-10-11", "2026-11-11", "2026-12-11"),
+		repeating("own", "Sample Nearer", 1500, false, "2026-10-10", "2026-11-10", "2026-12-10"),
+		repeating("own", "Sample Week", 700, false, "2026-12-07", "2026-12-14", "2026-12-21"),
+		repeating("own", "Sample Cent", 801, false, "2026-10-10", "2026-11-10", "2026-12-10"),
+	))
+	line := func(name string, amount model.Cents, day int) model.PlanLine {
+		return model.PlanLine{Name: name, Amount: amount, Currency: "EUR", Every: model.EveryMonth, Monthday: day, Account: "main"}
+	}
+	_, err := h.store.AddPlanLines(t.Context(), h.alex, []model.PlanLine{
+		line("Cloud space", 2999, 28), line("Utility", 4000, 30), line("Too far", 5000, 1), line("Box", 1500, 10), line("Penny", 800, 10),
+		line("Monthly only", 700, 7),
+		{Name: "Money in", Incoming: true, Amount: 801, Currency: "EUR", Every: model.EveryMonth, Monthday: 10, Account: "main"},
+	})
+	h.must(err)
+
+	want := []string{
+		"sample cent 801 like=",
+		"sample far 5000 like=",
+		"sample near 1500 like=",
+		"sample nearer 1500 like=Box",
+		"sample store 2999 like=Cloud space",
+		"sample water 4000 like=Utility",
+		"sample week 700 like=",
+	}
+	if got := h.liked(h.alex); !slices.Equal(got, want) {
+		t.Errorf("offered %q, want %q", got, want)
+	}
+}
