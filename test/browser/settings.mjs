@@ -1,7 +1,7 @@
 // Budgets, when tracking starts and the banks, as Settings has them.
 export default async function settings({
   withState, check, open, finished, phone, expect, tap, type, inSettings, ask, asJson, periods, snap, fits, quoted,
-  failRequests, toastText, reload, pickDay, dayFrom,
+  failRequests, toastText, reload, pickDay, dayFrom, pause,
 }) {
   const question = (page) => page.run(`document.getElementById('sheet-title')?.textContent || ''`);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .ask')?.textContent || ''`);
@@ -521,6 +521,70 @@ export default async function settings({
       await finished(page);
     });
   });
+
+  // Every answer about a change takes a second and a half, and the press comes while the note's is on its way.
+  await withState('usual', '', async (dev) => {
+    await check('settings Save pressed while the note is on its way shows it, and a second press saves', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 30000);
+      await put(page, '2026-09-28', 40000);
+      await openBudgets(page);
+      await openCurrent(page);
+      const before = quoted(await stored(page));
+      await page.run(`(() => {
+        window.asked_ = window.answered_ = 0;
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          if (!String(url).endsWith('/preview')) return send(url, options);
+          asked_++;
+          await new Promise((go) => setTimeout(go, 1500));
+          const answer = await send(url, options);
+          answered_++;
+          return answer;
+        };
+      })()`);
+      // An earlier start rewrites a past week, with no question to say so.
+      await pickDay(page, 'button[name=first]', '2026-09-21');
+      await page.until(`asked_ === 1`, 'the note asked for');
+      await save(page);
+      await page.until(`answered_ === 2`, 'both answers');
+      await noted(page);
+      await pause(300);
+      expect(quoted(await stored(page)) === before, `saved before the note was up: ${quoted(await stored(page))}`);
+      await save(page);
+      await saved(page);
+      expect((await stored(page)).some((entry) => entry.first === '2026-09-21'), `stored ${quoted(await stored(page))}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
+
+  await withState('usual', '', async (dev) => {
+    await check('settings Save on today’s budget works again after an answer that never came', async () => {
+      const page = await open(dev.address, phone);
+      await put(page, '', 30000);
+      await put(page, '2026-09-28', 40000);
+      await openBudgets(page);
+      await openCurrent(page);
+      // No answer about the change comes, and the wait for one is cut short.
+      await page.run(`(() => {
+        window.asked_ = 0;
+        window.send_ = window.fetch;
+        window.fetch = (url, options) => (String(url).endsWith('/preview') ? (asked_++, new Promise(() => {})) : send_(url, options));
+        const later = window.setTimeout;
+        window.setTimeout = (run, ms, ...rest) => later(run, ms === 8000 ? 500 : ms, ...rest);
+      })()`);
+      await pickDay(page, 'button[name=first]', '2026-09-21');
+      await save(page);
+      await page.until(`/Couldn’t check what this changes/.test(top_().innerText)`, 'the words that it cannot be checked');
+      // Past both waits, the next press asks again and, answered, saves.
+      await pause(800);
+      await page.run(`void (window.fetch = send_)`);
+      await save(page);
+      await saved(page);
+      expect((await stored(page)).some((entry) => entry.first === '2026-09-21'), `stored ${quoted(await stored(page))}`);
+      await finished(page, ['status of 404']);
+    });
+  }, '2026-10-14');
 
   await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {

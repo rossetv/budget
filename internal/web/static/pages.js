@@ -1545,16 +1545,20 @@
     async function decide() {
       if (deciding) return;
       deciding = true;
+      // Read at the press: the note can arrive while this waits for its own answer.
+      const read = heard === told;
       const asked = JSON.stringify(change());
       let outlook;
       try {
-        outlook = await api('POST', `/api/budgets/${p.id}/preview`, change());
+        outlook = await Promise.race([api('POST', `/api/budgets/${p.id}/preview`, change()), wait(8000)]);
       } catch (failure) {
         return refuse(failure, form);
       } finally {
         deciding = false;
       }
       if (top() !== p || JSON.stringify(change()) !== asked) return;
+      // No answer: say so, and let the next press ask again.
+      if (!outlook) return unchecked();
       const go = (chosen) => {
         choice = chosen;
         form.requestSubmit();
@@ -1571,7 +1575,12 @@
         });
       }
       // Saved with no question, it is the note that says what changes.
-      const quietly = (chosen) => (heard === told ? go(chosen) : hold());
+      // A note that came only since the press is left up to be read, and the next press saves.
+      const quietly = (chosen) => {
+        if (heard !== told) return hold();
+        if (read || note.hidden) return go(chosen);
+        note.scrollIntoView({ block: 'nearest', behavior: kit.calm() ? 'auto' : 'smooth' });
+      };
       if (!reachesBack()) return quietly('all');
       const current = view.page.period;
       if (!current || !outlook.span || outlook.span.from >= periodStart()) return quietly('all');
@@ -1653,13 +1662,15 @@
       waiting = values;
       // A preview with no answer must not keep the budget from being saved.
       setTimeout(() => {
-        if (mine !== asked || waiting !== values) return;
-        heard = values;
-        waiting = '';
-        note.replaceChildren(UNCHECKED);
-        note.hidden = false;
+        if (mine === asked && waiting === values) unchecked();
       }, 8000);
       return false;
+    }
+    function unchecked() {
+      heard = told;
+      waiting = '';
+      note.replaceChildren(UNCHECKED);
+      note.hidden = false;
     }
     function preview() {
       clearTimeout(timer);
