@@ -257,3 +257,23 @@ func TestWhatIsPendingAtABookedBalanceIsNotFreeToSpend(t *testing.T) {
 		})
 	}
 }
+
+func TestNoExtraIsMadeOfRoundingWithSomethingPendingInAnotherCurrency(t *testing.T) {
+	t.Parallel()
+	// The week's budget is spent, and the balance is what goals hold and what is pending.
+	h := savingHome(t)
+	held := bought("2027-05-03", "1111", 20013)
+	held.Status = model.StatusPending
+	read := counted("main", 23016, held)
+	read.Balance.Booked = true
+	h.read(h.connection(), read)
+	h.goal(90000, 0, "2027-05-03", 3003)
+	h.currency(h.alex, "KZT")
+	for _, rate := range []float64{500.98, 501.61, 502.24, 502.87} {
+		h.with(fakeRates{"2027-05-04": rate})
+		now := h.period(h.alex, 0).Period.Now
+		if now.Extra != 0 || now.BudgetLeft != 0 || now.Saved+now.Pending != now.Balance {
+			t.Errorf("at %v: %+v", rate, now)
+		}
+	}
+}

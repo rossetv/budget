@@ -104,15 +104,21 @@ func (c conv) purchase(p model.Purchase) model.Purchase {
 }
 
 // balance translates the balance and its parts. One part is what the others leave of the balance as they show, so
-// that they add up to it: Extra, or what is left of the budget where there is no Extra to take the difference.
+// that they add up to it: Extra, or where there is none what is left of the budget, or with nothing left what is
+// pending.
 func (c conv) balance(n model.Now) model.Now {
 	out := n
 	out.Balance, out.BudgetLeft = c.cents(n.Balance), c.cents(n.BudgetLeft)
 	out.Saved, out.Pending = c.cents(n.Saved), c.cents(n.Pending)
-	if n.Extra == 0 && n.BudgetLeft != 0 {
-		out.Extra, out.BudgetLeft = 0, out.Balance-out.Saved-out.Pending
-	} else {
+	switch {
+	case n.Extra != 0:
 		out.Extra = out.Balance - out.BudgetLeft - out.Saved - out.Pending
+	case n.BudgetLeft != 0:
+		out.Extra, out.BudgetLeft = 0, out.Balance-out.Saved-out.Pending
+	case n.Pending != 0:
+		out.Extra, out.Pending = 0, out.Balance-out.Saved
+	default:
+		out.Extra = 0
 	}
 	return out
 }

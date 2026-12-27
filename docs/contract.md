@@ -606,7 +606,7 @@ arrival comes from the entry in the account that counts. Traces are never shown 
   pending on the accounts whose bank gives only a booked balance, which has not yet taken it off; own transfers and
   money in are no part of it. What is left is never more than the balance less the last two, so Extra is below zero
   only when the balance is short of them. In another currency each figure is translated on its own and Extra is what
-  the others leave of the balance, or `BudgetLeft` is where there is no Extra. A period's `Budget` is given
+  the others leave of the balance; where there is no Extra, `BudgetLeft` is instead, or `Pending` with nothing left. A period's `Budget` is given
   less `Saving`, what goals took from it, and `LeftOver` goes by that; `Settings.budgets` are whole. A budget
   lowered below what a period saved leaves `Saving` as it was, and `Budget` at zero; one removed leaves it too,
   and no `Budget`. What is left goes by the whole budget less `Saving`, so that a refund gives back nothing that
