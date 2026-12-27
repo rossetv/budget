@@ -54,6 +54,8 @@ func (t *tools) noteWrites(s *sdk.Server) {
 type noteIn struct {
 	PurchaseID string `json:"purchase_id" jsonschema:"the purchase's id, from a list of purchases"`
 	Note       string `json:"note" jsonschema:"the note, one line; empty clears it"`
+	// Was is left out to write whatever is there.
+	Was *string `json:"was,omitempty" jsonschema:"the note as you last read it, empty for none: give it when what you write is built on it, and nothing is written if it has changed since"`
 }
 
 type noteText struct {
@@ -123,7 +125,16 @@ func (t *tools) setNote(ctx context.Context, in noteIn) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if err := t.store.SetNote(ctx, in.PurchaseID, note); err != nil {
+	// Without was, the note read a moment ago, so that the answer's before is what was written over.
+	was := cur.Note
+	if in.Was != nil {
+		was = *in.Was
+	}
+	err = t.store.SetNote(ctx, in.PurchaseID, note, was)
+	if errors.Is(err, model.ErrChanged) {
+		return nil, "", plainRefusal{model.ProblemChanged, "Nothing was written: the note has changed since it was read. Look at get_purchase for the note as it is now, and write again with that as was, keeping what the other writer added where it still holds."}
+	}
+	if err != nil {
 		return nil, "", err
 	}
 	var out noteChanged

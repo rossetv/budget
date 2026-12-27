@@ -70,7 +70,17 @@ func (s *server) changeNote(w http.ResponseWriter, r *http.Request, me model.Per
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetNote(r.Context(), id, note); err != nil {
+	var was []string
+	if in.Was != nil {
+		was = []string{*in.Was}
+	}
+	err = s.store.SetNote(r.Context(), id, note, was...)
+	var stale *model.StaleError
+	if errors.As(err, &stale) {
+		writeJSONStatus(w, http.StatusConflict, model.NoteChanged{Problem: model.Problem{Code: model.ProblemChanged}, Note: stale.Now})
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	return noContent(w)

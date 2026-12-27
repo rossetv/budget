@@ -52,12 +52,12 @@ type Store interface {
 	SetPayerCategory(ctx context.Context, merchant string, category *int64) error
 	SetPurchaseCategoryOnly(ctx context.Context, id string, category int64, source string) error
 	ClearPurchaseCategory(ctx context.Context, id string) error
-	SetNote(ctx context.Context, id, text string) error
+	SetNote(ctx context.Context, id, text string, was ...string) error
 	GetReceipt(ctx context.Context, purchase string, id int64) (model.StoredReceipt, []byte, error)
 	AddReceipt(ctx context.Context, purchase string, r model.NewReceipt) (model.StoredReceipt, bool, error)
 	DeleteReceipt(ctx context.Context, purchase string, id int64) error
 	SetExcluded(ctx context.Context, id string, excluded bool) error
-	RenameMerchant(ctx context.Context, merchant, custom string) error
+	RenameMerchant(ctx context.Context, merchant, custom string, was ...string) error
 	ChangePerson(ctx context.Context, id int64, c model.PersonChange) error
 	SetLimit(ctx context.Context, l model.CategoryLimit) error
 	RemoveLimit(ctx context.Context, category int64) error

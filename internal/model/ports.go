@@ -157,7 +157,7 @@ type Store interface {
 	RemoveCategory(ctx context.Context, id int64) error
 	// RenameMerchant gives a merchant the name shown in place of the bank's, or leaves custom empty for the
 	// bank's own. The store makes the key with MerchantKey.
-	RenameMerchant(ctx context.Context, merchant, custom string) error
+	RenameMerchant(ctx context.Context, merchant, custom string, was ...string) error
 	// SetMerchantCategory makes a category the default for the merchant's purchases from now on, or removes it
 	// with nil; the ones already there keep what they show. ErrNoCategory for one that does not exist, ErrWrongList for an income one.
 	SetMerchantCategory(ctx context.Context, merchant string, category *int64) error
@@ -184,8 +184,9 @@ type Store interface {
 	// SetExcluded leaves a purchase out of the figures, or counts it, by Purchase.ID. ErrNotFound for an unknown id,
 	// or one of an account that does not count.
 	SetExcluded(ctx context.Context, id string, excluded bool) error
-	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
-	SetNote(ctx context.Context, id, text string) error
+	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id. With
+	// was, the note the writer was looking at, a *StaleError when the stored one is neither that nor text.
+	SetNote(ctx context.Context, id, text string, was ...string) error
 	// Followed gives the id a purchase has now for one it had while pending, and otherwise id itself.
 	Followed(id string) string
 	// Attachments gives every note and receipt, by account and entry key, without the images.

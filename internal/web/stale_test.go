@@ -78,3 +78,56 @@ func TestAnOldIDOfOneOfTwoAlikePendingPurchasesIsNotFound(t *testing.T) {
 		wantProblem(t, s.do(t, "PUT", "/api/purchases/"+id+"/note", alex, `{"note":"mine"}`), http.StatusNotFound, model.ProblemNotFound)
 	}
 }
+
+func wantConflict(t *testing.T, s *site, path, body, now string) {
+	t.Helper()
+	w := s.do(t, "PUT", path, sam, body)
+	if w.Code != http.StatusConflict || w.Body.String() != now+"\n" {
+		t.Errorf("%s: got %d %s, want 409 %s", body, w.Code, w.Body, now)
+	}
+}
+
+func TestAChangeFromAStaleSheetIsRefusedAndShowsWhatIsThere(t *testing.T) {
+	t.Parallel()
+	s, ids := withEntries(t, []model.Entry{waitingMeal("one", model.StatusBooked, 500)})
+	path := "/api/purchases/" + ids[0]
+	ok := func(method, path, body string, status int) {
+		t.Helper()
+		if w := s.do(t, method, path, sam, body); w.Code != status {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+
+	ok("PUT", path+"/note", `{"note":"from the phone","was":""}`, http.StatusNoContent)
+	wantConflict(t, s, path+"/note", `{"note":"mine","was":""}`, `{"code":"changed","field":"","note":"from the phone"}`)
+	wantConflict(t, s, path+"/note", `{"note":"","was":"older"}`, `{"code":"changed","field":"","note":"from the phone"}`)
+	// Sent again after a lost answer, and written over what was looked at.
+	ok("PUT", path+"/note", `{"note":"from the phone","was":""}`, http.StatusNoContent)
+	ok("PUT", path+"/note", `{"note":"mine","was":" from the phone "}`, http.StatusNoContent)
+	ok("PUT", path+"/note", `{"note":"as before"}`, http.StatusNoContent)
+	if got := purchaseAt(t, s, ids[0]).Note; got != "as before" {
+		t.Errorf("the note is %q", got)
+	}
+
+	ok("PUT", path+"/category", `{"categoryId":2,"was":0}`, http.StatusOK)
+	wantConflict(t, s, path+"/category", `{"categoryId":3,"was":0}`, `{"code":"changed","field":"","categoryId":2}`)
+	ok("PUT", path+"/category", `{"categoryId":2,"was":0}`, http.StatusOK)
+	ok("PUT", path+"/category", `{"categoryId":3,"was":2}`, http.StatusOK)
+	if got := purchaseAt(t, s, ids[0]).CategoryID; got != 3 {
+		t.Errorf("the category is %d", got)
+	}
+
+	shop := func(name, was string) string {
+		return `{"merchant":"Kestrel Market","name":"` + name + `","was":"` + was + `"}`
+	}
+	ok("PATCH", "/api/merchants", shop("Kestrel", ""), http.StatusNoContent)
+	w := s.do(t, "PATCH", "/api/merchants", sam, shop("Corner", ""))
+	if want := `{"code":"changed","field":"","name":"Kestrel"}` + "\n"; w.Code != http.StatusConflict || w.Body.String() != want {
+		t.Errorf("rename: %d %s", w.Code, w.Body)
+	}
+	ok("PATCH", "/api/merchants", shop("Kestrel", ""), http.StatusNoContent)
+	ok("PATCH", "/api/merchants", shop("Corner", "Kestrel"), http.StatusNoContent)
+	if got := purchaseAt(t, s, ids[0]).Name; got != "Corner" {
+		t.Errorf("the name is %q", got)
+	}
+}

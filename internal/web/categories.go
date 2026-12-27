@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -89,7 +90,17 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.
 			return badField("name")
 		}
 	}
-	if err := s.store.RenameMerchant(r.Context(), merchant, custom); err != nil {
+	var was []string
+	if in.Was != nil {
+		was = []string{*in.Was}
+	}
+	err := s.store.RenameMerchant(r.Context(), merchant, custom, was...)
+	var stale *model.StaleError
+	if errors.As(err, &stale) {
+		writeJSONStatus(w, http.StatusConflict, model.NameChanged{Problem: model.Problem{Code: model.ProblemChanged}, Name: stale.Now})
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	return noContent(w)
@@ -116,6 +127,11 @@ func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, 
 	}
 	if len(seen.Purchases) == 0 {
 		return model.ErrNotFound
+	}
+	// The category shown is worked out by the view, so it is compared here and not where it is written.
+	if now := seen.Purchases[0].CategoryID; in.Was != nil && now != *in.Was && now != *in.CategoryID {
+		writeJSONStatus(w, http.StatusConflict, model.CategoryChanged{Problem: model.Problem{Code: model.ProblemChanged}, CategoryID: now})
+		return nil
 	}
 	if seen.Purchases[0].Private {
 		err = s.store.SetPurchaseCategoryOnly(r.Context(), id, *in.CategoryID, model.SourceHand)

@@ -64,11 +64,22 @@ func setExcluded(ctx context.Context, tx *sql.Tx, id string, excluded bool) (mod
 	return e, err
 }
 
-func (s *Store) SetNote(ctx context.Context, id, text string) error {
+// SetNote writes the note. was, where given, is the note the writer was looking at: should the stored one be
+// neither that nor text, nothing is written and the answer is a *model.StaleError.
+func (s *Store) SetNote(ctx context.Context, id, text string, was ...string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		account, key, err := purchaseKey(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if len(was) > 0 {
+			var now string
+			if err := tx.QueryRowContext(ctx, `SELECT text FROM notes WHERE account = ? AND key = ?`, account, key).Scan(&now); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err := model.CheckStale(now, was[0], text); err != nil {
+				return err
+			}
 		}
 		if text == "" {
 			_, err = tx.ExecContext(ctx, `DELETE FROM notes WHERE account = ? AND key = ?`, account, key)
