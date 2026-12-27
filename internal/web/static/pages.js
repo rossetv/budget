@@ -2040,7 +2040,8 @@
     const ticked = () => $$('input[name=account]:checked', form).map((input) => input.value);
     const was = bank.accounts.filter((account) => account.counts).map((account) => account.id);
     // The accounts the admin may see, by id, once read; until then every one of theirs counts as private.
-    let seen = new Map();
+    // null until the accounts are read.
+    let seen = null;
     let agreed = [];
     const toShare = () =>
       bank.accounts.filter(
@@ -2048,7 +2049,7 @@
           !account.owner &&
           !account.counts &&
           ticked().includes(account.id) &&
-          !sharedWithAll(seen.get(account.id)),
+          !sharedWithAll(seen?.get(account.id)),
       );
     const sharedWithAll = (row) =>
       house.people.every((one) => one.id === view.page.me || row?.viewers?.includes(one.id));
@@ -2114,6 +2115,7 @@
     form.append(h('.ways', rows));
     // Which of your own only you see. One that never counted may be shown to some by name.
     function sayWhoSees() {
+      if (!seen) return;
       for (const account of bank.accounts) {
         const { input, hint, said } = inputs.get(account.id);
         if (account.owner) continue;

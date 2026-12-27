@@ -505,6 +505,24 @@ export default async function settings({
   }, '2026-10-14');
 
   await withState('usual', '', async (dev) => {
+    await check('settings a bank’s page says nothing of who sees an account until that is known', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const { banks } = await asJson(page, '/api/settings');
+      // The accounts are never read.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = (url, options) => (String(url).endsWith('/api/accounts') && (options?.method || 'GET') === 'GET' ? Promise.reject(new TypeError('gone')) : send(url, options));
+      })()`);
+      await tap(page, 'button.row', banks[0].name);
+      await page.until(`!!top_().querySelector('input[name=account]:checked')`, 'the bank');
+      await page.run(`top_().querySelector('input[name=account]:checked').click()`);
+      expect(!/Only you/.test(await screenText(page)), `the page reads ${await screenText(page)}`);
+      await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
     await check('settings a budget from now on does not begin after the one planned next', async () => {
       const page = await open(dev.address, phone);
       await put(page, '', 40000);
