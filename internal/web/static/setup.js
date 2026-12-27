@@ -899,7 +899,7 @@
         input.disabled = !usable(account) || (other && !input.checked);
         input.closest('.way').classList.toggle('off', input.disabled);
         hint.textContent = input.checked
-          ? `${base} · ${declined.has(account.id) ? 'Private' : 'Shared'}`
+          ? `${base} · ${!account.counts && declined.has(account.id) ? 'Private' : 'Shared'}`
           : other
             ? `In ${account.currency}. Those ticked are in ${currency}.`
             : base;
