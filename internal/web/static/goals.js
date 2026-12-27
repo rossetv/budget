@@ -251,6 +251,8 @@
     if (!of) return null;
     const { g, open, amount, gain, span, all } = of;
     const code = G.data().currency.code;
+    // Cut to the rest of a price, it reads as the price does; what is sent stays exact.
+    const figure = money(amount === g.price - g.saved ? G.even(amount) : amount);
     // Which goal gets it: the browser's own list, laid over the goal's name.
     const pick = h(
       'select',
@@ -270,11 +272,11 @@
       {
         type: 'button',
         'data-key': 'pour',
-        'aria-label': `Put ${money(amount)} in ${g.name}`,
+        'aria-label': `Put ${figure} in ${g.name}`,
         onclick: () => {
           const relabel = () => {
             label.textContent = 'Retry';
-            button.setAttribute('aria-label', `Retry: put ${money(amount)} in ${g.name}`);
+            button.setAttribute('aria-label', `Retry: put ${figure} in ${g.name}`);
           };
           save('leftover', button, relabel, pouredSaid, 'leftover', ['POST', `/${g.id}/moves`, { kind: 'leftover', amount, currency: code }]);
         },
@@ -288,7 +290,7 @@
       h('span.gl-lefticon', icons.in()),
       h(
         'span.gl-t',
-        h('b', all ? `${span[0].toUpperCase()}${span.slice(1)} left ` : '', h('span.gl-num', money(amount)), all ? '' : ` from ${span}`),
+        h('b', all ? `${span[0].toUpperCase()}${span.slice(1)} left ` : '', h('span.gl-num', figure), all ? '' : ` from ${span}`),
         h('span.gl-toline', h('label.gl-to', h('span', g.name), icons.down(), pick), gain > 0 && h('span.gl-sooner', `${G.count(gain)} sooner`)),
       ),
       button,
@@ -376,7 +378,7 @@
     const code = G.data().currency.code;
     if (!finishOf(g) && covers.has(g.id)) {
       const amount = g.price - g.saved;
-      const does = `Put in ${g.saved ? 'the rest, ' : ''}${money(amount)}`;
+      const does = `Put in ${g.saved ? 'the rest, ' : ''}${money(G.even(amount))}`;
       const said = (stored) => G.storedSaid(stored, amount, code);
       return offered(g, 'rest', does, 'from Extra', said, 'put-in', ['POST', `/${g.id}/moves`, { kind: 'put-in', amount, currency: code }]);
     }

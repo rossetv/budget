@@ -2655,6 +2655,32 @@ export default async function goals(helpers) {
   });
 
   await household('goals-kzt', async (dev) => {
+    await check('goals the rest of a price and what an all-saved goal holds read in tenge as the price does', async () => {
+      const page = await goalsPage(dev);
+      await newGoal(page);
+      await typeInto(page, '#sheet input[name=name]', 'Sofa');
+      await typeInto(page, '#sheet input[name=price]', '60250');
+      await press(page, '#sheet .gl-ways label', 'Each week');
+      await shows(page, SUBMIT, 'Add, and save');
+      await press(page, SUBMIT);
+      await sheetGone(page);
+      const sofa = await named(dev, 'Sofa');
+      await elsewhere(page, 'PUT', `/api/goals/${sofa.id}/saving`, { amount: 0, currency: 'KZT' });
+      await page.run('budget.goals.load()');
+      await shows(page, `.gl-card[data-goal="${sofa.id}"] .gl-fix`, 'Put in ₸60,250');
+      await openGoal(page, sofa);
+      await shows(page, '#sheet .gl-rest-in', 'Put in ₸60,250 from Extra');
+      await press(page, '#sheet .gl-rest-in');
+      await later(page);
+      const held = await named(dev, 'Sofa');
+      expect(held.saved === sofa.price, `it holds ${held.saved}, not ${sofa.price}`);
+      await openGoal(page, sofa);
+      expect((await text(page, '#sheet .gl-dfig')) === '₸60,250 of ₸60,250', `it reads ${await text(page, '#sheet .gl-dfig')}`);
+      await finished(page);
+    });
+  });
+
+  await household('goals-kzt', async (dev) => {
     await check('goals a price and a weekly amount typed in tenge read back as typed, and left alone are sent as shown', async () => {
       const page = await goalsPage(dev);
       await newGoal(page);

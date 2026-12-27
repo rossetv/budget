@@ -1333,7 +1333,7 @@
         '.gl-dhead',
         h(
           '.gl-dfig',
-          h('p.paid', big(bought ? G.even(goal.price, goal.currency) : goal.saved, goal.currency)),
+          h('p.paid', big(bought ? G.even(goal.price, goal.currency) : goal.state === 'done' ? G.even(goal.saved, goal.currency) : goal.saved, goal.currency)),
           h('p.orig', bought ? goal.bought && G.date(goal.bought) : `of ${own(goal, G.even(goal.price, goal.currency))}`),
         ),
         h('span.gl-dring', G.ring(`sheet-${id}`, part, { size: 64, width: 5 }), G.catTile(goal)),
@@ -1373,7 +1373,7 @@
           onclick: (e) =>
             save('put-in', 'rest', e.currentTarget, () => ['POST', `/${id}/moves`, { kind: 'put-in', amount: whole, currency: code }]),
         },
-        h('span', goal.saved ? `Put in the rest from Extra · ${money(whole)}` : `Put in ${money(whole)} from Extra`),
+        h('span', goal.saved ? `Put in the rest from Extra · ${money(G.even(whole))}` : `Put in ${money(G.even(whole))} from Extra`),
       );
       return [h(
         '.gl-acts',
