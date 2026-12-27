@@ -1336,6 +1336,15 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals an offer on the list is named by its words, so that a tap during a redraw takes no other', async () => {
+      const page = await goalsPage(dev);
+      const label = await page.run(`[...document.querySelectorAll('.gl-fixrow .gl-fix')].map((b) => [b.getAttribute('aria-label'), b.textContent])`);
+      expect(label.length && label.every(([name, words]) => name?.replace(/[, ]/g, '') === words.replace(/[, ]/g, '')), `the offers are named ${quoted(label)}`);
+      await finished(page);
+    });
+  });
+
   // ---- saves that fail, and answers that are lost
 
   // Not saved is said once the server has answered so; without an answer it is Not confirmed.

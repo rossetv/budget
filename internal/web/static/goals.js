@@ -365,7 +365,15 @@
       {
         type: 'button',
         'data-key': `fix${g.id}`,
-        onclick: () => save(`${what} ${g.id}`, button, () => (label.textContent = `Retry · ${does}`), said, kind, ask),
+        // By its words, so that a press meant for one offer never takes another drawn in its place.
+        'aria-label': [does, then].filter(Boolean).join(', '),
+        onclick: () => {
+          const relabel = () => {
+            label.textContent = `Retry · ${does}`;
+            button.setAttribute('aria-label', [label.textContent, then].filter(Boolean).join(', '));
+          };
+          save(`${what} ${g.id}`, button, relabel, said, kind, ask);
+        },
       },
       label,
       then && h('span', then),
