@@ -163,11 +163,13 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 				return model.Trends{}, err
 			}
 		} else if by == model.TrendMonth {
-			spans[i].budget = rules.MonthlyBudget(periods, spans[i].first, spans[i].last)
-			spans[i].shared = slices.ContainsFunc(periods, func(p model.PeriodSum) bool {
-				overlaps := p.First <= spans[i].last && p.Last >= spans[i].first
-				return overlaps && (p.First < spans[i].first || p.Last > spans[i].last)
-			})
+			spans[i].budget = rules.MonthlyBudget(periods, r.Length, spans[i].first, spans[i].last)
+			for ago, p := range periods {
+				if p.First <= spans[i].last && p.Last >= spans[i].first {
+					cut := p.Every != model.Weekly && p.First.DaysTo(p.Last)+1 < r.Length(ago)
+					spans[i].shared = spans[i].shared || cut || p.First < spans[i].first || p.Last > spans[i].last
+				}
+			}
 		} else if ago := r.Ago(spans[i].first); ago >= 0 && ago < len(periods) {
 			spans[i].budget = periods[ago].Budget
 		}

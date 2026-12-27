@@ -284,3 +284,18 @@ func TestTrendAMonthTheCardCannotTranslateHasNoLineRatherThanOneInAnotherCurrenc
 		t.Errorf("a chart in %s has the line %v", got.Currency.Code, bar.Line)
 	}
 }
+
+func TestTrendPastMonthSpreadsAPeriodCutByANewBudgetAsItsMonthCardDid(t *testing.T) {
+	t.Parallel()
+	// 900 a month until 10 April, then 200 a week from Sunday 11 April.
+	h, _ := oneAccount(t, tuesday, 100000, bought("2027-03-02", "1111", 100), bought("2027-04-20", "1111", 100000))
+	weekly := weeklyFrom("2027-04-11", 20000)
+	weekly.Day = 7
+	h.budgets(monthlyFrom("", 90000), weekly)
+	bars := h.trends(h.alex, model.TrendMonth, 0).Bars
+	april := bars[len(bars)-2]
+	// Ten thirtieths of April's 900, then twenty days of 200 a week.
+	if april.First != "2027-04-01" || april.Line == nil || *april.Line != 87143 || !april.Over || !april.LineShared {
+		t.Errorf("april %s line %v over %v shared %v", april.First, april.Line, april.Over, april.LineShared)
+	}
+}
