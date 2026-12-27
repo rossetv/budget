@@ -25,6 +25,7 @@ type LineMonth struct {
 	Times        []Time       // those that fall due in the month
 	LateBefore   []Time       // earlier ones: late and still worth an alert, or a past one-off's while unpaid
 	TickedBefore *Time        // a past one-off's, ticked by hand this month, so that it can be unticked
+	DoneBefore   []Time       // a repeating line's of last month, ticked by hand, for as long as a late one would stay
 	NotReadSince model.Date   // the account's last read, when that is why a time is unknown
 	AccountGone  bool         // the line names an account the person cannot see, so it is ticked by hand
 	Counts       model.Cents  // in the line's currency
@@ -82,6 +83,8 @@ func (p Plan) Month(convert Convert) Month {
 				}
 			case (t.State == StateLate || t.Maybe != nil) && t.Due >= p.Today.AddDays(-alertUntil) && t.Due >= l.Created:
 				line.LateBefore = append(line.LateBefore, t)
+			case t.State == StatePaid && t.By == ByHand && t.Due >= p.Today.AddDays(-alertUntil):
+				line.DoneBefore = append(line.DoneBefore, t)
 			}
 		}
 		account, seen := p.Accounts[l.Account]

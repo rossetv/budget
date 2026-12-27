@@ -387,6 +387,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   last day lies before what they can see, and a viewer's `unknown` one once three months have passed
   since its month. One the maker ticks by hand is in `ticked_before` for the rest of the month it was ticked in,
   to be unticked; it is in no sum and no viewer is given it.
+- A repeating line's time of last month that the maker ticked by hand is in `done_before` for 14 days after it was
+  due, to be unticked; it is in no sum and no viewer is given it.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - Every amount also comes in the looking person's `currency`, null without a rate: a line's `amount_now`, a time's

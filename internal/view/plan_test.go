@@ -1090,3 +1090,29 @@ func TestPlanAPaymentOfAPayeeNotYetKnownIsAskedOnlyOfTheMaker(t *testing.T) {
 		t.Errorf("after yes: %+v", got)
 	}
 }
+
+func TestPlanARepeatingTimeOfLastMonthTickedByHandCanStillBeUnticked(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.now = moment(t, "2027-03-01T12:00:00Z")
+	line := monthlyLine("Lessons", "", 28, 3000)
+	line.ByHand = true
+	id := h.planLines(h.alex, line)[0]
+	h.sharePlan()
+	h.now = moment(t, "2027-04-05T12:00:00Z")
+	paid := true
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, id, "2027-03-28", &paid, nil, "", ""))
+	month := h.planOf(h.alex, h.alex)
+	if got := month.Lines[0]; len(got.LateBefore) != 0 || len(got.DoneBefore) != 1 || got.DoneBefore[0].Due != "2027-03-28" || got.DoneBefore[0].State != "paid" || month.Paid != 0 {
+		t.Errorf("ticked: %+v, paid %d", got, month.Paid)
+	}
+	if got := h.planOf(h.sam, h.alex).Lines[0]; len(got.DoneBefore) != 0 {
+		t.Errorf("the viewer's: %+v", got.DoneBefore)
+	}
+	// As long as a late one would have stayed.
+	h.now = moment(t, "2027-04-12T12:00:00Z")
+	if got := h.planOf(h.alex, h.alex).Lines[0].DoneBefore; len(got) != 0 {
+		t.Errorf("15 days on: %+v", got)
+	}
+}

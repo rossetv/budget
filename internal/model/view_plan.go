@@ -78,6 +78,9 @@ type PlanMonthLine struct {
 	// TickedBefore is the time of a "just once" line of a past month that the maker ticked by hand this month, so
 	// that it can be unticked; nil for a viewer.
 	TickedBefore *PlanTime `json:"ticked_before,omitempty"`
+	// DoneBefore are a repeating line's times of last month that the maker ticked by hand, for as long as a late one
+	// would stay, so that they can be unticked; none for a viewer.
+	DoneBefore []PlanTime `json:"done_before,omitempty"`
 }
 
 // PlanTime is one due time of a line.
