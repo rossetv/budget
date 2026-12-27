@@ -455,12 +455,13 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
-  for (const [state, first] of [['insights', 'Week'], ['month', 'Budget month']]) {
-    await once(`insights the switch says what it charts in the state ${state}`, state, async (dev) => {
+  for (const [state, heading] of [['insights', 'Over time'], ['month', 'Over time · by budget month']]) {
+    await once(`insights the switch says Week and the chart’s heading its rhythm in the state ${state}`, state, async (dev) => {
       const page = await open(dev.address, { width: 360, height: 640 });
       await intoTrends(page);
       const [said, high] = await page.run(`[[...top_().querySelectorAll('.segment button')].map((b) => b.textContent).join(), top_().querySelector('.segment button').getBoundingClientRect().height]`);
-      expect(said === `${first},Month` && high < 50, `the switch reads ${said}, ${high} pixels high`);
+      expect(said === 'Week,Month' && high < 50, `the switch reads ${said}, ${high} pixels high`);
+      expect((await textOf(page, '.tr-over h3')) === heading, `the chart is headed ${await textOf(page, '.tr-over h3')}`);
       await finished(page);
     });
   }

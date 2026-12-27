@@ -27,10 +27,12 @@
         h('button', { type: 'button', 'aria-pressed': String(value === by), onclick: () => change({ by: value }) }, label),
       ),
     );
-    // Under Week a bar is a budget period, which a budget of another rhythm makes no week of.
-    function nameRange() {
+    const heading = h('h3', 'Over time');
+    // Under Week a bar of the chart is a budget period, which a budget of another rhythm makes no week of.
+    function nameChart() {
       const every = budget.view.page.period?.every;
-      segment.firstElementChild.textContent = every === 'month' ? 'Budget month' : every === 'day' ? 'Period' : 'Week';
+      const rhythm = by === 'week' && { month: 'by budget month', day: 'by day' }[every];
+      heading.textContent = rhythm ? `Over time · ${rhythm}` : 'Over time';
     }
 
     const days = (bar) => kit.daysBetween(bar.first, bar.last) + 1;
@@ -62,6 +64,7 @@
       }
       if ('category' in next) category = next.category;
       [...segment.children].forEach((button, i) => button.setAttribute('aria-pressed', String((i === 1) === (by === 'month'))));
+      nameChart();
       load();
     }
 
@@ -242,7 +245,7 @@
 
     // The two parts load apart, so that one that fails leaves the other working.
     const read = () => {
-      nameRange();
+      nameChart();
       top.load(by);
       load();
     };
@@ -250,7 +253,7 @@
     p.again = read;
     read();
 
-    const over = h('section.tr-over', h('h3', 'Over time'), chips, chart, note, compare);
+    const over = h('section.tr-over', heading, chips, chart, note, compare);
     const el = budget.screen({ title: 'Trends', card: top.card, body: [...top.sections, over] });
     el.classList.add('trends');
     // The switch stands above the card, as it governs the card too.
