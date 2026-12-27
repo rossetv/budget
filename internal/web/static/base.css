@@ -66,6 +66,9 @@
 }
 :root {
   color-scheme: light dark;
+  /* What a phone on its side keeps behind its notch and corners: backgrounds reach it, words do not. */
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --paper: light-dark(#fff, #12141a);
   --ink: light-dark(#14161c, #f1f3f8);
   --mute: light-dark(#5a6070, #a0a7b8);
@@ -930,7 +933,7 @@ input.switch:checked::after {
   flex-direction: column;
   justify-content: flex-end;
   gap: 12px;
-  padding: 40px 28px 34px;
+  padding: 40px calc(28px + var(--safe-right)) 34px calc(28px + var(--safe-left));
   max-width: 520px;
   margin: auto;
 }
@@ -1180,8 +1183,8 @@ mark.hit {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  margin: auto -24px -34px;
-  padding: 26px 24px calc(22px + env(safe-area-inset-bottom));
+  margin: auto calc(-24px - var(--safe-right)) -34px calc(-24px - var(--safe-left));
+  padding: 26px calc(24px + var(--safe-right)) calc(22px + env(safe-area-inset-bottom)) calc(24px + var(--safe-left));
   background: linear-gradient(transparent, var(--paper) 38%);
   pointer-events: none;
 }

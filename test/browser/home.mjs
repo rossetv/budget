@@ -515,4 +515,40 @@ export default async function home(helpers) {
       await finished(page);
     });
   });
+
+  await withState('usual', '', async (dev) => {
+    await check('home on a phone on its side nothing lies under the notch or the home indicator', async () => {
+      const page = await open(dev.address, { width: 844, height: 390 });
+      await page.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 59, right: 59, bottom: 21 } });
+      await page.settled();
+      const clear = async (where, selectors) => {
+        const out = await page.run(`${quoted(selectors)}.flatMap((selector) => {
+          const found = [...document.querySelectorAll(selector)].filter((el) => el.getClientRects().length);
+          if (!found.length) return [selector + ' is not there'];
+          return found
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.left < 59 || r.right > innerWidth - 59)
+            .map((r) => selector + ' ' + Math.round(r.left) + '-' + Math.round(r.right));
+        })`);
+        expect(!out.length, `${where}: ${out.slice(0, 6).join(', ')}`);
+      };
+      await clear('home', ['.cap h1', '.cap .me', '.sync', '.lookup', '.buy .av', '.buy em', '.day h3']);
+      const pill = await page.run(`getComputedStyle(document.querySelector('.now')).bottom`);
+      expect(pill === '43px', `the pill stands ${pill} from the bottom`);
+      await page.run(`document.querySelector('button.me').click()`);
+      await page.settled();
+      await clear('the menu', ['.menu']);
+      await page.run(`byText_('[role=menuitem]', 'Settings').click()`);
+      await page.until(`!!top_().querySelector('button.row')`, 'the rows of Settings');
+      await page.settled();
+      await clear('Settings', ['.screen.over .backto', '.screen.over button.row > :first-child', '.screen.over button.row > :last-child']);
+      await page.run(`budget.leave()`);
+      await page.until(`!document.querySelector('.screen.over')`, 'home again');
+      await page.run(`document.querySelector('.buy').click()`);
+      await page.until(`!document.getElementById('sheet').hidden`, 'the sheet');
+      await page.settled();
+      await clear('the sheet', ['#sheet-title', '#sheet .shut', '#sheet .paid']);
+      await finished(page);
+    });
+  });
 }

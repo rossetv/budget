@@ -45,7 +45,7 @@
 }
 .cap h1 {
   position: absolute;
-  left: 24px;
+  left: calc(24px + var(--safe-left));
   top: 22px;
   font: 500 17px/24px var(--text);
   transform-origin: 0 0;
@@ -54,7 +54,7 @@
 }
 .sync {
   position: absolute;
-  left: 24px;
+  left: calc(24px + var(--safe-left));
   top: 46px;
   min-height: 22px;
   padding: 0;
@@ -81,7 +81,7 @@
 }
 .big {
   position: absolute;
-  left: 23px;
+  left: calc(23px + var(--safe-left));
   top: 72px;
   font: 600 76px/1.1 var(--head);
   transform-origin: 0 0;
@@ -213,7 +213,7 @@
 }
 .acct {
   position: absolute;
-  right: 22px;
+  right: calc(22px + var(--safe-right));
   top: 22px;
   transform: translateY(calc(var(--y) + var(--p) * -7px));
 }
@@ -287,7 +287,7 @@
   position: sticky;
   top: 0;
   color: #fff;
-  padding: 160px 24px 54px;
+  padding: 160px calc(24px + var(--safe-right)) 54px calc(24px + var(--safe-left));
 }
 .stay {
   position: relative;
@@ -423,7 +423,7 @@
   position: relative;
   z-index: 1;
   margin-top: -28px;
-  padding: 10px 24px 34px;
+  padding: 10px calc(24px + var(--safe-right)) 34px calc(24px + var(--safe-left));
   background: var(--paper);
   border-radius: 28px 28px 0 0;
 }
@@ -487,12 +487,12 @@
 .pager {
   min-height: calc(100cqh - var(--bar) - 34px);
   position: relative;
-  margin: 0 -24px;
+  margin: 0 calc(-24px - var(--safe-right)) 0 calc(-24px - var(--safe-left));
   overflow-x: clip;
   touch-action: pan-y;
 }
 .list {
-  padding: 0 24px;
+  padding: 0 calc(24px + var(--safe-right)) 0 calc(24px + var(--safe-left));
   will-change: transform;
 }
 .list.next {
@@ -647,7 +647,7 @@ li.topup .buy {
 .now {
   position: absolute;
   left: 50%;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
   z-index: 4;
   min-height: 44px;
   padding: 0 20px;
@@ -814,7 +814,7 @@ li.topup .buy {
 .panel {
   position: absolute;
   inset: auto 0 0;
-  padding: 10px 24px 0;
+  padding: 10px calc(24px + var(--safe-right)) 0 calc(24px + var(--safe-left));
   max-height: calc(100% - 48px);
   display: flex;
   flex-direction: column;
@@ -848,7 +848,7 @@ li.topup .buy {
   touch-action: none;
   margin-inline: -6px;
   padding-inline: 6px;
-  padding-bottom: 30px;
+  padding-bottom: max(30px, env(safe-area-inset-bottom));
   scroll-padding-block: 6px;
 }
 /* Only a body with somewhere to scroll lets the browser pan; otherwise a drag goes to the sheet. */
@@ -865,7 +865,7 @@ li.topup .buy {
 }
 .panel > .shut {
   position: absolute;
-  right: 16px;
+  right: calc(16px + var(--safe-right));
   top: 18px;
   z-index: 2;
   width: 44px;
@@ -969,7 +969,7 @@ li.topup .buy {
 .over {
   z-index: 6;
   touch-action: pan-y;
-  padding: 4px 24px 34px;
+  padding: 4px calc(24px + var(--safe-right)) 34px calc(24px + var(--safe-left));
 }
 .veil {
   position: absolute;
@@ -1199,8 +1199,8 @@ button.row:hover > svg {
   align-items: center;
   justify-content: space-between;
   min-height: 60px;
-  margin: 0 -24px;
-  padding: 8px 24px 4px;
+  margin: 0 calc(-24px - var(--safe-right)) 0 calc(-24px - var(--safe-left));
+  padding: 8px calc(24px + var(--safe-right)) 4px calc(24px + var(--safe-left));
   background: linear-gradient(var(--paper) 80%, transparent);
 }
 .save {
