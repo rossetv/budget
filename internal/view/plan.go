@@ -13,11 +13,11 @@ import (
 
 // recentBeforeOneOff is how far before the oldest unpaid one-off's month recent gives times: a payment in the
 // one-off's window, or picked for it, may tick off one that fell due earlier.
-const recentBeforeOneOff = 61
+const recentBeforeOneOff = 59
 
 // oneOffBefore is how far before that month payments and ticks are read: recent's times compete for a payment with
 // those of two months before them, whose windows open days earlier.
-const oneOffBefore = 153
+const oneOffBefore = 151
 
 // planMonthsBack is how far back payments are read: the planner looks two months before the month it is asked
 // about, which the late times reach one month further back than, and a window opens days before its due time.
