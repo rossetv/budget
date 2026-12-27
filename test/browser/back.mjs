@@ -140,6 +140,16 @@ export default async function back({
       }
     });
 
+    await check('back an id in an address is escaped', async () => {
+      for (const [address, path] of [['#/settings/cards:%22', 'settings'], ['#/trends:%22', 'trends:"']]) {
+        const page = await opened(dev, address);
+        await shows(page, path);
+        await goBack(page);
+        await shows(page, '');
+        await finished(page);
+      }
+    });
+
     await check('back closing the app over changes asks first', async () => {
       const page = await opened(dev);
       const isGuarded = () =>

@@ -72,7 +72,7 @@
   function openFrom(p, { name, id }) {
     const press = () => {
       if (top() !== p || sheetUp()) return watch.disconnect();
-      const row = $(`[data-go="${name}/${id ?? ''}"]`, p.el);
+      const row = $(`[data-go="${name}/${CSS.escape(id ?? '')}"]`, p.el);
       if (!row) return;
       watch.disconnect();
       row.click();

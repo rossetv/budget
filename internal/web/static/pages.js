@@ -116,7 +116,7 @@
       p.veil.remove();
       p.under.style.transform = '';
       // The button it was opened from may have been drawn again since.
-      const back = p.back?.isConnected ? p.back : $(`[data-go="${p.name}/${p.id ?? ''}"]`, p.under);
+      const back = p.back?.isConnected ? p.back : $(`[data-go="${p.name}/${CSS.escape(p.id ?? '')}"]`, p.under);
       (back || p.under).focus({ preventScroll: true });
       dropPicture(p);
     };
