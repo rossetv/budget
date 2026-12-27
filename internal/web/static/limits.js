@@ -13,6 +13,7 @@
   budget.register('limits', (p) => {
     let page = null;
     let open = null; // the row being edited: { id, li, box, form }
+    let saving = 0; // the saves that are out
     const typed = new Map(); // category id -> { text, every } typed and not saved, kept while the page is open
     // Leaving asks first while a form on the page is marked. A row's fields go with the row when it closes, so
     // the mark is on a form of its own.
@@ -61,6 +62,10 @@
         : `On course to land right on the limit by ${endOf(row)}.`;
     }
 
+    // The account's figure beside "left" or "over". Added up at today's rate it can fall on the other side of the
+    // limit than the person's, and then says nothing.
+    const ownLeft = (row) => (row.own && row.own.left < 0 === row.left < 0 ? Math.abs(row.own.left) : null);
+
     // ---- the card: the limit that needs a look first
 
     function drawCard() {
@@ -77,7 +82,7 @@
         h('.deck-head', h('b', first.name), h('small', over ? 'Furthest over its limit' : 'Nearest its limit')),
         h(
           '.deck-fig',
-          h('.lim-fig', h('span.fig', money(Math.abs(first.left))), first.own && h('small', inBank(Math.abs(first.own.left)))),
+          h('.lim-fig', h('span.fig', money(Math.abs(first.left))), ownLeft(first) != null && h('small', inBank(ownLeft(first)))),
           h('.what', `${over ? 'over the' : 'left of'} ${money(first.limit)} ${during[first.every]}`),
           h('p', pace(first)),
         ),
@@ -95,7 +100,7 @@
         : row.left < 0
           ? `${money(-row.left)} over`
           : `${money(row.left)} left`;
-      const own = row.own && (cut(row) ? row.own.spent : Math.abs(row.own.left));
+      const own = cut(row) ? row.own?.spent : ownLeft(row);
       return item(row.category, row.icon, [
         h(
           'span.lim-line',
@@ -171,6 +176,8 @@
         swap(() => [...parts()], () => {
           page = answer;
           draw();
+          // The row that changes its place glides over the others.
+          list.querySelector(`[data-go="limits-row/${id}"]`)?.closest('li').classList.add('moving');
           if (other !== null) attach(other);
         }, card.closest('.deck-card')),
       );
@@ -251,7 +258,7 @@
 
       const same = () => row && every === row.every && amount() === row.limit;
       function show() {
-        own.textContent = page.rate && amount() ? inBank(Math.round((amount() / unit() / rate()) * 10 ** page.rate.from.decimals)) : '';
+        own.textContent = page.rate?.rate && amount() ? inBank(Math.round((amount() / unit() / rate()) * 10 ** page.rate.from.decimals)) : '';
         note.textContent = row && every === row.every && amount() ? pace(row, amount()) : c.usual?.[every] ? `Usually ${money(c.usual[every])} ${per[every]}` : '';
         note.hidden = !note.textContent;
         // A suggestion stays quiet until the person takes it up.
@@ -297,25 +304,37 @@
         );
       const segment = h('.segment', choose('week', 'Each week'), choose('month', 'Each month'));
 
+      // The focus went as the form went inert. It goes back to what was pressed, unless it has moved on since.
+      const refocus = (within, method) => {
+        if (document.activeElement === document.body)
+          within.querySelector(method === 'PUT' ? '[type=submit]' : '.catdel')?.focus({ preventScroll: true });
+      };
+
       async function send(method, body, done) {
         form.inert = true;
         label.textContent = method === 'PUT' ? 'Saving…' : label.textContent;
-        if (method === 'PUT') p.isSaving = Date.now();
+        if (method === 'PUT') {
+          saving++;
+          p.isSaving = Date.now();
+        }
+        const settled = () => {
+          if (method === 'PUT' && !--saving) p.isSaving = false;
+        };
         try {
           const answer = await api(method, `/api/limits/${id}`, body);
           typed.delete(id);
           mark();
-          p.isSaving = false;
+          settled();
           const cleared = take(answer, id);
-          budget.saveDone();
+          if (!saving) budget.saveDone();
           // The fields went with the focus; it goes back to the row they stood under, unless another is open.
           if (!open) list.querySelector(`[data-go="limits-row/${id}"]`)?.focus({ preventScroll: true });
           done(cleared ? `. ${CLEARED}` : '');
         } catch (failure) {
-          p.isSaving = false;
+          settled();
           budget.saveFailed();
           const not = `${method === 'PUT' ? 'Not saved' : 'Not removed'}. ${text(failure)}`;
-          if (failure.code === 'changed') return again(not);
+          if (failure.code === 'changed') return again(not, method);
           // Its row has been closed meanwhile, so nothing under it can say why.
           if (!form.isConnected) toast(not);
           form.inert = false;
@@ -323,26 +342,34 @@
           wrong.hidden = false;
           label.textContent = method === 'PUT' ? 'Try again' : verb;
           if (failure.field === 'amount') shake(input);
+          else refocus(form, method);
         }
       }
       // The amounts are read in another currency than the one they were shown in, or the limit is gone: what was
       // typed stays in the field, over the figures as they now are.
-      async function again(said) {
+      async function again(said, method) {
         const fresh = await api('GET', '/api/limits').catch(() => null);
         if (!fresh) {
           form.inert = false;
           wrong.textContent = said;
           wrong.hidden = false;
           label.textContent = 'Try again';
+          refocus(form, method);
           return;
         }
         typed.set(id, { text: input.value, every });
-        if (open?.id === id) open = null;
+        // Another row opened meanwhile stays the open one.
+        const elsewhere = open && open.id !== id;
+        if (!elsewhere) open = null;
         const cleared = take(fresh, id);
-        if (!attach(id, said)) {
-          typed.delete(id);
-          toast(said);
-        } else if (cleared) toast(CLEARED);
+        const box = !elsewhere && attach(id, said);
+        if (box) {
+          refocus(box, method);
+          if (cleared) toast(CLEARED);
+        } else {
+          if (!categoryOf(id)) typed.delete(id);
+          toast(cleared ? `${said.replace(/\.$/, '')}. ${CLEARED}` : said);
+        }
         mark();
       }
       const put = (limit, currency = page.currency.code) => ({ amount: limit.amount, every: limit.every, currency });
