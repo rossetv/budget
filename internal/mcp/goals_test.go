@@ -886,7 +886,10 @@ func TestAGoalPriceLoweredUnderWhatItHoldsIsSaidPlainly(t *testing.T) {
 	ask(t, sam, "set_goal_saving", map[string]any{"id": g.ID, "amount": "20.00", "was": map[string]any{"saving": "0.00"}})
 	ask(t, sam, "move_goal_money", map[string]any{"id": g.ID, "kind": "put-in", "amount": "100.00", "token": "p-of-a-made-up-save"})
 	said, out := ask(t, sam, "change_goal", map[string]any{"id": g.ID, "price": "50.00", "was": map[string]any{"price": "520.00"}})
-	says(t, said, "saves nothing", "holds EUR 100.00", "EUR 50.00", "EUR 300.00 of the budget")
+	says(t, said, "saves nothing", "EUR 50.00 went back to extra", "EUR 300.00 of the budget")
+	if out.Back == nil || out.Back.String() != "EUR 50.00" || out.After.Saved.String() != "EUR 50.00" {
+		t.Errorf("back %v, the goal holds %v", out.Back, out.After.Saved)
+	}
 	spendable(t, out, "300.00")
 }
 
