@@ -204,7 +204,7 @@ func TestAPaymentSomewhatFartherOffIsAskedAboutAndTheLineStaysLate(t *testing.T)
 		"26% off on a fixed line":          {lines: []Line{gym}, payments: []Payment{out("p", "2027-03-05", 5040, "bodyworks")}, want: []string{"03-05 late"}},
 		"40% off on one that varies":       {lines: []Line{power}, payments: []Payment{out("p", "2027-03-05", 8400, "volt co")}, want: []string{"03-05 late maybe=p"}},
 		"a shop bought from often":         {lines: []Line{gym}, payments: []Payment{grocer, out("q", "2027-03-19", 1100, "greens")}, want: []string{"03-05 late"}},
-		"one that speaks for another line": {lines: []Line{gym, taughtLine("Food", 90000, "greens")}, payments: []Payment{grocer}, want: []string{"03-05 late", "03-05 late +grocer part=3900"}},
+		"one that speaks for another line": {lines: []Line{gym, taughtLine("Food", 90000, "greens")}, payments: []Payment{grocer}, want: []string{"03-05 late", "03-05 late"}},
 		"one question for a line at a time, of its latest time": {
 			lines:    []Line{{ID: "w", Name: "Cleaner", Amount: 5000, Every: model.EveryWeek, Weekday: 1, Account: "a", Created: "2026-01-01"}},
 			payments: []Payment{out("p", "2027-03-01", 5500, "jo"), out("q", "2027-03-09", 5500, "sam")},
@@ -351,7 +351,7 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 		},
 		"a gift to the person the cleaner is paid to": {
 			lines: []Line{taughtLine("Cleaner", 10000, "jo smith")}, payments: []Payment{out("p", "2027-03-07", 6000, "jo smith")},
-			want: []string{"03-05 late +p part=6000"}, sums: "6000 4000 -10000",
+			want: []string{"03-05 late"}, sums: "0 10000 -10000",
 		},
 		"two lines of one payee": {
 			lines:    []Line{taughtLine("One", 10000, "jo smith"), taughtLine("Two", 6000, "jo smith")},
@@ -369,8 +369,8 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			lines:    []Line{cleaner},
 			payments: []Payment{out("p", "2027-03-08", 6000, "cleaner"), out("q", "2027-03-11", 4000, "cleaner"), out("r", "2027-03-15", 6000, "cleaner"), out("s", "2027-03-22", 10000, "cleaner")},
 			today:    "2027-03-24",
-			want:     []string{"03-01 late, 03-08 paid +p +q 10000 bank, 03-15 late +r part=6000, 03-22 paid s 10000 bank, 03-29 due"},
-			sums:     "26000 24000 -50000",
+			want:     []string{"03-01 late, 03-08 paid +p +q 10000 bank, 03-15 late, 03-22 paid s 10000 bank, 03-29 due"},
+			sums:     "20000 30000 -50000",
 		},
 		"a weekly one, on the Friday before and its day": {
 			lines:    []Line{cleaner},
@@ -479,6 +479,34 @@ func TestABillPaidInPartsIsPaidOnceTheyAddUp(t *testing.T) {
 			lines:    []Line{rent},
 			payments: []Payment{out("a", "2027-01-10", 60000, "rent"), out("b", "2027-01-12", 60000, "rent"), out("c", "2027-01-14", 60000, "rent"), out("d", "2027-02-03", 50000, "rent"), out("e", "2027-02-04", 50000, "rent"), half, other},
 			want:     []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"two purchases that come to about the amount": {
+			lines: []Line{stream}, payments: []Payment{paypal("p", "2027-03-03", 800), paypal("q", "2027-03-05", 500)},
+			want: []string{"03-05 late"}, sums: "0 1299 -1299",
+		},
+		"one purchase under the amount": {
+			lines: []Line{stream}, payments: []Payment{paypal("p", "2027-03-03", 800)},
+			want: []string{"03-05 late"}, sums: "0 1299 -1299",
+		},
+		"two unlike parts": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 60000), march("q", 8, 40000)},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"two unlike parts, the second in the days of the next month's": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 60000), march("q", 27, 40000)},
+			want: []string{"03-05 paid +p +q 100000 bank"}, sums: "100000 0 -100000",
+		},
+		"halves of an odd amount": {
+			lines: []Line{taughtLine("Stream", 1299, "paypal")}, payments: []Payment{paypal("p", "2027-03-03", 650), paypal("q", "2027-03-05", 649)},
+			want: []string{"03-05 paid +p +q 1299 bank"}, sums: "1299 0 -1299",
+		},
+		"halves a little over the amount": {
+			lines: []Line{rent}, payments: []Payment{march("p", 1, 50400), march("q", 8, 50400)},
+			want: []string{"03-05 paid +p +q 100800 over=800 bank"}, sums: "100800 0 -100800",
+		},
+		"a half beside two small purchases": {
+			lines: []Line{rent}, payments: []Payment{march("x", 1, 700), march("y", 2, 900), march("p", 3, 50000)},
+			want: []string{"03-05 late +p part=50000"}, sums: "50000 50000 -100000",
 		},
 		"nor on a line that varies": {
 			lines: []Line{varies(rent)}, payments: []Payment{march("p", 1, 40000), march("q", 3, 40000)},

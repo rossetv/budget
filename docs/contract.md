@@ -428,15 +428,18 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   line it ticks off or is a part of now; only booked ones are offered, and picking one takes it from the time that kept it.
 - A time of a line of a fixed amount that is due on a day may be paid in parts: payments under 75% of the amount whose
   words speak for the line and for no other as well, from its window, the oldest first, less those that would pass the
-  amount by more than 1% and, where that makes it whole, less one other. It is `paid` once they add up to the amount
-  within 1%. Until then it is `due` or `late`, and alerted, as without them, and has what they come to in `part`
+  amount and, where that makes it whole, less one other. It is `paid` once they add up to the amount to the cent, or
+  within 1% where all are alike, as thirds. Until then it is `due` or `late`, and alerted, as without them, and only
+  parts that are alike and each a half, a third, a quarter or a fifth of the amount, within 1%, count, as others may be
+  purchases from a payee that sells more. It has what those come to in `part`
   (`amount`, `amount_now`, `payments` with `id` and `day`), which counts as paid and the rest as still to pay. One
   payment that ticks the time off goes before parts, and one short of the amount takes as parts those of its window
-  that make it whole within 1%, else none. A payment whose amount came back from its payee within 31 days ticks
+  that make it whole to the cent, else none. A payment whose amount came back from its payee within 31 days ticks
   nothing off and is no part, nor are the parts of one time whose sum came back in one payment; one the person picked
   stays. Money that ticks off a line of its own, or moves between two accounts of one person, is not money back. A
-  payment in the next window that completes a time is that time's, if it was made over 4 days before the next is due. A time gathers no part when more than one other
-  payment to its payee was left over in the window before, as at a shop. An incomplete part is not told where the time
+  payment in the next window that completes a time is that time's, if it was made over 4 days before the next is due. A
+  time gathers no part when more than one other payment to its payee was left over in the window before, as at a shop.
+  An incomplete part is not told where the time
   is `unknown`, where its window begins before what can be seen, or where a viewer may not know what the maker said of
   the time. A viewer's has no `id`.
 - `payment` on a paid time is the `id` of its `PlanPayment`, for the maker alone.

@@ -528,6 +528,21 @@ func takeBack(byDay map[string][]*Payment, used map[paymentKey]bool, isBack func
 // isWhole says that parts of this sum make the planned amount, or miss it by no more than their rounding.
 func (l Line) isWhole(sum model.Cents) bool { return 100*abs(sum-l.Amount) <= l.Amount }
 
+// alike says that two payments are even parts of one amount, which may differ by a cent.
+func alike(a, b *Payment) bool { return abs(a.Amount-b.Amount) <= 1 }
+
+// makeUp says that parts of this sum are the bill and not purchases that happen to come near it: they make its amount to
+// the cent, or are even parts of it.
+func (l Line) makeUp(sum model.Cents, parts []*Payment) bool {
+	return sum == l.Amount || l.isWhole(sum) && !slices.ContainsFunc(parts, func(pay *Payment) bool { return !alike(pay, parts[0]) })
+}
+
+// isShare says that the payment is by itself an even part of the amount: a half, a third, a quarter or, as of a month paid
+// by the week, a fifth.
+func (l Line) isShare(pay *Payment) bool {
+	return slices.ContainsFunc([]model.Cents{2, 3, 4, 5}, func(n model.Cents) bool { return l.isWhole(n * abs(pay.Amount)) })
+}
+
 // gather gives the times left without a payment, of lines of a fixed amount that are due on a day, the smaller
 // payments that make up the amount, the oldest first, or that are a part of it. mine says that a payment's words tell
 // the line apart and are no other's as well, giveBack that one gives back what the other was a part of, and does so
@@ -607,44 +622,48 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 			sum += abs(pay.Amount)
 			parts = append(parts, pay)
 		}
+		whole := func() bool { return len(parts) > 0 && l.makeUp(sum, parts) }
 		fits := func(pay *Payment) bool {
 			amount := abs(pay.Amount)
-			return 100*amount < partUnder*l.Amount && 100*(sum+amount) <= 101*l.Amount && (s.tick == nil || s.tick.refused(pay.Day))
+			return 100*amount < partUnder*l.Amount && (sum+amount <= l.Amount || l.makeUp(sum+amount, append(slices.Clip(parts), pay))) &&
+				(s.tick == nil || s.tick.refused(pay.Day))
 		}
 		near := own(s)
-		fill := func(without *Payment) {
+		fill := func(wanted func(*Payment) bool) {
 			sum, parts = 0, nil
 			if single != nil {
 				add(single)
 			}
 			for _, pay := range near {
-				if pay != without && !l.isWhole(sum) && fits(pay) {
+				if !whole() && wanted(pay) && fits(pay) {
 					add(pay)
 				}
 			}
-		}
-		fill(nil)
-		// Something else bought there may be among them, and leave no room for the rest.
-		if first := parts; !l.isWhole(sum) {
-			for _, pay := range first {
-				if fill(pay); l.isWhole(sum) {
-					break
-				}
+			// The last part may come so late that it is among the next time's.
+			if before || single != nil || len(parts) == 0 || whole() || n+1 == len(times) {
+				return
 			}
-			if !l.isWhole(sum) {
-				fill(nil)
-			}
-		}
-		if !before && single == nil && len(parts) > 0 && !l.isWhole(sum) && n+1 < len(times) {
 			next := times[n+1]
 			for _, pay := range own(next) {
-				if pay.Day < next.due.AddDays(-partEarly) && fits(pay) && l.isWhole(sum+abs(pay.Amount)) {
+				if pay.Day < next.due.AddDays(-partEarly) && fits(pay) && l.makeUp(sum+abs(pay.Amount), append(slices.Clip(parts), pay)) {
 					add(pay)
 					break
 				}
 			}
 		}
-		if single != nil && (before || !l.isWhole(sum)) {
+		fill(func(*Payment) bool { return true })
+		// Something else bought there may be among them, and leave no room for the rest.
+		for _, without := range slices.Clone(parts) {
+			if whole() {
+				break
+			}
+			fill(func(pay *Payment) bool { return pay != without })
+		}
+		// Short of the whole, only an even part is a sign of the bill.
+		if i := slices.IndexFunc(near, l.isShare); !whole() && single == nil {
+			fill(func(pay *Payment) bool { return i >= 0 && alike(pay, near[i]) })
+		}
+		if single != nil && (before || !whole()) {
 			parts = nil
 		}
 		for _, pay := range parts {
@@ -658,7 +677,7 @@ func (p Plan) gatherLine(l Line, times []*slot, payments []*Payment, used map[pa
 		}
 		bought = s.tick == nil && len(own(s)) > 1
 		// A person who may not see the rest is not told of a part.
-		if before || !l.isWhole(sum) && (p.unpaid(l, s) == StateUnknown || p.beforeSight(l, s.due) || untold[Untold{l.ID, s.due}]) {
+		if before || !whole() && (p.unpaid(l, s) == StateUnknown || p.beforeSight(l, s.due) || untold[Untold{l.ID, s.due}]) {
 			continue
 		}
 		if len(parts) < 2 && single != nil {
