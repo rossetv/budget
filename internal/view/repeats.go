@@ -82,6 +82,10 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		out = append(out, r)
 	}
 	out = uncovered(out, plan.Lines)
+	_, convert, _, failed := s.planConverter(ctx, plan.Lines, s.money.rules.Today())
+	for i := range out {
+		out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency)
+	}
 	slices.SortStableFunc(out, func(a, b model.Repeat) int {
 		if a.Incoming != b.Incoming {
 			if a.Incoming {
@@ -91,7 +95,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 		}
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Account.ID, b.Account.ID))
 	})
-	return out, nil
+	return out, failed()
 }
 
 // paidAs says the payment is one of the monthly ones: of its payee and amount, on its day or near enough for a

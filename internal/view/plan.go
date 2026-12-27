@@ -216,7 +216,7 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 	if err != nil {
 		return model.PlanMonth{}, err
 	}
-	in, convert, old, failed := f.converter(ctx)
+	in, convert, old, failed := f.s.planConverter(ctx, f.stored.Lines, f.plan.Today)
 	month := f.plan.Month(convert)
 	out := model.PlanMonth{
 		Month: string(f.plan.Today[:7]), Today: f.plan.Today, Currency: in, Mine: of == f.s.me.ID, Owner: f.stored.Owner,
@@ -243,21 +243,22 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 	return out, failed()
 }
 
-// converter turns amounts into the looking person's currency, which it gives too. old takes the currencies
-// converted at an old rate, with its day; failed says what went wrong other than there being no rate.
-func (f planFeed) converter(ctx context.Context) (in model.Currency, convert planner.Convert, old map[string]model.Date, failed func() error) {
-	currencies := make([]model.Asset, len(f.stored.Lines))
-	for i, l := range f.stored.Lines {
+// planConverter turns amounts into the looking person's currency, which it gives too: that of the plan with these
+// lines. old takes the currencies converted at an old rate, with its day; failed says what went wrong other than
+// there being no rate.
+func (s *sight) planConverter(ctx context.Context, lines []model.PlanLine, today model.Date) (in model.Currency, convert planner.Convert, old map[string]model.Date, failed func() error) {
+	currencies := make([]model.Asset, len(lines))
+	for i, l := range lines {
 		currencies[i].Currency = l.Currency
 	}
-	in = f.s.assetCurrency(currencies)
+	in = s.assetCurrency(currencies)
 	var rateErr error
 	old = map[string]model.Date{}
 	convert = func(amount model.Cents, currency string) (model.Cents, bool) {
 		if in.Code == "" {
 			return 0, false
 		}
-		worth, day, err := f.s.worthIn(ctx, amount, model.CurrencyOf(currency), in, f.plan.Today)
+		worth, day, err := s.worthIn(ctx, amount, model.CurrencyOf(currency), in, today)
 		if day != "" {
 			old[currency] = day
 		}
@@ -314,8 +315,7 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 	}
 	var unsure, late bool
 	for _, t := range m.Times {
-		// The maker said it was paid, so without that it is not to be called late, nor still to pay once past.
-		if (t.State == planner.StateLate || t.State == planner.StateDue && t.Due < f.plan.Today) && f.withheld[planDue{l.ID, t.Due}] {
+		if f.untold(l.ID, t) {
 			t.State, unsure = planner.StateUnknown, true
 		}
 		late = late || t.State == planner.StateLate
@@ -328,6 +328,12 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 		out.Status = string(planner.StateUnknown)
 	}
 	return out
+}
+
+// untold says that the maker said the time was paid, which the person looking may not know: without that it is
+// not to be called late, nor still to pay once past.
+func (f planFeed) untold(line string, t planner.Time) bool {
+	return (t.State == planner.StateLate || t.State == planner.StateDue && t.Due < f.plan.Today) && f.withheld[planDue{line, t.Due}]
 }
 
 func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner.Convert) model.PlanTime {
@@ -455,7 +461,7 @@ func (v *View) PlanPayments(ctx context.Context, p model.Person, line string, du
 		}
 	}
 	out := []model.PlanPayment{}
-	_, convert, _, failed := f.converter(ctx)
+	_, convert, _, failed := f.s.planConverter(ctx, f.stored.Lines, f.plan.Today)
 	for _, pay := range f.plan.Accounts[l.Account].Payments {
 		if pay.Day < from || pay.Day > to || pay.Amount == 0 || (pay.Amount > 0) != l.Incoming ||
 			// One picked now would be booked as another, perhaps of another amount.

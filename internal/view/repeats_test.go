@@ -35,7 +35,15 @@ func (h *home) repeats(p model.Person) []model.Repeat {
 
 func (h *home) wantRepeats(p model.Person, want ...model.Repeat) {
 	h.t.Helper()
-	if got := h.repeats(p); !slices.Equal(got, want) {
+	got := h.repeats(p)
+	for i, r := range got {
+		// Everything here is in the person's own currency.
+		if r.AmountNow == nil || *r.AmountNow != r.Amount {
+			h.t.Errorf("%s: %d now %v", r.Name, r.Amount, r.AmountNow)
+		}
+		got[i].AmountNow = nil
+	}
+	if !slices.Equal(got, want) {
 		h.t.Errorf("%s is offered\n%+v\nwant\n%+v", p.Email, got, want)
 	}
 }
@@ -184,5 +192,19 @@ func TestRepeatsPaidAtEveryMonthsEndAreOfferedForTheLastDay(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"Example Employer 15", "Example Employer 31", "Sample Agency 15", "Sample Agency 31", "Sample Choir 31"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRepeatsComeInThePersonsCurrencyToo(t *testing.T) {
+	t.Parallel()
+	dollars := repeating("own", "Sample Club", 1000, false, monthly...)
+	for i := range dollars {
+		dollars[i].Currency = "USD"
+	}
+	h := twoAccounts(t, nil, dollars)
+	h.with(dayRates{day: "2026-12-22"})
+	// Dollars are 450/500 euros.
+	if got := h.repeats(h.alex); len(got) != 1 || got[0].AmountNow == nil || *got[0].AmountNow != 900 {
+		t.Errorf("got %+v", got)
 	}
 }
