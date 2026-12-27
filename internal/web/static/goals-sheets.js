@@ -1522,9 +1522,25 @@
       input.setSelectionRange(...caret);
     }
 
+    // Figures read while the sheet stands: a step closed before its save ended, or somebody else's change. A save of
+    // its own, out or marked, is told of by itself.
+    body.redraw = async () => {
+      const busy = () => sheet.state.busy || failed;
+      if (busy()) return;
+      if (all) await fetchAll();
+      if (busy() || away(body)) return;
+      const now = G.goal(id);
+      if (!now) return gone();
+      if (JSON.stringify([now, data().extra]) === seen) return;
+      fill(now, data().currency.code !== code ? null : plan ? plan.draft() : parked);
+    };
+
     fill(found);
     raise(h('.titlebox', title, noted), body, null);
   }
+  G.on(() => {
+    if (!budget.sheet.hidden) $('.panel:not([data-leaving]) .gl-detail', budget.sheet)?.redraw();
+  });
 
   // ---- money in and out
 

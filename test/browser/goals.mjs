@@ -1254,6 +1254,30 @@ export default async function goals(helpers) {
     });
   });
 
+  await household('goals-usual', async (dev) => {
+    await check('goals a step closed while its save is on its way leaves the goal with the new figures', async () => {
+      const page = await goalsPage(dev);
+      const desk = await named(dev, 'Standing desk');
+      await openAmount(page, desk, 'put');
+      await typeInto(page, AMOUNT, '20');
+      await stub(page, 'POST', '/moves', 'hold');
+      await press(page, SUBMIT);
+      await page.until('held_.length === 1', 'the save to be out');
+      await press(page, '#sheet .shut');
+      await sheetWith(page, '.gl-detail');
+      await page.run('held_.pop().go()');
+      await shows(page, '#sheet .gl-dfig', `€${(desk.saved + 2000) / 100} of`);
+      // The same goes for what someone else does, its removal included.
+      await elsewhere(page, 'POST', `/api/goals/${desk.id}/moves`, { kind: 'take-out', amount: 2000, token: crypto.randomUUID() });
+      await page.run('budget.goals.load()');
+      await shows(page, '#sheet .gl-dfig', `€${desk.saved / 100} of`);
+      await elsewhere(page, 'DELETE', `/api/goals/${desk.id}`);
+      await page.run('budget.goals.load()');
+      await sheetGone(page);
+      await finished(page);
+    });
+  });
+
   // ---- saves that fail, and answers that are lost
 
   // Not saved is said once the server has answered so; without an answer it is Not confirmed.
