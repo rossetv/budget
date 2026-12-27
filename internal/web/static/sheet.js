@@ -16,6 +16,7 @@
   let closes = 0; // how many there have been
   let pending = null; // saves what the open purchase's fields still hold
   let shown = null; // the purchase the sheet shows
+  let behind = null; // draws what a step was opened from, where closing the step leads
   let shared = new Set(); // the motions of the shade and the page behind, which a sheet opened over this one keeps
 
   function unwatch() {
@@ -32,11 +33,16 @@
 
   // Opens the sheet with these parts. Parts after the first two slide in one by one. With a row, the sheet
   // grows out of it, and its picture, name and amount fly to their new places. cls holds classes for the panel.
-  function raise(parts, { row = null, role = 'dialog', cls = '' } = {}) {
+  // step says that it takes over the sheet that is up: 1 leads on, -1 leads back. The sheet then stays where it is
+  // and only what is in it changes. back draws what a step came from, and closing the step leads there.
+  function raise(parts, { row = null, role = 'dialog', cls = '', step = 0, back = null } = {}) {
     // A sheet still leaving is finished off first, so that nothing of it is left on the page.
     closing?.();
     // Opened over an open sheet, it takes that one's place and leaves the shade and the page behind as they are.
     const swap = !sheet.hidden && !row;
+    const still = swap && step;
+    const was = still && $('.panel', sheet).getBoundingClientRect();
+    behind = back;
     // The fields about to leave the page may fire no blur, so what they hold is saved now.
     pending?.();
     pending = null;
@@ -111,6 +117,7 @@
     const isWide = wide();
     const base = { fill: 'both', easing: EASE, duration: 520 };
     const end = panel.getBoundingClientRect();
+    const low = parseFloat(getComputedStyle(slab).bottom); // how far below the panel its slab reaches
     const open = (motion) => {
       motions.push(motion);
       return motion;
@@ -129,8 +136,13 @@
               },
               {},
             ]
-          : [{ transform: 'translateY(100%)' }, { transform: 'none' }],
-        { ...base, duration: isWide ? 460 : 500 },
+          : still
+            ? isWide
+              ? [{ top: `${was.top - end.top}px`, bottom: `${low + end.bottom - was.bottom}px` }, { top: '0px', bottom: `${low}px` }]
+              : // Moved whole, as what is in it is, so that the two never part. It reaches further down than is seen.
+                [`translateY(${was.top - end.top}px)`, 'none'].map((transform) => ({ transform, bottom: `${low - Math.max(0, end.top - was.top)}px` }))
+            : [{ transform: 'translateY(100%)' }, { transform: 'none' }],
+        { ...base, duration: still ? 420 : isWide ? 460 : 500 },
       ),
     );
     if (!isWide && !swap) {
@@ -178,7 +190,16 @@
         ),
       );
     }
-    const follows = row
+    // The handle and Close go with the sheet's edge, and what is in it comes in from the side it leads to.
+    if (still) {
+      const by = was.top - end.top;
+      for (const el of [grip, close]) motions.push(move(el, [{ transform: `translateY(${by}px)` }, { transform: 'none' }], { ...base, duration: 420 }));
+      for (const el of [$('.sheet-head', panel), body]) {
+        const from = { opacity: 0, transform: `translate(${step * 22}px, ${by}px)` };
+        motions.push(move(el, [from, { opacity: 1, transform: 'none' }], { ...base, duration: 420 }));
+      }
+    }
+    const follows = still ? [] : row
       ? [grip, close, $('.orig', panel), ...$$('.who>span:not(.av)', panel), $('.edits', panel), $('.id', panel)]
       : [grip, close, ...parts];
     follows.filter(Boolean).forEach((el, i) =>
@@ -231,8 +252,15 @@
     return leaving;
   }
 
-  function shut() {
+  // whole closes the sheet itself, from a step too.
+  function shut({ whole = false } = {}) {
     if (sheet.hidden || closing) return;
+    if (behind && !whole) {
+      const back = behind;
+      behind = null;
+      return back();
+    }
+    behind = null;
     closes++;
     shown = null;
     // A field removed from the page may fire no blur, so what it holds is saved now.
@@ -1014,15 +1042,16 @@
 
   // ---- a question, before something that cannot be taken back
 
-  // act returns a promise; the sheet stays open, and says why, when that fails.
-  function ask({ heading, body, yes, no, act }) {
+  // act returns a promise; the sheet stays open, and says why, when that fails. step and back are raise's own: with
+  // them, not doing it leads back to what the question was asked from.
+  function ask({ heading, body, yes, no, act, step, back }) {
     const go = h('button.btn.wide.danger', h('span', yes));
     go.addEventListener('click', async () => {
       go.disabled = true;
       try {
         await act();
         // It may have been closed meanwhile, and another sheet opened.
-        if (go.isConnected && !go.closest('[data-leaving]')) shut();
+        if (go.isConnected && !go.closest('[data-leaving]')) shut({ whole: true });
       } catch (failure) {
         go.disabled = false;
         kit.toast(kit.words(failure));
@@ -1035,7 +1064,7 @@
         go,
         h('button.btn.wide.keep', { onclick: () => shut() }, h('span', no)),
       ],
-      { role: 'alertdialog' },
+      { role: 'alertdialog', step, back },
     );
   }
 
