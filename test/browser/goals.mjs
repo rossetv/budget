@@ -3270,7 +3270,7 @@ export default async function goals(helpers) {
 
     await check('goals a goal removed elsewhere before the answer to its save closes the sheet, saying so', async () => {
       const page = await mainPage(dev);
-      for (const name of ['Edited', 'Sold', 'Paused', 'Cut', 'edit', 'put', 'bought']) await addGoal(page, name, 10000, 100);
+      for (const name of ['Edited', 'Sold', 'Paused', 'Cut', 'open', 'edit', 'put', 'bought']) await addGoal(page, name, 10000, 100);
       const sold = await named(dev, 'Sold');
       await elsewhere(page, 'PUT', `/api/goals/${sold.id}/bought`, { purchase: null, was: { state: sold.state, purchase: '' } });
       await toGoals(page);
@@ -3319,16 +3319,22 @@ export default async function goals(helpers) {
       await out('the question of the pause');
       await ends('the pause that was cut', cut, ['Not saved · Pause', gone]);
 
-      // The page has read that the goal is gone while its sheet is up.
-      for (const key of ['edit', 'put', 'bought']) {
+      // The page has read that the goal is gone while its sheet, or a step from it, is up.
+      for (const key of ['open', 'edit', 'put', 'bought']) {
         const goal = await named(dev, key);
         await openGoal(page, goal);
+        if (key !== 'open') {
+          await press(page, action(key));
+          await sheetWith(page, { edit: 'form.gl-edit', put: 'form.gl-amtform', bought: '.gl-buy' }[key]);
+        }
         await elsewhere(page, 'DELETE', `/api/goals/${goal.id}`);
+        await page.run('said_.length = 0');
         await page.run('budget.goals.load()');
-        await hush(page);
-        await press(page, action(key));
-        await page.until(`document.getElementById('sheet').hidden`, `the sheet to go after ${key}`);
-        await toastIs(page, gone);
+        // The goal's own sheet goes by itself; a step stays until it is left, which would lead back to the goal.
+        if (key !== 'open') await press(page, '#sheet .shut');
+        await page.until(`document.getElementById('sheet').hidden`, `the sheet to go with ${key} up`);
+        await page.until('said_.length', `what is said with ${key} up`);
+        expect(quoted(await page.run('said_')) === quoted([gone]), `with ${key} up it says ${quoted(await page.run('said_'))}`);
       }
       await finished(page, ['404']);
     });
