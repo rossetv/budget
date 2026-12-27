@@ -148,6 +148,10 @@ func (s *Store) RenameMerchant(ctx context.Context, merchant, custom string, was
 			if err := tx.QueryRowContext(ctx, `SELECT custom FROM merchants WHERE merchant = ?`, key).Scan(&now); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
+			// A name spelled as the shop's own reads as none to whoever looks at that spelling.
+			if was[0] == "" && model.MerchantKey(now) == key {
+				now = ""
+			}
 			if err := model.CheckStale(now, was[0], custom); err != nil {
 				return err
 			}

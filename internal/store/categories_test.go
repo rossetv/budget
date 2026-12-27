@@ -89,6 +89,19 @@ func TestAMerchantsNameAndCategoryGoByItsPlainName(t *testing.T) {
 	wantErr(t, s.RenameMerchant(ctx, "   ", "x"), model.ErrNotFound)
 }
 
+func TestAStoredNameSpelledAsTheShopCanStillBeChanged(t *testing.T) {
+	t.Parallel()
+	s, _ := connected(t)
+	ctx := t.Context()
+
+	must(t, s.RenameMerchant(ctx, "KESTREL MARKET", "Kestrel Market"))
+	// A writer to whom that name reads as the shop's own says it was looking at no custom name.
+	must(t, s.RenameMerchant(ctx, "Kestrel Market", "Corner shop", ""))
+	if got := ledger(t, s).Merchants; len(got) != 1 || got[0].Custom != "Corner shop" {
+		t.Fatalf("merchants are %+v", got)
+	}
+}
+
 func TestAPurchaseHasACategoryOfItsOwn(t *testing.T) {
 	t.Parallel()
 	s, id := connected(t)
