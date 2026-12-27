@@ -260,6 +260,40 @@ export default async function setup({ withState, check, open, finished, reload, 
     await finished(page);
   });
 
+  await inState('setup-people', 'a person’s page names the way back, and removing lists only what they have', async (dev) => {
+    const page = await open(dev.address, phone);
+    const lead = `top_().querySelector('.lead')`;
+    const added = async (name, card) => {
+      await tap(page, 'button.row', 'Add a person');
+      await type(page, 'input[name=name]', name);
+      await type(page, 'input[name=email]', `${name.toLowerCase()}@example.com`);
+      if (card) await type(page, 'input[name=last4]', card);
+      await page.run(`top_().querySelector('form .btn.main').click()`);
+      await has(page, `document.querySelectorAll('#app .screen').length === 1 && !!byText_('button.row', '${name}')`, `${name} listed`);
+    };
+    const question = async (name) => {
+      await tap(page, 'button.row', name);
+      await tap(page, 'button.quiet', `Remove ${name}`);
+      const text = await page.run(`top_().querySelector('.sure:not([hidden])').textContent`);
+      await tap(page, '.sure button', 'Keep');
+      await page.run(`top_().querySelector('button.backto').click()`);
+      await heading(page, 'Who else can see it?');
+      return text;
+    };
+    await added('Kim');
+    await tap(page, 'button.row', 'Add a person');
+    expect((await backWord(page)) === 'People', `the way back says ${await backWord(page)}`);
+    expect((await page.run(`${lead}.querySelector('h1')?.textContent`)) === 'Add a person', 'no title in the header');
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await heading(page, 'Who else can see it?');
+    const bare = await question('Kim');
+    expect(bare === 'Remove Kim?KeepRemove', bare);
+    await added('Lee', '4321');
+    const carded = await question('Lee');
+    expect(carded === 'Remove Lee? Their card becomes yours.KeepRemove', carded);
+    await finished(page);
+  });
+
   await inState('setup-tracking', 'another bank given up on leads back to the accounts and their ticks', async (dev) => {
     const page = await open(dev.address, phone);
     const first = `top_().querySelector('input[type=checkbox]')`;

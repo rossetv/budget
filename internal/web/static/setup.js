@@ -239,8 +239,8 @@
       ]),
     );
   }
-  // A page about one thing, over a step. Leaving it with changes not saved asks first.
-  function page(back, heading, ...parts) {
+  // A page about one thing, over a step, which its way back names. Leaving it with changes not saved asks first.
+  function page(from, back, heading, ...parts) {
     const question = h('.note.sure', { hidden: true });
     const keep = () => {
       question.hidden = true;
@@ -268,7 +268,12 @@
     }
     const el = h(
       '.screen.step.page',
-      h('.in', h('.lead', backButton(leave, 'Back')), question, h('h1', heading), ...parts),
+      h(
+        '.in',
+        h('.lead', backButton(leave, h('span', from)), h('h1', heading), h('.lead-end')),
+        question,
+        ...parts,
+      ),
     );
     return el;
   }
@@ -579,7 +584,7 @@
     }, budget().every);
     $('input', form).dataset.first = '';
     if (!known()) $('option[value=period]', form).textContent = CURRENT.only;
-    const screen = page(() => show(peopleStep(), -1), 'Add a person', form);
+    const screen = page('People', () => show(peopleStep(), -1), 'Add a person', form);
     return screen;
   }
 
@@ -600,12 +605,25 @@
     const sure = h('.note.sure', { hidden: true });
     const leave = h('button.quiet.leave', { type: 'button', onclick: ask }, `Remove ${person.name}`);
 
+    // Only what they have now: nothing can be planned or kept by hand before setup is done.
+    function losses() {
+      const held = cards(person).length;
+      const theirs = accounts().filter((account) => account.owner === person.id);
+      return [
+        held > 0 && ` Their ${held > 1 ? 'cards become' : 'card becomes'} yours.`,
+        ...[true, false].map((counts) => {
+          const n = theirs.filter((account) => account.counts === counts).length;
+          const without = counts ? '' : `, without ${n > 1 ? 'their' : 'its'} notes, receipts and categories`;
+          return n > 0 && ` ${n > 1 ? `${n} accounts come` : 'An account comes'} back to you${without}.`;
+        }),
+      ].filter(Boolean);
+    }
     function ask() {
       sure.hidden = false;
       leave.hidden = true;
       sure.replaceChildren(
         h('b', `Remove ${person.name}?`),
-        ' The cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
+        ...losses(),
         h(
           '.pair',
           h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
@@ -697,7 +715,7 @@
       leave,
       button,
     );
-    const screen = page(() => show(peopleStep(), -1), person.name, form);
+    const screen = page('People', () => show(peopleStep(), -1), person.name, form);
     return screen;
   }
 
@@ -1320,6 +1338,7 @@
 
     days();
     return page(
+      'Budget',
       () => show(budgetStep(), -1),
       'Set the budget',
       h(
