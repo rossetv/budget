@@ -2575,7 +2575,7 @@ try {
     await pickDay(page, 'button[name=from]', from);
     await page.until(`/\\d+ older purchases will be hidden/.test(top_().innerText)`, 'the count of purchases to hide');
     const note = await page.run(`top_().querySelector('.note').innerText`);
-    expect(/stay stored/.test(note) && /balance does not change/.test(note), `the note says: ${note}`);
+    expect(/Kept, just hidden/.test(note), `the note says: ${note}`);
     await fits(page);
     await snap(page, 'tracking-from');
     await page.run(`top_().querySelector('button.save').click()`);
@@ -2589,6 +2589,7 @@ try {
     const dates = after.period.days.flatMap((day) => day.purchases.map((one) => one.date));
     expect(dates.length > 0 && dates.every((date) => date >= from), `a purchase before ${from} is still shown: ${dates}`);
     expect(dates.length < before.period.days.flatMap((day) => day.purchases).length, 'no purchase was hidden');
+    expect(after.period.now.balance === before.period.now.balance, `hiding purchases took the balance from ${before.period.now.balance} to ${after.period.now.balance}`);
     const [status] = await ask(page, 'GET', `/api/period?ago=${(await periods(page)).length}`);
     expect(status === 404, `going back past the start answered ${status}`);
 
@@ -2665,7 +2666,7 @@ try {
 
     // changing it changes its weeks
     await tap(page, 'button.row', '€400 a week');
-    await page.until(`heading_() === '€400 a week'`, 'the screen of that budget');
+    await page.until(`heading_() === 'Budget' && top_().querySelector('input[name=amount]')?.value === '400'`, 'the screen of that budget');
     await type(page, 'input[name=amount]', '420');
     await page.until(`/Changes the \\d+ weeks?/.test(top_().innerText)`, 'what the change would do');
     // another length changes the days periods begin on, and the count still says what the periods are
@@ -2686,7 +2687,7 @@ try {
 
     // removing it lets the one before carry on
     await tap(page, 'button.row', '€420 a week');
-    await page.until(`heading_() === '€420 a week'`, 'the screen of that budget again');
+    await page.until(`heading_() === 'Budget' && top_().querySelector('input[name=amount]')?.value === '420'`, 'the screen of that budget again');
     await tap(page, 'button', 'Remove this budget');
     await tap(page, 'button', 'Remove budget', 'document');
     await page.until(`heading_() === 'Budgets' && !/€420/.test(top_().innerText)`, 'the list without it');
