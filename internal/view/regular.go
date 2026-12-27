@@ -79,9 +79,11 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 		}
 	}
 	if r.Period(0).Budget != nil {
-		left := c.cents(r.Now().BudgetLeft)
+		now := r.Now()
+		left := c.cents(now.BudgetLeft)
 		page.Left = &left
-		free := left - page.ComingSum
+		// Each part is translated on its own, as the period's are, so that the page's sum of them is this one.
+		free := left + c.cents(now.Extra) - page.ComingSum
 		page.Free = &free
 	}
 	return page, count, bills, nil

@@ -64,7 +64,7 @@ func TestARegularPaymentIsListedWithItsStreamCadenceAndNextDay(t *testing.T) {
 	if rent.Stream == "" || rent.Cadence != "monthly" || rent.Day != "2" || rent.Amount.Amount != "850.00" || rent.Next == "" {
 		t.Errorf("rent: %+v", rent)
 	}
-	if got.Free == nil || got.Free.Currency != "EUR" || !strings.Contains(said, "to spend once they are paid") {
+	if got.Free == nil || got.Free.Currency != "EUR" || !strings.Contains(said, "once they are paid") {
 		t.Errorf("free to spend: %+v, said %q", got.Free, said)
 	}
 }
@@ -79,7 +79,7 @@ func TestWithNoBudgetThereIsNoFreeToSpendToSay(t *testing.T) {
 	if failed {
 		t.Fatal(said)
 	}
-	if got.Free != nil || strings.Contains(said, "to spend") {
+	if got.Free != nil || strings.Contains(said, "once they are paid") {
 		t.Errorf("free %+v, said %q", got.Free, said)
 	}
 }
@@ -319,5 +319,31 @@ func TestClaudeCountsOnlyThePaymentsWhoseMoneyIsInTheTotal(t *testing.T) {
 	said, _ := call(t, alex, "list_regular_payments", nil, &got)
 	if !strings.HasPrefix(said, "0 regular payments still to come this period, EUR 0.00 in all") {
 		t.Errorf("said %q", said)
+	}
+}
+
+func TestClaudesFreeToSpendCountsTheExtraAndSaysHowMuchIsShort(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, free, said string
+		balance          model.Cents
+	}{
+		{name: "extra", balance: 100000, free: "150.00", said: "EUR 150.00 to spend once they are paid"},
+		{name: "short", balance: -2000, free: "-870.00", said: "short by EUR 870.00 once they are paid"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			h.payRent()
+			h.readWith(c.balance)
+			var got regularAnswer
+			said, failed := call(t, h.claude("alex@example.com"), "list_regular_payments", nil, &got)
+			if failed {
+				t.Fatal(said)
+			}
+			if got.Free == nil || got.Free.Amount != c.free || !strings.Contains(said, c.said) {
+				t.Errorf("free %+v, said %q", got.Free, said)
+			}
+		})
 	}
 }
