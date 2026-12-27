@@ -68,6 +68,8 @@
     const { times } = line;
     const done = line.incoming ? 'arrived' : 'paid';
     if (!times.length) {
+      const before = line.ticked_before;
+      if (before) return flag(`${line.incoming ? 'Arrived' : 'Paid'}, ${day(before.due, { month: 'long', ...yearOf(before.due, month.today) })}`, 'acc-good');
       if (line.status === 'aside') {
         const next = nextMonth(line, month.today);
         return flag(line.by_hand ? `${monthName(next, 'short')}, by hand` : monthName(next));
@@ -108,7 +110,7 @@
 
   // The pair a line shows: the person's currency, and under it the line's own where that is another one.
   function amounts(line, month, often = '') {
-    const { times } = line;
+    const times = line.ticked_before ? [line.ticked_before] : line.times;
     const other = line.currency !== month.currency.code && line.amount_now != null;
     if (times.length > 1) {
       const all = line.counts_now === null ? own(line.amount * times.length, line.currency) : wholeCash(line.counts_now, month.currency);
@@ -140,7 +142,7 @@
     const byHand = line.by_hand || line.account_gone;
     const toTick =
       month.mine && (byHand || past(line, month)) && [...(line.late_before || []), ...line.times].find((t) => t.state !== 'paid');
-    const ticked = byHand && !toTick && line.times.length > 0 && line.times.every((t) => t.by === 'hand');
+    const ticked = !!line.ticked_before || (byHand && !toTick && line.times.length > 0 && line.times.every((t) => t.by === 'hand'));
     const tick =
       toTick &&
       h(
@@ -237,9 +239,9 @@
       out.get(title).push(line);
     }
     const coming = here.filter((l) => l.incoming);
-    // A one-off that was paid is done with; one that was not stays, first, until it is ticked off or taken out.
+    // A one-off that was not paid stays, first, until it is ticked off or taken out; one ticked by hand, while the server gives it.
     const later = month.lines
-      .filter((l) => !here.includes(l) && (!past(l, month) || l.late_before?.length))
+      .filter((l) => !here.includes(l) && (!past(l, month) || l.late_before?.length || l.ticked_before))
       .sort((a, b) => past(b, month) - past(a, month));
     return [
       coming.length > 0 && section('Money in', coming, month),
@@ -529,11 +531,6 @@
       // The card of an empty plan holds buttons too.
       const focused = list.contains(document.activeElement) || foot.contains(document.activeElement) ? document.activeElement : null;
       const focus = focused?.dataset.key;
-      // A tick can take its row with it, so where it stood is noted first.
-      const ticking = focus?.startsWith('tick/') ? focused.closest('section') : null;
-      const title = ticking?.querySelector('h2').textContent;
-      const keys = [...(ticking?.querySelectorAll('[data-key^="plan-line/"]') || [])].map((row) => row.dataset.key);
-      const after = keys.slice(keys.indexOf(focus?.replace('tick/', 'plan-line/')) + 1);
       const fill = () => {
         head.replaceChildren(...next.head);
         figure.replaceChildren(...next.figure);
@@ -548,15 +545,7 @@
       if (focus) {
         const find = (key) => list.querySelector(`[data-key="${key}"]`) || foot.querySelector(`[data-key="${key}"]`);
         // A line that has been ticked off has no button for it any more.
-        let to = find(focus) || find(focus.replace('tick/', 'plan-line/'));
-        if (!to && ticking) {
-          to = after.map(find).find(Boolean);
-          if (!to) {
-            to = [...list.querySelectorAll('.reg-head h2')].find((h2) => h2.textContent === title);
-            if (to) to.tabIndex = -1;
-            to ||= find('plan-line/');
-          }
-        }
+        const to = find(focus) || find(focus.replace('tick/', 'plan-line/'));
         to?.focus({ preventScroll: true });
       }
       shown = true;

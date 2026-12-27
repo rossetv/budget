@@ -35,6 +35,11 @@ export default async function plan(helpers) {
     });
   };
 
+  const back = async (page, heading) => {
+    await page.run(`top_().querySelector('button.backto').click()`);
+    await page.until(`heading_() === ${quoted(heading)}`, heading);
+  };
+
   await everyLook('plan shows the month in the person’s sections and groups', 'several-accounts', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await openPlan(page);
@@ -341,10 +346,6 @@ export default async function plan(helpers) {
         return answer;
       };
     })()`);
-  const back = async (page, heading) => {
-    await page.run(`top_().querySelector('button.backto').click()`);
-    await page.until(`heading_() === ${quoted(heading)}`, heading);
-  };
 
   await withState('several-accounts', '', async (dev) => {
     await check('plan does not share again with a person just taken off, before it is read again', async () => {
@@ -539,19 +540,23 @@ export default async function plan(helpers) {
   });
 
   await withState('several-accounts', '', async (dev) => {
-    await check('plan keeps an unpaid one-off until it is ticked, and moves the focus on as its row goes', async () => {
+    await check('plan keeps a one-off that was not paid until it is ticked, and the ticked one to be taken back', async () => {
       const page = await open(dev.address, phone);
       await page.until(`!!document.querySelector('button.me')`, 'the page');
-      // The passport keeps the section there once the lamp is gone from it.
-      await added(page, [lamp, { ...lamp, name: 'New passport', start: '2027-03-01' }]);
+      await added(page, [lamp]);
       await openPlan(page);
       await says(page, 'Not this month', 'Hall lamp', 'Not paid, January');
       await page.run(`top_().querySelector('[aria-label="Tick off Hall lamp"]').focus()`);
       await page.run(`document.activeElement.click()`);
-      await page.until(`!top_().innerText.includes('Hall lamp')`, 'the paid one-off to leave the list');
-      const [focused, later] = await page.run(`[document.activeElement.textContent, [...top_().querySelectorAll('.reg-head h2')].some((h2) => h2.textContent === 'Not this month')]`);
-      expect(later, 'the section went');
-      expect(await page.run(`top_().querySelector('.acc-list').contains(document.activeElement) && document.activeElement.closest('section').querySelector('h2').textContent === 'Not this month'`), `the focus is on ${quoted(focused)}`);
+      await page.until(`!top_().querySelector('[aria-label="Tick off Hall lamp"]')`, 'the tick to be taken');
+      await says(page, 'Not this month', 'Hall lamp', 'Paid, January');
+      const [focused, ticked] = await page.run(`[document.activeElement.textContent, !!document.activeElement.querySelector('.plan-tick.on')]`);
+      expect(focused.includes('Hall lamp') && ticked, `the focus is on ${quoted(focused)}, ticked: ${ticked}`);
+      await page.run(`document.activeElement.click()`);
+      await tap(page, '.plan-line-time button', 'Untick');
+      await page.until(`!byText_('.plan-line-time button', 'Untick')`, 'it to be taken back');
+      await back(page, 'Plan');
+      await page.until(`top_().innerText.includes('Not paid, January')`, 'it to stand unpaid again');
       await finished(page);
     });
   });

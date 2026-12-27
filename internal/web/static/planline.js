@@ -546,7 +546,8 @@
     function draw() {
       const focused = box.contains(document.activeElement) && document.activeElement.dataset.k;
       const before = line.every === 'once' ? 'Not paid' : 'Last month';
-      const parts = [[before, line.late_before || []], ['This month', line.times]];
+      const ticked = line.ticked_before ? [line.ticked_before] : [];
+      const parts = [[before, line.late_before || []], [line.incoming ? 'Arrived' : 'Paid', ticked], ['This month', line.times]];
       box.replaceChildren(...parts.flatMap(([title, times]) => (times.length ? [h('h2.sec', title), ...times.map(row)] : [])));
       if (focused) box.querySelector(`[data-k="${focused}"]`)?.focus({ preventScroll: true });
     }
