@@ -487,7 +487,6 @@ small.bankfig {
   margin-left: 0.4em;
   font: 400 14px/1.3 var(--text);
   color: var(--mute);
-  white-space: nowrap;
 }
 .row:has(.wrong) {
   flex-wrap: wrap;

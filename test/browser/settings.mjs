@@ -1,7 +1,7 @@
 // Budgets, when tracking starts and the banks, as Settings has them.
 export default async function settings({
   withState, check, open, finished, phone, expect, tap, type, inSettings, ask, asJson, periods, snap, fits, quoted,
-  failRequests, toastText, reload,
+  failRequests, toastText, reload, pickDay, dayFrom,
 }) {
   const question = (page) => page.run(`document.getElementById('sheet-title')?.textContent || ''`);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .ask')?.textContent || ''`);
@@ -48,6 +48,81 @@ export default async function settings({
         'a past week changed without being chosen',
       );
       await finished(page, ['status of 404']);
+    });
+  });
+
+  const weekday = (date) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7 + 1;
+  const thisPeriod = async (page) => (await asJson(page, '/api/period')).period;
+  const stored = async (page) => (await asJson(page, '/api/settings')).budgets.entries;
+  const saved = (page) => page.until(`heading_() === 'Budgets'`, 'the list again');
+  const answers = async (page) => {
+    await page.until(`!document.getElementById('sheet').hidden`, 'the question');
+    return page.run(`[...document.querySelectorAll('#sheet button.btn')].map((b) => b.textContent)`);
+  };
+
+  await withState('usual', '', async (dev) => {
+    await check('settings a budget from now on starts on the day picked, which its button names', async () => {
+      const page = await open(dev.address, phone);
+      await byHand(page);
+      await openBudgets(page);
+      await openCurrent(page);
+      const before = await periods(page);
+      // Two days after today's weekday, so that the day is still to come in this week or the next.
+      const day = (weekday(await dayFrom(page, 0)) + 1) % 7 + 1;
+      await type(page, 'select[name=day]', day);
+      await save(page);
+      const [yes] = await answers(page);
+      expect(/^From \w{3},? \d+ \w+$/.test(yes), `the button reads ${yes}`);
+      await tap(page, 'button.main', yes, 'document');
+      await saved(page);
+      const added = (await stored(page)).find((entry) => entry.first);
+      expect(added?.day === day && weekday(added.first) === day, `stored ${quoted(added)}, not day ${day}`);
+      expect((await periods(page)).at(-1).first === before.at(-1).first, 'the earliest week moved');
+      await finished(page, ['status of 404']);
+    });
+  });
+
+  // A day well inside a week, so that tracking can begin between its first day and today.
+  await withState('usual', '', async (dev) => {
+    await check('settings tracking begun inside the week leaves the week’s first day where it was', async () => {
+      const page = await open(dev.address, phone);
+      await byHand(page);
+      const { first } = await thisPeriod(page);
+      const from = await page.run(`kit.addDays(${quoted(first)}, 1)`);
+      const [status, text] = await ask(page, 'PUT', '/api/tracking', { from });
+      expect(status === 204, `tracking answered ${status} ${text}`);
+      await openBudgets(page);
+      await openCurrent(page);
+      await type(page, 'input[name=amount]', '300');
+      await save(page);
+      // No earlier week can be seen, so nothing is asked.
+      await saved(page);
+      const entries = await stored(page);
+      expect(entries.some((entry) => entry.first === first), `stored ${quoted(entries)}, not from ${first}`);
+      expect(entries.some((entry) => !entry.first && entry.amount === 40000), 'the hidden weeks changed');
+      await finished(page, ['status of 404']);
+    });
+  }, '2027-05-06');
+
+  await withState('usual', '', async (dev) => {
+    await check('settings moving the start and the amount together asks before past weeks change', async () => {
+      const page = await open(dev.address, phone);
+      await byHand(page);
+      await openBudgets(page);
+      await openCurrent(page);
+      const before = await periods(page);
+      const today = await dayFrom(page, 0);
+      await pickDay(page, 'button[name=first]', today);
+      await type(page, 'input[name=amount]', '300');
+      await save(page);
+      const [yes] = await answers(page);
+      await tap(page, 'button.main', yes, 'document');
+      await saved(page);
+      const after = await periods(page);
+      const past = (all) => all.filter((week) => week.last < before[0].first).map((week) => `${week.first} ${week.budget}`);
+      expect(past(after).join() === past(before).join(), `past weeks changed: ${past(after)}`);
+      // A preview still on its way when the budget is added finds its day taken.
+      await finished(page, ['status of 404', 'status of 409']);
     });
   });
 

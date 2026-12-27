@@ -1093,9 +1093,11 @@
     return wholeCash(Number((2n * num + den) / (2n * den)), line.to);
   }
   const shownCash = (amount, currency) => inOwn(amount, currency) ?? wholeCash(amount, currency);
+  // The server names the rate's day only where it is an old one.
+  const rateDay = () => (house.rate?.day ? `, rate of ${shortDay(house.rate.day)}` : '');
   // The bank's own amount, to stand small beside one that is translated.
   const bankCash = (amount, currency) =>
-    amount !== null && inOwn(amount, currency) !== null && h('small.bankfig', wholeCash(amount, currency));
+    amount !== null && inOwn(amount, currency) !== null && h('small.bankfig', wholeCash(amount, currency), rateDay());
 
   function budgetTitle() {
     const { matched, amount, looked } = house.budget;
@@ -1220,10 +1222,9 @@
     // How many purchases the day would hide, from the server, which is the one that knows.
     async function preview() {
       const mine = ++asked;
-      if (!input.value && !was) {
-        note.hidden = true;
-        return;
-      }
+      // What the note says is of the day before.
+      note.hidden = true;
+      if (!input.value && !was) return;
       try {
         const { hidden } = await api('POST', '/api/tracking/preview', { from: input.value });
         if (mine !== asked) return;
@@ -1260,6 +1261,7 @@
     );
   }
 
+  const MOST_BUDGET = 1e12; // the most the server takes, in the currency's smallest unit
   const UNCHECKED = 'Couldn’t check what this changes.';
 
   const weekdayDay = (date) =>
@@ -1351,6 +1353,17 @@
   const dayOf = (date, every) =>
     every === 'month' ? +date.slice(8) : ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
 
+  // Whether a period of this rhythm begins on the date. A month's last day stands for a later day it lacks.
+  const beginsOn = (date, every, on) =>
+    every === 'day' ||
+    dayOf(date, every) === on ||
+    (every === 'month' && dayOf(date, every) < on && dayOf(addDays(date, 1), every) === 1);
+  // The first such date from this one, going on (1) or back (-1).
+  function nearest(date, every, on, step) {
+    while (!beginsOn(date, every, on)) date = addDays(date, step);
+    return date;
+  }
+
   // One budget, to add or to change.
   function budgetPage(p) {
     const isNew = p.id === 'new';
@@ -1409,7 +1422,25 @@
     // are asked about: 'now' starts a budget of its own with this period, 'all' changes this one.
     let choice = null;
     let deciding = false;
-    const reachesBack = () => entry?.phase === 'now' && draft.first === entry.first && isChanged();
+    const reachesBack = () => entry?.phase === 'now' && isChanged();
+    // The first day of the present period, which the figures give cut where tracking began inside it.
+    function periodStart() {
+      const { first: start } = view.page.period;
+      if (start !== view.page.trackFrom) return start;
+      const uncut = nearest(start, entry.every, entry.day, -1);
+      return uncut > entry.first ? uncut : entry.first;
+    }
+    // The budget from now on: the draft, begun on the first day of its rhythm from this period's start, or
+    // from the later day it was given.
+    function fromNow() {
+      const start = periodStart();
+      const base = draft.first > start ? draft.first : start;
+      if (draft.matched) return { ...change(), first: base };
+      // A day left alone stays as stored: the 31st is not the 28th its first day happens to be.
+      const kept = draft.first === entry.first && draft.every === entry.every && (draft.first || draft.day === entry.day);
+      const on = draft.every === 'day' ? 0 : kept ? entry.day : dayFor();
+      return { ...change(), first: nearest(base, draft.every, on, 1), day: on };
+    }
     async function decide() {
       if (deciding) return;
       deciding = true;
@@ -1428,14 +1459,19 @@
         form.requestSubmit();
       };
       const current = view.page.period;
-      if (!current || !outlook.span || outlook.span.from >= current.first) return go('all');
-      const unit = outlook.length || 'period';
-      const from = `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`;
+      if (!current || !outlook.span || outlook.span.from >= periodStart()) return go('all');
+      const seen = outlook.changes - outlook.hidden;
+      // Every earlier week it would change is hidden, so they are left as they are.
+      if (seen <= 1) return go('now');
+      const { first: begins } = fromNow();
+      const from =
+        begins === periodStart()
+          ? `From ${current.every === 'day' ? 'today' : `this ${current.every}`}`
+          : `From ${day(begins, { weekday: 'short', day: 'numeric', month: 'short', ...yearOf(begins, view.page.today) })}`;
       budget.ask({
         heading: `Change earlier ${current.every}s too?`,
-        body: `“${from}” leaves them as they were.`,
         yes: from,
-        no: `All ${outlook.changes} ${unit}s too`,
+        no: `All ${seen} ${outlook.length || 'period'}s too`,
         plain: true,
         act: async () => go('now'),
         other: () => go('all'),
@@ -1458,12 +1494,16 @@
       save: () => {
         const chosen = choice;
         choice = null;
+        // A preview still to come would be of the budgets as they were.
+        clearTimeout(timer);
+        asked++;
         if (isNew) return api('POST', '/api/budgets', change());
         if (chosen !== 'now') return api('PUT', `/api/budgets/${p.id}`, change());
-        const start = view.page.period.first;
-        const added = { ...change(), first: start };
-        if (!draft.matched && draft.every !== 'day') added.day = dayOf(start, draft.every);
-        return api('POST', '/api/budgets', added);
+        const added = fromNow();
+        // Where this budget began on that very day, it is the one to change.
+        return added.first === entry.first
+          ? api('PUT', `/api/budgets/${p.id}`, added)
+          : api('POST', '/api/budgets', added);
       },
     });
     const note = h('.note', { hidden: true, 'aria-live': 'polite' });
@@ -1475,9 +1515,14 @@
     // What the change would do, from the server, as it alone works out the days.
     let asked = 0;
     let timer;
+    let told = '';
     function preview() {
       clearTimeout(timer);
       const mine = ++asked;
+      // What the note says is of other values.
+      const values = JSON.stringify(change());
+      if (values !== told) note.hidden = true;
+      told = values;
       if (!complete() || (!isNew && !isChanged())) {
         note.hidden = true;
         return;
@@ -1710,19 +1755,23 @@
       const check = () => {
         const typed = amount.value.trim();
         const value = kit.parseAmount(typed, currency.decimals);
-        const said = !typed || value > 0
-          ? ''
-          : value === 0 || typed.startsWith('-')
-            ? 'Type an amount above 0.'
-            : /^\d{14,}([.,]\d*)?$/.test(typed.replace(/[\s,]/g, ''))
-              ? 'That amount is too large.'
+        // A number past what a browser counts exactly is not read at all.
+        const over = value > MOST_BUDGET || (value === null && /^\d{14,}([.,]\d*)?$/.test(typed.replace(/[\s,]/g, '')));
+        const said = over
+          ? 'That amount is too large.'
+          : !typed || value > 0
+            ? ''
+            : value === 0 || typed.startsWith('-')
+              ? 'Type an amount above 0.'
               : 'Type a plain number, such as 300.';
         unfit.textContent = said;
         unfit.hidden = !said;
-        translated.textContent = value > 0 ? inOwn(value, currency) || '' : '';
+        const shown = !over && value > 0 && inOwn(value, currency);
+        translated.textContent = shown ? shown + rateDay() : '';
       };
       amount.addEventListener('input', () => {
-        draft.amount = kit.parseAmount(amount.value, currency.decimals) ?? 0;
+        const value = kit.parseAmount(amount.value, currency.decimals) ?? 0;
+        draft.amount = value > MOST_BUDGET ? 0 : value;
         check();
       });
       check();
@@ -2029,7 +2078,7 @@
     const stops = counts(bank) && !house.banks.some((one) => one !== bank && counts(one)) && house.budgets.current;
     budget.ask({
       heading: `Disconnect ${bank.name}?`,
-      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts. The notes, receipts and categories on their purchases are deleted too, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''} Earlier ${periods} then show less spent. ${bank.name} may not give older entries again. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
+      body: `The app stops reading ${bank.name} and deletes what it stored from its accounts. The notes, receipts and categories on their purchases are deleted too, yours included.${othersAt(bank)}${stops ? ' The budget stops until another account counts.' : ''}${counts(bank) ? ` Earlier ${periods} then show less spent.` : ''} The server’s copies keep the entries for about two weeks. ${bank.name} may not give older entries again. If your plan has lines paid through ${bank.name}, they are then ticked off by hand.`,
       yes: `Disconnect ${bank.name}`,
       no: 'Keep it',
       act: async () => {
