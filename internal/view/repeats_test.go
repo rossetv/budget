@@ -280,3 +280,26 @@ func TestRepeatsALineCoversThePaymentOfItsAmountBeforeAWeeklyOne(t *testing.T) {
 		t.Errorf("offered %v, want %v", got, want)
 	}
 }
+
+func TestRepeatsLeaveOutTheUnevenPartsThatALineTakes(t *testing.T) {
+	t.Parallel()
+	h := twoAccounts(t, slices.Concat(
+		// The larger part was not paid often enough to be a repeat too.
+		repeating("main", "Sample Lettings", 60000, false, "2026-11-01", "2026-12-01"),
+		repeating("main", "Sample Lettings", 40000, false, "2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15"),
+		repeating("main", "Sample Gym", 4000, false, "2026-09-10", "2026-10-10", "2026-11-10", "2026-12-10"),
+	), nil)
+	offered := func() (got []string) {
+		for _, r := range h.repeats(h.alex) {
+			got = append(got, r.Name)
+		}
+		return got
+	}
+	if got := offered(); !slices.Contains(got, "Sample Lettings") {
+		t.Fatalf("with no plan, offered %v", got)
+	}
+	h.planLines(h.alex, model.PlanLine{Name: "Lettings", Amount: 100000, Currency: "EUR", Every: model.EveryMonth, Monthday: 1, Account: "main"})
+	if got := offered(); !slices.Equal(got, []string{"Sample Gym"}) {
+		t.Errorf("offered %v", got)
+	}
+}

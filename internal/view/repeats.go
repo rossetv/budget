@@ -29,9 +29,18 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	if err != nil {
 		return nil, err
 	}
-	plan, err := v.store.Plan(ctx, s.me, s.me.ID)
+	plan, err := v.feed(ctx, s.me, s.me.ID)
 	if err != nil {
 		return nil, err
+	}
+	today := s.money.rules.Today()
+	parts := map[string]bool{} // by Purchase.ID, the payments that a line takes as part of its amount
+	for i, times := range plan.plan.Match(today.AddDays(-92), today.AddDays(31)) {
+		for _, t := range times {
+			for _, part := range t.Parts {
+				parts[plan.ids[plan.plan.Lines[i].Account+"\x00"+part.ID]] = true
+			}
+		}
 	}
 
 	// Only the accounts seen are known here, so that no other number changes what a payment is called.
@@ -64,8 +73,9 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 	}
 
 	out := []model.Repeat{}
+	inParts := map[model.Repeat]bool{} // those whose payments are parts of a line
 	// No id of a stream is given out, so there is nothing to key with a secret.
-	for _, g := range rules.FindRegular(payments, s.money.rules.Today(), nil) {
+	for _, g := range rules.FindRegular(payments, today, nil) {
 		if g.Flag == model.RegularStopped {
 			continue
 		}
@@ -93,9 +103,11 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 			}
 		}
 		out = append(out, r)
+		// The latest may still wait for the rest of its bill.
+		inParts[r] = slices.ContainsFunc(g.Taken[max(0, len(g.Taken)-2):], func(paid rules.Purchase) bool { return parts[paid.ID] })
 	}
-	out = uncovered(out, plan.Lines)
-	_, convert, old, failed := s.planConverter(ctx, plan.Lines, s.money.rules.Today())
+	out = slices.DeleteFunc(uncovered(out, plan.stored.Lines), func(r model.Repeat) bool { return inParts[r] })
+	_, convert, old, failed := s.planConverter(ctx, plan.stored.Lines, today)
 	for i := range out {
 		if out[i].AmountNow = worthNow(convert, out[i].Amount, out[i].Currency); out[i].AmountNow != nil {
 			out[i].RateDay = old[out[i].Currency]

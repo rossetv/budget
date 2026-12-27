@@ -406,7 +406,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   several together, or on a monthly line a weekly one four or five times over, where none is that amount alone. Else it
   covers one `Repeat` at most, so another like it is still offered: one its words tell apart within 25% of its amount,
   whatever the line's account, rhythm or ticking by hand; one in its account and at its rhythm that could tick it off;
-  or one of the payee it was taught. A payment on the last day of each month is offered with `monthday` 31, whatever
+  or one of the payee it was taught. A `Repeat` is not offered either while one of its last two payments is a part of a
+  line's time. A payment on the last day of each month is offered with `monthday` 31, whatever
   else that payee pays in the month.
 - A `Repeat` has `own` where most of its payments move money between two accounts of one person. It is never offered
   as money in; on the page it starts unticked and is in no count. A person who cannot see the account the money came
