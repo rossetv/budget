@@ -24,6 +24,7 @@ type span struct {
 	budget      *model.Cents
 	shared      bool         // see model.TrendBar.LineShared
 	every       model.Length // of a week bar
+	cut         bool         // the period is shorter than its rhythm's, so it counts in no average
 }
 
 // Trends gives the counted spending of the last 8 budget periods or 6 calendar months, for all spending or for
@@ -204,12 +205,12 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		finished[i] = sp.last < r.Today()
 	}
-	// others averages the finished bars but bar i; ok is false when there are none.
+	// others averages the whole, finished bars but bar i; ok is false when there are none.
 	others := func(i int, of func(int) model.Cents) (avg model.Cents, ok bool) {
 		var sum model.Cents
 		n := 0
 		for j := range spans {
-			if j != i && finished[j] {
+			if j != i && finished[j] && !spans[j].cut {
 				sum += of(j)
 				n++
 			}
@@ -219,20 +220,14 @@ func (v *View) Trends(ctx context.Context, p model.Person, by model.TrendBy, cat
 		}
 		return roundedDiv(sum, n), true
 	}
-	var average *model.Cents
-	if one {
-		if a, ok := others(-1, func(j int) model.Cents { return totalOf[j] }); ok {
-			average = &a
-		}
-	}
 
 	for i, sp := range spans {
 		bar := model.TrendBar{Label: sp.label, First: sp.first, Last: sp.last, Total: totalOf[i], SoFar: !finished[i], Line: sp.budget, Every: sp.every}
 		c := model.TrendCompare{Total: totalOf[i], Top: []model.TrendDiff{}}
 		if one {
-			bar.Line = average
+			bar.Line = nil // the budget is of all spending
 			if a, ok := others(i, func(j int) model.Cents { return totalOf[j] }); ok {
-				c.Against = &a
+				bar.Line, c.Against = &a, &a
 			}
 		} else {
 			bar.LineShared = sp.shared
@@ -268,8 +263,8 @@ func (s *sight) cardBudget(ctx context.Context, translating bool, first model.Da
 	return &a.Amount, !a.Exact, nil
 }
 
-// topThree is the three largest categories of bar i against their average over the other finished bars. With
-// no other finished bar there is nothing to set them against.
+// topThree is the three largest categories of bar i against their average over the other whole, finished bars.
+// With none there is nothing to set them against.
 func topThree(i int, byCat []map[int64]model.Cents, names map[int64]string,
 	others func(int, func(int) model.Cents) (model.Cents, bool), same func(model.Cents) bool) []model.TrendDiff {
 	top := []model.TrendDiff{}
@@ -321,7 +316,8 @@ func (s *sight) trendSpans(by model.TrendBy) ([]span, []model.PeriodSum) {
 			p := periods[ago]
 			if p.First >= since {
 				t, _ := time.Parse(time.DateOnly, string(p.First))
-				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan"), every: p.Every})
+				out = append(out, span{first: p.First, last: p.Last, key: string(p.First), label: t.Format("2 Jan"), every: p.Every,
+					cut: p.First.DaysTo(p.Last)+1 < r.Length(ago)})
 			}
 		}
 		return out, periods

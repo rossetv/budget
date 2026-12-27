@@ -168,9 +168,8 @@ func TestTrendOneCategoryIsHeldAgainstTheAverageOfTheOtherFinishedPeriods(t *tes
 		t.Fatalf("line %q", got.Line)
 	}
 	for _, b := range got.Bars {
-		// 1900 over the 7 finished weeks: the line.
-		if b.Over || b.Line == nil || *b.Line != 271 {
-			t.Errorf("%s over %v line %v", b.First, b.Over, b.Line)
+		if b.Over || b.Line == nil || b.Compare.Against == nil || *b.Line != *b.Compare.Against {
+			t.Errorf("%s over %v line %v against %v", b.First, b.Over, b.Line, b.Compare.Against)
 		}
 	}
 	spent, rest := got.Bars[6].Compare, got.Bars[0].Compare
@@ -194,8 +193,8 @@ func TestTrendMemberSeesOnlyPeriodsWhollyInsideTheLookBack(t *testing.T) {
 	if len(weeks.Bars) != 6 || weeks.Bars[0].First != "2027-03-29" {
 		t.Fatalf("weeks %+v", weeks.Bars)
 	}
-	// 1900 over the 5 finished weeks shown, not the 6 the household has.
-	if l := weeks.Bars[0].Line; l == nil || *l != 380 {
+	// 1900 over the 4 other finished weeks shown, not the 6 the household has.
+	if l := weeks.Bars[0].Line; l == nil || *l != 475 {
 		t.Errorf("average %v", l)
 	}
 	months := h.trends(h.sam, model.TrendMonth, 0)
@@ -297,5 +296,31 @@ func TestTrendPastMonthSpreadsAPeriodCutByANewBudgetAsItsMonthCardDid(t *testing
 	// Ten thirtieths of April's 900, then twenty days of 200 a week.
 	if april.First != "2027-04-01" || april.Line == nil || *april.Line != 87143 || !april.Over || !april.LineShared {
 		t.Errorf("april %s line %v over %v shared %v", april.First, april.Line, april.Over, april.LineShared)
+	}
+}
+
+func TestTrendAverageIsOneFigureOfTheOtherWholeFinishedWeeks(t *testing.T) {
+	t.Parallel()
+	// 10 a day from Saturday 17 April, tracked from the Sunday: that week is cut to one day.
+	var days []model.Entry
+	for d := model.Date("2027-04-17"); d <= "2027-05-04"; d = d.AddDays(1) {
+		days = append(days, bought(d, "1111", 1000))
+	}
+	h, _ := oneAccount(t, tuesday, 100000, days...)
+	h.weekly(40000)
+	h.trackFrom("2027-04-18")
+	h.spendIn("Corner Grocer", model.CategoryGroceries)
+	bars := h.trends(h.alex, model.TrendWeek, model.CategoryGroceries).Bars
+	if len(bars) != 4 || bars[0].Total != 1000 {
+		t.Fatalf("bars %+v", bars)
+	}
+	for _, b := range bars {
+		if b.Line == nil || *b.Line != 7000 || b.Compare.Against == nil || *b.Compare.Against != 7000 {
+			t.Errorf("%s line %v against %v, want 7000 for both", b.First, b.Line, b.Compare.Against)
+		}
+	}
+	top := h.trends(h.alex, model.TrendWeek, 0).Bars[1].Compare.Top
+	if len(top) != 1 || top[0].Before != 7000 {
+		t.Errorf("the categories are held against %+v", top)
 	}
 }

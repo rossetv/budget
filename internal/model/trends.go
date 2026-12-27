@@ -17,8 +17,8 @@ type TrendBar struct {
 	// SoFar says the period is not over; Over says the total passed Line.
 	SoFar bool `json:"soFar"`
 	Over  bool `json:"over"`
-	// Line is the budget of the period (or its monthly equivalent), or for one category the average of the
-	// finished periods shown; null when there is none.
+	// Line is the budget of the period (or its monthly equivalent), or for one category what Compare.Against is:
+	// the average of the other whole, finished periods shown, so it differs from bar to bar. Null when there is none.
 	Line *Cents `json:"line"`
 	// LineShared says a budget line holds a share of a period's budget, or does not come out in whole cents.
 	LineShared bool `json:"-"`
@@ -35,7 +35,7 @@ const (
 	LineAverage TrendLineKind = "average"
 )
 
-// TrendDiff is how one category stands against its average over the other finished periods.
+// TrendDiff is how one category stands against its average over the other whole, finished periods.
 type TrendDiff struct {
 	Category int64  `json:"category"`
 	Name     string `json:"name"`
@@ -45,7 +45,7 @@ type TrendDiff struct {
 	Same     bool   `json:"same"`   // less than one whole unit apart
 }
 
-// TrendCompare sets one period against the budget (all spending) or the average of the other finished
+// TrendCompare sets one period against the budget (all spending) or the average of the other whole, finished
 // periods (one category). Against is null when there is nothing to set it against.
 type TrendCompare struct {
 	Total   Cents       `json:"total"`
