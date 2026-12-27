@@ -154,3 +154,35 @@ func TestAFixedLineIsTickedOnlyByAboutItsAmount(t *testing.T) {
 		}
 	}
 }
+
+func TestAWeeklyLineTakesAPaymentOfTheDaysAroundIt(t *testing.T) {
+	t.Parallel()
+	pocket := Line{ID: "w", Name: "Pocket money", Amount: 2000, Every: model.EveryWeek, Weekday: 1, Account: "a", Created: "2026-01-01"}
+	week := func(days ...string) (paid []Payment) {
+		for _, d := range days {
+			paid = append(paid, out("p"+d, model.Date("2027-03-"+d), 2000, ""))
+		}
+		return paid
+	}
+	check(t, map[string]bill{
+		"on the Friday before": {
+			lines:    []Line{pocket},
+			payments: week("01", "05", "15", "22", "29"),
+			want:     []string{"03-01 paid p01 2000 bank, 03-08 paid p05 2000 bank, 03-15 paid p15 2000 bank, 03-22 paid p22 2000 bank, 03-29 paid p29 2000 bank"},
+			sums:     "10000 0 -10000",
+		},
+		"4 days late, and the next on its day": {
+			lines:    []Line{pocket},
+			payments: week("05", "08", "15", "22", "29"),
+			want:     []string{"03-01 paid p05 2000 bank, 03-08 paid p08 2000 bank, 03-15 paid p15 2000 bank, 03-22 paid p22 2000 bank, 03-29 paid p29 2000 bank"},
+			sums:     "10000 0 -10000",
+		},
+		"not one payment for two weeks": {
+			lines:    []Line{pocket},
+			payments: week("05"),
+			today:    "2027-03-10",
+			want:     []string{"03-01 late, 03-08 paid p05 2000 bank, 03-15 due, 03-22 due, 03-29 due"},
+			sums:     "2000 8000 -10000",
+		},
+	})
+}

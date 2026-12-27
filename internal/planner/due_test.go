@@ -99,7 +99,7 @@ func TestWindows(t *testing.T) {
 	}{
 		// A payment on 30 January falls in the window of 1 February.
 		"monthly on the 1st":  {Line{Every: model.EveryMonth, Monthday: 1}, "2027-02-01", "2027-01-22", "2027-02-18"},
-		"weekly":              {Line{Every: model.EveryWeek, Weekday: 1}, "2027-03-08", "2027-03-06", "2027-03-12"},
+		"weekly":              {Line{Every: model.EveryWeek, Weekday: 1}, "2027-03-08", "2027-03-05", "2027-03-12"},
 		"every 2 weeks":       {Line{Every: model.EveryTwoWeeks, Start: "2026-12-18"}, "2026-12-18", "2026-12-14", "2026-12-27"},
 		"every 4 weeks":       {Line{Every: model.EveryFourWeeks, Start: "2026-12-18"}, "2027-01-15", "2027-01-11", "2027-02-07"},
 		"in a month, 3 month": {Line{Every: model.EveryThreeMonths, Start: "2026-11-01"}, "2026-11-30", "2026-10-22", "2027-01-14"},
@@ -115,7 +115,7 @@ func TestWindows(t *testing.T) {
 	}
 }
 
-func TestWindowsOfALineNeverOverlapAndOnlyRarerLinesLeaveGaps(t *testing.T) {
+func TestOnlyAWeeklyLinesWindowsOverlapAndOnlyRarerLinesLeaveGaps(t *testing.T) {
 	t.Parallel()
 	lines := []Line{
 		{Every: model.EveryWeek, Weekday: 3},
@@ -136,6 +136,10 @@ func TestWindowsOfALineNeverOverlapAndOnlyRarerLinesLeaveGaps(t *testing.T) {
 			switch {
 			case due < from || due > to:
 				t.Errorf("%s: %s is outside its window %s to %s", l.Every, due, from, to)
+			case last != "" && l.Every == model.EveryWeek:
+				if from != last {
+					t.Errorf("weekly: the window from %s shares more or less than one day with the one to %s", from, last)
+				}
 			case last != "" && from <= last:
 				t.Errorf("%s: the window from %s overlaps the one to %s", l.Every, from, last)
 			case last != "" && !l.InAMonth() && from != last.AddDays(1):
