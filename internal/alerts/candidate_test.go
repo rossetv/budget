@@ -345,3 +345,17 @@ func TestOnCourseGoesByThePaceAndKeepsTheDuePaymentsOutOfTheDailyFigure(t *testi
 		t.Errorf("got %+v", got)
 	}
 }
+
+// A week of 400 with 900 spent by Thursday is 500 over already, though what is left of it is never below nothing.
+func TestAnOverspentWeekIsSaidToBeOverByWhatItIsOverAlready(t *testing.T) {
+	thursday := time.Date(2027, 5, 6, 20, 0, 0, 0, time.UTC) // 21:00 in Dublin
+	f := &fake{page: pageAt(thursday)}
+	budget := model.Cents(40000)
+	f.page.Today, f.page.Period.Budget, f.page.Period.Spent = "2027-05-06", &budget, 90000
+	f.page.Period.Now.BudgetLeft = 0
+	f.page.Period.Now.Pace = &model.Pace{Kind: model.PaceUseExtra, Amount: 67500}
+	got := run(t, f, dublin, mask(model.AlertOnCourse, model.AlertEvening), thursday)
+	if len(got) != 2 || got[0].Body != "About €1,175 over by Sunday." || got[1].Title != "€500 over this week" || got[1].Body != "" {
+		t.Errorf("got %+v", got)
+	}
+}

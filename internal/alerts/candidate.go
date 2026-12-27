@@ -160,6 +160,9 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 	}
 	if evening && period.Budget != nil {
 		left := period.Now.BudgetLeft
+		if over := overspent(period); over > 0 {
+			left = -over
+		}
 		var perDay model.Cents
 		if ahead := model.Cents(page.Today.DaysTo(period.Last)); ahead > 0 {
 			perDay = left / ahead
@@ -180,7 +183,7 @@ func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cent
 		return 0, 0, false
 	}
 	// The pace already says how much more than the budget left is still to be spent.
-	over = pace.Amount
+	over = pace.Amount + overspent(p)
 	if over <= 0 {
 		return 0, 0, false
 	}
@@ -193,6 +196,11 @@ func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cent
 		perDay = left / model.Cents(today.DaysTo(p.Last)+1)
 	}
 	return over, perDay, true
+}
+
+// overspent is how much more than its budget the period has spent already: what is left is never below nothing.
+func overspent(p *model.PeriodFigures) model.Cents {
+	return max(0, p.Spent-*p.Budget)
 }
 
 // lateEnough says the top-up has been waited for past its allowance, and the banks were read since 09:00 on the
