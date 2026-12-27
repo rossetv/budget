@@ -287,6 +287,7 @@ export default async function setup({ withState, check, open, finished, reload, 
     const question = async (name) => {
       await tap(page, 'button.row', name);
       await tap(page, 'button.quiet', `Remove ${name}`);
+      await has(page, `!!top_().querySelector('.sure:not([hidden])')`, 'the question');
       const text = await page.run(`top_().querySelector('.sure:not([hidden])').textContent`);
       await tap(page, '.sure button', 'Keep');
       await page.run(`top_().querySelector('button.backto').click()`);
@@ -304,6 +305,30 @@ export default async function setup({ withState, check, open, finished, reload, 
     await added('Lee', '4321');
     const carded = await question('Lee');
     expect(carded === 'Remove Lee? Their card becomes yours.KeepRemove', carded);
+    await finished(page);
+  });
+
+  await inState('setup-people', 'removing says what was added since the page was read', async (dev) => {
+    const page = await open(dev.address, phone);
+    await tap(page, 'button.row', 'Add a person');
+    await type(page, 'input[name=name]', 'Kim');
+    await type(page, 'input[name=email]', 'kim@example.com');
+    await page.run(`top_().querySelector('form .btn.main').click()`);
+    await has(page, `document.querySelectorAll('#app .screen').length === 1 && !!byText_('button.row', 'Kim')`, 'Kim listed');
+    await tap(page, 'button.row', 'Kim');
+    // Kim has since signed in and planned something.
+    await page.run(`const real = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await real(url, options);
+        if (!String(url).endsWith('/api/setup')) return answer;
+        const body = await answer.json();
+        for (const person of body.settings.people) if (person.name === 'Kim') person.keeps = true;
+        return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+      }`);
+    await tap(page, 'button.quiet', 'Remove Kim');
+    await has(page, `!!top_().querySelector('.sure:not([hidden])')`, 'the question');
+    const text = await page.run(`top_().querySelector('.sure:not([hidden])').textContent`);
+    expect(text === 'Remove Kim? Their plan and what they keep by hand are deleted.KeepRemove', text);
     await finished(page);
   });
 

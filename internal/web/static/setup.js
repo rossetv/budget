@@ -605,11 +605,11 @@
     const sure = h('.note.sure', { hidden: true });
     const leave = h('button.quiet.leave', { type: 'button', onclick: ask }, `Remove ${person.name}`);
 
-    // Only what they have now: nothing can be planned or kept by hand before setup is done.
-    function losses() {
+    function losses(now) {
       const held = cards(person).length;
       const theirs = accounts().filter((account) => account.owner === person.id);
       return [
+        now.keeps && ' Their plan and what they keep by hand are deleted.',
         held > 0 && ` Their ${held > 1 ? 'cards become' : 'card becomes'} yours.`,
         ...[true, false].map((counts) => {
           const n = theirs.filter((account) => account.counts === counts).length;
@@ -618,19 +618,30 @@
         }),
       ].filter(Boolean);
     }
-    function ask() {
-      sure.hidden = false;
-      leave.hidden = true;
-      sure.replaceChildren(
-        h('b', `Remove ${person.name}?`),
-        ...losses(),
-        h(
-          '.pair',
-          h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
-          h('button.btn.danger', { type: 'button', onclick: remove }, h('span', 'Remove')),
-        ),
-      );
-      $('.danger', sure).focus();
+    // They may have signed in and added something since the page was drawn, so it is read again first.
+    async function ask() {
+      await busy(leave, async () => {
+        try {
+          await reread();
+        } catch (failure) {
+          return toast(say(failure));
+        }
+        if (current !== screen) return;
+        const now = house().people.find((one) => one.id === person.id);
+        if (!now) return show(peopleStep(), -1);
+        sure.hidden = false;
+        leave.hidden = true;
+        sure.replaceChildren(
+          h('b', `Remove ${person.name}?`),
+          ...losses(now),
+          h(
+            '.pair',
+            h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
+            h('button.btn.danger', { type: 'button', onclick: remove }, h('span', 'Remove')),
+          ),
+        );
+        $('.danger', sure).focus();
+      });
     }
     function keep() {
       sure.hidden = true;
