@@ -910,7 +910,7 @@ input.switch:checked::after {
   align-items: center;
   height: 64px;
 }
-.bones > span:last-child {
+.bones > span {
   flex: 1;
 }
 /* full-colour screens */
