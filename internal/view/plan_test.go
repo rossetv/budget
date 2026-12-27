@@ -924,6 +924,31 @@ func TestPlanAnUnpaidOneOffStaysWhileItsMonthsEndIsStillSeen(t *testing.T) {
 	}
 }
 
+// Both payments are in the window of the August one-off and tick off a time that fell due before its month.
+func TestPlanAPaymentToPickNamesAnEarlierTimeItTicksOff(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2026-07-25", 50000, model.Party{Name: "Example Lettings"}),
+		paidOut("main", "2", "2026-08-05", 10000, model.Party{Name: "Example Store"}))
+	once := func(name string, start model.Date) model.PlanLine {
+		return model.PlanLine{Name: name, Account: "main", Amount: 90000, Currency: "EUR", Every: model.EveryOnce, Start: start}
+	}
+	ids := h.planLines(h.alex, monthlyLine("Rent", "main", 25, 50000), once("Lamp", "2026-07-01"), once("Sofa", "2026-08-01"))
+	paid, amount := true, model.Cents(10000)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2026-07-31", &paid, &amount, "main", "2026-08-05"))
+	got, err := h.PlanPayments(t.Context(), h.alex, ids[2], "2026-08-31")
+	h.must(err)
+	named := map[model.Date]string{}
+	for _, p := range got {
+		named[p.Day] = p.TicksOff
+		if p.Day == "2026-08-05" && (p.Holder == nil || p.Holder.Line != ids[1] || p.Holder.Due != "2026-07-31") {
+			t.Errorf("holder: %+v", p.Holder)
+		}
+	}
+	if len(got) != 2 || named["2026-07-25"] != "Rent" || named["2026-08-05"] != "Lamp" {
+		t.Errorf("named: %v", named)
+	}
+}
+
 func TestPlanAViewersUnknownOneOffLeavesThreeMonthsAfterItsMonth(t *testing.T) {
 	t.Parallel()
 	h := planHome(t)

@@ -11,9 +11,13 @@ import (
 	"github.com/rossetv/budget/internal/planner"
 )
 
-// oneOffBefore is how far before the oldest unpaid one-off payments and ticks are read: the times that compete
-// with it for a payment are matched from two months before its month, and their windows open days earlier.
-const oneOffBefore = 92
+// recentBeforeOneOff is how far before the oldest unpaid one-off's month recent gives times: a payment in the
+// one-off's window, or picked for it, may tick off one that fell due earlier.
+const recentBeforeOneOff = 61
+
+// oneOffBefore is how far before that month payments and ticks are read: recent's times compete for a payment with
+// those of two months before them, whose windows open days earlier.
+const oneOffBefore = 153
 
 // planMonthsBack is how far back payments are read: the planner looks two months before the month it is asked
 // about, which the late times reach one month further back than, and a window opens days before its due time.
@@ -407,7 +411,7 @@ func (f planFeed) time(line model.PlanMonthLine, t planner.Time, convert planner
 func (f planFeed) recent() [][]planner.Time {
 	from := model.DateOf(f.s.at.AddDate(0, 1-planMonthsBack, 0))
 	if oldest := f.plan.OldestPastOneOff(); oldest != "" {
-		from = min(from, oldest)
+		from = min(from, oldest.AddDays(-recentBeforeOneOff))
 	}
 	return f.plan.Match(from, f.plan.Today.AddDays(31))
 }
