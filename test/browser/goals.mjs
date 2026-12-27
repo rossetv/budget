@@ -2504,16 +2504,10 @@ export default async function goals(helpers) {
       await close();
 
       await openGoal(page, desk);
-      // With nothing typed the app signs in again by loading the page, once. After that it says so here too.
+      // With nothing typed it says so too: a write never loads the page.
       await press(page, action('remove'));
       await sheetWith(page, '.btn.danger');
       await expired(`/${desk.id}`, 'DELETE');
-      // Nothing else is answered then either, which would have it load again.
-      await page.run(`(() => {
-        sessionStorage.setItem('signing-in', '1');
-        const remove = Storage.prototype.removeItem;
-        Storage.prototype.removeItem = function (key) { if (key !== 'signing-in') remove.call(this, key); };
-      })()`);
       await press(page, '#sheet .btn.danger');
       await said('removing');
       expect(!!(await named(dev, 'Standing desk')), 'it was removed');

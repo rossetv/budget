@@ -1,7 +1,9 @@
 // Budgets, when tracking starts and the banks, as Settings has them.
+import { canExpire, expire, toldThenSignsIn } from './expired.mjs';
+
 export default async function settings({
   withState, check, open, finished, phone, expect, tap, type, inSettings, ask, asJson, periods, snap, fits, quoted,
-  failRequests, toastText, reload, pickDay, dayFrom,
+  failRequests, toastText, reload, pickDay, dayFrom, inProfile, pause,
 }) {
   const question = (page) => page.run(`document.getElementById('sheet-title')?.textContent || ''`);
   const sheetText = (page) => page.run(`document.querySelector('#sheet .ask')?.textContent || ''`);
@@ -411,6 +413,32 @@ export default async function settings({
       await page.until(`document.getElementById('toast').textContent !== ''`, 'the message');
       expect((await toastText(page)) === 'Connected. It has no account that can count.', await toastText(page));
       await finished(page);
+    });
+  });
+
+  await withState('usual', '', async (dev) => {
+    await check('settings a choice about a person after the sign-in ran out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await inSettings(page);
+      const who = (await asJson(page, '/api/settings')).people.find((one) => !one.admin);
+      await page.run(`budget.push('person', ${who.id})`);
+      await page.until(`!!top_().querySelector('input[name=lookBack]')`, 'the person');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await page.run(`top_().querySelector('input[name=lookBack]:not(:checked)').click()`);
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
+    });
+
+    await check('settings a choice in the profile after the sign-in ran out is told, not lost', async () => {
+      const page = await open(dev.address, phone);
+      await inProfile(page);
+      await page.until(`heading_() === 'Your profile' && !!top_().querySelector('input[value=KZT]')`, 'the profile');
+      await canExpire(page);
+      await expire(page, 'writes');
+      await tap(page, 'label', 'KZT');
+      await toldThenSignsIn(page, { expect, pause, said: '#toast.on' });
+      await finished(page, ['403']);
     });
   });
 }

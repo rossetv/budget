@@ -197,8 +197,9 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 - `was`, in the changes of a note, a purchase's category and a shop's name, is what the page showed. Without it nothing is compared, and a change sent again after its answer was lost is no conflict.
 - A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one, for 14 days. It does only where the bank's reference or an exact twin (content, direction, amount and currency, within seven days) tells for certain which it became; a booking with another amount or text is not followed by its likeness. Otherwise, and after a restart since it booked (the ids are kept in memory only), it is answered as an unknown id. A pending purchase's id holds its creditor, debtor, card and text too, so it never passes to another purchase that takes its place.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
-- Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
-  then reloads itself, once.
+- Once the Access sign-in has run out, a request from the page is redirected to another site and fails. A read
+  then reloads the page, once, unless that would lose what is typed, a write still unanswered or the message
+  that one was not saved. A write never reloads it: the page says it was not saved.
 
 ### A refresh
 

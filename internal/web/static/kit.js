@@ -708,8 +708,30 @@
     return true;
   }
 
+  const RUN_OUT = 'Your sign-in has run out';
+  // Whether a message saying so is up, which loading the page would take away unread. A faded one is not, nor
+  // one standing where a read failed.
+  const saidRunOut = () =>
+    $$('body *').some(
+      (el) =>
+        [...el.childNodes].some((n) => n.nodeType === 3 && n.data.includes(RUN_OUT)) &&
+        !el.closest('.none, #toast:not(.on)') &&
+        el.getClientRects().length,
+    );
+  let writing = 0; // the writes not answered yet
+
   // Gives the answer, or throws a Failure with the code the page has words for.
   async function api(method, path, body, headers) {
+    if (method === 'GET') return request(method, path, body, headers);
+    writing++;
+    try {
+      return await request(method, path, body, headers);
+    } finally {
+      writing--;
+    }
+  }
+
+  async function request(method, path, body, headers) {
     const isFile = body instanceof Blob;
     let response;
     try {
@@ -746,8 +768,9 @@
     if (!problem && response.status === 409 && said) throw new Failure('conflict', '', said);
     // A sign-in that has run out sends the request to another site; an empty 403 has no valid sign-in.
     if (response.type === 'opaqueredirect' || (!problem && [401, 403].includes(response.status))) {
-      // What someone has typed would be lost, so then they are told instead.
-      if (!$('form[data-changed]') && signInAgain()) return new Promise(() => {});
+      // Only a read loads the page: a write would be lost without a word, as would what someone has typed.
+      const mayLoad = method === 'GET' && !writing && !$('form[data-changed]') && !saidRunOut();
+      if (mayLoad && signInAgain()) return new Promise(() => {});
       throw new Failure('signed-out');
     }
     const { status } = response;
@@ -764,7 +787,7 @@
   };
   const WORDS = {
     offline: 'The site can’t be reached. Check your connection and try again.',
-    'signed-out': 'Your sign-in has run out. Reload the page to sign in again.',
+    'signed-out': `${RUN_OUT}. Reload the page to sign in again.`,
     forbidden: 'Only the admin can do that.',
     'not-found': 'That is no longer here. Go back and open it again.',
     'admin-fixed': 'The admin can’t be removed or given another address here.',
