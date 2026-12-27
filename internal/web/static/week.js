@@ -1565,19 +1565,26 @@
     if (!result) return;
     address.searchParams.delete('connect');
     history.replaceState(null, '', address);
-    const { banks } = view.page;
-    if (result === 'done') toast(banks.length === 1 ? `${capital(banks[0])} connected` : 'Connected', true);
+    // Which bank was renewed the address does not say, so none is named.
+    if (result === 'done') toast('Connected', true);
+    else if (result === 'added' && !me().admin) toast('Connected', true);
     else if (result === 'added') {
-      toast('Connected. Tick the accounts that count.', true);
-      // Its accounts are ticked on its own page in Settings; it is the one connected last.
-      if (me().admin) {
-        budget.askHouse().then(({ banks: all }) => {
-          if (all.length && !budget.stack.length) budget.push('bank', all.at(-1).id);
-        });
-      }
+      // The one added is the one connected last.
+      budget.askHouse().then(
+        ({ banks: all }) => {
+          const added = all.at(-1);
+          const counted = all.flatMap((bank) => bank.accounts).find((account) => account.counts)?.currency;
+          const tickable = added?.accounts.some(
+            (account) => !account.owner && account.state === 'open' && account.currency && (!counted || account.currency === counted),
+          );
+          toast(tickable ? 'Connected. Tick the accounts that count.' : 'Connected. It has no account that can count.', true);
+          if (added && !budget.stack.length) budget.push('bank', added.id);
+        },
+        () => toast('Connected', true),
+      );
     } else if (result === 'cancelled') toast('Not approved. Nothing has changed.');
     else if (result === 'no-account')
-      toast('An account that counts wasn’t approved. Try again and include it.');
+      toast('The bank shared no account. Try again and include one.');
     else toast('The approval didn’t go through. Try again.');
   }
 
