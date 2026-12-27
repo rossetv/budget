@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -244,3 +245,19 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // noKeys drops the new entries SaveRead names, for a test that needs only its error.
 func noKeys(_ []model.EntryKey, err error) error { return err }
+
+func TestOnlyAShopThatIsThereCanBeRenamed(t *testing.T) {
+	t.Parallel()
+	s, _ := withPurchase(t, "one")
+	rename := func(merchant, name string) *httptest.ResponseRecorder {
+		return s.do(t, "PATCH", "/api/merchants", sam, `{"merchant":"`+merchant+`","name":"`+name+`"}`)
+	}
+	for _, name := range []string{"Junk", ""} {
+		wantProblem(t, rename("never seen shop", name), http.StatusNotFound, model.ProblemNotFound)
+	}
+	l, err := s.store.Ledger(t.Context())
+	must(t, err)
+	if len(l.Merchants) != 0 {
+		t.Errorf("a refused rename left %+v", l.Merchants)
+	}
+}

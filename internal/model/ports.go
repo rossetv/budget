@@ -521,6 +521,9 @@ type View interface {
 	Purchases(ctx context.Context, p Person, from, to Date) (PurchaseList, error)
 	// Purchase gives a list of one found by Purchase.ID, with the same limits as Period.
 	Purchase(ctx context.Context, p Person, id string) (PurchaseList, error)
+	// SeesMerchant says whether a row the person may see, on the budget's list or an account's statement, is
+	// of this shop or payer.
+	SeesMerchant(ctx context.Context, p Person, merchant string) (bool, error)
 	Profile(ctx context.Context, p Person) (Profile, error)
 	// The rest is the admin's; the caller checks that.
 	Settings(ctx context.Context) (Settings, error)

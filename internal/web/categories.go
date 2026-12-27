@@ -73,8 +73,8 @@ func (s *server) removeCategory(w http.ResponseWriter, r *http.Request, _ model.
 }
 
 // renameMerchant gives a merchant the name the list shows in its place: 1 to 30 characters, or empty for
-// the bank's own.
-func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.Person) error {
+// the bank's own. A shop in no row the person may see answers as one that does not exist.
+func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	var in model.MerchantRename
 	if err := decode(r, &in); err != nil {
 		return err
@@ -88,6 +88,13 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.
 		if _, ok := validName(custom); !ok {
 			return badField("name")
 		}
+	}
+	seen, err := s.view.SeesMerchant(r.Context(), me, merchant)
+	if err != nil {
+		return err
+	}
+	if !seen {
+		return model.ErrNotFound
 	}
 	if err := s.store.RenameMerchant(r.Context(), merchant, custom); err != nil {
 		return err
