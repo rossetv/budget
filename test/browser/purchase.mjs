@@ -744,4 +744,24 @@ export default async function purchase({
     expect(below === 'Transport', `taken by the rule it says ${below}`);
     await finished(page);
   });
+
+  await alone('a note or a name being typed is held from its first letter', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    // What the app looks for before it reloads itself to sign in again.
+    const held = () => page.run(`!!document.querySelector('form[data-changed]')`);
+    expect(!(await held()), 'held with nothing typed');
+    await setField(page, NOTE, 'M');
+    expect(await held(), 'a note being typed is not held');
+    await pressKey(page, 'Escape');
+    expect(!(await held()), 'a note taken back is still held');
+    await press(page, '#sheet .titlebtn');
+    await setField(page, '#sheet input.titleedit', 'The');
+    expect(await held(), 'a shop name being typed is not held');
+    await pressKey(page, 'Escape');
+    expect(!(await held()), 'a name taken back is still held');
+    await editCategory(page, 'Home');
+    await setField(page, '#sheet input.catrename', 'Hom');
+    expect(await held(), 'a category name being typed is not held');
+    await finished(page);
+  });
 }

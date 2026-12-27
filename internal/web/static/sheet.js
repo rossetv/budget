@@ -309,6 +309,7 @@
       unwatch();
       sheet.hidden = true;
       sheet.replaceChildren();
+      holdPage();
       motions.forEach((motion) => motion.cancel());
       motions = [];
       $$('.sunk').forEach((el) => el.classList.remove('sunk'));
@@ -427,7 +428,19 @@
   const drafts = new Map();
   // Passes for a form with changes, so that a sign-in run out does not reload the page over what is kept.
   const holding = app.appendChild(h('form', { hidden: true }));
-  const holdPage = () => holding.toggleAttribute('data-changed', drafts.size > 0);
+  // A note or a name counts from its first letter, before leaving its field makes a draft of it.
+  let typing = null;
+  const holdPage = () => holding.toggleAttribute('data-changed', drafts.size > 0 || !!typing?.isConnected);
+  sheet.addEventListener('input', (e) => {
+    if (!e.target.matches('.notefield, .titleedit, .catrename')) return;
+    typing = e.target;
+    holdPage();
+  });
+  sheet.addEventListener('focusout', (e) => {
+    if (e.target !== typing) return;
+    typing = null;
+    holdPage();
+  });
   const isOpen = (el) => el.isConnected && !el.closest('[data-leaving]');
 
   function draft(key, about) {
@@ -729,6 +742,7 @@
     function stopEditing() {
       editing = false;
       paintName();
+      holdPage();
     }
     function watchName(d) {
       return Object.assign(d, {
