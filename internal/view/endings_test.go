@@ -158,4 +158,9 @@ func TestAnAccountCountedAmongAlikeOnesKeepsItsNameWhereverItIsSaid(t *testing.T
 	if len(s.Budget.Transfers) != 1 || s.Budget.Transfers[0].From != "Savings (2)" {
 		t.Errorf("the transfers are %+v, want one from Savings (2)", s.Budget.Transfers)
 	}
+
+	h.must(h.store.NameAccount(t.Context(), h.alex, "one", "Holiday"))
+	if got, want := namesOf(h, h.alex), map[string]string{"one": "Holiday", "two": "Savings (2)"}; !maps.Equal(got, want) {
+		t.Errorf("with one named, they read %q", got)
+	}
 }

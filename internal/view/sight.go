@@ -99,7 +99,7 @@ func (s *sight) shortNames() map[string]string {
 	currencies := map[string]string{}
 	mixed := map[string]bool{}
 	for _, a := range s.ledger.Accounts {
-		if !s.visible[a.Hash] || a.Given != "" || a.Ending() != "" {
+		if !s.visible[a.Hash] || a.Ending() != "" {
 			continue
 		}
 		a.Name = s.name(a)
