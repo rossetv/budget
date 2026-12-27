@@ -602,11 +602,22 @@ export default async function home(helpers) {
       await page.until(`!document.querySelector('.week.blank')`, 'the shape of the page');
       const top = `Math.round(document.querySelector('.paper').getBoundingClientRect().top)`;
       const waiting = await page.run(top);
-      await page.run(`window.release_()`);
+      // Every frame from the answer on, as a list that leaps and glides back rests where it was.
+      const frames = await page.run(`new Promise((done) => {
+        const seen = [];
+        const look = () => {
+          seen.push(${top});
+          if (seen.length < 90) requestAnimationFrame(look);
+          else done(seen);
+        };
+        window.release_();
+        requestAnimationFrame(look);
+      })`);
       await page.settled();
-      await page.run(`new Promise((done) => setTimeout(done, 900))`);
       const loaded = await page.run(top);
       expect(Math.abs(loaded - waiting) <= 8, `the list stood at ${waiting} and stands at ${loaded}`);
+      const strayed = frames.filter((at) => at < Math.min(waiting, loaded) - 8 || at > Math.max(waiting, loaded) + 8);
+      expect(!strayed.length, `on its way from ${waiting} to ${loaded} the list was at ${strayed.slice(0, 5)}`);
       await finished(page);
     });
 

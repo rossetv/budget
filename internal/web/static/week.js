@@ -1240,6 +1240,8 @@
   function open() {
     view.settle?.();
     view.ago = 0;
+    // Where the list stands under the shape of the page, when that was on show.
+    const waited = !week.matches('.blank') && week.matches('.wait, .unread') && paper.getBoundingClientRect().top;
     week.classList.remove('blank', 'stuck');
     home.classList.remove('new');
     pager.replaceChildren(listEl(0));
@@ -1265,7 +1267,9 @@
         delay: 160,
       },
     );
-    move(paper, [{ translate: '0 60px' }, { translate: '0 0' }], { duration: 750 });
+    // The list goes on from where it stood, and comes from below only where none was on show.
+    const from = waited ? waited - paper.getBoundingClientRect().top : 60;
+    move(paper, [{ translate: `0 ${from}px` }, { translate: '0 0' }], { duration: 750 });
     enter();
   }
 
