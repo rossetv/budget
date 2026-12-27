@@ -1641,6 +1641,13 @@ button.row.add > svg {
 .catbtn b {
   font-weight: 500;
 }
+.catbtn .tag {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--well);
+  font-size: 12px;
+  white-space: nowrap;
+}
 .catbtn small {
   display: block;
   font-size: 14px;
@@ -1815,7 +1822,7 @@ button.row.add > svg {
   border-radius: 50%;
   background: var(--paper);
   color: var(--mute);
-  opacity: 0;
+  opacity: 0.6;
   transition: opacity 0.2s;
 }
 .catpic .pen svg {
@@ -2011,6 +2018,9 @@ h1 input[type='text'].titleedit {
 }
 .way:has(.titleedit:active, .pencil:active) {
   scale: 1;
+}
+.titlebox input[type='text'].titleedit {
+  margin-bottom: 4px;
 }
 /* Inside the button, so that the ring leaves the line under the title clear. */
 .titlebox .titlebtn:focus-visible {
