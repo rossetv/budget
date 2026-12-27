@@ -2424,8 +2424,8 @@ try {
     const line = await page.run(`document.querySelector('.split > .awaited').textContent`);
     expect(line.includes('due today'), `the budget line reads “${line}”`);
     expect(!(await page.run(`!!document.querySelector('.split > .late')`)), 'the budget line is late on the day it is due');
-    const said = await page.run(`document.querySelector('p.say').textContent`);
-    expect(/hasn.t arrived yet/.test(said) && said.includes('due today'), `the sentence reads “${said}”`);
+    const said = await page.run(`document.querySelector('p.say').textContent.trim()`);
+    expect(said === '', `the sentence repeats the row: “${said}”`);
     expect((await page.run(`document.querySelector('.week').dataset.tone`)) === 'ok', 'the top kept the calm colour on the day it is due');
     await fits(page);
     await snap(page, 'budget-due');
@@ -2441,8 +2441,8 @@ try {
     const line = await page.run(`document.querySelector('.split > .awaited.late').textContent`);
     expect(line.includes(`due ${weekday}`), `the budget line reads “${line}”, expected due ${weekday}`);
     await page.until(`document.querySelector('.week').dataset.tone === 'fast'`, 'the warning colour');
-    const said = await page.run(`document.querySelector('p.say').textContent`);
-    expect(said.includes('is a day late') && said.includes(`It was due ${weekday}.`), `the sentence reads “${said}”, expected a day late, due ${weekday}`);
+    const said = await page.run(`document.querySelector('p.say').textContent.trim()`);
+    expect(said === '', `the sentence repeats the row: “${said}”`);
     await fits(page);
     await snap(page, 'budget-late');
     await finished(page);
@@ -3235,18 +3235,18 @@ try {
       await page.settled();
       const rows = await rowsOf(page);
       expect(!rows.some((r) => `${r.big}${r.small}`.includes('~')), `rows read: ${JSON.stringify(rows)}`);
-      const worked = rows.find((r) => r.small === 'in KZT');
-      expect(worked && /^₸[\d,]+$/.test(worked.big), `rows read: ${JSON.stringify(rows)}`);
+      const worked = rows.find((r) => !r.small && /^₸[\d,]+$/.test(r.big));
+      expect(worked && !rows.some((r) => r.small === 'in KZT'), `rows read: ${JSON.stringify(rows)}`);
       const exact = rows.find((r) => /^₸[\d,]+$/.test(r.big) && /^US\$\d+\.\d\d$/.test(r.small));
       expect(exact, `no exact dollar row reads in tenge over dollars: ${JSON.stringify(rows)}`);
       const text = await page.run(`document.querySelector('.screen').innerText`);
       expect(!/Translated from euros|No rate for/.test(text), 'the page explains how it translated');
       await snap(page, 'week-tenge-originals');
-      await page.run(`[...document.querySelectorAll('.list button.buy')].find((b) => b.querySelector('.sum small')?.textContent === 'in KZT').click()`);
+      await page.run(`[...document.querySelectorAll('.list button.buy')].find((b) => !b.querySelector('.sum small') && b.querySelector('.what b').textContent === ${quoted(worked.name)}).click()`);
       await page.until(`!document.getElementById('sheet').hidden`, 'the details');
       await pause(700);
       const sheet = await page.run(`document.getElementById('sheet').innerText`);
-      expect(sheet.includes(worked.big) && sheet.includes(worked.small) && !sheet.includes('~'), `the details do not show ${worked.big} over ${worked.small}: ${sheet.split('\\n').slice(0, 6)}`);
+      expect(sheet.includes(worked.big) && !sheet.includes('in KZT') && !sheet.includes('~'), `the details do not show ${worked.big} alone: ${sheet.split('\\n').slice(0, 6)}`);
       expect(!/Taken from the account|Back to the account/.test(sheet), 'the details say what was taken from the account');
       await snap(page, 'purchase-tenge-original');
       await page.run(`document.querySelector('#sheet button.shut').click()`);
@@ -3610,13 +3610,14 @@ try {
       if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
       await withState('regular', '', (dev) => check(name, async () => {
         const page = await open(dev.address, size, dark);
-        await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
+        await page.until(`!!document.querySelector('.split .coming')`, 'the still-to-come line');
         await page.settled();
         const line = await page.run(`(() => {
-          const e = document.querySelector('.still');
-          return { said: e.innerText.replace(/\\s+/g, ' ').trim(), spill: e.scrollWidth - e.clientWidth, cut: [...e.querySelectorAll('*')].some((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).textOverflow === 'ellipsis') };
+          const e = document.querySelector('.split .coming');
+          const [label, amount] = [e.querySelector('dt span'), e.querySelector('.n')];
+          return { said: label.textContent + ' ' + amount.value, cut: [label, amount].some((c) => c.scrollWidth > c.clientWidth + 1) };
         })()`);
-        expect(/still to come (?:before (?:tomorrow|[A-Z][a-z]+day|\d{1,2} [A-Z][a-z]{2})|today)$/.test(line.said) && !line.said.includes('…') && line.spill <= 0 && !line.cut, `the line reads ${JSON.stringify(line)}`);
+        expect(/^Still to come (?:by (?:tomorrow|[A-Z][a-z]+day|\d{1,2} [A-Z][a-z]{2})|today) €/.test(line.said) && !line.cut, `the line reads ${JSON.stringify(line)}`);
         // what is still to come is cut from the end of what is left: it starts where the rest of it ends, and the bar stays whole
         const [left, extra, due] = await page.run(`[...document.querySelectorAll('.week .bar > i')].map((i) => ({ at: parseFloat(i.style.getPropertyValue('--l')) || 0, size: parseFloat(i.style.getPropertyValue('--v')) || 0 }))`);
         expect(due.size > 0 && Math.abs(due.at - left.size) < 0.01 && Math.abs(extra.at - (left.size + due.size)) < 0.01 && left.size + due.size + extra.size <= 100.01, `the home bar holds ${JSON.stringify({ left, extra, due })}`);
@@ -3628,8 +3629,8 @@ try {
   }
 
   // the closer the end of the period, the shorter the day: tomorrow, then today; a month's budget names the date
-  for (const [today_, every, back, wanted] of [['2027-05-05', 'week', 5, /still to come before tomorrow$/], ['2027-05-06', 'week', 6, /still to come today$/], ['2027-05-04', 'month', 0, /still to come before 3 Jun$/]]) {
-    const name = `the still-to-come line on the home page reads “${wanted.source.replace(/\\/g, '').replace(/\$$/, '')}” on ${today_} for a budget by the ${every}, begun ${back} days ago`;
+  for (const [today_, every, back, wanted] of [['2027-05-05', 'week', 5, /^Still to come by tomorrow /], ['2027-05-06', 'week', 6, /^Still to come today /], ['2027-05-04', 'month', 0, /^Still to come by 3 Jun /]]) {
+    const name = `the still-to-come line on the home page reads “${wanted.source.replace(/^\^| $/g, '')}” on ${today_} for a budget by the ${every}, begun ${back} days ago`;
     if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) continue;
     await withState('regular', 'alex', (dev) => check(name, async () => {
       const page = await open(dev.address, phone);
@@ -3638,8 +3639,8 @@ try {
       const day = every === 'week' ? first.getUTCDay() : first.getUTCDate();
       expect((await ask(page, 'POST', '/api/budgets', { first: first.toISOString().slice(0, 10), amount: 120000, every, day }))[0] === 204, 'the budget was not saved');
       await reload(page);
-      await page.until(`!!document.querySelector('.still:not([hidden])')?.getAttribute('aria-label')`, 'the still-to-come line');
-      const said = await page.run(`document.querySelector('.still').innerText.replace(/\\s+/g, ' ').trim()`);
+      await page.until(`!!document.querySelector('.split .coming')`, 'the still-to-come line');
+      const said = await page.run(`document.querySelector('.split .coming').innerText.replace(/\\s+/g, ' ').trim()`);
       expect(wanted.test(said) && !said.includes('…'), `the line reads “${said}”`);
       await fits(page);
       await finished(page);
@@ -3653,7 +3654,7 @@ try {
       await withState('regular-member', 'sam', (dev) => check(name, async () => {
         const page = await open(dev.address, size, dark);
         await fromMenu(page, 'Regular payments', 'Regular payments');
-        await page.until(`!!top_().querySelector('button.reg')`, 'the payments');
+        await page.until(`!!top_().querySelector('.reg')`, 'the payments');
         await page.settled();
         expect(!zeroMoney.test(await page.run(`top_().innerText`)), 'a hidden amount shows as 0.00');
         await fits(page);

@@ -204,13 +204,13 @@ export default async function smooth({
 
   await withState('regular', '', async (dev) => {
     await check('smooth: Regular payments come in without a jump, and a redraw after that does not glide', async () => {
-      const page = await fromHeld(dev, 'Regular payments', '/api/regular', `!!top_().querySelector('.reg-note')`, `!!top_().querySelector('button.reg')`);
+      const page = await fromHeld(dev, 'Regular payments', '/api/regular', `!!top_().querySelector('.regular .bones')`, `!!top_().querySelector('.reg-tick')`);
       const moving = await page.run(`new Promise((done) => {
         new MutationObserver((_, watch) => {
           watch.disconnect();
           done(top_().getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().endTime !== Infinity).length);
         }).observe(top_().querySelector('.regular'), { childList: true });
-        top_().querySelector('button.reg').click();
+        top_().querySelector('.reg-tick').click();
       })`);
       expect(moving === 0, `${moving} parts were set moving`);
       await finished(page);
@@ -218,7 +218,7 @@ export default async function smooth({
 
     await check('smooth: on a computer the bar of Regular payments glides to its place', async () => {
       const page = await pushHeld(dev, '/api/regular', 'regular', undefined, { width: 1280, height: 800 });
-      const [most, way] = await step(page, `top_().querySelector('.reg-wide')`, `top_().querySelector('button.reg')`);
+      const [most, way] = await step(page, `top_().querySelector('.reg-wide')`, `top_().querySelector('.reg')`);
       expect(way > 60, `the bar moved only ${Math.round(way)}px, so nothing was tried`);
       expect(most < way / 2, `the bar jumped ${Math.round(most)}px of ${Math.round(way)}px in one frame`);
       await finished(page);

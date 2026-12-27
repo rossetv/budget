@@ -3482,7 +3482,7 @@ export default async function goals(helpers) {
       await pressKey(page, 'Escape');
 
       await page.run(`budget.push('regular')`);
-      const rows = `[...top_().querySelectorAll('button.reg[aria-pressed=false]')]`;
+      const rows = `[...top_().querySelectorAll('.reg-tick[aria-checked=true]')]`;
       for (const key of ['Enter', 'Space']) {
         await page.until(`${rows}.length > 0`, 'the payments');
         await page.run(`(sent_.length = 0, ${rows}[0].focus())`);
