@@ -174,8 +174,11 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	// A one-off's own tick says it is done however old it is.
 	f.plan.Ticks = slices.DeleteFunc(f.plan.Ticks, func(t planner.Tick) bool {
 		return t.Due < since && !slices.ContainsFunc(f.plan.Lines, func(l planner.Line) bool {
+			if l.ID != t.Line {
+				return false
+			}
 			_, oneOff := l.PastOneOff(today)
-			return oneOff && l.ID == t.Line
+			return oneOff
 		})
 	})
 	for i := range f.plan.Ticks {
