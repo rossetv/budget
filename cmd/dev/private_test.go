@@ -137,6 +137,7 @@ var routeAnswers = map[string]routeAnswer{
 	"POST /api/rules":                   {none: "a text and a category of the household"},
 	"POST /api/rules/preview":           {reads: []string{"/api/rules/preview"}, body: ruleBody, probes: []probe{{kind: "payee", path: "/api/rules/preview", body: `{"contains":"{}","band":"any","category":1}`}}},
 	"PUT /api/rules/order":              {none: "the household's rules"},
+	"PUT /api/rules/{id}":               {none: "the household's rules"},
 	"DELETE /api/rules/{id}":            {none: "the household's rules"},
 	"PUT /api/push":                     {uncalled: noAnswer, none: "this device of one's own"},
 	"DELETE /api/push":                  {uncalled: noAnswer, none: "this device of one's own"},
@@ -281,8 +282,9 @@ var toolAnswers = map[string]toolAnswer{
 	"set_exclusions":               {uncalled: named, args: "changes excluded id", probes: []probe{toolProbe("entry", `{"changes":[{"id":"{}","excluded":true}]}`)}},
 	"set_category_limit":           {args: "amount category every", none: "the household's categories"},
 	"remove_category_limit":        {args: "category", none: "the household's categories"},
-	"preview_category_rule":        {reads: []string{ruleBody}, args: "amount band category contains past", probes: []probe{toolProbe("payee", `{"contains":"{}","band":"any","category":1}`)}},
+	"preview_category_rule":        {reads: []string{ruleBody}, args: "amount band category contains id past", probes: []probe{toolProbe("payee", `{"contains":"{}","band":"any","category":1}`)}},
 	"create_category_rule":         {args: "amount band category contains past", none: "a text and a category of the household"},
+	"update_category_rule":         {args: "amount band category contains id past", none: "the household's rules"},
 	"reorder_category_rules":       {args: "ids", none: "the household's rules"},
 	"delete_category_rule":         {args: "id", none: "the household's rules"},
 	"set_regular_payment_left_out": {uncalled: named, args: "left_out stream", probes: []probe{toolProbe("entry", `{"stream":"{}","left_out":true}`), toolProbe("payee", `{"stream":"{}","left_out":true}`)}},
@@ -1532,9 +1534,11 @@ func (w *walk) writes(walker string, s *sdk.ClientSession, others hidden, k know
 	// The made-up household's private purchases are all from a shop with this word.
 	rule := fmt.Sprintf(`{"contains":"Larkspur","band":"any","category":%d,"past":true}`, category)
 	drafted := tool("create_category_rule", "%s", rule)
+	tool("update_category_rule", `{"id":%d,"contains":"Larkspur","band":"any","category":%d,"past":true}`, lastRule(drafted), category)
 	tool("reorder_category_rules", "%s", inOrder())
 	tool("delete_category_rule", `{"id":%d}`, lastRule(drafted))
 	added := route("POST /api/rules", "/api/rules", rule)
+	route("PUT /api/rules/{id}", fmt.Sprintf("/api/rules/%d", lastRule(added)), rule)
 	route("PUT /api/rules/order", "/api/rules/order", inOrder())
 	route("DELETE /api/rules/{id}", fmt.Sprintf("/api/rules/%d", lastRule(added)), "")
 

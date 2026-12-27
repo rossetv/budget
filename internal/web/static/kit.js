@@ -296,16 +296,46 @@
     );
   }
 
+  // fold for what opens under a row of a list. The row stays where it was pressed while another closes above it,
+  // and the page scrolls no more than what opens needs to be seen.
+  function unfold(el, open, row) {
+    const done = fold(el, open);
+    const scroller = open && row.closest('.screen');
+    if (!scroller) return done;
+    const top = row.getBoundingClientRect().top;
+    const lead = $('.lead', scroller);
+    let going = true;
+    const keep = () => {
+      // A row drawn over meanwhile measures nothing, and following it would take the page to the top.
+      if (!row.isConnected) return;
+      const now = row.getBoundingClientRect();
+      const room = scroller.getBoundingClientRect().bottom - 16 - now.height;
+      scroller.scrollTop += now.top - Math.max(lead.getBoundingClientRect().bottom + 4, Math.min(top, room));
+      if (going) requestAnimationFrame(keep);
+    };
+    keep();
+    return done.then((whole) => {
+      going = false;
+      if (whole) keep();
+      return whole;
+    });
+  }
+
   // Lets change redraw parts of a page: what stays glides from where it stood, and what is new fades in. parts()
   // gives them before and after; one drawn again is known by its data-key. A box that holds some of what changes,
   // such as a card, has its lower edge travel to where it ends up, and what follows it goes along.
+  // Where a change that can shorten a page is given an element of it as within, nothing glides if the page's
+  // scroll is pulled back: parts would travel over what has just come into view.
   const glides = new WeakMap();
-  function swap(parts, change, box) {
+  function swap(parts, change, box, within) {
     if (calm()) return change();
+    const scroller = within?.closest('.screen');
+    const scrolled = scroller?.scrollTop;
     const tall = box?.getBoundingClientRect().height;
     const known = (el) => el.dataset.key ?? el;
     const stood = new Map(parts().map((el) => [known(el), el.getBoundingClientRect().top]));
     change();
+    if (scroller && scroller.scrollTop < scrolled - 1) return;
     const now = parts();
     for (const el of [box, ...now]) glides.get(el)?.cancel();
     const height = box?.getBoundingClientRect().height;
@@ -1027,15 +1057,23 @@
   // It is there from the start, as a screen reader only announces what changes in a box it knows.
   const box = $('#app').appendChild(h('div', { id: 'toast', role: 'status' }));
   let toastTimer;
-  function toast(message, good) {
+  // next is a button beside the message, { label, act }, such as Undo; the message then stays longer.
+  function toast(message, good, next) {
     box.classList.remove('on');
     box.offsetWidth;
     box.replaceChildren(...(good ? [icons.tick()] : []), h('span', message));
+    if (next) {
+      const press = () => {
+        box.classList.remove('on');
+        next.act();
+      };
+      box.append(h('button', { type: 'button', onclick: press }, next.label));
+    }
     box.classList.toggle('bare', !good);
     box.classList.toggle('up', !!$('.now.on'));
     box.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => box.classList.remove('on'), Math.max(2300, message.length * 75));
+    toastTimer = setTimeout(() => box.classList.remove('on'), Math.max(next ? 6000 : 2300, message.length * 75));
   }
 
   // ---- a key held down
@@ -1070,6 +1108,7 @@
     pictures,
     editInPlace,
     released,
+    unfold,
     saveNames,
     dropNames,
     calm,

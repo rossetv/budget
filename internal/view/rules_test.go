@@ -88,7 +88,8 @@ func TestACreatedRuleCategorisesThePastAndNeverAHandPickOrAnEarlierRule(t *testi
 			t.Errorf("%s is in category %d, want %d", name, got, c)
 		}
 	}
-	again, err := h.PreviewRule(t.Context(), h.alex, eatOut("cafe", true))
+	// Fewer letters take the same shops without being the rule just made.
+	again, err := h.PreviewRule(t.Context(), h.alex, eatOut("afe", true))
 	h.must(err)
 	if len(again.Changes) != 0 || again.Same != 0 || again.Kept != 5 {
 		t.Errorf("a second preview, where the rule just made comes first, %+v", again)
@@ -423,5 +424,116 @@ func TestARuleCreatedWithPastStillHoldsAPurchaseRememberedInItsCategoryWhenTheMe
 	h.must(h.store.SetMerchantCategory(t.Context(), "Pier Cafe", ptr(model.CategoryShopping)))
 	if got := h.category("Pier Cafe"); got != model.CategoryEatingOut {
 		t.Errorf("category %d after the merchant moved, want eating out", got)
+	}
+}
+
+func TestAPreviewAndASaveRefuseTheSameDraft(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	draft := func(contains string, band model.RuleBand, amount *model.Cents, category int64) model.RuleDraft {
+		return model.RuleDraft{Contains: contains, Band: band, Amount: amount, Category: category}
+	}
+	first, _, err := h.CreateRule(t.Context(), h.alex, draft("cafe", model.BandOver, ptr(model.Cents(1000)), model.CategoryEatingOut))
+	h.must(err)
+	for name, c := range map[string]struct {
+		d       model.RuleDraft
+		refused bool
+	}{
+		"identical":               {draft(" CAFE", model.BandOver, ptr(model.Cents(1000)), model.CategoryEatingOut), true},
+		"the same for another":    {draft("cafe", model.BandOver, ptr(model.Cents(1000)), model.CategoryGroceries), true},
+		"longer words and higher": {draft("tidewater cafe", model.BandOver, ptr(model.Cents(2000)), model.CategoryGroceries), true},
+		"reaching lower":          {draft("cafe", model.BandOver, ptr(model.Cents(500)), model.CategoryGroceries), false},
+		"under the amount":        {draft("cafe", model.BandUnder, ptr(model.Cents(1000)), model.CategoryGroceries), false},
+		"shorter words":           {draft("caf", model.BandOver, ptr(model.Cents(1000)), model.CategoryGroceries), false},
+	} {
+		_, preview := h.PreviewRule(t.Context(), h.alex, c.d)
+		_, _, save := h.CreateRule(t.Context(), h.alex, c.d)
+		var twin *model.RuleExistsError
+		if errors.As(preview, &twin) != c.refused || errors.As(save, &twin) != c.refused {
+			t.Errorf("%s: preview %v, save %v", name, preview, save)
+		}
+		if c.refused && (twin.Rule != first.ID || twin.Error() != `Rule 2, "cafe", already takes these.`) {
+			t.Errorf("%s: %v", name, twin)
+		}
+		if !c.refused {
+			rules, err := h.Rules(t.Context(), h.alex)
+			h.must(err)
+			h.must(h.store.DeleteRule(t.Context(), rules.Rules[len(rules.Rules)-1].ID))
+		}
+	}
+}
+
+func TestARuleIsChangedInItsPlaceAndNotRefusedAgainstItself(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	first, _, err := h.CreateRule(t.Context(), h.alex, eatOut("cafe", true))
+	h.must(err)
+	_, _, err = h.CreateRule(t.Context(), h.alex, eatOut("bakery", false))
+	h.must(err)
+
+	d := eatOut("cafe", true)
+	d.ID, d.Category = first.ID, model.CategoryGroceries
+	preview, err := h.PreviewRule(t.Context(), h.alex, d)
+	h.must(err)
+	got, changed, err := h.UpdateRule(t.Context(), h.alex, d)
+	h.must(err)
+	if got.ID != first.ID || got.Position != 2 || got.Category != model.CategoryGroceries {
+		t.Errorf("%+v", got)
+	}
+	if preview.Change == 0 || changed.Change != preview.Change {
+		t.Errorf("previewed %d changes, made %d", preview.Change, changed.Change)
+	}
+	// Saved again as it stands.
+	_, _, err = h.UpdateRule(t.Context(), h.alex, d)
+	h.must(err)
+
+	d.Contains = "bakery"
+	var twin *model.RuleExistsError
+	if _, err := h.PreviewRule(t.Context(), h.alex, d); !errors.As(err, &twin) {
+		t.Errorf("previewing it as another's twin: %v", err)
+	}
+	d.ID = 9999
+	if _, err := h.PreviewRule(t.Context(), h.alex, d); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("an unknown id: %v", err)
+	}
+}
+
+func TestRulesAreInThePersonsCurrency(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "KZT")
+	d := eatOut("cafe", false)
+	d.Band, d.Amount, d.Currency = model.BandOver, ptr(model.Cents(5000)), "KZT"
+	made, _, err := h.CreateRule(t.Context(), h.sam, d)
+	h.must(err)
+	if *made.Amount != 1000 {
+		t.Errorf("stored %d, want 10.00 euros", *made.Amount)
+	}
+	page, err := h.Rules(t.Context(), h.sam)
+	h.must(err)
+	if r := page.Rules[len(page.Rules)-1]; page.Currency.Code != "KZT" || page.Rate == nil || *r.Amount != 5000 || r.Own == nil || *r.Own != 1000 {
+		t.Errorf("%s: %+v", page.Currency.Code, r)
+	}
+}
+
+func TestARulesAmountLeftAsShownStaysAsStored(t *testing.T) {
+	t.Parallel()
+	h := cafes(t)
+	h.with(dayRates{day: "2027-05-04"})
+	d := eatOut("cafe", false)
+	d.Band, d.Amount = model.BandOver, ptr(model.Cents(9))
+	made, _, err := h.CreateRule(t.Context(), h.alex, d)
+	h.must(err)
+
+	h.currency(h.sam, "GBP")
+	page, err := h.Rules(t.Context(), h.sam)
+	h.must(err)
+	// As shown, it comes to another figure on the way back.
+	d.ID, d.Amount, d.Currency = made.ID, page.Rules[len(page.Rules)-1].Amount, "GBP"
+	got, _, err := h.UpdateRule(t.Context(), h.sam, d)
+	h.must(err)
+	if *got.Amount != 9 {
+		t.Errorf("shown as %d, stored %d, want 9", *d.Amount, *got.Amount)
 	}
 }

@@ -303,10 +303,11 @@ export default async function back({
     await check('back a rule being saved is not offered for discarding, and a tapped alert follows it', async () => {
       const page = await opened(dev);
       await push(page, ['rules']);
-      await page.until(`!!top_().querySelector('#rule-contains')`, 'the form');
-      await type(page, '#rule-contains', 'no purchase has this');
+      await page.until(`!!top_().querySelector('#rule-new-contains')`, 'the form');
+      await type(page, '#rule-new-contains', 'no purchase has this');
+      await type(page, '#rule-new-category', await page.run(`top_().querySelector('#rule-new-category option:not([value=""])').value`));
       await hold(page, 'POST', '/api/rules');
-      await page.run(`top_().querySelector('form.rl-new').requestSubmit()`);
+      await page.run(`top_().querySelector('form.rl-form').requestSubmit()`);
       await page.until('!!window.held_', 'the save to be out');
       await goBack(page);
       await pause(300);
@@ -317,6 +318,27 @@ export default async function back({
       expect(!(await sheetOpen(page)), 'it asks during the save');
       await page.run('held_()');
       await shows(page, 'regular');
+      await finished(page);
+    });
+
+    await check('back a limit being saved is not offered for discarding, and nothing is once it is saved', async () => {
+      const page = await opened(dev);
+      await push(page, ['limits']);
+      await page.until(`!!top_().querySelector('.lim-row')`, 'the limits');
+      const id = await page.run(`top_().querySelector('.lim-row').dataset.go.split('/')[1]`);
+      await page.run(`top_().querySelector('.lim-row').click()`);
+      await type(page, '.lim-edit input', '37');
+      await hold(page, 'PUT', `/api/limits/${id}`);
+      await page.run(`top_().querySelector('.lim-edit').requestSubmit()`);
+      await page.until('!!window.held_', 'the save to be out');
+      await goBack(page);
+      await pause(300);
+      expect(!(await sheetOpen(page)), 'it asks during the save');
+      await shows(page, 'limits');
+      await page.run('held_()');
+      await page.until(`!top_().querySelector('.lim-edit')`, 'the limit to be saved');
+      await goBack(page);
+      await shows(page, '');
       await finished(page);
     });
   });

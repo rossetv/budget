@@ -8,7 +8,6 @@ import (
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/reader"
-	"github.com/rossetv/budget/internal/rules"
 )
 
 const (
@@ -144,8 +143,7 @@ func Candidates(ctx context.Context, v Views, p model.Person, kinds int, now tim
 		}
 		worked |= model.AlertLimit.Bit()
 		for _, r := range lim.Rows {
-			first, _ := rules.LimitWindow(r.Every, page.Today, period.First, period.Last)
-			subject := strconv.FormatInt(r.Category, 10) + "|" + string(first) + "|"
+			subject := strconv.FormatInt(r.Category, 10) + "|" + string(r.First) + "|"
 			if r.State == model.LimitCaution || r.State == model.LimitOver {
 				title, body := limitWords(r, false, lim.Currency)
 				add(model.AlertLimit, subject+"80", "", title, body)

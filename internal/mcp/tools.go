@@ -110,7 +110,7 @@ var writeNames = slices.Concat([]string{
 	"create_category", "change_category", "delete_category", "set_purchase_categories", "rename_merchant",
 	"set_merchant_category", "change_budget", "set_tracking_start", "set_counted_accounts", "change_my_profile",
 	"refresh_from_bank", "set_exclusions", "set_category_limit", "remove_category_limit", "preview_category_rule",
-	"create_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
+	"create_category_rule", "update_category_rule", "reorder_category_rules", "delete_category_rule", "set_regular_payment_left_out",
 	"set_purchase_note", "create_receipt_link", "attach_receipt", "remove_receipt", "copy_receipt_to_app",
 }, accountTools().writes, assetTools().writes, moveTools().writes, planTools().writes, goalTools().writes)
 
@@ -282,6 +282,7 @@ func problemOf(err error) problem {
 	var short *growth.ShortSaleError
 	var advised withNext
 	var undelivered notTaken
+	var twin *model.RuleExistsError
 	if errors.As(err, &advised) {
 		p := problemOf(advised.err)
 		p.Message += " " + advised.next
@@ -297,6 +298,9 @@ func problemOf(err error) problem {
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin has a Settings page."}
 	case errors.Is(err, errAdminOnly):
 		return problem{Code: ProblemAdminOnly, Message: "Only the admin can change this."}
+	case errors.As(err, &twin):
+		// The other rule's words are what somebody typed, so list_category_rules alone gives them, under untrusted.
+		return problem{Code: model.ProblemRuleExists, Field: "contains", Message: fmt.Sprintf("The rule with id %d already takes these.", twin.Rule)}
 	case errors.Is(err, model.ErrNameTaken):
 		return problem{Code: model.ProblemNameTaken, Message: "Another category already has that name."}
 	case errors.Is(err, model.ErrOnlyBudget):

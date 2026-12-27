@@ -1042,6 +1042,23 @@ input.switch:checked::after {
 #app:has(> #home.new) > #toast {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
+#toast button {
+  margin: -4px -12px -4px 0;
+  padding: 0 12px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: light-dark(#93aaff, #1d3fd1);
+  font-weight: 600;
+  /* A faded message keeps its button from the keyboard. The message itself stays: it is the status region. */
+  visibility: hidden;
+  transition: visibility 0.2s;
+}
+#toast.on button {
+  visibility: visible;
+  pointer-events: auto;
+}
 #toast svg {
   flex: none;
   color: light-dark(#7fd6a4, #17693c);

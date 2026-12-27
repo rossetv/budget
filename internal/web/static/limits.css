@@ -1,135 +1,275 @@
 /* The Limits screen. */
-.limits-card {
+.lim-card {
   display: contents;
 }
-.limits-wrong {
-  display: block;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: rgb(255 255 255/0.92);
-  color: #a32a14;
-  font-size: 14px;
-  line-height: 1.4;
-}
-/* Takes back the foot's gap, so that folding it away leaves none behind. */
-.limits-removal {
-  margin-top: -14px;
-}
-.limits-remove {
-  display: block;
-  width: 100%;
-  margin-top: 14px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 14px;
-  background: none;
+.lim-say {
+  margin: 0;
   color: #fff;
-  font-size: 15px;
-  text-decoration: underline;
 }
-.limits-key {
+.deck-fig .lim-say {
+  font: 600 28px/1.2 var(--head);
+}
+.lim-fig {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  padding-inline: 14px;
-  margin-bottom: 8px;
-  color: var(--mute);
-  font-size: 13px;
+  align-items: baseline;
+  gap: 0 10px;
 }
-.limits-key span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.lim-fig small {
+  font-size: 17px;
+  color: #dbe3ff;
+  font-variant-numeric: tabular-nums;
 }
-.limits-key .tick {
-  width: 2px;
-  height: 14px;
-  background: var(--ink);
+.lim-fig .fig {
+  font-size: clamp(40px, 12cqw, 56px);
 }
-.limits-key .swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+.lim-fig + .what {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 500;
 }
-.limits-key .swatch.caution {
-  background: var(--warn);
-}
-.limits-key .swatch.problem {
-  background: var(--over);
-}
-.limits-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.limits-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 14px;
-  background: none;
-  color: var(--ink);
-  text-align: left;
-}
-.limits-row[aria-pressed='true'] {
-  background: var(--tint);
-  box-shadow: inset 0 0 0 1.5px var(--blue);
-}
-.limits-row .top,
-.limits-row .sub {
+.lim-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
+  padding: 2px 0 6px;
 }
-.limits-row .name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 16px;
-  font-weight: 500;
+.lim ~ .lim-head {
+  padding-top: 26px;
 }
-.limits-row .left {
-  flex: none;
+.lim-head h2 {
+  font-size: 17px;
+}
+.lim-head span {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.limits-row .left.add {
-  color: var(--blue);
-}
-.limits-row .sub {
+  gap: 6px;
   color: var(--mute);
   font-size: 13px;
 }
-.limits-row .sub span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.lim-tick {
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--ink);
 }
-.limits-row .meter {
-  margin-top: 2px;
+/* The row's ground reaches 12px past its words on both sides, and so holds what opens under it. */
+.lim {
+  position: relative;
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: 18px;
+  transition: background 0.25s;
 }
-@media (prefers-reduced-motion: reduce) {
-  .limits-row .meter i {
-    transition: none;
+.lim + .lim::before {
+  content: '';
+  position: absolute;
+  left: 68px;
+  right: 12px;
+  top: 0;
+  height: 1px;
+  background: var(--line);
+  transition: opacity 0.2s;
+}
+.lim.open {
+  background: var(--tint);
+}
+.lim.open::before,
+.lim.open + .lim::before {
+  opacity: 0;
+}
+.lim-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% + 24px);
+  min-height: 68px;
+  margin-inline: -12px;
+  padding: 12px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  transition: background 0.2s;
+}
+.lim:not(.open) .lim-row:active {
+  background: var(--tint);
+}
+@media (hover: hover) {
+  .lim:not(.open) .lim-row:hover {
+    background: var(--tint);
   }
 }
-.limits-note {
-  margin: 0;
-  font-size: 13px;
-  opacity: 0.75;
-  text-align: center;
+.lim-row:focus-visible {
+  outline-offset: -3px;
 }
-.limits-row .meter.caution i {
+.lim.open .reg-icon {
+  background: var(--lift);
+}
+.lim-text {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.lim-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.lim-line b {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.lim-line .left {
+  flex: none;
+  font-weight: 600;
+}
+.lim-line .left.none-yet {
+  color: var(--mute);
+  font-weight: 400;
+}
+.lim-line.sub {
+  color: var(--mute);
+  font-size: 13px;
+}
+.lim-line.sub span + span {
+  flex: none;
+}
+.lim-line .add {
+  color: var(--blue);
+  font-weight: 500;
+}
+.lim-text .meter {
+  display: block;
+  margin: 7px 0 3px;
+}
+/* the deeper amber on paper */
+.lim-text .meter.caution i {
   background: var(--warn);
+}
+
+/* ---- one limit, changed under its row */
+.lim-fold {
+  overflow: visible;
+}
+.lim-fold.folding {
+  overflow: clip;
+}
+.lim-edit {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 14px;
+}
+.lim-amount {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lim-amount > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--lift);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--blue);
+  font-size: 26px;
+  line-height: 1;
+  transition:
+    scale 0.3s var(--pop),
+    opacity 0.2s;
+}
+.lim-amount > button:active:enabled {
+  scale: 0.88;
+}
+.lim-amount > button:disabled {
+  opacity: 0.4;
+}
+.lim-amount .money {
+  flex: 1;
+}
+.lim-amount .money .unit {
+  line-height: 52px;
+  font: 600 20px/52px var(--head);
+}
+.lim-amount .money input {
+  width: 100%;
+  height: 52px;
+  padding-right: 76px;
+  font: 600 20px var(--head);
+  font-variant-numeric: tabular-nums;
+}
+.lim-amount .money input.guess {
+  color: var(--mute);
+}
+.lim-own {
+  position: absolute;
+  right: 14px;
+  top: 0;
+  line-height: 52px;
+  font-size: 13px;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* a long figure: the account's goes under the field */
+.lim-amount.long {
+  align-items: flex-start;
+}
+.lim-amount.long > button {
+  margin-top: 2px;
+}
+.lim-amount.long .money input {
+  padding-right: 12px;
+}
+.lim-amount.long .lim-own {
+  position: static;
+  display: block;
+  line-height: 1.8;
+  text-align: right;
+}
+.lim-edit .segment button[aria-pressed='true'] {
+  background: var(--lift);
+}
+.lim-note {
+  font-size: 14px;
+  color: var(--mute);
+}
+.lim-edit .wrong {
+  margin: 0;
+}
+.lim-edit .catacts {
+  padding: 0;
+}
+.lim-edit .catacts .quiet,
+.lim-edit .catacts .btn {
+  min-height: 44px;
+  border-radius: 22px;
+}
+@container app (min-width:760px) and (min-height:560px) {
+  .deck-fig .lim-say {
+    font-size: 38px;
+  }
+  .lim-fig .fig {
+    font-size: 68px;
+  }
+}
+@container app (max-width: 374px) {
+  .lim-row {
+    gap: 10px;
+  }
+  .lim + .lim::before {
+    left: 64px;
+  }
 }
