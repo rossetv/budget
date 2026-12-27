@@ -288,6 +288,15 @@
     setTimeout(end, 700);
   }
 
+  // A window made wide shows the page behind a sheet in its full size.
+  addEventListener('resize', () => {
+    if (!wide() || !$('.sunk')) return;
+    $$('.sunk').forEach((el) => el.classList.remove('sunk'));
+    const isBehind = (motion) => shared.has(motion) && !motion.effect.target.matches('.dim');
+    motions.filter(isBehind).forEach((motion) => motion.cancel());
+    motions = motions.filter((motion) => !isBehind(motion));
+  });
+
   // The second press of a double one on Close or the shade must not reach what lies under the leaving sheet.
   addEventListener(
     'click',
