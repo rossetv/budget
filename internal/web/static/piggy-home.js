@@ -612,6 +612,8 @@
   // With motion turned down nothing else wakes it: a touch or a key does, with no leap.
   function stir() {
     idle = 0;
+    // Long asleep it lies quite still, and a touch sets it breathing again.
+    pet.wake();
     if (calm() && here && pet.mood === 'sleep' && moodOf() !== 'sleep') settle();
   }
 

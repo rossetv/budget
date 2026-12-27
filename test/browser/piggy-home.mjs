@@ -744,5 +744,33 @@ export default async function piggyHome(helpers) {
       await stands(page, 'notice', '.notice');
       await finished(page);
     });
+
+    await check('piggy-home long asleep it stops drawing its breath, and a touch or coming back starts it again', async () => {
+      const page = await standing(dev);
+      await page.run(`(() => {
+        const { pet } = budget.piggy;
+        const paint = pet.paint.bind(pet);
+        window.drawn_ = 0;
+        pet.paint = () => { drawn_++; paint(); };
+        // Its clock, stepped by hand: so many seconds of it, and how often it was drawn in them.
+        window.sleep_ = (seconds) => {
+          const from = drawn_;
+          for (let t = 0; t < seconds; t += 0.034) pet.tick(0.034);
+          return drawn_ - from;
+        };
+      })()`);
+      expect((await page.run('sleep_(10)')) > 100, 'just asleep, it is not drawn breathing');
+      for (const [what, wake] of [
+        ['a touch', `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 5, clientY: 500 }))`],
+        ['coming back to the app', `(Object.defineProperty(document, 'hidden', { configurable: true, value: true }), document.dispatchEvent(new Event('visibilitychange')), delete document.hidden, document.dispatchEvent(new Event('visibilitychange')))`],
+      ]) {
+        await page.run('sleep_(70)');
+        const long = await page.run('sleep_(10)');
+        expect(long === 0, `long asleep it is drawn ${long} times in ten seconds`);
+        const after = await page.run(`(${wake}, [sleep_(10), budget.piggy.pet.mood])`);
+        expect(after[0] > 100 && after[1] === 'sleep', `after ${what} it is drawn ${after[0]} times, ${after[1]}`);
+      }
+      await finished(page);
+    });
   });
 }
