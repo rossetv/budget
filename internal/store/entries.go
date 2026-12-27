@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/rossetv/budget/internal/model"
@@ -140,8 +142,9 @@ func traceOf(e model.Entry, a model.Account, holders []string) (model.Trace, boo
 }
 
 func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.EntryKey, err error) {
+	var successions []succession
 	err = s.settled(ctx, func(tx *sql.Tx) error {
-		fresh = nil
+		fresh, successions = nil, nil
 		accounts, err := s.accountsOf(ctx, tx, r)
 		if err != nil {
 			return err
@@ -163,11 +166,11 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 			if read.NoEntries {
 				continue
 			}
-			keys, err := saveAccountRead(ctx, tx, a, read, accounts, r.At)
+			keys, moved, err := saveAccountRead(ctx, tx, a, read, accounts, r.At, s.followed.waiting(a.Hash, r.At))
 			if err != nil {
 				return fmt.Errorf("save the entries: %w", err)
 			}
-			fresh = append(fresh, keys...)
+			fresh, successions = append(fresh, keys...), append(successions, moved)
 			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET last_read = ?1, catch_up = 0, full_refused = full_refused OR ?2 WHERE hash = ?3`,
 				toMicros(r.At), read.FullRefused, a.Hash); err != nil {
 				return err
@@ -182,6 +185,9 @@ func (s *Store) SaveRead(ctx context.Context, r model.Read) (fresh []model.Entry
 		}
 		return saveTry(ctx, tx, r.Connection, model.Try{LastTry: r.At})
 	})
+	if err == nil {
+		s.followed.learn(successions, r.At)
+	}
 	return fresh, err
 }
 
@@ -208,48 +214,49 @@ func (s *Store) accountsOf(ctx context.Context, tx *sql.Tx, r model.Read) ([]mod
 	return accounts, nil
 }
 
-func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time) ([]model.EntryKey, error) {
+func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read model.AccountRead, accounts []model.Account, at time.Time,
+	waiting map[string]unbooked) (fresh []model.EntryKey, moved succession, err error) {
 	for _, e := range read.Entries {
 		if e.Account != a.Hash {
-			return nil, errors.New("an entry belongs to another account")
+			return nil, moved, errors.New("an entry belongs to another account")
 		}
 		if e.BookingDate == "" {
-			return nil, errors.New("an entry has no day")
+			return nil, moved, errors.New("an entry has no day")
 		}
 	}
 	// A purchase's own category lasts while it does, including as a pending one books under a new key.
 	before, err := holdsOf(ctx, tx, a)
 	if err != nil {
-		return nil, err
+		return nil, moved, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM entry_categories WHERE account = ? AND key IN
 		(SELECT key FROM entries WHERE account = ? AND status <> ?)`, a.Hash, a.Hash, model.StatusBooked); err != nil {
-		return nil, err
+		return nil, moved, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE account = ? AND status <> ?`, a.Hash, model.StatusBooked); err != nil {
-		return nil, err
+		return nil, moved, err
 	}
 	// A first read also keeps the traces of what was there before it, on an account that counts too, as
 	// stopping it later must not trace anything older.
 	if a.CatchUp || !a.Counts && a.LastRead.IsZero() {
 		if err := traceKept(ctx, tx, a, holdersOf(accounts)); err != nil {
-			return nil, err
+			return nil, moved, err
 		}
 	}
 	stored, err := storedKeys(ctx, tx, a.Hash)
 	if err != nil {
-		return nil, err
+		return nil, moved, err
 	}
 	entries, renamed := assignKeys(read.Entries, stored)
 	for old, key := range renamed {
 		for _, table := range []string{"entries", "traces", "moves", "entry_categories", "notes", "receipts", "exclusions", "goal_purchases"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET key = ? WHERE account = ? AND key = ?`, key, a.Hash, old); err != nil {
-				return nil, err
+				return nil, moved, err
 			}
 		}
 	}
 	if err := saveEntries(ctx, tx, entries); err != nil {
-		return nil, err
+		return nil, moved, err
 	}
 	isNew := make(map[string]bool, len(entries))
 	for _, e := range entries {
@@ -261,19 +268,23 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 	for _, key := range renamed {
 		delete(isNew, key)
 	}
+	// Before carry, which takes the kept holds out of isNew and forgets the booked entries a hold remembered.
+	if moved, err = successionOf(ctx, tx, a, before.entries, entries, isNew, renamed, waiting, accounts, at); err != nil {
+		return nil, moved, err
+	}
 	if err := carry(ctx, tx, a, before, entries, isNew, accounts, at); err != nil {
-		return nil, err
+		return nil, moved, err
 	}
 	from := ordinaryFrom(a, before.entries, at)
 	if a.CatchUp {
 		// This read asks for everything, and no later one may trace further back than an ordinary one would.
 		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET traced_from = ? WHERE hash = ?`, from, a.Hash); err != nil {
-			return nil, err
+			return nil, moved, err
 		}
 	}
 	if !a.Counts {
 		recent := slices.DeleteFunc(slices.Clone(entries), func(e model.Entry) bool { return e.BookingDate < from })
-		return nil, saveTraces(ctx, tx, a, recent, holdersOf(accounts))
+		return nil, moved, saveTraces(ctx, tx, a, recent, holdersOf(accounts))
 	}
 	if a.LastRead.IsZero() {
 		// What was saved while it did not count has never met a rule. What was there when it last stopped
@@ -283,13 +294,14 @@ func saveAccountRead(ctx context.Context, tx *sql.Tx, a model.Account, read mode
 			return key, err
 		}, `SELECT key FROM entries WHERE account = ?1 AND id > COALESCE((SELECT stopped FROM accounts WHERE hash = ?1), 0)`, a.Hash)
 		if err != nil {
-			return nil, err
+			return nil, moved, err
 		}
 		for _, key := range kept {
 			isNew[key] = true
 		}
 	}
-	return uncategorised(ctx, tx, a.Hash, isNew)
+	fresh, err = uncategorised(ctx, tx, a.Hash, isNew)
+	return fresh, moved, err
 }
 
 // traceKept gives a trace to every stored entry that history would make one of, and leaves stored traces be.
@@ -441,4 +453,200 @@ func saveTraces(ctx context.Context, tx *sql.Tx, a model.Account, entries []mode
 		}
 	}
 	return nil
+}
+
+// A pending purchase that books gets a new key, and so a new id, while a page may still be open on the old one.
+// What became of each is kept in memory only: after a restart the old id is not found.
+type successions struct {
+	mu       sync.Mutex
+	to       map[string]string   // an id that is gone, to the id of the same purchase now
+	unbooked map[string]unbooked // holds that left the list with no booking yet, by their id
+}
+
+type unbooked struct {
+	account string
+	at      time.Time
+	purchase
+}
+
+// succession is what one read of an account says about the ids.
+type succession struct {
+	arrived []string // ids that no stored entry had, which may be another purchase's from before
+	to      map[string]string
+	left    map[string]unbooked
+	lost    []string // waiting holds an entry could now be, though not for certain: no longer waited for
+}
+
+// Followed gives the id the purchase has now, where id is one it had while pending, and otherwise id itself.
+func (s *Store) Followed(id string) string {
+	s.followed.mu.Lock()
+	defer s.followed.mu.Unlock()
+	if now, ok := s.followed.to[id]; ok {
+		return now
+	}
+	return id
+}
+
+// waiting gives the account's holds whose booking may still come.
+func (f *successions) waiting(account string, at time.Time) map[string]unbooked {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]unbooked{}
+	for id, u := range f.unbooked {
+		if u.account == account && !u.at.Before(at.AddDate(0, 0, -looseDays)) {
+			out[id] = u
+		}
+	}
+	return out
+}
+
+func (f *successions) learn(reads []succession, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.to == nil {
+		f.to, f.unbooked = map[string]string{}, map[string]unbooked{}
+	}
+	for _, r := range reads {
+		// An id given out again names its new purchase only.
+		for _, id := range r.arrived {
+			delete(f.to, id)
+			delete(f.unbooked, id)
+			maps.DeleteFunc(f.to, func(_, now string) bool { return now == id })
+		}
+		for old, now := range r.to {
+			for earlier, then := range f.to {
+				if then == old {
+					f.to[earlier] = now
+				}
+			}
+			f.to[old] = now
+			delete(f.unbooked, old)
+		}
+		for _, id := range r.lost {
+			delete(f.unbooked, id)
+		}
+		maps.Copy(f.unbooked, r.left)
+	}
+	maps.DeleteFunc(f.unbooked, func(_ string, u unbooked) bool { return u.at.Before(at.AddDate(0, 0, -looseDays)) })
+}
+
+// successionOf finds which entry of the read each hold that is gone became. Unlike a note carried over, a later
+// write to the wrong purchase is never seen by anyone, so a hold is followed only where it and the entry can be
+// nothing else to each other.
+func successionOf(ctx context.Context, tx *sql.Tx, a model.Account, holds, entries []model.Entry, isNew map[string]bool,
+	renamed map[string]string, waiting map[string]unbooked, accounts []model.Account, at time.Time) (succession, error) {
+	out := succession{to: map[string]string{}, left: map[string]unbooked{}}
+	remembered, err := pairsOf(ctx, tx, a.Hash, accounts)
+	if err != nil {
+		return out, err
+	}
+	whole := a.CatchUp || a.LastRead.IsZero()
+	id := func(key string) string { return model.Entry{Account: a.Hash, Key: key}.ID() }
+
+	byKey := map[string]model.Entry{}
+	for _, e := range entries {
+		byKey[e.Key] = e
+	}
+	// The holds still listed as they were compete for an entry, but are not followed.
+	kept, listed := []purchase{}, map[string]bool{}
+	gone := map[string]unbooked{}
+	maps.Copy(gone, waiting)
+	targets := map[string]target{}
+	pending := map[string]bool{}
+	var left, arrived []model.Entry
+	for _, h := range holds {
+		if e, ok := byKey[h.Key]; ok && resent(h, e) {
+			kept, listed[h.Key] = append(kept, purchaseOf(h, accounts)), true
+			continue
+		}
+		left = append(left, h)
+		gone[h.ID()] = unbooked{a.Hash, at, purchaseOf(h, accounts)}
+		for _, b := range remembered[h.Key] {
+			targets[b.key] = b
+		}
+	}
+	for _, e := range entries {
+		if listed[e.Key] {
+			continue
+		}
+		if isNew[e.Key] {
+			out.arrived = append(out.arrived, e.ID())
+			targets[e.Key], pending[e.Key] = target{e.Key, purchaseOf(e, accounts)}, e.Status != model.StatusBooked
+			if pending[e.Key] {
+				arrived = append(arrived, e)
+			}
+		}
+	}
+	// Another pending entry is the hold itself only where it goes on under a new key.
+	goesOn := map[string]string{}
+	for old, key := range continued(left, arrived) {
+		goesOn[id(old)] = key
+	}
+	fits := func(h purchase, t target) bool {
+		switch {
+		case pending[t.key]:
+			return h.same(t.purchase) && absDays(h.day.DaysTo(t.day)) <= looseDays
+		case h.sharesReference(t.purchase), couldBook(h, t.purchase, whole):
+			return true
+		}
+		return !whole && mightBook(h, t)
+	}
+
+	holdsFit, referred := map[string]int{}, map[string]int{}
+	for _, t := range targets {
+		for _, h := range kept {
+			if fits(h, t) {
+				holdsFit[t.key]++
+			}
+			if h.sharesReference(t.purchase) {
+				referred[t.key]++
+			}
+		}
+		for _, h := range gone {
+			if fits(h.purchase, t) {
+				holdsFit[t.key]++
+			}
+			if h.sharesReference(t.purchase) {
+				referred[t.key]++
+			}
+		}
+	}
+	for old, h := range gone {
+		var all, byReference []string
+		for _, t := range targets {
+			if fits(h.purchase, t) {
+				all = append(all, t.key)
+			}
+			if h.sharesReference(t.purchase) {
+				byReference = append(byReference, t.key)
+			}
+		}
+		found := ""
+		switch {
+		case len(byReference) == 1 && referred[byReference[0]] == 1:
+			found = byReference[0]
+		case len(all) == 1 && holdsFit[all[0]] == 1:
+			found = all[0]
+		}
+		_, waited := waiting[old]
+		switch {
+		case found != "" && (!pending[found] || goesOn[old] == found):
+			out.to[old] = id(found)
+		case waited && len(all) > 0:
+			out.lost = append(out.lost, old)
+		case !waited && len(all) == 0:
+			// Only one that left in this read starts to wait, so that its days are counted from then.
+			out.left[old] = h
+		}
+	}
+	// A booked entry whose key changed is the same one by the store's own judgement.
+	for old, key := range renamed {
+		out.to[id(old)] = id(key)
+	}
+	// An id that some entry of this read still has names that entry.
+	for _, e := range entries {
+		delete(out.to, e.ID())
+		delete(out.left, e.ID())
+	}
+	return out, nil
 }

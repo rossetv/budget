@@ -98,7 +98,7 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.
 // changePurchaseCategory sets a purchase's category, which its merchant's later purchases take too unless the
 // purchase is private.
 func (s *server) changePurchaseCategory(w http.ResponseWriter, r *http.Request, me model.Person) error {
-	id := r.PathValue("id")
+	id := s.named(r)
 	if id == "" {
 		return model.ErrNotFound
 	}
@@ -148,7 +148,7 @@ func (s *server) changeExcluded(w http.ResponseWriter, r *http.Request, me model
 	if in.Excluded == nil {
 		return badField("excluded")
 	}
-	id := r.PathValue("id")
+	id := s.named(r)
 	if id == "" {
 		return model.ErrNotFound
 	}

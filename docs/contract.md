@@ -191,6 +191,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
   `/connect` pages are plain page loads, which the one-time state guards instead. The state lasts
   ten minutes, works once for each of the two, and is lost when the app restarts.
 - The purchase paths are open to every person, for a purchase within their look-back. The note is one line; a receipt is a photo or a PDF, reached only through its own purchase.
+- A request under `/api/purchases/{id}` with the id a purchase had while pending reaches the booked purchase, with the rights checked on that one. Where it cannot be told for certain which it became, or the app has restarted since it booked (the ids are kept in memory only), it is answered as an unknown id.
 - Everything but `/static`, `/sw.js`, `/manifest.webmanifest` and a receipt is sent with `Cache-Control: no-store`; those are `private, no-cache`.
 - Once the Access sign-in has run out, a request from the page is redirected to another site and fails. The page
   then reloads itself, once.

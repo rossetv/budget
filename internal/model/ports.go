@@ -186,6 +186,8 @@ type Store interface {
 	SetExcluded(ctx context.Context, id string, excluded bool) error
 	// SetNote sets a purchase's note by Purchase.ID; empty text removes it. ErrNotFound for an unknown id.
 	SetNote(ctx context.Context, id, text string) error
+	// Followed gives the id a purchase has now for one it had while pending, and otherwise id itself.
+	Followed(id string) string
 	// Attachments gives every note and receipt, by account and entry key, without the images.
 	Attachments(ctx context.Context) (map[[2]string]Attachment, error)
 

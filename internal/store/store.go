@@ -28,6 +28,8 @@ type Store struct {
 	backup sync.Mutex
 	now    func() time.Time
 	due    func(time.Time, model.Ledger, model.GoalLedger) model.GoalWrites
+	// followed is where the ids of purchases that booked went.
+	followed successions
 }
 
 var _ model.Store = (*Store)(nil)
