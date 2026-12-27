@@ -42,6 +42,8 @@ func (f *fake) Limits(context.Context, model.Person) (model.Limits, error) {
 
 var eur = model.CurrencyOf("EUR")
 
+func cents(c model.Cents) *model.Cents { return &c }
+
 func mask(kinds ...model.AlertKind) int {
 	m := 0
 	for _, k := range kinds {
@@ -196,7 +198,7 @@ func TestAStoppedPaymentWhoseLastDateThePersonIsNotShownIsNotToldOf(t *testing.T
 }
 
 func TestLimitAtEightyThenOverBothComeTheSameDay(t *testing.T) {
-	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitMonth, Limit: 12000, Left: 2400, State: model.LimitCaution}
+	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitMonth, First: "2027-05-01", Limit: 12000, Left: cents(2400), State: model.LimitCaution}
 	f := &fake{page: pageAt(wed), lim: model.Limits{Currency: eur, Rows: []model.LimitRow{row}}}
 	got := run(t, f, dublin, mask(model.AlertLimit), wed)
 	if len(got) != 1 || got[0].Silent || got[0].Title != "Eating out is at 80%" || got[0].Body != "€24 left of €120 this month" {
@@ -205,7 +207,7 @@ func TestLimitAtEightyThenOverBothComeTheSameDay(t *testing.T) {
 	if got[0].Subject != "3|2027-05-01|80" {
 		t.Errorf("subject %q", got[0].Subject)
 	}
-	f.lim.Rows[0].State, f.lim.Rows[0].Left = model.LimitOver, -600
+	f.lim.Rows[0].State, f.lim.Rows[0].Left = model.LimitOver, cents(-600)
 	got = run(t, f, dublin, mask(model.AlertLimit), wed)
 	if len(got) != 2 || !got[0].Silent || got[1].Silent || got[1].Title != "Eating out is over its limit" || got[1].Body != "€6 over €120 this month" ||
 		got[1].Subject != "3|2027-05-01|over" || got[0].Subject != "3|2027-05-01|80" {
@@ -278,7 +280,7 @@ func TestZoneOwnThenLastThenUTC(t *testing.T) {
 }
 
 func TestLimitThatJumpsPastTheLimitSendsOnlyTheOverAlert(t *testing.T) {
-	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitMonth, Limit: 12000, Left: -600, State: model.LimitOver}
+	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitMonth, First: "2027-05-01", Limit: 12000, Left: cents(-600), State: model.LimitOver}
 	f := &fake{page: pageAt(wed), lim: model.Limits{Currency: eur, Rows: []model.LimitRow{row}}}
 	got := run(t, f, dublin, mask(model.AlertLimit), wed)
 	if len(got) != 2 || got[0].Subject != "3|2027-05-01|80" || !got[0].Silent ||
@@ -330,5 +332,14 @@ func TestEveningOnTheLastDayJoinsItsSentencesWithOneFullStop(t *testing.T) {
 	got := run(t, f, dublin, mask(model.AlertEvening), time.Date(2027, 5, 5, 20, 30, 0, 0, time.UTC))
 	if len(got) != 1 || got[0].Body != "Today is the last day. Banks last read Saturday 14:05" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestALimitOverInAWindowCutShortSaysNoFigureOverIt(t *testing.T) {
+	row := model.LimitRow{Category: 3, Name: "Eating out", Every: model.LimitWeek, First: "2027-05-03", Limit: 12000, State: model.LimitOver}
+	f := &fake{page: pageAt(wed), lim: model.Limits{Currency: eur, Rows: []model.LimitRow{row}}}
+	got := run(t, f, dublin, mask(model.AlertLimit), wed)
+	if len(got) != 2 || got[1].Body != "More than €120 this week" || got[1].Subject != "3|2027-05-03|over" || !got[0].Silent {
+		t.Errorf("got %+v", got)
 	}
 }

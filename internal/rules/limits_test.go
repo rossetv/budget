@@ -6,8 +6,8 @@ import (
 	"github.com/rossetv/budget/internal/model"
 )
 
-func TestLimitWindowFollowsThePeriodForAWeekAndTheCalendarForAMonth(t *testing.T) {
-	f, l := LimitWindow(model.LimitWeek, "2026-03-27", "2026-03-25", "2026-03-31")
+func TestLimitWindowFollowsAWeeklyPeriodForAWeekAndTheCalendarForAMonth(t *testing.T) {
+	f, l := LimitWindow(model.LimitWeek, "2026-03-27", model.Period{First: "2026-03-25", Last: "2026-03-31", Every: model.Weekly})
 	if f != "2026-03-25" || l != "2026-03-31" {
 		t.Errorf("week = %s..%s", f, l)
 	}
@@ -17,9 +17,24 @@ func TestLimitWindowFollowsThePeriodForAWeekAndTheCalendarForAMonth(t *testing.T
 		"2028-02-29": {"2028-02-01", "2028-02-29"},
 		"2026-12-31": {"2026-12-01", "2026-12-31"},
 	} {
-		f, l := LimitWindow(model.LimitMonth, day, "2026-03-25", "2026-03-31")
+		f, l := LimitWindow(model.LimitMonth, day, model.Period{First: "2026-03-25", Last: "2026-03-31", Every: model.Weekly})
 		if f != want[0] || l != want[1] {
 			t.Errorf("month of %s = %s..%s, want %s..%s", day, f, l, want[0], want[1])
+		}
+	}
+}
+
+func TestAWeekLimitRunsMondayToSundayUnlessTheBudgetRunsByTheWeek(t *testing.T) {
+	for _, every := range []model.Length{model.Monthly, model.Daily, ""} {
+		// 2026-03-29 is a Sunday and 2026-03-30 a Monday.
+		for day, want := range map[model.Date][2]model.Date{
+			"2026-03-29": {"2026-03-23", "2026-03-29"},
+			"2026-03-30": {"2026-03-30", "2026-04-05"},
+		} {
+			f, l := LimitWindow(model.LimitWeek, day, model.Period{First: "2026-03-25", Last: "2026-04-24", Every: every})
+			if f != want[0] || l != want[1] {
+				t.Errorf("%q: week of %s = %s..%s, want %s..%s", every, day, f, l, want[0], want[1])
+			}
 		}
 	}
 }
@@ -45,7 +60,7 @@ func TestLimitFiguresWarnAtEightyPercentAndGoOverAbove100(t *testing.T) {
 func TestLimitFiguresForecastAMonthLimitOn21stOf31Days(t *testing.T) {
 	row := LimitFigures(12000, 9600, "2026-03-01", "2026-03-31", "2026-03-21")
 	// 9600 over 21 days is 14171 over 31, which is 2171 past the limit.
-	if row.Left != 2400 || row.Forecast != 14171 || !row.Over || row.State != model.LimitCaution {
+	if *row.Left != 2400 || row.Forecast != 14171 || !row.Over || row.State != model.LimitCaution {
 		t.Errorf("row = %+v", row)
 	}
 	if want := 21.0 / 31.0; row.Pace != want {
@@ -69,7 +84,7 @@ func TestLimitFiguresOnTheFirstAndLastDay(t *testing.T) {
 
 func TestLimitFiguresWithNothingSpentLeavesAllOfIt(t *testing.T) {
 	row := LimitFigures(12000, 0, "2026-03-01", "2026-03-31", "2026-03-10")
-	if row.Left != 12000 || row.Forecast != 0 || row.Over || row.State != model.LimitOK {
+	if *row.Left != 12000 || row.Forecast != 0 || row.Over || row.State != model.LimitOK {
 		t.Errorf("row = %+v", row)
 	}
 }
@@ -84,7 +99,7 @@ func TestLimitFiguresOverASevenDayWeek(t *testing.T) {
 
 func TestLimitFiguresForAWindowBackToFrontAreOneDayAndDoNotPanic(t *testing.T) {
 	row := LimitFigures(1000, 400, "2026-03-10", "2026-03-05", "2026-03-07")
-	if row.Forecast != 400 || row.Pace != 1 || row.Left != 600 {
+	if row.Forecast != 400 || row.Pace != 1 || *row.Left != 600 {
 		t.Errorf("row = %+v", row)
 	}
 }

@@ -199,6 +199,8 @@ func everyAnswer(t *testing.T, h *home, p model.Person, ids []string, skip ...st
 					in.Token = token()
 					values = append(values, in)
 				}
+			case reflect.TypeFor[model.LimitInput]():
+				values = []any{model.LimitInput{Amount: 1000, Every: model.LimitMonth}}
 			case reflect.TypeFor[model.GoalPlanAsk]():
 				values = []any{model.GoalPlanAsk{Name: "Grocer trip", Price: 500000}}
 			case reflect.TypeFor[model.AssetInput]():

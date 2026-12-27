@@ -24,27 +24,24 @@ func categoryParam(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-// setLimit keeps the amount in the account's currency, in minor units like a budget.
+// setLimit takes the amount in the person's currency, in minor units like a budget.
 func (s *server) setLimit(w http.ResponseWriter, r *http.Request, me model.Person) error {
 	id, err := categoryParam(r)
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Amount model.Cents      `json:"amount"`
-		Every  model.LimitEvery `json:"every"`
-	}
+	var in model.LimitInput
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if in.Amount <= 0 || in.Amount > model.MaxBudget {
+	if in.Amount <= 0 || in.Amount > model.MaxFigure {
 		return badField("amount")
 	}
 	if in.Every != model.LimitWeek && in.Every != model.LimitMonth {
 		return badField("every")
 	}
-	if err := s.store.SetLimit(r.Context(), model.CategoryLimit{Category: id, Amount: in.Amount, Every: in.Every}); err != nil {
-		return err
+	if err := s.view.SetLimit(r.Context(), me, id, in); err != nil {
+		return asProblem(err)
 	}
 	return s.limits(w, r, me)
 }

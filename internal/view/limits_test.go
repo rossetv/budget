@@ -1,9 +1,11 @@
 package view
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/rossetv/budget/internal/model"
+	"github.com/rossetv/budget/internal/rules"
 )
 
 func (h *home) limits(p model.Person) model.Limits {
@@ -51,7 +53,7 @@ func TestAMonthLimitCountsTheCalendarMonthAndForecastsTheRest(t *testing.T) {
 	h.setLimit(model.CategoryEatingOut, 12000, model.LimitMonth)
 
 	row := eatingOut(t, h.limits(h.alex))
-	if row.Spent != 9600 || row.Left != 2400 || row.State != model.LimitCaution || row.Last != "2027-05-31" || row.Since != "" {
+	if row.Spent != 9600 || *row.Left != 2400 || row.State != model.LimitCaution || row.Last != "2027-05-31" || row.Since != "" {
 		t.Errorf("%+v", row)
 	}
 	if !row.Over || row.Forecast != 14171 {
@@ -68,7 +70,7 @@ func TestAWeekLimitCountsTheBudgetPeriod(t *testing.T) {
 	h.setLimit(model.CategoryEatingOut, 5000, model.LimitWeek)
 
 	row := eatingOut(t, h.limits(h.alex))
-	if row.Spent != 1500 || row.Left != 3500 || row.State != model.LimitOK || row.Last != "2027-05-09" {
+	if row.Spent != 1500 || *row.Left != 3500 || row.State != model.LimitOK || row.Last != "2027-05-09" {
 		t.Errorf("%+v", row)
 	}
 }
@@ -239,4 +241,145 @@ func TestACategoryWithNoLimitShowsWhatWasSpentThisMonth(t *testing.T) {
 	if spent != 9600 {
 		t.Errorf("spent %d, want this month's 9600 and not April's", spent)
 	}
+}
+
+// runsBy changes the budget to the given rhythm.
+func (h *home) runsBy(r model.Rhythm) {
+	h.t.Helper()
+	edit := model.BudgetEdit{Op: model.BudgetOpChange, Input: model.BudgetInput{Amount: 90000, Rhythm: r}}
+	h.must(h.store.ChangeBudgets(h.t.Context(), func(l model.Ledger) (model.BudgetPlan, error) {
+		return rules.New(l, h.here()).Plan(edit)
+	}))
+}
+
+func TestAWeekLimitRunsSevenDaysWhenTheBudgetDoesNotRunByTheWeek(t *testing.T) {
+	t.Parallel()
+	for name, rhythm := range map[string]model.Rhythm{
+		"monthly": {Every: model.Monthly, Day: 1},
+		"daily":   {Every: model.Daily},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Thursday 20 May 2027: the week began on Monday 17th.
+			h, _ := oneAccount(t, "2027-05-20T11:30:00Z", 100000,
+				cafe("2027-05-20", 100), cafe("2027-05-17", 1500), cafe("2027-05-16", 4000), cafe("2027-05-03", 9000))
+			h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+			h.runsBy(rhythm)
+			h.setLimit(model.CategoryEatingOut, 5000, model.LimitWeek)
+
+			row := eatingOut(t, h.limits(h.alex))
+			if row.Spent != 1600 || row.Last != "2027-05-23" || row.State != model.LimitOK {
+				t.Errorf("%+v", row)
+			}
+		})
+	}
+}
+
+func TestLimitsAreInThePersonsCurrency(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000, cafe("2027-05-03", 1000))
+	h.with(dayRates{day: "2027-05-04"})
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
+	h.currency(h.sam, "KZT")
+
+	got := h.limits(h.sam)
+	row := eatingOut(t, got)
+	if got.Currency.Code != "KZT" || row.Limit != 25000 || row.Spent != 5000 {
+		t.Errorf("%s: %+v", got.Currency.Code, row)
+	}
+}
+
+func TestAMemberWhoseWindowIsCutIsToldSinceWhenAndNoLeft(t *testing.T) {
+	t.Parallel()
+	// Friday 21 May 2027, the budget running by the month from the 20th: a member who sees the current period
+	// only has both the month and the week cut at the 20th.
+	h, _ := oneAccount(t, "2027-05-21T11:30:00Z", 100000, cafe("2027-05-20", 1000), cafe("2027-05-02", 9000))
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.runsBy(model.Rhythm{Every: model.Monthly, Day: 20})
+	h.limit(h.sam, model.LookBackPeriod)
+
+	for _, every := range []model.LimitEvery{model.LimitWeek, model.LimitMonth} {
+		h.setLimit(model.CategoryEatingOut, 5000, every)
+		got := h.limits(h.sam)
+		row := eatingOut(t, got)
+		if row.Since != "2027-05-20" || row.Spent != 1000 || row.Left != nil || row.Forecast != 0 || row.Over || row.State != "" {
+			t.Errorf("%s: %+v", every, row)
+		}
+		if got.Unset[0].Since != "2027-05-20" {
+			t.Errorf("unset: %+v", got.Unset[0])
+		}
+		if whole := eatingOut(t, h.limits(h.alex)); whole.Since != "" || whole.Left == nil {
+			t.Errorf("the admin's %s: %+v", every, whole)
+		}
+	}
+	h.setLimit(model.CategoryEatingOut, 500, model.LimitMonth)
+	if row := eatingOut(t, h.limits(h.sam)); row.State != model.LimitOver || row.Left != nil {
+		t.Errorf("already over in what is seen: %+v", row)
+	}
+}
+
+func TestTheUsualSpendingIsOfWholeWindowsThePersonMaySee(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-20T11:30:00Z", 100000, cafe("2027-05-18", 100), cafe("2027-05-12", 1200),
+		cafe("2027-04-05", 900), cafe("2027-03-10", 600), cafe("2027-02-01", 300))
+	h.spendIn("Tidewater Cafe", model.CategoryEatingOut)
+	h.runsBy(model.Rhythm{Every: model.Monthly, Day: 1})
+	h.limit(h.sam, model.LookBackMonth)
+	h.setLimit(model.CategoryEatingOut, 5000, model.LimitMonth)
+
+	// The three weeks before this one hold 1200, nothing and nothing; the three months 300, 600 and 900.
+	for _, c := range []struct {
+		who         model.Person
+		week, month model.Cents
+	}{{h.alex, 400, 600}, {h.sam, 400, 900}} {
+		got := eatingOut(t, h.limits(c.who)).Usual
+		if got.Week == nil || got.Month == nil || *got.Week != c.week || *got.Month != c.month {
+			t.Errorf("%s: week %d, month %d", c.who.Name, deref(got.Week), deref(got.Month))
+		}
+	}
+	for _, u := range h.limits(h.alex).Unset {
+		if u.Usual != (model.Usual{}) {
+			t.Errorf("nothing was spent in %s: %+v", u.Name, u.Usual)
+		}
+	}
+}
+
+func TestALimitTypedInThePersonsCurrencyIsKeptInTheAccounts(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, tuesday, 100000)
+	h.with(dayRates{day: "2027-05-04"})
+	h.currency(h.sam, "GBP")
+	stored := func() model.Cents {
+		all, err := h.store.Limits(t.Context())
+		h.must(err)
+		return all[0].Amount
+	}
+	set := func(amount model.Cents, currency string) error {
+		return h.SetLimit(t.Context(), h.sam, model.CategoryEatingOut, model.LimitInput{Amount: amount, Every: model.LimitMonth, Currency: currency})
+	}
+	h.setLimit(model.CategoryEatingOut, 9, model.LimitMonth)
+	shown := eatingOut(t, h.limits(h.sam))
+	if shown.Own == nil || shown.Own.Limit != 9 {
+		t.Fatalf("%+v", shown)
+	}
+	// As shown, it comes to another figure on the way back.
+	h.must(set(shown.Limit, "GBP"))
+	if got := stored(); got != 9 {
+		t.Errorf("left as shown, stored %d", got)
+	}
+	h.must(set(5900, "GBP"))
+	if got := stored(); got != 7080 {
+		t.Errorf("59.00 pounds stored as %d, want 7080", got)
+	}
+	if err := set(100, "EUR"); !errors.Is(err, model.ErrChanged) {
+		t.Errorf("typed in another currency: %v", err)
+	}
+}
+
+func deref(c *model.Cents) model.Cents {
+	if c == nil {
+		return -1
+	}
+	return *c
 }

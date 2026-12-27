@@ -171,12 +171,16 @@ func regularWords(p model.RegularPayment, cur model.Currency) (title, body strin
 }
 
 func limitWords(r model.LimitRow, over bool, cur model.Currency) (title, body string) {
-	if over {
+	switch {
+	case r.Left == nil: // a window the look-back cuts, which is only ever over: by how much is not known
 		return r.Name + " is over its limit",
-			fmt.Sprintf("%s over %s %s", cash(-r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
+			fmt.Sprintf("More than %s %s", cash(r.Limit, cur), limitWord(r.Every))
+	case over:
+		return r.Name + " is over its limit",
+			fmt.Sprintf("%s over %s %s", cash(-*r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
 	}
 	return r.Name + " is at 80%",
-		fmt.Sprintf("%s left of %s %s", cash(r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
+		fmt.Sprintf("%s left of %s %s", cash(*r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
 }
 
 func eveningWords(left, perDay model.Cents, every model.Length, today, last model.Date, cur model.Currency) (title, body string) {

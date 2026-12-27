@@ -538,6 +538,9 @@ type View interface {
 	// The rest, up to Rules, is as the person: their look-back is kept, amounts are in their currency.
 	Regular(ctx context.Context, p Person) (RegularPage, error)
 	Limits(ctx context.Context, p Person) (Limits, error)
+	// SetLimit keeps a limit typed in the person's currency. ErrChanged, a *FieldError, and the errors of
+	// Store.SetLimit.
+	SetLimit(ctx context.Context, p Person, category int64, in LimitInput) error
 	// Trends with a category of 0 is for all of them.
 	Trends(ctx context.Context, p Person, by TrendBy, category int64) (Trends, error)
 	Search(ctx context.Context, p Person, q SearchQuery) (SearchResult, error)
