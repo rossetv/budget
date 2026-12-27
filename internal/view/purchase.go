@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"context"
 	"math/big"
 	"net/url"
@@ -79,7 +80,7 @@ func (s *sight) purchase(b model.Spending) model.Purchase {
 	for _, a := range s.ledger.Accounts {
 		if a.Hash == b.Account {
 			name, look := s.called(a, s.name(a))
-			out.Account = name
+			out.Account = cmp.Or(s.told[a.Hash], name)
 			if look.Icon != model.AccountIcons[0] {
 				out.AccountIcon = look.Icon
 			}
@@ -215,7 +216,6 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 	// One rate serves every row of a currency in a period.
 	type rated struct {
 		currency string
-		ago      int
 		day      model.Date
 	}
 	rates := map[rated]conv{}
@@ -249,7 +249,7 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 					continue
 				}
 				p.Private, p.AccountID = true, a.Hash
-				p.Account, _ = s.called(a.Account, shortName(a.Account))
+				p.Account, _ = s.called(a.Account, s.short(a.Account))
 				// Only a card says who paid; any other way of paying here is the account owner's.
 				card, known := s.owners[b.Way]
 				known = known && b.Way.Kind == model.WayCard &&
@@ -258,18 +258,10 @@ func (v *View) beyond(ctx context.Context, s *sight, in model.Currency, wanted f
 					p.By = a.Owner
 				}
 			}
-			key := rated{currency: k.currency, ago: max(s.money.rules.Ago(p.Date), 0)}
-			// Older than the budget's first period there is none to take a day from, and today's would move the past.
-			if key.ago > s.money.rules.Oldest() {
-				key.day = p.Date
-			}
+			key := rated{currency: k.currency, day: s.rateDay(p.Date)}
 			c, ok := rates[key]
 			if !ok {
-				day := key.day
-				if day == "" {
-					day = s.stands(key.ago, s.money.rules.Period(key.ago).Last)
-				}
-				if c, err = narrow.conversion(ctx, day); err != nil {
+				if c, err = narrow.conversion(ctx, key.day); err != nil {
 					return nil, in, err
 				}
 				// A rate scales to the decimals shown, which are not those of an answer in the bank's own.

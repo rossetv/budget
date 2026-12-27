@@ -119,7 +119,7 @@
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   column-gap: 8px;
   align-items: center;
-  padding: 14px 12px 6px;
+  padding: 14px calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));
   text-align: center;
 }
 .viewer-top b,
@@ -277,7 +277,7 @@
 }
 .viewer-foot {
   min-height: 128px;
-  padding: 0 20px calc(26px + env(safe-area-inset-bottom));
+  padding: 0 calc(20px + var(--safe-right)) calc(26px + env(safe-area-inset-bottom)) calc(20px + var(--safe-left));
 }
 .viewer-foot p {
   margin: 0 0 14px;

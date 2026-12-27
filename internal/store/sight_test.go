@@ -214,3 +214,45 @@ func TestSightFollowsAnAccountTheAdminGivesAway(t *testing.T) {
 		t.Errorf("counts %v, owner %d", a.Counts, a.Owner)
 	}
 }
+
+func TestSightFollowsAnAccountAMemberGivesBack(t *testing.T) {
+	t.Parallel()
+	h := accountsHome(t)
+	must(t, h.GiveAccount(t.Context(), h.alex, savings, h.sam.ID))
+	must(t, h.SetViewers(t.Context(), h.sam, savings, []int64{h.jamie.ID}))
+	h.exec(`INSERT INTO notes (account, key, text) VALUES (?, '2026-08-10', 'for the trip')`, savings)
+	for name, c := range map[string]struct {
+		who model.Person
+		to  int64
+	}{
+		"the admin, taking it":   {h.alex, h.alex.ID},
+		"somebody it is shown":   {h.jamie, h.alex.ID},
+		"its owner, to a member": {h.sam, h.jamie.ID},
+		"its owner, to himself":  {h.sam, h.sam.ID},
+		"its owner, to nobody":   {h.sam, 999},
+	} {
+		if err := h.GiveAccount(t.Context(), c.who, savings, c.to); !errors.Is(err, model.ErrNotFound) {
+			t.Errorf("%s: %v, want the answer for an unknown account", name, err)
+		}
+	}
+	h.sees(h.jamie, main, savings)
+
+	must(t, h.GiveAccount(t.Context(), h.sam, savings, h.alex.ID))
+	h.sees(h.alex, main, savings)
+	h.sees(h.sam, main, pocket)
+	h.sees(h.jamie, main)
+	if a := h.seen(h.alex, savings); !a.Mine || a.Counts || len(a.Viewers) != 0 {
+		t.Errorf("back with the admin: mine %v, counts %v, ticked %v", a.Mine, a.Counts, a.Viewers)
+	}
+	rows := h.entries(h.alex, model.AccountSpan{Account: savings, Since: "2026-08-01"})
+	if len(rows) != 1 || rows[0].Note != "for the trip" {
+		t.Errorf("the rows came back as %+v", rows)
+	}
+
+	// One that counts goes on counting.
+	must(t, h.GiveAccount(t.Context(), h.alex, main, h.sam.ID))
+	must(t, h.GiveAccount(t.Context(), h.sam, main, h.alex.ID))
+	if a := h.seen(h.jamie, main); !a.Counts || a.Owner != h.alex.ID {
+		t.Errorf("counts %v, owner %d", a.Counts, a.Owner)
+	}
+}

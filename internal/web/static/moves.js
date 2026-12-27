@@ -86,10 +86,11 @@
       ...more,
     });
 
+  // With nothing to say, the field is marked and the sentence is left to the box that sums up.
   function wrong(input, said) {
     const holder = input.closest('.field');
     holder.querySelector('.wrong')?.remove();
-    holder.append(h('small.wrong', { role: 'alert' }, said));
+    if (said) holder.append(h('small.wrong', { role: 'alert' }, said));
     input.setAttribute('aria-invalid', 'true');
     shake(input);
   }
@@ -101,6 +102,7 @@
     price: 'Enter the price of one.',
     fee: 'Enter the fee, or leave it empty.',
   };
+  const notNumber = (input, decimals) => budget.assetWords.notNumber(input.value, decimals);
 
   // ---- what a sheet shares
 
@@ -154,6 +156,27 @@
 
   function raise(title, form) {
     budget.raise([h('h2', { id: 'sheet-title' }, title), form], { cls: 'mv' });
+  }
+
+  // Puts other parts into the open sheet: the heading and the sheet stay, the old parts go as the new ones come, and
+  // the sheet's edge travels to its new height.
+  function turn(...parts) {
+    const panel = budget.sheet.querySelector('.panel');
+    const body = panel.querySelector('.sheet-body');
+    const old = body.cloneNode(true);
+    old.inert = true;
+    old.classList.add('mv-gone');
+    for (const [side, value] of [['top', 'offsetTop'], ['left', 'offsetLeft'], ['width', 'offsetWidth'], ['height', 'offsetHeight']]) old.style[side] = `${body[value]}px`;
+    const tall = panel.offsetHeight;
+    body.replaceChildren(...parts);
+    body.scrollTop = 0;
+    if (!kit.calm()) {
+      panel.append(old);
+      kit.move(panel, [{ height: `${tall}px` }, { height: `${panel.offsetHeight}px` }], { duration: 340 });
+      kit.move(old, [{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'both' }).finished.finally(() => old.remove());
+      kit.move(body, [{ opacity: 0 }, { opacity: 0, offset: 0.2 }, { opacity: 1 }], { duration: 300, easing: 'linear' });
+    }
+    panel.focus({ preventScroll: true });
   }
 
   // Entries begun and not saved stay, so that shutting the sheet by mistake loses nothing.
@@ -264,10 +287,7 @@
   // ---- one purchase or sale, new or changed
 
   // What the dating form says above its fields.
-  function undatedLine({ undated, count }) {
-    const one = undated === 1e8;
-    return `${bare(undated)} of your units ${one ? 'has' : 'have'} no date. A day up to ${dayWords(count.day)} gives ${one ? 'it' : 'them'} one; a later day adds new units.`;
-  }
+  const undatedLine = ({ undated }) => `${unitsOf(undated)} with no date`;
 
   // The count is part of the key, so that a draft never offers units that have their day by now.
   const dateKey = ({ asset, own }) => `date:${asset.id}:${own.undated}`;
@@ -278,7 +298,11 @@
     const key = dating ? dateKey(holding) : `${kind}:${holding.asset.id}`;
     const url = `/api/assets/${holding.asset.id}/moves`;
     const { decimals, name } = sums(holding);
-    const date = dayField('Day', move?.day || (dating ? '' : today()), { name: 'day' });
+    const date = dayField('Day', move?.day || (dating ? '' : today()), {
+      name: 'day',
+      // A later day would add new units, which is what "I bought" is for.
+      ...(dating && { about: () => ({ today: today(), max: holding.own.count.day, clear: false }) }),
+    });
     const units = numberInput('units', move ? writeUnits(move.units) : dating ? writeUnits(holding.own.undated) : '');
     const fee = numberInput('fee', move?.fee ? writeNumber(move.fee / 10 ** decimals, decimals, { least: decimals }) : '', {
       placeholder: 'Optional',
@@ -306,10 +330,10 @@
         price: parseAmount(price.value, 6),
         fee: fee.value.trim() ? parseAmount(fee.value, decimals) : 0,
       };
-      if (!value.day || value.day > today()) return { bad: date, field: 'day' };
-      if (!value.units) return { bad: units, field: 'units' };
-      if (value.price === null) return { bad: price, field: 'price' };
-      if (value.fee === null) return { bad: fee, field: 'fee' };
+      if (!value.day || value.day > today()) return { bad: date, said: FIELDS.day };
+      if (!value.units) return { bad: units, said: notNumber(units, 8) || FIELDS.units };
+      if (value.price === null) return { bad: price, said: notNumber(price, 6) || FIELDS.price };
+      if (value.fee === null) return { bad: fee, said: notNumber(fee, decimals) || FIELDS.fee };
       return { value };
     }
 
@@ -350,11 +374,11 @@
     const summed = preview(() => {
       const { value } = read();
       if (!value) {
+        const huge = [notNumber(units, 8), notNumber(price, 6), notNumber(fee, decimals)].find(Boolean);
         return {
-          idle: [
-            h('b', buy ? 'What you paid shows here' : 'What you got shows here'),
-            h('span', date.value ? 'Units times price, and the fee.' : 'Choose the day first.'),
-          ],
+          idle: huge
+            ? [h('b', 'Too large'), h('span', huge)]
+            : [h('b', buy ? 'What you paid shows here' : 'What you got shows here'), h('span', date.value ? 'Units times price, and the fee.' : 'Choose the day first.')],
         };
       }
       return { key: JSON.stringify(value), ask: () => request(value, true), show: (change) => sum(change, value) };
@@ -387,12 +411,13 @@
     const inputs = { day: date, units, price, fee };
     submits(form, button, {
       send() {
-        const { value, bad, field } = read();
-        if (bad) return wrong(bad, FIELDS[field]);
+        const { value, bad, said } = read();
+        if (bad) return wrong(bad, said);
         return () => request(value, false);
       },
       refused(failure) {
-        if (failure.code === 'short-sale') return [units, words(failure)];
+        // The box says the sentence already.
+        if (failure.code === 'short-sale') return [units, ''];
         const field = failure.field?.split('.').at(-1);
         return failure.code === 'bad-request' && inputs[field] ? [inputs[field], FIELDS[field]] : null;
       },
@@ -521,8 +546,8 @@
       };
       if (!value.day) return { field: 'day', said: row.pasted ? 'This day can’t be read.' : FIELDS.day };
       if (value.day > today()) return { field: 'day', said: 'That day is still to come.' };
-      if (!value.units) return { field: 'units', said: FIELDS.units };
-      if (value.price === null) return { field: 'price', said: FIELDS.price };
+      if (!value.units) return { field: 'units', said: notNumber(row.units, 8) || FIELDS.units };
+      if (value.price === null) return { field: 'price', said: notNumber(row.price, 6) || FIELDS.price };
       return { value };
     }
 
@@ -937,7 +962,7 @@
     );
     const change = () => {
       const { form, show } = oneForm(move.kind, holding, move);
-      raise('Change it', form);
+      turn(form);
       show(holding);
     };
     budget.raise(
@@ -967,7 +992,7 @@
     function read() {
       const value = { units: parseAmount(units.value, 8), day: date.value };
       if (!value.day || value.day > today()) return { bad: date, said: FIELDS.day };
-      if (value.units === null || (!value.units && !moved)) return { bad: units, said: none };
+      if (value.units === null || (!value.units && !moved)) return { bad: units, said: notNumber(units, 8) || none };
       return { value };
     }
 
@@ -1033,7 +1058,7 @@
         return () => api('PUT', url, { ...value, dry: false });
       },
       refused(failure) {
-        if (failure.code === 'short-sale') return [units, words(failure)];
+        if (failure.code === 'short-sale') return [units, ''];
         const input = failure.code === 'bad-request' && inputs[failure.field];
         return input ? [input, failure.field === 'day' ? FIELDS.day : none] : null;
       },

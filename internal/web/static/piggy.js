@@ -27,6 +27,12 @@
   };
   // Seconds between drawings while it only breathes and blinks.
   const AMBIENT = 1 / 13;
+  // Seconds asleep before it stops drawing its breath, and between its steps from then on, which keep the page
+  // looked at: each drawing costs the browser a layout, all night on a page left open.
+  const DEEP = 60;
+  const LOOK = 1;
+  // How fast it breathes, in radians a second, asleep and awake.
+  const BREATH = { sleep: 1.9, awake: 2.7 };
 
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const smooth = (u) => u * u * (3 - 2 * u);
@@ -125,6 +131,8 @@
         queue: [], act: null, blink: 1.5, fidget: 3, flick: 0, earOnly: 0, bits: [],
         // the clock and the drawing
         running: false, frame: 0, timer: 0, last: null, each: null, since: 0, stance: '', moved: true, worn: '', shaped: null, place: '', cut: '',
+        // how long it has slept undisturbed, and whether it lies still for it
+        slept: 0, still: false,
       });
       this.wear('bare');
       this.rest();
@@ -149,6 +157,7 @@
     clock() {
       if (this.running && !document.hidden) {
         if (this.frame || this.timer) return;
+        this.stir();
         this.last = null;
         this.frame = requestAnimationFrame(this.step);
       } else {
@@ -158,8 +167,15 @@
       }
     }
 
+    // It breathes again, and it is a while before it stops.
+    stir() {
+      this.slept = 0;
+      this.still = false;
+    }
+
     // Straight back to every frame, for something that has just been set going.
     wake() {
+      this.stir();
       if (!this.timer) return;
       clearTimeout(this.timer);
       this.timer = 0;
@@ -193,7 +209,8 @@
       // A fidget that is not being counted down would otherwise stay due, and every frame be asked for.
       const due = this.idles && !calm() ? this.fidget : AMBIENT;
       // With motion turned down it only has to be drawn soon after it was woken.
-      const rest = this.unseen || (calm() && !this.moved) ? 0.25 : Math.max(0, Math.min(AMBIENT, this.blink, due));
+      let rest = this.still ? LOOK : Math.max(0, Math.min(AMBIENT, this.blink, due));
+      if (this.unseen || (calm() && !this.moved)) rest = 0.25;
       this.timer = setTimeout(() => {
         this.timer = 0;
         this.frame = requestAnimationFrame(this.step);
@@ -867,6 +884,7 @@
         return;
       }
       if (calm()) return this.hold();
+      if (this.still) return;
       dt = clamp(dt, 0.001, 0.034);
       this.t += dt;
       this.play(dt);
@@ -887,11 +905,16 @@
       const moving =
         restless || stance !== this.stance || this.busy || this.bits.length > 0 || this.blink < 0 || this.flick > 0 ||
         this.face === 'happy' || this.hatH > 0;
+      const asleep = this.mood === 'sleep' && stance === this.stance && !this.busy && !this.bits.length && !(this.hatH > 0);
+      this.slept = asleep ? this.slept + dt : 0;
+      // Long asleep, it ends the breath it is on and lies as it is drawn then.
+      const drawn = Math.sin((this.t - dt) * BREATH.sleep);
+      this.still = this.slept > DEEP && drawn < 0 && Math.sin(this.t * BREATH.sleep) >= 0;
       this.stance = stance;
       this.since += dt;
       // One more drawing once it stops, so that what is left on screen is where it came to rest.
-      if (moving || this.moved || this.since >= AMBIENT) this.paint();
-      this.moved = moving;
+      if (moving || this.moved || this.since >= AMBIENT || this.still) this.paint();
+      this.moved = moving && !this.still;
     }
 
     play(dt) {
@@ -940,7 +963,7 @@
       const asleep = this.mood === 'sleep';
       const low = this.low;
       const fat = Math.max(0, this.shaped);
-      const breath = Math.sin(this.t * (asleep ? 1.9 : 2.7)) * (asleep ? 0.035 : 0.014);
+      const breath = Math.sin(this.t * BREATH[asleep ? 'sleep' : 'awake']) * (asleep ? 0.035 : 0.014);
       const base = (low ? -0.17 : 0) + breath;
       const droop = low ? -24 : this.mood === 'worry' ? -16 : Math.min(0, this.shaped) * 11;
       return [

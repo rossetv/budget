@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const WAIT = 15000;
+// The program makes its whole state before it gives its address, which a busy machine can take long over.
+const START = 60000;
 
 // What was started and made here, so that none of it outlives the run, however the run ends.
 const children = new Map(); // each with the signal it is sent if the run dies before ending it
@@ -77,10 +79,10 @@ export function findChrome() {
 }
 
 // lineMatching reads a stream line by line until one matches, and gives the match.
-function lineMatching(stream, pattern, what) {
+function lineMatching(stream, pattern, what, limit = WAIT) {
   return new Promise((resolve, reject) => {
     const lines = createInterface({ input: stream });
-    const timer = setTimeout(() => reject(new Error(`no ${what} within ${WAIT / 1000} seconds`)), WAIT);
+    const timer = setTimeout(() => reject(new Error(`no ${what} within ${limit / 1000} seconds`)), limit);
     lines.on('line', (line) => {
       const m = line.match(pattern);
       if (m) {
@@ -184,7 +186,7 @@ class Page {
     this.targetId = targetId;
     this.errors = [];
     this.loads = 0;
-    this.inFlight = new Set();
+    this.inFlight = new Map(); // each request with the document that asked for it
     this.lastNetwork = Date.now();
     browser.listeners.add((m) => {
       if (m.sessionId !== sessionId) return;
@@ -197,8 +199,11 @@ class Page {
         this.errors.push(`log: ${m.params.entry.text} ${m.params.entry.url || ''}`);
       } else if (m.method === 'Page.loadEventFired') {
         this.loads++;
+      } else if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) {
+        // Chrome need not say how the requests of the document before ended.
+        for (const [id, loader] of this.inFlight) if (loader !== m.params.frame.loaderId) this.inFlight.delete(id);
       } else if (m.method === 'Network.requestWillBeSent') {
-        this.inFlight.add(m.params.requestId);
+        this.inFlight.set(m.params.requestId, m.params.loaderId);
         this.lastNetwork = Date.now();
       } else if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') {
         this.inFlight.delete(m.params.requestId);
@@ -266,7 +271,7 @@ export async function startDev(binary, root, state, as, day) {
   const dev = start(binary, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }, 'SIGINT');
   let log = '';
   dev.stderr.on('data', (d) => (log += d));
-  const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`).catch(
+  const [, address] = await lineMatching(dev.stdout, /^\s+(http:\/\/127\.0\.0\.1:\d+\S*)/, `the address of ${state}`, START).catch(
     async (err) => {
       await end(dev, 'SIGKILL');
       throw new Error(`${err.message}\n${log}`);

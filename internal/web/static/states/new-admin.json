@@ -1,5 +1,6 @@
 {
   "state": "new",
+  "unticked": false,
   "banks": [],
   "accounts": [],
   "missing": [],

@@ -1,6 +1,6 @@
 // The page of one holding of shares, and the sheets that enter what was bought and sold.
 export default async function holding(helpers) {
-  const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, typeDay, pickDay, settleSheet, snap, quoted, ask, asJson, dismissal, dismissals, startsAtOnce, printsMissing, zeroMoney } = helpers;
+  const { withState, everyLook, check, open, finished, phone, computer, fits, expect, tap, pressKey, typeDay, pickDay, settleSheet, snap, quoted, ask, asJson, dismissal, dismissals, startsAtOnce, printsMissing, zeroMoney, touchDrag, pause } = helpers;
 
   // A fixed day, so that what is a month or a year back is the same on every run.
   const TODAY = '2027-05-04';
@@ -394,7 +394,12 @@ export default async function holding(helpers) {
     await put(page, 'input[name=units]', '0.1');
     await summed(page, 'A sale would be left short');
     await press(page, 'Save');
-    await page.until(`${field('input[name=units]')}.closest('.field').querySelector('.wrong')?.textContent.startsWith('That would leave your sale of 5 units')`, 'the refusal of the change');
+    // The field is marked, and the sentence is said once, by the box.
+    await page.until(`${field('input[name=units]')}.getAttribute('aria-invalid') === 'true'`, 'the refusal of the change');
+    await sheetSays(page, 'That would leave your sale of 5 units');
+    // Counted in what the sheet holds now: what it held before may still be fading out over it.
+    const times = await page.run(`${SHEET}.querySelector('.sheet-body:not(.mv-gone)').innerText.split('That would leave your sale of 5 units').length - 1`);
+    expect(times === 1, `the sentence stands ${times} times`);
     expect((await moves()).find((move) => move.id === bought.id).units === bought.units, 'the refused change was saved');
 
     await put(page, 'input[name=units]', '3');
@@ -666,7 +671,7 @@ export default async function holding(helpers) {
     await snap(page, 'holding-first-time');
     await onPage(page, 'holding-undated/');
     await sheetSays(page, 'When you bought them');
-    await sheetSays(page, '42 of your units have no date.');
+    await sheetSays(page, '42 units with no date');
     await sheetSays(page, 'Choose the day first.');
     const [day, units] = [await value(page, DAY), await value(page, 'input[name=units]')];
     expect(day === '' && units === '42', `the form opens with the day ${day} and ${units} units`);
@@ -803,6 +808,28 @@ export default async function holding(helpers) {
       expect(got.rest[1] <= 30 && got.pointed[1] === got.rest[1], `at ${width} the row is ${got.rest[1]} and then ${got.pointed[1]} pixels tall`);
       await page.run(`budget.leave(); budget.leave()`);
       await page.until(`!top_().querySelector('.sh-chart')`, 'the page to close');
+    }
+    await finished(page);
+  });
+
+  await run('shares-history', 'a finger dragged along the chart from its end reads it, and beside the chart goes back', async (dev) => {
+    const { page } = await on(dev);
+    await drawn(page);
+    await page.settled();
+    const box = await page.run(`(() => {
+      const r = top_().querySelector('.sh-chart').getBoundingClientRect();
+      return { left: r.left, top: r.top, middle: r.top + r.height / 2 };
+    })()`);
+    await touchDrag(page, box.left + 6, box.middle, 260, 0);
+    await pause(1500);
+    expect(await page.run(`!!top_().querySelector('.sh-chart')`), 'the drag along the chart left the page');
+    // Beside the chart the screen's edge still takes it, and so does the start of a row below.
+    for (const [x, y] of [[2, box.middle], [box.left + 6, box.top - 20]]) {
+      await touchDrag(page, x, y, 260, 0);
+      await page.until(`!top_().querySelector('.sh-chart')`, `a drag from ${x},${y} to go back`);
+      await page.run(`budget.push('asset', ${quoted(await idOf(page, FUND))})`);
+      await drawn(page);
+      await page.settled();
     }
     await finished(page);
   });

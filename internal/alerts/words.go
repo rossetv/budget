@@ -20,6 +20,9 @@ func cash(c model.Cents, cur model.Currency) string {
 	return money(c, cur, c%unit == 0)
 }
 
+// written says an amount is not nothing once rounded to whole units.
+func written(c model.Cents, cur model.Currency) bool { return c >= (pow10(cur.Decimals)+1)/2 }
+
 // wholeCash writes an amount rounded to whole units, half away from zero.
 func wholeCash(c model.Cents, cur model.Currency) string { return money(c, cur, true) }
 
@@ -117,7 +120,7 @@ func limitWord(every model.LimitEvery) string {
 
 func onCourseWords(over, perDay model.Cents, today, last model.Date, cur model.Currency) (title, body string) {
 	body = fmt.Sprintf("About %s over by %s.", wholeCash(over, cur), by(today, last))
-	if perDay > 0 {
+	if written(perDay, cur) {
 		body += fmt.Sprintf(" %s a day keeps you on budget.", wholeCash(perDay, cur))
 	}
 	return "On course to go over", body
@@ -171,12 +174,16 @@ func regularWords(p model.RegularPayment, cur model.Currency) (title, body strin
 }
 
 func limitWords(r model.LimitRow, over bool, cur model.Currency) (title, body string) {
-	if over {
+	switch {
+	case r.Left == nil: // a window the look-back cuts, which is only ever over: by how much is not known
 		return r.Name + " is over its limit",
-			fmt.Sprintf("%s over %s %s", cash(-r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
+			fmt.Sprintf("More than %s %s", cash(r.Limit, cur), limitWord(r.Every))
+	case over:
+		return r.Name + " is over its limit",
+			fmt.Sprintf("%s over %s %s", cash(-*r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
 	}
 	return r.Name + " is at 80%",
-		fmt.Sprintf("%s left of %s %s", cash(r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
+		fmt.Sprintf("%s left of %s %s", cash(*r.Left, cur), cash(r.Limit, cur), limitWord(r.Every))
 }
 
 func eveningWords(left, perDay model.Cents, every model.Length, today, last model.Date, cur model.Currency) (title, body string) {
@@ -188,7 +195,7 @@ func eveningWords(left, perDay model.Cents, every model.Length, today, last mode
 	switch {
 	case today >= last:
 		body = "Today is the last day."
-	case left > 0:
+	case written(perDay, cur):
 		body = fmt.Sprintf("%s a day until %s", wholeCash(perDay, cur), by(today, last))
 	}
 	return title, body

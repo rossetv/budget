@@ -47,6 +47,11 @@ type sight struct {
 	visible map[string]bool
 	// names are the labels this person reads where one differs from what is kept, by Account.Hash.
 	names map[string]string
+	// shorts are the short names that differ from shortName's, by Account.Hash: see shortNames.
+	shorts map[string]string
+	// told are the names of the accounts that count, by Account.Hash. They are told apart over all of those, so
+	// that an account has one name in every list: the pages match them by it.
+	told map[string]string
 	// moved is, by Purchase.ID, the other side of each row that beyond found to move money between accounts,
 	// and own the person's accounts, by Account.Hash.
 	moved map[string]string
@@ -81,6 +86,51 @@ func (s *sight) called(a model.Account, bank string) (string, model.AccountLook)
 	a.Name = s.name(a)
 	look.BankName = shortName(a)
 	return a.Given, look
+}
+
+// short is what an account the owner has not named is called where its number is shown apart.
+func (s *sight) short(a model.Account) string { return cmp.Or(s.shorts[a.Hash], shortName(a)) }
+
+// shortNames keeps the currency in the short name of accounts that have no ending to tell them apart, and counts
+// those of one bank that are still alike. Only accounts the person may see take part, so that no name tells of another.
+func (s *sight) shortNames() map[string]string {
+	type one struct {
+		hash, name, currency, bank string
+		n                          int
+	}
+	var all []one
+	currencies := map[string]string{}
+	mixed := map[string]bool{}
+	for _, a := range s.ledger.Accounts {
+		if !s.visible[a.Hash] || a.Ending() != "" {
+			continue
+		}
+		a.Name = s.name(a)
+		suffix := repeated.FindString(a.Name)
+		n, _ := strconv.Atoi(strings.Trim(suffix, " ()"))
+		name := strings.TrimSuffix(shortName(a), suffix)
+		if first, ok := currencies[name]; ok && first != a.Currency {
+			mixed[name] = true
+		}
+		currencies[name] = a.Currency
+		c, _ := s.connection(a.Connection)
+		all = append(all, one{a.Hash, name, a.Currency, c.Bank.Name, n})
+	}
+	// The same order on every load, keeping the one the bank's labels are numbered in.
+	slices.SortFunc(all, func(a, b one) int { return cmp.Or(cmp.Compare(a.n, b.n), cmp.Compare(a.hash, b.hash)) })
+	out, taken := map[string]string{}, map[[2]string]bool{}
+	for _, a := range all {
+		name := a.name
+		if mixed[name] && a.currency != "" {
+			name += " (" + a.currency + ")"
+		}
+		told := name
+		for n := 2; taken[[2]string{a.bank, told}]; n++ {
+			told = fmt.Sprintf("%s (%d)", name, n)
+		}
+		out[a.hash], taken[[2]string{a.bank, told}] = told, true
+	}
+	return out
 }
 
 // ownNames counts a bank's " (2)" among the accounts the person may see alone, so that no name tells of another.
@@ -158,7 +208,17 @@ func (v *View) lookAs(ctx context.Context, who func(model.Person) bool) (*sight,
 		names: ownNames(l.Accounts, people[me].ID), visible: map[string]bool{}}
 	for _, a := range l.Accounts {
 		s.visible[a.Hash] = maySee(a, s.me.ID)
+		// The accounts read apart from the ledger are named from it too.
+		s.names[a.Hash] = s.name(a)
 	}
+	s.shorts = s.shortNames()
+	s.told = s.toldApart(s.counting(), func(a model.Account) string {
+		// With no ending to add, the name is the account list's, which counts the private ones too.
+		if a.Ending() == "" {
+			return s.short(a)
+		}
+		return s.name(a)
+	})
 	for _, c := range l.Categories {
 		s.categories[c.ID] = c
 	}
@@ -205,7 +265,37 @@ func (v *View) ledger(ctx context.Context) (model.Ledger, time.Time, error) {
 	if err != nil {
 		return l, time.Time{}, err
 	}
-	return l, v.now().In(model.TimeZone(ctx)), nil
+	return knownLabels(l), v.now().In(model.TimeZone(ctx)), nil
+}
+
+// knownLabels takes the end of a bank's own id out of the labels that were saved with it, and numbers those
+// left alike, as a bank's labels are.
+func knownLabels(l model.Ledger) model.Ledger {
+	l.Accounts = slices.Clone(l.Accounts)
+	type label struct {
+		connection int64
+		name       string
+	}
+	taken := map[label]bool{}
+	var cut []int
+	for i, a := range l.Accounts {
+		name := strings.TrimSuffix(a.Name, repeated.FindString(a.Name))
+		if tail := "ending " + a.Tail(); a.Ending() == "" && a.Tail() != "" && strings.HasSuffix(name, tail) {
+			l.Accounts[i].Name = cmp.Or(strings.TrimSuffix(strings.TrimSuffix(name, tail), ", "), "Account")
+			cut = append(cut, i)
+		} else {
+			taken[label{a.Connection, a.Name}] = true
+		}
+	}
+	for _, i := range cut {
+		a := &l.Accounts[i]
+		name := a.Name
+		for n := 2; taken[label{a.Connection, a.Name}]; n++ {
+			a.Name = fmt.Sprintf("%s (%d)", name, n)
+		}
+		taken[label{a.Connection, a.Name}] = true
+	}
+	return l
 }
 
 // ledgers is ledger with the goals', both of one moment.
@@ -218,7 +308,7 @@ func (v *View) ledgers(ctx context.Context) (model.Ledger, model.GoalLedger, tim
 	if err != nil {
 		return l, g, time.Time{}, err
 	}
-	return l, g, v.now().In(model.TimeZone(ctx)), nil
+	return knownLabels(l), g, v.now().In(model.TimeZone(ctx)), nil
 }
 
 func (s *sight) connection(id int64) (model.Connection, bool) {
@@ -240,6 +330,11 @@ func (s *sight) counting() []model.Account {
 
 func (s *sight) inFigures() bool {
 	return slices.ContainsFunc(s.ledger.Accounts, model.Account.InFigures)
+}
+
+// unticked is a page that is new although a bank is connected.
+func (s *sight) unticked() bool {
+	return s.state() == model.StateNew && slices.ContainsFunc(s.ledger.Connections, func(c model.Connection) bool { return c.Connected(s.at) })
 }
 
 func (s *sight) state() model.PageState {
@@ -270,7 +365,8 @@ func (s *sight) countingNames(which func(model.Account) bool, told map[string]st
 }
 
 // toldApart gives what each of these accounts is called, by its hash, with something after it where two are called
-// the same: the ending of the number, or for one with no number the bank's name or a count. It takes only accounts whose names are about to be shown, so that no ending tells of another.
+// the same: the ending of the number, or for one with no known ending the bank's name, its currency or a count.
+// It takes only accounts whose names are about to be shown, so that no ending tells of another.
 func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) string) map[string]string {
 	names, count := map[string]string{}, map[string]int{}
 	for _, a := range accounts {
@@ -280,13 +376,12 @@ func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) str
 	var unnumbered []model.Account
 	taken := map[string]bool{}
 	for _, a := range accounts {
-		number := a.Number()
 		if count[names[a.Hash]] > 1 {
-			if number == "" {
+			if a.Ending() == "" {
 				unnumbered = append(unnumbered, a)
 				continue
 			}
-			names[a.Hash] += " ending " + number[max(0, len(number)-numberEnding):]
+			names[a.Hash] += " ending " + a.Ending()
 		}
 		taken[names[a.Hash]] = true
 	}
@@ -299,15 +394,19 @@ func (s *sight) toldApart(accounts []model.Account, bank func(model.Account) str
 		a.Name = s.name(a)
 		return name + " (" + shortName(a) + ")"
 	}
+	withCurrency := func(a model.Account) string { return names[a.Hash] + " (" + a.Currency + ")" }
 	alike := map[string]int{}
 	for _, a := range unnumbered {
 		alike[withBank(a)]++
+		alike[withCurrency(a)]++
 	}
 	slices.SortFunc(unnumbered, func(a, b model.Account) int { return cmp.Compare(a.Hash, b.Hash) })
 	for _, a := range unnumbered {
 		name := names[a.Hash]
 		if told := withBank(a); alike[told] == 1 {
 			name = told
+		} else if a.Currency != "" && alike[withCurrency(a)] == 1 {
+			name = withCurrency(a)
 		}
 		told := name
 		for n := 2; taken[told]; n++ {

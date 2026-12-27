@@ -279,3 +279,43 @@ func TestFeatureChangesFromAnotherSiteAreRefused(t *testing.T) {
 		t.Errorf("a cross-site change left out %v", out)
 	}
 }
+
+func TestARuleIsChangedAndRefusedInWords(t *testing.T) {
+	t.Parallel()
+	s, _ := withPurchase(t, "one")
+	spending, _ := spendingCategory(t, s)
+	draft := func(contains string) string {
+		return `{"contains":"` + contains + `","band":"any","amount":null,"category":` + itoa(spending) + `,"past":false}`
+	}
+	type saved struct {
+		Rule  model.CategoryRule   `json:"rule"`
+		Rules []model.CategoryRule `json:"rules"`
+	}
+	first := answer[saved](t, s.do(t, "POST", "/api/rules", alex, draft("kestrel")), http.StatusOK)
+	answer[saved](t, s.do(t, "POST", "/api/rules", alex, draft("tesco")), http.StatusOK)
+	path := "/api/rules/" + itoa(first.Rule.ID)
+
+	for _, w := range []*httptest.ResponseRecorder{
+		s.do(t, "POST", "/api/rules", sam, draft("tesco")),
+		s.do(t, "POST", "/api/rules/preview", sam, draft("tesco")),
+		s.do(t, "PUT", path, sam, draft("tesco")),
+	} {
+		got := answer[model.RuleExistsProblem](t, w, http.StatusBadRequest)
+		if got.Code != model.ProblemRuleExists || got.Field != "contains" || got.Message != `Rule 2, "tesco", already takes these.` || got.Category != spending {
+			t.Errorf("%+v", got)
+		}
+	}
+	changed := answer[saved](t, s.do(t, "PUT", path, sam, draft("waitrose")), http.StatusOK)
+	if changed.Rule.ID != first.Rule.ID || changed.Rule.Position != 1 || len(changed.Rules) != 2 || changed.Rules[0].Contains != "waitrose" {
+		t.Errorf("%+v", changed)
+	}
+	wantProblem(t, s.do(t, "PUT", "/api/rules/999", sam, draft("lidl")), http.StatusNotFound, model.ProblemNotFound)
+}
+
+func TestALimitTypedInAnotherCurrencyIsRefusedAsChanged(t *testing.T) {
+	t.Parallel()
+	s, _ := withPurchase(t, "one")
+	spending, _ := spendingCategory(t, s)
+	w := s.do(t, "PUT", "/api/limits/"+itoa(spending), sam, `{"amount":5000,"every":"month","currency":"GBP"}`)
+	wantProblem(t, w, http.StatusConflict, model.ProblemChanged)
+}

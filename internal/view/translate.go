@@ -150,6 +150,41 @@ func round(x *big.Rat) model.Cents {
 	return model.Cents(n.Int64())
 }
 
+// told translates an amount that was typed, or is read beside one. Where a cent of the account's currency is worth
+// two or more of the smallest units of the person's, as in tenge, 120,000 typed would come back as 120,002: it
+// is told as the roundest figure, up to the nearest ten, or hundred for a cent worth more than ten, that is within
+// half a cent of it, unless that would make it nothing.
+func (c conv) told(a model.Cents) model.Cents {
+	t := c.cents(a)
+	if !c.active() || c.mul.Cmp(big.NewRat(2, 1)) < 0 {
+		return t
+	}
+	grain := model.Cents(10)
+	for c.mul.Cmp(big.NewRat(int64(grain), 1)) > 0 {
+		grain *= 10
+	}
+	for ; grain >= 10; grain /= 10 {
+		half := grain / 2
+		if t < 0 {
+			half = -half
+		}
+		near := (t + half) / grain * grain
+		// Both t and the half cent are of rounded figures, so one unit more is allowed.
+		if off := max(near-t, t-near); near != 0 && big.NewRat(2*int64(off)-1, 1).Cmp(c.mul) <= 0 {
+			return near
+		}
+	}
+	return t
+}
+
+func (c conv) maybeTold(a *model.Cents) *model.Cents {
+	if a == nil || !c.active() {
+		return a
+	}
+	t := c.told(*a)
+	return &t
+}
+
 func (c conv) maybe(a *model.Cents) *model.Cents {
 	if a == nil || !c.active() {
 		return a
@@ -168,6 +203,26 @@ func (c conv) purchase(p model.Purchase) model.Purchase {
 	return p
 }
 
+// balance translates the balance and its parts. One part is what the others leave of the balance as they show, so
+// that they add up to it: Extra, or where there is none what is left of the budget, or with nothing left what is
+// pending.
+func (c conv) balance(n model.Now) model.Now {
+	out := n
+	out.Balance, out.BudgetLeft = c.cents(n.Balance), c.cents(n.BudgetLeft)
+	out.Saved, out.Pending = c.cents(n.Saved), c.cents(n.Pending)
+	switch {
+	case n.Extra != 0:
+		out.Extra = out.Balance - out.BudgetLeft - out.Saved - out.Pending
+	case n.BudgetLeft != 0:
+		out.Extra, out.BudgetLeft = 0, out.Balance-out.Saved-out.Pending
+	case n.Pending != 0:
+		out.Extra, out.Pending = 0, out.Balance-out.Saved
+	default:
+		out.Extra = 0
+	}
+	return out
+}
+
 // figures gives the period's figures translated, as new ones: the given ones are left as they are.
 func (c conv) figures(f *model.PeriodFigures) *model.PeriodFigures {
 	if f == nil || !c.active() {
@@ -178,8 +233,8 @@ func (c conv) figures(f *model.PeriodFigures) *model.PeriodFigures {
 	out.Saving = c.cents(f.Saving)
 	if n := f.Now; n != nil {
 		now := *n
-		now.Balance, now.BudgetLeft, now.Extra = c.cents(n.Balance), c.cents(n.BudgetLeft), c.cents(n.Extra)
-		now.Saved, now.NextBudget = c.cents(n.Saved), c.maybe(n.NextBudget)
+		now = c.balance(now)
+		now.NextBudget = c.maybe(n.NextBudget)
 		if n.Expected != nil {
 			expected := *n.Expected
 			expected.Amount = c.cents(expected.Amount)
@@ -211,4 +266,14 @@ func (s *sight) stands(ago int, last model.Date) model.Date {
 		return s.money.rules.Today()
 	}
 	return last
+}
+
+// rateDay is the day whose rate a row of this date is translated at: its period's, or its own when it is
+// older than the budget's first period, since today's would move the past.
+func (s *sight) rateDay(d model.Date) model.Date {
+	ago := max(s.money.rules.Ago(d), 0)
+	if ago > s.money.rules.Oldest() {
+		return d
+	}
+	return s.stands(ago, s.money.rules.Frame(ago).Last)
 }

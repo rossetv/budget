@@ -14,7 +14,7 @@ func (s *server) accountRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/accounts/{id}", s.person(s.account))
 	mux.Handle("GET /api/accounts/{id}/entries", s.person(s.accountEntries))
 	mux.Handle("PUT /api/accounts/{id}/viewers", s.person(s.setViewers))
-	mux.Handle("PUT /api/accounts/{id}/owner", s.admin(s.giveAccount))
+	mux.Handle("PUT /api/accounts/{id}/owner", s.person(s.giveAccount))
 	mux.Handle("PATCH /api/accounts/{id}", s.person(s.changeAccount))
 	mux.Handle("PATCH /api/cards/{last4}", s.admin(s.renameCard))
 }

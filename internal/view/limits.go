@@ -11,10 +11,10 @@ import (
 var minForecastDays = map[model.LimitEvery]int{model.LimitWeek: 2, model.LimitMonth: 3}
 
 // Limits gives every spending category in the household's order: those with a limit as a row with what is
-// spent in its window, in the account's currency, the others as unset. A person's look-back cuts the window,
-// and nothing before it is counted.
+// spent in its window, the others as unset. A person's look-back cuts the window, and nothing before it is
+// counted. Amounts are worked out in the account's currency and then given in the person's.
 func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error) {
-	s, err := v.look(ctx, p)
+	s, err := v.goalSight(ctx, p)
 	if err != nil {
 		return model.Limits{}, err
 	}
@@ -27,39 +27,49 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		limits[l.Category] = l
 	}
 
-	r := s.money.rules
+	r, c := s.money.rules, s.conv
 	today := r.Today()
-	period := r.Period(0)
+	period := r.Period(0).Period
 	from := s.money.from()
 	counted := s.money.spending()
 
-	spentIn := func(c model.Category, first, last model.Date) model.Cents {
+	spentIn := func(cat model.Category, first, last model.Date) model.Cents {
 		var spent model.Cents
 		for _, b := range counted {
 			if day := b.Day(); day < first || day > last || !inSpending(b) {
 				continue
 			}
-			if _, id := s.categoryOf(b, s.merchants[model.MerchantKey(model.MerchantOf(b.Entry, s.ledger.Accounts))]); id == c.ID {
+			if _, id := s.categoryOf(b, s.merchants[model.MerchantKey(model.MerchantOf(b.Entry, s.ledger.Accounts))]); id == cat.ID {
 				spent += b.Cost
 			}
 		}
 		return spent
 	}
 
-	out := model.Limits{Currency: r.Currency(), Rows: []model.LimitRow{}, Unset: []model.Unset{}}
-	for _, c := range s.categoryList() {
-		if c.Income {
+	usual := s.usualSpending(counted, today, period)
+	out := model.Limits{Currency: c.currency(s.own), Rate: c.line, Rows: []model.LimitRow{}, Unset: []model.Unset{}}
+	for _, cat := range s.categoryList() {
+		if cat.Income {
 			continue
 		}
-		l, ok := limits[c.ID]
+		l, ok := limits[cat.ID]
 		if !ok {
-			first, last := rules.LimitWindow(model.LimitMonth, today, period.First, period.Last)
-			out.Unset = append(out.Unset, model.Unset{Category: c, Spent: spentIn(c, max(first, from), last)})
+			first, last := rules.LimitWindow(model.LimitMonth, today, period)
+			var since model.Date
+			if first < from {
+				first, since = from, from
+			}
+			spent := spentIn(cat, first, last)
+			unset := model.Unset{Category: cat, Spent: c.cents(spent), Since: since, Usual: usual(cat.ID)}
+			if c.active() {
+				unset.Own = &model.UnsetSums{Spent: spent}
+			}
+			out.Unset = append(out.Unset, unset)
 			continue
 		}
-		first, last := rules.LimitWindow(l.Every, today, period.First, period.Last)
+		start, last := rules.LimitWindow(l.Every, today, period)
 		// The pace runs over the whole window; the figures count only from where tracking or the look-back starts.
-		whole := first
+		first, whole := start, start
 		if l.Every == model.LimitWeek && period.Every == model.Weekly {
 			whole = last.AddDays(-6)
 			// A period shorter than a week stays short, but one cut where tracking starts still paces the whole week.
@@ -73,15 +83,125 @@ func (v *View) Limits(ctx context.Context, p model.Person) (model.Limits, error)
 		} else if first > whole && first == s.money.track {
 			since = first
 		}
-		spent := spentIn(c, first, last)
+		// Only this person's own cut: what the tracking start leaves out counts for nobody.
+		hidden := s.money.since > start && s.money.since > s.money.track
+		spent := spentIn(cat, first, last)
 		row := rules.LimitFigures(l.Amount, spent, first, last, today)
 		// A forecast from the first day or two of a window swings wildly, so none is given until a few days are in.
 		if first.DaysTo(today)+1 < minForecastDays[l.Every] {
 			row.Forecast, row.Over, row.Early = 0, false, true
 		}
+		if hidden {
+			row.Left, row.Forecast, row.Over, row.Early = nil, 0, false, false
+			if row.State != model.LimitOver {
+				row.State = ""
+			}
+		}
+		row.Usual = usual(cat.ID)
 		row.Pace = rules.LimitFigures(l.Amount, spent, min(whole, first), last, today).Pace
-		row.Category, row.Name, row.Icon, row.Every, row.Since = c.ID, c.Name, c.Icon, l.Every, since
+		row.Category, row.Name, row.Icon, row.Every, row.Since, row.First = cat.ID, cat.Name, cat.Icon, l.Every, since, start
+		if c.active() {
+			row.Own = &model.LimitSums{Limit: row.Limit, Spent: row.Spent, Left: row.Left, Forecast: row.Forecast}
+			row.Limit, row.Spent, row.Left, row.Forecast = c.told(row.Limit), c.cents(row.Spent), c.maybeTold(row.Left), c.cents(row.Forecast)
+		}
 		out.Rows = append(out.Rows, row)
 	}
 	return out, nil
+}
+
+// usualWindows is how many whole windows a usual figure is averaged over, at most.
+const usualWindows = 3
+
+// usualSpending reads the purchases once and gives each category's Usual: the windows before the current one
+// that lie wholly after both the first day the person may see and the first purchase there is.
+func (s goalSight) usualSpending(counted []model.Spending, today model.Date, period model.Period) func(category int64) model.Usual {
+	from := s.money.from()
+	if all := s.money.rules.Spending(); len(all) > 0 {
+		from = max(from, all[len(all)-1].Day())
+	}
+	// The windows, newest first: each ends where the one before it began.
+	windows := func(every model.LimitEvery) (out []model.InsightsSpan) {
+		first, _ := rules.LimitWindow(every, today, period)
+		for range usualWindows {
+			last := first.AddDays(-1)
+			if every == model.LimitWeek {
+				first = first.AddDays(-7)
+			} else {
+				first, _ = rules.LimitWindow(every, last, period)
+			}
+			if len(counted) == 0 || first < from {
+				break
+			}
+			out = append(out, model.InsightsSpan{First: first, Last: last})
+		}
+		return out
+	}
+	weeks, months := windows(model.LimitWeek), windows(model.LimitMonth)
+	inWeeks, inMonths := map[int64]model.Cents{}, map[int64]model.Cents{}
+	within := func(all []model.InsightsSpan, day model.Date) bool {
+		return len(all) > 0 && day >= all[len(all)-1].First && day <= all[0].Last
+	}
+	for _, b := range counted {
+		day := b.Day()
+		if !inSpending(b) || !within(weeks, day) && !within(months, day) {
+			continue
+		}
+		_, id := s.categoryOf(b, s.merchants[model.MerchantKey(model.MerchantOf(b.Entry, s.ledger.Accounts))])
+		if within(weeks, day) {
+			inWeeks[id] += b.Cost
+		}
+		if within(months, day) {
+			inMonths[id] += b.Cost
+		}
+	}
+	average := func(sum model.Cents, n int) *model.Cents {
+		if n == 0 || sum <= 0 {
+			return nil
+		}
+		mean := s.conv.cents((sum + model.Cents(n)/2) / model.Cents(n))
+		if mean <= 0 {
+			return nil
+		}
+		return &mean
+	}
+	return func(category int64) model.Usual {
+		return model.Usual{Week: average(inWeeks[category], len(weeks)), Month: average(inMonths[category], len(months))}
+	}
+}
+
+// SetLimit keeps a category's limit, typed in the person's currency, in the account's. A figure left as it was
+// shown stays as it is stored, and one sent in the account's currency is taken as it is.
+func (v *View) SetLimit(ctx context.Context, p model.Person, category int64, in model.LimitInput) error {
+	s, err := v.goalSight(ctx, p)
+	if err != nil {
+		return err
+	}
+	// A removed limit is put back by its stored figure, which the person's currency cannot always tell.
+	stored := s.conv.active() && in.Currency == s.own.Code
+	own := in.Amount
+	if !stored {
+		if err := s.readsAs(in.Currency); err != nil {
+			return err
+		}
+		if own, err = s.typed("amount", in.Amount); err != nil {
+			return err
+		}
+	}
+	all, err := v.store.Limits(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range all {
+		// Sent back as it was shown, it is still the limit it was.
+		if !stored && l.Category == category && in.Amount == s.conv.told(l.Amount) {
+			own = l.Amount
+		}
+	}
+	if own <= 0 {
+		return &model.FieldError{Field: "amount", Message: "Give an amount above nothing."}
+	}
+	if own > model.MaxBudget {
+		return &model.FieldError{Field: "amount", Message: "That amount is more than the app can hold."}
+	}
+	return v.store.SetLimit(ctx, model.CategoryLimit{Category: category, Amount: own, Every: in.Every})
 }

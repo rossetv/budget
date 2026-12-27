@@ -3,6 +3,7 @@ package mcp
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/budget/internal/model"
 	"github.com/rossetv/budget/internal/view"
@@ -64,12 +65,12 @@ func TestARegularPaymentIsListedWithItsStreamCadenceAndNextDay(t *testing.T) {
 	if rent.Stream == "" || rent.Cadence != "monthly" || rent.Day != "2" || rent.Amount.Amount != "850.00" || rent.Next == "" {
 		t.Errorf("rent: %+v", rent)
 	}
-	if got.Free == nil || got.Free.Currency != "EUR" || !strings.Contains(said, "to spend once they are paid") {
+	if got.Free == nil || got.Free.Currency != "EUR" || !strings.Contains(said, "once they are paid") {
 		t.Errorf("free to spend: %+v, said %q", got.Free, said)
 	}
 }
 
-func TestWithNoBudgetThereIsNoFreeToSpendToSay(t *testing.T) {
+func TestWithNoBudgetWhatIsFreeToSpendIsSaidToo(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	h.payRent()
@@ -79,7 +80,8 @@ func TestWithNoBudgetThereIsNoFreeToSpendToSay(t *testing.T) {
 	if failed {
 		t.Fatal(said)
 	}
-	if got.Free != nil || strings.Contains(said, "to spend") {
+	// 500 less the rent of 850 still to come.
+	if got.Free == nil || got.Free.Amount != "-350.00" || !strings.Contains(said, "short by EUR 350.00 once they are paid") {
 		t.Errorf("free %+v, said %q", got.Free, said)
 	}
 }
@@ -237,7 +239,7 @@ func TestCategoryRulesAreListedInOrderWithTheirCategory(t *testing.T) {
 	}
 }
 
-func TestARuleAmountIsInTheAccountCurrencyWhateverThePersonViews(t *testing.T) {
+func TestARuleAmountIsInThePersonsCurrencyWithTheAccountsBeside(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
 	ctx := t.Context()
@@ -251,7 +253,7 @@ func TestARuleAmountIsInTheAccountCurrencyWhateverThePersonViews(t *testing.T) {
 		Rules []ruleRow `json:"rules"`
 	}
 	call(t, h.claude("sam@example.com"), "list_category_rules", nil, &got)
-	if len(got.Rules) != 1 || got.Rules[0].Amount == nil || got.Rules[0].Amount.Currency != "EUR" || got.Rules[0].Amount.Amount != "50.00" ||
+	if len(got.Rules) != 1 || got.Rules[0].Amount == nil || got.Rules[0].Amount.Currency != "KZT" || got.Rules[0].Amount.InAccount == nil || got.Rules[0].Amount.InAccount.Amount != "50.00" ||
 		got.Rules[0].Untrusted.Category == "" {
 		t.Errorf("rules: %+v", got.Rules)
 	}
@@ -301,5 +303,107 @@ func TestTheTrendsByWeekNameTheBudgetPeriodsByWhatTheyAre(t *testing.T) {
 				t.Errorf("said %q", said)
 			}
 		})
+	}
+}
+
+func TestClaudeCountsOnlyThePaymentsWhoseMoneyIsInTheTotal(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.payRent()
+	alex := h.claude(h.alex.Email)
+	var got regularAnswer
+	call(t, alex, "list_regular_payments", nil, &got)
+	if len(got.Coming) != 1 {
+		t.Fatalf("want one payment to come, got %+v", got.Coming)
+	}
+	var out struct{}
+	call(t, alex, "set_regular_payment_left_out", map[string]any{"stream": got.Coming[0].Stream, "left_out": true}, &out)
+	said, _ := call(t, alex, "list_regular_payments", nil, &got)
+	if !strings.HasPrefix(said, "0 regular payments still to come this period, EUR 0.00 in all") {
+		t.Errorf("said %q", said)
+	}
+}
+
+func TestCategoryLimitsGiveTheUsualAndWhatIsSpentWithNoLimit(t *testing.T) {
+	t.Parallel()
+	at := func(day model.Date, name string, cents model.Cents) model.Entry {
+		return shop(bought(day, "1111", cents), name)
+	}
+	h := newHome(t, at("2027-04-20", "Tidewater Stores", 900), at("2027-04-20", "Tidewater Cafe", 600), at("2027-05-04", "Tidewater Stores", 450))
+	for name, category := range map[string]int64{"tidewater stores": model.CategoryGroceries, "tidewater cafe": model.CategoryEatingOut} {
+		call(t, h.claude(h.alex.Email), "create_category_rule", map[string]any{"contains": name, "band": "any", "category": category, "past": true}, &struct{}{})
+	}
+	h.must(h.store.SetLimit(t.Context(), model.CategoryLimit{Category: model.CategoryEatingOut, Amount: 1000, Every: model.LimitMonth}))
+	groceries := func(email string) (limitRow, unsetRow) {
+		var got limitList
+		call(t, h.claude(email), "list_category_limits", nil, &got)
+		for _, u := range got.Unset {
+			if u.Category == model.CategoryGroceries && len(got.Limits) == 1 {
+				return got.Limits[0], u
+			}
+		}
+		t.Fatalf("%+v", got)
+		return limitRow{}, unsetRow{}
+	}
+	is := func(m *money, want string) bool { return m != nil && *m == eur(want) }
+
+	row, unset := groceries(h.alex.Email)
+	if unset.Spent != eur("4.50") || unset.Since != "" || !is(unset.Usual.Week, "3.00") || !is(unset.Usual.Month, "3.00") {
+		t.Errorf("with no limit: %+v", unset)
+	}
+	if !is(row.Usual.Week, "2.00") || !is(row.Usual.Month, "2.00") {
+		t.Errorf("with a limit: %+v", row.Usual)
+	}
+
+	h.lookBack(h.sam, model.LookBackPeriod)
+	row, unset = groceries(h.sam.Email)
+	if unset.Since != "2027-05-03" || unset.Usual != (usual{}) || row.Usual != (usual{}) {
+		t.Errorf("the current period only: %+v and %+v", unset, row.Usual)
+	}
+}
+
+func TestClaudesFreeToSpendCountsTheExtraAndSaysHowMuchIsShort(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, free, said string
+		balance          model.Cents
+	}{
+		{name: "extra", balance: 100000, free: "150.00", said: "EUR 150.00 to spend once they are paid"},
+		{name: "short", balance: -2000, free: "-870.00", said: "short by EUR 870.00 once they are paid"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			h.payRent()
+			h.readWith(c.balance)
+			var got regularAnswer
+			said, failed := call(t, h.claude("alex@example.com"), "list_regular_payments", nil, &got)
+			if failed {
+				t.Fatal(said)
+			}
+			if got.Free == nil || got.Free.Amount != c.free || !strings.Contains(said, c.said) {
+				t.Errorf("free %+v, said %q", got.Free, said)
+			}
+		})
+	}
+}
+
+func TestClaudeIsToldWhatIsPendingAtABookedBalance(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	held := shop(bought("2027-05-04", "1111", 1840), "Corner Grocer")
+	held.Status = model.StatusPending
+	l, err := h.store.Ledger(t.Context())
+	h.must(err)
+	h.must(noKeys(h.store.SaveRead(t.Context(), model.Read{Connection: l.Connections[0].ID, At: noon.Add(-time.Minute), Accounts: []model.AccountRead{{
+		Account: "main", Ticks: l.Accounts[0].Ticks, State: model.AccountOpen,
+		Balance: model.Balance{Amount: 50000, Booked: true}, Entries: []model.Entry{held},
+	}}})))
+	var got struct {
+		Pending *money `json:"pending"`
+	}
+	said, failed := call(t, h.claude("alex@example.com"), "get_budget", nil, &got)
+	if failed || got.Pending == nil || got.Pending.Amount != "18.40" || !strings.Contains(said, "EUR 18.40 is still pending") {
+		t.Errorf("pending %+v, said %q", got.Pending, said)
 	}
 }

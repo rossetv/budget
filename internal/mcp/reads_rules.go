@@ -5,12 +5,10 @@ import (
 	"fmt"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/rossetv/budget/internal/model"
 )
 
 func (t *tools) ruleReads(s *sdk.Server) {
-	read(s, "list_category_rules", "The category rules in the order they are tried (the first match wins): each with its id, the text a purchase's name must contain, the amount band (any, under or over an amount; over includes the amount), the category it gives, and whether it also covers past purchases (past). A rule never overrides a category a person picked.", t.categoryRules)
+	read(s, "list_category_rules", "The category rules in the order they are tried (the first match wins): each with its id, the text a purchase's name must contain, the amount band (any, under or over an amount; over includes the amount), the category it gives, and whether it also covers past purchases (past). Amounts are in this person's currency with the account's own in inAccount when they differ. A rule never overrides a category a person picked.", t.categoryRules)
 }
 
 type ruleRow struct {
@@ -31,20 +29,13 @@ func (t *tools) categoryRules(ctx context.Context, _ struct{}) (any, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	cur := page.Currency
-	cats := map[int64]string{}
-	for _, c := range page.Categories {
-		cats[c.ID] = c.Name
-	}
 	rows := []ruleRow{}
 	for i, r := range page.Rules {
-		row := ruleRow{ID: r.ID, Position: i + 1, Band: string(r.Band), Category: r.Category, Past: r.Past}
-		if r.Amount != nil && r.Band != model.BandAny {
-			m := amount(*r.Amount, cur)
-			row.Amount = &m
-		}
-		row.Untrusted.Contains, row.Untrusted.Category = shortened(r.Contains), shortened(cats[r.Category])
-		rows = append(rows, row)
+		rows = append(rows, ruleRowOf(r, i+1, page))
 	}
-	return map[string]any{"rules": rows}, fmt.Sprintf("%s.", plural(len(rows), "category rule")), nil
+	out := map[string]any{"rules": rows}
+	if page.Rate != nil {
+		out["rate"] = rateOf(page.Rate)
+	}
+	return out, fmt.Sprintf("%s.", plural(len(rows), "category rule")), nil
 }

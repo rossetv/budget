@@ -398,7 +398,12 @@ var promises = map[string]func(shown){
 		s.is("Alex is alone", len(s.people) == 1)
 		s.is("the budget is 170 a week", s.rules.Period(0).Budget != nil && *s.rules.Period(0).Budget == 170_00)
 	},
-	"plain": atSample(model.CurrencyOf("USD")), "booked": atSample(model.CurrencyOf("USD")),
+	"plain": atSample(model.CurrencyOf("USD")),
+	"booked": func(s shown) {
+		atSample(model.CurrencyOf("USD"))(s)
+		now := s.rules.Now()
+		s.is("what is pending is not spendable", now.Balance-now.BudgetLeft-now.Saved-now.Extra == 18_40)
+	},
 	"yen": atSample(model.Currency{Code: "JPY"}),
 	"two-accounts": func(s shown) {
 		s.is("both accounts are in the figures", s.account(devbank.Main).InFigures() && s.account(devbank.Everyday).InFigures())
@@ -571,6 +576,8 @@ var promises = map[string]func(shown){
 		rates, err := s.h.store.RatesOn(s.t.Context(), model.DateOf(s.start.In(devbank.Zone)))
 		s.is("Alex sees tenge", i >= 0 && s.people[i].Currency == "KZT")
 		s.is("there is a rate for today", err == nil && rates.PerUnit["EUR"] == 520)
+		now := s.page().Period.Now
+		s.is("the parts shown add up to the balance shown", now.BudgetLeft+now.Extra+now.Saved == now.Balance)
 	}),
 	"goals-later": goalsShow(goalFigures{goals: 3, saved: 610_00, extra: 112_40, left: 122_60}, func(s shown, _ *rules.Rules, goals map[string]model.GoalRow) {
 		s.is("the piano is more than five years off", goals["Piano"].Periods > 5*53)

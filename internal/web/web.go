@@ -130,6 +130,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.Handle("POST /api/rules", s.person(s.addRule))
 	mux.Handle("POST /api/rules/preview", s.person(s.previewRule))
 	mux.Handle("PUT /api/rules/order", s.person(s.orderRules))
+	mux.Handle("PUT /api/rules/{id}", s.person(s.changeRule))
 	mux.Handle("DELETE /api/rules/{id}", s.person(s.removeRule))
 	mux.Handle("PUT /api/push", s.person(s.savePush))
 	mux.Handle("DELETE /api/push", s.person(s.removePush))

@@ -99,12 +99,17 @@
         go.disabled = true;
         input.readOnly = true;
         said.textContent = 'Trying it…';
+        p.isSaving = Date.now();
         try {
           status = await api('PUT', PATH, { key });
+          p.isSaving = false;
+          budget.saveDone();
           input.value = '';
           changed();
           title.focus({ preventScroll: true });
         } catch (failure) {
+          p.isSaving = false;
+          budget.saveFailed();
           explain(new Failure(failure.code, 'key', REFUSED[failure.code] || words(failure)), form);
         }
         input.readOnly = false;

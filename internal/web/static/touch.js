@@ -48,7 +48,8 @@
       }
       if (!wide() && !(isMouse && on('.id'))) kind = 'sheet';
     } else if (top()) {
-      if (e.clientX - app.getBoundingClientRect().left < 34 && !wide()) kind = 'back';
+      // A chart reads its own drag, from its first pixel.
+      if (e.clientX - app.getBoundingClientRect().left < 34 && !wide() && !on('.sh-chart')) kind = 'back';
     } else if (on('.week') && !on('.acct') && !(isMouse && wide())) {
       kind = 'home';
       canDrag = isMouse && on('.hero,.cap') && budget.canPull();

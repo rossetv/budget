@@ -106,17 +106,17 @@ export default async function insights({ everyLook, withState, check, open, fini
   await everyLook('insights and the chart over time follow the one switch', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await intoTrends(page);
-    expect((await textOf(page, '.ip-sub')) === 'This week', 'the card does not start on the week');
+    expect((await textOf(page, '.ip-card h2')) === 'Spent this week', 'the card does not start on the week');
     await month(page);
     const pressed = await page.run(`[...top_().querySelectorAll('.segment button')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed'))`);
     expect(pressed.join() === 'Week:false,Month:true', `the switch reads ${pressed.join()}`);
     // An exact amount is written as the week writes it, with its cents.
     const [name, spent] = await page.run(`kit.api('GET', '/api/insights?range=month').then((d) => [kit.day(d.period.first, { month: 'long' }), kit.wholeCash(d.hero.spent.amount, d.currency)])`);
-    expect((await textOf(page, '.ip-sub')) === name, `the card says ${await textOf(page, '.ip-sub')} for ${name}`);
-    const said = await textOf(page, '.ip-lines dd');
+    expect((await textOf(page, '.ip-card h2')) === `Spent in ${name}`, `the card says ${await textOf(page, '.ip-card h2')} for ${name}`);
+    const said = await textOf(page, '.ip-big');
     expect(said === spent, `the month's spending shows as ${said} where the week would show ${spent}`);
     await tap(page, '.segment button', 'Week');
-    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each day' && top_().querySelector('.ip-sub').textContent === 'This week'`, 'the week again');
+    await page.until(`top_().querySelector('.ip-each h3').textContent === 'Each day' && top_().querySelector('.ip-card h2').textContent === 'Spent this week'`, 'the week again');
     await finished(page);
   });
 
@@ -248,6 +248,55 @@ export default async function insights({ everyLook, withState, check, open, fini
     await finished(page);
   });
 
+  // The card says what Home says of the budget, to the cent, in the bank's currency and in one of its own.
+  for (const [state, as] of [['insights', ''], ['tenge', 'sam']]) {
+    await withState(state, as, async (dev) => {
+      for (const over of [false, true]) {
+        await check(`insights card gives Home's figure of the budget in ${state}${over ? ' for a week that is over' : ''}`, async () => {
+          const page = await open(dev.address, phone, false, (page) =>
+            page.send('Page.addScriptToEvaluateOnNewDocument', {
+              source: `(() => {
+                const ask = window.fetch;
+                window.fetch = async (...args) => {
+                  const answer = await ask(...args);
+                  if (!${over} || !String(args[0]?.url || args[0]).includes('/api/period?ago=0')) return answer;
+                  const body = await answer.json();
+                  const { period } = body;
+                  period.spent = period.budget + 13767;
+                  Object.assign(period.now, { budgetLeft: 0, extra: 5000 });
+                  return new Response(JSON.stringify(body), answer);
+                };
+              })()`,
+            }));
+          await page.settled();
+          const home = await page.run(`document.querySelector('.split :is(.budget, .drained) .n').value`);
+          await fromMenu(page, 'Trends', 'Trends');
+          await page.until(`!!top_().querySelector('.ip-lines dd')`, 'the card');
+          await page.settled();
+          const [label, value] = [await textOf(page, '.ip-lines dt'), await textOf(page, '.ip-lines dd')];
+          expect(label.startsWith(over ? 'Over budget' : 'Left of the budget'), `the line is ${label}`);
+          expect(value.startsWith(home) && !value.includes('~'), `the card reads ${value} where Home reads ${home}`);
+          expect(label.includes('Paid from Extra') === over, `the line is ${label}`);
+          await fits(page);
+          await finished(page);
+        });
+      }
+    });
+  }
+
+  await withState('no-rate', '', async (dev) => {
+    await check('insights says why its figures stay in the bank’s currency, as the main page does', async () => {
+      const page = await open(dev.address, phone);
+      await page.settled();
+      const home = await page.run(`document.querySelector('.week .norate').textContent`);
+      await fromMenu(page, 'Trends', 'Trends');
+      await page.until(`!!top_().querySelector('.ip-lines dd')`, 'the card');
+      const said = await page.run(`top_().querySelector('.norate').offsetParent && top_().querySelector('.norate').textContent`);
+      expect(home && said === home, `Trends says ${said} where the main page says ${home}`);
+      await finished(page);
+    });
+  });
+
   await everyLook('insights card says Over budget and by how much', 'insights', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await reshape(page, (path, range, answer) => {
@@ -255,8 +304,11 @@ export default async function insights({ everyLook, withState, check, open, fini
       return answer;
     });
     await intoTrends(page);
-    const [title, big] = [await textOf(page, '.ip-card h2'), await textOf(page, '.ip-big')];
-    expect(title === 'Over budget' && /12\.34$/.test(big), `the card reads ${title}, ${big}`);
+    // A week of the insights that is not the budget's own, so that what is over comes from the insights answer.
+    await tap(page, '.segment button', 'Month');
+    await page.until(`/Over budget/.test(top_().querySelector('.ip-lines').textContent)`, 'the line');
+    const line = await textOf(page, '.ip-lines dd');
+    expect(/12\.34/.test(line), `the line reads ${line}`);
     await finished(page);
   });
 
@@ -372,10 +424,13 @@ export default async function insights({ everyLook, withState, check, open, fini
     await reshape(page, (path, range, answer) => {
       if (path !== '/api/insights') return answer;
       answer.currency = { code: 'KZT', decimals: 2 };
-      answer.hero.leftOver = { amount: 144591230000, exact: false };
+      answer.hero.spent = { amount: 144591230000, exact: false };
       return answer;
     });
     await intoTrends(page);
+    // The month's figure is the insights answer's own, where the week's is the main page's.
+    await tap(page, '.segment button', 'Month');
+    await page.until(`top_().querySelector('.ip-big').textContent.includes('₸')`, 'the month');
     const shown = await textOf(page, '.ip-big');
     expect(shown === '~₸1,445,912,300', `the figure reads ${shown}`);
     const spill = await page.run(`top_().querySelector('.ip-big').getBoundingClientRect().right - top_().querySelector('.ip-card').getBoundingClientRect().right`);
@@ -386,7 +441,8 @@ export default async function insights({ everyLook, withState, check, open, fini
   await everyLook('insights shows spending with no budget line to a household with no budget amount', 'no-budget', '', async (dev, size, dark) => {
     const page = await open(dev.address, size, dark);
     await intoTrends(page);
-    expect((await textOf(page, '.ip-card h2')) === 'Spent', `the card is headed ${await textOf(page, '.ip-card h2')}`);
+    expect((await textOf(page, '.ip-card h2')) === 'Spent this week', `the card is headed ${await textOf(page, '.ip-card h2')}`);
+    expect(await page.run(`!top_().querySelector('.ip-rings').offsetParent`), 'there are rings with nothing to have kept to');
     expect(await page.run(`!top_().querySelector('.ip-budget').offsetParent`), 'a budget line is drawn with no budget');
     await finished(page);
   });

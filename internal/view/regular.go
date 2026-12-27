@@ -20,43 +20,56 @@ func (v *View) Regular(ctx context.Context, p model.Person) (model.RegularPage, 
 	if err != nil {
 		return model.RegularPage{}, err
 	}
-	page, _, err := v.regular(ctx, s, c)
+	page, _, _, err := v.regular(ctx, s, c)
 	return page, err
 }
 
 // regular gives the page in the person's currency at rate c, and how many payments are still to come in the
-// current period, each occurrence of a weekly one counted.
-func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage, int, error) {
+// current period, each occurrence of a weekly one counted. The bills are what the pace needs of them, in the
+// account's currency: a payment left out is not added as due, though what it paid is still no daily spending.
+func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage, int, rules.Bills, error) {
 	left, err := v.store.LeftOut(ctx)
 	if err != nil {
-		return model.RegularPage{}, 0, err
+		return model.RegularPage{}, 0, rules.Bills{}, err
 	}
 	secret, err := v.store.StreamSecret(ctx)
 	if err != nil {
-		return model.RegularPage{}, 0, err
+		return model.RegularPage{}, 0, rules.Bills{}, err
 	}
 	r := s.money.rules
-	end := r.Period(0).Last
+	period := r.Period(0)
+	end := period.Last
 	page := model.RegularPage{
 		Currency: c.currency(r.Currency()), Last: end,
 		Coming: []model.RegularPayment{}, Later: []model.RegularPayment{}, Stopped: []model.RegularPayment{},
 	}
 	count := 0
-	for _, g := range rules.FindRegular(s.counted(), r.Today(), secret) {
+	var bills rules.Bills
+	inPaid := map[string]bool{} // two rhythms at one shop may both take a purchase
+	for _, g := range rules.FindRegularUntil(s.counted(), r.Today(), end, secret) {
 		pay := s.regularPayment(g, c, slices.Contains(left, g.ID))
 		amount := c.cents(g.Amount) // what it is, though a member is not shown it
+		for _, t := range g.Taken {
+			if t.Day >= period.First && t.Day <= end && !inPaid[t.ID] {
+				inPaid[t.ID] = true
+				bills.Paid += t.Amount
+			}
+		}
 		switch {
 		case g.Flag == model.RegularStopped:
 			page.Stopped = append(page.Stopped, pay)
 		case g.Next <= end:
-			n := 1
+			days := []model.Date{g.Next}
 			if g.Cadence == model.CadenceWeekly {
-				n = len(weekDays(g.Next, end))
+				days = weekDays(g.Next, end)
 			}
 			page.Coming = append(page.Coming, pay)
 			if !pay.LeftOut {
-				page.ComingSum += amount * model.Cents(n)
-				count += n
+				page.ComingSum += amount * model.Cents(len(days))
+				count += len(days)
+				for _, d := range days {
+					bills.Due = append(bills.Due, rules.Bill{On: d, Amount: g.Amount})
+				}
 			}
 		default:
 			page.Later = append(page.Later, pay)
@@ -65,13 +78,16 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 			}
 		}
 	}
-	if r.Period(0).Budget != nil {
-		left := c.cents(r.Now().BudgetLeft)
-		page.Left = &left
-		free := left - page.ComingSum
+	if s.inFigures() {
+		// The same figures the period answers with, so that the page's sum of them is this one.
+		now := c.balance(r.Now())
+		if period.Budget != nil {
+			page.Left = &now.BudgetLeft
+		}
+		free := now.BudgetLeft + now.Extra - page.ComingSum
 		page.Free = &free
 	}
-	return page, count, nil
+	return page, count, bills, nil
 }
 
 // weekDays are the days from first to last a week apart.
@@ -84,11 +100,12 @@ func weekDays(first, last model.Date) []model.Date {
 }
 
 // counted is the money out that counts as spending, from the tracking start on and whatever the look-back, so
-// that a payment is found regular from all of its history.
+// that a payment is found regular from all of its history. What the person excluded is there too, marked, as
+// money that was paid all the same.
 func (s *sight) counted() []rules.Purchase {
 	var out []rules.Purchase
 	for _, b := range s.money.rules.Spending() {
-		if b.Excluded || b.As != model.FlowSpending || b.Cost <= 0 || b.Kind == model.KindMove {
+		if b.Excluded && b.ExcludedBy != model.ExcludedPerson || b.As != model.FlowSpending || b.Cost <= 0 || b.Kind == model.KindMove {
 			continue
 		}
 		merchant := model.MerchantOf(b.Entry, s.ledger.Accounts)
@@ -101,7 +118,8 @@ func (s *sight) counted() []rules.Purchase {
 			name = custom
 		}
 		out = append(out, rules.Purchase{
-			Key: key, Name: name, Day: b.Day(), Amount: b.Cost, DirectDebit: b.Entry.Kind == model.EntryDebit,
+			ID: b.ID(), Key: key, Name: name, Day: b.Day(), Amount: b.Cost, DirectDebit: b.Entry.Kind == model.EntryDebit,
+			Excluded: b.Excluded,
 		})
 	}
 	return out

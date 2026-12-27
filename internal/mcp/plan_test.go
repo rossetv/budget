@@ -197,7 +197,7 @@ func TestAnotherCurrencyNeverMultipliesALinesAmount(t *testing.T) {
 		return plan.Lines[0]
 	}
 
-	for _, to := range []map[string]any{{"account": "saved"}, {"currency": "JPY"}, {"currency": "BHD"}} {
+	for _, to := range []map[string]any{{"account": "saved"}, {"currency": "JPY"}, {"currency": "BHD"}, {"currency": "GBP"}} {
 		to["id"] = id
 		var r refusal
 		_, failed := call(t, alex, "change_plan_line", to, &r)
@@ -206,9 +206,9 @@ func TestAnotherCurrencyNeverMultipliesALinesAmount(t *testing.T) {
 		}
 	}
 	var changed planChanged
-	call(t, alex, "change_plan_line", map[string]any{"id": id, "currency": "GBP"}, &changed)
-	if l := kept(); l.Amount != 1250 || l.Currency != "GBP" {
-		t.Errorf("as many decimals: %d %s", l.Amount, l.Currency)
+	call(t, alex, "change_plan_line", map[string]any{"id": id, "currency": "EUR"}, &changed)
+	if l := kept(); l.Amount != 1250 || l.Currency != "EUR" {
+		t.Errorf("the same currency: %d %s", l.Amount, l.Currency)
 	}
 	call(t, alex, "change_plan_line", map[string]any{"id": id, "account": "saved", "amount": "2000"}, &changed)
 	if l := kept(); l.Amount != 2000 || l.Currency != "JPY" {
@@ -292,5 +292,79 @@ func TestARepeatingPaymentAddedToThePlanIsNotOfferedAgain(t *testing.T) {
 	call(t, alex, "list_repeating_payments_for_plan", nil, &after)
 	if len(added.Lines) != 1 || added.Lines[0].Status != "paid" || len(after.Payments) != len(found.Payments)-1 {
 		t.Errorf("added %+v, offered %d then %d", added.Lines, len(found.Payments), len(after.Payments))
+	}
+}
+
+func TestThePlanSaysAPastOneOffIsStillUnpaid(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
+		map[string]any{"name": "Sofa", "amount": "70.00", "every": "once", "start": "2027-02-01", "by_hand": true}}}, &added)
+
+	var plan planAnswer
+	said, _ := call(t, alex, "get_plan", nil, &plan)
+	sofa := lineNamed(t, plan, "Sofa")
+	if len(sofa.LateBefore) != 1 || sofa.LateBefore[0].Due != "2027-02-28" || sofa.LateBefore[0].State != "late" {
+		t.Fatalf("got %+v", sofa)
+	}
+	if !strings.Contains(said, "1 line has an earlier time not shown as paid") {
+		t.Errorf("said %q", said)
+	}
+	if sofa.AmountNow == nil || sofa.AmountNow.Amount != "70.00" || sofa.AmountNow.Currency != "EUR" {
+		t.Errorf("in this person's currency: %+v", sofa.AmountNow)
+	}
+
+	call(t, alex, "tick_plan_line", map[string]any{"id": sofa.ID, "due": "2027-02-28", "mark": "paid"}, &struct{}{})
+	var after planAnswer
+	call(t, alex, "get_plan", nil, &after)
+	if got := lineNamed(t, after, "Sofa"); got.TickedBefore == nil || got.TickedBefore.Due != "2027-02-28" || got.TickedBefore.State != "paid" {
+		t.Errorf("ticked: %+v", got)
+	}
+}
+
+func TestThePlanSaysATimeMayBePaidByAPaymentOfAPayeeNotYetKnown(t *testing.T) {
+	t.Parallel()
+	paid := bought("2027-05-02", "", 5800)
+	paid.Kind, paid.Card, paid.Creditor = model.EntryTransfer, model.Card{}, model.Party{Name: "Northwind"}
+	h := newHome(t, paid)
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
+		monthly("Broadband", "52.00", 2, map[string]any{"account": "main", "varies": true})}}, &added)
+
+	var plan planAnswer
+	said, _ := call(t, alex, "get_plan", nil, &plan)
+	got := lineNamed(t, plan, "Broadband").Times[0]
+	if got.State != "due" || got.Maybe == nil || got.Maybe.Amount.String() != "EUR 58.00" || got.Maybe.Untrusted.Name != "Northwind" || got.Maybe.Day != "2027-05-02" {
+		t.Fatalf("got %+v %+v", got, got.Maybe)
+	}
+	if !strings.Contains(said, "1 time may be paid") {
+		t.Errorf("said %q", said)
+	}
+	// The id is the one tick_plan_line takes.
+	var changed struct{}
+	if _, failed := call(t, alex, "tick_plan_line", map[string]any{"id": added.Lines[0].ID, "due": "2027-05-02", "mark": "paid", "payment": got.Maybe.Payment}, &changed); failed {
+		t.Error("the payment was refused")
+	}
+}
+
+func TestThePlanSaysWhatOfLastMonthWasTickedByHand(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	now := h.now
+	h.store.SetClock(func() time.Time { return h.now })
+	alex := h.claude("alex@example.com")
+	var added planAdded
+	h.now = now.AddDate(0, -2, 0)
+	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{monthly("Lessons", "30.00", 28, map[string]any{"by_hand": true})}}, &added)
+	h.now = now
+	call(t, alex, "tick_plan_line", map[string]any{"id": added.Lines[0].ID, "due": "2027-04-28", "mark": "paid"}, &struct{}{})
+	var plan planAnswer
+	call(t, alex, "get_plan", nil, &plan)
+	if got := lineNamed(t, plan, "Lessons").DoneBefore; len(got) != 1 || got[0].Due != "2027-04-28" || got[0].State != "paid" {
+		t.Errorf("got %+v", got)
 	}
 }

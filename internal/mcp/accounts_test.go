@@ -303,3 +303,18 @@ func TestAnAccountsFreshBalanceIsNotSaidToBeOldBecauseItsTransactionsAre(t *test
 		t.Errorf("said %q", said)
 	}
 }
+
+func TestAStatementCutByALookBackSaysFromWhen(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	var out entriesAnswer
+	said, _ := call(t, h.claude("sam@example.com"), "list_account_transactions", map[string]any{"account": "main"}, &out)
+	if out.Since == "" || !strings.Contains(said, "from "+string(out.Since)) {
+		t.Errorf("Sam is told since %q: %q", out.Since, said)
+	}
+	var own entriesAnswer
+	call(t, h.claude("alex@example.com"), "list_account_transactions", map[string]any{"account": "main"}, &own)
+	if own.Since != "" {
+		t.Errorf("the owner is told since %q", own.Since)
+	}
+}

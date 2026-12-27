@@ -1,5 +1,6 @@
 {
   "state": "loading",
+  "unticked": false,
   "banks": [
     "Example Bank"
   ],

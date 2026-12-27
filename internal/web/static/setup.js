@@ -14,6 +14,28 @@
   const admin = () => house().people.find((person) => person.admin);
   const budget = () => house().budget;
   const reread = async () => (setup = await api('GET', '/api/setup'));
+  // A save that worked is never called unsaved: where only the reading after it fails, it says that nothing loaded.
+  const fresh = () =>
+    reread().then(
+      () => true,
+      (failure) => (didNotLoad(failure), false),
+    );
+
+  // Ticks not yet saved are kept, ids alone, for the trip to another bank and back.
+  const TICKS = 'setup-ticks';
+  const keptTicks = () => {
+    try {
+      return JSON.parse(sessionStorage.getItem(TICKS));
+    } catch {
+      return null;
+    }
+  };
+  const keepTicks = (ids) => {
+    try {
+      if (ids) sessionStorage.setItem(TICKS, JSON.stringify(ids));
+      else sessionStorage.removeItem(TICKS);
+    } catch {}
+  };
 
   // ---- words
 
@@ -73,6 +95,7 @@
     settle?.();
     const old = current;
     current = el;
+    follow();
     el.tabIndex = -1;
     tint(el);
     if (!old || !old.isConnected) {
@@ -166,6 +189,29 @@
     $('.backto', current).click();
   });
 
+  // ---- the browser's own Back, which does what the arrow at the top does
+
+  // One entry is kept ahead of the first while the step has a way back, and used again: a browser may pass over
+  // an entry added without a tap.
+  let isAhead = !!history.state?.back;
+  let isGoing = false;
+  function follow() {
+    const has = !!$('.backto', current);
+    if (isGoing || has === !!history.state?.back) return;
+    if (has && !isAhead) return history.pushState({ back: true }, '');
+    isGoing = isAhead = true;
+    if (has) history.forward();
+    else history.back();
+  }
+  addEventListener('popstate', () => {
+    if (isGoing) isGoing = false;
+    else if (!history.state?.back) {
+      isAhead = true;
+      if (current) $('.backto', current)?.click();
+    }
+    if (current) follow();
+  });
+
   // ---- the parts of a step
 
   // A form someone has typed in keeps the page from reloading when the sign-in runs out, so nothing is lost.
@@ -193,9 +239,39 @@
       ]),
     );
   }
-  // A page about one thing, over a step.
-  const page = (back, heading, ...parts) =>
-    h('.screen.step.page', h('.in', h('.lead', backButton(back, 'Back')), h('h1', heading), ...parts));
+  // A page about one thing, over a step. Leaving it with changes not saved asks first.
+  function page(back, heading, ...parts) {
+    const question = h('.note.sure', { hidden: true });
+    const keep = () => {
+      question.hidden = true;
+      $('input', el).focus();
+    };
+    const discard = () => {
+      delete $('form', el).dataset.changed;
+      back();
+    };
+    function leave() {
+      if (!$('form[data-changed]', el)) return back();
+      if (!question.hidden) return keep();
+      // A message still up would lie over the question's answers.
+      toastBox.classList.remove('on');
+      question.hidden = false;
+      question.replaceChildren(
+        h('b', 'Discard your changes?'),
+        h(
+          '.pair',
+          h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep editing')),
+          h('button.btn.danger', { type: 'button', onclick: discard }, h('span', 'Discard changes')),
+        ),
+      );
+      $('.btn', question).focus();
+    }
+    const el = h(
+      '.screen.step.page',
+      h('.in', h('.lead', backButton(leave, 'Back')), question, h('h1', heading), ...parts),
+    );
+    return el;
+  }
 
   const go = (text, attributes = {}) =>
     h('button.btn.main.wide', { type: 'submit', ...attributes }, h('span', text), icons.tick());
@@ -278,8 +354,11 @@
       tell(line);
       draw();
     });
-    // The box that shows the caret is always the next one.
-    const toEnd = () => input.setSelectionRange(input.value.length, input.value.length);
+    // The box that shows the caret is always the next one. All of it selected is left to be typed or pasted over.
+    const toEnd = () => {
+      const all = input.value && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+      if (!all) input.setSelectionRange(input.value.length, input.value.length);
+    };
     for (const event of ['focus', 'blur', 'click', 'keyup', 'select']) {
       input.addEventListener(event, () => {
         if (event !== 'blur') toEnd();
@@ -295,7 +374,13 @@
           await api('POST', '/api/setup/claim', { code: input.value });
           saved(e.target);
         } catch (failure) {
+          // Another tab got there first: go on from where setup now stands, if this person may see it.
+          if (failure.code === 'claimed' && (await reread().then(() => setup.step !== 'claim', () => false))) {
+            saved(e.target);
+            return route();
+          }
           tell(line, failure);
+          if (failure.code === 'wrong-code') input.value = '';
           if (['code-locked', 'claimed'].includes(failure.code)) input.disabled = true;
           row.classList.add('bad');
           shake(row);
@@ -305,8 +390,8 @@
         button.classList.add('done');
         art.classList.add('open');
         input.disabled = true;
-        await Promise.all([reread(), wait(calm() ? 0 : 900)]);
-        route();
+        const [read] = await Promise.all([fresh(), wait(calm() ? 0 : 900)]);
+        if (read) route();
       });
       draw();
     }
@@ -349,11 +434,10 @@
         try {
           await api('POST', '/api/setup/admin', { name: typed });
           saved(form);
-          await reread();
         } catch (failure) {
           return explain(failure, form);
         }
-        show(peopleStep());
+        if (await fresh()) show(peopleStep());
       });
     }
 
@@ -400,10 +484,11 @@
     return `Can look back ${(seen ? seen[1] : value).toLowerCase()}`;
   }
 
+  let listing = null; // the list of people drawn last
   function peopleStep() {
     const others = house().people.filter((person) => !person.admin);
     const me = admin();
-    return step(
+    return (listing = step(
       2,
       {
         back: () => show(adminStep(), -1),
@@ -430,16 +515,67 @@
         ),
       ),
       h('button.btn.main.wide', { type: 'button', onclick: () => show(bankStep()) }, h('span', 'Continue')),
+    ));
+  }
+
+  // The name of the member who holds a card, if it is not the person with this id who does.
+  function holderOf(card, id) {
+    const way = house().ways.find((one) => one.kind === 'card' && one.last4 === card && one.person !== id);
+    const holder = way && house().people.find((one) => one.id === way.person);
+    return holder && !holder.admin ? holder.name : '';
+  }
+
+  // A card another member holds is asked about first, in the form, as what it paid for goes with it.
+  function askToMove(form, card, from, to, yes) {
+    const button = $('button.btn.main.wide', form);
+    // Already up.
+    if (button.hidden) return;
+    const shut = () => {
+      asked.remove();
+      button.hidden = false;
+    };
+    const asked = h(
+      '.note.sure',
+      h('b', `Move ${card} to ${to}?`),
+      ' Its purchases move too.',
+      h(
+        '.pair',
+        h('button.btn', { type: 'button', onclick: shut }, h('span', `Keep it ${from}’s`)),
+        h('button.btn.main', { type: 'button', onclick: () => (shut(), yes()) }, h('span', 'Move it')),
+      ),
     );
+    button.hidden = true;
+    button.before(asked);
+    $('.btn.main', asked).focus();
+    form.addEventListener('input', shut, { once: true });
   }
 
   function addPerson() {
+    let agreed = '';
     const form = personForm(async (person) => {
-      await api('POST', '/api/people', person);
-      await reread();
+      const ask = (holder) => {
+        askToMove(form, person.last4, holder, person.name, () => {
+          agreed = person.last4;
+          form.requestSubmit();
+        });
+        throw Object.assign(new Error(), { quiet: true });
+      };
+      const move = agreed !== '' && agreed === person.last4;
+      const holder = !move && holderOf(person.last4, 0);
+      if (holder) ask(holder);
+      try {
+        await api('POST', '/api/people', { ...person, ...(move && { move }) });
+      } catch (failure) {
+        if (failure.code !== 'card-taken') throw failure;
+        ask(failure.problem.holder);
+      }
+      saved(form);
       toast(`${person.name} added. Allow their address in Cloudflare Access too.`, true);
+      if (!(await fresh())) return;
       await wait(calm() ? 0 : 700);
       if (current === screen) show(peopleStep(), -1);
+      // Left already, for a list drawn before this person was read.
+      else if (current === listing) show(peopleStep(), 0);
     }, budget().every);
     $('input', form).dataset.first = '';
     if (!known()) $('option[value=period]', form).textContent = CURRENT.only;
@@ -469,7 +605,7 @@
       leave.hidden = true;
       sure.replaceChildren(
         h('b', `Remove ${person.name}?`),
-        ' They can no longer open the budget, and the cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
+        ' The cards given to them become yours. Their plan and the things they kept by hand are deleted. Any account of theirs comes back to you: one that counts stays as it is, and the others lose the notes, receipts and categories on their transactions.',
         h(
           '.pair',
           h('button.btn', { type: 'button', onclick: keep }, h('span', 'Keep')),
@@ -487,17 +623,19 @@
       await busy(e.currentTarget, async () => {
         try {
           await api('DELETE', `/api/people/${person.id}`);
-          await reread();
         } catch (failure) {
           return toast(`Not removed. ${say(failure)}`);
         }
-        show(peopleStep(), -1);
+        if (await fresh()) show(peopleStep(), -1);
       });
     }
 
+    let agreed = '';
     async function send(e) {
       e.preventDefault();
       const form = e.currentTarget;
+      // Its question is already up.
+      if (button.hidden) return;
       const change = {
         name: name.value.trim(),
         email: email.value.trim(),
@@ -512,15 +650,29 @@
       if (card !== owned && card) pays.push({ kind: 'card', last4: card, person: person.id });
       if (card !== owned && owned) pays.push({ kind: 'card', last4: owned, person: admin().id });
       if (pays.length) change.pays = pays;
+      const ask = (holder) =>
+        askToMove(form, card, holder, change.name, () => {
+          agreed = card;
+          form.requestSubmit();
+        });
+      const taken = card !== owned && holderOf(card, person.id);
+      if (taken && agreed !== card) return ask(taken);
+      if (card && agreed === card) change.move = true;
       await busy(button, async () => {
         try {
-          await api('PATCH', `/api/people/${person.id}`, change);
+          const send = () => api('PATCH', `/api/people/${person.id}`, change);
+          await send().catch((failure) => {
+            // The card they had has been moved since, so there is nothing of theirs to give back.
+            if (failure.code !== 'card-taken' || failure.problem.last4 === card) throw failure;
+            change.pays = pays.filter((pay) => pay.last4 === card);
+            return send();
+          });
           saved(form);
-          await reread();
         } catch (failure) {
-          return explain(failure, form);
+          return failure.code === 'card-taken' ? ask(failure.problem.holder) : explain(failure, form);
         }
         button.classList.add('done');
+        if (!(await fresh())) return;
         await wait(calm() ? 0 : 600);
         if (current === screen) show(peopleStep(), -1);
       });
@@ -567,7 +719,7 @@
     const label = h('span', 'Choose a bank');
     const button = h('button.btn.main.wide', { type: 'submit', disabled: true }, label, icons.tick());
     const line = problem();
-    let chosen = setup.bank.name;
+    let chosen = another ? '' : setup.bank.name;
     let where = '';
 
     function filter() {
@@ -664,7 +816,7 @@
 
     load(setup.bank.country || '');
     return step(
-      another ? 4 : 3,
+      3,
       {
         back: another ? () => show(accountsStep(), -1) : () => show(peopleStep(), -1),
         heading: another ? 'Connect another bank' : 'Where is the account?',
@@ -676,8 +828,7 @@
         h('.field.tall', h('b', 'Country'), countries),
         h('.field.tall.bank', h('b', 'Bank'), h('label.find', find, search()), list, empty),
       ),
-      line,
-      button,
+      h('.stay', line, button),
     );
   }
 
@@ -714,6 +865,8 @@
     const rows = [];
     const sure = h('.note.sure', { hidden: true });
     let agreed = false;
+    const kept = keptTicks();
+    const ticks = () => rows.filter((row) => row.input.checked).map((row) => row.account.id);
     // Every account is still private here, so with anyone else in the household ticking one shares it.
     const toShare = () =>
       house().people.length > 1 ? rows.filter((row) => row.input.checked && !row.account.counts && !row.account.owner) : [];
@@ -758,8 +911,8 @@
             const input = h('input', {
               type: 'checkbox',
               value: account.id,
-              checked: account.counts,
-              onchange: update,
+              checked: kept && usable(account) ? kept.includes(account.id) : account.counts,
+              onchange: () => (keepTicks(ticks()), update()),
             });
             const hint = h('span.hint', base);
             rows.push({ account, input, hint, base });
@@ -777,7 +930,7 @@
 
     async function send(e) {
       e.preventDefault();
-      const ticked = rows.filter((row) => row.input.checked).map((row) => row.account.id);
+      const ticked = ticks();
       const was = rows.filter((row) => row.account.counts).map((row) => row.account.id);
       const share = toShare();
       if (share.length && !agreed) return ask(e.target, share);
@@ -785,14 +938,15 @@
         try {
           await api('PUT', '/api/accounts', { accounts: ticked, confirm: share.map((row) => row.account.id), was });
           saved(e.target);
-          await reread();
+          keepTicks(null);
         } catch (failure) {
           if (failure.code !== 'changed') return tell(line, failure);
           saved(e.target);
+          keepTicks(null);
           await reread().catch(() => {});
           return show(accountsStep(failure), 0);
         }
-        show(next());
+        if (await fresh()) show(next());
       });
     }
 
@@ -828,7 +982,7 @@
         banks,
         h(
           'button.row.add',
-          { type: 'button', onclick: () => show(bankStep(true)) },
+          { type: 'button', onclick: () => (keepTicks(ticks()), show(bankStep(true))) },
           h('span.av.plus', { 'aria-hidden': 'true' }, icons.plus()),
           h('.t', h('b', 'Connect another bank')),
         ),
@@ -894,11 +1048,10 @@
         try {
           await api('PUT', '/api/tracking', { from });
           saved(e.target);
-          await reread();
         } catch (failure) {
           return tell(line, failure);
         }
-        show(budgetStep());
+        if (await fresh()) show(budgetStep());
       });
     }
 
@@ -987,25 +1140,26 @@
     const use = (one) => finish(button, { matched: true, pick: one.choice ? '' : one.id }, line);
     const button = h('button.btn.main.wide', { type: 'submit' }, h('span', 'Use this'), icons.tick());
 
-    if (transfers.length === 1 && choice) {
+    if (transfers.length === 1) {
+      const [only] = transfers;
       return step(
         6,
         {
           back,
           heading: 'Is this your budget?',
           intro: 'It arrives regularly.',
-          form: (e) => (e.preventDefault(), use(choice)),
+          form: (e) => (e.preventDefault(), use(only)),
         },
         h(
           '.grow',
           h(
             '.found',
-            h('b', wholeCash(choice.amount, budget().currency)),
-            h('span', rhythm(choice) + (choice.from ? `, from ${choice.from}` : '')),
-            choice.last &&
+            h('b', wholeCash(only.amount, budget().currency)),
+            h('span', rhythm(only) + (only.from ? `, from ${only.from}` : '')),
+            only.last &&
               h(
                 'small',
-                `Last arrived on ${day(choice.last, { weekday: 'long', day: 'numeric', month: 'long' })}`,
+                `Last arrived on ${day(only.last, { weekday: 'long', day: 'numeric', month: 'long' })}`,
               ),
           ),
           h('p.hint.after', 'If its amount changes, the budget follows.'),
@@ -1152,16 +1306,16 @@
     function send(e) {
       e.preventDefault();
       const wanted = change();
-      if (!wanted.amount) {
+      // The server takes at most 1000000000000 of the smallest unit; far longer is past what can be read at all.
+      const digits = amount.value.replace(/[\s'’.,]/g, '');
+      const large = wanted.amount > 1e12 || (!wanted.amount && /^\D*\d{13,}\D*$/.test(digits));
+      if (large || !wanted.amount) {
         const holder = amount.closest('.field');
         $('.wrong', holder)?.remove();
-        holder.append(
-          h(
-            'small.wrong',
-            { role: 'alert' },
-            `Enter an amount above zero, such as ${wholeCash(150 * unit, currency)}.`,
-          ),
-        );
+        const why = large
+          ? 'That amount is too large.'
+          : `Enter an amount above zero, such as ${wholeCash(150 * unit, currency)}.`;
+        holder.append(h('small.wrong', { role: 'alert' }, why));
         return shake(amount);
       }
       finish(button, wanted, line);
@@ -1236,7 +1390,7 @@
     const result = address.searchParams.get('connect');
     if (!result) return '';
     address.searchParams.delete('connect');
-    history.replaceState(null, '', address);
+    history.replaceState(history.state, '', address);
     if (result === 'cancelled') toast('Not approved. Nothing has changed.');
     else if (result === 'failed') toast('The approval didn’t go through. Try again.');
     else if (result === 'no-account')
@@ -1252,9 +1406,22 @@
     if (now === 'people') return show(peopleStep());
     if (now === 'bank') return show(bankStep());
     const joined = ['done', 'added'].includes(result);
-    const open = () => show(now === 'accounts' || result === 'added' ? accountsStep() : next());
+    // Ticks still kept mean the accounts were left unsaved, on the way to another bank.
+    const open = () => show(now === 'accounts' || result === 'added' || keptTicks() ? accountsStep() : next());
     if (joined) return connected(setup.bank.name, open);
     open();
+  }
+
+  function didNotLoad(failure) {
+    const again = h('button.btn.white.wide', { type: 'button', onclick: start }, h('span', 'Try again'));
+    show(
+      h(
+        '.screen.brand',
+        sky(),
+        h('.full', h('.art', link()), h('h1', 'This didn’t load'), h('p', say(failure)), again),
+      ),
+      0,
+    );
   }
 
   async function start() {
@@ -1262,15 +1429,7 @@
     try {
       await reread();
     } catch (failure) {
-      const again = h('button.btn.white.wide', { type: 'button', onclick: start }, h('span', 'Try again'));
-      return show(
-        h(
-          '.screen.brand',
-          sky(),
-          h('.full', h('.art', link()), h('h1', 'This didn’t load'), h('p', say(failure)), again),
-        ),
-        0,
-      );
+      return didNotLoad(failure);
     }
     route(result);
   }

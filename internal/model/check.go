@@ -27,14 +27,51 @@ func (e *FieldError) Error() string { return e.Field + ": " + e.Message }
 
 func bad(field, message string) error { return &FieldError{Field: field, Message: message} }
 
+// Seen says whether a character shows by itself.
+func Seen(r rune) bool {
+	// The Hangul fillers count as letters, and the blank braille pattern as a symbol; all show as nothing.
+	return unicode.IsGraphic(r) && !unicode.IsSpace(r) && r != '\u2800' && !unicode.Is(unicode.Mn, r) && !unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+}
+
+// written holds the format characters that text is written with: the joiners of emoji and some scripts, the
+// Arabic end of verse, the marks that order right-to-left text, and the tags some flags are spelt in.
+var written = &unicode.RangeTable{
+	R16: []unicode.Range16{{Lo: 0x06dd, Hi: 0x06dd, Stride: 1}, {Lo: 0x200c, Hi: 0x200f, Stride: 1}},
+	R32: []unicode.Range32{{Lo: 0xe0020, Hi: 0xe007f, Stride: 1}},
+}
+
+// Unformatted leaves out the control and format characters, which can turn around or garble the text beside them.
+func Unformatted(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && !unicode.Is(written, r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// Undirected leaves out the overrides, embeddings and isolates, which turn the words around a name backwards.
+// Text that is not UTF-8 is given as it came, for the caller to refuse.
+func Undirected(text string) string {
+	if !utf8.ValidString(text) {
+		return text
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // CheckName gives the name without spaces around it, or says that it is not 1 to 30 characters of text.
 func CheckName(name string) (string, error) {
-	name = strings.TrimSpace(name)
+	name = strings.TrimSpace(Undirected(name))
 	n := utf8.RuneCountInString(name)
-	if utf8.ValidString(name) && n >= 1 && n <= MaxName && !strings.ContainsFunc(name, unicode.IsControl) {
+	if utf8.ValidString(name) && n >= 1 && n <= MaxName && !strings.ContainsFunc(name, unicode.IsControl) && strings.ContainsFunc(name, Seen) {
 		return name, nil
 	}
-	return name, bad("name", "must be 1 to 30 characters, with no control characters")
+	return name, bad("name", "must be 1 to 30 characters, at least one of them visible, with no control characters")
 }
 
 // CheckCategory checks a category's name and icon, and gives the name trimmed.
@@ -136,9 +173,12 @@ func CheckPurchaseCategory(id *int64) error {
 // MaxNote is the most characters a purchase's note may hold.
 const MaxNote = 200
 
-// NoteLine puts a note on one line, trimmed, as it is kept.
-func NoteLine(text string) string {
-	return strings.TrimSpace(strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }), " "))
+// NoteLine is a note as it is kept: on one line, trimmed, without control and format characters.
+func NoteLine(text string) string { return strings.TrimSpace(Unformatted(oneLine(text))) }
+
+func oneLine(text string) string {
+	lines := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\t\n\v\f\r\u0085\u2028\u2029", r) })
+	return strings.TrimSpace(strings.Join(lines, " "))
 }
 
 // CheckNote checks a purchase's note and gives it on one line, trimmed; empty removes it.
@@ -146,9 +186,10 @@ func CheckNote(in *string) (string, error) {
 	if in == nil {
 		return "", bad("note", "is required")
 	}
-	note := NoteLine(*in)
+	note := oneLine(*in)
+	// Counted as sent, so that what is dropped makes no room.
 	if utf8.RuneCountInString(note) > MaxNote {
 		return "", bad("note", "is too long")
 	}
-	return note, nil
+	return strings.TrimSpace(Unformatted(note)), nil
 }

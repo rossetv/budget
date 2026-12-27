@@ -342,7 +342,7 @@ func TestSessionKeepsAccountsApartByTheirOwnHash(t *testing.T) {
 	if m.IBAN != "IE29AIBK93115212345678" || p.IBAN != "" || m.Holder != "Alex Robin Sample" || p.Currency != "EUR" {
 		t.Fatalf("accounts %+v %+v", m, p)
 	}
-	if m.Name != "Current, EUR, ending 5678" || p.Name != "Savings, EUR, ending d377" {
+	if m.Name != "Current, EUR, ending 5678" || p.Name != "Savings, EUR" {
 		t.Fatalf("labels %q %q", m.Name, p.Name)
 	}
 	if m.Kind != model.AccountCurrent || p.Kind != model.AccountSavings || m.OtherID != "" ||
@@ -687,6 +687,7 @@ func TestBalanceIsTheAvailableOne(t *testing.T) {
 		"interim wins":                 {balances([2]string{"CLBD", "1.00"}, [2]string{"FWAV", "2.00"}, [2]string{"ITAV", "-3.50"}), model.Balance{Amount: -350}, false},
 		"closing available":            {balances([2]string{"OPBD", "1.00"}, [2]string{"CLAV", "4.25"}), model.Balance{Amount: 425}, false},
 		"else the booked one":          {balances([2]string{"XPCD", "2.00"}, [2]string{"CLBD", "1.00"}), model.Balance{Amount: 100, Booked: true}, false},
+		"expected is not booked":       {balances([2]string{"OPBD", "1.00"}, [2]string{"XPCD", "2.00"}), model.Balance{Amount: 200}, false},
 		"interim booked before none":   {balances([2]string{"INFO", "9.00"}, [2]string{"ITBD", "3.00"}), model.Balance{Amount: 300, Booked: true}, false},
 		"only information is an error": {balances([2]string{"INFO", "1.00"}, [2]string{"OTHR", "2.00"}), model.Balance{}, true},
 		"empty is an error":            {balances(), model.Balance{}, true},

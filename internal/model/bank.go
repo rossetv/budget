@@ -4,6 +4,7 @@ package model
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -185,6 +186,21 @@ type Account struct {
 
 // Number is what other accounts' entries name this one by.
 func (a Account) Number() string { return Party{IBAN: a.IBAN, OtherID: a.OtherID}.Number() }
+
+// Tail is the last four characters of the number, whatever kind of number it is.
+func (a Account) Tail() string {
+	n := strings.Join(strings.Fields(a.Number()), "")
+	return n[max(0, len(n)-4):]
+}
+
+// Ending is the tail of an IBAN or of a card or account number, and empty for a bank's own id, which nobody
+// knows an account by. It is all of a number that may be shown.
+func (a Account) Ending() string {
+	if a.IBAN == "" && strings.Trim(a.OtherID, "0123456789Xx*- ") != "" {
+		return ""
+	}
+	return a.Tail()
+}
 
 // InFigures is false as well for an account ticked a moment ago, whose balance is not known yet.
 func (a Account) InFigures() bool {

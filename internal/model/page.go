@@ -17,6 +17,7 @@ const (
 // PeriodPage answers GET /api/period and POST /api/refresh.
 type PeriodPage struct {
 	State    PageState `json:"state"`
+	Unticked bool      `json:"unticked"` // new only because no account is ticked yet: a bank is connected
 	Banks    []string  `json:"banks"`    // of the accounts that count; while new, the connected banks
 	Accounts []string  `json:"accounts"` // the names of those that count
 	Missing  []string  `json:"missing"`  // those of them not in the figures: not read since they were ticked, or read without a balance
@@ -117,7 +118,7 @@ type PeriodSum struct {
 	Saving Cents `json:"saving,omitempty"`
 }
 
-// Now is the state of the balance. BudgetLeft, Extra and Saved always add up to Balance.
+// Now is the state of the balance. BudgetLeft, Extra, Saved and Pending always add up to Balance.
 type Now struct {
 	Balance    Cents `json:"balance"` // of all the accounts in the figures
 	Booked     bool  `json:"booked"`  // a bank gives only the booked balance
@@ -128,6 +129,9 @@ type Now struct {
 	Expected *Expected `json:"expected,omitempty"`
 	// Saved is the money marked for goals.
 	Saved Cents `json:"saved,omitempty"`
+	// Pending is spending still pending at the banks that give only a booked balance, which has not yet taken it
+	// off: it is in Balance and not to spend.
+	Pending Cents `json:"pending,omitempty"`
 	// NextBudget is what can be spent of the next period's budget, only while goals make it differ from this one's.
 	NextBudget *Cents `json:"nextBudget,omitempty"`
 	// GoalsWaiting says that a leftover or a goal Extra could pay for waits. It depends on who is looking.
@@ -287,6 +291,8 @@ type Settings struct {
 	// Budgets are the budgets over time; Budget above describes the one in use, with the transfers to choose from.
 	Budgets    BudgetList `json:"budgets"`
 	Categories []Category `json:"categories"`
+	// Rate is as Profile.Rate, for the budgets, whose amounts stay in the account's currency. Setup has none.
+	Rate *RateLine `json:"rate"`
 }
 
 // BudgetPhase says where a budget stands against today.
@@ -426,6 +432,7 @@ type NewPerson struct {
 	Email    string   `json:"email"`
 	LookBack LookBack `json:"lookBack"`
 	Last4    string   `json:"last4"` // a card to give them, or empty
+	Move     bool     `json:"move"`  // take Last4 from the member who holds it
 }
 
 // PersonChange leaves alone what is missing.
@@ -436,6 +443,7 @@ type PersonChange struct {
 	Currency *string    `json:"currency"` // "" goes back to the account's currency; a member may change only their own
 	TimeZone *string    `json:"timeZone"` // "" follows the device's time zone; a member may change only their own
 	Pays     []WayOwner `json:"pays"`     // only the ways that change hands
+	Move     bool       `json:"move"`     // take the cards in Pays from the members who hold them
 }
 
 // WayOwner gives a way of paying to a person. A card that was never used can be given too.
@@ -545,6 +553,7 @@ const (
 	ProblemAdminFixed   ProblemCode = "admin-fixed"   // 409, removing the admin or changing their address
 	ProblemClaimed      ProblemCode = "claimed"       // 409
 	ProblemEmailTaken   ProblemCode = "email-taken"   // 409
+	ProblemCardTaken    ProblemCode = "card-taken"    // 409, a CardTakenProblem
 	ProblemNoneCounts   ProblemCode = "none-counts"   // 409, no account ticked
 	ProblemCurrencies   ProblemCode = "currencies"    // 409, the accounts ticked are not all in one currency
 	ProblemUnusable     ProblemCode = "unusable"      // 409, an account ticked anew cannot be read
@@ -567,6 +576,13 @@ const (
 type Problem struct {
 	Code  ProblemCode `json:"code"`
 	Field string      `json:"field"` // the JSON name of the field at fault, or empty
+}
+
+// CardTakenProblem is the Problem of a card that another member holds.
+type CardTakenProblem struct {
+	Problem
+	Holder string `json:"holder"` // the member's name
+	Last4  string `json:"last4"`
 }
 
 // ShortSaleProblem is the Problem of a change that leaves a sale without the units it sold.

@@ -45,7 +45,7 @@ func (v *View) Accounts(ctx context.Context, p model.Person) (model.AccountsPage
 	}
 	for _, a := range seen {
 		if leftByRenewal(a) {
-			name, _ := s.called(a.Account, shortName(a.Account))
+			name, _ := s.called(a.Account, s.short(a.Account))
 			page.LeftOut = append(page.LeftOut, model.LeftOut{ID: a.Hash, Name: name, Why: model.WhyGone})
 			continue
 		}
@@ -87,6 +87,12 @@ func (v *View) Account(ctx context.Context, p model.Person, id string) (model.Ac
 	page := model.AccountPage{AccountRow: row, WorthIn: in}
 	if row.Mine {
 		page.People = faces(s.people)
+		// An account passes between the admin and a member only.
+		for _, other := range s.people {
+			if other.Admin != s.me.Admin {
+				page.GiveTo = append(page.GiveTo, face(other))
+			}
+		}
 	}
 	return page, nil
 }
@@ -106,6 +112,11 @@ func (v *View) accountSight(ctx context.Context, p model.Person) (*sight, []seen
 	if err != nil {
 		return nil, nil, nil, model.Currency{}, err
 	}
+	return s, seen, stored, s.totalsCurrency(seen, stored), nil
+}
+
+// totalsCurrency is the currency of the totals and of every worth, "" when there is none to add in.
+func (s *sight) totalsCurrency(seen []seenAccount, stored []model.Asset) model.Currency {
 	// With no currency chosen and no shared budget, the accounts that could be in the total have a say too.
 	all := slices.Clone(stored)
 	for _, a := range seen {
@@ -113,7 +124,7 @@ func (v *View) accountSight(ctx context.Context, p model.Person) (*sight, []seen
 			all = append(all, model.Asset{AssetInput: model.AssetInput{Currency: a.Currency}})
 		}
 	}
-	return s, seen, stored, s.assetCurrency(all), nil
+	return s.assetCurrency(all)
 }
 
 // leftByRenewal says that a bank's renewal left the account out, so that it is read no more. As in Settings,
@@ -151,8 +162,8 @@ func shortName(a model.Account) string {
 			parts = parts[:n-1]
 		}
 	}
-	number := strings.Join(strings.Fields(a.Number()), "")
-	cut(func(part string) bool { return len(number) >= 4 && part == "ending "+number[len(number)-4:] })
+	tail := a.Tail()
+	cut(func(part string) bool { return len(tail) == 4 && part == "ending "+tail })
 	cut(func(part string) bool { return part == a.Currency })
 	// A type word on its own is the name.
 	cut(func(part string) bool { return len(parts) > 1 && slices.Contains(typeWords[a.Kind], part) })
@@ -160,8 +171,7 @@ func shortName(a model.Account) string {
 }
 
 func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency) (model.AccountRow, error) {
-	number := a.Number()
-	name, look := s.called(a.Account, shortName(a.Account))
+	name, look := s.called(a.Account, s.short(a.Account))
 	read := cmp.Or(a.ShownRead, a.LastRead)
 	// The balance may have been read without the entries. Their time is shown until the balance is itself old.
 	without := a.ShownRead.After(a.LastRead) && s.at.Sub(a.ShownRead) <= oldBalance
@@ -169,7 +179,7 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		read = a.LastRead
 	}
 	row := model.AccountRow{
-		ID: a.Hash, Name: name, AccountLook: look, Bank: a.Approval.Bank.Name, Ending: number[max(0, len(number)-numberEnding):],
+		ID: a.Hash, Name: name, AccountLook: look, Bank: a.Approval.Bank.Name, Ending: a.Ending(),
 		Kind: accountKind(a.Account), Currency: a.Currency, Counts: a.Counts, Mine: a.Mine, Owner: a.Owner,
 		Read: s.updated(read),
 	}
@@ -192,6 +202,7 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		balance := a.Shown.Amount
 		row.Balance = &balance
 	}
+	never := a.ShownRead.IsZero() && a.LastRead.IsZero()
 	left := func(why string) (model.AccountRow, error) {
 		row.Why = &why
 		return row, nil
@@ -216,6 +227,8 @@ func (s *sight) accountRow(ctx context.Context, a seenAccount, in model.Currency
 		return uncounted(model.WhyLoan)
 	case a.Currency == "" || in.Code == "":
 		return left(model.WhyCurrencies)
+	case never:
+		return left(model.WhyNotRead)
 	case !known:
 		return left(model.WhyNoBalance)
 	}
@@ -292,14 +305,38 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		n = end
 	}
 	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
+	// Said whether or not anything is older, so that it tells nothing of what is hidden.
+	if !account.Mine && s.money.since != "" {
+		out.Since = account.Since
+	}
+	stored, err := v.store.Assets(ctx, s.me)
+	if err != nil {
+		return model.AccountEntries{}, err
+	}
+	worthIn := s.totalsCurrency(seen, stored)
 	lines, err := v.ticked(ctx, s, account, kept)
 	if err != nil {
 		return model.AccountEntries{}, err
 	}
 	for _, row := range kept {
-		row.Account, _ = s.called(account.Account, shortName(account.Account))
+		row.Account, _ = s.called(account.Account, s.short(account.Account))
 		row.Theirs = s.theirs(row, id)
-		out.Entries = append(out.Entries, model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]})
+		entry := model.AccountEntry{Purchase: row, Signed: -row.Amount, PlanLine: lines[row.ID]}
+		from := out.Currency
+		if row.Currency != nil {
+			from = *row.Currency
+		}
+		// A payment in a currency other than the account's moves nothing the bank names, so there is nothing to convert.
+		if row.Kind != model.KindForeign && from.Code != "" && worthIn.Code != "" && from.Code != worthIn.Code {
+			worth, _, err := s.worthIn(ctx, row.Amount, from, worthIn, s.rateDay(row.Date))
+			switch {
+			case err == nil:
+				entry.Worth = &worth
+			case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
+				return model.AccountEntries{}, err
+			}
+		}
+		out.Entries = append(out.Entries, entry)
 	}
 	return out, nil
 }
@@ -328,7 +365,7 @@ func (v *View) ticked(ctx context.Context, s *sight, account seenAccount, rows [
 	}
 	oldest, newest := rows[len(rows)-1].Date, rows[0].Date
 	span := model.AccountSpan{Account: account.Hash, Since: max(account.Since, oldest.AddDays(-62))}
-	if err := v.feedPayments(ctx, &f, s.me, []model.AccountSpan{span}); err != nil {
+	if err := v.feedPayments(ctx, &f, s.me, []model.AccountSpan{span}, false); err != nil {
 		return nil, err
 	}
 	names := map[string]string{}

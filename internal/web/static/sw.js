@@ -13,7 +13,7 @@ self.addEventListener("push", (event) => {
       icon: "/static/icon-192.png",
       // The same alert sent again replaces the one on show instead of stacking.
       ...(note.topic ? { tag: String(note.topic) } : {}),
-      data: { url: typeof note.url === "string" ? note.url : "/" },
+      data: { url: typeof note.url === "string" ? note.url : "/#/" },
     }),
   );
 });
@@ -21,26 +21,21 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const want = event.notification.data && event.notification.data.url;
-  let url = "/";
+  let url = "/#/";
   try {
     if (typeof want !== "string") throw new Error("no address");
     const u = new URL(want, self.location.origin);
     if (u.origin === self.location.origin) url = u.href;
   } catch {
-    url = "/";
+    url = "/#/";
   }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
-      const here = open.find((c) => c.url.startsWith(self.location.origin + "/"));
-      // A window this worker does not control cannot be navigated, so the tap opens one instead.
-      // Focusing first would use up the click's allowance to open a window, so navigate first.
-      if (here) {
-        return here
-          .navigate(url)
-          .then((c) => (c ? c.focus() : self.clients.openWindow(url)))
-          .catch(() => self.clients.openWindow(url));
-      }
-      return self.clients.openWindow(url);
+      // The open app is told where to go rather than loaded anew, so that it can ask about what is not saved.
+      const here = open.find((c) => new URL(c.url).pathname === "/");
+      if (!here) return self.clients.openWindow(url);
+      here.postMessage({ open: url });
+      return here.focus().catch(() => self.clients.openWindow(url));
     }),
   );
 });

@@ -175,12 +175,14 @@ func samePeople(a, b []int64) bool {
 	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(a))), slices.Compact(slices.Sorted(slices.Values(b))))
 }
 
-func (s *Store) GiveAccount(ctx context.Context, admin model.Person, account string, to int64) error {
+func (s *Store) GiveAccount(ctx context.Context, person model.Person, account string, to int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := changeOne(ctx, tx, `UPDATE accounts SET owner = @to WHERE hash = @account AND `+ownedBy+`
-			AND EXISTS (SELECT 1 FROM people WHERE id = @person AND admin = 1)
-			AND EXISTS (SELECT 1 FROM people WHERE id = @to AND admin = 0)`,
-			sql.Named("to", to), sql.Named("account", account), sql.Named("person", admin.ID)); err != nil {
+		// One of the two is the admin. Given back to them, the owner is null again, as when the bank was linked.
+		if err := changeOne(ctx, tx, `UPDATE accounts SET owner = (SELECT id FROM people WHERE id = @to AND admin = 0)
+			WHERE hash = @account AND `+ownedBy+`
+			AND EXISTS (SELECT 1 FROM people giver, people taker
+				WHERE giver.id = @person AND taker.id = @to AND giver.admin <> taker.admin)`,
+			sql.Named("to", to), sql.Named("account", account), sql.Named("person", person.ID)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM account_viewers WHERE account = ?`, account)

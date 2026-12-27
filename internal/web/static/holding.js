@@ -228,7 +228,11 @@
         plot.append(vars(h(`i.sh-dot${move.kind === 'sell' ? '.sold' : ''}`), { '--x': `${xOf(move.day)}%`, '--y': `${yOf(move.value)}%` }));
       }
       const [top, bottom] = [Math.max(...shown), Math.min(...shown)];
-      const label = (value) => (worth ? kit.wholeCash(value, { code: code(), decimals: kit.decimalsOf(code()) }) : priceOf(value, code()));
+      const label = (value) =>
+        worth
+          ? kit.wholeCash(value, { code: code(), decimals: kit.decimalsOf(code()) })
+          : // The edge of a chart needs no more digits than money has; a price under one keeps its own.
+            priceOf(value >= 1e6 ? Math.round(value / 1e4) * 1e4 : value, code());
       const lowest = vars(h('span.sh-y.low', label(bottom)), { '--y': `${yOf(bottom)}%` });
       plot.append(h('span.sh-y.high', label(top)), lowest);
       // The lowest figure stands at its height on the right, else on the left, wherever the line leaves room, else

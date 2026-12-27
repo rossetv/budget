@@ -9,7 +9,6 @@ import (
 )
 
 const (
-	numberEnding = 4
 	// maxShops is how many names a way is searched by.
 	maxShops = 50
 )
@@ -117,12 +116,23 @@ func (s *sight) settings() model.Settings {
 	return out
 }
 
-// nameSources says the owner's name for an account money came from, to who may see it. The rules compare the
-// bank's words alone, so it is put in here.
+// nameSources says the owner's name for an account money came from, to who may see it, and else its own name
+// without what the pages show apart. The rules compare the bank's words alone, so it is put in here.
 func (s *sight) nameSources(out *model.Settings) {
 	name := func(hash string, from *string) {
 		if i := slices.IndexFunc(s.ledger.Accounts, func(a model.Account) bool { return a.Hash == hash }); i >= 0 {
-			*from, _ = s.called(s.ledger.Accounts[i], *from)
+			a := s.ledger.Accounts[i]
+			short := *from
+			switch {
+			case short == "":
+			case s.visible[hash]:
+				short = s.short(a)
+			default:
+				// The statement's words, as the account's own name is not for this person.
+				a.Name = short
+				short = shortName(a)
+			}
+			*from, _ = s.called(a, short)
 		}
 	}
 	for i := range out.Budget.Transfers {
@@ -166,10 +176,9 @@ func (s *sight) bank(c model.Connection) model.BankStatus {
 			}
 			continue
 		}
-		number := a.Number()
-		name, look := s.called(a, shortName(a))
+		name, look := s.called(a, s.short(a))
 		out.Accounts = append(out.Accounts, model.AccountChoice{
-			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: number[max(0, len(number)-numberEnding):],
+			ID: a.Hash, Name: name, AccountLook: look, Kind: a.Kind, Ending: a.Ending(),
 			Currency: a.Currency, State: a.State, Counts: a.Counts,
 		})
 		// No balance was kept for an account that did not count, so it says when its entries were read.

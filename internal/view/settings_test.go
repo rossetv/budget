@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -148,4 +149,66 @@ func TestMoneyFromAnAccountCarriesTheOwnersNameForWhoMaySeeIt(t *testing.T) {
 	want("one of them Sam's", "Statement one", "Treats", "Statement one", "Statement one")
 	h.must(h.store.SetViewers(t.Context(), h.sam, "one", []int64{h.alex.ID}))
 	want("Sam lets the admin see it", "Rainy day money", "Treats", "Rainy day money", "Rainy day money")
+}
+
+// A bank's own id for an account is no number its owner knows.
+func TestSettingsShowTheEndOfAnIBANOrACardNumberAlone(t *testing.T) {
+	t.Parallel()
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000)
+	numbered := func(hash, number string) model.Account {
+		a := account(hash, "Savings", "")
+		a.OtherID = number
+		return a
+	}
+	h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90),
+		numbered("internal", "3ad9b48e-d31f-4efc-9a94-623de0bcd377"), numbered("masked", "XXXX XXXX XXXX 4444"), numbered("number", "90000000009012"))
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	got := map[string]string{}
+	for _, b := range s.Banks {
+		for _, a := range b.Accounts {
+			got[a.ID] = a.Ending
+		}
+	}
+	want := map[string]string{"main": "5678", "internal": "", "masked": "4444", "number": "9012"}
+	if !maps.Equal(got, want) {
+		t.Errorf("the endings are %v, want %v", got, want)
+	}
+}
+
+func TestMoneyFromAnOwnAccountIsNamedWithoutItsTypeCurrencyAndEnding(t *testing.T) {
+	t.Parallel()
+	var entries []model.Entry
+	for _, day := range []model.Date{"2027-04-14", "2027-04-21", "2027-04-28"} {
+		e := bought(day, "", 5000)
+		e.Credit, e.Kind, e.Creditor, e.Card = true, model.EntryTransfer, model.Party{}, model.Card{}
+		e.Debtor = model.Party{Name: "Statement Words", IBAN: "IE29AIBK93115212340000"}
+		entries = append(entries, e)
+	}
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", 1000, entries...)
+	h.approve(0, "Sample Bank", h.now.AddDate(0, 0, 90), account("source", "Holidays, Current, EUR, ending 0000", "IE29AIBK93115212340000"))
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if len(s.Budget.Transfers) != 1 || s.Budget.Transfers[0].From != "Holidays" {
+		t.Errorf("the transfers are %+v, want one from Holidays", s.Budget.Transfers)
+	}
+}
+
+func TestSettingsSayTheRateOfTheAdminsOwnCurrencyForTheBudgets(t *testing.T) {
+	t.Parallel()
+	h := translated(t, fakeRates{"2027-04-01": 500})
+	plain, err := h.Settings(t.Context())
+	h.must(err)
+	if plain.Rate != nil {
+		t.Errorf("in the account's currency there is nothing to translate: %+v", plain.Rate)
+	}
+	h.currency(h.alex, "KZT")
+	s, err := h.Settings(t.Context())
+	h.must(err)
+	if s.Rate == nil || s.Rate.Rate != 500 || s.Rate.From.Code != "EUR" || s.Rate.To.Code != "KZT" || s.Rate.Why != "" {
+		t.Errorf("%+v", s.Rate)
+	}
+	if s.Budget.Currency.Code != "EUR" {
+		t.Errorf("amounts stay in the account's currency, not %s", s.Budget.Currency.Code)
+	}
 }

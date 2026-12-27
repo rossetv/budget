@@ -257,3 +257,22 @@ func TestPlanAPaymentPickedForAnotherLineLeavesTheOneThatKeptIt(t *testing.T) {
 		t.Errorf("got %+v", got.Lines)
 	}
 }
+
+func TestPlanNoKeepsTheDayOfThePaymentItRefuses(t *testing.T) {
+	t.Parallel()
+	s, month := planSite(t)
+	path := "/api/plan/lines/" + s.addLine(t, line("Heating", 2200))
+	before := month.AddDays(-28)[:8] + "01"
+	w := s.do(t, "GET", path+"/payments?due="+string(before), alex, "")
+	var payments []model.PlanPayment
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &payments) != nil || len(payments) != 1 {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	s.must204(t, "PUT", path+"/tick", fmt.Sprintf(`{"due":%q,"paid":false,"payment":%q}`, before, payments[0].ID))
+	plan, err := s.store.Plan(t.Context(), s.alex, s.alex.ID)
+	must(t, err)
+	if len(plan.Ticks) != 1 || plan.Ticks[0].Paid || plan.Ticks[0].Amount != nil || plan.Ticks[0].Account != "" ||
+		plan.Ticks[0].Day != month.AddDays(-27) || plan.Lines[0].Words != "" {
+		t.Errorf("kept %+v, words %q", plan.Ticks, plan.Lines[0].Words)
+	}
+}
