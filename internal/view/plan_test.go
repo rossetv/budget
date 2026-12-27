@@ -812,3 +812,47 @@ func TestPlanAmountsComeInThePersonsCurrencyToo(t *testing.T) {
 		t.Errorf("payments: %+v", payments)
 	}
 }
+
+// A viewer is told a past one-off is not paid, or cannot tell, so that it never looks paid to them.
+func TestPlanAViewerIsGivenAPastOneOffThatIsNotKnownPaidAndNoOtherLateBefore(t *testing.T) {
+	t.Parallel()
+	h := planHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
+	h.jamiesAccount()
+	once := func(name, account string) model.PlanLine {
+		return model.PlanLine{Name: name, Account: account, Amount: 700, Currency: "EUR", Every: model.EveryOnce, Start: "2027-02-01", ByHand: account == ""}
+	}
+	rent := monthlyLine("Rent", "", 28, 500)
+	ids := h.planLines(h.alex, once("Lamp", ""), once("Sofa", ""), once("Desk", "theirs"), rent)
+	paid, amount := true, model.Cents(700)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[1], "2027-02-28", &paid, nil, "", ""))
+	// Paid from an account that is not Sam's to know of, and the line taken off it since.
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[2], "2027-02-28", &paid, &amount, "theirs", "2027-02-10"))
+	moved := once("Desk", "")
+	moved.ID = ids[2]
+	h.must(h.store.ChangePlanLine(t.Context(), h.alex, moved))
+	h.must(h.store.SetViewers(t.Context(), h.personNamed("Jamie"), "theirs", []int64{h.alex.ID}))
+	h.sharePlan()
+
+	h.now = moment(t, "2027-05-03T12:00:00Z")
+	if mine := h.planOf(h.alex, h.alex).Lines; len(mine[3].LateBefore) != 1 {
+		t.Fatalf("the maker's rent is not late before: %+v", mine[3])
+	}
+	lines := h.planOf(h.sam, h.alex).Lines
+	for i, want := range []string{"late", "", "unknown", ""} {
+		var got string
+		if before := lines[i].LateBefore; len(before) == 1 {
+			got = before[0].State
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", lines[i].Name, got, want)
+		}
+	}
+}
+
+func (h *home) personNamed(name string) model.Person {
+	h.t.Helper()
+	people, err := h.store.People(h.t.Context())
+	h.must(err)
+	return people[slices.IndexFunc(people, func(p model.Person) bool { return p.Name == name })]
+}

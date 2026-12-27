@@ -371,14 +371,14 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   ticks it off), and so is one that fell due before the line's rhythm, day, start, account, direction or by hand last changed. A line with none this month
   is `aside` (3 months, year: a third or a twelfth of its planned amount counts every month) or `other-month`.
   Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
-  `late_before`, for the maker alone, holds earlier times that are late and still alerted. A "just once" line of
+  `late_before` holds earlier times that are late and still alerted, for the maker alone. A "just once" line of
   a past month keeps its time there, `late` or `unknown`, until it is paid, however long ago and also if the line
-  was added later; it counts in no sum, alerts no more than any other and can be ticked. Without one there, such
-  a line is done with.
+  was added later; it counts in no sum, alerts no more than any other and can be ticked. A viewer is given this
+  one too. Without one there, such a line is done with.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.
 - Every amount also comes in the looking person's `currency`, null without a rate: a line's `amount_now`, a time's
-  `amount_now` and `over_now` (their difference), and a `PlanPayment`'s `amount_now`. An amount paid in another
+  `amount_now` and `over_now` (their difference), and the `amount_now` of a `PlanPayment` and of a `Repeat`. An amount paid in another
   currency than the line's is converted from that one.
 - `rate_day`, on the month and on a line, is there when a figure stands on an old exchange rate: that rate's day.
 - A change to a line turns the booked payments the bank ticked off since the start of last month into ticks by
@@ -514,7 +514,8 @@ with before and after. `list_accounts` gives each account's `icon`, `untrusted.b
 and `trouble` `entries`; a card's name is `untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
-`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, as `ticks_off` and `rate_day` above.
+`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `amountNow` and `overNow`, as
+`ticks_off`, `rate_day`, `late_before`, `amount_now` and `over_now` above.
 
 ## Time zones
 

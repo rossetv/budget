@@ -235,7 +235,8 @@ func (v *View) Plan(ctx context.Context, p model.Person, of int64) (model.PlanMo
 		line := f.line(l, month.Lines[i], convert)
 		line.RateDay = f.rateDay(line, month.Lines[i], old)
 		out.RateDay = oldest(out.RateDay, line.RateDay)
-		if !out.Mine {
+		// A viewer is told of a past one-off's alone, without which it would look paid to them.
+		if _, oneOff := f.plan.Lines[i].PastOneOff(f.plan.Today); !out.Mine && !oneOff {
 			line.LateBefore = nil
 		}
 		out.Lines = append(out.Lines, line)
@@ -322,6 +323,9 @@ func (f planFeed) line(l model.PlanLine, m planner.LineMonth, convert planner.Co
 		out.Times = append(out.Times, f.time(out, t, convert))
 	}
 	for _, t := range m.LateBefore {
+		if f.untold(l.ID, t) {
+			t.State = planner.StateUnknown
+		}
 		out.LateBefore = append(out.LateBefore, f.time(out, t, convert))
 	}
 	if unsure && !late {

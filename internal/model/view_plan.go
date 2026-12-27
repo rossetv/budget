@@ -73,7 +73,7 @@ type PlanMonthLine struct {
 	NotReadSince *Date        `json:"not_read_since"`
 	Times        []PlanTime   `json:"times"`
 	// LateBefore are times of the month before that are late and still alerted, and the unpaid one of a "just
-	// once" line of any past month; only for the maker.
+	// once" line of any past month. A viewer is given only the latter.
 	LateBefore []PlanTime `json:"late_before,omitempty"`
 }
 
