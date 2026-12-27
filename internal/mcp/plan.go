@@ -32,8 +32,9 @@ func (t *tools) planRegister(s *sdk.Server) {
 		"or other-month) and its due days. lateBefore holds a due time before this month that is not shown as paid, such as a one-off "+
 		"still unpaid: it can be ticked by its due day. part on a due time is what smaller payments have paid of it so far: the rest is still to pay, and it is paid once they add up. maybe on a due time is a payment that may have paid it: ask, and if so tick it with that payment. One of about the amount leaves it due; one further off leaves it late. tickedBefore is a past one-off ticked by hand this month, and doneBefore a repeating line’s times of last month ticked by hand: clear takes one back. amountNow and overNow are amounts in the currency of the sums. rateDay, on the answer or a line, says a figure is converted at an old exchange rate, of that day: say so. of is the id of someone in shared, to look at their plan instead; theirs cannot be changed.", t.getPlan)
 	read(s, "list_repeating_payments_for_plan", "The payments that repeat in the accounts this person may see and that no line of their plan covers yet "+
-		"(one line covers one of them at most), "+
-		"each ready to add with add_plan_lines: give its account and keep its words.", t.planRepeating)
+		"(one line covers one of them, or several of one payee that make its amount), "+
+		"each ready to add with add_plan_lines: give its account and keep its words. One with own moves money between "+
+		"accounts of one person: add it only if they ask.", t.planRepeating)
 	read(s, "list_plan_line_payments", "The bank payments that can be picked as one due time of a line of this person's plan, "+
 		"by the line's id and the due day as get_plan gives it, to tick it with tick_plan_line. "+
 		"ticksOff names another line the payment ticks off now: picking it takes it from that line, so say so first.", t.linePayments)
@@ -357,12 +358,16 @@ func (t *tools) planRepeating(ctx context.Context, _ struct{}) (any, string, err
 		return nil, "", err
 	}
 	out := planRepeats{Payments: []planRepeat{}}
+	missing := 0
 	for _, r := range found {
+		if !r.Own {
+			missing++
+		}
 		out.Payments = append(out.Payments, planRepeat{Incoming: r.Incoming, Amount: amount(r.Amount, model.CurrencyOf(r.Currency)),
-			Every: string(r.Every), Weekday: r.Weekday, Monthday: r.Monthday, Account: r.Account.ID,
+			Every: string(r.Every), Weekday: r.Weekday, Monthday: r.Monthday, Account: r.Account.ID, Own: r.Own,
 			Untrusted: repeatText{Name: shortened(r.Name), Account: shortened(r.Account.Name), Words: r.Words}})
 	}
-	return out, "Repeating payments not in the plan yet: " + plural(len(out.Payments), "payment") + ".", nil
+	return out, "Repeating payments not in the plan yet: " + plural(missing, "payment") + ".", nil
 }
 
 type lineIn struct {
