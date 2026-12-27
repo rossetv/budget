@@ -30,9 +30,9 @@ func TestThePaceSaysWhatThisWeekLeadsTo(t *testing.T) {
 		{"into the extra", bought("2026-03-26", 24000), "2026-03-27", 60000, model.Pace{Kind: model.PaceUseExtra, Amount: 11000}},
 		{"the budget already passed, only what is still to come", bought("2026-03-26", 48000), "2026-03-30", 31000, model.Pace{Kind: model.PaceUseExtra, Amount: 8000}},
 		{"the last day of a passed budget", bought("2026-03-26", 48000), "2026-03-31", 3000, model.Pace{Kind: model.PaceLeft, Amount: 3000}},
-		{"out on a day before the last", bought("2026-03-26", 30000), "2026-03-27", 25000, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-30", DaysBefore: 2}},
-		{"out at the end of a whole day", bought("2026-03-26", 30000), "2026-03-27", 20000, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-29", DaysBefore: 3}},
-		{"out tomorrow", bought("2026-03-26", 30000), "2026-03-27", 1, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-28", DaysBefore: 4}},
+		{"out on a day before the last", bought("2026-03-26", 30000), "2026-03-27", 25000, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-30", DaysBefore: 2, Amount: 25000}},
+		{"out at the end of a whole day", bought("2026-03-26", 30000), "2026-03-27", 20000, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-29", DaysBefore: 3, Amount: 25000}},
+		{"out tomorrow", bought("2026-03-26", 30000), "2026-03-27", 1, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-28", DaysBefore: 4, Amount: 39999}},
 		{"just enough", bought("2026-03-26", 30000), "2026-03-27", 40000, model.Pace{Kind: model.PaceUseExtra, Amount: 25000}},
 		{"the first day, whatever was bought", bought("2026-03-25", 30000), "2026-03-25", 20000, model.Pace{Kind: model.PaceNewPeriod}},
 		{"nothing bought yet", nothing, "2026-03-28", 60000, model.Pace{Kind: model.PaceNewPeriod}},
@@ -46,7 +46,7 @@ func TestThePaceSaysWhatThisWeekLeadsTo(t *testing.T) {
 		{"all gone on the first day", nothing, "2026-03-25", 0, model.Pace{Kind: model.PaceSpent}},
 		{"overdrawn", bought("2026-03-26", 30000), "2026-03-27", -200, model.Pace{Kind: model.PaceSpent}},
 		{"no top-up known", noTopUp(bought("2026-03-24", 9000)), "2026-03-25", 39500, model.Pace{Kind: model.PaceLeft, Amount: 27500}},
-		{"no top-up known and too fast", noTopUp(bought("2026-03-24", 9000)), "2026-03-25", 8000, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-28", DaysBefore: 2}},
+		{"no top-up known and too fast", noTopUp(bought("2026-03-24", 9000)), "2026-03-25", 8000, model.Pace{Kind: model.PaceRunsOut, RunsOut: "2026-03-28", DaysBefore: 2, Amount: 0}},
 		{"half a cent rounds up", bought("2026-03-26", 2), "2026-03-28", 100, model.Pace{Kind: model.PaceLeft, Amount: 98}},
 	}
 	for _, c := range cases {

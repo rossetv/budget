@@ -332,3 +332,16 @@ func TestEveningOnTheLastDayJoinsItsSentencesWithOneFullStop(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// The week has had its rent paid and power of 90 is still due: what is spent says nothing of the days to come.
+func TestOnCourseGoesByThePaceAndKeepsTheDuePaymentsOutOfTheDailyFigure(t *testing.T) {
+	f := &fake{page: pageAt(wed)}
+	f.page.Period.Spent = 50000
+	f.page.Period.Now.BudgetLeft = 20000
+	f.page.Period.Now.Pace = &model.Pace{Kind: model.PaceRunsOut, Amount: 3000}
+	f.page.Period.StillToCome = &model.StillToCome{Amount: 9000, Count: 1}
+	got := run(t, f, dublin, mask(model.AlertOnCourse), wed)
+	if len(got) != 1 || got[0].Body != "About €30 over by Sunday. €22 a day keeps you on budget." {
+		t.Errorf("got %+v", got)
+	}
+}

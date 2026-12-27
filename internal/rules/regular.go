@@ -41,6 +41,7 @@ type Regular struct {
 	Flag     model.RegularFlag
 	LastSeen model.Date
 	Next     model.Date // the day it is expected, before any allowance; empty once stopped
+	Taken    []Purchase // the purchases that paid it and count, oldest cycle first
 }
 
 // line is one regular payment while its history is read in order.
@@ -53,6 +54,7 @@ type line struct {
 	slot, day     model.Date
 	name          string
 	directDebit   bool
+	taken         []Purchase
 }
 
 // FindRegular finds the regular payments in purchases dated up to today, as FindRegularUntil does.
@@ -232,6 +234,9 @@ func (l *line) pay(slot model.Date, p Purchase, changed bool) {
 	}
 	l.changed = l.changed || changed
 	l.slot, l.day, l.name, l.directDebit = max(l.slot, slot), max(l.day, p.Day), p.Name, p.DirectDebit
+	if !p.Excluded {
+		l.taken = append(l.taken, p)
+	}
 }
 
 // regular makes the payment a line stands for, unless it has missed enough cycles to be forgotten.
@@ -249,7 +254,7 @@ func (l *line) regular(key string, r model.Rhythm, today model.Date) (Regular, b
 	cadence := cadenceOf(r)
 	g := Regular{
 		Key: key, Name: l.name, Rhythm: r, Cadence: cadence,
-		DirectDebit: l.directDebit, Amount: l.amount, Flag: model.RegularNone, LastSeen: l.day, Next: next,
+		DirectDebit: l.directDebit, Amount: l.amount, Flag: model.RegularNone, LastSeen: l.day, Next: next, Taken: l.taken,
 	}
 	switch {
 	case missed > 0:

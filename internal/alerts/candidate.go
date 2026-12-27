@@ -179,16 +179,18 @@ func onCourse(p *model.PeriodFigures, today model.Date) (over, perDay model.Cent
 	if pace == nil || p.Budget == nil || (pace.Kind != model.PaceRunsOut && pace.Kind != model.PaceUseExtra) {
 		return 0, 0, false
 	}
-	// The pace carries the spending so far to the period's end and rounds it once; so does this.
-	passed := model.Cents(p.First.DaysTo(today) + 1)
-	ahead := model.Cents(today.DaysTo(p.Last))
-	coming := (2*max(0, p.Spent)*ahead + passed) / (2 * passed)
-	left := p.Now.BudgetLeft
-	if over = coming - left; over <= 0 {
+	// The pace already says how much more than the budget left is still to be spent.
+	over = pace.Amount
+	if over <= 0 {
 		return 0, 0, false
 	}
+	left := p.Now.BudgetLeft
+	// The regular payments still due are not for spending day by day.
+	if c := p.StillToCome; c != nil {
+		left -= c.Amount
+	}
 	if left > 0 {
-		perDay = left / (ahead + 1)
+		perDay = left / model.Cents(today.DaysTo(p.Last)+1)
 	}
 	return over, perDay, true
 }

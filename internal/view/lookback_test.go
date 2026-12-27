@@ -284,8 +284,8 @@ func (h *home) ownGoal(p model.Person) int64 {
 
 var (
 	dayPattern = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
-	// stillToCome is left out of the period page when it is compared: it comes from the regular payments.
-	stillToCome = regexp.MustCompile(`,"stillToCome":\{[^}]*\}`)
+	// fromRegulars is left out of the period page when it is compared: these come from the regular payments.
+	fromRegulars = regexp.MustCompile(`,"stillToCome":\{[^}]*\}|"pace":\{[^}]*\}`)
 	// network is left out of who_am_i's ways when they are compared: a person's own card keeps its network from
 	// before the look-back, by design.
 	network = regexp.MustCompile(`"network":"[a-z]*"`)
@@ -383,7 +383,7 @@ func TestNothingOlderThanTheLimitShowsInAnyAnswer(t *testing.T) {
 						continue
 					}
 					got, want[asked] = lineID.ReplaceAllString(got, "ID"), lineID.ReplaceAllString(want[asked], "ID")
-					got, want[asked] = stillToCome.ReplaceAllString(got, ""), stillToCome.ReplaceAllString(want[asked], "")
+					got, want[asked] = fromRegulars.ReplaceAllString(got, ""), fromRegulars.ReplaceAllString(want[asked], "")
 					if strings.HasPrefix(asked, "Me ") {
 						got, want[asked] = network.ReplaceAllString(got, ""), network.ReplaceAllString(want[asked], "")
 					}

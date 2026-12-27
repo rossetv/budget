@@ -263,3 +263,44 @@ func TestAPaymentThePersonExcludedIsPaidThoughItsMoneyCountsNowhere(t *testing.T
 		t.Errorf("coming %d (%d), left %d, free %d", len(page.Coming), page.ComingSum, *page.Left, free(page))
 	}
 }
+
+// billsHome is read on Tuesday 4 May 2027, in a week with a budget of 1,500: rent of 1,000 was paid on Monday,
+// 20 was spent today, and power of 90 is due on Friday.
+func billsHome(t *testing.T, balance model.Cents) *home {
+	t.Helper()
+	rows := subscription("Rent", "03", 100000, "02", "03", "04", "05")
+	rows = append(rows, subscription("Power", "07", 9000, "02", "03", "04")...)
+	rows = append(rows, purchaseAt("2027-05-04", "Corner Grocer", "", 2000))
+	h, _ := oneAccount(t, "2027-05-04T12:00:00Z", balance, rows...)
+	h.weeklyBudget(150000)
+	return h
+}
+
+func TestThePaceCarriesForwardOnlyWhatIsNotARegularPaymentAndAddsTheOnesDue(t *testing.T) {
+	t.Parallel()
+	h := billsHome(t, 250000)
+	// 20 in two days makes 50 in the five to come, and power makes 90.
+	want := model.Pace{Kind: model.PaceLeft, Amount: 250000 - 14000}
+	if got := h.period(h.alex, 0).Period.Now.Pace; got == nil || *got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAPaymentLeftOutIsNotAddedToThePace(t *testing.T) {
+	t.Parallel()
+	h := billsHome(t, 250000)
+	h.must(h.store.SetLeftOut(t.Context(), find(t, h.regular(h.alex).Coming, "Power").Stream, true))
+	want := model.Pace{Kind: model.PaceLeft, Amount: 250000 - 5000}
+	if got := h.period(h.alex, 0).Period.Now.Pace; got == nil || *got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestTheMoneyRunsOutOnTheDayTheDuePaymentTakesIt(t *testing.T) {
+	t.Parallel()
+	h := billsHome(t, 9500)
+	want := model.Pace{Kind: model.PaceRunsOut, RunsOut: "2027-05-07", DaysBefore: 3, Amount: 14000 - 9500}
+	if got := h.period(h.alex, 0).Period.Now.Pace; got == nil || *got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

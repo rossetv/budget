@@ -20,43 +20,54 @@ func (v *View) Regular(ctx context.Context, p model.Person) (model.RegularPage, 
 	if err != nil {
 		return model.RegularPage{}, err
 	}
-	page, _, err := v.regular(ctx, s, c)
+	page, _, _, err := v.regular(ctx, s, c)
 	return page, err
 }
 
 // regular gives the page in the person's currency at rate c, and how many payments are still to come in the
-// current period, each occurrence of a weekly one counted.
-func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage, int, error) {
+// current period, each occurrence of a weekly one counted. The bills are what the pace needs of them, in the
+// account's currency: a payment left out is not added as due, though what it paid is still no daily spending.
+func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage, int, rules.Bills, error) {
 	left, err := v.store.LeftOut(ctx)
 	if err != nil {
-		return model.RegularPage{}, 0, err
+		return model.RegularPage{}, 0, rules.Bills{}, err
 	}
 	secret, err := v.store.StreamSecret(ctx)
 	if err != nil {
-		return model.RegularPage{}, 0, err
+		return model.RegularPage{}, 0, rules.Bills{}, err
 	}
 	r := s.money.rules
-	end := r.Period(0).Last
+	period := r.Period(0)
+	end := period.Last
 	page := model.RegularPage{
 		Currency: c.currency(r.Currency()), Last: end,
 		Coming: []model.RegularPayment{}, Later: []model.RegularPayment{}, Stopped: []model.RegularPayment{},
 	}
 	count := 0
+	var bills rules.Bills
 	for _, g := range rules.FindRegularUntil(s.counted(), r.Today(), end, secret) {
 		pay := s.regularPayment(g, c, slices.Contains(left, g.ID))
 		amount := c.cents(g.Amount) // what it is, though a member is not shown it
+		for _, t := range g.Taken {
+			if t.Day >= period.First && t.Day <= end {
+				bills.Paid += t.Amount
+			}
+		}
 		switch {
 		case g.Flag == model.RegularStopped:
 			page.Stopped = append(page.Stopped, pay)
 		case g.Next <= end:
-			n := 1
+			days := []model.Date{g.Next}
 			if g.Cadence == model.CadenceWeekly {
-				n = len(weekDays(g.Next, end))
+				days = weekDays(g.Next, end)
 			}
 			page.Coming = append(page.Coming, pay)
 			if !pay.LeftOut {
-				page.ComingSum += amount * model.Cents(n)
-				count += n
+				page.ComingSum += amount * model.Cents(len(days))
+				count += len(days)
+				for _, d := range days {
+					bills.Due = append(bills.Due, rules.Bill{On: d, Amount: g.Amount})
+				}
 			}
 		default:
 			page.Later = append(page.Later, pay)
@@ -71,7 +82,7 @@ func (v *View) regular(ctx context.Context, s *sight, c conv) (model.RegularPage
 		free := left - page.ComingSum
 		page.Free = &free
 	}
-	return page, count, nil
+	return page, count, bills, nil
 }
 
 // weekDays are the days from first to last a week apart.
