@@ -481,6 +481,50 @@ export default async function purchase({
     await finished(page);
   });
 
+  await alone('a note carried over the sign-in is not lost where the page is slow to load', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    // Signed out until the page is loaded again, which loses this.
+    await page.run(`void (window.fetch = () => Promise.resolve(new Response('', { status: 403 })))`);
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    page.browser.listeners.add(({ sessionId, method, params }) => {
+      if (sessionId !== page.sessionId || method !== 'Fetch.requestPaused') return;
+      setTimeout(() => page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {}), 4000);
+    });
+    await page.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }] });
+    const loads = page.loads;
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+      'the note to be saved after signing in',
+    );
+    await finished(page);
+  });
+
+  await alone('a sign-in that keeps failing loads the page once a press, and the note waits', async (dev) => {
+    const page = await up(dev, 'Corner Grocer');
+    await canExpire(page);
+    await expire(page, 'all');
+    await setField(page, NOTE, 'Milk');
+    await pressKey(page, 'Enter');
+    await says(page, '#sheet .edits > .unsaved', 'Your sign-in has run out');
+    const loads = page.loads;
+    await press(page, '#sheet .edits > .unsaved button', 'Try again');
+    await page.until(() => page.loads > loads, 'the page to load again, to sign in');
+    await pause(2000);
+    expect(page.loads === loads + 1, `the page loaded ${page.loads - loads} times`);
+    // Signed in at last, the next load sends it.
+    await page.run(`sessionStorage.removeItem('dead_')`);
+    await page.send('Page.reload');
+    await page.until(
+      `fetch('/api/period?ago=0').then((r) => r.json()).then((read) => read.period.days.some((d) => d.purchases.some((p) => p.note === 'Milk')))`,
+      'the note to be saved once signed in',
+    );
+    await finished(page);
+  });
+
   await alone('a category picked after the sign-in ran out is told, not lost', async (dev) => {
     const page = await up(dev, 'City Trams');
     await openList(page);

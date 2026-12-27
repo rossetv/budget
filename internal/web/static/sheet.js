@@ -610,20 +610,19 @@
 
   function signIn() {
     if (typing?.isConnected || !canCarry()) return;
+    // Stays so: the old page runs on for as long as the new one takes to come, and may not let go of a note meanwhile.
     leaving = true;
     holding.removeAttribute('data-changed');
     kit.readNow();
-    budget.reread();
-    // Still here by then, the page holds what is typed again.
-    setTimeout(() => {
-      leaving = false;
-      holdPage();
-    }, 3000);
+    // Never answered where it loads the page, however long that takes; where the page stays it holds again.
+    kit.api('GET', '/api/period?ago=0').then(holdPage, holdPage);
   }
   // Written only as the page goes, so that nothing old is left behind where it stays.
   addEventListener('pagehide', () => {
-    if (!leaving) return;
-    const notes = [...drafts.values()].map(({ id, was, text, about, pending }) => ({ id, was, text, about, pending }));
+    const notes = [...drafts.values()]
+      .filter((d) => d.key.startsWith('note:'))
+      .map(({ id, was, text, about, pending }) => ({ id, was, text, about, pending }));
+    if (!leaving || !notes.length) return;
     try {
       sessionStorage.setItem(CARRIED, JSON.stringify({ person: view.page.me, notes }));
     } catch {}
