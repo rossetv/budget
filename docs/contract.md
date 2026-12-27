@@ -103,7 +103,7 @@ with an empty body, under `/api` too. That is the one error there that is not a 
 | `DELETE /api/rules/{id}` | site | person | | `RulesPage` as it now stands; 404 |
 | `GET /api/accounts` | site | person | | `AccountsPage`: the accounts and things kept by hand the person may see, and their total |
 | `GET /api/accounts/{id}` | site | person | | `AccountPage`; for the account's owner only, `people` and `give_to`, whom they may make the owner; 404 |
-| `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); 400 with field `before`; 404 |
+| `GET /api/accounts/{id}/entries?before=2027-01-04` | site | person | | `AccountEntries`: whole days, newest first, older than `before` when given; a row may carry `plan_line` (the line of the reader's own plan it ticks) and `theirs` (a `move` with neither side known to be the reader's own); `since` when a look-back limits the reader on this account; 400 with field `before`; 404 |
 | `PUT /api/accounts/{id}/viewers` | site | the account's owner | `{"people": [ids], "was": [ids], "counted": bool, "counts": bool}` | 204; 400 with field `people`, `was`, `counted` or `counts` when missing; 404 for an account that is not the person's, or for ticking themselves or nobody; 409 `changed`, `counts`, `not-shared`, or as `PUT /api/accounts`; 403 for a member making one count. See [Who sees what](#who-sees-what) |
 | `PATCH /api/accounts/{id}` | site | the account's owner | `{"name", "icon"}`, either or both | 204; 400 `bad-request` with field `name` or `icon`, or an empty field with neither; 404 for an account that is not the person's. See [Names and icons](#names-and-icons) |
 | `PATCH /api/cards/{last4}` | site | admin | `{"name"}` | 204; 400 with field `last4` for anything but four digits, or `name` |
@@ -288,7 +288,8 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   which a member cannot do; the people still ticked keep seeing it. Unticked on the bank page it is private to
   its owner again. Claude's `set_counted_accounts` leaves it seen by everyone.
 - Another person's account is read back to their look-back; one that counts no earlier than the tracking start.
-  Its owner sees all the app has, also from before the tracking start.
+  Its owner sees all the app has, also from before the tracking start. Where a look-back applies, the statement
+  gives `since`, the first day the reader sees, whether or not anything is older.
 - Money moved between two accounts the person may see is, on an account's page and in Search, a row of kind
   `move`, excluded by the app unless somebody set its switch. Rows are matched among those the person sees and no
   others, so a private account's row whose other side they do not see stays as the statement has it.
@@ -504,7 +505,8 @@ with a look-back limit sees. Goal amounts carry no `inAccount`.
 `rename_account` takes a `name`, an `icon` or both, for an account the person owns; `rename_card` is the
 admin's, takes `last4` and `name`, and refuses digits that have no name and are on no card listed. Both answer
 with before and after. `list_accounts` gives each account's `icon`, `untrusted.bankName` beside an owner's name
-and `trouble` `entries`; a card's name is `untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
+and `trouble` `entries`, `list_account_transactions` gives `since` as the page's answer does; a card's name is
+`untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
 `list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, as `ticks_off` and `rate_day` above.

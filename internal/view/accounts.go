@@ -298,6 +298,10 @@ func (v *View) AccountSearch(ctx context.Context, p model.Person, id string, bef
 		n = end
 	}
 	out := model.AccountEntries{Currency: in, Entries: []model.AccountEntry{}, More: n < len(rows)}
+	// Said whether or not anything is older, so that it tells nothing of what is hidden.
+	if !account.Mine && s.money.since != "" {
+		out.Since = account.Since
+	}
 	lines, err := v.ticked(ctx, s, account, kept)
 	if err != nil {
 		return model.AccountEntries{}, err

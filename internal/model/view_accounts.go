@@ -89,6 +89,9 @@ type AccountEntries struct {
 	Currency Currency       `json:"currency"` // the account's; for one in several, as a search gives it
 	Entries  []AccountEntry `json:"entries"`
 	More     bool           `json:"more"` // older days follow; ask with before = the last entry's date
+	// Since is the first day of this account the person sees, given whenever a look-back limits it, whether
+	// or not anything is older.
+	Since Date `json:"since,omitempty"`
 }
 
 // AccountsView is what View gives for the Accounts page and one account. An account the person may not see

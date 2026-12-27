@@ -499,6 +499,39 @@ func TestARowSaysWhichLineOfOnesOwnPlanItTicks(t *testing.T) {
 	}
 }
 
+func TestAStatementSaysFromWhenALookBackLetsItBeSeen(t *testing.T) {
+	t.Parallel()
+	h, conn := manyAccounts(t)
+	h.must(h.store.SetViewers(t.Context(), h.alex, "saved", []int64{h.sam.ID}))
+	h.must(h.store.SetViewers(t.Context(), h.alex, "francs", []int64{h.sam.ID}))
+	// "saved" has a row the month's look-back hides, "francs" none at all: both say the same day.
+	h.read(conn, counted("saved", 5000, on("saved", "2027-01-10", 500)), counted("francs", 100))
+	since := func(p model.Person, id string, before model.Date) model.Date {
+		got, err := h.AccountEntries(t.Context(), p, id, before)
+		h.must(err)
+		return got.Since
+	}
+	day := since(h.sam, "saved", "")
+	if day == "" || day <= "2027-01-10" || since(h.sam, "francs", "") != day || since(h.sam, "saved", "2027-01-01") != day {
+		t.Errorf("Sam sees from %q, %q and %q", day, since(h.sam, "francs", ""), since(h.sam, "saved", "2027-01-01"))
+	}
+	if got := since(h.sam, "main", ""); got == "" {
+		t.Error("the counted account says no day to Sam")
+	}
+	if got := since(h.alex, "saved", ""); got != "" {
+		t.Errorf("the owner is told of a first day, %q", got)
+	}
+	// A look-back does not cut what is one's own.
+	h.must(h.store.GiveAccount(t.Context(), h.alex, "saved", h.sam.ID))
+	if got := since(h.sam, "saved", ""); got != "" {
+		t.Errorf("Sam, its owner, is told of a first day, %q", got)
+	}
+	h.must(h.store.SetViewers(t.Context(), h.sam, "saved", []int64{h.alex.ID}))
+	if got := since(h.alex, "saved", ""); got != "" {
+		t.Errorf("with no look-back Alex is told of a first day, %q", got)
+	}
+}
+
 func TestAnAccountSaysWhomItMayBeGivenTo(t *testing.T) {
 	t.Parallel()
 	h, _ := manyAccounts(t)
