@@ -1029,12 +1029,19 @@
 
   // Only what goes with this person: their cards and accounts are known here, and what is private to them is not.
   function remove(who) {
-    const cards = ownedBy(who.id).filter(isCard).sort(recent);
+    const ways = ownedBy(who.id);
+    const older = (house.olderWays || []).filter((way) => way.person === who.id);
+    const cards = [...ways.filter(isCard).sort(recent), ...older];
+    const held = [
+      cards.length > 0 && cardsSaid(cards, (n) => (n > 1 ? 'Cards' : 'Card')),
+      ...ways.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase()),
+    ].filter(Boolean);
+    const one = held.length === 1 && (cards.length === 1 || held[0] === 'everything else');
     const accounts = house.banks.flatMap((bank) => bank.accounts).filter((account) => account.owner === who.id);
     const lines = [
       [icons.face(), `${who.name} can’t open the app any more`],
       [icons.calendar(), 'Their plan and what they keep by hand are deleted'],
-      cards.length > 0 && [icons.check(), `${cardsSaid(cards, (n) => (n > 1 ? 'Cards' : 'Card'))} ${cards.length > 1 ? 'become' : 'becomes'} yours`],
+      held.length > 0 && [icons.check(), `${capital(both(held))} ${one ? 'becomes' : 'become'} yours`],
       ...[true, false].map((counts) => {
         const some = accounts.filter((account) => account.counts === counts);
         const [come, their] = some.length > 1 ? [`${some.length} accounts come`, 'their'] : ['An account comes', 'its'];

@@ -298,6 +298,32 @@ export default async function people(helpers) {
       await finished(page);
     });
 
+    await check('people removing someone names every way of paying that comes back', async () => {
+      const page = await open(dev.address, phone);
+      const sam = await idOf(page, 'Sam');
+      const pays = ['debit', 'transfer'].map((kind) => ({ kind, last4: '', person: sam }));
+      expect((await ask(page, 'PATCH', `/api/people/${sam}`, { pays }))[0] === 204, 'Sam did not get them');
+      await person(page, 'Sam');
+      // No card here was last used before tracking began, so one is added to what Settings answers.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/settings')) return answer;
+          const settings = await answer.json();
+          settings.olderWays = [{ last4: '9999', network: 'visa', person: ${sam} }];
+          return new Response(JSON.stringify(settings), { status: answer.status, headers: answer.headers });
+        };
+      })()`);
+      await rename(page, 'Change Sam’s name', 'Samuel');
+      await page.settled();
+      await tap(page, 'button.leave', 'Remove Samuel');
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
+      const text = await sheet(page);
+      expect(text.includes('Cards 2222 and 9999, direct debits and bank transfers become yours'), `the question reads ${text}`);
+      await finished(page);
+    });
+
     await check('people adding someone with a card that is another’s asks first, and sends nothing on a no', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);
