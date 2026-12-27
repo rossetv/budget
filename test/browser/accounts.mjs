@@ -208,14 +208,13 @@ export default async function accounts({
       const page = await open(dev.address, phone);
       await openAccounts(page);
       const asked = () => page.run(`document.querySelector('#sheet .ask').textContent`);
-      const loses = 'If your plan has lines paid through it, you then tick them off by hand.';
-      // One that counts stays in sight, so the plan loses nothing.
+      const one = 'Its notes and receipts go too, and only Sam can give it back.';
       await openAccount(page, 'Main account');
       await tap(page, 'button.row', 'Whose account it is');
       await page.until(`heading_() === 'Whose account it is'`, 'the people');
       await tap(page, 'button.row', 'Sam');
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
-      expect(!(await asked()).includes(loses), await asked());
+      expect((await asked()) === one, await asked());
       await answer(page, 'Keep it mine');
       await page.until(`document.getElementById('sheet').hidden`, 'the question gone');
       await back(page);
@@ -230,7 +229,7 @@ export default async function accounts({
       await page.until(`!document.getElementById('sheet').hidden`, 'the question');
       expect(await question(page) === 'Give Current account to Sam?', await question(page));
       expect(await sheetOpen(page), 'no question');
-      expect((await asked()).includes(loses), await asked());
+      expect((await asked()) === one, await asked());
       await answer(page, 'Give it to Sam');
       await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Current account')`, 'the list without it');
       await finished(page);
@@ -947,6 +946,8 @@ export default async function accounts({
         await tap(page, 'button.row', 'Alex');
         await page.until(`!document.getElementById('sheet').hidden`, 'the question');
         expect(await question(page) === 'Give Current account back to Alex?', await question(page));
+        const body = await page.run(`document.querySelector('#sheet .ask').textContent`);
+        expect(body === 'Its notes and receipts go too, and only Alex can give it back.', body);
         await answer(page, 'Give it back to Alex');
         await page.until(`document.getElementById('toast').textContent === 'Given back to Alex'`, 'that it is said');
         await page.until(`heading_() === 'Accounts' && !top_().innerText.includes('Current account')`, 'the list without it');

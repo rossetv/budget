@@ -647,23 +647,14 @@
 
   function whosePage(p, a) {
     const { admin } = budget.me();
-    const names = (ids) => both((a.people || []).filter((one) => ids.includes(one.id)).map((one) => one.name));
     function give(person) {
       const to = person.name;
-      const others = (a.viewers || []).filter((id) => id !== person.id);
       const heading = `Give ${a.name} ${admin ? '' : 'back '}to ${to}?`;
       // The question may have been shut, and another asked, while this one's answer was on its way.
       const asking = () => budget.sheet.querySelector('.panel:not([data-leaving]) #sheet-title')?.textContent === heading;
       budget.ask({
         heading,
-        body: [
-          a.counts
-            ? `Everyone still sees it while it counts in the shared budget. ${to} decides who sees it if it stops counting.`
-            : `It leaves your accounts, and ${to} decides who sees it.${others.length ? ` ${names(others)} ${others.length > 1 ? 'stop' : 'stops'} seeing it.` : ''}`,
-          `What you added goes too, and ${to} then sees it: its name, notes, receipts and categories.`,
-          // Whether the plan has a line paid through it is not known here.
-          !a.counts && 'If your plan has lines paid through it, you then tick them off by hand.',
-        ].filter(Boolean).join(' '),
+        body: `Its notes and receipts go too, and only ${to} can give it back.`,
         yes: `Give it ${admin ? '' : 'back '}to ${to}`,
         doing: `Giving it to ${to}…`,
         no: 'Keep it mine',
