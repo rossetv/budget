@@ -160,7 +160,7 @@ func TestRepeatsALineCoversOnePaymentTheBestMatchFirst(t *testing.T) {
 	)
 	h := twoAccounts(t, all, nil)
 	h.planLines(h.alex,
-		model.PlanLine{Name: "Memberships", Amount: 1900, Currency: "EUR", Varies: true, Every: model.EveryMonth, Monthday: 25, Account: "main"},
+		model.PlanLine{Name: "Sample memberships", Amount: 1900, Currency: "EUR", Varies: true, Every: model.EveryMonth, Monthday: 25, Account: "main"},
 		// Keeps its payee though it is now ticked off by hand, and yearly.
 		model.PlanLine{Name: "Mobile", Amount: 20400, Currency: "EUR", Every: model.EveryYear, Start: "2027-01-01", ByHand: true, Words: "sample phone"},
 	)
