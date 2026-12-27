@@ -7,7 +7,7 @@
   const WAIT = 250;
   const NEEDLE_MAX = 200;
   const PAGE = 100;
-  const NOBODY = 'Nobody’s card';
+  const NOBODY = 'Nobody’s';
 
   // A purchase edited in the sheet is read again by budget.reread; the open search follows, if it is on screen.
   let refresh = null;
@@ -148,7 +148,7 @@
         ...parts.map(({ one, total }) =>
           h(
             '.srch-share',
-            one ? face(one) : h('span.srch-card', icons.check()),
+            one ? face(one) : h('span.srch-noface'),
             h('span', one ? one.name : NOBODY),
             h('b', cash(total, result.currency)),
           ),

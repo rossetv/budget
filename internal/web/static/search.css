@@ -59,12 +59,10 @@
   height: 30px;
   font-size: 14px;
 }
-.srch-share .srch-card {
+/* The room of a face, so that the names stay in line. */
+.srch-share .srch-noface {
   flex: none;
-  display: grid;
-  place-items: center;
   width: 30px;
-  height: 30px;
 }
 /* A total of seven digits stays on one line in the narrow card beside the list. */
 .deck-fig .srch-fig {

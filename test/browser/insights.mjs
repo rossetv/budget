@@ -619,8 +619,8 @@ export default async function insights({ everyLook, withState, check, open, fini
       page.run(`(() => {
         const number = (text) => (text.includes('−') || text.includes('-') ? -1 : 1) * Number(text.replace(/[^0-9.]/g, ''));
         const rows = [...top_().querySelectorAll('${wide ? '.srch-share' : '.srch-each span'}')].map((row) => {
-          const said = row.textContent.match(/^(.*?) ?([−-]?[€₸].*)$/) ?? ['', row.querySelector('span:not(.av, .srch-card)')?.textContent, row.querySelector('b')?.textContent];
-          return [(row.querySelector('span:not(.av, .srch-card)')?.textContent ?? said[1]), number(row.querySelector('b')?.textContent ?? said[2])];
+          const said = row.textContent.match(/^(.*?) ?([−-]?[€₸].*)$/) ?? ['', row.querySelector('span:not(.av, .srch-noface)')?.textContent, row.querySelector('b')?.textContent];
+          return [(row.querySelector('span:not(.av, .srch-noface)')?.textContent ?? said[1]), number(row.querySelector('b')?.textContent ?? said[2])];
         });
         return { total: number(top_().querySelector('${wide ? '.srch-fig' : '.srch-line b'}').textContent), rows };
       })()`);
@@ -642,17 +642,17 @@ export default async function insights({ everyLook, withState, check, open, fini
         await page.run(`document.querySelector('.lookup').click()`);
         await page.until(found.replace(" && !top_().querySelector('.srch-line').hidden", wide ? '' : " && !top_().querySelector('.srch-line').hidden"), 'purchases');
         const names = await addUp(page, wide, `${currency} at ${size.width}`);
-        expect(names.join() === 'Alex,Sam,Nobody’s card', `the rows are ${names}`);
-        if (wide) expect(await page.run(`!!top_().querySelector('.srch-share:last-child svg')`), 'nobody’s card has no card drawing');
+        expect(names.join() === 'Alex,Sam,Nobody’s', `the rows are ${names}`);
+        if (wide) expect(await page.run(`!top_().querySelector('.srch-share:last-child :is(svg, .av)')`), 'nobody has a picture');
         const before = await page.run(`top_().querySelector('.srch-line').textContent`);
         await type(page, 'exchanged to kzt');
         await page.until(`top_().querySelector('.srch-line').textContent !== ${quoted(before)}`, 'the filtered total');
-        expect((await addUp(page, wide, `the exchange in ${currency}`)).join() === 'Nobody’s card', 'the filter lost nobody’s card');
+        expect((await addUp(page, wide, `the exchange in ${currency}`)).join() === 'Nobody’s', 'the filter lost what is nobody’s');
         await type(page, '');
         await page.until(`top_().querySelector('.srch-line').textContent === ${quoted(before)}`, 'every purchase again');
                 await tap(page, '.chips button', 'Alex');
         await page.until(`top_().querySelector('.srch-line').textContent !== ${quoted(before)}`, 'the total of one person');
-        expect((await addUp(page, wide, `Alex in ${currency}`)).join() === 'Alex', 'a person’s chip leaves nobody’s card');
+        expect((await addUp(page, wide, `Alex in ${currency}`)).join() === 'Alex', 'a person’s chip leaves what is nobody’s');
         // A person whose refunds come to more than they spent still has a row.
         await page.run(`(() => {
           const send = window.fetch;
