@@ -341,6 +341,30 @@ export default async function people(helpers) {
       await finished(page);
     });
 
+    await check('people removing someone names an account a bank renewal left out', async () => {
+      const page = await open(dev.address, phone);
+      const sam = await idOf(page, 'Sam');
+      await person(page, 'Sam');
+      // No account here was left out by a renewal, so one is added to what Settings answers.
+      await page.run(`(() => {
+        const send = window.fetch;
+        window.fetch = async (url, options) => {
+          const answer = await send(url, options);
+          if (!String(url).endsWith('/api/settings')) return answer;
+          const settings = await answer.json();
+          settings.banks[0].gone = [{ id: 'gone', name: 'Old Pot', owner: ${sam} }];
+          return new Response(JSON.stringify(settings), { status: answer.status, headers: answer.headers });
+        };
+      })()`);
+      await rename(page, 'Change Sam’s name', 'Sammy');
+      await page.settled();
+      await tap(page, 'button.leave', 'Remove Sammy');
+      await page.until(`!!document.querySelector('#sheet:not([hidden]) .losses')`, 'the list');
+      const text = await sheet(page);
+      expect(/without its notes, receipts and categories\s+Old Pot/.test(text), `the question reads ${text}`);
+      await finished(page);
+    });
+
     await check('people adding someone with a card that is another’s asks first, and sends nothing on a no', async () => {
       const page = await open(dev.address, phone);
       await inSettings(page);

@@ -1040,7 +1040,10 @@
       ...ways.filter((way) => !isCard(way)).map((way) => nameOf(way).toLowerCase()),
     ].filter(Boolean);
     const one = held.length === 1 && (cards.length === 1 || held[0] === 'everything else');
-    const accounts = house.banks.flatMap((bank) => bank.accounts).filter((account) => account.owner === who.id);
+    // One that a renewal left out loses what was written on it, as one that does not count.
+    const accounts = house.banks
+      .flatMap((bank) => [...bank.accounts, ...(bank.gone || []).map((account) => ({ ...account, counts: false }))])
+      .filter((account) => account.owner === who.id);
     const lines = [
       [icons.calendar(), 'Their plan and what they keep by hand are deleted'],
       held.length > 0 && [icons.check(), `${capital(both(held))} ${one ? 'becomes' : 'become'} yours`],
