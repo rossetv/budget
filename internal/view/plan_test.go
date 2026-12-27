@@ -856,3 +856,29 @@ func (h *home) personNamed(name string) model.Person {
 	h.must(err)
 	return people[slices.IndexFunc(people, func(p model.Person) bool { return p.Name == name })]
 }
+
+// Another line's time two months before a one-off has its own payment, which has to be read for it not to take
+// the one-off's.
+func TestPlanAOneOffPaidByItsAmountStaysPaid(t *testing.T) {
+	t.Parallel()
+	bank := model.Party{Name: "Example Saver"}
+	h := planHome(t, paidOut("main", "1", "2026-07-20", 10000, bank), paidOut("main", "2", "2026-08-10", 10000, bank),
+		paidOut("main", "3", "2026-08-28", 10000, bank))
+	once := model.PlanLine{Name: "Sofa", Account: "main", Amount: 10000, Currency: "EUR", Every: model.EveryOnce, Start: "2026-08-01"}
+	h.planLines(h.alex, monthlyLine("Savings", "main", 28, 10000), once)
+	if got := h.planOf(h.alex, h.alex).Lines[1].LateBefore; len(got) != 0 {
+		t.Errorf("late before: %+v", got)
+	}
+}
+
+func TestPlanAPaymentPickedLongAgoIsStillNotAOneOffs(t *testing.T) {
+	t.Parallel()
+	h := planHome(t, paidOut("main", "1", "2026-08-02", 90000, model.Party{Name: "Example Lettings"}))
+	once := model.PlanLine{Name: "Sofa", Account: "main", Amount: 90000, Currency: "EUR", Every: model.EveryOnce, Start: "2026-08-01"}
+	ids := h.planLines(h.alex, monthlyLine("Rent", "main", 1, 30000), once)
+	paid, amount := true, model.Cents(90000)
+	h.must(h.store.TickPlanLine(t.Context(), h.alex, ids[0], "2026-08-01", &paid, &amount, "main", "2026-08-02"))
+	if got := h.planOf(h.alex, h.alex).Lines[1].LateBefore; len(got) != 1 || got[0].State != "late" {
+		t.Errorf("late before: %+v", got)
+	}
+}

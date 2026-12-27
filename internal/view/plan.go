@@ -11,6 +11,10 @@ import (
 	"github.com/rossetv/budget/internal/planner"
 )
 
+// oneOffBefore is how far before the oldest unpaid one-off payments and ticks are read: the times that compete
+// with it for a payment are matched from two months before its month, and their windows open days earlier.
+const oneOffBefore = 92
+
 // planMonthsBack is how far back payments are read: the planner looks two months before the month it is asked
 // about, which the late times reach one month further back than, and a window opens days before its due time.
 const planMonthsBack = 4
@@ -65,21 +69,6 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 	if err != nil {
 		return planFeed{}, err
 	}
-	// A one-off of a past month is matched however old it is, so its ticks and payments are read that far back.
-	oneOffs := map[string]model.Date{} // the lines, with the first day a payment counts for each
-	reach := map[string]model.Date{}   // the earliest of those days, by account
-	for _, l := range stored.Lines {
-		from, ok := planner.Line{Every: l.Every, Start: l.Start}.PastOneOff(today)
-		if !ok {
-			continue
-		}
-		oneOffs[l.ID] = from
-		if at, ok := reach[l.Account]; !ok || from < at {
-			reach[l.Account] = from
-		}
-	}
-	since := model.DateOf(month.AddDate(0, -planMonthsBack-1, 0))
-	stored.Ticks = slices.DeleteFunc(stored.Ticks, func(t model.PlanTick) bool { return t.Due < since && oneOffs[t.Line] == "" })
 	seen, err := v.seen(ctx, s)
 	if err != nil {
 		return planFeed{}, err
@@ -110,7 +99,6 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 		}
 	}
 
-	floor := model.DateOf(s.at.AddDate(0, -planMonthsBack, 0))
 	var mine, others []model.AccountSpan
 	for _, l := range stored.Lines {
 		key := planAccount(l.Account, l.Currency)
@@ -134,11 +122,7 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 					account.Read = model.DateOf(a.LastRead.In(s.at.Location()))
 				}
 				f.plan.Accounts[key] = account
-				back := floor
-				if from, ok := reach[l.Account]; ok {
-					back = min(back, from)
-				}
-				*spans = append(*spans, model.AccountSpan{Account: a.Hash, Since: max(a.Since, back)})
+				*spans = append(*spans, model.AccountSpan{Account: a.Hash, Since: a.Since})
 			}
 		case l.Account != "" && of != s.me.ID:
 			// Neither what the maker said of it nor whether the account is still there is passed on.
@@ -163,18 +147,46 @@ func (v *View) feed(ctx context.Context, p model.Person, of int64) (planFeed, er
 			f.withheld[planDue{t.Line, t.Due}] = true
 		default:
 			tick := planner.Tick{Line: t.Line, Due: t.Due, Paid: t.Paid, Amount: t.Amount, Day: t.Day}
-			if to := lines[t.Line]; t.Amount != nil && t.Currency != to {
+			if t.Amount != nil && t.Currency != lines[t.Line] {
 				tick.Made = t.Currency
-				worth, old, err := s.worthIn(ctx, *t.Amount, model.CurrencyOf(t.Currency), model.CurrencyOf(to), f.plan.Today)
-				f.oldTicks[planDue{t.Line, t.Due}] = old
-				switch {
-				case err == nil:
-					tick.InLine = &worth
-				case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
-					return planFeed{}, err
-				}
 			}
 			f.plan.Ticks = append(f.plan.Ticks, tick)
+		}
+	}
+
+	// Every account is read, and every line's ticks are kept, back to one same day: with less of either, a time
+	// that competes with an old one-off would take another payment than it did, and the one-off change with it.
+	floor := model.DateOf(s.at.AddDate(0, -planMonthsBack, 0))
+	since := model.DateOf(month.AddDate(0, -planMonthsBack-1, 0))
+	if oldest := f.plan.OldestPastOneOff(); oldest != "" {
+		back := oldest.AddDays(-oneOffBefore)
+		floor, since = min(floor, back), min(since, back)
+	}
+	for _, spans := range [][]model.AccountSpan{mine, others} {
+		for i := range spans {
+			spans[i].Since = max(spans[i].Since, floor)
+		}
+	}
+	// A one-off's own tick says it is done however old it is.
+	f.plan.Ticks = slices.DeleteFunc(f.plan.Ticks, func(t planner.Tick) bool {
+		return t.Due < since && !slices.ContainsFunc(f.plan.Lines, func(l planner.Line) bool {
+			_, oneOff := l.PastOneOff(today)
+			return oneOff && l.ID == t.Line
+		})
+	})
+	for i := range f.plan.Ticks {
+		tick := &f.plan.Ticks[i]
+		if tick.Made == "" {
+			continue
+		}
+		to := lines[tick.Line]
+		worth, old, err := s.worthIn(ctx, *tick.Amount, model.CurrencyOf(tick.Made), model.CurrencyOf(to), f.plan.Today)
+		f.oldTicks[planDue{tick.Line, tick.Due}] = old
+		switch {
+		case err == nil:
+			tick.InLine = &worth
+		case !errors.Is(err, model.ErrNoRate) && !errors.Is(err, errTooLarge):
+			return planFeed{}, err
 		}
 	}
 

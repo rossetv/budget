@@ -263,3 +263,18 @@ func TestAOneOffOfAPastMonthStaysUntilItIsPaid(t *testing.T) {
 		})
 	}
 }
+
+func TestAOneOffSaidPaidDoesNotStretchHowFarBackIsLooked(t *testing.T) {
+	t.Parallel()
+	once := func(id string, start model.Date) Line {
+		return Line{ID: id, Name: id, Amount: 100, Every: model.EveryOnce, Start: start}
+	}
+	p := Plan{
+		Lines: []Line{once("paid", "2025-01-01"), once("said not", "2026-05-01"), once("open", "2026-06-01"), once("to come", "2027-06-01")},
+		Ticks: []Tick{{Line: "paid", Due: "2025-01-31", Paid: true}, {Line: "said not", Due: "2026-05-31"}},
+		Today: "2027-03-10",
+	}
+	if got := p.OldestPastOneOff(); got != "2026-05-01" {
+		t.Errorf("oldest %q", got)
+	}
+}

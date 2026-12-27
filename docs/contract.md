@@ -373,7 +373,9 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   Otherwise a paid time counts its real amount. What someone said by hand stands over what was found.
   `late_before` holds earlier times that are late and still alerted, for the maker alone. A "just once" line of
   a past month keeps its time there, `late` or `unknown`, until it is paid, however long ago and also if the line
-  was added later; it counts in no sum, alerts no more than any other and can be ticked. A viewer is given this
+  was added later; it counts in no sum, alerts no more than any other and can be ticked. While one is not said
+  to be paid by hand, every account's payments and every line's ticks are read from 92 days before its month, so
+  that what paid it goes on being found. A viewer is given this
   one too. Without one there, such a line is done with.
 - A tick keeps its amount with the currency of the line at the time. Should the line's change, the sums convert
   from the tick's, and the time's `amount` and `over` are in the line's: both null with no rate to it.

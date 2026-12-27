@@ -1,6 +1,10 @@
 package planner
 
-import "github.com/rossetv/budget/internal/model"
+import (
+	"slices"
+
+	"github.com/rossetv/budget/internal/model"
+)
 
 // Convert turns an amount into the person's own currency, or says there is no rate.
 type Convert func(amount model.Cents, currency string) (model.Cents, bool)
@@ -36,10 +40,12 @@ func (l Line) PastOneOff(today model.Date) (from model.Date, ok bool) {
 	return from, ok
 }
 
-// OldestPastOneOff is the start of the oldest of them, or empty. Their times are matched however long ago.
+// OldestPastOneOff is the start of the oldest of those not said to be paid, or empty. Times are matched from its
+// month on, however long ago; one said to be paid needs no payment to stay so.
 func (p Plan) OldestPastOneOff() (oldest model.Date) {
 	for _, l := range p.Lines {
-		if _, ok := l.PastOneOff(p.Today); ok && (oldest == "" || l.Start < oldest) {
+		paid := slices.ContainsFunc(p.Ticks, func(t Tick) bool { return t.Line == l.ID && t.Paid && t.Due == lastOfMonth(l.Start) })
+		if _, ok := l.PastOneOff(p.Today); ok && !paid && (oldest == "" || l.Start < oldest) {
 			oldest = l.Start
 		}
 	}
