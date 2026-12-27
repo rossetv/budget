@@ -184,7 +184,7 @@ class Page {
     this.targetId = targetId;
     this.errors = [];
     this.loads = 0;
-    this.inFlight = new Set();
+    this.inFlight = new Map(); // each request with the document that asked for it
     this.lastNetwork = Date.now();
     browser.listeners.add((m) => {
       if (m.sessionId !== sessionId) return;
@@ -198,10 +198,10 @@ class Page {
       } else if (m.method === 'Page.loadEventFired') {
         this.loads++;
       } else if (m.method === 'Page.frameNavigated' && !m.params.frame.parentId) {
-        // What the page before still asked for went with it, and Chrome does not always say so.
-        this.inFlight.clear();
+        // Chrome need not say how the requests of the document before ended.
+        for (const [id, loader] of this.inFlight) if (loader !== m.params.frame.loaderId) this.inFlight.delete(id);
       } else if (m.method === 'Network.requestWillBeSent') {
-        this.inFlight.add(m.params.requestId);
+        this.inFlight.set(m.params.requestId, m.params.loaderId);
         this.lastNetwork = Date.now();
       } else if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') {
         this.inFlight.delete(m.params.requestId);
