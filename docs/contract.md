@@ -484,8 +484,8 @@ is the sum of its moves, which are only ever added; a removed goal is kept, and 
 
 On the site, Goals is in the account menu, after Plan. A dot there and on the picture
 (`goalsWaiting`) shows that a leftover waits or that Extra could pay for a goal. The Goals page lists the goals
-by how soon they will be reached (within about a year, later, done), and a goal opens on its own sheet with its
-planner, history and actions. On the main page, "Next week's budget" (or month's, or day's) shows while goals
+by what is to be done about them: all saved, being saved for and finishing within a year, finishing later, not
+saving, and bought. A goal opens on its own sheet with its planner, history and actions. On the main page, "Next week's budget" (or month's, or day's) shows while goals
 make the next one differ from this one's.
 
 Claude has `list_goals`, `suggest_goal_plan`, `add_goal`, `change_goal`, `set_goal_saving`, `move_goal_money`,

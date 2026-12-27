@@ -35,7 +35,7 @@ With reduced motion set on the device, it stands still.
 | name a card | Your profile, **Cards**, the pencil; for the admin only |
 | share an account, or something kept by hand | open it in Accounts, **Who sees** |
 | save up for something | Goals, **New goal**: a name and a price are enough |
-| buy what you saved for | open the goal, **Bought**, and pick the purchase |
+| buy what you saved for | **Bought it?** under an all-saved goal, or **Bought** on the goal; then pick the purchase |
 | change the budget, the people or the banks | Settings, for the admin only |
 
 ## Shares
