@@ -99,7 +99,7 @@ func emailFree(ctx context.Context, tx *sql.Tx, email string, id int64) error {
 	return err
 }
 
-// giveWay makes a way of paying the person's. A card says whose purchases are whose and who sees them, so it
+// giveWay makes a way of paying the person's. It says whose purchases are whose and who sees them, so it
 // leaves a member for another only when move says so. On its way to the admin, who holds what nobody else does,
 // it may leave the person being changed with no more said.
 func giveWay(ctx context.Context, tx *sql.Tx, w model.Way, person, changed int64, move bool) error {
@@ -107,7 +107,7 @@ func giveWay(ctx context.Context, tx *sql.Tx, w model.Way, person, changed int64
 	if err := tx.QueryRowContext(ctx, `SELECT admin FROM people WHERE id = ?`, person).Scan(&admin); err != nil {
 		return missing(err)
 	}
-	if w.Kind == model.WayCard && !move {
+	if !move {
 		from := person
 		if admin {
 			from = changed
