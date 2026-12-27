@@ -719,7 +719,7 @@
         el.getClientRects().length,
     );
   // Writes with nothing typed or chosen in them, so loading the page over one loses nothing.
-  const LOSE_NOTHING = ['/api/refresh', '/api/push/check', '/api/goals/settle'];
+  const LOSE_NOTHING = ['/api/refresh', '/api/push/check'];
   let writing = 0; // the other writes not answered yet
 
   // Gives the answer, or throws a Failure with the code the page has words for.
