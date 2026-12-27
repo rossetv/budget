@@ -92,12 +92,9 @@ func TestAMoveBetweenOwnAccountsIsNamedByItsOtherAccount(t *testing.T) {
 	main, own := ownMoves()
 	h := twoAccounts(t, main, own)
 
-	var names []string
-	for _, r := range h.repeats(h.alex) {
-		names = append(names, r.Name)
-	}
-	if want := []string{"To Own account"}; !slices.Equal(names, want) {
-		t.Errorf("offered %q, want %q", names, want)
+	// The list shows the other account; a line made of it keeps the bank's words, as others read line names.
+	if got := h.repeats(h.alex); len(got) != 1 || got[0].Title != "To Own account" || got[0].Name != "To savings" {
+		t.Errorf("offered %+v", got)
 	}
 
 	line := model.PlanLine{Name: "Put by", Amount: 170000, Currency: "EUR", Every: model.EveryMonth, Monthday: 25, Account: "main"}
@@ -110,7 +107,7 @@ func TestAMoveBetweenOwnAccountsIsNamedByItsOtherAccount(t *testing.T) {
 	}
 	// A name the person gave the payee stays theirs.
 	h.must(h.store.RenameMerchant(t.Context(), "To savings", "Nest egg"))
-	if got := h.repeats(h.alex); len(got) != 1 || got[0].Name != "Nest egg" {
+	if got := h.repeats(h.alex); len(got) != 1 || got[0].Name != "Nest egg" || got[0].Title != "" {
 		t.Errorf("renamed, offered %+v", got)
 	}
 }

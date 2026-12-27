@@ -92,7 +92,7 @@ func (v *View) Repeats(ctx context.Context, p model.Person) ([]model.Repeat, err
 			continue
 		}
 		if r.Own && to != "" && s.merchants[r.Words].Custom == "" {
-			g.Name = transferWords + to
+			r.Title = transferWords + to
 		}
 		name := []rune(g.Name)
 		r.Name = strings.TrimSpace(string(name[:min(len(name), maxRepeatName)]))

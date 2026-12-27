@@ -468,7 +468,7 @@
       adding = true;
       say();
       // What was worked out for the page is no part of a line.
-      const lines = picked().map(({ account, amount_now, rate_day, own: move, like, ...repeat }) => ({ ...repeat, account: account.id }));
+      const lines = picked().map(({ account, amount_now, rate_day, own: move, like, title, ...repeat }) => ({ ...repeat, account: account.id }));
       try {
         await write('POST', '/api/plan/lines', lines);
       } catch (failure) {
@@ -495,7 +495,7 @@
         }),
         h(
           'span.t',
-          h('b', repeat.name),
+          h('b', repeat.title || repeat.name),
           h(
             'span.hint',
             [rhythm(repeat), repeat.account.name, repeat.own && 'between your accounts', repeat.like && `like ${repeat.like} in your plan`, repeat.rate_day && `rate of ${shortDay(repeat.rate_day)}`]

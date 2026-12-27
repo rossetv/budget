@@ -752,6 +752,34 @@ export default async function plan(helpers) {
     });
   });
 
+  await withState('several-no-plan', '', async (dev) => {
+    await check('plan shows a move by its title and keeps its name for the line', async () => {
+      const page = await open(dev.address, phone, false, (p) =>
+        p.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `(() => {
+            const real = window.fetch;
+            window.fetch = async (...args) => {
+              const answer = await real(...args);
+              if (String(args[0]) !== '/api/plan/repeats') return answer;
+              const body = await answer.json();
+              Object.assign(body.find((r) => r.own) ?? {}, { name: 'Sample words', title: 'To Holidays' });
+              return new Response(JSON.stringify(body), answer);
+            };
+          })()`,
+        }),
+      );
+      await openPlan(page);
+      await says(page, 'To Holidays', 'between your accounts');
+      expect(!(await text(page)).includes('Sample words'), 'the bank’s words are shown');
+      await page.run(`byText_('label.way', 'To Holidays', top_()).querySelector('input').click()`);
+      await tap(page, 'button', 'Add all 10');
+      await page.until(`!top_().querySelector('.plan-say') && !!top_().querySelector('.acc-list section .reg')`, 'the plan');
+      const names = (await asJson(page, '/api/plan')).lines.map((l) => l.name);
+      expect(names.includes('Sample words') && !names.includes('To Holidays'), `the plan holds ${quoted(names)}`);
+      await finished(page);
+    });
+  });
+
   await withState('several-accounts', '', async (dev) => {
     await check('plan shows every amount in the person’s currency, with the line’s own beside it', async () => {
       // A line paid over its plan, by an amount the server gives in the person's currency.
