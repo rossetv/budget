@@ -364,7 +364,7 @@ disconnection drops the whole read of its bank, and keeps of it only a refusal.
   is not needed beside others. Where the name has several words that speak, a payment with only some of them has to
   be within 1%, or 25% on a line that varies. A payment with no word of the line has to be within 1%, varying or
   not, and is not taken if its words speak for another line in that account and direction. A payment goes to the
-  line with the most of its name's words in it. One payment ticks off one time only: the one the person picked goes
+  line with the most of its name's words in it, one with a digit counting half. One payment ticks off one time only: the one the person picked goes
   first, then the best fit. `ticks_off` on a `PlanPayment` names the other line it ticks off now; only booked
   ones are offered, and picking one takes it from the time that kept it.
 - A time is `paid`, `due`, `late` (from the day after, or after the month) or `unknown`, when the account was not

@@ -85,7 +85,7 @@ func (l Line) Fits(account string, p Payment) bool {
 }
 
 // How a payment's words speak for a line, the less the better: words it was taught beat its name, and a name
-// speaks the better the more of its words the payment has, noWords less their number.
+// speaks the better the more of its words the payment has, noWords less a score: a word counts 2, one with a digit 1.
 const (
 	learnedWords = 0
 	noWords      = math.MaxInt
@@ -173,17 +173,21 @@ func telling(text string) []string {
 // namedIn says how a name's words speak for a payment. Those that tell it apart are its words of 4 letters or
 // more, and for a name with none that long all of them, since a short one is in too many payments. A bank's own and
 // filler words tell nothing apart, and a word with a digit, such as a year, is not needed where others are left,
-// though it is counted where the payment has it.
+// though it scores, for less than another word, where the payment has it.
 func namedIn(name, have []string) (words int, enough bool) {
 	name = slices.DeleteFunc(name, func(w string) bool {
 		return slices.Contains(bankWords, w) || slices.Contains(fillerWords, w)
 	})
 	numbered := func(w string) bool { return strings.ContainsFunc(w, unicode.IsDigit) }
 	missing := func(w string) bool { return !slices.Contains(have, w) }
-	found := 0
+	score := 0
 	for _, w := range name {
-		if !missing(w) {
-			found++
+		switch {
+		case missing(w):
+		case numbered(w):
+			score++
+		default:
+			score += 2
 		}
 	}
 	needed := name
@@ -191,13 +195,13 @@ func namedIn(name, have []string) (words int, enough bool) {
 		needed = slices.DeleteFunc(slices.Clone(name), numbered)
 	}
 	if len(needed) > 0 && !slices.ContainsFunc(needed, missing) {
-		return noWords - found, true
+		return noWords - score, true
 	}
 	long := slices.DeleteFunc(slices.Clone(needed), func(w string) bool { return len([]rune(w)) < 4 })
 	if !slices.ContainsFunc(long, func(w string) bool { return !missing(w) }) {
 		return noWords, false
 	}
-	return noWords - found, !slices.ContainsFunc(long, missing)
+	return noWords - score, !slices.ContainsFunc(long, missing)
 }
 
 var accents = func() *strings.Replacer {
