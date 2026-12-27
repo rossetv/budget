@@ -104,7 +104,8 @@ func TestAChangeFromAStaleSheetIsRefusedAndShowsWhatIsThere(t *testing.T) {
 	// Sent again after a lost answer, and written over what was looked at.
 	ok("PUT", path+"/note", `{"note":"from the phone","was":""}`, http.StatusNoContent)
 	ok("PUT", path+"/note", `{"note":"mine","was":" from the phone "}`, http.StatusNoContent)
-	ok("PUT", path+"/note", `{"note":"as before"}`, http.StatusNoContent)
+	ok("PUT", path+"/note", `{"note":"two\nlines","was":"mine"}`, http.StatusNoContent)
+	ok("PUT", path+"/note", `{"note":"as before","was":"two\nlines"}`, http.StatusNoContent)
 	if got := purchaseAt(t, s, ids[0]).Note; got != "as before" {
 		t.Errorf("the note is %q", got)
 	}
@@ -122,7 +123,7 @@ func TestAChangeFromAStaleSheetIsRefusedAndShowsWhatIsThere(t *testing.T) {
 	}
 	ok("PATCH", "/api/merchants", shop("Kestrel", ""), http.StatusNoContent)
 	w := s.do(t, "PATCH", "/api/merchants", sam, shop("Corner", ""))
-	if want := `{"code":"changed","field":"","name":"Kestrel"}` + "\n"; w.Code != http.StatusConflict || w.Body.String() != want {
+	if want := `{"code":"changed","field":""}` + "\n"; w.Code != http.StatusConflict || w.Body.String() != want {
 		t.Errorf("rename: %d %s", w.Code, w.Body)
 	}
 	ok("PATCH", "/api/merchants", shop("Kestrel", ""), http.StatusNoContent)

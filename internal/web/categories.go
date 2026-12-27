@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -94,13 +93,8 @@ func (s *server) renameMerchant(w http.ResponseWriter, r *http.Request, _ model.
 	if in.Was != nil {
 		was = []string{*in.Was}
 	}
-	err := s.store.RenameMerchant(r.Context(), merchant, custom, was...)
-	var stale *model.StaleError
-	if errors.As(err, &stale) {
-		writeJSONStatus(w, http.StatusConflict, model.NameChanged{Problem: model.Problem{Code: model.ProblemChanged}, Name: stale.Now})
-		return nil
-	}
-	if err != nil {
+	// The refusal names nothing: whoever asks may see no purchase of this merchant.
+	if err := s.store.RenameMerchant(r.Context(), merchant, custom, was...); err != nil {
 		return err
 	}
 	return noContent(w)

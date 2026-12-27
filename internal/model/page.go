@@ -600,12 +600,6 @@ type CategoryChanged struct {
 	CategoryID int64 `json:"categoryId"`
 }
 
-// NameChanged is NoteChanged for a merchant's custom name.
-type NameChanged struct {
-	Problem
-	Name string `json:"name"` // empty for the bank's own
-}
-
 // Receipt is one of a purchase's receipts, as the viewer is told of it.
 type Receipt struct {
 	ID   int64  `json:"id"`

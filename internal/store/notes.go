@@ -77,7 +77,7 @@ func (s *Store) SetNote(ctx context.Context, id, text string, was ...string) err
 			if err := tx.QueryRowContext(ctx, `SELECT text FROM notes WHERE account = ? AND key = ?`, account, key).Scan(&now); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if err := model.CheckStale(now, was[0], text); err != nil {
+			if err := model.CheckStale(now, model.NoteLine(was[0]), text); err != nil {
 				return err
 			}
 		}
