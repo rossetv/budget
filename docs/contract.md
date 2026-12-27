@@ -521,8 +521,8 @@ with before and after. `list_accounts` gives each account's `icon`, `untrusted.b
 and `trouble` `entries`; a card's name is `untrusted.cardName` on purchases, `read_settings` and `who_am_i`.
 No tool changes who sees anything or whose an account is, or reads or sets the price key.
 `set_counted_accounts` counts only an account everyone sees already.
-`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `amountNow` and `overNow`, as
-`ticks_off`, `rate_day`, `late_before`, `amount_now` and `over_now` above.
+`list_plan_line_payments` gives `ticksOff` and `get_plan` `rateDay`, `lateBefore`, `tickedBefore`, `amountNow` and
+`overNow`, as `ticks_off`, `rate_day`, `late_before`, `ticked_before`, `amount_now` and `over_now` above.
 
 ## Time zones
 

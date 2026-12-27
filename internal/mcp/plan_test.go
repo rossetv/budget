@@ -298,6 +298,7 @@ func TestARepeatingPaymentAddedToThePlanIsNotOfferedAgain(t *testing.T) {
 func TestThePlanSaysAPastOneOffIsStillUnpaid(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
+	h.store.SetClock(func() time.Time { return h.now })
 	alex := h.claude("alex@example.com")
 	var added planAdded
 	call(t, alex, "add_plan_lines", map[string]any{"lines": []any{
@@ -314,5 +315,12 @@ func TestThePlanSaysAPastOneOffIsStillUnpaid(t *testing.T) {
 	}
 	if sofa.AmountNow == nil || sofa.AmountNow.Amount != "70.00" || sofa.AmountNow.Currency != "EUR" {
 		t.Errorf("in this person's currency: %+v", sofa.AmountNow)
+	}
+
+	call(t, alex, "tick_plan_line", map[string]any{"id": sofa.ID, "due": "2027-02-28", "mark": "paid"}, &struct{}{})
+	var after planAnswer
+	call(t, alex, "get_plan", nil, &after)
+	if got := lineNamed(t, after, "Sofa"); got.TickedBefore == nil || got.TickedBefore.Due != "2027-02-28" || got.TickedBefore.State != "paid" {
+		t.Errorf("ticked: %+v", got)
 	}
 }
