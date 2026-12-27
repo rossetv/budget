@@ -331,6 +331,9 @@
 
   const isRefund = (p) => (p.as ? p.as === 'refund' : p.amount < 0);
 
+  // A UUID, or one long run of letters and digits: the bank's own key, which tells a person nothing.
+  const isBareId = (s) => /^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?=[a-z]*\d)[a-z0-9]{16,})$/i.test(s);
+
   // With several accounts that count, or for one that does not, the line names the one it was paid from or back to.
   function aboutPayment(p) {
     const several = (p.private || view.page.accounts.length > 1) && p.account;
@@ -383,7 +386,7 @@
       const lines = [
         p.bankText,
         p.iban.replace(/(.{4})(?=.)/g, '$1 '),
-        p.reference,
+        !isBareId(p.reference || '') && p.reference,
       ].filter(Boolean);
       idBlock.replaceChildren(...lines.flatMap((line, i) => (i > 0 ? [h('br'), line] : [line])));
       idBlock.hidden = lines.length === 0;

@@ -546,8 +546,8 @@ No tool changes who sees anything or whose an account is, or reads or sets the p
   counting among entries alike in all of that, which are told apart by the rest of their content. A pending
   entry's key starts with `pending/`: every read replaces all that is not booked. Its id also holds its creditor, debtor, card and text, so that an id never passes to another purchase that takes its key, while two alike in all of those stay as one; a booked entry's id is its account and key alone. So one that completes is
   not counted twice. `internal/store` alone makes keys.
-- `Purchase.id` is `Entry.ID`, made from the account and the key (and, while pending, what is above); `reference` is the bank's, shown as the
-  transaction id.
+- `Purchase.id` is `Entry.ID`, made from the account and the key (and, while pending, what is above); `reference` is the bank's, shown on
+  the purchase's sheet unless it is only an id (a UUID, or one long run of letters and digits).
 
 ### Traces
 

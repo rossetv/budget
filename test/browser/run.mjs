@@ -23,6 +23,7 @@ import piggyMoney from './piggy-money.mjs';
 import piggyTouch from './piggy-touch.mjs';
 import planline from './planline.mjs';
 import prices from './prices.mjs';
+import purchase from './purchase.mjs';
 import quick from './quick.mjs';
 import receipts from './receipts.mjs';
 import smooth from './smooth.mjs';
@@ -36,7 +37,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const parts = {
   home, calendar, accounts, assets, holding, prices, plan, planline, goals, insights, 'insights-sheets': insightsSheets, receipts,
-  piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, smooth,
+  purchase, piggy, 'piggy-home': piggyHome, 'piggy-money': piggyMoney, 'piggy-goal': piggyGoal, 'piggy-touch': piggyTouch, quick, smooth,
 };
 const only = process.env.MODULE;
 if (only && !Object.hasOwn(parts, only)) {
