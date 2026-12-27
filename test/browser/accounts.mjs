@@ -1061,11 +1061,11 @@ export default async function accounts({
       await openAccounts(page);
       await page.run(`{ const real = fetch; window.fetch = async (url, options) => {
         const answer = await real(url, options);
-        if (!String(url).endsWith('/entries')) return answer;
+        // The account's page and its statement, shown as to a person who counts in tenge.
+        if (!String(url).startsWith('/api/accounts/')) return answer;
         const data = await answer.json();
-        data.entries = [{ ...data.entries[0], signed: -700, amount: 700, kind: 'purchase', worth: 3239, original: { currency: 'KZT', amount: '5000' } }];
-        data.entries[0].currency = undefined;
-        data.worth_in = { code: 'KZT', decimals: 0 };
+        if (data.entries) data.entries = [{ ...data.entries[0], signed: -700, amount: 700, kind: 'purchase', worth: 3239, original: { currency: 'KZT', amount: '5000' } }];
+        else data.worth_in = { code: 'KZT', decimals: 0 };
         return new Response(JSON.stringify(data), answer);
       }; }`);
       await openAccount(page, 'Budget');
