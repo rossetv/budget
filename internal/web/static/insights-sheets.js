@@ -21,6 +21,7 @@
 
   let listed = null; // the list on show, and the panel it is on
   let reading = 0; // only the newest read of the list redraws it
+  let saves = 0; // how many there have been, as far as the page was told
 
   // The back arrow at the left of the head of a step.
   function arrow(panel, name) {
@@ -42,8 +43,23 @@
     if (level.from) arrow(panel, level.from.name);
   }
 
-  // The list as it was left, drawn at once, and read again for what changed meanwhile.
-  function backTo(level) {
+  // The list as it was left. With nothing saved since it was read, it is drawn at once and read again after; else it
+  // is read first, so that what was changed never shows as it was.
+  async function backTo(level) {
+    if (level.read !== saves) {
+      const still = budget.latestTap();
+      const read = saves;
+      try {
+        const data = await level.load();
+        if (!still()) return;
+        level.data = data;
+        level.read = read;
+      } catch (failure) {
+        if (!still()) return;
+        // What it listed is gone, so it leads back past it.
+        if (gone(failure)) return level.from ? backTo(level.from) : budget.shut();
+      }
+    }
     show(level, -1);
     const { panel } = listed;
     panel.querySelector('.sheet-body').scrollTop = level.left.top;
@@ -56,9 +72,12 @@
     const up = () => listed?.panel === panel && panel.isConnected && panel.dataset.leaving === undefined;
     if (!level || !up()) return;
     const mine = ++reading;
+    const read = saves;
     try {
       const data = await level.load();
-      if (mine !== reading || !up() || JSON.stringify(data) === JSON.stringify(level.data)) return;
+      if (mine !== reading || !up()) return;
+      level.read = read;
+      if (JSON.stringify(data) === JSON.stringify(level.data)) return;
       level.data = data;
       repaint(panel, level);
     } catch (failure) {
@@ -82,6 +101,7 @@
 
   const reloadPage = budget.reread;
   budget.reread = (...args) => {
+    saves++;
     reread();
     return reloadPage(...args);
   };
@@ -89,10 +109,12 @@
   // Nothing opens until its data is here and its parts are built, so a sheet never shows half-made.
   async function open(level, step) {
     const still = budget.latestTap();
+    const read = saves;
     try {
       const data = await level.load();
       if (!still()) return;
       level.data = data;
+      level.read = read;
       show(level, step);
     } catch (failure) {
       if (still()) kit.toast(kit.words(failure));

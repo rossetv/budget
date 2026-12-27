@@ -624,7 +624,7 @@ export default async function insightsSheets(shared) {
       const strip = ${panel}.querySelector('.sx-strip');
       return [!!strip.querySelector('.sx-col:first-child span.sx-part'), strip.getAttribute('aria-label').split(';')[0]];
     })()`);
-    expect(!narrow && said.includes('may not be all of it') && !/\\d+ days?/.test(said), `the week is ${narrow ? 'narrow' : 'whole'}, said as ${said}`);
+    expect(!narrow && said.includes('may not be all of it') && !/\d+ days?/.test(said), `the week is ${narrow ? 'narrow' : 'whole'}, said as ${said}`);
   });
 
   await inTrends('a purchase tapped after another gets one way back', async (page) => {
@@ -635,5 +635,20 @@ export default async function insightsSheets(shared) {
     await page.until(PURCHASE, 'the purchase');
     const ways = await page.run(`${panel}.querySelectorAll('.sx-back').length`);
     expect(ways === 1, `the purchase has ${ways} ways back`);
+  });
+
+  await inTrends('after a save the list behind is read before it is drawn', async (page) => {
+    await openList(page, await firstRow(page, 'category'));
+    const rows = () => page.run(`${panel}.querySelectorAll('.sx-buy').length`);
+    const before = await rows();
+    await tapPurchase(page);
+    await page.run(`${panel}.querySelector('#exclude-switch').click()`);
+    await page.settled();
+    const release = await hold(page, '*/api/insights/purchases*');
+    await pressKey(page, 'Escape');
+    await pause(500);
+    expect(await page.run(PURCHASE), 'the list was drawn before it was read');
+    await release(1, 0);
+    await page.until(`!${panel}.querySelector('#exclude-switch') && ${panel}.querySelectorAll('.sx-buy').length === ${before - 1}`, 'the list without the purchase');
   });
 }
