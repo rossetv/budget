@@ -366,7 +366,11 @@ export default async function holding(helpers) {
     await summed(page, 'That is more than you had');
     await summed(page, refusal);
     await press(page, 'Add it');
-    await page.until(`${field('input[name=units]')}.closest('.field').querySelector('.wrong')?.textContent === ${quoted(refusal)}`, 'the refusal under the units');
+    // The field is marked, and the sentence is said once, by the box.
+    await page.until(`${field('input[name=units]')}.getAttribute('aria-invalid') === 'true'`, 'the refusal of the sale');
+    await sheetSays(page, refusal);
+    const times = await page.run(`${SHEET}.querySelector('.sheet-body').innerText.split(${quoted(refusal)}).length - 1`);
+    expect(times === 1, `the sentence stands ${times} times`);
     expect((await holdingOf(page, id)).own.moves.length === after.own.moves.length, 'the sale was saved');
     await finished(page, ['409']);
   });
@@ -911,8 +915,8 @@ export default async function holding(helpers) {
     await drawn(page);
     await shows(page, 'The price jumped by more than 40% on 5 Mar 2027. If the fund split its units, growth across that day may be wrong.');
     await shows(page, 'That price is old');
-    const card = await page.run(`top_().querySelector('.deck-fig p').innerText`);
-    expect(card.includes('12 Mar'), card);
+    const card = await page.run(`top_().querySelector('.deck-fig p:not(.what)').innerText`);
+    expect(card.includes('12 Mar') && card.includes('That price is old'), card);
     await page.settled();
     await snap(page, 'holding-jump-old');
     await fits(page);
@@ -949,12 +953,15 @@ export default async function holding(helpers) {
     await answering(page, String.raw`/^\/api\/accounts$/`, `(a) => ({ ...a, assets: a.assets.map((one) => (one.id === ${quoted(id)} ? { ...one, worth: null, why: 'too-large' } : one)) })`);
     await go(page, id);
     await drawn(page);
-    await shows(page, 'Too large to add');
+    await shows(page, 'It’s too large to add to the total.');
     await page.settled();
     await snap(page, 'holding-too-large');
     await fits(page);
     const now = await text(page);
     expect(now.includes('No figure') && !/You paid|Grown since|made on sales/.test(now), now);
+    // It still says what it comes to by itself: the units at their price.
+    const figure = await page.run(`top_().querySelector('.deck-fig .fig').innerText`);
+    expect(figure === '€9,556.06', `the figure reads ${figure}`);
     expect(!printsMissing.test(now) && !zeroMoney.test(now), now);
     await page.run(`top_().querySelector('.sh-list [data-go^="holding-move/"]').click()`);
     await sheetSays(page, 'Not known');
